@@ -28,7 +28,7 @@ import type {
   ShareResponse,
 } from "../cli/server.ts";
 import { plural, when } from "./format.ts";
-import { tilde } from "./hub-env.ts";
+import { ON_CLOUD_LISTENER, tilde } from "./hub-env.ts";
 import { get, send } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
 import { Empty, ViewLink, ViewSkeleton } from "./hub-parts.tsx";
@@ -46,15 +46,25 @@ import { RadioGroup, RadioGroupItem } from "@/chrome/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/chrome/ui/select";
 import { Switch } from "@/chrome/ui/switch";
 
-/** The parts of the page, in order: the anchors of its own small menu. */
-const PARTS = [
-  { id: "people", label: "People and access" },
-  { id: "network", label: "Network" },
-  { id: "review", label: "Review defaults" },
-  { id: "cloud", label: "Cloud" },
-  { id: "projects", label: "Projects" },
-  { id: "about", label: "About" },
-];
+/**
+ * The parts of the page, in order: the anchors of its own small menu. On the cloud listener (owner-only, passkey
+ * sign-in) People, Network and Cloud have no meaning: Sign-in takes People's place.
+ */
+const PARTS = ON_CLOUD_LISTENER
+  ? [
+      { id: "signin", label: "Sign-in" },
+      { id: "review", label: "Review defaults" },
+      { id: "projects", label: "Projects" },
+      { id: "about", label: "About" },
+    ]
+  : [
+      { id: "people", label: "People and access" },
+      { id: "network", label: "Network" },
+      { id: "review", label: "Review defaults" },
+      { id: "cloud", label: "Cloud" },
+      { id: "projects", label: "Projects" },
+      { id: "about", label: "About" },
+    ];
 
 /** The "New link" button's plus. */
 const PLUS: Shape[] = [["path", { d: "M12 5v14M5 12h14" }]];
@@ -1239,6 +1249,24 @@ function ProjectRow({ p, gone }: { p: ProjectSummary; gone: Set<string> }) {
   );
 }
 
+/** Settings → Sign-in, on the cloud listener: passkeys and sessions live on their own page (/cloud/account). */
+function SignInCard(): ReactElement {
+  return (
+    <section id="set-signin" className="set" aria-labelledby="set-signin-h">
+      <CardHead
+        id="signin"
+        title="Sign-in"
+        about="You sign in here with a passkey. Only you: share links and access requests are off on this address."
+        action={
+          <UiButton asChild variant="outline" size="sm">
+            <a href="/cloud/account">Passkeys and sessions</a>
+          </UiButton>
+        }
+      />
+    </section>
+  );
+}
+
 // ── the page ──
 
 interface Loaded {
@@ -1249,11 +1277,19 @@ interface Loaded {
   pages: ShellPage[];
 }
 
+// The cloud listener has no reviewers: People is not asked for there.
+const NO_PEOPLE: ShareListResponse = { links: [], devices: [] };
+const NO_ASKS: AccessRequestsResponse = {
+  switch: { all: false, projects: [] },
+  waiting: [],
+  blocked: [],
+};
+
 async function loadSettings(_: null, signal: AbortSignal): Promise<Loaded> {
   const [settings, access, asks, projectList, pageList] = await Promise.all([
     get<SettingsResponse>("/hub/api/settings", signal),
-    get<ShareListResponse>("/hub/api/people", signal),
-    get<AccessRequestsResponse>("/hub/api/people/requests", signal),
+    ON_CLOUD_LISTENER ? NO_PEOPLE : get<ShareListResponse>("/hub/api/people", signal),
+    ON_CLOUD_LISTENER ? NO_ASKS : get<AccessRequestsResponse>("/hub/api/people/requests", signal),
     get<ProjectsResponse>("/hub/api/projects", signal),
     get<PagesResponse>("/hub/api/pages", signal),
   ]);
@@ -1360,190 +1396,196 @@ function SettingsBody({
         })}
       </nav>
 
-      <section id="set-people" className="set" aria-labelledby="set-people-h">
-        <CardHead
-          id="people"
-          title="People and access"
-          about={
-            <Words text="Who may open your pages from another device, and what they reach. A link works for one browser: the first one that opens it. At a terminal: `austere-axi share`." />
-          }
-          action={
-            <UiButton type="button" variant="outline" size="sm" onClick={toNewLink}>
-              <ShapeIcon shapes={PLUS} size={14} width={2} />
-              New link
-            </UiButton>
-          }
-        />
-        <Part
-          id="waiting"
-          title="Waiting for access"
-          count={waiting}
-          cls={waiting ? "waiting" : ""}
-        >
-          {waiting ? (
-            <ul className="set-asks">
-              {asks.waiting.map((q) => (
-                <RequestRow key={q.id} q={q} projects={projects} defaultMode={defaultMode} />
-              ))}
-            </ul>
-          ) : (
-            <Empty>Nobody is asking.</Empty>
-          )}
-        </Part>
-        <Part id="links" title="Links nobody has opened yet" count={access.links.length}>
-          {access.links.length ? (
-            <ul className="set-lines">
-              {access.links.map((l) => (
-                <LinkRow key={l.id} l={l} />
-              ))}
-            </ul>
-          ) : (
-            <Empty>None yet. Make one under New link.</Empty>
-          )}
-        </Part>
-        <Part id="devices" title="Devices with access" count={access.devices.length}>
-          {access.devices.length ? (
-            <div className="set-devices">
-              <div className="set-dev-head" aria-hidden="true">
-                {["Device", "Got in by", "Reaches", "Notes go", "Last seen", ""].map((t, i) => (
-                  <span key={i}>{t}</span>
+      {ON_CLOUD_LISTENER ? (
+        <SignInCard />
+      ) : (
+        <section id="set-people" className="set" aria-labelledby="set-people-h">
+          <CardHead
+            id="people"
+            title="People and access"
+            about={
+              <Words text="Who may open your pages from another device, and what they reach. A link works for one browser: the first one that opens it. At a terminal: `austere-axi share`." />
+            }
+            action={
+              <UiButton type="button" variant="outline" size="sm" onClick={toNewLink}>
+                <ShapeIcon shapes={PLUS} size={14} width={2} />
+                New link
+              </UiButton>
+            }
+          />
+          <Part
+            id="waiting"
+            title="Waiting for access"
+            count={waiting}
+            cls={waiting ? "waiting" : ""}
+          >
+            {waiting ? (
+              <ul className="set-asks">
+                {asks.waiting.map((q) => (
+                  <RequestRow key={q.id} q={q} projects={projects} defaultMode={defaultMode} />
                 ))}
+              </ul>
+            ) : (
+              <Empty>Nobody is asking.</Empty>
+            )}
+          </Part>
+          <Part id="links" title="Links nobody has opened yet" count={access.links.length}>
+            {access.links.length ? (
+              <ul className="set-lines">
+                {access.links.map((l) => (
+                  <LinkRow key={l.id} l={l} />
+                ))}
+              </ul>
+            ) : (
+              <Empty>None yet. Make one under New link.</Empty>
+            )}
+          </Part>
+          <Part id="devices" title="Devices with access" count={access.devices.length}>
+            {access.devices.length ? (
+              <div className="set-devices">
+                <div className="set-dev-head" aria-hidden="true">
+                  {["Device", "Got in by", "Reaches", "Notes go", "Last seen", ""].map((t, i) => (
+                    <span key={i}>{t}</span>
+                  ))}
+                </div>
+                <ul className="set-dev-list">
+                  {access.devices.map((d) => (
+                    <DeviceRow key={d.id} d={d} projects={projects} />
+                  ))}
+                </ul>
               </div>
-              <ul className="set-dev-list">
-                {access.devices.map((d) => (
-                  <DeviceRow key={d.id} d={d} projects={projects} />
+            ) : (
+              <Empty>
+                No device has access yet. Approve a request above, or make a link under New link.
+              </Empty>
+            )}
+          </Part>
+          <Part id="new-link" title="New link" count={null}>
+            <NewLinkForm
+              pages={pages}
+              projects={projects}
+              defaultMode={defaultMode}
+              reachable={net.share != null}
+            />
+          </Part>
+          {asks.blocked.length ? (
+            <Part id="blocked" title="Blocked" count={asks.blocked.length}>
+              <ul className="set-lines">
+                {asks.blocked.map((q) => (
+                  <li key={q.id} className="set-line">
+                    <div className="set-who">
+                      <span className="row-title">{q.name}</span>
+                      <span className="meta">
+                        {[q.addr, q.host, q.browser, when(q.decidedAt)].filter(Boolean).join(" · ")}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Part>
+          ) : null}
+          <Part
+            id="ask"
+            title="Browsers without a link may ask for access"
+            count={null}
+            cls="set-asking"
+          >
+            <div className="switches">
+              <SwitchBox label="Every page" on={asks.switch.all} project={null} />
+              {projects.length ? (
+                <p className="meta">A project's own choice wins over every page's:</p>
+              ) : null}
+              {projects.map((p) => (
+                <SwitchBox
+                  key={p.id}
+                  label={p.name}
+                  on={ownSwitch.get(p.id) ?? asks.switch.all}
+                  project={p.id}
+                />
+              ))}
+            </div>
+          </Part>
+        </section>
+      )}
+
+      <div className="set-grid">
+        {ON_CLOUD_LISTENER ? null : (
+          <section id="set-network" className="set" aria-labelledby="set-network-h">
+            <CardHead
+              id="network"
+              title="Network"
+              about="Where this server can be reached. It never listens on every address."
+            />
+            <div className="set-block">
+              <span className="set-label">Answers on</span>
+              <ul className="plain set-addrs">
+                {net.addresses.map((a) => (
+                  <li key={a.url} data-kind={a.kind}>
+                    <code>{a.url}</code>
+                    <span className="k">{KIND[a.kind]}</span>
+                    {net.share?.url === a.url ? (
+                      <span className="set-pill">Address to share</span>
+                    ) : null}
+                  </li>
                 ))}
               </ul>
             </div>
-          ) : (
-            <Empty>
-              No device has access yet. Approve a request above, or make a link under New link.
-            </Empty>
-          )}
-        </Part>
-        <Part id="new-link" title="New link" count={null}>
-          <NewLinkForm
-            pages={pages}
-            projects={projects}
-            defaultMode={defaultMode}
-            reachable={net.share != null}
-          />
-        </Part>
-        {asks.blocked.length ? (
-          <Part id="blocked" title="Blocked" count={asks.blocked.length}>
-            <ul className="set-lines">
-              {asks.blocked.map((q) => (
-                <li key={q.id} className="set-line">
-                  <div className="set-who">
-                    <span className="row-title">{q.name}</span>
-                    <span className="meta">
-                      {[q.addr, q.host, q.browser, when(q.decidedAt)].filter(Boolean).join(" · ")}
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </Part>
-        ) : null}
-        <Part
-          id="ask"
-          title="Browsers without a link may ask for access"
-          count={null}
-          cls="set-asking"
-        >
-          <div className="switches">
-            <SwitchBox label="Every page" on={asks.switch.all} project={null} />
-            {projects.length ? (
-              <p className="meta">A project's own choice wins over every page's:</p>
-            ) : null}
-            {projects.map((p) => (
-              <SwitchBox
-                key={p.id}
-                label={p.name}
-                on={ownSwitch.get(p.id) ?? asks.switch.all}
-                project={p.id}
+            <div className="set-block">
+              <span className="set-label">Address to share</span>
+              <div className="share-addr">
+                {net.share ? (
+                  <>
+                    <code>{net.share.url}</code>
+                    <UiButton
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label="Copy share address"
+                      onClick={() => copy(net.share!.url, "The address")}
+                    >
+                      Copy
+                    </UiButton>
+                    <span className="meta">{FROM[net.share.from]}</span>
+                  </>
+                ) : (
+                  <span className="warn">
+                    None: only this computer can reach the server, so no link can be shared. Start
+                    Tailscale, switch on the local network below, or set AUSTERE_AXI_HOST at a
+                    terminal.
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="set-block">
+              <span className="set-label">Tailscale</span>
+              <span>
+                {net.tailscale
+                  ? `${net.tailscale.dns_name ? `${net.tailscale.dns_name} · ` : ""}${net.tailscale.ip}`
+                  : "Not running here."}
+              </span>
+            </div>
+            <div className="set-block setting" data-slot="tailscale-identity">
+              <TailscaleNames
+                on={net.tailscale_names}
+                projects={projects}
+                defaultMode={defaultMode}
               />
-            ))}
-          </div>
-        </Part>
-      </section>
-
-      <div className="set-grid">
-        <section id="set-network" className="set" aria-labelledby="set-network-h">
-          <CardHead
-            id="network"
-            title="Network"
-            about="Where this server can be reached. It never listens on every address."
-          />
-          <div className="set-block">
-            <span className="set-label">Answers on</span>
-            <ul className="plain set-addrs">
-              {net.addresses.map((a) => (
-                <li key={a.url} data-kind={a.kind}>
-                  <code>{a.url}</code>
-                  <span className="k">{KIND[a.kind]}</span>
-                  {net.share?.url === a.url ? (
-                    <span className="set-pill">Address to share</span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="set-block">
-            <span className="set-label">Address to share</span>
-            <div className="share-addr">
-              {net.share ? (
+            </div>
+            <div className="set-block setting" data-slot="local-network">
+              <LocalNetworkBlock lan={net.lan} />
+            </div>
+            <div className="set-block" data-always={always.mode}>
+              <span className="set-title">Always on</span>
+              <span className="meta">{alwaysText}</span>
+              {always.mode === "service" ? null : (
                 <>
-                  <code>{net.share.url}</code>
-                  <UiButton
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-label="Copy share address"
-                    onClick={() => copy(net.share!.url, "The address")}
-                  >
-                    Copy
-                  </UiButton>
-                  <span className="meta">{FROM[net.share.from]}</span>
+                  <span className="meta">To keep it running, at a terminal:</span>
+                  <Command cmd="austere-axi server install" />
                 </>
-              ) : (
-                <span className="warn">
-                  None: only this computer can reach the server, so no link can be shared. Start
-                  Tailscale, switch on the local network below, or set AUSTERE_AXI_HOST at a
-                  terminal.
-                </span>
               )}
             </div>
-          </div>
-          <div className="set-block">
-            <span className="set-label">Tailscale</span>
-            <span>
-              {net.tailscale
-                ? `${net.tailscale.dns_name ? `${net.tailscale.dns_name} · ` : ""}${net.tailscale.ip}`
-                : "Not running here."}
-            </span>
-          </div>
-          <div className="set-block setting" data-slot="tailscale-identity">
-            <TailscaleNames
-              on={net.tailscale_names}
-              projects={projects}
-              defaultMode={defaultMode}
-            />
-          </div>
-          <div className="set-block setting" data-slot="local-network">
-            <LocalNetworkBlock lan={net.lan} />
-          </div>
-          <div className="set-block" data-always={always.mode}>
-            <span className="set-title">Always on</span>
-            <span className="meta">{alwaysText}</span>
-            {always.mode === "service" ? null : (
-              <>
-                <span className="meta">To keep it running, at a terminal:</span>
-                <Command cmd="austere-axi server install" />
-              </>
-            )}
-          </div>
-        </section>
+          </section>
+        )}
 
         <div className="set-col">
           <section id="set-review" className="set" aria-labelledby="set-review-h">
@@ -1589,55 +1631,57 @@ function SettingsBody({
             </Part>
           </section>
 
-          <section id="set-cloud" className="set" aria-labelledby="set-cloud-h">
-            <CardHead
-              id="cloud"
-              title="Cloud"
-              about={
-                <Words text="Hosted share links: `publish`, `clone`, `cloud login` and the sync of hosted pages. Off by default; off, only local features work and nothing reaches the hosted service. At a terminal: `austere-axi cloud on|off`." />
-              }
-            />
-            <div className="set-block setting" data-slot="cloud">
-              <div className="switch">
-                <div className="set-switch-text">
-                  <Label htmlFor="set-cloud-on" className="set-title leading-normal">
-                    Cloud features
-                  </Label>
-                  <span className="meta" id="set-cloud-state">
-                    {c.on ? `On: talks to ${c.service}.` : "Off: only local features work."}
-                  </span>
+          {ON_CLOUD_LISTENER ? null : (
+            <section id="set-cloud" className="set" aria-labelledby="set-cloud-h">
+              <CardHead
+                id="cloud"
+                title="Cloud"
+                about={
+                  <Words text="Hosted share links: `publish`, `clone`, `cloud login` and the sync of hosted pages. Off by default; off, only local features work and nothing reaches the hosted service. At a terminal: `austere-axi cloud on|off`." />
+                }
+              />
+              <div className="set-block setting" data-slot="cloud">
+                <div className="switch">
+                  <div className="set-switch-text">
+                    <Label htmlFor="set-cloud-on" className="set-title leading-normal">
+                      Cloud features
+                    </Label>
+                    <span className="meta" id="set-cloud-state">
+                      {c.on ? `On: talks to ${c.service}.` : "Off: only local features work."}
+                    </span>
+                  </div>
+                  <Toggle
+                    id="set-cloud-on"
+                    on={c.on}
+                    describedBy="set-cloud-state"
+                    onChange={async (checked, undo) => {
+                      if (
+                        !checked &&
+                        c.published &&
+                        !(await confirmDialog(
+                          `Pages published from this machine (${c.published}) stay up on the service, but their notes stop reaching you here until you turn cloud back on.`,
+                          true,
+                          { title: "Turn cloud features off?", action: "Turn off" },
+                        ))
+                      )
+                        return undo();
+                      return act<ProjectActionResult>(
+                        "/hub/api/settings/cloud",
+                        { on: checked },
+                        (d) => d.message,
+                      );
+                    }}
+                  />
                 </div>
-                <Toggle
-                  id="set-cloud-on"
-                  on={c.on}
-                  describedBy="set-cloud-state"
-                  onChange={async (checked, undo) => {
-                    if (
-                      !checked &&
-                      c.published &&
-                      !(await confirmDialog(
-                        `Pages published from this machine (${c.published}) stay up on the service, but their notes stop reaching you here until you turn cloud back on.`,
-                        true,
-                        { title: "Turn cloud features off?", action: "Turn off" },
-                      ))
-                    )
-                      return undo();
-                    return act<ProjectActionResult>(
-                      "/hub/api/settings/cloud",
-                      { on: checked },
-                      (d) => d.message,
-                    );
-                  }}
-                />
+                {c.account ? <span className="meta">{`Signed in as ${c.account}.`}</span> : null}
+                {c.published ? (
+                  <span className="meta">
+                    {`${plural(c.published, "page")} published from this machine${c.on ? "." : ": still up on the service, not synced while cloud is off."}`}
+                  </span>
+                ) : null}
               </div>
-              {c.account ? <span className="meta">{`Signed in as ${c.account}.`}</span> : null}
-              {c.published ? (
-                <span className="meta">
-                  {`${plural(c.published, "page")} published from this machine${c.on ? "." : ": still up on the service, not synced while cloud is off."}`}
-                </span>
-              ) : null}
-            </div>
-          </section>
+            </section>
+          )}
 
           <section id="set-about" className="set" aria-labelledby="set-about-h">
             <div className="set-head">

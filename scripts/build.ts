@@ -158,7 +158,7 @@ async function buildChrome() {
   const outDir = path.join(DIST, "chrome");
   fs.mkdirSync(outDir, { recursive: true });
   await esbuild.build({
-    entryPoints: ["chrome.ts", "chrome.css", "shell.tsx", "shell.css"].map((f) =>
+    entryPoints: ["chrome.ts", "chrome.css", "shell.tsx", "shell.css", "cloud-signin.ts"].map((f) =>
       path.join(ROOT, "src/chrome", f),
     ),
     bundle: true,

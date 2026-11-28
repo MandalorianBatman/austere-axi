@@ -680,11 +680,13 @@ const COMMANDS: Record<string, CommandSpec> = {
   stop: { usage: "stop", summary: "stop the background server", flags: {}, example: "stop" },
   server: {
     usage:
-      "server [install|uninstall|status|restart] [--persist] [--port n] [--also-listen addr]... [--verbose] [--link-url u] [--adopt] [--force] | server lan [<address>|off]",
+      "server [install|uninstall|status|restart] [--persist] [--cloud] [--port n] [--also-listen addr]... [--verbose] [--link-url u] [--adopt] [--force] | server lan [<address>|off]",
     summary:
       "run the server in the foreground (behind a reverse proxy); `server install` (at a terminal only) makes it always on as a per-user systemd or launchd service that starts at login and restarts on failure: it shows what it will write and asks first, and puts back what was there when the service does not start. `server status` says whether it runs, `server restart` restarts it (after an upgrade too), `server uninstall` removes it. `server lan <address>` also listens on one of this computer's local-network addresses, for reviewers only (the owner never signs in there; its traffic is not encrypted); `server lan off` stops; `server lan` lists the addresses (Settings → Network does the same)",
     flags: {
       persist: "never idle out",
+      cloud:
+        "cloud mode (also AUSTERE_AXI_CLOUD=1), for a host such as Railway behind an HTTPS edge: also listen on every interface at PORT (AUSTERE_AXI_CLOUD_PORT, default 8080) for the owner only, who signs in with a passkey at AUSTERE_AXI_LINK_URL; no /api, share links or access requests there (docs/cloud-mode.md)",
       port: "listen port (default: AUSTERE_AXI_PORT, else the port in the state dir's server.lock, else the installed service's, else 4388); with install, the port the service listens on (default: the installed unit's)",
       verbose: "log requests",
       "also-listen": "extra address to listen on (repeatable)",
@@ -4325,12 +4327,18 @@ async function cmdServer(sub: string | undefined, rest: string[], flags: Flags):
         `a service for this state dir is installed (${installed.file}); it will keep restarting while this server holds the port. Stop it with \`${BIN} server uninstall\`, or run this server on another port.\n`,
       );
     }
+    const cloud =
+      flags.cloud === true || /^(1|true|yes)$/i.test(process.env.AUSTERE_AXI_CLOUD || "");
+    const cloudPort = Number(process.env.AUSTERE_AXI_CLOUD_PORT || process.env.PORT || 8080);
+    if (cloud && !(Number.isInteger(cloudPort) && cloudPort > 0 && cloudPort < 65536))
+      return usage(`AUSTERE_AXI_CLOUD_PORT or PORT must be a port number: ${cloudPort}`, "server");
     const { runServer } = await import("./server.ts");
     return void (await runServer({
       port: p ?? commandPort(),
       verbose: !!flags.verbose,
       alsoListen: flags["also-listen"] || [],
       persist: !!flags.persist,
+      cloud: cloud ? { port: cloudPort } : null,
     }));
   }
   if (sub === "lan") {

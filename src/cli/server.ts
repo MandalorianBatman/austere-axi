@@ -5,6 +5,7 @@
 //   /s/:id/events server-sent events for the chrome
 //   /__austere/*  runtime, bundled packs, chrome assets
 //   /__austere/installed-packs/<name@version>/pack.js  packs from `components add`
+//   /cloud/*      passkey sign-in, on the cloud listener only (`server --cloud`, cloud-listener.ts)
 import { spawn } from "node:child_process";
 import { resolveSibling } from "./assets.ts";
 import fs from "node:fs";
@@ -148,9 +149,12 @@ import type {
   HubRunsResponse,
   SearchResponse,
   SettingsResponse,
+  HubBoot,
 } from "../shared/hub-api.ts";
 import { splitSpec } from "../shared/packs-meta.ts";
 import { Peer } from "./peer.ts";
+import { CloudListener, tokenNotice } from "./cloud-listener.ts";
+import { CloudSignIn } from "./cloud-signin.ts";
 import { parseClientFrame } from "../shared/sync.ts";
 import type { ServerPresence } from "../shared/sync.ts";
 import crypto from "node:crypto";
@@ -535,6 +539,14 @@ const MIME: Record<string, string> = {
 };
 
 /** Whether AUSTERE_AXI_PERSIST asks the server to stay up with no one using it. */
+/** Multica tokens (`mul_`, `mcn_`, `mat_`) in a log line, cut to their last 4 characters. */
+export function redactTokens(line: string): string {
+  return line.replace(
+    /\b(mul|mcn|mat)_[A-Za-z0-9]{8,}/g,
+    (t, kind: string) => `${kind}_…${t.slice(-4)}`,
+  );
+}
+
 export function persistEnv() {
   return /^(1|true|yes)$/i.test(process.env.AUSTERE_AXI_PERSIST || "");
 }
@@ -597,16 +609,19 @@ export async function runServer({
   alsoListen = [],
   persist = false,
   unit,
+  cloud = null,
 }: {
   port: number;
   verbose?: boolean;
   alsoListen?: string[];
   persist?: boolean;
+  /** Cloud mode (`--cloud`): also listen on every interface at this port, for passkey sign-in behind an HTTPS edge. */
+  cloud?: { port: number } | null;
   /** The unit that runs this server; null: none does. Read from the system when it is not given. */
   unit?: ServerUnit | null;
 }): Promise<{ port: number; shutdown: (reason: string) => void }> {
   const log = (...a: unknown[]): void => {
-    const line = `${new Date().toISOString()} ${a.join(" ")}`;
+    const line = redactTokens(`${new Date().toISOString()} ${a.join(" ")}`);
     if (verbose) process.stderr.write(line + "\n");
     try {
       fs.appendFileSync(path.join(stateDir(), "server.log"), line + "\n", { mode: 0o600 });
@@ -712,12 +727,44 @@ export async function runServer({
   const renderReported = new Map<string, { revision: number; keys: Set<string> }>();
   let tailnet: Tailnet | null = null;
   const linkBase = linkUrl(); // throws on a bad AUSTERE_AXI_LINK_URL: better to stop here than print wrong links
+  // Cloud mode: the passkey sign-in is bound to the HTTPS address in AUSTERE_AXI_LINK_URL. Without one,
+  // the cloud listener answers its health check only. The setup token leaves the environment here, so no
+  // child process inherits it.
+  const setupToken = process.env.AUSTERE_AXI_CLOUD_SETUP_TOKEN || null;
+  delete process.env.AUSTERE_AXI_CLOUD_SETUP_TOKEN;
+  if (cloud && linkBase && !linkBase.base.startsWith("https:")) {
+    store.close();
+    releaseLock();
+    throw new Error(
+      `--cloud needs an https AUSTERE_AXI_LINK_URL: passkeys work over HTTPS only (${linkBase.base})`,
+    );
+  }
+  if (cloud && cloud.port === port) {
+    store.close();
+    releaseLock();
+    throw new Error(
+      `the cloud listener needs a port of its own, not ${port}: set PORT or AUSTERE_AXI_CLOUD_PORT`,
+    );
+  }
+  const cloudSignIn =
+    cloud && linkBase ? new CloudSignIn({ db: store.db, origin: linkBase.base, setupToken }) : null;
+  const cloudGate = cloud
+    ? new CloudListener({
+        signin: cloudSignIn,
+        link: linkBase,
+        version: VERSION,
+        log,
+        notice: () => tokenNotice(process.env.MULTICA_PAT_EXPIRES_AT),
+      })
+    : null;
+  /** Requests on the cloud listener with a live passkey session: the only owner there. */
+  const cloudOwners = new WeakSet<http.IncomingMessage>();
   let lastActivity = Date.now();
   /** The newest CLI version that called this server, when it is newer than the server (Settings → About). */
   let newestCli: string | null = null;
   // A supervised server is always on: its supervisor decides when it stops.
   const idleMs =
-    persist || persistEnv() || supervisorName
+    persist || persistEnv() || supervisorName || cloud
       ? 0
       : msEnv("AUSTERE_AXI_IDLE_TIMEOUT_MS", 30 * 60_000);
   const pageHoldMs = msEnv("AUSTERE_AXI_PAGE_HOLD_MS", PAGE_HOLD_MS);
@@ -731,6 +778,8 @@ export async function runServer({
   let lanHost: string | null = null;
   /** The address each accepted connection's listener is bound to: the listener a request came in on, never what the request says. */
   const boundHost = new WeakMap<net.Socket, string>();
+  /** boundHost's value for the cloud listener's connections: no address, so it can never equal one. */
+  const CLOUD_LISTENER = "\0cloud";
 
   const activity = () => {
     lastActivity = Date.now();
@@ -741,8 +790,9 @@ export async function runServer({
    * network one Settings switched on, or one added at a terminal (`AUSTERE_AXI_HOST`, `--also-listen`).
    * A socket of no known listener counts as the local network, the strictest.
    */
-  function via(req: http.IncomingMessage): "loopback" | "tailnet" | "lan" | "added" {
+  function via(req: http.IncomingMessage): "loopback" | "tailnet" | "lan" | "added" | "cloud" {
     const host = boundHost.get(req.socket);
+    if (host === CLOUD_LISTENER) return "cloud";
     if (host === undefined || host === lanHost) return "lan";
     if (host === tailnetBound) return "tailnet";
     return host === "127.0.0.1" ? "loopback" : "added";
@@ -809,7 +859,8 @@ export async function runServer({
       lanHost != null &&
       target.protocol === "http:" &&
       target.hostname.replace(/^\[|\]$/g, "") === lanHost;
-    if (base && !toLan) out.remote = `${base}/s/${id}?key=${ownerToken}`;
+    // Cloud mode: the owner signs in with a passkey, and no link carries the owner key to the public address.
+    if (base && !toLan && !cloud) out.remote = `${base}/s/${id}?key=${ownerToken}`;
     return out;
   }
 
@@ -902,6 +953,12 @@ export async function runServer({
     s: Session,
     body: RequestBody,
   ): Promise<{ status: number; error: string } | ShareResponse> {
+    if (cloud)
+      return {
+        status: 409,
+        error:
+          "cloud mode is owner-only: share links and access requests are off (docs/cloud-mode.md)",
+      };
     await ensureTailnetListener();
     if (!reviewerBase()) {
       return {
@@ -1315,6 +1372,8 @@ export async function runServer({
    * own header is never trusted.
    */
   function clientAddr(req: http.IncomingMessage): string | undefined {
+    // Behind the cloud edge every peer is the edge: the client is the address it puts in X-Real-IP.
+    if (via(req) === "cloud") return CloudListener.clientIp(req) ?? undefined;
     const socket = req.socket.remoteAddress;
     if (!isLoopback(socket)) return socket;
     const forwarded =
@@ -1361,6 +1420,8 @@ export async function runServer({
    */
   function isOwner(req: http.IncomingMessage): boolean {
     if (via(req) === "lan") return false;
+    // On the cloud listener only a passkey session is the owner (the gate checked it; cloud-listener.ts).
+    if (via(req) === "cloud") return cloudOwners.has(req);
     const value = tokenFromCookie(req.headers.cookie, OWNER_COOKIE);
     return value != null && safeEqual(value, ownerCookieValue);
   }
@@ -3027,7 +3088,18 @@ export async function runServer({
     });
   }
 
-  function chromePage(s: Session, viewer: Viewer): string {
+  /**
+   * The page's boot object: an inline script, or on the cloud listener, whose CSP allows no inline script,
+   * a JSON block the chrome reads instead (review-env.ts, hub-env.ts).
+   */
+  function bootTag(global: string, id: string, boot: unknown, json: boolean): string {
+    const data = JSON.stringify(boot).replace(/</g, "\\u003c");
+    return json
+      ? `<script type="application/json" id="${id}">${data}</script>`
+      : `<script>window.${global}=${data}</script>`;
+  }
+
+  function chromePage(s: Session, viewer: Viewer, onCloud = false): string {
     const boot = {
       id: s.id,
       title: s.title,
@@ -3049,7 +3121,7 @@ export async function runServer({
 <meta name="color-scheme" content="dark">
 <title>${escapeHtml(s.title)} · austere</title>
 <link rel="stylesheet" href="/__austere/chrome/chrome.css?v=${VERSION}">
-<script>window.__AUSTERE__=${JSON.stringify(boot).replace(/</g, "\\u003c")}</script>
+${bootTag("__AUSTERE__", "austere-boot", boot, onCloud)}
 <script src="/__austere/chrome/chrome.js?v=${VERSION}" defer></script>
 </head>
 <body></body>
@@ -3079,8 +3151,15 @@ export async function runServer({
   }
 
   /** The hub: a client app over /hub/api, built like the review chrome (src/chrome/shell.tsx). */
-  function hubShell(): string {
-    const boot = { version: VERSION, home: os.homedir(), sep: path.sep };
+  function hubShell(onCloud = false): string {
+    const notice = onCloud ? tokenNotice(process.env.MULTICA_PAT_EXPIRES_AT) : null;
+    const boot: HubBoot = {
+      version: VERSION,
+      home: os.homedir(),
+      sep: path.sep,
+      ...(onCloud ? { listener: "cloud" as const } : {}),
+      ...(notice ? { notice } : {}),
+    };
     return `<!doctype html>
 <html lang="en" data-theme="dark">
 <head>
@@ -3089,7 +3168,7 @@ export async function runServer({
 <meta name="color-scheme" content="dark">
 <title>austere-axi hub</title>
 <link rel="stylesheet" href="/__austere/chrome/shell.css?v=${VERSION}">
-<script>window.__AUSTERE_HUB__=${JSON.stringify(boot).replace(/</g, "\\u003c")}</script>
+${bootTag("__AUSTERE_HUB__", "austere-hub-boot", boot, onCloud)}
 <script src="/__austere/chrome/shell.js?v=${VERSION}" defer></script>
 </head>
 <body><noscript>The hub needs JavaScript. <code>austere-axi hub list</code> and <code>austere-axi hub notes</code> show the same pages and notes.</noscript></body>
@@ -3227,6 +3306,9 @@ export async function runServer({
 
   /** Turn cloud features on (sync picks up every published page) or off (every socket to the service closes). */
   function setCloud(on: boolean): void {
+    // Cloud mode keeps hosted pages off: they would send pages and notes to another service (BATC-38 finding 16).
+    if (cloud && on)
+      throw Object.assign(new Error("cloud mode keeps hosted pages off"), { status: 409 });
     setCloudEnabled(on);
     if (on) peer.start();
     else peer.pause();
@@ -3602,7 +3684,17 @@ export async function runServer({
     }
   }
 
-  async function handle(
+  /** A request on any listener: the cloud listener's pass its gate first (cloud-listener.ts). */
+  async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<unknown> {
+    if (via(req) !== "cloud") return serve(req, res);
+    if (!cloudGate) return send(res, 404, "not found");
+    return cloudGate.handle(req, res, async (signedIn) => {
+      if (signedIn) cloudOwners.add(req);
+      return serve(req, res);
+    });
+  }
+
+  async function serve(
     req: http.IncomingMessage,
     res: http.ServerResponse,
   ): Promise<http.ServerResponse | void> {
@@ -3684,7 +3776,9 @@ export async function runServer({
     // Owner browsing the hub keeps the server up.
     if (ownerOnly) activity();
     if (url.pathname === "/")
-      return send(res, 200, hubShell(), { "content-type": "text/html; charset=utf-8" });
+      return send(res, 200, hubShell(via(req) === "cloud"), {
+        "content-type": "text/html; charset=utf-8",
+      });
     // The Notes view moved into the shell; its old links (People's per-device link among them) keep their filters.
     if (url.pathname === "/notes") {
       url.searchParams.set("view", "notes");
@@ -3779,6 +3873,8 @@ export async function runServer({
     ) {
       return serveArtifact(req, res, s, tokened[2]);
     }
+    // Signed out on the cloud listener, only a valid frame token gets this far: anything else is not found.
+    if (via(req) === "cloud" && !isOwner(req)) return send(res, 404, "not found");
 
     const asking =
       ((sub === "" || sub === "/") && req.method === "GET") ||
@@ -3837,7 +3933,9 @@ export async function runServer({
 
     if (sub === "" || sub === "/") {
       watch(s);
-      return send(res, 200, chromePage(s, who), { "content-type": "text/html; charset=utf-8" });
+      return send(res, 200, chromePage(s, who, via(req) === "cloud"), {
+        "content-type": "text/html; charset=utf-8",
+      });
     }
     if (sub.startsWith("/a/")) return serveArtifact(req, res, s, sub.slice(3));
 
@@ -4191,31 +4289,37 @@ export async function runServer({
 
   // ── listening ──
 
+  /** A server whose connections count as accepted on `bound` (via). */
+  function createListener(bound: string): http.Server {
+    const server = http.createServer((req, res) => {
+      handle(req, res).catch((err: HttpError) => {
+        log(
+          "error",
+          req.method,
+          String(req.url)
+            .split("?")[0]
+            .replace(/\/a\/[\w-]{43}\//, "/a/…/"),
+          String(err?.stack || err),
+        );
+        if (!res.headersSent)
+          send(res, err.status || 500, {
+            error: err.status ? String(err.message) : "internal error",
+          });
+        else res.end();
+      });
+    });
+    // Which listener accepted a connection decides what it may do (via): the owner never on the local network's, whois only on the tailnet's.
+    server.on("connection", (socket: net.Socket) => boundHost.set(socket, bound));
+    server.keepAliveTimeout = 65_000;
+    server.requestTimeout = 0;
+    server.headersTimeout = 60_000;
+    return server;
+  }
+
   function listen(host: string): Promise<boolean> {
     return new Promise((resolve) => {
       if (listeners.has(host)) return resolve(true);
-      const server = http.createServer((req, res) => {
-        handle(req, res).catch((err: HttpError) => {
-          log(
-            "error",
-            req.method,
-            String(req.url)
-              .split("?")[0]
-              .replace(/\/a\/[\w-]{43}\//, "/a/…/"),
-            String(err?.stack || err),
-          );
-          if (!res.headersSent)
-            send(res, err.status || 500, {
-              error: err.status ? String(err.message) : "internal error",
-            });
-          else res.end();
-        });
-      });
-      // Which listener accepted a connection decides what it may do (via): the owner never on the local network's, whois only on the tailnet's.
-      server.on("connection", (socket: net.Socket) => boundHost.set(socket, host));
-      server.keepAliveTimeout = 65_000;
-      server.requestTimeout = 0;
-      server.headersTimeout = 60_000;
+      const server = createListener(host);
       server.once("error", (err) => {
         log("listen-failed", host, (err as NodeJS.ErrnoException).code || err.message);
         resolve(false);
@@ -4345,6 +4449,29 @@ export async function runServer({
       `could not listen on 127.0.0.1:${port} (is another server using it? set AUSTERE_AXI_PORT)`,
     );
   }
+  // Cloud mode: every interface (IPv6 and IPv4) at the cloud port, behind the HTTPS edge. Never in `listeners`:
+  // it is no address of this computer's for links, Settings or the Host allowlist.
+  let cloudServer: http.Server | null = null;
+  if (cloud) {
+    const server = createListener(CLOUD_LISTENER);
+    const failed = await new Promise<Error | null>((resolve) => {
+      server.once("error", resolve);
+      server.listen(cloud.port, "::", () => resolve(null));
+    });
+    if (failed) {
+      for (const l of listeners.values()) l.close();
+      store.close();
+      releaseLock();
+      throw new Error(`could not listen on [::]:${cloud.port} for --cloud: ${failed.message}`);
+    }
+    cloudServer = server;
+    log(
+      "listening",
+      `[::]:${cloud.port} (cloud${linkBase ? `, sign-in at ${linkBase.base}` : ", no AUSTERE_AXI_LINK_URL: health only"}${cloudSignIn?.setup.open ? ", setup token open" : ""})`,
+    );
+    cloudSignIn?.prune();
+    if (cloudSignIn) setInterval(() => cloudSignIn.prune(), 3_600_000).unref();
+  }
   // The local network, when Settings switched it on: unless this computer no longer has that address
   // (another network, a new lease). The setting stays; Settings says the server is not listening there.
   const savedLan = requests.lanAddress();
@@ -4388,6 +4515,7 @@ export async function runServer({
     for (const id of watchers.keys()) unwatch(id);
     peer.close();
     for (const server of listeners.values()) server.close();
+    cloudServer?.close();
     // The runs' process trees go first (dispatcher.close waits for them): until then a harness could
     // still write the page, so the lock stays. Everything else is on disk; then a replacement server can take the state dir.
     void Promise.all([dispatcher.close(), triggers.close()]).finally(() => {
@@ -4433,6 +4561,7 @@ export async function runServer({
   dispatcher.start();
   // After the dispatcher, which marks the runs a restart interrupted: the scheduler gives back what they consumed.
   triggers.start();
-  peer.start();
+  if (cloud && cloudEnabled()) setCloudEnabled(false);
+  if (!cloud) peer.start();
   return { port, shutdown };
 }

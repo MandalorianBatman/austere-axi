@@ -12,7 +12,7 @@ import type {
 } from "../shared/hub-api.ts";
 import { CLOUD_VIEWS, isView } from "./views.ts";
 import type { SideStatus, View } from "./views.ts";
-import { CLOUD } from "./hub-env.ts";
+import { CLOUD, ON_CLOUD_LISTENER } from "./hub-env.ts";
 import { get } from "./hub-http.ts";
 import { CLOSED_PROJECTS, store, stored } from "./side-state.ts";
 
@@ -149,8 +149,8 @@ export async function loadSide(): Promise<void> {
     const [p, pages, asks] = await Promise.all([
       get<ProjectsResponse>("/hub/api/projects", mine.signal),
       get<PagesResponse>("/hub/api/pages", mine.signal),
-      // Access requests are the local server's: the cloud has none.
-      CLOUD
+      // Access requests are the local server's: the cloud has none, nor has its cloud listener (owner-only).
+      CLOUD || ON_CLOUD_LISTENER
         ? { waiting: [] }
         : get<AccessRequestsResponse>("/hub/api/people/requests", mine.signal),
     ]);

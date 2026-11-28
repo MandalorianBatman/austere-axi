@@ -211,6 +211,22 @@ function TopBar(): ReactElement {
   );
 }
 
+/** The Multica token's expiry, on the cloud listener (docs/railway.md): unknown, near, or past. */
+function TokenBanner({
+  notice,
+}: {
+  notice: { level: "warn" | "error"; text: string };
+}): ReactElement {
+  return (
+    <p
+      role={notice.level === "error" ? "alert" : "status"}
+      className={`mb-4 rounded-md border px-3 py-2 text-sm ${notice.level === "error" ? "border-[var(--red)] text-[var(--red)]" : "border-[var(--amber)] text-[var(--amber)]"}`}
+    >
+      {notice.text}
+    </p>
+  );
+}
+
 function Hub(): ReactElement {
   const state = useHub((s) => s.state);
   const projects = useHub((s) => s.projects);
@@ -273,6 +289,7 @@ function Hub(): ReactElement {
           id="content"
           tabIndex={-1}
         >
+          {BOOT.notice ? <TokenBanner notice={BOOT.notice} /> : null}
           <Content />
         </div>
         <TabBar />

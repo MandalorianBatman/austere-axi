@@ -357,7 +357,10 @@ export interface CloudAccount {
 
 /**
  * What the server writes into the hub page as `window.__AUSTERE_HUB__`. `mode: "cloud"` switches the shell to
- * the cloud's views (Pages, Shared) and needs `account`.
+ * the cloud's views (Pages, Shared) and needs `account`. `listener: "cloud"`: the local server's cloud listener
+ * (`server --cloud`, docs/cloud-mode.md) served it, as a JSON block (`#austere-hub-boot`) since its CSP allows no
+ * inline script; the shell then hides People, Network and Cloud and links the passkeys and sessions page.
+ * `notice`: a banner about the Multica token's expiry.
  */
 export interface HubBoot {
   version: string;
@@ -365,6 +368,8 @@ export interface HubBoot {
   sep: string;
   mode?: "cloud";
   account?: CloudAccount;
+  listener?: "cloud";
+  notice?: { level: "warn" | "error"; text: string };
 }
 
 /** What `ShellPage.cloud` carries. */
