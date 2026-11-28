@@ -2,6 +2,13 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Added
+
+- **Cloud mode** (`server --cloud`, `AUSTERE_AXI_CLOUD=1`; [Cloud mode](docs/cloud-mode.md)): the hub behind an HTTPS edge, for one owner who signs in with a passkey. A second listener on every interface at `$PORT` serves the hub, review pages and `/cloud/*`, deny by default; never `/api/*`. A setup token (`AUSTERE_AXI_CLOUD_SETUP_TOKEN`) enrolls the first passkey once; more passkeys from a session after a passkey check; sessions in hub.db by hash, 30 days at most, listed and revocable; a sign-in log for 90 days. The owner cookie, `?key=`, `?login=`, share links and access requests are refused there; hosted pages stay off. Strict CSP without inline script, no framing, `Origin` on every change, 1 MB bodies, the client address from `X-Real-IP`. hub.db schema 8.
+- **Railway** ([Railway](docs/railway.md)): `deploy/railway/Dockerfile` and its entrypoint (volume mount guard and owner fix, then `node`; the pinned `multica` CLI logged in from `MULTICA_PAT` over stdin, which is then unset); first deploy, token rotation and recovery.
+
 ## 0.27.0 (2026-11-27)
 
 ### Added

@@ -317,6 +317,10 @@ austere-axi attach inherit <file>                        page reverts to project
 | `AUSTERE_AXI_ALLOWED_HOSTS` | | extra `Host` headers to accept (reverse proxy) |
 | `AUSTERE_AXI_IDLE_TIMEOUT_MS` | `1800000` | idle shutdown; `0` disables |
 | `AUSTERE_AXI_PERSIST` | | `1` = never idle out (as `server --persist`) |
+| `AUSTERE_AXI_CLOUD` | | `1` = cloud mode (as `server --cloud`): also listen on every interface for the owner only, passkey sign-in at `AUSTERE_AXI_LINK_URL` ([Cloud mode](cloud-mode.md)) |
+| `AUSTERE_AXI_CLOUD_PORT` | `PORT`, else `8080` | the cloud listener's port |
+| `AUSTERE_AXI_CLOUD_SETUP_TOKEN` | | enrolls one passkey in cloud mode, once (32 characters or more) |
+| `MULTICA_PAT_EXPIRES_AT` | | `YYYY-MM-DD`: cloud mode's banner about the Multica token's expiry |
 | `AUSTERE_AXI_PROJECT_REFRESH_MS` | `30000` | how often a waiting project `poll` rechecks for pages joined from another process (`project merge`) |
 | `AUSTERE_AXI_PAGE_HOLD_MS` | `600000` | how long a page poll's unacknowledged batch keeps the page out of the project `poll`; `0` disables |
 | `AUSTERE_AXI_STALE_WORKING_MS` | `600000` | quiet time before a page with taken notes reads `stale`; `0` disables |

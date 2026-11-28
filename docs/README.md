@@ -18,6 +18,8 @@ What austere-axi is and how to start: the [project README](../README.md).
 | [Attach an agent](attach.md) | Turning an agent on for a page: modes, sessions, the write grant, runs, Stop and Retry |
 | [Hub](hub.md) | Home page over every review and note; `server install` for an always-on server, also behind a reverse proxy |
 | [Docker](docker.md) | The review server in a Linux container: `compose.yaml`, host network and PIDs, limits |
+| [Cloud mode](cloud-mode.md) | `server --cloud`: the hub behind an HTTPS edge for one owner, passkey sign-in, what the cloud listener serves and refuses |
+| [Railway](railway.md) | Cloud mode as one Railway service: image, volume, variables, first deploy, token rotation, recovery, downtime |
 | [GitHub Action](github-action.md) | Check and export review pages on every pull request |
 | [Security](security.md) | Server binding, owner key, browser sign-in, page sandbox, packs, telemetry |
 

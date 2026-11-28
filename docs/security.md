@@ -2,7 +2,7 @@
 
 ## Binding
 
-The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus one local-network address when switched on (`server lan`, Settings → Network; off by default). Never all interfaces.
+The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus one local-network address when switched on (`server lan`, Settings → Network; off by default). Never all interfaces, except the cloud listener of [cloud mode](cloud-mode.md) (`server --cloud`), which serves the owner only, signed in with a passkey, and never `/api/*`.
 
 ## Owner
 
@@ -37,6 +37,15 @@ The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus o
 | Tailscale | You, devices and logins you let in. Others: 403, or (requests on) a request form with no page content. |
 | Local network | Nobody until switched on; then devices you let in, over unencrypted HTTP. Never you. |
 | HTTPS behind your proxy (`AUSTERE_AXI_LINK_URL`) | You and devices you let in; Tailscale names nobody. |
+
+## Cloud mode
+
+`server --cloud` adds a listener on every interface for a host behind an HTTPS edge ([Cloud mode](cloud-mode.md)). Everything on it counts as the internet:
+
+- Deny by default: the hub, review pages, `/cloud/*` sign-in and `/__austere/*`; `/api/*` and everything else are 404.
+- The owner is a passkey session, nothing else. The owner cookie, `?key=` and `?login=` are refused there; share links, access requests and reviewer cookies do not work there (owner-only).
+- A setup token enrolls one passkey, once; sessions are hashed in hub.db, end after 30 days or when revoked; adding or removing a passkey needs a passkey check in the last 5 minutes.
+- A strict CSP without inline script, no framing, `Origin` required on state-changing requests, a 1 MB body cap, the client address from the edge's `X-Real-IP` only.
 
 ## Page sandbox
 

@@ -39,7 +39,8 @@ npm run social       # re-render docs/social-preview.png, 1200x630 (after build;
 - austere-cloud builds against `austere-axi/sync` (`src/shared/sync.ts`, typed by `types/sync.d.ts`). Change it additively and bump `SYNC_VERSION` per `docs/sync-protocol.md` ("Versioning and compatibility"). Keep it free of Node APIs; the chrome and the Worker run it too.
 - The component reference has a token budget (`test/library.test.ts`). Raise it only deliberately.
 - The served artifact must equal the file on disk, except for the runtime `<script>` tag.
-- The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus one local-network address when the owner switches it on (`server lan`, Settings), and never to `0.0.0.0`.
+- The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus one local-network address when the owner switches it on (`server lan`, Settings), and never to `0.0.0.0`; the one exception is cloud mode's listener (`server --cloud`, `src/cli/cloud-listener.ts`, `docs/cloud-mode.md`).
+  - The cloud listener is the internet: deny by default (`route()` there); the owner is a passkey session only; no `/api/*`, no owner cookie, `?key`, `?login`, share link, access request or reviewer cookie; its CSP allows no inline script, so pages it serves boot from a JSON block. A route added to the server is 404 there until `route()` lists it (`test/cloud-mode.test.ts` walks every route).
   - `/api/*` answers loopback callers only, and only with the owner key (`x-austere-key`), except `/api/health`.
   - Loopback is not the owner; the owner key (header) or the cookie derived from it is. Never put the key on a command line, in printed output, or in a cookie; browsers sign in with a single-use login code.
   - Browser POST routes reject a foreign `Origin`.
