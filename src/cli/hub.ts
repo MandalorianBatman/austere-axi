@@ -9,6 +9,7 @@ import type * as sqlite from "node:sqlite";
 import { stateDirHolder } from "./lock.ts";
 import { VERSION, stateDir } from "./paths.ts";
 import { DEVICES_SCHEMA, importInvites } from "./devices.ts";
+import { CLOUD_SIGNIN_SCHEMA } from "./cloud-signin.ts";
 import { REQUESTS_SCHEMA } from "./requests.ts";
 import {
   backfillProjects,
@@ -187,9 +188,10 @@ async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * `access_requests` and `access_settings`. 5 adds history:
  * `revisions`, `statements`, `statements_fts` and `statement_origins`. 6 adds activity
  * triggers: `trigger_state` and `runs.trigger_id`. 7 adds push delivery:
- * `notes.seen_by`, the harness a wake handed a note to.
+ * `notes.seen_by`, the harness a wake handed a note to. 8 adds the cloud listener's owner sign-in:
+ * `cloud_passkeys`, `cloud_sessions`, `cloud_setup_used` and `cloud_audit`.
  */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {
@@ -206,7 +208,8 @@ function schemaVersion(db: sqlite.DatabaseSync): number {
   if (!has("access_requests", "secret_hash")) return 3;
   if (!has("revisions", "program_sha")) return 4;
   if (!has("runs", "trigger_id")) return 5;
-  return has("notes", "seen_by") ? 7 : 6;
+  if (!has("notes", "seen_by")) return 6;
+  return has("cloud_sessions", "secret_hash") ? 8 : 7;
 }
 
 /**
@@ -527,6 +530,8 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     db.exec(REQUESTS_SCHEMA);
     // History: a page's versions, its statements as text, and where parts were copied from.
     db.exec(HISTORY);
+    // The cloud listener's owner sign-in: passkeys, sessions, spent setup tokens, the audit log.
+    db.exec(CLOUD_SIGNIN_SCHEMA);
     // The newest revision the owner had the page open on, to say what changed since they last looked.
     if (!has("artifacts", "last_viewed_rev"))
       db.exec("ALTER TABLE artifacts ADD COLUMN last_viewed_rev INTEGER NOT NULL DEFAULT 0");
