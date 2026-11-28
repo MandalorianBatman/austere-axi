@@ -146,7 +146,11 @@ test("sign-in: an enrolled passkey gets a session; a stranger's passkey and a re
   );
   assert.deepEqual(
     signin.audit.list().map((a) => a.event),
-    ["signin-failed", "signin", "enroll"],
+    ["signin", "enroll"],
+  );
+  assert.deepEqual(
+    signin.audit.list(50, true).map((a) => a.event),
+    ["signin-failed"],
   );
 });
 
@@ -255,4 +259,125 @@ test("a rate limit counts per key in every window", () => {
   assert.equal(limit.hit("a"), false, "the 10 s window is full");
   t = 10_500;
   assert.equal(limit.hit("a"), true);
+});
+
+test("nobody can use up the challenges: after 5,000 sign-in starts from strangers the owner signs in and checks again", async () => {
+  const { signin } = await fresh();
+  const mac = new FakePasskey(ORIGIN);
+  const { session } = enroll(signin, mac);
+  for (let i = 0; i < 5000; i++) signin.signInOptions();
+  assert.ok(signIn(signin, mac).secret);
+  const r = signin.recheckOptions(session);
+  signin.recheck(
+    session,
+    { challengeId: r.challengeId, credential: mac.sign(String(r.publicKey.challenge)) },
+    WHO,
+  );
+});
+
+test("a challenge id is signed: another kind, expiry or challenge in it is refused, and it expires", async () => {
+  const { signin, advance } = await fresh();
+  const mac = new FakePasskey(ORIGIN);
+  enroll(signin, mac);
+  const o = signin.signInOptions();
+  const [, exp, challenge, mac_] = o.challengeId.split(".");
+  const forged = [
+    `recheck.${exp}.${challenge}.${mac_}`,
+    `signin.${Number(exp) + 3_600_000}.${challenge}.${mac_}`,
+    `signin.${exp}.${"A".repeat(43)}.${mac_}`,
+    `signin.${exp}.${challenge}.${"B".repeat(43)}`,
+    "garbage",
+  ];
+  for (const id of forged)
+    refused(
+      () =>
+        signin.signIn(
+          { challengeId: id, credential: mac.sign(String(o.publicKey.challenge)) },
+          WHO,
+        ),
+      400,
+    );
+  advance(5 * 60_000 + 1);
+  refused(
+    () =>
+      signin.signIn(
+        { challengeId: o.challengeId, credential: mac.sign(String(o.publicKey.challenge)) },
+        WHO,
+      ),
+    400,
+  );
+});
+
+test("removing a passkey revokes the sessions it signed in, this one too when it did", async () => {
+  const { signin } = await fresh();
+  const mac = new FakePasskey(ORIGIN);
+  const lost = new FakePasskey(ORIGIN);
+  const { session } = enroll(signin, mac);
+  // Add the second passkey (the session is fresh: its sign-in counts as a check).
+  const add = signin.addOptions(session);
+  const added = signin.addPasskey(
+    session,
+    {
+      challengeId: add.challengeId,
+      credential: lost.register(String(add.publicKey.challenge)),
+      name: "Lost phone",
+    },
+    WHO,
+  );
+  const thief = signIn(signin, lost);
+  const thief2 = signIn(signin, lost);
+  assert.equal(
+    signin.account(session).sessions.find((s) => s.id === thief.session.id)?.passkey,
+    "Lost phone",
+  );
+  const revoked = signin.removePasskey(signin.sessions.get(session.id)!, added.id, WHO);
+  assert.deepEqual(revoked.sort(), [thief.session.id, thief2.session.id].sort());
+  assert.equal(signin.sessions.bySecret(thief.secret, WHO), null);
+  assert.ok(
+    signin.sessions.bySecret(signIn(signin, mac).secret, WHO),
+    "the other passkey still signs in",
+  );
+  // Removing the passkey this session signed in with ends this session too.
+  const phone = new FakePasskey(ORIGIN);
+  const fromPhone = signIn(signin, mac);
+  const a2 = signin.addOptions(fromPhone.session);
+  const p2 = signin.addPasskey(
+    fromPhone.session,
+    {
+      challengeId: a2.challengeId,
+      credential: phone.register(String(a2.publicKey.challenge)),
+      name: "Phone",
+    },
+    WHO,
+  );
+  const own = signIn(signin, phone);
+  assert.ok(signin.removePasskey(own.session, p2.id, WHO).includes(own.session.id));
+});
+
+test("failed tries are kept apart from the sign-in log and capped in all, so a flood never hides a sign-in", async () => {
+  const { signin } = await fresh();
+  const mac = new FakePasskey(ORIGIN);
+  const { session } = enroll(signin, mac);
+  const stranger = new FakePasskey(ORIGIN);
+  for (let i = 0; i < 200; i++) {
+    const o = signin.signInOptions();
+    try {
+      signin.signIn(
+        { challengeId: o.challengeId, credential: stranger.sign(String(o.publicKey.challenge)) },
+        { ip: `198.51.100.${i % 250}`, ua: null },
+      );
+    } catch {}
+  }
+  const view = signin.account(session);
+  assert.deepEqual(
+    view.audit.map((a) => a.event),
+    ["enroll"],
+  );
+  assert.equal(view.failed.length, 20);
+  const stored = signin.audit.list(1000, true).length;
+  assert.equal(
+    stored,
+    60,
+    "60 failed tries a minute reach the log in all, whatever addresses they claim",
+  );
 });

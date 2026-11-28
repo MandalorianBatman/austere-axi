@@ -7,7 +7,7 @@ austere in [cloud mode](cloud-mode.md) as one Railway service with one volume, b
 | Setting | Value | Why |
 |---|---|---|
 | Builder | Dockerfile, `RAILWAY_DOCKERFILE_PATH=deploy/railway/Dockerfile` | the repository root is the build context |
-| Start | the image's: `server --persist --cloud` | |
+| Start | the image's: `server --persist --cloud --verbose` | `--verbose` copies the server log to the deploy log (Multica tokens cut to their last 4 characters; no setup token or session secret is ever logged) |
 | Volume | mounted at `/state` | `hub.db` (pages, notes, passkeys, sessions), `owner.key`, `server.log`. Railway allocates the plan's default size and bills the space used |
 | Replicas | 1 | SQLite on a volume; Railway allows no more with a volume |
 | Health check | path `/cloud/health` | Railway ignores the Dockerfile's `HEALTHCHECK`, and `/api/health` is loopback only. It checks at deploy time, on `$PORT`, with Host `healthcheck.railway.app` |

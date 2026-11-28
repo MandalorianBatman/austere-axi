@@ -480,6 +480,8 @@ interface SseClient {
   res: http.ServerResponse;
   viewer: Viewer;
   stalledSince?: number;
+  /** The cloud listener's passkey session the stream was opened with: it closes when that session ends. */
+  session?: string;
 }
 
 /** An agent's poll waiting for notes. */
@@ -755,10 +757,11 @@ export async function runServer({
         version: VERSION,
         log,
         notice: () => tokenNotice(process.env.MULTICA_PAT_EXPIRES_AT),
+        ended: (ids) => endCloudSessions(ids),
       })
     : null;
-  /** Requests on the cloud listener with a live passkey session: the only owner there. */
-  const cloudOwners = new WeakSet<http.IncomingMessage>();
+  /** Requests on the cloud listener with a live passkey session, the only owner there, and that session's id. */
+  const cloudOwners = new WeakMap<http.IncomingMessage, string>();
   let lastActivity = Date.now();
   /** The newest CLI version that called this server, when it is newer than the server (Settings → About). */
   let newestCli: string | null = null;
@@ -3018,17 +3021,28 @@ export async function runServer({
    * revoking, making single-use, or a later claim that replaces the secret all kill older tokens. The
    * token opens only what `serveArtifact` serves anyway.
    */
-  function assetToken(s: Session, viewer: Viewer): string {
-    const who =
-      viewer.role === "owner" ? "owner" : `device:${viewer.deviceId}\0${viewer.credential}`;
+  function assetToken(s: Session, viewer: Viewer, cloudSession: string | null = null): string {
+    // On the cloud listener the owner's token is the session's, so it dies with it (revoked, signed out, ended).
+    const who = cloudSession
+      ? `cloud:${cloudSession}`
+      : viewer.role === "owner"
+        ? "owner"
+        : `device:${viewer.deviceId}\0${viewer.credential}`;
     return crypto
       .createHmac("sha256", ownerToken)
       .update(`austere-axi asset\0${s.id}\0${who}`)
       .digest("base64url");
   }
 
-  /** Does `token` belong to the owner or to a live device whose scope reaches this page? */
-  function assetTokenValid(s: Session, token: string): boolean {
+  /**
+   * Does `token` belong to the owner or to a live device whose scope reaches this page? On the cloud listener:
+   * to a live passkey session, and nothing else.
+   */
+  function assetTokenValid(s: Session, token: string, req: http.IncomingMessage): boolean {
+    if (via(req) === "cloud")
+      return (cloudSignIn?.sessions.list() ?? []).some((row) =>
+        safeEqual(token, assetToken(s, OWNER, row.id)),
+      );
     let ok = safeEqual(token, assetToken(s, OWNER));
     const pid = store.projectIdOf(s);
     for (const row of devices.list()) {
@@ -3099,7 +3113,9 @@ export async function runServer({
       : `<script>window.${global}=${data}</script>`;
   }
 
-  function chromePage(s: Session, viewer: Viewer, onCloud = false): string {
+  /** The review page; `cloudSession`: served on the cloud listener to that passkey session. */
+  function chromePage(s: Session, viewer: Viewer, cloudSession: string | null = null): string {
+    const onCloud = cloudSession != null;
     const boot = {
       id: s.id,
       title: s.title,
@@ -3110,7 +3126,7 @@ export async function runServer({
         auto: viewer.role === "reviewer" ? viewer.auto : undefined,
       },
       name: path.basename(s.file),
-      artifactUrl: `/s/${s.id}/a/${assetToken(s, viewer)}/${encodeURIComponent(path.basename(s.file))}`,
+      artifactUrl: `/s/${s.id}/a/${assetToken(s, viewer, cloudSession)}/${encodeURIComponent(path.basename(s.file))}`,
       version: VERSION,
     };
     return `<!doctype html>
@@ -3684,12 +3700,23 @@ ${bootTag("__AUSTERE_HUB__", "austere-hub-boot", boot, onCloud)}
     }
   }
 
+  /** Close the event streams of cloud sessions that ended: a revoked session hears nothing more. */
+  function endCloudSessions(ids: string[]): void {
+    if (!ids.length) return;
+    for (const set of clients.values())
+      for (const c of set)
+        if (c.session && ids.includes(c.session)) {
+          set.delete(c);
+          c.res.end();
+        }
+  }
+
   /** A request on any listener: the cloud listener's pass its gate first (cloud-listener.ts). */
   async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<unknown> {
     if (via(req) !== "cloud") return serve(req, res);
     if (!cloudGate) return send(res, 404, "not found");
-    return cloudGate.handle(req, res, async (signedIn) => {
-      if (signedIn) cloudOwners.add(req);
+    return cloudGate.handle(req, res, async (session) => {
+      if (session) cloudOwners.set(req, session.id);
       return serve(req, res);
     });
   }
@@ -3869,7 +3896,7 @@ ${bootTag("__AUSTERE_HUB__", "austere-hub-boot", boot, onCloud)}
     if (
       tokened &&
       (req.method === "GET" || req.method === "HEAD") &&
-      assetTokenValid(s, tokened[1])
+      assetTokenValid(s, tokened[1], req)
     ) {
       return serveArtifact(req, res, s, tokened[2]);
     }
@@ -3933,7 +3960,7 @@ ${bootTag("__AUSTERE_HUB__", "austere-hub-boot", boot, onCloud)}
 
     if (sub === "" || sub === "/") {
       watch(s);
-      return send(res, 200, chromePage(s, who, via(req) === "cloud"), {
+      return send(res, 200, chromePage(s, who, cloudOwners.get(req) ?? null), {
         "content-type": "text/html; charset=utf-8",
       });
     }
@@ -3990,7 +4017,7 @@ ${bootTag("__AUSTERE_HUB__", "austere-hub-boot", boot, onCloud)}
         links: reviewer ? null : links(s.id),
       };
       res.write(`event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`);
-      const client: SseClient = { res, viewer: who };
+      const client: SseClient = { res, viewer: who, session: cloudOwners.get(req) };
       let set = clients.get(s.id);
       if (!set) clients.set(s.id, (set = new Set()));
       set.add(client);
@@ -4470,7 +4497,15 @@ ${bootTag("__AUSTERE_HUB__", "austere-hub-boot", boot, onCloud)}
       `[::]:${cloud.port} (cloud${linkBase ? `, sign-in at ${linkBase.base}` : ", no AUSTERE_AXI_LINK_URL: health only"}${cloudSignIn?.setup.open ? ", setup token open" : ""})`,
     );
     cloudSignIn?.prune();
-    if (cloudSignIn) setInterval(() => cloudSignIn.prune(), 3_600_000).unref();
+    if (cloudSignIn) {
+      setInterval(() => cloudSignIn.prune(), 3_600_000).unref();
+      // A session that ended on its own (30 days) closes its streams too.
+      setInterval(() => {
+        const open = new Set<string>();
+        for (const set of clients.values()) for (const c of set) if (c.session) open.add(c.session);
+        endCloudSessions([...open].filter((id) => !cloudSignIn.sessions.live(id)));
+      }, 60_000).unref();
+    }
   }
   // The local network, when Settings switched it on: unless this computer no longer has that address
   // (another network, a new lease). The setting stays; Settings says the server is not listening there.

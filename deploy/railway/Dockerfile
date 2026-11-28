@@ -38,5 +38,6 @@ ENV AUSTERE_AXI_STATE_DIR=/state \
   HOME=/tmp
 # No `USER node`: the entrypoint starts as root to fix the volume's owner, then runs everything as node.
 # Railway ignores HEALTHCHECK; its own check is set on the service: path /cloud/health on $PORT.
+# --verbose: the server log (tokens cut to their last 4 characters) also goes to Railway's deploy log.
 ENTRYPOINT ["/usr/local/bin/austere-entrypoint"]
-CMD ["server", "--persist", "--cloud"]
+CMD ["server", "--persist", "--cloud", "--verbose"]

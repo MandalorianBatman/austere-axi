@@ -69,6 +69,7 @@ export class CloudListener {
   readonly #version: string;
   readonly #log: (...a: unknown[]) => void;
   readonly #notice: () => TokenNotice | null;
+  readonly #ended: (sessionIds: string[]) => void;
 
   constructor({
     signin,
@@ -76,13 +77,17 @@ export class CloudListener {
     version,
     log,
     notice,
+    ended,
   }: {
     signin: CloudSignIn | null;
     link: { base: string; host: string } | null;
     version: string;
     log: (...a: unknown[]) => void;
     notice: () => TokenNotice | null;
+    /** Sessions just revoked: what they still hold open (event streams) closes now. */
+    ended: (sessionIds: string[]) => void;
   }) {
+    this.#ended = ended;
     this.#signin = signin;
     this.#host = link ? link.host.toLowerCase() : null;
     this.#origin = link ? new URL(link.base).origin : null;
@@ -113,13 +118,13 @@ export class CloudListener {
   }
 
   /**
-   * Answer `req`, or hand it to `owner` (the hub, pages, assets) once it may go on: `signedIn` says
-   * whether it carries a live session, which is the only way it is the owner.
+   * Answer `req`, or hand it to `owner` (the hub, pages, assets) once it may go on: `session` is its live
+   * session, the only way it is the owner, or null.
    */
   async handle(
     req: http.IncomingMessage,
     res: http.ServerResponse,
-    owner: (signedIn: boolean) => Promise<unknown>,
+    owner: (session: SessionRow | null) => Promise<unknown>,
   ): Promise<void> {
     const url = new URL(String(req.url), "http://x");
     const method = req.method || "GET";
@@ -157,14 +162,14 @@ export class CloudListener {
     const kind = route(url.pathname, method);
     if (kind === "none" || OWNER_ONLY_V1.some((re) => re.test(url.pathname)))
       return this.#text(res, 404, "not found");
-    if (kind === "public") return void (await owner(false));
+    if (kind === "public") return void (await owner(null));
     const session = this.session(req);
     if (!session) {
       // Signed out: the root is the sign-in page, with nothing of the hub on it.
       if (url.pathname === "/" && read) return this.#page(res, "signin", req);
       return this.#text(res, 401, "Sign in first: open / and use your passkey.");
     }
-    await owner(true);
+    await owner(session);
   }
 
   // ── /cloud/* ──
@@ -203,17 +208,25 @@ export class CloudListener {
         }
         const removed = /^\/cloud\/passkeys\/(pk[a-f0-9]{12})\/remove$/.exec(p);
         if (removed) {
-          signin.removePasskey(session, removed[1], who);
-          return this.#json(res, 200, { ok: true });
+          const ended = signin.removePasskey(session, removed[1], who);
+          this.#ended(ended);
+          // The passkey signed this session in: it ended with it.
+          const self = ended.includes(session.id);
+          return this.#json(
+            res,
+            200,
+            { ok: true, signedOut: self },
+            self ? { "set-cookie": clearSession() } : {},
+          );
         }
         const revoked = /^\/cloud\/sessions\/(cs[a-f0-9]{12})\/revoke$/.exec(p);
         if (revoked) {
-          signin.revokeSession(session, revoked[1], who);
+          this.#ended(signin.revokeSession(session, revoked[1], who));
           const self = revoked[1] === session.id;
           return this.#json(res, 200, { ok: true }, self ? { "set-cookie": clearSession() } : {});
         }
         if (p === "/cloud/signout") {
-          signin.revokeSession(session, session.id, who);
+          this.#ended(signin.revokeSession(session, session.id, who));
           return this.#json(res, 200, { ok: true }, { "set-cookie": clearSession() });
         }
         return this.#text(res, 404, "not found");
@@ -412,6 +425,8 @@ export function cloudPage(page: "signin" | "account", version: string): string {
 <p><button type="button" id="signout">Sign out</button></p>
 <h2>Sign-in log</h2>
 <ul id="audit"></ul>
+<h2>Failed tries</h2>
+<ul id="failed"></ul>
 <noscript><p>This page needs JavaScript.</p></noscript>
 </main>
 </body>

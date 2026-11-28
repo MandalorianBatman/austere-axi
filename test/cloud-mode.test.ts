@@ -2,6 +2,7 @@
 // Railway's edge reaches it: plain HTTP on the cloud port, Host and Origin of the HTTPS address, X-Real-IP.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import crypto from "node:crypto";
 import type { ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -542,7 +543,8 @@ test("rate limits and the audit log use the client address from X-Real-IP, never
   });
   const audit = account.json.audit as { event: string; ip: string }[];
   assert.equal(audit.find((a) => a.event === "enroll")?.ip, "192.0.2.44");
-  assert.ok(audit.some((a) => a.event === "setup-refused" && a.ip === "198.51.100.1"));
+  const failed = account.json.failed as { event: string; ip: string }[];
+  assert.ok(failed.some((a) => a.event === "setup-refused" && a.ip === "198.51.100.1"));
   assert.equal((account.json.sessions as { ip: string }[])[0].ip, "192.0.2.44");
 });
 
@@ -597,4 +599,68 @@ test("without AUSTERE_AXI_LINK_URL the cloud listener answers its health check a
   assert.notEqual(code, 0);
   assert.match(err, /https AUSTERE_AXI_LINK_URL/);
   server = undefined;
+});
+
+/** Open the page's event stream as `cookie`; resolves once the snapshot came, with a promise of the stream's end. */
+function openStream(cookie: string): Promise<{ ended: Promise<void>; events: string[] }> {
+  return new Promise((resolve, reject) => {
+    const events: string[] = [];
+    const r = http.get(
+      {
+        host: "127.0.0.1",
+        port: CLOUD_PORT,
+        path: `/s/${pageId}/events`,
+        headers: { host: HOST, cookie, "x-real-ip": "203.0.113.10" },
+      },
+      (res) => {
+        if (res.statusCode !== 200) return reject(new Error(`events: ${res.statusCode}`));
+        const ended = new Promise<void>((done) => res.on("close", () => done()));
+        res.setEncoding("utf8");
+        res.on("data", (c: string) => {
+          events.push(c);
+          if (c.includes("event: snapshot")) resolve({ ended, events });
+        });
+      },
+    );
+    r.on("error", reject);
+  });
+}
+
+test("a revoked session's open event stream is closed, and its frame link stops working; the owner key's frame token never works here", async () => {
+  const mac = new FakePasskey(ORIGIN);
+  await stop(server);
+  server = await start({
+    AUSTERE_AXI_LINK_URL: ORIGIN,
+    AUSTERE_AXI_CLOUD_SETUP_TOKEN: "e".repeat(44),
+  });
+  const owner = await enroll(mac, "e".repeat(44));
+  const thief = await signIn(mac);
+  const page = await cloud("GET", `/s/${pageId}`, { headers: { cookie: thief } });
+  const frameUrl = JSON.parse(/id="austere-boot">(.*?)<\/script>/.exec(page.body)![1]).artifactUrl;
+  assert.equal((await cloud("GET", frameUrl)).status, 200);
+  // The frame token of the local listeners (derived from the owner key alone) does not open the frame here.
+  const fixed = crypto
+    .createHmac("sha256", ownerKey(STATE))
+    .update(`austere-axi asset\0${pageId}\0owner`)
+    .digest("base64url");
+  assert.equal((await cloud("GET", frameUrl.replace(/\/a\/[^/]+\//, `/a/${fixed}/`))).status, 404);
+  const stream = await openStream(thief);
+  const account = await cloud("GET", "/cloud/api/account", { headers: { cookie: owner } });
+  const id = (account.json.sessions as { id: string; current: boolean }[]).find(
+    (s) => !s.current,
+  )!.id;
+  assert.equal(
+    (await cloud("POST", `/cloud/sessions/${id}/revoke`, { headers: { cookie: owner }, body: {} }))
+      .status,
+    200,
+  );
+  const closed = await Promise.race([
+    stream.ended.then(() => true),
+    new Promise<boolean>((r) => setTimeout(() => r(false), 3000)),
+  ]);
+  assert.ok(closed, "the revoked session's stream is closed at once");
+  assert.equal((await cloud("GET", frameUrl)).status, 404, "its frame link died with it");
+  // The owner's own session still opens the page and a stream.
+  const mine = await openStream(owner);
+  assert.ok(mine.events.join("").includes("event: snapshot"));
 });

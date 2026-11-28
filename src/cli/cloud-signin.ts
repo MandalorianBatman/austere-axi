@@ -51,9 +51,14 @@ export const SESSION_MAX_AGE_MS = 30 * 86_400_000;
 /** How recent a passkey check must be for adding or removing a passkey. */
 export const RECHECK_MS = 5 * 60_000;
 const CHALLENGE_TTL_MS = 5 * 60_000;
-const MAX_CHALLENGES = 1000;
+/** Most keys a rate limit tracks per window; past it the oldest go first. */
+const MAX_LIMIT_KEYS = 10_000;
 const AUDIT_KEEP_MS = 90 * 86_400_000;
 const AUDIT_MAX_ROWS = 10_000;
+/** The audit events anyone can cause without signing in, as an SQL list. */
+const FAILED_EVENTS = ["signin-failed", "recheck-failed", "enroll-failed", "setup-refused"]
+  .map((e) => `'${e}'`)
+  .join(", ");
 const TOUCH_EVERY_MS = 60_000;
 /** A setup token shorter than this (`openssl rand -base64 32` is 44) is not accepted. */
 export const MIN_SETUP_TOKEN = 32;
@@ -108,17 +113,16 @@ export interface AuditRow {
 
 type ChallengeKind = "signin" | "enroll" | "recheck" | "add";
 
-interface Challenge {
-  kind: ChallengeKind;
-  challenge: string;
-  expires: number;
-  /** The session a recheck or add belongs to; the setup token's hash for an enrollment. */
-  bound: string;
-}
-
-/** Single-use challenges, a few minutes each. Bounded: when full of live ones, new ones are refused. */
+/**
+ * Challenges that hold no state until a passkey answers one, so nobody can use them up: the id carries the
+ * kind, the expiry and the challenge, signed with a key of this process, and binds a session or the setup
+ * token without naming it. A challenge a passkey answered is kept until it expires, so it works once. A
+ * restart makes every open challenge invalid: the browser starts again.
+ */
 export class Challenges {
-  readonly #live = new Map<string, Challenge>();
+  readonly #key = crypto.randomBytes(32);
+  /** Answered challenges and when they expire. Only a successful passkey check adds one. */
+  readonly #answered = new Map<string, number>();
   readonly #now: () => number;
 
   constructor(now: () => number = Date.now) {
@@ -126,24 +130,39 @@ export class Challenges {
   }
 
   issue(kind: ChallengeKind, bound = ""): { id: string; challenge: string } {
-    const now = this.#now();
-    if (this.#live.size >= MAX_CHALLENGES)
-      for (const [id, c] of this.#live) if (c.expires <= now) this.#live.delete(id);
-    if (this.#live.size >= MAX_CHALLENGES)
-      throw new SignInRefused("too many sign-ins in progress; try again in a few minutes", 429);
-    const id = crypto.randomBytes(16).toString("base64url");
     const challenge = crypto.randomBytes(32).toString("base64url");
-    this.#live.set(id, { kind, challenge, expires: now + CHALLENGE_TTL_MS, bound });
-    return { id, challenge };
+    const body = `${kind}.${this.#now() + CHALLENGE_TTL_MS}.${challenge}`;
+    return { id: `${body}.${this.#mac(body, bound)}`, challenge };
   }
 
-  /** The challenge `id` names, once: taken whether or not it is the kind asked for. */
+  /** The challenge `id` carries: genuine, of this kind and binding, not expired, not answered yet. */
   take(id: unknown, kind: ChallengeKind, bound = ""): string {
-    const c = typeof id === "string" ? this.#live.get(id) : undefined;
-    if (c) this.#live.delete(id as string);
-    if (!c || c.kind !== kind || c.bound !== bound || c.expires <= this.#now())
+    const parts = typeof id === "string" && id.length < 300 ? id.split(".") : [];
+    const [k, exp, challenge, mac] = parts;
+    const want =
+      parts.length === 4 ? Buffer.from(this.#mac(`${k}.${exp}.${challenge}`, bound)) : null;
+    const got = Buffer.from(mac ?? "");
+    if (
+      !want ||
+      want.length !== got.length ||
+      !crypto.timingSafeEqual(want, got) ||
+      k !== kind ||
+      !(Number(exp) > this.#now()) ||
+      this.#answered.has(challenge)
+    )
       throw new SignInRefused("this sign-in expired; start again", 400);
-    return c.challenge;
+    return challenge;
+  }
+
+  /** A passkey answered `challenge`: it is refused from now on. */
+  answered(challenge: string): void {
+    const now = this.#now();
+    for (const [c, exp] of this.#answered) if (exp <= now) this.#answered.delete(c);
+    this.#answered.set(challenge, now + CHALLENGE_TTL_MS);
+  }
+
+  #mac(body: string, bound: string): string {
+    return crypto.createHmac("sha256", this.#key).update(`${body}\0${bound}`).digest("base64url");
   }
 }
 
@@ -168,8 +187,13 @@ export class RateLimit {
       let h = w.hits.get(key);
       if (!h || now - h.start >= w.ms) w.hits.set(key, (h = { start: now, n: 0 }));
       h.n++;
-      if (w.hits.size > 10_000)
+      if (w.hits.size > MAX_LIMIT_KEYS) {
         for (const [k, x] of w.hits) if (now - x.start >= w.ms) w.hits.delete(k);
+        for (const k of w.hits.keys()) {
+          if (w.hits.size <= MAX_LIMIT_KEYS) break;
+          w.hits.delete(k);
+        }
+      }
     }
     return true;
   }
@@ -246,6 +270,23 @@ export class CloudSessions {
           .run(this.#now(), id).changes,
       ) > 0
     );
+  }
+
+  /** Whether session `id` is live: not revoked, not ended. */
+  live(id: string): boolean {
+    const row = this.get(id);
+    return row != null && row.revoked_at == null && row.expires_at > this.#now();
+  }
+
+  /** Revoke every live session a passkey signed in; their ids. */
+  revokeByPasskey(passkeyId: string): string[] {
+    const ids = (
+      this.#db
+        .prepare("SELECT id FROM cloud_sessions WHERE passkey_id = ? AND revoked_at IS NULL")
+        .all(passkeyId) as { id: string }[]
+    ).map((r) => r.id);
+    for (const id of ids) this.revoke(id);
+    return ids;
   }
 
   rechecked(id: string): void {
@@ -385,17 +426,22 @@ export class AuditLog {
       .run(this.#now(), event, clip(who.ip), clip(who.ua), clip(detail));
   }
 
-  list(limit = 50): AuditRow[] {
+  /** The newest events, failed tries apart (`failed: true`) or not: a flood of failures never hides a sign-in. */
+  list(limit = 50, failed = false): AuditRow[] {
     return this.#db
-      .prepare("SELECT * FROM cloud_audit ORDER BY id DESC LIMIT ?")
+      .prepare(
+        `SELECT * FROM cloud_audit WHERE event ${failed ? "" : "NOT "}IN (${FAILED_EVENTS}) ORDER BY id DESC LIMIT ?`,
+      )
       .all(limit) as unknown as AuditRow[];
   }
 
-  /** Rows past 90 days go, and the log never keeps more than AUDIT_MAX_ROWS. */
+  /** Rows past 90 days go; of failed tries, which need no sign-in, only the newest AUDIT_MAX_ROWS stay. */
   prune(): void {
     this.#db.prepare("DELETE FROM cloud_audit WHERE at < ?").run(this.#now() - AUDIT_KEEP_MS);
     this.#db
-      .prepare("DELETE FROM cloud_audit WHERE id <= (SELECT MAX(id) FROM cloud_audit) - ?")
+      .prepare(
+        `DELETE FROM cloud_audit WHERE id IN (SELECT id FROM cloud_audit WHERE event IN (${FAILED_EVENTS}) ORDER BY id DESC LIMIT -1 OFFSET ?)`,
+      )
       .run(AUDIT_MAX_ROWS);
   }
 }
@@ -416,15 +462,21 @@ export interface AccountView {
     last_seen_at: number;
     ip: string | null;
     user_agent: string | null;
+    /** The passkey that signed this session in, while it is enrolled. */
+    passkey: string | null;
   }[];
   passkeys: { id: string; name: string; created_at: number; last_used_at: number | null }[];
-  audit: {
-    at: number;
-    event: string;
-    ip: string | null;
-    user_agent: string | null;
-    detail: string | null;
-  }[];
+  audit: AuditEntry[];
+  /** Failed tries, apart: anyone can cause them without signing in. */
+  failed: AuditEntry[];
+}
+
+interface AuditEntry {
+  at: number;
+  event: string;
+  ip: string | null;
+  user_agent: string | null;
+  detail: string | null;
 }
 
 /** A passkey's name: one line, at most 60 characters, "Passkey" when empty. */
@@ -451,6 +503,7 @@ export class CloudSignIn {
   readonly #challenges: Challenges;
   readonly #setupTries: RateLimit;
   readonly #failuresLogged: RateLimit;
+  readonly #failuresLoggedAll: RateLimit;
   readonly #userId: string;
   readonly #now: () => number;
 
@@ -481,8 +534,10 @@ export class CloudSignIn {
       ],
       now,
     );
-    // Failed tries need no sign-in, so only a few per address a minute reach the audit log.
+    // Failed tries need no sign-in, so only a few per address, and a few more in all, reach the audit log
+    // each minute: the client address is what the edge says, and a direct caller can say anything.
     this.#failuresLogged = new RateLimit([{ ms: 60_000, max: 10 }], now);
+    this.#failuresLoggedAll = new RateLimit([{ ms: 60_000, max: 60 }], now);
     // One owner: one user handle, so an authenticator keeps one passkey for this site.
     this.#userId = crypto
       .createHash("sha256")
@@ -591,32 +646,49 @@ export class CloudSignIn {
     return passkey;
   }
 
-  /** Remove a passkey after a recent check; never the last one, which only a setup token could replace. */
-  removePasskey(session: SessionRow, id: string, who: Who): void {
+  /**
+   * Remove a passkey after a recent check, and revoke every session it signed in (this one too, when it
+   * did): a lost device's sessions end with its passkey. Never the last passkey, which only a setup token
+   * could replace. The sessions it revoked.
+   */
+  removePasskey(session: SessionRow, id: string, who: Who): string[] {
     this.#needRecheck(session);
     const passkey = this.passkeys.get(id);
     if (!passkey) throw new SignInRefused("no such passkey", 404);
     if (this.passkeys.list().length <= 1)
       throw new SignInRefused("this is your only passkey; add another before removing it", 409);
-    this.passkeys.remove(id);
+    const revoked = inTransaction(this.#db, () => {
+      this.passkeys.remove(id);
+      return this.sessions.revokeByPasskey(id);
+    });
     this.audit.record(
       "passkey-removed",
       who,
-      `${passkey.name} (${passkey.id}) from session ${session.id}`,
+      `${passkey.name} (${passkey.id}) from session ${session.id}${revoked.length ? `; revoked its sessions ${revoked.join(", ")}` : ""}`,
     );
+    return revoked;
   }
 
   /** Revoke a session (the current one: sign out). */
-  revokeSession(session: SessionRow, id: string, who: Who): void {
+  revokeSession(session: SessionRow, id: string, who: Who): string[] {
     if (!this.sessions.revoke(id)) throw new SignInRefused("no such session", 404);
     this.audit.record(
       id === session.id ? "signout" : "session-revoked",
       who,
       `session ${id} from session ${session.id}`,
     );
+    return [id];
   }
 
   account(session: SessionRow): AccountView {
+    const passkeys = this.passkeys.list();
+    const entry = (a: AuditRow): AuditEntry => ({
+      at: a.at,
+      event: a.event,
+      ip: a.ip,
+      user_agent: a.user_agent,
+      detail: a.detail,
+    });
     return {
       sessions: this.sessions.list().map((s) => ({
         id: s.id,
@@ -626,27 +698,24 @@ export class CloudSignIn {
         last_seen_at: s.last_seen_at,
         ip: s.ip,
         user_agent: s.user_agent,
+        passkey: passkeys.find((p) => p.id === s.passkey_id)?.name ?? null,
       })),
-      passkeys: this.passkeys.list().map((p) => ({
+      passkeys: passkeys.map((p) => ({
         id: p.id,
         name: p.name,
         created_at: p.created_at,
         last_used_at: p.last_used_at,
       })),
-      audit: this.audit.list().map((a) => ({
-        at: a.at,
-        event: a.event,
-        ip: a.ip,
-        user_agent: a.user_agent,
-        detail: a.detail,
-      })),
+      audit: this.audit.list().map(entry),
+      failed: this.audit.list(20, true).map(entry),
     };
   }
 
   // ── helpers ──
 
   #failed(event: string, who: Who, detail: string): void {
-    if (this.#failuresLogged.hit(who.ip ?? "?")) this.audit.record(event, who, detail);
+    if (this.#failuresLogged.hit(who.ip ?? "?") && this.#failuresLoggedAll.hit("all"))
+      this.audit.record(event, who, detail);
   }
 
   #needRecheck(session: SessionRow): void {
@@ -688,7 +757,9 @@ export class CloudSignIn {
 
   #verifyRegistration(credential: unknown, challenge: string, who: Who) {
     try {
-      return this.verifier.registration(credential, challenge);
+      const reg = this.verifier.registration(credential, challenge);
+      this.#challenges.answered(challenge);
+      return reg;
     } catch (err) {
       if (!(err instanceof PasskeyRefused)) throw err;
       this.#failed("enroll-failed", who, err.message);
@@ -707,6 +778,7 @@ export class CloudSignIn {
         alg: passkey.alg,
         signCount: passkey.sign_count,
       });
+      this.#challenges.answered(challenge);
       this.passkeys.used(passkey.id, count);
       return passkey;
     } catch (err) {

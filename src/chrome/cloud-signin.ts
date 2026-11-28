@@ -19,16 +19,20 @@ interface AccountView {
     last_seen_at: number;
     ip: string | null;
     user_agent: string | null;
+    passkey: string | null;
   }[];
   passkeys: { id: string; name: string; created_at: number; last_used_at: number | null }[];
-  audit: {
-    at: number;
-    event: string;
-    ip: string | null;
-    user_agent: string | null;
-    detail: string | null;
-  }[];
+  audit: AuditEntry[];
+  failed: AuditEntry[];
   notice: { level: "warn" | "error"; text: string } | null;
+}
+
+interface AuditEntry {
+  at: number;
+  event: string;
+  ip: string | null;
+  user_agent: string | null;
+  detail: string | null;
 }
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -264,8 +268,12 @@ async function loadAccount(): Promise<void> {
         label: "Remove",
         run: async () => {
           if (!confirm(`Remove the passkey ${p.name}? It can no longer sign in.`)) return;
-          await needsRecheck(() => post(`/cloud/passkeys/${p.id}/remove`));
-          status(`Removed ${p.name}.`);
+          const done = await needsRecheck(() =>
+            post<{ signedOut?: boolean }>(`/cloud/passkeys/${p.id}/remove`),
+          );
+          // This browser signed in with that passkey: its session ended with it.
+          if (done.signedOut) return location.replace("/");
+          status(`Removed ${p.name}; the browsers it signed in are signed out.`);
           await loadAccount();
         },
       }),
@@ -275,7 +283,7 @@ async function loadAccount(): Promise<void> {
     ...view.sessions.map((s) =>
       item(
         `${s.current ? "This browser" : s.user_agent || "Unknown browser"}`,
-        `signed in ${when(s.created_at)} · seen ${when(s.last_seen_at)}${s.ip ? ` · ${s.ip}` : ""} · ends ${when(s.expires_at)}`,
+        `signed in ${when(s.created_at)}${s.passkey ? ` with ${s.passkey}` : ""} · seen ${when(s.last_seen_at)}${s.ip ? ` · ${s.ip}` : ""} · ends ${when(s.expires_at)}`,
         {
           label: s.current ? "Sign out" : "Revoke",
           run: async () => {
@@ -288,14 +296,10 @@ async function loadAccount(): Promise<void> {
       ),
     ),
   );
-  $("audit").replaceChildren(
-    ...view.audit.map((a) =>
-      item(
-        `${a.event} · ${when(a.at)}`,
-        [a.ip, a.detail, a.user_agent].filter(Boolean).join(" · "),
-      ),
-    ),
-  );
+  const entry = (a: AuditEntry) =>
+    item(`${a.event} · ${when(a.at)}`, [a.ip, a.detail, a.user_agent].filter(Boolean).join(" · "));
+  $("audit").replaceChildren(...view.audit.map(entry));
+  $("failed").replaceChildren(...view.failed.map(entry));
 }
 
 function accountPage(): void {
