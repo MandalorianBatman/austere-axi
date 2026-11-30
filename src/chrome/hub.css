@@ -188,6 +188,9 @@ code {
   background: var(--bg-2);
   overflow: hidden;
 }
+.pages-list {
+  margin-top: calc(var(--spacing) * 6);
+}
 .card > li + li,
 .table li {
   border-top: 1px solid var(--line);

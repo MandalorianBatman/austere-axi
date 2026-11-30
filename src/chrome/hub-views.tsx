@@ -226,9 +226,17 @@ function PagesRow({ p, archived }: { p: ShellPage; archived: boolean }) {
   const main = p.copies.find((c) => c.id === p.open_id) ?? p.copies[0];
   const waiting = plural(p.unanswered, "unanswered note");
   return (
-    <ListRow p={p} archived={archived} className="flex items-center gap-3 py-2 pl-4 max-xs:pl-3">
+    <ListRow
+      p={p}
+      archived={archived}
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 pl-4 max-xs:pl-3"
+    >
       <PageStatus p={p} />
-      <a className="row-title min-w-0 truncate" href={openLink(p.open_id)} title={main?.file ?? ""}>
+      <a
+        className="row-title min-w-0 flex-1 truncate xs:flex-initial"
+        href={openLink(p.open_id)}
+        title={main?.file ?? ""}
+      >
         {titleOf(p)}
       </a>
       {p.unanswered ? (
@@ -237,7 +245,7 @@ function PagesRow({ p, archived }: { p: ShellPage; archived: boolean }) {
           <span className="sr-only"> unanswered {p.unanswered === 1 ? "note" : "notes"}</span>
         </span>
       ) : null}
-      <span className="ml-auto flex min-w-0 shrink-0 items-baseline gap-3">
+      <span className="ml-auto flex min-w-0 shrink-0 items-baseline gap-3 max-xs:ml-7 max-xs:basis-full">
         {p.project_id ? (
           <span className="row-project max-w-40 truncate max-xs:max-w-24">
             <ViewLink next={{ project: p.project_id }}>{p.project}</ViewLink>
@@ -341,7 +349,7 @@ export function PagesView(): ReactElement {
         }
         return wrap(
           <>
-            <ul className="rows card mt-6" aria-label="Pages">
+            <ul className="rows card pages-list" aria-label="Pages">
               {data.pages.map((p) => (
                 <PagesRow key={p.id} p={p} archived={a.pagesView === "archived"} />
               ))}

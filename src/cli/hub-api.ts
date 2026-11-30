@@ -160,7 +160,7 @@ function shellPage(p: HubPage, f: Facts, listening: Listening): ShellPage {
   };
 }
 
-/** Pages of one view, in Hub.list()'s order (projects by newest activity; unanswered first, then by activity). */
+/** Pages of one view, in Hub.list()'s order (projects by newest activity; unanswered first, then by activity); `limit` cuts in that order. */
 export function shellPages(
   hub: Hub,
   {
@@ -178,8 +178,20 @@ export function shellPages(
 }
 
 /** Newest activity first; equal activity by page id, so a poll never reorders rows or moves the sidebar's cut. */
-export const byActivity = (a: ShellPage, b: ShellPage): number =>
+const byActivity = (a: ShellPage, b: ShellPage): number =>
   b.activity - a.activity || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** The Pages list: every page of the view, newest activity first, then the first `limit`: the cut never drops a newer page. */
+export function shellPagesByActivity(
+  hub: Hub,
+  opts: { project?: string; view?: PagesView },
+  listening: Listening,
+  limit = 500,
+): ShellPage[] {
+  return shellPages(hub, { ...opts, limit: Infinity }, listening)
+    .sort(byActivity)
+    .slice(0, limit);
+}
 
 /** The inbox: pages open for review by group, each with its newest unanswered notes; held notes and failed runs. */
 export function shellInbox(

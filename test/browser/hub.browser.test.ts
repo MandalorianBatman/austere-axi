@@ -656,6 +656,12 @@ test("Pages: one list by last activity; each row has the status icon, title, una
       "newest activity first, whatever the group or project",
     );
     assert.equal(await page.locator(".proj-row").count(), 0, "no grouping by project");
+    const gap = await page.evaluate(() => {
+      const tabs = document.querySelector('[role="tablist"]')!.getBoundingClientRect();
+      const list = document.querySelector('ul[aria-label="Pages"]')!.getBoundingClientRect();
+      return list.top - tabs.bottom;
+    });
+    assert.ok(gap >= 16, `space between the tabs and the list: ${gap}px`);
     assert.equal(await page.locator(".chip").count(), 0, "the copy chips are not on the row");
     assert.match(
       await page.getByRole("tab", { name: /Everything/ }).innerText(),
@@ -691,6 +697,34 @@ test("Pages: one list by last activity; each row has the status icon, title, una
     assert.deepEqual(await menuCmds(page), ["open", "copy-link", "copy-path", "archive"]);
     await page.keyboard.press("Escape");
     await page.locator(OPEN).waitFor({ state: "detached" });
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("Pages on a phone: the title has the row; project and time sit on a second line", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab(390);
+  try {
+    await page.goto(`http://127.0.0.1:${port}/?view=pages`);
+    const row = pageRows(page).filter({ hasText: "Waiting page" });
+    await row.waitFor();
+    const box = (sel: string) => row.locator(sel).first().boundingBox();
+    const [title, project, time, rowBox] = await Promise.all([
+      box(".row-title"),
+      box(".row-project"),
+      box(".when"),
+      row.boundingBox(),
+    ]);
+    assert.ok(title && project && time && rowBox);
+    assert.ok(title.width > rowBox.width * 0.6, `the title has the row: ${title.width}px`);
+    assert.ok(project.y >= title.y + title.height - 1, "the project is below the title");
+    assert.ok(Math.abs(time.y - project.y) < 4, "the time shares the project's line");
+    const over = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    assert.ok(over <= 0, `no sideways scroll (${over}px)`);
     assert.deepEqual(problems, []);
   } finally {
     await context.close();

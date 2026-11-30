@@ -126,13 +126,12 @@ import dns from "node:dns";
 import { reviewerItem } from "./items.ts";
 import { missingPage } from "./hub-page.ts";
 import {
-  byActivity,
   copiesToFlip,
   copySummary,
   shellInbox,
   shellSidebar,
   shellSidebarProjectMore,
-  shellPages,
+  shellPagesByActivity,
   shellProjects,
   shellRuns,
   shellSearch,
@@ -3196,7 +3195,7 @@ export async function runServer({
     if (route === "pages") {
       const v = url.searchParams.get("view");
       const view: PagesView = v === "all" || v === "archived" ? v : "open";
-      const pages = shellPages(hub, { project: project.id, view }, copyListening).sort(byActivity);
+      const pages = shellPagesByActivity(hub, { project: project.id, view }, copyListening);
       return send(res, 200, {
         view,
         project: projectField(project),
