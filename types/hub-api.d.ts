@@ -182,8 +182,8 @@ export interface SidebarRow {
   open_id: string;
   title: string | null;
   rel_path: string;
-  project_id: string;
-  project: string;
+  project_id: string | null;
+  project: string | null;
   /** The newest of the page's last activity and its newest revision (ms): the time the row shows, and its order. */
   activity: number;
   group: Group;
