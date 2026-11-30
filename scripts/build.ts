@@ -22,6 +22,7 @@ import {
   bundledPacksPlugin,
   chromeFontsPlugin,
   estimateTokens,
+  chromeTokensPlugin,
   fontPlugin,
   loadLibrary,
   registryPlugin,
@@ -58,6 +59,7 @@ async function buildRuntime() {
       __AUSTERE_VERSION__: JSON.stringify(pkg.version),
     },
     plugins: [
+      chromeTokensPlugin,
       fontPlugin,
       registryPlugin,
       slimHighlighterPlugin,
