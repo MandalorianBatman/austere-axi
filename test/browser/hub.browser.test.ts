@@ -234,7 +234,7 @@ after(async () => {
   fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
-test("the inbox: needs you, waiting on agent, quiet; archive and undo; a chip opens its copy; keyboard", async (t) => {
+test("the inbox: needs you, waiting on agent, quiet; archive and undo; the ⋯ menu opens a copy; keyboard", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();
   try {
@@ -314,15 +314,16 @@ test("the inbox: needs you, waiting on agent, quiet; archive and undo; a chip op
     await page.locator("h1", { hasText: "Pages" }).waitFor();
     assert.match(page.url(), /view=pages/);
 
-    // A worktree chip opens that copy.
+    // A copy opens from the row's ⋯ menu; the chips are gone.
     const plan = page.locator(".row", { hasText: "Checkout plan" });
-    assert.deepEqual(
-      (await plan.locator(".chips .chip").allInnerTexts()).map((t) => t.split(/\s/)[0]),
-      ["feat", "main"],
-      "the copy with the note first",
-    );
-    await plan.locator(`.chip[data-copy="${ids.planFeat}"]`).click();
-    await page.waitForURL(`**/s/${ids.planFeat}`);
+    assert.equal(await plan.locator(".chip").count(), 0);
+    await plan.locator(".row-menu-btn").click();
+    await page.locator(OPEN).waitFor();
+    const openHref = await page.locator(`${OPEN} [data-cmd="open"]`).getAttribute("href");
+    const other = [ids.plan, ids.planFeat].find((id) => `/hub/open/${id}` !== openHref);
+    await page.getByRole("menuitem", { name: "Open a copy" }).hover();
+    await page.locator('[role="menu"] a:not([data-cmd])').first().click();
+    await page.waitForURL(`**/s/${other}`);
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -631,7 +632,72 @@ test("search finds a part and opens its page there; the hub remembers its last v
   }
 });
 
-test("the Pages table keeps its columns or stacks its rows: at no width is a row cut", async (t) => {
+/** The rows of the Pages list. */
+const pageRows = (page: Page) => page.locator('ul[aria-label="Pages"] > li');
+
+test("Pages: one list by last activity; each row has the status icon, title, unanswered notes, project and time; ⋯ on hover, right-click too", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab();
+  try {
+    await page.goto(`http://127.0.0.1:${port}/?view=pages`);
+    await pageRows(page).first().waitFor();
+    const api = await call<{ pages: { id: string; title: string; activity: number }[] }>(
+      "GET",
+      "/hub/api/pages",
+      undefined,
+      asOwner(),
+    );
+    const newestFirst = [...api.data.pages]
+      .sort((a, b) => b.activity - a.activity || (a.id < b.id ? -1 : 1))
+      .map((p) => p.title);
+    assert.deepEqual(
+      (await pageRows(page).locator(".row-title").allInnerTexts()).map((s) => s.trim()),
+      newestFirst,
+      "newest activity first, whatever the group or project",
+    );
+    assert.equal(await page.locator(".proj-row").count(), 0, "no grouping by project");
+    assert.equal(await page.locator(".chip").count(), 0, "the copy chips are not on the row");
+    assert.match(
+      await page.getByRole("tab", { name: /Everything/ }).innerText(),
+      /Everything\s+\d+/,
+    );
+    await shot(page, "hub-pages-list-1280");
+
+    const waiting = pageRows(page).filter({ hasText: "Waiting page" });
+    assert.equal(
+      await waiting.locator('[role="img"]').first().getAttribute("aria-label"),
+      "Waiting on the agent: nobody is taking the notes",
+      "the icon says why, on hover",
+    );
+    assert.equal(
+      await waiting.locator(".row-title").getAttribute("title"),
+      path.join(MAIN, "docs", "waiting.html"),
+      "the title shows the file path on hover",
+    );
+    assert.equal((await waiting.locator(".t-count").innerText()).trim().split(/\s/)[0], "1");
+    assert.equal((await waiting.locator(".row-project").innerText()).trim(), "shop");
+    assert.ok((await waiting.locator(".when").innerText()).trim(), "the time");
+    const quiet = pageRows(page).filter({ hasText: "Quiet page" });
+    assert.equal(await quiet.locator(".t-count").count(), 0, "no count without unanswered notes");
+
+    // ⋯ shows on hover; right-click opens the same menu.
+    const opacity = (row: typeof quiet) =>
+      row.locator(".row-menu-btn").evaluate((el) => getComputedStyle(el).opacity);
+    assert.equal(await opacity(quiet), "0");
+    await quiet.hover();
+    assert.equal(await opacity(quiet), "1");
+    await quiet.click({ button: "right" });
+    await page.locator(OPEN).waitFor();
+    assert.deepEqual(await menuCmds(page), ["open", "copy-link", "copy-path", "archive"]);
+    await page.keyboard.press("Escape");
+    await page.locator(OPEN).waitFor({ state: "detached" });
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("Pages, Archived: a row's menu brings the page back", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();
   assert.equal(
@@ -639,32 +705,15 @@ test("the Pages table keeps its columns or stacks its rows: at no width is a row
     200,
   );
   try {
-    for (const query of ["view=pages", "view=pages&archived=1"]) {
-      // The widths where the table is near its columns' least widths: below the sidebar's breakpoint, and beside the sidebar.
-      for (const width of [800, 830, 860, 1080, 1110, 1140, 1170]) {
-        await page.setViewportSize({ width, height: 900 });
-        await page.goto(`http://127.0.0.1:${port}/?${query}`);
-        await page.locator(".table .trow").first().waitFor();
-        const m = await page.locator(".table").evaluate((table) => {
-          const row = table.querySelector(".trow") as HTMLElement;
-          const edge =
-            row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight);
-          return {
-            stacked: getComputedStyle(row).display === "flex",
-            head: getComputedStyle(table.querySelector(".thead") as HTMLElement).display,
-            over: Math.max(
-              ...[...row.children].map((c) => Math.round(c.getBoundingClientRect().right - edge)),
-            ),
-          };
-        });
-        assert.ok(m.over <= 0, `${query} at ${width}px: a cell ends ${m.over}px past its row`);
-        assert.equal(
-          m.head,
-          m.stacked ? "none" : "grid",
-          `${query} at ${width}px: the column names show with the columns only`,
-        );
-      }
-    }
+    await page.goto(`http://127.0.0.1:${port}/?view=pages&archived=1`);
+    const quiet = pageRows(page).filter({ hasText: "Quiet page" });
+    await quiet.waitFor();
+    await quiet.click({ button: "right" });
+    await page.locator(OPEN).waitFor();
+    assert.deepEqual(await menuCmds(page), ["open", "copy-link", "copy-path", "unarchive"]);
+    await page.locator(`${OPEN} [data-cmd="unarchive"]`).click();
+    await page.locator("[data-sonner-toast]", { hasText: "Unarchived Quiet page." }).waitFor();
+    await quiet.waitFor({ state: "detached" });
     assert.deepEqual(problems, []);
   } finally {
     await call("POST", `/hub/api/page/${ids.quiet}/unarchive`, {}, asOwner());
@@ -1176,14 +1225,17 @@ test("the hub under the hosted chrome's CSP: toast, select, tabs and tooltips dr
     await page.waitForURL(/status=unanswered/);
     await page.getByRole("link", { name: "Pages" }).first().click();
     await page.getByRole("tab", { name: /Everything/ }).click();
-    await page.getByRole("button", { name: /^Archive Quiet page/ }).hover();
-    await page.getByRole("tooltip").first().waitFor();
-    await page.getByRole("button", { name: /^Archive Quiet page/ }).click();
+    await pageRows(page).filter({ hasText: "Quiet page" }).click({ button: "right" });
+    await page.locator(`${OPEN} [data-cmd="archive"]`).click();
     await page.locator("[data-sonner-toast]", { hasText: "Archived Quiet page." }).waitFor();
     await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
     await page
       .locator("[data-sonner-toast]", { hasText: "Archived Quiet page." })
       .waitFor({ state: "detached" });
+    // The Inbox row's archive icon has a tooltip.
+    await page.goto(`http://127.0.0.1:${port}/?view=inbox`);
+    await page.getByRole("button", { name: /^Archive Quiet page/ }).hover();
+    await page.getByRole("tooltip").first().waitFor();
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -1479,13 +1531,28 @@ test("a page outside git has no project: inbox and Pages show it bare, the sideb
       ["shop"],
     );
 
-    // Pages: "No project" group, no project link for it; the summary counts one project.
+    // Pages: one list, no "No project" group and no project label on the row; the summary counts one project.
     await page.locator(".all-pages a").click();
     await page.locator("h1", { hasText: "Pages" }).waitFor();
-    await page.locator(".pages-table .row", { hasText: "Loose scratch" }).waitFor();
-    assert.equal(await page.getByRole("heading", { name: "No project" }).count(), 1);
-    assert.equal(await page.getByRole("link", { name: "No project" }).count(), 0);
+    const loose = pageRows(page).filter({ hasText: "Loose scratch" });
+    await loose.waitFor();
+    assert.equal(await loose.locator(".row-project").count(), 0);
+    assert.equal(await page.getByRole("heading", { name: "No project" }).count(), 0);
     assert.match(await page.locator(".summary").first().innerText(), /in 1 project\b/);
+
+    // The project filter: a row's project narrows the list to it (the page with none drops out); "all projects" undoes it.
+    await pageRows(page)
+      .filter({ hasText: "Waiting page" })
+      .getByRole("link", { name: "shop" })
+      .click();
+    await page.waitForURL(/project=/);
+    await loose.waitFor({ state: "detached" });
+    assert.deepEqual(
+      (await pageRows(page).locator(".row-title").allInnerTexts()).map((s) => s.trim()).sort(),
+      ["Changed page", "Checkout plan", "Quiet page", "Waiting page"],
+    );
+    await page.getByRole("link", { name: "all projects" }).click();
+    await loose.waitFor();
 
     // Review: no project crumb on desktop.
     await page.goto(`http://127.0.0.1:${port}/s/${id}`);

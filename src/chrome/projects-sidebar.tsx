@@ -94,8 +94,12 @@ const REASONS: Record<string, string> = {
   quiet: "Nothing for you to do",
 };
 
-/** The row's 16px status icon: failed, then needs you, then a run, then waiting on the agent, else quiet. */
-function StatusIcon({ row }: { row: SidebarRow }): ReactElement {
+/** The 16px status icon of a page row, in the sidebar and in the lists: failed, then needs you, then a run, then waiting on the agent, else quiet. */
+export function StatusIcon({
+  row,
+}: {
+  row: Pick<SidebarRow, "group" | "failed" | "run_active" | "reason">;
+}): ReactElement {
   const label = REASONS[row.reason] ?? row.reason;
   const svg = "size-4 shrink-0";
   let glyph: ReactElement;

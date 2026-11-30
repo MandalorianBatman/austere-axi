@@ -126,6 +126,7 @@ import dns from "node:dns";
 import { reviewerItem } from "./items.ts";
 import { missingPage } from "./hub-page.ts";
 import {
+  byActivity,
   copiesToFlip,
   copySummary,
   shellInbox,
@@ -3195,7 +3196,7 @@ export async function runServer({
     if (route === "pages") {
       const v = url.searchParams.get("view");
       const view: PagesView = v === "all" || v === "archived" ? v : "open";
-      const pages = shellPages(hub, { project: project.id, view }, copyListening);
+      const pages = shellPages(hub, { project: project.id, view }, copyListening).sort(byActivity);
       return send(res, 200, {
         view,
         project: projectField(project),

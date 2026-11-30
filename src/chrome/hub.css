@@ -41,23 +41,6 @@ em.gone {
   flex: none;
 }
 
-.dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: var(--pill);
-  background: var(--faint);
-}
-.dot.need {
-  background: var(--amber);
-}
-.dot.fail {
-  background: var(--red);
-}
-.dot.live {
-  background: var(--green);
-}
-
 /* ── main column ── */
 .main {
   min-width: 0;
@@ -71,18 +54,6 @@ em.gone {
   background: var(--surface);
 }
 .proj-row h2 {
-  margin: 0;
-}
-.proj-wait {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: var(--fs-sm);
-}
-.proj-wait.need {
-  color: var(--amber);
-}
-.proj-row p.same {
-  flex-basis: 100%;
   margin: 0;
 }
 /* .content's own utilities are on its element (shell.tsx); a flex item of the inset needs min-width 0 there. */
@@ -252,24 +223,13 @@ code {
 .page-row .row-title:hover {
   color: var(--accent-hover);
 }
-.tile {
-  color: var(--faint);
-}
-.tile.amber {
-  background: var(--amber-soft);
-  color: var(--amber);
-}
-.tile.red {
-  background: var(--red-soft);
-  color: var(--red);
-}
-.tile.green {
-  background: var(--green-soft);
-  color: var(--green);
-}
-.tile.grey {
-  background: var(--surface-2);
+.row-project,
+.row-project a {
   color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.row-project a:hover {
+  color: var(--text);
 }
 .page-row.quiet .row-title {
   font-weight: 500;
@@ -320,39 +280,6 @@ code {
 }
 code.target {
   color: var(--muted);
-}
-
-/* worktree and folder chips */
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: calc(var(--spacing) * 2);
-  margin-top: calc(var(--spacing) * 2);
-}
-.chip-label {
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.chip-note {
-  color: var(--muted);
-  white-space: nowrap;
-}
-.chip.waiting .chip-note {
-  color: var(--amber);
-}
-.more[data-state="open"] {
-  flex-basis: 100%;
-}
-.more[data-state="open"] .more-closed,
-.more[data-state="closed"] .more-open {
-  display: none;
-}
-.more > .chips {
-  margin: calc(var(--spacing) * 2) 0 0;
 }
 
 /* ── tables: Pages and Runs ── */
@@ -438,9 +365,6 @@ code.target {
   color: var(--faint);
   user-select: none;
 }
-.pages-table.archived {
-  --cols: minmax(180px, 2.4fr) minmax(140px, 1.5fr) minmax(130px, 1.2fr) 110px 96px;
-}
 .pages-table .thead,
 .trow {
   display: grid;
@@ -478,12 +402,6 @@ code.target {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.t-copies {
-  min-width: 0;
-}
-.t-copies .chips {
-  margin: 0;
-}
 .t-notes {
   display: flex;
   flex-direction: column;
@@ -492,19 +410,6 @@ code.target {
 }
 .t-count {
   color: var(--muted);
-}
-.why-short {
-  color: var(--muted);
-  font-size: var(--fs-sm);
-}
-.why-short.need {
-  color: var(--amber);
-}
-.why-short.fail {
-  color: var(--red);
-}
-.why-short.live {
-  color: var(--green);
 }
 .trow .when {
   color: var(--muted);
@@ -615,7 +520,6 @@ code.target {
   .run-main {
     flex: 1 1 100%;
   }
-  .t-copies,
   .t-people,
   .t-notes {
     flex: 1 1 100%;
