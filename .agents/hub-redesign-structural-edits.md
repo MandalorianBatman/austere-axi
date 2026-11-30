@@ -73,6 +73,10 @@ The chrome computes the new text of the statements that change and sends it. The
 
 - The `page` row carries the whole `html` (`docs/sync-protocol.md`, "Rows and the cursor"). The hosted chrome therefore has the source and can run the same mapping.
 - A new item shape is a sync contract change: it must be additive, `SYNC_VERSION` goes up, and austere-cloud deploys first (`docs/sync-protocol.md:35-36`). Today `noteItem` is a discriminated union of `message` and `annotation` (`src/shared/sync.ts:118-140`). Ticket 17 adds `edit`. Structural edits add a third change and a second bump.
+- **No wire shape for a structural item is safe with older CLI peers.** Any signed-in machine is a peer (`docs/sync-protocol.md:6`), and a CLI that does not know the new shape can stay connected. A version gate in the chrome does not help: it controls who sends the item, not which peers receive it. The two additive designs fail in different ways:
+  - **A new `kind`: the older CLI rejects the whole `changes` frame.** `noteItem` is a discriminated union of `message` and `annotation` (`src/shared/sync.ts:118`), and the `note` row uses it (`:203`). A row with an unknown `kind` fails to parse, and `parseServerFrame` then returns `invalid` for the whole frame (`:380-381`). `message` in `src/cli/peer.ts:568-572` logs `sync-frame` and returns. Every other row in that frame is lost with it: pages, other notes, acl rows. The CLI does not store the frame's cursor and does not mark the link live after a failed last pull frame (`src/cli/peer.ts:599-623`, not reached). [INFERENCE] The next pull starts from the old cursor, so the same row fails again until a later live frame moves the cursor past it.
+  - **A new optional field on `annotation`: the older CLI silently drops the operation.** `looseObject` keeps the unknown field through the parse (`src/shared/sync.ts:123`). `reviewerItem` then rebuilds the item from the annotation fields it knows (`src/cli/peer.ts:641-645`, `src/cli/items.ts:64-77`). The owner and the agent get an annotation with no note: `(no note: the selection itself is the point)` (`src/shared/feedback.ts:53`).
+- So a new item `kind` is not additive under `docs/sync-protocol.md:36`, even though that rule does not name item kinds. A new field is additive on the wire but loses the operation. Ticket 17's `edit` item has the same problem.
 
 ### Held notes
 
@@ -98,6 +102,7 @@ Rough sizes. One unit = ticket 16 (one backend and one frontend sub-issue).
 | Hosted: sync bump, austere-cloud ticket, hosted browser tests | 1 (as ticket 17) | each piece above |
 | Option B only: reviewer-patch rules, `check` gate, three-way merge | 1 | scanner |
 
+- Full scope (Option A): 7 to 8.5 units, plus 1 for Option B. "Add a component" has no upper bound.
 - The narrowest useful version (remove and reorder, local pages only): about 1.5 units.
 - Every structural piece also adds lines to the `spec` prompt and to `poll` output. The component reference has a token budget (`test/library.test.ts`).
 
@@ -107,5 +112,7 @@ Rough sizes. One unit = ticket 16 (one backend and one frontend sub-issue).
 
 - A note on the part already does the job. It names the statement, its line and the piece. The agent turns "remove this" or "move this above `flow`" into one `patch`. Option A gives the agent about the same information, for about 1.5 units at minimum.
 - The part that gives real precision (Option B) makes reviewer text into page source. It needs a new trust rule set on a path that auto-release reviewers reach.
+- Each structural item needs a second sync bump and an austere-cloud deploy. Held notes then need conflict handling that text edits do not need.
+- The new wire shape breaks older CLI peers. A new `kind` makes them reject whole `changes` frames. A new field on `annotation` makes them silently drop the operation.
 
 Ticket 16 keeps its current limit: plain text in named statements, no chart values, no diagram labels. The redesign contract does not change.
