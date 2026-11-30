@@ -10,6 +10,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ### Changed
 
+- One ⋯ menu for a page, on sidebar rows (hover, click, right-click, keyboard) and in the review page's header: Open, Open a copy, Copy link, Copy file path, Archive with Undo, in the order later items (Share, Publish, Move to project, Pin) slot into. (RLM-519)
 - Projects come only from git repositories and from folders added with `project add`. A page's project is decided in that order; the folder the command ran in and the page's own folder are no longer guessed as a project. A page with no project is identified by its file's absolute path and the hub routes report its project as `null`. `project forget-root` prints `unfiled:` for pages that lost their project. (RLM-513)
 - hub.db schema 8: the upgrade removes root folders of the automatic `folder` kind and the projects left with no roots. Their pages keep their notes and history; git and assigned projects stay. (RLM-513)
 - The hub shows a page with no project without a project label: no prefix in the Inbox and search rows, a "No project" group in Pages (not counted as a project), nothing under Projects in the sidebar, and no project crumb on the review page (phones keep the back arrow to the hub). (RLM-514)

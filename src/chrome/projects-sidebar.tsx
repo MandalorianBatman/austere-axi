@@ -8,6 +8,8 @@ import { ChevronRight } from "lucide-react";
 import { cn } from "cn";
 import { middle, plural, since, titleOf } from "./format.ts";
 import { Icon } from "./icon.tsx";
+import { MenuRow } from "./page-menu.tsx";
+import type { PageMenuItems } from "./page-menu.tsx";
 import { VIEWS } from "./views.ts";
 import type { NavView, SideStatus, View } from "./views.ts";
 import { Alert, AlertDescription, AlertTitle } from "@/chrome/ui/alert";
@@ -59,6 +61,8 @@ export interface ProjectsSidebarProps {
   empty?: ReactNode;
   /** What could not be reached, in the error's words. */
   service?: string;
+  /** The items of a page's ⋯ menu; none, no menu on its rows. */
+  pageMenu?(page: ShellPage): PageMenuItems;
 }
 
 const NeedsDot = (): ReactElement => (
@@ -138,6 +142,8 @@ export interface InboxSectionProps {
   archivedHref: string;
   onInbox?(e: MouseEvent): void;
   onArchived?(e: MouseEvent): void;
+  /** The items of a row's ⋯ menu; none, no menu on its rows. */
+  pageMenu?(row: SidebarRow): PageMenuItems;
 }
 
 /** The sidebar's first section: the pages that most need the owner, 29px rows, then the rest as a link. */
@@ -149,6 +155,7 @@ export function InboxSection({
   archivedHref,
   onInbox,
   onArchived,
+  pageMenu,
 }: InboxSectionProps): ReactElement {
   const more = inbox.total - inbox.rows.length;
   return (
@@ -176,7 +183,13 @@ export function InboxSection({
       <SidebarGroupContent>
         <SidebarMenu className="gap-0">
           {inbox.rows.map((r) => (
-            <SidebarMenuItem key={r.id} className="inbox-row">
+            <MenuRow
+              key={r.id}
+              as={SidebarMenuItem}
+              className="inbox-row"
+              name={r.title || r.rel_path}
+              items={pageMenu?.(r)}
+            >
               <SidebarMenuButton asChild className="h-[29px] gap-2 px-2 text-sidebar-foreground">
                 <a href={pageHref(r)} title={r.rel_path}>
                   <StatusIcon row={r} />
@@ -190,13 +203,13 @@ export function InboxSection({
                   ) : null}
                   <time
                     dateTime={new Date(r.activity).toISOString()}
-                    className="ml-auto shrink-0 text-xs text-[var(--faint)]"
+                    className="ml-auto shrink-0 text-xs text-[var(--faint)] md:group-focus-within/row:invisible md:group-hover/row:invisible md:group-has-[[data-state=open]]/row:invisible max-md:mr-6"
                   >
                     {since(r.activity)}
                   </time>
                 </a>
               </SidebarMenuButton>
-            </SidebarMenuItem>
+            </MenuRow>
           ))}
           {more > 0 ? (
             <SidebarMenuItem>
@@ -233,6 +246,7 @@ export function ProjectsSidebar({
   onRetry,
   empty,
   service = "austere-axi",
+  pageMenu,
 }: ProjectsSidebarProps): ReactElement {
   const byProject = new Map<string, ShellPage[]>();
   for (const p of pages) {
@@ -304,11 +318,19 @@ export function ProjectsSidebar({
                       {list.map((pg) => {
                         const here = isCurrent(pg, currentId);
                         return (
-                          <SidebarMenuSubItem key={pg.id}>
+                          <MenuRow
+                            key={pg.id}
+                            as={SidebarMenuSubItem}
+                            name={titleOf(pg)}
+                            items={pageMenu?.(pg)}
+                          >
                             <SidebarMenuSubButton
                               asChild
                               isActive={here}
-                              className={pg.needs_you ? "need text-foreground" : undefined}
+                              className={cn(
+                                pg.needs_you && "need text-foreground",
+                                pageMenu && "pr-7",
+                              )}
                             >
                               <a
                                 href={pageHref(pg)}
@@ -342,7 +364,7 @@ export function ProjectsSidebar({
                                 ))}
                               </div>
                             ) : null}
-                          </SidebarMenuSubItem>
+                          </MenuRow>
                         );
                       })}
                     </SidebarMenuSub>
