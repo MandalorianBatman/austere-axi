@@ -10,7 +10,7 @@ import { listRuns } from "./dispatch.ts";
 import { findStatements, headRev, wordsOf } from "./history.ts";
 import type { FindHit } from "./history.ts";
 import { unanswered } from "./hub.ts";
-import type { Hub, HubPage } from "./hub.ts";
+import type { Hub, HubPage, HubProject } from "./hub.ts";
 import { copyLabel, findProject } from "./projects.ts";
 import type {
   CopySummary,
@@ -26,7 +26,11 @@ import type {
   ShellCopy,
   ShellPage,
   SidebarInbox,
+  SidebarProject,
+  SidebarProjectPage,
+  SidebarProjects,
   SidebarReason,
+  SidebarResponse,
   SidebarRow,
 } from "../shared/hub-api.ts";
 
@@ -252,13 +256,8 @@ function sidebarReason(p: ShellPage): SidebarReason {
   return "quiet";
 }
 
-/** The sidebar's inbox head: the first 10 pages of the inbox, by group, then newest activity. */
-export function shellSidebarInbox(hub: Hub, listening: Listening): SidebarInbox {
-  const pages = shellPages(hub, { limit: Infinity }, listening);
-  const head = pages
-    .sort((a, b) => GROUP_RANK[a.group] - GROUP_RANK[b.group] || byActivity(a, b))
-    .slice(0, SIDEBAR_INBOX_ROWS);
-  const rows: SidebarRow[] = head.map((p) => ({
+function sidebarRow(p: ShellPage): SidebarRow {
+  return {
     id: p.id,
     open_id: p.open_id,
     title: p.title,
@@ -271,8 +270,79 @@ export function shellSidebarInbox(hub: Hub, listening: Listening): SidebarInbox 
     failed: p.failed > 0,
     run_active: p.copies.some((c) => c.run_active),
     unseen_version: p.changed > 0,
-  }));
-  return { rows, total: pages.length };
+  };
+}
+
+/** The sidebar's inbox head: the first 10 of `pages` (every open page), by group, then newest activity. */
+function sidebarInbox(pages: ShellPage[]): SidebarInbox {
+  const head = [...pages]
+    .sort((a, b) => GROUP_RANK[a.group] - GROUP_RANK[b.group] || byActivity(a, b))
+    .slice(0, SIDEBAR_INBOX_ROWS);
+  return { rows: head.map(sidebarRow), total: pages.length };
+}
+
+/** How many pages a project shows in the sidebar before "Load more", and how many each "Load more" adds. */
+export const SIDEBAR_PROJECT_ROWS = 5;
+
+/** A cursor is the last row's `activity` and id: the next run starts after that point in `byActivity` order. */
+const cursorOf = (r: SidebarRow): string => `${r.activity}.${r.id}`;
+
+function afterCursor(cursor: string): ((a: ShellPage) => boolean) | null {
+  const m = /^(\d+)\.(.+)$/.exec(cursor);
+  if (!m) return null;
+  const at = Number(m[1]);
+  return (p) => p.activity < at || (p.activity === at && p.id > m[2]);
+}
+
+/** The first `SIDEBAR_PROJECT_ROWS` of `pages` (one project's open pages, in `byActivity` order). */
+function pageOfRows(pages: ShellPage[]): SidebarProjectPage {
+  const rows = pages.slice(0, SIDEBAR_PROJECT_ROWS).map(sidebarRow);
+  return {
+    rows,
+    total: pages.length,
+    next: pages.length > SIDEBAR_PROJECT_ROWS ? cursorOf(rows[rows.length - 1]) : null,
+  };
+}
+
+/** Projects with open pages (newest activity first), each with its count and first 5 pages; `total` counts every project. */
+function sidebarProjects(pages: ShellPage[], projects: HubProject[]): SidebarProjects {
+  const by = new Map<string, ShellPage[]>();
+  for (const p of pages) {
+    if (p.project_id === null) continue;
+    const list = by.get(p.project_id);
+    if (list) list.push(p);
+    else by.set(p.project_id, [p]);
+  }
+  const items: SidebarProject[] = [];
+  for (const proj of projects) {
+    const list = by.get(proj.id);
+    if (list) items.push({ id: proj.id, name: proj.name, ...pageOfRows(list.sort(byActivity)) });
+  }
+  items.sort(
+    (a, b) => b.rows[0].activity - a.rows[0].activity || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  return { items, total: projects.length };
+}
+
+/** The sidebar: one read of the open pages and of the projects feeds both sections (the route is polled). */
+export function shellSidebar(hub: Hub, listening: Listening): SidebarResponse {
+  const pages = shellPages(hub, { limit: Infinity }, listening);
+  return { inbox: sidebarInbox(pages), projects: sidebarProjects(pages, hub.projects()) };
+}
+
+/** The next 5 open pages of a known project after `cursor` (`next` of the previous run); null when `cursor` does not parse. Reads only that project's pages. */
+export function shellSidebarProjectMore(
+  hub: Hub,
+  projectId: string,
+  cursor: string,
+  listening: Listening,
+): SidebarProjectPage | null {
+  const after = afterCursor(cursor);
+  if (!after) return null;
+  const pages = shellPages(hub, { project: projectId, limit: Infinity }, listening)
+    .sort(byActivity)
+    .filter(after);
+  return pageOfRows(pages);
 }
 
 /** Every project with its roots, and the counts of its pages open for review. */
