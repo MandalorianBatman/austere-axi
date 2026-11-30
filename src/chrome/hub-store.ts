@@ -9,6 +9,8 @@ import type {
   ProjectSummary,
   ProjectsResponse,
   ShellPage,
+  SidebarInbox,
+  SidebarResponse,
 } from "../shared/hub-api.ts";
 import { CLOUD_VIEWS, isView } from "./views.ts";
 import type { SideStatus, View } from "./views.ts";
@@ -79,6 +81,8 @@ interface Hub {
   previous: View;
   projects: ProjectSummary[];
   sidePages: ShellPage[];
+  /** The sidebar's Inbox section; null on austere cloud, which has no such route. */
+  sideInbox: SidebarInbox | null;
   /** Whether the sidebar's lists have been read, are on their way, or could not be. */
   sideStatus: SideStatus;
   /** Access requests waiting for the owner: a count on Settings. */
@@ -96,6 +100,7 @@ export const useHub = create<Hub>(() => ({
   previous: initial.view === "search" ? HOME : initial.view,
   projects: [],
   sidePages: [],
+  sideInbox: null,
   sideStatus: "loading",
   waitingPeople: 0,
   closedProjects: stored<string[]>(CLOSED_PROJECTS, []),
@@ -146,18 +151,20 @@ export async function loadSide(): Promise<void> {
   sideLoad?.abort();
   const mine = (sideLoad = new AbortController());
   try {
-    const [p, pages, asks] = await Promise.all([
+    const [p, pages, asks, side] = await Promise.all([
       get<ProjectsResponse>("/hub/api/projects", mine.signal),
       get<PagesResponse>("/hub/api/pages", mine.signal),
       // Access requests are the local server's: the cloud has none.
       CLOUD
         ? { waiting: [] }
         : get<AccessRequestsResponse>("/hub/api/people/requests", mine.signal),
+      CLOUD ? null : get<SidebarResponse>("/hub/api/sidebar", mine.signal),
     ]);
     if (mine.signal.aborted) return;
     set({
       projects: p.projects,
       sidePages: pages.pages,
+      sideInbox: side?.inbox ?? null,
       sideStatus: "ready",
       waitingPeople: asks.waiting.length,
     });
