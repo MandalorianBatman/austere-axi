@@ -8,8 +8,10 @@ import type { ReactElement, RefObject } from "react";
 import { createRoot } from "react-dom/client";
 import { BOOT, CLOUD } from "./hub-env.ts";
 import { InboxView, NotesView, PagesView, RunsView, SearchView } from "./hub-views.tsx";
+import type { SidebarRow } from "../shared/hub-api.ts";
 import { openLink } from "./hub-http.ts";
-import { hubPageMenu } from "./hub-parts.tsx";
+import type { PageMenuItems } from "./page-menu.tsx";
+import { hubPageMenu, hubReorderPins } from "./hub-parts.tsx";
 import { Icon } from "./icon.tsx";
 import { AppSidebar, SearchField, TabBar } from "./projects-sidebar.tsx";
 import { SettingsView } from "./settings.tsx";
@@ -187,6 +189,10 @@ function Hub(): ReactElement {
   const closedProjects = useHub((s) => s.closedProjects);
   const closedSections = useHub((s) => s.closedSections);
   const sideStatus = useHub((s) => s.sideStatus);
+  const sidePins = useHub((s) => s.sidePins);
+  const pinned = new Set(sidePins.map((r) => r.id));
+  const rowMenu = (row: SidebarRow): PageMenuItems =>
+    hubPageMenu(sidePages.find((p) => p.id === row.id) ?? row, hubPageHref, pinned.has(row.id));
   const counts = useCounts();
   const side = useSidebarOpen(true);
 
@@ -226,10 +232,7 @@ function Hub(): ReactElement {
                 onInbox: (e) => go(e, { view: "inbox", project: "" }),
                 onArchived: (e) => go(e, { view: "pages", pagesView: "archived", project: "" }),
                 // austere cloud's pages are not the owner's to archive from here.
-                pageMenu: CLOUD
-                  ? undefined
-                  : (row) =>
-                      hubPageMenu(sidePages.find((p) => p.id === row.id) ?? row, hubPageHref),
+                pageMenu: CLOUD ? undefined : rowMenu,
                 collapsed: closedSections.includes("inbox"),
                 onToggle: () => toggleSection("inbox"),
               }
@@ -243,6 +246,13 @@ function Hub(): ReactElement {
                   count: sideInbox?.total,
                   href: toUrl({ ...state, view: "pages", pagesView: "open", project: "" }),
                   onClick: (e) => go(e, { view: "pages", pagesView: "open", project: "" }),
+                },
+                pinned: {
+                  rows: sidePins,
+                  pageMenu: rowMenu,
+                  collapsed: closedSections.includes("pinned"),
+                  onToggle: () => toggleSection("pinned"),
+                  onReorder: hubReorderPins,
                 },
                 settings: {
                   href: toUrl({ ...state, view: "settings" }),
@@ -262,8 +272,7 @@ function Hub(): ReactElement {
                   allHref: toUrl({ ...state, view: "pages", pagesView: "open", project: "" }),
                   onAll: (e) => go(e, { view: "pages", pagesView: "open", project: "" }),
                   onMore: loadMoreProject,
-                  pageMenu: (row) =>
-                    hubPageMenu(sidePages.find((p) => p.id === row.id) ?? row, hubPageHref),
+                  pageMenu: rowMenu,
                 },
               }
         }
@@ -278,7 +287,7 @@ function Hub(): ReactElement {
           onToggle: toggleProject,
           status: sideStatus,
           onRetry: () => void loadSide(),
-          pageMenu: CLOUD ? undefined : (p) => hubPageMenu(p, hubPageHref),
+          pageMenu: CLOUD ? undefined : (p) => hubPageMenu(p, hubPageHref, pinned.has(p.id)),
           ...(CLOUD
             ? {
                 pageHref,
