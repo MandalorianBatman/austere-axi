@@ -336,8 +336,9 @@ test("every component part is annotatable end to end", async (t) => {
               const partEl = hit.closest("[data-austere-part]");
               return partEl?.getAttribute("data-austere-part") === part;
             };
-            // A filled shape (a Sankey bar) is clicked at its centre: a point sampled on its outline can
-            // sit on the pixel edge it shares with a neighbour, and land on the neighbour.
+            // A filled shape, or any shape whose bounding-box centre lies on it, is clicked there: a point
+            // sampled on its outline can sit on a pixel edge it shares with a neighbour (a Sankey bar and
+            // its band). The hit must still be this part, so a covered or misplaced part still fails.
             const box = el.getBoundingClientRect();
             const cx = box.x + box.width / 2;
             const cy = box.y + box.height / 2;

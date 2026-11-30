@@ -92,7 +92,15 @@ html.austere body > noscript {
 }
 /* A card in a column hangs its padding into the page gutter, so its text lines up with the page's own text. */
 .austere-page [style*="flex-direction: column"] > .austere-node > .openui-card-card {
+  width: auto;
   margin-inline: calc(-1 * var(--austere-card-pad));
+}
+/* In a row only the outer edges hang out: the first card's text starts on the page's left text edge, the last card's ends on its right. */
+.austere-page [style*="flex-direction: row"] > .austere-node:first-child > .openui-card-card {
+  margin-left: calc(-1 * var(--austere-card-pad));
+}
+.austere-page [style*="flex-direction: row"] > .austere-node:last-child > .openui-card-card {
+  margin-right: calc(-1 * var(--austere-card-pad));
 }
 .austere-page .openui-card-card .openui-card-card {
   margin-inline: 0 !important;

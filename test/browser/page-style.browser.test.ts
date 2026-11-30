@@ -53,6 +53,18 @@ async function open(width: number): Promise<Page> {
   return page;
 }
 
+/** The page's text edges: its content box. */
+const pageEdges = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.querySelector(".austere-page") as HTMLElement;
+    const s = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    return {
+      left: r.left + parseFloat(s.paddingLeft),
+      right: r.right - parseFloat(s.paddingRight),
+    };
+  });
+
 /** Box of the card inside a statement, and its ::before (the separator line) as the browser resolved it. */
 const cardFacts = (page: Page, id: string) =>
   page.evaluate((id) => {
@@ -66,6 +78,15 @@ const cardFacts = (page: Page, id: string) =>
       fill: s.backgroundColor,
       width: r.width,
       height: r.height,
+      // The card's text edges (its box less padding), and where its divider starts and ends, in page px.
+      text: {
+        left: r.left + parseFloat(s.paddingLeft),
+        right: r.right - parseFloat(s.paddingRight),
+      },
+      lineEdges:
+        b.content === "none" || b.content === "normal"
+          ? null
+          : { left: r.left + parseFloat(b.left), right: r.right - parseFloat(b.right) },
       line:
         b.content === "none" || b.content === "normal"
           ? null
@@ -104,6 +125,19 @@ for (const width of [1280, 830, 390]) {
         right.line.height < right.height,
         `line ${right.line.height} >= card ${right.height}`,
       );
+      // Edges: a stacked card's text and its divider run the page's text edges; in a row the first
+      // card's text starts on the left edge and the last card's ends on the right edge.
+      const edges = await pageEdges(page);
+      const near = (a: number, b: number, what: string) =>
+        assert.ok(Math.abs(a - b) <= 0.5, `${what}: ${a} vs page edge ${b} at ${width}px`);
+      for (const c of [first, second]) {
+        near(c.text.left, edges.left, "card text left");
+        near(c.text.right, edges.right, "card text right");
+      }
+      near(second.lineEdges!.left, edges.left, "divider left");
+      near(second.lineEdges!.right, edges.right, "divider right");
+      near(left.text.left, edges.left, "row first card text left");
+      near(right.text.right, edges.right, "row last card text right");
       // Nested cards: spacing only.
       assert.equal((await cardFacts(page, "inner1")).line, null);
       assert.equal((await cardFacts(page, "inner2")).line, null);
