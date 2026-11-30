@@ -35,6 +35,7 @@ import type {
 
 const tmp = (p: string) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const WORK = tmp("austere-peer-work-");
+fs.mkdirSync(path.join(WORK, ".git")); // a page has a project only in a repository or an assigned root
 const BASE_ENV = {
   ...process.env,
   AUSTERE_AXI_NO_TAILSCALE: "1",

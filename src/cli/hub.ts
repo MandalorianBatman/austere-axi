@@ -13,6 +13,7 @@ import { REQUESTS_SCHEMA } from "./requests.ts";
 import {
   backfillProjects,
   copyLabel,
+  dropFolderProjects,
   inTransaction,
   listProjects,
   resolveProject,
@@ -76,8 +77,8 @@ export interface HubCopy extends HubCounts {
 /** Hub.list(): a page (one path in a project) with its copies, counts summed across them. */
 export interface HubPage extends HubCounts {
   id: string;
-  project_id: string;
-  project: string;
+  project_id: string | null;
+  project: string | null;
   rel_path: string;
   title: string | null;
   updated_at: number;
@@ -108,8 +109,8 @@ export interface HubNoteRow {
   remote: number;
   title: string | null;
   file: string;
-  /** The project's name. */
-  project: string;
+  /** The project's name; null for a page with no project. */
+  project: string | null;
   project_id: string | null;
   root: string | null;
   /** The copy's label (copyLabel of its root). */
@@ -187,9 +188,10 @@ async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * `access_requests` and `access_settings`. 5 adds history:
  * `revisions`, `statements`, `statements_fts` and `statement_origins`. 6 adds activity
  * triggers: `trigger_state` and `runs.trigger_id`. 7 adds push delivery:
- * `notes.seen_by`, the harness a wake handed a note to.
+ * `notes.seen_by`, the harness a wake handed a note to. 8 ends guessed folder projects: their roots, and the projects
+ * left with none, are dropped (`dropFolderProjects`); a page outside git and `project add` has no project.
  */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {
@@ -469,6 +471,7 @@ CREATE TABLE IF NOT EXISTS statement_origins (
 function migrate(db: sqlite.DatabaseSync, fts = true): void {
   db.exec(PRAGMAS);
   inTransaction(db, () => {
+    const was = schemaVersion(db);
     db.exec(SCHEMA);
     const has = (table: string, column: string): boolean =>
       db
@@ -548,6 +551,7 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
       }
     }
     backfillProjects(db);
+    if (was < 8) dropFolderProjects(db);
     // Recorded from now on; a newer build's database keeps its number: the steps above are all this build adds.
     if (Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0) < SCHEMA_VERSION)
       db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
@@ -596,7 +600,7 @@ export class Hub {
           reviewed = MAX(artifacts.reviewed, excluded.reviewed),
           project_id = COALESCE(artifacts.project_id, excluded.project_id),
           root = COALESCE(artifacts.root, excluded.root),
-          page_id = COALESCE(artifacts.page_id, excluded.page_id)`),
+          page_id = CASE WHEN artifacts.project_id IS NULL THEN excluded.page_id ELSE COALESCE(artifacts.page_id, excluded.page_id) END`),
       artifact: db.prepare(`SELECT * FROM artifacts WHERE id = ?`),
     };
   }
@@ -605,27 +609,25 @@ export class Hub {
     this.db.close();
   }
 
-  /** An artifact `check` or `patch` saw (not necessarily reviewed); `cwd`: the folder the CLI ran in. */
+  /** An artifact `check` or `patch` saw (not necessarily reviewed). */
   register({
     id,
     file,
     title,
     at = Date.now(),
-    cwd,
   }: {
     id: string;
     file: string;
     title?: string | null;
     at?: number;
-    cwd?: string;
   }): void {
     // One transaction: a merge or forget-root in another process cannot prune the page between the two.
     inTransaction(this.db, () => {
-      const loc = resolveProject(this.db, file, cwd);
+      const loc = resolveProject(this.db, file);
       this.q.upsertArtifact.run(
         id,
         file,
-        loc.root,
+        loc.root ?? path.dirname(loc.file),
         title || null,
         at,
         at,
@@ -719,7 +721,7 @@ export class Hub {
     const view = all ? "all" : archived ? "archived" : "default";
     const rows = this.db
       .prepare(
-        `SELECT a.*, COALESCE(p.name, a.project) AS project_name, g.rel_path,
+        `SELECT a.*, p.name AS project_name, g.rel_path,
            SUM(CASE WHEN i.status = 'open' THEN 1 ELSE 0 END) AS open,
            SUM(CASE WHEN i.status = 'received' THEN 1 ELSE 0 END) AS received,
            SUM(CASE WHEN i.status = 'addressed' THEN 1 ELSE 0 END) AS addressed,
@@ -731,7 +733,7 @@ export class Hub {
          GROUP BY a.id ORDER BY a.updated_at DESC`,
       )
       .all(...filterArgs(q, project), view, view, view) as unknown as (ArtifactRow & {
-      project_name: string;
+      project_name: string | null;
       rel_path: string | null;
     } & Record<keyof HubCounts, number | null>)[];
     const labels = new Map<string, string>();
@@ -762,7 +764,7 @@ export class Hub {
         // Rows come newest first: the first copy seen gives the page its title and last activity.
         page = {
           id: key,
-          project_id: r.project_id || r.project,
+          project_id: r.project_id,
           project: r.project_name,
           rel_path: r.rel_path ?? path.basename(r.file),
           title: r.title,
@@ -782,7 +784,7 @@ export class Hub {
       page.held += copy.held;
     }
     // Projects by their newest activity (rows come newest first), then the order inside a project.
-    const rank = new Map<string, number>();
+    const rank = new Map<string | null, number>();
     for (const p of pages.values()) if (!rank.has(p.project_id)) rank.set(p.project_id, rank.size);
     return [...pages.values()]
       .sort(
@@ -834,7 +836,7 @@ export class Hub {
     const rows = this.db
       .prepare(
         `SELECT i.id, i.artifact_id, i.at, i.kind, i.target, i.text, i.status, i.author, i.device_id,
-                n.remote_id IS NOT NULL AS remote, a.title, a.file, COALESCE(p.name, a.project) AS project, a.project_id, COALESCE(a.root, a.project) AS root
+                n.remote_id IS NOT NULL AS remote, a.title, a.file, p.name AS project, a.project_id, COALESCE(a.root, a.project) AS root
          FROM items i JOIN artifacts a ON a.id = i.artifact_id LEFT JOIN notes n ON n.id = i.entry_id LEFT JOIN projects p ON p.id = a.project_id
          WHERE i.kind IN ('annotation', 'message') AND i.status != 'discarded'
            AND (? = 'all' OR i.author = ?)
@@ -963,10 +965,12 @@ export async function placeWithHub(
     const hub = await openHubDirect({ write: true });
     try {
       return inTransaction(hub.db, () => {
-        const loc = resolveProject(hub.db, file, process.cwd());
-        const row = hub.db.prepare("SELECT name FROM projects WHERE id = ?").get(loc.projectId) as
-          | { name: string }
-          | undefined;
+        const loc = resolveProject(hub.db, file);
+        const row = loc.projectId
+          ? (hub.db.prepare("SELECT name FROM projects WHERE id = ?").get(loc.projectId) as
+              | { name: string }
+              | undefined)
+          : undefined;
         return row ? { project: row.name, relPath: loc.relPath } : null;
       });
     } finally {
@@ -986,7 +990,7 @@ export async function registerWithHub(
   try {
     const hub = await openHubDirect({ write: true });
     try {
-      hub.register({ id, file, title, cwd: process.cwd() });
+      hub.register({ id, file, title });
     } finally {
       hub.close();
     }

@@ -32,6 +32,7 @@ const tmp = (p: string) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const STATE = tmp("austere-publish-state-");
 cloudOn(STATE);
 const WORK = tmp("austere-publish-work-");
+fs.mkdirSync(path.join(WORK, ".git")); // a page has a project only in a repository or an assigned root
 process.env.AUSTERE_AXI_STATE_DIR = STATE;
 const { bundlePage } = await import("../src/cli/cloud.ts");
 const { VERSION } = await import("../src/cli/paths.ts");

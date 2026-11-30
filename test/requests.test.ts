@@ -202,6 +202,7 @@ interface Res {
 const tmp = (p: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const STATE = tmp("austere-requests-state-");
 const WORK = tmp("austere-requests-work-");
+fs.mkdirSync(path.join(WORK, ".git")); // a page has a project only in a repository or an assigned root
 const TITLE = "Secret Plan Title";
 const BODY = "confidential-intro-text";
 const PAGE_HTML = `<!doctype html><html><head><title>${TITLE}</title></head><body><script type="text/openui">

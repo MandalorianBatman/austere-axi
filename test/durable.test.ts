@@ -211,6 +211,8 @@ async function invite(port: number, id: string, name: string): Promise<string> {
 }
 
 before(() => {
+  // A page has a project only inside a repository or an assigned root: these two folders are repositories.
+  for (const d of [WORK, OTHER_DIR]) fs.mkdirSync(path.join(d, ".git"));
   for (const f of [FILE, FILE2, OTHER]) {
     fs.writeFileSync(
       f,
@@ -1105,10 +1107,11 @@ function folderWith(prefix: string, ...rels: string[]): string {
 const rmDir = (dir: string) =>
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 
-test("without git, pages in two subfolders opened from the parent are one project, and a bare poll there covers both", () =>
+test("an assigned folder with no git: pages in two subfolders are one project, and a bare poll there covers both", () =>
   withServer(async ({ port, state }) => {
     const notes = folderWith("austere-durable-notes-", "a/sprint.html", "b/plan.html");
     try {
+      await cliIn(notes, port, state, "project", "add", notes);
       const opened = await cliIn(notes, port, state, "a/sprint.html");
       assert.match(opened.out, new RegExp(`^project: ${path.basename(notes)}$`, "m"), opened.out);
       assert.match(
@@ -1128,39 +1131,10 @@ test("without git, pages in two subfolders opened from the parent are one projec
     }
   }));
 
-test("nested folders opened from each: a poll on the child ends as moved, and feedback from the parent lists the child's note", () =>
-  withServer(async ({ port, state }) => {
-    const work = folderWith("austere-durable-nested-", "notes.html", "reviews/plan.html");
-    try {
-      await cliIn(path.join(work, "reviews"), port, state, "plan.html");
-      const childPoll = cliIn(
-        path.join(work, "reviews"),
-        port,
-        state,
-        "poll",
-        "--timeout-ms",
-        "20000",
-      );
-      await settle(1500);
-      await cliIn(work, port, state, "notes.html");
-      const moved = await childPoll;
-      assert.match(moved.out, /^status: moved$/m, moved.out);
-      await send(
-        port,
-        await open(port, path.join(work, "reviews", "plan.html")),
-        "unanswered in reviews",
-      );
-      const r = await cliIn(work, port, state, "feedback", "--peek");
-      assert.match(r.out, /message: unanswered in reviews/, r.out);
-      assert.match(r.out, /^pages: 2$/m);
-    } finally {
-      rmDir(work);
-    }
-  }));
-
 test("a project with no open page says so instead of waiting; opening another project's page names it in next", () =>
   withServer(async ({ port, state }) => {
     const empty = folderWith("austere-durable-empty-", "draft.html");
+    fs.mkdirSync(path.join(empty, ".git"));
     try {
       await cliIn(empty, port, state, "check", "draft.html"); // known to the hub, never opened for review
       const started = Date.now();

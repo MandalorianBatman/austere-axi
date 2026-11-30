@@ -219,7 +219,7 @@ export class SessionStore {
         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET reviewed = 1,
           project_id = COALESCE(artifacts.project_id, excluded.project_id), root = COALESCE(artifacts.root, excluded.root),
-          page_id = COALESCE(artifacts.page_id, excluded.page_id)`),
+          page_id = CASE WHEN artifacts.project_id IS NULL THEN excluded.page_id ELSE COALESCE(artifacts.page_id, excluded.page_id) END`),
       session: db.prepare(`SELECT * FROM artifacts WHERE id = ?`),
       sessions: db.prepare(`SELECT * FROM artifacts WHERE reviewed = 1`),
       save: db.prepare(
@@ -309,19 +309,19 @@ export class SessionStore {
     return Array.from(this.sessions.values()).sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
-  /** The session of a file, made on first sight; `cwd`: the folder the CLI ran in, which a page without a project may take as its root. */
-  ensure(file: string, cwd?: string): Session {
+  /** The session of a file, made on first sight. */
+  ensure(file: string): Session {
     const id = sessionId(file);
     let s = this.sessions.get(id);
     if (!s) {
       const now = Date.now();
       // One transaction: a merge or forget-root in another process cannot prune the page between the two.
       const row = this.tx(() => {
-        const loc = resolveProject(this.db, file, cwd);
+        const loc = resolveProject(this.db, file);
         this.q.ensure.run(
           id,
           file,
-          loc.root,
+          loc.root ?? path.dirname(loc.file),
           path.basename(file),
           now,
           now,
@@ -702,7 +702,7 @@ export class SessionStore {
     this.q.ensure.run(
       d.id,
       d.file,
-      loc.root,
+      loc.root ?? path.dirname(loc.file),
       d.title || path.basename(d.file),
       d.createdAt || now,
       d.updatedAt || now,
