@@ -15,19 +15,9 @@ body {
     "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
     sans-serif;
   --openui-font-code: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-  --austere-accent: #8fb0ff;
-  --austere-accent-bg: rgba(143, 176, 255, 0.1);
-  --austere-changed: #f2c46d;
-  --austere-queued: #74d3a0;
   --austere-surface: #1b1b1f;
   --austere-surface-2: #232328;
-  --austere-line: rgba(255, 255, 255, 0.09);
-  --austere-text: #ececef;
-  --austere-muted: #9d9da6;
-  --austere-add: rgba(63, 185, 120, 0.14);
-  --austere-add-strong: #6fd39b;
-  --austere-del: rgba(240, 96, 96, 0.14);
-  --austere-del-strong: #f08a8a;
+  /* Colours and the code radius come from src/chrome/tokens.css (austere:tokens, injected before this sheet). */
 }
 
 html.austere,
@@ -36,7 +26,7 @@ html.austere body {
   min-height: 100%;
   /* Fixed, not var(--openui-background): :root carries the light default and
      only body gets the dark theme vars, so html would paint light below short pages. */
-  background: oklch(0.145 0 0);
+  background: var(--austere-bg);
   color: var(--openui-text-neutral-primary, var(--austere-text));
   font-family: var(--openui-font-body);
   -webkit-font-smoothing: antialiased;
@@ -51,7 +41,7 @@ html.austere body > noscript {
 
 .austere-page {
   box-sizing: border-box;
-  max-width: 1000px;
+  max-width: 830px;
   margin: 0 auto;
   padding: 40px 24px 96px;
 }
@@ -82,25 +72,58 @@ html.austere body > noscript {
   box-sizing: border-box;
 }
 
-/* The stock "card" variant is borderless (it was made for chat bubbles);
-   on a page, sections need to read as sections. */
+/* Cards are plain sections: no border, radius or fill. A card under another card gets a 1px
+   line across its top, and side-by-side cards one down their left edge, both inset to the text
+   (cards sit in display: contents nodes, so the neighbour is the node before). Nested cards
+   take spacing only. */
+.austere-page {
+  --austere-card-pad: 16px;
+}
 .austere-page .openui-card-card {
-  background: rgba(255, 255, 255, 0.028);
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  border-radius: 14px;
-  padding: 22px 24px;
+  position: relative;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: var(--austere-card-pad);
   gap: var(--openui-space-l, 16px);
 }
 .austere-page .openui-card-card .openui-card-card {
-  background: rgba(255, 255, 255, 0.025);
-  border-color: rgba(255, 255, 255, 0.06);
-  border-radius: 10px;
-  padding: 16px;
+  padding: 0;
+}
+/* A card in a column hangs its padding into the page gutter, so its text lines up with the page's own text. */
+.austere-page [style*="flex-direction: column"] > .austere-node > .openui-card-card {
+  margin-inline: calc(-1 * var(--austere-card-pad));
+}
+.austere-page .openui-card-card .openui-card-card {
+  margin-inline: 0 !important;
+}
+.austere-page .austere-node:has(> .openui-card-card) + .austere-node > .openui-card-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: var(--austere-card-pad);
+  right: var(--austere-card-pad);
+  height: 1px;
+  background: var(--austere-line);
+}
+.austere-page
+  [style*="flex-direction: row"]
+  > .austere-node:has(> .openui-card-card)
+  + .austere-node
+  > .openui-card-card::before {
+  top: var(--austere-card-pad);
+  bottom: var(--austere-card-pad);
+  left: calc(var(--openui-space-l, 16px) / -2);
+  right: auto;
+  height: auto;
+  width: 1px;
+}
+.austere-page .openui-card-card .openui-card-card::before {
+  content: none !important;
 }
 @media (max-width: 640px) {
-  .austere-page .openui-card-card {
-    padding: 16px 14px;
-    border-radius: 12px;
+  .austere-page {
+    --austere-card-pad: 10px;
   }
 }
 
@@ -223,10 +246,9 @@ html.austere body > noscript {
   color: var(--austere-text);
 }
 .austere-diff-file {
-  border: 1px solid var(--austere-line);
-  border-radius: 10px;
+  border-radius: var(--austere-radius);
   overflow: hidden;
-  background: rgba(0, 0, 0, 0.18);
+  background: var(--austere-fill);
 }
 .austere-diff-file + .austere-diff-file {
   margin-top: 12px;
@@ -330,10 +352,9 @@ html.austere body > noscript {
   color: var(--austere-muted);
 }
 .austere-filetree-list {
-  border: 1px solid var(--austere-line);
-  border-radius: 10px;
+  border-radius: var(--austere-radius);
   padding: 6px 0;
-  background: rgba(0, 0, 0, 0.18);
+  background: var(--austere-fill);
 }
 .austere-filetree-row {
   display: flex;
@@ -532,7 +553,7 @@ span.austere-filetree-toggle {
     env(safe-area-inset-left);
   box-sizing: border-box;
   border: 0;
-  background: oklch(0.145 0 0);
+  background: var(--austere-bg);
   color: var(--austere-text);
   overflow: hidden;
 }
@@ -541,7 +562,7 @@ span.austere-filetree-toggle {
   flex-direction: column;
 }
 .austere-diagram-dialog::backdrop {
-  background: oklch(0.145 0 0);
+  background: var(--austere-bg);
 }
 .austere-diagram-dialog-bar {
   display: flex;
@@ -745,7 +766,7 @@ span.austere-filetree-toggle {
   fill: var(--austere-del-strong);
 }
 .austere-arch-edge-label rect {
-  fill: #121214;
+  fill: var(--austere-bg);
   stroke: rgba(255, 255, 255, 0.08);
 }
 .austere-arch-edge-label text {
@@ -762,7 +783,7 @@ span.austere-filetree-toggle {
   fill: rgba(240, 96, 96, 0.03);
 }
 .austere-arch-group-label rect {
-  fill: #121214;
+  fill: var(--austere-bg);
   stroke: #4a4a52;
 }
 .austere-arch-group.g-security .austere-arch-group-label rect {
@@ -991,7 +1012,7 @@ span.austere-filetree-toggle {
   stroke-width: 1.4;
 }
 .austere-data-end .is-hollow {
-  fill: #121214;
+  fill: var(--austere-bg);
 }
 .austere-data-end .is-fill {
   fill: #8b8b94;
@@ -1001,7 +1022,7 @@ span.austere-filetree-toggle {
   font-size: 10px;
   /* A halo in the page colour keeps it readable where it meets a line. */
   paint-order: stroke;
-  stroke: #0d0d0f;
+  stroke: var(--austere-bg);
   stroke-width: 3px;
 }
 
@@ -1416,19 +1437,53 @@ html.austere-annotating .austere-page :where(a, button, input, select, textarea,
   }
 }
 
-/* ── Markdown headings: h1 > h2 > the CardHeader title (22px) ── */
+/* ── Reading type: 14px / 24px body, headings on the 16, 18 and 20px steps ──
+   Set on the page and on the stock text components, which carry their own sizes. */
+.austere-page {
+  font-size: 14px;
+  line-height: 24px;
+}
+.austere-page .openui-markdown-renderer,
+.austere-page .openui-markdown-renderer :where(p, li, blockquote),
+.austere-page .openui-text-content {
+  font-size: 14px;
+  line-height: 24px;
+}
 .austere-page .openui-markdown-renderer h1 {
-  font-size: 1.875rem;
-  line-height: 1.2;
+  font-size: 20px;
+  line-height: 28px;
   font-weight: 650;
 }
 .austere-page .openui-markdown-renderer h2 {
-  font-size: 1.5rem;
-  line-height: 1.25;
+  font-size: 18px;
+  line-height: 26px;
   font-weight: 650;
 }
-.austere-page .openui-markdown-renderer h3 {
-  font-size: 1.0625rem;
-  line-height: 1.3;
+.austere-page .openui-markdown-renderer h3,
+.austere-page .openui-header-top-left {
+  font-size: 16px;
+  line-height: 24px;
   font-weight: 600;
+}
+.austere-page .openui-header-bottom {
+  font-size: 14px;
+  line-height: 24px;
+}
+.austere-page .openui-markdown-renderer :where(h4, h5, h6) {
+  font-size: 14px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+/* ── Code, tables, diffs and file trees: a faint fill, the small radius, no outline ── */
+.austere-page .openui-table-container,
+.austere-page .openui-code-block-syntax-highlighter {
+  border: 0;
+  border-radius: var(--austere-radius);
+  background: var(--austere-fill) !important; /* Prism sets its own background inline */
+}
+.austere-page .openui-markdown-renderer-code {
+  border: 0;
+  border-radius: var(--austere-radius);
+  background: var(--austere-fill);
 }

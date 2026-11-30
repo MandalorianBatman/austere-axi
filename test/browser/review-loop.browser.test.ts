@@ -336,6 +336,12 @@ test("every component part is annotatable end to end", async (t) => {
               const partEl = hit.closest("[data-austere-part]");
               return partEl?.getAttribute("data-austere-part") === part;
             };
+            // A filled shape (a Sankey bar) is clicked at its centre: a point sampled on its outline can
+            // sit on the pixel edge it shares with a neighbour, and land on the neighbour.
+            const box = el.getBoundingClientRect();
+            const cx = box.x + box.width / 2;
+            const cy = box.y + box.height / 2;
+            if (isTargetHit(el.ownerDocument.elementFromPoint(cx, cy))) return { x: cx, y: cy };
             const samples = [0.5, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9, 0.4, 0.6, 0.15, 0.85];
             for (const t of samples) {
               const q = el.getPointAtLength(len * t);
