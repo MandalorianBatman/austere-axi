@@ -25,6 +25,9 @@ import type {
   SearchResponse,
   ShellCopy,
   ShellPage,
+  SidebarInbox,
+  SidebarReason,
+  SidebarRow,
 } from "../shared/hub-api.ts";
 
 /** Whether an agent is polling for a copy's notes (the server's poll registry). */
@@ -233,6 +236,41 @@ export function shellInbox(
     held: pages.reduce((n, p) => n + p.held, 0),
     failed_runs: failedRuns,
   };
+}
+
+/** How many inbox rows the sidebar shows (design system, "Density"). */
+export const SIDEBAR_INBOX_ROWS = 10;
+
+const GROUP_RANK = { needs_you: 0, waiting_on_agent: 1, quiet: 2 } as const;
+
+function sidebarReason(p: ShellPage): SidebarReason {
+  if (p.group === "needs_you")
+    return p.failed > 0 ? "failed_run" : p.changed > 0 ? "changed" : "held_notes";
+  if (p.group === "waiting_on_agent") return p.taker ?? "nobody";
+  return "quiet";
+}
+
+/** The sidebar's inbox head: the first 10 pages of the inbox, by group, then newest activity. */
+export function shellSidebarInbox(hub: Hub, listening: Listening): SidebarInbox {
+  const pages = shellPages(hub, { limit: Infinity }, listening);
+  const head = pages
+    .sort((a, b) => GROUP_RANK[a.group] - GROUP_RANK[b.group] || b.activity - a.activity)
+    .slice(0, SIDEBAR_INBOX_ROWS);
+  const rows: SidebarRow[] = head.map((p) => ({
+    id: p.id,
+    open_id: p.open_id,
+    title: p.title,
+    rel_path: p.rel_path,
+    project_id: p.project_id,
+    project: p.project,
+    activity: p.activity,
+    group: p.group,
+    reason: sidebarReason(p),
+    failed: p.failed > 0,
+    run_active: p.copies.some((c) => c.run_active),
+    unseen_version: p.changed > 0,
+  }));
+  return { rows, total: pages.length };
 }
 
 /** Every project with its roots, and the counts of its pages open for review. */
