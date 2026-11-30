@@ -19,7 +19,7 @@ import type {
   SettingsResponse,
   ShellPage,
 } from "../src/shared/hub-api.ts";
-import { findProject, listProjects, mergeProjects } from "../src/cli/projects.ts";
+import { findProject, listProjects, mergeProjects, pageIdOf } from "../src/cli/projects.ts";
 import { claimLink, ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
 
@@ -529,6 +529,8 @@ test("the server idles out unless it persists", async () => {
 async function notesHub() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "austere-notes-"));
   const hub = await Hub.open(path.join(dir, "hub.db"));
+  // Page b is in a repository, page a in no project.
+  fs.mkdirSync(path.join(dir, "b", ".git"), { recursive: true });
   hub.register({ id: "aaaaaaaaaaaa", file: path.join(dir, "a", "plan.html"), title: "Plan <A>" });
   hub.register({ id: "bbbbbbbbbbbb", file: path.join(dir, "b", "report.html"), title: "Report" });
   const put = (
@@ -594,6 +596,15 @@ test("Hub.notes: newest first, filters by text, target, title, status and projec
     assert.deepEqual(
       hub.notes({ project: findProject(hub.db, path.join(dir, "b"))?.id }).map((n) => n.id),
       ["n3"],
+    );
+    assert.deepEqual(
+      hub.notes().map((n) => [n.id, n.project, n.project_id]),
+      [
+        ["n2", null, null],
+        ["n3", "b", findProject(hub.db, path.join(dir, "b"))?.id],
+        ["n1", null, null],
+      ],
+      "a page with no project reports null",
     );
     assert.equal(hub.notes({ limit: 1 }).length, 1);
   } finally {
@@ -701,7 +712,7 @@ test("two worktrees holding docs/plan.html: one row, two chips, notes per copy, 
         ["only on feat", "feat"],
       ],
     );
-    assert.equal(hub.notes({ project: plan.project_id }).length, 3);
+    assert.equal(hub.notes({ project: plan.project_id! }).length, 3);
     assert.equal(
       hub.notes({ status: "unanswered" }).length,
       3,
@@ -1849,7 +1860,7 @@ test("a 0.10.4 hub.db whose folders are gone: its roots are kept as git roots, a
   }
 });
 
-test("project add and forget-root say what they did: needs --yes lists what a root would take in; forget-root names where pages went", async () => {
+test("project add and forget-root say what they did: forget-root names where pages went", async () => {
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-project-cli-state-"));
   const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-project-cli-work-")));
   const env = { ...ENV, AUSTERE_AXI_STATE_DIR: state, AUSTERE_AXI_PORT: String(await freePort()) };
@@ -1871,18 +1882,9 @@ test("project add and forget-root say what they did: needs --yes lists what a ro
     } finally {
       hub.close();
     }
-    const asked = await cliWith(env, "project", "add", notes);
-    assert.equal(asked.code, 1, asked.out);
-    assert.match(asked.out, /status: needs --yes/);
-    assert.match(
-      asked.out,
-      /project: a\b[\s\S]*project: b\b/,
-      "names each project it would take in",
-    );
-    assert.match(asked.out, /Nothing changed/);
-    const added = await cliWith(env, "project", "add", notes, "--yes");
+    const added = await cliWith(env, "project", "add", notes);
     assert.equal(added.code, 0, added.out);
-    assert.match(added.out, /status: added[\s\S]*absorbed/);
+    assert.match(added.out, /status: added/);
 
     const forgot = await cliWith(env, "project", "forget-root", shop);
     assert.equal(forgot.code, 0, forgot.out);
@@ -1896,6 +1898,109 @@ test("project add and forget-root say what they did: needs --yes lists what a ro
   } finally {
     fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     fs.rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("a schema 7 hub.db upgrades: guessed folder roots and the projects left without roots go, their pages keep notes, git and assigned projects stay", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-migrate-folders-")));
+  const file = path.join(dir, "hub.db");
+  const at = (...p: string[]): string => path.join(dir, ...p);
+  try {
+    const old = await openDatabase(file);
+    const project = old.prepare("INSERT INTO projects (id, name, created_at) VALUES (?, ?, 1)");
+    const root = old.prepare(
+      "INSERT INTO project_roots (root, project_id, kind, created_at) VALUES (?, ?, ?, 1)",
+    );
+    const page = old.prepare("INSERT INTO pages (id, project_id, rel_path) VALUES (?, ?, ?)");
+    const artifact = old.prepare(
+      "INSERT INTO artifacts (id, file, project, title, created_at, updated_at, reviewed, project_id, root, page_id) VALUES (?, ?, ?, ?, 1, 1, 1, ?, ?, ?)",
+    );
+    // guessed: a project of one folder root. mixed: a folder root and an assigned root. shop: git. docs: assigned.
+    for (const [id, name] of [
+      ["guessed000000", "notes"],
+      ["mixed0000000", "mixed"],
+      ["shop00000000", "shop"],
+      ["docs00000000", "docs"],
+    ])
+      project.run(id, name);
+    root.run(at("notes"), "guessed000000", "folder");
+    root.run(at("mixed", "loose"), "mixed0000000", "folder");
+    root.run(at("mixed", "kept"), "mixed0000000", "assigned");
+    root.run(at("shop"), "shop00000000", "git");
+    root.run(at("docs"), "docs00000000", "assigned");
+    const pageOf = (id: string, rel: string): string => {
+      page.run(`${id}-${rel}`.slice(0, 12), id, rel);
+      return `${id}-${rel}`.slice(0, 12);
+    };
+    const place = (id: string, name: string, projectId: string, rootDir: string): void => {
+      artifact.run(
+        id,
+        at(rootDir, name),
+        at(rootDir),
+        name,
+        projectId,
+        at(rootDir),
+        pageOf(projectId, name),
+      );
+    };
+    place("aaaaaaaaaaaa", "a.html", "guessed000000", "notes");
+    place("bbbbbbbbbbbb", "b.html", "mixed0000000", "mixed/loose");
+    place("cccccccccccc", "c.html", "shop00000000", "shop");
+    place("dddddddddddd", "d.html", "docs00000000", "docs");
+    old
+      .prepare(
+        "INSERT INTO items (id, artifact_id, entry_id, at, kind, target, text, status, data) VALUES ('n1', 'aaaaaaaaaaaa', 'n1', 1, 'message', NULL, 'keep me', 'open', '{}')",
+      )
+      .run();
+    old.exec("PRAGMA user_version = 7");
+    old.close();
+
+    for (const pass of [1, 2]) {
+      const hub = await Hub.open(file);
+      try {
+        assert.deepEqual(
+          listProjects(hub.db).map((p) => [
+            p.name,
+            p.roots.map((r) => `${path.relative(dir, r.root).replaceAll("\\", "/")} (${r.kind})`),
+          ]),
+          [
+            ["docs", ["docs (assigned)"]],
+            ["mixed", ["mixed/kept (assigned)"]],
+            ["shop", ["shop (git)"]],
+          ],
+          `pass ${pass}`,
+        );
+        const where = (id: string) => {
+          const a = hub.artifact(id)!;
+          return [a.project_id, a.root, a.page_id];
+        };
+        assert.deepEqual(where("aaaaaaaaaaaa"), [null, null, pageIdOf("", at("notes", "a.html"))]);
+        assert.deepEqual(where("bbbbbbbbbbbb"), [
+          null,
+          null,
+          pageIdOf("", at("mixed/loose/b.html")),
+        ]);
+        assert.equal(hub.artifact("cccccccccccc")!.project_id, "shop00000000");
+        assert.equal(hub.artifact("cccccccccccc")!.root, at("shop"));
+        assert.equal(hub.artifact("dddddddddddd")!.project_id, "docs00000000");
+        assert.equal(hub.notes({ artifact: "aaaaaaaaaaaa" })[0].text, "keep me");
+        assert.equal(hub.notes({ artifact: "aaaaaaaaaaaa" })[0].project, null);
+        assert.equal(
+          hub.db
+            .prepare(
+              "SELECT COUNT(*) AS n FROM pages WHERE project_id IN ('guessed000000', 'mixed0000000')",
+            )
+            .get()?.n,
+          0,
+          "their page rows are gone",
+        );
+        assert.equal(hub.db.prepare("PRAGMA user_version").get()?.user_version, SCHEMA_VERSION);
+      } finally {
+        hub.close();
+      }
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
@@ -1967,24 +2072,24 @@ test("hub list on a state dir a server of another version holds: hub.db is left 
     // At this build's schema it is read as it is: recorded, or a 0.12.0 database that predates the record.
     fs.rmSync(path.join(state, "server.lock"));
     (await Hub.open(file)).close();
-    for (const recorded of [true, false]) {
-      if (!recorded) {
-        const db = new DatabaseSync(file);
-        assert.equal(
-          db.prepare("PRAGMA user_version").get()?.user_version,
-          SCHEMA_VERSION,
-          "migrate() records the schema version",
-        );
-        db.exec("PRAGMA user_version = 0");
-        db.close();
-      }
-      holdAs("0.0.1");
-      const current = snapshot();
-      const readable = await cliWith(env, "hub", "list", "--all");
-      assert.equal(readable.code, 0, readable.out);
-      assert.match(readable.out, /plan\.html/);
-      assert.deepEqual(snapshot(), current, "read-only");
-    }
+    holdAs("0.0.1");
+    const current = snapshot();
+    const readable = await cliWith(env, "hub", "list", "--all");
+    assert.equal(readable.code, 0, readable.out);
+    assert.match(readable.out, /plan\.html/);
+    assert.deepEqual(snapshot(), current, "read-only");
+    // Without a record the version is inferred from the columns, and schema 8 adds none: the database is read as older.
+    const db = new DatabaseSync(file);
+    assert.equal(
+      db.prepare("PRAGMA user_version").get()?.user_version,
+      SCHEMA_VERSION,
+      "migrate() records the schema version",
+    );
+    db.exec("PRAGMA user_version = 0");
+    db.close();
+    const unrecorded = await cliWith(env, "hub", "list", "--all");
+    assert.equal(unrecorded.code, 1, unrecorded.out);
+    assert.match(unrecorded.out, /older than this build's/);
   } finally {
     try {
       fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });

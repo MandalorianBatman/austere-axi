@@ -335,8 +335,8 @@ function NoPages(): ReactElement {
 function PageRows({ pages }: { pages: ShellPage[] }): ReactElement {
   const byProject = new Map<string, ShellPage[]>();
   for (const p of pages) {
-    let list = byProject.get(p.project_id);
-    if (!list) byProject.set(p.project_id, (list = []));
+    let list = byProject.get(p.project_id ?? "");
+    if (!list) byProject.set(p.project_id ?? "", (list = []));
     list.push(p);
   }
   return (
@@ -354,7 +354,11 @@ function PageRows({ pages }: { pages: ShellPage[] }): ReactElement {
             <li className="proj-row" role="row">
               <div className="contents" role="cell">
                 <h2>
-                  <ViewLink next={{ project: id }}>{list[0].project}</ViewLink>
+                  {id ? (
+                    <ViewLink next={{ project: id }}>{list[0].project}</ViewLink>
+                  ) : (
+                    "No project"
+                  )}
                 </h2>
               </div>
             </li>

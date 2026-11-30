@@ -769,7 +769,7 @@ function NewLinkForm({
   const options = scopeOptions(
     projects,
     true,
-    chosen ? { id: chosen.project_id, name: chosen.project } : null,
+    chosen?.project_id ? { id: chosen.project_id, name: chosen.project ?? "" } : null,
   );
   // The scope choices follow the page: when the chosen one is gone, the first one stands.
   const valid = options.some(([v]) => v === scope);

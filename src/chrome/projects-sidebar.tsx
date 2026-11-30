@@ -92,8 +92,8 @@ export function ProjectsSidebar({
 }: ProjectsSidebarProps): ReactElement {
   const byProject = new Map<string, ShellPage[]>();
   for (const p of pages) {
-    let list = byProject.get(p.project_id);
-    if (!list) byProject.set(p.project_id, (list = []));
+    let list = byProject.get(p.project_id ?? "");
+    if (!list) byProject.set(p.project_id ?? "", (list = []));
     list.push(p);
   }
   const shown = projects.filter((p) => p.pages > 0 || selected === p.id || selected === p.name);

@@ -71,18 +71,18 @@ A project is a name plus root folders. A page is a path inside a root, so one fi
 
 **Finding a page's project** (no git is run). Walking up from the page's folder, the first of:
 
-1. **A known root.** A root holds every folder below it, except a root guessed at `/`, home or the temp folder, which holds only itself.
+1. **A known root.** A root you assigned with `project add`, or one stored for a repository found before. A root holds every folder below it.
 2. **A folder with a `.git` entry.**
    - A `.git` directory is a repository.
    - A worktree's `.git` file joins its main repository's project when git registered it (its git dir is in the repository's `worktrees/` and `<gitdir>/gitdir` points back, as `git worktree add` writes it).
    - A submodule or any other `.git` file is its own project.
    - A worktree moved by hand is its own project until `git worktree repair`; if a page was already opened from the moved folder, also run `austere-axi project forget-root <folder>` once after the repair.
    - Inside a root you assigned (`project add`), the repository or worktree joins that root's project; page paths start with the repository folder (`shop/docs/plan.html`), so repositories there stay apart and its worktrees, wherever they are, share its pages.
-3. **A guessed folder:** the folder the command ran in if the page is inside it (never `/`, home or temp), else the page's folder. So `cd notes && austere-axi a/sprint.html` and `austere-axi b/plan.html` make one project, `notes`. A guessed folder absorbs folders guessed below it earlier, with their pages; a project `poll` waiting on one ends with `status: moved`.
+3. **No project.** Neither the folder the command ran in nor the page's own folder becomes a project. A page outside every root and repository has no project: the hub lists it in the inbox and Pages, never under Projects, and its hub routes report `project` as `null`. Its page is its file's absolute path. Run `project add <folder>` to give such pages a project; upgrading the hub database removes the folder projects older versions made on their own (the pages keep their notes and history).
 
-A bare `poll` or `feedback` finds its project from its working folder the same way.
+A bare `poll` or `feedback` finds its project from its working folder the same way (a repository or an assigned root).
 
-**Naming:** a new project takes the repository's name from the `origin` `url` in its `config` (`…/austere-axi.git` → `austere-axi`), also for bare repositories and their worktrees. No origin: the folder name without `.git` (a `.bare` folder: its parent's). A taken name gets the parent folder added: `shop (work)`. The home page heading and `project list` show the main root first: an assigned root, else the repository, else a guessed folder, else a worktree; the first stored of a kind.
+**Naming:** a new project takes the repository's name from the `origin` `url` in its `config` (`…/austere-axi.git` → `austere-axi`), also for bare repositories and their worktrees. No origin: the folder name without `.git` (a `.bare` folder: its parent's). A taken name gets the parent folder added: `shop (work)`. The home page heading and `project list` show the main root first: an assigned root, else the repository, else a worktree; the first stored of a kind.
 
 **Two clones** of one origin that git does not tie together stay two projects. The newer one says so in the hub and `project list`: `same repository as project austere-axi: austere-axi project merge austere-axi <id>`. Nothing is merged automatically.
 
@@ -91,16 +91,16 @@ What it finds is stored. Change it with `project`:
 ```sh
 austere-axi project list                     # projects, main root, root counts by kind, page counts
 austere-axi project list --roots             # every root folder, with its kind
-austere-axi project add ~/work/plans --name plans   # assign a root (a folder with no .git, pages in subfolders)
+austere-axi project add ~/work/plans --name plans   # assign a root (a folder with no .git, pages in subfolders; pages with no project in it join)
 austere-axi project merge shop shop-clone    # the second project's roots move to the first
 austere-axi project rename shop storefront   # refused if storefront exists
 austere-axi project forget-root ~/old/clone  # its pages, and the project's other roots, are filed again
 austere-axi project forget-root ~/gone/repo --drop  # a gone root: its pages are archived
 ```
 
-- `project add` absorbs folders guessed below the new root. It refuses a folder inside or around another project's root (naming it; use `project merge`), and `/`, the temp folder, and home or any folder holding it. If it would take roots or pages from other projects, it lists each (name, id, pages, roots) and changes nothing until rerun with `--yes`.
+- `project add` takes the pages under the new root, those with no project included. It refuses a folder inside or around another project's root (naming it; use `project merge`), and `/`, the temp folder, and home or any folder holding it. If it would take roots or pages from other projects, it lists each (name, id, pages, roots) and changes nothing until rerun with `--yes`.
 - Names are never empty and never look like an id (12 hex characters). When two projects share a name, the error lists each one's id and main root.
-- `forget-root` reports where pages went (`went:` each project, root, page count). A folder with a `.git` becomes a root of a new project at once (`status: found again`; the note gives the `project merge` to join back). A gone root holding pages needs `--drop`: its copies are archived (notes kept, shown by `hub list --archived`) and stay in their project.
+- `forget-root` reports where pages went (`went:` each project, root, page count). A folder with a `.git` becomes a root of a new project at once (`status: found again`; the note gives the `project merge` to join back). Pages nothing else holds lose their project (`unfiled:` counts them). A gone root holding pages needs `--drop`: its copies are archived (notes kept, shown by `hub list --archived`) and stay in their project.
 - `--project` (on `poll`, `feedback`, `hub list`, `hub notes`) and the hub's project link take a name, an id, or any folder a root holds.
 
 ## What the lists leave out

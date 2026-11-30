@@ -51,7 +51,9 @@ const kbd = "rounded-sm border px-1.5 font-mono text-2xs leading-normal text-mut
 export function Crumbs(): ReactElement {
   const local = useNav((s) => s.page?.project);
   const listed = useSide((s) => s.pages.find((p) => p.id === SID && p.project_id !== SHARED));
-  const project = local ?? (listed ? { id: listed.project_id, name: listed.project } : undefined);
+  const project =
+    local ??
+    (listed?.project_id ? { id: listed.project_id, name: listed.project ?? "" } : undefined);
   const name = project?.name ?? "Hub";
   return (
     <Breadcrumb aria-label="Breadcrumb" className="flex-none">

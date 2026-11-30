@@ -15,6 +15,7 @@ import { freePort } from "./port.ts";
 const PORT = await freePort();
 const STATE = fs.mkdtempSync(path.join(os.tmpdir(), "austere-mcp-state-"));
 const WORK = fs.mkdtempSync(path.join(os.tmpdir(), "austere-mcp-work-"));
+fs.mkdirSync(path.join(WORK, ".git")); // a page has a project only in a repository or an assigned root
 const GOOD = path.join(WORK, "plan.html");
 const BAD = path.join(WORK, "broken.html");
 const ENV = {

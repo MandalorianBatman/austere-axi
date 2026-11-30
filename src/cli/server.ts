@@ -230,7 +230,7 @@ export interface OpenResponse {
 
 /**
  * /api/poll, and how a listening poll ends. `replaced`: a newer poll of the same scope (this page, this checkout or the whole project) took over. `interrupted`: the server stopped.
- * `moved`: a shared poll's project (or, for a checkout's poll, its root) is gone, its pages taken into another one (a guessed folder above them, `project merge`).
+ * `moved`: a shared poll's project (or, for a checkout's poll, its root) is gone, its pages taken into another one (`project add`, `project merge`).
  * `archived`: the page is archived and nothing is left to deliver, so a poll on it would wait for nothing.
  */
 export interface PollResponse {
@@ -2298,8 +2298,8 @@ export async function runServer({
 
   /**
    * A page registered while its checkout's or its project's poll listens is covered by it from now on: a published
-   * page's hosted socket opens too, and closes with the poll. Registering it may have taken other pages in (a guessed
-   * folder above them): every shared poll looks again, and one whose project or root is gone ends as moved.
+   * page's hosted socket opens too, and closes with the poll. Registering it may have taken other pages in (a
+   * project add): every shared poll looks again, and one whose project or root is gone ends as moved.
    */
   function rescanSharedPolls(): void {
     for (const poll of [...rootPolls.values(), ...projectPolls.values()]) rescanProjectPoll(poll);
@@ -2566,10 +2566,7 @@ export async function runServer({
         const file = canonicalFile(body.file);
         if (!fs.existsSync(file)) return send(res, 404, { error: `no such file: ${file}` });
         try {
-          s = store.ensure(
-            file,
-            typeof body.cwd === "string" && path.isAbsolute(body.cwd) ? body.cwd : undefined,
-          );
+          s = store.ensure(file);
         } catch (err) {
           return send(res, 400, { error: String((err as Error).message || err) });
         }
@@ -2644,14 +2641,14 @@ export async function runServer({
     // One key per file however the caller spelled the path (symlinks, relative parts), so `open` and `archive` meet on the same session id.
     const file = typeof body.file === "string" && body.file ? canonicalFile(body.file) : "";
     if (!file) return send(res, 400, { error: "file is required" });
-    // The folder the CLI ran in: a page without a project may take it as its root.
+    // The folder the CLI ran in: a bare poll there covers its checkout only.
     const cwd = typeof body.cwd === "string" && path.isAbsolute(body.cwd) ? body.cwd : undefined;
 
     if (route === "share") {
       if (!fs.existsSync(file)) return send(res, 404, { error: `no such file: ${file}` });
       let s: Session;
       try {
-        s = store.ensure(file, cwd);
+        s = store.ensure(file);
       } catch (err) {
         return send(res, 400, { error: String((err as Error).message || err) });
       }
@@ -2665,7 +2662,7 @@ export async function runServer({
       await ensureTailnetListener();
       // The first open of a page the hub has not had under review: say which pages of the project read alike.
       const firstOpen = !store.get(sessionId(file));
-      const s = store.ensure(file, cwd);
+      const s = store.ensure(file);
       watch(s);
       rescanSharedPolls();
       store.touch(s);

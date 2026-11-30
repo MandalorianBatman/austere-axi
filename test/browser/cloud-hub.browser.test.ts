@@ -97,11 +97,14 @@ function seed(): void {
 
 function projects(): ProjectsResponse {
   const by = new Map<string, ShellPage[]>();
-  for (const p of owned) by.set(p.project_id, [...(by.get(p.project_id) ?? []), p]);
+  for (const p of owned) {
+    const id = p.project_id ?? "";
+    by.set(id, [...(by.get(id) ?? []), p]);
+  }
   return {
     projects: [...by].map(([id, list]) => ({
       id,
-      name: list[0].project,
+      name: list[0].project ?? "",
       roots: [],
       same_as: null,
       pages: list.length,

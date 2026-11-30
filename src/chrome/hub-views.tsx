@@ -386,8 +386,8 @@ export function PagesView(): ReactElement {
         }
         const byProject = new Map<string, ShellPage[]>();
         for (const p of data.pages) {
-          let list = byProject.get(p.project_id);
-          if (!list) byProject.set(p.project_id, (list = []));
+          let list = byProject.get(p.project_id ?? "");
+          if (!list) byProject.set(p.project_id ?? "", (list = []));
           list.push(p);
         }
         const info = new Map(projects.map((p) => [p.id, p]));
@@ -419,7 +419,11 @@ export function PagesView(): ReactElement {
                       <li className="proj-row" role="row">
                         <div className="contents" role="cell">
                           <h2>
-                            <ViewLink next={{ project: id }}>{list[0].project}</ViewLink>
+                            {id ? (
+                              <ViewLink next={{ project: id }}>{list[0].project}</ViewLink>
+                            ) : (
+                              "No project"
+                            )}
                           </h2>
                           {where ? (
                             <small className="path" title={roots.join("\n")}>

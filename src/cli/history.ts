@@ -270,7 +270,7 @@ export async function keepPage(file: string, id: string, html: string): Promise<
   try {
     const hub = await openHubDirect({ write: true });
     try {
-      hub.register({ id, file, title: readArtifact(html).title, cwd: process.cwd() });
+      hub.register({ id, file, title: readArtifact(html).title });
       recordRevision(hub.db, id, html, { source: "open" });
       return true;
     } finally {
