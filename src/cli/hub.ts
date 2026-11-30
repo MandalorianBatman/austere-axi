@@ -12,6 +12,8 @@ import { DEVICES_SCHEMA, importInvites } from "./devices.ts";
 import { REQUESTS_SCHEMA } from "./requests.ts";
 import {
   backfillProjects,
+  rekeyPin,
+  unpinClosedPages,
   copyLabel,
   dropFolderProjects,
   inTransaction,
@@ -557,6 +559,8 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     );
     backfillProjects(db);
     if (was < 8) dropFolderProjects(db);
+    // A 0.10 CLI sharing this hub.db can still close a page, and a copy's archive is the only thing that unpins it.
+    unpinClosedPages(db);
     // Recorded from now on; a newer build's database keeps its number: the steps above are all this build adds.
     if (Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0) < SCHEMA_VERSION)
       db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
@@ -629,6 +633,7 @@ export class Hub {
     // One transaction: a merge or forget-root in another process cannot prune the page between the two.
     inTransaction(this.db, () => {
       const loc = resolveProject(this.db, file);
+      const was = this.artifact(id);
       this.q.upsertArtifact.run(
         id,
         file,
@@ -641,6 +646,9 @@ export class Hub {
         loc.root,
         loc.pageId,
       );
+      // An upsert may file a page that had no project: its id changes, and its pin follows.
+      const now = this.artifact(id);
+      if (was && now) rekeyPin(this.db, was.page_id || was.id, now.page_id || now.id);
     });
   }
 
@@ -655,14 +663,7 @@ export class Hub {
         Number(
           this.db.prepare("UPDATE artifacts SET archived_at = ? WHERE id = ?").run(at, id).changes,
         ) > 0;
-      // A page with no copy left open for review leaves the pins; unarchiving never pins it again.
-      if (changed && at != null)
-        this.db
-          .prepare(
-            `DELETE FROM pins WHERE page_id = (SELECT COALESCE(page_id, id) FROM artifacts WHERE id = ?)
-               AND NOT EXISTS (SELECT 1 FROM artifacts a WHERE COALESCE(a.page_id, a.id) = pins.page_id AND a.reviewed = 1 AND a.archived_at IS NULL)`,
-          )
-          .run(id);
+      if (changed && at != null) unpinClosedPages(this.db);
       return changed;
     });
   }

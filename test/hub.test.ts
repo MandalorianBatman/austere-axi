@@ -1406,6 +1406,12 @@ test("a hub.db of 500 pages answers pages, inbox and sidebar in under 100 ms", a
         );
       }
     }
+    for (let i = 0; i < 50; i++)
+      db.prepare("INSERT INTO pins (page_id, position, pinned_at) VALUES (?, ?, ?)").run(
+        `g${(i * 7).toString(16).padStart(12, "0")}`,
+        49 - i,
+        now,
+      );
     db.exec("COMMIT");
     const hub = new Hub(db);
     const fastest = (fn: () => unknown): number => {
@@ -1426,6 +1432,7 @@ test("a hub.db of 500 pages answers pages, inbox and sidebar in under 100 ms", a
     const projects = shellSidebar(hub, () => false).projects;
     assert.equal(projects.total, 10);
     assert.ok(projects.items.every((p) => p.total === 50 && p.rows.length === 5));
+    assert.equal(shellSidebar(hub, () => false).pins.length, 50);
     const sidebarMs = fastest(() => shellSidebar(hub, () => false));
     const moreMs = fastest(() =>
       shellSidebarProjectMore(hub, "proj0", projects.items[0].next ?? "", () => false),
@@ -2097,6 +2104,46 @@ test("project add and forget-root say what they did: forget-root names where pag
   } finally {
     fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     fs.rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("a schema 8 hub.db with pages and notes upgrades to 9: pins appear, data stays, pinning works", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-migrate-pins-")));
+  const file = path.join(dir, "hub.db");
+  try {
+    const old = await openDatabase(file);
+    old.exec("DROP TABLE pins");
+    old
+      .prepare(
+        "INSERT INTO artifacts (id, file, project, title, created_at, updated_at, reviewed) VALUES ('aaaaaaaaaaaa', ?, ?, 'A', 1, 1, 1)",
+      )
+      .run(path.join(dir, "a.html"), dir);
+    old
+      .prepare(
+        "INSERT INTO items (id, artifact_id, entry_id, at, kind, target, text, status, data) VALUES ('n1', 'aaaaaaaaaaaa', 'n1', 1, 'message', NULL, 'keep me', 'open', '{}')",
+      )
+      .run();
+    old.exec("PRAGMA user_version = 8");
+    old.close();
+    for (const pass of [1, 2]) {
+      const hub = await Hub.open(file);
+      try {
+        assert.equal(hub.db.prepare("PRAGMA user_version").get()?.user_version, 9, `pass ${pass}`);
+        assert.equal(SCHEMA_VERSION, 9);
+        assert.ok(
+          hub.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'pins'").get(),
+          "the pins table",
+        );
+        assert.equal(hub.notes({ artifact: "aaaaaaaaaaaa" })[0].text, "keep me");
+        assert.equal(hub.artifact("aaaaaaaaaaaa")?.title, "A");
+        if (pass === 1) assert.equal(hub.pin("aaaaaaaaaaaa"), "ok");
+        assert.equal(hub.pins().length, 1, "the pin survives a reopen");
+      } finally {
+        hub.close();
+      }
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
