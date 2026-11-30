@@ -13,6 +13,7 @@ austere-axi is a CLI, a local review server, and a browser runtime for agent rev
 - **MCP server and Claude Code plugin:** `austere-axi mcp` (`src/cli/mcp.ts`) runs the CLI as a child process per tool call and returns its output; keep logic in the CLI commands. A new tool argument maps to an existing CLI flag. `.claude-plugin/` holds the marketplace and plugin manifests (in git, not in the npm package).
 - **Adding or changing a component:** follow `.agents/skills/add-component/SKILL.md`.
 - **Reviewing a change before committing:** follow `.agents/skills/review-change/SKILL.md`. It runs the checks and the agents in `.agents/agents/` (change-reviewer, visual-qa, cold-start-author).
+- **Chrome design system (hub and review page look):** `.agents/design-system/README.md`: the hub redesign's layout rules and the token table. Values live in `src/chrome/tokens.css`; change the table with them.
 
 ## Commands
 
