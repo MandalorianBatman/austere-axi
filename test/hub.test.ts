@@ -1860,7 +1860,7 @@ test("a schema 7 hub.db upgrades: guessed folder roots and the projects left wit
         assert.deepEqual(
           listProjects(hub.db).map((p) => [
             p.name,
-            p.roots.map((r) => `${path.relative(dir, r.root)} (${r.kind})`),
+            p.roots.map((r) => `${path.relative(dir, r.root).replaceAll("\\", "/")} (${r.kind})`),
           ]),
           [
             ["docs", ["docs (assigned)"]],
