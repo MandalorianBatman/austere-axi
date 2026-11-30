@@ -2,6 +2,13 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Changed
+
+- Projects come only from git repositories and from folders added with `project add`. A page's project is decided in that order; the folder the command ran in and the page's own folder are no longer guessed as a project. A page with no project is identified by its file's absolute path and the hub routes report its project as `null`. `project forget-root` prints `unfiled:` for pages that lost their project. (RLM-513)
+- hub.db schema 8: the upgrade removes root folders of the automatic `folder` kind and the projects left with no roots. Their pages keep their notes and history; git and assigned projects stay. (RLM-513)
+
 ## 0.27.0 (2026-11-27)
 
 ### Added

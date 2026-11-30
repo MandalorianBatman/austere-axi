@@ -9,8 +9,8 @@ import path from "node:path";
 import type * as sqlite from "node:sqlite";
 import { canonicalFile } from "./paths.ts";
 
-/** How a root was found: assigned by the owner (`project add`), a folder with a `.git` directory or submodule `.git` file (or a 0.10.4 project path that is gone), a git worktree, or a guessed folder (where the CLI ran, else a page's own folder). */
-export type RootKind = "assigned" | "git" | "worktree" | "folder";
+/** How a root was found: assigned by the owner (`project add`), a folder with a `.git` directory or submodule `.git` file (or a 0.10.4 project path that is gone), or a git worktree. A page in none of them has no project. */
+export type RootKind = "assigned" | "git" | "worktree";
 
 export interface ProjectRow {
   id: string;
@@ -35,8 +35,15 @@ export interface Place {
   prefix: string;
 }
 
-/** Where a file belongs: its place, its page path (the root's prefix, then the path inside the root, `/`-separated) and its page. */
-export interface Located extends Place {
+/**
+ * Where a file belongs: its place, its page path (the root's prefix, then the path inside the root, `/`-separated) and its page.
+ * A file outside every root and every git repository has no project: `projectId`, `root` and `kind` are null and its page path is its absolute path.
+ */
+export interface Located {
+  projectId: string | null;
+  root: string | null;
+  kind: RootKind | null;
+  prefix: string;
   file: string;
   relPath: string;
   pageId: string;
@@ -235,8 +242,8 @@ function newProjectName(db: sqlite.DatabaseSync, root: string): string {
   return n;
 }
 
-/** How a root ranks as its project's main root, lowest first: an assigned root, then a repository, a guessed folder, a worktree. */
-const MAIN_RANK: Record<RootKind, number> = { assigned: 0, git: 1, folder: 2, worktree: 3 };
+/** How a root ranks as its project's main root, lowest first: an assigned root, then a repository, a worktree. */
+const MAIN_RANK: Record<RootKind, number> = { assigned: 0, git: 1, worktree: 2 };
 
 function allRoots(db: sqlite.DatabaseSync): RootRow[] {
   return db.prepare("SELECT * FROM project_roots").all() as unknown as RootRow[];
@@ -282,7 +289,7 @@ const placeOf = (r: RootRow): Place => ({
   prefix: r.prefix,
 });
 
-/** Whether `dir` is a file system root, the home folder or the temp folder: a guessed root there holds only its own folder. */
+/** Whether `dir` is a file system root, the home folder or the temp folder: `project add` refuses them as a root. */
 function broad(dir: string): boolean {
   const key = pathKey(dir);
   return (
@@ -292,15 +299,7 @@ function broad(dir: string): boolean {
   );
 }
 
-/**
- * Whether the stored root `r` holds the folder `dir` at or below it. The one rule for opening a page
- * and for finding a project by folder: every root holds everything below it, except a `folder` root
- * at `/`, the home folder or the temp folder (`broad`), which holds only that folder.
- */
-const holds = (r: RootRow, dir: string): boolean =>
-  r.kind !== "folder" || pathKey(r.root) === pathKey(dir) || !broad(r.root);
-
-/** What holds a folder, walking up from it: the first stored root that holds it, else the first folder with a `.git`, else nothing. */
+/** What holds a folder, walking up from it: the first stored root, else the first folder with a `.git`, else nothing. */
 function lookup(
   roots: RootRow[],
   dir: string,
@@ -308,7 +307,7 @@ function lookup(
   const byKey = new Map(roots.map((r) => [pathKey(r.root), r]));
   for (let d = dir; ;) {
     const row = byKey.get(pathKey(d));
-    if (row && holds(row, dir)) return { row };
+    if (row) return { row };
     const git = dotGit(d);
     if (git) return { at: d, git };
     const up = path.dirname(d);
@@ -318,9 +317,9 @@ function lookup(
 }
 
 /**
- * The project and root of a folder (canonical), storing a root found by `.git` or guessed, so the
- * next lookup finds it stored. `cwd` is the folder the CLI ran in, if any. First match, walking up from `dir`:
- *  1. a stored root that `holds` it (the nearest);
+ * The project and root of a folder (canonical), storing a root found by `.git`, so the next lookup finds it stored.
+ * First match, walking up from `dir`:
+ *  1. a stored root (the nearest);
  *  2. a `.git` entry: a directory makes a `git` root; a file points at a git dir, and a `commondir`
  *     there leads to the main repository, whose project this `worktree` root joins, when the git
  *     dir's `gitdir` points back at this `.git` (`worktreeCommonDir`; else, a submodule or a
@@ -328,42 +327,13 @@ function lookup(
  *     `.git` is a root of the assigned root's project, and its pages' paths start with its folder
  *     inside the assigned root, so two repositories there keep apart; a repository's worktrees,
  *     wherever they are, share its prefix and so its pages;
- *  3. a guessed `folder` root: `cwd` when `dir` is inside it and it is not `broad`,
- *     else `dir`. It takes in the guessed roots below it (`takeIn`).
+ *  3. otherwise null: no project. The working directory and the page's own folder are never guessed as a root.
  */
-export function resolveDir(db: sqlite.DatabaseSync, dir: string, cwd?: string): Place {
+export function resolveDir(db: sqlite.DatabaseSync, dir: string): Place | null {
   const roots = allRoots(db);
   const found = lookup(roots, dir);
   if (found && "row" in found) return placeOf(found.row);
-  if (found) return gitPlace(db, found.at, found.git, roots);
-  const row = storeRoot(db, cwd && within(cwd, dir) && !broad(cwd) ? cwd : dir, "folder");
-  if (!broad(row.root)) takeIn(db, row);
-  return placeOf(row);
-}
-
-/**
- * A new guessed root takes in the guessed roots below it that nothing nearer holds (a stored root
- * or a `.git` in between) and whose project has no other root: their pages move to its project.
- */
-function takeIn(db: sqlite.DatabaseSync, outer: RootRow): void {
-  // Shortest first: a guessed root in between is taken in before, or else keeps, the ones below it.
-  const below = allRoots(db)
-    .filter((r) => r.kind === "folder" && r.root !== outer.root && within(outer.root, r.root))
-    .sort((a, b) => a.root.length - b.root.length);
-  let taken = false;
-  for (const r of below) {
-    const roots = allRoots(db);
-    if (roots.some((o) => o.project_id === r.project_id && o.root !== r.root)) continue;
-    const stored = new Set(roots.map((o) => pathKey(o.root)));
-    let held = false;
-    for (let d = path.dirname(r.root); d !== outer.root && !held; d = path.dirname(d))
-      held = stored.has(pathKey(d)) || dotGit(d) !== null;
-    if (held) continue;
-    db.prepare("DELETE FROM project_roots WHERE root = ?").run(r.root);
-    rekey(db, r.root, r.project_id);
-    taken = true;
-  }
-  if (taken) prune(db);
+  return found ? gitPlace(db, found.at, found.git, roots) : null;
 }
 
 /** The nearest assigned root holding `dir` (or only those of `projectId`): the owner said everything under it is one project. */
@@ -446,12 +416,24 @@ function ensurePage(db: sqlite.DatabaseSync, projectId: string, relPath: string)
   return id;
 }
 
-/** The project, root and page of a file (resolved through canonicalFile), storing what it finds; `cwd`: the folder the CLI ran in. */
-export function resolveProject(db: sqlite.DatabaseSync, file: string, cwd?: string): Located {
+/** The project, root and page of a file (resolved through canonicalFile), storing what it finds. */
+export function resolveProject(db: sqlite.DatabaseSync, file: string): Located {
   const abs = canonicalFile(file);
-  const base = cwd ? canonicalFile(cwd) : undefined;
   // One write transaction: two processes seeing a folder for the first time store one root.
-  return inTransaction(db, () => locatedIn(db, resolveDir(db, path.dirname(abs), base), abs));
+  return inTransaction(db, () => {
+    const place = resolveDir(db, path.dirname(abs));
+    return place
+      ? locatedIn(db, place, abs)
+      : {
+          projectId: null,
+          root: null,
+          kind: null,
+          prefix: "",
+          file: abs,
+          relPath: abs,
+          pageId: pageIdOf("", abs),
+        };
+  });
 }
 
 function locatedIn(db: sqlite.DatabaseSync, place: Place, file: string): Located {
@@ -498,28 +480,29 @@ function prune(db: sqlite.DatabaseSync): void {
  * Migration from 0.10.4: give every artifact without a project one, by its old project path
  * (the nearest folder with a `.git`, else the file's folder), in one transaction. A project path
  * that is gone, and that no stored root or `.git` holds, is stored as a `git` root: the old CLI
- * found it, and as a guessed `folder` a guessed folder above would take it in on the next re-key.
+ * found it. A path nothing holds, a page outside every root and repository, has no project.
  */
 export function backfillProjects(db: sqlite.DatabaseSync): void {
   const rows = db
-    .prepare("SELECT id, file, project FROM artifacts WHERE project_id IS NULL")
+    .prepare("SELECT id, file, project FROM artifacts WHERE project_id IS NULL AND page_id IS NULL")
     .all() as unknown as { id: string; file: string; project: string }[];
   if (!rows.length) return;
   inTransaction(db, () => {
-    const places = new Map<string, Place>();
+    const places = new Map<string, Place | null>();
     for (const r of rows) {
       const file = canonicalFile(r.file);
-      let place = places.get(r.project);
-      if (!place) {
+      if (!places.has(r.project)) {
         const project = canonicalFile(r.project);
-        place =
+        places.set(
+          r.project,
           fs.existsSync(project) || lookup(allRoots(db), project)
             ? resolveDir(db, project)
-            : placeOf(storeRoot(db, project, "git"));
-        places.set(r.project, place);
+            : placeOf(storeRoot(db, project, "git")),
+        );
       }
+      const place = places.get(r.project);
       const loc =
-        within(place.root, file) && file !== place.root
+        place && within(place.root, file) && file !== place.root
           ? locatedIn(db, place, file)
           : resolveProject(db, file);
       db.prepare("UPDATE artifacts SET project_id = ?, root = ?, page_id = ? WHERE id = ?").run(
@@ -530,6 +513,39 @@ export function backfillProjects(db: sqlite.DatabaseSync): void {
       );
     }
   });
+}
+
+/**
+ * Migration to schema 8: projects come only from git and `project add`, so the folder roots older builds
+ * guessed are dropped, with each project left with no root. Their pages lose the project but keep their
+ * notes and history; a page's id (and its attach setting) now comes from its file's absolute path.
+ */
+export function dropFolderProjects(db: sqlite.DatabaseSync): void {
+  const folders = db
+    .prepare("SELECT root, project_id FROM project_roots WHERE kind = 'folder'")
+    .all();
+  if (!folders.length) return;
+  db.exec("DELETE FROM project_roots WHERE kind = 'folder'");
+  const gone = new Set(
+    folders
+      .map((f) => String(f.project_id))
+      .filter((id) => !db.prepare("SELECT 1 FROM project_roots WHERE project_id = ?").get(id)),
+  );
+  const roots = new Set(folders.map((f) => String(f.root)));
+  const unfile = db.prepare(
+    "UPDATE artifacts SET project_id = NULL, root = NULL, page_id = ? WHERE id = ?",
+  );
+  const rekeyed = db.prepare(
+    "UPDATE OR IGNORE attach_settings SET scope_id = ? WHERE scope = 'page' AND scope_id = ?",
+  );
+  for (const a of db.prepare("SELECT id, file, root, project_id, page_id FROM artifacts").all()) {
+    if (!roots.has(String(a.root)) && !gone.has(String(a.project_id))) continue;
+    const page = pageIdOf("", canonicalFile(String(a.file)));
+    if (a.page_id) rekeyed.run(page, String(a.page_id));
+    unfile.run(page, String(a.id));
+  }
+  for (const id of gone) db.prepare("DELETE FROM projects WHERE id = ?").run(id);
+  prune(db);
 }
 
 /**
@@ -814,9 +830,9 @@ class Unconfirmed extends Error {
 
 /**
  * `project add <dir> [--name n] [--yes]`: make `dir` an assigned root, of the project named `name`
- * (made if there is none) or else of its own project. Roots guessed from a page's folder inside `dir`
- * are absorbed, whatever their project, and their pages re-keyed under `dir`; any other root of another
- * project above or below `dir` is an error naming it (a guessed folder above keeps what is outside `dir`).
+ * (made if there is none) or else of its own project. The pages under `dir` are re-keyed into it,
+ * whatever their project (a page with no project joins it); any other root of another
+ * project above or below `dir` is an error naming it.
  * When that takes roots or pages from other projects, nothing changes without `yes`: the result lists them.
  * A file system root, the temp folder, the home folder and any folder holding it are refused.
  */
@@ -862,13 +878,8 @@ export function addRoot(
         projectId = named.length ? named[0].id : createProject(db, wanted);
       } else
         projectId = existing ? existing.project_id : createProject(db, newProjectName(db, root));
-      const taken: string[] = [];
       for (const r of roots) {
         if (pathKey(r.root) === pathKey(root)) continue;
-        if (r.kind === "folder") {
-          if (within(root, r.root)) taken.push(r.root);
-          continue;
-        }
         if (r.project_id === projectId) continue;
         const projectName = names.get(r.project_id) || r.project_id;
         if (within(r.root, root))
@@ -878,28 +889,11 @@ export function addRoot(
             `${r.root}, a root of project ${projectName}, is inside ${root}; \`project merge\` joins the two projects`,
           );
       }
-      for (const r of taken) db.prepare("DELETE FROM project_roots WHERE root = ?").run(r);
       db.prepare(
         "INSERT INTO project_roots (root, project_id, kind, created_at) VALUES (?, ?, 'assigned', ?) ON CONFLICT(root) DO UPDATE SET project_id = excluded.project_id, kind = 'assigned'",
       ).run(existing ? existing.root : root, projectId, Date.now());
       settlePrefixes(db, projectId);
       rekey(db, root, projectId);
-      // A copy of a guessed root taken in whose folder is gone: `placeArtifact` leaves it (its root is no longer stored), but the owner said take it in.
-      const here = db
-        .prepare("SELECT * FROM project_roots WHERE root = ?")
-        .get(existing ? existing.root : root) as unknown as RootRow;
-      const orphan = db.prepare("SELECT id, file FROM artifacts WHERE root = ?");
-      for (const r of taken) {
-        for (const a of orphan.all(r) as unknown as { id: string; file: string }[]) {
-          const loc = locatedIn(db, placeOf(here), canonicalFile(a.file));
-          db.prepare("UPDATE artifacts SET project_id = ?, root = ?, page_id = ? WHERE id = ?").run(
-            loc.projectId,
-            loc.root,
-            loc.pageId,
-            a.id,
-          );
-        }
-      }
       prune(db);
       const result: Added = {
         added: true,
@@ -1013,7 +1007,7 @@ export interface Went {
 }
 
 export interface Forgotten {
-  /** forgotten; found again: the re-key made it a root again at once (a `.git` there, or pages right in it guessed again); dropped: `--drop` on a root whose folder is gone. */
+  /** forgotten; found again: the re-key made it a root again at once (a `.git` there); dropped: `--drop` on a root whose folder is gone. */
   status: "forgotten" | "found again" | "dropped";
   root: string;
   project: string;
@@ -1021,15 +1015,17 @@ export interface Forgotten {
   /** The root's project and kind, when it is a root again. */
   again: { project: string; id: string; kind: RootKind } | null;
   went: Went[];
+  /** Pages that lost their project: nothing else holds them. */
+  unfiled: number;
   /** Files of the copies `--drop` archived. */
   archived: string[];
 }
 
 /**
  * `project forget-root <dir> [--drop]`: drop a root; the project's other roots get their prefixes again,
- * and its pages, and those under the root, are resolved again (a `.git` or their folder). A root whose
+ * and its pages, and those under the root, are resolved again (a `.git`, else no project). A root whose
  * folder is gone and holds pages needs `drop`: its copies are archived (their notes are kept) and stay
- * in their project and page, left out of the re-key, instead of being filed under folders that do not
+ * in their project and page, left out of the re-key, instead of being left with a root that does not
  * exist. `drop` on a root that is there is refused.
  */
 export function forgetRoot(
@@ -1051,7 +1047,7 @@ export function forgetRoot(
     const gone = !fs.existsSync(row.root);
     if (gone && under.length && !drop) {
       throw new Error(
-        `${row.root} is gone: its ${under.length} page copies would be filed under folders that do not exist. --drop forgets it and archives them (their notes are kept)`,
+        `${row.root} is gone: its ${under.length} page copies would be left in a project with no folder. --drop forgets it and archives them (their notes are kept)`,
       );
     }
     if (drop && !gone)
@@ -1079,13 +1075,18 @@ export function forgetRoot(
       string,
       { project: string; id: string; root: string; pages: Set<string> }
     >();
+    const unfiled = new Set<string>();
     if (!drop) {
       const where = db.prepare("SELECT project_id, root, page_id FROM artifacts WHERE id = ?");
       for (const a of under) {
         const now = where.get(a.id) as
-          | { project_id: string; root: string; page_id: string }
+          | { project_id: string | null; root: string | null; page_id: string }
           | undefined;
         if (!now) continue;
+        if (now.project_id === null || now.root === null) {
+          unfiled.add(now.page_id);
+          continue;
+        }
         const key = `${now.project_id}\0${now.root}`;
         let w = went.get(key);
         if (!w)
@@ -1110,6 +1111,7 @@ export function forgetRoot(
         ? { project: nameOf(back.project_id), id: back.project_id, kind: back.kind }
         : null,
       went: [...went.values()].map((w) => ({ ...w, pages: w.pages.size })),
+      unfiled: unfiled.size,
       archived,
     };
   });

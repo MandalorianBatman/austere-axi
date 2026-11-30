@@ -279,6 +279,7 @@ export function shellSidebarInbox(hub: Hub, listening: Listening): SidebarInbox 
 export function shellProjects(hub: Hub, listening: Listening): ProjectSummary[] {
   const counts = new Map<string, { pages: number; unanswered: number; needs_you: number }>();
   for (const p of shellPages(hub, { limit: 100_000 }, listening)) {
+    if (p.project_id === null) continue;
     let c = counts.get(p.project_id);
     if (!c) counts.set(p.project_id, (c = { pages: 0, unanswered: 0, needs_you: 0 }));
     c.pages++;

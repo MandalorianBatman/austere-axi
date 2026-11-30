@@ -597,7 +597,7 @@ const COMMANDS: Record<string, CommandSpec> = {
     usage:
       "project [list [--roots] | add <dir> [--name n] [--yes] | merge <a> <b> | rename <p> <name> | forget-root <dir> [--drop]]",
     summary:
-      "projects in the hub: a name and its root folders, found without git (a .git folder or a worktree's .git file, else the folder you ran in when the page is inside it, else the page's folder); add assigns a root (never /, the temp folder or a folder holding the home folder), merge moves b's roots into a, forget-root drops one and says where its pages went (a folder with a .git is found again at once)",
+      "projects in the hub: a name and its root folders, found without running git (a root added with `add`, else a .git folder or a worktree's .git file; a page in neither has no project, never one guessed from the folder you ran in or the page's folder); add assigns a root (never /, the temp folder or a folder holding the home folder), merge moves b's roots into a, forget-root drops one and says where its pages went (a folder with a .git is found again at once; pages nothing else holds have no project)",
     flags: {
       roots:
         "list every root folder with its kind; without it list prints the main root and how many roots of each kind (list)",
@@ -2662,7 +2662,7 @@ async function cmdProject(sub: string | undefined, args: string[], flags: Flags)
         if (!projects.length)
           return print({
             projects: "none",
-            note: "A page you check or open for review files itself under a project.",
+            note: "A page in a git repository or in a folder added with `project add` files itself under a project; any other page has none.",
           });
         // A project can hold hundreds of worktrees: by default the main root and a count per kind.
         const kinds = (roots: { kind: string }[]): string => {
@@ -2755,10 +2755,7 @@ async function cmdProject(sub: string | undefined, args: string[], flags: Flags)
         if (r.status === "dropped")
           note = `Its pages stay in ${r.project}, archived; their notes are kept: \`${BIN} hub list --archived\`.`;
         else if (r.again) {
-          const why =
-            r.again.kind === "git" || r.again.kind === "worktree"
-              ? "has a .git"
-              : "has pages in it and no root above";
+          const why = "has a .git";
           const split =
             r.again.id !== r.id && hub.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(r.id);
           note = split
@@ -2771,6 +2768,7 @@ async function cmdProject(sub: string | undefined, args: string[], flags: Flags)
           project: r.project,
           id: r.id,
           went: r.went.length ? r.went : undefined,
+          unfiled: r.unfiled || undefined,
           archived: r.status === "dropped" ? archived.length : undefined,
           note,
         });

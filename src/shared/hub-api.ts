@@ -53,8 +53,9 @@ export interface ShellCopy {
 /** One page (a path in a project) with its copies and the attention fields, computed on the server. */
 export interface ShellPage {
   id: string;
-  project_id: string;
-  project: string;
+  /** Null, with `project`, for a page outside git and every `project add` root. */
+  project_id: string | null;
+  project: string | null;
   rel_path: string;
   title: string | null;
   updated_at: number;
@@ -180,8 +181,8 @@ export interface SidebarRow {
   open_id: string;
   title: string | null;
   rel_path: string;
-  project_id: string;
-  project: string;
+  project_id: string | null;
+  project: string | null;
   /** The newest of the page's last activity and its newest revision (ms): the time the row shows, and its order. */
   activity: number;
   group: Group;
@@ -247,7 +248,7 @@ export interface NoteRow extends NoteSummary {
   remote: boolean;
   title: string | null;
   file: string;
-  project: string;
+  project: string | null;
   project_id: string | null;
 }
 

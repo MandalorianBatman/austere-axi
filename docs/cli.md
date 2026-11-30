@@ -83,7 +83,7 @@ See also: Trust and private registries in [Components and packs](components-and-
 
 **Polling**
 - **Newest listener wins:** a new `poll` on a page answers the older one with `status: replaced`; its `next:` says to stop. No `--takeover`; a poll waits for notes or `--timeout-ms`, however many tabs are open.
-- **One poll per checkout:** `poll` with no file covers every page of the current checkout (the root folder holding the current directory: repository, worktree, assigned or guessed folder). `--project <dir|name|id>` covers every root of the project.
+- **One poll per checkout:** `poll` with no file covers every page of the current checkout (the root folder holding the current directory: repository, worktree or assigned root). `--project <dir|name|id>` covers every root of the project.
   - Any registered page takes notes while the server runs, including pages registered after the poll started.
   - Output: `scope` (`this checkout` / `every checkout of shop`) and `batches`, one per page, each with `file`, `copy` (branch or folder of its root), `final`, `items`.
 - **Precedence:** page poll > checkout poll > project poll.
@@ -92,7 +92,7 @@ See also: Trust and private registries in [Components and packs](components-and-
 - **Coverage:** `poll`/`feedback` with no file print `scope:` and `pages: n` (open pages; archived excluded; copies counted once).
   - None: `poll` returns at once with `no page of this checkout is open` (`… of this project …` with `--project`); so does `feedback` when no page there was ever opened.
   - Opening a page prints its `project:` and a `next:` poll: bare `poll` if the current folder is in the page's checkout, else `poll --project <name>`.
-  - Without `.git` and outside a root assigned with `project add`, a page opened from inside the current folder belongs to that folder's project, unless the folder is `/`, home or temp; then the page's own folder is the project (see [Hub](hub.md)).
+  - Without `.git` and outside a root assigned with `project add`, a page has no project: it is listed in the hub's inbox and Pages, not under Projects (see [Hub](hub.md)). The current folder and the page's own folder are never a project.
   - A poll whose pages moved to another project or root ends with `status: moved`; poll that one instead.
 
 **Cursor and acknowledgement**
