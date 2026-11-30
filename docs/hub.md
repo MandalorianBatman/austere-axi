@@ -14,7 +14,7 @@ austere-axi hub notes   # every note, for an agent: [words] [--project p] [--una
 
 ## Views
 
-**Sidebar:** first an Inbox: the 10 pages that most need you, each row with a status icon (red alert: last run failed; filled circle: needs you; spinning ring: a run is active; half circle: waiting on the agent; hollow: quiet), the title, an accent dot for a version you have not opened, and the time since the page last changed. Hover the icon for the reason. "Show N more" opens the Inbox view; the header's archive button opens Pages → Archived. Then the projects, each with its pages open for review and its unanswered notes. A page in several worktrees has a chip per copy. ▸ folds a project.
+**Sidebar:** first an Inbox: the 10 pages that most need you, each row with a status icon (red alert: last run failed; filled circle: needs you; spinning ring: a run is active; half circle: waiting on the agent; hollow: quiet), the title, an accent dot for a version you have not opened, and the time since the page last changed. Hover the icon for the reason. "Show N more" opens the Inbox view; the header's archive button opens Pages → Archived. All pages shows how many pages are open for review and opens Pages. Then Projects: each project with the count of its open pages; its open pages show in the same rows, 5 at first, then "Load more" for the next 5. Projects with no open page are left out, and "All N projects" ends the list and opens Pages. ▸ folds a project, and the Inbox and Projects headers fold their sections; the hub remembers each fold in the browser. The footer holds Settings with the count of people waiting for access; it stays in view while the lists scroll. Notes and Runs have no sidebar link or tab (open them with `/?view=notes` and `/?view=runs`); on a phone the tab bar is Inbox, Pages and Settings.
 
 **Page menu (⋯):** every page has one menu, the same on a sidebar row and in the review page's header. On a row, hovering swaps the time for ⋯; a right-click (or the Menu key) opens it too. It lists only what applies: Open, Open a copy (the page has copies in other worktrees), Copy link, Copy file path, then Archive (a toast, or the review page's banner, offers Undo). The review page's ⋯ adds Share… and keeps this page's own commands below. A reviewer sees only what they can use, never Copy file path.
 
@@ -46,7 +46,7 @@ Owner only; a reviewer's page and a hosted page have none of this.
 
 ### Settings
 
-**Settings** (`/?view=settings`) is the owner's page for this local server (hosted pages keep their own invites: `publish --invite`). Its sidebar count is the people waiting for access. Every setting has a terminal form, named on the page; commands that run things (`server install`, `adapter set`, `trigger add`) stay at a terminal.
+**Settings** (`/?view=settings`) is the owner's page for this local server (hosted pages keep their own invites: `publish --invite`). Its sidebar count (on the gear in the footer) is the people waiting for access. Every setting has a terminal form, named on the page; commands that run things (`server install`, `adapter set`, `trigger add`) stay at a terminal.
 
 | Section | What it does | Terminal |
 |---|---|---|

@@ -223,10 +223,7 @@ test("settings: every section loads; a request is approved; a link is made; the 
       assert.ok(await part(page, id).isVisible(), id);
     assert.equal(
       (
-        await page
-          .locator(".views li", { has: page.locator('a[data-view="settings"]') })
-          .locator('.count [aria-hidden="true"]')
-          .innerText()
+        await page.locator(".settings-foot").locator('.count [aria-hidden="true"]').innerText()
       ).trim(),
       "1",
       "one person waits",
@@ -273,10 +270,7 @@ test("settings: every section loads; a request is approved; a link is made; the 
     await page.locator("[data-sonner-toast]", { hasText: "Bo is in: project shop" }).waitFor();
     await page.locator("[data-device]", { hasText: "Bo" }).waitFor();
     assert.equal(
-      await page
-        .locator(".views li", { has: page.locator('a[data-view="settings"]') })
-        .locator(".count")
-        .count(),
+      await page.locator(".settings-foot").locator(".count").count(),
       0,
       "nobody waits now",
     );

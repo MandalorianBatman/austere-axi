@@ -10,6 +10,10 @@ export const VIEWS: { id: NavView; label: string; icon: IconName }[] = [
   { id: "runs", label: "Runs", icon: "terminal" },
   { id: "settings", label: "Settings", icon: "sliders" },
 ];
+/** The phone's tab bar: Notes and Runs have no tab (their links still open). */
+export const TAB_VIEWS: typeof VIEWS = VIEWS.filter((v) =>
+  ["inbox", "pages", "settings"].includes(v.id),
+);
 /** The views on austere-cloud: what D1 holds. No Inbox, Notes, Runs or Settings: those are machine data. */
 export const CLOUD_VIEWS: typeof VIEWS = [
   { id: "pages", label: "Pages", icon: "file" },

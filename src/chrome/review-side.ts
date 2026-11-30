@@ -1,6 +1,7 @@
 // The data behind the review page's projects sidebar (review-sidebar.tsx): the hub's projects and pages, and which
 // projects are folded (the same list the hub keeps, side-state.ts). Owner on the local server only.
 import { create } from "zustand";
+import type { AccessRequestsResponse } from "../cli/server.ts";
 import type {
   PagesResponse,
   ProjectSummary,
@@ -9,19 +10,27 @@ import type {
   SharedResponse,
   ShellPage,
   SidebarInbox,
+  SidebarProjects,
   SidebarResponse,
 } from "../shared/hub-api.ts";
 import { ACCOUNT } from "./review-env.ts";
 import { get } from "./hub-http.ts";
 import type { SideStatus } from "./views.ts";
-import { CLOSED_PROJECTS, store, stored } from "./side-state.ts";
+import { CLOSED_PROJECTS, CLOSED_SECTIONS, flip, stored } from "./side-state.ts";
+import { keepMore, sameRun, withMore } from "./side-more.ts";
 
 interface SideState {
   projects: ProjectSummary[];
   pages: ShellPage[];
   /** The Inbox section; null for a hosted viewer (austere cloud has no such route). */
   inbox: SidebarInbox | null;
+  /** The Projects section the server builds; null for a hosted viewer. */
+  sideProjects: SidebarProjects | null;
+  /** Access requests waiting for the owner: the count on Settings. */
+  waiting: number;
   closed: string[];
+  /** Sections the owner folded ("inbox", "projects"). */
+  closedSections: string[];
   status: SideStatus;
 }
 
@@ -29,16 +38,38 @@ export const useSide = create<SideState>()(() => ({
   projects: [],
   pages: [],
   inbox: null,
+  sideProjects: null,
+  waiting: 0,
   closed: stored<string[]>(CLOSED_PROJECTS, []),
+  closedSections: stored<string[]>(CLOSED_SECTIONS, []),
   status: "loading",
 }));
 
 export function toggleClosed(id: string): void {
-  const closed = new Set(useSide.getState().closed);
-  if (!closed.delete(id)) closed.add(id);
-  const next = [...closed];
-  store(CLOSED_PROJECTS, next);
-  useSide.setState({ closed: next });
+  useSide.setState({ closed: flip(CLOSED_PROJECTS, useSide.getState().closed, id) });
+}
+
+export function toggleSection(id: string): void {
+  useSide.setState({
+    closedSections: flip(CLOSED_SECTIONS, useSide.getState().closedSections, id),
+  });
+}
+
+/** A project's next 5 open pages, added to the sidebar. Rejects when they could not be read. */
+export async function loadMoreProject(id: string): Promise<void> {
+  const project = useSide.getState().sideProjects?.items.find((p) => p.id === id);
+  if (!project) return;
+  const more = await withMore(project);
+  useSide.setState((s) =>
+    s.sideProjects
+      ? {
+          sideProjects: {
+            ...s.sideProjects,
+            items: s.sideProjects.items.map((p) => (p.id === id && sameRun(p, project) ? more : p)),
+          },
+        }
+      : {},
+  );
 }
 
 /** The group of pages other accounts granted this one: a project in the sidebar, as the cloud's Shared view lists them. */
@@ -82,11 +113,12 @@ async function loadShared(signal: AbortSignal): Promise<ShellPage[]> {
 /** Reads the lists again. A failure leaves the old ones and says so in `status`: the sidebar is a convenience, the review is the page. */
 export async function loadSide(signal: AbortSignal): Promise<void> {
   try {
-    const [p, pg, shared, side] = await Promise.all([
+    const [p, pg, shared, side, asks] = await Promise.all([
       get<ProjectsResponse>("/hub/api/projects", signal),
       get<PagesResponse>("/hub/api/pages", signal),
       loadShared(signal),
       ACCOUNT ? null : get<SidebarResponse>("/hub/api/sidebar", signal),
+      ACCOUNT ? { waiting: [] } : get<AccessRequestsResponse>("/hub/api/people/requests", signal),
     ]);
     const group: ProjectSummary[] = shared.length
       ? [
@@ -106,6 +138,8 @@ export async function loadSide(signal: AbortSignal): Promise<void> {
         projects: [...p.projects, ...group],
         pages: [...pg.pages, ...shared],
         inbox: side?.inbox ?? null,
+        sideProjects: keepMore(useSide.getState().sideProjects, side?.projects ?? null),
+        waiting: asks.waiting.length,
         status: "ready",
       });
   } catch {

@@ -10,13 +10,15 @@ import type {
   ProjectsResponse,
   ShellPage,
   SidebarInbox,
+  SidebarProjects,
   SidebarResponse,
 } from "../shared/hub-api.ts";
 import { CLOUD_VIEWS, isView } from "./views.ts";
 import type { SideStatus, View } from "./views.ts";
 import { CLOUD } from "./hub-env.ts";
 import { get } from "./hub-http.ts";
-import { CLOSED_PROJECTS, store, stored } from "./side-state.ts";
+import { CLOSED_PROJECTS, CLOSED_SECTIONS, flip, store, stored } from "./side-state.ts";
+import { keepMore, sameRun, withMore } from "./side-more.ts";
 
 /** The view the hub opened on last. */
 const LAST_VIEW = "austere:hub:view";
@@ -89,6 +91,10 @@ interface Hub {
   waitingPeople: number;
   /** Projects the owner folded: they show their pages until then. */
   closedProjects: string[];
+  /** The sidebar's Projects section; null on austere cloud. */
+  sideProjects: SidebarProjects | null;
+  /** Sections the owner folded ("inbox", "projects"). */
+  closedSections: string[];
   /** Moves when every view should read again. */
   version: number;
 }
@@ -101,9 +107,11 @@ export const useHub = create<Hub>(() => ({
   projects: [],
   sidePages: [],
   sideInbox: null,
+  sideProjects: null,
   sideStatus: "loading",
   waitingPeople: 0,
   closedProjects: stored<string[]>(CLOSED_PROJECTS, []),
+  closedSections: stored<string[]>(CLOSED_SECTIONS, []),
   version: 0,
 }));
 
@@ -136,12 +144,29 @@ export function go(e: ClickLike | null, next: Partial<State>, push = true): void
 }
 
 export function toggleProject(id: string): void {
-  const closed = new Set(read().closedProjects);
-  if (closed.has(id)) closed.delete(id);
-  else closed.add(id);
-  const closedProjects = [...closed];
-  store(CLOSED_PROJECTS, closedProjects);
-  set({ closedProjects });
+  set({ closedProjects: flip(CLOSED_PROJECTS, read().closedProjects, id) });
+}
+
+export function toggleSection(id: string): void {
+  set({ closedSections: flip(CLOSED_SECTIONS, read().closedSections, id) });
+}
+
+/** A project's next 5 open pages, added to the sidebar. Rejects when they could not be read. */
+export async function loadMoreProject(id: string): Promise<void> {
+  const project = read().sideProjects?.items.find((p) => p.id === id);
+  if (!project) return;
+  const more = await withMore(project);
+  set((s) =>
+    s.sideProjects
+      ? {
+          sideProjects: {
+            ...s.sideProjects,
+            // A refresh that landed meanwhile and changed this project makes the answer stale: drop it.
+            items: s.sideProjects.items.map((p) => (p.id === id && sameRun(p, project) ? more : p)),
+          },
+        }
+      : {},
+  );
 }
 
 let sideLoad: AbortController | null = null;
@@ -153,6 +178,7 @@ export async function loadSide(): Promise<void> {
   try {
     const [p, pages, asks, side] = await Promise.all([
       get<ProjectsResponse>("/hub/api/projects", mine.signal),
+      // The sidebar's rows come from /hub/api/sidebar; the pages are read for the cloud's tree and for a row's ⋯ menu (its copies).
       get<PagesResponse>("/hub/api/pages", mine.signal),
       // Access requests are the local server's: the cloud has none.
       CLOUD
@@ -165,6 +191,7 @@ export async function loadSide(): Promise<void> {
       projects: p.projects,
       sidePages: pages.pages,
       sideInbox: side?.inbox ?? null,
+      sideProjects: keepMore(read().sideProjects, side?.projects ?? null),
       sideStatus: "ready",
       waitingPeople: asks.waiting.length,
     });

@@ -271,7 +271,7 @@ test("pages by project with an Ungrouped group; Pages and Shared only; links go 
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await tab();
   try {
-    const side = page.getByRole("complementary", { name: "Projects" });
+    const side = page.getByRole("complementary", { name: "Sidebar" });
     assert.deepEqual(
       (await side.locator(".proj-link").allInnerTexts()).map((x) => x.trim()),
       ["shop", "Ungrouped"],
@@ -326,7 +326,7 @@ test("a project link narrows to its pages; search reads titles", async (t) => {
   const { page, context, problems } = await tab();
   try {
     await page
-      .getByRole("complementary", { name: "Projects" })
+      .getByRole("complementary", { name: "Sidebar" })
       .locator(".proj-link", { hasText: "Ungrouped" })
       .click();
     await page.getByText("1 page in 1 project").waitFor();
@@ -434,7 +434,7 @@ test("Shared with you: title, owner, expiry; its empty text names the account", 
   const { page, context, problems } = await tab();
   try {
     await page
-      .getByRole("complementary", { name: "Projects" })
+      .getByRole("complementary", { name: "Sidebar" })
       .getByRole("link", { name: "Shared" })
       .click();
     await page.locator("h1", { hasText: "Shared with you" }).waitFor();

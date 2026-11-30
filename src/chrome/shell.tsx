@@ -14,8 +14,17 @@ import { Icon } from "./icon.tsx";
 import { AppSidebar, SearchField, TabBar } from "./projects-sidebar.tsx";
 import { SettingsView } from "./settings.tsx";
 import { useSidebarOpen } from "./side-state.ts";
-import { go, loadSide, start, toUrl, toggleProject, useHub } from "./hub-store.ts";
-import { CLOUD_VIEWS, VIEWS } from "./views.ts";
+import {
+  go,
+  loadMoreProject,
+  loadSide,
+  start,
+  toUrl,
+  toggleProject,
+  toggleSection,
+  useHub,
+} from "./hub-store.ts";
+import { CLOUD_VIEWS, TAB_VIEWS, VIEWS } from "./views.ts";
 import {
   AccountFooter,
   CloudPagesView,
@@ -174,7 +183,9 @@ function Hub(): ReactElement {
   const projects = useHub((s) => s.projects);
   const sidePages = useHub((s) => s.sidePages);
   const sideInbox = useHub((s) => s.sideInbox);
+  const sideProjects = useHub((s) => s.sideProjects);
   const closedProjects = useHub((s) => s.closedProjects);
+  const closedSections = useHub((s) => s.closedSections);
   const sideStatus = useHub((s) => s.sideStatus);
   const counts = useCounts();
   const side = useSidebarOpen(true);
@@ -219,8 +230,42 @@ function Hub(): ReactElement {
                   ? undefined
                   : (row) =>
                       hubPageMenu(sidePages.find((p) => p.id === row.id) ?? row, hubPageHref),
+                collapsed: closedSections.includes("inbox"),
+                onToggle: () => toggleSection("inbox"),
               }
             : undefined
+        }
+        local={
+          CLOUD
+            ? undefined
+            : {
+                allPages: {
+                  count: sideInbox?.total,
+                  href: toUrl({ ...state, view: "pages", pagesView: "open", project: "" }),
+                  onClick: (e) => go(e, { view: "pages", pagesView: "open", project: "" }),
+                },
+                settings: {
+                  href: toUrl({ ...state, view: "settings" }),
+                  onClick: (e) => go(e, { view: "settings" }),
+                },
+                projects: {
+                  projects: sideProjects,
+                  status: sideStatus,
+                  onRetry: () => void loadSide(),
+                  collapsed: closedSections.includes("projects"),
+                  onToggle: () => toggleSection("projects"),
+                  closed: closedProjects,
+                  onToggleProject: toggleProject,
+                  selected: state.project,
+                  projectHref: (id) => toUrl({ ...state, project: id }),
+                  onSelect: (e, id) => go(e, { project: id }),
+                  allHref: toUrl({ ...state, view: "pages", pagesView: "open", project: "" }),
+                  onAll: (e) => go(e, { view: "pages", pagesView: "open", project: "" }),
+                  onMore: loadMoreProject,
+                  pageMenu: (row) =>
+                    hubPageMenu(sidePages.find((p) => p.id === row.id) ?? row, hubPageHref),
+                },
+              }
         }
         projects={{
           projects,
@@ -262,7 +307,7 @@ function Hub(): ReactElement {
           viewHref={(v) => toUrl({ ...state, view: v })}
           onView={(e, v) => go(e, { view: v })}
           counts={{ inbox: counts.needsYou, settings: counts.waiting }}
-          views={SHELL_VIEWS}
+          views={CLOUD ? CLOUD_VIEWS : TAB_VIEWS}
         />
       </SidebarInset>
       <Toaster
