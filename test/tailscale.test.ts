@@ -453,6 +453,7 @@ describe(
         ],
         [`/hub/api/page/${id}/pin`, "Pin", { cookie: ownerCookie }],
         [`/hub/api/page/${id}/unpin`, "Unpin", { cookie: ownerCookie }],
+        [`/hub/api/page/${id}/move`, "Move to a project", { cookie: ownerCookie }],
         ["/hub/api/pins/order", "Reorder pins", { cookie: ownerCookie }],
         [`/s/${id}`, "the page with the owner cookie", { cookie: ownerCookie }],
         [`/s/${id}?key=${srv.owner["x-austere-key"]}`, "the owner's key link", {}],

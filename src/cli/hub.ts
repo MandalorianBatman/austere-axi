@@ -18,9 +18,11 @@ import {
   dropFolderProjects,
   inTransaction,
   listProjects,
+  pageMove,
   resolveProject,
+  setPageMove,
 } from "./projects.ts";
-import type { SameRepository } from "./projects.ts";
+import type { PageMove, SameRepository } from "./projects.ts";
 import type { NoteItem } from "./sessions.ts";
 
 /** A row of `artifacts`: every artifact reviewed or checked on this machine (a copy of a page), and its review state. */
@@ -192,9 +194,10 @@ async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * triggers: `trigger_state` and `runs.trigger_id`. 7 adds push delivery:
  * `notes.seen_by`, the harness a wake handed a note to. 8 ends guessed folder projects: their roots, and the projects
  * left with none, are dropped (`dropFolderProjects`); a page outside git and `project add` has no project. 9 adds pins:
- * `pins`, the pages the owner keeps at the top of the sidebar, in order.
+ * `pins`, the pages the owner keeps at the top of the sidebar, in order. 10 adds moves: `page_moves`, the project the owner
+ * moved a page to (null: "No project"), which wins over the folder rules.
  */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {
@@ -557,6 +560,10 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     db.exec(
       "CREATE TABLE IF NOT EXISTS pins (page_id TEXT PRIMARY KEY, position INTEGER NOT NULL, pinned_at INTEGER NOT NULL)",
     );
+    // Moves: the page's id as the folder rules give it; project_id NULL is "No project", a missing row is no move.
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS page_moves (page_id TEXT PRIMARY KEY, project_id TEXT, moved_at INTEGER NOT NULL)",
+    );
     backfillProjects(db);
     if (was < 8) dropFolderProjects(db);
     // A 0.10 CLI sharing this hub.db can still close a page, and a copy's archive is the only thing that unpins it.
@@ -700,6 +707,27 @@ export class Hub {
         )
         .run(page, at);
       return "ok";
+    });
+  }
+
+  /**
+   * Move the page that holds copy `id`, every copy of it, to `to.project` (null: "No project"), or with `to` null back to the
+   * folder rules. `previous` is the move it had (null: none), so restoring it is Undo. `unknown`: the hub does not know the
+   * copy; `no project`: `to.project` is not a project.
+   */
+  movePage(
+    id: string,
+    to: PageMove | null,
+  ): { previous: PageMove | null; move: PageMove | null } | "unknown" | "no project" {
+    return inTransaction(this.db, () => {
+      const a = this.artifact(id);
+      if (!a) return "unknown";
+      if (to?.project && !this.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(to.project))
+        return "no project";
+      const page = a.page_id || a.id;
+      const previous = pageMove(this.db, page);
+      setPageMove(this.db, page, to);
+      return { previous, move: to };
     });
   }
 

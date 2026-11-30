@@ -463,23 +463,75 @@ function ensurePage(db: sqlite.DatabaseSync, projectId: string, relPath: string)
   return id;
 }
 
-/** The project, root and page of a file (resolved through canonicalFile), storing what it finds. */
+/**
+ * Where the owner moved a page: its project, or null for "No project". Stored by the page's id as the folder rules give it
+ * (every copy shares it, and a move never changes it, so notes, history and pins stay attached). No move at all is a missing
+ * row, never a null: the folder rules decide then.
+ */
+export interface PageMove {
+  project: string | null;
+}
+
+/** The move recorded for a page; null when there is none. */
+export function pageMove(db: sqlite.DatabaseSync, page: string): PageMove | null {
+  const row = db.prepare("SELECT project_id FROM page_moves WHERE page_id = ?").get(page) as
+    | { project_id: string | null }
+    | undefined;
+  return row ? { project: row.project_id } : null;
+}
+
+/** `loc` after the page's move, if it has one. A move to a project that no longer exists is ignored. */
+function moved(db: sqlite.DatabaseSync, loc: Located): Located {
+  const move = pageMove(db, loc.pageId);
+  if (!move) return loc;
+  if (move.project === null) return { ...loc, projectId: null, root: null, kind: null };
+  return db.prepare("SELECT 1 FROM projects WHERE id = ?").get(move.project)
+    ? { ...loc, projectId: move.project }
+    : loc;
+}
+
+/**
+ * Record (or, with null, clear) the move of the page `page`, and file every copy of it again. Copies whose folder is gone
+ * are filed too, so all copies move together. The caller has checked that the project exists.
+ */
+export function setPageMove(db: sqlite.DatabaseSync, page: string, move: PageMove | null): void {
+  inTransaction(db, () => {
+    if (!move) db.prepare("DELETE FROM page_moves WHERE page_id = ?").run(page);
+    else
+      db.prepare(
+        "INSERT INTO page_moves (page_id, project_id, moved_at) VALUES (?, ?, ?) ON CONFLICT(page_id) DO UPDATE SET project_id = excluded.project_id, moved_at = excluded.moved_at",
+      ).run(page, move.project, Date.now());
+    if (move)
+      db.prepare(
+        "UPDATE artifacts SET project_id = ?, root = CASE WHEN ? IS NULL THEN NULL ELSE root END WHERE page_id = ?",
+      ).run(move.project, move.project, page);
+    else
+      for (const a of db.prepare("SELECT id, file FROM artifacts WHERE page_id = ?").all(page))
+        placeArtifact(db, String(a.id), String(a.file));
+    prune(db);
+  });
+}
+
+/** The project, root and page of a file (resolved through canonicalFile), storing what it finds. A moved page is in the project it was moved to. */
 export function resolveProject(db: sqlite.DatabaseSync, file: string): Located {
   const abs = canonicalFile(file);
   // One write transaction: two processes seeing a folder for the first time store one root.
   return inTransaction(db, () => {
     const place = resolveDir(db, path.dirname(abs));
-    return place
-      ? locatedIn(db, place, abs)
-      : {
-          projectId: null,
-          root: null,
-          kind: null,
-          prefix: "",
-          file: abs,
-          relPath: abs,
-          pageId: pageIdOf("", abs),
-        };
+    return moved(
+      db,
+      place
+        ? locatedIn(db, place, abs)
+        : {
+            projectId: null,
+            root: null,
+            kind: null,
+            prefix: "",
+            file: abs,
+            relPath: abs,
+            pageId: pageIdOf("", abs),
+          },
+    );
   });
 }
 
@@ -524,6 +576,9 @@ function prune(db: sqlite.DatabaseSync): void {
              AND id NOT IN (SELECT project_id FROM artifacts WHERE project_id IS NOT NULL)`);
   db.exec(
     "DELETE FROM pages WHERE id NOT IN (SELECT page_id FROM artifacts WHERE page_id IS NOT NULL)",
+  );
+  db.exec(
+    "DELETE FROM page_moves WHERE page_id NOT IN (SELECT page_id FROM artifacts WHERE page_id IS NOT NULL)",
   );
 }
 

@@ -10,7 +10,7 @@ import { after, before, test } from "node:test";
 import type { IncomingHttpHeaders } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { SessionStore, sessionId } from "../src/cli/sessions.ts";
-import { Hub, SCHEMA_VERSION, openDatabase, unanswered } from "../src/cli/hub.ts";
+import { Hub, SCHEMA_VERSION, openDatabase, placeWithHub, unanswered } from "../src/cli/hub.ts";
 import {
   shellInbox,
   shellPages,
@@ -1500,6 +1500,7 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       `/hub/api/page/${id}/pin`,
       `/hub/api/page/${id}/unpin`,
       "/hub/api/pins/order",
+      `/hub/api/page/${id}/move`,
     ];
 
     // Loopback is not the owner: no cookie, no data.
@@ -1529,10 +1530,12 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
         403,
         route,
       );
-    assert.equal(
-      (await call("POST", writes[0], { origin: "https://evil.example" }, {})).status,
-      403,
-    );
+    for (const route of writes)
+      assert.equal(
+        (await call("POST", route, { origin: "https://evil.example" }, {})).status,
+        403,
+        route,
+      );
     assert.equal(
       (await call("GET", "/hub/api/pages", { host: "evil.example" })).status,
       403,
@@ -1765,6 +1768,74 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       [],
       "already open: unchanged",
     );
+
+    // Move to a project: every copy goes, it sticks when a copy is opened again, "No project" is not "no move", Undo restores exactly.
+    const sidebar = async (): Promise<SidebarResponse> =>
+      JSON.parse((await call("GET", "/hub/api/sidebar")).data) as SidebarResponse;
+    const [shop, other] = [
+      (await sidebar()).projects.items.find((p) => p.name === "shop")?.id,
+      (await sidebar()).projects.items.find((p) => p.name === path.basename(work))?.id,
+    ];
+    assert.ok(shop && other && shop !== other);
+    const plan = async (): Promise<ShellPage | undefined> =>
+      (await hubPages(port, state, "all")).find((p) => p.rel_path === "docs/plan.html");
+    const move = (copy: string, body: unknown) =>
+      call("POST", `/hub/api/page/${copy}/move`, owner, body);
+    assert.equal((await plan())?.project_id, shop);
+    const moved = JSON.parse((await move(idb, { move: { project: other } })).data);
+    assert.deepEqual(moved, { ok: true, move: { project: other }, previous: null, project: other });
+    const there = await plan();
+    assert.equal(there?.project_id, other, "the page moved");
+    assert.deepEqual(
+      there?.copies.map((c) => c.id).sort(),
+      [ida, idb].sort(),
+      "with both copies, and the same page",
+    );
+    assert.equal((await cliWith(env, b)).code, 0, "opened again");
+    assert.equal((await plan())?.project_id, other, "a move sticks when a copy is opened again");
+
+    // "No project" is a move; Undo of it goes back to the move before, and of the first move to none at all.
+    const none = JSON.parse((await move(ida, { move: { project: null } })).data);
+    assert.deepEqual(none, {
+      ok: true,
+      move: { project: null },
+      previous: { project: other },
+      project: null,
+    });
+    assert.equal((await plan())?.project_id, null);
+    assert.equal((await cliWith(env, b)).code, 0);
+    assert.equal((await plan())?.project_id, null, "not taken back by the folder rules");
+    const undoNone = JSON.parse((await move(idb, { move: none.previous })).data);
+    assert.deepEqual(undoNone.move, { project: other });
+    assert.equal((await plan())?.project_id, other);
+    const undoMove = JSON.parse((await move(idb, { move: moved.previous })).data);
+    assert.deepEqual([undoMove.move, undoMove.previous], [null, { project: other }]);
+    assert.equal(undoMove.project, shop, "no move: the folder rules decide");
+    assert.equal((await plan())?.project_id, shop);
+    assert.equal((await cliWith(env, b)).code, 0);
+    assert.equal((await plan())?.project_id, shop, "not pinned to a project either");
+    // Undo of a move from "No project" restores "No project", not "no move".
+    await move(idb, { move: { project: null } });
+    const fromNone = JSON.parse((await move(idb, { move: { project: other } })).data);
+    assert.deepEqual(fromNone.previous, { project: null });
+    await move(idb, { move: fromNone.previous });
+    assert.equal((await plan())?.project_id, null);
+    await move(idb, { move: null });
+
+    // Refusals: an unknown project and an unknown copy are 404, a body that is not a move is 400, and nothing changes.
+    assert.equal((await move(idb, { move: { project: "nope" } })).status, 404);
+    assert.equal((await move("000000000000", { move: { project: other } })).status, 404);
+    for (const bad of [
+      {},
+      { move: 5 },
+      { move: "x" },
+      { move: [] },
+      { move: {} },
+      { move: { project: 3 } },
+    ])
+      assert.equal((await move(idb, bad)).status, 400, JSON.stringify(bad));
+    assert.equal((await call("GET", `/hub/api/page/${idb}/move`, owner)).status, 405);
+    assert.equal((await plan())?.project_id, shop, "refusals changed nothing");
   } finally {
     await cliWith(env, "stop");
     fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
@@ -2107,12 +2178,167 @@ test("project add and forget-root say what they did: forget-root names where pag
   }
 });
 
-test("a schema 8 hub.db with pages and notes upgrades to 9: pins appear, data stays, pinning works", async () => {
+test("a schema 9 hub.db upgrades to 10: page_moves appears, data and pins stay, a move works and survives a reopen", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-migrate-moves-")));
+  const file = path.join(dir, "hub.db");
+  try {
+    const old = await openDatabase(file);
+    old.exec("DROP TABLE page_moves");
+    old
+      .prepare(
+        "INSERT INTO artifacts (id, file, project, title, created_at, updated_at, reviewed) VALUES ('aaaaaaaaaaaa', ?, ?, 'A', 1, 1, 1)",
+      )
+      .run(path.join(dir, "a.html"), dir);
+    old
+      .prepare(
+        "INSERT INTO items (id, artifact_id, entry_id, at, kind, target, text, status, data) VALUES ('n1', 'aaaaaaaaaaaa', 'n1', 1, 'message', NULL, 'keep me', 'open', '{}')",
+      )
+      .run();
+    old
+      .prepare("INSERT INTO pins (page_id, position, pinned_at) VALUES ('aaaaaaaaaaaa', 0, 1)")
+      .run();
+    old.exec("PRAGMA user_version = 9");
+    old.close();
+    assert.equal(SCHEMA_VERSION, 10);
+    for (const pass of [1, 2]) {
+      const hub = await Hub.open(file);
+      try {
+        assert.equal(hub.db.prepare("PRAGMA user_version").get()?.user_version, 10, `pass ${pass}`);
+        assert.ok(
+          hub.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'page_moves'").get(),
+          "the page_moves table",
+        );
+        assert.equal(hub.notes({ artifact: "aaaaaaaaaaaa" })[0].text, "keep me");
+        // The upgrade files the page (a page id), and the pin follows it.
+        const page = hub.artifact("aaaaaaaaaaaa")?.page_id;
+        assert.ok(page);
+        assert.deepEqual(hub.pins(), [page]);
+        if (pass === 1)
+          assert.deepEqual(hub.movePage("aaaaaaaaaaaa", { project: null }), {
+            previous: null,
+            move: { project: null },
+          });
+        assert.deepEqual(
+          hub.db
+            .prepare("SELECT page_id, project_id FROM page_moves")
+            .all()
+            .map((r) => ({ ...r })),
+          [{ page_id: page, project_id: null }],
+          `the move is there on pass ${pass}`,
+        );
+      } finally {
+        hub.close();
+      }
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("a moved page: every copy goes, open and publish file it there, 'No project' is not 'no move', Undo restores exactly", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-moves-")));
+  const { main, wt } = shopWithWorktree(dir);
+  const elsewhere = path.join(dir, "other");
+  fs.mkdirSync(path.join(elsewhere, ".git"), { recursive: true });
+  const state = fs.mkdtempSync(path.join(dir, "state-"));
+  const was = process.env.AUSTERE_AXI_STATE_DIR;
+  process.env.AUSTERE_AXI_STATE_DIR = state;
+  const store = await SessionStore.open(state);
+  try {
+    const file = (root: string): string => {
+      const f = path.join(root, "docs", "plan.html");
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.copyFileSync(FILE, f);
+      return f;
+    };
+    const [fa, fb, fo] = [file(main), file(wt), file(elsewhere)];
+    const [a, b] = [store.ensure(fa), store.ensure(fb)];
+    store.ensure(fo);
+    const hub = new Hub(store.db);
+    const projectOf = (id: string): string | null => hub.artifact(id)?.project_id ?? null;
+    const shop = projectOf(a.id);
+    const other = projectOf(sessionId(fo));
+    assert.ok(shop && other && shop !== other);
+    assert.equal(projectOf(b.id), shop);
+    const page = hub.artifact(a.id)?.page_id;
+    const rows = (): number =>
+      Number(hub.db.prepare("SELECT COUNT(*) AS n FROM page_moves").get()?.n);
+    // What opening a copy again does: register (the server, the CLI) and `publish`'s placement.
+    const reopen = (): void => {
+      hub.db.prepare("UPDATE artifacts SET project_id = NULL, root = NULL").run();
+      hub.register({ id: a.id, file: fa });
+      hub.register({ id: b.id, file: fb });
+    };
+    const name = (id: string): string | null =>
+      (
+        hub.db.prepare("SELECT name FROM projects WHERE id = ?").get(id) as
+          | { name: string }
+          | undefined
+      )?.name ?? null;
+    assert.equal(hub.pin(a.id), "ok");
+
+    assert.equal(hub.movePage("000000000000", { project: other }), "unknown");
+    assert.equal(hub.movePage(a.id, { project: "nope" }), "no project");
+    assert.equal(rows(), 0, "a refusal records nothing");
+
+    const first = hub.movePage(a.id, { project: other });
+    assert.deepEqual(first, { previous: null, move: { project: other } });
+    assert.deepEqual([projectOf(a.id), projectOf(b.id)], [other, other], "every copy");
+    assert.equal(hub.artifact(a.id)?.page_id, page, "the page keeps its id");
+    assert.deepEqual(hub.pins(), [page], "and its pin");
+    reopen();
+    assert.deepEqual([projectOf(a.id), projectOf(b.id)], [other, other], "open: the move wins");
+    assert.deepEqual(
+      await placeWithHub(fb),
+      { project: name(other), relPath: "docs/plan.html" },
+      "publish too",
+    );
+
+    const none = hub.movePage(b.id, { project: null });
+    assert.deepEqual(none, { previous: { project: other }, move: { project: null } });
+    reopen();
+    assert.deepEqual(
+      [projectOf(a.id), projectOf(b.id)],
+      [null, null],
+      "open: not taken back by the folder rules",
+    );
+    assert.equal(await placeWithHub(fa), null, "publish: no project");
+
+    // Undo of "No project" -> the move before; of a first move -> no move at all (the folder rules decide).
+    assert.ok(typeof none === "object" && typeof first === "object");
+    assert.deepEqual(hub.movePage(a.id, none.previous), {
+      previous: { project: null },
+      move: { project: other },
+    });
+    const undo = hub.movePage(a.id, first.previous);
+    assert.deepEqual(undo, { previous: { project: other }, move: null });
+    assert.equal(rows(), 0, "no row: not pinned to its folder's project");
+    assert.deepEqual([projectOf(a.id), projectOf(b.id)], [shop, shop]);
+    reopen();
+    assert.deepEqual([projectOf(a.id), projectOf(b.id)], [shop, shop]);
+    assert.equal((await placeWithHub(fa))?.project, name(shop));
+
+    // From "No project", Undo is "No project" again.
+    hub.movePage(a.id, { project: null });
+    const back = hub.movePage(a.id, { project: other });
+    assert.ok(typeof back === "object");
+    hub.movePage(a.id, back.previous);
+    assert.deepEqual([projectOf(a.id), projectOf(b.id)], [null, null]);
+    assert.equal(rows(), 1, "a move to No project is a row");
+  } finally {
+    if (was === undefined) delete process.env.AUSTERE_AXI_STATE_DIR;
+    else process.env.AUSTERE_AXI_STATE_DIR = was;
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("a schema 8 hub.db with pages and notes upgrades: pins appear, data stays, pinning works", async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-migrate-pins-")));
   const file = path.join(dir, "hub.db");
   try {
     const old = await openDatabase(file);
-    old.exec("DROP TABLE pins");
+    old.exec("DROP TABLE pins; DROP TABLE page_moves");
     old
       .prepare(
         "INSERT INTO artifacts (id, file, project, title, created_at, updated_at, reviewed) VALUES ('aaaaaaaaaaaa', ?, ?, 'A', 1, 1, 1)",
@@ -2128,8 +2354,11 @@ test("a schema 8 hub.db with pages and notes upgrades to 9: pins appear, data st
     for (const pass of [1, 2]) {
       const hub = await Hub.open(file);
       try {
-        assert.equal(hub.db.prepare("PRAGMA user_version").get()?.user_version, 9, `pass ${pass}`);
-        assert.equal(SCHEMA_VERSION, 9);
+        assert.equal(
+          hub.db.prepare("PRAGMA user_version").get()?.user_version,
+          SCHEMA_VERSION,
+          `pass ${pass}`,
+        );
         assert.ok(
           hub.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'pins'").get(),
           "the pins table",

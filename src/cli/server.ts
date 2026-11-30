@@ -139,6 +139,8 @@ import {
 import type {
   ArchiveResult,
   PinResult,
+  MoveResult,
+  PageMove,
   CloudSettings,
   CopySummary,
   InboxResponse,
@@ -3108,7 +3110,8 @@ export async function runServer({
    * The hub shell's data, the owner's only: GET /hub/api/projects, /pages?project=&view=open|all|archived,
    * /inbox?project=, /sidebar, /sidebar/project/<id>?after=, /search?q=, /page/<copy id>, /notes?q=&status=&project=&author=&device=, /runs?project=;
    * POST /hub/api/page/<copy id>/archive (every open copy of the page) and /unarchive (every archived copy); with `{ids}`, exactly those copies of the page (Undo);
-   * POST /hub/api/page/<copy id>/pin and /unpin, and /hub/api/pins/order {ids} (PinResult).
+   * POST /hub/api/page/<copy id>/pin and /unpin, and /hub/api/pins/order {ids} (PinResult);
+   * POST /hub/api/page/<copy id>/move {move} (MoveResult).
    */
   async function hubApi(
     req: http.IncomingMessage,
@@ -3131,6 +3134,27 @@ export async function runServer({
       const at = archive ? Date.now() : null;
       for (const id of ids) setArchived(id, at);
       return send(res, 200, { ok: true, ids } satisfies ArchiveResult);
+    }
+    const move = /^page\/([a-f0-9]{12})\/move$/.exec(route);
+    if (move) {
+      if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
+      const { move: to } = await readBody(req, 16 * 1024);
+      const valid =
+        to === null ||
+        (typeof to === "object" &&
+          !Array.isArray(to) &&
+          (typeof (to as { project?: unknown }).project === "string" ||
+            (to as { project?: unknown }).project === null));
+      if (!valid)
+        return send(res, 400, { error: "move must be null or {project: a project id or null}" });
+      const r = hub.movePage(move[1], to === null ? null : { project: (to as PageMove).project });
+      if (r === "unknown") return send(res, 404, { error: "not in the hub" });
+      if (r === "no project") return send(res, 404, { error: "no such project" });
+      return send(res, 200, {
+        ok: true,
+        ...r,
+        project: hub.artifact(move[1])?.project_id ?? null,
+      } satisfies MoveResult);
     }
     const pin = /^page\/([a-f0-9]{12})\/(pin|unpin)$/.exec(route);
     if (pin) {
