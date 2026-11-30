@@ -10,8 +10,20 @@ import { after, before, test } from "node:test";
 import type { IncomingHttpHeaders } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { SessionStore, sessionId } from "../src/cli/sessions.ts";
-import { Hub, SCHEMA_VERSION, openDatabase, unanswered } from "../src/cli/hub.ts";
-import { shellInbox, shellPages, shellProjects, shellSidebarInbox } from "../src/cli/hub-api.ts";
+import {
+  Hub,
+  SCHEMA_VERSION,
+  openDatabase,
+  unanswered,
+} from "../src/cli/hub.ts";
+import {
+  shellInbox,
+  shellPages,
+  shellProjects,
+  shellSidebarInbox,
+  shellSidebarProjectMore,
+  shellSidebarProjects,
+} from "../src/cli/hub-api.ts";
 import type {
   InboxResponse,
   PagesResponse,
@@ -19,7 +31,12 @@ import type {
   SettingsResponse,
   ShellPage,
 } from "../src/shared/hub-api.ts";
-import { findProject, listProjects, mergeProjects, pageIdOf } from "../src/cli/projects.ts";
+import {
+  findProject,
+  listProjects,
+  mergeProjects,
+  pageIdOf,
+} from "../src/cli/projects.ts";
 import { claimLink, ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
 
@@ -63,9 +80,14 @@ function cli(...args: string[]): Promise<CliResult> {
   return cliWith(ENV, ...args);
 }
 
-function cliWith(env: NodeJS.ProcessEnv, ...args: string[]): Promise<CliResult> {
+function cliWith(
+  env: NodeJS.ProcessEnv,
+  ...args: string[]
+): Promise<CliResult> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, ["src/cli/main.ts", ...args], { env });
+    const child = spawn(process.execPath, ["src/cli/main.ts", ...args], {
+      env,
+    });
     let out = "";
     child.stdout.on("data", (c) => (out += c));
     child.stderr.on("data", (c) => (out += c));
@@ -100,7 +122,9 @@ function req(
       (res) => {
         let data = "";
         res.on("data", (c) => (data += c));
-        res.on("end", () => resolve({ status: res.statusCode, data, headers: res.headers }));
+        res.on("end", () =>
+          resolve({ status: res.statusCode, data, headers: res.headers }),
+        );
       },
     );
     r.on("error", reject);
@@ -110,8 +134,18 @@ function req(
 }
 
 /** The shell's page list (GET /hub/api/pages, `view` open by default) as the owner of `state`. */
-async function hubPages(port = PORT, state = STATE, view = "open"): Promise<ShellPage[]> {
-  const r = await req("GET", `/hub/api/pages?view=${view}`, undefined, port, state);
+async function hubPages(
+  port = PORT,
+  state = STATE,
+  view = "open",
+): Promise<ShellPage[]> {
+  const r = await req(
+    "GET",
+    `/hub/api/pages?view=${view}`,
+    undefined,
+    port,
+    state,
+  );
   assert.equal(r.status, 200, r.data);
   return (JSON.parse(r.data) as PagesResponse).pages;
 }
@@ -131,8 +165,18 @@ intro = TextContent("hello")
 
 after(async () => {
   await cli("stop");
-  fs.rmSync(STATE, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-  fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  fs.rmSync(STATE, {
+    recursive: true,
+    force: true,
+    maxRetries: 20,
+    retryDelay: 100,
+  });
+  fs.rmSync(WORK, {
+    recursive: true,
+    force: true,
+    maxRetries: 20,
+    retryDelay: 100,
+  });
 });
 
 test("feedback: what no agent has acknowledged or answered; reading it acknowledges it", async () => {
@@ -165,7 +209,12 @@ test("feedback: what no agent has acknowledged or answered; reading it acknowled
     assert.deepEqual(store.feedback(s).entries, []);
   } finally {
     store.close();
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
@@ -208,11 +257,22 @@ test("hub: always on; check-only pages hidden until --all; hands feedback to a l
     origin: "https://evil.example",
   });
   assert.equal(foreign.status, 403);
-  assert.equal((await req("POST", `/hub/open/${id}`, {})).status, 405, "the hub takes GET only");
+  assert.equal(
+    (await req("POST", `/hub/open/${id}`, {})).status,
+    405,
+    "the hub takes GET only",
+  );
 
   // The reviewer sends feedback while no agent listens; a later session reads it.
   await req("POST", `/s/${id}/send`, {
-    items: [{ kind: "annotation", target: "intro", component: "TextContent", note: "say more" }],
+    items: [
+      {
+        kind: "annotation",
+        target: "intro",
+        component: "TextContent",
+        note: "say more",
+      },
+    ],
   });
   [page] = await hubPages();
   assert.equal(page.unanswered, 1);
@@ -223,7 +283,11 @@ test("hub: always on; check-only pages hidden until --all; hands feedback to a l
   assert.match(r.out, /status: feedback/);
   assert.match(r.out, /annotation: intro \(TextContent\)/);
   assert.match(r.out, /note: say more/);
-  assert.equal((await hubPages())[0].unanswered, 1, "received is still unanswered");
+  assert.equal(
+    (await hubPages())[0].unanswered,
+    1,
+    "received is still unanswered",
+  );
   // Received, so the next poll does not repeat it.
   const poll = JSON.parse(
     (await req("POST", "/api/poll", { file: FILE, timeoutMs: 200 })).data,
@@ -301,7 +365,9 @@ test("CLI output has no `session` key, and a page that is not registered gets on
   );
   // `session:` is the agent's own session line and `sessions` a command name; the review-session key `open_sessions` is gone.
   assert.deepEqual(
-    keys.filter((k) => /session/i.test(k) && k !== "session" && k !== "sessions"),
+    keys.filter(
+      (k) => /session/i.test(k) && k !== "session" && k !== "sessions",
+    ),
     [],
     "no output key says session",
   );
@@ -317,7 +383,11 @@ test("CLI output has no `session` key, and a page that is not registered gets on
   ]) {
     const r = await cli(...args);
     assert.match(r.out, message, args.join(" "));
-    assert.doesNotMatch(r.out, /never been reviewed|no review|no session/i, args.join(" "));
+    assert.doesNotMatch(
+      r.out,
+      /never been reviewed|no review|no session/i,
+      args.join(" "),
+    );
   }
 });
 
@@ -339,8 +409,14 @@ test("hub on|off|status exit 2 as removed, with the replacement", async () => {
 test("archive hides a page until unarchive; a deleted file is listed as missing", async () => {
   const port = await freePort();
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-archive-"));
-  const env = { ...ENV, AUSTERE_AXI_STATE_DIR: state, AUSTERE_AXI_PORT: String(port) };
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-archive-work-"));
+  const env = {
+    ...ENV,
+    AUSTERE_AXI_STATE_DIR: state,
+    AUSTERE_AXI_PORT: String(port),
+  };
+  const work = fs.mkdtempSync(
+    path.join(os.tmpdir(), "austere-hub-archive-work-"),
+  );
   const keep = path.join(work, "keep.html");
   const gone = path.join(work, "gone.html");
   for (const f of [keep, gone]) fs.copyFileSync(FILE, f);
@@ -367,8 +443,9 @@ test("archive hides a page until unarchive; a deleted file is listed as missing"
     assert.match(r.out, /gone\.html/);
     assert.match(r.out, /state: missing/);
     assert.equal(
-      (await hubPages(port, state)).find((p) => p.rel_path.endsWith("gone.html"))?.copies[0]
-        .missing,
+      (await hubPages(port, state)).find((p) =>
+        p.rel_path.endsWith("gone.html"),
+      )?.copies[0].missing,
       true,
     );
     // A gone file can still be archived.
@@ -384,16 +461,32 @@ test("archive hides a page until unarchive; a deleted file is listed as missing"
     assert.match(r.out, /not in the hub/);
   } finally {
     await cliWith(env, "stop");
-    fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-    fs.rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(state, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
+    fs.rmSync(work, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
 test("a missing copy opens a page with its notes and an Archive button; archiving takes it out of the lists", async () => {
   const port = await freePort();
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-gone-"));
-  const env = { ...ENV, AUSTERE_AXI_STATE_DIR: state, AUSTERE_AXI_PORT: String(port) };
-  const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-gone-work-")));
+  const env = {
+    ...ENV,
+    AUSTERE_AXI_STATE_DIR: state,
+    AUSTERE_AXI_PORT: String(port),
+  };
+  const work = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-gone-work-")),
+  );
   fs.mkdirSync(path.join(work, ".git"));
   const file = path.join(work, "gone.html");
   fs.copyFileSync(FILE, file);
@@ -422,9 +515,15 @@ test("a missing copy opens a page with its notes and an Archive button; archivin
     assert.equal(gone.status, 410);
     assert.match(String(gone.headers["content-type"]), /text\/html/);
     assert.ok(gone.data.includes(file), "the full path is on the page");
-    assert.ok(gone.data.includes("&lt;b&gt;shorten&lt;/b&gt; the intro"), "its notes, escaped");
+    assert.ok(
+      gone.data.includes("&lt;b&gt;shorten&lt;/b&gt; the intro"),
+      "its notes, escaped",
+    );
     assert.ok(!gone.data.includes("<b>shorten</b>"));
-    assert.match(gone.data, /<form method="post" action="\/hub\/archive\/[a-f0-9]{12}"><button/);
+    assert.match(
+      gone.data,
+      /<form method="post" action="\/hub\/archive\/[a-f0-9]{12}"><button/,
+    );
     // The Notes view links to it.
     const notes = JSON.parse((await call("GET", "/hub/api/notes")).data) as {
       notes: { artifact_id: string; text: string }[];
@@ -437,10 +536,20 @@ test("a missing copy opens a page with its notes and an Archive button; archivin
 
     // Only the owner's own page posts here: not another site, and a copy the hub does not know is a 404.
     assert.equal(
-      (await call("POST", `/hub/archive/${id}`, {}, { origin: "https://evil.example" })).status,
+      (
+        await call(
+          "POST",
+          `/hub/archive/${id}`,
+          {},
+          { origin: "https://evil.example" },
+        )
+      ).status,
       403,
     );
-    assert.equal((await call("POST", "/hub/archive/000000000000", {})).status, 404);
+    assert.equal(
+      (await call("POST", "/hub/archive/000000000000", {})).status,
+      404,
+    );
     assert.deepEqual(await files(), ["gone.html"], "listed until archived");
 
     const done = await call("POST", `/hub/archive/${id}`, {});
@@ -449,25 +558,46 @@ test("a missing copy opens a page with its notes and an Archive button; archivin
     assert.deepEqual(await files(), [], "archived: out of the list");
     const again = await call("GET", `/hub/open/${id}`);
     assert.equal(again.status, 410);
-    assert.doesNotMatch(again.data, /<form/, "an archived copy has nothing left to archive");
+    assert.doesNotMatch(
+      again.data,
+      /<form/,
+      "an archived copy has nothing left to archive",
+    );
     assert.match(again.data, /archived/i);
   } finally {
     await cliWith(env, "stop");
-    fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-    fs.rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(state, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
+    fs.rmSync(work, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
 test("project feedback marks a batch whose file is gone with missing: true", async () => {
   const port = await freePort();
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-gone-fb-"));
-  const env = { ...ENV, AUSTERE_AXI_STATE_DIR: state, AUSTERE_AXI_PORT: String(port) };
-  const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-gone-fb-work-")));
+  const env = {
+    ...ENV,
+    AUSTERE_AXI_STATE_DIR: state,
+    AUSTERE_AXI_PORT: String(port),
+  };
+  const work = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-gone-fb-work-")),
+  );
   fs.mkdirSync(path.join(work, ".git"));
   const keep = path.join(work, "keep.html");
   const gone = path.join(work, "gone.html");
   for (const f of [keep, gone]) fs.copyFileSync(FILE, f);
-  const call = (route: string, body: unknown) => req("POST", route, body, port, state);
+  const call = (route: string, body: unknown) =>
+    req("POST", route, body, port, state);
   try {
     for (const f of [keep, gone]) {
       await cliWith(env, f);
@@ -478,27 +608,51 @@ test("project feedback marks a batch whose file is gone with missing: true", asy
     }
     fs.rmSync(gone);
     const r = JSON.parse(
-      (await call("/api/feedback", { project: path.basename(work), peek: true })).data,
+      (
+        await call("/api/feedback", {
+          project: path.basename(work),
+          peek: true,
+        })
+      ).data,
     ) as { batches: { file: string; missing?: boolean }[] };
-    const byFile = Object.fromEntries(r.batches.map((b) => [path.basename(b.file), b.missing]));
+    const byFile = Object.fromEntries(
+      r.batches.map((b) => [path.basename(b.file), b.missing]),
+    );
     assert.deepEqual(Object.keys(byFile).sort(), ["gone.html", "keep.html"]);
     assert.equal(byFile["gone.html"], true);
     assert.ok(!byFile["keep.html"], "a file that is there carries no marker");
   } finally {
     await cliWith(env, "stop");
-    fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-    fs.rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(state, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
+    fs.rmSync(work, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
 test("the server idles out unless it persists", async () => {
   const port = await freePort();
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-mode-"));
-  const env = { ...ENV, AUSTERE_AXI_STATE_DIR: state, AUSTERE_AXI_PORT: String(port) };
+  const env = {
+    ...ENV,
+    AUSTERE_AXI_STATE_DIR: state,
+    AUSTERE_AXI_PORT: String(port),
+  };
   const health = async () =>
-    JSON.parse((await req("GET", "/api/health", undefined, port)).data) as Health;
+    JSON.parse(
+      (await req("GET", "/api/health", undefined, port)).data,
+    ) as Health;
   const up = async () =>
-    (await req("GET", "/api/health", undefined, port).catch(() => null))?.status === 200;
+    (await req("GET", "/api/health", undefined, port).catch(() => null))
+      ?.status === 200;
   try {
     // Persisting (as behind a proxy): no idle exit.
     await cliWith(env, FILE);
@@ -522,7 +676,12 @@ test("the server idles out unless it persists", async () => {
     assert.equal(await up(), false, "idled out");
   } finally {
     await cliWith(env, "stop");
-    fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(state, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
@@ -531,8 +690,16 @@ async function notesHub() {
   const hub = await Hub.open(path.join(dir, "hub.db"));
   // Page b is in a repository, page a in no project.
   fs.mkdirSync(path.join(dir, "b", ".git"), { recursive: true });
-  hub.register({ id: "aaaaaaaaaaaa", file: path.join(dir, "a", "plan.html"), title: "Plan <A>" });
-  hub.register({ id: "bbbbbbbbbbbb", file: path.join(dir, "b", "report.html"), title: "Report" });
+  hub.register({
+    id: "aaaaaaaaaaaa",
+    file: path.join(dir, "a", "plan.html"),
+    title: "Plan <A>",
+  });
+  hub.register({
+    id: "bbbbbbbbbbbb",
+    file: path.join(dir, "b", "report.html"),
+    title: "Report",
+  });
   const put = (
     id: string,
     artifact: string,
@@ -547,9 +714,33 @@ async function notesHub() {
         "INSERT INTO items (id, artifact_id, entry_id, at, kind, target, text, status, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '{}')",
       )
       .run(id, artifact, id, at, kind, target, text, status);
-  put("n1", "aaaaaaaaaaaa", 1000, "annotation", "intro", "make it 100% shorter", "open");
-  put("n2", "aaaaaaaaaaaa", 3000, "message", null, "<script>alert(1)</script>", "received");
-  put("n3", "bbbbbbbbbbbb", 2000, "annotation", "table_1", "add a_b column", "addressed");
+  put(
+    "n1",
+    "aaaaaaaaaaaa",
+    1000,
+    "annotation",
+    "intro",
+    "make it 100% shorter",
+    "open",
+  );
+  put(
+    "n2",
+    "aaaaaaaaaaaa",
+    3000,
+    "message",
+    null,
+    "<script>alert(1)</script>",
+    "received",
+  );
+  put(
+    "n3",
+    "bbbbbbbbbbbb",
+    2000,
+    "annotation",
+    "table_1",
+    "add a_b column",
+    "addressed",
+  );
   put("n4", "bbbbbbbbbbbb", 4000, "render-error", "x", "boom", "open");
   return { hub, dir };
 }
@@ -594,7 +785,9 @@ test("Hub.notes: newest first, filters by text, target, title, status and projec
       [],
     );
     assert.deepEqual(
-      hub.notes({ project: findProject(hub.db, path.join(dir, "b"))?.id }).map((n) => n.id),
+      hub
+        .notes({ project: findProject(hub.db, path.join(dir, "b"))?.id })
+        .map((n) => n.id),
       ["n3"],
     );
     assert.deepEqual(
@@ -609,7 +802,12 @@ test("Hub.notes: newest first, filters by text, target, title, status and projec
     assert.equal(hub.notes({ limit: 1 }).length, 1);
   } finally {
     hub.close();
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
@@ -618,8 +816,12 @@ test("hub index: an item field that is not a string does not stop later notes fr
   const store = await SessionStore.open(dir);
   try {
     const s = store.ensure(path.join(dir, "plan.html"));
-    store.addUserBatch(s, [{ kind: "annotation", id: "bad", target: { x: 1 }, note: { y: 2 } }]);
-    store.addUserBatch(s, [{ kind: "message", id: "good", text: "LATER-NOTE" }]);
+    store.addUserBatch(s, [
+      { kind: "annotation", id: "bad", target: { x: 1 }, note: { y: 2 } },
+    ]);
+    store.addUserBatch(s, [
+      { kind: "message", id: "good", text: "LATER-NOTE" },
+    ]);
     assert.deepEqual(
       new Hub(store.db)
         .notes()
@@ -629,7 +831,12 @@ test("hub index: an item field that is not a string does not stop later notes fr
     );
   } finally {
     store.close();
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
@@ -650,19 +857,25 @@ function shopWithWorktree(dir: string): { main: string; wt: string } {
 }
 
 test("two worktrees holding docs/plan.html: one row, two chips, notes per copy, unanswered first", async () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-copies-")));
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-copies-")),
+  );
   const { main, wt } = shopWithWorktree(dir);
   const a = path.join(main, "docs", "plan.html");
   const b = path.join(wt, "docs", "plan.html");
   const other = path.join(main, "docs", "other.html");
   for (const f of [a, b, other]) fs.copyFileSync(FILE, f);
-  const store = await SessionStore.open(fs.mkdtempSync(path.join(dir, "state-")));
+  const store = await SessionStore.open(
+    fs.mkdtempSync(path.join(dir, "state-")),
+  );
   try {
     const sa = store.ensure(a);
     const sb = store.ensure(b);
     const so = store.ensure(other);
     store.addUserBatch(sa, [{ kind: "message", text: "only on main" }]);
-    store.addUserBatch(sb, [{ kind: "annotation", target: "intro", note: "only on feat" }]);
+    store.addUserBatch(sb, [
+      { kind: "annotation", target: "intro", note: "only on feat" },
+    ]);
     store.addUserBatch(sb, [{ kind: "message", text: "held for the owner" }], {
       author: "Ana",
       hold: true,
@@ -680,7 +893,11 @@ test("two worktrees holding docs/plan.html: one row, two chips, notes per copy, 
       ["feat", b],
       ["main", a],
     ]);
-    assert.equal(unanswered(plan), 3, "summed across copies, held notes included");
+    assert.equal(
+      unanswered(plan),
+      3,
+      "summed across copies, held notes included",
+    );
     assert.deepEqual(plan.copies.map((c) => [c.label, unanswered(c)]).sort(), [
       ["feat", 2],
       ["main", 1],
@@ -699,7 +916,9 @@ test("two worktrees holding docs/plan.html: one row, two chips, notes per copy, 
     // Notes stay per copy.
     const notes = hub.notes();
     assert.deepEqual(
-      notes.filter((n) => n.artifact_id === sa.id).map((n) => [n.text, n.label]),
+      notes
+        .filter((n) => n.artifact_id === sa.id)
+        .map((n) => [n.text, n.label]),
       [["only on main", "main"]],
     );
     assert.deepEqual(
@@ -736,7 +955,11 @@ test("two worktrees holding docs/plan.html: one row, two chips, notes per copy, 
       "a chip per copy, with its own counts",
     );
     assert.equal(row.unanswered, 3);
-    assert.equal(row.group, "needs_you", "a note held for the owner needs the owner");
+    assert.equal(
+      row.group,
+      "needs_you",
+      "a note held for the owner needs the owner",
+    );
     assert.equal(row.taker, "nobody");
     assert.equal(
       shellProjects(hub, () => false)[0].roots.join("\n"),
@@ -745,12 +968,19 @@ test("two worktrees holding docs/plan.html: one row, two chips, notes per copy, 
     );
   } finally {
     store.close();
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
 test("a page in 30 worktrees: chips with unanswered notes first, then one an agent listens on, then the newest", async () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-many-")));
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-many-")),
+  );
   const main = path.join(dir, "shop");
   fs.mkdirSync(path.join(main, ".git"), { recursive: true });
   fs.writeFileSync(path.join(main, ".git", "HEAD"), "ref: refs/heads/main\n");
@@ -763,14 +993,19 @@ test("a page in 30 worktrees: chips with unanswered notes first, then one an age
     fs.mkdirSync(gitdir, { recursive: true });
     fs.writeFileSync(path.join(gitdir, "commondir"), "../..\n");
     fs.writeFileSync(path.join(gitdir, "gitdir"), path.join(wt, ".git") + "\n");
-    fs.writeFileSync(path.join(gitdir, "HEAD"), `ref: refs/heads/${branch(i)}\n`);
+    fs.writeFileSync(
+      path.join(gitdir, "HEAD"),
+      `ref: refs/heads/${branch(i)}\n`,
+    );
     fs.mkdirSync(path.join(wt, "docs"), { recursive: true });
     fs.writeFileSync(path.join(wt, ".git"), `gitdir: ${gitdir}\n`);
     const f = path.join(wt, "docs", "plan.html");
     fs.copyFileSync(FILE, f);
     files.push(f);
   }
-  const store = await SessionStore.open(fs.mkdtempSync(path.join(dir, "state-")));
+  const store = await SessionStore.open(
+    fs.mkdtempSync(path.join(dir, "state-")),
+  );
   try {
     const ids = files.map((f) => store.ensure(f).id);
     // Copy i was active at minute i: 29 is the newest. Copies 3 and 5 are old but have unanswered notes.
@@ -780,9 +1015,13 @@ test("a page in 30 worktrees: chips with unanswered notes first, then one an age
         .run(1_000_000 + i * 60_000, id),
     );
     for (const i of [3, 5])
-      store.addUserBatch(store.get(ids[i])!, [{ kind: "message", text: `on ${i}` }], {
-        at: 1_000_000 + i * 60_000,
-      });
+      store.addUserBatch(
+        store.get(ids[i])!,
+        [{ kind: "message", text: `on ${i}` }],
+        {
+          at: 1_000_000 + i * 60_000,
+        },
+      );
     const hub = new Hub(store.db);
     const pages = hub.list();
     assert.equal(pages.length, 1);
@@ -798,20 +1037,33 @@ test("a page in 30 worktrees: chips with unanswered notes first, then one an age
     );
     assert.equal(order[2], 10, "then the one an agent listens on");
     assert.equal(order[3], 29, "then the newest");
-    assert.equal(page.copies[3].label, branch(29), "the full label: the shell shortens it");
+    assert.equal(
+      page.copies[3].label,
+      branch(29),
+      "the full label: the shell shortens it",
+    );
   } finally {
     store.close();
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
 test("a page's title opens a copy that is still there, the newest one when every copy is gone", async () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-gone-copy-")));
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-gone-copy-")),
+  );
   const { main, wt } = shopWithWorktree(dir);
   const a = path.join(main, "docs", "plan.html");
   const b = path.join(wt, "docs", "plan.html");
   for (const f of [a, b]) fs.copyFileSync(FILE, f);
-  const store = await SessionStore.open(fs.mkdtempSync(path.join(dir, "state-")));
+  const store = await SessionStore.open(
+    fs.mkdtempSync(path.join(dir, "state-")),
+  );
   try {
     const sa = store.ensure(a);
     const sb = store.ensure(b);
@@ -823,29 +1075,45 @@ test("a page's title opens a copy that is still there, the newest one when every
     fs.rmSync(b);
     const hub = new Hub(store.db);
     const titleLink = (): string => shellPages(hub, {}, () => false)[0].open_id;
-    assert.equal(hub.list()[0].copies[0].id, sb.id, "the gone copy is the newest");
+    assert.equal(
+      hub.list()[0].copies[0].id,
+      sb.id,
+      "the gone copy is the newest",
+    );
     assert.equal(titleLink(), sa.id);
     fs.rmSync(a);
     assert.equal(titleLink(), sb.id);
   } finally {
     store.close();
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
 test("archiving one of two copies names it, the copy that stays open and the notes that go with it; --every-copy takes both", async () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-archive-copies-")));
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-archive-copies-")),
+  );
   const { main, wt } = shopWithWorktree(dir);
   const a = path.join(main, "docs", "plan.html");
   const b = path.join(wt, "docs", "plan.html");
   for (const f of [a, b]) fs.copyFileSync(FILE, f);
   const state = fs.mkdtempSync(path.join(dir, "state-"));
-  const env = { ...ENV, AUSTERE_AXI_STATE_DIR: state, AUSTERE_AXI_PORT: String(await freePort()) };
+  const env = {
+    ...ENV,
+    AUSTERE_AXI_STATE_DIR: state,
+    AUSTERE_AXI_PORT: String(await freePort()),
+  };
   const store = await SessionStore.open(state);
   try {
     const sa = store.ensure(a);
     const sb = store.ensure(b);
-    for (const text of ["one", "two", "three"]) store.addUserBatch(sa, [{ kind: "message", text }]);
+    for (const text of ["one", "two", "three"])
+      store.addUserBatch(sa, [{ kind: "message", text }]);
     store.addUserBatch(sb, [{ kind: "message", text: "on feat" }]);
     const hub = new Hub(store.db);
     // A third worktree where the page was only checked, never opened for review: no list shows it.
@@ -854,7 +1122,10 @@ test("archiving one of two copies names it, the copy that stays open and the not
     fs.mkdirSync(fixGit, { recursive: true });
     fs.writeFileSync(path.join(fixGit, "commondir"), "../..\n");
     fs.writeFileSync(path.join(fixGit, "HEAD"), "ref: refs/heads/fix\n");
-    fs.writeFileSync(path.join(fixGit, "gitdir"), path.join(fix, ".git") + "\n");
+    fs.writeFileSync(
+      path.join(fixGit, "gitdir"),
+      path.join(fix, ".git") + "\n",
+    );
     fs.mkdirSync(path.join(fix, "docs"), { recursive: true });
     fs.writeFileSync(path.join(fix, ".git"), `gitdir: ${fixGit}\n`);
     const c = path.join(fix, "docs", "plan.html");
@@ -865,7 +1136,11 @@ test("archiving one of two copies names it, the copy that stays open and the not
       3,
       "the checked copy is a copy of the same page",
     );
-    assert.equal(hub.archivePlan("000000000000"), null, "a copy the hub does not know");
+    assert.equal(
+      hub.archivePlan("000000000000"),
+      null,
+      "a copy the hub does not know",
+    );
     assert.deepEqual(
       hub.archivePlan(sa.id),
       {
@@ -908,12 +1183,22 @@ test("archiving one of two copies names it, the copy that stays open and the not
         [["feat"]],
         "the row stays, with the copy that is still open",
       );
-      assert.equal(unanswered(pages[0]), 1, "the archived copy's notes leave the counts");
+      assert.equal(
+        unanswered(pages[0]),
+        1,
+        "the archived copy's notes leave the counts",
+      );
       const [page] = shellPages(hub, {}, () => false);
-      assert.equal(page.open_id, sessionId(b), "the row opens the copy that stays");
+      assert.equal(
+        page.open_id,
+        sessionId(b),
+        "the row opens the copy that stays",
+      );
       const [all] = shellPages(hub, { view: "all" }, () => false);
       assert.deepEqual(
-        all.copies.map((c) => [c.label, c.unanswered, c.archived, c.checked]).sort(),
+        all.copies
+          .map((c) => [c.label, c.unanswered, c.archived, c.checked])
+          .sort(),
         [
           ["feat", 1, false, false],
           ["fix", 0, false, true],
@@ -925,7 +1210,10 @@ test("archiving one of two copies names it, the copy that stays open and the not
       reopened.close();
     }
 
-    assert.match((await cliWith(env, "unarchive", a)).out, /status: unarchived/);
+    assert.match(
+      (await cliWith(env, "unarchive", a)).out,
+      /status: unarchived/,
+    );
     r = await cliWith(env, "archive", b, "--every-copy");
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /Every copy of this page is archived/);
@@ -933,22 +1221,37 @@ test("archiving one of two copies names it, the copy that stays open and the not
     r = await cliWith(env, "hub", "list");
     assert.doesNotMatch(r.out, /plan\.html/, "no copy is left open");
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
 test("shell pages: each view lists what it counts; a copy says checked, archived, missing or listening", async () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-views-")));
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-views-")),
+  );
   const { main } = shopWithWorktree(dir);
   const file = (name: string): string => {
     const f = path.join(main, "docs", `${name}.html`);
-    fs.writeFileSync(f, fs.readFileSync(FILE, "utf8").replace("Checkout plan", name));
+    fs.writeFileSync(
+      f,
+      fs.readFileSync(FILE, "utf8").replace("Checkout plan", name),
+    );
     return f;
   };
-  const store = await SessionStore.open(fs.mkdtempSync(path.join(dir, "state-")));
+  const store = await SessionStore.open(
+    fs.mkdtempSync(path.join(dir, "state-")),
+  );
   try {
     const hub = new Hub(store.db);
-    const titles = (view: "open" | "all" | "archived", listening = new Set<string>()): string[] =>
+    const titles = (
+      view: "open" | "all" | "archived",
+      listening = new Set<string>(),
+    ): string[] =>
       shellPages(hub, { view }, (id) => listening.has(id)).map(
         (p) =>
           `${path.basename(p.rel_path, ".html")}${p.copies.map((c) => [c.checked ? " checked" : "", c.archived ? " archived" : "", c.listening ? " listening" : ""].join("")).join("")}`,
@@ -961,7 +1264,10 @@ test("shell pages: each view lists what it counts; a copy says checked, archived
     ])
       hub.register({ id, file: file(name) });
     assert.deepEqual(titles("open"), []);
-    assert.deepEqual({ ...hub.viewCounts() }, { open: 0, everything: 3, archived: 0, checked: 3 });
+    assert.deepEqual(
+      { ...hub.viewCounts() },
+      { open: 0, everything: 3, archived: 0, checked: 3 },
+    );
     assert.deepEqual(titles("all").sort(), [
       "lint-run checked",
       "test-run checked",
@@ -975,7 +1281,10 @@ test("shell pages: each view lists what it counts; a copy says checked, archived
     assert.ok(hub.setArchived(gone.id, Date.now()));
     assert.deepEqual(titles("open"), ["plan"]);
     assert.deepEqual(titles("archived"), ["old-plan archived"]);
-    assert.deepEqual({ ...hub.viewCounts() }, { open: 1, everything: 5, archived: 1, checked: 3 });
+    assert.deepEqual(
+      { ...hub.viewCounts() },
+      { open: 1, everything: 5, archived: 1, checked: 3 },
+    );
     assert.deepEqual(titles("open", new Set([open.id])), ["plan listening"]);
     assert.deepEqual(
       titles("archived", new Set([gone.id])),
@@ -986,26 +1295,43 @@ test("shell pages: each view lists what it counts; a copy says checked, archived
     assert.equal(shellPages(hub, {}, () => false)[0].copies[0].missing, true);
   } finally {
     store.close();
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
 /** A revision row as recordRevision writes it, at `at`. */
-function addRevision(db: DatabaseSync, artifactId: string, rev: number, at: number): void {
+function addRevision(
+  db: DatabaseSync,
+  artifactId: string,
+  rev: number,
+  at: number,
+): void {
   db.prepare(
     "INSERT INTO revisions (artifact_id, rev, at, source, program, program_sha) VALUES (?, ?, ?, 'patch', '', '')",
   ).run(artifactId, rev, at);
 }
 
 test("inbox: needs you (changed since you looked, held notes, a failed run), waiting on agent (who takes them), quiet; newest activity first", async () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-inbox-")));
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-inbox-")),
+  );
   fs.mkdirSync(path.join(dir, "shop", ".git"), { recursive: true });
-  const store = await SessionStore.open(fs.mkdtempSync(path.join(dir, "state-")));
+  const store = await SessionStore.open(
+    fs.mkdtempSync(path.join(dir, "state-")),
+  );
   try {
     const times = new Map<string, number>();
     const page = (name: string, at: number) => {
       const f = path.join(dir, "shop", `${name}.html`);
-      fs.writeFileSync(f, fs.readFileSync(FILE, "utf8").replace("Checkout plan", name));
+      fs.writeFileSync(
+        f,
+        fs.readFileSync(FILE, "utf8").replace("Checkout plan", name),
+      );
       const s = store.ensure(f);
       times.set(s.id, at);
       return s;
@@ -1019,7 +1345,9 @@ test("inbox: needs you (changed since you looked, held notes, a failed run), wai
       [3, t + 9_000],
     ])
       addRevision(store.db, overnight.id, rev, at);
-    store.db.prepare("UPDATE artifacts SET last_viewed_rev = 1 WHERE id = ?").run(overnight.id);
+    store.db
+      .prepare("UPDATE artifacts SET last_viewed_rev = 1 WHERE id = ?")
+      .run(overnight.id);
     // Never opened in a browser: three revisions, but nothing "since you looked".
     const unseen = page("unseen", t + 50);
     for (const rev of [1, 2, 3]) addRevision(store.db, unseen.id, rev, t + 50);
@@ -1047,12 +1375,16 @@ test("inbox: needs you (changed since you looked, held notes, a failed run), wai
       .prepare("SELECT page_id FROM artifacts WHERE id = ?")
       .get(attached.id)?.page_id;
     store.db
-      .prepare("INSERT INTO attach_settings (scope, scope_id, state) VALUES ('page', ?, 'on')")
+      .prepare(
+        "INSERT INTO attach_settings (scope, scope_id, state) VALUES ('page', ?, 'on')",
+      )
       .run(String(pageId));
     page("quiet", t + 1_000);
     // Last activity as set above: a note sent just now must not reorder the pages.
     for (const [id, at] of times)
-      store.db.prepare("UPDATE artifacts SET updated_at = ? WHERE id = ?").run(at, id);
+      store.db
+        .prepare("UPDATE artifacts SET updated_at = ? WHERE id = ?")
+        .run(at, id);
 
     const hub = new Hub(store.db);
     const inbox = shellInbox(hub, {}, (id) => id === listened.id);
@@ -1063,10 +1395,17 @@ test("inbox: needs you (changed since you looked, held notes, a failed run), wai
       ["overnight", "failed", "held"],
       "the page changed overnight first",
     );
-    assert.deepEqual(names(inbox.waiting_on_agent), ["attached", "listened", "nobody"]);
+    assert.deepEqual(names(inbox.waiting_on_agent), [
+      "attached",
+      "listened",
+      "nobody",
+    ]);
     assert.deepEqual(names(inbox.quiet), ["quiet", "ran-again", "unseen"]);
     const [top] = inbox.needs_you;
-    assert.deepEqual([top.changed, top.copies[0].rev, top.copies[0].viewed_rev], [2, 3, 1]);
+    assert.deepEqual(
+      [top.changed, top.copies[0].rev, top.copies[0].viewed_rev],
+      [2, 3, 1],
+    );
     assert.equal(top.activity, t + 9_000, "a revision is activity");
     assert.equal(inbox.needs_you[2].held, 1);
     assert.deepEqual(
@@ -1080,7 +1419,12 @@ test("inbox: needs you (changed since you looked, held notes, a failed run), wai
       "a later run that did not fail clears it",
     );
     assert.deepEqual(
-      inbox.waiting_on_agent.map((p) => [p.taker, p.attach, p.unanswered, p.run_active]),
+      inbox.waiting_on_agent.map((p) => [
+        p.taker,
+        p.attach,
+        p.unanswered,
+        p.run_active,
+      ]),
       [
         ["attach_on", "on", 4, false],
         ["listening", "off", 4, false],
@@ -1090,8 +1434,9 @@ test("inbox: needs you (changed since you looked, held notes, a failed run), wai
     );
     run.run("r4", attached.id, "running", null, null);
     assert.equal(
-      shellInbox(hub, {}, () => false).waiting_on_agent.find((p) => p.taker === "attach_on")
-        ?.run_active,
+      shellInbox(hub, {}, () => false).waiting_on_agent.find(
+        (p) => p.taker === "attach_on",
+      )?.run_active,
       true,
       "a run is on them",
     );
@@ -1103,24 +1448,41 @@ test("inbox: needs you (changed since you looked, held notes, a failed run), wai
     assert.equal(inbox.quiet[0].taker, null);
 
     // The owner looks at the page: it leaves "needs you".
-    store.db.prepare("UPDATE artifacts SET last_viewed_rev = 3 WHERE id = ?").run(overnight.id);
-    assert.deepEqual(names(shellInbox(hub, {}, () => false).needs_you), ["failed", "held"]);
+    store.db
+      .prepare("UPDATE artifacts SET last_viewed_rev = 3 WHERE id = ?")
+      .run(overnight.id);
+    assert.deepEqual(names(shellInbox(hub, {}, () => false).needs_you), [
+      "failed",
+      "held",
+    ]);
   } finally {
     store.close();
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
 test("sidebar inbox: 10 rows, needs you then waiting on agent then quiet, newest first; total counts every page; reasons and flags", async () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-sidebar-")));
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-sidebar-")),
+  );
   fs.mkdirSync(path.join(dir, "shop", ".git"), { recursive: true });
-  const store = await SessionStore.open(fs.mkdtempSync(path.join(dir, "state-")));
+  const store = await SessionStore.open(
+    fs.mkdtempSync(path.join(dir, "state-")),
+  );
   try {
     const t = 1_000_000_000;
     const times = new Map<string, number>();
     const page = (name: string, at: number) => {
       const f = path.join(dir, "shop", `${name}.html`);
-      fs.writeFileSync(f, fs.readFileSync(FILE, "utf8").replace("Checkout plan", name));
+      fs.writeFileSync(
+        f,
+        fs.readFileSync(FILE, "utf8").replace("Checkout plan", name),
+      );
       const s = store.ensure(f);
       times.set(s.id, at);
       return s;
@@ -1132,26 +1494,45 @@ test("sidebar inbox: 10 rows, needs you then waiting on agent then quiet, newest
       [2, t + 100],
     ])
       addRevision(store.db, changed.id, rev, at);
-    store.db.prepare("UPDATE artifacts SET last_viewed_rev = 1 WHERE id = ?").run(changed.id);
+    store.db
+      .prepare("UPDATE artifacts SET last_viewed_rev = 1 WHERE id = ?")
+      .run(changed.id);
     const failed = page("failed", t + 50);
     const run = store.db.prepare(
       "INSERT INTO runs (id, kind, artifact_id, status, reason, ended_at) VALUES (?, 'note', ?, ?, ?, ?)",
     );
     run.run("r1", failed.id, "failed", "timeout", t + 60);
     const waiting = page("waiting", t + 10);
-    store.addUserBatch(waiting, [{ kind: "message", text: "one" }], { at: t + 11 });
+    store.addUserBatch(waiting, [{ kind: "message", text: "one" }], {
+      at: t + 11,
+    });
     run.run("r2", waiting.id, "running", null, null);
     for (const [id, at] of times)
-      store.db.prepare("UPDATE artifacts SET updated_at = ? WHERE id = ?").run(at, id);
+      store.db
+        .prepare("UPDATE artifacts SET updated_at = ? WHERE id = ?")
+        .run(at, id);
 
     const { rows, total } = shellSidebarInbox(new Hub(store.db), () => false);
     assert.equal(total, 12);
     assert.equal(rows.length, 10);
-    const name = (r: { rel_path: string }): string => path.basename(r.rel_path, ".html");
+    const name = (r: { rel_path: string }): string =>
+      path.basename(r.rel_path, ".html");
     // Newest first within a group: "changed" (activity t+100) before "failed" (t+50).
-    assert.deepEqual(rows.map(name).slice(0, 3), ["changed", "failed", "waiting"]);
+    assert.deepEqual(rows.map(name).slice(0, 3), [
+      "changed",
+      "failed",
+      "waiting",
+    ]);
     assert.deepEqual(
-      rows.slice(0, 3).map((r) => [r.group, r.reason, r.failed, r.run_active, r.unseen_version]),
+      rows
+        .slice(0, 3)
+        .map((r) => [
+          r.group,
+          r.reason,
+          r.failed,
+          r.run_active,
+          r.unseen_version,
+        ]),
       [
         ["needs_you", "changed", false, false, true],
         ["needs_you", "failed_run", true, false, false],
@@ -1167,7 +1548,9 @@ test("sidebar inbox: 10 rows, needs you then waiting on agent then quiet, newest
       "quiet3",
       "quiet2",
     ]);
-    assert.ok(rows.slice(3).every((r) => r.group === "quiet" && r.reason === "quiet"));
+    assert.ok(
+      rows.slice(3).every((r) => r.group === "quiet" && r.reason === "quiet"),
+    );
   } finally {
     store.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -1175,15 +1558,22 @@ test("sidebar inbox: 10 rows, needs you then waiting on agent then quiet, newest
 });
 
 test("sidebar inbox: pages of equal activity keep one order, the inbox's, across the 10-row cut", async () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-sidebar-tie-")));
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-sidebar-tie-")),
+  );
   fs.mkdirSync(path.join(dir, "shop", ".git"), { recursive: true });
-  const store = await SessionStore.open(fs.mkdtempSync(path.join(dir, "state-")));
+  const store = await SessionStore.open(
+    fs.mkdtempSync(path.join(dir, "state-")),
+  );
   try {
     const t = 1_000_000_000;
     // 11 quiet pages: 9 newer, then two of the same activity at rows 10 and 11.
     for (let i = 0; i < 11; i++) {
       const f = path.join(dir, "shop", `p${i}.html`);
-      fs.writeFileSync(f, fs.readFileSync(FILE, "utf8").replace("Checkout plan", `p${i}`));
+      fs.writeFileSync(
+        f,
+        fs.readFileSync(FILE, "utf8").replace("Checkout plan", `p${i}`),
+      );
       const s = store.ensure(f);
       store.db
         .prepare("UPDATE artifacts SET updated_at = ? WHERE id = ?")
@@ -1192,7 +1582,11 @@ test("sidebar inbox: pages of equal activity keep one order, the inbox's, across
     const hub = new Hub(store.db);
     const inbox = shellInbox(hub, {}, () => false).quiet.map((p) => p.id);
     const tied = inbox.slice(9);
-    assert.deepEqual(tied, [...tied].sort(), "the inbox breaks the tie by page id");
+    assert.deepEqual(
+      tied,
+      [...tied].sort(),
+      "the inbox breaks the tie by page id",
+    );
     for (let i = 0; i < 3; i++) {
       const { rows, total } = shellSidebarInbox(hub, () => false);
       assert.equal(total, 11);
@@ -1204,23 +1598,136 @@ test("sidebar inbox: pages of equal activity keep one order, the inbox's, across
     }
   } finally {
     store.close();
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
+  }
+});
+
+test("sidebar projects: count, first 5 pages, hidden empty projects, Load more by cursor without skips or repeats", async () => {
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-sidebar-proj-")),
+  );
+  for (const n of ["shop", "blog", "empty"])
+    fs.mkdirSync(path.join(dir, n, ".git"), { recursive: true });
+  const store = await SessionStore.open(
+    fs.mkdtempSync(path.join(dir, "state-")),
+  );
+  try {
+    const t = 1_000_000_000;
+    const make = (proj: string, name: string, at: number) => {
+      const f = path.join(dir, proj, `${name}.html`);
+      fs.writeFileSync(
+        f,
+        fs.readFileSync(FILE, "utf8").replace("Checkout plan", name),
+      );
+      const s = store.ensure(f);
+      store.db
+        .prepare("UPDATE artifacts SET updated_at = ? WHERE id = ?")
+        .run(at, s.id);
+      return s;
+    };
+    // shop: 12 pages, the last 4 share one activity (ties cross the 5-row cut); blog: 2 pages, newest overall.
+    for (let i = 0; i < 12; i++) make("shop", `s${i}`, i < 8 ? t + 100 - i : t);
+    make("blog", "b0", t + 500);
+    make("blog", "b1", t + 400);
+    const archived = make("shop", "gone", t + 900);
+    store.db
+      .prepare("UPDATE artifacts SET archived_at = ? WHERE id = ?")
+      .run(t, archived.id);
+    const hub = new Hub(store.db);
+    // A project with no open page: known to the hub, hidden from the list, counted in `total`.
+    const ids = hub.projects().map((p) => p.id);
+    const all = shellSidebarProjects(hub, () => false);
+    assert.equal(all.items.length, 2);
+    assert.ok(all.total >= 2);
+    assert.equal(all.total, ids.length);
+    assert.deepEqual(
+      all.items.map((p) => [p.name, p.total, p.rows.length]),
+      [
+        ["blog", 2, 2],
+        ["shop", 12, 5],
+      ],
+    );
+    assert.equal(all.items[0].next, null);
+    const shop = all.items[1];
+    const order = shellPages(
+      hub,
+      { project: shop.id, limit: Infinity },
+      () => false,
+    )
+      .sort((a, b) => b.activity - a.activity || (a.id < b.id ? -1 : 1))
+      .map((p) => p.id);
+    assert.deepEqual(
+      shop.rows.map((r) => r.id),
+      order.slice(0, 5),
+    );
+    const seen = shop.rows.map((r) => r.id);
+    let next = shop.next;
+    while (next) {
+      const run = shellSidebarProjectMore(hub, shop.id, next, () => false);
+      assert.ok(run);
+      assert.ok(run.rows.length <= 5);
+      seen.push(...run.rows.map((r) => r.id));
+      next = run.next;
+    }
+    assert.deepEqual(seen, order, "every page once, in order, across the ties");
+    assert.equal(
+      shellSidebarProjectMore(hub, "nope", "1.a", () => false),
+      null,
+    );
+    assert.equal(
+      shellSidebarProjectMore(hub, shop.id, "junk", () => false),
+      null,
+    );
+    // A page that moves while the owner reads: the cursor still resumes after the last row seen.
+    const first = shellSidebarProjectMore(
+      hub,
+      shop.id,
+      shop.next ?? "",
+      () => false,
+    );
+    assert.ok(first?.next);
+    store.db
+      .prepare("UPDATE artifacts SET archived_at = ? WHERE id = ?")
+      .run(t, shop.rows[0].open_id);
+    const resumed = shellSidebarProjectMore(
+      hub,
+      shop.id,
+      first.next,
+      () => false,
+    );
+    assert.deepEqual(
+      resumed?.rows.map((r) => r.id),
+      order.slice(10),
+    );
+  } finally {
+    store.close();
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
 test("a hub.db of 500 pages answers pages, inbox and sidebar in under 100 ms", async () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-500-")));
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-500-")),
+  );
   const store = await SessionStore.open(dir);
   try {
     const db = store.db;
     const now = Date.now();
     db.exec("BEGIN");
     for (let p = 0; p < 10; p++) {
-      db.prepare("INSERT INTO projects (id, name, created_at) VALUES (?, ?, ?)").run(
-        `proj${p}`,
-        `project ${p}`,
-        now,
-      );
+      db.prepare(
+        "INSERT INTO projects (id, name, created_at) VALUES (?, ?, ?)",
+      ).run(`proj${p}`, `project ${p}`, now);
       db.prepare(
         "INSERT INTO project_roots (root, project_id, kind, created_at) VALUES (?, ?, 'git', ?)",
       ).run(path.join(dir, `p${p}`), `proj${p}`, now);
@@ -1229,11 +1736,9 @@ test("a hub.db of 500 pages answers pages, inbox and sidebar in under 100 ms", a
       const id = i.toString(16).padStart(12, "0");
       const project = `proj${i % 10}`;
       const root = path.join(dir, `p${i % 10}`);
-      db.prepare("INSERT INTO pages (id, project_id, rel_path) VALUES (?, ?, ?)").run(
-        `g${id}`,
-        project,
-        `docs/page-${i}.html`,
-      );
+      db.prepare(
+        "INSERT INTO pages (id, project_id, rel_path) VALUES (?, ?, ?)",
+      ).run(`g${id}`, project, `docs/page-${i}.html`);
       db.prepare(
         "INSERT INTO artifacts (id, file, project, title, created_at, updated_at, reviewed, project_id, root, page_id, last_viewed_rev) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)",
       ).run(
@@ -1248,7 +1753,8 @@ test("a hub.db of 500 pages answers pages, inbox and sidebar in under 100 ms", a
         `g${id}`,
         i % 3 === 0 ? 1 : 0,
       );
-      for (let rev = 1; rev <= 3; rev++) addRevision(db, id, rev, now - i * 1000 + rev);
+      for (let rev = 1; rev <= 3; rev++)
+        addRevision(db, id, rev, now - i * 1000 + rev);
       for (let n = 0; n < 2; n++) {
         db.prepare(
           "INSERT INTO items (id, artifact_id, entry_id, at, kind, text, status, data) VALUES (?, ?, ?, ?, 'message', ?, ?, '{}')",
@@ -1275,17 +1781,44 @@ test("a hub.db of 500 pages answers pages, inbox and sidebar in under 100 ms", a
     };
     assert.equal(shellPages(hub, {}, () => false).length, 500);
     const inbox = shellInbox(hub, {}, () => false);
-    assert.equal(inbox.needs_you.length + inbox.waiting_on_agent.length + inbox.quiet.length, 500);
+    assert.equal(
+      inbox.needs_you.length +
+        inbox.waiting_on_agent.length +
+        inbox.quiet.length,
+      500,
+    );
     const pagesMs = fastest(() => shellPages(hub, {}, () => false));
     const inboxMs = fastest(() => shellInbox(hub, {}, () => false));
     assert.equal(shellSidebarInbox(hub, () => false).total, 500);
-    const sidebarMs = fastest(() => shellSidebarInbox(hub, () => false));
+    const projects = shellSidebarProjects(hub, () => false);
+    assert.equal(projects.total, 10);
+    assert.ok(
+      projects.items.every((p) => p.total === 50 && p.rows.length === 5),
+    );
+    const sidebarMs = fastest(() => {
+      shellSidebarInbox(hub, () => false);
+      shellSidebarProjects(hub, () => false);
+    });
+    const moreMs = fastest(() =>
+      shellSidebarProjectMore(
+        hub,
+        "proj0",
+        projects.items[0].next ?? "",
+        () => false,
+      ),
+    );
+    assert.ok(moreMs < 100, `load more took ${moreMs.toFixed(1)} ms`);
     assert.ok(sidebarMs < 100, `sidebar took ${sidebarMs.toFixed(1)} ms`);
     assert.ok(pagesMs < 100, `pages took ${pagesMs.toFixed(1)} ms`);
     assert.ok(inboxMs < 100, `inbox took ${inboxMs.toFixed(1)} ms`);
   } finally {
     store.close();
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
@@ -1299,11 +1832,15 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
     AUSTERE_AXI_PORT: String(port),
     AUSTERE_AXI_LINK_HOST: "127.0.0.1",
   };
-  const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-api-work-")));
+  const work = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-api-work-")),
+  );
   fs.mkdirSync(path.join(work, ".git"));
   const file = path.join(work, "plan.html");
   fs.copyFileSync(FILE, file);
-  const two = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-api-two-")));
+  const two = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-api-two-")),
+  );
   const call = (
     method: string,
     route: string,
@@ -1320,7 +1857,12 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       {},
       {
         items: [
-          { kind: "annotation", target: "intro", component: "TextContent", note: "say more" },
+          {
+            kind: "annotation",
+            target: "intro",
+            component: "TextContent",
+            note: "say more",
+          },
         ],
       },
     );
@@ -1330,30 +1872,53 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       "/hub/api/pages?view=all",
       "/hub/api/inbox",
       "/hub/api/sidebar",
+      "/hub/api/sidebar/project/proj0?after=1.a",
       "/hub/api/search?q=hello",
       `/hub/api/page/${id}`,
       "/hub/api/notes",
       "/hub/api/runs",
     ];
-    const writes = [`/hub/api/page/${id}/archive`, `/hub/api/page/${id}/unarchive`];
+    const writes = [
+      `/hub/api/page/${id}/archive`,
+      `/hub/api/page/${id}/unarchive`,
+    ];
 
     // Loopback is not the owner: no cookie, no data.
     const nobody = { cookie: "", "x-austere-key": "" };
-    for (const route of reads) assert.equal((await call("GET", route, nobody)).status, 403, route);
+    for (const route of reads)
+      assert.equal((await call("GET", route, nobody)).status, 403, route);
     for (const route of writes)
       assert.equal((await call("POST", route, nobody, {})).status, 403, route);
-    assert.equal((await call("GET", "/", nobody)).status, 403, "the shell itself");
+    assert.equal(
+      (await call("GET", "/", nobody)).status,
+      403,
+      "the shell itself",
+    );
     // A reviewer's device is not the owner either.
     const shared = JSON.parse(
       (await call("POST", "/api/share", {}, { file, name: "Ana" })).data,
     ) as { link: string };
-    const ana = { cookie: await claimLink(port, shared.link), "x-austere-key": "" };
-    assert.equal((await call("GET", `/s/${id}`, ana)).status, 200, "the reviewer reaches the page");
+    const ana = {
+      cookie: await claimLink(port, shared.link),
+      "x-austere-key": "",
+    };
+    assert.equal(
+      (await call("GET", `/s/${id}`, ana)).status,
+      200,
+      "the reviewer reaches the page",
+    );
     for (const route of [...reads, "/"])
       assert.equal((await call("GET", route, ana)).status, 403, route);
     for (const route of writes)
       assert.equal(
-        (await call("POST", route, { ...ana, origin: `http://127.0.0.1:${port}` }, {})).status,
+        (
+          await call(
+            "POST",
+            route,
+            { ...ana, origin: `http://127.0.0.1:${port}` },
+            {},
+          )
+        ).status,
         403,
         route,
       );
@@ -1365,7 +1930,8 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
         route,
       );
     assert.equal(
-      (await call("POST", writes[0], { origin: "https://evil.example" }, {})).status,
+      (await call("POST", writes[0], { origin: "https://evil.example" }, {}))
+        .status,
       403,
     );
     assert.equal(
@@ -1405,7 +1971,11 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
     );
     const inbox = await json<InboxResponse>("/hub/api/inbox");
     assert.deepEqual(
-      [inbox.needs_you.length, inbox.waiting_on_agent.length, inbox.quiet.length],
+      [
+        inbox.needs_you.length,
+        inbox.waiting_on_agent.length,
+        inbox.quiet.length,
+      ],
       [0, 1, 0],
     );
     assert.deepEqual(
@@ -1422,9 +1992,9 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       "a part found by its text",
     );
     assert.deepEqual(
-      (await json<{ pages: ShellPage[] }>("/hub/api/search?q=Checkout")).pages.map(
-        (p) => p.open_id,
-      ),
+      (
+        await json<{ pages: ShellPage[] }>("/hub/api/search?q=Checkout")
+      ).pages.map((p) => p.open_id),
       [id],
       "a page found by its title",
     );
@@ -1450,9 +2020,13 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       [id, "Checkout plan", "plan.html", path.basename(work), [id], 1, "off"],
     );
     assert.equal((await call("GET", "/hub/api/page/000000000000")).status, 404);
-    assert.deepEqual((await json<{ runs: unknown[] }>("/hub/api/runs")).runs, []);
+    assert.deepEqual(
+      (await json<{ runs: unknown[] }>("/hub/api/runs")).runs,
+      [],
+    );
     assert.equal(
-      (await json<{ notes: unknown[] }>("/hub/api/notes?status=answered")).notes.length,
+      (await json<{ notes: unknown[] }>("/hub/api/notes?status=answered")).notes
+        .length,
       0,
     );
     const open = await call("GET", `/hub/open/${id}?part=intro&attach=1`);
@@ -1462,11 +2036,15 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       "a search hit opens the page at its part",
     );
     assert.equal(
-      (await call("GET", `/hub/open/${id}?part=${encodeURIComponent("a b<")}`)).headers.location,
+      (await call("GET", `/hub/open/${id}?part=${encodeURIComponent("a b<")}`))
+        .headers.location,
       `/s/${id}`,
       "a part that is no statement name is dropped",
     );
-    const notes = await call("GET", "/notes?device=d0000000000&status=unanswered");
+    const notes = await call(
+      "GET",
+      "/notes?device=d0000000000&status=unanswered",
+    );
     assert.equal(notes.status, 302);
     assert.equal(
       notes.headers.location,
@@ -1475,7 +2053,12 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
     );
 
     // Archive from the shell: out of the list; Unarchive brings it back.
-    const done = await call("POST", writes[0], { origin: `http://127.0.0.1:${port}` }, {});
+    const done = await call(
+      "POST",
+      writes[0],
+      { origin: `http://127.0.0.1:${port}` },
+      {},
+    );
     assert.deepEqual(JSON.parse(done.data), { ok: true, ids: [id] });
     assert.deepEqual(await hubPages(port, state), []);
     assert.deepEqual(
@@ -1483,8 +2066,14 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       [id],
     );
     assert.equal(
-      (await call("POST", `/s/${id}/send`, {}, { items: [{ kind: "message", text: "late" }] }))
-        .status,
+      (
+        await call(
+          "POST",
+          `/s/${id}/send`,
+          {},
+          { items: [{ kind: "message", text: "late" }] },
+        )
+      ).status,
       409,
       "an archived page takes no notes",
     );
@@ -1496,22 +2085,33 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       (await hubPages(port, state)).map((p) => p.open_id),
       [id],
     );
-    assert.equal((await call("POST", "/hub/api/page/000000000000/archive", {}, {})).status, 404);
+    assert.equal(
+      (await call("POST", "/hub/api/page/000000000000/archive", {}, {})).status,
+      404,
+    );
 
     // Undo reverses exactly what the action changed: a copy the owner archived before stays archived.
     const { main, wt } = shopWithWorktree(two);
-    const [a, b] = [path.join(main, "docs", "plan.html"), path.join(wt, "docs", "plan.html")];
+    const [a, b] = [
+      path.join(main, "docs", "plan.html"),
+      path.join(wt, "docs", "plan.html"),
+    ];
     for (const f of [a, b]) {
       fs.copyFileSync(FILE, f);
       assert.equal((await cliWith(env, f)).code, 0);
     }
     const [ida, idb] = [sessionId(a), sessionId(b)];
     assert.deepEqual(
-      JSON.parse((await call("POST", `/hub/api/page/${ida}/archive`, {}, { ids: [ida] })).data),
+      JSON.parse(
+        (await call("POST", `/hub/api/page/${ida}/archive`, {}, { ids: [ida] }))
+          .data,
+      ),
       { ok: true, ids: [ida] },
       "the copy on main, on purpose",
     );
-    const row = (await hubPages(port, state)).find((p) => p.rel_path === "docs/plan.html");
+    const row = (await hubPages(port, state)).find(
+      (p) => p.rel_path === "docs/plan.html",
+    );
     assert.deepEqual(
       row?.copies.map((c) => c.id),
       [idb],
@@ -1523,7 +2123,14 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
     assert.deepEqual(archived.ids, [idb], "Archive on the row: the open copy");
     assert.deepEqual(
       JSON.parse(
-        (await call("POST", `/hub/api/page/${idb}/unarchive`, {}, { ids: archived.ids })).data,
+        (
+          await call(
+            "POST",
+            `/hub/api/page/${idb}/unarchive`,
+            {},
+            { ids: archived.ids },
+          )
+        ).data,
       ),
       { ok: true, ids: [idb] },
       "Undo",
@@ -1538,42 +2145,91 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
     // Another tab archives the row's copy (ids of another page are ignored), then the row's Archive arrives:
     // it returns no copy it did not change, so its Undo cannot open one.
     assert.deepEqual(
-      JSON.parse((await call("POST", `/hub/api/page/${idb}/archive`, {}, { ids: [id, idb] })).data)
-        .ids,
+      JSON.parse(
+        (
+          await call(
+            "POST",
+            `/hub/api/page/${idb}/archive`,
+            {},
+            { ids: [id, idb] },
+          )
+        ).data,
+      ).ids,
       [idb],
       "ids of another page are ignored",
     );
     assert.deepEqual(
-      JSON.parse((await call("POST", `/hub/api/page/${idb}/archive`, {}, {})).data).ids,
+      JSON.parse(
+        (await call("POST", `/hub/api/page/${idb}/archive`, {}, {})).data,
+      ).ids,
       [],
       "nothing left open to archive",
     );
     assert.deepEqual(
-      JSON.parse((await call("POST", `/hub/api/page/${idb}/unarchive`, {}, { ids: [idb] })).data)
-        .ids,
+      JSON.parse(
+        (
+          await call(
+            "POST",
+            `/hub/api/page/${idb}/unarchive`,
+            {},
+            { ids: [idb] },
+          )
+        ).data,
+      ).ids,
       [idb],
     );
     assert.deepEqual(
-      JSON.parse((await call("POST", `/hub/api/page/${idb}/unarchive`, {}, { ids: [idb] })).data)
-        .ids,
+      JSON.parse(
+        (
+          await call(
+            "POST",
+            `/hub/api/page/${idb}/unarchive`,
+            {},
+            { ids: [idb] },
+          )
+        ).data,
+      ).ids,
       [],
       "already open: unchanged",
     );
   } finally {
     await cliWith(env, "stop");
-    fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-    fs.rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-    fs.rmSync(two, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(state, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
+    fs.rmSync(work, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
+    fs.rmSync(two, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
 test("a 0.10.4 hub.db opens: a repo and its worktree become one project with two roots", async () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-migrate-")));
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-migrate-")),
+  );
   const { main, wt } = shopWithWorktree(dir);
-  for (const f of [path.join(main, "docs", "plan.html"), path.join(wt, "docs", "plan.html")])
+  for (const f of [
+    path.join(main, "docs", "plan.html"),
+    path.join(wt, "docs", "plan.html"),
+  ])
     fs.copyFileSync(FILE, f);
   const file = path.join(dir, "hub.db");
-  fs.copyFileSync(path.join(import.meta.dirname, "fixtures", "hub-0.10.4.db"), file);
+  fs.copyFileSync(
+    path.join(import.meta.dirname, "fixtures", "hub-0.10.4.db"),
+    file,
+  );
   try {
     // The fixture names its folders /FIXTURE/...; point them at this machine's temp dir, in the old schema.
     const old = new DatabaseSync(file);
@@ -1601,13 +2257,18 @@ test("a 0.10.4 hub.db opens: a repo and its worktree become one project with two
       );
       assert.deepEqual(
         (
-          db.prepare("SELECT kind FROM project_roots ORDER BY root").all() as { kind: string }[]
+          db.prepare("SELECT kind FROM project_roots ORDER BY root").all() as {
+            kind: string;
+          }[]
         ).map((r) => r.kind),
         ["git", "worktree"],
       );
       const all = hub.list({ all: true });
       const plan = all.find((p) => p.rel_path === "docs/plan.html");
-      assert.deepEqual(plan?.copies.map((c) => c.label).sort(), ["feat", "main"]);
+      assert.deepEqual(plan?.copies.map((c) => c.label).sort(), [
+        "feat",
+        "main",
+      ]);
       assert.ok(all.some((p) => p.rel_path === "docs/checked.html"));
       // Default list: the check-only page is hidden, and the copy closed under 0.10.4 is archived.
       assert.deepEqual(
@@ -1632,7 +2293,9 @@ test("a 0.10.4 hub.db opens: a repo and its worktree become one project with two
       ).map((r) => r.name);
       assert.deepEqual(tables, ["agent_sessions", "page_sessions"]);
       const columns = (table: string) =>
-        (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+        (
+          db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+        ).map((c) => c.name);
       assert.deepEqual(columns("agent_sessions"), [
         "id",
         "harness",
@@ -1647,7 +2310,12 @@ test("a 0.10.4 hub.db opens: a repo and its worktree become one project with two
         "first_seen",
         "last_seen",
       ]);
-      assert.deepEqual(columns("page_sessions"), ["artifact_id", "agent_session_id", "role", "at"]);
+      assert.deepEqual(columns("page_sessions"), [
+        "artifact_id",
+        "agent_session_id",
+        "role",
+        "at",
+      ]);
       // The attach settings and the runs, with the columns the design note names (plus `requeued_from`, `pid`, `pid_start` and `bin`, A20).
       assert.deepEqual(columns("attach_settings"), [
         "scope",
@@ -1682,7 +2350,11 @@ test("a 0.10.4 hub.db opens: a repo and its worktree become one project with two
         "trigger_id",
       ]);
       // What a trigger last saw.
-      assert.deepEqual(columns("trigger_state"), ["trigger_id", "last_cursor", "last_run_at"]);
+      assert.deepEqual(columns("trigger_state"), [
+        "trigger_id",
+        "last_cursor",
+        "last_run_at",
+      ]);
       // Access requests and where they are on (off everywhere: no rows).
       assert.deepEqual(columns("access_requests"), [
         "id",
@@ -1699,8 +2371,15 @@ test("a 0.10.4 hub.db opens: a repo and its worktree become one project with two
         "created_at",
         "decided_at",
       ]);
-      assert.deepEqual(columns("access_settings"), ["scope", "scope_id", "requests"]);
-      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM access_settings").get()?.n, 0);
+      assert.deepEqual(columns("access_settings"), [
+        "scope",
+        "scope_id",
+        "requests",
+      ]);
+      assert.equal(
+        db.prepare("SELECT COUNT(*) AS n FROM access_settings").get()?.n,
+        0,
+      );
     } finally {
       hub.close();
     }
@@ -1711,7 +2390,9 @@ test("a 0.10.4 hub.db opens: a repo and its worktree become one project with two
       assert.equal(
         Number(
           shared
-            .prepare("UPDATE artifacts SET closed_at = 1 WHERE id = ? AND archived_at IS NULL")
+            .prepare(
+              "UPDATE artifacts SET closed_at = 1 WHERE id = ? AND archived_at IS NULL",
+            )
             .run("e050da28afb0").changes,
         ),
         1,
@@ -1727,7 +2408,9 @@ test("a 0.10.4 hub.db opens: a repo and its worktree become one project with two
         "closed under 0.10.4 after the migration: archived on the next open",
       );
       assert.deepEqual(
-        again.list({ archived: true }).map((p) => p.copies.map((c) => c.label).sort()),
+        again
+          .list({ archived: true })
+          .map((p) => p.copies.map((c) => c.label).sort()),
         [["feat", "main"]],
       );
     } finally {
@@ -1736,7 +2419,12 @@ test("a 0.10.4 hub.db opens: a repo and its worktree become one project with two
   } finally {
     // Windows may still hold hub.db's WAL files for a moment: a failed cleanup must not hide the test's own error.
     try {
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      fs.rmSync(dir, {
+        recursive: true,
+        force: true,
+        maxRetries: 20,
+        retryDelay: 100,
+      });
     } catch (err) {
       if (process.platform !== "win32") throw err;
     }
@@ -1744,9 +2432,14 @@ test("a 0.10.4 hub.db opens: a repo and its worktree become one project with two
 });
 
 test("a 0.10.4 page ended but not closed, with an unread note: listed, not archived, and the note reaches the next poll", async () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-migrate-ended-")));
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-migrate-ended-")),
+  );
   const { main, wt } = shopWithWorktree(dir);
-  for (const f of [path.join(main, "docs", "plan.html"), path.join(wt, "docs", "plan.html")])
+  for (const f of [
+    path.join(main, "docs", "plan.html"),
+    path.join(wt, "docs", "plan.html"),
+  ])
     fs.copyFileSync(FILE, f);
   fs.copyFileSync(
     path.join(import.meta.dirname, "fixtures", "hub-0.10.4.db"),
@@ -1760,11 +2453,15 @@ test("a 0.10.4 page ended but not closed, with an unread note: listed, not archi
         "UPDATE artifacts SET file = replace(file, '/FIXTURE', ?), project = replace(project, '/FIXTURE', ?)",
       )
       .run(dir, dir);
-    const feat = old.prepare("SELECT id FROM artifacts WHERE file LIKE '%shop-feat%'").get() as {
+    const feat = old
+      .prepare("SELECT id FROM artifacts WHERE file LIKE '%shop-feat%'")
+      .get() as {
       id: string;
     };
     old
-      .prepare("UPDATE artifacts SET ended_at = 1, closed_at = NULL, acked_seq = 0 WHERE id = ?")
+      .prepare(
+        "UPDATE artifacts SET ended_at = 1, closed_at = NULL, acked_seq = 0 WHERE id = ?",
+      )
       .run(feat.id);
     old.close();
 
@@ -1776,11 +2473,15 @@ test("a 0.10.4 page ended but not closed, with an unread note: listed, not archi
         [["feat", "main"]],
         "ended is not archived: both copies are listed",
       );
-      assert.ok(hub.notes({ status: "unanswered" }).some((n) => n.text === "on feat"));
+      assert.ok(
+        hub.notes({ status: "unanswered" }).some((n) => n.text === "on feat"),
+      );
       const s = store.get(feat.id);
       assert.ok(s, "the copy is a review page");
       assert.deepEqual(
-        store.after(s, s.ackedSeq).flatMap((e) => e.items.map((it) => it.text ?? it.note)),
+        store
+          .after(s, s.ackedSeq)
+          .flatMap((e) => e.items.map((it) => it.text ?? it.note)),
         ["on feat"],
         "the next poll gets the unread note",
       );
@@ -1789,7 +2490,12 @@ test("a 0.10.4 page ended but not closed, with an unread note: listed, not archi
     }
   } finally {
     try {
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      fs.rmSync(dir, {
+        recursive: true,
+        force: true,
+        maxRetries: 20,
+        retryDelay: 100,
+      });
     } catch (err) {
       if (process.platform !== "win32") throw err;
     }
@@ -1797,9 +2503,14 @@ test("a 0.10.4 page ended but not closed, with an unread note: listed, not archi
 });
 
 test("a 0.10.4 hub.db whose folders are gone: its roots are kept as git roots, and a re-key leaves the pages in their projects", async () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-migrate-gone-")));
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-migrate-gone-")),
+  );
   const file = path.join(dir, "hub.db");
-  fs.copyFileSync(path.join(import.meta.dirname, "fixtures", "hub-0.10.4.db"), file);
+  fs.copyFileSync(
+    path.join(import.meta.dirname, "fixtures", "hub-0.10.4.db"),
+    file,
+  );
   try {
     // The fixture's folders are pointed at this temp dir, where they were never made.
     const old = new DatabaseSync(file);
@@ -1853,7 +2564,12 @@ test("a 0.10.4 hub.db whose folders are gone: its roots are kept as git roots, a
     }
   } finally {
     try {
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      fs.rmSync(dir, {
+        recursive: true,
+        force: true,
+        maxRetries: 20,
+        retryDelay: 100,
+      });
     } catch (err) {
       if (process.platform !== "win32") throw err;
     }
@@ -1861,9 +2577,17 @@ test("a 0.10.4 hub.db whose folders are gone: its roots are kept as git roots, a
 });
 
 test("project add and forget-root say what they did: forget-root names where pages went", async () => {
-  const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-project-cli-state-"));
-  const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-project-cli-work-")));
-  const env = { ...ENV, AUSTERE_AXI_STATE_DIR: state, AUSTERE_AXI_PORT: String(await freePort()) };
+  const state = fs.mkdtempSync(
+    path.join(os.tmpdir(), "austere-project-cli-state-"),
+  );
+  const work = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-project-cli-work-")),
+  );
+  const env = {
+    ...ENV,
+    AUSTERE_AXI_STATE_DIR: state,
+    AUSTERE_AXI_PORT: String(await freePort()),
+  };
   try {
     const notes = path.join(work, "notes");
     const shop = path.join(work, "shop");
@@ -1896,22 +2620,38 @@ test("project add and forget-root say what they did: forget-root names where pag
     assert.equal(empty.code, 1, empty.out);
     assert.match(empty.out, /cannot be empty/);
   } finally {
-    fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-    fs.rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(state, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
+    fs.rmSync(work, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
 test("a schema 7 hub.db upgrades: guessed folder roots and the projects left without roots go, their pages keep notes, git and assigned projects stay", async () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-migrate-folders-")));
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "austere-migrate-folders-")),
+  );
   const file = path.join(dir, "hub.db");
   const at = (...p: string[]): string => path.join(dir, ...p);
   try {
     const old = await openDatabase(file);
-    const project = old.prepare("INSERT INTO projects (id, name, created_at) VALUES (?, ?, 1)");
+    const project = old.prepare(
+      "INSERT INTO projects (id, name, created_at) VALUES (?, ?, 1)",
+    );
     const root = old.prepare(
       "INSERT INTO project_roots (root, project_id, kind, created_at) VALUES (?, ?, ?, 1)",
     );
-    const page = old.prepare("INSERT INTO pages (id, project_id, rel_path) VALUES (?, ?, ?)");
+    const page = old.prepare(
+      "INSERT INTO pages (id, project_id, rel_path) VALUES (?, ?, ?)",
+    );
     const artifact = old.prepare(
       "INSERT INTO artifacts (id, file, project, title, created_at, updated_at, reviewed, project_id, root, page_id) VALUES (?, ?, ?, ?, 1, 1, 1, ?, ?, ?)",
     );
@@ -1932,7 +2672,12 @@ test("a schema 7 hub.db upgrades: guessed folder roots and the projects left wit
       page.run(`${id}-${rel}`.slice(0, 12), id, rel);
       return `${id}-${rel}`.slice(0, 12);
     };
-    const place = (id: string, name: string, projectId: string, rootDir: string): void => {
+    const place = (
+      id: string,
+      name: string,
+      projectId: string,
+      rootDir: string,
+    ): void => {
       artifact.run(
         id,
         at(rootDir, name),
@@ -1961,7 +2706,10 @@ test("a schema 7 hub.db upgrades: guessed folder roots and the projects left wit
         assert.deepEqual(
           listProjects(hub.db).map((p) => [
             p.name,
-            p.roots.map((r) => `${path.relative(dir, r.root).replaceAll("\\", "/")} (${r.kind})`),
+            p.roots.map(
+              (r) =>
+                `${path.relative(dir, r.root).replaceAll("\\", "/")} (${r.kind})`,
+            ),
           ]),
           [
             ["docs", ["docs (assigned)"]],
@@ -1974,7 +2722,11 @@ test("a schema 7 hub.db upgrades: guessed folder roots and the projects left wit
           const a = hub.artifact(id)!;
           return [a.project_id, a.root, a.page_id];
         };
-        assert.deepEqual(where("aaaaaaaaaaaa"), [null, null, pageIdOf("", at("notes", "a.html"))]);
+        assert.deepEqual(where("aaaaaaaaaaaa"), [
+          null,
+          null,
+          pageIdOf("", at("notes", "a.html")),
+        ]);
         assert.deepEqual(where("bbbbbbbbbbbb"), [
           null,
           null,
@@ -1983,7 +2735,10 @@ test("a schema 7 hub.db upgrades: guessed folder roots and the projects left wit
         assert.equal(hub.artifact("cccccccccccc")!.project_id, "shop00000000");
         assert.equal(hub.artifact("cccccccccccc")!.root, at("shop"));
         assert.equal(hub.artifact("dddddddddddd")!.project_id, "docs00000000");
-        assert.equal(hub.notes({ artifact: "aaaaaaaaaaaa" })[0].text, "keep me");
+        assert.equal(
+          hub.notes({ artifact: "aaaaaaaaaaaa" })[0].text,
+          "keep me",
+        );
         assert.equal(hub.notes({ artifact: "aaaaaaaaaaaa" })[0].project, null);
         assert.equal(
           hub.db
@@ -1994,13 +2749,21 @@ test("a schema 7 hub.db upgrades: guessed folder roots and the projects left wit
           0,
           "their page rows are gone",
         );
-        assert.equal(hub.db.prepare("PRAGMA user_version").get()?.user_version, SCHEMA_VERSION);
+        assert.equal(
+          hub.db.prepare("PRAGMA user_version").get()?.user_version,
+          SCHEMA_VERSION,
+        );
       } finally {
         hub.close();
       }
     }
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
@@ -2035,7 +2798,12 @@ test("a 0.11.0 hub.db opens: a review closed under 0.11.0 is archived once", asy
       hub.close();
     }
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
@@ -2043,7 +2811,11 @@ test("hub list on a state dir a server of another version holds: hub.db is left 
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-otherversion-"));
   const file = path.join(state, "hub.db");
   const port = await freePort();
-  const env = { ...ENV, AUSTERE_AXI_STATE_DIR: state, AUSTERE_AXI_PORT: String(port) };
+  const env = {
+    ...ENV,
+    AUSTERE_AXI_STATE_DIR: state,
+    AUSTERE_AXI_PORT: String(port),
+  };
   // This test process stands in for the holder: a live pid, a fresh lock, another version.
   const holdAs = (version: string) =>
     fs.writeFileSync(
@@ -2054,14 +2826,19 @@ test("hub list on a state dir a server of another version holds: hub.db is left 
   const snapshot = () => fs.readFileSync(file).toString("base64");
   try {
     // A 0.10.4 database: this build could only read it after migrating it.
-    fs.copyFileSync(path.join(import.meta.dirname, "fixtures", "hub-0.10.4.db"), file);
+    fs.copyFileSync(
+      path.join(import.meta.dirname, "fixtures", "hub-0.10.4.db"),
+      file,
+    );
     holdAs("0.0.1");
     const before = snapshot();
     const list = await cliWith(env, "hub", "list");
     assert.equal(list.code, 1, list.out);
     assert.match(
       list.out,
-      new RegExp(`in use by austere-axi v0\\.0\\.1 \\(pid ${process.pid}, port ${port}\\)`),
+      new RegExp(
+        `in use by austere-axi v0\\.0\\.1 \\(pid ${process.pid}, port ${port}\\)`,
+      ),
     );
     assert.match(list.out, /older than this build's .* after a migration/);
     const add = await cliWith(env, "project", "add", WORK);
@@ -2092,7 +2869,12 @@ test("hub list on a state dir a server of another version holds: hub.db is left 
     assert.match(unrecorded.out, /older than this build's/);
   } finally {
     try {
-      fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      fs.rmSync(state, {
+        recursive: true,
+        force: true,
+        maxRetries: 20,
+        retryDelay: 100,
+      });
     } catch (err) {
       if (process.platform !== "win32") throw err;
     }
@@ -2137,7 +2919,8 @@ test("/hub/api/settings: the owner's only; network, defaults, about; the default
   };
   const [shopFile, cartFile] = [pageIn("shop"), pageIn("cart")];
   try {
-    for (const f of [shopFile, cartFile]) assert.equal((await cliWith(env, f)).code, 0);
+    for (const f of [shopFile, cartFile])
+      assert.equal((await cliWith(env, f)).code, 0);
 
     // The owner's only: no cookie, a reviewer, another site.
     const writes = [
@@ -2149,14 +2932,19 @@ test("/hub/api/settings: the owner's only; network, defaults, about; the default
     assert.equal((await call("GET", "/hub/api/settings", nobody)).status, 403);
     for (const route of writes)
       assert.equal(
-        (await call("POST", route, { ...nobody, ...same }, { auto: true })).status,
+        (await call("POST", route, { ...nobody, ...same }, { auto: true }))
+          .status,
         403,
         route,
       );
     const shared = JSON.parse(
-      (await call("POST", "/api/share", {}, { file: shopFile, name: "Ana" })).data,
+      (await call("POST", "/api/share", {}, { file: shopFile, name: "Ana" }))
+        .data,
     ) as { link: string };
-    const ana = { cookie: await claimLink(port, shared.link), "x-austere-key": "" };
+    const ana = {
+      cookie: await claimLink(port, shared.link),
+      "x-austere-key": "",
+    };
     assert.equal((await call("GET", "/hub/api/settings", ana)).status, 403);
     for (const route of writes)
       assert.equal(
@@ -2165,31 +2953,52 @@ test("/hub/api/settings: the owner's only; network, defaults, about; the default
         route,
       );
     assert.equal(
-      (await call("GET", "/hub/api/settings", { origin: "https://evil.example" })).status,
+      (
+        await call("GET", "/hub/api/settings", {
+          origin: "https://evil.example",
+        })
+      ).status,
       403,
     );
     for (const route of writes)
       assert.equal(
-        (await call("POST", route, { origin: "https://evil.example" }, { auto: true })).status,
+        (
+          await call(
+            "POST",
+            route,
+            { origin: "https://evil.example" },
+            { auto: true },
+          )
+        ).status,
         403,
         route,
       );
 
     // A newer CLI than the server says so in About.
-    assert.equal((await call("GET", "/api/sessions", { "x-austere-cli": "99.0.0" })).status, 200);
+    assert.equal(
+      (await call("GET", "/api/sessions", { "x-austere-cli": "99.0.0" }))
+        .status,
+      200,
+    );
     const s = await json<SettingsResponse>("GET", "/hub/api/settings");
     assert.deepEqual(
       s.network.addresses.map((a) => [a.kind, a.url]),
       [["this_computer", `http://127.0.0.1:${port}`]],
     );
-    assert.deepEqual(s.network.share, { url: `http://127.0.0.1:${port}`, from: "link_host" });
+    assert.deepEqual(s.network.share, {
+      url: `http://127.0.0.1:${port}`,
+      from: "link_host",
+    });
     assert.equal(s.network.tailscale, null);
     assert.deepEqual(
       s.network.always_on,
       { mode: "kept_on", supervisor: null, unit: null, idle_minutes: null },
       "AUSTERE_AXI_PERSIST",
     );
-    assert.deepEqual([s.review.auto, s.missing, s.gone_folders], [false, 0, []]);
+    assert.deepEqual(
+      [s.review.auto, s.missing, s.gone_folders],
+      [false, 0, []],
+    );
     assert.deepEqual(s.about, {
       version: JSON.parse(fs.readFileSync("package.json", "utf8")).version,
       state_dir: state,
@@ -2197,12 +3006,16 @@ test("/hub/api/settings: the owner's only; network, defaults, about; the default
     });
 
     // The default for a new reviewer's notes: a share or an approval that does not say takes it; one that does keeps its own.
-    assert.deepEqual(await json("POST", "/hub/api/settings/review", { auto: true }, same), {
-      ok: true,
-      message: "New reviewers' notes go straight to the agent.",
-    });
+    assert.deepEqual(
+      await json("POST", "/hub/api/settings/review", { auto: true }, same),
+      {
+        ok: true,
+        message: "New reviewers' notes go straight to the agent.",
+      },
+    );
     assert.equal(
-      (await call("POST", "/hub/api/settings/review", same, { auto: "yes" })).status,
+      (await call("POST", "/hub/api/settings/review", same, { auto: "yes" }))
+        .status,
       400,
     );
     assert.match(
@@ -2210,38 +3023,67 @@ test("/hub/api/settings: the owner's only; network, defaults, about; the default
       /auto: a new reviewer's notes go straight to the agent/,
     );
     assert.equal(
-      JSON.parse((await call("POST", "/api/share", {}, { file: shopFile, name: "Bo" })).data).auto,
+      JSON.parse(
+        (await call("POST", "/api/share", {}, { file: shopFile, name: "Bo" }))
+          .data,
+      ).auto,
       true,
     );
     assert.equal(
       JSON.parse(
-        (await call("POST", "/api/share", {}, { file: shopFile, name: "Cy", auto: false })).data,
+        (
+          await call(
+            "POST",
+            "/api/share",
+            {},
+            { file: shopFile, name: "Cy", auto: false },
+          )
+        ).data,
       ).auto,
       false,
     );
     const held = await cliWith(env, "share", shopFile, "--as", "Di", "--hold");
     assert.match(held.out, /mode: "hold:/, held.out);
     assert.equal((await cliWith(env, "share", "default", "hold")).code, 0);
-    assert.equal((await json<SettingsResponse>("GET", "/hub/api/settings")).review.auto, false);
     assert.equal(
-      (await cliWith(env, "share", shopFile, "--as", "Ed", "--auto", "--hold")).code,
+      (await json<SettingsResponse>("GET", "/hub/api/settings")).review.auto,
+      false,
+    );
+    assert.equal(
+      (await cliWith(env, "share", shopFile, "--as", "Ed", "--auto", "--hold"))
+        .code,
       2,
       "--auto and --hold exclude each other",
     );
 
     // New link from Settings: a page by its id.
     const shopId = sessionId(shopFile);
-    const link = await json<{ name: string; auto: boolean; reaches: string; link: string }>(
+    const link = await json<{
+      name: string;
+      auto: boolean;
+      reaches: string;
+      link: string;
+    }>(
       "POST",
       "/hub/api/people/share",
       { page: shopId, name: "Fy", scope: "page" },
       same,
     );
-    assert.deepEqual([link.name, link.auto, link.reaches], ["Fy", false, shopFile]);
-    assert.match(link.link, new RegExp(`^http://127\\.0\\.0\\.1:${port}/s/${shopId}\\?invite=`));
+    assert.deepEqual(
+      [link.name, link.auto, link.reaches],
+      ["Fy", false, shopFile],
+    );
+    assert.match(
+      link.link,
+      new RegExp(`^http://127\\.0\\.0\\.1:${port}/s/${shopId}\\?invite=`),
+    );
     assert.equal(
-      (await call("POST", "/hub/api/people/share", same, { page: "000000000000", name: "Gu" }))
-        .status,
+      (
+        await call("POST", "/hub/api/people/share", same, {
+          page: "000000000000",
+          name: "Gu",
+        })
+      ).status,
       404,
     );
 
@@ -2252,16 +3094,30 @@ test("/hub/api/settings: the owner's only; network, defaults, about; the default
     const shopPid = byName.get("shop") as string;
     const cartPid = byName.get("cart") as string;
     assert.deepEqual(
-      await json("POST", `/hub/api/projects/${shopPid}/rename`, { name: "store" }, same),
+      await json(
+        "POST",
+        `/hub/api/projects/${shopPid}/rename`,
+        { name: "store" },
+        same,
+      ),
       { ok: true, message: "Renamed shop to store." },
     );
     assert.equal(
-      (await call("POST", `/hub/api/projects/${cartPid}/rename`, same, { name: "store" })).status,
+      (
+        await call("POST", `/hub/api/projects/${cartPid}/rename`, same, {
+          name: "store",
+        })
+      ).status,
       400,
       "a name another project has",
     );
     assert.deepEqual(
-      await json("POST", `/hub/api/projects/${shopPid}/merge`, { from: cartPid }, same),
+      await json(
+        "POST",
+        `/hub/api/projects/${shopPid}/merge`,
+        { from: cartPid },
+        same,
+      ),
       { ok: true, message: "Merged cart into store." },
     );
     assert.deepEqual(
@@ -2269,17 +3125,26 @@ test("/hub/api/settings: the owner's only; network, defaults, about; the default
       [["store", 2]],
     );
     assert.equal(
-      (await call("POST", `/hub/api/projects/${shopPid}/forget-root`, same, { root: "/nowhere" }))
-        .status,
+      (
+        await call("POST", `/hub/api/projects/${shopPid}/forget-root`, same, {
+          root: "/nowhere",
+        })
+      ).status,
       400,
     );
     fs.rmSync(path.join(work, "cart"), { recursive: true });
     const s2 = await json<SettingsResponse>("GET", "/hub/api/settings");
-    assert.deepEqual([s2.missing, s2.gone_folders], [1, [path.join(work, "cart")]]);
-    assert.deepEqual(await json("POST", "/hub/api/projects/archive-missing", {}, same), {
-      ok: true,
-      message: "Archived 1 missing page.",
-    });
+    assert.deepEqual(
+      [s2.missing, s2.gone_folders],
+      [1, [path.join(work, "cart")]],
+    );
+    assert.deepEqual(
+      await json("POST", "/hub/api/projects/archive-missing", {}, same),
+      {
+        ok: true,
+        message: "Archived 1 missing page.",
+      },
+    );
     const forgot = await json<{ message: string }>(
       "POST",
       `/hub/api/projects/${shopPid}/forget-root`,
@@ -2295,12 +3160,23 @@ test("/hub/api/settings: the owner's only; network, defaults, about; the default
       [[path.join(work, "shop")]],
     );
     assert.equal(
-      (await call("POST", `/hub/api/projects/zzz/rename`, same, { name: "x" })).status,
+      (await call("POST", `/hub/api/projects/zzz/rename`, same, { name: "x" }))
+        .status,
       404,
     );
   } finally {
     await cliWith(env, "stop");
-    fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-    fs.rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(state, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
+    fs.rmSync(work, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });

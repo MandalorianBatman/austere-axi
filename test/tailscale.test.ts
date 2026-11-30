@@ -24,7 +24,8 @@ import type { LocalNetwork } from "../src/shared/hub-api.ts";
 import { ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
 
-const tmp = (p: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
+const tmp = (p: string) =>
+  fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const PAGE_HTML = `<!doctype html><html><head><title>Plan</title></head><body><script type="text/openui">
 root = Stack([intro])
 intro = TextContent("hello")
@@ -76,7 +77,9 @@ function call(
       ...(from ? { localAddress: from } : {}),
       headers: {
         host: `${host}:${port}`,
-        ...(method === "POST" && !json ? { origin: `http://${host}:${port}` } : {}),
+        ...(method === "POST" && !json
+          ? { origin: `http://${host}:${port}` }
+          : {}),
         ...(form
           ? { "content-type": "application/x-www-form-urlencoded" }
           : json !== undefined
@@ -88,7 +91,9 @@ function call(
     (res) => {
       let data = "";
       res.on("data", (c) => (data += c));
-      res.on("end", () => resolve({ status: res.statusCode ?? 0, data, headers: res.headers }));
+      res.on("end", () =>
+        resolve({ status: res.statusCode ?? 0, data, headers: res.headers }),
+      );
     },
   );
   r.on("error", reject);
@@ -113,16 +118,20 @@ async function api<T>(
 async function startServer(env: Record<string, string>): Promise<Server> {
   const port = await freePort();
   const state = tmp("austere-ts-state-");
-  const child = spawn(process.execPath, ["src/cli/main.ts", "server", "--port", String(port)], {
-    env: {
-      ...process.env,
-      AUSTERE_AXI_STATE_DIR: state,
-      AUSTERE_AXI_NO_TAILSCALE: "1",
-      OPENUI_TELEMETRY_DISABLED: "1",
-      ...env,
+  const child = spawn(
+    process.execPath,
+    ["src/cli/main.ts", "server", "--port", String(port)],
+    {
+      env: {
+        ...process.env,
+        AUSTERE_AXI_STATE_DIR: state,
+        AUSTERE_AXI_NO_TAILSCALE: "1",
+        OPENUI_TELEMETRY_DISABLED: "1",
+        ...env,
+      },
+      stdio: "ignore",
     },
-    stdio: "ignore",
-  });
+  );
   for (let i = 0; ; i++) {
     if (
       await fetch(`http://127.0.0.1:${port}/api/health`).then(
@@ -144,7 +153,12 @@ async function stopServer(srv: Server): Promise<void> {
     srv.child.kill();
     await exited;
   }
-  fs.rmSync(srv.state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  fs.rmSync(srv.state, {
+    recursive: true,
+    force: true,
+    maxRetries: 20,
+    retryDelay: 100,
+  });
 }
 
 /** The device cookie a 303 sets. */
@@ -156,9 +170,18 @@ function deviceCookie(r: Res): string {
   return set.split(";")[0];
 }
 
-const whois = (login: string, name: string, device: string, tags: string[] | null = null) =>
+const whois = (
+  login: string,
+  name: string,
+  device: string,
+  tags: string[] | null = null,
+) =>
   JSON.stringify({
-    Node: { Name: `${device}.tail1234.ts.net.`, ComputedName: device, Tags: tags },
+    Node: {
+      Name: `${device}.tail1234.ts.net.`,
+      ComputedName: device,
+      Tags: tags,
+    },
     UserProfile: { LoginName: login, DisplayName: name },
   });
 
@@ -168,7 +191,10 @@ test("whois: a person's login, name and device; a tagged device or a bad answer 
     name: "Ana",
     device: "ana-phone",
   });
-  assert.equal(parseWhois(whois("tagged-devices", "Tagged Devices", "ci", ["tag:ci"])), null);
+  assert.equal(
+    parseWhois(whois("tagged-devices", "Tagged Devices", "ci", ["tag:ci"])),
+    null,
+  );
   assert.equal(
     parseWhois(
       JSON.stringify({
@@ -188,7 +214,9 @@ test("whois: a person's login, name and device; a tagged device or a bad answer 
 // 127.0.0.x other than .1 is loopback-only on Linux.
 describe(
   "over the tailnet listener",
-  { skip: process.platform !== "linux" && "127.0.0.2 is loopback only on Linux" },
+  {
+    skip: process.platform !== "linux" && "127.0.0.2 is loopback only on Linux",
+  },
   () => {
     const TAILNET = "127.0.0.2";
     const ALICE = "127.0.0.5";
@@ -236,8 +264,11 @@ describe(
         AUSTERE_AXI_NO_TAILSCALE: "",
         AUSTERE_AXI_TAILNET_CHECK_MS: "0",
       });
-      id = (await api<{ session: { id: string } }>(srv, "POST", "/api/open", { file })).data.session
-        .id;
+      id = (
+        await api<{ session: { id: string } }>(srv, "POST", "/api/open", {
+          file,
+        })
+      ).data.session.id;
     });
 
     after(async () => {
@@ -247,27 +278,47 @@ describe(
     });
 
     test("a login the owner let in opens the page by Tailscale's word; the same headers on loopback are ignored", async () => {
-      const allowed = await api<AccessSummary>(srv, "POST", "/api/share/tailscale", {
-        login: "alice@example.com",
-        file,
-        name: "Alice",
-      });
+      const allowed = await api<AccessSummary>(
+        srv,
+        "POST",
+        "/api/share/tailscale",
+        {
+          login: "alice@example.com",
+          file,
+          name: "Alice",
+        },
+      );
       assert.equal(allowed.status, 200, JSON.stringify(allowed.data));
       assert.deepEqual(
-        [allowed.data.origin, allowed.data.verifiedLogin, allowed.data.name, allowed.data.scope],
+        [
+          allowed.data.origin,
+          allowed.data.verifiedLogin,
+          allowed.data.name,
+          allowed.data.scope,
+        ],
         ["tailscale", "alice@example.com", "Alice", "page"],
       );
 
-      const page = await call(srv.port, TAILNET, "GET", `/s/${id}`, { from: ALICE });
+      const page = await call(srv.port, TAILNET, "GET", `/s/${id}`, {
+        from: ALICE,
+      });
       assert.equal(page.status, 200, page.data);
       assert.ok(
         whoisCalls().includes(`whois --json ${ALICE}`),
         "asked with the socket's own address",
       );
-      const list = await api<{ devices: AccessSummary[] }>(srv, "GET", "/api/share/list");
+      const list = await api<{ devices: AccessSummary[] }>(
+        srv,
+        "GET",
+        "/api/share/list",
+      );
       const alice = list.data.devices.find((d) => d.id === allowed.data.id);
       assert.equal(alice?.lastAddr, ALICE);
-      assert.equal(alice?.lastHost, "alice-phone", "the device as Tailscale names it");
+      assert.equal(
+        alice?.lastHost,
+        "alice-phone",
+        "the device as Tailscale names it",
+      );
 
       // Headers that claim to be Alice: from Bob on the tailnet, from a peer on loopback, and from loopback itself.
       const claims = {
@@ -277,18 +328,31 @@ describe(
       };
       const before = whoisCalls().length;
       assert.equal(
-        (await call(srv.port, TAILNET, "GET", `/s/${id}`, { from: BOB, headers: claims })).status,
+        (
+          await call(srv.port, TAILNET, "GET", `/s/${id}`, {
+            from: BOB,
+            headers: claims,
+          })
+        ).status,
         403,
         "the tailnet listener asks about the socket, not the header",
       );
       assert.equal(
-        (await call(srv.port, "127.0.0.1", "GET", `/s/${id}`, { from: ALICE, headers: claims }))
-          .status,
+        (
+          await call(srv.port, "127.0.0.1", "GET", `/s/${id}`, {
+            from: ALICE,
+            headers: claims,
+          })
+        ).status,
         403,
         "loopback never asks Tailscale",
       );
       assert.equal(
-        (await call(srv.port, "127.0.0.1", "GET", `/s/${id}`, { headers: claims })).status,
+        (
+          await call(srv.port, "127.0.0.1", "GET", `/s/${id}`, {
+            headers: claims,
+          })
+        ).status,
         403,
         "a proxy's X-Forwarded-For names an address, not a person",
       );
@@ -300,17 +364,27 @@ describe(
 
       // Revoked: Tailscale still names Alice, but she no longer gets in.
       assert.equal(
-        (await api(srv, "POST", "/api/share/revoke", { key: allowed.data.id })).status,
+        (await api(srv, "POST", "/api/share/revoke", { key: allowed.data.id }))
+          .status,
         200,
       );
-      assert.equal((await call(srv.port, TAILNET, "GET", `/s/${id}`, { from: ALICE })).status, 403);
+      assert.equal(
+        (await call(srv.port, TAILNET, "GET", `/s/${id}`, { from: ALICE }))
+          .status,
+        403,
+      );
     });
 
     test("a tagged device is unknown, and a failing whois degrades to unknown", async () => {
-      assert.equal((await api(srv, "POST", "/api/share/requests", { on: true })).status, 200);
+      assert.equal(
+        (await api(srv, "POST", "/api/share/requests", { on: true })).status,
+        200,
+      );
       try {
         for (const from of [TAGGED, FAILING]) {
-          const page = await call(srv.port, TAILNET, "GET", `/s/${id}`, { from });
+          const page = await call(srv.port, TAILNET, "GET", `/s/${id}`, {
+            from,
+          });
           assert.equal(page.status, 403, `${from}: ${page.data}`);
           assert.match(
             page.data,
@@ -319,16 +393,24 @@ describe(
           );
           assert.doesNotMatch(page.data, /Tailscale says/);
         }
-        assert.ok(whoisCalls().includes(`whois --json ${FAILING}`), "the failing lookup was made");
+        assert.ok(
+          whoisCalls().includes(`whois --json ${FAILING}`),
+          "the failing lookup was made",
+        );
       } finally {
         await api(srv, "POST", "/api/share/requests", { on: false });
       }
     });
 
     test("a request over Tailscale carries the verified login and device; the device it makes is that login's", async () => {
-      assert.equal((await api(srv, "POST", "/api/share/requests", { on: true })).status, 200);
+      assert.equal(
+        (await api(srv, "POST", "/api/share/requests", { on: true })).status,
+        200,
+      );
       try {
-        const form = await call(srv.port, TAILNET, "GET", `/s/${id}`, { from: BOB });
+        const form = await call(srv.port, TAILNET, "GET", `/s/${id}`, {
+          from: BOB,
+        });
         assert.equal(form.status, 403);
         assert.match(
           form.data,
@@ -341,18 +423,31 @@ describe(
         });
         assert.equal(sent.status, 303, sent.data);
         const pending =
-          ([] as (string | undefined)[]).concat(sent.headers["set-cookie"])[0]?.split(";")[0] ?? "";
-        const waiting = (await api<AccessRequestsResponse>(srv, "GET", "/api/share/requests")).data
-          .waiting;
+          ([] as (string | undefined)[])
+            .concat(sent.headers["set-cookie"])[0]
+            ?.split(";")[0] ?? "";
+        const waiting = (
+          await api<AccessRequestsResponse>(srv, "GET", "/api/share/requests")
+        ).data.waiting;
         assert.equal(waiting.length, 1);
         assert.deepEqual(
-          [waiting[0].name, waiting[0].verifiedLogin, waiting[0].tailscaleDevice, waiting[0].addr],
+          [
+            waiting[0].name,
+            waiting[0].verifiedLogin,
+            waiting[0].tailscaleDevice,
+            waiting[0].addr,
+          ],
           ["Bob Builder", "bob@example.com", "bob-laptop", BOB],
         );
 
-        const approved = await api<RequestDecisionResponse>(srv, "POST", "/api/share/approve", {
-          id: waiting[0].id,
-        });
+        const approved = await api<RequestDecisionResponse>(
+          srv,
+          "POST",
+          "/api/share/approve",
+          {
+            id: waiting[0].id,
+          },
+        );
         assert.equal(approved.status, 200);
         assert.equal(approved.data.device?.verifiedLogin, "bob@example.com");
         const joined = await call(srv.port, TAILNET, "GET", `/s/${id}`, {
@@ -363,14 +458,22 @@ describe(
         const cookie = deviceCookie(joined);
         assert.ok(cookie);
         assert.equal(
-          (await call(srv.port, TAILNET, "GET", `/s/${id}`, { from: BOB, headers: { cookie } }))
-            .status,
+          (
+            await call(srv.port, TAILNET, "GET", `/s/${id}`, {
+              from: BOB,
+              headers: { cookie },
+            })
+          ).status,
           200,
         );
         // The same cookie from another Tailscale login: not Bob's browser any more.
         assert.equal(
-          (await call(srv.port, TAILNET, "GET", `/s/${id}`, { from: CAROL, headers: { cookie } }))
-            .status,
+          (
+            await call(srv.port, TAILNET, "GET", `/s/${id}`, {
+              from: CAROL,
+              headers: { cookie },
+            })
+          ).status,
           403,
         );
         // On loopback nobody is named: the cookie alone is the device, as before.
@@ -406,8 +509,11 @@ describe(
     before(async () => {
       fs.writeFileSync(file, PAGE_HTML);
       srv = await startServer({});
-      id = (await api<{ session: { id: string } }>(srv, "POST", "/api/open", { file })).data.session
-        .id;
+      id = (
+        await api<{ session: { id: string } }>(srv, "POST", "/api/open", {
+          file,
+        })
+      ).data.session.id;
     });
 
     after(async () => {
@@ -419,21 +525,35 @@ describe(
       const off = await api<LocalNetwork>(srv, "GET", "/api/settings/lan");
       assert.equal(off.data.address, null);
       assert.ok(off.data.choices.some((c) => c.address === lan));
-      await assert.rejects(call(srv.port, lan, "GET", `/s/${id}`), "nothing listens there yet");
-      const bad = await api<{ error: string }>(srv, "POST", "/api/settings/lan", {
-        lan: "192.0.2.1",
-      });
+      await assert.rejects(
+        call(srv.port, lan, "GET", `/s/${id}`),
+        "nothing listens there yet",
+      );
+      const bad = await api<{ error: string }>(
+        srv,
+        "POST",
+        "/api/settings/lan",
+        {
+          lan: "192.0.2.1",
+        },
+      );
       assert.equal(bad.status, 400);
       assert.match(bad.data.error, /not an address of this computer/);
       assert.equal(
-        (await api<{ error: string }>(srv, "POST", "/api/settings/lan", { lan: "0.0.0.0" })).status,
+        (
+          await api<{ error: string }>(srv, "POST", "/api/settings/lan", {
+            lan: "0.0.0.0",
+          })
+        ).status,
         400,
         "never every address",
       );
     });
 
     test("on: owner routes and owner sign-in answer 403 with the reason; reviewer routes work", async () => {
-      const on = await api<LocalNetwork>(srv, "POST", "/api/settings/lan", { lan });
+      const on = await api<LocalNetwork>(srv, "POST", "/api/settings/lan", {
+        lan,
+      });
       assert.equal(on.status, 200, JSON.stringify(on.data));
       assert.deepEqual(
         [on.data.address, on.data.listening, on.data.url],
@@ -446,8 +566,17 @@ describe(
         ["/", "the hub", { cookie: ownerCookie }],
         ["/hub/api/settings", "Settings", { cookie: ownerCookie }],
         ["/hub/api/sidebar", "the sidebar data", { cookie: ownerCookie }],
+        [
+          "/hub/api/sidebar/project/proj0?after=1.a",
+          "a project's next sidebar pages",
+          { cookie: ownerCookie },
+        ],
         [`/s/${id}`, "the page with the owner cookie", { cookie: ownerCookie }],
-        [`/s/${id}?key=${srv.owner["x-austere-key"]}`, "the owner's key link", {}],
+        [
+          `/s/${id}?key=${srv.owner["x-austere-key"]}`,
+          "the owner's key link",
+          {},
+        ],
         [`/s/${id}?login=abc`, "a sign-in code", {}],
         [
           "/api/sessions",
@@ -475,12 +604,22 @@ describe(
       );
       const page = await call(srv.port, lan, "GET", `/s/${id}`);
       assert.equal(page.status, 403);
-      assert.match(page.data, reason, "an unknown browser is told the owner does not sign in here");
+      assert.match(
+        page.data,
+        reason,
+        "an unknown browser is told the owner does not sign in here",
+      );
 
       // No link with the owner key points at the local network; a teammate's link does.
       const sessions = await api<SessionsResponse>(srv, "GET", "/api/sessions");
-      assert.equal(sessions.data.sessions.find((s) => s.id === id)?.links.remote, undefined);
-      const shared = await api<ShareResponse>(srv, "POST", "/api/share", { file, name: "Dana" });
+      assert.equal(
+        sessions.data.sessions.find((s) => s.id === id)?.links.remote,
+        undefined,
+      );
+      const shared = await api<ShareResponse>(srv, "POST", "/api/share", {
+        file,
+        name: "Dana",
+      });
       assert.equal(shared.status, 200, JSON.stringify(shared.data));
       const link = new URL(shared.data.link);
       assert.equal(link.host, `${lan}:${srv.port}`);
@@ -492,11 +631,16 @@ describe(
       assert.equal(joined.status, 303, joined.data);
       const cookie = deviceCookie(joined);
       assert.equal(
-        (await call(srv.port, lan, "GET", `/s/${id}`, { headers: { cookie } })).status,
+        (await call(srv.port, lan, "GET", `/s/${id}`, { headers: { cookie } }))
+          .status,
         200,
       );
       assert.equal(
-        (await call(srv.port, lan, "GET", `/s/${id}/transcript`, { headers: { cookie } })).status,
+        (
+          await call(srv.port, lan, "GET", `/s/${id}/transcript`, {
+            headers: { cookie },
+          })
+        ).status,
         200,
       );
       const note = await call(srv.port, lan, "POST", `/s/${id}/send`, {
@@ -509,22 +653,34 @@ describe(
       });
       assert.equal(note.status, 200, note.data);
       assert.equal(
-        (await call(srv.port, lan, "GET", `/s/${id}/history`, { headers: { cookie } })).status,
+        (
+          await call(srv.port, lan, "GET", `/s/${id}/history`, {
+            headers: { cookie },
+          })
+        ).status,
         403,
         "an owner route stays the owner's",
       );
 
       // The owner on this computer is unaffected.
       assert.equal(
-        (await call(srv.port, "127.0.0.1", "GET", "/", { headers: { cookie: ownerCookie } }))
-          .status,
+        (
+          await call(srv.port, "127.0.0.1", "GET", "/", {
+            headers: { cookie: ownerCookie },
+          })
+        ).status,
         200,
       );
     });
 
     test("off again: the listener goes", async () => {
-      const off = await api<LocalNetwork>(srv, "POST", "/api/settings/lan", { lan: null });
-      assert.deepEqual([off.status, off.data.address, off.data.listening], [200, null, false]);
+      const off = await api<LocalNetwork>(srv, "POST", "/api/settings/lan", {
+        lan: null,
+      });
+      assert.deepEqual(
+        [off.status, off.data.address, off.data.listening],
+        [200, null, false],
+      );
       await assert.rejects(call(srv.port, lan, "GET", `/s/${id}`));
     });
 
@@ -532,7 +688,8 @@ describe(
       const other = await startServer({ AUSTERE_AXI_LINK_HOST: lan });
       try {
         assert.equal(
-          (await api<LocalNetwork>(other, "POST", "/api/settings/lan", { lan })).status,
+          (await api<LocalNetwork>(other, "POST", "/api/settings/lan", { lan }))
+            .status,
           200,
         );
         const opened = await api<{ links: { local: string; remote?: string } }>(

@@ -204,10 +204,41 @@ export interface SidebarInbox {
   total: number;
 }
 
-/** GET /hub/api/sidebar : everything the owner's sidebar shows. Each section is one key (later: `projects`, `pins`); keys are only ever added. */
+/** A run of one project's open pages, newest activity first (equal activity by page id). */
+export interface SidebarProjectPage {
+  /** At most 5. */
+  rows: SidebarRow[];
+  /** Open pages of the project left to list from this point on, this run included (from the start: the project's open pages). */
+  total: number;
+  /** Pass as `?after=` to `GET /hub/api/sidebar/project/<id>` for the next 5; null when this run is the last. */
+  next: string | null;
+}
+
+/** One project in the sidebar: its name and its open pages (`total`, the first 5 as `rows`, `next`). */
+export interface SidebarProject extends SidebarProjectPage {
+  id: string;
+  name: string;
+}
+
+/** The sidebar's Projects section. */
+export interface SidebarProjects {
+  /** Projects with at least one open page, the one with the newest activity first. Projects with none are left out. */
+  items: SidebarProject[];
+  /** Every project, the hidden ones too: the N of "All N projects". */
+  total: number;
+}
+
+/**
+ * GET /hub/api/sidebar : everything the owner's sidebar shows. Each section is one key (later: `pins`); keys are only ever added.
+ * The All pages count is `inbox.total` (the pages open for review); the pending access requests are `waiting.length` of GET /hub/api/people/requests.
+ */
 export interface SidebarResponse {
   inbox: SidebarInbox;
+  projects: SidebarProjects;
 }
+
+/** GET /hub/api/sidebar/project/<id>?after=<cursor> : the next 5 open pages of a project. 404 for an unknown project, 400 for a cursor that is not a `next` it gave. */
+export type SidebarProjectMoreResponse = SidebarProjectPage;
 
 /** A statement whose text matches a search. */
 export interface PartHit {

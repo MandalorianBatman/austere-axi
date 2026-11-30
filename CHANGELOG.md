@@ -4,6 +4,10 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ## Unreleased
 
+### Added
+
+- `GET /hub/api/sidebar` returns `projects` (projects with open pages: count, first 5 pages; `total` of all projects) and `GET /hub/api/sidebar/project/<id>?after=<cursor>` returns the next 5. (RLM-521)
+
 ### Changed
 
 - Projects come only from git repositories and from folders added with `project add`. A page's project is decided in that order; the folder the command ran in and the page's own folder are no longer guessed as a project. A page with no project is identified by its file's absolute path and the hub routes report its project as `null`. `project forget-root` prints `unfiled:` for pages that lost their project. (RLM-513)

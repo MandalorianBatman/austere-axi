@@ -26,6 +26,8 @@ import type {
   ShellCopy,
   ShellPage,
   SidebarInbox,
+  SidebarProjectPage,
+  SidebarProjects,
   SidebarReason,
   SidebarRow,
 } from "../shared/hub-api.ts";
@@ -74,7 +76,11 @@ function facts(db: sqlite.DatabaseSync): Facts {
   }[];
   for (const r of rows) {
     if (r.status === "failed")
-      failed.set(r.artifact_id, { id: r.id, reason: r.reason, ended_at: r.ended_at });
+      failed.set(r.artifact_id, {
+        id: r.id,
+        reason: r.reason,
+        ended_at: r.ended_at,
+      });
     else active.add(r.artifact_id);
   }
   return { heads, settings, failed, active };
@@ -114,8 +120,11 @@ function shellPage(p: HubPage, f: Facts, listening: Listening): ShellPage {
   });
   // Rows come newest first: the title opens the newest copy whose file is there.
   const openCopy = copies.find((c) => !c.missing) ?? copies[0];
-  const rank = (c: ShellCopy): number => (c.unanswered ? 2 : 0) + (c.listening ? 1 : 0);
-  const chips = [...copies].sort((a, b) => rank(b) - rank(a) || b.updated_at - a.updated_at);
+  const rank = (c: ShellCopy): number =>
+    (c.unanswered ? 2 : 0) + (c.listening ? 1 : 0);
+  const chips = [...copies].sort(
+    (a, b) => rank(b) - rank(a) || b.updated_at - a.updated_at,
+  );
   const attach = resolveSetting(
     f.settings.get(`page\0${p.id}`) ?? null,
     f.settings.get(`project\0${p.project_id}`) ?? null,
@@ -169,7 +178,13 @@ export function shellPages(
 ): ShellPage[] {
   const f = facts(hub.db);
   return hub
-    .list({ q, project, archived: view === "archived", all: view === "all", limit })
+    .list({
+      q,
+      project,
+      archived: view === "archived",
+      all: view === "all",
+      limit,
+    })
     .map((p) => shellPage(p, f, listening));
 }
 
@@ -187,7 +202,10 @@ export function shellInbox(
   const pages = shellPages(hub, { project, limit: Infinity }, listening);
   const pageOf = new Map<string, InboxPage>();
   const labelOf = new Map<string, string>();
-  const groups: Record<"needs_you" | "waiting_on_agent" | "quiet", InboxPage[]> = {
+  const groups: Record<
+    "needs_you" | "waiting_on_agent" | "quiet",
+    InboxPage[]
+  > = {
     needs_you: [],
     waiting_on_agent: [],
     quiet: [],
@@ -247,18 +265,17 @@ const GROUP_RANK = { needs_you: 0, waiting_on_agent: 1, quiet: 2 } as const;
 
 function sidebarReason(p: ShellPage): SidebarReason {
   if (p.group === "needs_you")
-    return p.failed > 0 ? "failed_run" : p.changed > 0 ? "changed" : "held_notes";
+    return p.failed > 0
+      ? "failed_run"
+      : p.changed > 0
+        ? "changed"
+        : "held_notes";
   if (p.group === "waiting_on_agent") return p.taker ?? "nobody";
   return "quiet";
 }
 
-/** The sidebar's inbox head: the first 10 pages of the inbox, by group, then newest activity. */
-export function shellSidebarInbox(hub: Hub, listening: Listening): SidebarInbox {
-  const pages = shellPages(hub, { limit: Infinity }, listening);
-  const head = pages
-    .sort((a, b) => GROUP_RANK[a.group] - GROUP_RANK[b.group] || byActivity(a, b))
-    .slice(0, SIDEBAR_INBOX_ROWS);
-  const rows: SidebarRow[] = head.map((p) => ({
+function sidebarRow(p: ShellPage): SidebarRow {
+  return {
     id: p.id,
     open_id: p.open_id,
     title: p.title,
@@ -271,17 +288,113 @@ export function shellSidebarInbox(hub: Hub, listening: Listening): SidebarInbox 
     failed: p.failed > 0,
     run_active: p.copies.some((c) => c.run_active),
     unseen_version: p.changed > 0,
-  }));
+  };
+}
+
+/** The sidebar's inbox head: the first 10 pages of the inbox, by group, then newest activity. */
+export function shellSidebarInbox(
+  hub: Hub,
+  listening: Listening,
+): SidebarInbox {
+  const pages = shellPages(hub, { limit: Infinity }, listening);
+  const head = pages
+    .sort(
+      (a, b) => GROUP_RANK[a.group] - GROUP_RANK[b.group] || byActivity(a, b),
+    )
+    .slice(0, SIDEBAR_INBOX_ROWS);
+  const rows = head.map(sidebarRow);
   return { rows, total: pages.length };
 }
 
+/** How many pages a project shows in the sidebar before "Load more", and how many each "Load more" adds. */
+export const SIDEBAR_PROJECT_ROWS = 5;
+
+/** A cursor is the last row's `activity` and id: the next page starts after that point in `byActivity` order, whatever changed since. */
+const cursorOf = (r: SidebarRow): string => `${r.activity}.${r.id}`;
+
+function afterCursor(cursor: string): ((a: ShellPage) => boolean) | null {
+  const m = /^(\d+)\.(.+)$/.exec(cursor);
+  if (!m) return null;
+  const at = Number(m[1]);
+  return (p) => p.activity < at || (p.activity === at && p.id > m[2]);
+}
+
+function pageOfRows(pages: ShellPage[], limit: number): SidebarProjectPage {
+  const rows = pages.slice(0, limit).map(sidebarRow);
+  return {
+    rows,
+    total: pages.length,
+    next: pages.length > limit ? cursorOf(rows[rows.length - 1]) : null,
+  };
+}
+
+/** Open pages by project, each list in `byActivity` order. One pass over the pages: no query per project. */
+function openPagesByProject(
+  hub: Hub,
+  listening: Listening,
+): Map<string, ShellPage[]> {
+  const by = new Map<string, ShellPage[]>();
+  for (const p of shellPages(hub, { limit: Infinity }, listening)) {
+    if (p.project_id === null) continue;
+    const list = by.get(p.project_id);
+    if (list) list.push(p);
+    else by.set(p.project_id, [p]);
+  }
+  for (const list of by.values()) list.sort(byActivity);
+  return by;
+}
+
+/** The sidebar's Projects section: projects with open pages (newest activity first), each with its count and first 5 pages; `total` counts every project. */
+export function shellSidebarProjects(
+  hub: Hub,
+  listening: Listening,
+): SidebarProjects {
+  const by = openPagesByProject(hub, listening);
+  const items = hub
+    .projects()
+    .filter((p) => by.has(p.id))
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      ...pageOfRows(by.get(p.id) ?? [], SIDEBAR_PROJECT_ROWS),
+    }));
+  items.sort(
+    (a, b) =>
+      b.rows[0].activity - a.rows[0].activity ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  return { items, total: hub.projects().length };
+}
+
+/** The next 5 open pages of a project after `cursor` (`next` of the previous page); null when the project is unknown or the cursor is malformed. */
+export function shellSidebarProjectMore(
+  hub: Hub,
+  projectId: string,
+  cursor: string,
+  listening: Listening,
+): SidebarProjectPage | null {
+  const after = afterCursor(cursor);
+  if (!after || !hub.projects().some((p) => p.id === projectId)) return null;
+  const pages = (
+    openPagesByProject(hub, listening).get(projectId) ?? []
+  ).filter(after);
+  return pageOfRows(pages, SIDEBAR_PROJECT_ROWS);
+}
+
 /** Every project with its roots, and the counts of its pages open for review. */
-export function shellProjects(hub: Hub, listening: Listening): ProjectSummary[] {
-  const counts = new Map<string, { pages: number; unanswered: number; needs_you: number }>();
+export function shellProjects(
+  hub: Hub,
+  listening: Listening,
+): ProjectSummary[] {
+  const counts = new Map<
+    string,
+    { pages: number; unanswered: number; needs_you: number }
+  >();
   for (const p of shellPages(hub, { limit: 100_000 }, listening)) {
     if (p.project_id === null) continue;
     let c = counts.get(p.project_id);
-    if (!c) counts.set(p.project_id, (c = { pages: 0, unanswered: 0, needs_you: 0 }));
+    if (!c)
+      counts.set(p.project_id, (c = { pages: 0, unanswered: 0, needs_you: 0 }));
     c.pages++;
     c.unanswered += p.unanswered;
     if (p.needs_you) c.needs_you++;
@@ -291,14 +404,22 @@ export function shellProjects(hub: Hub, listening: Listening): ProjectSummary[] 
     name: p.name,
     roots: p.roots,
     same_as: p.sameAs
-      ? { id: p.sameAs.id, name: p.sameAs.name, merge: `austere-axi ${p.sameAs.merge}` }
+      ? {
+          id: p.sameAs.id,
+          name: p.sameAs.name,
+          merge: `austere-axi ${p.sameAs.merge}`,
+        }
       : null,
     ...(counts.get(p.id) ?? { pages: 0, unanswered: 0, needs_you: 0 }),
   }));
 }
 
 /** Pages whose title, path or project matches, and statements whose text does (the content index, `find`). */
-export function shellSearch(hub: Hub, q: string, listening: Listening): SearchResponse {
+export function shellSearch(
+  hub: Hub,
+  q: string,
+  listening: Listening,
+): SearchResponse {
   const query = q.trim();
   if (!query) return { q: query, pages: [], parts: [] };
   const pages = shellPages(hub, { q: query, limit: 12 }, listening);
@@ -307,7 +428,11 @@ export function shellSearch(hub: Hub, q: string, listening: Listening): SearchRe
   const words = wordsOf(query);
   const keep = (h: FindHit): boolean =>
     !listed.has(h.page_id ?? h.artifact_id) ||
-    words.some((w) => h.snippet.toLowerCase().includes(w) || h.statement.toLowerCase().includes(w));
+    words.some(
+      (w) =>
+        h.snippet.toLowerCase().includes(w) ||
+        h.statement.toLowerCase().includes(w),
+    );
   // Filter while reading: ask for more candidates until 12 are kept or there are no more.
   let kept: FindHit[] = [];
   for (let limit = 12; ; limit *= 4) {
@@ -332,23 +457,40 @@ export function shellSearch(hub: Hub, q: string, listening: Listening): SearchRe
 export function copySummary(hub: Hub, id: string): CopySummary | null {
   const a = hub.artifact(id);
   if (!a) return null;
-  type CopyRow = { id: string; file: string; root: string; archived_at: number | null };
+  type CopyRow = {
+    id: string;
+    file: string;
+    root: string;
+    archived_at: number | null;
+  };
   const rows: CopyRow[] = a.page_id
     ? (hub.db
         .prepare(
           "SELECT id, file, COALESCE(root, project) AS root, archived_at FROM artifacts WHERE page_id = ? AND (reviewed = 1 OR id = ?) ORDER BY updated_at DESC, id",
         )
         .all(a.page_id, id) as unknown as CopyRow[])
-    : [{ id: a.id, file: a.file, root: a.root || a.project, archived_at: a.archived_at }];
+    : [
+        {
+          id: a.id,
+          file: a.file,
+          root: a.root || a.project,
+          archived_at: a.archived_at,
+        },
+      ];
   const page = a.page_id
     ? hub.db.prepare("SELECT rel_path FROM pages WHERE id = ?").get(a.page_id)
     : undefined;
-  const project = a.project_id ? findProject(hub.db, a.project_id, { folders: false }) : null;
+  const project = a.project_id
+    ? findProject(hub.db, a.project_id, { folders: false })
+    : null;
   return {
     id: a.id,
     title: a.title,
     file: a.file,
-    rel_path: typeof page?.rel_path === "string" ? page.rel_path : path.basename(a.file),
+    rel_path:
+      typeof page?.rel_path === "string"
+        ? page.rel_path
+        : path.basename(a.file),
     project: project && { id: project.id, name: project.name },
     copies: rows.map((r) => ({
       id: r.id,
@@ -356,7 +498,8 @@ export function copySummary(hub: Hub, id: string): CopySummary | null {
       missing: !fs.existsSync(r.file),
       archived: r.archived_at != null,
     })),
-    unanswered: hub.notes({ artifact: a.id, status: "unanswered", limit: -1 }).length,
+    unanswered: hub.notes({ artifact: a.id, status: "unanswered", limit: -1 })
+      .length,
     rev: headRev(hub.db, a.id),
     viewed_rev: a.last_viewed_rev || 0,
     attach: effectiveAttach(hub.db, a.id).state,
@@ -364,20 +507,27 @@ export function copySummary(hub: Hub, id: string): CopySummary | null {
 }
 
 /** The newest 100 runs, of one project or all, with their page's title. */
-export function shellRuns(hub: Hub, { project = "" }: { project?: string }): RunItem[] {
-  return listRuns(hub.db, project ? { projectId: project } : null, 100).map((r) => ({
-    id: r.id,
-    kind: r.kind,
-    status: r.status,
-    reason: r.reason,
-    harness: r.harness,
-    mode: r.mode,
-    started_at: r.started_at,
-    ended_at: r.ended_at,
-    artifact_id: r.artifact_id,
-    title: r.artifact_id ? (hub.artifact(r.artifact_id)?.title ?? null) : null,
-    file: r.file,
-  }));
+export function shellRuns(
+  hub: Hub,
+  { project = "" }: { project?: string },
+): RunItem[] {
+  return listRuns(hub.db, project ? { projectId: project } : null, 100).map(
+    (r) => ({
+      id: r.id,
+      kind: r.kind,
+      status: r.status,
+      reason: r.reason,
+      harness: r.harness,
+      mode: r.mode,
+      started_at: r.started_at,
+      ended_at: r.ended_at,
+      artifact_id: r.artifact_id,
+      title: r.artifact_id
+        ? (hub.artifact(r.artifact_id)?.title ?? null)
+        : null,
+      file: r.file,
+    }),
+  );
 }
 
 /**
@@ -397,11 +547,15 @@ export function copiesToFlip(
   type Row = { id: string; reviewed: number; archived_at: number | null };
   const rows: Row[] = a.page_id
     ? (hub.db
-        .prepare("SELECT id, reviewed, archived_at FROM artifacts WHERE page_id = ?")
+        .prepare(
+          "SELECT id, reviewed, archived_at FROM artifacts WHERE page_id = ?",
+        )
         .all(a.page_id) as unknown as Row[])
     : [{ id: a.id, reviewed: a.reviewed, archived_at: a.archived_at }];
   const asked = ids
     ? rows.filter((r) => ids.includes(r.id))
     : rows.filter((r) => !archive || r.id === a.id || r.reviewed);
-  return asked.filter((r) => (r.archived_at == null) === archive).map((r) => r.id);
+  return asked
+    .filter((r) => (r.archived_at == null) === archive)
+    .map((r) => r.id);
 }
