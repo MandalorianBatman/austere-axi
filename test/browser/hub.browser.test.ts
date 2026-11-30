@@ -1292,3 +1292,52 @@ test("stale reads: choosing the shown tab again wins; a search typed before a cl
     await context.close();
   }
 });
+
+test("a page outside git has no project: inbox and Pages show it bare, the sidebar never lists it, the breadcrumb is just the page", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const file = writePage(path.join(WORK, "loose", "scratch.html"), "Loose scratch", "no repo here");
+  const id = await open(file);
+  const { page, context, problems } = await ownerTab();
+  try {
+    const hub = await call<{
+      pages: { open_id: string; project_id: string | null; project: string | null }[];
+    }>("GET", "/hub/api/pages", undefined, asOwner());
+    const mine = hub.data.pages.find((p) => p.open_id === id);
+    assert.deepEqual([mine?.project_id, mine?.project], [null, null]);
+
+    // Inbox: the row has no project prefix (not "null /", not the folder name).
+    const row = page.locator(".row", { hasText: "Loose scratch" });
+    await row.waitFor();
+    const where = (await row.locator(".path").innerText()).trim();
+    assert.ok(!/null|undefined|loose/i.test(where.replace(/scratch\.html$/, "")), where);
+    assert.ok(!where.includes(" / "), `no project label: ${where}`);
+
+    // The sidebar lists only the git project.
+    assert.deepEqual(
+      (await page.locator(".proj-link").allInnerTexts()).map((s) => s.trim()),
+      ["shop"],
+    );
+
+    // Pages: "No project" group, no project link for it; the summary counts one project.
+    await page.locator(".views a[data-view=pages]").click();
+    await page.locator("h1", { hasText: "Pages" }).waitFor();
+    await page.locator(".pages-table .row", { hasText: "Loose scratch" }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: "No project" }).count(), 1);
+    assert.equal(await page.getByRole("link", { name: "No project" }).count(), 0);
+    assert.match(await page.locator(".summary").first().innerText(), /in 1 project\b/);
+
+    // Review: no project crumb on desktop.
+    await page.goto(`http://127.0.0.1:${port}/s/${id}`);
+    await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
+    assert.equal(await page.getByRole("heading", { level: 1, name: "Loose scratch" }).count(), 1);
+    assert.equal(
+      await crumbLink(page, "Hub").isVisible(),
+      false,
+      "no crumb link above phone width",
+    );
+    assert.equal(await crumbLink(page, "shop").count(), 0);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});

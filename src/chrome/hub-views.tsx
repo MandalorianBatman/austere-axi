@@ -307,7 +307,9 @@ export function PagesView(): ReactElement {
       {(a, data) => {
         const { counts } = data;
         const unanswered = data.pages.reduce((n, p) => n + p.unanswered, 0);
-        const projectCount = new Set(data.pages.map((p) => p.project_id)).size;
+        const projectCount = new Set(
+          data.pages.flatMap((p) => (p.project_id ? [p.project_id] : [])),
+        ).size;
         const head = (
           <>
             <header className="view-h split">
@@ -624,7 +626,7 @@ export function NotesView(): ReactElement {
 }
 
 function Note({ n }: { n: NoteRow }) {
-  const where = n.label && n.label !== n.project ? `${n.project} · ${n.label}` : n.project;
+  const where = [n.project, n.label !== n.project ? n.label : null].filter(Boolean).join(" · ");
   const tone = n.status === "addressed" ? "done" : n.status === "held" ? "waiting held" : "waiting";
   const time = when(n.at);
   return (
