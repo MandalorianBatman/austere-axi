@@ -201,10 +201,15 @@ function Hub(): ReactElement {
             ? {
                 inbox: sideInbox,
                 needsYou: counts.needsYou,
-                inboxHref: toUrl({ ...state, view: "inbox" }),
-                archivedHref: toUrl({ ...state, view: "pages", pagesView: "archived" }),
-                onInbox: (e) => go(e, { view: "inbox" }),
-                onArchived: (e) => go(e, { view: "pages", pagesView: "archived" }),
+                inboxHref: toUrl({ ...state, view: "inbox", project: "" }),
+                archivedHref: toUrl({
+                  ...state,
+                  view: "pages",
+                  pagesView: "archived",
+                  project: "",
+                }),
+                onInbox: (e) => go(e, { view: "inbox", project: "" }),
+                onArchived: (e) => go(e, { view: "pages", pagesView: "archived", project: "" }),
               }
             : undefined
         }

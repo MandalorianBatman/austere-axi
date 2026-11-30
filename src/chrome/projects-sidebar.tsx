@@ -98,7 +98,7 @@ function StatusIcon({ row }: { row: SidebarRow }): ReactElement {
         className={`${svg} animate-spin motion-reduce:animate-none`}
         viewBox="0 0 16 16"
         fill="none"
-        stroke="var(--accent)"
+        stroke="var(--green)"
         strokeWidth="1.8"
         strokeLinecap="round"
         aria-hidden="true"
@@ -110,8 +110,8 @@ function StatusIcon({ row }: { row: SidebarRow }): ReactElement {
   else if (row.group === "waiting_on_agent")
     glyph = (
       <svg className={svg} viewBox="0 0 16 16" aria-hidden="true">
-        <circle cx="8" cy="8" r="5" fill="none" stroke="var(--accent)" strokeWidth="1.5" />
-        <path d="M8 3a5 5 0 0 1 0 10z" fill="var(--accent)" />
+        <circle cx="8" cy="8" r="5" fill="none" stroke="var(--faint)" strokeWidth="1.5" />
+        <path d="M8 3a5 5 0 0 1 0 10z" fill="var(--faint)" />
       </svg>
     );
   else
@@ -152,7 +152,7 @@ export function InboxSection({
 }: InboxSectionProps): ReactElement {
   const more = inbox.total - inbox.rows.length;
   return (
-    <SidebarGroup className="inbox-side" aria-label="Inbox">
+    <SidebarGroup className="inbox-side" role="group" aria-label="Inbox">
       <SidebarGroupLabel className="justify-between">
         <span className="tracking-wider uppercase">
           Inbox
@@ -188,7 +188,10 @@ export function InboxSection({
                       aria-label="A version you have not opened"
                     />
                   ) : null}
-                  <time className="ml-auto shrink-0 text-xs text-[var(--faint)]">
+                  <time
+                    dateTime={new Date(r.activity).toISOString()}
+                    className="ml-auto shrink-0 text-xs text-[var(--faint)]"
+                  >
                     {since(r.activity)}
                   </time>
                 </a>

@@ -421,13 +421,19 @@ test("sidebar Inbox: 29px rows with a status icon, the unseen dot, Show N more, 
     assert.match(await page.locator(".inbox-side").getByText("need you").innerText(), /need you/);
     await shot(page, "hub-sidebar-inbox-1280");
 
+    // With a project selected the links still go to every project: N counts them all.
+    await page.goto(`http://127.0.0.1:${port}/?view=notes&project=shop`);
+    await rows.nth(9).waitFor();
     await page.locator(".inbox-side .show-more", { hasText: "Show 4 more" }).click();
     await page.locator("h1", { hasText: "Inbox" }).waitFor();
     assert.match(page.url(), /view=inbox/);
+    assert.doesNotMatch(page.url(), /project=/);
+    await page.goto(`http://127.0.0.1:${port}/?view=notes&project=shop`);
     await page.getByRole("link", { name: "Archived pages" }).click();
     await page.locator("h1", { hasText: "Pages" }).waitFor();
     assert.match(page.url(), /view=pages/);
     assert.match(page.url(), /archived=1/);
+    assert.doesNotMatch(page.url(), /project=/);
     problems.splice(0, problems.length, ...problems.filter((p) => !p.includes("Failed to load")));
     assert.deepEqual(problems, []);
   } finally {
@@ -691,6 +697,11 @@ test("review page: the projects sidebar marks this page, collapses, stays collap
       .locator('[data-slot="sidebar"][data-state="expanded"]')
       .waitFor({ state: "attached" });
     await side.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
+    assert.ok(await side.locator(".inbox-side .inbox-row").count(), "the Inbox lists pages");
+    assert.equal(
+      await side.getByRole("link", { name: "Archived pages" }).getAttribute("href"),
+      "/?view=pages&archived=1",
+    );
     // The open state is saved: on a fresh load it is open, and Tab still starts at the skip link.
     await page.reload();
     await side.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
