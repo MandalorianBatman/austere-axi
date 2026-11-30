@@ -3,8 +3,15 @@
 // out; no store, no page globals). `AppSidebar` is the whole sidebar (name, search, views, projects): the hub and
 // the review page both mount it.
 import type { ComponentProps, MouseEvent, ReactElement, ReactNode } from "react";
-import type { ProjectSummary, ShellPage, SidebarInbox, SidebarRow } from "../shared/hub-api.ts";
-import { ChevronRight } from "lucide-react";
+import { useState } from "react";
+import type {
+  ProjectSummary,
+  ShellPage,
+  SidebarInbox,
+  SidebarProjects,
+  SidebarRow,
+} from "../shared/hub-api.ts";
+import { ChevronRight, Settings } from "lucide-react";
 import { cn } from "cn";
 import { middle, plural, since, titleOf } from "./format.ts";
 import { Icon } from "./icon.tsx";
@@ -144,6 +151,77 @@ export interface InboxSectionProps {
   onArchived?(e: MouseEvent): void;
   /** The items of a row's ⋯ menu; none, no menu on its rows. */
   pageMenu?(row: SidebarRow): PageMenuItems;
+  /** Folded, and the toggle that folds it; no toggle where the owner cannot keep the choice. */
+  collapsed?: boolean;
+  onToggle?(): void;
+  /** The page open now (the review page). */
+  currentId?: string;
+}
+
+function SectionToggle({
+  label,
+  collapsed,
+  onToggle,
+}: {
+  label: string;
+  collapsed: boolean;
+  onToggle?(): void;
+}): ReactElement | null {
+  if (!onToggle) return null;
+  return (
+    <button
+      type="button"
+      className="section-toggle -ml-1 grid size-6 place-items-center rounded-md text-muted-foreground hover:text-foreground"
+      aria-expanded={!collapsed}
+      aria-label={`${collapsed ? "Show" : "Hide"} ${label}`}
+      onClick={onToggle}
+    >
+      <ChevronRight className={`size-4 transition-transform ${collapsed ? "" : "rotate-90"}`} />
+    </button>
+  );
+}
+
+/** One page row, 29px: status icon, title, the unseen dot, the time. `sub`: inside a project's list. */
+function PageRow({
+  row,
+  href,
+  sub = false,
+  currentId,
+  menu,
+}: {
+  row: SidebarRow;
+  href: string;
+  sub?: boolean;
+  currentId?: string;
+  /** The items of the row's ⋯ menu; none, no menu. */
+  menu?: PageMenuItems;
+}): ReactElement {
+  const here = !!currentId && (row.id === currentId || row.open_id === currentId);
+  const Item = sub ? SidebarMenuSubItem : SidebarMenuItem;
+  const Button = sub ? SidebarMenuSubButton : SidebarMenuButton;
+  return (
+    <MenuRow as={Item} className="inbox-row" name={row.title || row.rel_path} items={menu}>
+      <Button asChild isActive={here} className="h-[29px] gap-2 px-2 text-sidebar-foreground">
+        <a href={href} title={row.rel_path} aria-current={here ? "page" : undefined}>
+          <StatusIcon row={row} />
+          <span className="truncate">{row.title || row.rel_path}</span>
+          {row.unseen_version ? (
+            <span
+              className="unseen size-1.5 shrink-0 rounded-full bg-[var(--accent)]"
+              role="img"
+              aria-label="A version you have not opened"
+            />
+          ) : null}
+          <time
+            dateTime={new Date(row.activity).toISOString()}
+            className="ml-auto shrink-0 text-xs text-[var(--faint)] md:group-focus-within/row:invisible md:group-hover/row:invisible md:group-has-[[data-state=open]]/row:invisible max-md:mr-6"
+          >
+            {since(row.activity)}
+          </time>
+        </a>
+      </Button>
+    </MenuRow>
+  );
 }
 
 /** The sidebar's first section: the pages that most need the owner, 29px rows, then the rest as a link. */
@@ -156,19 +234,25 @@ export function InboxSection({
   onInbox,
   onArchived,
   pageMenu,
+  collapsed = false,
+  onToggle,
+  currentId,
 }: InboxSectionProps): ReactElement {
   const more = inbox.total - inbox.rows.length;
   return (
     <SidebarGroup className="inbox-side" role="group" aria-label="Inbox">
       <SidebarGroupLabel className="justify-between">
-        <span className="tracking-wider uppercase">
-          Inbox
-          {needsYou ? (
-            <span className="ml-2 tracking-normal normal-case text-[var(--accent)]">
-              {needsYou}
-              <span className="sr-only"> need you</span>
-            </span>
-          ) : null}
+        <span className="flex items-center">
+          <SectionToggle label="Inbox" collapsed={collapsed} onToggle={onToggle} />
+          <span className="tracking-wider uppercase">
+            Inbox
+            {needsYou ? (
+              <span className="ml-2 tracking-normal normal-case text-[var(--accent)]">
+                {needsYou}
+                <span className="sr-only"> need you</span>
+              </span>
+            ) : null}
+          </span>
         </span>
         <a
           className="archive-link grid size-6 place-items-center rounded-md text-muted-foreground hover:text-foreground"
@@ -180,50 +264,269 @@ export function InboxSection({
           <Icon name="archive" size={14} width={1.8} />
         </a>
       </SidebarGroupLabel>
-      <SidebarGroupContent>
-        <SidebarMenu className="gap-0">
-          {inbox.rows.map((r) => (
-            <MenuRow
-              key={r.id}
-              as={SidebarMenuItem}
-              className="inbox-row"
-              name={r.title || r.rel_path}
-              items={pageMenu?.(r)}
-            >
-              <SidebarMenuButton asChild className="h-[29px] gap-2 px-2 text-sidebar-foreground">
-                <a href={pageHref(r)} title={r.rel_path}>
-                  <StatusIcon row={r} />
-                  <span className="truncate">{r.title || r.rel_path}</span>
-                  {r.unseen_version ? (
-                    <span
-                      className="unseen size-1.5 shrink-0 rounded-full bg-[var(--accent)]"
-                      role="img"
-                      aria-label="A version you have not opened"
-                    />
-                  ) : null}
-                  <time
-                    dateTime={new Date(r.activity).toISOString()}
-                    className="ml-auto shrink-0 text-xs text-[var(--faint)] md:group-focus-within/row:invisible md:group-hover/row:invisible md:group-has-[[data-state=open]]/row:invisible max-md:mr-6"
-                  >
-                    {since(r.activity)}
-                  </time>
-                </a>
-              </SidebarMenuButton>
-            </MenuRow>
-          ))}
-          {more > 0 ? (
-            <SidebarMenuItem>
-              <SidebarMenuButton asChild className="show-more h-[29px] px-2 text-muted-foreground">
-                <a href={inboxHref} onClick={onInbox}>
-                  Show {more} more
-                </a>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ) : null}
-        </SidebarMenu>
-      </SidebarGroupContent>
+      {collapsed ? null : (
+        <SidebarGroupContent>
+          <SidebarMenu className="gap-0">
+            {inbox.rows.map((r) => (
+              <PageRow
+                key={r.id}
+                row={r}
+                href={pageHref(r)}
+                currentId={currentId}
+                menu={pageMenu?.(r)}
+              />
+            ))}
+            {more > 0 ? (
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  className="show-more h-[29px] px-2 text-muted-foreground"
+                >
+                  <a href={inboxHref} onClick={onInbox}>
+                    Show {more} more
+                  </a>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ) : null}
+          </SidebarMenu>
+        </SidebarGroupContent>
+      )}
     </SidebarGroup>
   );
+}
+
+export interface AllPagesRowProps {
+  /** Pages open for review; unknown until the sidebar is read. */
+  count?: number;
+  href: string;
+  onClick?(e: MouseEvent): void;
+}
+
+/** "All pages" and how many: opens the Pages view. */
+function AllPagesRow({
+  count,
+  href,
+  onClick,
+  active,
+}: AllPagesRowProps & { active: boolean }): ReactElement {
+  return (
+    <SidebarGroup className="all-pages py-0">
+      <SidebarMenu>
+        <SidebarMenuItem>
+          <SidebarMenuButton asChild isActive={active} className="text-sidebar-foreground">
+            <a
+              href={href}
+              data-view="pages"
+              aria-current={active ? "page" : undefined}
+              onClick={onClick}
+            >
+              <Icon name="file" />
+              <span className="label">All pages</span>
+            </a>
+          </SidebarMenuButton>
+          {count != null ? (
+            <SidebarMenuBadge className="count text-[var(--faint)]">{count}</SidebarMenuBadge>
+          ) : null}
+        </SidebarMenuItem>
+      </SidebarMenu>
+    </SidebarGroup>
+  );
+}
+
+export interface ProjectsSectionProps {
+  /** The server's projects with open pages; null while they are read or when they could not be. */
+  projects: SidebarProjects | null;
+  status?: SideStatus;
+  onRetry?(): void;
+  collapsed: boolean;
+  onToggle(): void;
+  /** Ids of the projects the owner folded. */
+  closed: readonly string[];
+  onToggleProject(id: string): void;
+  /** The project the owner narrowed to: its id, name or folder. */
+  selected: string;
+  projectHref(id: string): string;
+  onSelect(e: MouseEvent, id: string): void;
+  /** "All N projects": the Pages view of every project. */
+  allHref: string;
+  onAll?(e: MouseEvent): void;
+  /** Reads the project's next 5 pages; rejects when it could not. */
+  onMore(id: string): Promise<void>;
+  pageHref?(page: { open_id: string }): string;
+  currentId?: string;
+  /** The items of a row's ⋯ menu; none, no menu on its rows. */
+  pageMenu?(row: SidebarRow): PageMenuItems;
+}
+
+function LoadMore({ onMore }: { onMore(): Promise<void> }): ReactElement {
+  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
+  return (
+    <SidebarMenuSubItem>
+      <SidebarMenuSubButton asChild className="load-more h-[29px] px-2 text-muted-foreground">
+        <button
+          type="button"
+          disabled={state === "busy"}
+          onClick={() => {
+            setState("busy");
+            onMore().then(
+              () => setState("idle"),
+              () => setState("failed"),
+            );
+          }}
+        >
+          {state === "failed" ? "Could not load. Retry" : "Load more"}
+        </button>
+      </SidebarMenuSubButton>
+    </SidebarMenuSubItem>
+  );
+}
+
+/** The sidebar's Projects section: each project with its open pages (5, then Load more), and "All N projects". */
+export function ProjectsSection({
+  projects,
+  status = "ready",
+  onRetry,
+  collapsed,
+  onToggle,
+  closed,
+  onToggleProject,
+  selected,
+  projectHref,
+  onSelect,
+  allHref,
+  onAll,
+  onMore,
+  pageHref = hubOpen,
+  currentId,
+  pageMenu,
+}: ProjectsSectionProps): ReactElement {
+  return (
+    <SidebarGroup className="projects-side" role="group" aria-label="Projects">
+      <SidebarGroupLabel>
+        <SectionToggle label="Projects" collapsed={collapsed} onToggle={onToggle} />
+        <span className="tracking-wider uppercase">Projects</span>
+      </SidebarGroupLabel>
+      {collapsed ? null : (
+        <SidebarGroupContent>
+          <SidebarMenu className="projects gap-0">
+            {projects ? (
+              <>
+                {projects.items.map((p) => {
+                  const isSelected = selected === p.id || selected === p.name;
+                  const expanded = !closed.includes(p.id);
+                  return (
+                    <SidebarMenuItem key={p.id} className="proj">
+                      <SidebarMenuButton
+                        asChild
+                        isActive={isSelected}
+                        className="ml-7 w-[calc(100%-1.75rem)] pl-2 text-sidebar-foreground"
+                      >
+                        <a
+                          className="proj-link"
+                          href={projectHref(p.id)}
+                          aria-current={isSelected ? "true" : undefined}
+                          onClick={(e) => onSelect(e, p.id)}
+                        >
+                          <span className="truncate">{p.name}</span>
+                        </a>
+                      </SidebarMenuButton>
+                      <SidebarMenuAction
+                        className="proj-toggle top-1 left-0.5 right-auto size-6 w-6 after:hidden"
+                        aria-expanded={expanded}
+                        aria-label={`${expanded ? "Hide" : "Show"} the pages of ${p.name}`}
+                        onClick={() => onToggleProject(p.id)}
+                      >
+                        <ChevronRight
+                          className={`transition-transform ${expanded ? "rotate-90" : ""}`}
+                        />
+                      </SidebarMenuAction>
+                      <SidebarMenuBadge className="proj-count text-[var(--faint)]">
+                        <span aria-hidden="true">{p.total}</span>
+                        <span className="sr-only">{plural(p.total, "open page")}</span>
+                      </SidebarMenuBadge>
+                      {expanded ? (
+                        <SidebarMenuSub className="proj-pages mr-0 gap-0 pr-0">
+                          {p.rows.map((r) => (
+                            <PageRow
+                              key={r.id}
+                              sub
+                              row={r}
+                              href={pageHref(r)}
+                              currentId={currentId}
+                              menu={pageMenu?.(r)}
+                            />
+                          ))}
+                          {p.next ? <LoadMore onMore={() => onMore(p.id)} /> : null}
+                        </SidebarMenuSub>
+                      ) : null}
+                    </SidebarMenuItem>
+                  );
+                })}
+                {projects.items.length === 0 ? (
+                  <li className="side-empty px-2 py-1 text-sm text-muted-foreground">
+                    {projects.total === 0 ? (
+                      <>
+                        No projects yet. Open a page with <code>austere-axi open &lt;file&gt;</code>
+                        .
+                      </>
+                    ) : (
+                      "No project has open pages."
+                    )}
+                  </li>
+                ) : null}
+                {projects.total > 0 ? (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      asChild
+                      className="all-projects h-[29px] px-2 text-muted-foreground"
+                    >
+                      <a href={allHref} onClick={onAll}>
+                        All {plural(projects.total, "project")}
+                      </a>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ) : null}
+              </>
+            ) : status === "error" ? (
+              <li>
+                <Alert variant="destructive" className="px-3 py-2">
+                  <AlertTitle>Could not load projects</AlertTitle>
+                  <AlertDescription>
+                    <p>Could not reach austere-axi.</p>
+                    {onRetry ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="mt-2"
+                        onClick={onRetry}
+                      >
+                        Retry
+                      </Button>
+                    ) : null}
+                  </AlertDescription>
+                </Alert>
+              </li>
+            ) : (
+              <li role="status" aria-busy="true" className="flex flex-col gap-1">
+                <span className="sr-only">Loading projects</span>
+                {[0, 1, 2].map((i) => (
+                  <SidebarMenuSkeleton key={i} />
+                ))}
+              </li>
+            )}
+          </SidebarMenu>
+        </SidebarGroupContent>
+      )}
+    </SidebarGroup>
+  );
+}
+
+export interface LocalSideProps {
+  allPages: AllPagesRowProps;
+  /** Settings in the footer; its count is `counts.settings`. */
+  settings: { href: string; onClick?(e: MouseEvent): void };
+  projects: ProjectsSectionProps;
 }
 
 const isCurrent = (p: ShellPage, id: string | undefined): boolean =>
@@ -480,6 +783,8 @@ export interface AppSidebarProps {
   /** The Inbox section above the projects; none where the server has no sidebar route (austere cloud). */
   inbox?: InboxSectionProps;
   projects: ProjectsSidebarProps;
+  /** The local server's sidebar: no views list; All pages after the Inbox, the projects the server sends, Settings in the footer. */
+  local?: LocalSideProps;
 }
 
 const needsTitle = (n: number): string => `${plural(n, "page needs", "pages need")} you`;
@@ -499,6 +804,7 @@ export function AppSidebar({
   phoneViews = false,
   brand = { name: "austere-axi", href: "/?view=inbox" },
   footer,
+  local,
 }: AppSidebarProps): ReactElement {
   return (
     <Sidebar id="side" aria-label="Projects" role="complementary" className="side">
@@ -515,43 +821,82 @@ export function AppSidebar({
         {search}
       </SidebarHeader>
       <SidebarContent className="px-1">
-        {/* A phone has the views in its tab bar (the hub); the drawer keeps search and projects. */}
-        <SidebarMenu className={cn("views", !phoneViews && "max-xs:hidden")} aria-label="Views">
-          {views.map((v) => {
-            const n = v.id === "inbox" ? counts.inbox : v.id === "settings" ? counts.settings : 0;
-            return (
-              <SidebarMenuItem key={v.id}>
-                <SidebarMenuButton
-                  asChild
-                  isActive={view === v.id}
-                  className="text-sidebar-foreground"
-                >
-                  <a
-                    href={viewHref(v.id)}
-                    data-view={v.id}
-                    aria-current={view === v.id ? "page" : undefined}
-                    onClick={onView && ((e) => onView(e, v.id))}
-                  >
-                    <Icon name={v.icon} />
-                    <span className="label">{v.label}</span>
-                  </a>
-                </SidebarMenuButton>
-                {n ? (
-                  <SidebarMenuBadge className="count need rounded-full bg-[var(--amber-pill)] px-2 text-[var(--amber)]">
-                    <span aria-hidden="true">{n}</span>
-                    <span className="sr-only">
-                      {v.id === "inbox" ? needsTitle(n) : waitingTitle(n)}
-                    </span>
-                  </SidebarMenuBadge>
-                ) : null}
-              </SidebarMenuItem>
-            );
-          })}
-        </SidebarMenu>
-        {inbox ? <InboxSection {...inbox} /> : null}
-        <ProjectsSidebar {...projects} />
+        {local ? (
+          <>
+            {inbox ? <InboxSection {...inbox} /> : null}
+            <AllPagesRow {...local.allPages} active={view === "pages"} />
+            <ProjectsSection {...local.projects} />
+          </>
+        ) : (
+          <>
+            {/* A phone has the views in its tab bar (the hub); the drawer keeps search and projects. */}
+            <SidebarMenu className={cn("views", !phoneViews && "max-xs:hidden")} aria-label="Views">
+              {views.map((v) => {
+                const n =
+                  v.id === "inbox" ? counts.inbox : v.id === "settings" ? counts.settings : 0;
+                return (
+                  <SidebarMenuItem key={v.id}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={view === v.id}
+                      className="text-sidebar-foreground"
+                    >
+                      <a
+                        href={viewHref(v.id)}
+                        data-view={v.id}
+                        aria-current={view === v.id ? "page" : undefined}
+                        onClick={onView && ((e) => onView(e, v.id))}
+                      >
+                        <Icon name={v.icon} />
+                        <span className="label">{v.label}</span>
+                      </a>
+                    </SidebarMenuButton>
+                    {n ? (
+                      <SidebarMenuBadge className="count need rounded-full bg-[var(--amber-pill)] px-2 text-[var(--amber)]">
+                        <span aria-hidden="true">{n}</span>
+                        <span className="sr-only">
+                          {v.id === "inbox" ? needsTitle(n) : waitingTitle(n)}
+                        </span>
+                      </SidebarMenuBadge>
+                    ) : null}
+                  </SidebarMenuItem>
+                );
+              })}
+            </SidebarMenu>
+            {inbox ? <InboxSection {...inbox} /> : null}
+            <ProjectsSidebar {...projects} />
+          </>
+        )}
       </SidebarContent>
-      {footer ? (
+      {local ? (
+        <SidebarFooter className="settings-foot border-t border-sidebar-border p-2">
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                asChild
+                isActive={view === "settings"}
+                className="text-sidebar-foreground"
+              >
+                <a
+                  href={local.settings.href}
+                  data-view="settings"
+                  aria-current={view === "settings" ? "page" : undefined}
+                  onClick={local.settings.onClick}
+                >
+                  <Settings />
+                  <span className="label">Settings</span>
+                </a>
+              </SidebarMenuButton>
+              {counts.settings ? (
+                <SidebarMenuBadge className="count need rounded-full bg-[var(--amber-pill)] px-2 text-[var(--amber)]">
+                  <span aria-hidden="true">{counts.settings}</span>
+                  <span className="sr-only">{waitingTitle(counts.settings)}</span>
+                </SidebarMenuBadge>
+              ) : null}
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarFooter>
+      ) : footer ? (
         <SidebarFooter className="border-t border-sidebar-border p-3">{footer}</SidebarFooter>
       ) : null}
     </Sidebar>

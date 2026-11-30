@@ -5,6 +5,8 @@ import { useCallback, useState } from "react";
 
 export const SIDEBAR_OPEN = "austere:sidebar-open";
 export const CLOSED_PROJECTS = "austere:hub:closed-projects";
+/** The sidebar's sections the owner folded ("inbox", "projects"). */
+export const CLOSED_SECTIONS = "austere:hub:closed-sections";
 
 export function stored<T>(key: string, fallback: T): T {
   try {
@@ -36,4 +38,11 @@ export function useSidebarOpen(fallback: boolean): {
     store(SIDEBAR_OPEN, next);
   }, []);
   return { open, onOpenChange };
+}
+
+/** `id` in or out of the list kept under `key`: the new list. */
+export function flip(key: string, list: readonly string[], id: string): string[] {
+  const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+  store(key, next);
+  return next;
 }
