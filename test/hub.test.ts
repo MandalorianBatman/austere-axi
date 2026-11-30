@@ -1163,7 +1163,41 @@ test("sidebar inbox: 10 rows, needs you then waiting on agent then quiet, newest
   }
 });
 
-test("a hub.db of 500 pages answers pages and inbox in under 100 ms", async () => {
+test("sidebar inbox: pages of equal activity keep one order, the inbox's, across the 10-row cut", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-sidebar-tie-")));
+  fs.mkdirSync(path.join(dir, "shop", ".git"), { recursive: true });
+  const store = await SessionStore.open(fs.mkdtempSync(path.join(dir, "state-")));
+  try {
+    const t = 1_000_000_000;
+    // 11 quiet pages: 9 newer, then two of the same activity at rows 10 and 11.
+    for (let i = 0; i < 11; i++) {
+      const f = path.join(dir, "shop", `p${i}.html`);
+      fs.writeFileSync(f, fs.readFileSync(FILE, "utf8").replace("Checkout plan", `p${i}`));
+      const s = store.ensure(f);
+      store.db
+        .prepare("UPDATE artifacts SET updated_at = ? WHERE id = ?")
+        .run(i < 9 ? t + 100 + i : t, s.id);
+    }
+    const hub = new Hub(store.db);
+    const inbox = shellInbox(hub, {}, () => false).quiet.map((p) => p.id);
+    const tied = inbox.slice(9);
+    assert.deepEqual(tied, [...tied].sort(), "the inbox breaks the tie by page id");
+    for (let i = 0; i < 3; i++) {
+      const { rows, total } = shellSidebarInbox(hub, () => false);
+      assert.equal(total, 11);
+      assert.deepEqual(
+        rows.map((r) => r.id),
+        inbox.slice(0, 10),
+        "the sidebar is the head of the inbox",
+      );
+    }
+  } finally {
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("a hub.db of 500 pages answers pages, inbox and sidebar in under 100 ms", async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-500-")));
   const store = await SessionStore.open(dir);
   try {
@@ -1233,6 +1267,9 @@ test("a hub.db of 500 pages answers pages and inbox in under 100 ms", async () =
     assert.equal(inbox.needs_you.length + inbox.waiting_on_agent.length + inbox.quiet.length, 500);
     const pagesMs = fastest(() => shellPages(hub, {}, () => false));
     const inboxMs = fastest(() => shellInbox(hub, {}, () => false));
+    assert.equal(shellSidebarInbox(hub, () => false).total, 500);
+    const sidebarMs = fastest(() => shellSidebarInbox(hub, () => false));
+    assert.ok(sidebarMs < 100, `sidebar took ${sidebarMs.toFixed(1)} ms`);
     assert.ok(pagesMs < 100, `pages took ${pagesMs.toFixed(1)} ms`);
     assert.ok(inboxMs < 100, `inbox took ${inboxMs.toFixed(1)} ms`);
   } finally {

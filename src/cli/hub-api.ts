@@ -173,7 +173,9 @@ export function shellPages(
     .map((p) => shellPage(p, f, listening));
 }
 
-const byActivity = (a: ShellPage, b: ShellPage): number => b.activity - a.activity;
+/** Newest activity first; equal activity by page id, so a poll never reorders rows or moves the sidebar's cut. */
+const byActivity = (a: ShellPage, b: ShellPage): number =>
+  b.activity - a.activity || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** The inbox: pages open for review by group, each with its newest unanswered notes; held notes and failed runs. */
 export function shellInbox(
@@ -254,7 +256,7 @@ function sidebarReason(p: ShellPage): SidebarReason {
 export function shellSidebarInbox(hub: Hub, listening: Listening): SidebarInbox {
   const pages = shellPages(hub, { limit: Infinity }, listening);
   const head = pages
-    .sort((a, b) => GROUP_RANK[a.group] - GROUP_RANK[b.group] || b.activity - a.activity)
+    .sort((a, b) => GROUP_RANK[a.group] - GROUP_RANK[b.group] || byActivity(a, b))
     .slice(0, SIDEBAR_INBOX_ROWS);
   const rows: SidebarRow[] = head.map((p) => ({
     id: p.id,
