@@ -387,3 +387,49 @@ export function AppSidebar({
     </Sidebar>
   );
 }
+
+/** Phones: the views as a tab bar along the bottom; the drawer keeps search and projects. Same props as AppSidebar's views. */
+export function TabBar({
+  view,
+  viewHref,
+  onView,
+  counts,
+  views = VIEWS,
+}: Pick<AppSidebarProps, "view" | "viewHref" | "onView" | "counts" | "views">): ReactElement {
+  return (
+    <nav
+      aria-label="Views"
+      className="fixed inset-x-0 bottom-0 z-15 hidden border-t border-[var(--line)] bg-[var(--bg-2)] px-1.5 pt-1.5 pb-[calc(var(--spacing)*2.5+env(safe-area-inset-bottom))] max-xs:flex"
+    >
+      {views.map((v) => {
+        const n = v.id === "inbox" ? counts.inbox : v.id === "settings" ? counts.settings : 0;
+        return (
+          <a
+            key={v.id}
+            href={viewHref(v.id)}
+            data-view={v.id}
+            aria-current={view === v.id ? "page" : undefined}
+            onClick={onView && ((e) => onView(e, v.id))}
+            className="group relative flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-md text-2xs font-medium text-muted-foreground aria-[current=page]:font-semibold aria-[current=page]:text-foreground"
+          >
+            <Icon
+              name={v.icon}
+              size={20}
+              width={1.8}
+              cls="group-aria-[current=page]:text-primary"
+            />
+            <span className="label">{v.label}</span>
+            {n ? (
+              <span className="count need absolute top-1 left-[calc(50%+var(--spacing)*1.5)] min-w-5 rounded-full bg-[var(--amber-pill)] px-1 text-center text-2xs leading-4 font-semibold text-[var(--amber)]">
+                <span aria-hidden="true">{n}</span>
+                <span className="sr-only">
+                  {v.id === "inbox" ? needsTitle(n) : waitingTitle(n)}
+                </span>
+              </span>
+            ) : null}
+          </a>
+        );
+      })}
+    </nav>
+  );
+}
