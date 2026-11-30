@@ -11,7 +11,13 @@ import type { IncomingHttpHeaders } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { SessionStore, sessionId } from "../src/cli/sessions.ts";
 import { Hub, SCHEMA_VERSION, openDatabase, unanswered } from "../src/cli/hub.ts";
-import { shellInbox, shellPages, shellProjects, shellSidebarInbox } from "../src/cli/hub-api.ts";
+import {
+  shellInbox,
+  shellPages,
+  shellProjects,
+  shellSidebar,
+  shellSidebarProjectMore,
+} from "../src/cli/hub-api.ts";
 import type {
   InboxResponse,
   PagesResponse,
@@ -1144,7 +1150,7 @@ test("sidebar inbox: 10 rows, needs you then waiting on agent then quiet, newest
     for (const [id, at] of times)
       store.db.prepare("UPDATE artifacts SET updated_at = ? WHERE id = ?").run(at, id);
 
-    const { rows, total } = shellSidebarInbox(new Hub(store.db), () => false);
+    const { rows, total } = shellSidebar(new Hub(store.db), () => false).inbox;
     assert.equal(total, 12);
     assert.equal(rows.length, 10);
     const name = (r: { rel_path: string }): string => path.basename(r.rel_path, ".html");
@@ -1194,7 +1200,7 @@ test("sidebar inbox: pages of equal activity keep one order, the inbox's, across
     const tied = inbox.slice(9);
     assert.deepEqual(tied, [...tied].sort(), "the inbox breaks the tie by page id");
     for (let i = 0; i < 3; i++) {
-      const { rows, total } = shellSidebarInbox(hub, () => false);
+      const { rows, total } = shellSidebar(hub, () => false).inbox;
       assert.equal(total, 11);
       assert.deepEqual(
         rows.map((r) => r.id),
@@ -1205,6 +1211,86 @@ test("sidebar inbox: pages of equal activity keep one order, the inbox's, across
   } finally {
     store.close();
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("sidebar projects: count, first 5 pages, hidden empty projects, Load more by cursor without skips or repeats", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-sidebar-proj-")));
+  for (const n of ["shop", "blog", "empty"])
+    fs.mkdirSync(path.join(dir, n, ".git"), { recursive: true });
+  const store = await SessionStore.open(fs.mkdtempSync(path.join(dir, "state-")));
+  try {
+    const t = 1_000_000_000;
+    const make = (proj: string, name: string, at: number) => {
+      const f = path.join(dir, proj, `${name}.html`);
+      fs.writeFileSync(f, fs.readFileSync(FILE, "utf8").replace("Checkout plan", name));
+      const s = store.ensure(f);
+      store.db.prepare("UPDATE artifacts SET updated_at = ? WHERE id = ?").run(at, s.id);
+      return s;
+    };
+    // shop: 12 pages, the last 4 share one activity (ties cross the 5-row cut); blog: 2 pages, newest overall.
+    for (let i = 0; i < 12; i++) make("shop", `s${i}`, i < 8 ? t + 100 - i : t);
+    make("blog", "b0", t + 500);
+    make("blog", "b1", t + 400);
+    const archived = make("shop", "gone", t + 900);
+    store.db.prepare("UPDATE artifacts SET archived_at = ? WHERE id = ?").run(t, archived.id);
+    const hub = new Hub(store.db);
+    // A project with no open page: known to the hub, hidden from the list, counted in `total`.
+    const ids = hub.projects().map((p) => p.id);
+    const all = shellSidebar(hub, () => false).projects;
+    assert.equal(all.items.length, 2);
+    assert.ok(all.total >= 2);
+    assert.equal(all.total, ids.length);
+    assert.deepEqual(
+      all.items.map((p) => [p.name, p.total, p.rows.length]),
+      [
+        ["blog", 2, 2],
+        ["shop", 12, 5],
+      ],
+    );
+    assert.equal(all.items[0].next, null);
+    const shop = all.items[1];
+    const order = shellPages(hub, { project: shop.id, limit: Infinity }, () => false)
+      .sort((a, b) => b.activity - a.activity || (a.id < b.id ? -1 : 1))
+      .map((p) => p.id);
+    assert.deepEqual(
+      shop.rows.map((r) => r.id),
+      order.slice(0, 5),
+    );
+    const seen = shop.rows.map((r) => r.id);
+    let next = shop.next;
+    while (next) {
+      const run = shellSidebarProjectMore(hub, shop.id, next, () => false);
+      assert.ok(run);
+      assert.ok(run.rows.length <= 5);
+      seen.push(...run.rows.map((r) => r.id));
+      next = run.next;
+    }
+    assert.deepEqual(seen, order, "every page once, in order, across the ties");
+    assert.deepEqual(shellSidebarProjectMore(hub, "nope", "1.a", () => false)?.rows, []);
+    assert.equal(
+      shellSidebarProjectMore(hub, shop.id, "junk", () => false),
+      null,
+    );
+    // A page that moves while the owner reads: the cursor still resumes after the last row seen.
+    const first = shellSidebarProjectMore(hub, shop.id, shop.next ?? "", () => false);
+    assert.ok(first?.next);
+    store.db
+      .prepare("UPDATE artifacts SET archived_at = ? WHERE id = ?")
+      .run(t, shop.rows[0].open_id);
+    const resumed = shellSidebarProjectMore(hub, shop.id, first.next, () => false);
+    assert.deepEqual(
+      resumed?.rows.map((r) => r.id),
+      order.slice(10),
+    );
+  } finally {
+    store.close();
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
@@ -1278,8 +1364,15 @@ test("a hub.db of 500 pages answers pages, inbox and sidebar in under 100 ms", a
     assert.equal(inbox.needs_you.length + inbox.waiting_on_agent.length + inbox.quiet.length, 500);
     const pagesMs = fastest(() => shellPages(hub, {}, () => false));
     const inboxMs = fastest(() => shellInbox(hub, {}, () => false));
-    assert.equal(shellSidebarInbox(hub, () => false).total, 500);
-    const sidebarMs = fastest(() => shellSidebarInbox(hub, () => false));
+    assert.equal(shellSidebar(hub, () => false).inbox.total, 500);
+    const projects = shellSidebar(hub, () => false).projects;
+    assert.equal(projects.total, 10);
+    assert.ok(projects.items.every((p) => p.total === 50 && p.rows.length === 5));
+    const sidebarMs = fastest(() => shellSidebar(hub, () => false));
+    const moreMs = fastest(() =>
+      shellSidebarProjectMore(hub, "proj0", projects.items[0].next ?? "", () => false),
+    );
+    assert.ok(moreMs < 100, `load more took ${moreMs.toFixed(1)} ms`);
     assert.ok(sidebarMs < 100, `sidebar took ${sidebarMs.toFixed(1)} ms`);
     assert.ok(pagesMs < 100, `pages took ${pagesMs.toFixed(1)} ms`);
     assert.ok(inboxMs < 100, `inbox took ${inboxMs.toFixed(1)} ms`);
@@ -1330,6 +1423,7 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       "/hub/api/pages?view=all",
       "/hub/api/inbox",
       "/hub/api/sidebar",
+      "/hub/api/sidebar/project/proj0?after=1.a",
       "/hub/api/search?q=hello",
       `/hub/api/page/${id}`,
       "/hub/api/notes",

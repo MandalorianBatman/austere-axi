@@ -59,7 +59,7 @@ Routes: reads `/hub/api/settings`, `/hub/api/people`; changes via `POST /hub/api
 
 ### What the hub sends
 
-The hub is an app over `/hub/api/` (`projects`, `pages`, `inbox`, `sidebar`, `search`, `page/<copy id>`, `notes`, `runs`, `page/<copy id>/archive|unarchive`). Every hub route needs the owner's cookie from the same site: loopback alone, a reviewer's device, another site's page, or a host not on the allowlist get 403.
+The hub is an app over `/hub/api/` (`projects`, `pages`, `inbox`, `sidebar`, `sidebar/project/<id>?after=`, `search`, `page/<copy id>`, `notes`, `runs`, `page/<copy id>/archive|unarchive`). Every hub route needs the owner's cookie from the same site: loopback alone, a reviewer's device, another site's page, or a host not on the allowlist get 403.
 
 ## Projects and copies
 

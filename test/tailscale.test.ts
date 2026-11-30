@@ -446,6 +446,11 @@ describe(
         ["/", "the hub", { cookie: ownerCookie }],
         ["/hub/api/settings", "Settings", { cookie: ownerCookie }],
         ["/hub/api/sidebar", "the sidebar data", { cookie: ownerCookie }],
+        [
+          "/hub/api/sidebar/project/proj0?after=1.a",
+          "a project's next sidebar pages",
+          { cookie: ownerCookie },
+        ],
         [`/s/${id}`, "the page with the owner cookie", { cookie: ownerCookie }],
         [`/s/${id}?key=${srv.owner["x-austere-key"]}`, "the owner's key link", {}],
         [`/s/${id}?login=abc`, "a sign-in code", {}],

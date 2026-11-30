@@ -129,7 +129,8 @@ import {
   copiesToFlip,
   copySummary,
   shellInbox,
-  shellSidebarInbox,
+  shellSidebar,
+  shellSidebarProjectMore,
   shellPages,
   shellProjects,
   shellRuns,
@@ -140,6 +141,7 @@ import type {
   CloudSettings,
   CopySummary,
   InboxResponse,
+  SidebarProjectMoreResponse,
   SidebarResponse,
   LocalNetwork,
   NotesResponse,
@@ -3103,7 +3105,7 @@ export async function runServer({
 
   /**
    * The hub shell's data, the owner's only: GET /hub/api/projects, /pages?project=&view=open|all|archived,
-   * /inbox?project=, /sidebar, /search?q=, /page/<copy id>, /notes?q=&status=&project=&author=&device=, /runs?project=;
+   * /inbox?project=, /sidebar, /sidebar/project/<id>?after=, /search?q=, /page/<copy id>, /notes?q=&status=&project=&author=&device=, /runs?project=;
    * POST /hub/api/page/<copy id>/archive (every open copy of the page) and /unarchive (every archived copy); with `{ids}`, exactly those copies of the page (Undo).
    */
   async function hubApi(
@@ -3154,9 +3156,22 @@ export async function runServer({
         ...shellInbox(hub, { project: project.id }, copyListening),
       } satisfies InboxResponse);
     if (route === "sidebar")
-      return send(res, 200, {
-        inbox: shellSidebarInbox(hub, copyListening),
-      } satisfies SidebarResponse);
+      return send(res, 200, shellSidebar(hub, copyListening) satisfies SidebarResponse);
+    const more = /^sidebar\/project\/([A-Za-z0-9_-]{1,100})$/.exec(route);
+    if (more) {
+      const id = more[1];
+      if (!hub.projects().some((p) => p.id === id))
+        return send(res, 404, { error: "no such project" });
+      const run = shellSidebarProjectMore(
+        hub,
+        id,
+        url.searchParams.get("after") ?? "",
+        copyListening,
+      );
+      return run
+        ? send(res, 200, run satisfies SidebarProjectMoreResponse)
+        : send(res, 400, { error: "after must look like <activity>.<page id>" });
+    }
     if (route === "search")
       return send(
         res,
