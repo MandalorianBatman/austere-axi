@@ -62,13 +62,15 @@ export function Crumbs(): ReactElement {
           <BreadcrumbLink
             href={project ? `/?project=${encodeURIComponent(project.id)}` : "/"}
             title={project ? `${name} in the hub` : undefined}
-            className="inline-flex max-w-[180px] min-w-0 items-center rounded-sm max-[860px]:max-w-[22vw] max-xs:size-[var(--touch)] max-xs:max-w-none max-xs:justify-center max-xs:rounded-md max-xs:text-secondary-foreground"
+            className={`${project ? "inline-flex" : "hidden max-xs:inline-flex"} max-w-[180px] min-w-0 items-center rounded-sm max-[860px]:max-w-[22vw] max-xs:size-[var(--touch)] max-xs:max-w-none max-xs:justify-center max-xs:rounded-md max-xs:text-secondary-foreground`}
           >
             <ChevronLeft aria-hidden="true" className="hidden size-5 flex-none max-xs:block" />
             <span className="truncate max-xs:sr-only">{name}</span>
           </BreadcrumbLink>
         </BreadcrumbItem>
-        <BreadcrumbSeparator className="max-xs:hidden">/</BreadcrumbSeparator>
+        <BreadcrumbSeparator className={project ? "max-xs:hidden" : "hidden"}>
+          /
+        </BreadcrumbSeparator>
       </BreadcrumbList>
     </Breadcrumb>
   );

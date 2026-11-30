@@ -837,7 +837,10 @@ function NewLinkForm({
             name="page"
             label="Page"
             placeholder="Choose a page"
-            options={pages.map((p) => [p.open_id, `${p.title || p.rel_path} · ${p.project}`])}
+            options={pages.map((p) => [
+              p.open_id,
+              p.project ? `${p.title || p.rel_path} · ${p.project}` : p.title || p.rel_path,
+            ])}
           />
           <SelectField
             control={form.control}

@@ -428,7 +428,9 @@ export function PageRow({
         <a className="row-title max-xs:text-md" href={openLink(p.open_id)} title={main?.file ?? ""}>
           {titleOf(p)}
         </a>
-        <span className="path">{showProject ? `${p.project} / ${p.rel_path}` : p.rel_path}</span>
+        <span className="path">
+          {showProject && p.project ? `${p.project} / ${p.rel_path}` : p.rel_path}
+        </span>
         {facts.length ? <span className="meta">{facts}</span> : null}
         <Reasons p={p} />
         <NotePreview notes={notes} />
