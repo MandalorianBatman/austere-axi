@@ -668,10 +668,14 @@ export class Hub {
     });
   }
 
-  /** The pinned pages' ids, in the owner's order. A page the hub no longer holds may still be in it: readers skip those. */
+  /** The pinned pages' ids, in the owner's order: only pages with a copy open for review, as the sidebar lists them. Pin results, reorder and the sidebar all read this list. */
   pins(): string[] {
     return (
-      this.db.prepare("SELECT page_id FROM pins ORDER BY position").all() as { page_id: string }[]
+      this.db
+        .prepare(
+          `SELECT page_id FROM pins WHERE EXISTS (SELECT 1 FROM artifacts a WHERE COALESCE(a.page_id, a.id) = pins.page_id AND a.reviewed = 1 AND a.archived_at IS NULL) ORDER BY position`,
+        )
+        .all() as { page_id: string }[]
     ).map((r) => r.page_id);
   }
 

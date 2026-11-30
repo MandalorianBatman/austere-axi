@@ -581,6 +581,12 @@ test("project merge moves roots and re-keys pages; rename; forget-root", async (
     forgetRoot(db, two);
     pages = hub.list({ all: true });
     assert.equal(pages.length, 3, "split again");
+    assert.deepEqual(
+      hub.pins(),
+      [plan.id, pageIdOf(merged.id, "docs/other.html")],
+      "the pin stays on the page that keeps a copy, not on the copy that left",
+    );
+    assert.equal(hub.pin("222222222222"), "ok", "the page the copy left to is its own page");
     assert.throws(() => forgetRoot(db, path.join(dir, "elsewhere")), /not a project root/);
   }));
 

@@ -113,11 +113,14 @@ export function unpinClosedPages(db: sqlite.DatabaseSync): void {
 }
 
 /**
- * A page's id changed from `from` to `to`: its pin follows. When `to` is pinned already (two pages became one) one pin stays,
+ * A copy's page id changed from `from` to `to` (call after the write): the pin follows only when no copy is left on `from`,
+ * so it stays on the page that keeps a copy and the last copy to leave takes it. When `to` is pinned already (two pages became one) one pin stays,
  * at the earlier place. Never a primary key conflict.
  */
 export function rekeyPin(db: sqlite.DatabaseSync, from: string | null, to: string): void {
   if (!from || from === to) return;
+  if (db.prepare("SELECT 1 FROM artifacts WHERE COALESCE(page_id, id) = ? LIMIT 1").get(from))
+    return;
   const at = (page: string): number | undefined =>
     (
       db.prepare("SELECT position FROM pins WHERE page_id = ?").get(page) as
