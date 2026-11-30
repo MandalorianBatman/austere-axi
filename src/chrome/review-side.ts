@@ -8,6 +8,8 @@ import type {
   SharedPage,
   SharedResponse,
   ShellPage,
+  SidebarInbox,
+  SidebarResponse,
 } from "../shared/hub-api.ts";
 import { ACCOUNT } from "./review-env.ts";
 import { get } from "./hub-http.ts";
@@ -17,6 +19,8 @@ import { CLOSED_PROJECTS, store, stored } from "./side-state.ts";
 interface SideState {
   projects: ProjectSummary[];
   pages: ShellPage[];
+  /** The Inbox section; null for a hosted viewer (austere cloud has no such route). */
+  inbox: SidebarInbox | null;
   closed: string[];
   status: SideStatus;
 }
@@ -24,6 +28,7 @@ interface SideState {
 export const useSide = create<SideState>()(() => ({
   projects: [],
   pages: [],
+  inbox: null,
   closed: stored<string[]>(CLOSED_PROJECTS, []),
   status: "loading",
 }));
@@ -77,10 +82,11 @@ async function loadShared(signal: AbortSignal): Promise<ShellPage[]> {
 /** Reads the lists again. A failure leaves the old ones and says so in `status`: the sidebar is a convenience, the review is the page. */
 export async function loadSide(signal: AbortSignal): Promise<void> {
   try {
-    const [p, pg, shared] = await Promise.all([
+    const [p, pg, shared, side] = await Promise.all([
       get<ProjectsResponse>("/hub/api/projects", signal),
       get<PagesResponse>("/hub/api/pages", signal),
       loadShared(signal),
+      ACCOUNT ? null : get<SidebarResponse>("/hub/api/sidebar", signal),
     ]);
     const group: ProjectSummary[] = shared.length
       ? [
@@ -99,6 +105,7 @@ export async function loadSide(signal: AbortSignal): Promise<void> {
       useSide.setState({
         projects: [...p.projects, ...group],
         pages: [...pg.pages, ...shared],
+        inbox: side?.inbox ?? null,
         status: "ready",
       });
   } catch {

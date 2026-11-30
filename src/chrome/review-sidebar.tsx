@@ -31,6 +31,7 @@ export function SideData(): null {
 export function ReviewSidebar(): ReactElement {
   const projects = useSide((s) => s.projects);
   const pages = useSide((s) => s.pages);
+  const inbox = useSide((s) => s.inbox);
   const closed = useSide((s) => s.closed);
   const status = useSide((s) => s.status);
   return (
@@ -53,6 +54,17 @@ export function ReviewSidebar(): ReactElement {
           <input type="hidden" name="view" value="search" />
           <SearchField />
         </form>
+      }
+      inbox={
+        inbox
+          ? {
+              inbox,
+              needsYou: projects.reduce((n, p) => n + p.needs_you, 0),
+              pageHref: (p) => openUrl(p.open_id),
+              inboxHref: "/?view=inbox",
+              archivedHref: "/?view=pages&archived=1",
+            }
+          : undefined
       }
       projects={{
         projects,
