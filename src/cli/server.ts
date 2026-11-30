@@ -138,6 +138,7 @@ import {
 } from "./hub-api.ts";
 import type {
   ArchiveResult,
+  PinResult,
   CloudSettings,
   CopySummary,
   InboxResponse,
@@ -3106,7 +3107,8 @@ export async function runServer({
   /**
    * The hub shell's data, the owner's only: GET /hub/api/projects, /pages?project=&view=open|all|archived,
    * /inbox?project=, /sidebar, /sidebar/project/<id>?after=, /search?q=, /page/<copy id>, /notes?q=&status=&project=&author=&device=, /runs?project=;
-   * POST /hub/api/page/<copy id>/archive (every open copy of the page) and /unarchive (every archived copy); with `{ids}`, exactly those copies of the page (Undo).
+   * POST /hub/api/page/<copy id>/archive (every open copy of the page) and /unarchive (every archived copy); with `{ids}`, exactly those copies of the page (Undo);
+   * POST /hub/api/page/<copy id>/pin and /unpin, and /hub/api/pins/order {ids} (PinResult).
    */
   async function hubApi(
     req: http.IncomingMessage,
@@ -3129,6 +3131,33 @@ export async function runServer({
       const at = archive ? Date.now() : null;
       for (const id of ids) setArchived(id, at);
       return send(res, 200, { ok: true, ids } satisfies ArchiveResult);
+    }
+    const pin = /^page\/([a-f0-9]{12})\/(pin|unpin)$/.exec(route);
+    if (pin) {
+      if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
+      if (pin[2] === "unpin") {
+        if (!hub.unpin(pin[1])) return send(res, 404, { error: "not in the hub" });
+      } else {
+        const r = hub.pin(pin[1]);
+        if (r === "unknown") return send(res, 404, { error: "not in the hub" });
+        if (r === "closed")
+          return send(res, 409, { error: "the page is archived or not open for review" });
+      }
+      return send(res, 200, { ok: true, pins: hub.pins() } satisfies PinResult);
+    }
+    if (route === "pins/order") {
+      if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
+      const { ids } = await readBody(req, 64 * 1024);
+      if (
+        !Array.isArray(ids) ||
+        !ids.every((x) => typeof x === "string") ||
+        new Set(ids).size !== ids.length
+      )
+        return send(res, 400, { error: "ids must be an array of distinct page ids" });
+      const pins = hub.reorderPins(ids as string[]);
+      return pins
+        ? send(res, 200, { ok: true, pins } satisfies PinResult)
+        : send(res, 409, { error: "a page in ids is not pinned" });
     }
     if (route === "settings" || route.startsWith("settings/") || route.startsWith("projects/"))
       return hubSettings(req, res, route);

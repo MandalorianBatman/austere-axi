@@ -6,6 +6,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ### Added
 
+- Pins: `POST /hub/api/page/<copy id>/pin`, `/unpin` and `POST /hub/api/pins/order {ids}`; `GET /hub/api/sidebar` returns `pins` (rows like the inbox's, in the owner's order). Archiving a page unpins it. hub.db schema 9 adds the `pins` table. (RLM-528)
 - `GET /hub/api/sidebar` returns `projects` (projects with open pages: count, first 5 pages; `total` of all projects) and `GET /hub/api/sidebar/project/<id>?after=<cursor>` returns the next 5. (RLM-521)
 
 ### Changed

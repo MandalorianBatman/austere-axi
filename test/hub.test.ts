@@ -24,6 +24,7 @@ import type {
   ProjectsResponse,
   SettingsResponse,
   ShellPage,
+  SidebarResponse,
 } from "../src/shared/hub-api.ts";
 import { findProject, listProjects, mergeProjects, pageIdOf } from "../src/cli/projects.ts";
 import { claimLink, ownerHeaders } from "./owner.ts";
@@ -1214,6 +1215,63 @@ test("sidebar inbox: pages of equal activity keep one order, the inbox's, across
   }
 });
 
+test("pins: kept in order, a page once, only a page open for review; archiving unpins it when no copy stays open; reorder refuses what is not pinned", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-pins-")));
+  const { main, wt } = shopWithWorktree(dir);
+  const store = await SessionStore.open(fs.mkdtempSync(path.join(dir, "state-")));
+  try {
+    const file = (root: string, name: string): string => {
+      const f = path.join(root, "docs", `${name}.html`);
+      fs.writeFileSync(f, fs.readFileSync(FILE, "utf8").replace("Checkout plan", name));
+      return f;
+    };
+    const [sa, sb] = [store.ensure(file(main, "plan")), store.ensure(file(wt, "plan"))];
+    const [x, y] = [store.ensure(file(main, "x")), store.ensure(file(main, "y"))];
+    const checked = path.join(main, "docs", "checked.html");
+    fs.copyFileSync(FILE, checked);
+    const hub = new Hub(store.db);
+    hub.register({ id: sessionId(checked), file: checked });
+    const pageOf = (id: string): string => hub.artifact(id)?.page_id ?? id;
+    const rows = () => shellSidebar(hub, () => false).pins.map((r) => path.basename(r.rel_path));
+
+    assert.equal(hub.pin("000000000000"), "unknown");
+    assert.equal(hub.pin(sessionId(checked)), "closed", "a page only checked");
+    assert.deepEqual(hub.pins(), []);
+    for (const s of [sa, x, y, sa]) assert.equal(hub.pin(s.id), "ok");
+    assert.equal(hub.pin(sb.id), "ok", "another copy of a pinned page is the same pin");
+    assert.deepEqual(rows(), ["plan.html", "x.html", "y.html"], "in the order pinned, once each");
+
+    assert.deepEqual(hub.reorderPins([pageOf(y.id), pageOf(sa.id)]), [
+      pageOf(y.id),
+      pageOf(sa.id),
+      pageOf(x.id),
+    ]);
+    assert.deepEqual(rows(), ["y.html", "plan.html", "x.html"], "pins left out follow");
+    assert.equal(hub.reorderPins(["nope"]), null, "an unknown id");
+    assert.equal(hub.reorderPins([pageOf(x.id), pageOf(x.id)]), null, "a repeated id");
+    assert.equal(hub.unpin("000000000000"), false);
+    assert.equal(hub.unpin(x.id), true);
+    assert.equal(hub.reorderPins([pageOf(x.id)]), null, "a page unpinned since");
+    assert.deepEqual(rows(), ["y.html", "plan.html"], "a refused reorder changed nothing");
+    assert.equal(hub.unpin(x.id), true, "unpinned twice");
+    assert.equal(hub.pin(x.id), "ok");
+    assert.deepEqual(rows(), ["y.html", "plan.html", "x.html"], "pinned again: last");
+
+    // Archiving one of two copies leaves the page open and pinned; archiving the last one unpins it.
+    hub.setArchived(sa.id, 5);
+    assert.deepEqual(rows(), ["y.html", "plan.html", "x.html"]);
+    hub.setArchived(sb.id, 6);
+    assert.deepEqual(rows(), ["y.html", "x.html"], "no copy open: unpinned");
+    hub.setArchived(sa.id, null);
+    assert.deepEqual(rows(), ["y.html", "x.html"], "unarchive does not pin again");
+    assert.equal(hub.pin(sb.id), "ok", "the page has an open copy again: pinned by the page");
+    assert.deepEqual(rows(), ["y.html", "x.html", "plan.html"]);
+  } finally {
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
 test("sidebar projects: count, first 5 pages, hidden empty projects, Load more by cursor without skips or repeats", async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-sidebar-proj-")));
   for (const n of ["shop", "blog", "empty"])
@@ -1348,6 +1406,12 @@ test("a hub.db of 500 pages answers pages, inbox and sidebar in under 100 ms", a
         );
       }
     }
+    for (let i = 0; i < 50; i++)
+      db.prepare("INSERT INTO pins (page_id, position, pinned_at) VALUES (?, ?, ?)").run(
+        `g${(i * 7).toString(16).padStart(12, "0")}`,
+        49 - i,
+        now,
+      );
     db.exec("COMMIT");
     const hub = new Hub(db);
     const fastest = (fn: () => unknown): number => {
@@ -1368,6 +1432,7 @@ test("a hub.db of 500 pages answers pages, inbox and sidebar in under 100 ms", a
     const projects = shellSidebar(hub, () => false).projects;
     assert.equal(projects.total, 10);
     assert.ok(projects.items.every((p) => p.total === 50 && p.rows.length === 5));
+    assert.equal(shellSidebar(hub, () => false).pins.length, 50);
     const sidebarMs = fastest(() => shellSidebar(hub, () => false));
     const moreMs = fastest(() =>
       shellSidebarProjectMore(hub, "proj0", projects.items[0].next ?? "", () => false),
@@ -1429,7 +1494,13 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       "/hub/api/notes",
       "/hub/api/runs",
     ];
-    const writes = [`/hub/api/page/${id}/archive`, `/hub/api/page/${id}/unarchive`];
+    const writes = [
+      `/hub/api/page/${id}/archive`,
+      `/hub/api/page/${id}/unarchive`,
+      `/hub/api/page/${id}/pin`,
+      `/hub/api/page/${id}/unpin`,
+      "/hub/api/pins/order",
+    ];
 
     // Loopback is not the owner: no cookie, no data.
     const nobody = { cookie: "", "x-austere-key": "" };
@@ -1591,6 +1662,47 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       [id],
     );
     assert.equal((await call("POST", "/hub/api/page/000000000000/archive", {}, {})).status, 404);
+
+    // Pins: pin, the sidebar's `pins`, order, unpin; archiving unpins and unarchiving does not pin again.
+    const owner = { origin: `http://127.0.0.1:${port}` };
+    const pins = async (): Promise<string[]> =>
+      (JSON.parse((await call("GET", "/hub/api/sidebar")).data) as SidebarResponse).pins.map(
+        (r) => r.id,
+      );
+    assert.deepEqual(await pins(), []);
+    const pinned = await call("POST", writes[2], owner, {});
+    const pageId = (JSON.parse((await call("GET", "/hub/api/sidebar")).data) as SidebarResponse)
+      .inbox.rows[0].id;
+    assert.deepEqual(JSON.parse(pinned.data), { ok: true, pins: [pageId] });
+    assert.deepEqual(
+      JSON.parse((await call("GET", "/hub/api/sidebar")).data).pins[0],
+      JSON.parse((await call("GET", "/hub/api/sidebar")).data).inbox.rows[0],
+      "a pin is the same row as the inbox's",
+    );
+    assert.equal((await call("POST", writes[2], owner, {})).status, 200, "pinned twice: fine");
+    assert.deepEqual(await pins(), [pageId], "once");
+    assert.equal((await call("POST", "/hub/api/pins/order", owner, { ids: [pageId] })).status, 200);
+    for (const bad of [{}, { ids: "x" }, { ids: [1] }, { ids: [pageId, pageId] }])
+      assert.equal((await call("POST", "/hub/api/pins/order", owner, bad)).status, 400);
+    assert.equal(
+      (await call("POST", "/hub/api/pins/order", owner, { ids: ["nope"] })).status,
+      409,
+      "an id that is not pinned",
+    );
+    assert.equal((await call("GET", writes[2], owner)).status, 405);
+    assert.equal((await call("POST", "/hub/api/page/000000000000/pin", owner, {})).status, 404);
+    assert.equal((await call("POST", "/hub/api/page/000000000000/unpin", owner, {})).status, 404);
+    await call("POST", writes[0], owner, {});
+    assert.deepEqual(await pins(), [], "archive unpins");
+    assert.equal((await call("POST", writes[2], owner, {})).status, 409, "an archived page");
+    await call("POST", writes[1], owner, {});
+    assert.deepEqual(await pins(), [], "unarchive does not pin again");
+    await call("POST", writes[2], owner, {});
+    assert.deepEqual(JSON.parse((await call("POST", writes[3], owner, {})).data), {
+      ok: true,
+      pins: [],
+    });
+    assert.equal((await call("POST", writes[3], owner, {})).status, 200, "unpinned twice: fine");
 
     // Undo reverses exactly what the action changed: a copy the owner archived before stays archived.
     const { main, wt } = shopWithWorktree(two);
@@ -1992,6 +2104,46 @@ test("project add and forget-root say what they did: forget-root names where pag
   } finally {
     fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     fs.rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("a schema 8 hub.db with pages and notes upgrades to 9: pins appear, data stays, pinning works", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-migrate-pins-")));
+  const file = path.join(dir, "hub.db");
+  try {
+    const old = await openDatabase(file);
+    old.exec("DROP TABLE pins");
+    old
+      .prepare(
+        "INSERT INTO artifacts (id, file, project, title, created_at, updated_at, reviewed) VALUES ('aaaaaaaaaaaa', ?, ?, 'A', 1, 1, 1)",
+      )
+      .run(path.join(dir, "a.html"), dir);
+    old
+      .prepare(
+        "INSERT INTO items (id, artifact_id, entry_id, at, kind, target, text, status, data) VALUES ('n1', 'aaaaaaaaaaaa', 'n1', 1, 'message', NULL, 'keep me', 'open', '{}')",
+      )
+      .run();
+    old.exec("PRAGMA user_version = 8");
+    old.close();
+    for (const pass of [1, 2]) {
+      const hub = await Hub.open(file);
+      try {
+        assert.equal(hub.db.prepare("PRAGMA user_version").get()?.user_version, 9, `pass ${pass}`);
+        assert.equal(SCHEMA_VERSION, 9);
+        assert.ok(
+          hub.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'pins'").get(),
+          "the pins table",
+        );
+        assert.equal(hub.notes({ artifact: "aaaaaaaaaaaa" })[0].text, "keep me");
+        assert.equal(hub.artifact("aaaaaaaaaaaa")?.title, "A");
+        if (pass === 1) assert.equal(hub.pin("aaaaaaaaaaaa"), "ok");
+        assert.equal(hub.pins().length, 1, "the pin survives a reopen");
+      } finally {
+        hub.close();
+      }
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });
 
