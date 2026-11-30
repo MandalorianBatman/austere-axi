@@ -204,7 +204,12 @@ export interface SidebarInbox {
   total: number;
 }
 
-/** A run of one project's open pages, newest activity first (equal activity by page id). */
+/**
+ * A run of one project's open pages, newest activity first (equal activity by page id).
+ * The cursor is stable only for pages that stay in the same place: an archive between clicks, or a move of a row already
+ * shown, skips and repeats nothing. A page below the cursor that gets new activity moves above it: Load more never returns
+ * it, and the list is missing it until the sidebar is fetched again.
+ */
 export interface SidebarProjectPage {
   /** At most 5. */
   rows: SidebarRow[];

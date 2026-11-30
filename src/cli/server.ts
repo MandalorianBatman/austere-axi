@@ -12,20 +12,9 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import {
-  readArtifact,
-  replaceProgram,
-  rewriteRuntime,
-  escapeHtml,
-} from "./artifact.ts";
+import { readArtifact, replaceProgram, rewriteRuntime, escapeHtml } from "./artifact.ts";
 import { agentPrompt } from "./agent-prompt.ts";
-import {
-  cloudEnabled,
-  cloudUrl,
-  readCloud,
-  setCloudEnabled,
-  signedIn,
-} from "./cloud.ts";
+import { cloudEnabled, cloudUrl, readCloud, setCloudEnabled, signedIn } from "./cloud.ts";
 import { exportHtml } from "./export.ts";
 import {
   addressSettings,
@@ -38,20 +27,8 @@ import {
   whoIs,
 } from "./net.ts";
 import type { AddressSettings, Tailnet, TailscalePerson } from "./net.ts";
-import {
-  ASSET_DIR,
-  VERSION,
-  canonicalFile,
-  msEnv,
-  stateDir,
-  versionGt,
-} from "./paths.ts";
-import {
-  RENDER_CHECK_AUTHOR,
-  SessionStore,
-  newId,
-  sessionId,
-} from "./sessions.ts";
+import { ASSET_DIR, VERSION, canonicalFile, msEnv, stateDir, versionGt } from "./paths.ts";
+import { RENDER_CHECK_AUTHOR, SessionStore, newId, sessionId } from "./sessions.ts";
 import type {
   FeedbackEntry,
   NoteItem,
@@ -142,13 +119,7 @@ import {
   tokenFromCookie,
 } from "./invites.ts";
 import { DeviceStore, covers, isLive } from "./devices.ts";
-import type {
-  DeviceOrigin,
-  DeviceRow,
-  Scope,
-  ScopeKind,
-  SeenMeta,
-} from "./devices.ts";
+import type { DeviceOrigin, DeviceRow, Scope, ScopeKind, SeenMeta } from "./devices.ts";
 import { RequestRefused, RequestStore, describeAgent } from "./requests.ts";
 import type { AccessRequestRow, RequestStatus } from "./requests.ts";
 import dns from "node:dns";
@@ -158,9 +129,8 @@ import {
   copiesToFlip,
   copySummary,
   shellInbox,
-  shellSidebarInbox,
+  shellSidebar,
   shellSidebarProjectMore,
-  shellSidebarProjects,
   shellPages,
   shellProjects,
   shellRuns,
@@ -266,8 +236,7 @@ export interface OpenResponse {
  * `archived`: the page is archived and nothing is left to deliver, so a poll on it would wait for nothing.
  */
 export interface PollResponse {
-  status:
-    "feedback" | "timeout" | "replaced" | "interrupted" | "moved" | "archived";
+  status: "feedback" | "timeout" | "replaced" | "interrupted" | "moved" | "archived";
   /** feedback: the notes' items, and the cursor that acknowledges them */
   items?: NoteItem[];
   /** feedback: the highest seq in the answer (a project poll's cursor covers every page). */
@@ -441,11 +410,7 @@ export interface AttachInfo {
   effective: EffectiveAttach;
   /** The page's own row (shared by every copy, A19), and the project's. */
   page: AttachSettingRow | null;
-  project: {
-    id: string;
-    name: string;
-    setting: AttachSettingRow | null;
-  } | null;
+  project: { id: string; name: string; setting: AttachSettingRow | null } | null;
   /** Where a run would go now; `session` is the short id of the session it resumes or forks, null for a new one. */
   target: { mode: AttachMode; harness: string; session: string | null };
   /** The page's author session, which `author` resolves to (Q11). */
@@ -479,12 +444,7 @@ function modelSelectors(json: string): string[] | null {
   } catch {
     return null;
   }
-  if (
-    !data ||
-    typeof data !== "object" ||
-    !("models" in data) ||
-    !Array.isArray(data.models)
-  )
+  if (!data || typeof data !== "object" || !("models" in data) || !Array.isArray(data.models))
     return null;
   const names: string[] = [];
   for (const m of data.models as unknown[]) {
@@ -587,12 +547,10 @@ export function persistEnv() {
 const LOGIN_TTL_MS = 60_000;
 // A device's cookie lasts as long as browsers allow (400 days); the owner ends it by revoking the device.
 const DEVICE_COOKIE_MAX_AGE = 400 * 86_400;
-const LINK_INVALID =
-  "This link is not valid. It may have been revoked; ask for a new one.";
+const LINK_INVALID = "This link is not valid. It may have been revoked; ask for a new one.";
 const LINK_USED =
   "This link was already used on another device. Each link opens on one device only; ask the owner for a new one.";
-const LINK_EXPIRED =
-  "This link expired before anyone opened it. Ask the owner for a new one.";
+const LINK_EXPIRED = "This link expired before anyone opened it. Ask the owner for a new one.";
 /** Why the owner cannot sign in on the local-network listener (P7). */
 const LAN_NO_OWNER =
   "The owner does not sign in over the local network: its traffic is not encrypted. Use this computer, Tailscale or HTTPS.";
@@ -655,9 +613,7 @@ export async function runServer({
     const line = `${new Date().toISOString()} ${a.join(" ")}`;
     if (verbose) process.stderr.write(line + "\n");
     try {
-      fs.appendFileSync(path.join(stateDir(), "server.log"), line + "\n", {
-        mode: 0o600,
-      });
+      fs.appendFileSync(path.join(stateDir(), "server.log"), line + "\n", { mode: 0o600 });
     } catch {
       // ignore
     }
@@ -670,11 +626,7 @@ export async function runServer({
   // unit's, so a CLI never replaces it.
   const runBy: ServerUnit | null = unit === undefined ? detectUnit() : unit;
   const supervisorName: Supervisor | null = runBy?.supervisor ?? null;
-  const releaseLock = await lockStateDir(stateDir(), {
-    port,
-    wait: 3000,
-    unit: runBy,
-  });
+  const releaseLock = await lockStateDir(stateDir(), { port, wait: 3000, unit: runBy });
   process.on("exit", releaseLock);
   let store: SessionStore;
   try {
@@ -707,28 +659,19 @@ export async function runServer({
       wakeOrRun(
         s,
         entries.some(
-          (e) =>
-            e.role === "user" &&
-            e.seq != null &&
-            !e.held &&
-            !e.discarded &&
-            !e.doneAt,
+          (e) => e.role === "user" && e.seq != null && !e.held && !e.discarded && !e.doneAt,
         ),
       );
       broadcastPresence(s);
     },
-    viewing: (s) =>
-      Array.from(clients.get(s.id) || []).some(
-        (c) => c.viewer.role === "owner",
-      ),
+    viewing: (s) => Array.from(clients.get(s.id) || []).some((c) => c.viewer.role === "owner"),
     relay: (s, frame) => {
       for (const c of Array.from(clients.get(s.id) || []))
         if (c.viewer.role === "owner")
           sseWrite(clients.get(s.id) as Set<SseClient>, c, viewerEvent(frame));
     },
   });
-  const liveAuto: LiveAuto = (pageId, fallback) =>
-    peer.liveAuto(pageId, fallback);
+  const liveAuto: LiveAuto = (pageId, fallback) => peer.liveAuto(pageId, fallback);
   // Attached agents: a note the owner sent or released starts a run when no poll holds the page.
   const dispatcher = new Dispatcher({
     db: store.db,
@@ -749,10 +692,7 @@ export async function runServer({
     autoConflict: (s) => autoConflict(store.db, s.file, s.id, liveAuto),
     delivered: (s, entries, harness) => {
       store.markDelivered(s, entries, harness);
-      dispatcher.pollArrived(
-        s,
-        "An agent session was woken with the notes: they go to it.",
-      );
+      dispatcher.pollArrived(s, "An agent session was woken with the notes: they go to it.");
       s.workingSince = Date.now();
       agentActive(s);
       broadcastTranscript(s, entries);
@@ -773,10 +713,7 @@ export async function runServer({
     pollMs: msEnv("AUSTERE_AXI_TRIGGER_POLL_MS", 15_000),
   });
   // Render errors already sent per session, for one revision; a repeat or a second tab adds nothing.
-  const renderReported = new Map<
-    string,
-    { revision: number; keys: Set<string> }
-  >();
+  const renderReported = new Map<string, { revision: number; keys: Set<string> }>();
   let tailnet: Tailnet | null = null;
   const linkBase = linkUrl(); // throws on a bad AUSTERE_AXI_LINK_URL: better to stop here than print wrong links
   let lastActivity = Date.now();
@@ -788,10 +725,7 @@ export async function runServer({
       ? 0
       : msEnv("AUSTERE_AXI_IDLE_TIMEOUT_MS", 30 * 60_000);
   const pageHoldMs = msEnv("AUSTERE_AXI_PAGE_HOLD_MS", PAGE_HOLD_MS);
-  const staleWorkingMs = msEnv(
-    "AUSTERE_AXI_STALE_WORKING_MS",
-    STALE_WORKING_MS,
-  );
+  const staleWorkingMs = msEnv("AUSTERE_AXI_STALE_WORKING_MS", STALE_WORKING_MS);
   // Per page: the timer that tells its open review pages when a quiet agent turns stale.
   const staleTimers = new Map<string, NodeJS.Timeout>();
   /**
@@ -811,9 +745,7 @@ export async function runServer({
    * network one Settings switched on, or one added at a terminal (`AUSTERE_AXI_HOST`, `--also-listen`).
    * A socket of no known listener counts as the local network, the strictest.
    */
-  function via(
-    req: http.IncomingMessage,
-  ): "loopback" | "tailnet" | "lan" | "added" {
+  function via(req: http.IncomingMessage): "loopback" | "tailnet" | "lan" | "added" {
     const host = boundHost.get(req.socket);
     if (host === undefined || host === lanHost) return "lan";
     if (host === tailnetBound) return "tailnet";
@@ -840,8 +772,7 @@ export async function runServer({
   function remoteHost(): string | null {
     const linkHost = process.env.AUSTERE_AXI_LINK_HOST;
     if (linkHost) return linkHost;
-    if (tailnet && listeners.has(tailnet.ip))
-      return tailnet.dnsName || tailnet.ip;
+    if (tailnet && listeners.has(tailnet.ip)) return tailnet.dnsName || tailnet.ip;
     const explicit = process.env.AUSTERE_AXI_HOST;
     // Never the local-network listener: the owner's remote link must not point there (P7).
     if (
@@ -893,15 +824,11 @@ export async function runServer({
   }
 
   /** What a row's scope reaches, in words. */
-  function reachesText(
-    row: Pick<DeviceRow, "scope_kind" | "scope_id">,
-  ): string {
+  function reachesText(row: Pick<DeviceRow, "scope_kind" | "scope_id">): string {
     if (row.scope_kind === "all") return "every page";
     if (row.scope_kind === "project")
       return `project ${(row.scope_id && findProject(hub.db, row.scope_id, { folders: false })?.name) || row.scope_id}`;
-    return (
-      (row.scope_id && hub.artifact(row.scope_id)?.file) || String(row.scope_id)
-    );
+    return (row.scope_id && hub.artifact(row.scope_id)?.file) || String(row.scope_id);
   }
 
   function accessSummary(row: DeviceRow, withLink: boolean): AccessSummary {
@@ -924,9 +851,7 @@ export async function runServer({
       userAgent: row.user_agent,
       verifiedLogin: row.verified_login,
       link:
-        landing && row.link_token
-          ? (shareLink(landing, row.link_token) ?? undefined)
-          : undefined,
+        landing && row.link_token ? (shareLink(landing, row.link_token) ?? undefined) : undefined,
     };
   }
 
@@ -934,12 +859,8 @@ export async function runServer({
   function accessList(withLinks: boolean): ShareListResponse {
     const live = devices.list().filter((r) => isLive(r));
     return {
-      links: live
-        .filter((r) => r.claimed_at == null)
-        .map((r) => accessSummary(r, withLinks)),
-      devices: live
-        .filter((r) => r.claimed_at != null)
-        .map((r) => accessSummary(r, false)),
+      links: live.filter((r) => r.claimed_at == null).map((r) => accessSummary(r, withLinks)),
+      devices: live.filter((r) => r.claimed_at != null).map((r) => accessSummary(r, false)),
     };
   }
 
@@ -953,14 +874,11 @@ export async function runServer({
     if (kind === "all") return { kind, id: null };
     if (kind !== "project") return "scope must be page, project or all";
     const pid = store.projectIdOf(s);
-    if (!pid)
-      return `${s.file} is in no project, so it cannot be shared by project`;
+    if (!pid) return `${s.file} is in no project, so it cannot be shared by project`;
     if (typeof body.project === "string" && body.project) {
       let named: ProjectRow | null = null;
       try {
-        named = findProject(hub.db, body.project, {
-          folders: path.isAbsolute(body.project),
-        });
+        named = findProject(hub.db, body.project, { folders: path.isAbsolute(body.project) });
       } catch (err) {
         return (err as Error).message;
       }
@@ -1007,34 +925,19 @@ export async function runServer({
         !Number.isFinite(body.expiresAt) ||
         body.expiresAt <= Date.now()
       )
-        return {
-          status: 400,
-          error: "expiresAt must be a time in the future (epoch ms)",
-        };
+        return { status: 400, error: "expiresAt must be a time in the future (epoch ms)" };
       expiresAt = body.expiresAt;
     }
     let made: { row: DeviceRow; token: string };
     try {
-      made = devices.createLink({
-        name: body.name,
-        scope,
-        page: s.id,
-        auto,
-        expiresAt,
-      });
+      made = devices.createLink({ name: body.name, scope, page: s.id, auto, expiresAt });
     } catch (err) {
       return { status: 400, error: String((err as Error).message || err) };
     }
     watch(s);
     rescanSharedPolls();
     store.touch(s);
-    log(
-      "share",
-      made.row.name,
-      made.row.id,
-      made.row.scope_kind,
-      made.row.auto ? "auto" : "hold",
-    );
+    log("share", made.row.name, made.row.id, made.row.scope_kind, made.row.auto ? "auto" : "hold");
     const { row } = made;
     return {
       id: row.id,
@@ -1060,16 +963,10 @@ export async function runServer({
     let scope: Scope | string;
     if (s) scope = scopeFor(s, body);
     else if (body.scope === "all") scope = { kind: "all", id: null };
-    else if (
-      body.scope === "project" &&
-      typeof body.project === "string" &&
-      body.project
-    ) {
+    else if (body.scope === "project" && typeof body.project === "string" && body.project) {
       let found: ProjectRow | null;
       try {
-        found = findProject(hub.db, body.project, {
-          folders: path.isAbsolute(body.project),
-        });
+        found = findProject(hub.db, body.project, { folders: path.isAbsolute(body.project) });
       } catch (err) {
         return { status: 400, error: (err as Error).message };
       }
@@ -1089,10 +986,7 @@ export async function runServer({
     try {
       row = devices.allowLogin({
         login,
-        name:
-          typeof body.name === "string" && body.name.trim()
-            ? body.name
-            : login.slice(0, 40),
+        name: typeof body.name === "string" && body.name.trim() ? body.name : login.slice(0, 40),
         scope,
         auto,
       });
@@ -1101,13 +995,7 @@ export async function runServer({
     }
     if (s) watch(s);
     rescanSharedPolls();
-    log(
-      "share-tailscale",
-      row.name,
-      row.id,
-      row.scope_kind,
-      row.auto ? "auto" : "hold",
-    );
+    log("share-tailscale", row.name, row.id, row.scope_kind, row.auto ? "auto" : "hold");
     return accessSummary(row, false);
   }
 
@@ -1115,8 +1003,7 @@ export async function runServer({
   function revokeAccess(key: unknown): RevokeResponse {
     const gone = devices.revoke(key);
     for (const r of gone) cutOff(r.id, null);
-    if (gone.length)
-      log("share-revoke", gone.map((r) => `${r.name}(${r.id})`).join(","));
+    if (gone.length) log("share-revoke", gone.map((r) => `${r.name}(${r.id})`).join(","));
     return {
       revoked: gone.map((r) => ({
         id: r.id,
@@ -1174,17 +1061,14 @@ export async function runServer({
   function changeRequestSwitch(
     body: RequestBody,
   ): { status: number; error: string } | RequestSwitchResponse {
-    if (typeof body.on !== "boolean")
-      return { status: 400, error: "on must be true or false" };
+    if (typeof body.on !== "boolean") return { status: 400, error: "on must be true or false" };
     let projectId: string | null = null;
     if (body.project !== undefined && body.project !== null) {
       if (typeof body.project !== "string" || !body.project)
         return { status: 400, error: "project must be a project's id or name" };
       let found: ProjectRow | null;
       try {
-        found = findProject(hub.db, body.project, {
-          folders: path.isAbsolute(body.project),
-        });
+        found = findProject(hub.db, body.project, { folders: path.isAbsolute(body.project) });
       } catch (err) {
         return { status: 400, error: (err as Error).message };
       }
@@ -1240,24 +1124,17 @@ export async function runServer({
           device: accessSummary(device, false),
         };
       }
-      const decided = requests.decide(
-        row.id,
-        action === "block" ? "blocked" : "denied",
-      );
+      const decided = requests.decide(row.id, action === "block" ? "blocked" : "denied");
       log(`share-${action}`, row.id, row.name);
       return { request: requestSummary(decided) };
     } catch (err) {
-      if (err instanceof RequestRefused)
-        return { status: err.status, error: err.message };
+      if (err instanceof RequestRefused) return { status: err.status, error: err.message };
       throw err;
     }
   }
 
   /** The pending request cookie, and the one that clears it. */
-  function requestCookie(
-    req: http.IncomingMessage,
-    secret: string | null,
-  ): string {
+  function requestCookie(req: http.IncomingMessage, secret: string | null): string {
     return secret == null
       ? `${REQUEST_COOKIE}=; Path=/s/; HttpOnly; SameSite=Lax; Max-Age=0`
       : `${REQUEST_COOKIE}=${secret}; Path=/s/; HttpOnly; SameSite=Lax; Max-Age=${REQUEST_COOKIE_MAX_AGE}${overHttps(req) ? "; Secure" : ""}`;
@@ -1277,15 +1154,9 @@ export async function runServer({
   }
 
   /** This browser's request, as the browser may know it: waiting, denied, blocked, or none (no request, or one it cannot use: collected, lapsed). */
-  function requestStateOf(
-    req: http.IncomingMessage,
-  ): "none" | "waiting" | "denied" | "blocked" {
-    const mine = requests.bySecret(
-      tokenFromCookie(req.headers.cookie, REQUEST_COOKIE),
-    );
-    return mine?.status === "waiting" ||
-      mine?.status === "denied" ||
-      mine?.status === "blocked"
+  function requestStateOf(req: http.IncomingMessage): "none" | "waiting" | "denied" | "blocked" {
+    const mine = requests.bySecret(tokenFromCookie(req.headers.cookie, REQUEST_COOKIE));
+    return mine?.status === "waiting" || mine?.status === "denied" || mine?.status === "blocked"
       ? mine.status
       : "none";
   }
@@ -1317,9 +1188,7 @@ export async function runServer({
       ? `<p class="muted">If this is your page, sign this browser in instead: run <code>austere-axi login</code> and open the link it prints.</p>`
       : "";
     if (person) {
-      const device = person.device
-        ? ` on <strong>${escapeHtml(person.device)}</strong>`
-        : "";
+      const device = person.device ? ` on <strong>${escapeHtml(person.device)}</strong>` : "";
       return `${head}<h1>Ask the owner for access</h1>${denied}${err}<p>Tailscale says you are <strong>${escapeHtml(person.name)}</strong> (${escapeHtml(person.login)})${device}.</p><form method="post" action="/s/${s.id}/request"><button>Ask as ${escapeHtml(personName(person))}</button></form><p class="muted">The owner sees your Tailscale login and device, your address and your browser, and lets this browser in.</p>`;
     }
     return `${head}<h1>Ask the owner for access</h1>${denied}${err}<form method="post" action="/s/${s.id}/request"><label>Your name<input name="name" maxlength="40" autocomplete="name" required autofocus></label><button>Send</button></form><p class="muted">The owner sees your name, your address and your browser, and lets this browser in.</p>${local}`;
@@ -1356,11 +1225,8 @@ export async function runServer({
       .reverse(ip)
       .then(async (names) => {
         for (const name of names.slice(0, 3)) {
-          const back = await dns.promises
-            .lookup(name, { all: true })
-            .catch(() => []);
-          if (back.some((a) => a.address.replace(/^::ffff:/, "") === ip))
-            return save(name);
+          const back = await dns.promises.lookup(name, { all: true }).catch(() => []);
+          if (back.some((a) => a.address.replace(/^::ffff:/, "") === ip)) return save(name);
         }
       })
       // No name, a slow resolver, or a database closed by shutdown in the meantime: no hostname is kept.
@@ -1395,18 +1261,13 @@ export async function runServer({
       send(res, 403, { error: "cross-origin request refused" });
       return true;
     }
-    const pre = requests.bySecret(
-      tokenFromCookie(req.headers.cookie, REQUEST_COOKIE),
-    );
+    const pre = requests.bySecret(tokenFromCookie(req.headers.cookie, REQUEST_COOKIE));
     if (pre?.status === "blocked") {
       send(res, 403, requestPage(req, s, person), REQUEST_PAGE_HEADERS);
       return true;
     }
     if (pre?.status === "approved" || pre?.status === "waiting") {
-      res.writeHead(303, {
-        location: `/s/${s.id}`,
-        "cache-control": "no-store",
-      });
+      res.writeHead(303, { location: `/s/${s.id}`, "cache-control": "no-store" });
       res.end();
       return true;
     }
@@ -1421,21 +1282,11 @@ export async function runServer({
       chunks.push(c);
     }
     // The body can take its time: check the page, the switch and this browser's standing again now.
-    if (!store.get(s.id) || !requests.enabled(store.projectIdOf(s)))
-      return false;
-    const mine = requests.bySecret(
-      tokenFromCookie(req.headers.cookie, REQUEST_COOKIE),
-    );
-    if (
-      mine?.status === "blocked" ||
-      mine?.status === "waiting" ||
-      mine?.status === "approved"
-    ) {
+    if (!store.get(s.id) || !requests.enabled(store.projectIdOf(s))) return false;
+    const mine = requests.bySecret(tokenFromCookie(req.headers.cookie, REQUEST_COOKIE));
+    if (mine?.status === "blocked" || mine?.status === "waiting" || mine?.status === "approved") {
       // Blocked: the page says so. Waiting: one request per browser. Approved: collect it on the GET.
-      res.writeHead(303, {
-        location: `/s/${s.id}`,
-        "cache-control": "no-store",
-      });
+      res.writeHead(303, { location: `/s/${s.id}`, "cache-control": "no-store" });
       res.end();
       return true;
     }
@@ -1444,20 +1295,10 @@ export async function runServer({
       : new URLSearchParams(Buffer.concat(chunks).toString("utf8")).get("name");
     let made: { row: AccessRequestRow; secret: string };
     try {
-      made = requests.ask({
-        name,
-        page: s.id,
-        meta: seenMeta(req),
-        tailscale: person,
-      });
+      made = requests.ask({ name, page: s.id, meta: seenMeta(req), tailscale: person });
     } catch (err) {
       if (!(err instanceof RequestRefused)) throw err;
-      send(
-        res,
-        err.status,
-        requestPage(req, s, person, err.message),
-        REQUEST_PAGE_HEADERS,
-      );
+      send(res, err.status, requestPage(req, s, person, err.message), REQUEST_PAGE_HEADERS);
       return true;
     }
     const { id } = made.row;
@@ -1493,10 +1334,7 @@ export async function runServer({
    * the User-Agent. The hostname is the Tailscale device's name when Tailscale named the person, else
    * left for a reverse lookup (lookUpHost); the Host header names this server, not the browser.
    */
-  function seenMeta(
-    req: http.IncomingMessage,
-    person: TailscalePerson | null = null,
-  ): SeenMeta {
+  function seenMeta(req: http.IncomingMessage, person: TailscalePerson | null = null): SeenMeta {
     const ua = req.headers["user-agent"];
     return {
       addr: clientAddr(req) ?? null,
@@ -1565,11 +1403,8 @@ export async function runServer({
       }[]
     ).find(
       (a) =>
-        covers(
-          { scope_kind: scope.kind, scope_id: scope.id },
-          a.id,
-          a.project_id,
-        ) && effectiveAttach(store.db, a.id).state === "on",
+        covers({ scope_kind: scope.kind, scope_id: scope.id }, a.id, a.project_id) &&
+        effectiveAttach(store.db, a.id).state === "on",
     );
     return attached
       ? `attach is on for ${attached.file}: an --auto link would let a reviewer's notes start the attached agent without you. Run \`austere-axi attach off ${attached.file}\` first, or share without --auto.`
@@ -1594,9 +1429,7 @@ export async function runServer({
    * anyone can send. A connection from this machine's own tailnet address is this computer, not a
    * person on the tailnet. Null: another listener, Tailscale off or failing, or a tagged device.
    */
-  function tailnetPerson(
-    req: http.IncomingMessage,
-  ): Promise<TailscalePerson | null> {
+  function tailnetPerson(req: http.IncomingMessage): Promise<TailscalePerson | null> {
     if (via(req) !== "tailnet") return Promise.resolve(null);
     const addr = String(req.socket.remoteAddress || "").replace(/^::ffff:/, "");
     return addr && addr !== tailnetBound ? whoIs(addr) : Promise.resolve(null);
@@ -1646,9 +1479,7 @@ export async function runServer({
         ? cookieDevices(req).find(
             (r) =>
               covers(r, s.id, pid) &&
-              (!person ||
-                r.verified_login == null ||
-                r.verified_login === person.login),
+              (!person || r.verified_login == null || r.verified_login === person.login),
           )
         : undefined);
     if (!row) return null;
@@ -1666,9 +1497,7 @@ export async function runServer({
 
   /** A note this reviewer wrote: by device, or by name for a note from before devices. */
   function wroteIt(e: UserEntry, viewer: ReviewerViewer): boolean {
-    return e.deviceId
-      ? e.deviceId === viewer.deviceId
-      : e.author === viewer.name;
+    return e.deviceId ? e.deviceId === viewer.deviceId : e.author === viewer.name;
   }
 
   /** Held and discarded notes belong to the owner and to the author. */
@@ -1705,8 +1534,7 @@ export async function runServer({
     const chunks: Buffer[] = [];
     for await (const c of req as AsyncIterable<Buffer>) {
       size += c.length;
-      if (size > limit)
-        throw Object.assign(new Error("payload too large"), { status: 413 });
+      if (size > limit) throw Object.assign(new Error("payload too large"), { status: 413 });
       chunks.push(c);
     }
     const raw = Buffer.concat(chunks).toString("utf8");
@@ -1732,9 +1560,7 @@ export async function runServer({
     if (byRoot && !byRoot.done) return held(s, byRoot) ? undefined : byRoot;
     const pid = store.projectIdOf(s);
     const byProject = pid ? projectPolls.get(pid) : undefined;
-    return byProject && !byProject.done && !held(s, byProject)
-      ? byProject
-      : undefined;
+    return byProject && !byProject.done && !held(s, byProject) ? byProject : undefined;
   }
 
   /**
@@ -1743,16 +1569,14 @@ export async function runServer({
    */
   function held(s: Session, shared: Poll): boolean {
     const hold = s.pageHold;
-    if (!hold || s.ackedSeq >= hold.seq || Date.now() - hold.at >= pageHoldMs)
-      return false;
+    if (!hold || s.ackedSeq >= hold.seq || Date.now() - hold.at >= pageHoldMs) return false;
     return !(shared.root && hold.root);
   }
 
   function presence(s: Session): Presence {
     if (listener(s)) return "listening";
     if (!s.workingSince) return "idle";
-    return staleWorkingMs &&
-      Date.now() - (s.agentAt ?? s.workingSince) >= staleWorkingMs - 10
+    return staleWorkingMs && Date.now() - (s.agentAt ?? s.workingSince) >= staleWorkingMs - 10
       ? "stale"
       : "working";
   }
@@ -1770,10 +1594,7 @@ export async function runServer({
     const p = presence(s);
     return {
       presence: p,
-      since:
-        p === "working" || p === "stale"
-          ? (s.workingSince ?? undefined)
-          : undefined,
+      since: p === "working" || p === "stale" ? (s.workingSince ?? undefined) : undefined,
       now: Date.now(),
       wake: p === "listening" ? undefined : (wakes.status(s) ?? undefined),
     };
@@ -1785,8 +1606,7 @@ export async function runServer({
     clearTimeout(staleTimers.get(s.id));
     if (!staleWorkingMs) return;
     const schedule = () => {
-      const remaining =
-        staleWorkingMs - (Date.now() - (s.agentAt ?? s.workingSince ?? 0));
+      const remaining = staleWorkingMs - (Date.now() - (s.agentAt ?? s.workingSince ?? 0));
       if (remaining > 10) {
         const timer = setTimeout(schedule, Math.min(remaining, MAX_TIMER_MS));
         timer.unref();
@@ -1812,16 +1632,13 @@ export async function runServer({
   }
 
   /** The page's project, with `ref` naming it for `--project`: its name, or its id when another project has that name. */
-  function projectOfPage(
-    s: Session,
-  ): { id: string; name: string; ref: string } | undefined {
+  function projectOfPage(s: Session): { id: string; name: string; ref: string } | undefined {
     const pid = store.projectIdOf(s);
     const p = pid ? findProject(hub.db, pid, { folders: false }) : null;
     if (!p) return undefined;
     let ref = p.id;
     try {
-      if (findProject(hub.db, p.name, { folders: false })?.id === p.id)
-        ref = p.name;
+      if (findProject(hub.db, p.name, { folders: false })?.id === p.id) ref = p.name;
     } catch {
       // another project has the name: the id
     }
@@ -1837,19 +1654,13 @@ export async function runServer({
     const queued = c.res.writableLength;
     if (
       queued > SSE_HARD_MAX ||
-      (queued > SSE_MAX_BUFFER &&
-        c.stalledSince &&
-        Date.now() - c.stalledSince > SSE_STALL_MS)
+      (queued > SSE_MAX_BUFFER && c.stalledSince && Date.now() - c.stalledSince > SSE_STALL_MS)
     ) {
       set.delete(c);
       c.res.destroy();
       return;
     }
-    if (
-      !c.res.write(msg) &&
-      !c.stalledSince &&
-      c.res.writableLength > SSE_MAX_BUFFER
-    ) {
+    if (!c.res.write(msg) && !c.stalledSince && c.res.writableLength > SSE_MAX_BUFFER) {
       c.stalledSince = Date.now();
       c.res.once("drain", () => (c.stalledSince = 0));
     }
@@ -1871,8 +1682,7 @@ export async function runServer({
     const set = clients.get(id);
     if (!set) return;
     const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-    for (const c of Array.from(set))
-      if (c.viewer.role === "owner") sseWrite(set, c, msg);
+    for (const c of Array.from(set)) if (c.viewer.role === "owner") sseWrite(set, c, msg);
   }
 
   /** `omp models` for the popover's model list (ompModels). */
@@ -1891,14 +1701,7 @@ export async function runServer({
     } catch (err) {
       configError = (err as Error).message;
     }
-    const report = attachReport(
-      store.db,
-      s.id,
-      s.file,
-      cfg,
-      process.env,
-      liveAuto,
-    );
+    const report = attachReport(store.db, s.id, s.file, cfg, process.env, liveAuto);
     const harnesses: AttachInfo["harnesses"] = harnessInfos(cfg);
     if (harnesses.omp?.found) {
       const models = await ompModels();
@@ -1925,11 +1728,7 @@ export async function runServer({
         session: session ? shortId(session.session_id) : null,
       },
       author: author
-        ? {
-            id: author.id,
-            harness: author.harness,
-            short: shortId(author.session_id),
-          }
+        ? { id: author.id, harness: author.harness, short: shortId(author.session_id) }
         : null,
       sessions: listSessions(store.db, { artifactId: s.id }).map((p) => ({
         id: p.session.id,
@@ -1942,9 +1741,7 @@ export async function runServer({
       harnesses,
       run: last ? summary(last) : null,
       sessionFileSize,
-      warnings: configError
-        ? [configError, ...report.warnings]
-        : report.warnings,
+      warnings: configError ? [configError, ...report.warnings] : report.warnings,
       auto: report.auto,
     };
   }
@@ -1960,8 +1757,7 @@ export async function runServer({
       setTimeout(() => waited.resolve(cache.models), 1000).unref();
       return Promise.race([cache.pending, waited.promise]);
     }
-    if (cache.at && Date.now() - cache.at < 10 * 60_000)
-      return Promise.resolve(cache.models);
+    if (cache.at && Date.now() - cache.at < 10 * 60_000) return Promise.resolve(cache.models);
     const bin = findOnPath("omp");
     if (!bin) return Promise.resolve(null);
     const listed = Promise.withResolvers<string[] | null>();
@@ -2006,16 +1802,12 @@ export async function runServer({
     for (const key of ["session", "harness"] as const) {
       const v = body[key];
       if (v === undefined || v === null) continue;
-      if (typeof v !== "string" || !v || v.length > 200)
-        return `${key} must be a non-empty string`;
+      if (typeof v !== "string" || !v || v.length > 200) return `${key} must be a non-empty string`;
       fields[key] = v;
     }
     if (body.model !== undefined) {
       const m = body.model;
-      if (
-        m !== null &&
-        (typeof m !== "string" || m.length > 200 || /[\s\0-\x1f]/.test(m))
-      )
+      if (m !== null && (typeof m !== "string" || m.length > 200 || /[\s\0-\x1f]/.test(m)))
         return "model must be a name without spaces, or empty";
       fields.model = m || null;
     }
@@ -2035,34 +1827,17 @@ export async function runServer({
     let cfg: AdaptersConfig;
     try {
       cfg = readAdapters();
-      if (
-        change.fields.harness !== undefined &&
-        !adapterFor(change.fields.harness, cfg)
-      )
-        return {
-          status: 400,
-          error: `no adapter named ${change.fields.harness}`,
-        };
+      if (change.fields.harness !== undefined && !adapterFor(change.fields.harness, cfg))
+        return { status: 400, error: `no adapter named ${change.fields.harness}` };
       if (change.fields.session !== undefined)
-        change.fields.session = resolveSessionValue(
-          store.db,
-          change.fields.session,
-        );
+        change.fields.session = resolveSessionValue(store.db, change.fields.session);
     } catch (err) {
       return { status: 400, error: (err as Error).message };
     }
     try {
-      changeSetting(
-        store.db,
-        where,
-        change.state,
-        change.fields,
-        cfg,
-        liveAuto,
-      );
+      changeSetting(store.db, where, change.state, change.fields, cfg, liveAuto);
     } catch (err) {
-      if (err instanceof AttachRefused)
-        return { status: 409, error: err.message, code: err.code };
+      if (err instanceof AttachRefused) return { status: 409, error: err.message, code: err.code };
       throw err;
     }
     // A page row decides for every copy of the page (A19), a project row for every copy in the project.
@@ -2070,13 +1845,8 @@ export async function runServer({
       "page" in where
         ? store.db
             .prepare("SELECT id FROM artifacts WHERE page_id = ? OR id = ?")
-            .all(
-              scopeIds(store.db, where.page.artifactId).page,
-              where.page.artifactId,
-            )
-        : store.db
-            .prepare("SELECT id FROM artifacts WHERE project_id = ?")
-            .all(where.projectId)
+            .all(scopeIds(store.db, where.page.artifactId).page, where.page.artifactId)
+        : store.db.prepare("SELECT id FROM artifacts WHERE project_id = ?").all(where.projectId)
     ) as { id: string }[];
     for (const c of copies) broadcastOwners(c.id, "attach", {});
     log(
@@ -2106,11 +1876,7 @@ export async function runServer({
     for (const c of Array.from(set)) {
       const visible = entries.filter((e) => canSee(e, c.viewer));
       if (visible.length)
-        sseWrite(
-          set,
-          c,
-          `event: transcript\ndata: ${JSON.stringify({ entries: visible })}\n\n`,
-        );
+        sseWrite(set, c, `event: transcript\ndata: ${JSON.stringify({ entries: visible })}\n\n`);
     }
   }
 
@@ -2122,12 +1888,9 @@ export async function runServer({
     for (const [id, set] of clients) {
       const s = store.get(id);
       for (const c of Array.from(set)) {
-        if (c.viewer.role !== "reviewer" || c.viewer.deviceId !== deviceId)
-          continue;
+        if (c.viewer.role !== "reviewer" || c.viewer.deviceId !== deviceId) continue;
         if (row && s && covers(row, s.id, store.projectIdOf(s))) continue;
-        c.res.write(
-          `event: server\ndata: ${JSON.stringify({ state: "revoked" })}\n\n`,
-        );
+        c.res.write(`event: server\ndata: ${JSON.stringify({ state: "revoked" })}\n\n`);
         c.res.end();
         set.delete(c);
       }
@@ -2139,8 +1902,7 @@ export async function runServer({
     const ids = new Set<string>();
     for (const set of clients.values())
       for (const c of set)
-        if (c.viewer.role === "reviewer" && c.viewer.deviceId)
-          ids.add(c.viewer.deviceId);
+        if (c.viewer.role === "reviewer" && c.viewer.deviceId) ids.add(c.viewer.deviceId);
     for (const id of ids) {
       const row = devices.get(id);
       cutOff(id, row && row.revoked_at == null ? row : null);
@@ -2205,11 +1967,7 @@ export async function runServer({
         headings,
       });
       return found.length
-        ? found.map((f) => ({
-            title: f.title,
-            file: f.file,
-            updatedAt: f.updated_at,
-          }))
+        ? found.map((f) => ({ title: f.title, file: f.file, updatedAt: f.updated_at }))
         : undefined;
     } catch {
       return undefined;
@@ -2225,12 +1983,7 @@ export async function runServer({
     try {
       return recordRevision(store.db, s.id, html, { source });
     } catch (err) {
-      log(
-        "history",
-        s.id,
-        "not recorded:",
-        String((err as Error).message || err),
-      );
+      log("history", s.id, "not recorded:", String((err as Error).message || err));
       return null;
     }
   }
@@ -2247,16 +2000,10 @@ export async function runServer({
     const recorded = recordHistory(s, html, "file");
     s.revision = Math.max(s.revision + 1, recorded?.rev ?? 0);
     if (art.title) s.title = art.title;
-    log(
-      "change",
-      s.id,
-      `rev=${s.revision}`,
-      shellChanged ? "shell" : "program",
-    );
+    log("change", s.id, `rev=${s.revision}`, shellChanged ? "shell" : "program");
     // Receipts: work started on delivered-but-unanswered feedback.
     const touched = s.transcript.filter(
-      (e): e is UserEntry =>
-        e.role === "user" && Boolean(e.seenAt) && !e.doneAt && !e.workAt,
+      (e): e is UserEntry => e.role === "user" && Boolean(e.seenAt) && !e.doneAt && !e.workAt,
     );
     if (touched.length) {
       store.markWorking(s, touched);
@@ -2278,9 +2025,7 @@ export async function runServer({
 
   /** Packs on this page not published by austere-axi: the chrome warns that their code runs in it. */
   function thirdPartyPacks(html: string | null | undefined): string[] {
-    return html
-      ? pagePacks(html).thirdParty.map((p) => `${p.name}@${p.version}`)
-      : [];
+    return html ? pagePacks(html).thirdParty.map((p) => `${p.name}@${p.version}`) : [];
   }
 
   // ── polling ──
@@ -2315,9 +2060,7 @@ export async function runServer({
     for (const e of entries) {
       for (const it of e.items || [])
         items.push(
-          e.author
-            ? { ...it, author: e.author, ...(e.remote ? { remote: true } : {}) }
-            : it,
+          e.author ? { ...it, author: e.author, ...(e.remote ? { remote: true } : {}) } : it,
         );
     }
     return items;
@@ -2335,9 +2078,7 @@ export async function runServer({
    * poll nor their checkout's poll holds, nor an unacknowledged batch of either (`held`). Read each time, so a page registered later counts.
    */
   function covered(poll: Poll): Session[] {
-    const pages = poll.root
-      ? store.inRoot(poll.root)
-      : store.inProject(poll.project as string);
+    const pages = poll.root ? store.inRoot(poll.root) : store.inProject(poll.project as string);
     return pages.filter((s) => {
       const own = polls.get(s.id);
       if ((own && !own.done) || held(s, poll)) return false;
@@ -2349,19 +2090,14 @@ export async function runServer({
   }
 
   /** What a shared poll would hand over now: each covered page's notes after its own cursor (or after `--after`), the page with the oldest note first, so the agent reads them in the order they were sent. */
-  function projectBatches(
-    poll: Poll,
-  ): { s: Session; entries: QueuedEntry[] }[] {
+  function projectBatches(poll: Poll): { s: Session; entries: QueuedEntry[] }[] {
     return covered(poll)
       .map((s) => ({ s, entries: store.after(s, poll.after ?? s.ackedSeq) }))
       .filter((b) => b.entries.length)
       .sort((a, b) => a.entries[0].seq - b.entries[0].seq);
   }
 
-  function deliverProject(
-    poll: Poll,
-    batches: { s: Session; entries: QueuedEntry[] }[],
-  ): void {
+  function deliverProject(poll: Poll, batches: { s: Session; entries: QueuedEntry[] }[]): void {
     const body: PollResponse = {
       status: "feedback",
       project: poll.project,
@@ -2378,15 +2114,8 @@ export async function runServer({
         store.markDelivered(s, entries);
         s.workingSince = Date.now();
         // A checkout's batch keeps its page from the project poll until acknowledged, as a page poll's does.
-        if (
-          poll.root &&
-          (!s.pageHold || s.pageHold.seq <= (body.cursor as number))
-        )
-          s.pageHold = {
-            seq: body.cursor as number,
-            at: s.workingSince,
-            root: true,
-          };
+        if (poll.root && (!s.pageHold || s.pageHold.seq <= (body.cursor as number)))
+          s.pageHold = { seq: body.cursor as number, at: s.workingSince, root: true };
         agentActive(s);
         broadcastTranscript(s, entries);
         broadcastPresence(s);
@@ -2432,8 +2161,7 @@ export async function runServer({
     who: string,
     op: string,
   ): Promise<void> {
-    if (req.method !== "POST")
-      return send(res, 405, { error: "POST expected" });
+    if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
     let caller: Caller;
     try {
       caller = parseSessionOverride(decodeURIComponent(who));
@@ -2443,23 +2171,12 @@ export async function runServer({
     const body = await readBody(req);
     const client = parseClientId(body.client);
     if (!client)
-      return send(res, 400, {
-        error: "client must be 8 to 64 letters, digits, '_' or '-'",
-      });
+      return send(res, 400, { error: "client must be 8 to 64 letters, digits, '_' or '-'" });
     if (op === "wake-ack") {
       const outcome = body.outcome;
-      if (
-        typeof body.claim !== "string" ||
-        (outcome !== "delivered" && outcome !== "released")
-      )
-        return send(res, 400, {
-          error: "claim and outcome (delivered or released) are required",
-        });
-      return send(
-        res,
-        200,
-        wakes.ack(caller, body.claim, outcome) satisfies WakeAckResponse,
-      );
+      if (typeof body.claim !== "string" || (outcome !== "delivered" && outcome !== "released"))
+        return send(res, 400, { error: "claim and outcome (delivered or released) are required" });
+      return send(res, 200, wakes.ack(caller, body.claim, outcome) satisfies WakeAckResponse);
     }
     wakes.poll(
       caller,
@@ -2475,12 +2192,9 @@ export async function runServer({
     if (v == null || v === "") return null;
     const n = Number(v);
     if (!Number.isInteger(n) || n < 0)
-      throw Object.assign(
-        new Error("cursor and after are whole numbers from a poll"),
-        {
-          status: 400,
-        },
-      );
+      throw Object.assign(new Error("cursor and after are whole numbers from a poll"), {
+        status: 400,
+      });
     return n;
   }
 
@@ -2489,11 +2203,7 @@ export async function runServer({
    * Either way it stops at a note no poll handed over (an `--after` replay skips some), so that note comes back.
    * A bare poll acknowledges nothing, so an agent that lost an answer gets it again.
    */
-  function acknowledge(
-    s: Session,
-    body: RequestBody,
-    replying: boolean,
-  ): UserEntry[] {
+  function acknowledge(s: Session, body: RequestBody, replying: boolean): UserEntry[] {
     const cursor = seqParam(body.cursor);
     if (cursor != null) return store.ackDelivered(s, cursor);
     return replying ? store.ackDelivered(s, s.deliveredSeq) : [];
@@ -2515,8 +2225,7 @@ export async function runServer({
     if (!s) return;
     s.archivedAt = at;
     const waiting = polls.get(id);
-    if (at && waiting && !waiting.done)
-      finishPoll(s, waiting, { status: "archived" });
+    if (at && waiting && !waiting.done) finishPoll(s, waiting, { status: "archived" });
     broadcastPresence(s);
   }
 
@@ -2529,12 +2238,7 @@ export async function runServer({
     return { ok: true, ...plan };
   }
 
-  function finishPoll(
-    s: Session,
-    poll: Poll,
-    body: PollResponse,
-    onDelivered?: () => void,
-  ): void {
+  function finishPoll(s: Session, poll: Poll, body: PollResponse, onDelivered?: () => void): void {
     if (poll.done) return;
     poll.done = true;
     if (polls.get(s.id) === poll) polls.delete(s.id);
@@ -2555,17 +2259,12 @@ export async function runServer({
     refreshWatch(poll.project as string);
   }
 
-  function finishProjectPoll(
-    poll: Poll,
-    body: PollResponse,
-    onDelivered?: () => void,
-  ): void {
+  function finishProjectPoll(poll: Poll, body: PollResponse, onDelivered?: () => void): void {
     if (poll.done) return;
     retireProjectPoll(poll);
     poll.res.on("finish", () => onDelivered?.());
     send(poll.res, 200, body);
-    for (const s of store.inProject(poll.project as string))
-      broadcastPresence(s);
+    for (const s of store.inProject(poll.project as string)) broadcastPresence(s);
   }
 
   /**
@@ -2591,12 +2290,8 @@ export async function runServer({
     if (poll.done) return;
     // Its pages went to another project or root, which this poll does not listen to: end it so the agent polls that one.
     const gone = poll.root
-      ? !hub.db
-          .prepare("SELECT 1 FROM project_roots WHERE root = ?")
-          .get(poll.root)
-      : !hub.db
-          .prepare("SELECT 1 FROM projects WHERE id = ?")
-          .get(poll.project as string);
+      ? !hub.db.prepare("SELECT 1 FROM project_roots WHERE root = ?").get(poll.root)
+      : !hub.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(poll.project as string);
     if (gone) return finishProjectPoll(poll, { status: "moved" });
     refreshWatch(poll.project as string);
     const batches = projectBatches(poll);
@@ -2609,8 +2304,7 @@ export async function runServer({
    * project add): every shared poll looks again, and one whose project or root is gone ends as moved.
    */
   function rescanSharedPolls(): void {
-    for (const poll of [...rootPolls.values(), ...projectPolls.values()])
-      rescanProjectPoll(poll);
+    for (const poll of [...rootPolls.values(), ...projectPolls.values()]) rescanProjectPoll(poll);
   }
 
   /**
@@ -2631,27 +2325,19 @@ export async function runServer({
     } catch (err) {
       return send(res, 400, { error: String((err as Error).message) });
     }
-    if (!project)
-      return send(res, 404, { error: `no project ${String(body.project)}` });
-    const root =
-      typeof body.root === "string" && body.root ? body.root : undefined;
+    if (!project) return send(res, 404, { error: `no project ${String(body.project)}` });
+    const root = typeof body.root === "string" && body.root ? body.root : undefined;
     if (
       root &&
       !hub.db
-        .prepare(
-          "SELECT 1 FROM project_roots WHERE root = ? AND project_id = ?",
-        )
+        .prepare("SELECT 1 FROM project_roots WHERE root = ? AND project_id = ?")
         .get(root, project.id)
     ) {
-      return send(res, 404, {
-        error: `${root} is not a root of project ${project.name}`,
-      });
+      return send(res, 404, { error: `${root} is not a root of project ${project.name}` });
     }
     noteCaller(
       caller,
-      (root ? store.inRoot(root) : store.inProject(project.id)).map(
-        (s) => s.id,
-      ),
+      (root ? store.inRoot(root) : store.inProject(project.id)).map((s) => s.id),
       route,
     );
 
@@ -2660,10 +2346,7 @@ export async function runServer({
       const pages = root ? store.inRoot(root) : store.inProject(project.id);
       await Promise.all(pages.map((s) => peer.pull(s.file))); // together, so slow hosted pages wait once, not each
       for (const s of pages) {
-        const { entries, fresh } = store.feedback(s, {
-          all: !!body.all,
-          peek: !!body.peek,
-        });
+        const { entries, fresh } = store.feedback(s, { all: !!body.all, peek: !!body.peek });
         if (fresh.length) {
           broadcastTranscript(s, fresh);
           broadcastPresence(s);
@@ -2677,16 +2360,12 @@ export async function runServer({
             entries,
           });
       }
-      return send(res, 200, {
-        project: project.name,
-        batches,
-      } satisfies ProjectFeedbackResponse);
+      return send(res, 200, { project: project.name, batches } satisfies ProjectFeedbackResponse);
     }
 
     if (body.agentReply)
       return send(res, 400, {
-        error:
-          "a reply belongs to one page: use `reply <file> --agent-reply ...`",
+        error: "a reply belongs to one page: use `reply <file> --agent-reply ...`",
       });
     const projectId = project.id;
     const poll: Poll = {
@@ -2712,8 +2391,7 @@ export async function runServer({
     }
     const [scope, key] = root ? [rootPolls, root] : [projectPolls, projectId];
     const existing = scope.get(key);
-    if (existing && !existing.done)
-      finishProjectPoll(existing, { status: "replaced" });
+    if (existing && !existing.done) finishProjectPoll(existing, { status: "replaced" });
     const batches = projectBatches(poll);
     if (batches.length) return deliverProject(poll, batches);
     scope.set(key, poll);
@@ -2721,8 +2399,7 @@ export async function runServer({
     // Pages can join the project without this server hearing of it (`project merge` in another process): look again now and then.
     poll.refresh = setInterval(
       () => rescanProjectPoll(poll),
-      msEnv("AUSTERE_AXI_PROJECT_REFRESH_MS", PROJECT_REFRESH_MS) ||
-        PROJECT_REFRESH_MS,
+      msEnv("AUSTERE_AXI_PROJECT_REFRESH_MS", PROJECT_REFRESH_MS) || PROJECT_REFRESH_MS,
     );
     res.on("close", () => {
       if (poll.done) return;
@@ -2792,10 +2469,7 @@ export async function runServer({
         stateDir: stateDir(),
         // Bound to the port this server listens on: a listener elsewhere cannot relay it as its own.
         proof: nonce
-          ? crypto
-              .createHmac("sha256", ownerToken)
-              .update(`${port}:${nonce}`)
-              .digest("base64url")
+          ? crypto.createHmac("sha256", ownerToken).update(`${port}:${nonce}`).digest("base64url")
           : undefined,
         listen: Array.from(listeners.keys()),
         lan: lanHost ?? undefined,
@@ -2831,17 +2505,12 @@ export async function runServer({
       return;
     }
     if (route === "login" && req.method === "POST")
-      return send(res, 200, {
-        code: logins.issue(),
-        ttlMs: LOGIN_TTL_MS,
-      } satisfies LoginResponse);
+      return send(res, 200, { code: logins.issue(), ttlMs: LOGIN_TTL_MS } satisfies LoginResponse);
     if (route === "share/list")
       return send(
         res,
         200,
-        accessList(
-          url.searchParams.get("links") === "1",
-        ) satisfies ShareListResponse,
+        accessList(url.searchParams.get("links") === "1") satisfies ShareListResponse,
       );
     if (route === "share/requests" && req.method === "GET")
       return send(res, 200, requestsList() satisfies AccessRequestsResponse);
@@ -2854,8 +2523,7 @@ export async function runServer({
     // `server lan`: the local-network switch of Settings → Network.
     if (route === "settings/lan" && req.method === "GET")
       return send(res, 200, settingsView().network.lan satisfies LocalNetwork);
-    if (req.method !== "POST")
-      return send(res, 405, { error: "POST expected" });
+    if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
     const body = await readBody(req);
     // The agent session the command runs in; recorded once the route knows its pages.
     let caller: CallerReport | null;
@@ -2874,9 +2542,7 @@ export async function runServer({
     if (route === "share/revoke") {
       const done = revokeAccess(body.key);
       if (!done.revoked.length)
-        return send(res, 404, {
-          error: "no link or device matches that name or id",
-        });
+        return send(res, 404, { error: "no link or device matches that name or id" });
       return send(res, 200, done satisfies RevokeResponse);
     }
     if (route === "settings/cloud") {
@@ -2889,8 +2555,7 @@ export async function runServer({
       const lan = body.lan;
       if (lan !== null && typeof lan !== "string")
         return send(res, 400, {
-          error:
-            "lan must be one of this computer's local-network addresses, or null",
+          error: "lan must be one of this computer's local-network addresses, or null",
         });
       const failed = await setLan(lan || null);
       if (failed) return send(res, 400, { error: failed });
@@ -2901,14 +2566,11 @@ export async function runServer({
       let s: Session | null = null;
       if (typeof body.file === "string" && body.file) {
         const file = canonicalFile(body.file);
-        if (!fs.existsSync(file))
-          return send(res, 404, { error: `no such file: ${file}` });
+        if (!fs.existsSync(file)) return send(res, 404, { error: `no such file: ${file}` });
         try {
           s = store.ensure(file);
         } catch (err) {
-          return send(res, 400, {
-            error: String((err as Error).message || err),
-          });
+          return send(res, 400, { error: String((err as Error).message || err) });
         }
       }
       const made = allowTailscale(s, body);
@@ -2927,43 +2589,26 @@ export async function runServer({
         route === "share/requests"
           ? changeRequestSwitch(body)
           : decideRequest(body.id, route.slice("share/".length), body);
-      return "error" in done
-        ? send(res, done.status, { error: done.error })
-        : send(res, 200, done);
+      return "error" in done ? send(res, done.status, { error: done.error }) : send(res, 200, done);
     }
     // `attach on|off|inherit` at a terminal while this server runs: written here, so open owner tabs hear it.
     if (route === "attach") {
       let where: AttachWhere;
       if (typeof body.project === "string" && body.project && !body.file) {
-        if (
-          !store.db
-            .prepare("SELECT 1 FROM projects WHERE id = ?")
-            .get(body.project)
-        )
+        if (!store.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(body.project))
           return send(res, 404, { error: `no such project: ${body.project}` });
         where = { projectId: body.project };
       } else {
-        const file =
-          typeof body.file === "string" && body.file
-            ? canonicalFile(body.file)
-            : "";
-        if (!file)
-          return send(res, 400, { error: "file or project is required" });
-        if (!fs.existsSync(file))
-          return send(res, 404, { error: `no such file: ${file}` });
+        const file = typeof body.file === "string" && body.file ? canonicalFile(body.file) : "";
+        if (!file) return send(res, 400, { error: "file or project is required" });
+        if (!fs.existsSync(file)) return send(res, 404, { error: `no such file: ${file}` });
         const s = store.ensure(file);
         where = { page: { artifactId: s.id, file: s.file } };
       }
       const change =
-        body.change && typeof body.change === "object"
-          ? (body.change as RequestBody)
-          : {};
+        body.change && typeof body.change === "object" ? (body.change as RequestBody) : {};
       const failed = changeAttach(where, change);
-      if (failed)
-        return send(res, failed.status, {
-          error: failed.error,
-          code: failed.code,
-        });
+      if (failed) return send(res, failed.status, { error: failed.error, code: failed.code });
       return send(res, 200, { ok: true });
     }
     // A whole project: `poll` and `feedback` with no file.
@@ -2976,15 +2621,10 @@ export async function runServer({
       return projectRoute(route, body, res, caller);
     // Put away every copy whose file is gone (`archive --missing`): the CLI names a project by id, or none for all.
     if (route === "archive" && body.missing) {
-      const copies = hub.missingCopies(
-        typeof body.project === "string" ? body.project : "",
-      );
+      const copies = hub.missingCopies(typeof body.project === "string" ? body.project : "");
       const at = Date.now();
       for (const c of copies) setArchived(c.id, at);
-      return send(res, 200, {
-        ok: true,
-        copies,
-      } satisfies ArchiveMissingResponse);
+      return send(res, 200, { ok: true, copies } satisfies ArchiveMissingResponse);
     }
     // A project's trigger runs: no page.
     if (route === "run/stop" && typeof body.project === "string") {
@@ -2994,28 +2634,20 @@ export async function runServer({
       } catch (err) {
         return send(res, 400, { error: String((err as Error).message || err) });
       }
-      if (!projectId)
-        return send(res, 404, { error: `no project ${body.project}` });
+      if (!projectId) return send(res, 404, { error: `no project ${body.project}` });
       return send(res, 200, {
         ok: true,
         stopped: await triggers.stop(projectId),
       } satisfies RunStopResponse);
     }
     // One key per file however the caller spelled the path (symlinks, relative parts), so `open` and `archive` meet on the same session id.
-    const file =
-      typeof body.file === "string" && body.file
-        ? canonicalFile(body.file)
-        : "";
+    const file = typeof body.file === "string" && body.file ? canonicalFile(body.file) : "";
     if (!file) return send(res, 400, { error: "file is required" });
     // The folder the CLI ran in: a bare poll there covers its checkout only.
-    const cwd =
-      typeof body.cwd === "string" && path.isAbsolute(body.cwd)
-        ? body.cwd
-        : undefined;
+    const cwd = typeof body.cwd === "string" && path.isAbsolute(body.cwd) ? body.cwd : undefined;
 
     if (route === "share") {
-      if (!fs.existsSync(file))
-        return send(res, 404, { error: `no such file: ${file}` });
+      if (!fs.existsSync(file)) return send(res, 404, { error: `no such file: ${file}` });
       let s: Session;
       try {
         s = store.ensure(file);
@@ -3028,8 +2660,7 @@ export async function runServer({
     }
 
     if (route === "open") {
-      if (!fs.existsSync(file))
-        return send(res, 404, { error: `no such file: ${file}` });
+      if (!fs.existsSync(file)) return send(res, 404, { error: `no such file: ${file}` });
       await ensureTailnetListener();
       // The first open of a page the hub has not had under review: say which pages of the project read alike.
       const firstOpen = !store.get(sessionId(file));
@@ -3058,13 +2689,10 @@ export async function runServer({
 
     if (route === "archive") {
       const done = archiveCopies(sessionId(file), !!body.every);
-      return done
-        ? send(res, 200, done)
-        : send(res, 404, { error: "not in the hub" });
+      return done ? send(res, 200, done) : send(res, 404, { error: "not in the hub" });
     }
     if (route === "unarchive") {
-      if (!setArchived(sessionId(file), null))
-        return send(res, 404, { error: "not in the hub" });
+      if (!setArchived(sessionId(file), null)) return send(res, 404, { error: "not in the hub" });
       return send(res, 200, { ok: true });
     }
 
@@ -3077,15 +2705,11 @@ export async function runServer({
     // A published page's notes may be waiting on the service: catch up first (for a file never opened here too).
     if (route === "feedback") await peer.pull(file);
     const s = store.byFile(file);
-    const pageRoute =
-      route === "reply" || route === "feedback" || route === "poll"
-        ? route
-        : null;
+    const pageRoute = route === "reply" || route === "feedback" || route === "poll" ? route : null;
     if (pageRoute) noteCaller(caller, s ? [s.id] : [], pageRoute);
     if (!s)
       return send(res, 404, {
-        error:
-          "this page is not registered yet: run `austere-axi <file>` first",
+        error: "this page is not registered yet: run `austere-axi <file>` first",
       });
 
     if (route === "reply") {
@@ -3104,8 +2728,7 @@ export async function runServer({
         ...acked,
         entry,
         ...s.transcript.filter(
-          (e) =>
-            e.role === "user" && e.doneAt === entry.at && !acked.includes(e),
+          (e) => e.role === "user" && e.doneAt === entry.at && !acked.includes(e),
         ),
       ]);
       broadcastPresence(s);
@@ -3116,18 +2739,12 @@ export async function runServer({
     if (route === "feedback") {
       // A later agent session catching up: what no agent has acted on yet.
       // Unless peeking, pending entries count as received, so a poll does not repeat them.
-      const { entries, fresh } = store.feedback(s, {
-        all: !!body.all,
-        peek: !!body.peek,
-      });
+      const { entries, fresh } = store.feedback(s, { all: !!body.all, peek: !!body.peek });
       if (fresh.length) {
         broadcastTranscript(s, fresh);
         broadcastPresence(s);
       }
-      return send(res, 200, {
-        session: publicSession(s),
-        entries,
-      } satisfies FeedbackResponse);
+      return send(res, 200, { session: publicSession(s), entries } satisfies FeedbackResponse);
     }
 
     if (route === "poll") {
@@ -3144,26 +2761,18 @@ export async function runServer({
           ...acked,
           entry,
           ...s.transcript.filter(
-            (e) =>
-              e.role === "user" && e.doneAt === entry.at && !acked.includes(e),
+            (e) => e.role === "user" && e.doneAt === entry.at && !acked.includes(e),
           ),
         ]);
       } else if (acked.length) broadcastTranscript(s, acked);
       s.workingSince = null;
       // The newest listener wins: the older poll is told to stop.
       const existing = polls.get(s.id);
-      if (existing && !existing.done)
-        finishPoll(s, existing, { status: "replaced" });
-      const poll: Poll = {
-        res,
-        startedAt: Date.now(),
-        done: false,
-        from: after ?? s.ackedSeq,
-      };
+      if (existing && !existing.done) finishPoll(s, existing, { status: "replaced" });
+      const poll: Poll = { res, startedAt: Date.now(), done: false, from: after ?? s.ackedSeq };
       if (store.after(s, poll.from).length) return deliver(s, poll);
       // Nothing waits and the page takes no notes: say so now rather than wait for nothing.
-      if (s.archivedAt)
-        return send(res, 200, { status: "archived" } satisfies PollResponse);
+      if (s.archivedAt) return send(res, 200, { status: "archived" } satisfies PollResponse);
       polls.set(s.id, poll);
       peer.watch(s);
       res.on("close", () => {
@@ -3191,20 +2800,14 @@ export async function runServer({
     if (!origin) return true;
     try {
       const o = new URL(origin);
-      return (
-        o.host.toLowerCase() === String(req.headers.host || "").toLowerCase()
-      );
+      return o.host.toLowerCase() === String(req.headers.host || "").toLowerCase();
     } catch {
       return false;
     }
   }
 
   /** An installed pack's script, only at the version in the lockfile and only if its hash still matches. */
-  function serveInstalledPack(
-    res: http.ServerResponse,
-    rel: string,
-    url: URL,
-  ): void {
+  function serveInstalledPack(res: http.ServerResponse, rel: string, url: URL): void {
     const m = /^installed-packs\/([^/]+)\/pack\.js$/.exec(rel);
     if (!m) return send(res, 404, "not found");
     let spec: { name: string; version: string };
@@ -3226,12 +2829,7 @@ export async function runServer({
       const locked = readLock().packs[spec.name]?.integrity;
       const wanted = url.searchParams.get("integrity");
       if (locked && locked !== actual) {
-        log(
-          "pack-integrity",
-          spec.name,
-          spec.version,
-          "file changed since install",
-        );
+        log("pack-integrity", spec.name, spec.version, "file changed since install");
         return send(
           res,
           409,
@@ -3239,12 +2837,7 @@ export async function runServer({
         );
       }
       if (wanted && wanted !== actual) {
-        log(
-          "pack-integrity",
-          spec.name,
-          spec.version,
-          "page pins another build",
-        );
+        log("pack-integrity", spec.name, spec.version, "page pins another build");
         return send(
           res,
           409,
@@ -3274,9 +2867,7 @@ export async function runServer({
       .then(
         (buf) =>
           new Promise<Buffer>((resolve, reject) =>
-            zlib.gzip(buf, { level: 9 }, (e, out) =>
-              e ? reject(e) : resolve(out),
-            ),
+            zlib.gzip(buf, { level: 9 }, (e, out) => (e ? reject(e) : resolve(out))),
           ),
       );
     body.catch(() => gzipped.delete(file));
@@ -3290,12 +2881,10 @@ export async function runServer({
     rel: string,
     url: URL,
   ): void {
-    if (rel.startsWith("installed-packs/"))
-      return serveInstalledPack(res, rel, url);
+    if (rel.startsWith("installed-packs/")) return serveInstalledPack(res, rel, url);
     const clean = path.normalize(rel).replace(/^(\.\.[/\\])+/, "");
     const file = path.join(ASSET_DIR, clean);
-    if (!file.startsWith(ASSET_DIR + path.sep))
-      return send(res, 404, "not found");
+    if (!file.startsWith(ASSET_DIR + path.sep)) return send(res, 404, "not found");
     fs.stat(file, (err, st) => {
       if (err || !st.isFile()) return send(res, 404, "not found");
       const key = `${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}`;
@@ -3315,8 +2904,7 @@ export async function runServer({
         res.writeHead(304, headers);
         return res.end();
       }
-      if (!gzip)
-        return streamFile(res, file, { ...headers, "content-length": st.size });
+      if (!gzip) return streamFile(res, file, { ...headers, "content-length": st.size });
       gzipOf(file, key).then(
         (body) => {
           res.writeHead(200, {
@@ -3372,9 +2960,7 @@ export async function runServer({
    */
   function assetToken(s: Session, viewer: Viewer): string {
     const who =
-      viewer.role === "owner"
-        ? "owner"
-        : `device:${viewer.deviceId}\0${viewer.credential}`;
+      viewer.role === "owner" ? "owner" : `device:${viewer.deviceId}\0${viewer.credential}`;
     return crypto
       .createHmac("sha256", ownerToken)
       .update(`austere-axi asset\0${s.id}\0${who}`)
@@ -3387,8 +2973,7 @@ export async function runServer({
     const pid = store.projectIdOf(s);
     for (const row of devices.list()) {
       const credential = credentialOf(row);
-      if (credential == null || !isLive(row) || !covers(row, s.id, pid))
-        continue;
+      if (credential == null || !isLive(row) || !covers(row, s.id, pid)) continue;
       if (
         safeEqual(
           token,
@@ -3435,9 +3020,7 @@ export async function runServer({
     const sib = resolveSibling(dir, decoded);
     if (!sib.ok) return send(res, 404, "not found");
     streamFile(res, sib.file, {
-      "content-type":
-        MIME[path.extname(sib.file).toLowerCase()] ||
-        "application/octet-stream",
+      "content-type": MIME[path.extname(sib.file).toLowerCase()] || "application/octet-stream",
       "content-length": sib.size,
       "cache-control": "no-cache",
       "x-content-type-options": "nosniff",
@@ -3484,9 +3067,7 @@ export async function runServer({
     } catch {
       // an ambiguous name: no match
     }
-    return p
-      ? { ref, id: p.id, name: p.name }
-      : { ref, id: "\0none", name: ref };
+    return p ? { ref, id: p.id, name: p.name } : { ref, id: "\0none", name: ref };
   }
 
   /** The `project` field of an answer: null for every project; `id` empty when `?project=` matched nothing. */
@@ -3495,9 +3076,7 @@ export async function runServer({
     id: string;
     name: string;
   }): { id: string; name: string; ref: string } | null {
-    return p.ref
-      ? { id: p.id === "\0none" ? "" : p.id, name: p.name, ref: p.ref }
-      : null;
+    return p.ref ? { id: p.id === "\0none" ? "" : p.id, name: p.name, ref: p.ref } : null;
   }
 
   /** The hub: a client app over /hub/api, built like the review chrome (src/chrome/shell.tsx). */
@@ -3535,13 +3114,11 @@ export async function runServer({
     url: URL,
   ): Promise<void> {
     // Every page and note: never for another site, GET included.
-    if (!checkOrigin(req))
-      return send(res, 403, { error: "cross-origin request refused" });
+    if (!checkOrigin(req)) return send(res, 403, { error: "cross-origin request refused" });
     const route = url.pathname.slice("/hub/api/".length);
     const flip = /^page\/([a-f0-9]{12})\/(archive|unarchive)$/.exec(route);
     if (flip) {
-      if (req.method !== "POST")
-        return send(res, 405, { error: "POST expected" });
+      if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
       const body = await readBody(req, 16 * 1024);
       const asked = Array.isArray(body.ids)
         ? body.ids.filter((x): x is string => typeof x === "string")
@@ -3553,11 +3130,7 @@ export async function runServer({
       for (const id of ids) setArchived(id, at);
       return send(res, 200, { ok: true, ids } satisfies ArchiveResult);
     }
-    if (
-      route === "settings" ||
-      route.startsWith("settings/") ||
-      route.startsWith("projects/")
-    )
+    if (route === "settings" || route.startsWith("settings/") || route.startsWith("projects/"))
       return hubSettings(req, res, route);
     if (req.method !== "GET" && req.method !== "HEAD")
       return send(res, 405, { error: "GET expected" });
@@ -3569,11 +3142,7 @@ export async function runServer({
     if (route === "pages") {
       const v = url.searchParams.get("view");
       const view: PagesView = v === "all" || v === "archived" ? v : "open";
-      const pages = shellPages(
-        hub,
-        { project: project.id, view },
-        copyListening,
-      );
+      const pages = shellPages(hub, { project: project.id, view }, copyListening);
       return send(res, 200, {
         view,
         project: projectField(project),
@@ -3587,10 +3156,7 @@ export async function runServer({
         ...shellInbox(hub, { project: project.id }, copyListening),
       } satisfies InboxResponse);
     if (route === "sidebar")
-      return send(res, 200, {
-        inbox: shellSidebarInbox(hub, copyListening),
-        projects: shellSidebarProjects(hub, copyListening),
-      } satisfies SidebarResponse);
+      return send(res, 200, shellSidebar(hub, copyListening) satisfies SidebarResponse);
     const more = /^sidebar\/project\/([A-Za-z0-9_-]{1,100})$/.exec(route);
     if (more) {
       const id = more[1];
@@ -3604,7 +3170,7 @@ export async function runServer({
       );
       return run
         ? send(res, 200, run satisfies SidebarProjectMoreResponse)
-        : send(res, 400, { error: "after is not a cursor from this route" });
+        : send(res, 400, { error: "after must look like <activity>.<page id>" });
     }
     if (route === "search")
       return send(
@@ -3702,18 +3268,12 @@ export async function runServer({
     // Who has which page open now: one entry per person per page, the owner's tabs as one.
     const viewing: SettingsResponse["review"]["viewing"] = [];
     for (const [id, set] of clients) {
-      const seen = new Map<
-        string,
-        { name: string; role: "owner" | "reviewer" }
-      >();
+      const seen = new Map<string, { name: string; role: "owner" | "reviewer" }>();
       for (const c of set)
-        seen.set(
-          c.viewer.role === "owner" ? "owner" : `r:${c.viewer.deviceId}`,
-          {
-            name: c.viewer.name,
-            role: c.viewer.role,
-          },
-        );
+        seen.set(c.viewer.role === "owner" ? "owner" : `r:${c.viewer.deviceId}`, {
+          name: c.viewer.name,
+          role: c.viewer.role,
+        });
       const a = seen.size ? hub.artifact(id) : null;
       if (a)
         viewing.push({
@@ -3728,9 +3288,7 @@ export async function runServer({
         port,
         addresses,
         share: shareAddress(),
-        tailscale: tailnet
-          ? { ip: tailnet.ip, dns_name: tailnet.dnsName }
-          : null,
+        tailscale: tailnet ? { ip: tailnet.ip, dns_name: tailnet.dnsName } : null,
         tailscale_names: tailnetBound != null,
         lan: {
           address: lanChosen,
@@ -3742,9 +3300,7 @@ export async function runServer({
           mode: runBy ? "service" : idleMs === 0 ? "kept_on" : "idles",
           supervisor: supervisorName,
           unit: runBy?.unit ?? null,
-          idle_minutes: idleMs
-            ? Math.max(1, Math.round(idleMs / 60_000))
-            : null,
+          idle_minutes: idleMs ? Math.max(1, Math.round(idleMs / 60_000)) : null,
         },
       },
       review: { auto: requests.defaultAuto(), viewing },
@@ -3775,8 +3331,7 @@ export async function runServer({
       if (!fixedHost) await recheckTailnet();
       return send(res, 200, settingsView() satisfies SettingsResponse);
     }
-    if (req.method !== "POST")
-      return send(res, 405, { error: "POST expected" });
+    if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
     const body = await readBody(req, 16 * 1024);
     const done = (message: string) =>
       send(res, 200, { ok: true, message } satisfies ProjectActionResult);
@@ -3807,8 +3362,7 @@ export async function runServer({
       const lan = body.lan;
       if (lan !== null && typeof lan !== "string")
         return send(res, 400, {
-          error:
-            "lan must be one of this computer's local-network addresses, or null",
+          error: "lan must be one of this computer's local-network addresses, or null",
         });
       const failed = await setLan(lan || null);
       if (failed) return send(res, 400, { error: failed });
@@ -3830,19 +3384,16 @@ export async function runServer({
           : "No page opened for review has a missing file.",
       );
     }
-    const m = /^projects\/([^/]{1,80})\/(rename|merge|forget-root)$/.exec(
-      route,
-    );
+    const m = /^projects\/([^/]{1,80})\/(rename|merge|forget-root)$/.exec(route);
     if (!m) return send(res, 404, { error: "not found" });
     const [, id, action] = m;
-    const p = hub.db
-      .prepare("SELECT id, name FROM projects WHERE id = ?")
-      .get(id) as { id: string; name: string } | undefined;
+    const p = hub.db.prepare("SELECT id, name FROM projects WHERE id = ?").get(id) as
+      | { id: string; name: string }
+      | undefined;
     if (!p) return send(res, 404, { error: "no such project" });
     try {
       if (action === "rename") {
-        if (typeof body.name !== "string")
-          return send(res, 400, { error: "name is required" });
+        if (typeof body.name !== "string") return send(res, 400, { error: "name is required" });
         const renamed = renameProject(hub.db, p.id, body.name);
         log("project-rename", p.id, renamed.name);
         return done(`Renamed ${p.name} to ${renamed.name}.`);
@@ -3850,12 +3401,11 @@ export async function runServer({
       if (action === "merge") {
         const from =
           typeof body.from === "string"
-            ? (hub.db
-                .prepare("SELECT id, name FROM projects WHERE id = ?")
-                .get(body.from) as { id: string; name: string } | undefined)
+            ? (hub.db.prepare("SELECT id, name FROM projects WHERE id = ?").get(body.from) as
+                | { id: string; name: string }
+                | undefined)
             : undefined;
-        if (!from)
-          return send(res, 400, { error: "from must be another project's id" });
+        if (!from) return send(res, 400, { error: "from must be another project's id" });
         mergeProjects(hub.db, p.id, from.id);
         // Pages changed project: a reviewer scoped to the old project loses them now, not on the next request.
         recheckScopes();
@@ -3900,18 +3450,15 @@ export async function runServer({
     if (!a) return send(res, 404, "not in the hub");
     if (!fs.existsSync(a.file)) {
       const project =
-        (a.project_id
-          ? findProject(hub.db, a.project_id, { folders: false })?.name
-          : null) ?? a.project;
+        (a.project_id ? findProject(hub.db, a.project_id, { folders: false })?.name : null) ??
+        a.project;
       const page = missingPage(a, {
         version: VERSION,
         project,
         label: a.root ? copyLabel(a.root) : "",
         notes: hub.notes({ artifact: a.id, limit: 500 }),
       });
-      return send(res, 410, page, {
-        "content-type": "text/html; charset=utf-8",
-      });
+      return send(res, 410, page, { "content-type": "text/html; charset=utf-8" });
     }
     const existed = store.byFile(a.file);
     const s = store.ensure(a.file);
@@ -3920,9 +3467,7 @@ export async function runServer({
     const part = url.searchParams.get("part") || "";
     if (/^[A-Za-z_][\w$-]{0,199}$/.test(part)) fragment.set("part", part);
     if (url.searchParams.get("attach") === "1") fragment.set("attach", "1");
-    res.writeHead(302, {
-      location: `/s/${s.id}${fragment.size ? `#${fragment}` : ""}`,
-    });
+    res.writeHead(302, { location: `/s/${s.id}${fragment.size ? `#${fragment}` : ""}` });
     res.end();
   }
 
@@ -3965,8 +3510,7 @@ export async function runServer({
     url: URL,
   ): Promise<void> {
     // It holds the links: never for another site, GET included.
-    if (!checkOrigin(req))
-      return send(res, 403, { error: "cross-origin request refused" });
+    if (!checkOrigin(req)) return send(res, 403, { error: "cross-origin request refused" });
     if (url.pathname === "/hub/api/people/requests") {
       if (req.method !== "GET" && req.method !== "HEAD")
         return send(res, 405, { error: "GET expected" });
@@ -3977,35 +3521,27 @@ export async function runServer({
         url.pathname,
       );
     if (asked) {
-      if (req.method !== "POST")
-        return send(res, 405, { error: "POST expected" });
+      if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
       const body = await readBody(req, 16 * 1024);
-      const done = asked[1]
-        ? decideRequest(asked[1], asked[2], body)
-        : changeRequestSwitch(body);
-      return "error" in done
-        ? send(res, done.status, { error: done.error })
-        : send(res, 200, done);
+      const done = asked[1] ? decideRequest(asked[1], asked[2], body) : changeRequestSwitch(body);
+      return "error" in done ? send(res, done.status, { error: done.error }) : send(res, 200, done);
     }
     if (url.pathname === "/hub/api/people/share") {
-      if (req.method !== "POST")
-        return send(res, 405, { error: "POST expected" });
+      if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
       const body = await readBody(req, 16 * 1024);
       const a =
         typeof body.page === "string" && /^[a-f0-9]{12}$/.test(body.page)
           ? hub.artifact(body.page)
           : null;
       if (!a) return send(res, 404, { error: "not in the hub" });
-      if (!fs.existsSync(a.file))
-        return send(res, 409, { error: `the file is gone: ${a.file}` });
+      if (!fs.existsSync(a.file)) return send(res, 409, { error: `the file is gone: ${a.file}` });
       const made = await createShare(store.ensure(a.file), body);
       return "error" in made
         ? send(res, made.status, { error: made.error })
         : send(res, 200, made satisfies ShareResponse);
     }
     if (url.pathname === "/hub/api/people/tailscale") {
-      if (req.method !== "POST")
-        return send(res, 405, { error: "POST expected" });
+      if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
       const made = allowTailscale(null, await readBody(req, 16 * 1024));
       return "error" in made
         ? send(res, made.status, { error: made.error })
@@ -4016,20 +3552,17 @@ export async function runServer({
         return send(res, 405, { error: "GET expected" });
       return send(res, 200, accessList(true) satisfies ShareListResponse);
     }
-    const m =
-      /^\/hub\/api\/people\/(d[0-9a-f]{10})\/(rename|scope|revoke|single-use)$/.exec(
-        url.pathname,
-      );
+    const m = /^\/hub\/api\/people\/(d[0-9a-f]{10})\/(rename|scope|revoke|single-use)$/.exec(
+      url.pathname,
+    );
     if (!m) return send(res, 404, { error: "not found" });
-    if (req.method !== "POST")
-      return send(res, 405, { error: "POST expected" });
+    if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
     const [, id, action] = m;
     const body = await readBody(req, 16 * 1024);
     const row = devices.get(id);
     if (!row || !isLive(row))
       return send(res, 404, { error: "no live link or device with that id" });
-    if (action === "revoke")
-      return send(res, 200, revokeAccess(id) satisfies RevokeResponse);
+    if (action === "revoke") return send(res, 200, revokeAccess(id) satisfies RevokeResponse);
     try {
       if (action === "rename") {
         const renamed = devices.rename(id, body.name);
@@ -4039,17 +3572,12 @@ export async function runServer({
       if (action === "scope") {
         let scope: Scope;
         if (body.scope === "all") scope = { kind: "all", id: null };
-        else if (
-          body.scope === "page" &&
-          typeof body.page === "string" &&
-          hub.artifact(body.page)
-        )
+        else if (body.scope === "page" && typeof body.page === "string" && hub.artifact(body.page))
           scope = { kind: "page", id: body.page };
         else if (
           body.scope === "project" &&
           typeof body.project === "string" &&
-          findProject(hub.db, body.project, { folders: false })?.id ===
-            body.project
+          findProject(hub.db, body.project, { folders: false })?.id === body.project
         )
           scope = { kind: "project", id: body.project };
         else
@@ -4098,17 +3626,13 @@ export async function runServer({
   ): Promise<http.ServerResponse | void> {
     const url = new URL(String(req.url), "http://x");
     const host = hostOnly(req.headers.host);
-    if (
-      !hostsAllowed().has(host) &&
-      process.env.AUSTERE_AXI_ALLOWED_HOSTS !== "*"
-    ) {
+    if (!hostsAllowed().has(host) && process.env.AUSTERE_AXI_ALLOWED_HOSTS !== "*") {
       return send(res, 403, "host not allowed");
     }
     // The local-network listener serves reviewers only (P7): no control route, no hub, and no owner
     // sign-in, link or cookie. An owner cookie sent there is refused and cleared.
     if (via(req) === "lan") {
-      const ownerCookieSent =
-        tokenFromCookie(req.headers.cookie, OWNER_COOKIE) != null;
+      const ownerCookieSent = tokenFromCookie(req.headers.cookie, OWNER_COOKIE) != null;
       const ownerPath =
         url.pathname.startsWith("/api/") ||
         url.pathname === "/" ||
@@ -4125,29 +3649,21 @@ export async function runServer({
           403,
           LAN_NO_OWNER,
           ownerCookieSent
-            ? {
-                "set-cookie": `${OWNER_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
-              }
+            ? { "set-cookie": `${OWNER_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0` }
             : {},
         );
       }
     }
     if (url.pathname.startsWith("/api/")) return handleApi(req, res, url);
     if (url.pathname.startsWith("/__austere/"))
-      return serveAsset(
-        req,
-        res,
-        url.pathname.slice("/__austere/".length),
-        url,
-      );
+      return serveAsset(req, res, url.pathname.slice("/__austere/".length), url);
     // A browser POST from another site never reaches a page route, the hub's included.
     if (req.method === "POST" && !checkOrigin(req))
       return send(res, 403, { error: "cross-origin request refused" });
     // The owner's remote link: trade the key for the owner cookie, then drop it from the URL.
     const key = url.searchParams.get("key");
     if (key != null) {
-      if (!safeEqual(key, ownerToken))
-        return send(res, 403, "This link is not valid.");
+      if (!safeEqual(key, ownerToken)) return send(res, 403, "This link is not valid.");
       return signIn(res, url, "key");
     }
     // A link from the CLI: trade the single-use login code for the owner cookie, the same way.
@@ -4163,21 +3679,16 @@ export async function runServer({
     }
     // The hub lists every page and every note: the owner's only.
     const ownerOnly =
-      url.pathname === "/" ||
-      url.pathname === "/notes" ||
-      url.pathname.startsWith("/hub/");
+      url.pathname === "/" || url.pathname === "/notes" || url.pathname.startsWith("/hub/");
     if (ownerOnly && !isOwner(req)) return send(res, 403, notOwner(req));
     // The hub shows pages and opens reviews by link. It takes a POST for the Archive button of a missing copy, for People (/hub/api/people), and for the shell's archive (/hub/api/page/<id>/archive).
     const archiveId =
-      req.method === "POST" &&
-      ownerOnly &&
-      url.pathname.startsWith("/hub/archive/")
+      req.method === "POST" && ownerOnly && url.pathname.startsWith("/hub/archive/")
         ? url.pathname.slice("/hub/archive/".length)
         : null;
     const people =
       ownerOnly &&
-      (url.pathname === "/hub/api/people" ||
-        url.pathname.startsWith("/hub/api/people/"));
+      (url.pathname === "/hub/api/people" || url.pathname.startsWith("/hub/api/people/"));
     const api = ownerOnly && !people && url.pathname.startsWith("/hub/api/");
     if (
       ownerOnly &&
@@ -4191,9 +3702,7 @@ export async function runServer({
     // Owner browsing the hub keeps the server up.
     if (ownerOnly) activity();
     if (url.pathname === "/")
-      return send(res, 200, hubShell(), {
-        "content-type": "text/html; charset=utf-8",
-      });
+      return send(res, 200, hubShell(), { "content-type": "text/html; charset=utf-8" });
     // The Notes view moved into the shell; its old links (People's per-device link among them) keep their filters.
     if (url.pathname === "/notes") {
       url.searchParams.set("view", "notes");
@@ -4254,9 +3763,7 @@ export async function runServer({
         chunks.push(c);
       }
       const link = devices.findLink(
-        new URLSearchParams(Buffer.concat(chunks).toString("utf8")).get(
-          "invite",
-        ) || "",
+        new URLSearchParams(Buffer.concat(chunks).toString("utf8")).get("invite") || "",
       );
       const refused = linkRefusal(link, s);
       if (refused || !link) return send(res, 403, refused);
@@ -4299,12 +3806,7 @@ export async function runServer({
       const joined = collectApproval(req);
       if (joined) {
         if (sub === "/request")
-          return send(
-            res,
-            200,
-            { state: "approved" },
-            { "set-cookie": joined },
-          );
+          return send(res, 200, { state: "approved" }, { "set-cookie": joined });
         res.writeHead(303, {
           location: `/s/${s.id}`,
           "set-cookie": joined,
@@ -4319,39 +3821,21 @@ export async function runServer({
     if (!who) {
       const presented = reviewerCookies(req.headers.cookie);
       // An unknown browser may ask for access where the owner turned requests on.
-      if (
-        !presented.length &&
-        asking &&
-        (await requestRoute(req, res, s, sub, person))
-      )
-        return;
+      if (!presented.length && asking && (await requestRoute(req, res, s, sub, person))) return;
       if (!presented.length)
-        return send(
-          res,
-          403,
-          notOwner(req, "Ask the owner for a link to this page."),
-        );
+        return send(res, 403, notOwner(req, "Ask the owner for a link to this page."));
       // A live device whose scope does not reach this page keeps its cookie: it still opens the pages it does reach.
       if (cookieDevices(req).length)
-        return send(
-          res,
-          403,
-          "This page is not shared with you. Ask the owner for access to it.",
-        );
-      return send(
-        res,
-        403,
-        "This device no longer has access. Ask the owner for a new link.",
-        {
-          // A device's cookie lives on /s/; an old-style invite's on its page.
-          "set-cookie": presented.flatMap(({ name }) => [
-            `${name}=; Path=/s/; HttpOnly; SameSite=Lax; Max-Age=0`,
-            ...(name === COOKIE
-              ? [`${name}=; Path=/s/${s.id}; HttpOnly; SameSite=Lax; Max-Age=0`]
-              : []),
-          ]),
-        },
-      );
+        return send(res, 403, "This page is not shared with you. Ask the owner for access to it.");
+      return send(res, 403, "This device no longer has access. Ask the owner for a new link.", {
+        // A device's cookie lives on /s/; an old-style invite's on its page.
+        "set-cookie": presented.flatMap(({ name }) => [
+          `${name}=; Path=/s/; HttpOnly; SameSite=Lax; Max-Age=0`,
+          ...(name === COOKIE
+            ? [`${name}=; Path=/s/${s.id}; HttpOnly; SameSite=Lax; Max-Age=0`]
+            : []),
+        ]),
+      });
     }
     // Reviewers read the page and the conversation and add notes. Everything else is the owner's.
     const reviewer = who.role === "reviewer";
@@ -4366,24 +3850,18 @@ export async function runServer({
         sub === "/send"
       )
     ) {
-      return send(res, 403, {
-        error: "reviewers can only read the page and add notes",
-      });
+      return send(res, 403, { error: "reviewers can only read the page and add notes" });
     }
 
     if (sub === "" || sub === "/") {
       watch(s);
-      return send(res, 200, chromePage(s, who), {
-        "content-type": "text/html; charset=utf-8",
-      });
+      return send(res, 200, chromePage(s, who), { "content-type": "text/html; charset=utf-8" });
     }
     if (sub.startsWith("/a/")) return serveArtifact(req, res, s, sub.slice(3));
 
     // Older entries, a page at a time, before the entry `before`.
     if (sub === "/transcript") {
-      const visible = s.transcript.filter(
-        (e) => !e.discarded && canSee(e, who),
-      );
+      const visible = s.transcript.filter((e) => !e.discarded && canSee(e, who));
       const before = url.searchParams.get("before");
       const end =
         before == null
@@ -4401,13 +3879,11 @@ export async function runServer({
     if (sub === "/events") {
       if (reviewer) {
         const open = Array.from(clients.get(s.id) || []).filter(
-          (c): c is SseClient & { viewer: ReviewerViewer } =>
-            c.viewer.role === "reviewer",
+          (c): c is SseClient & { viewer: ReviewerViewer } => c.viewer.role === "reviewer",
         );
         if (
           open.length >= SSE_MAX_PER_SESSION ||
-          open.filter((c) => c.viewer.deviceId === who.deviceId).length >=
-            SSE_MAX_PER_REVIEWER
+          open.filter((c) => c.viewer.deviceId === who.deviceId).length >= SSE_MAX_PER_REVIEWER
         ) {
           return send(res, 429, { error: "too many event streams" });
         }
@@ -4421,13 +3897,9 @@ export async function runServer({
       });
       res.write("retry: 2000\n\n");
       const w = watchers.get(s.id);
-      const visible = s.transcript.filter(
-        (e) => !e.discarded && canSee(e, who),
-      );
+      const visible = s.transcript.filter((e) => !e.discarded && canSee(e, who));
       const snapshot = {
-        session: reviewer
-          ? { ...publicSession(s), file: "" }
-          : publicSession(s),
+        session: reviewer ? { ...publicSession(s), file: "" } : publicSession(s),
         ...presenceInfo(s),
         transcript: visible.slice(-PAGE),
         more: visible.length > PAGE,
@@ -4464,17 +3936,11 @@ export async function runServer({
             .filter((x: unknown) => x && typeof x === "object")
             .slice(0, reviewer ? 50 : 200)
         : [];
-      if (reviewer)
-        items = items
-          .filter((x) => REVIEWER_KINDS.has(x.kind))
-          .map(reviewerItem);
+      if (reviewer) items = items.filter((x) => REVIEWER_KINDS.has(x.kind)).map(reviewerItem);
       if (s.archivedAt)
-        return send(res, 409, {
-          error: "this page is archived; unarchive it to add notes",
-        });
+        return send(res, 409, { error: "this page is archived; unarchive it to add notes" });
       // The owner's Done: an empty final batch only tells the agent there are no more notes.
-      if (!items.length && !end)
-        return send(res, 400, { error: "nothing to send" });
+      if (!items.length && !end) return send(res, 400, { error: "nothing to send" });
       // The server decides who wrote a note. A reviewer's own item id could overwrite another note in the hub.
       for (const it of items) {
         delete it.author;
@@ -4483,12 +3949,10 @@ export async function runServer({
       const hold = reviewer && !who.auto;
       if (
         hold &&
-        store.heldEntries(s).filter((e) => wroteIt(e, who)).length >=
-          MAX_HELD_PER_REVIEWER
+        store.heldEntries(s).filter((e) => wroteIt(e, who)).length >= MAX_HELD_PER_REVIEWER
       )
         return send(res, 429, {
-          error:
-            "too many notes awaiting the owner; wait for them to be released",
+          error: "too many notes awaiting the owner; wait for them to be released",
         });
       const entry = store.addUserBatch(s, items, {
         end,
@@ -4509,28 +3973,15 @@ export async function runServer({
       // Third-party pack code runs in the frame and could forge errors; those wait for the owner's "Queue fix".
       if (thirdPartyPacks(watchers.get(s.id)?.html).length)
         return send(res, 409, {
-          error:
-            "this page uses third-party packs; queue render errors by hand",
+          error: "this page uses third-party packs; queue render errors by hand",
         });
       let seen = renderReported.get(s.id);
       if (!seen || seen.revision !== s.revision)
-        renderReported.set(
-          s.id,
-          (seen = { revision: s.revision, keys: new Set() }),
-        );
+        renderReported.set(s.id, (seen = { revision: s.revision, keys: new Set() }));
       const items = [];
-      for (const e of Array.isArray(body.errors)
-        ? body.errors.slice(0, MAX_RENDER_ERRORS)
-        : []) {
-        if (
-          !e ||
-          typeof e !== "object" ||
-          typeof e.message !== "string" ||
-          !e.message
-        )
-          continue;
-        const statement =
-          typeof e.statement === "string" ? e.statement.slice(0, 200) : "";
+      for (const e of Array.isArray(body.errors) ? body.errors.slice(0, MAX_RENDER_ERRORS) : []) {
+        if (!e || typeof e !== "object" || typeof e.message !== "string" || !e.message) continue;
+        const statement = typeof e.statement === "string" ? e.statement.slice(0, 200) : "";
         const message = e.message.slice(0, 1000);
         const key = `${statement}\n${message}`;
         if (seen.keys.has(key)) continue;
@@ -4544,9 +3995,7 @@ export async function runServer({
         });
       }
       if (!items.length) return send(res, 200, { ok: true, count: 0 });
-      const entry = store.addUserBatch(s, items, {
-        author: RENDER_CHECK_AUTHOR,
-      });
+      const entry = store.addUserBatch(s, items, { author: RENDER_CHECK_AUTHOR });
       broadcastTranscript(s, [entry]);
       wake(s);
       broadcastPresence(s);
@@ -4561,8 +4010,7 @@ export async function runServer({
           : [];
       // Notes from a hosted page: the page hears it too, so the owner's other machines follow. The change and its mutation commit together.
       const done = store.tx(() => {
-        const d =
-          sub === "/release" ? store.release(s, ids) : store.discard(s, ids);
+        const d = sub === "/release" ? store.release(s, ids) : store.discard(s, ids);
         peer.settled(d, sub === "/release" ? "releaseNote" : "discardNote", s);
         return d;
       });
@@ -4574,55 +4022,43 @@ export async function runServer({
     // The menu's Archive asks first what it would do (GET: it names other copies, so not for another site), then archives
     // this copy or, with `every`, each copy of the page.
     if (sub === "/archive" && (req.method === "GET" || req.method === "POST")) {
-      if (!checkOrigin(req))
-        return send(res, 403, { error: "cross-origin request refused" });
+      if (!checkOrigin(req)) return send(res, 403, { error: "cross-origin request refused" });
       let done: ArchiveResponse | null;
       if (req.method === "GET") {
         const plan = hub.archivePlan(s.id);
         done = plan && { ok: true, ...plan };
       } else done = archiveCopies(s.id, !!(await readBody(req)).every);
-      return done
-        ? send(res, 200, done)
-        : send(res, 404, { error: "not in the hub" });
+      return done ? send(res, 200, done) : send(res, 404, { error: "not in the hub" });
     }
     if (sub === "/unarchive" && req.method === "POST") {
-      if (!setArchived(s.id, null))
-        return send(res, 404, { error: "not in the hub" });
+      if (!setArchived(s.id, null)) return send(res, 404, { error: "not in the hub" });
       return send(res, 200, { ok: true });
     }
     // History: the owner's only, as reviewers are refused above. GET lists a page's revisions, or with `statement` one
     // statement's earlier texts; both name the owner's notes, so a foreign Origin is refused.
     if (sub === "/history" && req.method === "GET") {
-      if (!checkOrigin(req))
-        return send(res, 403, { error: "cross-origin request refused" });
+      if (!checkOrigin(req)) return send(res, 403, { error: "cross-origin request refused" });
       const statement = url.searchParams.get("statement");
       const html = readFileSafe(s.file);
       if (statement)
         return send(res, 200, {
           statement,
-          versions: statementVersions(
-            store.db,
-            s.id,
-            statement.slice(0, 200),
-            html,
-          ),
+          versions: statementVersions(store.db, s.id, statement.slice(0, 200), html),
         });
-      const revisions = revisionLog(store.db, s.id, { limit: 100 }).map(
-        (r) => ({
-          rev: r.rev,
-          at: r.at,
-          source: r.source,
-          changed: r.changed,
-          removed: r.removed,
-          created: r.created,
-          cause: r.cause.map((n) => ({
-            author: n.author,
-            target: n.target,
-            text: n.text.slice(0, 300),
-          })),
-          by: agentLabel(store.db, r.agent_session_id),
-        }),
-      );
+      const revisions = revisionLog(store.db, s.id, { limit: 100 }).map((r) => ({
+        rev: r.rev,
+        at: r.at,
+        source: r.source,
+        changed: r.changed,
+        removed: r.removed,
+        created: r.created,
+        cause: r.cause.map((n) => ({
+          author: n.author,
+          target: n.target,
+          text: n.text.slice(0, 300),
+        })),
+        by: agentLabel(store.db, r.agent_session_id),
+      }));
       return send(res, 200, {
         head: headRev(store.db, s.id),
         viewed: viewedRev(store.db, s.id),
@@ -4630,8 +4066,7 @@ export async function runServer({
       });
     }
     if (sub === "/viewed" && req.method === "POST") {
-      if (!checkOrigin(req))
-        return send(res, 403, { error: "cross-origin request refused" });
+      if (!checkOrigin(req)) return send(res, 403, { error: "cross-origin request refused" });
       const rev = Number((await readBody(req, 1024)).rev);
       if (!Number.isInteger(rev) || rev < 0)
         return send(res, 400, { error: "rev must be a whole number" });
@@ -4639,29 +4074,19 @@ export async function runServer({
       return send(res, 200, { ok: true, viewed: viewedRev(store.db, s.id) });
     }
     if (sub === "/restore" && req.method === "POST") {
-      if (!checkOrigin(req))
-        return send(res, 403, { error: "cross-origin request refused" });
+      if (!checkOrigin(req)) return send(res, 403, { error: "cross-origin request refused" });
       if (s.archivedAt)
-        return send(res, 409, {
-          error: "this page is archived; unarchive it to change it",
-        });
+        return send(res, 409, { error: "this page is archived; unarchive it to change it" });
       const body = await readBody(req, 16 * 1024);
       const rev = Number(body.rev);
       const names: string[] = Array.isArray(body.statements)
         ? body.statements.map(String).slice(0, 50)
         : [];
-      const old = Number.isInteger(rev)
-        ? revisionAt(store.db, s.id, rev)
-        : null;
-      if (!old)
-        return send(res, 404, {
-          error: `this page has no revision ${body.rev}`,
-        });
+      const old = Number.isInteger(rev) ? revisionAt(store.db, s.id, rev) : null;
+      if (!old) return send(res, 404, { error: `this page has no revision ${body.rev}` });
       const missing = names.filter((n) => !statementMap(old.program).has(n));
       if (missing.length)
-        return send(res, 404, {
-          error: `revision ${rev} has no statement ${missing.join(", ")}`,
-        });
+        return send(res, 404, { error: `revision ${rev} has no statement ${missing.join(", ")}` });
       const html = readFileSafe(s.file);
       const current = html == null ? null : readArtifact(html).program;
       if (html == null || current == null)
@@ -4678,10 +4103,7 @@ export async function runServer({
       // Recorded before the write, as the CLI does: the watcher then finds nothing left to record as its own.
       const done = recordHistory(s, next, "restore");
       fs.writeFileSync(s.file, next);
-      return send(res, 200, {
-        ok: true,
-        rev: done?.rev ?? headRev(store.db, s.id),
-      });
+      return send(res, 200, { ok: true, rev: done?.rev ?? headRev(store.db, s.id) });
     }
     // The menu's Share: a named link for this page, its project, or every page. The owner's only, as reviewers are refused above.
     if (sub === "/share" && req.method === "POST") {
@@ -4691,8 +4113,7 @@ export async function runServer({
     }
     // What the Share dialog offers: the page's project, when it has one, and the owner's default for notes (Settings).
     if (sub === "/share" && req.method === "GET") {
-      if (!checkOrigin(req))
-        return send(res, 403, { error: "cross-origin request refused" });
+      if (!checkOrigin(req)) return send(res, 403, { error: "cross-origin request refused" });
       const p = projectOfPage(s);
       return send(res, 200, {
         project: p ? { id: p.id, name: p.name } : null,
@@ -4702,10 +4123,7 @@ export async function runServer({
     }
     // The attach popover and the run panel: the owner's only, as reviewers are refused above.
     // A GET from a foreign Origin is refused too: it lists the page's agent sessions.
-    if (
-      (sub === "/attach" || sub === "/runs" || sub.startsWith("/run/")) &&
-      !checkOrigin(req)
-    )
+    if ((sub === "/attach" || sub === "/runs" || sub.startsWith("/run/")) && !checkOrigin(req))
       return send(res, 403, { error: "cross-origin request refused" });
     if (sub === "/run/stop" && req.method === "POST") {
       const stopped = await dispatcher.stop(s.id);
@@ -4728,36 +4146,24 @@ export async function runServer({
       } satisfies RunLogResponse);
     }
     if (sub === "/runs" && req.method === "GET") {
-      const limit = Math.min(
-        50,
-        Math.max(1, Number(url.searchParams.get("limit")) || 20),
-      );
+      const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit")) || 20));
       return send(res, 200, {
         runs: listRuns(store.db, { artifactId: s.id }, limit).map(summary),
       } satisfies RunsResponse);
     }
-    if (sub === "/attach" && req.method === "GET")
-      return send(res, 200, await attachInfo(s));
+    if (sub === "/attach" && req.method === "GET") return send(res, 200, await attachInfo(s));
     if (sub === "/attach" && req.method === "POST") {
       const failed = changeAttach(
         { page: { artifactId: s.id, file: s.file } },
         await readBody(req, 4096),
       );
-      if (failed)
-        return send(res, failed.status, {
-          error: failed.error,
-          code: failed.code,
-        });
+      if (failed) return send(res, failed.status, { error: failed.error, code: failed.code });
       return send(res, 200, await attachInfo(s));
     }
     if (sub === "/presence" && req.method === "POST") {
       // The owner's own status and focus for the hosted page's viewers; nothing happens when the file is not published.
       const parsed = parseClientFrame(await readBody(req, 4096));
-      if (
-        !parsed.ok ||
-        parsed.value.t === "mutation" ||
-        parsed.value.t === "pull"
-      )
+      if (!parsed.ok || parsed.value.t === "mutation" || parsed.value.t === "pull")
         return send(res, 400, { error: "a presence frame is expected" });
       peer.presenceFrom(s, parsed.value);
       return send(res, 204, "");
@@ -4766,8 +4172,7 @@ export async function runServer({
       // The owner's only (reviewers are refused above). cloud.json is read again: `publish` may have run since the page opened.
       // With cloud features off the page counts as not published: nothing of it reaches the service.
       const state = readCloud();
-      const entry =
-        cloudEnabled() && signedIn(state) ? state.pages[s.file] : undefined;
+      const entry = cloudEnabled() && signedIn(state) ? state.pages[s.file] : undefined;
       const hosted = entry
         ? {
             url: `${state.url || cloudUrl()}/p/${entry.id}`,
@@ -4789,8 +4194,7 @@ export async function runServer({
       if (html == null) return send(res, 404, "artifact file is missing");
       try {
         const out = exportHtml(html, path.dirname(s.file));
-        const name =
-          path.basename(s.file).replace(/\.html?$/i, "") + ".export.html";
+        const name = path.basename(s.file).replace(/\.html?$/i, "") + ".export.html";
         return send(res, 200, out.html, {
           "content-type": "text/html; charset=utf-8",
           "content-disposition": `attachment; filename="${name.replace(/"/g, "")}"`,
@@ -4826,18 +4230,12 @@ export async function runServer({
         });
       });
       // Which listener accepted a connection decides what it may do (via): the owner never on the local network's, whois only on the tailnet's.
-      server.on("connection", (socket: net.Socket) =>
-        boundHost.set(socket, host),
-      );
+      server.on("connection", (socket: net.Socket) => boundHost.set(socket, host));
       server.keepAliveTimeout = 65_000;
       server.requestTimeout = 0;
       server.headersTimeout = 60_000;
       server.once("error", (err) => {
-        log(
-          "listen-failed",
-          host,
-          (err as NodeJS.ErrnoException).code || err.message,
-        );
+        log("listen-failed", host, (err as NodeJS.ErrnoException).code || err.message);
         resolve(false);
       });
       server.listen(port, host, () => {
@@ -4850,8 +4248,7 @@ export async function runServer({
 
   /** AUSTERE_AXI_HOST, when it names one address: the server listens there instead of on the tailnet. */
   const fixedHost =
-    process.env.AUSTERE_AXI_HOST &&
-    !/^(0\.0\.0\.0|::|\*)$/.test(process.env.AUSTERE_AXI_HOST)
+    process.env.AUSTERE_AXI_HOST && !/^(0\.0\.0\.0|::|\*)$/.test(process.env.AUSTERE_AXI_HOST)
       ? process.env.AUSTERE_AXI_HOST
       : null;
   /** The tailnet address the server listens on, kept apart from `tailnet` (what Tailscale said last), so a move always lets go of it. */
@@ -4881,10 +4278,7 @@ export async function runServer({
    * also listens again when the listener there no longer accepts (Tailscale restarted under it).
    * While Tailscale does not answer, the listeners stay: its address comes back with it.
    */
-  async function followTailnet(
-    now: Tailnet | null,
-    probe: boolean,
-  ): Promise<void> {
+  async function followTailnet(now: Tailnet | null, probe: boolean): Promise<void> {
     if (!now || stopping) return;
     tailnet = now;
     if (tailnetBound && tailnetBound !== now.ip) {
@@ -4972,10 +4366,8 @@ export async function runServer({
   // The local network, when Settings switched it on: unless this computer no longer has that address
   // (another network, a new lease). The setting stays; Settings says the server is not listening there.
   const savedLan = requests.lanAddress();
-  if (savedLan && lanAddresses().some((a) => a.address === savedLan))
-    await joinLan(savedLan);
-  else if (savedLan)
-    log("lan", `${savedLan} is not an address of this computer now`);
+  if (savedLan && lanAddresses().some((a) => a.address === savedLan)) await joinLan(savedLan);
+  else if (savedLan) log("lan", `${savedLan} is not an address of this computer now`);
   for (const h of alsoListen) await listen(h);
   await ensureTailnetListener();
   const tailnetCheckMs = msEnv("AUSTERE_AXI_TAILNET_CHECK_MS", 60_000);
@@ -4999,17 +4391,14 @@ export async function runServer({
     log("shutdown", reason);
     for (const [id, set] of clients) {
       for (const c of set) {
-        c.res.write(
-          `event: server\ndata: ${JSON.stringify({ state: "stopped", reason })}\n\n`,
-        );
+        c.res.write(`event: server\ndata: ${JSON.stringify({ state: "stopped", reason })}\n\n`);
         c.res.end();
       }
       clients.delete(id);
     }
     for (const [id, poll] of polls) {
       const s = store.get(id);
-      if (s && !poll.done)
-        finishPoll(s, poll, { status: "interrupted", reason });
+      if (s && !poll.done) finishPoll(s, poll, { status: "interrupted", reason });
     }
     for (const poll of [...rootPolls.values(), ...projectPolls.values()])
       finishProjectPoll(poll, { status: "interrupted", reason });
