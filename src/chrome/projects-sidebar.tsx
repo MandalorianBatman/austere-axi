@@ -807,7 +807,7 @@ export function AppSidebar({
   local,
 }: AppSidebarProps): ReactElement {
   return (
-    <Sidebar id="side" aria-label="Projects" role="complementary" className="side">
+    <Sidebar id="side" aria-label="Sidebar" role="complementary" className="side">
       <SidebarHeader className="gap-3 p-3">
         <div className="brand flex items-center gap-2 px-2">
           <LogoMark />
@@ -824,7 +824,10 @@ export function AppSidebar({
         {local ? (
           <>
             {inbox ? <InboxSection {...inbox} /> : null}
-            <AllPagesRow {...local.allPages} active={view === "pages"} />
+            <AllPagesRow
+              {...local.allPages}
+              active={view === "pages" && !local.projects.selected}
+            />
             <ProjectsSection {...local.projects} />
           </>
         ) : (

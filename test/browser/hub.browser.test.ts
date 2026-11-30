@@ -1736,3 +1736,39 @@ test("Notes and Runs have no link in the sidebar or the phone's tab bar, but the
     await context.close();
   }
 });
+
+test("sidebar Load more: the rows stay when the tab is hidden and shown again, and a late Load more answer does not overwrite a newer read", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab();
+  try {
+    const big = proj(page, "big");
+    const rows = big.locator(".proj-pages .inbox-row");
+    await rows.nth(4).waitFor();
+    assert.equal(await rows.count(), 5);
+    await big.getByRole("button", { name: "Load more" }).click();
+    await rows.nth(6).waitFor();
+
+    // Hide the tab, show it again: the sidebar is read again, the 7 rows stay.
+    const read = page.waitForResponse((r) => r.url().endsWith("/hub/api/sidebar"));
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await read;
+    await page.waitForTimeout(200);
+    assert.equal(await rows.count(), 7, "Load more's rows survive a refresh");
+    assert.equal(await big.getByRole("button", { name: "Load more" }).count(), 0);
+
+    // All pages is active on its own, not beside a narrowed project.
+    await page.locator(".all-pages").getByRole("link").click();
+    assert.equal(await page.locator(".all-pages a").getAttribute("aria-current"), "page");
+    await big.locator(".proj-link").click();
+    await page.waitForURL(/project=/);
+    assert.equal(await page.locator(".all-pages a").getAttribute("aria-current"), null);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});

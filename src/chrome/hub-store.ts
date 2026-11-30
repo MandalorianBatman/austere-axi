@@ -18,7 +18,7 @@ import type { SideStatus, View } from "./views.ts";
 import { CLOUD } from "./hub-env.ts";
 import { get } from "./hub-http.ts";
 import { CLOSED_PROJECTS, CLOSED_SECTIONS, flip, store, stored } from "./side-state.ts";
-import { withMore } from "./side-more.ts";
+import { keepMore, sameRun, withMore } from "./side-more.ts";
 
 /** The view the hub opened on last. */
 const LAST_VIEW = "austere:hub:view";
@@ -161,7 +161,8 @@ export async function loadMoreProject(id: string): Promise<void> {
       ? {
           sideProjects: {
             ...s.sideProjects,
-            items: s.sideProjects.items.map((p) => (p.id === id ? more : p)),
+            // A refresh that landed meanwhile and changed this project makes the answer stale: drop it.
+            items: s.sideProjects.items.map((p) => (p.id === id && sameRun(p, project) ? more : p)),
           },
         }
       : {},
@@ -190,7 +191,7 @@ export async function loadSide(): Promise<void> {
       projects: p.projects,
       sidePages: pages.pages,
       sideInbox: side?.inbox ?? null,
-      sideProjects: side?.projects ?? null,
+      sideProjects: keepMore(read().sideProjects, side?.projects ?? null),
       sideStatus: "ready",
       waitingPeople: asks.waiting.length,
     });

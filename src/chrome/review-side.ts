@@ -17,7 +17,7 @@ import { ACCOUNT } from "./review-env.ts";
 import { get } from "./hub-http.ts";
 import type { SideStatus } from "./views.ts";
 import { CLOSED_PROJECTS, CLOSED_SECTIONS, flip, stored } from "./side-state.ts";
-import { withMore } from "./side-more.ts";
+import { keepMore, sameRun, withMore } from "./side-more.ts";
 
 interface SideState {
   projects: ProjectSummary[];
@@ -65,7 +65,7 @@ export async function loadMoreProject(id: string): Promise<void> {
       ? {
           sideProjects: {
             ...s.sideProjects,
-            items: s.sideProjects.items.map((p) => (p.id === id ? more : p)),
+            items: s.sideProjects.items.map((p) => (p.id === id && sameRun(p, project) ? more : p)),
           },
         }
       : {},
@@ -138,7 +138,7 @@ export async function loadSide(signal: AbortSignal): Promise<void> {
         projects: [...p.projects, ...group],
         pages: [...pg.pages, ...shared],
         inbox: side?.inbox ?? null,
-        sideProjects: side?.projects ?? null,
+        sideProjects: keepMore(useSide.getState().sideProjects, side?.projects ?? null),
         waiting: asks.waiting.length,
         status: "ready",
       });
