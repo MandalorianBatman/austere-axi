@@ -563,7 +563,9 @@ test("review page: ⋯ menu has the page's items in order; a sidebar row there h
 
     // The sidebar's row for another page: the same menu; Undo is in the banner above the page.
     await page.getByRole("button", { name: /Toggle the projects sidebar/ }).click();
-    const quiet = page.locator('[data-slot="sidebar"] .inbox-row', { hasText: "Quiet page" });
+    const quiet = page.locator('[data-slot="sidebar"] .inbox-side .inbox-row', {
+      hasText: "Quiet page",
+    });
     await quiet.click({ button: "right" });
     assert.deepEqual(await menuCmds(page), ["open", "copy-link", "copy-path", "archive"]);
     await page.locator(`${OPEN} [data-cmd="archive"]`).click();
