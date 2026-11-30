@@ -296,9 +296,11 @@ test("the inbox: needs you, waiting on agent, quiet; archive and undo; a chip op
       .click();
     await group(page, "Quiet").locator(".row-title", { hasText: "Quiet page" }).waitFor();
 
-    // Keyboard: Tab reaches the views, Enter opens one, focus is visible.
-    await page.locator(".views a[data-view=inbox]").focus();
+    // Keyboard: a link of the sidebar takes focus, Enter opens its view, focus is visible.
+    await page.locator(".all-pages a").focus();
+    // A key press makes the focus ring a keyboard one.
     await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
     assert.equal(
       await page.evaluate(() => (document.activeElement as HTMLElement).dataset.view),
       "pages",
@@ -561,7 +563,9 @@ test("review page: ⋯ menu has the page's items in order; a sidebar row there h
 
     // The sidebar's row for another page: the same menu; Undo is in the banner above the page.
     await page.getByRole("button", { name: /Toggle the projects sidebar/ }).click();
-    const quiet = page.locator('[data-slot="sidebar"] .inbox-row', { hasText: "Quiet page" });
+    const quiet = page.locator('[data-slot="sidebar"] .inbox-side .inbox-row', {
+      hasText: "Quiet page",
+    });
     await quiet.click({ button: "right" });
     assert.deepEqual(await menuCmds(page), ["open", "copy-link", "copy-path", "archive"]);
     await page.locator(`${OPEN} [data-cmd="archive"]`).click();
@@ -845,7 +849,7 @@ test("review page: the projects sidebar marks this page, collapses, stays collap
     stops = await tabStops(1);
     assert.equal(stops[0].skip, true, "the skip link is first with the sidebar open too");
     assert.match(
-      await side.locator('a[aria-current="page"]').innerText(),
+      await side.locator('.proj-pages a[aria-current="page"]').innerText(),
       /Checkout plan/,
       "this page is marked",
     );
@@ -1074,7 +1078,7 @@ test("a refresh keeps focus and scroll; a slow answer to an older request never 
     );
 
     // Pages → Everything is slow, Archived is quick: the last choice wins, whatever order the answers come in.
-    await page.locator(".views a[data-view=pages]").click();
+    await page.locator(".all-pages a").click();
     await page.getByRole("tablist", { name: "Which pages" }).waitFor();
     await page.route(
       (url) => url.pathname === "/hub/api/pages" && url.searchParams.get("view") === "all",
@@ -1400,7 +1404,7 @@ test("stale reads: choosing the shown tab again wins; a search typed before a cl
     await page.goto(`http://127.0.0.1:${port}/?view=inbox`);
     await group(page, "Quiet").waitFor();
     await page.getByRole("searchbox", { name: "Search pages and parts" }).fill("plan");
-    await page.locator(".views a[data-view=pages]").click();
+    await page.locator(".all-pages a").click();
     await page.waitForTimeout(600);
     assert.match(page.url(), /view=pages/);
     assert.doesNotMatch(page.url(), /view=search/);
@@ -1460,7 +1464,7 @@ test("a page outside git has no project: inbox and Pages show it bare, the sideb
     );
 
     // Pages: "No project" group, no project link for it; the summary counts one project.
-    await page.locator(".views a[data-view=pages]").click();
+    await page.locator(".all-pages a").click();
     await page.locator("h1", { hasText: "Pages" }).waitFor();
     await page.locator(".pages-table .row", { hasText: "Loose scratch" }).waitFor();
     assert.equal(await page.getByRole("heading", { name: "No project" }).count(), 1);
@@ -1477,6 +1481,315 @@ test("a page outside git has no project: inbox and Pages show it bare, the sideb
       "no crumb link above phone width",
     );
     assert.equal(await crumbLink(page, "shop").count(), 0);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+// The hub redesign's sidebar below the Inbox (RLM-522): Projects, All pages, the footer, folding, the phone's tabs.
+// These run last: they add a second project (`big`, 7 pages) to the seeded state.
+const BIG = path.join(WORK, "big");
+const SECTIONS = "austere:hub:closed-sections";
+const CLOSED = "austere:hub:closed-projects";
+
+/** Two people wait for access (the count on Settings), whatever the seeded state says. */
+async function twoWaiting(page: Page): Promise<void> {
+  await page.route("**/hub/api/people/requests", (route) =>
+    route.fulfill({
+      json: { waiting: [{ id: "a" }, { id: "b" }], blocked: [], switch: { on: false } },
+    }),
+  );
+}
+const proj = (page: Page, name: string) =>
+  page.locator(".proj", { has: page.locator(".proj-link", { hasText: new RegExp(`^${name}$`) }) });
+const local = (page: Page, key: string) =>
+  page
+    .evaluate((k) => localStorage.getItem(k), key)
+    .then((v) => (v == null ? null : JSON.parse(v)));
+
+test("sidebar Projects: the open-page count, 5 pages then Load more, the fold is remembered, All N projects ends the list", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  fs.mkdirSync(path.join(BIG, ".git"), { recursive: true });
+  fs.writeFileSync(path.join(BIG, ".git", "HEAD"), "ref: refs/heads/main\n");
+  for (let i = 1; i <= 7; i++)
+    await open(writePage(path.join(BIG, "docs", `p${i}.html`), `Big page ${i}`, `page ${i}`));
+  const { page, context, problems } = await ownerTab();
+  try {
+    await page.locator(".proj-link", { hasText: "big" }).waitFor();
+    assert.deepEqual(
+      (await page.locator(".proj-link").allInnerTexts()).map((s) => s.trim()),
+      ["big", "shop"],
+      "the project with the newest activity first",
+    );
+    const big = proj(page, "big");
+    const count = async (p: ReturnType<typeof proj>) =>
+      (await p.locator('.proj-count [aria-hidden="true"]').innerText()).trim();
+    assert.equal(await count(big), "7");
+    assert.equal(await count(proj(page, "shop")), "4");
+
+    // 5 rows in the standard layout, then Load more; shop has 4 pages and no Load more.
+    const rows = big.locator(".proj-pages .inbox-row");
+    assert.equal(await rows.count(), 5);
+    assert.equal(await proj(page, "shop").getByRole("button", { name: "Load more" }).count(), 0);
+    const [a, b] = await rows.evaluateAll((els) =>
+      els.slice(0, 2).map((e) => e.getBoundingClientRect().top),
+    );
+    assert.equal(b - a, 29, "rows sit 29px apart");
+    assert.ok(await rows.first().locator("svg").first().isVisible(), "a status icon");
+    assert.ok(await rows.first().locator("time").isVisible(), "the time at the right");
+
+    // A failed Load more says so and can be retried; the next 5 are added to the 5.
+    await page.route("**/hub/api/sidebar/project/*", (route) => route.abort(), { times: 1 });
+    await big.getByRole("button", { name: "Load more" }).click();
+    await big.getByRole("button", { name: /Could not load/ }).waitFor();
+    problems.splice(
+      0,
+      problems.length,
+      ...problems.filter((p) => !p.includes("Failed to load resource")),
+    );
+    await big.getByRole("button", { name: /Retry/ }).click();
+    await rows.nth(6).waitFor();
+    assert.equal(await rows.count(), 7);
+    assert.equal(await big.getByRole("button", { name: "Load more" }).count(), 0, "the last run");
+    assert.equal(
+      await count(big),
+      "7",
+      "the count is the project's open pages, not the rows shown",
+    );
+
+    // The fold is kept per project, across a reload.
+    await big.getByRole("button", { name: "Hide the pages of big" }).click();
+    assert.equal(await big.locator(".proj-pages").count(), 0);
+    assert.equal(await proj(page, "shop").locator(".proj-pages").count(), 1, "shop stays open");
+    assert.equal((await local(page, CLOSED)).length, 1);
+    await page.reload();
+    await page.locator(".proj-link", { hasText: "big" }).waitFor();
+    assert.equal(
+      await big
+        .getByRole("button", { name: "Show the pages of big" })
+        .getAttribute("aria-expanded"),
+      "false",
+      "still folded after a reload",
+    );
+    assert.equal(await proj(page, "shop").locator(".proj-pages").count(), 1);
+    await big.getByRole("button", { name: "Show the pages of big" }).click();
+    assert.equal(await big.locator(".proj-pages .inbox-row").count(), 5, "open again, from 5");
+    assert.deepEqual(await local(page, CLOSED), []);
+
+    // "All N projects" is the last entry and opens Pages with no project narrowed.
+    const last = page.locator(".projects > li").last();
+    assert.match((await last.innerText()).trim(), /^All 2 projects$/);
+    await shot(page, "hub-sidebar-projects-1280");
+    await last.getByRole("link").click();
+    await page.locator("h1", { hasText: "Pages" }).waitFor();
+    assert.match(page.url(), /view=pages/);
+    assert.doesNotMatch(page.url(), /project=/);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("sidebar: the All pages row counts the open pages and opens Pages", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab();
+  try {
+    const row = page.locator(".all-pages");
+    await row.waitFor();
+    const { data } = await call<{ inbox: { total: number } }>(
+      "GET",
+      "/hub/api/sidebar",
+      undefined,
+      asOwner(),
+    );
+    assert.ok(data.inbox.total >= 11, "the seeded state has pages to count");
+    await row.getByText(String(data.inbox.total), { exact: true }).waitFor();
+    assert.match(await row.innerText(), /All pages/);
+    await row.getByRole("link").click();
+    await page.locator("h1", { hasText: "Pages" }).waitFor();
+    assert.match(page.url(), /view=pages/);
+    assert.equal(await row.locator("a").getAttribute("aria-current"), "page");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("sidebar footer: the Settings gear shows the pending access requests and stays put while the sidebar scrolls", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab();
+  try {
+    await twoWaiting(page);
+    await page.reload();
+    const foot = page.locator(".settings-foot");
+    await foot.waitFor();
+    assert.equal((await foot.locator('.count [aria-hidden="true"]').innerText()).trim(), "2");
+    assert.match(await foot.locator(".count .sr-only").innerText(), /2 people ask for access/);
+    assert.ok(await foot.locator("a svg").isVisible(), "the gear");
+
+    // A short window: the lists overflow, the footer does not move.
+    await page.setViewportSize({ width: 1280, height: 420 });
+    const content = page.locator('[data-sidebar="content"]');
+    const footTop = async () => Math.round((await foot.boundingBox())!.y);
+    const before = await footTop();
+    assert.ok(before + 20 < 420, "the footer is in the window");
+    await content.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    assert.ok((await content.evaluate((el) => el.scrollTop)) > 0, "the sidebar's lists scrolled");
+    assert.equal(await footTop(), before, "the footer stayed");
+    await shot(page, "hub-sidebar-footer-1280");
+
+    // Settings reads the real requests, not this test's two.
+    await page.unroute("**/hub/api/people/requests");
+    await foot.getByRole("link").click();
+    await page.locator("h1", { hasText: "Settings" }).waitFor();
+    assert.match(page.url(), /view=settings/);
+    assert.equal(await foot.locator("a").getAttribute("aria-current"), "page");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("sidebar: the Inbox and Projects sections collapse and each remembers its state", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab();
+  try {
+    await page.locator(".inbox-side .inbox-row").first().waitFor();
+    await page.locator(".proj").first().waitFor();
+
+    await page.getByRole("button", { name: "Hide Inbox" }).click();
+    assert.equal(await page.locator(".inbox-side .inbox-row").count(), 0);
+    assert.ok(await page.locator(".proj").first().isVisible(), "Projects is not folded with it");
+    assert.deepEqual(await local(page, SECTIONS), ["inbox"]);
+
+    await page.getByRole("button", { name: "Hide Projects" }).click();
+    assert.equal(await page.locator(".proj").count(), 0);
+    assert.equal(await page.locator(".all-projects").count(), 0);
+    assert.deepEqual(await local(page, SECTIONS), ["inbox", "projects"]);
+    assert.equal(
+      await page.getByRole("button", { name: "Show Projects" }).getAttribute("aria-expanded"),
+      "false",
+    );
+    // The label and its archive link stay; the footer and All pages are not sections.
+    assert.ok(await page.locator(".inbox-side .archive-link").isVisible());
+    assert.ok(await page.locator(".all-pages").isVisible());
+
+    await page.reload();
+    await page.locator(".all-pages").waitFor();
+    assert.equal(await page.locator(".inbox-side .inbox-row").count(), 0, "Inbox still folded");
+    assert.equal(await page.locator(".proj").count(), 0, "Projects still folded");
+
+    await page.getByRole("button", { name: "Show Inbox" }).click();
+    await page.locator(".inbox-side .inbox-row").first().waitFor();
+    assert.equal(await page.locator(".proj").count(), 0, "Projects stays folded");
+    await page.getByRole("button", { name: "Show Projects" }).click();
+    await page.locator(".proj").first().waitFor();
+    assert.deepEqual(await local(page, SECTIONS), []);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("Notes and Runs have no link in the sidebar or the phone's tab bar, but their links still open; the tab bar is Inbox, Pages, Settings", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab(1280);
+  try {
+    await page.locator(".all-pages").waitFor();
+    assert.equal(
+      await page
+        .locator(
+          '[data-slot="sidebar"] a[data-view="notes"], [data-slot="sidebar"] a[data-view="runs"]',
+        )
+        .count(),
+      0,
+      "not in the sidebar",
+    );
+    for (const view of ["notes", "runs"]) {
+      await page.goto(`http://127.0.0.1:${port}/?view=${view}`);
+      await page.waitForFunction((v) => document.title.toLowerCase().startsWith(v), view);
+      assert.equal(
+        await page.locator("h1").first().innerText(),
+        view === "notes" ? "Notes" : "Runs",
+        `${view} opens from its link`,
+      );
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await twoWaiting(page);
+    await page.goto(`http://127.0.0.1:${port}/?view=inbox`);
+    const bar = page.getByRole("navigation", { name: "Views" });
+    await bar.waitFor();
+    assert.deepEqual(
+      (await bar.getByRole("link").allInnerTexts()).map((s) => s.trim().split("\n")[0]),
+      ["Inbox", "Pages", "Settings"],
+    );
+    assert.equal(
+      await bar.locator("a[data-view=settings] .count").count(),
+      1,
+      "the count stays on Settings",
+    );
+    await shot(page, "hub-tabbar-390");
+    await bar.getByRole("link", { name: /Pages/ }).click();
+    await page.locator("h1", { hasText: "Pages" }).waitFor();
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("sidebar Load more: after the tab is hidden and shown again, the first rows show their new status and the extra rows stay", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab();
+  try {
+    const big = proj(page, "big");
+    const rows = big.locator(".proj-pages .inbox-row");
+    await rows.nth(4).waitFor();
+    assert.equal(await rows.count(), 5);
+    await big.getByRole("button", { name: "Load more" }).click();
+    await rows.nth(6).waitFor();
+
+    // A first-5 row changes on the server meanwhile: an unanswered note makes the page wait on the agent.
+    const first = rows.first().locator("a");
+    const statusOf = () => first.locator('[role="img"]').first().getAttribute("aria-label");
+    const before = await statusOf();
+    assert.equal(before, "Nothing for you to do");
+    const openId = (await first.getAttribute("href"))!.split("/").pop()!;
+    const sent = await call(
+      "POST",
+      `/s/${openId}/send`,
+      {
+        items: [{ kind: "annotation", target: "detail", component: "TextContent", note: "again" }],
+      },
+      asOwner(),
+    );
+    assert.equal(sent.status, 200);
+
+    // Hide the tab, show it again: the sidebar is read again, the 7 rows stay.
+    const read = page.waitForResponse((r) => r.url().endsWith("/hub/api/sidebar"));
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await read;
+    await page.waitForTimeout(200);
+    assert.equal(await rows.count(), 7, "Load more's rows survive a refresh");
+    assert.match(
+      (await statusOf()) ?? "",
+      /^Waiting on the agent/,
+      "the head row shows the new status",
+    );
+    assert.equal(await big.getByRole("button", { name: "Load more" }).count(), 0);
+
+    // All pages is active on its own, not beside a narrowed project.
+    await page.locator(".all-pages").getByRole("link").click();
+    assert.equal(await page.locator(".all-pages a").getAttribute("aria-current"), "page");
+    await big.locator(".proj-link").click();
+    await page.waitForURL(/project=/);
+    assert.equal(await page.locator(".all-pages a").getAttribute("aria-current"), null);
     assert.deepEqual(problems, []);
   } finally {
     await context.close();

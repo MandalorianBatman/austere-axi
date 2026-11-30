@@ -11,7 +11,14 @@ import { bannerText, showBanner } from "./review-banner.ts";
 import { ACCOUNT, SID } from "./review-env.ts";
 import { AccountFooter, pageHref } from "./cloud-views.tsx";
 import { openUrl } from "./review-nav.ts";
-import { SHARED, loadSide, toggleClosed, useSide } from "./review-side.ts";
+import {
+  SHARED,
+  loadMoreProject,
+  loadSide,
+  toggleClosed,
+  toggleSection,
+  useSide,
+} from "./review-side.ts";
 import { CLOUD_VIEWS } from "./views.ts";
 
 /** The review page speaks in its banner: one message at a time, as the hub's toast. */
@@ -57,6 +64,13 @@ export function ReviewSidebar(): ReactElement {
   const inbox = useSide((s) => s.inbox);
   const closed = useSide((s) => s.closed);
   const status = useSide((s) => s.status);
+  const sideProjects = useSide((s) => s.sideProjects);
+  const closedSections = useSide((s) => s.closedSections);
+  const waiting = useSide((s) => s.waiting);
+  // A page's row opens one of its copies: this page is the row whose page has the open session among its copies.
+  const here = pages.find(
+    (p) => p.id === SID || p.open_id === SID || p.copies.some((c) => c.id === SID),
+  )?.id;
   return (
     <AppSidebar
       version=""
@@ -70,7 +84,7 @@ export function ReviewSidebar(): ReactElement {
           }
         : {})}
       viewHref={(v) => `/?view=${v}`}
-      counts={{ inbox: projects.reduce((n, p) => n + p.needs_you, 0), settings: 0 }}
+      counts={{ inbox: projects.reduce((n, p) => n + p.needs_you, 0), settings: waiting }}
       search={
         // The hub's search is a page of the hub: this form goes there.
         <form className="search" role="search" action="/" method="get">
@@ -94,8 +108,41 @@ export function ReviewSidebar(): ReactElement {
                     ),
               inboxHref: "/?view=inbox",
               archivedHref: "/?view=pages&archived=1",
+              currentId: here,
+              collapsed: closedSections.includes("inbox"),
+              onToggle: () => toggleSection("inbox"),
             }
           : undefined
+      }
+      local={
+        ACCOUNT
+          ? undefined
+          : {
+              allPages: { count: inbox?.total, href: "/?view=pages" },
+              settings: { href: "/?view=settings" },
+              projects: {
+                projects: sideProjects,
+                status,
+                onRetry: () => void loadSide(new AbortController().signal),
+                collapsed: closedSections.includes("projects"),
+                onToggle: () => toggleSection("projects"),
+                closed,
+                onToggleProject: toggleClosed,
+                selected: "",
+                projectHref: (id) => `/?project=${encodeURIComponent(id)}`,
+                onSelect: () => {},
+                allHref: "/?view=pages",
+                onMore: loadMoreProject,
+                pageMenu: (row) =>
+                  sidebarPageMenu(
+                    pages.find((p) => p.id === row.id) ?? row,
+                    (p) => openUrl(p.open_id),
+                    REVIEW_IO,
+                  ),
+                pageHref: (p) => openUrl(p.open_id),
+                currentId: here,
+              },
+            }
       }
       projects={{
         projects,
