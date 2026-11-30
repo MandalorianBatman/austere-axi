@@ -8,6 +8,7 @@ import { ThemeProvider } from "@openuidev/react-ui/ThemeProvider";
 import type * as UI from "@openuidev/react-ui";
 import uiDefaultsCss from "@openuidev/react-ui/defaults.css";
 import uiCss from "@openuidev/react-ui/styles/index.css";
+import tokensCss from "austere:tokens";
 import austereCss from "./austere.css";
 import fontCss from "./font.css";
 import { austereLibrary, buildLibrary } from "./library.tsx";
@@ -108,7 +109,7 @@ function injectStyles() {
   if (document.getElementById("austere-styles")) return;
   const style = document.createElement("style");
   style.id = "austere-styles";
-  style.textContent = [fontCss, uiDefaultsCss, uiCss, austereCss].join("\n");
+  style.textContent = [fontCss, uiDefaultsCss, uiCss, tokensCss, austereCss].join("\n");
   document.head.appendChild(style);
   if (!document.querySelector('meta[name="viewport"]')) {
     const meta = document.createElement("meta");

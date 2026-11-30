@@ -169,6 +169,53 @@ export const fontPlugin: Plugin = {
   },
 };
 
+/**
+ * `import tokensCss from "austere:tokens"` in the runtime: the chrome's colour and shape tokens
+ * (src/chrome/tokens.css) as `--austere-*` custom properties, read at build time so the artifact
+ * page and the chrome cannot drift apart. Only the tokens listed here cross over; the runtime's
+ * own names stay prefixed so a page or pack never sees a generic `--line` or `--bg`.
+ */
+const RUNTIME_TOKENS: Record<string, string> = {
+  "--austere-bg": "--bg-page",
+  "--austere-fill": "--bg-2",
+  "--austere-line": "--line",
+  "--austere-text": "--text",
+  "--austere-muted": "--muted",
+  "--austere-accent": "--accent",
+  "--austere-accent-bg": "--accent-soft",
+  "--austere-changed": "--amber",
+  "--austere-queued": "--green",
+  "--austere-add-strong": "--green",
+  "--austere-del-strong": "--red",
+  "--austere-add": "--green-soft",
+  "--austere-del": "--red-soft",
+  "--austere-radius": "--radius-sm",
+};
+export const chromeTokensPlugin: Plugin = {
+  name: "austere-chrome-tokens",
+  setup(build) {
+    build.onResolve({ filter: /^austere:tokens$/ }, (args) => ({
+      path: args.path,
+      namespace: "austere-chrome-tokens",
+    }));
+    build.onLoad({ filter: /.*/, namespace: "austere-chrome-tokens" }, () => {
+      const file = path.join(ROOT, "src/chrome/tokens.css");
+      const src = fs.readFileSync(file, "utf8");
+      const root = /:root\s*\{([\s\S]*?)\n\}/.exec(src)?.[1] ?? "";
+      const decls = Object.entries(RUNTIME_TOKENS).map(([name, from]) => {
+        const m = new RegExp(`(?:^|[\\s;])${from}:\\s*([^;]+);`).exec(root);
+        if (!m) throw new Error(`src/chrome/tokens.css has no ${from} (needed for ${name})`);
+        return `${name}:${m[1].trim()};`;
+      });
+      return {
+        contents: JSON.stringify(`:root,body{${decls.join("")}}`),
+        loader: "json",
+        watchFiles: [file],
+      };
+    });
+  },
+};
+
 /** One latin variable-weight @font-face, inlined as a data URL. */
 function faceCss(family: string, file: string): string {
   const b64 = fs.readFileSync(require.resolve(file)).toString("base64");

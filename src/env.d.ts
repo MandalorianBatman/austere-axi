@@ -18,6 +18,12 @@ declare module "austere:bundled-packs" {
   export default packs;
 }
 
+/** The chrome's colour tokens as `--austere-*` custom properties (chromeTokensPlugin). */
+declare module "austere:tokens" {
+  const css: string;
+  export default css;
+}
+
 /** CSS is imported as text (`loader: { ".css": "text" }`) and injected by the runtime or the pack. */
 declare module "*.css" {
   const css: string;
