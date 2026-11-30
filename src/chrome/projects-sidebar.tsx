@@ -3,10 +3,10 @@
 // out; no store, no page globals). `AppSidebar` is the whole sidebar (name, search, views, projects): the hub and
 // the review page both mount it.
 import type { ComponentProps, MouseEvent, ReactElement, ReactNode } from "react";
-import type { ProjectSummary, ShellPage } from "../shared/hub-api.ts";
+import type { ProjectSummary, ShellPage, SidebarInbox, SidebarRow } from "../shared/hub-api.ts";
 import { ChevronRight } from "lucide-react";
 import { cn } from "cn";
-import { middle, plural, titleOf } from "./format.ts";
+import { middle, plural, since, titleOf } from "./format.ts";
 import { Icon } from "./icon.tsx";
 import { VIEWS } from "./views.ts";
 import type { NavView, SideStatus, View } from "./views.ts";
@@ -68,6 +68,147 @@ const NeedsDot = (): ReactElement => (
     aria-label="Needs you"
   />
 );
+
+/** What the row's icon says on hover. A reason a newer server adds shows as it is. */
+const REASONS: Record<string, string> = {
+  failed_run: "The last run failed",
+  changed: "Changed since you looked",
+  held_notes: "Notes held for you",
+  listening: "Waiting on the agent: it is listening",
+  attach_on: "Waiting on the agent: attach is on",
+  nobody: "Waiting on the agent: nobody is taking the notes",
+  quiet: "Nothing for you to do",
+};
+
+/** The row's 16px status icon: failed, then needs you, then a run, then waiting on the agent, else quiet. */
+function StatusIcon({ row }: { row: SidebarRow }): ReactElement {
+  const label = REASONS[row.reason] ?? row.reason;
+  const svg = "size-4 shrink-0";
+  let glyph: ReactElement;
+  if (row.failed) glyph = <Icon name="alert" size={16} cls="text-[var(--red)]" />;
+  else if (row.group === "needs_you")
+    glyph = (
+      <svg className={svg} viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="8" cy="8" r="5" fill="var(--accent)" />
+      </svg>
+    );
+  else if (row.run_active)
+    glyph = (
+      <svg
+        className={`${svg} animate-spin motion-reduce:animate-none`}
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="var(--accent)"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        aria-hidden="true"
+      >
+        <circle cx="8" cy="8" r="5.5" opacity=".25" />
+        <path d="M8 2.5a5.5 5.5 0 0 1 5.5 5.5" />
+      </svg>
+    );
+  else if (row.group === "waiting_on_agent")
+    glyph = (
+      <svg className={svg} viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="8" cy="8" r="5" fill="none" stroke="var(--accent)" strokeWidth="1.5" />
+        <path d="M8 3a5 5 0 0 1 0 10z" fill="var(--accent)" />
+      </svg>
+    );
+  else
+    glyph = (
+      <svg className={svg} viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="8" cy="8" r="5" fill="none" stroke="var(--faint)" strokeWidth="1.5" />
+      </svg>
+    );
+  return (
+    <span className="inline-flex size-4 shrink-0" role="img" aria-label={label} title={label}>
+      {glyph}
+    </span>
+  );
+}
+
+export interface InboxSectionProps {
+  inbox: SidebarInbox;
+  /** Pages that need the owner: the count in the header. */
+  needsYou: number;
+  /** Where a page opens; the default is the hub's. */
+  pageHref?(page: { open_id: string }): string;
+  /** The Inbox view ("Show N more"), and Pages → Archived. */
+  inboxHref: string;
+  archivedHref: string;
+  onInbox?(e: MouseEvent): void;
+  onArchived?(e: MouseEvent): void;
+}
+
+/** The sidebar's first section: the pages that most need the owner, 29px rows, then the rest as a link. */
+export function InboxSection({
+  inbox,
+  needsYou,
+  pageHref = hubOpen,
+  inboxHref,
+  archivedHref,
+  onInbox,
+  onArchived,
+}: InboxSectionProps): ReactElement {
+  const more = inbox.total - inbox.rows.length;
+  return (
+    <SidebarGroup className="inbox-side" aria-label="Inbox">
+      <SidebarGroupLabel className="justify-between">
+        <span className="tracking-wider uppercase">
+          Inbox
+          {needsYou ? (
+            <span className="ml-2 tracking-normal normal-case text-[var(--accent)]">
+              {needsYou}
+              <span className="sr-only"> need you</span>
+            </span>
+          ) : null}
+        </span>
+        <a
+          className="archive-link grid size-6 place-items-center rounded-md text-muted-foreground hover:text-foreground"
+          href={archivedHref}
+          aria-label="Archived pages"
+          title="Archived pages"
+          onClick={onArchived}
+        >
+          <Icon name="archive" size={14} width={1.8} />
+        </a>
+      </SidebarGroupLabel>
+      <SidebarGroupContent>
+        <SidebarMenu className="gap-0">
+          {inbox.rows.map((r) => (
+            <SidebarMenuItem key={r.id} className="inbox-row">
+              <SidebarMenuButton asChild className="h-[29px] gap-2 px-2 text-sidebar-foreground">
+                <a href={pageHref(r)} title={r.rel_path}>
+                  <StatusIcon row={r} />
+                  <span className="truncate">{r.title || r.rel_path}</span>
+                  {r.unseen_version ? (
+                    <span
+                      className="unseen size-1.5 shrink-0 rounded-full bg-[var(--accent)]"
+                      role="img"
+                      aria-label="A version you have not opened"
+                    />
+                  ) : null}
+                  <time className="ml-auto shrink-0 text-xs text-[var(--faint)]">
+                    {since(r.activity)}
+                  </time>
+                </a>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ))}
+          {more > 0 ? (
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild className="show-more h-[29px] px-2 text-muted-foreground">
+                <a href={inboxHref} onClick={onInbox}>
+                  Show {more} more
+                </a>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ) : null}
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  );
+}
 
 const isCurrent = (p: ShellPage, id: string | undefined): boolean =>
   !!id && (p.id === id || p.open_id === id || p.copies.some((c) => c.id === id));
@@ -311,6 +452,8 @@ export interface AppSidebarProps {
   counts: { inbox: number; settings: number };
   /** The search box: a live one on the hub, a form to the hub's search on the review page. */
   search: ReactNode;
+  /** The Inbox section above the projects; none where the server has no sidebar route (austere cloud). */
+  inbox?: InboxSectionProps;
   projects: ProjectsSidebarProps;
 }
 
@@ -325,6 +468,7 @@ export function AppSidebar({
   onView,
   counts,
   search,
+  inbox,
   projects,
   views = VIEWS,
   phoneViews = false,
@@ -379,6 +523,7 @@ export function AppSidebar({
             );
           })}
         </SidebarMenu>
+        {inbox ? <InboxSection {...inbox} /> : null}
         <ProjectsSidebar {...projects} />
       </SidebarContent>
       {footer ? (

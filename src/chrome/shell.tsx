@@ -169,6 +169,7 @@ function Hub(): ReactElement {
   const state = useHub((s) => s.state);
   const projects = useHub((s) => s.projects);
   const sidePages = useHub((s) => s.sidePages);
+  const sideInbox = useHub((s) => s.sideInbox);
   const closedProjects = useHub((s) => s.closedProjects);
   const sideStatus = useHub((s) => s.sideStatus);
   const counts = useCounts();
@@ -195,6 +196,18 @@ function Hub(): ReactElement {
         views={SHELL_VIEWS}
         brand={CLOUD ? { name: "austere cloud", href: "/" } : undefined}
         footer={CLOUD ? <AccountFooter /> : undefined}
+        inbox={
+          sideInbox
+            ? {
+                inbox: sideInbox,
+                needsYou: counts.needsYou,
+                inboxHref: toUrl({ ...state, view: "inbox" }),
+                archivedHref: toUrl({ ...state, view: "pages", pagesView: "archived" }),
+                onInbox: (e) => go(e, { view: "inbox" }),
+                onArchived: (e) => go(e, { view: "pages", pagesView: "archived" }),
+              }
+            : undefined
+        }
         projects={{
           projects,
           pages: sidePages,

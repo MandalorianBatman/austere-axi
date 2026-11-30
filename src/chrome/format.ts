@@ -16,6 +16,16 @@ export function when(ms: number | null | undefined): string {
   return `${d.toLocaleDateString("en", { weekday: "short", month: "short", day: "numeric", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" })} ${t}`;
 }
 
+/** How long ago, in the least room: "now", "5m", "3h", "2d", "6w". */
+export function since(ms: number, now = Date.now()): string {
+  const min = Math.max(0, Math.floor((now - ms) / 60_000));
+  if (min < 1) return "now";
+  if (min < 60) return `${min}m`;
+  if (min < 1440) return `${Math.floor(min / 60)}h`;
+  const days = Math.floor(min / 1440);
+  return days < 14 ? `${days}d` : `${Math.floor(days / 7)}w`;
+}
+
 /** A long path or label, shortened in the middle: the start and the end stay (`agent/agy-gemi…/c07769ee1529`). */
 export function middle(text: string, max: number): string {
   if (text.length <= max) return text;

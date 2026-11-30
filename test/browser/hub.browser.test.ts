@@ -327,6 +327,114 @@ test("the inbox: needs you, waiting on agent, quiet; archive and undo; a chip op
   }
 });
 
+test("sidebar Inbox: 29px rows with a status icon, the unseen dot, Show N more, and the archive button", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab();
+  const rows = page.locator(".inbox-side .inbox-row");
+  const icon = (row: ReturnType<Page["locator"]>) => row.locator('[role="img"]').first();
+  try {
+    // The seeded server: needs-you first, then waiting, then quiet.
+    await rows.first().waitFor();
+    const titles = (await rows.locator("a > span.truncate").allInnerTexts()).map((x) => x.trim());
+    assert.equal(titles[0], "Changed page", "needs you first");
+    assert.equal(titles.at(-1), "Quiet page", "quiet last");
+    assert.deepEqual([...titles].sort(), [
+      "Changed page",
+      "Checkout plan",
+      "Quiet page",
+      "Waiting page",
+    ]);
+    const changed = rows.filter({ hasText: "Changed page" });
+    assert.equal(await icon(changed).getAttribute("aria-label"), "Changed since you looked");
+    assert.equal(await changed.locator(".unseen").count(), 1, "a version the owner has not opened");
+    const quiet = rows.filter({ hasText: "Quiet page" });
+    assert.equal(await icon(quiet).getAttribute("aria-label"), "Nothing for you to do");
+    assert.equal(await quiet.locator(".unseen").count(), 0);
+    assert.equal(
+      await page.locator(".inbox-side .show-more").count(),
+      0,
+      "everything fits: no Show N more",
+    );
+    const boxes = await Promise.all(
+      (await rows.all()).map(async (r) => (await r.boundingBox())?.y ?? 0),
+    );
+    for (let i = 1; i < boxes.length; i++)
+      assert.ok(Math.abs(boxes[i] - boxes[i - 1] - 29) < 0.6, `rows sit 29px apart: ${boxes}`);
+    assert.equal(
+      Math.round((await icon(changed).boundingBox())?.width ?? 0),
+      16,
+      "a 16px status icon",
+    );
+
+    // Fourteen pages, ten rows: every icon state, then the links.
+    const row = (n: number, over: object) => ({
+      id: `p${n}`,
+      open_id: `p${n}`,
+      title: `Row ${n} with a title long enough that it has to be cut short by an ellipsis`,
+      rel_path: `docs/p${n}.html`,
+      project_id: "x",
+      project: "shop",
+      activity: Date.now() - n * 3_600_000,
+      group: "quiet",
+      reason: "quiet",
+      failed: false,
+      run_active: false,
+      unseen_version: false,
+      ...over,
+    });
+    const mocked = [
+      row(0, { group: "needs_you", reason: "failed_run", failed: true }),
+      row(1, { group: "needs_you", reason: "changed" }),
+      row(2, { group: "waiting_on_agent", reason: "listening", run_active: true }),
+      row(3, { group: "waiting_on_agent", reason: "nobody" }),
+      ...[4, 5, 6, 7, 8, 9].map((n) => row(n, {})),
+    ];
+    await page.route("**/hub/api/sidebar", (route) =>
+      route.fulfill({ json: { inbox: { rows: mocked, total: 14 } } }),
+    );
+    await page.goto(`http://127.0.0.1:${port}/?view=notes`);
+    await rows.nth(9).waitFor();
+    assert.equal(await rows.count(), 10);
+    assert.deepEqual(
+      await Promise.all([0, 1, 2, 3, 4].map((i) => icon(rows.nth(i)).getAttribute("aria-label"))),
+      [
+        "The last run failed",
+        "Changed since you looked",
+        "Waiting on the agent: it is listening",
+        "Waiting on the agent: nobody is taking the notes",
+        "Nothing for you to do",
+      ],
+    );
+    assert.equal(
+      await rows.nth(2).locator("svg.animate-spin").count(),
+      1,
+      "a run: a spinning ring",
+    );
+    assert.equal(await rows.nth(0).locator("svg.animate-spin").count(), 0);
+    const title = rows.first().locator("span.truncate");
+    assert.ok(
+      await title.evaluate((el) => el.scrollWidth > el.clientWidth),
+      "a long title is cut short, on one line",
+    );
+    assert.equal(await rows.first().locator("time").innerText(), "now");
+    assert.equal(await rows.nth(1).locator("time").innerText(), "1h");
+    assert.match(await page.locator(".inbox-side").getByText("need you").innerText(), /need you/);
+    await shot(page, "hub-sidebar-inbox-1280");
+
+    await page.locator(".inbox-side .show-more", { hasText: "Show 4 more" }).click();
+    await page.locator("h1", { hasText: "Inbox" }).waitFor();
+    assert.match(page.url(), /view=inbox/);
+    await page.getByRole("link", { name: "Archived pages" }).click();
+    await page.locator("h1", { hasText: "Pages" }).waitFor();
+    assert.match(page.url(), /view=pages/);
+    assert.match(page.url(), /archived=1/);
+    problems.splice(0, problems.length, ...problems.filter((p) => !p.includes("Failed to load")));
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("search finds a part and opens its page there; the hub remembers its last view", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();
@@ -582,10 +690,10 @@ test("review page: the projects sidebar marks this page, collapses, stays collap
     await page
       .locator('[data-slot="sidebar"][data-state="expanded"]')
       .waitFor({ state: "attached" });
-    await side.getByRole("link", { name: "Waiting page" }).waitFor();
+    await side.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
     // The open state is saved: on a fresh load it is open, and Tab still starts at the skip link.
     await page.reload();
-    await side.getByRole("link", { name: "Waiting page" }).waitFor();
+    await side.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
     assert.equal(await side.getAttribute("data-state"), "expanded");
     stops = await tabStops(1);
     assert.equal(stops[0].skip, true, "the skip link is first with the sidebar open too");
@@ -648,7 +756,7 @@ test("review page: the projects sidebar marks this page, collapses, stays collap
     );
 
     // Another page opens from the list.
-    await side.getByRole("link", { name: "Waiting page" }).click();
+    await side.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).click();
     await page.waitForURL(`**/s/${ids.waiting}`);
     assert.deepEqual(problems, []);
   } finally {
@@ -672,7 +780,7 @@ test("review page at 1024 px: the sidebar is a sheet over the page, not a column
     const before = await frame();
     await page.getByRole("button", { name: /Toggle the projects sidebar/ }).click();
     const sheet = page.locator('[data-sidebar="sidebar"][data-mobile="true"]');
-    await sheet.getByRole("link", { name: "Waiting page" }).waitFor();
+    await sheet.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
     assert.equal(await frame(), before, "the page keeps its width under the sheet");
     await page.keyboard.press("Escape");
     await sheet.waitFor({ state: "detached" });
@@ -694,7 +802,7 @@ test("review page, phone width: the sidebar is a sheet with a scrim; Escape clos
     await trigger.focus();
     await page.keyboard.press("Enter");
     await sheet.waitFor();
-    await sheet.getByRole("link", { name: "Waiting page" }).waitFor();
+    await sheet.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
     assert.equal(await page.locator('[data-slot="sheet-overlay"]').count(), 1, "a scrim");
     await shot(page, "review-sidebar-390");
     await page.keyboard.press("Escape");
@@ -961,7 +1069,7 @@ test("the review page under the hosted chrome's CSP: ⋯ menu, Share dialog, sid
         await page
           .locator('[data-slot="sidebar"][data-state="expanded"]')
           .waitFor({ state: "attached" });
-        await side.getByRole("link", { name: "Waiting page" }).waitFor();
+        await side.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
         await toggle.click();
         await page
           .locator('[data-slot="sidebar"][data-state="collapsed"]')
@@ -970,7 +1078,7 @@ test("the review page under the hosted chrome's CSP: ⋯ menu, Share dialog, sid
         // The sidebar, narrow: a sheet at the left edge, full height, over a scrim.
         await page.getByRole("button", { name: /Toggle the projects sidebar/ }).click();
         const sheet = page.locator('[data-sidebar="sidebar"][data-mobile="true"]');
-        await sheet.getByRole("link", { name: "Waiting page" }).waitFor();
+        await sheet.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
         await page.waitForFunction(
           () => document.querySelector('[data-mobile="true"]')!.getBoundingClientRect().x === 0,
         );
