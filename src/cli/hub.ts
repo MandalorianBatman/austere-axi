@@ -12,6 +12,8 @@ import { DEVICES_SCHEMA, importInvites } from "./devices.ts";
 import { REQUESTS_SCHEMA } from "./requests.ts";
 import {
   backfillProjects,
+  rekeyPin,
+  unpinClosedPages,
   copyLabel,
   dropFolderProjects,
   inTransaction,
@@ -189,9 +191,10 @@ async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * `revisions`, `statements`, `statements_fts` and `statement_origins`. 6 adds activity
  * triggers: `trigger_state` and `runs.trigger_id`. 7 adds push delivery:
  * `notes.seen_by`, the harness a wake handed a note to. 8 ends guessed folder projects: their roots, and the projects
- * left with none, are dropped (`dropFolderProjects`); a page outside git and `project add` has no project.
+ * left with none, are dropped (`dropFolderProjects`); a page outside git and `project add` has no project. 9 adds pins:
+ * `pins`, the pages the owner keeps at the top of the sidebar, in order.
  */
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {
@@ -550,8 +553,14 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
         // no FTS5
       }
     }
+    // Pins: a page id (an artifact's `page_id`, or its id when it has none) and its place; compact from 0.
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS pins (page_id TEXT PRIMARY KEY, position INTEGER NOT NULL, pinned_at INTEGER NOT NULL)",
+    );
     backfillProjects(db);
     if (was < 8) dropFolderProjects(db);
+    // A 0.10 CLI sharing this hub.db can still close a page, and a copy's archive is the only thing that unpins it.
+    unpinClosedPages(db);
     // Recorded from now on; a newer build's database keeps its number: the steps above are all this build adds.
     if (Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0) < SCHEMA_VERSION)
       db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
@@ -624,6 +633,7 @@ export class Hub {
     // One transaction: a merge or forget-root in another process cannot prune the page between the two.
     inTransaction(this.db, () => {
       const loc = resolveProject(this.db, file);
+      const was = this.artifact(id);
       this.q.upsertArtifact.run(
         id,
         file,
@@ -636,6 +646,9 @@ export class Hub {
         loc.root,
         loc.pageId,
       );
+      // An upsert may file a page that had no project: its id changes, and its pin follows.
+      const now = this.artifact(id);
+      if (was && now) rekeyPin(this.db, was.page_id || was.id, now.page_id || now.id);
     });
   }
 
@@ -645,11 +658,81 @@ export class Hub {
 
   /** Archive a copy (`at`), or bring it back (null). False when it is not in the hub. */
   setArchived(id: string, at: number | null): boolean {
+    return inTransaction(this.db, () => {
+      const changed =
+        Number(
+          this.db.prepare("UPDATE artifacts SET archived_at = ? WHERE id = ?").run(at, id).changes,
+        ) > 0;
+      if (changed && at != null) unpinClosedPages(this.db);
+      return changed;
+    });
+  }
+
+  /** The pinned pages' ids, in the owner's order: only pages with a copy open for review, as the sidebar lists them. Pin results, reorder and the sidebar all read this list. */
+  pins(): string[] {
     return (
-      Number(
-        this.db.prepare("UPDATE artifacts SET archived_at = ? WHERE id = ?").run(at, id).changes,
-      ) > 0
-    );
+      this.db
+        .prepare(
+          `SELECT page_id FROM pins WHERE EXISTS (SELECT 1 FROM artifacts a WHERE COALESCE(a.page_id, a.id) = pins.page_id AND a.reviewed = 1 AND a.archived_at IS NULL) ORDER BY position`,
+        )
+        .all() as { page_id: string }[]
+    ).map((r) => r.page_id);
+  }
+
+  /**
+   * Pin the page that holds copy `id`, last. Pinned already: nothing changes (it keeps its place). `unknown`: the hub does not
+   * know the copy; `closed`: the page has no copy open for review (archived, or only checked), as the sidebar does not list it.
+   */
+  pin(id: string, at = Date.now()): "ok" | "unknown" | "closed" {
+    return inTransaction(this.db, () => {
+      const a = this.artifact(id);
+      if (!a) return "unknown";
+      const page = a.page_id || a.id;
+      const open = this.db
+        .prepare(
+          "SELECT 1 FROM artifacts WHERE COALESCE(page_id, id) = ? AND reviewed = 1 AND archived_at IS NULL",
+        )
+        .get(page);
+      if (!open) return "closed";
+      this.db
+        .prepare(
+          "INSERT OR IGNORE INTO pins (page_id, position, pinned_at) VALUES (?, (SELECT COALESCE(MAX(position) + 1, 0) FROM pins), ?)",
+        )
+        .run(page, at);
+      return "ok";
+    });
+  }
+
+  /** Unpin the page that holds copy `id`; the others close the gap. False when the hub does not know the copy. Not pinned: nothing changes. */
+  unpin(id: string): boolean {
+    return inTransaction(this.db, () => {
+      const a = this.artifact(id);
+      if (!a) return false;
+      this.db.prepare("DELETE FROM pins WHERE page_id = ?").run(a.page_id || a.id);
+      this.renumberPins(this.pins());
+      return true;
+    });
+  }
+
+  /**
+   * Put the pins in the order of `ids` (page ids). Pins `ids` leaves out follow, in their order. Null and nothing changed when
+   * `ids` repeats an id or names a page that is not pinned (unknown, or unpinned since the client read them).
+   */
+  reorderPins(ids: string[]): string[] | null {
+    return inTransaction(this.db, () => {
+      const now = this.pins();
+      if (new Set(ids).size !== ids.length || ids.some((x) => !now.includes(x))) return null;
+      const next = [...ids, ...now.filter((x) => !ids.includes(x))];
+      this.renumberPins(next);
+      return next;
+    });
+  }
+
+  private renumberPins(order: string[]): void {
+    const set = this.db.prepare("UPDATE pins SET position = ? WHERE page_id = ?");
+    order.forEach((page, i) => {
+      set.run(i, page);
+    });
   }
 
   /**
