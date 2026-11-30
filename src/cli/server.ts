@@ -129,6 +129,7 @@ import {
   copiesToFlip,
   copySummary,
   shellInbox,
+  shellSidebarInbox,
   shellPages,
   shellProjects,
   shellRuns,
@@ -139,6 +140,7 @@ import type {
   CloudSettings,
   CopySummary,
   InboxResponse,
+  SidebarResponse,
   LocalNetwork,
   NotesResponse,
   PagesResponse,
@@ -3104,7 +3106,7 @@ export async function runServer({
 
   /**
    * The hub shell's data, the owner's only: GET /hub/api/projects, /pages?project=&view=open|all|archived,
-   * /inbox?project=, /search?q=, /page/<copy id>, /notes?q=&status=&project=&author=&device=, /runs?project=;
+   * /inbox?project=, /sidebar, /search?q=, /page/<copy id>, /notes?q=&status=&project=&author=&device=, /runs?project=;
    * POST /hub/api/page/<copy id>/archive (every open copy of the page) and /unarchive (every archived copy); with `{ids}`, exactly those copies of the page (Undo).
    */
   async function hubApi(
@@ -3154,6 +3156,10 @@ export async function runServer({
         project: projectField(project),
         ...shellInbox(hub, { project: project.id }, copyListening),
       } satisfies InboxResponse);
+    if (route === "sidebar")
+      return send(res, 200, {
+        inbox: shellSidebarInbox(hub, copyListening),
+      } satisfies SidebarResponse);
     if (route === "search")
       return send(
         res,
