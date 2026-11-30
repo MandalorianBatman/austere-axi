@@ -16,6 +16,8 @@ austere-axi hub notes   # every note, for an agent: [words] [--project p] [--una
 
 **Sidebar:** first an Inbox: the 10 pages that most need you, each row with a status icon (red alert: last run failed; filled circle: needs you; spinning ring: a run is active; half circle: waiting on the agent; hollow: quiet), the title, an accent dot for a version you have not opened, and the time since the page last changed. Hover the icon for the reason. "Show N more" opens the Inbox view; the header's archive button opens Pages → Archived. Then the projects, each with its pages open for review and its unanswered notes. A page in several worktrees has a chip per copy. ▸ folds a project.
 
+**Page menu (⋯):** every page has one menu, the same on a sidebar row and in the review page's header. On a row, hovering swaps the time for ⋯; a right-click (or the Menu key) opens it too. It lists only what applies: Open, Open a copy (the page has copies in other worktrees), Copy link, Copy file path, then Archive (a toast, or the review page's banner, offers Undo). The review page's ⋯ adds Share… and keeps this page's own commands below. A reviewer sees only what they can use, never Copy file path.
+
 - **Inbox** (shown first time; then the last view used): pages open for review, newest activity first, in three groups:
   - **Needs you:** the agent changed the page since you last had it open (`Changed since you looked: 2 revisions`; a page never opened in a browser is not "changed"), a reviewer's notes wait for release, or the last agent run failed.
   - **Waiting on agent:** unanswered notes, with who takes them:

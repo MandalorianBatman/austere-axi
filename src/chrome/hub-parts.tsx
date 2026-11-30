@@ -2,14 +2,17 @@
 import { Fragment, useRef, useState } from "react";
 import { Collapsible } from "radix-ui";
 import type { ReactElement, ReactNode } from "react";
-import type { ArchiveResult, InboxPage, ShellCopy, ShellPage } from "../shared/hub-api.ts";
+import type { InboxPage, ShellCopy, ShellPage } from "../shared/hub-api.ts";
 import { joinText, middle, plural, titleOf, when } from "./format.ts";
 import { Icon } from "./icon.tsx";
 import { tilde } from "./hub-env.ts";
 import type { IconName } from "./icons.ts";
-import { openLink, send } from "./hub-http.ts";
+import { openLink } from "./hub-http.ts";
 import { go, reload, toUrl, useHub } from "./hub-store.ts";
 import { clearSay, fail, say } from "./hub-toast.ts";
+import { flipPage, sidebarPageMenu } from "./page-actions.ts";
+import type { MenuPage, PageIO } from "./page-actions.ts";
+import type { PageMenuItems } from "./page-menu.tsx";
 import { Badge } from "@/chrome/ui/badge";
 import { Button } from "@/chrome/ui/button";
 import { Skeleton } from "@/chrome/ui/skeleton";
@@ -355,42 +358,28 @@ export function ArchiveButton({
   );
 }
 
-/** Archive or unarchive a page's copies and offer the way back; false when the server did not take it. */
-async function flip(p: ShellPage, action: "archive" | "unarchive"): Promise<boolean> {
-  const res = await send<ArchiveResult>(`/hub/api/page/${p.open_id}/${action}`);
-  if (!res.ok) {
-    fail(`Could not ${action} ${titleOf(p)}. ${res.error}`);
-    return false;
-  }
-  const done = res.data;
-  const undo = action === "archive" ? "unarchive" : "archive";
-  // Every message this change has put up: a good Undo clears them, never another page's message.
-  const mine: number[] = [];
-  const undoAction = {
-    label: "Undo",
-    // Exactly the copies the action changed: a copy archived before stays archived.
-    onClick: async (): Promise<void> => {
-      const back = await send<ArchiveResult>(`/hub/api/page/${p.open_id}/${undo}`, {
-        ids: done.ids,
-      });
-      if (!back.ok) {
-        // Keep the way back: the owner can try again once austere-axi answers.
-        mine.push(fail(`Could not undo. ${back.error}`, { action: undoAction }));
-        return;
-      }
-      clearSay(mine);
-      reload();
-    },
-  };
-  mine.push(
-    say(`${action === "archive" ? "Archived" : "Unarchived"} ${titleOf(p)}.`, {
-      action: undoAction,
-    }),
-  );
-  // Counts, groups and empty states change with the row: read the views again (the status line stays).
-  reload();
-  return true;
-}
+/** How the hub speaks, copies and reads again, for a page's actions (page-actions.ts). */
+const HUB_IO: PageIO = {
+  say: (text, undo) => say(text, undo && { action: undo }),
+  fail: (text, undo) => fail(text, undo && { action: undo }),
+  clear: clearSay,
+  reload,
+  copy: (text, what) => {
+    // No Clipboard API over plain HTTP on a network address: show the text instead of doing nothing.
+    const by = (): void => void say(`Copy it by hand: ${text}`);
+    if (!navigator.clipboard) return by();
+    void navigator.clipboard.writeText(text).then(() => say(`${what} is copied.`), by);
+  },
+};
+
+/** The ⋯ menu's items for a page in the hub's sidebar. */
+export const hubPageMenu = (
+  p: MenuPage,
+  pageHref: (page: { open_id: string }) => string,
+): PageMenuItems => sidebarPageMenu(p, pageHref, HUB_IO);
+
+const flip = (p: ShellPage, action: "archive" | "unarchive"): Promise<boolean> =>
+  flipPage(p, action, HUB_IO);
 
 export function PageRow({
   p,

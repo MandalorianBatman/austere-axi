@@ -6,6 +6,8 @@ import { Icon } from "./icon.tsx";
 import { ShapeIcon } from "./icon.tsx";
 import type { Shape } from "./icons.ts";
 import { BOOT, HOSTED, NAV, OWNER, shortcut } from "./review-env.ts";
+import { PageMenuList } from "./page-menu.tsx";
+import type { PageMenuItems } from "./page-menu.tsx";
 import { archivePage, openShare, unarchivePage } from "./review-page.ts";
 import { copyAgentPrompt, copyText, loadAgentPrompt } from "./review-clipboard.ts";
 import { post, setFrame } from "./review-bridge.ts";
@@ -13,7 +15,7 @@ import { loadFrame } from "./review-frame.ts";
 import { downloadStandalone, getInvite } from "./review-hosted.ts";
 import { openHistory } from "./review-history.ts";
 import { CopySwitcher, Crumbs } from "./review-nav.tsx";
-import { nextUnanswered, openSwitcher } from "./review-nav.ts";
+import { nextUnanswered, openSwitcher, openUrl, useNav } from "./review-nav.ts";
 import { S, set, setMode, useReview } from "./review-store.ts";
 import type { Mode } from "./review-types.ts";
 import { Button } from "@/chrome/ui/button";
@@ -22,6 +24,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/chrome/ui/dropdown-menu";
@@ -158,6 +161,49 @@ export function MoreMenu(): ReactElement {
   const archived = useReview((s) => s.archived);
   const exporting = useReview((s) => s.exporting);
   const trigger = useRef<HTMLButtonElement>(null);
+  const page = useNav((s) => s.page);
+  const copies = OWNER && page ? page.copies.filter((c) => c.id !== page.id && !c.missing) : [];
+  // The page's own items, in the order every ⋯ menu of a page has (page-menu.tsx); the rest are this page's commands.
+  const items: PageMenuItems = {
+    ...(copies.length
+      ? {
+          "open-copy": {
+            label: "Open a copy",
+            title: "The same page in another worktree",
+            copies: copies.map((c) => ({ label: c.label, href: openUrl(c.id) })),
+          },
+        }
+      : {}),
+    ...((OWNER || HOSTED) && !(HOSTED && !unlisted)
+      ? {
+          "copy-link": {
+            label: HOSTED ? "Copy page link" : "Copy review link",
+            // Hosted, the URL without its fragment: the invite token is already out of the address bar.
+            onSelect: () =>
+              void copyText(
+                HOSTED ? location.origin + location.pathname : S().links?.remote || location.href,
+                HOSTED ? "Page link" : "Review link",
+              ),
+          },
+        }
+      : {}),
+    ...(OWNER
+      ? {
+          share: {
+            label: "Share…",
+            title: "A named link for one teammate's device",
+            onSelect: () => void openShare(),
+          },
+          "copy-path": {
+            label: "Copy file path",
+            onSelect: () => void copyText(BOOT.file, "File path"),
+          },
+          archive: archived
+            ? { cmd: "unarchive", label: "Unarchive page", onSelect: () => void unarchivePage() }
+            : { label: "Archive page", onSelect: () => void archivePage() },
+        }
+      : {}),
+  };
   return (
     <DropdownMenu
       // Not modal: the page stays live behind the menu, and a click on it both closes the menu and does its work.
@@ -182,6 +228,8 @@ export function MoreMenu(): ReactElement {
       </DropdownMenuTrigger>
       {/* No exit animation: the menu is gone when a choice is made, so a click on ⋯ right after a choice opens it again (during an exit animation the menu still counts that click as outside). */}
       <DropdownMenuContent align="end" className="min-w-55 data-[state=closed]:animate-none!">
+        <PageMenuList items={items} className={ITEM} />
+        {Object.keys(items).length ? <DropdownMenuSeparator /> : null}
         {NAV ? (
           <DropdownMenuItem
             data-cmd="goto"
@@ -204,39 +252,7 @@ export function MoreMenu(): ReactElement {
             >
               Next page with unanswered notes
             </DropdownMenuItem>
-            <DropdownMenuItem
-              data-cmd="copy-path"
-              className={ITEM}
-              onSelect={() => void copyText(BOOT.file, "File path")}
-            >
-              Copy file path
-            </DropdownMenuItem>
           </>
-        ) : null}
-        {(OWNER || HOSTED) && !(HOSTED && !unlisted) ? (
-          <DropdownMenuItem
-            data-cmd="copy-link"
-            className={ITEM}
-            // Hosted, the URL without its fragment: the invite token is already out of the address bar.
-            onSelect={() =>
-              void copyText(
-                HOSTED ? location.origin + location.pathname : S().links?.remote || location.href,
-                HOSTED ? "Page link" : "Review link",
-              )
-            }
-          >
-            {HOSTED ? "Copy page link" : "Copy review link"}
-          </DropdownMenuItem>
-        ) : null}
-        {OWNER ? (
-          <DropdownMenuItem
-            data-cmd="share"
-            className={ITEM}
-            title="A named link for one teammate's device"
-            onSelect={() => void openShare()}
-          >
-            Share…
-          </DropdownMenuItem>
         ) : null}
         {OWNER ? (
           <DropdownMenuItem
@@ -291,20 +307,6 @@ export function MoreMenu(): ReactElement {
             <a data-cmd="export" href={`${BOOT.hosted?.base ?? `/s/${BOOT.id}`}/export`}>
               Download standalone HTML
             </a>
-          </DropdownMenuItem>
-        ) : null}
-        {OWNER && !archived ? (
-          <DropdownMenuItem data-cmd="archive" className={ITEM} onSelect={() => void archivePage()}>
-            Archive page
-          </DropdownMenuItem>
-        ) : null}
-        {OWNER && archived ? (
-          <DropdownMenuItem
-            data-cmd="unarchive"
-            className={ITEM}
-            onSelect={() => void unarchivePage()}
-          >
-            Unarchive page
           </DropdownMenuItem>
         ) : null}
       </DropdownMenuContent>

@@ -3,12 +3,35 @@
 // cloud's views and its own pages, as the cloud hub draws them): /hub/api/* answers nobody else. Open or closed is side-state.ts's.
 import { useEffect } from "react";
 import type { ReactElement } from "react";
+import { sidebarPageMenu } from "./page-actions.ts";
+import type { PageIO, Undo } from "./page-actions.ts";
 import { AppSidebar, SearchField } from "./projects-sidebar.tsx";
+import { copyText } from "./review-clipboard.ts";
+import { bannerText, showBanner } from "./review-banner.ts";
 import { ACCOUNT, SID } from "./review-env.ts";
 import { AccountFooter, pageHref } from "./cloud-views.tsx";
 import { openUrl } from "./review-nav.ts";
 import { SHARED, loadSide, toggleClosed, useSide } from "./review-side.ts";
 import { CLOUD_VIEWS } from "./views.ts";
+
+/** The review page speaks in its banner: one message at a time, as the hub's toast. */
+let latest = 0;
+let latestText = "";
+const say = (text: string, undo?: Undo): number => {
+  showBanner(text, undo ? [{ label: undo.label, onClick: () => void undo.onClick() }] : []);
+  latestText = text;
+  return ++latest;
+};
+const REVIEW_IO: PageIO = {
+  say,
+  fail: say,
+  // Only while the banner is still the message the change put up: a newer one stays.
+  clear: (numbers) => {
+    if (numbers.includes(latest) && bannerText() === latestText) showBanner("");
+  },
+  reload: () => void loadSide(new AbortController().signal),
+  copy: (text, what) => void copyText(text, what),
+};
 
 /** Keeps the sidebar's data current. Always mounted: the phone's sheet draws its content only while open. */
 export function SideData(): null {
@@ -61,6 +84,14 @@ export function ReviewSidebar(): ReactElement {
               inbox,
               needsYou: projects.reduce((n, p) => n + p.needs_you, 0),
               pageHref: (p) => openUrl(p.open_id),
+              pageMenu: ACCOUNT
+                ? undefined
+                : (row) =>
+                    sidebarPageMenu(
+                      pages.find((p) => p.id === row.id) ?? row,
+                      (p) => openUrl(p.open_id),
+                      REVIEW_IO,
+                    ),
               inboxHref: "/?view=inbox",
               archivedHref: "/?view=pages&archived=1",
             }
@@ -78,6 +109,9 @@ export function ReviewSidebar(): ReactElement {
         onSelect: () => {},
         onToggle: toggleClosed,
         pageHref: (p) => openUrl(p.open_id),
+        pageMenu: ACCOUNT
+          ? undefined
+          : (p) => sidebarPageMenu(p, (q) => openUrl(q.open_id), REVIEW_IO),
         currentId: SID,
         status,
         onRetry: () => void loadSide(new AbortController().signal),

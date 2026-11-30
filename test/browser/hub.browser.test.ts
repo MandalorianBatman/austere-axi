@@ -441,6 +441,142 @@ test("sidebar Inbox: 29px rows with a status icon, the unseen dot, Show N more, 
   }
 });
 
+/** The page menu while it is open (a closed one lingers for its exit animation). */
+const OPEN = '[role="menu"][data-slot="dropdown-menu-content"][data-state="open"]';
+
+/** The names of the items an open menu offers, top to bottom. */
+const menuCmds = (page: Page): Promise<string[]> =>
+  page
+    .locator(`${OPEN} [data-cmd]`)
+    .evaluateAll((els) => els.map((e) => e.getAttribute("data-cmd") ?? ""));
+
+test("sidebar row ⋯ menu: hover swaps the time for it, click and right-click open the same menu, the keyboard works", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+    origin: `http://127.0.0.1:${port}`,
+  });
+  const rows = page.locator(".inbox-side .inbox-row");
+  const toast = (text: string) => page.locator("[data-sonner-toast]", { hasText: text });
+  const style = (loc: ReturnType<Page["locator"]>, prop: "opacity" | "visibility") =>
+    loc.evaluate((el, p) => getComputedStyle(el)[p], prop);
+  try {
+    const plan = rows.filter({ hasText: "Checkout plan" });
+    await plan.waitFor();
+    // At rest the time shows; hovering swaps it for the ⋯ button.
+    assert.equal(await style(plan.locator(".row-menu-btn"), "opacity"), "0");
+    assert.equal(await style(plan.locator("time"), "visibility"), "visible");
+    await plan.hover();
+    assert.equal(await style(plan.locator(".row-menu-btn"), "opacity"), "1");
+    assert.equal(await style(plan.locator("time"), "visibility"), "hidden");
+
+    // Click: the items that apply, in the full order. The plan has a copy in another worktree.
+    await plan.locator(".row-menu-btn").click();
+    await page.locator(OPEN).waitFor();
+    assert.deepEqual(await menuCmds(page), [
+      "open",
+      "open-copy",
+      "copy-link",
+      "copy-path",
+      "archive",
+    ]);
+    await page.getByRole("menuitem", { name: "Open a copy" }).hover();
+    // The submenu lists the other copy, not the one Open reaches.
+    const openHref = await page.locator(`${OPEN} [data-cmd="open"]`).getAttribute("href");
+    const other = [ids.plan, ids.planFeat].find((id) => `/hub/open/${id}` !== openHref);
+    const links = page.locator('[role="menu"] a:not([data-cmd])');
+    await links.first().waitFor();
+    assert.deepEqual(await links.evaluateAll((as) => as.map((a) => a.getAttribute("href"))), [
+      `/hub/open/${other}`,
+    ]);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.locator(OPEN).waitFor({ state: "detached" });
+    // Escape gives focus back to the button (after the menu's exit animation).
+    await page.waitForFunction(() => document.activeElement?.matches(".inbox-row .row-menu-btn"));
+
+    // Keyboard: Enter opens it, the arrow keys walk the items, Enter takes one.
+    await page.keyboard.press("Enter");
+    await page.locator(OPEN).waitFor();
+    // Opened by the keyboard, the first item has focus; each arrow key moves it on.
+    const focused = (): Promise<string | null> =>
+      page.evaluate(() => document.activeElement?.getAttribute("data-cmd") ?? null);
+    await page.waitForFunction(() => document.activeElement?.getAttribute("data-cmd") === "open");
+    for (const next of ["open-copy", "copy-link"]) {
+      await page.keyboard.press("ArrowDown");
+      await page.waitForFunction(
+        (cmd) => document.activeElement?.getAttribute("data-cmd") === cmd,
+        next,
+      );
+    }
+    assert.equal(await focused(), "copy-link");
+    await page.keyboard.press("Enter");
+    await toast("Link is copied.").waitFor();
+    assert.match(
+      await page.evaluate(() => navigator.clipboard.readText()),
+      new RegExp(`^http://127\\.0\\.0\\.1:${port}/hub/open/[\\w-]+$`),
+    );
+
+    // Right-click opens the same menu; a page with one copy has no "Open a copy".
+    const quiet = rows.filter({ hasText: "Quiet page" });
+    await quiet.click({ button: "right" });
+    await page.locator(OPEN).waitFor();
+    assert.deepEqual(await menuCmds(page), ["open", "copy-link", "copy-path", "archive"]);
+    await page.locator(`${OPEN} [data-cmd="copy-path"]`).click();
+    await toast("File path is copied.").waitFor();
+    assert.equal(
+      await page.evaluate(() => navigator.clipboard.readText()),
+      path.join(MAIN, "docs", "quiet.html"),
+    );
+
+    // Archive from the menu takes the row away; Undo brings it back.
+    await quiet.click({ button: "right" });
+    await page.locator(`${OPEN} [data-cmd="archive"]`).click();
+    await toast("Archived Quiet page.").waitFor();
+    await quiet.waitFor({ state: "detached" });
+    await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
+    await quiet.waitFor();
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("review page: ⋯ menu has the page's items in order; a sidebar row there has the same menu, with Undo", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab();
+  try {
+    await page.goto(`http://127.0.0.1:${port}/s/${ids.plan}`);
+    await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
+    await page.click(".menu-btn");
+    await page.locator(`${OPEN} [data-cmd="goto"]`).waitFor();
+    const header = await menuCmds(page);
+    assert.deepEqual(
+      header.slice(0, 5),
+      ["open-copy", "copy-link", "share", "copy-path", "archive"],
+      "the page's items come first, in the one order",
+    );
+    assert.ok(header.indexOf("goto") > header.indexOf("archive"), "this page's commands follow");
+    await page.keyboard.press("Escape");
+
+    // The sidebar's row for another page: the same menu; Undo is in the banner above the page.
+    await page.getByRole("button", { name: /Toggle the projects sidebar/ }).click();
+    const quiet = page.locator('[data-slot="sidebar"] .inbox-row', { hasText: "Quiet page" });
+    await quiet.click({ button: "right" });
+    assert.deepEqual(await menuCmds(page), ["open", "copy-link", "copy-path", "archive"]);
+    await page.locator(`${OPEN} [data-cmd="archive"]`).click();
+    const banner = page.locator(".banner", { hasText: "Archived Quiet page." });
+    await banner.waitFor();
+    await quiet.waitFor({ state: "detached" });
+    await banner.getByRole("button", { name: "Undo" }).click();
+    await quiet.waitFor();
+    await page.locator(".banner").waitFor({ state: "hidden" });
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("search finds a part and opens its page there; the hub remembers its last view", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();
@@ -852,6 +988,11 @@ test("a reviewer's page shows none of it, and the hub refuses the reviewer", asy
       ".side-toggle",
     ])
       assert.equal(await page.locator(sel).count(), 0, sel);
+    // The ⋯ menu offers a reviewer only what they can use: never the file path, sharing or archiving.
+    await page.click(".menu-btn");
+    await page.locator(`${OPEN} [data-cmd="reload"]`).waitFor();
+    assert.deepEqual(await menuCmds(page), ["reload"]);
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Control+k");
     assert.equal(await page.getByRole("dialog").count(), 0);
     await page.keyboard.press("Control+b");
