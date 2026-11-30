@@ -73,8 +73,6 @@ The chrome computes the new text of the statements that change and sends it. The
 
 - The `page` row carries the whole `html` (`docs/sync-protocol.md`, "Rows and the cursor"). The hosted chrome therefore has the source and can run the same mapping.
 - A new item shape is a sync contract change: it must be additive, `SYNC_VERSION` goes up, and austere-cloud deploys first (`docs/sync-protocol.md:35-36`). Today `noteItem` is a discriminated union of `message` and `annotation` (`src/shared/sync.ts:118-140`). Ticket 17 adds `edit`. Structural edits add a third change and a second bump.
-- The contract says: "Never add a value to an existing string set; add a field instead." It is not decided if an item `kind` is such a set. Ticket 17 must decide this first. A structural edit would reuse that decision.
-- **An old CLI peer corrupts unknown items silently.** `peer.ts` rebuilds each hosted item with `reviewerItem` (`src/cli/peer.ts:641-645`). `reviewerItem` turns every kind except `message` into an `annotation` and keeps only the annotation fields (`src/cli/items.ts:64-77`). A structural item that arrives at an older CLI becomes an annotation with no note: `(no note: the selection itself is the point)` (`src/shared/feedback.ts:53`). Any signed-in machine is a peer (`docs/sync-protocol.md:6`), so a version gate on the chrome alone does not prevent this. This risk applies to ticket 17's `edit` item too.
 
 ### Held notes
 
@@ -100,7 +98,6 @@ Rough sizes. One unit = ticket 16 (one backend and one frontend sub-issue).
 | Hosted: sync bump, austere-cloud ticket, hosted browser tests | 1 (as ticket 17) | each piece above |
 | Option B only: reviewer-patch rules, `check` gate, three-way merge | 1 | scanner |
 
-- Full scope (Option A): about 7 units.
 - The narrowest useful version (remove and reorder, local pages only): about 1.5 units.
 - Every structural piece also adds lines to the `spec` prompt and to `poll` output. The component reference has a token budget (`test/library.test.ts`).
 
@@ -110,6 +107,5 @@ Rough sizes. One unit = ticket 16 (one backend and one frontend sub-issue).
 
 - A note on the part already does the job. It names the statement, its line and the piece. The agent turns "remove this" or "move this above `flow`" into one `patch`. Option A gives the agent about the same information, for about 1.5 units at minimum.
 - The part that gives real precision (Option B) makes reviewer text into page source. It needs a new trust rule set on a path that auto-release reviewers reach.
-- Each structural item needs a second sync bump and an austere-cloud deploy. An older CLI peer silently turns it into an empty annotation. Held notes then need conflict handling that text edits do not need.
 
 Ticket 16 keeps its current limit: plain text in named statements, no chart values, no diagram labels. The redesign contract does not change.
