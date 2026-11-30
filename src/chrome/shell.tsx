@@ -6,11 +6,10 @@ import "./zod-jitless.ts";
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import { createRoot } from "react-dom/client";
-import { plural } from "./format.ts";
 import { BOOT, CLOUD } from "./hub-env.ts";
 import { InboxView, NotesView, PagesView, RunsView, SearchView } from "./hub-views.tsx";
 import { Icon } from "./icon.tsx";
-import { AppSidebar, SearchField } from "./projects-sidebar.tsx";
+import { AppSidebar, SearchField, TabBar } from "./projects-sidebar.tsx";
 import { SettingsView } from "./settings.tsx";
 import { useSidebarOpen } from "./side-state.ts";
 import { go, loadSide, start, toUrl, toggleProject, useHub } from "./hub-store.ts";
@@ -36,51 +35,6 @@ function useCounts(): { needsYou: number; waiting: number } {
   const needsYou = useHub((s) => s.projects.reduce((n, p) => n + p.needs_you, 0));
   const waiting = useHub((s) => s.waitingPeople);
   return { needsYou, waiting };
-}
-
-const needsTitle = (n: number): string => `${plural(n, "page needs", "pages need")} you`;
-const waitingTitle = (n: number): string => `${plural(n, "person asks", "people ask")} for access`;
-
-/** Phones: the views as a tab bar along the bottom; the drawer keeps search and projects. */
-function TabBar(): ReactElement {
-  const state = useHub((s) => s.state);
-  const { needsYou, waiting } = useCounts();
-  return (
-    <nav
-      aria-label="Views"
-      className="fixed inset-x-0 bottom-0 z-15 hidden border-t border-[var(--line)] bg-[var(--bg-2)] px-1.5 pt-1.5 pb-[calc(var(--spacing)*2.5+env(safe-area-inset-bottom))] max-xs:flex"
-    >
-      {SHELL_VIEWS.map((v) => {
-        const n = v.id === "inbox" ? needsYou : v.id === "settings" ? waiting : 0;
-        return (
-          <a
-            key={v.id}
-            href={toUrl({ ...state, view: v.id })}
-            data-view={v.id}
-            aria-current={state.view === v.id ? "page" : undefined}
-            onClick={(e) => go(e, { view: v.id })}
-            className="group relative flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-md text-2xs font-medium text-muted-foreground aria-[current=page]:font-semibold aria-[current=page]:text-foreground"
-          >
-            <Icon
-              name={v.icon}
-              size={20}
-              width={1.8}
-              cls="group-aria-[current=page]:text-primary"
-            />
-            <span className="label">{v.label}</span>
-            {n ? (
-              <span className="count need absolute top-1 left-[calc(50%+var(--spacing)*1.5)] min-w-5 rounded-full bg-[var(--amber-pill)] px-1 text-center text-2xs leading-4 font-semibold text-[var(--amber)]">
-                <span aria-hidden="true">{n}</span>
-                <span className="sr-only">
-                  {v.id === "inbox" ? needsTitle(n) : waitingTitle(n)}
-                </span>
-              </span>
-            ) : null}
-          </a>
-        );
-      })}
-    </nav>
-  );
 }
 
 /** Set by the top bar's search button: the search box takes focus once the drawer has drawn it. */
@@ -275,7 +229,13 @@ function Hub(): ReactElement {
         >
           <Content />
         </div>
-        <TabBar />
+        <TabBar
+          view={state.view}
+          viewHref={(v) => toUrl({ ...state, view: v })}
+          onView={(e, v) => go(e, { view: v })}
+          counts={{ inbox: counts.needsYou, settings: counts.waiting }}
+          views={SHELL_VIEWS}
+        />
       </SidebarInset>
       <Toaster
         theme="dark"

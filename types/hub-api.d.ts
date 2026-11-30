@@ -161,6 +161,54 @@ export interface InboxResponse {
   failed_runs: InboxRun[];
 }
 
+/**
+ * Why a page is in its group. needs_you: `failed_run` (wins), `changed`, `held_notes`. waiting_on_agent: who takes the
+ * notes, as `Taker`. quiet: `quiet`. A client treats a value it does not know as plain text: later tickets may add values.
+ */
+export type SidebarReason =
+  | "failed_run"
+  | "changed"
+  | "held_notes"
+  | "listening"
+  | "attach_on"
+  | "nobody"
+  | "quiet";
+
+/** One inbox row of the sidebar. Later tickets add fields; a client ignores the ones it does not know. */
+export interface SidebarRow {
+  /** The page's id. */
+  id: string;
+  /** The copy the row opens (`/hub/open/<open_id>`). */
+  open_id: string;
+  title: string | null;
+  rel_path: string;
+  project_id: string;
+  project: string;
+  /** The newest of the page's last activity and its newest revision (ms): the time the row shows, and its order. */
+  activity: number;
+  group: Group;
+  reason: SidebarReason;
+  /** The last run of a copy failed: the red alert icon, over every other state. */
+  failed: boolean;
+  /** A run is queued, waiting for its session, or running on a copy. */
+  run_active: boolean;
+  /** The agent made a revision the owner has not opened. */
+  unseen_version: boolean;
+}
+
+/** The sidebar's Inbox section: the head of the inbox (needs you, then waiting on agent, then quiet; newest activity first in each). */
+export interface SidebarInbox {
+  /** At most 10. */
+  rows: SidebarRow[];
+  /** Pages open for review, not archived: every row the inbox view would list. */
+  total: number;
+}
+
+/** GET /hub/api/sidebar : everything the owner's sidebar shows. Each section is one key (later: `projects`, `pins`); keys are only ever added. */
+export interface SidebarResponse {
+  inbox: SidebarInbox;
+}
+
 /** A statement whose text matches a search. */
 export interface PartHit {
   artifact_id: string;

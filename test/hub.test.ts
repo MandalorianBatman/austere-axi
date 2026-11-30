@@ -11,7 +11,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { SessionStore, sessionId } from "../src/cli/sessions.ts";
 import { Hub, SCHEMA_VERSION, openDatabase, unanswered } from "../src/cli/hub.ts";
-import { shellInbox, shellPages, shellProjects } from "../src/cli/hub-api.ts";
+import { shellInbox, shellPages, shellProjects, shellSidebarInbox } from "../src/cli/hub-api.ts";
 import type {
   InboxResponse,
   PagesResponse,
@@ -1111,7 +1111,104 @@ test("inbox: needs you (changed since you looked, held notes, a failed run), wai
   }
 });
 
-test("a hub.db of 500 pages answers pages and inbox in under 100 ms", async () => {
+test("sidebar inbox: 10 rows, needs you then waiting on agent then quiet, newest first; total counts every page; reasons and flags", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-sidebar-")));
+  fs.mkdirSync(path.join(dir, "shop", ".git"), { recursive: true });
+  const store = await SessionStore.open(fs.mkdtempSync(path.join(dir, "state-")));
+  try {
+    const t = 1_000_000_000;
+    const times = new Map<string, number>();
+    const page = (name: string, at: number) => {
+      const f = path.join(dir, "shop", `${name}.html`);
+      fs.writeFileSync(f, fs.readFileSync(FILE, "utf8").replace("Checkout plan", name));
+      const s = store.ensure(f);
+      times.set(s.id, at);
+      return s;
+    };
+    for (let i = 0; i < 9; i++) page(`quiet${i}`, t + i);
+    const changed = page("changed", t + 100);
+    for (const [rev, at] of [
+      [1, t],
+      [2, t + 100],
+    ])
+      addRevision(store.db, changed.id, rev, at);
+    store.db.prepare("UPDATE artifacts SET last_viewed_rev = 1 WHERE id = ?").run(changed.id);
+    const failed = page("failed", t + 50);
+    const run = store.db.prepare(
+      "INSERT INTO runs (id, kind, artifact_id, status, reason, ended_at) VALUES (?, 'note', ?, ?, ?, ?)",
+    );
+    run.run("r1", failed.id, "failed", "timeout", t + 60);
+    const waiting = page("waiting", t + 10);
+    store.addUserBatch(waiting, [{ kind: "message", text: "one" }], { at: t + 11 });
+    run.run("r2", waiting.id, "running", null, null);
+    for (const [id, at] of times)
+      store.db.prepare("UPDATE artifacts SET updated_at = ? WHERE id = ?").run(at, id);
+
+    const { rows, total } = shellSidebarInbox(new Hub(store.db), () => false);
+    assert.equal(total, 12);
+    assert.equal(rows.length, 10);
+    const name = (r: { rel_path: string }): string => path.basename(r.rel_path, ".html");
+    // Newest first within a group: "changed" (activity t+100) before "failed" (t+50).
+    assert.deepEqual(rows.map(name).slice(0, 3), ["changed", "failed", "waiting"]);
+    assert.deepEqual(
+      rows.slice(0, 3).map((r) => [r.group, r.reason, r.failed, r.run_active, r.unseen_version]),
+      [
+        ["needs_you", "changed", false, false, true],
+        ["needs_you", "failed_run", true, false, false],
+        ["waiting_on_agent", "nobody", false, true, false],
+      ],
+    );
+    assert.deepEqual(rows.slice(3).map(name), [
+      "quiet8",
+      "quiet7",
+      "quiet6",
+      "quiet5",
+      "quiet4",
+      "quiet3",
+      "quiet2",
+    ]);
+    assert.ok(rows.slice(3).every((r) => r.group === "quiet" && r.reason === "quiet"));
+  } finally {
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("sidebar inbox: pages of equal activity keep one order, the inbox's, across the 10-row cut", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-sidebar-tie-")));
+  fs.mkdirSync(path.join(dir, "shop", ".git"), { recursive: true });
+  const store = await SessionStore.open(fs.mkdtempSync(path.join(dir, "state-")));
+  try {
+    const t = 1_000_000_000;
+    // 11 quiet pages: 9 newer, then two of the same activity at rows 10 and 11.
+    for (let i = 0; i < 11; i++) {
+      const f = path.join(dir, "shop", `p${i}.html`);
+      fs.writeFileSync(f, fs.readFileSync(FILE, "utf8").replace("Checkout plan", `p${i}`));
+      const s = store.ensure(f);
+      store.db
+        .prepare("UPDATE artifacts SET updated_at = ? WHERE id = ?")
+        .run(i < 9 ? t + 100 + i : t, s.id);
+    }
+    const hub = new Hub(store.db);
+    const inbox = shellInbox(hub, {}, () => false).quiet.map((p) => p.id);
+    const tied = inbox.slice(9);
+    assert.deepEqual(tied, [...tied].sort(), "the inbox breaks the tie by page id");
+    for (let i = 0; i < 3; i++) {
+      const { rows, total } = shellSidebarInbox(hub, () => false);
+      assert.equal(total, 11);
+      assert.deepEqual(
+        rows.map((r) => r.id),
+        inbox.slice(0, 10),
+        "the sidebar is the head of the inbox",
+      );
+    }
+  } finally {
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("a hub.db of 500 pages answers pages, inbox and sidebar in under 100 ms", async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-500-")));
   const store = await SessionStore.open(dir);
   try {
@@ -1181,6 +1278,9 @@ test("a hub.db of 500 pages answers pages and inbox in under 100 ms", async () =
     assert.equal(inbox.needs_you.length + inbox.waiting_on_agent.length + inbox.quiet.length, 500);
     const pagesMs = fastest(() => shellPages(hub, {}, () => false));
     const inboxMs = fastest(() => shellInbox(hub, {}, () => false));
+    assert.equal(shellSidebarInbox(hub, () => false).total, 500);
+    const sidebarMs = fastest(() => shellSidebarInbox(hub, () => false));
+    assert.ok(sidebarMs < 100, `sidebar took ${sidebarMs.toFixed(1)} ms`);
     assert.ok(pagesMs < 100, `pages took ${pagesMs.toFixed(1)} ms`);
     assert.ok(inboxMs < 100, `inbox took ${inboxMs.toFixed(1)} ms`);
   } finally {
@@ -1229,6 +1329,7 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       "/hub/api/pages",
       "/hub/api/pages?view=all",
       "/hub/api/inbox",
+      "/hub/api/sidebar",
       "/hub/api/search?q=hello",
       `/hub/api/page/${id}`,
       "/hub/api/notes",
