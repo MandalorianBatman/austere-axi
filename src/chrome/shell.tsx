@@ -8,6 +8,8 @@ import type { ReactElement, RefObject } from "react";
 import { createRoot } from "react-dom/client";
 import { BOOT, CLOUD } from "./hub-env.ts";
 import { InboxView, NotesView, PagesView, RunsView, SearchView } from "./hub-views.tsx";
+import { openLink } from "./hub-http.ts";
+import { hubPageMenu } from "./hub-parts.tsx";
 import { Icon } from "./icon.tsx";
 import { AppSidebar, SearchField, TabBar } from "./projects-sidebar.tsx";
 import { SettingsView } from "./settings.tsx";
@@ -165,6 +167,8 @@ function TopBar(): ReactElement {
   );
 }
 
+const hubPageHref = (p: { open_id: string }): string => openLink(p.open_id);
+
 function Hub(): ReactElement {
   const state = useHub((s) => s.state);
   const projects = useHub((s) => s.projects);
@@ -210,6 +214,11 @@ function Hub(): ReactElement {
                 }),
                 onInbox: (e) => go(e, { view: "inbox", project: "" }),
                 onArchived: (e) => go(e, { view: "pages", pagesView: "archived", project: "" }),
+                // austere cloud's pages are not the owner's to archive from here.
+                pageMenu: CLOUD
+                  ? undefined
+                  : (row) =>
+                      hubPageMenu(sidePages.find((p) => p.id === row.id) ?? row, hubPageHref),
               }
             : undefined
         }
@@ -224,6 +233,7 @@ function Hub(): ReactElement {
           onToggle: toggleProject,
           status: sideStatus,
           onRetry: () => void loadSide(),
+          pageMenu: CLOUD ? undefined : (p) => hubPageMenu(p, hubPageHref),
           ...(CLOUD
             ? {
                 pageHref,
