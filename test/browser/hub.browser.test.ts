@@ -1737,7 +1737,7 @@ test("Notes and Runs have no link in the sidebar or the phone's tab bar, but the
   }
 });
 
-test("sidebar Load more: the rows stay when the tab is hidden and shown again, and a late Load more answer does not overwrite a newer read", async (t) => {
+test("sidebar Load more: after the tab is hidden and shown again, the first rows show their new status and the extra rows stay", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();
   try {
@@ -1747,6 +1747,22 @@ test("sidebar Load more: the rows stay when the tab is hidden and shown again, a
     assert.equal(await rows.count(), 5);
     await big.getByRole("button", { name: "Load more" }).click();
     await rows.nth(6).waitFor();
+
+    // A first-5 row changes on the server meanwhile: an unanswered note makes the page wait on the agent.
+    const first = rows.first().locator("a");
+    const statusOf = () => first.locator('[role="img"]').first().getAttribute("aria-label");
+    const before = await statusOf();
+    assert.equal(before, "Nothing for you to do");
+    const openId = (await first.getAttribute("href"))!.split("/").pop()!;
+    const sent = await call(
+      "POST",
+      `/s/${openId}/send`,
+      {
+        items: [{ kind: "annotation", target: "detail", component: "TextContent", note: "again" }],
+      },
+      asOwner(),
+    );
+    assert.equal(sent.status, 200);
 
     // Hide the tab, show it again: the sidebar is read again, the 7 rows stay.
     const read = page.waitForResponse((r) => r.url().endsWith("/hub/api/sidebar"));
@@ -1759,6 +1775,11 @@ test("sidebar Load more: the rows stay when the tab is hidden and shown again, a
     await read;
     await page.waitForTimeout(200);
     assert.equal(await rows.count(), 7, "Load more's rows survive a refresh");
+    assert.match(
+      (await statusOf()) ?? "",
+      /^Waiting on the agent/,
+      "the head row shows the new status",
+    );
     assert.equal(await big.getByRole("button", { name: "Load more" }).count(), 0);
 
     // All pages is active on its own, not beside a narrowed project.

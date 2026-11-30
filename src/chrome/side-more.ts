@@ -33,7 +33,8 @@ export function keepMore(
       const o = old.get(p.id);
       if (!o || o.rows.length <= p.rows.length) return p;
       const same = p.rows.every((r, i) => o.rows[i]?.id === r.id);
-      return same ? { ...p, rows: o.rows, next: o.next } : p;
+      // The head is the fresh read (its status is why the sidebar is read again); the rows Load more added stay as they were read.
+      return same ? { ...p, rows: [...p.rows, ...o.rows.slice(p.rows.length)], next: o.next } : p;
     }),
   };
 }
