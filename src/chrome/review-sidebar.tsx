@@ -77,6 +77,7 @@ export function ReviewSidebar(): ReactElement {
       (p) => openUrl(p.open_id),
       REVIEW_IO,
       pinned.has(row.id),
+      projects,
     );
   const waiting = useSide((s) => s.waiting);
   // A page's row opens one of its copies: this page is the row whose page has the open session among its copies.
@@ -170,7 +171,8 @@ export function ReviewSidebar(): ReactElement {
         pageHref: (p) => openUrl(p.open_id),
         pageMenu: ACCOUNT
           ? undefined
-          : (p) => sidebarPageMenu(p, (q) => openUrl(q.open_id), REVIEW_IO, pinned.has(p.id)),
+          : (p) =>
+              sidebarPageMenu(p, (q) => openUrl(q.open_id), REVIEW_IO, pinned.has(p.id), projects),
         currentId: SID,
         status,
         onRetry: () => void loadSide(new AbortController().signal),

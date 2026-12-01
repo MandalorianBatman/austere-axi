@@ -1971,6 +1971,7 @@ test("move a page: drag a row onto a project (it lights up, the page moves, Undo
 
     // Dropped on the project it is already in: no highlight, no request, no toast.
     await toast("Moved Quiet page").waitFor({ state: "detached" });
+    moves.length = 0;
     const shopRow = proj(page, "shop").locator(".inbox-row", { hasText: "Quiet page" });
     await shopRow.dragTo(proj(page, "shop").locator(".proj-link"));
     await page.waitForTimeout(300);
