@@ -479,6 +479,7 @@ test("sidebar row ⋯ menu: hover swaps the time for it, click and right-click o
       "open",
       "open-copy",
       "copy-link",
+      "move",
       "pin",
       "copy-path",
       "archive",
@@ -524,7 +525,14 @@ test("sidebar row ⋯ menu: hover swaps the time for it, click and right-click o
     const quiet = rows.filter({ hasText: "Quiet page" });
     await quiet.click({ button: "right" });
     await page.locator(OPEN).waitFor();
-    assert.deepEqual(await menuCmds(page), ["open", "copy-link", "pin", "copy-path", "archive"]);
+    assert.deepEqual(await menuCmds(page), [
+      "open",
+      "copy-link",
+      "move",
+      "pin",
+      "copy-path",
+      "archive",
+    ]);
     await page.locator(`${OPEN} [data-cmd="copy-path"]`).click();
     await toast("File path is copied.").waitFor();
     assert.equal(
@@ -555,8 +563,8 @@ test("review page: ⋯ menu has the page's items in order; a sidebar row there h
     await page.locator(`${OPEN} [data-cmd="goto"]`).waitFor();
     const header = await menuCmds(page);
     assert.deepEqual(
-      header.slice(0, 6),
-      ["open-copy", "copy-link", "share", "pin", "copy-path", "archive"],
+      header.slice(0, 7),
+      ["open-copy", "copy-link", "share", "move", "pin", "copy-path", "archive"],
       "the page's items come first, in the one order",
     );
     assert.ok(header.indexOf("goto") > header.indexOf("archive"), "this page's commands follow");
@@ -568,7 +576,14 @@ test("review page: ⋯ menu has the page's items in order; a sidebar row there h
       hasText: "Quiet page",
     });
     await quiet.click({ button: "right" });
-    assert.deepEqual(await menuCmds(page), ["open", "copy-link", "pin", "copy-path", "archive"]);
+    assert.deepEqual(await menuCmds(page), [
+      "open",
+      "copy-link",
+      "move",
+      "pin",
+      "copy-path",
+      "archive",
+    ]);
     await page.locator(`${OPEN} [data-cmd="archive"]`).click();
     const banner = page.locator(".banner", { hasText: "Archived Quiet page." });
     await banner.waitFor();
@@ -1872,6 +1887,179 @@ test("sidebar Pinned: pin from the ⋯ menu, drag and keyboard reorder survive a
     }
     assert.equal(await page.locator(".pinned-side").count(), 0);
     assert.ok(await page.locator(".inbox-side .inbox-row", { hasText: "Checkout plan" }).count());
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+/** A page's project in the hub's data. */
+const projectOf = async (id: string): Promise<string | null | undefined> =>
+  (
+    await call<{ pages: { open_id: string; project_id: string | null }[] }>(
+      "GET",
+      "/hub/api/pages",
+      undefined,
+      asOwner(),
+    )
+  ).data.pages.find((p) => p.open_id === id)?.project_id;
+
+test("move a page: drag a row onto a project (it lights up, the page moves, Undo), and Move to project… in the ⋯ menu", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  // Its own project, so this test needs no other.
+  const DOCK = path.join(WORK, "dock");
+  fs.mkdirSync(path.join(DOCK, ".git"), { recursive: true });
+  fs.writeFileSync(path.join(DOCK, ".git", "HEAD"), "ref: refs/heads/main\n");
+  await open(writePage(path.join(DOCK, "docs", "d1.html"), "Dock page", "a page of dock"));
+  const { page, context, problems } = await ownerTab();
+  const projectIs = async (want: string | null, id = ids.quiet): Promise<void> => {
+    for (let i = 0; i < 60 && (await projectOf(id)) !== want; i++) await page.waitForTimeout(50);
+    assert.equal(await projectOf(id), want);
+  };
+  const moves: string[] = [];
+  page.on("request", (r) => r.url().includes("/move") && moves.push(r.url()));
+  const toast = (text: string) => page.locator("[data-sonner-toast]", { hasText: text });
+  try {
+    const shop = (
+      await call<{ projects: { id: string; name: string }[] }>(
+        "GET",
+        "/hub/api/projects",
+        undefined,
+        asOwner(),
+      )
+    ).data.projects;
+    const shopId = shop.find((p) => p.name === "shop")!.id;
+    const dockId = shop.find((p) => p.name === "dock")!.id;
+    await projectIs(shopId);
+
+    // A row of the Inbox view drags onto a project of the sidebar: the project lights up while the page is over it.
+    const row = page.locator(".page-row", { hasText: "Quiet page" });
+    await row.waitFor();
+    const dock = proj(page, "dock");
+    const box = async (loc: ReturnType<typeof proj>) =>
+      (await loc.locator(".proj-link").boundingBox())!;
+    await row.scrollIntoViewIfNeeded();
+    const from = (await row.boundingBox())!;
+    await dock.locator(".proj-link").scrollIntoViewIfNeeded();
+    const to = await box(dock);
+    await page.mouse.move(from.x + 40, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 10, from.y + from.height / 2 + 10, { steps: 3 });
+    await page.mouse.move(to.x + 20, to.y + to.height / 2, { steps: 8 });
+    await page.mouse.move(to.x + 24, to.y + to.height / 2, { steps: 3 });
+    await dock.and(page.locator('[data-drop="over"]')).waitFor();
+    assert.equal(
+      await page.locator('[data-drop="over"]').count(),
+      1,
+      "only the project it is over",
+    );
+    await page.mouse.up();
+    await toast("Moved Quiet page to dock.").waitFor();
+    assert.equal(
+      await page.locator('[data-drop="over"]').count(),
+      0,
+      "the highlight ends with the drop",
+    );
+    await projectIs(dockId);
+    // The page is in dock now: the Inbox row says so.
+    await row.locator(".path", { hasText: "dock / " }).waitFor();
+
+    // Undo puts it back where the folder rules had it.
+    await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
+    await row.locator(".path", { hasText: "shop / " }).waitFor();
+    await projectIs(shopId);
+
+    // Dropped on the project it is already in: no highlight, no request, no toast.
+    await toast("Moved Quiet page").waitFor({ state: "detached" });
+    moves.length = 0;
+    const shopRow = proj(page, "shop").locator(".inbox-row", { hasText: "Quiet page" });
+    await shopRow.dragTo(proj(page, "shop").locator(".proj-link"));
+    await page.waitForTimeout(300);
+    assert.deepEqual(moves, [], "a drop on its own project sends no move");
+    assert.equal(await toast("Moved").count(), 0);
+    await projectIs(shopId);
+
+    // A sidebar row drags too.
+    const side = proj(page, "shop").locator(".inbox-row", { hasText: "Quiet page" });
+    await side.dragTo(dock.locator(".proj-link"));
+    await toast("Moved Quiet page to dock.").waitFor();
+    await projectIs(dockId);
+
+    // A pinned row drags onto a project too.
+    assert.equal(
+      (await call("POST", `/hub/api/page/${ids.waiting}/pin`, {}, asOwner())).status,
+      200,
+    );
+    await page.reload();
+    const pinnedRow = page.locator(".pinned-side .inbox-row", { hasText: "Waiting page" });
+    await pinnedRow.waitFor();
+    await pinnedRow.dragTo(dock.locator(".proj-link"));
+    await toast("Moved Waiting page to dock.").waitFor();
+    await projectIs(dockId, ids.waiting);
+    await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
+    await projectIs(shopId, ids.waiting);
+    await call("POST", `/hub/api/page/${ids.waiting}/unpin`, {}, asOwner());
+
+    // A page that needs the owner stays in the Inbox after it moves.
+    await page.reload();
+    const needs = page.locator(".inbox-side .inbox-row", { hasText: "Changed page" });
+    await needs.waitFor();
+    await needs.dragTo(dock.locator(".proj-link"));
+    await toast("Moved Changed page to dock.").waitFor();
+    await projectIs(dockId, ids.changed);
+    await dock.locator(".inbox-row", { hasText: "Changed page" }).waitFor();
+    assert.equal(await needs.count(), 1, "still in the Inbox");
+    await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
+    await projectIs(shopId, ids.changed);
+
+    // Something that is not a page is not taken.
+    moves.length = 0;
+    await page.evaluate(() => {
+      const target = document.querySelector(".proj-link");
+      const data = new DataTransfer();
+      data.setData("text/plain", "hello");
+      target?.dispatchEvent(
+        new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }),
+      );
+    });
+    assert.deepEqual(moves, []);
+
+    // The ⋯ menu: Move to project… lists every project and "No project"; the page's own project is not offered.
+    const quiet = dock.locator(".inbox-row", { hasText: "Quiet page" });
+    await quiet.waitFor();
+    await quiet.click({ button: "right" });
+    await page.locator(OPEN).waitFor();
+    await page.locator(`${OPEN} [data-cmd="move"]`).hover();
+    const choices = page.locator('[role="menu"] [data-project]');
+    await choices.first().waitFor();
+    assert.deepEqual(
+      await choices.evaluateAll((els) =>
+        els.map((e) => [
+          e.textContent?.replace(" (current)", ""),
+          e.getAttribute("data-project"),
+          e.getAttribute("aria-current") === "true" && e.hasAttribute("data-disabled"),
+          e.textContent?.includes("(current)"),
+        ]),
+      ),
+      [
+        ...shop.map((p) => [p.name, p.id, p.id === dockId, p.id === dockId]),
+        ["No project", "", false, false],
+      ],
+    );
+    await page.locator('[role="menu"] [data-project=""]').click();
+    await toast("Moved Quiet page to No project.").waitFor();
+    await projectIs(null);
+    await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
+    await projectIs(dockId);
+
+    // The review page's ⋯ menu (owner) has it too, moving the open page.
+    await page.goto(`http://127.0.0.1:${port}/s/${ids.quiet}`);
+    await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
+    await page.click(".menu-btn");
+    await page.locator(`${OPEN} [data-cmd="move"]`).hover();
+    await page.locator('[role="menu"] [data-project=""]').click();
+    await page.locator(".banner", { hasText: "Moved Quiet page to No project." }).waitFor();
+    await projectIs(null);
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
