@@ -282,8 +282,8 @@ test("text edited in place is queued, sent, kept across a reload, and gone when 
     assert.equal(await text(para), "Hello, Austere");
     await queued(4);
 
-    // The first edit takes a comment, like a note.
-    await page.click('[aria-label="Edit note 1"]');
+    // The first edit takes a comment, like a note: its comment field opens in place.
+    await page.locator(".q-item").first().locator(".cmt").click();
     await page.locator(".q-item textarea.edit").first().fill("friendlier");
     await page.keyboard.press("Enter");
 

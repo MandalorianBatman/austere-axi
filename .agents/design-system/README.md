@@ -15,23 +15,33 @@ Values, rules and guidance only. No third-party UI code, no CSS, no icons, no lo
 
 ### Rows
 
-List rows (inbox, sidebar) use one shape:
+Sidebar rows use one shape:
 
 - Status icon at the left, 16px square, in a state color (`--accent`, `--green`, `--amber`, `--red`).
 - Title: one line, `--fs`, `--text`. A long title is cut short with an ellipsis. It never wraps.
-- Time at the right: `--fs-sm`, `--faint`.
+- Time at the right: `--fs-xs`, `--muted`.
 - Rows sit 29px apart: 29px from the top of one row to the top of the next.
+
+Inbox rows (the hub's Inbox and Search) have two lines: the same icon, a `--fs-title` 500 title with the project and the time, then one `--fs` line in `--muted` on why the page is there. Pages rows are one 36px line under a column header.
+
+On hover a Pages or sidebar row swaps its time for ⋯. An Inbox row keeps its time and shows the next step and Archive beside it, with no ⋯: its menu opens on a right-click, and Tab or a phone shows the ⋯.
 
 ### Lines
 
 - A line is 1px of `--line`.
-- Lines separate regions (sidebar, list, side panel). A line never boxes a card: a card has no border.
+- Lines separate regions (sidebar, list, side panel). A line boxes only the view (a `--radius-lg` card 8px in from the window, beside the sidebar) and Settings' cards; other cards have no border.
 - Between stacked cards, one line runs only as wide as the text: it starts at the left edge of the text and stops at its right edge, not at the card edge.
 
 ### Panels
 
-- The right panel is a stack of label-and-value rows.
-- Label: `--fs-sm`, `--faint`. Value: `--fs`, `--text`. One pair per row.
+- The right panel is a stack of label-and-value rows, 30px apart.
+- Label: `--fs`, `--muted`, in an 84px column. Value: `--fs`, `--text-2`. One pair per row.
+- On a phone the panel's sections fold to one 40px row each (chevron, name, a muted summary at the right). They start folded each time the sheet opens, so only the notes are open.
+
+### Tips and toasts
+
+- A tooltip is a raised `--surface-3` chip with a 1px `--line-3` edge: `--fs-sm` on a 16px line in `--text`, 6px 9px padding, `--radius-md`, `--shadow-pop`, at most 260px wide, no arrow. It sits 6px from its trigger and 8px clear of the window's edge.
+- A toast is centred on the view card, not the window, and never wider than the card. It names a page in curly quotes: Moved “Plan” to austere-cloud.
 
 ### Density
 
@@ -44,7 +54,7 @@ Every custom property in `src/chrome/tokens.css`, in file order. Group rules fro
 
 - Grounds go darkest first: `--bg` through `--surface-3`.
 - Text goes brightest first. Every text token passes 4.5:1 on `--bg` through `--surface-2`.
-- Type has 5 steps (`--fs-xs` through `--fs-title`). Weights: 400 body, 500 controls and nav, 600 headings and the active item. No 700. Mono only for paths, commands, ids and branches.
+- Type has 5 steps: `--fs-xs` 11, `--fs-sm` 12, `--fs` 13, `--fs-title` 14, `--fs-md` 15. Weights: 400 body; 500 controls, nav, the view title, card titles and row titles; 600 the brand, document headings and the active item. No 700. Mono only for paths, commands, ids and branches.
 - Exception: text fields are 16px at `max-xs` (iOS zooms a focused field under 16px).
 - The page sets `color-scheme: dark`.
 
@@ -57,7 +67,7 @@ Every custom property in `src/chrome/tokens.css`, in file order. Group rules fro
 | `--surface` | `#17171b` | note previews, popovers, raised rows | `popover` |
 | `--surface-2` | `#1f1f25` | active nav item, filled buttons | `secondary`, `accent`, `sidebar-accent` |
 | `--surface-3` | `#24242a` | tags, inline code chips | `muted` |
-| `--line` | `#24242a` | region separators, text-wide line between stacked cards; never a card border | `sidebar-border` |
+| `--line` | `#24242a` | region separators, the view's and Settings cards' edge, text-wide line between stacked cards | `sidebar-border` |
 | `--line-2` | `#2a2a31` | ghost buttons, inputs | `border` |
 | `--line-3` | `#32323a` | filled buttons, popover edge, kbd | |
 | `--text` | `#ececef` | | `foreground`, `card-foreground`, `popover-foreground`, `accent-foreground`, `sidebar-accent-foreground` |
@@ -84,8 +94,8 @@ Every custom property in `src/chrome/tokens.css`, in file order. Group rules fro
 | `--fs-xs` | `11px` | kbd, counts, badges, mono chips | `text-2xs` |
 | `--fs-sm` | `12px` | meta, hints, timestamps, help | `text-xs` |
 | `--fs` | `13px` | body, nav, buttons, inputs, dialog body | `text-sm`, `text-base` |
-| `--fs-md` | `15px` | dialog title, Settings card h2, phone row title | `text-md` |
-| `--fs-title` | `22px` | view h1 at every width | `text-title` |
+| `--fs-md` | `15px` | dialog title, phone view title, phone row title | `text-md` |
+| `--fs-title` | `14px` | view h1 in its 44px header, list row titles, Settings card h2 | `text-title` |
 | `--line-input` | `#6b6b75` | edge of a field, switch or radio: 3.1–3.7:1 on --bg … --surface-2 | `input` |
 | `--red-ink` | `#240b0b` | text on a --red fill: 7.7:1 | `destructive-foreground` |
 | `--radius-sm` | `6px` | chips, kbd, inline code | |
@@ -97,12 +107,17 @@ Every custom property in `src/chrome/tokens.css`, in file order. Group rules fro
 | `--control-h-lg` | `36px` | default buttons | |
 | `--touch` | `44px` | minimum touch target on phones | |
 | `--dialog-w` | `480px` | Share, Archive, hub confirm/prompt | |
+| `--ease-out` | `cubic-bezier(0.23, 1, 0.32, 1)` | | |
+| `--ease-drawer` | `cubic-bezier(0.32, 0.72, 0, 1)` | the phone drawer and sheet | |
+| `--dur-hover` | `120ms` | a row or link fades off its hover | |
+| `--dur-press` | `160ms` | a pressed control scales to 0.97 | |
+| `--dur-state` | `200ms` | switch thumb, toast | |
 
 Notes:
 
 - The Tailwind name is the theme name in `tailwind.css` (`@theme inline`), used as `bg-card`, `text-muted-foreground`, `text-sm` and so on. Tailwind's `muted` and `accent` are not austere's `--muted` and `--accent`.
 - `tailwind.css` also sets bare aliases in `:root` for `ui/sidebar.tsx` and `ui/sonner.tsx`: `--sidebar-border` and `--sidebar-accent` (`--line`, `--surface-2`), `--popover` and `--popover-foreground` (`--surface`, `--text`), `--border` (`--line-3`). The Tailwind `border` color is `--line-2`.
-- `src/cli/hub-page.ts` does not load `tokens.css`. It writes the colors out as hex. Change it with the tokens.
+- `src/cli/hub-page.ts` and `src/cli/door-page.ts` (the invite, request-access and refusal pages) do not load `tokens.css`. They write the colors out as hex. Change them with the tokens.
 
 ## Adding or changing a token
 

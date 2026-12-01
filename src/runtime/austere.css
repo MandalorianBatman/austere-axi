@@ -1,7 +1,10 @@
 /* austere-axi runtime styles: page frame, extra components, review layer. */
 
+/* The inlined Inter Variable first. OpenUI's ThemeProvider sets its own fonts ("Inter", which no page ships) on body
+   and on its portals, after this sheet: these selectors outrank its rule. */
 :root,
-body {
+html.austere body,
+html.austere [class*="openui-theme-portal"] {
   --openui-font-body:
     "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
     sans-serif;
@@ -15,6 +18,45 @@ body {
     "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
     sans-serif;
   --openui-font-code: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  /* OpenUI's type tokens are font shorthands that name "Inter" outright (built in JS from its own constants): the same
+     sizes and weights (dark mode: 400 and 560), in the stacks above. */
+  --openui-text-body-xs: 400 12px/1.5 var(--openui-font-body);
+  --openui-text-body-xs-heavy: 560 12px/1.5 var(--openui-font-body);
+  --openui-text-body-sm: 400 14px/1.5 var(--openui-font-body);
+  --openui-text-body-sm-heavy: 560 14px/1.5 var(--openui-font-body);
+  --openui-text-body-default: 400 16px/1.5 var(--openui-font-body);
+  --openui-text-body-default-heavy: 560 16px/1.5 var(--openui-font-body);
+  --openui-text-body-lg: 400 18px/1.5 var(--openui-font-body);
+  --openui-text-body-lg-heavy: 560 18px/1.5 var(--openui-font-body);
+  --openui-text-label-xs: 400 12px/1.25 var(--openui-font-label);
+  --openui-text-label-xs-heavy: 560 12px/1.25 var(--openui-font-label);
+  --openui-text-label-sm: 400 14px/1.25 var(--openui-font-label);
+  --openui-text-label-sm-heavy: 560 14px/1.25 var(--openui-font-label);
+  --openui-text-label-default: 400 16px/1.25 var(--openui-font-label);
+  --openui-text-label-default-heavy: 560 16px/1.25 var(--openui-font-label);
+  --openui-text-label-lg: 400 18px/1.25 var(--openui-font-label);
+  --openui-text-label-lg-heavy: 560 18px/1.25 var(--openui-font-label);
+  --openui-text-numbers-xs: 400 12px/1.5 var(--openui-font-numbers);
+  --openui-text-numbers-xs-heavy: 560 12px/1.5 var(--openui-font-numbers);
+  --openui-text-numbers-sm: 400 14px/1.5 var(--openui-font-numbers);
+  --openui-text-numbers-sm-heavy: 560 14px/1.5 var(--openui-font-numbers);
+  --openui-text-numbers-default: 400 16px/1.5 var(--openui-font-numbers);
+  --openui-text-numbers-default-heavy: 560 16px/1.5 var(--openui-font-numbers);
+  --openui-text-numbers-lg: 400 18px/1.5 var(--openui-font-numbers);
+  --openui-text-numbers-lg-heavy: 560 18px/1.5 var(--openui-font-numbers);
+  --openui-text-heading-xs: 600 16px/1.25 var(--openui-font-heading);
+  --openui-text-heading-sm: 600 18px/1.25 var(--openui-font-heading);
+  --openui-text-heading-md: 600 24px/1.1 var(--openui-font-heading);
+  --openui-text-heading-lg: 600 28px/1.1 var(--openui-font-heading);
+  --openui-text-heading-xl: 700 32px/1.1 var(--openui-font-heading);
+  --openui-text-numbers-heading-sm: 600 18px/1.25 var(--openui-font-numbers);
+  --openui-text-numbers-heading-md: 600 24px/1.1 var(--openui-font-numbers);
+  --openui-text-numbers-heading-lg: 600 28px/1.1 var(--openui-font-numbers);
+  --openui-text-numbers-heading-xl: 600 32px/1.1 var(--openui-font-numbers);
+  --openui-text-code-sm: 400 12px/1.5 var(--openui-font-code);
+  --openui-text-code-sm-heavy: 700 12px/1.5 var(--openui-font-code);
+  --openui-text-code-default: 400 14px/1.5 var(--openui-font-code);
+  --openui-text-code-default-heavy: 700 14px/1.5 var(--openui-font-code);
   --austere-surface: #1b1b1f;
   --austere-surface-2: #232328;
   /* Colours and the code radius come from src/chrome/tokens.css (austere:tokens, injected before this sheet). */
@@ -43,12 +85,15 @@ html.austere body > noscript {
   box-sizing: border-box;
   max-width: 830px;
   margin: 0 auto;
-  padding: 40px 24px 96px;
+  /* The foot leaves room to scroll the last line above the review page's floating mode switch. */
+  padding: 36px 48px 96px;
+  /* Body copy is the secondary text; headings keep the primary (Reading type, below). */
+  color: var(--austere-text-2, #c9c9d1);
 }
 
 @media (max-width: 640px) {
   .austere-page {
-    padding: 20px 14px 72px;
+    padding: 20px 20px 72px;
   }
 }
 
@@ -73,18 +118,36 @@ html.austere body > noscript {
 }
 
 /* Cards are plain sections: no border, radius or fill. A card under another card gets a 1px
-   line across its top, and side-by-side cards one down their left edge, both inset to the text
-   (cards sit in display: contents nodes, so the neighbour is the node before). Nested cards
-   take spacing only. */
+   line in the middle of the gap above it, and side-by-side cards one down their left edge, both
+   inset to the text (cards sit in display: contents nodes, so the neighbour is the node before).
+   Nested cards take spacing only. */
 .austere-page {
   --austere-card-pad: 16px;
+  /* Above and below a card's text: with the stack's gap, 22px from the text to the line between cards. */
+  --austere-card-pad-y: 13px;
+}
+/* The gap of the stack a card sits in (a card's own gap is for its contents, so it is not one). */
+.austere-page :not(.openui-card-card)[style*="gap: var(--openui-space-xs)"] {
+  --austere-gap: var(--openui-space-xs);
+}
+.austere-page :not(.openui-card-card)[style*="gap: var(--openui-space-s)"] {
+  --austere-gap: var(--openui-space-s);
+}
+.austere-page :not(.openui-card-card)[style*="gap: var(--openui-space-m)"] {
+  --austere-gap: var(--openui-space-m);
+}
+.austere-page :not(.openui-card-card)[style*="gap: var(--openui-space-l)"] {
+  --austere-gap: var(--openui-space-l);
+}
+.austere-page :not(.openui-card-card)[style*="gap: var(--openui-space-xl)"] {
+  --austere-gap: var(--openui-space-xl);
 }
 .austere-page .openui-card-card {
   position: relative;
   background: none;
   border: 0;
   border-radius: 0;
-  padding: var(--austere-card-pad);
+  padding: var(--austere-card-pad-y) var(--austere-card-pad);
   gap: var(--openui-space-l, 16px);
 }
 .austere-page .openui-card-card .openui-card-card {
@@ -108,7 +171,7 @@ html.austere body > noscript {
 .austere-page .austere-node:has(> .openui-card-card) + .austere-node > .openui-card-card::before {
   content: "";
   position: absolute;
-  top: 0;
+  top: calc(var(--austere-gap, 0px) / -2);
   left: var(--austere-card-pad);
   right: var(--austere-card-pad);
   height: 1px;
@@ -119,8 +182,8 @@ html.austere body > noscript {
   > .austere-node:has(> .openui-card-card)
   + .austere-node
   > .openui-card-card::before {
-  top: var(--austere-card-pad);
-  bottom: var(--austere-card-pad);
+  top: var(--austere-card-pad-y);
+  bottom: var(--austere-card-pad-y);
   left: calc(var(--openui-space-l, 16px) / -2);
   right: auto;
   height: auto;
@@ -1063,11 +1126,26 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
 .austere-hover.edit .austere-hover-label {
   display: none;
 }
+/* The text being changed: a solid accent box, 3px out, that hugs the text (a long block fills its column). */
 .austere-page [contenteditable] {
   outline: 1.5px solid var(--austere-accent);
   outline-offset: 3px;
   border-radius: 4px;
   cursor: text;
+}
+.austere-page [contenteditable]:not(td, th) {
+  width: fit-content;
+  max-width: 100%;
+}
+/* Text out of a table and a button sits on its line box above and below (the board's edit box), 3px out at the
+   sides with its rounder corner: the padding gives the room and the margin takes it back, so the text does not move.
+   A button (a Button, a tab) keeps its own padding and the plain box. */
+.austere-page [contenteditable]:not(td, th, button) {
+  max-width: calc(100% + 8px);
+  padding-inline: 4px;
+  margin-inline: -4px;
+  outline-offset: -1px;
+  border-radius: 8px;
 }
 .austere-ui {
   position: static;
@@ -1102,6 +1180,20 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
   border-radius: 6px 6px 6px 0;
   background: var(--austere-accent);
   color: #0d1220;
+}
+/* Where the label would cover the page's text (a heading right over the part), annotate.ts moves it to another corner. */
+.austere-hover[data-label$="right"] .austere-hover-label {
+  left: auto;
+  right: -1.5px;
+  border-radius: 6px 6px 0 6px;
+}
+.austere-hover[data-label^="below"] .austere-hover-label {
+  top: auto;
+  bottom: -22px;
+  border-radius: 0 6px 6px 6px;
+}
+.austere-hover[data-label="below-right"] .austere-hover-label {
+  border-radius: 6px 0 6px 6px;
 }
 .austere-selbtn {
   position: fixed;
@@ -1154,6 +1246,7 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
   border: 1.5px dotted var(--austere-accent);
   opacity: 0.55;
 }
+/* A callout: one section per note (the part's text, or the edit's old and new; the note; where it is; its buttons). */
 .austere-callout-old {
   color: var(--austere-muted);
   text-decoration: line-through;
@@ -1568,11 +1661,42 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
   line-height: 26px;
   font-weight: 650;
 }
-.austere-page .openui-markdown-renderer h3,
-.austere-page .openui-header-top-left {
+.austere-page .openui-markdown-renderer h3 {
   font-size: 16px;
   line-height: 24px;
   font-weight: 600;
+}
+/* A card's title is the page's section heading. */
+.austere-page .openui-header-top-left {
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 600;
+}
+.austere-page .austere-card-head .openui-header {
+  margin-bottom: 0;
+}
+/* 6px from a section heading to what it heads. */
+.austere-page .austere-card-head:has(+ .austere-card-body:not([hidden])) {
+  margin-bottom: -6px;
+}
+@media not (pointer: coarse) {
+  .austere-page .austere-card-fold {
+    margin-top: 2px;
+  }
+}
+/* List items sit close: one item, one line. */
+.austere-page .openui-markdown-renderer li {
+  margin-bottom: 2px;
+}
+.austere-page .openui-markdown-renderer li:last-child {
+  margin-bottom: 0;
+}
+/* Paragraphs, list items and table cells in the secondary text; headings and card titles stay primary. */
+.austere-page .openui-markdown-renderer,
+.austere-page .openui-text-content-markdown,
+.austere-page :is(.openui-markdown-renderer, .openui-text-content-markdown) :is(p, li),
+.austere-page .openui-table-cell {
+  color: var(--austere-text-2, #c9c9d1);
 }
 .austere-page .openui-header-bottom {
   font-size: 14px;
@@ -1591,8 +1715,38 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
   border-radius: var(--austere-radius);
   background: var(--austere-fill) !important; /* Prism sets its own background inline */
 }
+/* Tables: small muted column names, 13px rows on a faint rule, no stripes. */
+.austere-page .openui-table-head {
+  padding: 8px 12px;
+  border-bottom-color: var(--austere-line);
+}
+.austere-page .openui-table-head .openui-table-head-label {
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--austere-muted);
+}
+.austere-page .openui-table-row {
+  border-bottom-color: var(--austere-line);
+}
+.austere-page .openui-table-row:nth-child(even) {
+  background: none;
+}
+@media (min-width: 481px) {
+  .austere-page .openui-table-cell {
+    padding: 8px 12px;
+    font-size: 13px;
+    line-height: 20px;
+  }
+}
 .austere-page .openui-markdown-renderer-code {
   border: 0;
   border-radius: var(--austere-radius);
   background: var(--austere-fill);
+  /* OpenUI sets inline code in the 16px body font; on the 14px page it is mono, a step smaller than its text. */
+  font-family: var(--openui-font-code);
+  font-size: 0.9em;
+  font-weight: 400;
+  line-height: inherit;
+  letter-spacing: normal;
 }

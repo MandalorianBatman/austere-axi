@@ -230,7 +230,10 @@ plan = Table([Col("Binding", ["PAGES", "DB", "PAGE"]), Col("Kind", ["R2", "D1", 
       "second note",
     ]);
 
-    // The cell has its own outline and callout.
+    // The cell has its own outline and callout. The statement's callout hangs under it, over the table's right
+    // column: step off both so it closes, then onto the cell.
+    await frame.locator("body").hover({ position: { x: 4, y: 4 }, force: true });
+    await callout.waitFor({ state: "hidden" });
     await frame.locator(cell).hover();
     await frame.waitForFunction(
       () => document.querySelector(".austere-callout-text")?.textContent === "cell note",

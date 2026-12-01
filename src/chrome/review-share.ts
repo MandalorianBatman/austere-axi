@@ -18,7 +18,7 @@ import { UNREACHABLE } from "./hub-http.ts";
 import { copyText } from "./review-clipboard.ts";
 import { flash, showBanner } from "./review-banner.ts";
 import { SID } from "./review-env.ts";
-import { set, setPanelOpen, setSheet } from "./review-store.ts";
+import { set, setPanelOpen, setSheet, toggleFold } from "./review-store.ts";
 
 type Answer<T> =
   | { ok: true; data: T }
@@ -146,6 +146,8 @@ export const shareFocusing = (): boolean => sharing;
 export function showShare(): void {
   setPanelOpen(true);
   setSheet(true);
+  // A phone's sheet opens with Share folded: unfold it.
+  toggleFold("share", true);
   // The panel may not be drawn yet (it was closed, or the sheet is opening): look again for a moment.
   let frames = 30;
   sharing = true;

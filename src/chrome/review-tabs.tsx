@@ -1,35 +1,41 @@
-// The sheet's controls on a phone, and the dock that opens it.
+// The sheet's controls on a phone, and the top bar's toggle that opens it.
 import { useEffect, useRef } from "react";
 import type { ReactElement, ReactNode } from "react";
+import { PanelRight } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
-import { Icon } from "./icon.tsx";
 import { swipe, useNow } from "./review-hooks.ts";
 import { SID, SS } from "./review-env.ts";
 import { presenceView } from "./review-presence.ts";
 import { set, setSheet, useReview } from "./review-store.ts";
 import { Button } from "@/chrome/ui/button";
 
-/** On a phone, the sheet's grip, the mode control and the way to close it (a swipe down does too); a wide screen draws nothing of it. */
+/** On a phone, the sheet's grip (a button that closes it; a swipe down does too) and, under it, the mode control; a wide screen draws nothing of it. */
 export function PanelHead({ children }: { children?: ReactNode }): ReactElement {
   return (
     <div className="panel-head" {...swipe((dy) => dy > 60 && setSheet(false))}>
-      {children}
-      <Button
+      <button
         type="button"
-        variant="ghost"
-        size="icon-sm"
         className="sheet-close"
         aria-label="Close the notes"
+        title="Close the notes"
         onClick={() => setSheet(false)}
-      >
-        <Icon name="chevronDown" size={20} width={2} />
-      </Button>
+      />
+      {children}
     </div>
   );
 }
 
-/** The bar at the foot of a phone's screen: how many notes are ready, and the agent's state; it opens the sheet. */
-export function Dock(): ReactElement {
+/** Everything in the conversation up to now is read: an agent reply after this is new. */
+function markSeen(): void {
+  const at = Date.now();
+  SS.set(`austere:seen:${SID}`, at);
+  set({ seenAt: at });
+}
+
+/** On a narrow screen, the top bar's panel toggle (PhoneReview): it opens the notes sheet and, pressed, closes it.
+ * What the notes and the agent are at (notes ready, a new reply, the agent's state) is its description and its
+ * tooltip; a dot on it marks a reply not read yet, and it pulses when the frame queued a button press. */
+export function SheetToggle(): ReactElement {
   const s = useReview(
     useShallow((r) => ({
       queued: r.queue.length,
@@ -49,13 +55,23 @@ export function Dock(): ReactElement {
   );
   const now = useNow();
   const open = useReview((r) => r.sheetOpen);
-  const parts = [s.queued ? `${s.queued} note${s.queued === 1 ? "" : "s"} ready` : "Notes"];
-  if (s.last?.role === "agent" && s.last.at > s.seenAt) parts.push("new reply");
-  // On a phone the header hides the presence: the dock carries its label (none when an attached agent's pill says it).
+  const fresh = s.last?.role === "agent" && s.last.at > s.seenAt;
+  // While the sheet is open its replies are read as they come.
+  useEffect(() => {
+    if (open && fresh) markSeen();
+  }, [open, fresh]);
   const presence = presenceView(s, now);
+  const status = [
+    s.queued ? `${s.queued} note${s.queued === 1 ? "" : "s"} ready` : "",
+    fresh ? "new reply" : "",
+    // None when an attached agent's pill says it.
+    presence.attached ? "" : presence.label,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const ref = useRef<HTMLButtonElement>(null);
   const first = useRef(true);
-  // A button the frame pressed pulses the dock; restarting the animation needs the class taken off and put back.
+  // A button the frame pressed pulses the toggle; restarting the animation needs the class taken off and put back.
   useEffect(() => {
     const el = ref.current;
     if (first.current || !el) return void (first.current = false);
@@ -67,27 +83,22 @@ export function Dock(): ReactElement {
     <Button
       type="button"
       variant="ghost"
-      className="dock"
+      size="icon"
+      className="icon-btn panel-toggle"
       ref={ref}
+      aria-label="Toggle the review panel"
+      aria-description={status || undefined}
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-controls={open ? "notes-sheet" : undefined}
+      title={status ? `Toggle the review panel · ${status}` : "Toggle the review panel"}
+      data-fresh={fresh && !open ? "" : undefined}
       onClick={() => {
-        const at = Date.now();
-        SS.set(`austere:seen:${SID}`, at);
-        set({ seenAt: at });
-        setSheet(true);
+        markSeen();
+        setSheet(!open);
       }}
-      {...swipe((dy) => dy < -40 && setSheet(true))}
     >
-      <span className="dock-grip" />
-      <span className="dock-text">
-        <span className="dock-title">{parts.join(" · ")}</span>
-        {presence.attached ? null : (
-          <span className={`dock-presence ${presence.cls}`}>{presence.label}</span>
-        )}
-      </span>
-      <Icon name="chevronDown" size={16} width={2} cls="dock-caret" />
+      <PanelRight aria-hidden="true" />
     </Button>
   );
 }

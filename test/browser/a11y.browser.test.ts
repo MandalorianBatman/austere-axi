@@ -127,8 +127,11 @@ async function ownerPage(file: string, width = 1280) {
   const { code } = await api<{ code: string }>("/api/login", {});
   await page.goto(`http://127.0.0.1:${port}/s/${session.id}?login=${code}`);
   await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor({ timeout: 15_000 });
-  // Narrow, the notes are a sheet that is not in the page until the dock opens it.
-  if (width <= 860) await page.locator(".dock").click();
+  // Narrow, the notes are a sheet that is not in the page until the bar's panel toggle opens it; its Details start folded.
+  if (width <= 860) {
+    await page.locator(".panel-toggle").click();
+    await page.locator('.fold-row[aria-controls="fold-props"]').click();
+  }
   await page.waitForSelector(".attach-pill");
   return { page, context, problems };
 }
@@ -248,7 +251,7 @@ test("at 1280 px the Agent popover hangs under its row and stays on screen", asy
   }
 });
 
-// Chrome reports a CSS 66px box as 65.99993px on some builds; a layout rounding, not a short box.
+// Chrome reports a CSS 44px box as 43.99993px on some builds; a layout rounding, not a short box.
 const SUBPIXEL = 0.1;
 
 test("at 390 px Send and Done are at least 44 px high", async (t) => {
@@ -267,7 +270,8 @@ test("at 390 px Send and Done are at least 44 px high", async (t) => {
     const note = await page
       .locator(".composer textarea")
       .evaluate((el) => el.getBoundingClientRect().height);
-    assert.ok(note >= 66 - SUBPIXEL, `the note box is ${note}px high`);
+    // The board's note box: 38px of text above the row, as on a wide screen.
+    assert.ok(note >= 38 - SUBPIXEL, `the note box is ${note}px high`);
   } finally {
     await context.close();
   }
