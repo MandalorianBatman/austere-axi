@@ -11,7 +11,7 @@ import { InboxView, NotesView, PagesView, RunsView, SearchView } from "./hub-vie
 import type { SidebarRow } from "../shared/hub-api.ts";
 import { openLink } from "./hub-http.ts";
 import type { PageMenuItems } from "./page-menu.tsx";
-import { hubPageMenu, hubReorderPins } from "./hub-parts.tsx";
+import { hubMovePage, hubPageMenu, hubReorderPins } from "./hub-parts.tsx";
 import { Icon } from "./icon.tsx";
 import { AppSidebar, SearchField, TabBar } from "./projects-sidebar.tsx";
 import { SettingsView } from "./settings.tsx";
@@ -233,6 +233,7 @@ function Hub(): ReactElement {
                 onArchived: (e) => go(e, { view: "pages", pagesView: "archived", project: "" }),
                 // austere cloud's pages are not the owner's to archive from here.
                 pageMenu: CLOUD ? undefined : rowMenu,
+                movable: !CLOUD,
                 collapsed: closedSections.includes("inbox"),
                 onToggle: () => toggleSection("inbox"),
               }
@@ -253,6 +254,7 @@ function Hub(): ReactElement {
                   collapsed: closedSections.includes("pinned"),
                   onToggle: () => toggleSection("pinned"),
                   onReorder: hubReorderPins,
+                  movable: true,
                 },
                 settings: {
                   href: toUrl({ ...state, view: "settings" }),
@@ -273,6 +275,7 @@ function Hub(): ReactElement {
                   onAll: (e) => go(e, { view: "pages", pagesView: "open", project: "" }),
                   onMore: loadMoreProject,
                   pageMenu: rowMenu,
+                  onDropPage: hubMovePage,
                 },
               }
         }

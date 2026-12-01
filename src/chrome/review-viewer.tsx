@@ -8,7 +8,7 @@ import type { Shape } from "./icons.ts";
 import { BOOT, HOSTED, NAV, OWNER, SID, shortcut } from "./review-env.ts";
 import { PageMenuList } from "./page-menu.tsx";
 import type { PageMenuItems } from "./page-menu.tsx";
-import { pinItem } from "./page-actions.ts";
+import { moveItem, pinItem } from "./page-actions.ts";
 import { REVIEW_IO } from "./review-sidebar.tsx";
 import { useSide } from "./review-side.ts";
 import { archivePage, openShare, unarchivePage } from "./review-page.ts";
@@ -167,6 +167,7 @@ export function MoreMenu(): ReactElement {
   const page = useNav((s) => s.page);
   const side = useSide((s) => s.pages);
   const pins = useSide((s) => s.pins);
+  const projects = useSide((s) => s.projects);
   // The sidebar's row for this page: the page's id is what the pins are listed by.
   const here = OWNER
     ? side.find((p) => p.id === SID || p.open_id === SID || p.copies.some((c) => c.id === SID))
@@ -203,6 +204,8 @@ export function MoreMenu(): ReactElement {
             title: "A named link for one teammate's device",
             onSelect: () => void openShare(),
           },
+          // The owner's menu only: OWNER is never a reviewer or a hosted viewer. An archived page may be moved too.
+          ...(here ? { move: moveItem(here, REVIEW_IO, projects) } : {}),
           // An archived page is not pinned (the server refuses it).
           ...(here && !archived
             ? {

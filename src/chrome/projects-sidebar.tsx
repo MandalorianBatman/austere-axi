@@ -5,6 +5,8 @@
 import type { ComponentProps, MouseEvent, ReactElement, ReactNode } from "react";
 import { useRef, useState } from "react";
 import type { DragEvent, KeyboardEvent } from "react";
+import type { MenuPage, MoveTarget } from "./page-actions.ts";
+import { carriesPage, draggedFrom, droppedPage, pageDrag } from "./page-drag.ts";
 import type {
   ProjectSummary,
   ShellPage,
@@ -152,6 +154,8 @@ export interface InboxSectionProps {
   onArchived?(e: MouseEvent): void;
   /** The items of a row's ⋯ menu; none, no menu on its rows. */
   pageMenu?(row: SidebarRow): PageMenuItems;
+  /** Rows can be dragged onto a project (the Projects section takes the drop). */
+  movable?: boolean;
   /** Folded, and the toggle that folds it; no toggle where the owner cannot keep the choice. */
   collapsed?: boolean;
   onToggle?(): void;
@@ -190,6 +194,7 @@ function PageRow({
   currentId,
   menu,
   drag,
+  movable = false,
 }: {
   row: SidebarRow;
   href: string;
@@ -197,14 +202,22 @@ function PageRow({
   currentId?: string;
   /** The items of the row's ⋯ menu; none, no menu. */
   menu?: PageMenuItems;
-  /** Handlers for a row the owner can move (the Pinned section). */
+  /** Handlers for a row the owner can reorder (the Pinned section). */
   drag?: ComponentProps<"a">;
+  /** The row can be dragged onto a project. */
+  movable?: boolean;
 }): ReactElement {
   const here = !!currentId && (row.id === currentId || row.open_id === currentId);
   const Item = sub ? SidebarMenuSubItem : SidebarMenuItem;
   const Button = sub ? SidebarMenuSubButton : SidebarMenuButton;
   return (
-    <MenuRow as={Item} className="inbox-row" name={row.title || row.rel_path} items={menu}>
+    <MenuRow
+      as={Item}
+      className="inbox-row"
+      name={row.title || row.rel_path}
+      items={menu}
+      drag={movable ? pageDrag(row) : undefined}
+    >
       <Button asChild isActive={here} className="h-[29px] gap-2 px-2 text-sidebar-foreground">
         <a href={href} title={row.rel_path} aria-current={here ? "page" : undefined} {...drag}>
           <StatusIcon row={row} />
@@ -238,6 +251,7 @@ export function InboxSection({
   onInbox,
   onArchived,
   pageMenu,
+  movable,
   collapsed = false,
   onToggle,
   currentId,
@@ -278,6 +292,7 @@ export function InboxSection({
                 href={pageHref(r)}
                 currentId={currentId}
                 menu={pageMenu?.(r)}
+                movable={movable}
               />
             ))}
             {more > 0 ? (
@@ -307,6 +322,8 @@ export interface PinnedSectionProps {
   collapsed?: boolean;
   onToggle?(): void;
   currentId?: string;
+  /** Rows can be dragged onto a project (the Projects section takes the drop). */
+  movable?: boolean;
   /** The owner moved a row (drag, or Alt+ArrowUp/Down): every pinned id in the new order. */
   onReorder?(ids: string[]): void;
 }
@@ -320,6 +337,7 @@ export function PinnedSection({
   onToggle,
   currentId,
   onReorder,
+  movable,
 }: PinnedSectionProps): ReactElement | null {
   const from = useRef<string | null>(null);
   if (!rows.length) return null;
@@ -381,6 +399,7 @@ export function PinnedSection({
                 currentId={currentId}
                 menu={pageMenu?.(r)}
                 drag={dragOf(r, i)}
+                movable={movable}
               />
             ))}
           </SidebarMenu>
@@ -451,6 +470,8 @@ export interface ProjectsSectionProps {
   currentId?: string;
   /** The items of a row's ⋯ menu; none, no menu on its rows. */
   pageMenu?(row: SidebarRow): PageMenuItems;
+  /** A page was dropped on a project: move it there. Without it, no row drags. */
+  onDropPage?(page: MenuPage, to: MoveTarget): void;
 }
 
 function LoadMore({ onMore }: { onMore(): Promise<void> }): ReactElement {
@@ -494,7 +515,10 @@ export function ProjectsSection({
   pageHref = hubOpen,
   currentId,
   pageMenu,
+  onDropPage,
 }: ProjectsSectionProps): ReactElement {
+  // The project a dragged page is over.
+  const [over, setOver] = useState<string | null>(null);
   return (
     <SidebarGroup className="projects-side" role="group" aria-label="Projects">
       <SidebarGroupLabel>
@@ -510,7 +534,39 @@ export function ProjectsSection({
                   const isSelected = selected === p.id || selected === p.name;
                   const expanded = !closed.includes(p.id);
                   return (
-                    <SidebarMenuItem key={p.id} className="proj">
+                    <SidebarMenuItem
+                      key={p.id}
+                      className="proj rounded-md data-[drop=over]:bg-sidebar-accent data-[drop=over]:outline data-[drop=over]:outline-[var(--accent)]"
+                      data-drop={over === p.id ? "over" : undefined}
+                      onDragOver={
+                        onDropPage &&
+                        ((e) => {
+                          if (!carriesPage(e) || draggedFrom(p.id)) return;
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = "move";
+                          setOver(p.id);
+                        })
+                      }
+                      onDragLeave={
+                        onDropPage &&
+                        ((e) => {
+                          if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+                            setOver(null);
+                        })
+                      }
+                      onDrop={
+                        onDropPage &&
+                        ((e) => {
+                          setOver(null);
+                          const page = droppedPage(e);
+                          if (!page) return;
+                          e.preventDefault();
+                          // Dropped on the project it is in: nothing moves.
+                          if (page.project_id === p.id) return;
+                          onDropPage(page, { id: p.id, name: p.name });
+                        })
+                      }
+                    >
                       <SidebarMenuButton
                         asChild
                         isActive={isSelected}
@@ -549,6 +605,7 @@ export function ProjectsSection({
                               href={pageHref(r)}
                               currentId={currentId}
                               menu={pageMenu?.(r)}
+                              movable={!!onDropPage}
                             />
                           ))}
                           {p.next ? <LoadMore onMore={() => onMore(p.id)} /> : null}

@@ -283,6 +283,9 @@ test("pages by project with an Ungrouped group; Pages and Shared only; links go 
       ["Pages", "Shared"],
       "no Inbox, Notes, Runs or Settings",
     );
+    // No ⋯ menu (so no Move to project…) and nothing to drag onto a project.
+    assert.equal(await page.locator(".row-menu-btn").count(), 0);
+    assert.equal(await page.locator('[draggable="true"]').count(), 0);
     assert.equal(
       await side.getByRole("link", { name: "Pricing review" }).getAttribute("href"),
       "/p/bbbb22223333",
