@@ -2232,8 +2232,20 @@ test("review panel: the owner's rows and actions above the notes, a divider and 
     await phone.page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
     await phone.page.locator(".dock").click();
     await phone.page.locator(".panel .panel-top").waitFor();
-    const a = (await phone.page.locator(".panel-top").boundingBox())!;
-    const b = (await phone.page.locator(".panel-bottom").boundingBox())!;
+    await phone.page.waitForFunction(
+      () =>
+        Math.abs(
+          document.querySelector(".panel")!.getBoundingClientRect().bottom - window.innerHeight,
+        ) < 1,
+    );
+    const [a, b] = await phone.page.evaluate(() => {
+      const top = document.querySelector(".panel-top")!.getBoundingClientRect();
+      const bottom = document.querySelector(".panel-bottom")!.getBoundingClientRect();
+      return [
+        { y: top.y, height: top.height },
+        { y: bottom.y, height: bottom.height },
+      ];
+    });
     assert.ok(a.y + a.height <= b.y + 1, "the rows are above the notes");
     await shot(phone.page, "review-panel-390");
     assert.equal(await phone.page.locator(".panel-toggle").isVisible(), false);
