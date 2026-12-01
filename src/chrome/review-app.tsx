@@ -1,22 +1,14 @@
-// The review page: the artifact frame and, beside it, the conversation panel. Panels read the store (review-store.ts).
+// The review page: the artifact frame and, beside it, the side panel (the page's properties and the notes). Panels read the store (review-store.ts).
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { ReactElement } from "react";
 import { ShapeIcon } from "./icon.tsx";
 import type { Shape } from "./icons.ts";
 import { ACCOUNT, NAV, OWNER, shortcut } from "./review-env.ts";
-import { AttachPill } from "./review-attach.tsx";
 import { useAttachFeed } from "./review-attach.ts";
 import { useBanner } from "./review-banner.ts";
 import { PanelBoundary } from "./review-boundary.tsx";
-import {
-  ChangesButton,
-  HistoryButton,
-  PresencePill,
-  Revision,
-  ShareButton,
-  SinceBar,
-} from "./review-bar.tsx";
+import { ChangesButton, PresencePill, Revision, SinceBar } from "./review-bar.tsx";
 import { useHighlightSync } from "./review-changes.ts";
 import { Composer } from "./review-composer.tsx";
 import { Dialogs } from "./review-dialogs.tsx";
@@ -25,10 +17,11 @@ import { useHistoryFeed } from "./review-history.ts";
 import { HistoryPanel } from "./review-history-panel.tsx";
 import { useNarrow, useRootClass } from "./review-hooks.ts";
 import { Log } from "./review-log.tsx";
-import { GotoButton, OwnerNav } from "./review-nav.tsx";
+import { OwnerNav } from "./review-nav.tsx";
 import { setViewers } from "./review-presence.ts";
 import { Queue } from "./review-queue.tsx";
 import { Dock, PanelHead, useCovered } from "./review-tabs.tsx";
+import { PanelToggle, PanelTop } from "./review-panel.tsx";
 import { setSheet, useReview } from "./review-store.ts";
 import { Frame, HostedFoot, ModeSwitch, MoreMenu, Notice, TitleBlock } from "./review-viewer.tsx";
 import { ReviewSidebar, SideData } from "./review-sidebar.tsx";
@@ -96,33 +89,43 @@ function App(): ReactElement {
   );
   useHighlightSync();
   useFrameMessages();
-  // On a wide screen History lies over the notes, the queue and the composer: what is covered takes no focus.
+  // History takes the place of the notes, the queue and the composer: what is covered takes no focus.
   const covered = useCovered();
   const narrow = useNarrow();
+  // Collapsed, the panel leaves the page the full width (a phone's sheet has the dock instead).
+  const closed = useReview((s) => !s.panelOpen);
+  useRootClass("panel-closed", closed && !narrow);
   // Explore hides the conversation, and so the sheet with it.
   const sheetOpen = useReview((s) => s.sheetOpen && s.mode !== "explore");
-  const history = OWNER ? (
-    <PanelBoundary name="The history">
-      <HistoryPanel />
-    </PanelBoundary>
-  ) : null;
   const panel = (
     <>
-      <PanelBoundary name="The panel tabs">
+      <PanelBoundary name="The sheet's grip">
         <PanelHead />
       </PanelBoundary>
-      <PanelBoundary name="The conversation">
-        <Log inert={covered} />
-      </PanelBoundary>
-      <PanelBoundary name="The queue">
-        <Queue inert={covered} />
-      </PanelBoundary>
-      <PanelBoundary name="The note box">
-        <Composer inert={covered} />
-      </PanelBoundary>
-      <PanelBoundary name="The page footer">
-        <HostedFoot />
-      </PanelBoundary>
+      {OWNER ? (
+        <PanelBoundary name="The page properties">
+          <PanelTop />
+        </PanelBoundary>
+      ) : null}
+      <div className={`panel-bottom${covered ? " covered" : ""}`}>
+        <PanelBoundary name="The conversation">
+          <Log inert={covered} />
+        </PanelBoundary>
+        <PanelBoundary name="The queue">
+          <Queue inert={covered} />
+        </PanelBoundary>
+        <PanelBoundary name="The note box">
+          <Composer inert={covered} />
+        </PanelBoundary>
+        {OWNER ? (
+          <PanelBoundary name="The history">
+            <HistoryPanel />
+          </PanelBoundary>
+        ) : null}
+        <PanelBoundary name="The page footer">
+          <HostedFoot />
+        </PanelBoundary>
+      </div>
     </>
   );
   const page = (
@@ -169,11 +172,9 @@ function App(): ReactElement {
                 ref={setViewers}
                 hidden
               />
-              {OWNER ? <AttachPill /> : null}
               <PresencePill />
-              {OWNER ? <ShareButton /> : null}
-              {NAV ? <GotoButton /> : null}
               <MoreMenu />
+              <PanelToggle />
             </PanelBoundary>
           </div>
         </header>
@@ -208,10 +209,7 @@ function App(): ReactElement {
             <div className="subbar">
               <PanelBoundary name="The mode switch">
                 <ModeSwitch />
-                <div className="subbar-end">
-                  {OWNER ? <Revision /> : null}
-                  {OWNER ? <HistoryButton /> : null}
-                </div>
+                <div className="subbar-end">{OWNER ? <Revision /> : null}</div>
               </PanelBoundary>
               <PanelBoundary name="The dock">
                 <Dock />
@@ -237,16 +235,13 @@ function App(): ReactElement {
               >
                 <SheetTitle className="sr-only">Review notes</SheetTitle>
                 {panel}
-                {/* History is a popover over the page: while the sheet holds focus it has to live inside it. */}
-                {sheetOpen ? history : null}
               </SheetContent>
             </Sheet>
           ) : (
-            <aside className="panel" aria-label="Review panel">
+            <aside className="panel" id="review-panel" aria-label="Review panel">
               {panel}
             </aside>
           )}
-          {narrow && sheetOpen ? null : history}
         </div>
       </div>
     </>

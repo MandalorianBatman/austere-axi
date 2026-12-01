@@ -5,7 +5,7 @@ import type { ReactElement } from "react";
 import { Icon } from "./icon.tsx";
 import { ShapeIcon } from "./icon.tsx";
 import type { Shape } from "./icons.ts";
-import { BOOT, HOSTED, NAV, OWNER, SID, shortcut } from "./review-env.ts";
+import { BOOT, HOSTED, NAV, OWNER, shortcut } from "./review-env.ts";
 import { PageMenuList } from "./page-menu.tsx";
 import type { PageMenuItems } from "./page-menu.tsx";
 import { moveItem, pinItem } from "./page-actions.ts";
@@ -17,7 +17,8 @@ import { post, setFrame } from "./review-bridge.ts";
 import { loadFrame } from "./review-frame.ts";
 import { downloadStandalone, getInvite } from "./review-hosted.ts";
 import { openHistory } from "./review-history.ts";
-import { CopySwitcher, Crumbs } from "./review-nav.tsx";
+import { Crumbs } from "./review-nav.tsx";
+import { useHere } from "./review-panel.tsx";
 import { nextUnanswered, openSwitcher, openUrl, useNav } from "./review-nav.ts";
 import { S, set, setMode, useReview } from "./review-store.ts";
 import type { Mode } from "./review-types.ts";
@@ -50,10 +51,7 @@ export function TitleBlock(): ReactElement {
     <div className="bar-title">
       {NAV ? <Crumbs /> : null}
       <h1 className="title">{title}</h1>
-      <span className="file" title={BOOT.file || ""}>
-        {OWNER ? BOOT.name : name ? `reviewing as ${name}` : ""}
-      </span>
-      {OWNER ? <CopySwitcher /> : null}
+      {OWNER || !name ? null : <span className="file">{`reviewing as ${name}`}</span>}
     </div>
   );
 }
@@ -165,13 +163,9 @@ export function MoreMenu(): ReactElement {
   const exporting = useReview((s) => s.exporting);
   const trigger = useRef<HTMLButtonElement>(null);
   const page = useNav((s) => s.page);
-  const side = useSide((s) => s.pages);
   const pins = useSide((s) => s.pins);
   const projects = useSide((s) => s.projects);
-  // The sidebar's row for this page: the page's id is what the pins are listed by.
-  const here = OWNER
-    ? side.find((p) => p.id === SID || p.open_id === SID || p.copies.some((c) => c.id === SID))
-    : undefined;
+  const here = useHere();
   const copies = OWNER && page ? page.copies.filter((c) => c.id !== page.id && !c.missing) : [];
   // The page's own items, in the order every ⋯ menu of a page has (page-menu.tsx); the rest are this page's commands.
   const items: PageMenuItems = {

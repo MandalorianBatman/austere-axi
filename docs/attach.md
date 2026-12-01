@@ -6,7 +6,7 @@ Only you turn it on, from the page's review tab or a terminal. An agent can read
 
 ## Turn it on from the page
 
-The review header has an **Agent** pill beside the agent's status: `Agent: Off`, or harness · mode · model (`Agent: omp · fork · claude-haiku-4-5`). Click it for:
+The side panel of the review page has an **Agent** row: Listening, Working, Idle or Nobody. Hover it for the setting (`Off`, or harness · mode · model, for example `omp · fork · claude-haiku-4-5`). Click it for:
 
 - **On / Off / Use project default.** On and Off set this page; Use project default follows the project (off if the project has none).
 - **Mode** (see [Modes](#modes)). Modes the harness cannot run are greyed out with the reason (Copilot CLI has no fork).
@@ -15,7 +15,7 @@ The review header has an **Agent** pill beside the agent's status: `Agent: Off`,
 - Under Same and Fork: "Resends the whole session each run", with the session file size when known. Long sessions cost more per run.
 - A warning when the harness has no [write grant](#the-write-grant), with the command and a Copy button.
 
-Only on your own review page: invite links and hosted pages never show it, and its routes refuse anyone else. On a phone, the popover is full width and the pill's dot shows run state.
+Only on your own review page: invite links and hosted pages never show it, and its routes refuse anyone else. On a phone, the popover is full width and the row's dot shows run state.
 
 ## Turn it on from a terminal
 
@@ -64,7 +64,7 @@ austere-axi adapter set copilot --extra-args "--allow-all"
 
 ## Runs
 
-Run start and end show in the side panel's **Notes** tab. Beside the pill:
+Run start and end show in the notes, in the side panel's bottom part. Beside the row's value:
 
 - **Waiting for session:** `same`, session still open; starts when it exits.
 - **Running** with elapsed time, and **Stop** (kills the run and everything it started).

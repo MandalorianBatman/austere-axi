@@ -1,12 +1,11 @@
-// The owner's navigation in the review header (state and routes: review-nav.ts): the breadcrumb to the hub, the switcher
-// between copies of a page in several worktrees, the quick switcher (Ctrl/Cmd+K) and its button.
+// The owner's navigation in the review header (state and routes: review-nav.ts): the breadcrumb to the hub and the
+// quick switcher (Ctrl/Cmd+K, and Go to page… in the ⋯ menu).
 import { useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { ChevronDown, ChevronLeft, FileText, GitBranch, Search } from "lucide-react";
+import { ChevronLeft, FileText } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/chrome/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/chrome/ui/tooltip";
-import { SID, shortcut } from "./review-env.ts";
+import { SID } from "./review-env.ts";
 import { SHARED, useSide } from "./review-side.ts";
 import {
   Breadcrumb,
@@ -25,13 +24,6 @@ import {
   CommandList,
 } from "@/chrome/ui/command";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/chrome/ui/dropdown-menu";
-import {
   GROUPS,
   closeSwitcher,
   loadPage,
@@ -47,7 +39,7 @@ import type { Item } from "./review-nav.ts";
 
 const kbd = "rounded-sm border px-1.5 font-mono text-2xs leading-normal text-muted-foreground";
 
-/** The breadcrumb `Hub / ` before the title: the project's name once the hub has answered. On a phone, a back arrow. */
+/** The breadcrumb `project › ` before the title (nothing before it on a page with no project; on a phone, a back arrow). */
 export function Crumbs(): ReactElement {
   const local = useNav((s) => s.page?.project);
   const listed = useSide((s) => s.pages.find((p) => p.id === SID && p.project_id !== SHARED));
@@ -69,73 +61,10 @@ export function Crumbs(): ReactElement {
           </BreadcrumbLink>
         </BreadcrumbItem>
         <BreadcrumbSeparator className={project ? "max-xs:hidden" : "hidden"}>
-          /
+          ›
         </BreadcrumbSeparator>
       </BreadcrumbList>
     </Breadcrumb>
-  );
-}
-
-/** The same page in another worktree: shown when there are two or more copies. */
-export function CopySwitcher(): ReactElement | null {
-  const page = useNav((s) => s.page);
-  if (!page || page.copies.length < 2) return null;
-  const label = (c: (typeof page.copies)[number]): string =>
-    `${c.label}${c.missing ? " (missing)" : c.archived ? " (archived)" : ""}`;
-  const here = page.copies.find((c) => c.id === page.id);
-  const shown = here ? label(here) : page.id;
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="max-w-48 flex-none font-mono text-[length:var(--fs-xs)] max-[860px]:max-w-24 max-xs:hidden"
-          aria-label={`Worktree copy: ${shown}`}
-          title="The same page in another worktree"
-        >
-          <GitBranch data-icon="inline-start" />
-          <span className="truncate">{shown}</span>
-          <ChevronDown data-icon="inline-end" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        <DropdownMenuRadioGroup
-          value={page.id}
-          onValueChange={(id) => {
-            if (id !== page.id) location.href = openUrl(id);
-          }}
-        >
-          {page.copies.map((c) => (
-            <DropdownMenuRadioItem key={c.id} value={c.id} className="font-mono">
-              {label(c)}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-/** The header's Go to page button (the ⋯ menu has the same command). */
-export function GotoButton(): ReactElement {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="icon-btn goto-btn"
-          aria-label={`Go to page (${shortcut("K")})`}
-          onClick={() => openSwitcher()}
-        >
-          <Search />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{`Go to page (${shortcut("K")})`}</TooltipContent>
-    </Tooltip>
   );
 }
 

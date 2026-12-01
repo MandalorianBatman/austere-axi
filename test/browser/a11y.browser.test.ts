@@ -129,7 +129,7 @@ async function ownerPage(file: string, width = 1280) {
   await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor({ timeout: 15_000 });
   // Narrow, the notes are a sheet that is not in the page until the dock opens it.
   if (width <= 860) await page.locator(".dock").click();
-  await page.waitForSelector(".panel-tab[data-tab=agent]");
+  await page.waitForSelector(".attach-pill");
   return { page, context, problems };
 }
 
@@ -149,20 +149,16 @@ async function criticalViolations(page: Page): Promise<string[]> {
   });
 }
 
-test("Enter on the Agent tab opens the popover and focus lands inside it", async (t) => {
+test("Enter on the Agent row opens the popover and focus lands inside it", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerPage(writePage("enter"));
   try {
-    await page.focus('.panel-tab[data-tab="agent"]');
+    await page.focus(".attach-pill");
     await page.keyboard.press("Enter");
     await page.locator(".attach-pop").waitFor({ state: "visible" });
     // Focus moves in once the key is released; the key's own click must not have closed the popover by then.
     await page.waitForFunction(() => !!document.activeElement?.closest(".attach-pop"));
     assert.ok(await page.locator(".attach-pop").isVisible(), "the popover stays open");
-    assert.equal(
-      await page.locator('.panel-tab[data-tab="agent"]').getAttribute("aria-selected"),
-      "true",
-    );
     assert.ok(await focusIn(page, ".attach-pop"), "focus is inside the popover");
     await page.keyboard.press("Escape");
     await page.locator(".attach-pop").waitFor({ state: "hidden" });
@@ -177,11 +173,11 @@ test("axe finds nothing critical with Notes, Agent and History showing", async (
   const { page, context } = await ownerPage(writePage("axe"));
   try {
     assert.deepEqual(await criticalViolations(page), [], "Notes");
-    await page.click('.panel-tab[data-tab="agent"]');
+    await page.click(".attach-pill");
     await page.locator(".attach-pop").waitFor({ state: "visible" });
     assert.deepEqual(await criticalViolations(page), [], "Agent");
     await page.keyboard.press("Escape");
-    await page.click('.panel-tab[data-tab="history"]');
+    await page.click(".prop-versions");
     await page.locator(".hist-pick").first().waitFor();
     assert.deepEqual(await criticalViolations(page), [], "History");
   } finally {
@@ -210,22 +206,7 @@ test("Share and History give focus back to what opened them", async (t) => {
     );
   };
   try {
-    // Share from the bar's button: Esc and Done both return there.
-    await page.focus(".share-btn");
-    await page.keyboard.press("Enter");
-    await page.locator("[role=dialog].share").waitFor();
-    await page.keyboard.press("Escape");
-    await page.locator("[role=dialog].share").waitFor({ state: "hidden" });
-    await focusIs(/share-btn/, "Esc");
-    await page.click(".share-btn");
-    await page.fill("[role=dialog].share input[name=name]", "Ida");
-    await page.click("[role=dialog].share button[type=submit]");
-    await page.locator("[role=dialog].share .share-link").waitFor();
-    await focusIs(/share-link/, "the link is focused, for Ctrl+C");
-    await page.click("[role=dialog].share >> text=Done");
-    await page.locator("[role=dialog].share").waitFor({ state: "hidden" });
-    await focusIs(/share-btn/, "Done");
-    // From the menu the item has gone: the menu's button.
+    // Share from the ⋯ menu: Esc returns to the menu's button.
     await page.click(".menu-btn");
     await page.click('[data-cmd="share"]');
     await page.locator("[role=dialog].share").waitFor();
@@ -233,26 +214,23 @@ test("Share and History give focus back to what opened them", async (t) => {
     await page.locator("[role=dialog].share").waitFor({ state: "hidden" });
     await focusIs(/menu-btn/, "menu");
 
-    // History: Esc closes it and focus returns to the tab that opened it, or to the bar's button.
-    await page.click('.panel-tab[data-tab="history"]');
+    // History: Esc closes it and focus returns to the Versions row that opened it; so does the back arrow.
+    await page.click(".prop-versions");
     await page.locator(".hist-pick").first().waitFor();
     await page.keyboard.press("Escape");
     await page.locator(".hist").waitFor({ state: "hidden" });
-    assert.equal(
-      await page.evaluate(() => (document.activeElement as HTMLElement)?.dataset.tab),
-      "history",
-    );
-    await page.click(".hist-btn");
+    await focusIs(/prop-versions/, "Esc");
+    await page.click(".prop-versions");
     await page.locator(".hist-pick").first().waitFor();
     await page.click(".hist-close");
     await page.locator(".hist").waitFor({ state: "hidden" });
-    await focusIs(/hist-btn/);
+    await focusIs(/prop-versions/, "back arrow");
   } finally {
     await context.close();
   }
 });
 
-test("at 1280 px the Agent popover leaves the Notes, Agent and History tabs free", async (t) => {
+test("at 1280 px the Agent popover hangs under its row and stays on screen", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context } = await ownerPage(writePage("place"));
   try {
@@ -260,15 +238,12 @@ test("at 1280 px the Agent popover leaves the Notes, Agent and History tabs free
     await page.locator(".attach-pop").waitFor({ state: "visible" });
     await page.waitForTimeout(200);
     const pop = (await page.locator(".attach-pop").boundingBox())!;
-    for (const tab of ["notes", "agent", "history"]) {
-      const b = (await page.locator(`.panel-tab[data-tab="${tab}"]`).boundingBox())!;
-      const overlap =
-        b.x < pop.x + pop.width &&
-        b.x + b.width > pop.x &&
-        b.y < pop.y + pop.height &&
-        b.y + b.height > pop.y;
-      assert.ok(!overlap, `${tab} tab ${JSON.stringify(b)} under popover ${JSON.stringify(pop)}`);
-    }
+    const pill = (await page.locator(".attach-pill").boundingBox())!;
+    assert.ok(pop.y >= pill.y + pill.height, `popover ${JSON.stringify(pop)} covers the row`);
+    assert.ok(
+      pop.x >= 0 && pop.x + pop.width <= 1280,
+      `popover ${JSON.stringify(pop)} is on screen`,
+    );
   } finally {
     await context.close();
   }
