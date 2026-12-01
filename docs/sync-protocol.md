@@ -17,7 +17,7 @@ import type { Mutation, Row } from "austere-axi/sync";
 - Platform-neutral ESM, no imports: runs in Workers, browsers and Node. zod 4 is bundled and never in the API.
 - `types/sync.d.ts` is the contract; the source checks itself against it at compile time (`npm run typecheck`).
 - Exports:
-  - Constants: `SYNC_VERSION`, `MIN_SYNC_VERSION`, `SUBPROTOCOL`, `LIMITS`, `ERROR_CODES`, `MUTATIONS`, `MUTATION_ROLE`, `ROW_TYPES`.
+  - Constants: `SYNC_VERSION`, `EDIT_SYNC_VERSION`, `MIN_SYNC_VERSION`, `SUBPROTOCOL`, `LIMITS`, `ERROR_CODES`, `MUTATIONS`, `MUTATION_ROLE`, `ROW_TYPES`.
   - `parseClientFrame` (server side), `parseServerFrame` (client side).
   - `mutation`: builds a mutation frame at `SYNC_VERSION`.
   - `syncProtocols` / `readProtocols`: handshake.
@@ -27,7 +27,7 @@ import type { Mutation, Row } from "austere-axi/sync";
 
 ## Versioning and compatibility
 
-- `v` = integer protocol version (`SYNC_VERSION`, now 3; v2 added optional `project` and `relPath` to `publish`; v3 added optional `edit` to `annotation` note items). Every frame, mutation and row carries it.
+- `v` = integer protocol version (`SYNC_VERSION`, now 3; `EDIT_SYNC_VERSION` is the version that added `edit`, below which a hosted page hides Edit; v2 added optional `project` and `relPath` to `publish`; v3 added optional `edit` to `annotation` note items). Every frame, mutation and row carries it.
 - `v` below `MIN_SYNC_VERSION` → `upgrade_required`. A higher `v` is read as far as this version knows it.
 - Unknown fields: kept on the parsed value, ignored.
 - Unknown row `type`: kept (`skipped` on the parsed `changes` frame), not applied; its `seq` still counts toward the cursor.

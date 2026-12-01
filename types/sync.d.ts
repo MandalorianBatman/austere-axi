@@ -9,6 +9,8 @@
 
 /** Protocol version this module speaks. Every frame, mutation and row carries it as `v`. */
 export declare const SYNC_VERSION: 3;
+/** The contract version that added `annotation.edit`. */
+export declare const EDIT_SYNC_VERSION: 3;
 /** Oldest `v` still accepted. A frame below it gets `upgrade_required`. */
 export declare const MIN_SYNC_VERSION: 1;
 /** WebSocket subprotocol both sides must agree on. */

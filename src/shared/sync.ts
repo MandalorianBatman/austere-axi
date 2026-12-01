@@ -59,6 +59,8 @@ export type {
 } from "austere-axi/sync";
 
 export const SYNC_VERSION = 3;
+/** The contract version that added `annotation.edit`: a service below it cannot take a hosted edit. */
+export const EDIT_SYNC_VERSION = 3;
 export const MIN_SYNC_VERSION = 1;
 export const SUBPROTOCOL = "austere-sync.1";
 export const LIMITS = { frameBytes: 65536, noteItemsBytes: 4096, nameChars: 40 } as const;
@@ -472,6 +474,7 @@ export function grantId(tokenHash: string): string {
 // This file implements every value types/sync.d.ts declares, with the declared types.
 ({
   SYNC_VERSION,
+  EDIT_SYNC_VERSION,
   MIN_SYNC_VERSION,
   SUBPROTOCOL,
   LIMITS,
