@@ -6,12 +6,12 @@ import { fmtTime } from "./review-format.ts";
 import { HOSTED, OWNER } from "./review-env.ts";
 import { Item } from "./review-item.tsx";
 import { Markdown } from "./review-markdown.tsx";
-import { sentNoteId } from "./review-note-marks.ts";
+import { editOfAnnotation, sentNoteId } from "./review-note-marks.ts";
 import { addToQueue } from "./review-notes.ts";
 import { heldAction } from "./review-send.ts";
 import { loadEarlier } from "./review-transcript.ts";
 import { useReview } from "./review-store.ts";
-import type { Entry, RunMark } from "./review-types.ts";
+import type { Entry, QueueItem, RunMark } from "./review-types.ts";
 import { Button } from "@/chrome/ui/button";
 import { ScrollArea } from "@/chrome/ui/scroll-area";
 import { Skeleton } from "@/chrome/ui/skeleton";
@@ -222,7 +222,7 @@ export function Log({ inert }: { inert?: boolean }): ReactElement {
           id: `out:${o.m.clientId}:${o.m.n}`,
           role: "user",
           author: s.viewerName,
-          items: o.m.args.items,
+          items: o.m.args.items.map((it) => editOfAnnotation(it as QueueItem, s.revision)),
           at: o.at,
           pending: true,
         })),
