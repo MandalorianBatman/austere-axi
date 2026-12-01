@@ -583,6 +583,7 @@ export function bindText(v: unknown): string | null {
 /** The text the hub shows and searches for one item of a note. */
 export function itemText(it: NoteItem): unknown {
   if (it.kind === "annotation") return it.note || it.selection || it.excerpt || "";
+  if (it.kind === "edit") return it.note || it.new || "";
   if (it.kind === "action") return it.message || "";
   if (it.kind === "render-error") return it.message || "";
   return it.text ?? it.note ?? "";
@@ -954,7 +955,7 @@ export class Hub {
         `SELECT i.id, i.artifact_id, i.at, i.kind, i.target, i.text, i.status, i.author, i.device_id,
                 n.remote_id IS NOT NULL AS remote, a.title, a.file, p.name AS project, a.project_id, COALESCE(a.root, a.project) AS root
          FROM items i JOIN artifacts a ON a.id = i.artifact_id LEFT JOIN notes n ON n.id = i.entry_id LEFT JOIN projects p ON p.id = a.project_id
-         WHERE i.kind IN ('annotation', 'message') AND i.status != 'discarded'
+         WHERE i.kind IN ('annotation', 'message', 'edit') AND i.status != 'discarded'
            AND (? = 'all' OR i.author = ?)
            AND (? = '' OR i.device_id = ?)
            AND (? = '' OR i.text LIKE ? ESCAPE '\\' OR i.target LIKE ? ESCAPE '\\' OR a.title LIKE ? ESCAPE '\\')
