@@ -98,6 +98,13 @@ function ItemView({
   noteId?: string;
 }): ReactElement {
   const editing = useReview((s) => queued === true && s.editing === item.qid);
+  const older = useReview(
+    (s) =>
+      queued === true &&
+      item.kind === "edit" &&
+      typeof item.revision === "number" &&
+      item.revision < s.revision,
+  );
   // What the agent receives on release: within the path above the leaf, the whole detail, the whole quote.
   const within =
     held && item.kind === "annotation"
@@ -123,6 +130,7 @@ function ItemView({
           <ins>{str(item.new)}</ins>
         </div>
       ) : null}
+      {older ? <div className="anchor-sub stale">Made on an older version</div> : null}
       {editing ? (
         <Edit item={item} text={text} />
       ) : text ? (
