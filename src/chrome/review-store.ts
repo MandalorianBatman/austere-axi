@@ -17,6 +17,11 @@ import type {
 } from "./review-types.ts";
 import { BOOT, HOSTED, LS, SID, SS, VIEWER } from "./review-env.ts";
 
+/** The top part of the panel is never shorter than SPLIT_MIN (a row and a half) nor taller than SPLIT_MAX. */
+export const SPLIT_MIN = 88;
+export const SPLIT_MAX = 480;
+const SPLIT_DEFAULT = 208;
+
 export interface ReviewState {
   /** The page's title: the shell's, then the frame's or (hosted) the asset-token answer's. */
   title: string;
@@ -76,6 +81,10 @@ export interface ReviewState {
   sinceChanges: string[];
   highlight: boolean;
   sheetOpen: boolean;
+  /** The side panel is open (wide screens); kept for the browser. */
+  panelOpen: boolean;
+  /** The height of the panel's top part, in px; the divider moves it. Kept for the browser. */
+  split: number;
   connected: boolean;
   links: { remote?: string } | null;
   /** The Agent pill's setting (GET /attach); null until the first answer. */
@@ -161,6 +170,8 @@ const initial: ReviewState = {
   sinceChanges: [],
   highlight: false,
   sheetOpen: SS.get(`austere:sheet:${SID}`) === true,
+  panelOpen: LS.get("austere:panel-open", true),
+  split: LS.get("austere:panel-split", SPLIT_DEFAULT),
   connected: false,
   links: null,
   attachInfo: null,
@@ -198,6 +209,19 @@ export const isNarrow = (): boolean => window.matchMedia("(width <= 860px)").mat
 export function setSheet(open: boolean): void {
   set({ sheetOpen: open });
   SS.set(`austere:sheet:${SID}`, open);
+}
+
+/** The side panel on a wide screen: open or collapsed, kept for the browser. */
+export function setPanelOpen(open: boolean): void {
+  set({ panelOpen: open });
+  LS.set("austere:panel-open", open);
+}
+
+/** The divider between the panel's parts: the top part's height, kept for the browser. */
+export function setSplit(px: number): void {
+  const split = Math.round(Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, px)));
+  set({ split });
+  LS.set("austere:panel-split", split);
 }
 
 /** The queue changed: keep a copy in this browser, so a reload does not lose it. */

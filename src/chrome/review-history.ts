@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { BASE, UNREACHABLE, failure } from "./review-env.ts";
 import { flash, showBanner } from "./review-banner.ts";
 import { post } from "./review-bridge.ts";
-import { S, set, useReview } from "./review-store.ts";
+import { S, isNarrow, set, setMode, setPanelOpen, setSheet, useReview } from "./review-store.ts";
 import type { HistoryData } from "./review-types.ts";
 
 const inView = (): boolean => document.visibilityState === "visible";
@@ -97,15 +97,19 @@ export function useHistoryFeed(): void {
   }, [hist]);
 }
 
-/** The History panel, over the notes: every revision, or one statement's earlier texts. */
+/** History, in the panel's bottom part in place of the notes: every revision, or one statement's earlier texts. It brings the panel into view. */
 export function openHistory(statement: string | null = null): void {
   if (S().panel !== "history")
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  // Explore hides the panel and a phone keeps it in a sheet: History is not shown until they step back.
+  if (S().mode === "explore") setMode("annotate");
+  setPanelOpen(true);
+  if (isNarrow()) setSheet(true);
   set({ panel: "history", historyFor: statement });
   reloadHistory();
 }
 
-/** What had focus when History opened (the History tab or button): focus goes back to it when History closes. */
+/** What had focus when History opened (the Versions row or a menu item): focus goes back to it when History closes. */
 let opener: HTMLElement | null = null;
 
 export const closePanel = (): void => set({ panel: "notes" });

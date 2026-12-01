@@ -1,84 +1,18 @@
-// The panel's views (Notes; for the owner also Agent and History) and, on a phone, the dock and the sheet's controls.
+// The sheet's controls on a phone, and the dock that opens it.
 import { useEffect, useRef } from "react";
 import type { ReactElement } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Icon } from "./icon.tsx";
-import { openAttach, closeAttach } from "./review-attach.ts";
-import { closePanel, openHistory } from "./review-history.ts";
-import { swipe, useNarrow, useNow } from "./review-hooks.ts";
-import { OWNER, SID, SS } from "./review-env.ts";
+import { swipe, useNow } from "./review-hooks.ts";
+import { SID, SS } from "./review-env.ts";
 import { presenceView } from "./review-presence.ts";
 import { set, setSheet, useReview } from "./review-store.ts";
 import { Button } from "@/chrome/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@/chrome/ui/tabs";
 
-/** Notes, Agent and History. Agent and History open over the notes; the tab says which is showing. */
-export function PanelTabs(): ReactElement {
-  const s = useReview(
-    useShallow((r) => ({
-      panel: r.panel,
-      queued: r.queue.length,
-      archived: r.archived,
-      lockout: r.lockout,
-      connected: r.connected,
-      presence: r.presence,
-      since: r.since,
-      wake: r.wake,
-      unread: r.unread,
-      attachInfo: r.attachInfo,
-      hostedOwner: r.hostedOwner,
-    })),
-  );
-  const presence = presenceView(s, useNow());
-  return (
-    <Tabs
-      value={s.panel}
-      // Arrow keys move between the tabs; Enter or Space opens one, as a click does.
-      activationMode="manual"
-      onValueChange={(tab) => {
-        if (tab === "agent") openAttach();
-        else if (tab === "history") openHistory();
-        else {
-          closeAttach();
-          closePanel();
-        }
-      }}
-    >
-      <TabsList variant="line" className="panel-tabs" aria-label="Review panel views">
-        <TabsTrigger value="notes" className="panel-tab" data-tab="notes" aria-controls={undefined}>
-          Notes <span className="tab-count">{s.queued ? String(s.queued) : ""}</span>
-        </TabsTrigger>
-        {OWNER ? (
-          <TabsTrigger
-            value="agent"
-            className="panel-tab"
-            data-tab="agent"
-            aria-controls={undefined}
-          >
-            Agent{" "}
-            <span className={`tab-dot ${presence.cls}`} role="img" aria-label={presence.label} />
-          </TabsTrigger>
-        ) : null}
-        {OWNER ? (
-          <TabsTrigger
-            value="history"
-            className="panel-tab"
-            data-tab="history"
-            aria-controls={undefined}
-          >
-            History
-          </TabsTrigger>
-        ) : null}
-      </TabsList>
-    </Tabs>
-  );
-}
-
-/** The panel's head: the tabs, and on a phone the way to close the sheet (a swipe down does too). */
+/** On a phone, the sheet's grip and the way to close it (a swipe down does too); a wide screen draws nothing of it. */
 export function PanelHead(): ReactElement {
   return (
     <div className="panel-head" {...swipe((dy) => dy > 60 && setSheet(false))}>
-      <PanelTabs />
       <Button
         type="button"
         variant="ghost"
@@ -157,9 +91,7 @@ export function Dock(): ReactElement {
   );
 }
 
-/** Whether History covers the notes, the queue and the composer (a wide screen): they take no focus then. */
+/** Whether History is in the panel's bottom part: it takes the place of the notes, the queue and the composer, which take no focus then. */
 export function useCovered(): boolean {
-  const history = useReview((s) => s.panel === "history");
-  const narrow = useNarrow();
-  return history && !narrow;
+  return useReview((s) => s.panel === "history");
 }

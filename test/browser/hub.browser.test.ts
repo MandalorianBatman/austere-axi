@@ -687,14 +687,12 @@ test("review header: breadcrumb to the hub, copy switcher keeps the path, Ctrl+K
       false,
       "the back arrow is the phone's breadcrumb",
     );
-    // The copy switcher lists both worktrees; the other one has the same rel_path.
-    await page.getByRole("button", { name: /^Worktree copy: / }).click();
-    assert.deepEqual((await page.getByRole("menuitemradio").allInnerTexts()).sort(), [
-      "feat",
-      "main",
-    ]);
+    // The ⋯ menu lists the other worktree's copy; the open one is not offered.
+    await page.click(".menu-btn");
+    await page.click('[data-cmd="open-copy"]');
+    assert.deepEqual(await page.getByRole("menuitem", { name: "feat" }).allInnerTexts(), ["feat"]);
     await shot(page, "review-header-1280");
-    await page.getByRole("menuitemradio", { name: "feat" }).click();
+    await page.getByRole("menuitem", { name: "feat" }).click();
     await page.waitForURL(`**/s/${ids.planFeat}`);
     const a = await call<{ rel_path: string }>(
       "GET",
@@ -785,8 +783,11 @@ test("the quick switcher gives focus back where it was: a button, the frame, the
     };
 
     // A button.
-    await page.locator(".goto-btn").focus();
-    assert.match(String(await roundTrip(() => page.keyboard.press("Control+k"))), /Go to page/);
+    await page.locator(".panel-toggle").focus();
+    assert.match(
+      String(await roundTrip(() => page.keyboard.press("Control+k"))),
+      /Toggle the review panel/,
+    );
 
     // The frame.
     await page
@@ -1001,6 +1002,9 @@ test("a reviewer's page shows none of it, and the hub refuses the reviewer", asy
     for (const sel of [
       '[aria-label="Breadcrumb"]',
       '[aria-label^="Worktree copy: "]',
+      ".panel-top",
+      ".panel-divider",
+      ".attach-pill",
       '[aria-label="Go to page (Ctrl K)"]',
       '[data-cmd="goto"]',
       '[data-cmd="next-unanswered"]',
@@ -1225,7 +1229,8 @@ test("the review page under the hosted chrome's CSP: ⋯ menu, Share dialog, sid
 
       if (width > 500) {
         // The Share dialog (owner's, local server).
-        await page.getByRole("button", { name: "Share" }).click();
+        await page.click(".menu-btn");
+        await page.click('[data-cmd="share"]');
         const dialog = page.getByRole("dialog", {
           name: "Share with one person",
         });
@@ -2063,5 +2068,177 @@ test("move a page: drag a row onto a project (it lights up, the page moves, Undo
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
+  }
+});
+
+test("review panel: the owner's rows and actions above the notes, a divider and a collapse that are remembered, Versions and its back arrow, Move, Pin and Archive", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  // Its own page, and a second project to move it to.
+  const PANEL = path.join(WORK, "panelproj");
+  fs.mkdirSync(path.join(PANEL, ".git"), { recursive: true });
+  fs.writeFileSync(path.join(PANEL, ".git", "HEAD"), "ref: refs/heads/main\n");
+  await open(writePage(path.join(PANEL, "docs", "p1.html"), "Other page", "a page of panelproj"));
+  const id = await open(
+    writePage(path.join(MAIN, "docs", "panel.html"), "Panel page", "lives in the panel"),
+  );
+  const { page, context, problems } = await ownerTab();
+  const rows = page.locator(".panel-top");
+  const banner = (text: string) => page.locator(".banner", { hasText: text });
+  const value = async (name: string) =>
+    (
+      await rows
+        .locator(".prop", {
+          has: page.locator(".prop-label", { hasText: new RegExp(`^${name}$`) }),
+        })
+        .locator(".prop-value")
+        .innerText()
+    ).trim();
+  const split = async () =>
+    Number(await page.locator(".panel-divider").getAttribute("aria-valuenow"));
+  try {
+    const projects = (
+      await call<{ projects: { id: string; name: string }[] }>(
+        "GET",
+        "/hub/api/projects",
+        undefined,
+        asOwner(),
+      )
+    ).data.projects;
+    const otherId = projects.find((p) => p.name === "panelproj")!.id;
+    await page.goto(`http://127.0.0.1:${port}/s/${id}`);
+    await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
+
+    // The top bar: breadcrumb, Changes, presence, ⋯, the panel toggle; Agent, Share and History have left it.
+    await page.waitForFunction(() =>
+      /shop\s*›\s*Panel page/.test(document.querySelector(".bar-title")!.textContent!),
+    );
+    assert.equal(
+      await page
+        .locator(".bar .attach-pill, .bar .share-btn, .bar .hist-btn, .bar .goto-btn")
+        .count(),
+      0,
+    );
+    assert.deepEqual(
+      await page.evaluate(() =>
+        [".bar-title", ".changes", ".presence", ".menu-btn", ".panel-toggle"].map((s) =>
+          document
+            .querySelector(s)!
+            .compareDocumentPosition(document.querySelector(".panel-toggle")!),
+        ),
+      ),
+      [4, 4, 4, 4, 0],
+      "in that order",
+    );
+
+    // The owner's rows.
+    assert.deepEqual(await rows.locator(".prop-label").allInnerTexts(), [
+      "Project",
+      "Agent",
+      "Updated",
+      "Versions",
+    ]);
+    await page.waitForFunction(() => document.querySelector(".prop-text")?.textContent === "shop");
+    assert.equal(await rows.locator(".attach-pill").innerText(), "Nobody");
+    assert.match(await rows.locator("time").innerText(), /^(just now|\d+ min ago|\d+ h ago)$/);
+    assert.ok(await rows.locator("time").getAttribute("title"), "the exact time on hover");
+    assert.match(await value("Versions"), /^\d+$/);
+    assert.equal(await rows.locator('[data-prop="pin"]').innerText(), "Pin");
+    assert.equal(await rows.locator('[data-prop="archive"]').innerText(), "Archive");
+    // The notes sit below the rows.
+    const top = (await rows.boundingBox())!;
+    const log = (await page.locator(".panel-bottom").boundingBox())!;
+    assert.ok(top.y + top.height <= log.y + 1, "the notes are below the rows");
+    await shot(page, "review-panel-1280");
+
+    // The divider: a drag and the arrow keys move it; the height is kept over a reload.
+    const before = await split();
+    const bar = (await page.locator(".panel-divider").boundingBox())!;
+    await page.mouse.move(bar.x + bar.width / 2, bar.y + 0.5);
+    await page.mouse.down();
+    await page.mouse.move(bar.x + bar.width / 2, bar.y + 60, { steps: 4 });
+    await page.mouse.up();
+    assert.ok((await split()) >= before + 55, `dragged: ${before} -> ${await split()}`);
+    const dragged = await split();
+    await page.locator(".panel-divider").focus();
+    await page.keyboard.press("ArrowUp");
+    const moved = await split();
+    assert.equal(moved, dragged - 16, "an arrow key moves it 16px");
+    await page.reload();
+    await page.locator(".panel-divider").waitFor();
+    assert.equal(await split(), moved, "the height is remembered");
+
+    // Collapse: the page has the full width; kept over a reload; the toggle brings the panel back.
+    await page.click(".panel-toggle");
+    await page.locator(".panel").waitFor({ state: "hidden" });
+    const wide = await page
+      .locator("iframe.frame")
+      .evaluate((el) => el.getBoundingClientRect().width);
+    await page.reload();
+    await page.locator("iframe.frame").waitFor();
+    assert.equal(await page.locator(".panel").isVisible(), false, "collapsed after a reload");
+    assert.equal(await page.locator(".panel-toggle").getAttribute("aria-expanded"), "false");
+    assert.equal(
+      await page.locator("iframe.frame").evaluate((el) => el.getBoundingClientRect().width),
+      wide,
+    );
+    await page.click(".panel-toggle");
+    await page.locator(".panel").waitFor({ state: "visible" });
+
+    // Versions opens History in the bottom part; the back arrow returns the notes. The rows stay.
+    await page.click(".prop-versions");
+    await page.locator(".hist-pick").first().waitFor();
+    assert.equal(await page.locator(".panel-bottom .log").isVisible(), false);
+    assert.equal(await rows.isVisible(), true);
+    await page.click('.hist-close[aria-label="Back to the notes"]');
+    await page.locator(".hist").waitFor({ state: "hidden" });
+    assert.equal(await page.locator(".panel-bottom .log").isVisible(), true);
+
+    // Move: the page goes to the other project, and the row says so.
+    await page.click(".prop-move");
+    await page.locator(`[role="menu"] [data-project="${otherId}"]`).click();
+    await banner("Moved Panel page to panelproj.").waitFor();
+    await page.waitForFunction(
+      () => document.querySelector(".prop-text")?.textContent === "panelproj",
+    );
+    assert.equal(await projectOf(id), otherId);
+
+    // Pin and Unpin: the action names itself by the state.
+    await rows.locator('[data-prop="pin"]').click();
+    await banner("Pinned Panel page.").waitFor();
+    await rows.locator('[data-prop="unpin"]').waitFor();
+    await rows.locator('[data-prop="unpin"]').click();
+    await banner("Unpinned Panel page.").waitFor();
+    await rows.locator('[data-prop="pin"]').waitFor();
+
+    // Archive: the rows show Archived and Unarchive; the notes are locked; Unarchive brings it back.
+    await rows.locator('[data-prop="archive"]').click();
+    await page.click('[data-archive="this"]');
+    await rows.locator('[data-prop="unarchive"]').waitFor();
+    assert.equal(await value("Archived"), "Unarchive");
+    assert.equal(await rows.locator('[data-prop="pin"], [data-prop="archive"]').count(), 0);
+    assert.equal(await page.locator(".composer textarea").isDisabled(), true);
+    await rows.locator('[data-prop="unarchive"]').click();
+    await rows.locator('[data-prop="archive"]').waitFor();
+    assert.equal(await page.locator(".composer textarea").isDisabled(), false);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+
+  // A phone: the panel opens over the page, the rows above the notes.
+  const phone = await ownerTab(390);
+  try {
+    await phone.page.goto(`http://127.0.0.1:${port}/s/${id}`);
+    await phone.page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
+    await phone.page.locator(".dock").click();
+    await phone.page.locator(".panel .panel-top").waitFor();
+    const a = (await phone.page.locator(".panel-top").boundingBox())!;
+    const b = (await phone.page.locator(".panel-bottom").boundingBox())!;
+    assert.ok(a.y + a.height <= b.y + 1, "the rows are above the notes");
+    await shot(phone.page, "review-panel-390");
+    assert.equal(await phone.page.locator(".panel-toggle").isVisible(), false);
+    assert.deepEqual(phone.problems, []);
+  } finally {
+    await phone.context.close();
   }
 });

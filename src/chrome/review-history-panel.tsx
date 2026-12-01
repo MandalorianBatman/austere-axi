@@ -1,9 +1,10 @@
-// The History panel, over the notes (the owner's): every revision, newest first, to pick one and see what it
-// changed on the page; or one part's earlier texts, each with the note that changed it and Restore.
+// The History panel, in the panel's bottom part in place of the notes (the owner's): every revision, newest first, to
+// pick one and see what it changed on the page; or one part's earlier texts, each with the note that changed it and
+// Restore. The back arrow returns to the notes.
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { plural } from "./format.ts";
-import { Icon } from "./icon.tsx";
+import { ArrowLeft } from "lucide-react";
 import { BASE } from "./review-env.ts";
 import { post } from "./review-bridge.ts";
 import { postHighlight } from "./review-changes.ts";
@@ -161,19 +162,19 @@ export function HistoryPanel(): ReactElement {
   return (
     <div className="hist" role="dialog" aria-labelledby="hist-title" hidden={!open}>
       <div className="hist-head">
-        <span className="hist-title" id="hist-title" tabIndex={-1} ref={title}>
-          {statement ? `History · ${statement}` : "History"}
-        </span>
         <Button
           type="button"
           variant="ghost"
           size="icon-sm"
           className="hist-close"
-          aria-label="Close History"
+          aria-label="Back to the notes"
           onClick={closeHistory}
         >
-          <Icon name="close" size={16} width={1.8} />
+          <ArrowLeft aria-hidden="true" />
         </Button>
+        <span className="hist-title" id="hist-title" tabIndex={-1} ref={title}>
+          {statement ? `History · ${statement}` : "History"}
+        </span>
       </div>
       {open ? (
         <ScrollArea className="hist-body">

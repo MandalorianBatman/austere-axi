@@ -1034,26 +1034,22 @@ test("the queue numbers its notes and brings a new one into view; History takes 
     assert.deepEqual(await numbers(), ["1", "2", "3", "4", "5"]);
     assert.ok((await scroll()).top > 0, "the list did not jump back to its first note");
 
-    // The Agent popover hangs from its pill and covers nothing. History lies over the queue and the composer:
-    // they take no focus until Notes is back.
+    // The Agent popover hangs from its row. History fills the bottom part: the queue and the composer take no focus
+    // until the back arrow returns the notes.
     const inert = () =>
       page
-        .locator(".panel > .log, .panel > .queue, .panel > .composer")
+        .locator(".panel-bottom > .log, .panel-bottom > .queue, .panel-bottom > .composer")
         .evaluateAll((els) => els.map((el) => (el as HTMLElement).inert));
-    const selected = (tab: string) =>
-      page.locator(`.panel-tab[data-tab="${tab}"]`).getAttribute("aria-selected");
-    await page.click('.panel-tab[data-tab="agent"]');
+    await page.click(".attach-pill");
     await page.locator(".attach-pop").waitFor({ state: "visible" });
-    assert.equal(await selected("agent"), "true");
     assert.deepEqual(await inert(), [false, false, false]);
-    await page.click('.panel-tab[data-tab="history"]');
+    await page.keyboard.press("Escape");
+    await page.click(".prop-versions");
     await page.locator(".attach-pop").waitFor({ state: "hidden" });
     await page.locator(".hist").waitFor({ state: "visible" });
-    assert.equal(await selected("history"), "true");
     assert.deepEqual(await inert(), [true, true, true]);
-    await page.click('.panel-tab[data-tab="notes"]');
+    await page.click(".hist-close");
     await page.locator(".hist").waitFor({ state: "hidden" });
-    assert.equal(await selected("notes"), "true");
     assert.deepEqual(await inert(), [false, false, false]);
 
     await page.keyboard.press("ControlOrMeta+i");

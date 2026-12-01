@@ -110,14 +110,6 @@ code {
   min-width: 0;
   margin-left: auto;
 }
-.share-btn {
-  flex: none;
-  height: var(--control-h);
-  gap: 6px;
-  padding: 0 12px;
-  font-size: var(--fs);
-  font-weight: 600;
-}
 
 /* "3 changed": outlines what changed, until switched off. */
 .changes[hidden] {
@@ -657,17 +649,12 @@ code {
   width: 24px;
   height: 24px;
 }
-/* On a wide screen History opens over the side panel, below its tabs; on a narrow one it is a popover. */
+/* History fills the panel's bottom part, in place of the notes. */
 .hist {
-  position: absolute;
-  top: var(--sub-h);
-  right: 0;
-  bottom: 0;
-  z-index: 20;
-  width: var(--panel-w);
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--line);
   background: var(--bg-2);
   font-size: var(--fs);
 }
@@ -678,9 +665,8 @@ code {
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding: 10px 8px 10px 16px;
+  padding: 6px 12px 6px 8px;
   border-bottom: 1px solid var(--line);
   font-weight: 600;
 }
@@ -822,28 +808,6 @@ code {
 .rev[hidden] {
   display: none;
 }
-.hist-btn {
-  height: var(--control-h);
-  gap: 6px;
-  padding: 0 12px;
-  border-radius: var(--radius-md);
-  font-size: var(--fs);
-}
-/* shadcn sizes a button's icon at 16px; these two were drawn at 14 and 13. */
-.share-btn svg {
-  width: 14px;
-  height: 14px;
-}
-.hist-btn svg {
-  width: 13px;
-  height: 13px;
-}
-.hist-btn[aria-expanded="true"] {
-  border-color: var(--line-3);
-  background: var(--surface-2);
-  color: var(--text);
-  font-weight: 600;
-}
 .frame {
   display: block;
   flex: 1 1 auto;
@@ -877,14 +841,19 @@ html.exploring .main {
   padding-bottom: 0;
 }
 html.exploring .panel,
-html.exploring .dock {
+html.exploring .dock,
+html.exploring .panel-toggle {
   display: none;
 }
-html.exploring .hist {
-  top: 0;
+/* Collapsed: the page has the full width. */
+html.panel-closed .main {
+  grid-template-columns: minmax(0, 1fr);
+}
+html.panel-closed .panel {
+  display: none;
 }
 
-/* ── panel: Notes, Agent and History ── */
+/* ── panel: the page's properties above, the notes (or History) below ── */
 .panel {
   min-height: 0;
   display: flex;
@@ -892,78 +861,98 @@ html.exploring .hist {
   border-left: 1px solid var(--line);
   background: var(--bg-2);
 }
+/* The sheet's grip and close button: a phone only. */
 .panel-head {
   flex: none;
-  display: flex;
+  display: none;
   align-items: center;
   gap: 2px;
   min-height: var(--sub-h);
   padding: 0 8px;
   border-bottom: 1px solid var(--line);
 }
-.panel-head > [data-slot="tabs"] {
-  min-width: 0;
+/* The owner's rows: its height is the divider's; it never leaves the notes less than 140px. */
+.panel-top {
+  flex: none;
+  min-height: 88px;
+  max-height: calc(100% - 140px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 0;
 }
-.panel-tabs {
+.prop {
   display: flex;
   align-items: center;
-  gap: 2px;
-  min-width: 0;
-  height: auto;
-  padding: 0;
-  background: transparent;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 12px 0 16px;
 }
-.panel-tab {
+.prop-label {
   flex: none;
-  display: inline-flex;
+  width: 76px;
+  color: var(--faint);
+  font-size: var(--fs-sm);
+}
+.prop-value {
+  flex: 1;
+  min-width: 0;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-3);
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text);
   font-size: var(--fs);
-  font-weight: 500;
-  cursor: pointer;
 }
-.panel-tab::after {
+.prop-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prop-actions {
+  gap: 6px;
+  padding-left: 16px;
+}
+.prop-versions {
+  padding: 0;
+}
+.prop .attach-pill {
+  min-width: 0;
+  max-width: 100%;
+}
+/* The line between the parts: a 1px rule with a taller handle to grab. */
+.panel-divider {
+  flex: none;
+  position: relative;
+  z-index: 1;
+  height: 1px;
+  background: var(--line);
+  cursor: row-resize;
+  touch-action: none;
+}
+.panel-divider::before {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+.panel-divider:hover,
+.panel-divider:focus-visible {
+  background: var(--accent-line);
+  outline: none;
+}
+.panel-bottom {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* History in place of the notes, the queue and the composer. */
+.panel-bottom.covered > :not(.hist) {
   display: none;
 }
-.panel-tab:hover {
+.panel-toggle[aria-expanded="true"] {
   color: var(--text);
-}
-.panel-tab[data-state="active"] {
-  background: var(--surface-2);
-  color: var(--text);
-  font-weight: 600;
-}
-.tab-count {
-  color: var(--green);
-}
-.tab-count:empty {
-  display: none;
-}
-.tab-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--faint);
-}
-.tab-dot.listening,
-.tab-dot.working {
-  background: var(--green);
-}
-.tab-dot.stale,
-.tab-dot.busy {
-  background: var(--amber);
-}
-.tab-dot.ended {
-  background: var(--red);
-}
-.tab-dot.hosted {
-  background: var(--accent);
 }
 .sheet-close {
   display: none;
@@ -1416,8 +1405,6 @@ span.anchor {
     padding: 0 6px 0 8px;
   }
   .bar-home,
-  .share-btn,
-  .goto-btn,
   .bar-title .file,
   .presence {
     display: none;
@@ -1438,22 +1425,8 @@ span.anchor {
   .attach-pill {
     padding: 0 10px;
   }
-  .hist {
-    position: fixed;
-    left: 8px;
-    right: 8px;
-    bottom: auto;
-    width: auto;
-    z-index: 40;
-    border: 1px solid var(--line-3);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: var(--shadow-pop);
-    top: calc(var(--bar-h) + 8px);
-    max-height: calc(100dvh - var(--bar-h) - 24px);
-  }
-  html.exploring .hist {
-    top: calc(var(--bar-h) + 8px);
+  .attach-pop {
+    width: calc(100vw - 16px);
   }
   .subbar-hint {
     display: none;
@@ -1474,6 +1447,7 @@ span.anchor {
   }
   /* The sheet's grip, above its tabs. */
   .panel-head {
+    display: flex;
     position: relative;
     gap: 4px;
     padding: 12px 8px 8px;
@@ -1489,10 +1463,8 @@ span.anchor {
     border-radius: var(--pill);
     background: var(--line-3);
   }
-  .panel-tab {
-    height: var(--touch);
-    padding: 0 12px;
-    border-radius: var(--radius-md);
+  .panel-toggle {
+    display: none;
   }
   .sheet-close {
     display: inline-flex;

@@ -125,16 +125,14 @@ test("a panel that throws shows its fallback; the rest of the chrome keeps worki
     assert.match(await fallback.innerText(), /The queue could not be drawn/);
     await fallback.getByRole("button", { name: "Try again" }).waitFor();
 
-    // The others still draw and work: the page frame, the title, the note box, the tabs and the ⋯ menu.
+    // The others still draw and work: the page frame, the title, the note box, the panel's rows and the ⋯ menu.
     await page.frameLocator(".frame").locator("text=Boundary page").waitFor();
     assert.equal(await page.locator("h1.title").innerText(), "Boundary");
     const note = page.getByRole("textbox", { name: "A note about the whole page" });
     await note.fill("still typing");
     assert.equal(await note.inputValue(), "still typing");
-    await page
-      .getByRole("tab", { name: /Agent|Notes/ })
-      .first()
-      .waitFor();
+    await page.getByRole("button", { name: "Toggle the review panel" }).waitFor();
+    await page.locator(".panel-top").waitFor();
     await page.click(".menu-btn");
     await page.locator('[data-cmd="reload"]').waitFor();
     await page.keyboard.press("Escape");
