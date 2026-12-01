@@ -59,7 +59,7 @@ Owner only; a reviewer's page and a hosted page have none of this.
 | **Projects** | Each project's folders, **Rename**, **Merge into** an older project of the same repository, **Forget** a folder (gone folder: pages archived, notes kept), **Archive missing pages**. | `project rename\|merge\|forget-root`, `archive --missing` |
 | **About** | Version, state folder, port; a note when the terminal's austere-axi is newer than the server. | `server restart` |
 
-Routes: reads `/hub/api/settings`, `/hub/api/people`; changes via `POST /hub/api/settings/review`, `/hub/api/settings/cloud`, `/hub/api/people/…`, `/hub/api/projects/…`.
+Routes: reads `/hub/api/settings`, `/hub/api/people`; changes via `POST /hub/api/settings/review`, `/hub/api/settings/cloud`, `/hub/api/settings/hosted-pages` (whether the hub's Publish may publish; stored, first value on when this machine holds a cloud account; the CLI's `publish` ignores it), `/hub/api/people/…`, `/hub/api/projects/…`.
 
 ### What the hub sends
 

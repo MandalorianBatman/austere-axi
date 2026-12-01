@@ -18,6 +18,7 @@ import { WebSocketServer } from "ws";
 import type { WebSocket } from "ws";
 import { freePort } from "./port.ts";
 import { cloudOn, ownerHeaders } from "./owner.ts";
+import { ownerKey } from "../src/cli/invites.ts";
 import {
   SUBPROTOCOL,
   SYNC_VERSION,
@@ -1275,6 +1276,230 @@ test("not signed in: every owner command refuses before any request, a pre-0.17 
     r = await run("publish", "--help");
     assert.doesNotMatch(r.out, /NOT SIGNED IN/);
   } finally {
+    fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+// ── the hub's Publish button: /hub/api/page/<id>/publish, /hosted, /hosted/revoke and the Hosted pages setting ──
+
+test("hub publish: Hosted pages defaults from the account at first read, gates the route (not the CLI), and the routes are the owner's only", async () => {
+  const state = tmp("austere-publish-hub-");
+  cloudOn(state);
+  signIn(state);
+  const port = await freePort();
+  fs.writeFileSync(path.join(WORK, "hub-publish.html"), page('root = TextContent("x")'));
+  const file = fs.realpathSync(path.join(WORK, "hub-publish.html"));
+  const env = {
+    ...BASE_ENV,
+    AUSTERE_AXI_STATE_DIR: state,
+    AUSTERE_AXI_PORT: String(port),
+    AUSTERE_AXI_CLOUD_URL: CLOUD,
+  };
+  const run = (...args: string[]) =>
+    new Promise<{ code: number | null; out: string }>((resolve) => {
+      const child = spawn(process.execPath, ["src/cli/main.ts", ...args], { env });
+      let out = "";
+      child.stdout.on("data", (c: Buffer) => (out += c));
+      child.stderr.on("data", (c: Buffer) => (out += c));
+      child.on("close", (code) => resolve({ code, out }));
+    });
+  const same = { origin: `http://127.0.0.1:${port}` };
+  const call = (
+    method: string,
+    route: string,
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ): Promise<{ status: number; data: string }> =>
+    new Promise((resolve, reject) => {
+      const r = http.request(
+        {
+          host: "127.0.0.1",
+          port,
+          method,
+          path: route,
+          headers: {
+            "content-type": "application/json",
+            host: `127.0.0.1:${port}`,
+            ...ownerHeaders(state),
+            ...same,
+            ...headers,
+          },
+        },
+        (res) => {
+          let data = "";
+          res.on("data", (c) => (data += c));
+          res.on("end", () => resolve({ status: res.statusCode ?? 0, data }));
+        },
+      );
+      r.on("error", reject);
+      r.end(body === undefined ? undefined : JSON.stringify(body));
+    });
+  try {
+    let r = await run(file, "--no-open");
+    assert.equal(r.code, 0, r.out);
+    const id = (/\/s\/([\w-]+)/.exec(r.out) as RegExpExecArray)[1];
+    const publishRoute = `/hub/api/page/${id}/publish`;
+
+    // First read: a machine that holds an account starts on, and the value is stored (signing out later does not flip it).
+    const settings = async () => JSON.parse((await call("GET", "/hub/api/settings")).data).cloud;
+    assert.equal((await settings()).hosted_pages, true);
+    fs.writeFileSync(path.join(state, "cloud.json"), JSON.stringify({ url: CLOUD, pages: {} }));
+    assert.equal((await settings()).hosted_pages, true, "stored at first read");
+    signIn(state);
+
+    // The owner's only: no cookie, another site.
+    const nobody = { cookie: "", "x-austere-key": "" };
+    for (const route of [publishRoute, `/hub/api/page/${id}/hosted/revoke`])
+      for (const extra of [nobody, { origin: "https://evil.example" }] as Record<string, string>[])
+        assert.equal((await call("POST", route, { invite: ["Ana"] }, extra)).status, 403, route);
+    assert.equal((await call("GET", `/hub/api/page/${id}/hosted`, undefined, nobody)).status, 403);
+    assert.equal(
+      (
+        await call("GET", `/hub/api/page/${id}/hosted`, undefined, {
+          origin: "https://evil.example",
+        })
+      ).status,
+      403,
+    );
+    assert.deepEqual(stub.requests, [], "no refusal reaches the service");
+
+    // Off: the route refuses before any request; the CLI's publish is not affected.
+    let off = await call("POST", "/hub/api/settings/hosted-pages", { on: false });
+    assert.equal(off.status, 200, off.data);
+    assert.equal((await settings()).hosted_pages, false);
+    off = await call("POST", publishRoute, { invite: ["Ana"] });
+    assert.equal(off.status, 409);
+    assert.equal(JSON.parse(off.data).code, "hosted_pages_off");
+    assert.deepEqual(stub.requests, []);
+    assert.equal((await call("POST", "/hub/api/settings/hosted-pages", { on: "yes" })).status, 400);
+    r = await run("publish", file);
+    assert.equal(r.code, 0, r.out);
+    assert.equal((await call("POST", "/hub/api/settings/hosted-pages", { on: true })).status, 200);
+    assert.equal((await settings()).hosted_pages, true);
+
+    // On: the same path as the CLI. The page is already published (updated); invites and options pass through.
+    stub.requests.length = 0;
+    assert.equal(
+      (await call("POST", publishRoute, { invite: [3] })).status,
+      400,
+      "bad input is refused before any request",
+    );
+    assert.equal(
+      (await call("POST", publishRoute, { expires: "7d" })).status,
+      400,
+      "--expires needs an invite",
+    );
+    assert.deepEqual(stub.requests, []);
+    const pub = await call("POST", publishRoute, {
+      invite: ["Ana"],
+      expires: "7d",
+      auto: true,
+      unlisted: true,
+    });
+    assert.equal(pub.status, 200, pub.data);
+    const done = JSON.parse(pub.data);
+    const entry = (JSON.parse(fs.readFileSync(path.join(state, "cloud.json"), "utf8")) as CloudJson)
+      .pages[file];
+    assert.equal(done.ok, true);
+    assert.equal(done.updated, true);
+    assert.equal(done.url, `${CLOUD}/p/${entry.id}`);
+    assert.deepEqual([done.unlisted, done.auto, done.presence], [true, true, true]);
+    assert.equal(done.invites.length, 1);
+    assert.equal(done.invites[0].name, "Ana");
+    assert.equal(done.invites[0].link, `${CLOUD}/p/${entry.id}#i=${entry.invites.Ana.token}`);
+    assert.ok(done.invites[0].expires_at > Date.now());
+    assert.equal(stub.publishes.at(-1)?.unlisted, true);
+    assert.equal(stub.publishes.at(-1)?.auto, true);
+    assert.ok(!pub.data.includes(ownerKey(state)), "the owner key is not in the answer");
+
+    // The link and its invites; revoke one.
+    let hosted = JSON.parse((await call("GET", `/hub/api/page/${id}/hosted`)).data);
+    assert.equal(hosted.signed_in, true);
+    assert.equal(hosted.hosted_pages, true);
+    assert.equal(hosted.hosted.id, entry.id);
+    assert.equal(hosted.hosted.url, `${CLOUD}/p/${entry.id}`);
+    assert.deepEqual(
+      hosted.hosted.invites.map((i: { name: string; status: string; link: string | null }) => [
+        i.name,
+        i.status,
+        i.link,
+      ]),
+      [["Ana", "live", done.invites[0].link]],
+    );
+    const gone = await call("POST", `/hub/api/page/${id}/hosted/revoke`, { name: "Ana" });
+    assert.equal(gone.status, 200, gone.data);
+    assert.deepEqual(JSON.parse(gone.data), { ok: true, name: "Ana" });
+    hosted = JSON.parse((await call("GET", `/hub/api/page/${id}/hosted`)).data);
+    assert.deepEqual(
+      hosted.hosted.invites.map((i: { status: string; link: string | null }) => [i.status, i.link]),
+      [["revoked", null]],
+    );
+    assert.equal((await call("POST", `/hub/api/page/${id}/hosted/revoke`, {})).status, 400);
+    assert.ok(!JSON.stringify(stub.wire).includes(ownerKey(state)), "the owner key never leaves");
+
+    // A page never published: nothing listed without asking the service; revoke says so.
+    fs.writeFileSync(path.join(WORK, "hub-unpublished.html"), page('root = TextContent("y")'));
+    const other = fs.realpathSync(path.join(WORK, "hub-unpublished.html"));
+    r = await run(other, "--no-open");
+    const otherId = (/\/s\/([\w-]+)/.exec(r.out) as RegExpExecArray)[1];
+    stub.requests.length = 0;
+    hosted = JSON.parse((await call("GET", `/hub/api/page/${otherId}/hosted`)).data);
+    assert.equal(hosted.hosted, null);
+    assert.deepEqual(stub.requests, []);
+    const nope = await call("POST", `/hub/api/page/${otherId}/hosted/revoke`, { name: "Ana" });
+    assert.equal(nope.status, 404);
+    assert.equal(JSON.parse(nope.data).code, "not_published");
+    assert.equal((await call("GET", "/hub/api/page/000000000000/hosted")).status, 404);
+
+    // Cloud off: publish says so (409 cloud_off), nothing reaches the service.
+    await run("cloud", "off");
+    stub.requests.length = 0;
+    const cloudOff = await call("POST", publishRoute, {});
+    assert.equal(cloudOff.status, 409);
+    assert.equal(JSON.parse(cloudOff.data).code, "cloud_off");
+    assert.deepEqual(stub.requests, []);
+  } finally {
+    await run("stop");
+    fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("hub publish: a machine with no account starts with Hosted pages off, and signing in later does not turn it on", async () => {
+  const state = tmp("austere-publish-hub-anon-");
+  cloudOn(state);
+  const port = await freePort();
+  const file = path.join(WORK, "hub-anon.html");
+  fs.writeFileSync(file, page('root = TextContent("x")'));
+  const env = {
+    ...BASE_ENV,
+    AUSTERE_AXI_STATE_DIR: state,
+    AUSTERE_AXI_PORT: String(port),
+    AUSTERE_AXI_CLOUD_URL: CLOUD,
+  };
+  const run = (...args: string[]) =>
+    new Promise<{ code: number | null; out: string }>((resolve) => {
+      const child = spawn(process.execPath, ["src/cli/main.ts", ...args], { env });
+      let out = "";
+      child.stdout.on("data", (c: Buffer) => (out += c));
+      child.stderr.on("data", (c: Buffer) => (out += c));
+      child.on("close", (code) => resolve({ code, out }));
+    });
+  const get = async () =>
+    JSON.parse(
+      await (
+        await fetch(`http://127.0.0.1:${port}/hub/api/settings`, {
+          headers: { ...ownerHeaders(state), host: `127.0.0.1:${port}` },
+        })
+      ).text(),
+    ).cloud;
+  try {
+    const r = await run(file, "--no-open");
+    assert.equal(r.code, 0, r.out);
+    assert.equal((await get()).hosted_pages, false);
+    signIn(state);
+    assert.equal((await get()).hosted_pages, false, "only the user changes it now");
+  } finally {
+    await run("stop");
     fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

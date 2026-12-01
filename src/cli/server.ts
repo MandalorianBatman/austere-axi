@@ -14,7 +14,19 @@ import os from "node:os";
 import path from "node:path";
 import { readArtifact, replaceProgram, rewriteRuntime, escapeHtml } from "./artifact.ts";
 import { agentPrompt } from "./agent-prompt.ts";
-import { cloudEnabled, cloudUrl, readCloud, setCloudEnabled, signedIn } from "./cloud.ts";
+import {
+  CLOUD_OFF,
+  CloudError,
+  LOGIN_REQUIRED,
+  cloudEnabled,
+  cloudUrl,
+  listInvites,
+  readCloud,
+  revokeInvite,
+  setCloudEnabled,
+  signedIn,
+} from "./cloud.ts";
+import { publishFile } from "./publish.ts";
 import { exportHtml } from "./export.ts";
 import {
   addressSettings,
@@ -155,6 +167,9 @@ import type {
   HubRunsResponse,
   SearchResponse,
   SettingsResponse,
+  HostedResponse,
+  PublishResult,
+  RevokeInviteResult,
 } from "../shared/hub-api.ts";
 import { splitSpec } from "../shared/packs-meta.ts";
 import { Peer } from "./peer.ts";
@@ -3135,6 +3150,8 @@ export async function runServer({
       for (const id of ids) setArchived(id, at);
       return send(res, 200, { ok: true, ids } satisfies ArchiveResult);
     }
+    const hostedRoute = /^page\/([a-f0-9]{12})\/(hosted|publish|hosted\/revoke)$/.exec(route);
+    if (hostedRoute) return hostedApi(req, res, hostedRoute[1], hostedRoute[2]);
     const move = /^page\/([a-f0-9]{12})\/move$/.exec(route);
     if (move) {
       if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
@@ -3285,6 +3302,15 @@ export async function runServer({
     return { url: `http://${host}:${port}`, from };
   }
 
+  /** Hosted pages (Settings → Cloud): the stored value; the first read stores on when this machine holds a cloud account, else off. */
+  function hostedPagesOn(): boolean {
+    const stored = requests.hostedPages();
+    if (stored !== null) return stored;
+    const on = signedIn(readCloud());
+    requests.setHostedPages(on);
+    return on;
+  }
+
   /** Settings → Cloud, from cloud.json and settings.json alone: nothing here asks the service. */
   function cloudView(): CloudSettings {
     const state = readCloud();
@@ -3293,7 +3319,131 @@ export async function runServer({
       service: state.url || cloudUrl(),
       account: state.account?.user.email ?? null,
       published: Object.keys(state.pages).length,
+      hosted_pages: hostedPagesOn(),
     };
+  }
+
+  /** A failed cloud call as an answer: not signed in or cloud off is a conflict, the service failing is 502, a bad input 400. */
+  function cloudFailure(res: http.ServerResponse, err: unknown): void {
+    if (!(err instanceof CloudError)) throw err;
+    if (err.code === CLOUD_OFF || err.code === LOGIN_REQUIRED)
+      return send(res, 409, { error: err.message, code: err.code });
+    if (err.status !== undefined)
+      return send(res, 502, { error: err.message, code: err.code, http: err.status });
+    return send(res, 400, { error: err.message });
+  }
+
+  /**
+   * A copy's hosted link, the owner's only (hubApi checks the cookie, the listener and the Origin):
+   * GET /hub/api/page/<id>/hosted (HostedResponse), POST .../publish (PublishRequest, PublishResult) and
+   * POST .../hosted/revoke {name} (RevokeInviteResult). Publish is the CLI's code path (publishFile) and refuses
+   * while Hosted pages is off; the answers hold links of reviewers' invites and never the owner's key.
+   */
+  async function hostedApi(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    id: string,
+    sub: string,
+  ): Promise<void> {
+    const file = hub.artifact(id)?.file;
+    if (!file) return send(res, 404, { error: "not in the hub" });
+    const wanted = sub === "hosted" ? "GET" : "POST";
+    if (req.method !== wanted) return send(res, 405, { error: `${wanted} expected` });
+    const state = readCloud();
+    const signed = cloudEnabled() && signedIn(state);
+    const entry = signed ? state.pages[file] : undefined;
+    try {
+      if (sub === "hosted") {
+        const hosted: HostedResponse["hosted"] = entry
+          ? await listInvites(file).then((r) => ({
+              id: r.id,
+              url: `${state.url || cloudUrl()}/p/${r.id}`,
+              unlisted: r.unlisted,
+              auto: r.auto,
+              presence: r.presence,
+              invites: r.invites.map((i) => ({
+                name: i.name,
+                link: i.link ?? null,
+                replaced: i.replaced === true,
+                granted_at: i.grantedAt,
+                expires_at: i.expiresAt,
+                status: i.status,
+              })),
+            }))
+          : null;
+        return send(res, 200, {
+          hosted,
+          hosted_pages: hostedPagesOn(),
+          signed_in: signed,
+        } satisfies HostedResponse);
+      }
+      const body = await readBody(req, 16 * 1024);
+      if (sub === "hosted/revoke") {
+        if (typeof body.name !== "string" || !body.name.trim())
+          return send(res, 400, { error: "name must be an invite's name" });
+        if (!signed)
+          return send(res, 409, {
+            error: cloudEnabled()
+              ? "not signed in to the hosted service: run `austere-axi cloud login` first"
+              : "cloud features are off, so nothing reaches the service",
+            code: cloudEnabled() ? LOGIN_REQUIRED : CLOUD_OFF,
+          });
+        if (!entry)
+          return send(res, 404, {
+            error: "this page has not been published from this machine",
+            code: "not_published",
+          });
+        const r = await revokeInvite(file, body.name);
+        return send(res, 200, { ok: true, name: r.name } satisfies RevokeInviteResult);
+      }
+      // publish
+      if (!hostedPagesOn())
+        return send(res, 409, {
+          error:
+            "Hosted pages are off: turn them on in Settings → Cloud to publish from the browser.",
+          code: "hosted_pages_off",
+        });
+      for (const k of ["unlisted", "auto", "presence", "fresh"])
+        if (body[k] !== undefined && typeof body[k] !== "boolean")
+          return send(res, 400, { error: `${k} must be true or false` });
+      if (
+        body.invite !== undefined &&
+        !(Array.isArray(body.invite) && body.invite.every((n) => typeof n === "string"))
+      )
+        return send(res, 400, { error: "invite must be a list of names" });
+      if (body.expires !== undefined && typeof body.expires !== "string")
+        return send(res, 400, { error: "expires must be a duration like 30m, 12h, 7d or 2w" });
+      // --auto gives reviewers' notes to the agent without the owner: never while an agent is attached (Q3).
+      if (body.auto === true && effectiveAttach(store.db, id).state === "on")
+        return send(res, 409, {
+          error: `attach is on for ${file}: auto would let reviewers' notes start the attached agent without you. Turn attach off first, or publish without auto.`,
+          code: "attach_on",
+        });
+      if (!fs.existsSync(file)) return send(res, 404, { error: `no such file: ${file}` });
+      const r = await publishFile(file, {
+        auto: body.auto === true,
+        fresh: body.fresh === true,
+        unlisted: body.unlisted === true,
+        presence: body.presence !== false,
+        invite: body.invite as string[] | undefined,
+        expires: body.expires as string | undefined,
+      });
+      return send(res, 200, {
+        ok: true,
+        updated: r.updated,
+        url: r.url,
+        unlisted: r.unlisted,
+        auto: r.auto,
+        presence: r.presence,
+        expires_at: r.expiresAt,
+        invites: r.invites.map((i) => ({ name: i.name, link: i.link, expires_at: i.expiresAt })),
+        other_invites: r.otherInvites,
+        packs: r.packs,
+        images: r.images,
+      } satisfies PublishResult);
+    } catch (err) {
+      return cloudFailure(res, err);
+    }
   }
 
   /** Turn cloud features on (sync picks up every published page) or off (every socket to the service closes). */
@@ -3408,6 +3558,18 @@ export async function runServer({
         body.on
           ? "Cloud features are on: publish, clone and hosted-page sync work."
           : "Cloud features are off: only local features work, and nothing reaches the service.",
+      );
+    }
+    // Hosted pages: `{ on }`. Whether the hub's Publish button may publish; the CLI's `publish` does not read it.
+    if (route === "settings/hosted-pages") {
+      if (typeof body.on !== "boolean")
+        return send(res, 400, { error: "on must be true or false" });
+      requests.setHostedPages(body.on);
+      log("settings-hosted-pages", body.on ? "on" : "off");
+      return done(
+        body.on
+          ? "Hosted pages are on: the hub may publish a page."
+          : "Hosted pages are off: the hub cannot publish a page. The CLI's publish still works.",
       );
     }
     // The local network (P6): `{ lan: "<address>" }` listens there, `{ lan: null }` stops. `server lan` at a terminal does the same.
