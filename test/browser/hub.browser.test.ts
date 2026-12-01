@@ -996,8 +996,14 @@ test("a reviewer's page shows none of it, and the hub refuses the reviewer", asy
     const [name, value] = cookie.split("=");
     await context.addCookies([{ name, value, domain: "127.0.0.1", path: "/" }]);
     const page = await context.newPage();
+    const hubRequests: string[] = [];
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname.startsWith("/hub/")) hubRequests.push(r.url());
+    });
     await page.goto(`http://127.0.0.1:${port}/s/${ids.waiting}`);
     await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(hubRequests, [], "no sidebar request");
     for (const sel of [
       '[aria-label="Breadcrumb"]',
       '[aria-label^="Worktree copy: "]',
