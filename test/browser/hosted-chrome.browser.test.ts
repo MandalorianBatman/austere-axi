@@ -707,6 +707,74 @@ test("hosted chrome: a sent edit keeps the new text on the page and shows its di
   }
 });
 
+/** A row from the service holding one annotation, as a reviewer's edit (`edit` set) or not. */
+function editRow(at: number, edit: unknown): NoteRow {
+  return {
+    v: 1,
+    type: "note",
+    id: `n-edit-${at}`,
+    seq: 0,
+    author: "Bo",
+    items: [
+      {
+        kind: "annotation",
+        target: "intro",
+        component: "TextContent",
+        path: ["root", "intro"],
+        excerpt: "hello",
+        note: "Replace the excerpt with exactly:\nbye",
+        edit,
+      },
+    ],
+    at,
+    state: "released",
+  } as NoteRow;
+}
+
+test("hosted chrome: an edit sent before the current publish shows its diff and leaves the page alone", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.invites.set(ANA, "Ana");
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}${BASE}#i=${ANA}`);
+    const frame = page.frameLocator(".frame");
+    const para = frame.locator('[data-oui-id="intro"] p');
+    await para.waitFor();
+    // The shell was built for publishedAt 1000: this one is older.
+    put(editRow(500, { new: "bye" }));
+    await page.locator(".msg.user .edit-diff ins").first().waitFor();
+    assert.equal(await page.locator(".msg.user .edit-diff del").first().innerText(), "hello");
+    assert.equal(await page.locator(".msg.user .edit-diff ins").first().innerText(), "bye");
+    await page.waitForTimeout(300);
+    assert.equal(await frame.locator(".austere-note-outline").count(), 0);
+    assert.equal(await para.innerText(), "hello");
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a malformed edit stays a quote card and changes nothing on the page", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.invites.set(ANA, "Ana");
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}${BASE}#i=${ANA}`);
+    const frame = page.frameLocator(".frame");
+    const para = frame.locator('[data-oui-id="intro"] p');
+    await para.waitFor();
+    put(editRow(Date.now(), { new: "   " }));
+    await page.locator(".msg.user").first().waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator(".msg.user .edit-diff").count(), 0);
+    assert.match(await page.locator(".msg.user").first().innerText(), /hello/);
+    assert.equal(await para.innerText(), "hello");
+  } finally {
+    await ctx.close();
+  }
+});
+
 /** Collects CSP violations and page errors: the hosted shell allows no inline script and no eval. */
 function watchErrors(page: Page): string[] {
   const errors: string[] = [];

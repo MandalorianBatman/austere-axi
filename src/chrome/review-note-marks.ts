@@ -33,7 +33,16 @@ function authorOf(entry: Entry, viewerName: string): string | undefined {
  */
 export function editOfAnnotation(item: QueueItem, revision: number): QueueItem {
   const edit = item.edit as { new?: unknown; note?: unknown } | undefined;
-  if (item.kind !== "annotation" || typeof edit?.new !== "string" || !item.excerpt) return item;
+  // As the write schema (sync.ts newItem) takes an edit: a target, the old text, and a new text that is not blank or the same.
+  if (
+    item.kind !== "annotation" ||
+    typeof edit?.new !== "string" ||
+    !item.target ||
+    !item.excerpt ||
+    !edit.new.trim() ||
+    edit.new === item.excerpt
+  )
+    return item;
   // The annotation's own `note` is the words for readers before v3: the edit's comment replaces it.
   return {
     kind: "edit",
