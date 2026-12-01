@@ -575,8 +575,7 @@ test("review page: ⋯ menu has the page's items in order; a sidebar row there h
     assert.ok(header.indexOf("goto") > header.indexOf("archive"), "this page's commands follow");
     await page.keyboard.press("Escape");
 
-    // The sidebar's row for another page: the same menu; Undo is in the banner above the page.
-    await page.getByRole("button", { name: /Toggle the projects sidebar/ }).click();
+    // The sidebar, open on a wide screen, has a row for another page: the same menu; Undo is in the banner above the page.
     const quiet = page.locator('[data-slot="sidebar"] .inbox-side .inbox-row', {
       hasText: "Quiet page",
     });
@@ -912,7 +911,7 @@ test("the quick switcher gives focus back where it was: a button, the frame, the
   }
 });
 
-test("review page: the projects sidebar marks this page, collapses, stays collapsed, and is shared with the hub", async (t) => {
+test("review page: the projects sidebar starts open, marks this page, collapses, stays collapsed, and is shared with the hub", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();
   try {
@@ -922,10 +921,15 @@ test("review page: the projects sidebar marks this page, collapses, stays collap
     const trigger = page.getByRole("button", {
       name: /Toggle the projects sidebar/,
     });
-    // The artifact is what the owner came for: with no saved choice the sidebar starts folded.
-    assert.equal(await side.getAttribute("data-state"), "collapsed");
+    // With no saved choice a wide screen starts with the sidebar open, as the hub does.
+    await side.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
+    assert.equal(await side.getAttribute("data-state"), "expanded");
     assert.equal(await page.evaluate(() => localStorage.getItem("austere:sidebar-open")), null);
-    // Folded, it is off screen and takes no Tab stop; the skip link is the first stop.
+    assert.ok(await side.locator(".inbox-side .inbox-row").count(), "the Inbox lists pages");
+    assert.equal(
+      await side.getByRole("link", { name: "Archived pages" }).getAttribute("href"),
+      "/?view=pages&archived=1",
+    );
     const tabStops = async (n: number): Promise<{ skip: boolean; inSidebar: boolean }[]> => {
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       const stops = [];
@@ -940,29 +944,8 @@ test("review page: the projects sidebar marks this page, collapses, stays collap
       }
       return stops;
     };
-    let stops = await tabStops(14);
-    assert.equal(stops[0].skip, true, "the skip link is the first Tab stop");
-    assert.equal(
-      stops.some((s) => s.inSidebar),
-      false,
-      "no Tab stop in the folded sidebar",
-    );
-    await trigger.click();
-    await page
-      .locator('[data-slot="sidebar"][data-state="expanded"]')
-      .waitFor({ state: "attached" });
-    await side.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
-    assert.ok(await side.locator(".inbox-side .inbox-row").count(), "the Inbox lists pages");
-    assert.equal(
-      await side.getByRole("link", { name: "Archived pages" }).getAttribute("href"),
-      "/?view=pages&archived=1",
-    );
-    // The open state is saved: on a fresh load it is open, and Tab still starts at the skip link.
-    await page.reload();
-    await side.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
-    assert.equal(await side.getAttribute("data-state"), "expanded");
-    stops = await tabStops(1);
-    assert.equal(stops[0].skip, true, "the skip link is first with the sidebar open too");
+    let stops = await tabStops(1);
+    assert.equal(stops[0].skip, true, "the skip link is the first Tab stop with the sidebar open");
     assert.match(
       await side.locator('.proj-pages a[aria-current="page"]').innerText(),
       /Checkout plan/,
@@ -991,6 +974,14 @@ test("review page: the projects sidebar marks this page, collapses, stays collap
     await page
       .locator('[data-slot="sidebar"][data-state="collapsed"]')
       .waitFor({ state: "attached" });
+    // Folded, it is off screen and takes no Tab stop; the skip link is the first stop.
+    stops = await tabStops(14);
+    assert.equal(stops[0].skip, true, "the skip link is the first Tab stop");
+    assert.equal(
+      stops.some((s) => s.inSidebar),
+      false,
+      "no Tab stop in the folded sidebar",
+    );
     await page.goto(`http://127.0.0.1:${port}/?view=inbox`);
     await page
       .locator('[data-slot="sidebar"][data-state="collapsed"]')
@@ -1345,18 +1336,19 @@ test("the review page under the hosted chrome's CSP: ⋯ menu, Share dialog, sid
         assert.ok(Math.abs(box.x + box.width / 2 - view.width / 2) < 2, "the dialog is centred");
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "detached" });
-        // The sidebar, wide: it collapses and opens again, the page follows.
+        // The sidebar, wide: open from the start; it collapses and opens again, the page follows.
         const side = page.locator('[data-slot="sidebar"]');
         const toggle = page.getByRole("button", { name: /Toggle the projects sidebar/ });
-        await toggle.click();
-        await page
-          .locator('[data-slot="sidebar"][data-state="expanded"]')
-          .waitFor({ state: "attached" });
         await side.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
         await toggle.click();
         await page
           .locator('[data-slot="sidebar"][data-state="collapsed"]')
           .waitFor({ state: "attached" });
+        await toggle.click();
+        await page
+          .locator('[data-slot="sidebar"][data-state="expanded"]')
+          .waitFor({ state: "attached" });
+        await side.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
       } else {
         // The sidebar, narrow: a sheet at the left edge, full height, over a scrim.
         await page.getByRole("button", { name: /Toggle the projects sidebar/ }).click();

@@ -44,7 +44,7 @@ Owner only; a reviewer's page and a hosted page have none of this.
 - **Breadcrumb** (**project /** title): back to the hub, filtered to that project. On a page with copies in several worktrees, a list opens the same page in another copy. On a phone: a back arrow, no list (use the hub's chips or the quick switcher).
 - **Quick switcher:** **Ctrl+K** (**⌘K**; anywhere, including the composer and the page) or **Go to page…** in `⋯`. Recent pages first, then type to find pages and parts.
 - **Next page with unanswered notes** (`⋯`): the next inbox page with unanswered notes, at the copy that has them.
-- **Projects sidebar** beside the page: every project and its pages, this one marked; click to open another. Toggle with the header's left button or **Ctrl+B** (**⌘B**; the page too). Starts folded; the choice is kept in the browser and shared with the hub (whose sidebar starts open). Under 1100 px and on a phone it opens over the page with a scrim.
+- **Projects sidebar** beside the page: every project and its pages, this one marked; click to open another. Toggle with the header's left button or **Ctrl+B** (**⌘B**; the page too). Starts open, as on the hub; the choice is kept in the browser and shared with the hub. Under 1100 px and on a phone it opens over the page with a scrim.
 
 ### Settings
 
