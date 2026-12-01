@@ -228,7 +228,7 @@ function Result({ done }: { done: Published }): ReactElement {
         {done.error}
       </p>
     );
-  const url = done.result.url;
+  const url = done.kind === "made" ? done.result.url : done.url;
   return (
     <>
       <Input type="text" className="share-link" readOnly value={url} aria-label="Hosted link" />
@@ -242,7 +242,12 @@ function Result({ done }: { done: Published }): ReactElement {
         >
           Copy hosted link
         </Button>
-        {done.result.invites.map((i) => (
+        {done.kind === "made_attach_on" ? (
+          <p className="text-sm" role="status">
+            {done.note}
+          </p>
+        ) : null}
+        {(done.kind === "made" ? done.result.invites : []).map((i) => (
           <div key={i.name} className="share-row" data-share-row="invite">
             <span className="share-row-text">
               <span className="share-row-name">{i.name}</span>
@@ -260,7 +265,7 @@ function Result({ done }: { done: Published }): ReactElement {
             </Button>
           </div>
         ))}
-        {done.result.other_invites ? (
+        {done.kind === "made" && done.result.other_invites ? (
           <p className="text-sm">{`${done.result.other_invites} other live invite${done.result.other_invites === 1 ? "" : "s"} on this page.`}</p>
         ) : null}
       </div>
