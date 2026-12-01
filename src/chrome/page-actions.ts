@@ -133,9 +133,28 @@ export const pinItem = (p: MenuPage, pinned: boolean, io: PageIO): PageMenuItem 
 
 let pinSaves = false;
 let queuedPins: string[] | null = null;
+// Moves on when a run of saves starts and when it ends: a read that began before either may carry an older order.
+let pinEpoch = 0;
 
-/** Whether a pin-order save is in flight or queued: the local order is the truth until it lands. */
-export const pinSaving = (): boolean => pinSaves;
+/** Taken when a read of the lists starts, for `pinsAfterRead`. */
+export const pinMark = (): number => pinEpoch;
+
+/**
+ * The pinned rows a read that started at `mark` shows. No save was in flight or ran since it began: the server's.
+ * Otherwise the owner's local order stands, for the pages the server still has pinned (one pinned elsewhere meanwhile
+ * comes last, one unpinned is gone), so a read that left before the last save landed cannot bring an older order back.
+ */
+export function pinsAfterRead<T extends { id: string }>(
+  mark: number,
+  local: readonly T[],
+  server: readonly T[] | undefined,
+): T[] {
+  if (!pinSaves && mark === pinEpoch) return server ? [...server] : [];
+  if (!server) return [...local];
+  const at = new Map(local.map((r, i) => [r.id, i]));
+  const last = local.length;
+  return [...server].sort((a, b) => (at.get(a.id) ?? last) - (at.get(b.id) ?? last));
+}
 
 /**
  * Keep the pinned pages in `ids` order. One save at a time; a newer order replaces a queued one, and the lists are read once when the last save is done, so a late read can not show an older order.
@@ -145,6 +164,7 @@ export async function savePinOrder(ids: string[], io: PageIO): Promise<void> {
   queuedPins = ids;
   if (pinSaves) return;
   pinSaves = true;
+  pinEpoch++;
   try {
     while (queuedPins) {
       const next = queuedPins;
@@ -158,6 +178,7 @@ export async function savePinOrder(ids: string[], io: PageIO): Promise<void> {
   } finally {
     pinSaves = false;
     queuedPins = null;
+    pinEpoch++;
   }
   io.reload();
 }

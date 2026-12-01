@@ -19,7 +19,7 @@ import type { SideStatus, View } from "./views.ts";
 import { CLOUD } from "./hub-env.ts";
 import { loadHostedPages } from "./hosted-state.ts";
 import { get } from "./hub-http.ts";
-import { pinSaving } from "./page-actions.ts";
+import { pinMark, pinsAfterRead } from "./page-actions.ts";
 import { CLOSED_PROJECTS, CLOSED_SECTIONS, flip, store, stored } from "./side-state.ts";
 import { keepMore, sameRun, withMore } from "./side-more.ts";
 
@@ -187,6 +187,7 @@ let sideLoad: AbortController | null = null;
 export async function loadSide(): Promise<void> {
   sideLoad?.abort();
   const mine = (sideLoad = new AbortController());
+  const mark = pinMark();
   try {
     const [p, pages, asks, side] = await Promise.all([
       get<ProjectsResponse>("/hub/api/projects", mine.signal),
@@ -206,8 +207,8 @@ export async function loadSide(): Promise<void> {
       sidePages: pages.pages,
       sideInbox: side?.inbox ?? null,
       sideProjects: keepMore(read().sideProjects, side?.projects ?? null),
-      // A save of the pin order is on its way: the owner's order stands until it lands.
-      sidePins: pinSaving() ? read().sidePins : (side?.pins ?? []),
+      // A save of the pin order on its way, or landed since this read began: the owner's order stands.
+      sidePins: pinsAfterRead(mark, read().sidePins, side?.pins),
       sideStatus: "ready",
       waitingPeople: asks.waiting.length,
     });

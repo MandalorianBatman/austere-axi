@@ -17,7 +17,7 @@ import type {
 import { ACCOUNT } from "./review-env.ts";
 import { loadHostedPages } from "./hosted-state.ts";
 import { get } from "./hub-http.ts";
-import { pinSaving } from "./page-actions.ts";
+import { pinMark, pinsAfterRead } from "./page-actions.ts";
 import type { SideStatus } from "./views.ts";
 import { CLOSED_PROJECTS, CLOSED_SECTIONS, flip, stored } from "./side-state.ts";
 import { keepMore, sameRun, withMore } from "./side-more.ts";
@@ -124,6 +124,7 @@ async function loadShared(signal: AbortSignal): Promise<ShellPage[]> {
 
 /** Reads the lists again. A failure leaves the old ones and says so in `status`: the sidebar is a convenience, the review is the page. */
 export async function loadSide(signal: AbortSignal): Promise<void> {
+  const mark = pinMark();
   try {
     const [p, pg, shared, side, asks] = await Promise.all([
       get<ProjectsResponse>("/hub/api/projects", signal),
@@ -153,8 +154,8 @@ export async function loadSide(signal: AbortSignal): Promise<void> {
         pages: [...pg.pages, ...shared],
         inbox: side?.inbox ?? null,
         sideProjects: keepMore(useSide.getState().sideProjects, side?.projects ?? null),
-        // A save of the pin order is on its way: the owner's order stands until it lands.
-        pins: pinSaving() ? useSide.getState().pins : (side?.pins ?? []),
+        // A save of the pin order on its way, or landed since this read began: the owner's order stands.
+        pins: pinsAfterRead(mark, useSide.getState().pins, side?.pins),
         waiting: asks.waiting.length,
         status: "ready",
       });
