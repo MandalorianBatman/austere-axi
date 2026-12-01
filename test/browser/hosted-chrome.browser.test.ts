@@ -660,6 +660,42 @@ for (const [name, version, shown] of [
   });
 }
 
+test("hosted chrome: a sent edit keeps the new text on the page and shows its diff on the card", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.invites.set(ANA, "Ana");
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}${BASE}#i=${ANA}`);
+    const frame = page.frameLocator(".frame");
+    const para = frame.locator('[data-oui-id="intro"] p');
+    await para.waitFor();
+    await page.locator('[data-mode="edit"]').click();
+    await para.click();
+    await frame.locator("[contenteditable]").waitFor();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type("hello, edited");
+    await page.keyboard.press("Enter");
+    await page.locator(".queue-list .q-item").waitFor();
+    await page.click(".composer .send");
+    await mutationsReceived(1);
+    // The service stores it as an annotation carrying `edit`; the row comes back to the page as it was sent.
+    const [m] = svc.mutations;
+    assert.equal(m.name, "addNote");
+    await page.waitForSelector(".msg.user .receipt em:text('Sent to the page owner')");
+    // Synced back: the card shows old and new, and the page keeps the new text.
+    assert.equal(await page.locator(".msg.user .edit-diff del").first().innerText(), "hello");
+    assert.equal(
+      await page.locator(".msg.user .edit-diff ins").first().innerText(),
+      "hello, edited",
+    );
+    await frame.locator(".austere-note-outline").first().waitFor();
+    assert.equal(await para.innerText(), "hello, edited");
+  } finally {
+    await ctx.close();
+  }
+});
+
 /** Collects CSP violations and page errors: the hosted shell allows no inline script and no eval. */
 function watchErrors(page: Page): string[] {
   const errors: string[] = [];

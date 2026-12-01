@@ -2,7 +2,7 @@
 // no owner controls. It trades its invite for a frame token, then syncs over the page's WebSocket instead of the local
 // event stream; notes go out through the outbox (review-outbox.ts).
 import { EDIT_SYNC_VERSION, SYNC_VERSION, syncProtocols } from "../shared/sync.ts";
-import type { PageRow, ReceivedChanges, ReceivedFrame } from "../shared/sync.ts";
+import type { NoteItem, PageRow, ReceivedChanges, ReceivedFrame } from "../shared/sync.ts";
 import { LOADER_TAG, packedTag } from "../shared/standalone.ts";
 import { openSyncSocket } from "./sync-socket.ts";
 import type { SyncClose } from "./sync-socket.ts";
@@ -14,7 +14,7 @@ import { getSync, mine, refreshPending, sendWhenDue, setSync, settle } from "./r
 import { getRoster } from "./review-presence.ts";
 import { S, set } from "./review-store.ts";
 import { mergeEntries } from "./review-transcript.ts";
-import type { Entry } from "./review-types.ts";
+import type { Entry, QueueItem } from "./review-types.ts";
 
 // Hosted pages are invite-only by default (Q16). An invite link carries its token in the fragment,
 // `#i=<token>`, which never reaches the server: keep it for this page and take it out of the address
@@ -248,7 +248,7 @@ function applyChanges(changes: ReceivedChanges): void {
         id: `note:${row.id}`,
         role: "user",
         author: row.author.slice(0, NAME_MAX),
-        items: row.items,
+        items: row.items.map((it) => hostedItem(it, row.at)),
         at: row.at,
         discarded: row.state === "discarded",
       });
@@ -258,6 +258,29 @@ function applyChanges(changes: ReceivedChanges): void {
   mergeEntries(entries);
   cursor = changes.cursor;
   set({ loaded: true });
+}
+
+/**
+ * A v3 text edit rides on an annotation (`excerpt` is the old text, `edit.new` the new). Back as a `kind: "edit"` item it
+ * shows like a local one: the new text stays on the page and the card shows the diff, until the owner applies it. Hosted
+ * pages have no revisions: an edit sent after the current publish counts as made on this page (revision 0, as the
+ * store holds); an older one belongs to a version gone (-1), as the agent's next version takes a local edit away.
+ */
+function hostedItem(item: NoteItem, at: number): QueueItem {
+  if (item.kind !== "annotation" || typeof item.edit?.new !== "string" || !item.excerpt)
+    return item as QueueItem;
+  // The annotation's own `note` is the words for readers before v3: the edit's comment replaces it.
+  return {
+    kind: "edit",
+    target: item.target,
+    component: item.component,
+    path: item.path,
+    detail: item.detail,
+    old: item.excerpt,
+    new: item.edit.new,
+    ...(item.edit.note ? { note: item.edit.note } : {}),
+    revision: at >= (publishedAt ?? 0) ? S().revision : -1,
+  } as QueueItem;
 }
 
 function applyPage(row: PageRow): void {
