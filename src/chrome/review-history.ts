@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { BASE, UNREACHABLE, failure } from "./review-env.ts";
 import { flash, showBanner } from "./review-banner.ts";
 import { post } from "./review-bridge.ts";
-import { S, isNarrow, set, setMode, setPanelOpen, setSheet, useReview } from "./review-store.ts";
+import { S, isNarrow, set, setPanelOpen, setSheet, useReview } from "./review-store.ts";
 import type { HistoryData } from "./review-types.ts";
 
 const inView = (): boolean => document.visibilityState === "visible";
@@ -101,8 +101,6 @@ export function useHistoryFeed(): void {
 export function openHistory(statement: string | null = null): void {
   if (S().panel !== "history")
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  // Explore hides the panel and a phone keeps it in a sheet: History is not shown until they step back.
-  if (S().mode === "explore") setMode("annotate");
   setPanelOpen(true);
   if (isNarrow()) setSheet(true);
   set({ panel: "history", historyFor: statement });

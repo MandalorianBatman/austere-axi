@@ -277,7 +277,7 @@ window.addEventListener("message", (event) => {
       }
       break;
     case "toggle-mode":
-      setMode(state.mode === "annotate" ? "explore" : "annotate");
+      setMode(state.mode === "annotate" ? "pointer" : "annotate");
       break;
     case "focus":
     case "writing":
@@ -289,7 +289,7 @@ window.addEventListener("message", (event) => {
 function setMode(mode: string) {
   state.mode = mode;
   $("#mode-annotate").setAttribute("aria-pressed", String(mode === "annotate"));
-  $("#mode-explore").setAttribute("aria-pressed", String(mode === "explore"));
+  $("#mode-pointer").setAttribute("aria-pressed", String(mode === "pointer"));
   $("#mode-hint").textContent =
     mode === "annotate"
       ? "Click any part of the page. Buttons and links keep working; Alt-click one to annotate it."
@@ -297,7 +297,7 @@ function setMode(mode: string) {
   post({ type: "mode", mode });
 }
 $("#mode-annotate").addEventListener("click", () => setMode("annotate"));
-$("#mode-explore").addEventListener("click", () => setMode("explore"));
+$("#mode-pointer").addEventListener("click", () => setMode("pointer"));
 
 // ── what the agent receives ────────────────────────────────────────────────
 

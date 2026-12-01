@@ -138,7 +138,8 @@ const initial: ReviewState = {
   hostedOwner: false,
   exporting: false,
   menuOpen: false,
-  mode: LS.get<Mode>("austere:mode", "annotate"),
+  // A browser that saved "explore" (before Pointer) opens in Pointer.
+  mode: LS.get<string>("austere:mode", "annotate") === "annotate" ? "annotate" : "pointer",
   queue: LS.get<QueueItem[]>(`austere:queue:${SID}`, []),
   draft: "",
   editing: null,
@@ -230,19 +231,9 @@ export function setQueue(queue: QueueItem[]): void {
   LS.set(`austere:queue:${SID}`, queue);
 }
 
-/**
- * Explore uses the page alone: the conversation panel (and, on narrow screens, its sheet and dock) steps aside. The class
- * is on <html> before the panels draw, so a panel that comes back already has its layout.
- */
-function explore(mode: Mode): void {
-  document.documentElement.classList.toggle("exploring", mode === "explore");
-}
-explore(initial.mode);
-
-/** Annotate (click a part to comment on it) or Explore (use the page normally); kept for the browser. */
+/** Annotate (click a part to comment on it) or Pointer (use the page normally); kept for the browser. */
 export function setMode(mode: string | undefined): void {
-  const next: Mode = mode === "explore" ? "explore" : "annotate";
-  explore(next);
+  const next: Mode = mode === "annotate" ? "annotate" : "pointer";
   set({ mode: next });
   LS.set("austere:mode", next);
 }
