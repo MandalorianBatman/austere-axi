@@ -1128,3 +1128,65 @@ test("origin url with quotes or trailing comments is parsed cleanly, and option-
     assert.ok(newer?.sameAs);
     assert.equal(newer?.sameAs?.merge, `project merge ${p1.projectId} ${p2.projectId}`);
   }));
+
+test("a moved page keeps its move when its page id changes (project add, forget-root) and when its target is merged away", async () => {
+  const dir = tmp();
+  const db = await openDatabase(":memory:");
+  try {
+    const hub = new Hub(db);
+    const [shop, wt] = [repo(path.join(dir, "work", "shop")), path.join(dir, "elsewhere", "feat")];
+    worktree(shop, wt, "ref: refs/heads/feat");
+    const [t, u] = [repo(path.join(dir, "t")), repo(path.join(dir, "u"))];
+    const [fa, fb] = [
+      write(path.join(shop, "docs", "plan.html")),
+      write(path.join(wt, "docs", "plan.html")),
+    ];
+    hub.register({ id: "aaaaaaaaaaaa", file: fa });
+    hub.register({ id: "bbbbbbbbbbbb", file: fb });
+    hub.register({ id: "cccccccccccc", file: write(path.join(t, "x.html")) });
+    hub.register({ id: "dddddddddddd", file: write(path.join(u, "y.html")) });
+    const projectOf = (id: string): string | null => hub.artifact(id)?.project_id ?? null;
+    const target = projectOf("cccccccccccc")!;
+    assert.ok(hub.movePage("aaaaaaaaaaaa", { project: target }) instanceof Object);
+    assert.deepEqual([projectOf("aaaaaaaaaaaa"), projectOf("bbbbbbbbbbbb")], [target, target]);
+
+    const was = hub.artifact("aaaaaaaaaaaa")?.page_id;
+    // The page id changes (a root of the project is added, then forgotten): every copy stays where the owner put it.
+    addRoot(db, path.join(dir, "work"), "shop", { yes: true });
+    assert.notEqual(hub.artifact("aaaaaaaaaaaa")?.page_id, was, "the page id changed");
+    assert.deepEqual(
+      [projectOf("aaaaaaaaaaaa"), projectOf("bbbbbbbbbbbb")],
+      [target, target],
+      "project add",
+    );
+    forgetRoot(db, path.join(dir, "work"));
+    assert.deepEqual(
+      [projectOf("aaaaaaaaaaaa"), projectOf("bbbbbbbbbbbb")],
+      [target, target],
+      "forget-root",
+    );
+    // The folder rules split the copies onto two pages; each has the move, and each can be reset.
+    assert.notEqual(hub.artifact("aaaaaaaaaaaa")?.page_id, hub.artifact("bbbbbbbbbbbb")?.page_id);
+    for (const id of ["aaaaaaaaaaaa", "bbbbbbbbbbbb"])
+      assert.deepEqual(hub.movePage(id, null), { previous: { project: target }, move: null });
+    assert.notEqual(projectOf("aaaaaaaaaaaa"), target);
+    assert.notEqual(projectOf("bbbbbbbbbbbb"), target);
+    for (const id of ["aaaaaaaaaaaa", "bbbbbbbbbbbb"]) hub.movePage(id, { project: target });
+
+    // Merge the target into another project: the move follows it, so a copy that comes later files there.
+    const kept = mergeProjects(db, "u", t);
+    assert.deepEqual([projectOf("aaaaaaaaaaaa"), projectOf("bbbbbbbbbbbb")], [kept.id, kept.id]);
+    const later = worktree(shop, path.join(dir, "later"), "ref: refs/heads/later");
+    hub.register({ id: "eeeeeeeeeeee", file: write(path.join(later, "docs", "plan.html")) });
+    assert.equal(projectOf("eeeeeeeeeeee"), kept.id, "a new copy files to the merged-into project");
+    assert.equal(resolveProject(db, path.join(later, "docs", "plan.html")).projectId, kept.id);
+    // Undo of the move gives the id that exists.
+    assert.deepEqual(hub.movePage("aaaaaaaaaaaa", { project: kept.id }), {
+      previous: { project: kept.id },
+      move: { project: kept.id },
+    });
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});

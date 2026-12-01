@@ -351,6 +351,36 @@ export interface PinOrderBody {
   ids: string[];
 }
 
+/** Where the owner moved a page: a project's id (`SidebarProject.id`), or null for "No project". */
+export interface PageMove {
+  project: string | null;
+}
+
+/**
+ * POST /hub/api/page/<copy id>/move, body `{move: PageMove | null}`: put the page that holds the copy (every copy of it, whatever
+ * worktree or checkout) in that project, or in "No project" (`{move: {project: null}}`), and keep it there: opening or publishing
+ * any copy again files it there, whatever the folder rules say. `{move: null}` removes the move: the folder rules decide again.
+ * Both mean different things ("No project" is a move, `null` is no move at all). The page keeps its id, notes and history.
+ * Owner only. 404 for a copy the hub does not know or a project that does not exist; 400 when `move` is not `null` or `{project: string | null}`.
+ */
+export interface MoveBody {
+  move: PageMove | null;
+}
+
+/**
+ * The answer to a move. Undo is the same route with `{move: previous}`: it restores exactly the state before, "no move" (null)
+ * included, and never pins the page to the project its folder gave it.
+ */
+export interface MoveResult {
+  ok: true;
+  /** The move now in force: what the request asked for. */
+  move: PageMove | null;
+  /** The move in force before this one; null when there was none. */
+  previous: PageMove | null;
+  /** The page's project after the move (the copy's `project_id`): the move's project, or what the folder rules give, or null. */
+  project: string | null;
+}
+
 // ── Settings: the owner's page for the local server. People uses /hub/api/people (src/cli/server.ts). ──
 
 /**
