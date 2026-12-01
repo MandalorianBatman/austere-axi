@@ -358,3 +358,61 @@ test("text edited in place is queued, sent, kept across a reload, and gone when 
     await context.close();
   }
 });
+
+test("a queued edit made on an older version says so; one made on the current version does not", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const file = path.join(WORK, "stale.html");
+  fs.writeFileSync(file, htmlPage("Stale", PROGRAM, CDN_RUNTIME_URL));
+  const { session } = await api("/api/open", { file });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    const page = await context.newPage();
+    const { code } = await api("/api/login", {});
+    await page.goto(`http://127.0.0.1:${port}/s/${session.id}?login=${code}`);
+    const frame = (await (await page.waitForSelector("iframe.frame")).contentFrame()) as Frame;
+    const para = '[data-oui-id="intro"] p';
+    const cell = '[data-oui-id="plan"] tbody tr:nth-child(2) td:nth-child(2)';
+    const edit = async (sel: string, to: string) => {
+      await frame.locator(sel).first().click();
+      await frame.locator("[contenteditable]").waitFor();
+      await page.keyboard.press("ControlOrMeta+A");
+      await page.keyboard.type(to);
+      await page.keyboard.press("Enter");
+    };
+    await frame.locator(cell).waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(400);
+    await page.click('[data-mode="edit"]');
+
+    await edit(para, "Hello, Austere");
+    await page.locator(".q-item").first().waitFor();
+    assert.equal(
+      await page
+        .locator(".q-item")
+        .first()
+        .innerText()
+        .then((s) => s.includes("older version")),
+      false,
+    );
+
+    const patched = spawnSync(process.execPath, [CLI, "patch", file], {
+      env: env(),
+      input: `plan = Table([Col("Binding", ["PAGES", "DB", "PAGE"]), Col("Kind", ["R2", "D1 (agent)", "Durable Object"])])\n`,
+      encoding: "utf8",
+    });
+    assert.equal(patched.status, 0, `${patched.stdout}${patched.stderr}`);
+    await frame.waitForFunction(
+      (sel) => document.querySelector(sel)?.textContent === "D1 (agent)",
+      cell,
+      { timeout: 15_000 },
+    );
+    await page.locator(".q-item", { hasText: "Made on an older version" }).waitFor();
+
+    await edit(cell, "D1 (mine)");
+    await page.waitForFunction(() => document.querySelectorAll(".q-item").length === 2);
+    const rows = page.locator(".q-item");
+    assert.match(await rows.nth(0).innerText(), /Made on an older version/);
+    assert.doesNotMatch(await rows.nth(1).innerText(), /older version/);
+  } finally {
+    await context.close();
+  }
+});

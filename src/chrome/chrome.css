@@ -1169,6 +1169,9 @@ span.anchor {
   margin-top: 4px;
   overflow-wrap: anywhere;
 }
+.item > .anchor-sub.stale {
+  color: var(--amber);
+}
 .anchor:hover .anchor-text {
   color: var(--accent);
 }

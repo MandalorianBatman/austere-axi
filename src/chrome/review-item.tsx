@@ -130,7 +130,7 @@ function ItemView({
           <ins>{str(item.new)}</ins>
         </div>
       ) : null}
-      {older ? <div className="anchor-sub">Made on an older version</div> : null}
+      {older ? <div className="anchor-sub stale">Made on an older version</div> : null}
       {editing ? (
         <Edit item={item} text={text} />
       ) : text ? (
