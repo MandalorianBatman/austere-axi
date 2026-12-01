@@ -3433,7 +3433,8 @@ export async function runServer({
       if (r.auto && effectiveAttach(store.db, id).state === "on")
         return send(res, 409, {
           error: `${file} is published with auto, but attach was turned on for it meanwhile; runs refuse the page (auto_conflict) until attach is off, or you publish without auto.`,
-          code: "attach_on",
+          code: "published_attach_on",
+          url: r.url,
         });
       return send(res, 200, {
         ok: true,
