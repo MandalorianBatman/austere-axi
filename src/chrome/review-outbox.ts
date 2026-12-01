@@ -111,6 +111,14 @@ function toNoteItem(item: QueueItem): NoteItem {
     if (typeof v === "string" && v) out[k] = v;
   }
   if (item.kind === "render-error" && typeof item.message === "string") out.excerpt = item.message;
+  // v3: the edit rides on the annotation; `note` also says it in words for readers before v3.
+  if (item.kind === "edit") {
+    const [old, next] = [str(item.old), str(item.new)];
+    const comment = str(item.note);
+    out.excerpt = old;
+    out.note = `Replace the excerpt with exactly:\n${next}${comment ? `\n\nComment: ${comment}` : ""}`;
+    out.edit = comment ? { new: next, note: comment } : { new: next };
+  }
   if (Array.isArray(item.path))
     out.path = item.path.filter((p): p is string => typeof p === "string");
   const d = item.detail;

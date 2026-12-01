@@ -12,7 +12,7 @@ import type { BannerAction } from "./review-banner.ts";
 import { getFrame } from "./review-bridge.ts";
 import { getSync, mine, refreshPending, sendWhenDue, setSync, settle } from "./review-outbox.ts";
 import { getRoster } from "./review-presence.ts";
-import { S, set } from "./review-store.ts";
+import { S, set, setMode } from "./review-store.ts";
 import { mergeEntries } from "./review-transcript.ts";
 import type { Entry } from "./review-types.ts";
 
@@ -232,6 +232,10 @@ export async function downloadStandalone(): Promise<void> {
 /** Applies rows as upserts by (type, id), then stores the cursor. */
 function applyChanges(changes: ReceivedChanges): void {
   if (changes.reset) set({ transcript: [] });
+  // The service's frames carry its sync version: Edit is offered only when that version knows edits.
+  const hostedEdit = changes.v >= SYNC_VERSION;
+  set({ hostedEdit });
+  if (!hostedEdit && S().mode === "edit") setMode("pointer");
   const entries: Entry[] = [];
   for (const row of changes.rows) {
     if (row.type === "page") applyPage(row);

@@ -123,6 +123,8 @@ export interface ReviewState {
   ask: Ask | null;
   /** Hosted: why nothing more can be sent (the page is gone, or the invite no longer works). */
   lockout: string | null;
+  /** A hosted page: the service speaks a sync version that carries edits (set by its first `changes` frame). */
+  hostedEdit: boolean;
   /** Hosted: the invite's name; null on an unlisted page without a valid invite; undefined until the service answers. */
   inviteName: string | null | undefined;
   /** Who the notes are from: the invite's name, a name typed once, or (local) the viewer's. */
@@ -138,7 +140,7 @@ const initial: ReviewState = {
   hostedOwner: false,
   exporting: false,
   menuOpen: false,
-  mode: modeOf(LS.get<string>("austere:mode", "annotate")),
+  mode: modeOf(LS.get<string>("austere:mode", "annotate"), !HOSTED),
   queue: LS.get<QueueItem[]>(`austere:queue:${SID}`, []),
   draft: "",
   editing: null,
@@ -193,6 +195,7 @@ const initial: ReviewState = {
   dockPulse: 0,
   ask: null,
   lockout: null,
+  hostedEdit: false,
   inviteName: undefined,
   viewerName: HOSTED ? "" : VIEWER.name,
   askName: false,
@@ -230,14 +233,14 @@ export function setQueue(queue: QueueItem[]): void {
   LS.set(`austere:queue:${SID}`, queue);
 }
 
-/** Annotate (click a part to comment on it), Edit (change its text; local pages only) or Pointer (use the page normally); kept for the browser. */
+/** Annotate (click a part to comment on it), Edit (change its text; hosted pages when the service knows edits) or Pointer (use the page normally); kept for the browser. */
 export function setMode(mode: string | undefined): void {
-  const next = modeOf(mode);
+  const next = modeOf(mode, !HOSTED || S().hostedEdit);
   set({ mode: next });
   LS.set("austere:mode", next);
 }
 
-/** A browser that saved "explore" (before Pointer) opens in Pointer; a hosted page has no Edit. */
-function modeOf(mode: string | undefined): Mode {
-  return mode === "annotate" || (mode === "edit" && !HOSTED) ? mode : "pointer";
+/** A browser that saved "explore" (before Pointer) opens in Pointer; a hosted page has Edit only once the service knows edits. */
+function modeOf(mode: string | undefined, canEdit: boolean): Mode {
+  return mode === "annotate" || (mode === "edit" && canEdit) ? mode : "pointer";
 }
