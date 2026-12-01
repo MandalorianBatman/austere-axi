@@ -138,8 +138,7 @@ const initial: ReviewState = {
   hostedOwner: false,
   exporting: false,
   menuOpen: false,
-  // A browser that saved "explore" (before Pointer) opens in Pointer.
-  mode: LS.get<string>("austere:mode", "annotate") === "annotate" ? "annotate" : "pointer",
+  mode: modeOf(LS.get<string>("austere:mode", "annotate")),
   queue: LS.get<QueueItem[]>(`austere:queue:${SID}`, []),
   draft: "",
   editing: null,
@@ -231,9 +230,14 @@ export function setQueue(queue: QueueItem[]): void {
   LS.set(`austere:queue:${SID}`, queue);
 }
 
-/** Annotate (click a part to comment on it) or Pointer (use the page normally); kept for the browser. */
+/** Annotate (click a part to comment on it), Edit (change its text; local pages only) or Pointer (use the page normally); kept for the browser. */
 export function setMode(mode: string | undefined): void {
-  const next: Mode = mode === "annotate" ? "annotate" : "pointer";
+  const next = modeOf(mode);
   set({ mode: next });
   LS.set("austere:mode", next);
+}
+
+/** A browser that saved "explore" (before Pointer) opens in Pointer; a hosted page has no Edit. */
+function modeOf(mode: string | undefined): Mode {
+  return mode === "annotate" || (mode === "edit" && !HOSTED) ? mode : "pointer";
 }

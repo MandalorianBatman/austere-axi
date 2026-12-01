@@ -85,7 +85,7 @@ export function useModeEffects(): void {
   }, []);
 }
 
-/** Annotate or Pointer: the segmented control at the top of the panel. */
+/** Annotate, Edit (local pages) or Pointer: the segmented control at the top of the panel. */
 export function ModeSwitch(): ReactElement {
   const mode = useReview((s) => s.mode);
   const archived = useReview((s) => s.archived);
@@ -115,6 +115,22 @@ export function ModeSwitch(): ReactElement {
         <Icon name="annotate" size={14} width={1.9} />
         Annotate
       </ToggleGroupItem>
+      {HOSTED ? null : (
+        <ToggleGroupItem
+          value="edit"
+          data-mode="edit"
+          disabled={archived}
+          title={
+            archived
+              ? "The page is archived: it takes no edits"
+              : `Click text to change it; the agent gets each change with your notes (${shortcut("I")} switches to Annotate)`
+          }
+          className={item}
+        >
+          <Icon name="pencil" size={14} width={1.9} />
+          Edit
+        </ToggleGroupItem>
+      )}
       <ToggleGroupItem
         value="pointer"
         data-mode="pointer"

@@ -1143,7 +1143,8 @@ span.anchor {
   color: var(--accent);
   font-size: var(--fs-sm);
 }
-.kind-annotation .anchor-icon {
+.kind-annotation .anchor-icon,
+.kind-edit .anchor-icon {
   display: none;
 }
 .anchor-text {
@@ -1175,6 +1176,23 @@ span.anchor {
 .item.note-shown {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+/* An edit in the queue and the log: the old text struck through above the new. */
+.edit-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.edit-diff del {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.edit-diff ins {
+  color: var(--text);
+  text-decoration: none;
 }
 .item blockquote {
   margin: 6px 0 0;
