@@ -1,4 +1,5 @@
-// "Ready to send": the queued notes, numbered in the order they go out, each with Edit and Remove.
+// "Ready to send": the queued notes, numbered in the order they go out. A note has Edit (its editor has Remove); an edit
+// has Remove, and its comment is a field of its own (review-item.tsx).
 import { useLayoutEffect, useRef } from "react";
 import type { ReactElement } from "react";
 import { Icon } from "./icon.tsx";
@@ -26,15 +27,17 @@ function IconAction({
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
-          className={`text-[var(--faint)] ${className}`}
+          size="icon-xs"
+          className={`q-action ${className}`}
           aria-label={label}
           onClick={onClick}
         >
           {children}
         </Button>
       </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
+      <TooltipContent sideOffset={6} className="panel-tip">
+        {label}
+      </TooltipContent>
     </Tooltip>
   );
 }
@@ -51,9 +54,8 @@ export function Queue({ inert }: { inert?: boolean }): ReactElement {
   }, [n]);
   return (
     <section className="queue" aria-label="Ready to send" hidden={!n} inert={inert}>
-      <div className="queue-head">
+      <div className="queue-head" title="Sent together, in this order">
         <span className="queue-title">Ready to send · {n}</span>
-        <span className="queue-sub">Sent together, in this order</span>
       </div>
       <ol className="queue-list" ref={list}>
         {queue.map((item, i) => (
@@ -63,20 +65,23 @@ export function Queue({ inert }: { inert?: boolean }): ReactElement {
             </span>
             <Item item={item} queued noteId={queuedNoteId(item.qid)} />
             <div className="q-actions">
-              <IconAction
-                label={`Edit note ${i + 1}`}
-                className="q-edit"
-                onClick={() => set({ editing: item.qid ?? null })}
-              >
-                <Icon name="pencil" size={14} width={1.8} />
-              </IconAction>
-              <IconAction
-                label={`Remove note ${i + 1}`}
-                className="q-remove"
-                onClick={() => removeFromQueue(item.qid)}
-              >
-                <Icon name="close" size={14} width={1.8} />
-              </IconAction>
+              {item.kind === "edit" ? (
+                <IconAction
+                  label={`Remove note ${i + 1}`}
+                  className="q-remove"
+                  onClick={() => removeFromQueue(item.qid)}
+                >
+                  <Icon name="close" size={14} width={1.8} />
+                </IconAction>
+              ) : (
+                <IconAction
+                  label={`Edit note ${i + 1}`}
+                  className="q-edit"
+                  onClick={() => set({ editing: item.qid ?? null })}
+                >
+                  <Icon name="pencil" size={14} width={1.8} />
+                </IconAction>
+              )}
             </div>
           </li>
         ))}

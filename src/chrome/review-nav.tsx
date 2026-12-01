@@ -2,7 +2,7 @@
 // quick switcher (Ctrl/Cmd+K, and Go to page… in the ⋯ menu).
 import { useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { ChevronLeft, FileText } from "lucide-react";
+import { FileText, Folder } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/chrome/ui/button";
 import { SID } from "./review-env.ts";
@@ -39,7 +39,8 @@ import type { Item } from "./review-nav.ts";
 
 const kbd = "rounded-sm border px-1.5 font-mono text-2xs leading-normal text-muted-foreground";
 
-/** The breadcrumb `project › ` before the title (nothing before it on a page with no project; on a phone, a back arrow). */
+/** The breadcrumb `project › ` before the title (nothing before it on a page with no project). A phone shows only the
+ * title (PhoneReview): the hub is in the sidebar drawer. */
 export function Crumbs(): ReactElement {
   const local = useNav((s) => s.page?.project);
   const listed = useSide((s) => s.pages.find((p) => p.id === SID && p.project_id !== SHARED));
@@ -48,19 +49,21 @@ export function Crumbs(): ReactElement {
     (listed?.project_id ? { id: listed.project_id, name: listed.project ?? "" } : undefined);
   const name = project?.name ?? "Hub";
   return (
-    <Breadcrumb aria-label="Breadcrumb" className="flex-none">
-      <BreadcrumbList className="flex-nowrap gap-2 text-[length:var(--fs)] sm:gap-2">
+    <Breadcrumb aria-label="Breadcrumb" className="flex-none max-xs:hidden">
+      <BreadcrumbList className="flex-nowrap gap-1.5 text-[length:var(--fs)] sm:gap-1.5">
         <BreadcrumbItem>
+          {project ? (
+            <Folder aria-hidden="true" className="size-3.5 flex-none text-muted-foreground" />
+          ) : null}
           <BreadcrumbLink
             href={project ? `/?project=${encodeURIComponent(project.id)}` : "/"}
             title={project ? `${name} in the hub` : undefined}
-            className={`${project ? "inline-flex" : "hidden max-xs:inline-flex"} max-w-[180px] min-w-0 items-center rounded-sm max-[860px]:max-w-[22vw] max-xs:size-[var(--touch)] max-xs:max-w-none max-xs:justify-center max-xs:rounded-md max-xs:text-secondary-foreground`}
+            className={`${project ? "inline-flex" : "hidden"} max-w-[180px] min-w-0 items-center rounded-sm max-[860px]:max-w-[22vw]`}
           >
-            <ChevronLeft aria-hidden="true" className="hidden size-5 flex-none max-xs:block" />
-            <span className="truncate max-xs:sr-only">{name}</span>
+            <span className="truncate">{name}</span>
           </BreadcrumbLink>
         </BreadcrumbItem>
-        <BreadcrumbSeparator className={project ? "max-xs:hidden" : "hidden"}>
+        <BreadcrumbSeparator className={project ? "text-[color:var(--faint)]" : "hidden"}>
           ›
         </BreadcrumbSeparator>
       </BreadcrumbList>

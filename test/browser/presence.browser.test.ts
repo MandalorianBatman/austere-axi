@@ -288,10 +288,17 @@ test("hosted chrome presence: roster chips, focus outlines, own focus and status
     await page.waitForFunction(() => document.querySelectorAll(".viewers .viewer").length === 2);
     await outlinesAre(page, []);
 
-    // A dropped socket clears the roster; the reconnect joins again with the current focus.
+    // A dropped socket clears the roster (the others go; this viewer's own chip stays, from the name it posts under);
+    // the reconnect joins again with the current focus.
+    const onlySelf = () =>
+      page.waitForFunction(
+        () =>
+          document.querySelectorAll(".viewers .viewer").length === 1 &&
+          document.querySelector(".viewers .viewer.self")?.getAttribute("title") === "You · Ana",
+      );
     received.length = 0;
     socket?.terminate();
-    await page.waitForSelector(".viewers", { state: "hidden" });
+    await onlySelf();
     assert.deepEqual(await frameFrom("hello", 10_000), {
       v: SYNC_VERSION,
       t: "hello",
@@ -304,7 +311,7 @@ test("hosted chrome presence: roster chips, focus outlines, own focus and status
     gone = true;
     const before = upgrades;
     socket?.terminate();
-    await page.waitForSelector(".viewers", { state: "hidden" });
+    await onlySelf();
     // A deliberate real wait: the next retry would come 2 s after the refused one.
     await new Promise((r) => setTimeout(r, 4000));
     assert.equal(upgrades - before, 1, "one refused attempt, then no more");

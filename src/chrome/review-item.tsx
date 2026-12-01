@@ -3,7 +3,7 @@
 import { Component, useEffect, useRef } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { str } from "./review-env.ts";
-import { anchorLabel, flatForm, itemQuote, saveEdit } from "./review-notes.ts";
+import { anchorLabel, flatForm, itemQuote, removeFromQueue, saveEdit } from "./review-notes.ts";
 import { post } from "./review-bridge.ts";
 import { isNarrow, set, setSheet, useReview } from "./review-store.ts";
 import type { QueueItem } from "./review-types.ts";
@@ -56,33 +56,107 @@ function Anchor({ item }: { item: QueueItem }): ReactElement | null {
   );
 }
 
-/** The note's text, edited in place: Enter saves, Escape drops the change, leaving the box saves. */
+/** An annotation's quoted part, with a bar at its left: a click shows the part in the page. */
+function Quote({
+  item,
+  text,
+  full,
+  mono,
+}: {
+  item: QueueItem;
+  text: string;
+  full?: boolean;
+  mono?: boolean;
+}): ReactElement | null {
+  if (!text) return null;
+  return (
+    <button
+      type="button"
+      className={`item-quote${full ? " full" : ""}${mono ? " mono" : ""}`}
+      title="Show in the page"
+      onClick={() => {
+        post({ type: "reveal", id: item.target || item.statement });
+        if (isNarrow()) setSheet(false);
+      }}
+    >
+      {text}
+    </button>
+  );
+}
+
+/**
+ * The note's text, edited in place: Enter saves, Escape drops the change, leaving the editor saves. A note's editor
+ * has Remove (its row has only Edit); an edit's comment has none, since its row keeps Remove.
+ */
 function Edit({ item, text }: { item: QueueItem; text: string }): ReactElement {
   const ref = useRef<HTMLTextAreaElement>(null);
   const cancelled = useRef(false);
+  const n = useReview((s) => s.queue.findIndex((q) => q.qid === item.qid) + 1);
   useEffect(() => {
     ref.current?.focus();
   }, []);
   return (
-    <Textarea
-      ref={ref}
-      className="edit min-h-0 text-[length:var(--fs)] max-xs:text-[16px]"
-      rows={2}
-      aria-label="Edit the note"
-      defaultValue={text}
+    <div
+      className="edit-box"
       onKeyDown={(e) => {
-        if (e.key === "Enter" && !e.shiftKey) {
-          e.preventDefault();
-          saveEdit(item.qid, e.currentTarget.value);
-        } else if (e.key === "Escape") {
-          cancelled.current = true;
-          set({ editing: null });
-        }
+        if (e.key !== "Escape") return;
+        cancelled.current = true;
+        set({ editing: null });
       }}
+      // Focus moving to Remove stays in the editor; anywhere else saves.
       onBlur={(e) => {
-        if (!cancelled.current) saveEdit(item.qid, e.currentTarget.value);
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        if (!cancelled.current && ref.current) saveEdit(item.qid, ref.current.value);
       }}
-    />
+    >
+      <Textarea
+        ref={ref}
+        className="edit min-h-0 text-[length:var(--fs)] max-xs:text-[16px]"
+        rows={2}
+        aria-label="Edit the note"
+        placeholder={item.kind === "edit" ? "Add a comment (optional)" : undefined}
+        defaultValue={text}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            saveEdit(item.qid, e.currentTarget.value);
+          }
+        }}
+      />
+      {item.kind === "edit" || !n ? null : (
+        <div className="edit-acts">
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            className="edit-remove"
+            aria-label={`Remove note ${n}`}
+            // A click keeps the focus in the box, so leaving it does not save first.
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => {
+              cancelled.current = true;
+              set({ editing: null });
+              removeFromQueue(item.qid);
+            }}
+          >
+            Remove
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A queued edit's comment, as a field: a click (or Edit from the page) opens it in place. */
+function Comment({ item, text }: { item: QueueItem; text: string }): ReactElement {
+  return (
+    <button
+      type="button"
+      className={`cmt${text ? " filled" : ""}`}
+      onClick={() => set({ editing: item.qid ?? null })}
+    >
+      {text || "Add a comment (optional)"}
+    </button>
   );
 }
 
@@ -114,15 +188,29 @@ function ItemView({
       : [];
   const quote = str(itemQuote(item));
   const text = (item.kind === "message" ? item.text : item.note) ?? "";
+  const a = anchorLabel(item);
+  const part = [a.text, a.sub].filter(Boolean).join(" · ");
+  // A held note shows what the agent receives on release: the whole quote.
+  const shown = held || quote.length <= 260 ? quote : `${quote.slice(0, 259)}…`;
   return (
     <div className={`item kind-${item.kind}${queued ? " q" : ""}`} data-note={noteId}>
-      <Anchor item={item} />
+      {item.kind === "edit" ? (
+        <div className="item-head">
+          <span className="chip edit">Edit</span>
+          {part ? <span className="item-part">{part}</span> : null}
+        </div>
+      ) : item.kind === "annotation" ? (
+        // The quoted part is what the note points at; it shows the part in the page. Without a quote, the part's name.
+        <Quote item={item} text={shown || part} full={held} mono={!shown} />
+      ) : (
+        <Anchor item={item} />
+      )}
       {within.length ? <div className="anchor-sub">{`within ${within.join(" > ")}`}</div> : null}
       {held && item.kind === "annotation" && item.detail && typeof item.detail === "object" ? (
         <div className="anchor-sub">{flatForm(item.detail).join(" · ")}</div>
       ) : null}
-      {quote ? (
-        <blockquote>{held || quote.length <= 260 ? quote : `${quote.slice(0, 259)}…`}</blockquote>
+      {quote && item.kind !== "annotation" && item.kind !== "edit" ? (
+        <blockquote className="item-quote full">{shown}</blockquote>
       ) : null}
       {item.kind === "edit" ? (
         <div className="edit-diff">
@@ -133,6 +221,8 @@ function ItemView({
       {older ? <div className="anchor-sub stale">Made on an older version</div> : null}
       {editing ? (
         <Edit item={item} text={text} />
+      ) : queued && item.kind === "edit" ? (
+        <Comment item={item} text={text} />
       ) : text ? (
         <div className="note">{text}</div>
       ) : null}

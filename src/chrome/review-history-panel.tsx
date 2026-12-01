@@ -8,9 +8,9 @@ import { ArrowLeft } from "lucide-react";
 import { BASE } from "./review-env.ts";
 import { post } from "./review-bridge.ts";
 import { postHighlight } from "./review-changes.ts";
-import { isoTime } from "./review-format.ts";
+import { ago, isoTime } from "./review-format.ts";
 import { closeHistory, restoreStatement } from "./review-history.ts";
-import { useFetchJson } from "./review-hooks.ts";
+import { useFetchJson, useNow } from "./review-hooks.ts";
 import { useReview } from "./review-store.ts";
 import type { HistoryRevision, StatementVersion } from "./review-types.ts";
 import { Button } from "@/chrome/ui/button";
@@ -43,6 +43,7 @@ function Empty({ children }: { children: string }): ReactElement {
 
 /** Every revision: pick one to outline what it changed. The outline is a preview, taken back when the panel closes. */
 function Revisions(): ReactElement {
+  useNow();
   const hist = useReview((s) => s.hist);
   const failed = useReview((s) => s.histError);
   const sinceCount = useReview((s) => s.sinceCount);
@@ -70,31 +71,62 @@ function Revisions(): ReactElement {
         <div className="hist-since">{`${plural(sinceCount, "revision")} since you last looked`}</div>
       ) : null}
       {hist.revisions.map((r) => {
-        const names = r.created
-          ? [`${plural(r.created, "statement")} at the start`]
-          : [...r.changed, ...r.removed.map((n) => `${n} (deleted)`)];
+        const head = r.rev === hist.head;
+        const names = [...r.changed, ...r.removed.map((n) => `${n} (deleted)`)];
+        const listed =
+          names.length > 6
+            ? `${names.slice(0, 6).join(", ")} +${names.length - 6}`
+            : names.join(", ");
+        // What it was: the current one, the first, the note that asked for it, or the parts it changed.
+        const summary = head
+          ? "Current version"
+          : r.created
+            ? "First version"
+            : r.cause.length
+              ? noteLine(r.cause[0]).slice(0, 140)
+              : listed;
+        // "2 min ago · 3 parts changed · answered 2 notes"; the first version, only when. The clock time and how it
+        // was made (patched, edited, found on open, restored) are the meta's title.
+        const meta = [
+          ago(r.at),
+          r.created ? "" : `${plural(names.length, "part")} changed${r.by ? ` by ${r.by}` : ""}`,
+          r.cause.length ? `answered ${plural(r.cause.length, "note")}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        const how = [
+          isoTime(r.at),
+          r.created ? `${plural(r.created, "statement")} at the start` : "",
+          `${SOURCES[r.source] || r.source}${r.by ? ` by ${r.by}` : ""}`,
+        ]
+          .filter(Boolean)
+          .join(" · ");
         return (
           <div className="hist-row" key={r.rev}>
             <Button
               type="button"
               variant="ghost"
-              className="hist-pick h-auto justify-start whitespace-normal"
+              // The one the page shows, until another is picked to outline.
+              className={`hist-pick h-auto justify-start whitespace-normal${(picked ?? hist.head) === r.rev ? " shown" : ""}`}
               aria-pressed={picked === r.rev}
+              title={listed ? `Outline what it changed: ${listed}` : undefined}
               onClick={() => pick(r)}
             >
-              <span className="hist-meta">
-                {`${r.rev === hist.head ? "Now · " : ""}Revision ${r.rev} · ${isoTime(r.at)} · ${SOURCES[r.source] || r.source}${r.by ? ` by ${r.by}` : ""}`}
-              </span>
-              <span className="hist-names">
-                {names.length > 6
-                  ? `${names.slice(0, 6).join(", ")} +${names.length - 6}`
-                  : names.join(", ")}
-              </span>
-              {r.cause.length ? (
-                <span className="hist-cause">
-                  {`${noteLine(r.cause[0]).slice(0, 140)}${r.cause.length > 1 ? ` (+${r.cause.length - 1} more)` : ""}`}
+              <span className="hist-v">{`v${r.rev}`}</span>
+              <span className="hist-main">
+                <span className="hist-sum">{summary}</span>
+                <span className="hist-meta" title={how}>
+                  {meta}
                 </span>
-              ) : null}
+              </span>
+              {/* The row is the button: what it does, said at its end (the first version has nothing to compare). */}
+              {head ? (
+                <span className="chip">Open</span>
+              ) : r.created ? null : (
+                <span className="hist-act" aria-hidden="true">
+                  Compare
+                </span>
+              )}
             </Button>
           </div>
         );
@@ -115,9 +147,10 @@ function Versions({ name }: { name: string }): ReactElement {
   return (
     <>
       {versions.map((v, i) => (
-        <div className="hist-row" key={v.rev}>
+        <div className="hist-row hist-version" key={v.rev}>
           <span className="hist-meta">
-            {`${i === 0 ? "Now · " : ""}Revision ${v.rev} · ${isoTime(v.at)} · ${SOURCES[v.source] || v.source}`}
+            <span className="hist-v">{`v${v.rev}`}</span>
+            {`${i === 0 ? "Now · " : ""}${isoTime(v.at)} · ${SOURCES[v.source] || v.source}`}
           </span>
           <pre className="hist-text">
             {v.text === null ? "(deleted)" : v.text.slice(0, 1500) || "(no text)"}
@@ -154,6 +187,7 @@ export function HistoryPanel(): ReactElement {
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
   const statement = useReview((s) => s.historyFor);
+  const count = useReview((s) => s.hist?.revisions.length ?? 0);
   const title = useRef<HTMLSpanElement>(null);
   // Opening History puts the keyboard in it, on its title; Tab then reaches Close and the revisions.
   useEffect(() => {
@@ -175,6 +209,9 @@ export function HistoryPanel(): ReactElement {
         <span className="hist-title" id="hist-title" tabIndex={-1} ref={title}>
           {statement ? `History · ${statement}` : "History"}
         </span>
+        {!statement && count ? (
+          <span className="hist-count">{plural(count, "version")}</span>
+        ) : null}
       </div>
       {open ? (
         <ScrollArea className="hist-body">

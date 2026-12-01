@@ -45,7 +45,7 @@ tradesTable = Table([Col("Roll", ["Roll 1", ... "Roll 6"]), Col("Entry day", [20
 PATCH
 ```
 
-`...` marks long arrays shortened here; the agent sends them in full. The command printed `status: patched` and `check: ok (25 statements)`. The page changed in place and the review chrome showed "3 changed". The P&L column sums to the KPI (17+12+20+13+19+22 = 103). A changed statement inside an inactive tab does not flash where the reader can see it; the "N changed" chip is the only cue. The other KPI statements read the same for both windows, so the agent left them out; the form, the premium chart and the methodology were not sent either.
+`...` marks long arrays shortened here; the agent sends them in full. The command printed `status: patched` and `check: ok (25 statements)`. The page changed in place and the review chrome's Changes button appeared, with the versions it spans. The P&L column sums to the KPI (17+12+20+13+19+22 = 103). A changed statement inside an inactive tab does not flash where the reader can see it; the Changes button is the only cue. The other KPI statements read the same for both windows, so the agent left them out; the form, the premium chart and the methodology were not sent either.
 
 For a roll window of 10 instead of 7 the patch is about 630 tokens. The whole page is about 1,700.
 

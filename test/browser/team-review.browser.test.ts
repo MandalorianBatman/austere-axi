@@ -9,7 +9,7 @@ import net, { type AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import type { Browser } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { ownerKey } from "../../src/cli/invites.ts";
 
@@ -29,6 +29,8 @@ interface ApiReply {
   status: string;
   code: string;
   items: { text: string; author?: string }[];
+  /** /api/poll: what the next poll passes to acknowledge these items. */
+  cursor: number;
   /** /api/share/approve: the device the approval made. */
   device?: { name: string };
 }
@@ -64,6 +66,21 @@ function api(route: string, body: unknown, timeoutMs = 0): Promise<ApiReply> {
     if (timeoutMs) r.setTimeout(timeoutMs, () => r.destroy(new Error("timeout")));
     r.end(payload);
   });
+}
+
+/**
+ * The owner discards every held note: Discard all while two or more are held, then the last one's own Discard.
+ */
+async function discardHeld(page: Page): Promise<void> {
+  const held = page.locator(".msg.user.held");
+  for (let n = await held.count(); n > 0; n = await held.count()) {
+    if (n > 1) await page.click(".held-bar >> text=Discard all");
+    else await held.getByRole("button", { name: "Discard", exact: true }).click();
+    await page.waitForFunction(
+      (was) => document.querySelectorAll(".msg.user.held").length < was,
+      n,
+    );
+  }
 }
 
 before(async () => {
@@ -161,23 +178,47 @@ test("a teammate's note is held, then the owner sends it on", async (t) => {
     await guest.click(".composer .send");
     await guest.waitForSelector(".msg.user.held");
     assert.match(await guest.locator(".msg.user .who").first().innerText(), /^You/);
-    assert.match(await guest.locator(".receipt.held").innerText(), /Waiting for the owner/);
+    assert.equal(await guest.locator(".receipt.held").innerText(), "Held for the owner");
 
-    // The owner sees it held, with the author, and the agent sees nothing.
-    await owner.waitForSelector(".held-bar");
+    // The owner sees it held, with the author, and the agent sees nothing. One held note has its own Release (Release
+    // all is for two or more).
+    await owner.waitForSelector(".msg.user.held");
+    assert.equal(await owner.locator(".held-bar").count(), 0);
     assert.match(await owner.locator(".msg.user .who").first().innerText(), /^Ana/);
     const none = await api("/api/poll", { file: FILE, timeoutMs: 300 });
     assert.equal(none.status, "timeout");
 
     const polled = api("/api/poll", { file: FILE }, 15_000);
-    await owner.click(".held-bar >> text=Send all");
+    await owner
+      .locator(".msg.user.held")
+      .getByRole("button", { name: "Release", exact: true })
+      .click();
     const got = await polled;
     assert.equal(got.status, "feedback");
     assert.equal(got.items[0].text, "tighten the intro");
     assert.equal(got.items[0].author, "Ana");
 
     // Held is gone from both panels.
+    await owner.waitForSelector(".msg.user.held", { state: "detached" });
+    await guest.waitForSelector(".msg.user.held", { state: "detached" });
+
+    // Two held notes: Release all sends both on in one go.
+    for (const text of ["second note", "third note"]) {
+      await guest.fill(".composer textarea", text);
+      await guest.click(".composer .send");
+      await guest.locator(".msg.user.held", { hasText: text }).waitFor();
+    }
+    await owner.waitForSelector(".held-bar >> text=2 held from teammates");
+    const both = api("/api/poll", { file: FILE, cursor: got.cursor }, 15_000);
+    await owner.click(".held-bar >> text=Release all");
+    const gotBoth = await both;
+    assert.equal(gotBoth.status, "feedback");
+    assert.deepEqual(
+      gotBoth.items.map((i) => i.text),
+      ["second note", "third note"],
+    );
     await owner.waitForSelector(".held-bar", { state: "detached" });
+    await owner.waitForSelector(".msg.user.held", { state: "detached" });
     await guest.waitForSelector(".msg.user.held", { state: "detached" });
 
     // Revoking closes the teammate's page.
@@ -283,13 +324,13 @@ test("Share from the page menu: copy the link, open it in a second browser, and 
     await guest.waitForSelector(".msg.user.held");
 
     await owner.click("[role=dialog].share >> text=Done");
-    await owner.waitForSelector(".held-bar");
+    await owner.locator(".msg.user.held", { hasText: "from the menu link" }).waitFor();
     assert.match(await owner.locator(".msg.user.held .who").last().innerText(), /^Cleo/);
 
     // The link was claimed: a third browser is refused.
     const third = await (await thirdCtx.newPage()).goto(link);
     assert.equal(third?.status(), 403);
-    await owner.click(".held-bar >> text=Discard all");
+    await discardHeld(owner);
 
     // A second link claimed in the same browser adds a device; the first one keeps working.
     const second = path.join(path.dirname(FILE), "second.html");
@@ -385,14 +426,17 @@ test("the owner's held view shows what the agent would receive, and a bad note c
       ]),
       200,
     );
+    // A second held batch: with two, Discard all drops both.
+    assert.equal(await send([{ kind: "message", text: "SECOND" }]), 200);
     const owner = await ownerCtx.newPage();
     await owner.goto(`http://127.0.0.1:${port}/s/${session.id}?key=${KEY}`);
-    await owner.waitForSelector(".held-bar");
-    const text = await owner.locator(".msg.user.held").innerText();
+    await owner.waitForSelector(".held-bar >> text=2 held from teammates");
+    const text = await owner.locator(".msg.user.held", { hasText: "LATER-NOTE" }).innerText();
     assert.match(text, /within HiddenWithin/, "the path the agent sees");
     assert.match(text, /TAIL-PAST-CUT/, "the whole quote, not the first 260 characters");
     assert.match(text, /LATER-NOTE/, "a malformed field did not stop later notes rendering");
     await owner.click(".held-bar >> text=Discard all");
+    await owner.waitForSelector(".msg.user.held", { state: "detached" });
     await owner.waitForSelector(".held-bar", { state: "detached" });
   } finally {
     await ownerCtx.close();

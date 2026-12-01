@@ -465,7 +465,7 @@ export interface CloudSettings {
   /** Pages this machine published (cloud.json): with cloud off they stay up but no longer sync. */
   published: number;
   /**
-   * Settings → Cloud → Hosted pages: whether the hub may publish a page (`PublishRequest`). Stored in the hub's
+   * Settings › Hosted pages › Publish from the browser: whether the hub may publish a page (`PublishRequest`). Stored in the hub's
    * settings; its first value is on when this machine is signed in to the hosted service (holds a cloud account), else off. Only the owner changes it
    * (POST /hub/api/settings/hosted-pages {on}). The CLI's `publish` ignores it.
    */
