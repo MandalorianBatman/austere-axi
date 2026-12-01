@@ -3,8 +3,10 @@
 // cloud's views and its own pages, as the cloud hub draws them): /hub/api/* answers nobody else. Open or closed is side-state.ts's.
 import { useEffect } from "react";
 import type { ReactElement } from "react";
-import { sidebarPageMenu } from "./page-actions.ts";
+import { savePinOrder, sidebarPageMenu } from "./page-actions.ts";
 import type { PageIO, Undo } from "./page-actions.ts";
+import type { PageMenuItems } from "./page-menu.tsx";
+import type { SidebarRow } from "../shared/hub-api.ts";
 import { AppSidebar, SearchField } from "./projects-sidebar.tsx";
 import { copyText } from "./review-clipboard.ts";
 import { bannerText, showBanner } from "./review-banner.ts";
@@ -15,6 +17,7 @@ import {
   SHARED,
   loadMoreProject,
   loadSide,
+  setPinOrder,
   toggleClosed,
   toggleSection,
   useSide,
@@ -29,7 +32,7 @@ const say = (text: string, undo?: Undo): number => {
   latestText = text;
   return ++latest;
 };
-const REVIEW_IO: PageIO = {
+export const REVIEW_IO: PageIO = {
   say,
   fail: say,
   // Only while the banner is still the message the change put up: a newer one stays.
@@ -66,6 +69,15 @@ export function ReviewSidebar(): ReactElement {
   const status = useSide((s) => s.status);
   const sideProjects = useSide((s) => s.sideProjects);
   const closedSections = useSide((s) => s.closedSections);
+  const pins = useSide((s) => s.pins);
+  const pinned = new Set(pins.map((r) => r.id));
+  const rowMenu = (row: SidebarRow): PageMenuItems =>
+    sidebarPageMenu(
+      pages.find((p) => p.id === row.id) ?? row,
+      (p) => openUrl(p.open_id),
+      REVIEW_IO,
+      pinned.has(row.id),
+    );
   const waiting = useSide((s) => s.waiting);
   // A page's row opens one of its copies: this page is the row whose page has the open session among its copies.
   const here = pages.find(
@@ -98,14 +110,7 @@ export function ReviewSidebar(): ReactElement {
               inbox,
               needsYou: projects.reduce((n, p) => n + p.needs_you, 0),
               pageHref: (p) => openUrl(p.open_id),
-              pageMenu: ACCOUNT
-                ? undefined
-                : (row) =>
-                    sidebarPageMenu(
-                      pages.find((p) => p.id === row.id) ?? row,
-                      (p) => openUrl(p.open_id),
-                      REVIEW_IO,
-                    ),
+              pageMenu: ACCOUNT ? undefined : rowMenu,
               inboxHref: "/?view=inbox",
               archivedHref: "/?view=pages&archived=1",
               currentId: here,
@@ -119,6 +124,18 @@ export function ReviewSidebar(): ReactElement {
           ? undefined
           : {
               allPages: { count: inbox?.total, href: "/?view=pages" },
+              pinned: {
+                rows: pins,
+                pageHref: (p) => openUrl(p.open_id),
+                pageMenu: rowMenu,
+                currentId: here,
+                collapsed: closedSections.includes("pinned"),
+                onToggle: () => toggleSection("pinned"),
+                onReorder: (ids) => {
+                  setPinOrder(ids);
+                  void savePinOrder(ids, REVIEW_IO);
+                },
+              },
               settings: { href: "/?view=settings" },
               projects: {
                 projects: sideProjects,
@@ -133,12 +150,7 @@ export function ReviewSidebar(): ReactElement {
                 onSelect: () => {},
                 allHref: "/?view=pages",
                 onMore: loadMoreProject,
-                pageMenu: (row) =>
-                  sidebarPageMenu(
-                    pages.find((p) => p.id === row.id) ?? row,
-                    (p) => openUrl(p.open_id),
-                    REVIEW_IO,
-                  ),
+                pageMenu: rowMenu,
                 pageHref: (p) => openUrl(p.open_id),
                 currentId: here,
               },
@@ -158,7 +170,7 @@ export function ReviewSidebar(): ReactElement {
         pageHref: (p) => openUrl(p.open_id),
         pageMenu: ACCOUNT
           ? undefined
-          : (p) => sidebarPageMenu(p, (q) => openUrl(q.open_id), REVIEW_IO),
+          : (p) => sidebarPageMenu(p, (q) => openUrl(q.open_id), REVIEW_IO, pinned.has(p.id)),
         currentId: SID,
         status,
         onRetry: () => void loadSide(new AbortController().signal),

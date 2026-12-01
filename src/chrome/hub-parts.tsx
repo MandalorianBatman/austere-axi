@@ -8,9 +8,9 @@ import { Icon } from "./icon.tsx";
 import { tilde } from "./hub-env.ts";
 import type { IconName } from "./icons.ts";
 import { openLink } from "./hub-http.ts";
-import { go, reload, toUrl, useHub } from "./hub-store.ts";
+import { go, reload, setPinOrder, toUrl, useHub } from "./hub-store.ts";
 import { clearSay, fail, say } from "./hub-toast.ts";
-import { flipPage, sidebarPageMenu } from "./page-actions.ts";
+import { flipPage, savePinOrder, sidebarPageMenu } from "./page-actions.ts";
 import type { MenuPage, PageIO } from "./page-actions.ts";
 import type { PageMenuItems } from "./page-menu.tsx";
 import { Badge } from "@/chrome/ui/badge";
@@ -376,7 +376,14 @@ const HUB_IO: PageIO = {
 export const hubPageMenu = (
   p: MenuPage,
   pageHref: (page: { open_id: string }) => string,
-): PageMenuItems => sidebarPageMenu(p, pageHref, HUB_IO);
+  pinned: boolean,
+): PageMenuItems => sidebarPageMenu(p, pageHref, HUB_IO, pinned);
+
+/** The Pinned section's drag or Alt+arrow: show the new order now, keep it on the server. */
+export function hubReorderPins(ids: string[]): void {
+  setPinOrder(ids);
+  void savePinOrder(ids, HUB_IO);
+}
 
 const flip = (p: ShellPage, action: "archive" | "unarchive"): Promise<boolean> =>
   flipPage(p, action, HUB_IO);

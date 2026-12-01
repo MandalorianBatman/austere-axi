@@ -12,6 +12,7 @@ import type {
   SidebarInbox,
   SidebarProjects,
   SidebarResponse,
+  SidebarRow,
 } from "../shared/hub-api.ts";
 import { ACCOUNT } from "./review-env.ts";
 import { get } from "./hub-http.ts";
@@ -26,6 +27,8 @@ interface SideState {
   inbox: SidebarInbox | null;
   /** The Projects section the server builds; null for a hosted viewer. */
   sideProjects: SidebarProjects | null;
+  /** The Pinned section, in the owner's order; empty hides it. */
+  pins: SidebarRow[];
   /** Access requests waiting for the owner: the count on Settings. */
   waiting: number;
   closed: string[];
@@ -39,6 +42,7 @@ export const useSide = create<SideState>()(() => ({
   pages: [],
   inbox: null,
   sideProjects: null,
+  pins: [],
   waiting: 0,
   closed: stored<string[]>(CLOSED_PROJECTS, []),
   closedSections: stored<string[]>(CLOSED_SECTIONS, []),
@@ -53,6 +57,12 @@ export function toggleSection(id: string): void {
   useSide.setState({
     closedSections: flip(CLOSED_SECTIONS, useSide.getState().closedSections, id),
   });
+}
+
+/** The pinned rows in `ids` order, before the server has said so. */
+export function setPinOrder(ids: string[]): void {
+  const byId = new Map(useSide.getState().pins.map((r) => [r.id, r]));
+  useSide.setState({ pins: ids.flatMap((id) => byId.get(id) ?? []) });
 }
 
 /** A project's next 5 open pages, added to the sidebar. Rejects when they could not be read. */
@@ -139,6 +149,7 @@ export async function loadSide(signal: AbortSignal): Promise<void> {
         pages: [...pg.pages, ...shared],
         inbox: side?.inbox ?? null,
         sideProjects: keepMore(useSide.getState().sideProjects, side?.projects ?? null),
+        pins: side?.pins ?? [],
         waiting: asks.waiting.length,
         status: "ready",
       });

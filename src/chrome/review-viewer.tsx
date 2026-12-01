@@ -5,9 +5,12 @@ import type { ReactElement } from "react";
 import { Icon } from "./icon.tsx";
 import { ShapeIcon } from "./icon.tsx";
 import type { Shape } from "./icons.ts";
-import { BOOT, HOSTED, NAV, OWNER, shortcut } from "./review-env.ts";
+import { BOOT, HOSTED, NAV, OWNER, SID, shortcut } from "./review-env.ts";
 import { PageMenuList } from "./page-menu.tsx";
 import type { PageMenuItems } from "./page-menu.tsx";
+import { pinItem } from "./page-actions.ts";
+import { REVIEW_IO } from "./review-sidebar.tsx";
+import { useSide } from "./review-side.ts";
 import { archivePage, openShare, unarchivePage } from "./review-page.ts";
 import { copyAgentPrompt, copyText, loadAgentPrompt } from "./review-clipboard.ts";
 import { post, setFrame } from "./review-bridge.ts";
@@ -162,6 +165,12 @@ export function MoreMenu(): ReactElement {
   const exporting = useReview((s) => s.exporting);
   const trigger = useRef<HTMLButtonElement>(null);
   const page = useNav((s) => s.page);
+  const side = useSide((s) => s.pages);
+  const pins = useSide((s) => s.pins);
+  // The sidebar's row for this page: the page's id is what the pins are listed by.
+  const here = OWNER
+    ? side.find((p) => p.id === SID || p.open_id === SID || p.copies.some((c) => c.id === SID))
+    : undefined;
   const copies = OWNER && page ? page.copies.filter((c) => c.id !== page.id && !c.missing) : [];
   // The page's own items, in the order every ⋯ menu of a page has (page-menu.tsx); the rest are this page's commands.
   const items: PageMenuItems = {
@@ -194,6 +203,16 @@ export function MoreMenu(): ReactElement {
             title: "A named link for one teammate's device",
             onSelect: () => void openShare(),
           },
+          // An archived page is not pinned (the server refuses it).
+          ...(here && !archived
+            ? {
+                pin: pinItem(
+                  here,
+                  pins.some((r) => r.id === here.id),
+                  REVIEW_IO,
+                ),
+              }
+            : {}),
           "copy-path": {
             label: "Copy file path",
             onSelect: () => void copyText(BOOT.file, "File path"),

@@ -3,7 +3,8 @@
 // out; no store, no page globals). `AppSidebar` is the whole sidebar (name, search, views, projects): the hub and
 // the review page both mount it.
 import type { ComponentProps, MouseEvent, ReactElement, ReactNode } from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { DragEvent, KeyboardEvent } from "react";
 import type {
   ProjectSummary,
   ShellPage,
@@ -188,6 +189,7 @@ function PageRow({
   sub = false,
   currentId,
   menu,
+  drag,
 }: {
   row: SidebarRow;
   href: string;
@@ -195,6 +197,8 @@ function PageRow({
   currentId?: string;
   /** The items of the row's ⋯ menu; none, no menu. */
   menu?: PageMenuItems;
+  /** Handlers for a row the owner can move (the Pinned section). */
+  drag?: ComponentProps<"a">;
 }): ReactElement {
   const here = !!currentId && (row.id === currentId || row.open_id === currentId);
   const Item = sub ? SidebarMenuSubItem : SidebarMenuItem;
@@ -202,7 +206,7 @@ function PageRow({
   return (
     <MenuRow as={Item} className="inbox-row" name={row.title || row.rel_path} items={menu}>
       <Button asChild isActive={here} className="h-[29px] gap-2 px-2 text-sidebar-foreground">
-        <a href={href} title={row.rel_path} aria-current={here ? "page" : undefined}>
+        <a href={href} title={row.rel_path} aria-current={here ? "page" : undefined} {...drag}>
           <StatusIcon row={row} />
           <span className="truncate">{row.title || row.rel_path}</span>
           {row.unseen_version ? (
@@ -288,6 +292,97 @@ export function InboxSection({
                 </SidebarMenuButton>
               </SidebarMenuItem>
             ) : null}
+          </SidebarMenu>
+        </SidebarGroupContent>
+      )}
+    </SidebarGroup>
+  );
+}
+
+export interface PinnedSectionProps {
+  /** The pinned pages in the owner's order; none, no section. */
+  rows: readonly SidebarRow[];
+  pageHref?(page: { open_id: string }): string;
+  pageMenu?(row: SidebarRow): PageMenuItems;
+  collapsed?: boolean;
+  onToggle?(): void;
+  currentId?: string;
+  /** The owner moved a row (drag, or Alt+ArrowUp/Down): every pinned id in the new order. */
+  onReorder?(ids: string[]): void;
+}
+
+/** The pinned pages, between the Inbox and the projects: the Inbox's rows, which the owner can move. */
+export function PinnedSection({
+  rows,
+  pageHref = hubOpen,
+  pageMenu,
+  collapsed = false,
+  onToggle,
+  currentId,
+  onReorder,
+}: PinnedSectionProps): ReactElement | null {
+  const from = useRef<string | null>(null);
+  if (!rows.length) return null;
+  const move = (id: string, to: number): void => {
+    const ids = rows.map((r) => r.id);
+    const i = ids.indexOf(id);
+    if (i < 0 || to < 0 || to >= ids.length || i === to) return;
+    ids.splice(i, 1);
+    ids.splice(to, 0, id);
+    onReorder?.(ids);
+  };
+  const dragOf = (r: SidebarRow, i: number): ComponentProps<"a"> | undefined =>
+    onReorder
+      ? {
+          "aria-keyshortcuts": "Alt+ArrowUp Alt+ArrowDown",
+          onDragStart: (e: DragEvent) => {
+            from.current = r.id;
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", r.id);
+          },
+          onDragOver: (e: DragEvent) => {
+            if (!from.current) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+          },
+          onDrop: (e: DragEvent) => {
+            e.preventDefault();
+            const id = from.current;
+            from.current = null;
+            if (id) move(id, i);
+          },
+          onDragEnd: () => {
+            from.current = null;
+          },
+          onKeyDown: (e: KeyboardEvent<HTMLAnchorElement>) => {
+            if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+            e.preventDefault();
+            const a = e.currentTarget;
+            move(r.id, i + (e.key === "ArrowUp" ? -1 : 1));
+            // The row moves in the DOM; keep the keyboard on it.
+            requestAnimationFrame(() => a.focus());
+          },
+        }
+      : undefined;
+  return (
+    <SidebarGroup className="pinned-side" role="group" aria-label="Pinned">
+      <SidebarGroupLabel>
+        <SectionToggle label="Pinned" collapsed={collapsed} onToggle={onToggle} />
+        <span className="tracking-wider uppercase">Pinned</span>
+      </SidebarGroupLabel>
+      {collapsed ? null : (
+        <SidebarGroupContent>
+          <SidebarMenu className="gap-0">
+            {rows.map((r, i) => (
+              <PageRow
+                key={r.id}
+                row={r}
+                href={pageHref(r)}
+                currentId={currentId}
+                menu={pageMenu?.(r)}
+                drag={dragOf(r, i)}
+              />
+            ))}
           </SidebarMenu>
         </SidebarGroupContent>
       )}
@@ -524,6 +619,8 @@ export function ProjectsSection({
 
 export interface LocalSideProps {
   allPages: AllPagesRowProps;
+  /** The Pinned section, between the All pages row and the projects. */
+  pinned: PinnedSectionProps;
   /** Settings in the footer; its count is `counts.settings`. */
   settings: { href: string; onClick?(e: MouseEvent): void };
   projects: ProjectsSectionProps;
@@ -828,6 +925,7 @@ export function AppSidebar({
               {...local.allPages}
               active={view === "pages" && !local.projects.selected}
             />
+            <PinnedSection {...local.pinned} />
             <ProjectsSection {...local.projects} />
           </>
         ) : (
