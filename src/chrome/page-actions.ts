@@ -74,7 +74,7 @@ export async function flipPage(
       io.reload();
     },
   };
-  mine.push(io.say(`${action === "archive" ? "Archived" : "Unarchived"} ${name}.`, undoAction));
+  mine.push(io.say(`${action === "archive" ? "Archived" : "Unarchived"} “${name}”`, undoAction));
   // Counts, groups and empty states change with the row: read the views again.
   io.reload();
   return true;
@@ -88,7 +88,7 @@ export async function pinPage(p: MenuPage, pin: boolean, io: PageIO): Promise<bo
     io.fail(`Could not ${pin ? "pin" : "unpin"} ${name}. ${res.error}`);
     return false;
   }
-  io.say(`${pin ? "Pinned" : "Unpinned"} ${name}.`);
+  io.say(`${pin ? "Pinned" : "Unpinned"} “${name}”`);
   io.reload();
   return true;
 }
@@ -118,7 +118,7 @@ export async function movePage(p: MenuPage, to: MoveTarget, io: PageIO): Promise
       io.reload();
     },
   };
-  mine.push(io.say(`Moved ${name} to ${to.name}.`, undoAction));
+  mine.push(io.say(`Moved “${name}” to ${to.name}`, undoAction));
   io.reload();
   return true;
 }
@@ -161,18 +161,18 @@ export const shareItem = (href: string): PageMenuItem => ({
   href: `${href}#share`,
 });
 
-/** Publish… from a row: opens the page's review page with the Publish form. Grey with a lock while Hosted pages is off. */
+/** Publish from a row: opens the page's review page with the Publish form. Grey with a lock while Hosted pages is off. */
 export const publishItem = (href: string, locked: boolean): PageMenuItem =>
   locked
-    ? { label: "Publish…", cmd: "publish", locked: true, title: HOSTED_OFF_HINT }
+    ? { label: "Publish", cmd: "publish", locked: true, title: HOSTED_OFF_HINT }
     : {
-        label: "Publish…",
+        label: "Publish",
         cmd: "publish",
         title: "Publish a hosted link to this page",
         href: `${href}#publish`,
       };
 
-/** The items that apply to a page of the sidebar's lists, owner only. `projects`: where Move to project… offers to go (the hub's rows only). `hostedPages`: the Hosted pages setting; Share… and Publish… are offered only when it is given (the local owner's menus). */
+/** The items that apply to a page of the sidebar's lists, owner only. `projects`: where Move to project… offers to go (the hub's rows only). `hostedPages`: the Hosted pages setting; Share… and Publish are offered only when it is given (the local owner's menus). */
 export function sidebarPageMenu(
   p: MenuPage,
   pageHref: (page: { open_id: string }) => string,

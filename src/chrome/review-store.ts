@@ -20,7 +20,10 @@ import { BOOT, HOSTED, LS, SID, SS, VIEWER } from "./review-env.ts";
 /** The top part of the panel is never shorter than SPLIT_MIN (a row and a half) nor taller than SPLIT_MAX. */
 export const SPLIT_MIN = 88;
 export const SPLIT_MAX = 480;
-const SPLIT_DEFAULT = 208;
+const storedSplit = LS.get<unknown>("austere:panel-split", null);
+
+/** A section of the panel's top part that a phone folds to one row. */
+export type Fold = "props" | "share";
 
 export interface ReviewState {
   /** The page's title: the shell's, then the frame's or (hosted) the asset-token answer's. */
@@ -83,8 +86,10 @@ export interface ReviewState {
   sheetOpen: boolean;
   /** The side panel is open (wide screens); kept for the browser. */
   panelOpen: boolean;
-  /** The height of the panel's top part, in px; the divider moves it. Kept for the browser. */
-  split: number;
+  /** The height of the panel's top part, in px, once the divider has moved it (kept for the browser); null: as tall as its rows. */
+  split: number | null;
+  /** The phone's unfolded sections of the top part: none when the sheet opens. */
+  folds: Fold[];
   connected: boolean;
   links: { remote?: string } | null;
   /** The Agent pill's setting (GET /attach); null until the first answer. */
@@ -115,14 +120,16 @@ export interface ReviewState {
   /** Revisions the owner has not seen since they last looked, and whether they dismissed the strip about them. */
   sinceCount: number;
   sinceDismissed: boolean;
-  /** When the reader last opened the notes, for "new reply" on the dock. */
+  /** When the reader last opened the notes, for "new reply" on the bar's notes toggle. */
   seenAt: number;
-  /** Moves when the frame sends a note-worthy action: the dock pulses once. */
+  /** Moves when the frame sends a note-worthy action: the bar's notes toggle pulses once. */
   dockPulse: number;
   /** The dialog the owner is answering, if any. */
   ask: Ask | null;
   /** Hosted: why nothing more can be sent (the page is gone, or the invite no longer works). */
   lockout: string | null;
+  /** A hosted page: the service speaks a sync version that carries edits (set by its first `changes` frame). */
+  hostedEdit: boolean;
   /** Hosted: the invite's name; null on an unlisted page without a valid invite; undefined until the service answers. */
   inviteName: string | null | undefined;
   /** Who the notes are from: the invite's name, a name typed once, or (local) the viewer's. */
@@ -138,7 +145,7 @@ const initial: ReviewState = {
   hostedOwner: false,
   exporting: false,
   menuOpen: false,
-  mode: modeOf(LS.get<string>("austere:mode", "annotate")),
+  mode: modeOf(LS.get<string>("austere:mode", "annotate"), !HOSTED),
   queue: LS.get<QueueItem[]>(`austere:queue:${SID}`, []),
   draft: "",
   editing: null,
@@ -171,7 +178,8 @@ const initial: ReviewState = {
   highlight: false,
   sheetOpen: SS.get(`austere:sheet:${SID}`) === true,
   panelOpen: LS.get("austere:panel-open", true),
-  split: LS.get("austere:panel-split", SPLIT_DEFAULT),
+  split: typeof storedSplit === "number" ? storedSplit : null,
+  folds: [],
   connected: false,
   links: null,
   attachInfo: null,
@@ -193,6 +201,7 @@ const initial: ReviewState = {
   dockPulse: 0,
   ask: null,
   lockout: null,
+  hostedEdit: false,
   inviteName: undefined,
   viewerName: HOSTED ? "" : VIEWER.name,
   askName: false,
@@ -207,7 +216,8 @@ export const isNarrow = (): boolean => window.matchMedia("(width <= 860px)").mat
 
 /** The notes sheet on a narrow screen: open or closed, kept for the tab. */
 export function setSheet(open: boolean): void {
-  set({ sheetOpen: open });
+  // Everything but the notes starts folded each time the sheet opens.
+  set(open && !S().sheetOpen ? { sheetOpen: open, folds: [] } : { sheetOpen: open });
   SS.set(`austere:sheet:${SID}`, open);
 }
 
@@ -224,20 +234,26 @@ export function setSplit(px: number): void {
   LS.set("austere:panel-split", split);
 }
 
+/** A phone's folded section of the top part: unfold it, or fold it again. */
+export function toggleFold(fold: Fold, open = !S().folds.includes(fold)): void {
+  const rest = S().folds.filter((f) => f !== fold);
+  set({ folds: open ? [...rest, fold] : rest });
+}
+
 /** The queue changed: keep a copy in this browser, so a reload does not lose it. */
 export function setQueue(queue: QueueItem[]): void {
   set({ queue });
   LS.set(`austere:queue:${SID}`, queue);
 }
 
-/** Annotate (click a part to comment on it), Edit (change its text; local pages only) or Pointer (use the page normally); kept for the browser. */
+/** Annotate (click a part to comment on it), Edit (change its text; hosted pages when the service knows edits) or Pointer (use the page normally); kept for the browser. */
 export function setMode(mode: string | undefined): void {
-  const next = modeOf(mode);
+  const next = modeOf(mode, !HOSTED || S().hostedEdit);
   set({ mode: next });
   LS.set("austere:mode", next);
 }
 
-/** A browser that saved "explore" (before Pointer) opens in Pointer; a hosted page has no Edit. */
-function modeOf(mode: string | undefined): Mode {
-  return mode === "annotate" || (mode === "edit" && !HOSTED) ? mode : "pointer";
+/** A browser that saved "explore" (before Pointer) opens in Pointer; a hosted page has Edit only once the service knows edits. */
+function modeOf(mode: string | undefined, canEdit: boolean): Mode {
+  return mode === "annotate" || (mode === "edit" && canEdit) ? mode : "pointer";
 }

@@ -448,6 +448,43 @@ function pieceFor(target: Element, piece: NoteMark["piece"]): Element | null {
   return (row ? row.children[at] : head[at]) ?? null;
 }
 
+/** Where the hover box's label sits: "" above it on the left (the default), or another corner. */
+type LabelSpot = "" | "right" | "below" | "below-right";
+const LABEL_SPOTS: LabelSpot[] = ["", "right", "below", "below-right"];
+/** What the label must not sit on besides text: controls and pictures (a card's fold chevron). */
+const LABEL_BLOCKERS =
+  "a,button,input,select,textarea,summary,svg,img,canvas,video,[role='button']";
+
+/** The label's box at `spot`, `w` wide: 20px tall, 2px off the box's outline, which is 4px out from the part (austere.css). */
+function labelRect(box: Box, spot: LabelSpot, w: number): Box {
+  return {
+    left: spot.endsWith("right") ? box.left + box.width + 4 - w : box.left - 4,
+    top: spot.startsWith("below") ? box.top + box.height + 4.5 : box.top - 24.5,
+    width: w,
+    height: 20,
+  };
+}
+
+/** Whether any of el's text is drawn inside rect. */
+function textIn(el: Element, rect: Box): boolean {
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  let n = walk.nextNode();
+  for (let i = 0; n && i < 200; n = walk.nextNode(), i++) {
+    if (!n.textContent?.trim()) continue;
+    range.selectNodeContents(n);
+    for (const r of range.getClientRects())
+      if (
+        r.right > rect.left &&
+        r.left < rect.left + rect.width &&
+        r.bottom > rect.top &&
+        r.top < rect.top + rect.height
+      )
+        return true;
+  }
+  return false;
+}
+
 /** lookup() returns [statementMap, referencesTo] for the program on screen; marks resolve ids through it. */
 export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   let mode: "pointer" | "annotate" | "edit" = "pointer";
@@ -521,7 +558,53 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   function placeHoverOn(target: Element, piece: Element | null) {
     const box = piece ? visibleBox(piece) : boxOf(target);
     hover.style.visibility = box ? "" : "hidden";
-    if (box) placeBox(hover, box);
+    if (!box) return;
+    placeBox(hover, box);
+    placeLabel(piece ?? target, box);
+  }
+
+  /**
+   * The label's corner of the box: above it on the left, unless that covers the page's text (a section heading right
+   * over the part), a control or the window's edge; then above on the right, under it on the left, under it on the right.
+   * The first spot that covers nothing wins, else the one that covers least (text is the worst).
+   */
+  function placeLabel(own: Element, box: Box) {
+    delete hover.dataset.label;
+    const w = hoverLabel.offsetWidth;
+    if (!w) return; // Edit hides the label.
+    let best: LabelSpot = "";
+    let least = Infinity;
+    for (const spot of LABEL_SPOTS) {
+      const cost = labelCover(labelRect(box, spot, w), own);
+      if (cost < least) [best, least] = [spot, cost];
+      if (!cost) break;
+    }
+    if (best) hover.dataset.label = best;
+  }
+
+  /** What the label would cover at `rect`: 0 nothing, 1 a control, a picture or the window's edge, 2 the page's text. */
+  function labelCover(rect: Box, own: Element): number {
+    const right = rect.left + rect.width;
+    const bottom = rect.top + rect.height;
+    if (rect.left < 0 || rect.top < 0 || right > window.innerWidth || bottom > window.innerHeight)
+      return 1;
+    let cost = 0;
+    const seen = new Set<Element>();
+    for (const fx of [0.06, 0.5, 0.94])
+      for (const fy of [0.25, 0.75]) {
+        const el = document.elementFromPoint(
+          rect.left + rect.width * fx,
+          rect.top + rect.height * fy,
+        );
+        // A callout or the note box over the spot would hide the label.
+        if (el && isOurs(el)) return 2;
+        // The box's own part, and what holds it (the space around it), are not in the way; the overlays let the pointer through.
+        if (!el || seen.has(el) || own.contains(el) || el.contains(own)) continue;
+        seen.add(el);
+        if (textIn(el, rect)) return 2;
+        if (el.closest(LABEL_BLOCKERS)) cost = 1;
+      }
+    return cost;
   }
 
   function showHover(
@@ -539,9 +622,10 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       hover.hidden = true;
       return;
     }
-    placeHoverOn(target, piece);
+    // Named and shown first: where the label goes depends on how wide it is.
     hoverLabel.textContent = `${target.getAttribute("data-oui-id")} · ${target.getAttribute("data-oui-c")}${label}`;
     hover.hidden = false;
+    placeHoverOn(target, piece);
   }
 
   function onMove(e: MouseEvent) {
@@ -1307,7 +1391,10 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     clearTimeout(calloutTimer);
     calloutTimer = 0;
     calloutEl = null;
+    if (callout.hidden) return;
     callout.hidden = true;
+    // The hover box's label may go back to the spot the callout took.
+    placeHover();
   }
 
   function renderCallout(entry: { el: Element; box: Box; notes: NoteMark[] }) {
@@ -1316,7 +1403,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     const key = JSON.stringify(entry.notes);
     if (key !== calloutKey || callout.hidden)
       callout.replaceChildren(
-        ...entry.notes.map((n) => {
+        ...entry.notes.map((n, i) => {
           const item = document.createElement("section");
           item.className = "austere-callout-note";
           item.dataset.noteId = n.id;
@@ -1332,10 +1419,14 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
             add("del", "austere-callout-old", clip(n.edit.old, 300));
             add("div", "austere-callout-new", clip(n.edit.new, 300));
           } else {
+            // The part's text once, above its notes: a note on the same text as the one before it does not repeat it.
             const quote = clip(n.quote, 160);
-            if (quote) add("blockquote", "austere-callout-quote", quote);
+            const before = entry.notes[i - 1];
+            if (quote && (!before || before.edit || clip(before.quote, 160) !== quote))
+              add("blockquote", "austere-callout-quote", quote);
           }
           if (n.note) add("div", "austere-callout-text", n.note);
+          // Where it is, after who wrote it (another reviewer): "Queued", "Maya · Held".
           add(
             "div",
             "austere-callout-meta",
@@ -1366,13 +1457,18 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       );
     calloutKey = key;
     callout.hidden = false;
-    // Under the outline with a 4px gap, or above it when there is no room. The pointer can cross the gap: the callout hides only 250ms after the pointer leaves the part and itself.
+    // Under the outline with a 4px gap, or above it when there is no room. It hangs from the outline's left edge (4px
+    // out from the part), or ends on its right edge when it would run off the window (a part at the right, a table's
+    // last cell). The pointer can cross the gap: the callout hides only 250ms after the pointer leaves the part and itself.
     const w = callout.offsetWidth;
     const h = callout.offsetHeight;
-    const { left, top, height } = entry.box;
+    const { left, top, width, height } = entry.box;
     const below = top + height + 4;
-    callout.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, left))}px`;
+    const x = left - 4 + w <= window.innerWidth - 8 ? left - 4 : left + width + 4 - w;
+    callout.style.left = `${Math.max(8, x)}px`;
     callout.style.top = `${below + h > window.innerHeight - 8 && top - 4 - h >= 8 ? top - 4 - h : below}px`;
+    // Its label leaves the spot the callout now takes.
+    placeHover();
   }
 
   /** The innermost outlined part holding el: its notes are the ones the pointer is over. */

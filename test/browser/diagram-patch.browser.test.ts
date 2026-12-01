@@ -186,6 +186,13 @@ test(
             .querySelector(`[data-oui-id="${CSS.escape(id)}"]`)
             ?.scrollIntoView({ block: "center", inline: "center" });
         }, target.id);
+        // The outlines follow a scroll on the next frame: read them after it.
+        await frameHandle.evaluate(
+          () =>
+            new Promise<void>((done) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => done())),
+            ),
+        );
         // Every outline must sit on one of the patched statement's own elements (a Group draws a frame and a label).
         const seen: Outlines | null = await frameHandle
           .waitForFunction(

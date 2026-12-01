@@ -1,8 +1,8 @@
 // A hosted page (austere-cloud, docs/sync-protocol.md): a reviewer's page that has
 // no owner controls. It trades its invite for a frame token, then syncs over the page's WebSocket instead of the local
 // event stream; notes go out through the outbox (review-outbox.ts).
-import { SYNC_VERSION, syncProtocols } from "../shared/sync.ts";
-import type { PageRow, ReceivedChanges, ReceivedFrame } from "../shared/sync.ts";
+import { EDIT_SYNC_VERSION, SYNC_VERSION, syncProtocols } from "../shared/sync.ts";
+import type { NoteItem, PageRow, ReceivedChanges, ReceivedFrame } from "../shared/sync.ts";
 import { LOADER_TAG, packedTag } from "../shared/standalone.ts";
 import { openSyncSocket } from "./sync-socket.ts";
 import type { SyncClose } from "./sync-socket.ts";
@@ -11,10 +11,11 @@ import { reload, showBanner } from "./review-banner.ts";
 import type { BannerAction } from "./review-banner.ts";
 import { getFrame } from "./review-bridge.ts";
 import { getSync, mine, refreshPending, sendWhenDue, setSync, settle } from "./review-outbox.ts";
+import { editOfAnnotation } from "./review-note-marks.ts";
 import { getRoster } from "./review-presence.ts";
 import { S, set } from "./review-store.ts";
 import { mergeEntries } from "./review-transcript.ts";
-import type { Entry } from "./review-types.ts";
+import type { Entry, QueueItem } from "./review-types.ts";
 
 // Hosted pages are invite-only by default (Q16). An invite link carries its token in the fragment,
 // `#i=<token>`, which never reaches the server: keep it for this page and take it out of the address
@@ -232,6 +233,11 @@ export async function downloadStandalone(): Promise<void> {
 /** Applies rows as upserts by (type, id), then stores the cursor. */
 function applyChanges(changes: ReceivedChanges): void {
   if (changes.reset) set({ transcript: [] });
+  // The service's frames carry its sync version: Edit is offered only when that version knows edits.
+  const hostedEdit = changes.v >= EDIT_SYNC_VERSION;
+  set({ hostedEdit });
+  // Pointer for now; the saved choice (austere:mode) stays, so a service that knows edits again gets Edit back.
+  if (!hostedEdit && S().mode === "edit") set({ mode: "pointer" });
   const entries: Entry[] = [];
   for (const row of changes.rows) {
     if (row.type === "page") applyPage(row);
@@ -243,7 +249,7 @@ function applyChanges(changes: ReceivedChanges): void {
         id: `note:${row.id}`,
         role: "user",
         author: row.author.slice(0, NAME_MAX),
-        items: row.items,
+        items: row.items.map((it) => hostedItem(it, row.at)),
         at: row.at,
         discarded: row.state === "discarded",
       });
@@ -253,6 +259,14 @@ function applyChanges(changes: ReceivedChanges): void {
   mergeEntries(entries);
   cursor = changes.cursor;
   set({ loaded: true });
+}
+
+/**
+ * A hosted edit made on a page published before the current one belongs to a version gone (-1), as the agent's next
+ * version takes a local edit away; hosted pages have no revisions, so a current one counts as made on this page.
+ */
+function hostedItem(item: NoteItem, at: number): QueueItem {
+  return editOfAnnotation(item as QueueItem, at >= (publishedAt ?? 0) ? S().revision : -1);
 }
 
 function applyPage(row: PageRow): void {

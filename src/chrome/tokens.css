@@ -13,7 +13,7 @@
   --surface-3: #24242a; /* tags, inline code chips */
 
   /* lines */
-  --line: #24242a; /* dividers, card borders */
+  --line: #24242a; /* region separators, the view's and Settings cards' edge, text-wide line between stacked cards */
   --line-2: #2a2a31; /* ghost buttons, inputs */
   --line-3: #32323a; /* filled buttons, popover edge, kbd */
 
@@ -50,8 +50,8 @@
   --fs-xs: 11px; /* kbd, counts, badges, mono chips */
   --fs-sm: 12px; /* meta, hints, timestamps, help */
   --fs: 13px; /* body, nav, buttons, inputs, dialog body */
-  --fs-md: 15px; /* dialog title, Settings card h2, phone row title */
-  --fs-title: 22px; /* view h1 at every width */
+  --fs-md: 15px; /* dialog title, phone view title, phone row title */
+  --fs-title: 14px; /* view h1 in its 44px header, list row titles, Settings card h2 */
   /* Exception: text fields are 16px at max-xs (iOS zooms a focused field under 16px): ui/input, ui/textarea, chrome.css. */
 
   --line-input: #6b6b75; /* edge of a field, switch or radio: 3.1–3.7:1 on --bg … --surface-2 */
@@ -67,6 +67,13 @@
   --control-h-lg: 36px; /* default buttons */
   --touch: 44px; /* minimum touch target on phones */
   --dialog-w: 480px; /* Share, Archive, hub confirm/prompt */
+
+  /* motion: colours change fast; only pressed controls, the switch thumb and a chevron move */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); /* the phone drawer and sheet */
+  --dur-hover: 120ms; /* a row or link fades off its hover */
+  --dur-press: 160ms; /* a pressed control scales to 0.97 */
+  --dur-state: 200ms; /* switch thumb, toast */
 
   color-scheme: dark;
 }

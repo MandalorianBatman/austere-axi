@@ -16,6 +16,7 @@ import type { WebSocket } from "ws";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import {
   SUBPROTOCOL,
+  EDIT_SYNC_VERSION,
   SYNC_VERSION,
   parseClientFrame,
   readProtocols,
@@ -79,6 +80,8 @@ const svc = {
   /** Answer this many coming addNotes with `rate_limited` (`retryAfter` seconds), unapplied and unstored. */
   rateLimit: 0,
   retryAfter: 1,
+  /** The sync version the service stamps on its frames: below SYNC_VERSION, an older service. */
+  version: SYNC_VERSION as number,
   /** When each mutation arrived (epoch ms), in step with `mutations`. */
   mutationTimes: [] as number[],
   /** The single-use code `publish login` printed, until used; then the owner cookie's session. */
@@ -122,7 +125,7 @@ function put(row: Row) {
   row.seq = ++svc.seq;
   svc.rows = [...svc.rows.filter((r) => !(r.type === row.type && r.id === row.id)), row];
   for (const s of svc.sockets)
-    send(s.ws, { v: SYNC_VERSION, t: "changes", rows: [row], cursor: svc.seq });
+    send(s.ws, { v: svc.version, t: "changes", rows: [row], cursor: svc.seq });
 }
 
 function send(ws: WebSocket, frame: ServerFrame) {
@@ -318,7 +321,7 @@ function reviewerSocket(s: Socket) {
     if (frame.t === "pull") {
       svc.pulls.push(frame.after);
       send(s.ws, {
-        v: SYNC_VERSION,
+        v: svc.version,
         t: "changes",
         rows: svc.rows.filter((r) => r.seq > frame.after),
         cursor: svc.seq,
@@ -468,6 +471,7 @@ beforeEach(() => {
     unlisted: false,
     rateLimit: 0,
     retryAfter: 1,
+    version: SYNC_VERSION,
     mutationTimes: [],
     loginCode: null,
     ownerSession: null,
@@ -539,9 +543,9 @@ test("hosted chrome: a signed-in viewer gets the projects sidebar and Go to page
     await page.waitForTimeout(300);
     assert.equal(await page.getByRole("dialog").count(), 0);
     assert.equal(await page.locator("#panel-share").count(), 0);
-    // Edit is for local pages only.
+    // The stub speaks the current sync version, so Edit is offered (an old service hides it: tests below).
     assert.equal(await page.locator('[data-mode="annotate"]').count(), 1);
-    assert.equal(await page.locator('[data-mode="edit"]').count(), 0);
+    assert.equal(await page.locator('[data-mode="edit"]').count(), 1);
 
     // A stored choice wins over the default: folded stays folded.
     await page.keyboard.press("Control+b");
@@ -587,6 +591,185 @@ test("hosted chrome: no account, no sidebar", async (t) => {
     await page.keyboard.press("Control+k");
     await page.waitForTimeout(300);
     assert.equal(await page.locator("[cmdk-input]").count(), 0);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a service that turns old mid-session takes Edit away and keeps the saved choice", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  const note = (id: string, text: string) =>
+    ({
+      v: 1,
+      type: "note",
+      id,
+      seq: 0,
+      author: "Bo",
+      items: [{ kind: "message", text }],
+      at: Date.now(),
+      state: "released",
+    }) satisfies NoteRow;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}${BASE}`);
+    await page.locator('[data-mode="edit"]').click();
+    await page.locator('[data-mode="edit"][data-state="on"]').waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem("austere:mode")), '"edit"');
+    svc.version = EDIT_SYNC_VERSION - 1;
+    put(note("n-old", "from an old service"));
+    await page.waitForSelector("text=from an old service");
+    assert.equal(await page.locator('[data-mode="edit"]').count(), 0);
+    await page.locator('[data-mode="pointer"][data-state="on"]').waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem("austere:mode")), '"edit"');
+  } finally {
+    await ctx.close();
+  }
+});
+
+for (const [name, version, shown] of [
+  ["an old service (below the edit sync version) hides Edit", EDIT_SYNC_VERSION - 1, false],
+  ["a service on the current sync version shows Edit", SYNC_VERSION, true],
+] as const) {
+  test(`hosted chrome: ${name}`, async (t) => {
+    if (skipReason) return t.skip(skipReason);
+    svc.version = version;
+    svc.unlisted = true;
+    put({
+      v: 1,
+      type: "note",
+      id: "n-bo",
+      seq: 0,
+      author: "Bo",
+      items: [{ kind: "message", text: "from Bo" }],
+      at: Date.now(),
+      state: "released",
+    } satisfies NoteRow);
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    try {
+      const page = await ctx.newPage();
+      await page.goto(`${origin}${BASE}`);
+      // The rows have been applied once a note shows; the version rides on that frame.
+      await page.waitForSelector("text=from Bo");
+      await page.locator('[data-mode="annotate"]').waitFor();
+      assert.equal(await page.locator('[data-mode="edit"]').count(), shown ? 1 : 0);
+    } finally {
+      await ctx.close();
+    }
+  });
+}
+
+test("hosted chrome: a sent edit keeps the new text on the page and shows its diff on the card", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.invites.set(ANA, "Ana");
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}${BASE}#i=${ANA}`);
+    const frame = page.frameLocator(".frame");
+    const para = frame.locator('[data-oui-id="intro"] p');
+    await para.waitFor();
+    await page.locator('[data-mode="edit"]').click();
+    await para.click();
+    await frame.locator("[contenteditable]").waitFor();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type("hello, edited");
+    await page.keyboard.press("Enter");
+    await page.locator(".queue-list .q-item").waitFor();
+    svc.holdAcks = true;
+    await page.click(".composer .send");
+    await mutationsReceived(1);
+    // The service stores it as an annotation carrying `edit`; the row comes back to the page as it was sent.
+    const [m] = svc.mutations;
+    assert.equal(m.name, "addNote");
+    // Unacked: the page already keeps the new text, and the card shows the diff.
+    await page.waitForSelector(".msg.user .receipt:text('Sending…')");
+    await frame.locator(".austere-note-outline").first().waitFor();
+    assert.equal(await para.innerText(), "hello, edited");
+    assert.equal(
+      await page.locator(".msg.user .edit-diff ins").first().innerText(),
+      "hello, edited",
+    );
+    svc.holdAcks = false;
+    for (const s of svc.sockets) s.ws.terminate();
+    await page.waitForSelector(".msg.user .receipt[title='Sent to the page owner']");
+    // Synced back: the card shows old and new, and the page keeps the new text.
+    assert.equal(await page.locator(".msg.user .edit-diff del").first().innerText(), "hello");
+    assert.equal(
+      await page.locator(".msg.user .edit-diff ins").first().innerText(),
+      "hello, edited",
+    );
+    await frame.locator(".austere-note-outline").first().waitFor();
+    assert.equal(await para.innerText(), "hello, edited");
+  } finally {
+    await ctx.close();
+  }
+});
+
+/** A row from the service holding one annotation, as a reviewer's edit (`edit` set) or not. */
+function editRow(at: number, edit: unknown): NoteRow {
+  return {
+    v: 1,
+    type: "note",
+    id: `n-edit-${at}`,
+    seq: 0,
+    author: "Bo",
+    items: [
+      {
+        kind: "annotation",
+        target: "intro",
+        component: "TextContent",
+        path: ["root", "intro"],
+        excerpt: "hello",
+        note: "Replace the excerpt with exactly:\nbye",
+        edit,
+      },
+    ],
+    at,
+    state: "released",
+  } as NoteRow;
+}
+
+test("hosted chrome: an edit sent before the current publish shows its diff and leaves the page alone", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.invites.set(ANA, "Ana");
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}${BASE}#i=${ANA}`);
+    const frame = page.frameLocator(".frame");
+    const para = frame.locator('[data-oui-id="intro"] p');
+    await para.waitFor();
+    // The shell was built for publishedAt 1000: this one is older.
+    put(editRow(500, { new: "bye" }));
+    await page.locator(".msg.user .edit-diff ins").first().waitFor();
+    assert.equal(await page.locator(".msg.user .edit-diff del").first().innerText(), "hello");
+    assert.equal(await page.locator(".msg.user .edit-diff ins").first().innerText(), "bye");
+    await page.waitForTimeout(300);
+    assert.equal(await frame.locator(".austere-note-outline").count(), 0);
+    assert.equal(await para.innerText(), "hello");
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a malformed edit stays a quote card and changes nothing on the page", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.invites.set(ANA, "Ana");
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}${BASE}#i=${ANA}`);
+    const frame = page.frameLocator(".frame");
+    const para = frame.locator('[data-oui-id="intro"] p');
+    await para.waitFor();
+    put(editRow(Date.now(), { new: "   " }));
+    await page.locator(".msg.user").first().waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator(".msg.user .edit-diff").count(), 0);
+    assert.match(await page.locator(".msg.user").first().innerText(), /hello/);
+    assert.equal(await para.innerText(), "hello");
   } finally {
     await ctx.close();
   }
@@ -682,7 +865,7 @@ test("hosted chrome: invite link, asset-token frame, synced rows, addNote as the
     await page.fill(".composer textarea", "tighten the intro");
     await page.click(".composer .send");
     await mutationsReceived(1);
-    await page.waitForSelector(".msg.user .receipt em:text('Sent to the page owner')");
+    await page.waitForSelector(".msg.user .receipt[title='Sent to the page owner']");
     assert.ok(await page.locator(".name-ask").isHidden());
     assert.equal(svc.mutations.length, 1);
     const [m] = svc.mutations;
@@ -699,18 +882,18 @@ test("hosted chrome: invite link, asset-token frame, synced rows, addNote as the
     svc.holdAcks = true;
     await page.fill(".composer textarea", "and the outro");
     await page.click(".composer .send");
-    await page.waitForSelector(".msg.user .receipt em:text('Sending…')");
+    await page.waitForSelector(".msg.user .receipt:text('Sending…')");
     await mutationsReceived(2);
     svc.holdAcks = false;
     const cursor = svc.seq;
     for (const s of svc.sockets) s.ws.terminate();
     await page.waitForFunction(
       () =>
-        [...document.querySelectorAll(".msg.user .receipt em")].filter(
-          (em) => em.textContent === "Sent to the page owner",
+        [...document.querySelectorAll(".msg.user .receipt")].filter(
+          (chip) => chip.getAttribute("title") === "Sent to the page owner",
         ).length === 2,
     );
-    assert.equal(await page.locator(".receipt em:text('Sending…')").count(), 0);
+    assert.equal(await page.locator(".receipt:text('Sending…')").count(), 0);
     assert.equal(svc.pulls.at(-1), cursor);
     const outro = svc.mutations.filter((x) => x.n === 2);
     assert.equal(outro.length, 2, "re-sent after the reconnect");
@@ -792,7 +975,7 @@ test("hosted chrome: the shell names no page until access is granted; the owner 
     await page.fill(".composer textarea", "owner note");
     await page.click(".composer .send");
     await mutationsReceived(1);
-    await page.waitForSelector(".msg.user .receipt em:text('Sent to the agent')");
+    await page.waitForSelector(".msg.user .receipt[title='Sent to the agent']");
     assert.equal(
       await page.locator(".receipt.held").count(),
       0,
@@ -800,7 +983,8 @@ test("hosted chrome: the shell names no page until access is granted; the owner 
     );
     assert.ok(svc.rows.some((r) => r.type === "note" && r.author === "Owner"));
 
-    // Teammates' held notes: Send releases one, Discard all drops the rest, over the socket (no /release request).
+    // Teammates' held notes: Release sends one on, Discard drops the other, over the socket (no /release request).
+    // Two held show Release all and Discard all too; one has only its own buttons.
     const held = (id: string, text: string): NoteRow => ({
       v: 1,
       type: "note",
@@ -814,21 +998,48 @@ test("hosted chrome: the shell names no page until access is granted; the owner 
     put(held("n-ana1", "ana one"));
     put(held("n-ana2", "ana two"));
     await page.waitForSelector(".held-bar >> text=2 held from teammates");
-    assert.equal(await page.locator(".receipt.held button:text('Send')").count(), 2);
+    assert.equal(await page.locator(".msg.user.held button:text('Release')").count(), 2);
     const before = svc.mutations.length;
-    await page.locator(".receipt.held button:text('Send')").first().click();
+    await page.locator(".msg.user.held button:text('Release')").first().click();
     await mutationsReceived(before + 1);
     assert.deepEqual(svc.mutations.at(-1)?.name, "releaseNote");
     assert.deepEqual(svc.mutations.at(-1)?.args, { note: "n-ana1" });
-    await page.waitForSelector(".held-bar >> text=1 held from teammates");
-    await page.click(".held-bar button:text('Discard all')");
+    await page.waitForSelector(".held-bar", { state: "detached" });
+    assert.equal(await page.locator(".msg.user.held").count(), 1);
+    await page.locator(".msg.user.held button:text-is('Discard')").click();
     await mutationsReceived(before + 2);
     assert.deepEqual(svc.mutations.at(-1)?.name, "discardNote");
     assert.deepEqual(svc.mutations.at(-1)?.args, { note: "n-ana2" });
-    await page.waitForSelector(".held-bar", { state: "detached" });
+    await page.waitForSelector(".msg.user.held", { state: "detached" });
     assert.ok(
       svc.rows.some((r) => r.id === "n-ana1" && r.type === "note" && r.state === "released"),
     );
+    // Release all and Discard all: one mutation per held note, over the socket too.
+    const sent = (from: number) =>
+      svc.mutations
+        .slice(from)
+        .map((m) => JSON.stringify([m.name, m.args]))
+        .sort();
+    put(held("n-ana3", "ana three"));
+    put(held("n-ana4", "ana four"));
+    await page.waitForSelector(".held-bar >> text=2 held from teammates");
+    await page.click(".held-bar button:text('Release all')");
+    await mutationsReceived(before + 4);
+    assert.deepEqual(sent(before + 2), [
+      JSON.stringify(["releaseNote", { note: "n-ana3" }]),
+      JSON.stringify(["releaseNote", { note: "n-ana4" }]),
+    ]);
+    await page.waitForSelector(".msg.user.held", { state: "detached" });
+    put(held("n-ana5", "ana five"));
+    put(held("n-ana6", "ana six"));
+    await page.waitForSelector(".held-bar >> text=2 held from teammates");
+    await page.click(".held-bar button:text('Discard all')");
+    await mutationsReceived(before + 6);
+    assert.deepEqual(sent(before + 4), [
+      JSON.stringify(["discardNote", { note: "n-ana5" }]),
+      JSON.stringify(["discardNote", { note: "n-ana6" }]),
+    ]);
+    await page.waitForSelector(".msg.user.held", { state: "detached" });
     assert.ok(!svc.requests.some((r) => /\/(release|discard)$/.test(r)));
 
     // The same link again is refused: it was single-use.
@@ -1016,12 +1227,12 @@ test("hosted chrome: with sessionStorage writes failing, each note gets its own 
     }
     await page.waitForFunction(
       () =>
-        [...document.querySelectorAll(".msg.user .receipt em")].filter(
-          (em) => em.textContent === "Sent to the page owner",
+        [...document.querySelectorAll(".msg.user .receipt")].filter(
+          (chip) => chip.getAttribute("title") === "Sent to the page owner",
         ).length === 3,
     );
     assert.equal(
-      await page.locator(".receipt em:text('Sending…')").count(),
+      await page.locator(".receipt:text('Sending…')").count(),
       0,
       "both left the outbox",
     );
@@ -1059,8 +1270,9 @@ test("hosted chrome: a held note survives a reload under its key; a duplicated t
     // Re-sent under its original key after the reload, applied once, and out of the outbox.
     await page.waitForFunction(
       () =>
-        document.querySelectorAll(".msg.user .receipt em").length === 1 &&
-        document.querySelector(".msg.user .receipt em")?.textContent === "Sent to the page owner",
+        document.querySelectorAll(".msg.user .receipt").length === 1 &&
+        document.querySelector(".msg.user .receipt")?.getAttribute("title") ===
+          "Sent to the page owner",
     );
     assert.equal(
       svc.mutations.filter((m) => m.clientId === held.clientId && m.n === held.n).length,
@@ -1092,8 +1304,8 @@ test("hosted chrome: a held note survives a reload under its key; a duplicated t
     assert.notDeepEqual([a.clientId, a.n], [b.clientId, b.n], "two notes, two keys");
     assert.notEqual(b.clientId, held.clientId);
     await twin.waitForFunction(() =>
-      [...document.querySelectorAll(".msg.user .receipt em")].some(
-        (em) => em.textContent === "Sent to the page owner",
+      [...document.querySelectorAll(".msg.user .receipt")].some(
+        (chip) => chip.getAttribute("title") === "Sent to the page owner",
       ),
     );
     const saved = svc.rows
@@ -1131,7 +1343,7 @@ test("hosted chrome: a held note is never sent under another invite opened in th
     await page.fill(".composer textarea", "Bo's note");
     await page.click(".composer .send");
     await mutationsReceived(sent + 1);
-    await page.waitForSelector(".msg.user .receipt em:text('Sent to the page owner')");
+    await page.waitForSelector(".msg.user .receipt[title='Sent to the page owner']");
     assert.equal(
       await page.locator("text=Ana's note").count(),
       0,
@@ -1148,7 +1360,8 @@ test("hosted chrome: a held note is never sent under another invite opened in th
     await page.waitForFunction(() =>
       [...document.querySelectorAll(".msg.user")].some(
         (m) =>
-          m.textContent?.includes("Ana's note") && m.textContent.includes("Sent to the page owner"),
+          m.textContent?.includes("Ana's note") &&
+          m.querySelector(".receipt")?.getAttribute("title") === "Sent to the page owner",
       ),
     );
     const all = svc.rows
@@ -1174,13 +1387,9 @@ test("hosted chrome: a rate-limited note stays queued and goes again by itself a
     await page.fill(".composer textarea", "patience");
     await page.click(".composer .send");
     await page.waitForSelector("text=sending again in 1 s");
-    assert.equal(
-      await page.locator(".receipt em:text('Sending…')").count(),
-      1,
-      "still in the outbox",
-    );
+    assert.equal(await page.locator(".receipt:text('Sending…')").count(), 1, "still in the outbox");
     // The retry after Retry-After (1 s) uses the same key; no resend from the reviewer.
-    await page.waitForSelector(".msg.user .receipt em:text('Sent to the page owner')");
+    await page.waitForSelector(".msg.user .receipt[title='Sent to the page owner']");
     const keys = svc.mutations.map((m) => `${m.clientId}:${m.n}`);
     assert.equal(keys.length, 2);
     assert.equal(keys[0], keys[1], "the same mutation, re-sent");
@@ -1212,7 +1421,7 @@ test("hosted chrome: a reconnect during Retry-After does not send the note early
     const refusedAt = svc.mutationTimes[0];
     const upgrades = svc.upgrades;
     for (const s of svc.sockets) s.ws.terminate(); // reconnects after ~1 s, inside the wait
-    await page.waitForSelector(".msg.user .receipt em:text('Sent to the page owner')", {
+    await page.waitForSelector(".msg.user .receipt[title='Sent to the page owner']", {
       timeout: 10_000,
     });
     assert.ok(svc.upgrades > upgrades, "it reconnected during the wait");
@@ -1248,7 +1457,7 @@ test("hosted chrome: the unsaved-copy warning stays while a note waits out Retry
     await page.waitForSelector("text=sending again in 2 s");
     const notice = await page.locator(".composer-error").innerText();
     assert.match(notice, /could not keep a copy of your note/, notice);
-    await page.waitForSelector(".msg.user .receipt em:text('Sent to the page owner')");
+    await page.waitForSelector(".msg.user .receipt[title='Sent to the page owner']");
     // The row can arrive before its ack, which is what clears the notices: wait for it, bounded.
     await page.locator(".composer-error").waitFor({ state: "hidden", timeout: 5000 });
   } finally {
