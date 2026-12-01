@@ -425,7 +425,8 @@ test(
           pill.x + pill.width <= 390,
         `pill ${JSON.stringify(pill)} in the sheet ${JSON.stringify(panel)}`,
       );
-      assert.equal((await page.locator(".attach-pill").innerText()).trim(), "Nobody");
+      // The Agent row names the harness once one is set, as the board's "Listening · claude-code".
+      assert.equal((await page.locator(".attach-pill").innerText()).trim(), "Nobody · omp");
       assert.deepEqual(problems, []);
     } finally {
       await close();
