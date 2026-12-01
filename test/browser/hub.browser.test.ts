@@ -2563,3 +2563,54 @@ test("Publish form: auto-release is off and explained while attach is on for the
     await context.close();
   }
 });
+
+test("Publish form: 409 published_attach_on is a success with the link; 409 attach_on stays an error", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const id = await open(
+    writePage(path.join(MAIN, "docs", "raced-pub.html"), "Raced pub", "published, attach on"),
+  );
+  const hosted = (on: boolean) => call("POST", "/hub/api/settings/hosted-pages", { on }, asOwner());
+  const { page, context } = await ownerTab();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const url = "https://pages.example/p/raced";
+  try {
+    assert.equal((await hosted(true)).status, 200);
+    const publishWith = async (body: object) => {
+      await page.route(
+        "**/hub/api/page/*/publish",
+        (route) =>
+          route.fulfill({
+            status: 409,
+            contentType: "application/json",
+            body: JSON.stringify(body),
+          }),
+        { times: 1 },
+      );
+      await page.goto(`http://127.0.0.1:${port}/s/${id}#publish`);
+      const dialog = page.getByRole("dialog", { name: "Publish this page" });
+      await dialog.waitFor();
+      await dialog.getByRole("button", { name: "Publish", exact: true }).click();
+    };
+    await publishWith({
+      error: "Attach is now on.",
+      code: "published_attach_on",
+      url,
+    });
+    // The title becomes "Published" once it worked.
+    const dialog = page.getByRole("dialog", { name: "Published" });
+    await dialog.getByRole("button", { name: "Copy hosted link" }).click();
+    assert.equal(await dialog.getByLabel("Hosted link").inputValue(), url);
+    assert.match(await dialog.getByRole("status").innerText(), /Attach is now on/);
+    assert.equal(await dialog.getByRole("alert").count(), 0);
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), url);
+    await page.keyboard.press("Escape");
+
+    await publishWith({ error: "Attach is on.", code: "attach_on" });
+    const refused = page.getByRole("dialog", { name: "Publish this page" });
+    await refused.getByRole("alert").waitFor();
+    assert.equal(await refused.getByRole("button", { name: "Copy hosted link" }).count(), 0);
+  } finally {
+    await hosted(false);
+    await context.close();
+  }
+});
