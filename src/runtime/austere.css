@@ -1360,8 +1360,8 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
   animation-duration: 1.2s;
 }
 .austere-flash.refused {
-  border-color: var(--red);
-  background: rgba(240, 138, 138, 0.1);
+  border-color: var(--austere-del-strong);
+  background: var(--austere-del);
   animation-duration: 1.2s;
 }
 .austere-mark {

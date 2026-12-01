@@ -241,6 +241,16 @@ test("text edited in place is queued, sent, kept across a reload, and gone when 
     await queued(3);
     assert.deepEqual(await frame.locator(TWIN).allInnerTexts(), ["Same", "Same"]);
     await frame.locator(".austere-flash.refused").waitFor();
+    // The flash uses the frame's own deletion colour.
+    const [border, want] = await frame.locator(".austere-flash.refused").evaluate((el) => {
+      const probe = document.createElement("i");
+      probe.style.color = "var(--austere-del-strong)";
+      document.body.appendChild(probe);
+      const want = getComputedStyle(probe).color;
+      probe.remove();
+      return [getComputedStyle(el).borderTopColor, want];
+    });
+    assert.equal(border, want);
 
     // A frame can't choose the revision: the review page stamps its own.
     await frame.evaluate(() =>
