@@ -8,7 +8,19 @@ import { test } from "node:test";
 import type * as sqlite from "node:sqlite";
 import { Hub, openDatabase } from "../src/cli/hub.ts";
 import { shellProjects } from "../src/cli/hub-api.ts";
-import { addRoot, copyLabel, findProject, forgetRoot, listProjects, mergeProjects, pageIdOf, pathKey, renameProject, resolveProject, within } from "../src/cli/projects.ts";
+import {
+  addRoot,
+  copyLabel,
+  findProject,
+  forgetRoot,
+  listProjects,
+  mergeProjects,
+  pageIdOf,
+  pathKey,
+  renameProject,
+  resolveProject,
+  within,
+} from "../src/cli/projects.ts";
 
 function tmp(): string {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-projects-")));
@@ -54,7 +66,11 @@ function bare(dir: string, origin?: string): string {
 
 /** A linked worktree of the bare repository `repoDir` at `dir`: its git dir is `<repoDir>/worktrees/<name>`. */
 function bareWorktree(repoDir: string, dir: string, branch: string): string {
-  const gitdir = path.join(repoDir, "worktrees", path.basename(path.dirname(dir)) + path.basename(dir));
+  const gitdir = path.join(
+    repoDir,
+    "worktrees",
+    path.basename(path.dirname(dir)) + path.basename(dir),
+  );
   fs.mkdirSync(gitdir, { recursive: true });
   fs.writeFileSync(path.join(gitdir, "commondir"), "../..\n");
   fs.writeFileSync(path.join(gitdir, "HEAD"), `ref: refs/heads/${branch}\n`);
@@ -64,7 +80,9 @@ function bareWorktree(repoDir: string, dir: string, branch: string): string {
   return dir;
 }
 
-async function withDb(fn: (db: sqlite.DatabaseSync, dir: string) => void | Promise<void>): Promise<void> {
+async function withDb(
+  fn: (db: sqlite.DatabaseSync, dir: string) => void | Promise<void>,
+): Promise<void> {
   const dir = tmp();
   const db = await openDatabase(":memory:");
   try {
@@ -75,87 +93,69 @@ async function withDb(fn: (db: sqlite.DatabaseSync, dir: string) => void | Promi
   }
 }
 
-const rootCount = (db: sqlite.DatabaseSync): number => Number((db.prepare("SELECT COUNT(*) AS n FROM project_roots").get() as { n: number }).n);
+const rootCount = (db: sqlite.DatabaseSync): number =>
+  Number((db.prepare("SELECT COUNT(*) AS n FROM project_roots").get() as { n: number }).n);
 
-test("a plain folder is its own project, stored on first sight", () =>
+test("a page outside git and every assigned root has no project; its page is its absolute path", () =>
   withDb((db, dir) => {
     const file = write(path.join(dir, "notes", "a.html"));
     const loc = resolveProject(db, file);
-    assert.equal(loc.root, path.join(dir, "notes"));
-    assert.equal(loc.kind, "folder");
-    assert.equal(loc.relPath, "a.html");
-    assert.equal(loc.pageId, pageIdOf(loc.projectId, "a.html"));
-    assert.equal(findProject(db, loc.projectId)?.name, "notes");
-    assert.equal(rootCount(db), 1);
-    assert.deepEqual(resolveProject(db, file), loc, "the second lookup finds the stored root");
-    assert.equal(rootCount(db), 1);
-    // A page in a subfolder of a guessed folder root is in its project: the same rule as a lookup by folder.
-    const deeper = resolveProject(db, write(path.join(dir, "notes", "sub", "b.html")));
-    assert.equal(deeper.projectId, loc.projectId);
-    assert.equal(deeper.relPath, "sub/b.html");
-    assert.equal(findProject(db, path.join(dir, "notes", "sub"))?.id, loc.projectId);
+    assert.equal(loc.projectId, null);
+    assert.equal(loc.root, null);
+    assert.equal(loc.relPath, file);
+    assert.equal(loc.pageId, pageIdOf("", file));
+    assert.equal(rootCount(db), 0, "no folder is guessed as a root");
+    assert.deepEqual(listProjects(db), []);
+    assert.deepEqual(resolveProject(db, file), loc);
+    assert.equal(findProject(db, path.join(dir, "notes")), null);
+    assert.equal(
+      resolveProject(db, write(path.join(dir, "notes", "sub", "b.html"))).projectId,
+      null,
+      "nor is the folder of a second page",
+    );
   }));
 
-test("no .git: pages in two subfolders, opened from the parent, are one project the parent finds", () =>
+test("the hub lists a page with no project under a null project, and keeps its notes", () =>
   withDb((db, dir) => {
-    const notes = path.join(dir, "notes");
-    const a = resolveProject(db, write(path.join(notes, "a", "sprint.html")), notes);
-    const b = resolveProject(db, write(path.join(notes, "b", "plan.html")), notes);
-    assert.equal(a.root, notes);
-    assert.equal(b.projectId, a.projectId);
-    assert.deepEqual([a.relPath, b.relPath], ["a/sprint.html", "b/plan.html"]);
-    assert.deepEqual(listProjects(db).map((p) => p.name), ["notes"], "no projects named a and b");
-    assert.equal(findProject(db, notes)?.id, a.projectId, "the folder the pages were opened from finds them");
-    // The working folder counts only when the file is inside it.
-    const away = resolveProject(db, write(path.join(dir, "elsewhere", "x.html")), notes);
-    assert.equal(away.root, path.join(dir, "elsewhere"));
+    const hub = new Hub(db);
+    const file = write(path.join(dir, "notes", "a.html"));
+    hub.register({ id: "aaaaaaaaaaaa", file, title: "A" });
+    const row = hub.artifact("aaaaaaaaaaaa")!;
+    assert.equal(row.project_id, null);
+    assert.equal(row.root, null);
+    assert.equal(row.page_id, pageIdOf("", file));
+    const [page] = hub.list({ all: true });
+    assert.equal(page.project_id, null);
+    assert.equal(page.project, null);
+    assert.equal(page.id, pageIdOf("", file));
+    assert.equal(hub.list({ all: true }).length, 1);
   }));
 
-test("nested guessed roots: the parent's root takes in the child's, so the parent finds the child's pages", async () =>
-  withDb(async (db, dir) => {
+test("a page with no project joins the project of a repository created later", () =>
+  withDb((db, dir) => {
     const hub = new Hub(db);
     const work = path.join(dir, "work");
-    const reviews = path.join(work, "reviews");
-    hub.register({ id: "aaaaaaaaaaaa", file: write(path.join(reviews, "plan.html")), cwd: reviews });
-    hub.register({ id: "bbbbbbbbbbbb", file: write(path.join(work, "notes.html")), cwd: work });
-    const parent = findProject(db, work);
-    assert.equal(parent?.name, "work");
-    assert.equal(findProject(db, reviews)?.id, parent?.id, "the child folder resolves to the same project");
-    assert.deepEqual(hub.list({ all: true }).map((p) => [p.project, p.rel_path]).sort(), [["work", "notes.html"], ["work", "reviews/plan.html"]]);
-    assert.deepEqual(listProjects(db).map((p) => [p.name, p.roots.map((r) => r.root)]), [["work", [work]]], "the child's guessed project is gone");
-  }));
-
-test("a guessed root is never / or the home folder for anything below it", () =>
-  withDb((db, dir) => {
-    const home = path.join(dir, "home");
-    const wasHome = process.env.HOME;
-    const wasProfile = process.env.USERPROFILE;
-    process.env.HOME = home;
-    process.env.USERPROFILE = home;
-    try {
-      const top = resolveProject(db, write(path.join(home, "todo.html")));
-      assert.equal(top.root, home, "a page directly in the home folder has it as its root");
-      const below = resolveProject(db, write(path.join(home, "proj", "x.html")), home);
-      assert.equal(below.root, path.join(home, "proj"), "working in the home folder does not make it the root");
-      assert.notEqual(below.projectId, top.projectId, "and the home folder's root holds only its own folder");
-      assert.equal(findProject(db, path.join(home, "proj"))?.id, below.projectId);
-      assert.equal(findProject(db, path.join(home, "other")), null, "a lookup applies the same rule");
-      assert.equal(findProject(db, home)?.id, top.projectId);
-    } finally {
-      if (wasHome === undefined) delete process.env.HOME;
-      else process.env.HOME = wasHome;
-      if (wasProfile === undefined) delete process.env.USERPROFILE;
-      else process.env.USERPROFILE = wasProfile;
-    }
+    const file = write(path.join(work, "docs", "a.html"));
+    hub.register({ id: "aaaaaaaaaaaa", file });
+    assert.equal(hub.artifact("aaaaaaaaaaaa")!.project_id, null);
+    repo(work);
+    hub.register({ id: "aaaaaaaaaaaa", file });
+    const row = hub.artifact("aaaaaaaaaaaa")!;
+    assert.equal(row.root, work);
+    assert.equal(row.page_id, pageIdOf(row.project_id!, "docs/a.html"));
   }));
 
 test("a lookup by folder follows a .git the way opening a page would", () =>
   withDb((db, dir) => {
     const work = path.join(dir, "work");
-    resolveProject(db, write(path.join(work, "a.html")), work);
+    resolveProject(db, write(path.join(work, "a.html")));
     const inner = repo(path.join(work, "inner"));
-    assert.equal(findProject(db, path.join(inner, "docs")), null, "a repository not seen yet is no project, not the folder around it");
-    const loc = resolveProject(db, write(path.join(inner, "docs", "x.html")), work);
+    assert.equal(
+      findProject(db, path.join(inner, "docs")),
+      null,
+      "a repository not seen yet is no project, not the folder around it",
+    );
+    const loc = resolveProject(db, write(path.join(inner, "docs", "x.html")));
     assert.equal(loc.kind, "git");
     assert.equal(findProject(db, path.join(inner, "docs"))?.id, loc.projectId);
   }));
@@ -187,7 +187,10 @@ test("a worktree groups with its main repository: one page, two copies", () =>
     assert.equal(a.pageId, b.pageId);
     assert.equal(copyLabel(main), "main");
     assert.equal(copyLabel(wt), "feat");
-    assert.deepEqual(listProjects(db).map((p) => [p.name, p.roots.map((r) => r.kind).sort()]), [["shop", ["git", "worktree"]]]);
+    assert.deepEqual(
+      listProjects(db).map((p) => [p.name, p.roots.map((r) => r.kind).sort()]),
+      [["shop", ["git", "worktree"]]],
+    );
   }));
 
 test("a submodule (a .git file with no commondir) is its own project", () =>
@@ -204,13 +207,20 @@ test("a submodule (a .git file with no commondir) is its own project", () =>
     assert.notEqual(inner.projectId, outer.projectId);
     assert.equal(inner.root, sub);
     assert.equal(inner.kind, "git");
-    assert.equal(copyLabel(sub), "trunk", "a relative gitdir resolves from the folder holding .git");
+    assert.equal(
+      copyLabel(sub),
+      "trunk",
+      "a relative gitdir resolves from the folder holding .git",
+    );
   }));
 
 test("a .git file that only claims a repository is its own project, whatever its git dir says", () =>
   withDb((db, dir) => {
     const main = repo(path.join(dir, "shop"));
-    fs.writeFileSync(path.join(main, ".git", "config"), gitConfig("https://github.com/owner/shop.git"));
+    fs.writeFileSync(
+      path.join(main, ".git", "config"),
+      gitConfig("https://github.com/owner/shop.git"),
+    );
     const real = worktree(main, path.join(dir, "shop-feat"), "ref: refs/heads/feat");
     const shop = resolveProject(db, write(path.join(main, "docs", "plan.html")));
     // `.git` → `gitdir: meta`, `meta/commondir` → the real repository; `meta/gitdir` missing, naming
@@ -223,7 +233,11 @@ test("a .git file that only claims a repository is its own project, whatever its
     fs.writeFileSync(path.join(forged, ".git"), "gitdir: meta\n");
     for (const back of [null, path.join(real, ".git"), path.join(forged, ".git")]) {
       if (back) fs.writeFileSync(path.join(meta, "gitdir"), back + "\n");
-      assert.equal(findProject(db, forged), null, `nothing claims it before it is stored (back-pointer ${back})`);
+      assert.equal(
+        findProject(db, forged),
+        null,
+        `nothing claims it before it is stored (back-pointer ${back})`,
+      );
     }
     const loc = resolveProject(db, write(path.join(forged, "docs", "plan.html")));
     assert.notEqual(loc.projectId, shop.projectId);
@@ -297,7 +311,17 @@ test("inside an assigned root, a page and the same path in nested repositories a
     hub.register({ id: "aaaaaaaaaaaa", file: write(path.join(work, "plan.html")) });
     hub.register({ id: "bbbbbbbbbbbb", file: write(path.join(work, "a", "plan.html")) });
     hub.register({ id: "cccccccccccc", file: write(path.join(work, "b", "plan.html")) });
-    assert.deepEqual(hub.list({ all: true }).map((p) => [p.rel_path, p.copies.length]).sort(), [["a/plan.html", 1], ["b/plan.html", 1], ["plan.html", 1]]);
+    assert.deepEqual(
+      hub
+        .list({ all: true })
+        .map((p) => [p.rel_path, p.copies.length])
+        .sort(),
+      [
+        ["a/plan.html", 1],
+        ["b/plan.html", 1],
+        ["plan.html", 1],
+      ],
+    );
   }));
 
 for (const order of ["worktree first", "repository first"]) {
@@ -307,7 +331,10 @@ for (const order of ["worktree first", "repository first"]) {
       const main = repo(path.join(work, "shop"));
       const wt = worktree(main, path.join(dir, "elsewhere", "shop-feat"), "ref: refs/heads/feat");
       const { project } = addRoot(db, work, "work");
-      const files = [write(path.join(wt, "docs", "plan.html")), write(path.join(main, "docs", "plan.html"))];
+      const files = [
+        write(path.join(wt, "docs", "plan.html")),
+        write(path.join(main, "docs", "plan.html")),
+      ];
       if (order === "repository first") files.reverse();
       const [first, second] = files.map((f) => resolveProject(db, f));
       const [b, a] = order === "worktree first" ? [first, second] : [second, first];
@@ -317,7 +344,10 @@ for (const order of ["worktree first", "repository first"]) {
       assert.equal(a.root, main, "the copy root is the repository, inside the assigned root");
       assert.deepEqual([a.relPath, b.relPath], ["shop/docs/plan.html", "shop/docs/plan.html"]);
       assert.equal(a.pageId, b.pageId, "one page, two copies");
-      assert.deepEqual(listProjects(db).map((p) => [p.name, p.roots.map((r) => r.kind).sort()]), [["work", ["assigned", "git", "worktree"]]]);
+      assert.deepEqual(
+        listProjects(db).map((p) => [p.name, p.roots.map((r) => r.kind).sort()]),
+        [["work", ["assigned", "git", "worktree"]]],
+      );
     }));
 }
 
@@ -327,8 +357,26 @@ test("a worktree inside an assigned root, its repository outside: the repository
     fs.mkdirSync(work, { recursive: true });
     const main = repo(path.join(dir, "repos", "shop"));
     const { project } = addRoot(db, work, "work");
-    const inside = resolveProject(db, write(path.join(worktree(main, path.join(work, "shop-feat"), "ref: refs/heads/feat"), "docs", "plan.html")));
-    const other = resolveProject(db, write(path.join(worktree(main, path.join(dir, "repos", "shop-other"), "ref: refs/heads/other"), "docs", "plan.html")));
+    const inside = resolveProject(
+      db,
+      write(
+        path.join(
+          worktree(main, path.join(work, "shop-feat"), "ref: refs/heads/feat"),
+          "docs",
+          "plan.html",
+        ),
+      ),
+    );
+    const other = resolveProject(
+      db,
+      write(
+        path.join(
+          worktree(main, path.join(dir, "repos", "shop-other"), "ref: refs/heads/other"),
+          "docs",
+          "plan.html",
+        ),
+      ),
+    );
     const mainLoc = resolveProject(db, write(path.join(main, "docs", "plan.html")));
     const loose = resolveProject(db, write(path.join(work, "docs", "plan.html")));
     for (const loc of [inside, other, mainLoc]) {
@@ -347,7 +395,16 @@ test("project add around a repository of the same project re-keys its pages unde
     hub.register({ id: "aaaaaaaaaaaa", file: write(path.join(shop, "plan.html")) });
     hub.register({ id: "bbbbbbbbbbbb", file: write(path.join(work, "plan.html")) });
     addRoot(db, work, "shop", { yes: true });
-    assert.deepEqual(hub.list({ all: true }).map((p) => [p.project, p.rel_path]).sort(), [["shop", "plan.html"], ["shop", "shop/plan.html"]]);
+    assert.deepEqual(
+      hub
+        .list({ all: true })
+        .map((p) => [p.project, p.rel_path])
+        .sort(),
+      [
+        ["shop", "plan.html"],
+        ["shop", "shop/plan.html"],
+      ],
+    );
   }));
 
 test("two worktrees under an assigned root of another project than their repository: one page, two copies", () =>
@@ -357,58 +414,95 @@ test("two worktrees under an assigned root of another project than their reposit
     const work = path.join(dir, "work");
     fs.mkdirSync(work, { recursive: true });
     const { project } = addRoot(db, work, "work");
-    const a = resolveProject(db, write(path.join(worktree(main, path.join(work, "feat-a"), "ref: refs/heads/a"), "docs", "plan.html")));
-    const b = resolveProject(db, write(path.join(worktree(main, path.join(work, "feat-b"), "ref: refs/heads/b"), "docs", "plan.html")));
+    const a = resolveProject(
+      db,
+      write(
+        path.join(
+          worktree(main, path.join(work, "feat-a"), "ref: refs/heads/a"),
+          "docs",
+          "plan.html",
+        ),
+      ),
+    );
+    const b = resolveProject(
+      db,
+      write(
+        path.join(
+          worktree(main, path.join(work, "feat-b"), "ref: refs/heads/b"),
+          "docs",
+          "plan.html",
+        ),
+      ),
+    );
     assert.notEqual(indexed.projectId, project.id);
     assert.deepEqual([a.projectId, b.projectId], [project.id, project.id]);
     assert.equal(a.pageId, b.pageId);
-    assert.notEqual(a.pageId, resolveProject(db, write(path.join(work, "docs", "plan.html"))).pageId);
+    assert.notEqual(
+      a.pageId,
+      resolveProject(db, write(path.join(work, "docs", "plan.html"))).pageId,
+    );
     // The owner assigns one of the worktrees as a root of the same project: later worktrees still join.
     addRoot(db, path.join(work, "feat-a"), "work");
-    const c = resolveProject(db, write(path.join(worktree(main, path.join(work, "feat-c"), "ref: refs/heads/c"), "docs", "plan.html")));
-    assert.deepEqual([resolveProject(db, path.join(work, "feat-a", "docs", "plan.html")).pageId, c.pageId], [a.pageId, a.pageId]);
+    const c = resolveProject(
+      db,
+      write(
+        path.join(
+          worktree(main, path.join(work, "feat-c"), "ref: refs/heads/c"),
+          "docs",
+          "plan.html",
+        ),
+      ),
+    );
+    assert.deepEqual(
+      [resolveProject(db, path.join(work, "feat-a", "docs", "plan.html")).pageId, c.pageId],
+      [a.pageId, a.pageId],
+    );
   }));
 
-test("project add absorbs a guessed folder root below it, even of the project it names", async () =>
-  withDb(async (db, dir) => {
-    const hub = new Hub(db);
-    const plans = path.join(dir, "plans");
-    hub.register({ id: "aaaaaaaaaaaa", file: write(path.join(plans, "sub", "plan.html")) });
-    assert.equal(findProject(db, "sub")?.name, "sub", "the guessed project is named after its folder");
-    hub.register({ id: "bbbbbbbbbbbb", file: write(path.join(plans, "plan.html")) });
-    addRoot(db, plans, "sub", { yes: true });
-    const pages = hub.list({ all: true });
-    assert.deepEqual(pages.map((p) => [p.rel_path, p.copies.length]).sort(), [["plan.html", 1], ["sub/plan.html", 1]], "two pages, not two copies of one");
-    assert.deepEqual(listProjects(db).map((p) => [p.name, p.roots.map((r) => r.kind)]), [["sub", ["assigned"]]]);
-  }));
-
-test("project add <folder>: pages in two subfolders become one project, after it lists the projects it takes in and gets yes", async () =>
+test("project add <folder>: pages with no project in it become one project", async () =>
   withDb(async (db, dir) => {
     const hub = new Hub(db);
     const folder = path.join(dir, "plans");
     hub.register({ id: "aaaaaaaaaaaa", file: write(path.join(folder, "q1", "plan.html")) });
     hub.register({ id: "bbbbbbbbbbbb", file: write(path.join(folder, "q2", "plan.html")) });
-    renameProject(db, "q1", "roadmap");
-    const before = listProjects(db);
-    assert.equal(before.length, 2);
-    // Without yes: what it would take in, by name (the owner's too), and nothing changes.
-    const asked = addRoot(db, folder);
-    assert.equal(asked.added, false);
-    assert.deepEqual(
-      asked.absorbed.map((a) => [a.project, a.pages, a.roots]).sort(),
-      [["q2", 1, [path.join(folder, "q2")]], ["roadmap", 1, [path.join(folder, "q1")]]],
-    );
-    assert.deepEqual(listProjects(db), before, "nothing changed");
-    const { project, added, absorbed } = addRoot(db, folder, undefined, { yes: true });
+    assert.deepEqual(listProjects(db), [], "no project before");
+    const { project, added, absorbed } = addRoot(db, folder);
     assert.equal(added, true);
-    assert.equal(absorbed.length, 2, "the result still says what it took in");
+    assert.deepEqual(absorbed, [], "a page with no project is taken from nobody");
     assert.equal(project.name, "plans");
-    const pages = hub.list({ all: true });
-    assert.deepEqual(pages.map((p) => [p.project, p.rel_path]).sort(), [["plans", "q1/plan.html"], ["plans", "q2/plan.html"]]);
-    assert.deepEqual(listProjects(db).map((p) => p.name), ["plans"], "the guessed folder projects are gone");
+    assert.deepEqual(
+      hub
+        .list({ all: true })
+        .map((p) => [p.project, p.rel_path])
+        .sort(),
+      [
+        ["plans", "q1/plan.html"],
+        ["plans", "q2/plan.html"],
+      ],
+    );
     // A root of its own project only: nothing to confirm.
     fs.mkdirSync(path.join(dir, "empty"));
     assert.equal(addRoot(db, path.join(dir, "empty")).added, true);
+  }));
+
+test("an assigned root still wins over a git repository inside it", async () =>
+  withDb(async (db, dir) => {
+    const hub = new Hub(db);
+    const plans = path.join(dir, "plans");
+    const inner = repo(path.join(plans, "inner"));
+    const { project } = addRoot(db, plans, "notes");
+    hub.register({ id: "aaaaaaaaaaaa", file: write(path.join(inner, "a.html")) });
+    hub.register({ id: "bbbbbbbbbbbb", file: write(path.join(plans, "b.html")) });
+    assert.deepEqual(
+      hub
+        .list({ all: true })
+        .map((p) => [p.project_id, p.rel_path])
+        .sort(),
+      [
+        [project.id, "b.html"],
+        [project.id, "inner/a.html"],
+      ],
+    );
   }));
 
 test("project add refuses /, the home folder and a folder holding it", () =>
@@ -425,7 +519,10 @@ test("project add refuses a root inside, or around, another project's root", () 
     const a = repo(path.join(dir, "a"));
     resolveProject(db, write(path.join(a, "x.html")));
     fs.mkdirSync(path.join(a, "docs"), { recursive: true });
-    assert.throws(() => addRoot(db, path.join(a, "docs"), "other"), /inside .*a, a root of project a/);
+    assert.throws(
+      () => addRoot(db, path.join(a, "docs"), "other"),
+      /inside .*a, a root of project a/,
+    );
     assert.throws(() => addRoot(db, dir, "all"), /a root of project a, is inside/);
     assert.throws(() => addRoot(db, path.join(dir, "nope")), /not a folder/);
   }));
@@ -439,24 +536,57 @@ test("project merge moves roots and re-keys pages; rename; forget-root", async (
     hub.register({ id: "111111111111", file: write(path.join(one, "docs", "plan.html")) });
     hub.register({ id: "222222222222", file: write(path.join(two, "docs", "plan.html")) });
     assert.equal(hub.list({ all: true }).length, 2);
+    // Pins: the two copies of docs/plan.html are two pages until the merge makes them one; the merge keeps one pin, at the earlier place.
+    hub.register({ id: "333333333333", file: write(path.join(one, "docs", "other.html")) });
+    db.exec("UPDATE artifacts SET reviewed = 1");
+    for (const id of ["222222222222", "333333333333", "111111111111"])
+      assert.equal(hub.pin(id), "ok");
+    assert.equal(hub.pins().length, 3);
     const merged = mergeProjects(db, "one", two);
     assert.equal(merged.name, "one");
+    assert.deepEqual(hub.pins(), [
+      pageIdOf(merged.id, "docs/plan.html"),
+      pageIdOf(merged.id, "docs/other.html"),
+    ]);
+    assert.deepEqual(
+      db
+        .prepare("SELECT position FROM pins ORDER BY position")
+        .all()
+        .map((r) => r.position),
+      [0, 1],
+      "positions are 0..n again",
+    );
     let pages = hub.list({ all: true });
-    assert.equal(pages.length, 1, "one page");
-    assert.deepEqual(pages[0].copies.map((c) => c.label).sort(), ["dev", "main"]);
-    assert.equal(pages[0].id, pageIdOf(merged.id, "docs/plan.html"));
-    assert.equal(resolveProject(db, path.join(two, "docs", "new.html")).projectId, merged.id, "a later lookup lands in the merged project");
+    assert.equal(pages.length, 2, "plan is one page now, and other");
+    const plan = pages.find((p) => p.rel_path === "docs/plan.html")!;
+    assert.deepEqual(plan.copies.map((c) => c.label).sort(), ["dev", "main"]);
+    assert.equal(plan.id, pageIdOf(merged.id, "docs/plan.html"));
+    assert.equal(
+      resolveProject(db, path.join(two, "docs", "new.html")).projectId,
+      merged.id,
+      "a later lookup lands in the merged project",
+    );
     assert.throws(() => mergeProjects(db, "one", "one"), /same project/);
     assert.throws(() => mergeProjects(db, "one", "nothing-here"), /no project nothing-here/);
 
     assert.equal(renameProject(db, merged.id, "shop").name, "shop");
     assert.equal(findProject(db, "shop")?.id, merged.id);
-    assert.equal(findProject(db, path.join(two, "docs"))?.id, merged.id, "a folder inside a root names its project");
+    assert.equal(
+      findProject(db, path.join(two, "docs"))?.id,
+      merged.id,
+      "a folder inside a root names its project",
+    );
 
     // Forgetting a root resolves its pages again: the .git is still there, so it comes back on its own.
     forgetRoot(db, two);
     pages = hub.list({ all: true });
-    assert.equal(pages.length, 2, "split again");
+    assert.equal(pages.length, 3, "split again");
+    assert.deepEqual(
+      hub.pins(),
+      [plan.id, pageIdOf(merged.id, "docs/other.html")],
+      "the pin stays on the page that keeps a copy, not on the copy that left",
+    );
+    assert.equal(hub.pin("222222222222"), "ok", "the page the copy left to is its own page");
     assert.throws(() => forgetRoot(db, path.join(dir, "elsewhere")), /not a project root/);
   }));
 
@@ -464,7 +594,7 @@ test("project rename refuses a name another project has", () =>
   withDb((db, dir) => {
     const shop = resolveProject(db, write(path.join(repo(path.join(dir, "shop")), "a.html")));
     const b = resolveProject(db, write(path.join(repo(path.join(dir, "b")), "a.html")));
-    assert.throws(() => renameProject(db, b.projectId, "shop"), /already named shop/);
+    assert.throws(() => renameProject(db, b.projectId!, "shop"), /already named shop/);
     assert.equal(findProject(db, "shop")?.id, shop.projectId, "the name still finds one project");
     assert.equal(renameProject(db, "shop", "shop").name, "shop", "a project may keep its own name");
   }));
@@ -473,20 +603,31 @@ test("names: never empty, never shaped like an id; two projects of one name are 
   withDb((db, dir) => {
     const one = resolveProject(db, write(path.join(repo(path.join(dir, "one", "shop")), "a.html")));
     const two = resolveProject(db, write(path.join(repo(path.join(dir, "two", "shop")), "a.html")));
-    assert.throws(() => renameProject(db, one.projectId, ""), /cannot be empty/);
-    assert.throws(() => renameProject(db, one.projectId, "   "), /cannot be empty/);
-    assert.throws(() => renameProject(db, one.projectId, two.projectId), /shaped like a project id/);
+    assert.throws(() => renameProject(db, one.projectId!, ""), /cannot be empty/);
+    assert.throws(() => renameProject(db, one.projectId!, "   "), /cannot be empty/);
+    assert.throws(
+      () => renameProject(db, one.projectId!, two.projectId!),
+      /shaped like a project id/,
+    );
     fs.mkdirSync(path.join(dir, "x"));
     assert.throws(() => addRoot(db, path.join(dir, "x"), ""), /cannot be empty/);
-    assert.throws(() => addRoot(db, path.join(dir, "x"), two.projectId), /shaped like a project id/);
+    assert.throws(
+      () => addRoot(db, path.join(dir, "x"), two.projectId!),
+      /shaped like a project id/,
+    );
     assert.equal(rootCount(db), 2, "nothing stored");
-    // New projects of one name get a suffix (RLM-390); one made before that, or by hand, can still share it.
-    db.prepare("UPDATE projects SET name = 'shop' WHERE id IN (?, ?)").run(one.projectId, two.projectId);
+    // New projects of one name get a suffix; one made before that, or by hand, can still share it.
+    db.prepare("UPDATE projects SET name = 'shop' WHERE id IN (?, ?)").run(
+      one.projectId,
+      two.projectId,
+    );
     assert.throws(
       () => findProject(db, "shop"),
-      (err: Error) => err.message.includes(`${one.projectId} (${path.join(dir, "one", "shop")})`) && err.message.includes(`${two.projectId} (${path.join(dir, "two", "shop")})`),
+      (err: Error) =>
+        err.message.includes(`${one.projectId} (${path.join(dir, "one", "shop")})`) &&
+        err.message.includes(`${two.projectId} (${path.join(dir, "two", "shop")})`),
     );
-    assert.equal(renameProject(db, one.projectId, "  first  ").name, "first", "trimmed");
+    assert.equal(renameProject(db, one.projectId!, "  first  ").name, "first", "trimmed");
   }));
 
 test("forget-root on a root with a .git: it is found again at once, and the result says where its pages went", async () =>
@@ -501,7 +642,11 @@ test("forget-root on a root with a .git: it is found again at once, and the resu
     assert.equal(r.status, "found again");
     assert.ok(r.again && r.again.id !== old.id, "a new project");
     assert.deepEqual(r.went, [{ project: r.again.project, id: r.again.id, root: shop, pages: 1 }]);
-    assert.equal(resolveProject(db, path.join(feat, "plan.html")).projectId, old.id, "the worktree stays in the old project");
+    assert.equal(
+      resolveProject(db, path.join(feat, "plan.html")).projectId,
+      old.id,
+      "the worktree stays in the old project",
+    );
   }));
 
 test("forget-root on a root whose folder is gone: refused without --drop; --drop archives its pages and stores no root", async () =>
@@ -509,6 +654,8 @@ test("forget-root on a root whose folder is gone: refused without --drop; --drop
     const hub = new Hub(db);
     const moved = repo(path.join(dir, "moved"));
     hub.register({ id: "aaaaaaaaaaaa", file: write(path.join(moved, "docs", "plan.html")) });
+    db.exec("UPDATE artifacts SET reviewed = 1");
+    assert.equal(hub.pin("aaaaaaaaaaaa"), "ok");
     const keep = resolveProject(db, write(path.join(repo(path.join(dir, "keep")), "a.html")));
     const project = findProject(db, "moved")!;
     assert.throws(() => forgetRoot(db, moved, { drop: true }), /still there/);
@@ -517,33 +664,21 @@ test("forget-root on a root whose folder is gone: refused without --drop; --drop
     const r = forgetRoot(db, moved, { drop: true });
     assert.equal(r.status, "dropped");
     assert.deepEqual(r.archived, [path.join(moved, "docs", "plan.html")]);
+    assert.deepEqual(db.prepare("SELECT page_id FROM pins").all(), [], "archived: unpinned");
     const row = hub.artifact("aaaaaaaaaaaa")!;
     assert.ok(row.archived_at, "archived, not deleted: its notes are kept");
     assert.equal(row.project_id, project.id, "it stays in its project");
-    const rootsUnder = (): string[] => listProjects(db).flatMap((p) => p.roots.map((x) => x.root)).filter((x) => within(moved, x));
+    const rootsUnder = (): string[] =>
+      listProjects(db)
+        .flatMap((p) => p.roots.map((x) => x.root))
+        .filter((x) => within(moved, x));
     assert.deepEqual(rootsUnder(), []);
     // A later re-key of its project files nothing under the folder that is gone; a merge carries the copy by its page path.
-    mergeProjects(db, keep.projectId, project.id);
+    mergeProjects(db, keep.projectId!, project.id);
     assert.deepEqual(rootsUnder(), []);
     const merged = hub.artifact("aaaaaaaaaaaa")!;
     assert.equal(merged.project_id, keep.projectId);
-    assert.equal(merged.page_id, pageIdOf(keep.projectId, "docs/plan.html"));
-  }));
-
-test("project add takes in a guessed folder root whose folder is gone: its copy joins the new root's project", async () =>
-  withDb(async (db, dir) => {
-    const hub = new Hub(db);
-    const plans = path.join(dir, "plans");
-    hub.register({ id: "aaaaaaaaaaaa", file: write(path.join(plans, "q1", "plan.html")) });
-    hub.register({ id: "bbbbbbbbbbbb", file: write(path.join(plans, "q2", "plan.html")) });
-    fs.rmSync(path.join(plans, "q1"), { recursive: true });
-    const r = addRoot(db, plans, undefined, { yes: true });
-    assert.deepEqual(r.absorbed.map((a) => [a.project, a.pages, a.roots]).sort(), [["q1", 1, [path.join(plans, "q1")]], ["q2", 1, [path.join(plans, "q2")]]]);
-    const row = hub.artifact("aaaaaaaaaaaa")!;
-    assert.equal(row.project_id, r.project.id);
-    assert.equal(row.root, plans);
-    assert.equal(row.page_id, pageIdOf(r.project.id, "q1/plan.html"));
-    assert.deepEqual(listProjects(db).map((p) => [p.name, p.pages, p.roots.length]), [["plans", 2, 1]]);
+    assert.equal(merged.page_id, pageIdOf(keep.projectId!, "docs/plan.html"));
   }));
 
 test("forget-root --drop under a root above: the copies stay in their project, and a later merge carries them to its target", async () =>
@@ -553,29 +688,48 @@ test("forget-root --drop under a root above: the copies stay in their project, a
     const gone = repo(path.join(plans, "repo"));
     hub.register({ id: "aaaaaaaaaaaa", file: write(path.join(gone, "y.html")) });
     hub.register({ id: "bbbbbbbbbbbb", file: write(path.join(plans, "top.html")) });
+    assert.equal(
+      hub.artifact("bbbbbbbbbbbb")!.project_id,
+      null,
+      "outside the repository: no project",
+    );
     const project = findProject(db, "repo")!;
     fs.rmSync(gone, { recursive: true });
     forgetRoot(db, gone, { drop: true });
     assert.equal(hub.artifact("aaaaaaaaaaaa")!.project_id, project.id);
-    assert.deepEqual(listProjects(db).map((p) => [p.name, p.pages]), [["plans", 1], ["repo", 1]]);
+    assert.deepEqual(
+      listProjects(db).map((p) => [p.name, p.pages]),
+      [["repo", 1]],
+    );
     // A merge re-keys every copy of both projects: the dropped copy goes to the target by its page path, not to the root above.
     const keep = resolveProject(db, write(path.join(repo(path.join(dir, "keep")), "a.html")));
-    mergeProjects(db, keep.projectId, project.id);
+    mergeProjects(db, keep.projectId!, project.id);
     const moved = hub.artifact("aaaaaaaaaaaa")!;
     assert.equal(moved.project_id, keep.projectId);
-    assert.equal(moved.page_id, pageIdOf(keep.projectId, "y.html"));
-    assert.deepEqual(listProjects(db).map((p) => [p.name, p.pages]), [["keep", 1], ["plans", 1]]);
+    assert.equal(moved.page_id, pageIdOf(keep.projectId!, "y.html"));
+    assert.deepEqual(
+      listProjects(db).map((p) => [p.name, p.pages]),
+      [["keep", 1]],
+    );
   }));
 
-test("forget-root on a folder root with pages in it: found again as a folder, not as a .git", async () =>
+test("forget-root on an assigned root with no .git: its pages lose their project, notes kept", async () =>
   withDb(async (db, dir) => {
     const hub = new Hub(db);
     const plans = path.join(dir, "plans");
-    hub.register({ id: "aaaaaaaaaaaa", file: write(path.join(plans, "a.html")) });
+    const file = write(path.join(plans, "a.html"));
+    hub.register({ id: "aaaaaaaaaaaa", file });
     addRoot(db, plans);
+    assert.ok(hub.artifact("aaaaaaaaaaaa")!.project_id);
     const r = forgetRoot(db, plans);
-    assert.equal(r.status, "found again");
-    assert.equal(r.again?.kind, "folder");
+    assert.equal(r.status, "forgotten");
+    assert.equal(r.again, null);
+    assert.deepEqual(r.went, []);
+    assert.equal(r.unfiled, 1);
+    const row = hub.artifact("aaaaaaaaaaaa")!;
+    assert.equal(row.project_id, null);
+    assert.equal(row.page_id, pageIdOf("", file));
+    assert.deepEqual(listProjects(db), [], "the project went with its last root");
   }));
 
 test("forget-root settles the other roots' prefixes and re-keys their pages", async () =>
@@ -594,7 +748,17 @@ test("forget-root settles the other roots' prefixes and re-keys their pages", as
     hub.register({ id: "bbbbbbbbbbbb", file: write(path.join(nested, "docs", "plan.html")) });
     hub.register({ id: "cccccccccccc", file: write(path.join(other, "docs", "plan.html")) });
     hub.register({ id: "dddddddddddd", file: write(path.join(other, "plan.html")) });
-    const paths = (): string[][] => hub.list({ all: true }).map((p) => [p.rel_path, p.copies.map((c) => c.id).sort().join(" ")]).sort();
+    const paths = (): string[][] =>
+      hub
+        .list({ all: true })
+        .map((p) => [
+          p.rel_path,
+          p.copies
+            .map((c) => c.id)
+            .sort()
+            .join(" "),
+        ])
+        .sort();
     assert.deepEqual(paths(), [
       ["docs/plan.html", "aaaaaaaaaaaa cccccccccccc"],
       ["nested/docs/plan.html", "bbbbbbbbbbbb"],
@@ -606,7 +770,14 @@ test("forget-root settles the other roots' prefixes and re-keys their pages", as
       ["docs/plan.html", "bbbbbbbbbbbb cccccccccccc"],
       ["plan.html", "aaaaaaaaaaaa dddddddddddd"],
     ]);
-    assert.deepEqual((db.prepare("SELECT prefix FROM project_roots WHERE root IN (?, ?)").all(docs, nested) as { prefix: string }[]).map((r) => r.prefix), ["", ""]);
+    assert.deepEqual(
+      (
+        db.prepare("SELECT prefix FROM project_roots WHERE root IN (?, ?)").all(docs, nested) as {
+          prefix: string;
+        }[]
+      ).map((r) => r.prefix),
+      ["", ""],
+    );
     const before = paths();
     addRoot(db, other, "W");
     assert.deepEqual(paths(), before, "nothing left for the next project add to re-key");
@@ -622,11 +793,26 @@ test("forget-root: worktrees of two repositories in one project stay two pages",
     const work = path.join(dir, "work");
     fs.mkdirSync(work, { recursive: true });
     addRoot(db, work, "W");
-    hub.register({ id: "aaaaaaaaaaaa", file: write(path.join(worktree(ra, path.join(work, "wa"), "ref: refs/heads/a"), "docs", "plan.html")) });
-    hub.register({ id: "bbbbbbbbbbbb", file: write(path.join(worktree(rb, path.join(work, "wb"), "ref: refs/heads/b"), "docs", "plan.html")) });
+    hub.register({
+      id: "aaaaaaaaaaaa",
+      file: write(
+        path.join(worktree(ra, path.join(work, "wa"), "ref: refs/heads/a"), "docs", "plan.html"),
+      ),
+    });
+    hub.register({
+      id: "bbbbbbbbbbbb",
+      file: write(
+        path.join(worktree(rb, path.join(work, "wb"), "ref: refs/heads/b"), "docs", "plan.html"),
+      ),
+    });
     forgetRoot(db, work);
-    const rows = hub.list({ all: true }).filter((p) => p.copies.some((c) => c.id === "aaaaaaaaaaaa" || c.id === "bbbbbbbbbbbb"));
-    assert.deepEqual(rows.map((p) => [p.rel_path, p.copies.map((c) => c.id)]).sort(), [["wa/docs/plan.html", ["aaaaaaaaaaaa"]], ["wb/docs/plan.html", ["bbbbbbbbbbbb"]]]);
+    const rows = hub
+      .list({ all: true })
+      .filter((p) => p.copies.some((c) => c.id === "aaaaaaaaaaaa" || c.id === "bbbbbbbbbbbb"));
+    assert.deepEqual(rows.map((p) => [p.rel_path, p.copies.map((c) => c.id)]).sort(), [
+      ["wa/docs/plan.html", ["aaaaaaaaaaaa"]],
+      ["wb/docs/plan.html", ["bbbbbbbbbbbb"]],
+    ]);
   }));
 
 /** `hub.list` as [page path, copy ids] rows of the pages holding any of `ids`, sorted. */
@@ -634,7 +820,13 @@ function pagesOf(hub: Hub, ids: string[]): string[][] {
   return hub
     .list({ all: true })
     .filter((p) => p.copies.some((c) => ids.includes(c.id)))
-    .map((p) => [p.rel_path, p.copies.map((c) => c.id).sort().join(" ")])
+    .map((p) => [
+      p.rel_path,
+      p.copies
+        .map((c) => c.id)
+        .sort()
+        .join(" "),
+    ])
     .sort();
 }
 
@@ -646,11 +838,16 @@ for (const order of ["repository first, then project merge", "worktree first"]) 
       const work = path.join(dir, "work");
       const feat = worktree(shop, path.join(work, "shop-feat"), "ref: refs/heads/feat");
       fs.mkdirSync(work, { recursive: true });
-      const files = { repo: write(path.join(shop, "docs", "plan.html")), feat: write(path.join(feat, "docs", "plan.html")), loose: write(path.join(work, "docs", "plan.html")) };
+      const files = {
+        repo: write(path.join(shop, "docs", "plan.html")),
+        feat: write(path.join(feat, "docs", "plan.html")),
+        loose: write(path.join(work, "docs", "plan.html")),
+      };
       const ids = { repo: "111111111111", feat: "222222222222", loose: "333333333333" };
       if (order === "worktree first") {
         addRoot(db, work, "work");
-        for (const k of ["feat", "repo", "loose"] as const) hub.register({ id: ids[k], file: files[k] });
+        for (const k of ["feat", "repo", "loose"] as const)
+          hub.register({ id: ids[k], file: files[k] });
       } else {
         hub.register({ id: ids.repo, file: files.repo });
         addRoot(db, work, "work");
@@ -662,7 +859,10 @@ for (const order of ["repository first, then project merge", "worktree first"]) 
         ["docs/plan.html", ids.loose],
         ["shop-feat/docs/plan.html", `${ids.repo} ${ids.feat}`],
       ]);
-      assert.deepEqual(listProjects(db).map((p) => p.name), ["work"]);
+      assert.deepEqual(
+        listProjects(db).map((p) => p.name),
+        ["work"],
+      );
     }));
 }
 
@@ -676,8 +876,18 @@ test("forget-root: a repository no assigned root holds keeps the prefix its work
     const rb = repo(path.join(dir, "repos", "b"));
     // Each repository is first seen through its worktree, so its own root joins P with the worktree's prefix.
     const ids = { wa: "aaaaaaaaaaaa", wb: "bbbbbbbbbbbb", ra: "111111111111", rb: "222222222222" };
-    hub.register({ id: ids.wa, file: write(path.join(worktree(ra, path.join(work, "wa"), "ref: refs/heads/a"), "docs", "plan.html")) });
-    hub.register({ id: ids.wb, file: write(path.join(worktree(rb, path.join(work, "wb"), "ref: refs/heads/b"), "docs", "plan.html")) });
+    hub.register({
+      id: ids.wa,
+      file: write(
+        path.join(worktree(ra, path.join(work, "wa"), "ref: refs/heads/a"), "docs", "plan.html"),
+      ),
+    });
+    hub.register({
+      id: ids.wb,
+      file: write(
+        path.join(worktree(rb, path.join(work, "wb"), "ref: refs/heads/b"), "docs", "plan.html"),
+      ),
+    });
     hub.register({ id: ids.ra, file: write(path.join(ra, "docs", "plan.html")) });
     hub.register({ id: ids.rb, file: write(path.join(rb, "docs", "plan.html")) });
     const expected = [
@@ -686,7 +896,11 @@ test("forget-root: a repository no assigned root holds keeps the prefix its work
     ].map(([p, c]) => [p, c.split(" ").sort().join(" ")]);
     assert.deepEqual(pagesOf(hub, Object.values(ids)), expected);
     forgetRoot(db, work);
-    assert.deepEqual(pagesOf(hub, Object.values(ids)), expected, "nothing holds the roots any more; the pages stay apart");
+    assert.deepEqual(
+      pagesOf(hub, Object.values(ids)),
+      expected,
+      "nothing holds the roots any more; the pages stay apart",
+    );
   }));
 
 test("forget-root: a worktree under a surviving assigned root takes that root's prefix, and so does its repository", async () =>
@@ -699,12 +913,28 @@ test("forget-root: a worktree under a surviving assigned root takes that root's 
     addRoot(db, b, "P");
     const main = repo(path.join(dir, "repos", "shop"));
     const ids = { wt: "aaaaaaaaaaaa", repo: "111111111111" };
-    hub.register({ id: ids.wt, file: write(path.join(worktree(main, path.join(b, "wt"), "ref: refs/heads/wt"), "docs", "plan.html")) });
+    hub.register({
+      id: ids.wt,
+      file: write(
+        path.join(worktree(main, path.join(b, "wt"), "ref: refs/heads/wt"), "docs", "plan.html"),
+      ),
+    });
     hub.register({ id: ids.repo, file: write(path.join(main, "docs", "plan.html")) });
-    assert.deepEqual(pagesOf(hub, Object.values(ids)), [["b/wt/docs/plan.html", `${ids.repo} ${ids.wt}`]]);
+    assert.deepEqual(pagesOf(hub, Object.values(ids)), [
+      ["b/wt/docs/plan.html", `${ids.repo} ${ids.wt}`],
+    ]);
     forgetRoot(db, a);
-    assert.deepEqual(pagesOf(hub, Object.values(ids)), [["wt/docs/plan.html", `${ids.repo} ${ids.wt}`]]);
-    assert.deepEqual((db.prepare("SELECT prefix FROM project_roots WHERE root IN (?, ?)").all(main, path.join(b, "wt")) as { prefix: string }[]).map((r) => r.prefix), ["wt", "wt"]);
+    assert.deepEqual(pagesOf(hub, Object.values(ids)), [
+      ["wt/docs/plan.html", `${ids.repo} ${ids.wt}`],
+    ]);
+    assert.deepEqual(
+      (
+        db
+          .prepare("SELECT prefix FROM project_roots WHERE root IN (?, ?)")
+          .all(main, path.join(b, "wt")) as { prefix: string }[]
+      ).map((r) => r.prefix),
+      ["wt", "wt"],
+    );
   }));
 
 test("a path through a symlink resolves to the same project and page", () =>
@@ -726,7 +956,7 @@ test("paths inside a root keep spaces and non-ASCII; Windows paths compare case-
     const r = repo(path.join(dir, "shop"));
     const loc = resolveProject(db, write(path.join(r, "Pläne Q1", "über plan.html")));
     assert.equal(loc.relPath, "Pläne Q1/über plan.html");
-    assert.equal(loc.pageId, pageIdOf(loc.projectId, "Pläne Q1/über plan.html"));
+    assert.equal(loc.pageId, pageIdOf(loc.projectId!, "Pläne Q1/über plan.html"));
     assert.equal(pathKey("C:\\Work\\Shop", "win32"), "c:\\work\\shop");
     assert.ok(within("C:\\Work", "c:\\work\\shop\\a.html", "win32"));
     assert.ok(!within("C:\\Work", "C:\\Workshop\\a.html", "win32"));
@@ -735,13 +965,17 @@ test("paths inside a root keep spaces and non-ASCII; Windows paths compare case-
   }));
 
 test("projects never run git", () => {
-  for (const f of ["src/cli/projects.ts", "src/cli/hub.ts"]) assert.doesNotMatch(fs.readFileSync(f, "utf8"), /child_process/, f);
+  for (const f of ["src/cli/projects.ts", "src/cli/hub.ts"])
+    assert.doesNotMatch(fs.readFileSync(f, "utf8"), /child_process/, f);
 });
 
 test("a bare repository with worktrees: one project named from its origin, the repository is the main root", () =>
   withDb((db, dir) => {
     const hub = new Hub(db);
-    const repoDir = bare(path.join(dir, ".repos", "ws", "github.com+MandalorianBatman+austere-axi.git"), "https://github.com/MandalorianBatman/austere-axi.git");
+    const repoDir = bare(
+      path.join(dir, ".repos", "ws", "github.com+MandalorianBatman+austere-axi.git"),
+      "https://github.com/MandalorianBatman/austere-axi.git",
+    );
     const a = bareWorktree(repoDir, path.join(dir, "runs", "a", "austere-axi"), "agent/a");
     const b = bareWorktree(repoDir, path.join(dir, "runs", "b", "austere-axi"), "agent/b");
     hub.register({ id: "aaaaaaaaaaaa", file: write(path.join(b, "docs", "plan.html")) });
@@ -749,7 +983,16 @@ test("a bare repository with worktrees: one project named from its origin, the r
     const projects = listProjects(db);
     assert.deepEqual(
       projects.map((p) => [p.name, p.roots]),
-      [["austere-axi", [{ root: repoDir, kind: "git" }, { root: b, kind: "worktree" }, { root: a, kind: "worktree" }]]],
+      [
+        [
+          "austere-axi",
+          [
+            { root: repoDir, kind: "git" },
+            { root: b, kind: "worktree" },
+            { root: a, kind: "worktree" },
+          ],
+        ],
+      ],
       "named after the repository, not github.com+…; the repository first, then its worktrees in the order stored",
     );
     assert.equal(projects[0].sameAs, undefined);
@@ -759,21 +1002,33 @@ test("a bare repository with worktrees: one project named from its origin, the r
 test("no origin: the folder's name without .git; a .bare folder takes its parent's", () =>
   withDb((db, dir) => {
     const named = bare(path.join(dir, "named.git"));
-    const wt = resolveProject(db, write(path.join(bareWorktree(named, path.join(dir, "wt", "feat"), "feat"), "a.html")));
-    assert.equal(findProject(db, wt.projectId)?.name, "named");
+    const wt = resolveProject(
+      db,
+      write(path.join(bareWorktree(named, path.join(dir, "wt", "feat"), "feat"), "a.html")),
+    );
+    assert.equal(findProject(db, wt.projectId!)?.name, "named");
     const dotBare = bare(path.join(dir, "proj", ".bare"));
-    const main = resolveProject(db, write(path.join(bareWorktree(dotBare, path.join(dir, "proj", "main"), "main"), "a.html")));
-    assert.equal(findProject(db, main.projectId)?.name, "proj");
+    const main = resolveProject(
+      db,
+      write(path.join(bareWorktree(dotBare, path.join(dir, "proj", "main"), "main"), "a.html")),
+    );
+    assert.equal(findProject(db, main.projectId!)?.name, "proj");
     const plain = resolveProject(db, write(path.join(repo(path.join(dir, "plain")), "a.html")));
-    assert.equal(findProject(db, plain.projectId)?.name, "plain", "a .git with no config file");
+    assert.equal(findProject(db, plain.projectId!)?.name, "plain", "a .git with no config file");
   }));
 
 test("two repositories with one name: the second takes its parent folder as a suffix", () =>
   withDb((db, dir) => {
     const one = resolveProject(db, write(path.join(repo(path.join(dir, "a", "shop")), "x.html")));
     const two = resolveProject(db, write(path.join(repo(path.join(dir, "b", "shop")), "x.html")));
-    const three = resolveProject(db, write(path.join(repo(path.join(dir, "deeper", "b", "shop")), "x.html")));
-    assert.deepEqual([one, two, three].map((l) => findProject(db, l.projectId)?.name), ["shop", "shop (b)", "shop (b) 2"]);
+    const three = resolveProject(
+      db,
+      write(path.join(repo(path.join(dir, "deeper", "b", "shop")), "x.html")),
+    );
+    assert.deepEqual(
+      [one, two, three].map((l) => findProject(db, l.projectId!)?.name),
+      ["shop", "shop (b)", "shop (b) 2"],
+    );
     assert.equal(findProject(db, "shop")?.id, one.projectId, "the name finds one project");
     const c = path.join(dir, "c", "shop");
     fs.mkdirSync(c, { recursive: true });
@@ -784,11 +1039,20 @@ test("two clones of one repository: the newer project gets a merge hint, nothing
   withDb((db, dir) => {
     const hub = new Hub(db);
     const clone = repo(path.join(dir, "Austere"));
-    fs.writeFileSync(path.join(clone, ".git", "config"), gitConfig("git@github.com:MandalorianBatman/austere-axi.git"));
-    const repoDir = bare(path.join(dir, ".repos", "ws", "github.com+MandalorianBatman+austere-axi.git"), "https://github.com/MandalorianBatman/austere-axi");
+    fs.writeFileSync(
+      path.join(clone, ".git", "config"),
+      gitConfig("git@github.com:MandalorianBatman/austere-axi.git"),
+    );
+    const repoDir = bare(
+      path.join(dir, ".repos", "ws", "github.com+MandalorianBatman+austere-axi.git"),
+      "https://github.com/MandalorianBatman/austere-axi",
+    );
     const wt = bareWorktree(repoDir, path.join(dir, "runs", "a", "austere-axi"), "agent/a");
     const other = repo(path.join(dir, "other"));
-    fs.writeFileSync(path.join(other, ".git", "config"), gitConfig("https://github.com/MandalorianBatman/austere-cloud.git"));
+    fs.writeFileSync(
+      path.join(other, ".git", "config"),
+      gitConfig("https://github.com/MandalorianBatman/austere-cloud.git"),
+    );
     hub.register({ id: "aaaaaaaaaaaa", file: write(path.join(clone, "plan.html")) });
     hub.register({ id: "bbbbbbbbbbbb", file: write(path.join(wt, "plan.html")) });
     hub.register({ id: "cccccccccccc", file: write(path.join(other, "plan.html")) });
@@ -799,10 +1063,31 @@ test("two clones of one repository: the newer project gets a merge hint, nothing
     assert.ok(older && newer && older.id !== newer.id, "two projects: suggest only, never grouped");
     assert.deepEqual([older.name, newer.name], ["austere-axi", "austere-axi (ws)"]);
     assert.equal(older.sameAs, undefined, "the hint is on the newer project");
-    assert.deepEqual(newer.sameAs, { id: older.id, name: "austere-axi", merge: `project merge austere-axi ${newer.id}` }, "a name with a space is given as its id");
-    assert.equal(projects.find((p) => p.name === "austere-cloud")?.sameAs, undefined, "another repository: no hint");
+    assert.deepEqual(
+      newer.sameAs,
+      { id: older.id, name: "austere-axi", merge: `project merge austere-axi ${newer.id}` },
+      "a name with a space is given as its id",
+    );
+    assert.equal(
+      projects.find((p) => p.name === "austere-cloud")?.sameAs,
+      undefined,
+      "another repository: no hint",
+    );
     const hints = shellProjects(hub, () => false).filter((p) => p.same_as);
-    assert.deepEqual(hints.map((p) => [p.id, p.same_as]), [[newer.id, { id: older.id, name: "austere-axi", merge: `austere-axi project merge austere-axi ${newer.id}` }]], "the hub shows the hint, as a command to run");
+    assert.deepEqual(
+      hints.map((p) => [p.id, p.same_as]),
+      [
+        [
+          newer.id,
+          {
+            id: older.id,
+            name: "austere-axi",
+            merge: `austere-axi project merge austere-axi ${newer.id}`,
+          },
+        ],
+      ],
+      "the hub shows the hint, as a command to run",
+    );
 
     // The owner follows the hint: one project, the first clone is its main root, and the hint is gone.
     mergeProjects(db, "austere-axi", newer.id);
@@ -811,18 +1096,30 @@ test("two clones of one repository: the newer project gets a merge hint, nothing
       projects.map((p) => [p.name, p.roots.map((r) => r.root), p.sameAs]),
       [["austere-axi", [clone, repoDir, wt], undefined]],
     );
-    assert.equal(hub.list({ all: true }).filter((p) => p.rel_path === "plan.html" && p.project === "austere-axi")[0].copies.length, 2, "one page, two copies");
+    assert.equal(
+      hub
+        .list({ all: true })
+        .filter((p) => p.rel_path === "plan.html" && p.project === "austere-axi")[0].copies.length,
+      2,
+      "one page, two copies",
+    );
   }));
 
 test("origin url with quotes or trailing comments is parsed cleanly, and option-like names use id in merge hint", () =>
   withDb((db, dir) => {
     const r1 = repo(path.join(dir, "repo1"));
-    fs.writeFileSync(path.join(r1, ".git", "config"), '[remote "origin"]\n\turl = "https://github.com/org/test-repo.git" # primary\n');
+    fs.writeFileSync(
+      path.join(r1, ".git", "config"),
+      '[remote "origin"]\n\turl = "https://github.com/org/test-repo.git" # primary\n',
+    );
     const r2 = repo(path.join(dir, "repo2"));
-    fs.writeFileSync(path.join(r2, ".git", "config"), '[remote "origin"]\n\turl = https://github.com/org/test-repo.git ; secondary\n');
+    fs.writeFileSync(
+      path.join(r2, ".git", "config"),
+      '[remote "origin"]\n\turl = https://github.com/org/test-repo.git ; secondary\n',
+    );
     const p1 = resolveProject(db, write(path.join(r1, "a.html")));
     const p2 = resolveProject(db, write(path.join(r2, "b.html")));
-    assert.equal(findProject(db, p1.projectId)?.name, "test-repo");
+    assert.equal(findProject(db, p1.projectId!)?.name, "test-repo");
 
     // Rename p1 to option-like name "-h": merge command in p2 should use p1 ID instead of "-h"
     db.prepare("UPDATE projects SET name = ? WHERE id = ?").run("-h", p1.projectId);
@@ -831,3 +1128,65 @@ test("origin url with quotes or trailing comments is parsed cleanly, and option-
     assert.ok(newer?.sameAs);
     assert.equal(newer?.sameAs?.merge, `project merge ${p1.projectId} ${p2.projectId}`);
   }));
+
+test("a moved page keeps its move when its page id changes (project add, forget-root) and when its target is merged away", async () => {
+  const dir = tmp();
+  const db = await openDatabase(":memory:");
+  try {
+    const hub = new Hub(db);
+    const [shop, wt] = [repo(path.join(dir, "work", "shop")), path.join(dir, "elsewhere", "feat")];
+    worktree(shop, wt, "ref: refs/heads/feat");
+    const [t, u] = [repo(path.join(dir, "t")), repo(path.join(dir, "u"))];
+    const [fa, fb] = [
+      write(path.join(shop, "docs", "plan.html")),
+      write(path.join(wt, "docs", "plan.html")),
+    ];
+    hub.register({ id: "aaaaaaaaaaaa", file: fa });
+    hub.register({ id: "bbbbbbbbbbbb", file: fb });
+    hub.register({ id: "cccccccccccc", file: write(path.join(t, "x.html")) });
+    hub.register({ id: "dddddddddddd", file: write(path.join(u, "y.html")) });
+    const projectOf = (id: string): string | null => hub.artifact(id)?.project_id ?? null;
+    const target = projectOf("cccccccccccc")!;
+    assert.ok(hub.movePage("aaaaaaaaaaaa", { project: target }) instanceof Object);
+    assert.deepEqual([projectOf("aaaaaaaaaaaa"), projectOf("bbbbbbbbbbbb")], [target, target]);
+
+    const was = hub.artifact("aaaaaaaaaaaa")?.page_id;
+    // The page id changes (a root of the project is added, then forgotten): every copy stays where the owner put it.
+    addRoot(db, path.join(dir, "work"), "shop", { yes: true });
+    assert.notEqual(hub.artifact("aaaaaaaaaaaa")?.page_id, was, "the page id changed");
+    assert.deepEqual(
+      [projectOf("aaaaaaaaaaaa"), projectOf("bbbbbbbbbbbb")],
+      [target, target],
+      "project add",
+    );
+    forgetRoot(db, path.join(dir, "work"));
+    assert.deepEqual(
+      [projectOf("aaaaaaaaaaaa"), projectOf("bbbbbbbbbbbb")],
+      [target, target],
+      "forget-root",
+    );
+    // The folder rules split the copies onto two pages; each has the move, and each can be reset.
+    assert.notEqual(hub.artifact("aaaaaaaaaaaa")?.page_id, hub.artifact("bbbbbbbbbbbb")?.page_id);
+    for (const id of ["aaaaaaaaaaaa", "bbbbbbbbbbbb"])
+      assert.deepEqual(hub.movePage(id, null), { previous: { project: target }, move: null });
+    assert.notEqual(projectOf("aaaaaaaaaaaa"), target);
+    assert.notEqual(projectOf("bbbbbbbbbbbb"), target);
+    for (const id of ["aaaaaaaaaaaa", "bbbbbbbbbbbb"]) hub.movePage(id, { project: target });
+
+    // Merge the target into another project: the move follows it, so a copy that comes later files there.
+    const kept = mergeProjects(db, "u", t);
+    assert.deepEqual([projectOf("aaaaaaaaaaaa"), projectOf("bbbbbbbbbbbb")], [kept.id, kept.id]);
+    const later = worktree(shop, path.join(dir, "later"), "ref: refs/heads/later");
+    hub.register({ id: "eeeeeeeeeeee", file: write(path.join(later, "docs", "plan.html")) });
+    assert.equal(projectOf("eeeeeeeeeeee"), kept.id, "a new copy files to the merged-into project");
+    assert.equal(resolveProject(db, path.join(later, "docs", "plan.html")).projectId, kept.id);
+    // Undo of the move gives the id that exists.
+    assert.deepEqual(hub.movePage("aaaaaaaaaaaa", { project: kept.id }), {
+      previous: { project: kept.id },
+      move: { project: kept.id },
+    });
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});

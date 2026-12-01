@@ -1,14 +1,16 @@
 // Types for "austere-axi/sync": the hosted-page sync protocol shared by the CLI
 // (owner peer), the chrome (reviewer) and austere-cloud (page object). Hand-written;
 // src/shared/sync.ts implements exactly this (it checks itself against this file).
-// The wire protocol is specified in docs/hosted-share-links.md, "Sync, access and presence".
+// The wire protocol is specified in docs/sync-protocol.md.
 //
 // Change additively only: new optional fields, new mutations, new row types, new
 // frame types. Never remove or retype a field, and never add a value to an existing
 // union of string literals (add a field instead). Bump SYNC_VERSION with each addition.
 
 /** Protocol version this module speaks. Every frame, mutation and row carries it as `v`. */
-export declare const SYNC_VERSION: 1;
+export declare const SYNC_VERSION: 3;
+/** The contract version that added `annotation.edit`. */
+export declare const EDIT_SYNC_VERSION: 3;
 /** Oldest `v` still accepted. A frame below it gets `upgrade_required`. */
 export declare const MIN_SYNC_VERSION: 1;
 /** WebSocket subprotocol both sides must agree on. */
@@ -51,6 +53,14 @@ export interface NoteMessage {
   text: string;
 }
 
+/** v3: the reviewer changed the annotation's text on the page. The old text is `excerpt`. */
+export interface NoteEdit {
+  /** The new text, exactly as the reviewer wrote it. */
+  new: string;
+  /** The reviewer's comment on the change. */
+  note?: string;
+}
+
 export interface NoteAnnotation {
   kind: "annotation";
   /** Statement id. */
@@ -61,6 +71,12 @@ export interface NoteAnnotation {
   excerpt?: string;
   note?: string;
   detail?: { part?: string; row?: string; column?: string; rowIndex?: number };
+  /**
+   * v3. When set, this annotation is a text edit: `excerpt` → `edit.new`. `note` then holds the
+   * same change in words (`Replace the excerpt with exactly:\n<new>`, then `\n\nComment: <comment>`)
+   * for clients before v3. A reader drops a malformed `edit` and keeps the annotation.
+   */
+  edit?: NoteEdit;
 }
 
 export type NoteItem = NoteMessage | NoteAnnotation;
@@ -88,6 +104,10 @@ export interface PublishArgs {
   unlisted: boolean;
   /** Viewers exchange presence frames. */
   presence: boolean;
+  /** The local hub's project name for the file (sync v2): the group the page is listed under on the cloud hub. Absent when the CLI has no project for it. */
+  project?: string;
+  /** The page's path inside its project, `/`-separated (sync v2). */
+  relPath?: string;
 }
 
 export interface AddNoteArgs {
@@ -153,7 +173,11 @@ export type Mutation<N extends MutationName = MutationName> = N extends Mutation
  * Builds a mutation frame at SYNC_VERSION. Throws a RangeError when the frame would be over
  * LIMITS.frameBytes: the server could not read its key to ack it.
  */
-export declare function mutation<N extends MutationName>(name: N, args: MutationArgs[N], key: MutationKey): Mutation<N>;
+export declare function mutation<N extends MutationName>(
+  name: N,
+  args: MutationArgs[N],
+  key: MutationKey,
+): Mutation<N>;
 
 // ── Rows (server → client) ───────────────────────────────────────────────────
 
@@ -383,7 +407,9 @@ export interface Credentials {
 export declare function syncProtocols(credentials: Credentials): string[];
 
 /** Reads a Sec-WebSocket-Protocol request header. `sync` is false when SUBPROTOCOL is missing. */
-export declare function readProtocols(header: string | null | undefined): Credentials & { sync: boolean };
+export declare function readProtocols(
+  header: string | null | undefined,
+): Credentials & { sync: boolean };
 
 /** The `acl` row's `grant` for a token hash (`GrantArgs.tokenHash`, base64url SHA-256): its first 16 characters. */
 export declare function grantId(tokenHash: string): string;

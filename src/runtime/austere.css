@@ -1,25 +1,65 @@
 /* austere-axi runtime styles: page frame, extra components, review layer. */
 
+/* The inlined Inter Variable first. OpenUI's ThemeProvider sets its own fonts ("Inter", which no page ships) on body
+   and on its portals, after this sheet: these selectors outrank its rule. */
 :root,
-body {
-  --openui-font-body: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --openui-font-heading: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --openui-font-label: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --openui-font-numbers: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+html.austere body,
+html.austere [class*="openui-theme-portal"] {
+  --openui-font-body:
+    "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    sans-serif;
+  --openui-font-heading:
+    "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    sans-serif;
+  --openui-font-label:
+    "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    sans-serif;
+  --openui-font-numbers:
+    "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    sans-serif;
   --openui-font-code: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-  --austere-accent: #8fb0ff;
-  --austere-accent-bg: rgba(143, 176, 255, 0.1);
-  --austere-changed: #f2c46d;
-  --austere-queued: #74d3a0;
+  /* OpenUI's type tokens are font shorthands that name "Inter" outright (built in JS from its own constants): the same
+     sizes and weights (dark mode: 400 and 560), in the stacks above. */
+  --openui-text-body-xs: 400 12px/1.5 var(--openui-font-body);
+  --openui-text-body-xs-heavy: 560 12px/1.5 var(--openui-font-body);
+  --openui-text-body-sm: 400 14px/1.5 var(--openui-font-body);
+  --openui-text-body-sm-heavy: 560 14px/1.5 var(--openui-font-body);
+  --openui-text-body-default: 400 16px/1.5 var(--openui-font-body);
+  --openui-text-body-default-heavy: 560 16px/1.5 var(--openui-font-body);
+  --openui-text-body-lg: 400 18px/1.5 var(--openui-font-body);
+  --openui-text-body-lg-heavy: 560 18px/1.5 var(--openui-font-body);
+  --openui-text-label-xs: 400 12px/1.25 var(--openui-font-label);
+  --openui-text-label-xs-heavy: 560 12px/1.25 var(--openui-font-label);
+  --openui-text-label-sm: 400 14px/1.25 var(--openui-font-label);
+  --openui-text-label-sm-heavy: 560 14px/1.25 var(--openui-font-label);
+  --openui-text-label-default: 400 16px/1.25 var(--openui-font-label);
+  --openui-text-label-default-heavy: 560 16px/1.25 var(--openui-font-label);
+  --openui-text-label-lg: 400 18px/1.25 var(--openui-font-label);
+  --openui-text-label-lg-heavy: 560 18px/1.25 var(--openui-font-label);
+  --openui-text-numbers-xs: 400 12px/1.5 var(--openui-font-numbers);
+  --openui-text-numbers-xs-heavy: 560 12px/1.5 var(--openui-font-numbers);
+  --openui-text-numbers-sm: 400 14px/1.5 var(--openui-font-numbers);
+  --openui-text-numbers-sm-heavy: 560 14px/1.5 var(--openui-font-numbers);
+  --openui-text-numbers-default: 400 16px/1.5 var(--openui-font-numbers);
+  --openui-text-numbers-default-heavy: 560 16px/1.5 var(--openui-font-numbers);
+  --openui-text-numbers-lg: 400 18px/1.5 var(--openui-font-numbers);
+  --openui-text-numbers-lg-heavy: 560 18px/1.5 var(--openui-font-numbers);
+  --openui-text-heading-xs: 600 16px/1.25 var(--openui-font-heading);
+  --openui-text-heading-sm: 600 18px/1.25 var(--openui-font-heading);
+  --openui-text-heading-md: 600 24px/1.1 var(--openui-font-heading);
+  --openui-text-heading-lg: 600 28px/1.1 var(--openui-font-heading);
+  --openui-text-heading-xl: 700 32px/1.1 var(--openui-font-heading);
+  --openui-text-numbers-heading-sm: 600 18px/1.25 var(--openui-font-numbers);
+  --openui-text-numbers-heading-md: 600 24px/1.1 var(--openui-font-numbers);
+  --openui-text-numbers-heading-lg: 600 28px/1.1 var(--openui-font-numbers);
+  --openui-text-numbers-heading-xl: 600 32px/1.1 var(--openui-font-numbers);
+  --openui-text-code-sm: 400 12px/1.5 var(--openui-font-code);
+  --openui-text-code-sm-heavy: 700 12px/1.5 var(--openui-font-code);
+  --openui-text-code-default: 400 14px/1.5 var(--openui-font-code);
+  --openui-text-code-default-heavy: 700 14px/1.5 var(--openui-font-code);
   --austere-surface: #1b1b1f;
   --austere-surface-2: #232328;
-  --austere-line: rgba(255, 255, 255, 0.09);
-  --austere-text: #ececef;
-  --austere-muted: #9d9da6;
-  --austere-add: rgba(63, 185, 120, 0.14);
-  --austere-add-strong: #6fd39b;
-  --austere-del: rgba(240, 96, 96, 0.14);
-  --austere-del-strong: #f08a8a;
+  /* Colours and the code radius come from src/chrome/tokens.css (austere:tokens, injected before this sheet). */
 }
 
 html.austere,
@@ -28,7 +68,7 @@ html.austere body {
   min-height: 100%;
   /* Fixed, not var(--openui-background): :root carries the light default and
      only body gets the dark theme vars, so html would paint light below short pages. */
-  background: oklch(0.145 0 0);
+  background: var(--austere-bg);
   color: var(--openui-text-neutral-primary, var(--austere-text));
   font-family: var(--openui-font-body);
   -webkit-font-smoothing: antialiased;
@@ -43,20 +83,23 @@ html.austere body > noscript {
 
 .austere-page {
   box-sizing: border-box;
-  max-width: 1000px;
+  max-width: 830px;
   margin: 0 auto;
-  padding: 40px 24px 96px;
+  /* The foot leaves room to scroll the last line above the review page's floating mode switch. */
+  padding: 36px 48px 96px;
+  /* Body copy is the secondary text; headings keep the primary (Reading type, below). */
+  color: var(--austere-text-2, #c9c9d1);
 }
 
 @media (max-width: 640px) {
   .austere-page {
-    padding: 20px 14px 72px;
+    padding: 20px 20px 72px;
   }
 }
 
 /* A page with a lanes diagram too wide for the column gets room for it on a
    big screen. */
-.austere-page:has(.austere-arch-box.is-wide) {
+.austere-page:has(.austere-diagram-box.is-wide) {
   max-width: 1360px;
 }
 
@@ -74,25 +117,84 @@ html.austere body > noscript {
   box-sizing: border-box;
 }
 
-/* The stock "card" variant is borderless (it was made for chat bubbles);
-   on a page, sections need to read as sections. */
+/* Cards are plain sections: no border, radius or fill. A card under another card gets a 1px
+   line in the middle of the gap above it, and side-by-side cards one down their left edge, both
+   inset to the text (cards sit in display: contents nodes, so the neighbour is the node before).
+   Nested cards take spacing only. */
+.austere-page {
+  --austere-card-pad: 16px;
+  /* Above and below a card's text: with the stack's gap, 22px from the text to the line between cards. */
+  --austere-card-pad-y: 13px;
+}
+/* The gap of the stack a card sits in (a card's own gap is for its contents, so it is not one). */
+.austere-page :not(.openui-card-card)[style*="gap: var(--openui-space-xs)"] {
+  --austere-gap: var(--openui-space-xs);
+}
+.austere-page :not(.openui-card-card)[style*="gap: var(--openui-space-s)"] {
+  --austere-gap: var(--openui-space-s);
+}
+.austere-page :not(.openui-card-card)[style*="gap: var(--openui-space-m)"] {
+  --austere-gap: var(--openui-space-m);
+}
+.austere-page :not(.openui-card-card)[style*="gap: var(--openui-space-l)"] {
+  --austere-gap: var(--openui-space-l);
+}
+.austere-page :not(.openui-card-card)[style*="gap: var(--openui-space-xl)"] {
+  --austere-gap: var(--openui-space-xl);
+}
 .austere-page .openui-card-card {
-  background: rgba(255, 255, 255, 0.028);
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  border-radius: 14px;
-  padding: 22px 24px;
+  position: relative;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: var(--austere-card-pad-y) var(--austere-card-pad);
   gap: var(--openui-space-l, 16px);
 }
 .austere-page .openui-card-card .openui-card-card {
-  background: rgba(255, 255, 255, 0.025);
-  border-color: rgba(255, 255, 255, 0.06);
-  border-radius: 10px;
-  padding: 16px;
+  padding: 0;
+}
+/* A card in a column hangs its padding into the page gutter, so its text lines up with the page's own text. */
+.austere-page [style*="flex-direction: column"] > .austere-node > .openui-card-card {
+  width: auto;
+  margin-inline: calc(-1 * var(--austere-card-pad));
+}
+/* In a row only the outer edges hang out: the first card's text starts on the page's left text edge, the last card's ends on its right. */
+.austere-page [style*="flex-direction: row"] > .austere-node:first-child > .openui-card-card {
+  margin-left: calc(-1 * var(--austere-card-pad));
+}
+.austere-page [style*="flex-direction: row"] > .austere-node:last-child > .openui-card-card {
+  margin-right: calc(-1 * var(--austere-card-pad));
+}
+.austere-page .openui-card-card .openui-card-card {
+  margin-inline: 0 !important;
+}
+.austere-page .austere-node:has(> .openui-card-card) + .austere-node > .openui-card-card::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--austere-gap, 0px) / -2);
+  left: var(--austere-card-pad);
+  right: var(--austere-card-pad);
+  height: 1px;
+  background: var(--austere-line);
+}
+.austere-page
+  [style*="flex-direction: row"]
+  > .austere-node:has(> .openui-card-card)
+  + .austere-node
+  > .openui-card-card::before {
+  top: var(--austere-card-pad-y);
+  bottom: var(--austere-card-pad-y);
+  left: calc(var(--openui-space-l, 16px) / -2);
+  right: auto;
+  height: auto;
+  width: 1px;
+}
+.austere-page .openui-card-card .openui-card-card::before {
+  content: none !important;
 }
 @media (max-width: 640px) {
-  .austere-page .openui-card-card {
-    padding: 16px 14px;
-    border-radius: 12px;
+  .austere-page {
+    --austere-card-pad: 10px;
   }
 }
 
@@ -215,10 +317,9 @@ html.austere body > noscript {
   color: var(--austere-text);
 }
 .austere-diff-file {
-  border: 1px solid var(--austere-line);
-  border-radius: 10px;
+  border-radius: var(--austere-radius);
   overflow: hidden;
-  background: rgba(0, 0, 0, 0.18);
+  background: var(--austere-fill);
 }
 .austere-diff-file + .austere-diff-file {
   margin-top: 12px;
@@ -322,10 +423,9 @@ html.austere body > noscript {
   color: var(--austere-muted);
 }
 .austere-filetree-list {
-  border: 1px solid var(--austere-line);
-  border-radius: 10px;
+  border-radius: var(--austere-radius);
   padding: 6px 0;
-  background: rgba(0, 0, 0, 0.18);
+  background: var(--austere-fill);
 }
 .austere-filetree-row {
   display: flex;
@@ -441,6 +541,174 @@ span.austere-filetree-toggle {
   }
 }
 
+/* ── DiagramFrame (src/runtime/components/_diagram-frame.tsx) ──
+   Wide diagrams scroll inside their own box instead of shrinking text past
+   legibility or pushing the page sideways. */
+.austere-diagram-scroll {
+  --arch-fade-start: #000;
+  --arch-fade-end: #000;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--austere-muted) transparent;
+  padding: 0 0 6px;
+}
+.austere-diagram-scroll.is-cut-start {
+  --arch-fade-start: transparent;
+}
+.austere-diagram-scroll.is-cut-end {
+  --arch-fade-end: transparent;
+}
+.austere-diagram-scroll.is-cut-start,
+.austere-diagram-scroll.is-cut-end {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    var(--arch-fade-start),
+    #000 24px,
+    #000 calc(100% - 24px),
+    var(--arch-fade-end)
+  );
+  mask-image: linear-gradient(
+    to right,
+    var(--arch-fade-start),
+    #000 24px,
+    #000 calc(100% - 24px),
+    var(--arch-fade-end)
+  );
+}
+.austere-diagram-scroll:focus-visible {
+  outline: 2px solid var(--austere-accent);
+  /* Inside the border box: the edge mask would clip a ring drawn outside it. */
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+/* Expand: one slim row above the figure (36 px; 44 px on a phone, where it is a touch target). */
+.austere-diagram-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: -2px;
+}
+.austere-diagram-expand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--austere-muted);
+  font: 500 13px/1 var(--openui-font-body);
+  cursor: pointer;
+}
+.austere-diagram-expand:hover {
+  color: var(--austere-text);
+  background: var(--austere-accent-bg);
+}
+.austere-diagram-expand:focus-visible {
+  outline: 2px solid var(--austere-accent);
+  outline-offset: -2px;
+}
+/* Expand: a modal over the whole artifact frame (no Fullscreen API in the sandboxed iframe). */
+.austere-diagram-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  box-sizing: border-box;
+  border: 0;
+  background: var(--austere-bg);
+  color: var(--austere-text);
+  overflow: hidden;
+}
+.austere-diagram-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.austere-diagram-dialog::backdrop {
+  background: var(--austere-bg);
+}
+.austere-diagram-dialog-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 0 12px;
+  border-bottom: 1px solid var(--austere-line);
+}
+.austere-diagram-dialog-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 14px/1.2 var(--openui-font-body);
+}
+.austere-diagram.is-full {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+.austere-diagram.is-full .austere-diagram-cue,
+.austere-diagram.is-full .austere-arch-legend {
+  padding: 0 12px 8px;
+}
+.austere-diagram.is-full .austere-diagram-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+}
+.austere-diagram-cue {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--austere-muted);
+  text-align: center;
+}
+@media print {
+  .austere-diagram-scroll,
+  .austere-diagram-scroll.is-cut-start,
+  .austere-diagram-scroll.is-cut-end {
+    overflow: visible;
+    padding: 0;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .austere-diagram-canvas {
+    min-width: 0 !important;
+  }
+  .austere-diagram-cue,
+  .austere-diagram-tools {
+    display: none;
+  }
+}
+/* Marks use page coordinates, which mean nothing inside the dialog. */
+.austere-diagram-dialog .austere-mark,
+.austere-diagram-dialog .austere-focus {
+  display: none;
+}
+.austere-diagram {
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+}
+.austere-diagram-canvas {
+  margin: 0 auto;
+}
+.austere-diagram-box {
+  width: 100%;
+  min-width: 0;
+}
+
 /* ── Architecture ── */
 .austere-arch {
   --austere-k-frontend: #5fb4e6;
@@ -451,27 +719,27 @@ span.austere-filetree-toggle {
   --austere-k-cloud: #8fb0ff;
   --austere-k-security: #f08a8a;
   --austere-k-external: #85858f;
-  margin: 0;
-  width: 100%;
-  min-width: 0;
 }
-.austere-arch .k-frontend { --k: var(--austere-k-frontend); }
-.austere-arch .k-backend { --k: var(--austere-k-backend); }
-.austere-arch .k-database { --k: var(--austere-k-database); }
-.austere-arch .k-messagebus { --k: var(--austere-k-messagebus); }
-.austere-arch .k-cloud { --k: var(--austere-k-cloud); }
-.austere-arch .k-security { --k: var(--austere-k-security); }
-.austere-arch .k-external { --k: var(--austere-k-external); }
-/* Wide diagrams scroll inside their own box instead of shrinking text past
-   legibility or pushing the page sideways. */
-.austere-arch-scroll {
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding: 0 0 2px;
+.austere-arch .k-frontend {
+  --k: var(--austere-k-frontend);
 }
-.austere-arch-scroll.is-cut {
-  -webkit-mask-image: linear-gradient(to right, #000 88%, transparent);
-  mask-image: linear-gradient(to right, #000 88%, transparent);
+.austere-arch .k-backend {
+  --k: var(--austere-k-backend);
+}
+.austere-arch .k-database {
+  --k: var(--austere-k-database);
+}
+.austere-arch .k-messagebus {
+  --k: var(--austere-k-messagebus);
+}
+.austere-arch .k-cloud {
+  --k: var(--austere-k-cloud);
+}
+.austere-arch .k-security {
+  --k: var(--austere-k-security);
+}
+.austere-arch .k-external {
+  --k: var(--austere-k-external);
 }
 .austere-arch-svg {
   display: block;
@@ -509,8 +777,21 @@ span.austere-filetree-toggle {
 }
 .austere-arch-node-tag text {
   fill: var(--k);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
+}
+/* The chip takes the tone of its node, so a "removed" chip on a danger node is red, not the kind's colour. */
+.austere-arch-node.t-info .austere-arch-node-tag {
+  --k: var(--austere-t-info);
+}
+.austere-arch-node.t-success .austere-arch-node-tag {
+  --k: var(--austere-t-success);
+}
+.austere-arch-node.t-warning .austere-arch-node-tag {
+  --k: var(--austere-t-warning);
+}
+.austere-arch-node.t-danger .austere-arch-node-tag {
+  --k: var(--austere-t-danger);
 }
 .austere-arch-edge-line {
   fill: none;
@@ -535,10 +816,6 @@ span.austere-filetree-toggle {
     stroke-width: 12;
   }
 }
-.austere-arch-box {
-  width: 100%;
-  min-width: 0;
-}
 .austere-arch-edge.s-dashed .austere-arch-edge-line {
   stroke-dasharray: 5 4;
 }
@@ -560,7 +837,7 @@ span.austere-filetree-toggle {
   fill: var(--austere-del-strong);
 }
 .austere-arch-edge-label rect {
-  fill: #121214;
+  fill: var(--austere-bg);
   stroke: rgba(255, 255, 255, 0.08);
 }
 .austere-arch-edge-label text {
@@ -577,7 +854,7 @@ span.austere-filetree-toggle {
   fill: rgba(240, 96, 96, 0.03);
 }
 .austere-arch-group-label rect {
-  fill: #121214;
+  fill: var(--austere-bg);
   stroke: #4a4a52;
 }
 .austere-arch-group.g-security .austere-arch-group-label rect {
@@ -714,6 +991,112 @@ span.austere-filetree-toggle {
   letter-spacing: 0.03em;
 }
 
+/* ── Flowchart and StateMachine: the Architecture look, with shapes ── */
+.austere-flow .austere-flow-node.s-decision {
+  --k: var(--austere-k-cloud);
+}
+.austere-flow .austere-flow-node.s-start,
+.austere-flow .austere-flow-node.s-end {
+  --k: var(--austere-k-external);
+}
+.austere-flow .austere-flow-node.s-state,
+.austere-flow .austere-flow-node.s-step {
+  --k: var(--austere-k-backend);
+}
+.austere-flow-dot {
+  fill: #ececef;
+}
+.austere-flow-ring {
+  fill: none;
+  stroke: #ececef;
+  stroke-width: 1.5;
+}
+.austere-flow-hit {
+  fill: transparent;
+}
+
+/* ── Tree and OrgChart: the same look; the shape tells a person, a team, an agent or an open seat ── */
+.austere-flow .austere-flow-node.s-person {
+  --k: var(--austere-k-backend);
+}
+.austere-flow .austere-flow-node.s-team {
+  --k: var(--austere-k-cloud);
+}
+.austere-flow .austere-flow-node.s-agent {
+  --k: var(--austere-k-messagebus);
+}
+.austere-flow .austere-flow-node.s-gap {
+  --k: var(--austere-k-external);
+}
+.austere-flow .austere-flow-node.s-gap .austere-arch-node-box {
+  stroke-dasharray: 5 4;
+}
+.austere-flow .austere-arch-node-box.is-behind {
+  fill: #141417;
+}
+
+/* ── ERDiagram and ClassDiagram: boxes with rows, and a mark at each end of a relation ── */
+.austere-data-node .austere-data-rule {
+  stroke: var(--k);
+  stroke-opacity: 0.4;
+  stroke-width: 1;
+}
+.austere-data-node .austere-data-stereo {
+  pointer-events: none;
+  fill: var(--austere-muted);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}
+.austere-data-node .austere-arch-node-label.is-italic {
+  font-style: italic;
+}
+.austere-data-node .austere-data-name {
+  fill: #ececef;
+  font-size: 12px;
+}
+.austere-data-node .austere-data-type,
+.austere-data-node .austere-data-member {
+  fill: var(--austere-muted);
+  font-family: var(--openui-font-code);
+  font-size: 11px;
+}
+.austere-data-node .austere-data-member {
+  fill: #c4c4cc;
+}
+.austere-data-node .austere-data-mark {
+  fill: var(--austere-accent);
+  font-family: var(--openui-font-code);
+  font-size: 10px;
+  font-weight: 600;
+}
+.austere-data-node .austere-flow-hit {
+  fill: transparent;
+}
+.austere-data-node .austere-flow-hit:hover {
+  fill: rgba(255, 255, 255, 0.04);
+}
+.austere-data-end path,
+.austere-data-end polygon,
+.austere-data-end circle {
+  fill: none;
+  stroke: #8b8b94;
+  stroke-width: 1.4;
+}
+.austere-data-end .is-hollow {
+  fill: var(--austere-bg);
+}
+.austere-data-end .is-fill {
+  fill: #8b8b94;
+}
+.austere-data-mult {
+  fill: #c4c4cc;
+  font-size: 10px;
+  /* A halo in the page colour keeps it readable where it meets a line. */
+  paint-order: stroke;
+  stroke: var(--austere-bg);
+  stroke-width: 3px;
+}
+
 .austere-render-error {
   border: 1px solid rgba(240, 96, 96, 0.35);
   background: var(--austere-del);
@@ -730,6 +1113,40 @@ html.austere-annotating .austere-page {
 html.austere-annotating .austere-page :where(a, button, input, select, textarea, label, [role]) {
   cursor: auto;
 }
+/* Edit: a text cursor over what can be changed, and a faint outline (the hover box without its label). */
+html.austere-can-edit .austere-page,
+html.austere-can-edit .austere-page :where(a, button, label, [role]) {
+  cursor: text;
+}
+.austere-hover.edit {
+  border-style: dotted;
+  background: none;
+  opacity: 0.6;
+}
+.austere-hover.edit .austere-hover-label {
+  display: none;
+}
+/* The text being changed: a solid accent box, 3px out, that hugs the text (a long block fills its column). */
+.austere-page [contenteditable] {
+  outline: 1.5px solid var(--austere-accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+  cursor: text;
+}
+.austere-page [contenteditable]:not(td, th) {
+  width: fit-content;
+  max-width: 100%;
+}
+/* Text out of a table and a button sits on its line box above and below (the board's edit box), 3px out at the
+   sides with its rounder corner: the padding gives the room and the margin takes it back, so the text does not move.
+   A button (a Button, a tab) keeps its own padding and the plain box. */
+.austere-page [contenteditable]:not(td, th, button) {
+  max-width: calc(100% + 8px);
+  padding-inline: 4px;
+  margin-inline: -4px;
+  outline-offset: -1px;
+  border-radius: 8px;
+}
 .austere-ui {
   position: static;
 }
@@ -740,7 +1157,11 @@ html.austere-annotating .austere-page :where(a, button, input, select, textarea,
   border: 1.5px solid var(--austere-accent);
   background: var(--austere-accent-bg);
   border-radius: 8px;
-  transition: left 60ms ease-out, top 60ms ease-out, width 60ms ease-out, height 60ms ease-out;
+  transition:
+    left 60ms ease-out,
+    top 60ms ease-out,
+    width 60ms ease-out,
+    height 60ms ease-out;
 }
 .austere-hover.locked {
   border-style: solid;
@@ -760,6 +1181,20 @@ html.austere-annotating .austere-page :where(a, button, input, select, textarea,
   background: var(--austere-accent);
   color: #0d1220;
 }
+/* Where the label would cover the page's text (a heading right over the part), annotate.ts moves it to another corner. */
+.austere-hover[data-label$="right"] .austere-hover-label {
+  left: auto;
+  right: -1.5px;
+  border-radius: 6px 6px 0 6px;
+}
+.austere-hover[data-label^="below"] .austere-hover-label {
+  top: auto;
+  bottom: -22px;
+  border-radius: 0 6px 6px 6px;
+}
+.austere-hover[data-label="below-right"] .austere-hover-label {
+  border-radius: 6px 0 6px 6px;
+}
 .austere-selbtn {
   position: fixed;
   z-index: 2147483001;
@@ -772,7 +1207,8 @@ html.austere-annotating .austere-page :where(a, button, input, select, textarea,
   cursor: pointer;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
-.austere-pop {
+.austere-pop,
+.austere-callout {
   position: fixed;
   z-index: 2147483002;
   display: flex;
@@ -788,7 +1224,8 @@ html.austere-annotating .austere-page :where(a, button, input, select, textarea,
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
   font: 13px/1.45 var(--openui-font-body);
 }
-.austere-pop[hidden] {
+.austere-pop[hidden],
+.austere-callout[hidden] {
   display: none;
 }
 .austere-pop.sheet {
@@ -799,6 +1236,82 @@ html.austere-annotating .austere-page :where(a, button, input, select, textarea,
   width: 100%;
   border-radius: 14px 14px 0 0;
   padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+/* Notes on the page (Annotate): a dotted outline per part with a note, and a callout on hover. */
+.austere-note-outline {
+  position: absolute;
+  z-index: 2147482996;
+  pointer-events: none;
+  border-radius: 8px;
+  border: 1.5px dotted var(--austere-accent);
+  opacity: 0.55;
+}
+/* A callout: one section per note (the part's text, or the edit's old and new; the note; where it is; its buttons). */
+.austere-callout-old {
+  color: var(--austere-muted);
+  text-decoration: line-through;
+  overflow-wrap: anywhere;
+}
+.austere-callout-new {
+  overflow-wrap: anywhere;
+}
+.austere-callout {
+  gap: 0;
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+  padding: 4px 12px;
+}
+.austere-callout-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+}
+.austere-callout-note + .austere-callout-note {
+  border-top: 1px solid var(--austere-line);
+}
+.austere-callout-quote {
+  margin: 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--austere-muted);
+  color: var(--austere-muted);
+  font-size: 12.5px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.austere-callout-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.austere-callout-meta {
+  font-size: 12px;
+  color: var(--austere-muted);
+}
+.austere-callout-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.austere-callout-actions button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--austere-line);
+  background: transparent;
+  color: var(--austere-text);
+  font: 500 12px/1 var(--openui-font-body);
+  cursor: pointer;
+}
+.austere-callout-actions button:hover {
+  border-color: var(--austere-accent);
+}
+.austere-callout-actions button:focus-visible {
+  outline: 2px solid var(--austere-accent);
+  outline-offset: 2px;
 }
 .austere-pop-path {
   display: flex;
@@ -939,6 +1452,11 @@ html.austere-annotating .austere-page :where(a, button, input, select, textarea,
   background: rgba(116, 211, 160, 0.1);
   animation-duration: 1.2s;
 }
+.austere-flash.refused {
+  border-color: var(--austere-del-strong);
+  background: var(--austere-del);
+  animation-duration: 1.2s;
+}
 .austere-mark {
   position: absolute;
   z-index: 2147482998;
@@ -966,7 +1484,9 @@ html.austere-annotating .austere-page :where(a, button, input, select, textarea,
 .austere-focus-names > span {
   padding: 1px 6px;
   border-radius: 4px;
-  font: 600 11px/16px system-ui, sans-serif;
+  font:
+    600 11px/16px system-ui,
+    sans-serif;
   color: #fff;
   white-space: nowrap;
 }
@@ -1012,4 +1532,221 @@ html.austere-annotating .austere-page :where(a, button, input, select, textarea,
 }
 .austere-toast.out {
   opacity: 0;
+}
+
+/* ── Screen-reader-only text ── */
+.austere-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── KPI card: label small and muted, figure large ── */
+.openui-overview-card__slot--top:has(> .austere-metric-stack) {
+  flex: 1;
+  min-width: 0;
+}
+.austere-metric-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--openui-space-xs);
+  width: 100%;
+}
+.austere-metric-stack > .openui-overview-card__slot--bottom {
+  order: 2;
+}
+.austere-metric-stack > :not(.openui-overview-card__slot--bottom) {
+  order: 1;
+  color: var(--openui-text-neutral-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.3;
+}
+.austere-metric-stack .openui-metric-indicator__main-value {
+  font-size: 1.625rem;
+  line-height: 1.15;
+}
+
+/* ── Table on a phone ── */
+@media (max-width: 480px) {
+  .austere-table .openui-table-container {
+    overflow: visible;
+  }
+  .austere-table table,
+  .austere-table tbody {
+    display: block;
+    width: 100%;
+  }
+  .austere-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .austere-table .openui-table-row {
+    display: block;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--openui-border-default);
+  }
+  .austere-table .openui-table-cell {
+    display: grid;
+    grid-template-columns: minmax(5.5em, 34%) 1fr;
+    gap: 10px;
+    min-width: 0;
+    padding: 4px 12px;
+    border: 0;
+    text-align: left;
+  }
+  .austere-table .openui-table-cell::before {
+    content: attr(data-label);
+    color: var(--openui-text-neutral-secondary);
+    font-size: 0.75rem;
+    line-height: 1.6;
+  }
+  /* The first cell names the row. */
+  .austere-table .openui-table-cell:first-child {
+    display: block;
+    font-weight: 600;
+  }
+  .austere-table .openui-table-cell:first-child::before {
+    content: none;
+  }
+}
+
+/* ── RadioGroup: a ring that shows on the card, a description that sits under its label ── */
+.austere-page .openui-radio-item-root[data-state="unchecked"] .openui-radio-item-svg-border {
+  stroke: var(--austere-muted);
+}
+.austere-page .openui-radio-item-container {
+  padding-block: 6px;
+}
+.austere-page .openui-radio-item-description,
+.austere-page .openui-checkbox-item-description,
+.austere-page .openui-switch-item-description {
+  margin: 2px 0 0;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .austere-diagram-expand {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* ── Reading type: 14px / 24px body, headings on the 16, 18 and 20px steps ──
+   Set on the page and on the stock text components, which carry their own sizes. */
+.austere-page {
+  font-size: 14px;
+  line-height: 24px;
+}
+.austere-page .openui-markdown-renderer,
+.austere-page .openui-markdown-renderer :where(p, li, blockquote),
+.austere-page .openui-text-content {
+  font-size: 14px;
+  line-height: 24px;
+}
+.austere-page .openui-markdown-renderer h1 {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 650;
+}
+.austere-page .openui-markdown-renderer h2 {
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 650;
+}
+.austere-page .openui-markdown-renderer h3 {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+/* A card's title is the page's section heading. */
+.austere-page .openui-header-top-left {
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 600;
+}
+.austere-page .austere-card-head .openui-header {
+  margin-bottom: 0;
+}
+/* 6px from a section heading to what it heads. */
+.austere-page .austere-card-head:has(+ .austere-card-body:not([hidden])) {
+  margin-bottom: -6px;
+}
+@media not (pointer: coarse) {
+  .austere-page .austere-card-fold {
+    margin-top: 2px;
+  }
+}
+/* List items sit close: one item, one line. */
+.austere-page .openui-markdown-renderer li {
+  margin-bottom: 2px;
+}
+.austere-page .openui-markdown-renderer li:last-child {
+  margin-bottom: 0;
+}
+/* Paragraphs, list items and table cells in the secondary text; headings and card titles stay primary. */
+.austere-page .openui-markdown-renderer,
+.austere-page .openui-text-content-markdown,
+.austere-page :is(.openui-markdown-renderer, .openui-text-content-markdown) :is(p, li),
+.austere-page .openui-table-cell {
+  color: var(--austere-text-2, #c9c9d1);
+}
+.austere-page .openui-header-bottom {
+  font-size: 14px;
+  line-height: 24px;
+}
+.austere-page .openui-markdown-renderer :where(h4, h5, h6) {
+  font-size: 14px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+/* ── Code, tables, diffs and file trees: a faint fill, the small radius, no outline ── */
+.austere-page .openui-table-container,
+.austere-page .openui-code-block-syntax-highlighter {
+  border: 0;
+  border-radius: var(--austere-radius);
+  background: var(--austere-fill) !important; /* Prism sets its own background inline */
+}
+/* Tables: small muted column names, 13px rows on a faint rule, no stripes. */
+.austere-page .openui-table-head {
+  padding: 8px 12px;
+  border-bottom-color: var(--austere-line);
+}
+.austere-page .openui-table-head .openui-table-head-label {
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--austere-muted);
+}
+.austere-page .openui-table-row {
+  border-bottom-color: var(--austere-line);
+}
+.austere-page .openui-table-row:nth-child(even) {
+  background: none;
+}
+@media (min-width: 481px) {
+  .austere-page .openui-table-cell {
+    padding: 8px 12px;
+    font-size: 13px;
+    line-height: 20px;
+  }
+}
+.austere-page .openui-markdown-renderer-code {
+  border: 0;
+  border-radius: var(--austere-radius);
+  background: var(--austere-fill);
+  /* OpenUI sets inline code in the 16px body font; on the 14px page it is mono, a step smaller than its text. */
+  font-family: var(--openui-font-code);
+  font-size: 0.9em;
+  font-weight: 400;
+  line-height: inherit;
+  letter-spacing: normal;
 }

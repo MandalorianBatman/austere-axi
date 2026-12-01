@@ -8,19 +8,29 @@ import { ThemeProvider } from "@openuidev/react-ui/ThemeProvider";
 import type * as UI from "@openuidev/react-ui";
 import uiDefaultsCss from "@openuidev/react-ui/defaults.css";
 import uiCss from "@openuidev/react-ui/styles/index.css";
+import tokensCss from "austere:tokens";
 import austereCss from "./austere.css";
 import fontCss from "./font.css";
 import { austereLibrary, buildLibrary } from "./library.tsx";
 import { createAnnotator } from "./annotate.ts";
-import type { Annotator, AnnotatorMessage, FocusMark, RefsTo } from "./annotate.ts";
+import type { Annotator, AnnotatorMessage, FocusMark, NoteMark, RefsTo } from "./annotate.ts";
 import { onRuntimeError, reportRuntimeError } from "./env.ts";
 import type { RuntimeErrorEntry } from "./env.ts";
 import { registeredPacks } from "./pack-api.ts";
-import { declaredPacks, injectPackStyles, loadPacks, packsFor, served } from "./packs.ts";
+import {
+  bundledFirst,
+  declaredPacks,
+  injectPackStyles,
+  loadPacks,
+  packsFor,
+  replacedByBundled,
+  served,
+} from "./packs.ts";
 import type { WantedPack } from "./packs.ts";
 import type { PackRef } from "../shared/packs-meta.ts";
 import { changedStatementIds, referencesTo, statementMap } from "../shared/statements.ts";
 import type { StatementMap } from "../shared/statements.ts";
+import { normalizeProgram } from "../shared/program-strings.ts";
 
 /** A button press queued for the agent. */
 export interface ActionItem {
@@ -49,7 +59,14 @@ export type ChromeToFrame =
   | { type: "highlight"; ids: unknown; scroll: unknown }
   | { type: "presence"; marks: unknown }
   | { type: "history-counts"; counts: unknown }
-  | { type: "init"; mode: unknown; state?: Record<string, unknown> | null; scrollY: number; quickSwitch?: unknown }
+  | { type: "notes"; notes: unknown }
+  | {
+      type: "init";
+      mode: unknown;
+      state?: Record<string, unknown> | null;
+      scrollY: number;
+      quickSwitch?: unknown;
+    }
   | { type: "mode"; mode: unknown };
 
 /** What the frame posts to the chrome, sent as { austere: 1, ...message }. */
@@ -93,7 +110,7 @@ function injectStyles() {
   if (document.getElementById("austere-styles")) return;
   const style = document.createElement("style");
   style.id = "austere-styles";
-  style.textContent = [fontCss, uiDefaultsCss, uiCss, austereCss].join("\n");
+  style.textContent = [fontCss, uiDefaultsCss, uiCss, tokensCss, austereCss].join("\n");
   document.head.appendChild(style);
   if (!document.querySelector('meta[name="viewport"]')) {
     const meta = document.createElement("meta");
@@ -127,7 +144,14 @@ function plainForm(state: unknown): Record<string, unknown> | undefined {
 
 /** A message from the chrome: austere: 1 and a string type. Each handler checks the fields it reads. */
 function isChromeMessage(d: unknown): d is ChromeToFrame {
-  return !!d && typeof d === "object" && "austere" in d && d.austere === 1 && "type" in d && typeof d.type === "string";
+  return (
+    !!d &&
+    typeof d === "object" &&
+    "austere" in d &&
+    d.austere === 1 &&
+    "type" in d &&
+    typeof d.type === "string"
+  );
 }
 
 function createBridge(): Bridge {
@@ -193,12 +217,16 @@ function packError(pack: WantedPack, err: Error) {
   failed.add(pack.name);
   // A script's onerror carries no reason; for an installed pack, check knows it.
   const why = !pack.bundled && served() ? " (`austere-axi check <file>` says why)" : "";
-  reportRuntimeError({ source: "pack", component: pack.name, message: `pack ${pack.name}@${pack.version}: ${err.message}${why}` });
+  reportRuntimeError({
+    source: "pack",
+    component: pack.name,
+    message: `pack ${pack.name}@${pack.version}: ${err.message}${why}`,
+  });
 }
 
 /** The library with every registered pack, rebuilt only when the set of packs changes. */
 function libraryWithPacks() {
-  const packs = registeredPacks();
+  const packs = bundledFirst(registeredPacks());
   const signature = packs.map((p) => `${p.name}@${p.version}`).join(",");
   if (signature === librarySignature) return currentLibrary;
   librarySignature = signature;
@@ -207,12 +235,21 @@ function libraryWithPacks() {
     currentLibrary = packs.length
       ? buildLibrary(
           packs.flatMap((p) => p.components),
-          { onSkip: (c, message) => reportRuntimeError({ source: "pack", component: c.name, message }) },
+          {
+            onSkip: (c, message) => {
+              const from = packs.find((p) => p.components.includes(c));
+              if (from && replacedByBundled(from.name, c.name)) return;
+              reportRuntimeError({ source: "pack", component: c.name, message });
+            },
+          },
         )
       : austereLibrary;
   } catch (err) {
     // Never let a pack blank the page: render with the core components.
-    reportRuntimeError({ source: "pack", message: `packs could not be added (${(err as Error).message}); rendering without them` });
+    reportRuntimeError({
+      source: "pack",
+      message: `packs could not be added (${(err as Error).message}); rendering without them`,
+    });
     currentLibrary = austereLibrary;
   }
   window.__austere.library = currentLibrary;
@@ -223,7 +260,8 @@ function libraryWithPacks() {
 async function prepare(program: string): Promise<Library> {
   declared ||= declaredPacks();
   const want = packsFor(program, declared).filter((p) => !failed.has(p.name));
-  if (want.some((p) => !registeredPacks().some((r) => r.name === p.name))) await loadPacks(want, { onError: packError });
+  if (want.some((p) => !registeredPacks().some((r) => r.name === p.name)))
+    await loadPacks(want, { onError: packError });
   return libraryWithPacks();
 }
 
@@ -249,6 +287,8 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
         programRef.current = next;
         // The last turn's marks are stale now; the chrome sends this turn's.
         annotator?.highlight([]);
+        // Edited text shown in place goes back first, so the render updates the page's own text.
+        annotator?.clearEdits();
         // A new call to a bundled pack's component may need its pack first.
         const library = await prepare(next);
         if (programRef.current !== next) return;
@@ -288,7 +328,10 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
         return;
       }
       if (event.type !== "continue_conversation") return;
-      const item: ActionItem = { kind: "action", message: event.humanFriendlyMessage || "(button)" };
+      const item: ActionItem = {
+        kind: "action",
+        message: event.humanFriendlyMessage || "(button)",
+      };
       const form = plainForm(event.formState);
       if (form) item.form = form;
       if (event.params?.context !== undefined) item.context = event.params.context;
@@ -322,13 +365,16 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
     [bridge],
   );
 
-  const onStateUpdate = useCallback((state: Record<string, unknown>) => bridge.send({ type: "state", state }), [bridge]);
+  const onStateUpdate = useCallback(
+    (state: Record<string, unknown>) => bridge.send({ type: "state", state }),
+    [bridge],
+  );
 
   return (
     <ThemeProvider mode="dark">
       <main className="austere-page">
         <Renderer
-          response={program}
+          response={normalizeProgram(program)}
           library={view.library}
           isStreaming={false}
           onAction={onAction}
@@ -377,26 +423,94 @@ function boot() {
   // Starts empty: its null program never matches the one on screen.
   let mapped: { program: string | null; map: StatementMap } = { program: null, map: new Map() };
   const lookup = (): [StatementMap, RefsTo] => {
-    if (mapped.program !== live.current) mapped = { program: live.current, map: statementMap(live.current) };
+    if (mapped.program !== live.current)
+      mapped = { program: live.current, map: statementMap(live.current) };
     return [mapped.map, referencesTo];
   };
   const ann = createAnnotator({ post: (msg) => bridge.send(msg), lookup });
   annotator = ann;
   // Registered here, not in App: the chrome may send it as soon as the frame is ready.
   bridge.on("highlight", ({ ids, scroll }) => {
-    ann.highlight(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [], !!scroll);
+    ann.highlight(
+      Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [],
+      !!scroll,
+    );
   });
   // The owner's history: how many revisions changed each statement.
   bridge.on("history-counts", ({ counts }) => {
     const out: Record<string, number> = {};
-    if (counts && typeof counts === "object") for (const [id, n] of Object.entries(counts).slice(0, 2000)) if (typeof n === "number" && Number.isInteger(n) && n > 0) out[id] = n;
+    if (counts && typeof counts === "object")
+      for (const [id, n] of Object.entries(counts).slice(0, 2000))
+        if (typeof n === "number" && Number.isInteger(n) && n > 0) out[id] = n;
     ann.setHistory(out);
+  });
+  // The notes the chrome's log shows. Only well-formed active ones are kept; their text is shown as text, never as markup.
+  const STATUSES = ["queued", "sending", "held", "sent", "seen", "working", "done", "discarded"];
+  bridge.on("notes", ({ notes }) => {
+    const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : undefined);
+    const other: NoteMark[] = [];
+    const queued: NoteMark[] = [];
+    for (const raw of Array.isArray(notes) ? notes : []) {
+      const n = raw as Partial<Record<keyof NoteMark, unknown>> | null;
+      const id = text(n?.id, 300);
+      const target = text(n?.target, 200);
+      if (
+        !n ||
+        !id ||
+        !target ||
+        typeof n.status !== "string" ||
+        !STATUSES.includes(n.status) ||
+        n.status === "done" ||
+        n.status === "discarded"
+      )
+        continue;
+      const p = n.piece as Record<string, unknown> | null | undefined;
+      const piece: NonNullable<NoteMark["piece"]> = {};
+      if (p && typeof p === "object") {
+        const [part, row, column] = [text(p.part, 200), text(p.row, 200), text(p.column, 200)];
+        if (part !== undefined) piece.part = part;
+        if (row !== undefined) piece.row = row;
+        if (column !== undefined) piece.column = column;
+        if (typeof p.rowIndex === "number" && Number.isInteger(p.rowIndex) && p.rowIndex > 0)
+          piece.rowIndex = p.rowIndex;
+      }
+      const e = n.edit as Record<string, unknown> | null | undefined;
+      const edit =
+        e &&
+        typeof e.old === "string" &&
+        typeof e.new === "string" &&
+        e.old.length <= 20_000 &&
+        e.new.length <= 20_000
+          ? { old: e.old, new: e.new }
+          : undefined;
+      const mark: NoteMark = {
+        id,
+        target,
+        ...(Object.keys(piece).length ? { piece } : {}),
+        quote: text(n.quote, 600),
+        note: text(n.note, 2000) ?? "",
+        author: text(n.author, 100),
+        status: n.status as NoteMark["status"],
+        queued: n.queued === true,
+        ...(edit ? { edit } : {}),
+      };
+      (mark.queued ? queued : other).push(mark);
+    }
+    const keptQueued = queued.slice(-500);
+    const keptOther = other.slice(-Math.max(0, 500 - keptQueued.length));
+    ann.setNotes([...keptOther, ...keptQueued]);
   });
   // Other viewers' last clicks. Only well-formed marks are drawn; the colour goes into CSS.
   bridge.on("presence", ({ marks }) => {
     const ok = (m: unknown): m is FocusMark => {
       const f = m as Partial<FocusMark> | null;
-      return !!f && typeof f.statement === "string" && typeof f.name === "string" && typeof f.colour === "string" && /^#[0-9a-f]{6}$/i.test(f.colour);
+      return (
+        !!f &&
+        typeof f.statement === "string" &&
+        typeof f.name === "string" &&
+        typeof f.colour === "string" &&
+        /^#[0-9a-f]{6}$/i.test(f.colour)
+      );
     };
     ann.focus(Array.isArray(marks) ? marks.filter(ok).slice(0, 50) : []);
   });
@@ -407,7 +521,12 @@ function boot() {
     if (e.defaultPrevented || e.button !== 0) return;
     const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
     // An SVG <a> has no string href, so it never matched the pattern either.
-    if (!(a instanceof HTMLAnchorElement) || !/^(https?|mailto):/i.test(a.href) || (a.protocol === location.protocol && a.host === location.host)) return;
+    if (
+      !(a instanceof HTMLAnchorElement) ||
+      !/^(https?|mailto):/i.test(a.href) ||
+      (a.protocol === location.protocol && a.host === location.host)
+    )
+      return;
     const target = (a.getAttribute("target") || "").toLowerCase();
     if (!target || target === "_self") return;
     e.preventDefault();
@@ -432,7 +551,9 @@ function boot() {
     bridge.send({ type: "ready", title: document.title, version: VERSION });
   });
   bridge.on("mode", (d) => ann.setMode(d.mode));
-  window.addEventListener("scroll", () => bridge.send({ type: "scroll", y: window.scrollY }), { passive: true });
+  window.addEventListener("scroll", () => bridge.send({ type: "scroll", y: window.scrollY }), {
+    passive: true,
+  });
   bridge.send({ type: "hello", title: document.title, version: VERSION });
   // Framed by something that is not the review chrome: render anyway.
   setTimeout(() => render(undefined), 600);
@@ -442,5 +563,6 @@ window.__austere = { version: VERSION, library: austereLibrary, packs: registere
 
 // Run late (an exported page's loader runs this script after the page has loaded): wait a
 // task, so the pack scripts the loader runs right after this one have registered.
-if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
+if (document.readyState === "loading")
+  document.addEventListener("DOMContentLoaded", boot, { once: true });
 else setTimeout(boot, 0);

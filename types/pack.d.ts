@@ -1,8 +1,18 @@
 // Types for "austere-axi/pack": what a component pack imports. Hand-written
 // to match src/runtime/pack-api.ts and src/runtime/define.ts.
 import type { core, ZodObject, ZodRawShape, infer as ZodInfer } from "zod";
+import type { ReactNode } from "react";
 
-export type { Catalog, CatalogEntry, PackCatalog, Tier } from "./catalog.js";
+import type { EntryDetails } from "./catalog.js";
+
+export type {
+  Catalog,
+  CatalogEntry,
+  ComponentLimit,
+  EntryDetails,
+  PackCatalog,
+  Tier,
+} from "./catalog.js";
 
 /** Version of the pack API. A pack built for another major version is refused. */
 export declare const PACK_API: 1;
@@ -17,10 +27,14 @@ export interface RendererArgs<Props> {
   statementId?: string;
 }
 
-export interface ComponentSpec<Shape extends ZodRawShape = ZodRawShape> {
+/**
+ * Besides the fields below, the read-path fields (none of them reaches `spec`): `guide`
+ * (markdown; import it from an adjacent .md file), `keywords`, `family`, `limits` and `alsoIn`.
+ */
+export interface ComponentSpec<Shape extends ZodRawShape = ZodRawShape> extends EntryDetails {
   /** PascalCase name the agent writes. */
   name: string;
-  /** A stock group (Layout, Content, Data, Charts, Forms, Buttons) or a short capitalized category of your own. */
+  /** A stock group (Layout, Content, Data, Charts, Diagrams, Forms, Buttons) or a short capitalized category of your own. */
   group: string;
   /** zod props in positional order. Append-only once published. */
   props: ZodObject<Shape>;
@@ -65,7 +79,7 @@ export interface ComponentDefinition<Props = unknown> {
 }
 
 /** What austereComponent() returns. Put `definition.ref` in another component's props to nest it. */
-export interface AustereComponent<Props = unknown> {
+export interface AustereComponent<Props = unknown> extends EntryDetails {
   name: string;
   group: string;
   notes: string[];
@@ -77,7 +91,9 @@ export interface AustereComponent<Props = unknown> {
   definition: ComponentDefinition<Props>;
 }
 
-export declare function austereComponent<Shape extends ZodRawShape>(spec: ComponentSpec<Shape>): AustereComponent<ZodInfer<ZodObject<Shape>>>;
+export declare function austereComponent<Shape extends ZodRawShape>(
+  spec: ComponentSpec<Shape>,
+): AustereComponent<ZodInfer<ZodObject<Shape>>>;
 
 /** What a pack's entry module default-exports. */
 export interface PackModule {
@@ -121,3 +137,46 @@ export interface RuntimeError {
 }
 
 export declare function reportRuntimeError(err: RuntimeError): void;
+
+/** What the content function of a DiagramFrame returns for one view of the diagram. */
+export type DiagramContent =
+  | {
+      /** The drawing (React node), usually one <svg> that fills its width. */
+      content: unknown;
+      /** Natural width in px (the diagram at scale 1.0). Lets the frame shrink it to the legible scale, then scroll. Leave out to size the content yourself. */
+      width?: number;
+      /** Rendered under the scroll box (a legend); not scrolled. */
+      caption?: unknown;
+      /** Shown instead of the drawing, with no Expand button, when nothing can be drawn. */
+      error?: unknown;
+    }
+  | {
+      /** Shown instead of the drawing, with no Expand button, when nothing can be drawn. */
+      error: unknown;
+      content?: unknown;
+      width?: number;
+      caption?: unknown;
+    };
+
+export interface DiagramFrameProps {
+  /**
+   * Called with the room the page gives the diagram (px) and whether this is the
+   * Expand dialog (`full`: draw at natural size). Return null to draw nothing.
+   */
+  children: (view: { room: number; full: boolean }) => DiagramContent | null;
+  /** Name of the scroll region and the dialog when the diagram is not in a titled Card. Default "Diagram". */
+  name?: string;
+  /** Extra class on the <figure>. */
+  className?: string;
+  /** Ask the page for the wide column (see wantsWidePage in Architecture). */
+  wide?: boolean;
+  /** Smallest scale (0 to 1) the diagram shrinks to before it scrolls. Default 0.85. */
+  legibleScale?: number;
+}
+
+/**
+ * The frame every diagram sits in: sideways scroll with edge fades and a text cue,
+ * a focusable named region, an Expand button (modal dialog, Esc returns focus),
+ * and print rules. Use it as the renderer's root.
+ */
+export declare function DiagramFrame(props: DiagramFrameProps): ReactNode;

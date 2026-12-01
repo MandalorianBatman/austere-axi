@@ -6,7 +6,7 @@ import http from "node:http";
 import path from "node:path";
 import { COOKIE, OWNER_COOKIE, ownerCookie, ownerKey } from "../src/cli/invites.ts";
 
-/** Turn cloud features on in a state dir, as `cloud on` does (RLM-421: they are off by default). */
+/** Turn cloud features on in a state dir, as `cloud on` does (they are off by default). */
 export function cloudOn(stateDir: string): void {
   fs.writeFileSync(path.join(stateDir, "settings.json"), JSON.stringify({ cloud: true }));
 }
@@ -32,13 +32,18 @@ export function claimLink(port: number, link: string): Promise<string> {
       port,
       method: "POST",
       path: `/s/${id}/join`,
-      headers: { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, "content-type": "application/x-www-form-urlencoded" },
+      headers: {
+        host: `127.0.0.1:${port}`,
+        origin: `http://127.0.0.1:${port}`,
+        "content-type": "application/x-www-form-urlencoded",
+      },
     },
     (res) => {
       res.resume();
       res.on("end", () => {
         const set = (res.headers["set-cookie"] ?? []).find((c) => c.startsWith(`${COOKIE}_`));
-        if (res.statusCode !== 303 || !set) return reject(new Error(`join refused: ${res.statusCode}`));
+        if (res.statusCode !== 303 || !set)
+          return reject(new Error(`join refused: ${res.statusCode}`));
         resolve(set.split(";")[0]);
       });
     },

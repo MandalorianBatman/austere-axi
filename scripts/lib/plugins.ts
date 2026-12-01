@@ -6,7 +6,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { Catalog, LibrarySpec } from "../../types/catalog.d.ts";
+import type {
+  Catalog,
+  CatalogEntry,
+  CatalogFromSpecOptions,
+  EntryDetails,
+  LibrarySpec,
+  PromptSpecOptions,
+  Recipe,
+} from "../../types/catalog.d.ts";
 import type { AustereComponent } from "../../types/pack.d.ts";
 
 const require = createRequire(import.meta.url);
@@ -43,7 +51,9 @@ export function bundledPackSources(): BundledPackSource[] {
     .filter((id) => fs.existsSync(path.join(PACKS_DIR, id, "package.json")))
     .map((id) => {
       const dir = path.join(PACKS_DIR, id);
-      const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")) as PackPackageJson;
+      const pkg = JSON.parse(
+        fs.readFileSync(path.join(dir, "package.json"), "utf8"),
+      ) as PackPackageJson;
       const candidates = pkg.austere?.entry ? [pkg.austere.entry] : ENTRY_CANDIDATES;
       const entry = candidates.map((c) => path.join(dir, c)).find((f) => fs.existsSync(f));
       if (!entry) throw new Error(`packs/${id} has no entry module (${candidates.join(", ")})`);
@@ -60,14 +70,24 @@ export function bundledPacksPlugin(distDir: string): Plugin {
   return {
     name: "austere-bundled-packs",
     setup(build) {
-      build.onResolve({ filter: /^austere:bundled-packs$/ }, () => ({ path: "bundled-packs", namespace: "austere-bundled-packs" }));
+      build.onResolve({ filter: /^austere:bundled-packs$/ }, () => ({
+        path: "bundled-packs",
+        namespace: "austere-bundled-packs",
+      }));
       build.onLoad({ filter: /.*/, namespace: "austere-bundled-packs" }, () => {
         const index: Record<string, { name: string; version: string; components: string[] }> = {};
         for (const { id } of bundledPackSources()) {
           const file = path.join(distDir, "packs", id, "catalog.json");
-          if (!fs.existsSync(file)) throw new Error(`dist/packs/${id}/catalog.json is missing: build the packs first (node scripts/build.ts packs)`);
+          if (!fs.existsSync(file))
+            throw new Error(
+              `dist/packs/${id}/catalog.json is missing: build the packs first (node scripts/build.ts packs)`,
+            );
           const cat = JSON.parse(fs.readFileSync(file, "utf8")) as Catalog;
-          index[id] = { name: cat.pack, version: cat.version, components: cat.components.map((c) => c.name) };
+          index[id] = {
+            name: cat.pack,
+            version: cat.version,
+            components: cat.components.map((c) => c.name),
+          };
         }
         return { contents: `export default ${JSON.stringify(index)};`, loader: "js" };
       });
@@ -79,7 +99,9 @@ export function bundledPacksPlugin(distDir: string): Plugin {
 const packApiAlias: Plugin = {
   name: "austere-pack-api",
   setup(build) {
-    build.onResolve({ filter: /^austere-axi\/pack$/ }, () => ({ path: path.join(ROOT, "src/runtime/pack-api.ts") }));
+    build.onResolve({ filter: /^austere-axi\/pack$/ }, () => ({
+      path: path.join(ROOT, "src/runtime/pack-api.ts"),
+    }));
   },
 };
 
@@ -99,7 +121,10 @@ export function componentFiles(): string[] {
 export const registryPlugin: Plugin = {
   name: "austere-registry",
   setup(build) {
-    build.onResolve({ filter: /^austere:components$/ }, () => ({ path: "components", namespace: "austere-registry" }));
+    build.onResolve({ filter: /^austere:components$/ }, () => ({
+      path: "components",
+      namespace: "austere-registry",
+    }));
     build.onLoad({ filter: /.*/, namespace: "austere-registry" }, () => {
       const files = componentFiles();
       const imports = files.map((f, i) => `import c${i} from ${JSON.stringify(`./${f}`)};`);
@@ -110,7 +135,11 @@ export const registryPlugin: Plugin = {
           )});`,
       );
       return {
-        contents: [...imports, ...check, `export default [${files.map((_, i) => `c${i}`).join(", ")}].flat();`].join("\n"),
+        contents: [
+          ...imports,
+          ...check,
+          `export default [${files.map((_, i) => `c${i}`).join(", ")}].flat();`,
+        ].join("\n"),
         resolveDir: COMPONENTS_DIR,
         loader: "js",
         watchFiles: files.map((f) => path.join(COMPONENTS_DIR, f)),
@@ -129,8 +158,61 @@ function fontCss(): string {
 export const fontPlugin: Plugin = {
   name: "austere-font",
   setup(build) {
-    build.onResolve({ filter: /\/font\.css$/ }, (args) => ({ path: args.path, namespace: "austere-font" }));
-    build.onLoad({ filter: /.*/, namespace: "austere-font" }, () => ({ contents: fontCss(), loader: "text" }));
+    build.onResolve({ filter: /\/font\.css$/ }, (args) => ({
+      path: args.path,
+      namespace: "austere-font",
+    }));
+    build.onLoad({ filter: /.*/, namespace: "austere-font" }, () => ({
+      contents: fontCss(),
+      loader: "text",
+    }));
+  },
+};
+
+/**
+ * `import tokensCss from "austere:tokens"` in the runtime: the chrome's colour and shape tokens
+ * (src/chrome/tokens.css) as `--austere-*` custom properties, read at build time so the artifact
+ * page and the chrome cannot drift apart. Only the tokens listed here cross over; the runtime's
+ * own names stay prefixed so a page or pack never sees a generic `--line` or `--bg`.
+ */
+const RUNTIME_TOKENS: Record<string, string> = {
+  "--austere-bg": "--bg-page",
+  "--austere-fill": "--bg-2",
+  "--austere-line": "--line",
+  "--austere-text": "--text",
+  "--austere-muted": "--muted",
+  "--austere-accent": "--accent",
+  "--austere-accent-bg": "--accent-soft",
+  "--austere-changed": "--amber",
+  "--austere-queued": "--green",
+  "--austere-add-strong": "--green",
+  "--austere-del-strong": "--red",
+  "--austere-add": "--green-soft",
+  "--austere-del": "--red-soft",
+  "--austere-radius": "--radius-sm",
+};
+export const chromeTokensPlugin: Plugin = {
+  name: "austere-chrome-tokens",
+  setup(build) {
+    build.onResolve({ filter: /^austere:tokens$/ }, (args) => ({
+      path: args.path,
+      namespace: "austere-chrome-tokens",
+    }));
+    build.onLoad({ filter: /.*/, namespace: "austere-chrome-tokens" }, () => {
+      const file = path.join(ROOT, "src/chrome/tokens.css");
+      const src = fs.readFileSync(file, "utf8");
+      const root = /:root\s*\{([\s\S]*?)\n\}/.exec(src)?.[1] ?? "";
+      const decls = Object.entries(RUNTIME_TOKENS).map(([name, from]) => {
+        const m = new RegExp(`(?:^|[\\s;])${from}:\\s*([^;]+);`).exec(root);
+        if (!m) throw new Error(`src/chrome/tokens.css has no ${from} (needed for ${name})`);
+        return `${name}:${m[1].trim()};`;
+      });
+      return {
+        contents: JSON.stringify(`:root,body{${decls.join("")}}`),
+        loader: "json",
+        watchFiles: [file],
+      };
+    });
   },
 };
 
@@ -144,13 +226,40 @@ function faceCss(family: string, file: string): string {
 export const chromeFontsPlugin: Plugin = {
   name: "austere-chrome-fonts",
   setup(build) {
-    build.onResolve({ filter: /^austere:fonts\.css$/ }, (args) => ({ path: args.path, namespace: "austere-chrome-fonts" }));
+    build.onResolve({ filter: /^austere:fonts\.css$/ }, (args) => ({
+      path: args.path,
+      namespace: "austere-chrome-fonts",
+    }));
     build.onLoad({ filter: /.*/, namespace: "austere-chrome-fonts" }, () => ({
       contents:
-        faceCss("Inter Variable", "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") +
-        faceCss("JetBrains Mono Variable", "@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2"),
+        faceCss(
+          "Inter Variable",
+          "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
+        ) +
+        faceCss(
+          "JetBrains Mono Variable",
+          "@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2",
+        ),
       loader: "css",
     }));
+  },
+};
+
+// src/chrome/tailwind-hub.css and tailwind-review.css are Tailwind v4 input: run them through PostCSS and hand esbuild plain CSS.
+export const tailwindPlugin: Plugin = {
+  name: "austere-tailwind",
+  setup(build) {
+    build.onLoad({ filter: /chrome[\\/]tailwind(-hub|-review)?\.css$/ }, async (args) => {
+      const [{ default: postcss }, { default: tailwindcss }] = await Promise.all([
+        import("postcss"),
+        import("@tailwindcss/postcss"),
+      ]);
+      const css = fs.readFileSync(args.path, "utf8");
+      const out = await postcss([tailwindcss({ optimize: { minify: false } })]).process(css, {
+        from: args.path,
+      });
+      return { contents: out.css, loader: "css", resolveDir: path.dirname(args.path) };
+    });
   },
 };
 
@@ -162,9 +271,12 @@ export const slimHighlighterPlugin: Plugin = {
     build.onResolve({ filter: /^react-syntax-highlighter$/ }, () => ({
       path: path.join(ROOT, "src/runtime/highlighter.ts"),
     }));
-    build.onResolve({ filter: /^react-syntax-highlighter\/dist\/cjs\/styles\/prism(\/index\.js)?$/ }, () => ({
-      path: path.join(ROOT, "src/runtime/highlighter-styles.ts"),
-    }));
+    build.onResolve(
+      { filter: /^react-syntax-highlighter\/dist\/cjs\/styles\/prism(\/index\.js)?$/ },
+      () => ({
+        path: path.join(ROOT, "src/runtime/highlighter-styles.ts"),
+      }),
+    );
   },
 };
 
@@ -176,7 +288,12 @@ export const zodLocalesPlugin: Plugin = {
   name: "austere-zod-locales",
   setup(build) {
     build.onResolve({ filter: /^\.\.\/locales\/index\.js$/ }, (args) =>
-      /[\\/]zod[\\/]v4[\\/]/.test(args.importer) ? { path: path.join(path.dirname(args.importer), "../locales/en.js"), namespace: "austere-zod-locales" } : undefined,
+      /[\\/]zod[\\/]v4[\\/]/.test(args.importer)
+        ? {
+            path: path.join(path.dirname(args.importer), "../locales/en.js"),
+            namespace: "austere-zod-locales",
+          }
+        : undefined,
     );
     build.onLoad({ filter: /.*/, namespace: "austere-zod-locales" }, (args) => ({
       contents: `export { default as en } from ${JSON.stringify(args.path)};`,
@@ -193,7 +310,8 @@ const nodeExternals: Plugin = {
   setup(build) {
     build.onResolve({ filter: /^[^./]/ }, (args) => {
       if (args.path.startsWith("austere:")) return undefined;
-      return args.path.startsWith("@openuidev/react-ui/") && args.path !== "@openuidev/react-ui/genui-lib"
+      return args.path.startsWith("@openuidev/react-ui/") &&
+        args.path !== "@openuidev/react-ui/genui-lib"
         ? undefined
         : { path: args.path, external: true };
     });
@@ -230,9 +348,21 @@ interface LibraryModule {
   GROUPS: { name: string; components: string[]; notes?: string[] }[];
   TIERS: Record<string, string>;
   EXAMPLES: Record<string, string[]>;
+  DETAILS: Record<string, EntryDetails>;
+  RECIPES: Recipe[];
+  DIAGRAM_FAMILIES: string[];
+  CONTENT_SLOTS: string[];
+  slotsFor: (spec: LibrarySpec, components: AustereComponent[]) => Record<string, string[] | null>;
   buildLibrary: (extra?: AustereComponent[], options?: BuildLibraryOptions) => AustereLibrary;
-  catalogFromSpec: (spec: LibrarySpec, options?: { version?: string; tiers?: Record<string, string>; examples?: Record<string, string[]> }) => Catalog;
-  promptSpec: (spec: LibrarySpec, tiers?: Record<string, string>) => LibrarySpec;
+  catalogFromSpec: (spec: LibrarySpec, options?: CatalogFromSpecOptions) => Catalog;
+  recipeEntry: (recipe: Recipe) => CatalogEntry;
+  detailsProblem: (d: EntryDetails, props?: string[]) => string | null;
+  inChooser: (entry: CatalogEntry, group: string) => boolean;
+  promptSpec: (
+    spec: LibrarySpec,
+    tiers?: Record<string, string>,
+    options?: PromptSpecOptions,
+  ) => LibrarySpec;
   PROMPT_OPTIONS: unknown;
   generateSystemPrompt: (options: { library: LibrarySpec; promptOptions: unknown }) => string;
 }
@@ -243,6 +373,23 @@ export interface LoadedLibrary extends LibraryModule {
   schema: () => Record<string, unknown> & { root: string };
 }
 
+/** Recipes as catalog entries, refused when one takes a component's name or uses one that does not exist. */
+function recipeEntries(mod: LibraryModule, componentNames: Set<string>): CatalogEntry[] {
+  return mod.RECIPES.map((r) => {
+    const where = `recipe ${r.name}`;
+    if (!/^[A-Z][A-Za-z0-9]*$/.test(r.name)) throw new Error(`${where}: name must be PascalCase`);
+    if (componentNames.has(r.name))
+      throw new Error(`${where}: a component has that name; list the component instead`);
+    const missing = r.uses.filter((n) => !componentNames.has(n));
+    if (!r.uses.length || missing.length)
+      throw new Error(`${where}: uses must name components (unknown: ${missing.join(", ")})`);
+    if (r.examples.length < 1 || !r.guide) throw new Error(`${where}: needs a guide and examples`);
+    const problem = mod.detailsProblem(r);
+    if (problem) throw new Error(`${where}: ${problem}`);
+    return mod.recipeEntry(r);
+  });
+}
+
 export async function loadLibrary(): Promise<LoadedLibrary> {
   const tmp = path.join(ROOT, "node_modules/.austere-build");
   fs.mkdirSync(tmp, { recursive: true });
@@ -251,11 +398,14 @@ export async function loadLibrary(): Promise<LoadedLibrary> {
   await esbuild.build({
     stdin: {
       contents: `
-        import { buildLibrary, CUSTOM_COMPONENTS as CORE_COMPONENTS, groupsFor, tiersFor, examplesFor } from "./src/runtime/library.tsx";
+        import { buildLibrary, CUSTOM_COMPONENTS as CORE_COMPONENTS, groupsFor, tiersFor, examplesFor, detailsFor, slotsFor } from "./src/runtime/library.tsx";
         ${packs.map((p, i) => `import pack${i} from ${JSON.stringify("./" + path.relative(ROOT, p.entry).split(path.sep).join("/"))};`).join("\n")}
         // Bundled packs (shadcn) are part of the core spec: no tag needed to use them.
         export const BUNDLED_PACKS = [${packs
-          .map((p, i) => `{ id: ${JSON.stringify(p.id)}, name: ${JSON.stringify(p.name)}, components: [].concat(pack${i}.components || pack${i}) }`)
+          .map(
+            (p, i) =>
+              `{ id: ${JSON.stringify(p.id)}, name: ${JSON.stringify(p.name)}, components: [].concat(pack${i}.components || pack${i}) }`,
+          )
           .join(", ")}];
         const packComponents = BUNDLED_PACKS.flatMap((p) => p.components);
         export const CUSTOM_COMPONENTS = [...CORE_COMPONENTS, ...packComponents];
@@ -263,8 +413,12 @@ export async function loadLibrary(): Promise<LoadedLibrary> {
         export const GROUPS = groupsFor(CUSTOM_COMPONENTS);
         export const TIERS = tiersFor(CUSTOM_COMPONENTS);
         export const EXAMPLES = examplesFor(CUSTOM_COMPONENTS);
-        export { buildLibrary };
-        export { catalogFromSpec, promptSpec } from "./src/shared/catalog.ts";
+        export const DETAILS = detailsFor(CUSTOM_COMPONENTS);
+        export { buildLibrary, slotsFor };
+        export { RECIPES } from "./src/runtime/recipes/index.ts";
+        export { DIAGRAM_FAMILIES } from "./src/runtime/groups.ts";
+        export { CONTENT_SLOTS } from "./src/runtime/define.ts";
+        export { catalogFromSpec, detailsProblem, inChooser, promptSpec, recipeEntry } from "./src/shared/catalog.ts";
         export { PROMPT_OPTIONS } from "./src/runtime/prompt.ts";
         export { generateSystemPrompt } from "@openuidev/lang-core";
       `,
@@ -275,7 +429,7 @@ export async function loadLibrary(): Promise<LoadedLibrary> {
     platform: "node",
     format: "esm",
     jsx: "automatic",
-    loader: { ".css": "empty", ".scss": "empty" },
+    loader: { ".css": "empty", ".scss": "empty", ".md": "text" },
     plugins: [fontPlugin, registryPlugin, packApiAlias, nodeExternals],
     outfile: out,
     logLevel: "error",
@@ -283,19 +437,51 @@ export async function loadLibrary(): Promise<LoadedLibrary> {
   process.env.OPENUI_TELEMETRY_DISABLED = "1";
   try {
     const mod = (await import(pathToFileURL(out).href)) as LibraryModule;
+    const catalog = (version: string): Catalog => {
+      const spec = mod.austereLibrary.toSpec();
+      const cat = mod.catalogFromSpec(spec, {
+        version,
+        tiers: mod.TIERS,
+        examples: mod.EXAMPLES,
+        details: mod.DETAILS,
+        slots: mod.slotsFor(spec, mod.CUSTOM_COMPONENTS),
+        families: { Diagrams: mod.DIAGRAM_FAMILIES },
+      });
+      // Mark what a bundled pack provides, so `components` can say where it comes from.
+      for (const p of mod.BUNDLED_PACKS) {
+        for (const e of cat.components)
+          if (p.components.some((c) => c.name === e.name)) e.pack = p.name;
+      }
+      cat.components.push(...recipeEntries(mod, new Set(cat.components.map((e) => e.name))));
+      return cat;
+    };
     return {
       ...mod,
-      prompt: () =>
-        mod.generateSystemPrompt({ library: mod.promptSpec(mod.austereLibrary.toSpec(), mod.TIERS), promptOptions: mod.PROMPT_OPTIONS }),
-      catalog: (version: string) => {
-        const cat = mod.catalogFromSpec(mod.austereLibrary.toSpec(), { version, tiers: mod.TIERS, examples: mod.EXAMPLES });
-        // Mark what a bundled pack provides, so `components` can say where it comes from.
-        for (const p of mod.BUNDLED_PACKS) {
-          for (const e of cat.components) if (p.components.some((c) => c.name === e.name)) e.pack = p.name;
-        }
-        return cat;
+      prompt: () => {
+        const entries = catalog("").components;
+        // The Diagrams line names the diagram types whose signatures the group does not print.
+        const diagrams = entries
+          .filter(
+            (e) => mod.inChooser(e, "Diagrams") && !(e.group === "Diagrams" && e.tier === "core"),
+          )
+          .map((e) => e.name);
+        return mod.generateSystemPrompt({
+          library: mod.promptSpec(mod.austereLibrary.toSpec(), mod.TIERS, {
+            // Child lists print core components only; the parser still takes the rest.
+            lean: {
+              parents: mod.CONTENT_SLOTS.map((s) => s.split(".")[0]),
+              hide: mod.BUNDLED_PACKS.flatMap((p) => p.components.map((c) => c.name)),
+            },
+            chooser: { Diagrams: diagrams },
+          }),
+          promptOptions: mod.PROMPT_OPTIONS,
+        });
       },
-      schema: () => ({ ...mod.austereLibrary.toJSONSchema(), root: mod.austereLibrary.root || "Stack" }),
+      catalog,
+      schema: () => ({
+        ...mod.austereLibrary.toJSONSchema(),
+        root: mod.austereLibrary.root || "Stack",
+      }),
     };
   } finally {
     fs.rmSync(out, { force: true });
@@ -306,12 +492,19 @@ export async function loadLibrary(): Promise<LoadedLibrary> {
 export const estimateTokens = (text: string): number => Math.round(text.length / 3.8);
 
 /** Wrap each component's examples (or its stress examples) in a minimal page program, one card each. */
-export function examplePage(components: AustereComponent[], field: "example" | "stress" = "example"): string {
+export function examplePage(
+  components: AustereComponent[],
+  field: "example" | "stress" = "example",
+): string {
   const cards = components
     .flatMap((c) => (c[field] || []).map((program) => ({ name: c.name, program })))
     .map(({ name, program }, i) => {
       const first = program.match(/^\s*([A-Za-z_][\w]*)\s*=/m)?.[1];
-      return { id: `demo${i}`, line: `demo${i} = Card([CardHeader(${JSON.stringify(name)}), ${first}])`, program };
+      return {
+        id: `demo${i}`,
+        line: `demo${i} = Card([CardHeader(${JSON.stringify(name)}), ${first}])`,
+        program,
+      };
     });
   return [
     `root = Stack([${cards.map((c) => c.id).join(", ")}], "column", "l")`,

@@ -37,9 +37,30 @@ export function packsFor(program: string, declared: PackRef[]): WantedPack[] {
   const out: WantedPack[] = [...declared];
   for (const [id, b] of Object.entries(bundledPacks)) {
     if (out.some((p) => p.name === b.name)) continue;
-    if (b.components.some((n) => new RegExp(`\\b${n}\\s*\\(`).test(program))) out.push({ name: b.name, version: b.version, bundled: id });
+    if (b.components.some((n) => new RegExp(`\\b${n}\\s*\\(`).test(program)))
+      out.push({ name: b.name, version: b.version, bundled: id });
   }
   return out;
+}
+
+const bundledPackNames = new Set(Object.values(bundledPacks).map((b) => b.name));
+// Components of the diagrams pack: some began as installed packs (austere-pack-gantt's Gantt), and a page that still declares one gets the bundled component.
+const diagramNames = new Set(
+  Object.values(bundledPacks)
+    .filter((b) => b.name === "@austere-axi/pack-diagrams")
+    .flatMap((b) => b.components),
+);
+
+/** Packs in library order: the bundled ones first, so a name both define is the bundled component's. */
+export function bundledFirst<P extends { name: string }>(packs: P[]): P[] {
+  return [...packs].sort(
+    (a, b) => Number(bundledPackNames.has(b.name)) - Number(bundledPackNames.has(a.name)),
+  );
+}
+
+/** An installed pack's component that the bundled diagrams pack replaces (an older pack for a type austere-axi now draws itself): skipped without an error. */
+export function replacedByBundled(packName: string, component: string): boolean {
+  return !bundledPackNames.has(packName) && diagramNames.has(component);
 }
 
 /** Under review: the runtime came from the local server, which also serves installed packs. */
@@ -56,11 +77,17 @@ export function served(): boolean {
  */
 export function packSource(p: WantedPack): PackSource {
   if (p.bundled) {
-    return { src: assetUrl(`packs/${p.bundled}/pack.js`) || `${CDN}/austere-axi@${p.version}/dist/packs/${p.bundled}/pack.js` };
+    return {
+      src:
+        assetUrl(`packs/${p.bundled}/pack.js`) ||
+        `${CDN}/austere-axi@${p.version}/dist/packs/${p.bundled}/pack.js`,
+    };
   }
   if (served()) {
     const q = p.integrity ? `?integrity=${encodeURIComponent(p.integrity)}` : "";
-    return { src: `${RUNTIME_BASE}installed-packs/${encodeURIComponent(`${p.name}@${p.version}`)}/pack.js${q}` };
+    return {
+      src: `${RUNTIME_BASE}installed-packs/${encodeURIComponent(`${p.name}@${p.version}`)}/pack.js${q}`,
+    };
   }
   return { src: `${CDN}/${p.name}@${p.version}/dist/pack.js`, integrity: p.integrity };
 }
@@ -84,7 +111,10 @@ function loadScript(src: string, integrity: string | undefined): Promise<void> {
  * Load the packs not registered yet (an exported page has them inline).
  * Never rejects: a pack that fails is reported and the page renders without it.
  */
-export async function loadPacks(list: WantedPack[], { onError }: { onError?: (pack: WantedPack, err: Error) => void } = {}): Promise<RegisteredPack[]> {
+export async function loadPacks(
+  list: WantedPack[],
+  { onError }: { onError?: (pack: WantedPack, err: Error) => void } = {},
+): Promise<RegisteredPack[]> {
   const missing = list.filter((p) => !registeredPacks().some((r) => r.name === p.name));
   await Promise.all(
     missing.map((p) => {

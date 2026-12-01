@@ -5,11 +5,13 @@ import { createParser } from "@openuidev/lang-core";
 import type { Parser } from "@openuidev/lang-core";
 import { hasInlineRuntime, readArtifact } from "./artifact.ts";
 import { assetPath } from "./paths.ts";
-import { mergePackSchemas, packDefining, pagePacks } from "./packs.ts";
+import { coreCatalog, mergePackSchemas, packDefining, pagePacks } from "./packs.ts";
 import type { InstalledPack, PagePacks, SpecSchema } from "./packs.ts";
+import { normalizeProgram } from "../shared/program-strings.ts";
 import { splitStatements } from "../shared/statements.ts";
 import { checkProgram } from "../shared/check-program.ts";
 import type { CheckEntry } from "../shared/check-program.ts";
+import type { CatalogEntry, ComponentLimit } from "../../types/catalog.d.ts";
 
 export interface CheckResult {
   ok: boolean;
@@ -22,6 +24,15 @@ export interface CheckResult {
 export interface CheckOptions {
   schema?: SpecSchema;
   file?: string;
+  /** Component name → list limits; default: the core catalog's and the page's installed packs'. */
+  limits?: Record<string, ComponentLimit[]>;
+}
+
+/** The list limits the catalog entries declare, by component name. */
+function limitsOf(entries: CatalogEntry[]): Record<string, ComponentLimit[]> {
+  return Object.fromEntries(
+    entries.filter((e) => e.limits?.length && !e.uses).map((e) => [e.name, e.limits ?? []]),
+  );
 }
 
 let coreSpec: SpecSchema | null = null;
@@ -33,8 +44,13 @@ function packParser(packs: InstalledPack[]): { parser: Parser; spec: SpecSchema 
   const key = packs.map((p) => `${p.name}@${p.version}:${p.integrity || ""}`).join(",");
   let made = packParsers.get(key);
   if (!made) {
-    const core: SpecSchema = (coreSpec ||= JSON.parse(fs.readFileSync(assetPath("spec.json"), "utf8")));
-    const spec = mergePackSchemas(core, packs.map((p) => p.catalog));
+    const core: SpecSchema = (coreSpec ||= JSON.parse(
+      fs.readFileSync(assetPath("spec.json"), "utf8"),
+    ));
+    const spec = mergePackSchemas(
+      core,
+      packs.map((p) => p.catalog),
+    );
     packParsers.set(key, (made = { parser: createParser(spec, spec.root || "Stack"), spec }));
   }
   return made;
@@ -62,7 +78,7 @@ export function parseArtifact(html: string): { root: unknown; spec: SpecSchema }
   if (art.program == null) return null;
   try {
     const { parser, spec } = packParser(pagePacks(html).installed);
-    return { root: parser.parse(art.program).root, spec };
+    return { root: parser.parse(normalizeProgram(art.program)).root, spec };
   } catch {
     return null;
   }
@@ -70,7 +86,8 @@ export function parseArtifact(html: string): { root: unknown; spec: SpecSchema }
 
 /** Components austere-axi used to have: an old page names them, so say what replaced them. */
 const REMOVED: Record<string, string> = {
-  Mermaid: "Mermaid was removed from austere-axi. Draw the diagram with Architecture, or show the source as text in a CodeBlock.",
+  Mermaid:
+    "Mermaid was removed from austere-axi. Draw the diagram with Architecture, or show the source as text in a CodeBlock.",
 };
 
 /** The parser lists every component on an unknown name; say where to look instead. */
@@ -86,6 +103,14 @@ function unknownComponent(entry: CheckEntry, packs: PagePacks, file: string): Ch
   }
   const removed = name && REMOVED[name];
   if (removed) return { ...entry, message: removed };
+  const recipe = name ? coreCatalog().components.find((e) => e.uses && e.name === name) : null;
+  if (recipe?.uses) {
+    return {
+      ...entry,
+      code: "recipe",
+      message: `${name} is a recipe, not a component: write it with ${recipe.uses.join(", ")}. \`austere-axi components show ${name}\` has its guide and examples.`,
+    };
+  }
   const unseen = [...packs.missing, ...packs.mismatched];
   if (unseen.length) {
     return {
@@ -104,19 +129,32 @@ export function statementLines(html: string): Map<string, { line: number; text: 
   const art = readArtifact(html);
   const out = new Map<string, { line: number; text: string }>();
   if (art.program == null) return out;
-  for (const s of splitStatements(art.program)) out.set(s.id, { line: art.programLine + s.line - 1, text: s.text });
+  for (const s of splitStatements(art.program))
+    out.set(s.id, { line: art.programLine + s.line - 1, text: s.text });
   return out;
 }
 
-export function checkHtml(html: string, { schema, file = "<file>" }: CheckOptions = {}): CheckResult {
+export function checkHtml(
+  html: string,
+  { schema, file = "<file>", limits }: CheckOptions = {},
+): CheckResult {
   const art = readArtifact(html);
-  const packs: PagePacks = schema ? { installed: [], missing: [], mismatched: [], stale: [], declared: [], thirdParty: [] } : pagePacks(html);
-  const result: CheckResult = { ok: true, errors: [], warnings: [], statements: 0, title: art.title };
+  const packs: PagePacks = schema
+    ? { installed: [], missing: [], mismatched: [], stale: [], declared: [], thirdParty: [] }
+    : pagePacks(html);
+  const result: CheckResult = {
+    ok: true,
+    errors: [],
+    warnings: [],
+    statements: 0,
+    title: art.title,
+  };
   if (art.program == null) {
     result.ok = false;
     result.errors.push({
       code: "no-program",
-      message: 'No <script type="text/openui"> block found. Put the OpenUI Lang program inside one (see `austere-axi --help`).',
+      message:
+        'No <script type="text/openui"> block found. Put the OpenUI Lang program inside one (see `austere-axi --help`).',
     });
     return result;
   }
@@ -128,7 +166,8 @@ export function checkHtml(html: string, { schema, file = "<file>" }: CheckOption
   } else if (!art.runtimeSrc) {
     result.warnings.push({
       code: "no-runtime-tag",
-      message: "No austere.js runtime <script> tag. Review still works, but the file will not render when opened directly.",
+      message:
+        "No austere.js runtime <script> tag. Review still works, but the file will not render when opened directly.",
     });
   }
   for (const p of packs.missing) {
@@ -153,7 +192,14 @@ export function checkHtml(html: string, { schema, file = "<file>" }: CheckOption
   const core = checkProgram(art.program, {
     parser: () => getParser(schema, packs.installed),
     lineOf: (id) => (id && lines.get(id)?.line) || undefined,
-    decorate: (entry) => (entry.code === "unknown-component" ? unknownComponent(entry, packs, file) : entry),
+    decorate: (entry) =>
+      entry.code === "unknown-component" ? unknownComponent(entry, packs, file) : entry,
+    limits:
+      limits ??
+      limitsOf([
+        ...coreCatalog().components,
+        ...packs.installed.flatMap((p) => p.catalog.components),
+      ]),
   });
   result.statements = core.statements;
   result.errors.push(...core.errors);

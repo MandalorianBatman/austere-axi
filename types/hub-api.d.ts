@@ -1,0 +1,652 @@
+// Generated from src/shared/hub-api.ts by scripts/hub-api-types.ts: do not edit. Run `npm run hub-api-types`.
+// The hub shell's JSON API (`/hub/api/*`): what the server (src/cli/hub-api.ts) sends the
+// owner's hub (src/chrome/shell.tsx) and the owner's review header (src/chrome/review-nav.ts). Types only:
+// every route is the owner's, behind the owner cookie.
+
+/** Who takes a page's unanswered notes: an agent polling it, the attached agent (in a run, or from the owner's next note), or nobody yet. */
+export type Taker = "listening" | "attach_on" | "nobody";
+
+/** The inbox group a page is in. A page that needs the owner is never in another group. */
+export type Group = "needs_you" | "waiting_on_agent" | "quiet";
+
+/** Which copies `pages` lists: opened for review and not archived, every copy, or archived ones. */
+export type PagesView = "open" | "all" | "archived";
+
+/** The last run of a copy, when it failed. */
+export interface FailedRun {
+  id: string;
+  reason: string | null;
+  ended_at: number | null;
+}
+
+/** One copy of a page: the file in one root (a worktree), with its own notes and history. */
+export interface ShellCopy {
+  id: string;
+  file: string;
+  root: string;
+  /** The root's branch, else its folder's name. */
+  label: string;
+  title: string | null;
+  updated_at: number;
+  missing: boolean;
+  archived: boolean;
+  /** Only checked or patched, never opened for review. */
+  checked: boolean;
+  open: number;
+  received: number;
+  addressed: number;
+  held: number;
+  /** open + received + held */
+  unanswered: number;
+  /** The newest revision, 0 before the first. */
+  rev: number;
+  /** The newest revision the owner had the page open on, 0 when never. */
+  viewed_rev: number;
+  /** Revisions since the owner last looked: 0 when they saw the newest one, or never opened it. */
+  changed: number;
+  /** An agent is polling for this copy's notes. */
+  listening: boolean;
+  failed_run: FailedRun | null;
+  /** Its last run is queued, waiting for its session, or running. */
+  run_active: boolean;
+}
+
+/** One page (a path in a project) with its copies and the attention fields, computed on the server. */
+export interface ShellPage {
+  id: string;
+  /** Null, with `project`, for a page outside git and every `project add` root. */
+  project_id: string | null;
+  project: string | null;
+  rel_path: string;
+  title: string | null;
+  updated_at: number;
+  /** The newest of its last activity and its newest revision. */
+  activity: number;
+  /** The copy the title opens: the newest whose file is there, else the newest. */
+  open_id: string;
+  /** Chip order: copies with unanswered notes first, then one an agent listens on, then the newest. */
+  copies: ShellCopy[];
+  unanswered: number;
+  addressed: number;
+  held: number;
+  /** The effective attach setting of the page (its copies share it). */
+  attach: "on" | "off";
+  /** Revisions since the owner looked, or held notes, or a failed run. */
+  needs_you: boolean;
+  /** Revisions since the owner looked, summed over copies. */
+  changed: number;
+  /** Copies whose last run failed. */
+  failed: number;
+  /** Unanswered notes the agent can take (open or received; held ones wait for the owner). */
+  waiting_on_agent: boolean;
+  /** Who takes them; null when nothing waits on an agent. `attach_on` means the attached agent: see `run_active`. */
+  taker: Taker | null;
+  /** A run is queued, waiting or running on a copy with such notes. With attach on and none, the owner's next note starts one. */
+  run_active: boolean;
+  group: Group;
+  /** Cloud only: what austere-cloud knows of a page. Absent from the local hub's answers. */
+  cloud?: CloudPageFacts;
+}
+
+/** How many pages each view of `pages` shows, for one project. */
+export interface ViewCounts {
+  open: number;
+  everything: number;
+  archived: number;
+  /** Pages with a copy only checked, never opened for review, and not archived. */
+  checked: number;
+}
+
+/** GET /hub/api/projects */
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  /** Main root first. */
+  roots: string[];
+  /** An older project of the same repository: the command that merges them. */
+  same_as: { id: string; name: string; merge: string } | null;
+  /** Pages open for review (not archived), unanswered notes on them, and how many need the owner. */
+  pages: number;
+  unanswered: number;
+  needs_you: number;
+}
+
+export interface ProjectsResponse {
+  projects: ProjectSummary[];
+}
+
+/** GET /hub/api/pages?project=&view=open|all|archived */
+export interface PagesResponse {
+  view: PagesView;
+  /** The project filtered on; `id` is empty when `?project=` matched nothing. Null for every project. */
+  project: { id: string; name: string; ref: string } | null;
+  pages: ShellPage[];
+  counts: ViewCounts;
+}
+
+/** One unanswered item of a note, for the inbox. */
+export interface NoteSummary {
+  id: string;
+  artifact_id: string;
+  at: number;
+  kind: string;
+  target: string | null;
+  text: string | null;
+  status: string;
+  /** "" for the owner. */
+  author: string;
+  label: string;
+}
+
+export interface InboxPage extends ShellPage {
+  /** Its newest unanswered notes (at most 3), over every copy. */
+  notes: NoteSummary[];
+}
+
+/** A copy whose last run failed. */
+export interface InboxRun extends FailedRun {
+  artifact_id: string;
+  page_id: string;
+  title: string;
+}
+
+/** GET /hub/api/inbox?project= : pages opened for review, not archived, by group; newest activity first in each. */
+export interface InboxResponse {
+  project: { id: string; name: string; ref: string } | null;
+  needs_you: InboxPage[];
+  waiting_on_agent: InboxPage[];
+  quiet: InboxPage[];
+  /** Reviewer notes held for the owner's release, over every page in the inbox. */
+  held: number;
+  failed_runs: InboxRun[];
+}
+
+/**
+ * Why a page is in its group. needs_you: `failed_run` (wins), `changed`, `held_notes`. waiting_on_agent: who takes the
+ * notes, as `Taker`. quiet: `quiet`. A client treats a value it does not know as plain text: later tickets may add values.
+ */
+export type SidebarReason =
+  | "failed_run"
+  | "changed"
+  | "held_notes"
+  | "listening"
+  | "attach_on"
+  | "nobody"
+  | "quiet";
+
+/** One inbox row of the sidebar. Later tickets add fields; a client ignores the ones it does not know. */
+export interface SidebarRow {
+  /** The page's id. */
+  id: string;
+  /** The copy the row opens (`/hub/open/<open_id>`). */
+  open_id: string;
+  title: string | null;
+  rel_path: string;
+  project_id: string | null;
+  project: string | null;
+  /** The newest of the page's last activity and its newest revision (ms): the time the row shows, and its order. */
+  activity: number;
+  group: Group;
+  reason: SidebarReason;
+  /** The last run of a copy failed: the red alert icon, over every other state. */
+  failed: boolean;
+  /** A run is queued, waiting for its session, or running on a copy. */
+  run_active: boolean;
+  /** The agent made a revision the owner has not opened. */
+  unseen_version: boolean;
+}
+
+/** The sidebar's Inbox section: the head of the inbox (needs you, then waiting on agent, then quiet; newest activity first in each). */
+export interface SidebarInbox {
+  /** At most 10. */
+  rows: SidebarRow[];
+  /** Pages open for review, not archived: every row the inbox view would list. */
+  total: number;
+}
+
+/**
+ * A run of one project's open pages, newest activity first (equal activity by page id).
+ * The cursor is stable only for pages that stay in the same place: an archive between clicks, or a move of a row already
+ * shown, skips and repeats nothing. A page below the cursor that gets new activity moves above it: Load more never returns
+ * it, and the list is missing it until the sidebar is fetched again.
+ */
+export interface SidebarProjectPage {
+  /** At most 5. */
+  rows: SidebarRow[];
+  /** Open pages of the project left to list from this point on, this run included (from the start: the project's open pages). */
+  total: number;
+  /** Pass as `?after=` to `GET /hub/api/sidebar/project/<id>` for the next 5; null when this run is the last. */
+  next: string | null;
+}
+
+/** One project in the sidebar: its name and its open pages (`total`, the first 5 as `rows`, `next`). */
+export interface SidebarProject extends SidebarProjectPage {
+  id: string;
+  name: string;
+}
+
+/** The sidebar's Projects section. */
+export interface SidebarProjects {
+  /** Projects with at least one open page, the one with the newest activity first. Projects with none are left out. */
+  items: SidebarProject[];
+  /** Every project, the hidden ones too: the N of "All N projects". */
+  total: number;
+}
+
+/**
+ * GET /hub/api/sidebar : everything the owner's sidebar shows. Each section is one key; keys are only ever added.
+ * The All pages count is `inbox.total` (the pages open for review); the pending access requests are `waiting.length` of GET /hub/api/people/requests.
+ */
+export interface SidebarResponse {
+  inbox: SidebarInbox;
+  projects: SidebarProjects;
+  /** The pinned pages, in the owner's order: every one, as rows like the inbox's. Empty: the Pinned section is hidden. A pinned page that is archived (it is unpinned then) or gone is not here. */
+  pins: SidebarRow[];
+}
+
+/** GET /hub/api/sidebar/project/<id>?after=<cursor> : the next 5 open pages of a project. 404 for an unknown project, 400 for a cursor that is not a `next` it gave. */
+export type SidebarProjectMoreResponse = SidebarProjectPage;
+
+/** A statement whose text matches a search. */
+export interface PartHit {
+  artifact_id: string;
+  page_id: string | null;
+  title: string | null;
+  file: string;
+  copy: string;
+  statement: string;
+  component: string;
+  snippet: string;
+}
+
+/** GET /hub/api/search?q= : pages by title, path or project; parts by their text (the content index). */
+export interface SearchResponse {
+  q: string;
+  pages: ShellPage[];
+  parts: PartHit[];
+}
+
+/** GET /hub/api/page/<copy id>: what the review header and the quick switcher show for one copy. */
+export interface CopySummary {
+  id: string;
+  title: string | null;
+  file: string;
+  rel_path: string;
+  project: { id: string; name: string } | null;
+  /** Every copy of the page opened for review (and this one), newest first. */
+  copies: { id: string; label: string; missing: boolean; archived: boolean }[];
+  unanswered: number;
+  rev: number;
+  viewed_rev: number;
+  attach: "on" | "off";
+}
+
+/** One item of a note in the Notes view. */
+export interface NoteRow extends NoteSummary {
+  device_id: string | null;
+  remote: boolean;
+  title: string | null;
+  file: string;
+  project: string | null;
+  project_id: string | null;
+}
+
+/** GET /hub/api/notes?q=&status=&project=&author=&device= */
+export interface NotesResponse {
+  notes: NoteRow[];
+  /** Reviewer names with notes. */
+  authors: string[];
+  device: { id: string; name: string } | null;
+  project: { id: string; name: string; ref: string } | null;
+}
+
+/** One agent run in the Runs view. */
+export interface RunItem {
+  id: string;
+  kind: string;
+  status: string;
+  reason: string | null;
+  harness: string | null;
+  mode: string | null;
+  started_at: number | null;
+  ended_at: number | null;
+  artifact_id: string | null;
+  title: string | null;
+  file: string | null;
+}
+
+/** GET /hub/api/runs?project= : the newest 100. */
+export interface HubRunsResponse {
+  runs: RunItem[];
+  project: { id: string; name: string; ref: string } | null;
+}
+
+/**
+ * POST /hub/api/page/<copy id>/archive and /unarchive, body `{ids?}`. Without ids: archive every open copy of the
+ * page, or unarchive every archived one. With ids (copies of that page): exactly those, as Undo does with `ids` below.
+ */
+export interface ArchiveResult {
+  ok: true;
+  /** The copies it changed. */
+  ids: string[];
+}
+
+/**
+ * POST /hub/api/page/<copy id>/pin and /unpin, no body: pin the page that holds the copy (last), or unpin it. Both are idempotent:
+ * pinning a pinned page keeps its place, unpinning an unpinned one changes nothing. 404 for a copy the hub does not know.
+ * Pin is 409 when the page has no copy open for review (archived, or only checked). Archiving a page unpins it; unarchiving does not pin it again.
+ */
+export interface PinResult {
+  ok: true;
+  /** Every pinned page's id (`SidebarRow.id`), in order, after the change. */
+  pins: string[];
+}
+
+/**
+ * POST /hub/api/pins/order, body `{ids: string[]}`: the pinned pages' ids (`SidebarRow.id`) in their new order. Pins the list
+ * leaves out follow it, in their order. 400 when `ids` is not an array of distinct strings; 409 (nothing changes) when one is
+ * not pinned (unknown, or unpinned since the client read it): the client reads the sidebar again.
+ */
+export interface PinOrderBody {
+  ids: string[];
+}
+
+/** Where the owner moved a page: a project's id (`SidebarProject.id`), or null for "No project". */
+export interface PageMove {
+  project: string | null;
+}
+
+/**
+ * POST /hub/api/page/<copy id>/move, body `{move: PageMove | null}`: put the page that holds the copy (every copy of it, whatever
+ * worktree or checkout) in that project, or in "No project" (`{move: {project: null}}`), and keep it there: opening or publishing
+ * any copy again files it there, whatever the folder rules say. `{move: null}` removes the move: the folder rules decide again.
+ * Both mean different things ("No project" is a move, `null` is no move at all). The page keeps its id, notes and history.
+ * Owner only. 404 for a copy the hub does not know or a project that does not exist; 400 when `move` is not `null` or `{project: string | null}`.
+ */
+export interface MoveBody {
+  move: PageMove | null;
+}
+
+/**
+ * The answer to a move. Undo is the same route with `{move: previous}`: it restores exactly the state before, "no move" (null)
+ * included, and never pins the page to the project its folder gave it.
+ */
+export interface MoveResult {
+  ok: true;
+  /** The move now in force: what the request asked for. */
+  move: PageMove | null;
+  /** The move in force before this one; null when there was none. */
+  previous: PageMove | null;
+  /** The page's project after the move (the copy's `project_id`): the move's project, or what the folder rules give, or null. */
+  project: string | null;
+}
+
+// ── Settings: the owner's page for the local server. People uses /hub/api/people (src/cli/server.ts). ──
+
+/**
+ * An address the server answers on: this computer (loopback), Tailscale, the local network Settings switched on
+ * (reviewers only), or one added at a terminal (`AUSTERE_AXI_HOST`, `--also-listen`).
+ */
+export interface ListenAddress {
+  kind: "this_computer" | "tailscale" | "local_network" | "added";
+  host: string;
+  url: string;
+}
+
+/**
+ * Settings → Network → Local network: the address switched on (null: off, the default), whether the server
+ * listens there now and at which URL, and this computer's local-network addresses.
+ */
+export interface LocalNetwork {
+  address: string | null;
+  listening: boolean;
+  url: string | null;
+  choices: { address: string; iface: string }[];
+}
+
+/** How the server stays up: a service runs it (`server install`), it was started to stay on, or it stops after `idle_minutes` without use. */
+export interface AlwaysOn {
+  mode: "service" | "kept_on" | "idles";
+  supervisor: "systemd" | "launchd" | null;
+  /** The systemd unit or launchd label that runs it. */
+  unit: string | null;
+  idle_minutes: number | null;
+}
+
+/** A page someone has open now, and who: the owner's tabs and reviewers' devices, by name. */
+export interface PageViewers {
+  id: string;
+  title: string;
+  file: string;
+  viewers: { name: string; role: "owner" | "reviewer" }[];
+}
+
+/** GET /hub/api/settings */
+export interface SettingsResponse {
+  network: {
+    port: number;
+    addresses: ListenAddress[];
+    /** The address links for teammates and phones use, and what set it; null: only this computer listens, so no link can be shared. */
+    share: { url: string; from: "link_url" | "link_host" | "tailscale" | "host" | "lan" } | null;
+    /** This machine on Tailscale, as Tailscale said last; null: Tailscale is not running here (or is turned off for this server). */
+    tailscale: { ip: string; dns_name: string | null } | null;
+    /** Whether the server listens on the tailnet, so `tailscale whois` names who comes in over it. */
+    tailscale_names: boolean;
+    lan: LocalNetwork;
+    always_on: AlwaysOn;
+  };
+  review: {
+    /** A new reviewer's notes go straight to the agent (true) or wait for the owner (false, the default). */
+    auto: boolean;
+    viewing: PageViewers[];
+  };
+  cloud: CloudSettings;
+  /** Copies opened for review whose file is gone: what "Archive missing pages" puts away. */
+  missing: number;
+  /** Project folders (roots) that are gone from disk: forgetting one archives its pages (`project forget-root --drop`). */
+  gone_folders: string[];
+  about: {
+    version: string;
+    state_dir: string;
+    /** The newest CLI that called this server, when it is newer than the server; null otherwise. */
+    newer_cli: string | null;
+  };
+}
+
+/**
+ * The cloud switch: GET /hub/api/settings's `cloud`, and GET|POST /api/settings/cloud {on}. Off by
+ * default: `publish`, `clone`, `cloud login|whoami` and hosted-page sync refuse, and only local features work.
+ */
+export interface CloudSettings {
+  on: boolean;
+  /** The service cloud.json belongs to, else the one `publish` would use. */
+  service: string;
+  /** The account this machine is signed in as (cloud.json, never asked of the service); null when signed out. */
+  account: string | null;
+  /** Pages this machine published (cloud.json): with cloud off they stay up but no longer sync. */
+  published: number;
+  /**
+   * Settings › Hosted pages › Publish from the browser: whether the hub may publish a page (`PublishRequest`). Stored in the hub's
+   * settings; its first value is on when this machine is signed in to the hosted service (holds a cloud account), else off. Only the owner changes it
+   * (POST /hub/api/settings/hosted-pages {on}). The CLI's `publish` ignores it.
+   */
+  hosted_pages: boolean;
+}
+
+/** Why a hosted-page route refused, when the answer is `{ error, code }`. */
+export type HostedErrorCode =
+  | "hosted_pages_off" // the Hosted pages setting is off (409, publish only)
+  | "cloud_off" // cloud features are off (409)
+  | "unreachable" // the service could not be reached (502)
+  | "login_required" // this machine is not signed in to the service (409)
+  | "attach_on" // `auto` while an agent is attached to the page: refused, nothing published (409)
+  | "published_attach_on" // published with `auto`, but attach turned on meanwhile: the page is live, the body has `url` (409)
+  | "not_published"; // the page has no hosted link from this machine (404, revoke)
+
+/** One invite on a hosted page. */
+export interface HostedInvite {
+  name: string;
+  /** The reviewer's own link; only when this machine made the invite and it is live. Never the owner's key. */
+  link: string | null;
+  /** Live, but under a token this machine does not hold (granted again from another machine): no link. */
+  replaced: boolean;
+  /** Epoch ms. */
+  granted_at: number;
+  /** Epoch ms; null: lasts with the page. */
+  expires_at: number | null;
+  status: "live" | "expired" | "revoked";
+}
+
+/** A page's hosted link, as the service has it. */
+export interface HostedPage {
+  /** The hosted page id. */
+  id: string;
+  /** The page's hosted link. With `unlisted` false it admits only a signed-in owner; reviewers use their invite's link. */
+  url: string;
+  unlisted: boolean;
+  auto: boolean;
+  presence: boolean;
+  invites: HostedInvite[];
+}
+
+/**
+ * GET /hub/api/page/<copy id>/hosted: the copy's hosted link and its invites. `hosted` is null (and the service
+ * not asked) when the copy was not published from this machine or cloud features are off. A failing or unreachable service answers
+ * 502 `{ error, code?, http? }`.
+ */
+export interface HostedResponse {
+  hosted: HostedPage | null;
+  /** The Hosted pages setting: whether `publish` below may run. */
+  hosted_pages: boolean;
+  /** Cloud features are on and this machine is signed in. */
+  signed_in: boolean;
+}
+
+/**
+ * POST /hub/api/page/<copy id>/publish: the CLI's `publish <file>` for a copy. Same options and the same path. A
+ * second publish of the same file updates the same link. Refused while the Hosted pages setting is off.
+ */
+export interface PublishRequest {
+  /** Anyone with the page URL may review. Default false: invite-only. */
+  unlisted?: boolean;
+  /** Reviewers' notes go straight to the agent. Default false: held for the owner. Refused while an agent is attached. */
+  auto?: boolean;
+  /** Default true: viewers see each other. */
+  presence?: boolean;
+  /** A new link even when the copy has one. */
+  fresh?: boolean;
+  /** Names to invite; each gets its own link in the answer. */
+  invite?: string[];
+  /** How long the invites of this publish last: `30m`, `12h`, `7d` or `2w`. Needs `invite`. Default: with the page. */
+  expires?: string;
+}
+
+export interface PublishResult {
+  ok: true;
+  /** The page already had a link and kept it. */
+  updated: boolean;
+  /** The hosted link; the same value as `hosted.url` of GET .../hosted. */
+  url: string;
+  unlisted: boolean;
+  auto: boolean;
+  presence: boolean;
+  /** The page's expiry, epoch ms; null when unknown. */
+  expires_at: number | null;
+  /** The invites this publish granted, with their links. */
+  invites: { name: string; link: string; expires_at: number | null }[];
+  /** Other live invites on the page; null when the service's rows did not arrive. */
+  other_invites: number | null;
+  packs: number;
+  images: number;
+}
+
+/** POST /hub/api/page/<copy id>/hosted/revoke {name}: that invite's link stops working at once. */
+export interface RevokeInviteResult {
+  ok: true;
+  name: string;
+}
+
+/**
+ * POST /hub/api/settings/review {auto}; POST /hub/api/projects/<id>/rename {name}, /merge {from} (`from`'s roots and
+ * pages move into <id>), /forget-root {root, drop?}; POST /hub/api/projects/archive-missing {project?}.
+ * `message`: what changed, in words, for the page's status line.
+ */
+export interface ProjectActionResult {
+  ok: true;
+  message: string;
+}
+
+// ── Cloud mode: the same shell on austere-cloud's signed-in `/`, over a `/hub/api` the Worker answers. ──
+// The Worker fills a `ShellPage` with what D1 holds and zeros for the rest (no copies, no unanswered notes), so the
+// sidebar and `ProjectsResponse` need no second shape. `GET /hub/api/pages`, `projects` and `search` answer as above;
+// these are the routes only the cloud has. Every route answers the signed-in account, behind the session cookie.
+
+/** The `ProjectSummary.id` of the group for pages published before `project` was sent (or from a CLI that does not send it). */
+export type CloudUngrouped = "~ungrouped";
+
+/** The signed-in account, as the Worker writes it into the page's boot object (`HubBoot.account`). */
+export interface CloudAccount {
+  email: string;
+  /** Empty when the account has no name. */
+  name: string;
+}
+
+/**
+ * What the server writes into the hub page as `window.__AUSTERE_HUB__`. `mode: "cloud"` switches the shell to
+ * the cloud's views (Pages, Shared) and needs `account`.
+ */
+export interface HubBoot {
+  version: string;
+  home: string;
+  sep: string;
+  mode?: "cloud";
+  account?: CloudAccount;
+}
+
+/** What `ShellPage.cloud` carries. */
+export interface CloudPageFacts {
+  /** Epoch ms. */
+  expires_at: number;
+  /** Every note ever added (`pages.notes`), not the unanswered ones. */
+  notes: number;
+  /** Accounts granted besides the owner. */
+  people: number;
+}
+
+/** A page another account granted this one. */
+export interface SharedPage {
+  id: string;
+  title: string | null;
+  /** The owner's name, else email; null when the owner has no account row. */
+  owner: string | null;
+  expires_at: number;
+}
+
+/** GET /hub/api/shared */
+export interface SharedResponse {
+  pages: SharedPage[];
+}
+
+/** One grant: an email that may open the page. */
+export interface PageGrant {
+  email: string;
+  /** Epoch ms. */
+  added_at: number;
+}
+
+/** GET /hub/api/pages/<id>/grants: who may open the page besides its owner. */
+export interface GrantsResponse {
+  owner: string;
+  grants: PageGrant[];
+  /** The most grants a page may hold. */
+  limit: number;
+}
+
+/**
+ * POST /hub/api/pages/<id>/grants {email} and /grants/remove {email}: the grants after the change. `granted` and
+ * `exists` answer a grant, `revoked` a removal (also of an email that had no grant). A refusal is a 400 `{error}`
+ * (not an email, the page is at `limit`); a page that is gone or not the account's is a 404 `{error}`.
+ */
+export interface GrantResult extends GrantsResponse {
+  status: "granted" | "exists" | "revoked";
+}

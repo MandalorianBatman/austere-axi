@@ -1,5 +1,5 @@
 // Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH): presence in the
-// hosted chrome (docs/hosted-share-links.md, "Presence (Q17)") against a stub page socket that
+// hosted chrome (docs/sync-protocol.md, "Presence") against a stub page socket that
 // records the chrome's presence frames and plays the server's. Covers hello with the prompt name,
 // roster chips with status, other viewers' focus outlined and labelled in the frame, chip click,
 // this viewer's focus and writing status, bye, and a closed socket clearing the roster.
@@ -12,7 +12,7 @@ import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
 import { WebSocketServer } from "ws";
 import type { WebSocket } from "ws";
-import { SUBPROTOCOL } from "../../src/shared/sync.ts";
+import { SUBPROTOCOL, SYNC_VERSION } from "../../src/shared/sync.ts";
 import type { ClientPresence, ServerPresence } from "../../src/shared/sync.ts";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 
@@ -44,7 +44,13 @@ let gone = false;
 let upgrades = 0;
 
 function shell() {
-  const boot = { id: ID, title: "Plan", artifactUrl: `${BASE}/a/`, viewer: { role: "reviewer", name: "" }, hosted: { base: BASE } };
+  const boot = {
+    id: ID,
+    title: "Plan",
+    artifactUrl: `${BASE}/a/`,
+    viewer: { role: "reviewer", name: "" },
+    hosted: { base: BASE },
+  };
   return `<!doctype html>
 <html lang="en" data-theme="dark"><head><meta charset="utf-8"><title>Plan · austere</title>
 <link rel="stylesheet" href="/rt/chrome/chrome.css">
@@ -57,14 +63,26 @@ function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "", origin);
   if (url.pathname === BASE) {
     if (gone) return res.writeHead(404).end("not found");
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": SHELL_CSP });
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy": SHELL_CSP,
+    });
     return res.end(shell());
   }
   if (url.pathname === `${BASE}/a/${ASSET}/`) {
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": FRAME_CSP });
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy": FRAME_CSP,
+    });
     return res.end(ARTIFACT);
   }
-  const asset = ({ "/rt/chrome/chrome.js": "dist/chrome/chrome.js", "/rt/chrome/chrome.css": "dist/chrome/chrome.css", "/rt/austere.js": "dist/austere.js" } as Record<string, string | undefined>)[url.pathname];
+  const asset = (
+    {
+      "/rt/chrome/chrome.js": "dist/chrome/chrome.js",
+      "/rt/chrome/chrome.css": "dist/chrome/chrome.css",
+      "/rt/austere.js": "dist/austere.js",
+    } as Record<string, string | undefined>
+  )[url.pathname];
   if (asset) {
     res.writeHead(200, { "content-type": asset.endsWith(".css") ? "text/css" : "text/javascript" });
     return res.end(fs.readFileSync(asset));
@@ -116,7 +134,10 @@ before(async () => {
   }
   browser = launched.browser;
   server = http.createServer(handle);
-  const wss = new WebSocketServer({ noServer: true, handleProtocols: (protocols) => (protocols.has(SUBPROTOCOL) ? SUBPROTOCOL : false) });
+  const wss = new WebSocketServer({
+    noServer: true,
+    handleProtocols: (protocols) => (protocols.has(SUBPROTOCOL) ? SUBPROTOCOL : false),
+  });
   server.on("upgrade", (req, sock, head) => {
     if (req.url !== `${BASE}/sync`) return sock.destroy();
     upgrades++;
@@ -126,7 +147,8 @@ before(async () => {
       ws.on("message", (data) => {
         const frame = JSON.parse(String(data));
         // The same socket carries the row feed: answer the pull with an empty page, record presence.
-        if (frame.t === "pull") return ws.send(JSON.stringify({ v: 1, t: "changes", rows: [], cursor: 0 }));
+        if (frame.t === "pull")
+          return ws.send(JSON.stringify({ v: 1, t: "changes", rows: [], cursor: 0 }));
         received.push(frame);
         wake?.();
       });
@@ -146,7 +168,12 @@ after(async () => {
 async function outlinesAre(page: Page, names: string[][]) {
   const frame = await (await page.$(".frame"))!.contentFrame();
   await frame!.waitForFunction(
-    (want) => JSON.stringify([...document.querySelectorAll(".austere-focus")].map((el) => [...el.querySelectorAll(".austere-focus-names > span")].map((s) => s.textContent))) === want,
+    (want) =>
+      JSON.stringify(
+        [...document.querySelectorAll(".austere-focus")].map((el) =>
+          [...el.querySelectorAll(".austere-focus-names > span")].map((s) => s.textContent),
+        ),
+      ) === want,
     JSON.stringify(names),
   );
 }
@@ -163,33 +190,55 @@ test("hosted chrome presence: roster chips, focus outlines, own focus and status
     const page = await ctx.newPage();
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(String(err)));
-    page.on("console", (m) => m.type() === "error" && /Content Security Policy/.test(m.text()) && errors.push(m.text()));
+    page.on(
+      "console",
+      (m) =>
+        m.type() === "error" && /Content Security Policy/.test(m.text()) && errors.push(m.text()),
+    );
     await page.goto(`${origin}${BASE}`);
     await page.frameLocator(".frame").locator("text=Intro paragraph").waitFor();
 
     // Joins with the prompt name.
-    assert.deepEqual(await frameFrom("hello"), { v: 1, t: "hello", status: "viewing", name: "Ana" });
+    assert.deepEqual(await frameFrom("hello"), {
+      v: SYNC_VERSION,
+      t: "hello",
+      status: "viewing",
+      name: "Ana",
+    });
     assert.ok(await page.locator(".viewers").isHidden(), "no chips before the roster");
 
     // The roster: Bo (focused on plan) and the owner, then this viewer (self): its own chip first, named as the composer posts.
     play({ v: 1, t: "hello", viewer: BO, status: "viewing", focus: "plan", self: false });
     play({ v: 1, t: "hello", viewer: OWNER, status: "away", focus: null, self: false });
-    play({ v: 1, t: "hello", viewer: { id: "v-ana", name: "Ana", colour: "#46a758", role: "reviewer" }, status: "viewing", focus: null, self: true });
+    play({
+      v: 1,
+      t: "hello",
+      viewer: { id: "v-ana", name: "Ana", colour: "#46a758", role: "reviewer" },
+      status: "viewing",
+      focus: null,
+      self: true,
+    });
     await page.waitForFunction(() => document.querySelectorAll(".viewers .viewer").length === 3);
     const me = page.locator(".viewers .viewer").first();
     assert.equal(await me.innerText(), "A", "the header chip is this viewer, not the owner");
     assert.equal(await me.getAttribute("title"), "You · Ana");
-    assert.match(await me.getAttribute("class") ?? "", /\bself\b/);
+    assert.match((await me.getAttribute("class")) ?? "", /\bself\b/);
     assert.match(await page.locator(".composer-hint").innerText(), /^Posting as Ana/);
     const chips = page.locator(".viewers button.viewer");
     assert.equal(await chips.count(), 2, "the others");
     assert.equal(await chips.nth(0).innerText(), "B");
-    assert.match((await chips.nth(0).getAttribute("title")) ?? "", /^Bo · viewing · click to see where$/);
+    assert.match(
+      (await chips.nth(0).getAttribute("title")) ?? "",
+      /^Bo · viewing · click to see where$/,
+    );
     assert.match((await chips.nth(1).getAttribute("class")) ?? "", /\baway\b/);
     assert.ok(await chips.nth(1).isDisabled(), "no focus, nothing to scroll to");
     await outlinesAre(page, [["Bo"]]);
     const box = page.frameLocator(".frame").locator(".austere-focus");
-    assert.equal(await box.evaluate((el) => getComputedStyle(el).borderTopColor), "rgb(0, 144, 255)");
+    assert.equal(
+      await box.evaluate((el) => getComputedStyle(el).borderTopColor),
+      "rgb(0, 144, 255)",
+    );
 
     // Status and focus deltas; two viewers on one statement share an outline.
     play({ v: 1, t: "status", viewer: "v-bo", status: "writing" });
@@ -209,32 +258,60 @@ test("hosted chrome presence: roster chips, focus outlines, own focus and status
     // This viewer's click in Annotate mode is its focus; typing in the note box or the composer is "writing".
     await page.click('[data-mode="annotate"]');
     await page.frameLocator(".frame").locator("text=Intro paragraph").click();
-    assert.deepEqual(await frameFrom("focus"), { v: 1, t: "focus", statement: "intro" });
-    assert.deepEqual(await frameFrom("status"), { v: 1, t: "status", status: "writing" });
+    assert.deepEqual(await frameFrom("focus"), { v: SYNC_VERSION, t: "focus", statement: "intro" });
+    assert.deepEqual(await frameFrom("status"), {
+      v: SYNC_VERSION,
+      t: "status",
+      status: "writing",
+    });
     await page.keyboard.press("Escape");
-    assert.deepEqual(await frameFrom("status"), { v: 1, t: "status", status: "viewing" });
+    assert.deepEqual(await frameFrom("status"), {
+      v: SYNC_VERSION,
+      t: "status",
+      status: "viewing",
+    });
     await page.focus(".composer textarea");
-    assert.deepEqual(await frameFrom("status"), { v: 1, t: "status", status: "writing" });
+    assert.deepEqual(await frameFrom("status"), {
+      v: SYNC_VERSION,
+      t: "status",
+      status: "writing",
+    });
     await page.locator(".composer textarea").blur();
-    assert.deepEqual(await frameFrom("status"), { v: 1, t: "status", status: "viewing" });
+    assert.deepEqual(await frameFrom("status"), {
+      v: SYNC_VERSION,
+      t: "status",
+      status: "viewing",
+    });
 
     // bye removes the chip and its outline.
     play({ v: 1, t: "bye", viewer: "v-owner" });
     await page.waitForFunction(() => document.querySelectorAll(".viewers .viewer").length === 2);
     await outlinesAre(page, []);
 
-    // A dropped socket clears the roster; the reconnect joins again with the current focus.
+    // A dropped socket clears the roster (the others go; this viewer's own chip stays, from the name it posts under);
+    // the reconnect joins again with the current focus.
+    const onlySelf = () =>
+      page.waitForFunction(
+        () =>
+          document.querySelectorAll(".viewers .viewer").length === 1 &&
+          document.querySelector(".viewers .viewer.self")?.getAttribute("title") === "You · Ana",
+      );
     received.length = 0;
     socket?.terminate();
-    await page.waitForSelector(".viewers", { state: "hidden" });
-    assert.deepEqual(await frameFrom("hello", 10_000), { v: 1, t: "hello", status: "viewing", name: "Ana" });
-    assert.deepEqual(await frameFrom("focus"), { v: 1, t: "focus", statement: "intro" });
+    await onlySelf();
+    assert.deepEqual(await frameFrom("hello", 10_000), {
+      v: SYNC_VERSION,
+      t: "hello",
+      status: "viewing",
+      name: "Ana",
+    });
+    assert.deepEqual(await frameFrom("focus"), { v: SYNC_VERSION, t: "focus", statement: "intro" });
 
     // The page is deleted: the handshake is refused, the shell answers 404, and the chrome stops.
     gone = true;
     const before = upgrades;
     socket?.terminate();
-    await page.waitForSelector(".viewers", { state: "hidden" });
+    await onlySelf();
     // A deliberate real wait: the next retry would come 2 s after the refused one.
     await new Promise((r) => setTimeout(r, 4000));
     assert.equal(upgrades - before, 1, "one refused attempt, then no more");
@@ -252,13 +329,18 @@ test("hosted chrome presence: a first visit joins unnamed, then rejoins under th
     received.length = 0;
     const page = await ctx.newPage();
     await page.goto(`${origin}${BASE}`);
-    assert.deepEqual(await frameFrom("hello"), { v: 1, t: "hello", status: "viewing" });
+    assert.deepEqual(await frameFrom("hello"), { v: SYNC_VERSION, t: "hello", status: "viewing" });
     // The name prompt comes with the first send.
     await page.fill(".composer textarea", "hi");
     await page.click(".composer .send");
     await page.fill(".name-ask input", "Cy");
     await page.press(".name-ask input", "Enter");
-    assert.deepEqual(await frameFrom("hello"), { v: 1, t: "hello", status: "viewing", name: "Cy" });
+    assert.deepEqual(await frameFrom("hello"), {
+      v: SYNC_VERSION,
+      t: "hello",
+      status: "viewing",
+      name: "Cy",
+    });
   } finally {
     await ctx.close();
   }

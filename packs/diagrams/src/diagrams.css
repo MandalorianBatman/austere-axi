@@ -1,0 +1,1834 @@
+/* The diagrams pack. Class prefix dg-; one section for each type. */
+
+/* ── Sequence ── */
+.dg-seq {
+  --dg-k-service: #c4c4cc;
+  --dg-k-external: #85858f;
+  --dg-k-database: #b79cff;
+  --dg-k-user: #5fb4e6;
+}
+.dg-seq-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0 auto;
+  font-family: var(--openui-font-body);
+}
+.dg-seq-lifeline {
+  stroke: #4a4a52;
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+.dg-seq-actor.k-service {
+  --k: var(--dg-k-service);
+}
+.dg-seq-actor.k-external {
+  --k: var(--dg-k-external);
+}
+.dg-seq-actor.k-database {
+  --k: var(--dg-k-database);
+}
+.dg-seq-actor.k-user {
+  --k: var(--dg-k-user);
+}
+.dg-seq-actor-box {
+  fill: #1b1b1f;
+  stroke: var(--k);
+  stroke-opacity: 0.7;
+  stroke-width: 1.3;
+}
+.dg-seq-actor.k-external .dg-seq-actor-box {
+  stroke-dasharray: 5 4;
+}
+.dg-seq-actor-cap {
+  stroke: var(--k);
+  stroke-opacity: 0.7;
+  stroke-width: 1.3;
+}
+.dg-seq-actor-label {
+  fill: #ececef;
+  font-size: 13px;
+  font-weight: 600;
+}
+.dg-seq-hit {
+  fill: transparent;
+  pointer-events: all;
+}
+.dg-seq-message-line {
+  fill: none;
+  stroke: #8b8b94;
+  stroke-width: 1.4;
+  pointer-events: none;
+}
+.dg-seq-message.k-return .dg-seq-message-line,
+.dg-seq-message.k-async .dg-seq-message-line {
+  stroke-dasharray: 5 4;
+}
+.dg-seq-message.is-emphasis .dg-seq-message-line {
+  stroke: var(--austere-accent);
+  stroke-width: 2;
+}
+.dg-seq-message-label {
+  fill: #d6d6dc;
+  font-size: 12px;
+}
+.dg-seq-message.is-emphasis .dg-seq-message-label {
+  fill: var(--austere-accent);
+  font-weight: 600;
+}
+.dg-seq-arrow {
+  fill: #8b8b94;
+}
+.dg-seq-arrow.is-emphasis {
+  fill: var(--austere-accent);
+}
+.dg-seq-arrow.is-open {
+  fill: none;
+  stroke: #8b8b94;
+  stroke-width: 1.4;
+}
+.dg-seq-branch-frame {
+  fill: rgba(255, 255, 255, 0.03);
+  stroke: #5a5a64;
+  stroke-width: 1;
+}
+.dg-seq-branch-tab {
+  fill: #121214;
+  stroke: #5a5a64;
+}
+.dg-seq-branch-op {
+  fill: var(--austere-muted);
+  font-family: var(--openui-font-code);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+.dg-seq-branch-guard {
+  fill: #c4c4cc;
+  font-family: var(--openui-font-code);
+  font-size: 11px;
+}
+.dg-seq-branch-divider {
+  stroke: #5a5a64;
+  stroke-dasharray: 4 3;
+}
+.dg-seq-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--austere-muted);
+}
+.dg-seq-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dg-seq-legend-item line {
+  stroke: #8b8b94;
+  stroke-width: 1.6;
+}
+.dg-seq-legend-item.is-dashed line {
+  stroke-dasharray: 5 4;
+}
+.dg-seq-legend-item.is-emphasis line {
+  stroke: var(--austere-accent);
+  stroke-width: 2;
+}
+
+/* ── Nested ── */
+.dg-nest-level {
+  --dg-ring: 255 255 255;
+  --dg-edge: 0.14;
+  --dg-fill: 0.015;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 12px 24px 24px;
+  border: 1px solid rgb(var(--dg-ring) / var(--dg-edge));
+  border-radius: 12px;
+  background: rgb(var(--dg-ring) / var(--dg-fill));
+}
+.dg-nest-level .dg-nest-level {
+  margin-top: 10px;
+}
+.dg-nest-level.d-1 {
+  --dg-edge: 0.22;
+  --dg-fill: 0.025;
+}
+.dg-nest-level.d-2 {
+  --dg-edge: 0.3;
+  --dg-fill: 0.035;
+}
+.dg-nest-level.d-3 {
+  --dg-edge: 0.38;
+  --dg-fill: 0.045;
+}
+.dg-nest-level.d-4 {
+  --dg-edge: 0.46;
+  --dg-fill: 0.055;
+}
+.dg-nest-level.d-5 {
+  --dg-edge: 0.54;
+  --dg-fill: 0.065;
+}
+.dg-nest-level.t-info {
+  --dg-ring: 143 176 255;
+  --dg-edge: 0.7;
+}
+.dg-nest-level.t-success {
+  --dg-ring: 111 207 151;
+  --dg-edge: 0.7;
+}
+.dg-nest-level.t-warning {
+  --dg-ring: 240 180 80;
+  --dg-edge: 0.7;
+}
+.dg-nest-level.t-danger {
+  --dg-ring: 240 96 96;
+  --dg-edge: 0.8;
+}
+.dg-nest-level.t-strong {
+  --dg-ring: 236 236 239;
+  --dg-edge: 0.95;
+  border-width: 1.5px;
+}
+.dg-nest-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+}
+.dg-nest-label {
+  color: #ececef;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.dg-nest-note {
+  color: var(--austere-muted);
+  font-size: 12px;
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .dg-nest-level {
+    padding: 10px 12px 12px;
+  }
+}
+
+/* ── LayerStack ── */
+.dg-layers-list {
+  display: block;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid #5a5a64;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.dg-layers-end {
+  margin: 0;
+  padding: 6px 2px;
+  color: var(--austere-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.dg-layers-end.is-top::before {
+  content: "↑ ";
+}
+.dg-layers-end.is-bottom::before {
+  content: "↓ ";
+}
+.dg-layer {
+  --dg-tint: transparent;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 44px;
+  padding: 12px 16px;
+  background: var(--dg-tint);
+}
+.dg-layer + .dg-layer {
+  border-top: 1px solid var(--austere-line);
+}
+.dg-layer-head {
+  display: flex;
+  flex: 0 1 220px;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.dg-layer-tag {
+  flex: none;
+  max-width: 8ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--austere-muted);
+  font-family: var(--openui-font-code);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+.dg-layer-name {
+  color: #ececef;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.dg-layer-items {
+  display: flex;
+  flex: 1 1 200px;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dg-layer-items li {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 8px;
+  border: 1px solid var(--austere-line);
+  border-radius: 6px;
+  color: #c4c4cc;
+  font-family: var(--openui-font-code);
+  font-size: 12px;
+}
+.dg-layer.t-info {
+  --dg-tint: rgba(143, 176, 255, 0.12);
+  box-shadow: inset 3px 0 0 #8fb0ff;
+}
+.dg-layer.t-success {
+  --dg-tint: rgba(111, 207, 151, 0.1);
+  box-shadow: inset 3px 0 0 #6fcf97;
+}
+.dg-layer.t-warning {
+  --dg-tint: rgba(240, 180, 80, 0.1);
+  box-shadow: inset 3px 0 0 #f0b450;
+}
+.dg-layer.t-danger {
+  --dg-tint: rgba(240, 96, 96, 0.12);
+  box-shadow: inset 3px 0 0 #f06060;
+}
+.dg-layer.t-strong {
+  --dg-tint: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 3px 0 0 #ececef;
+}
+
+/* ── Boards: Kanban, StoryMap, UserJourney, ServiceBlueprint, EventModel ── */
+.dg-board {
+  --dg-label: 120px;
+}
+.dg-b-grid {
+  display: grid;
+  align-items: stretch;
+  font-family: var(--openui-font-body);
+}
+.dg-b-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 4px 8px;
+  border-bottom: 1px solid #5a5a64;
+}
+.dg-b-head-name {
+  min-width: 0;
+  color: #ececef;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.dg-b-chip {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--austere-line);
+  border-radius: 3px;
+  color: var(--austere-muted);
+  font-family: var(--openui-font-code);
+  font-size: 11px;
+}
+.dg-b-head.is-over .dg-b-chip {
+  border-style: dashed;
+  border-color: #f06060;
+  color: #f06060;
+}
+.dg-b-chip[data-over]::after {
+  content: " " attr(data-over);
+}
+.dg-b-rowlabel {
+  /* At phone width a board scrolls sideways: its row labels stay in view. */
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--austere-surface);
+  padding: 10px 4px 0 0;
+  color: var(--austere-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.dg-b-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+  list-style: none;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+}
+.dg-b-cell.is-empty {
+  min-height: 40px;
+}
+.dg-b-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #5a5a64;
+  border-radius: 6px;
+  background: #1b1b1f;
+}
+.dg-b-title {
+  color: #ececef;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.dg-b-detail,
+.dg-b-pain {
+  color: var(--austere-muted);
+  font-family: var(--openui-font-code);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.dg-b-card[data-flag]::before {
+  content: attr(data-flag);
+  align-self: flex-start;
+  margin-bottom: 2px;
+  padding: 0 5px;
+  border: 1px solid currentcolor;
+  border-radius: 2px;
+  color: var(--austere-muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.dg-b-card.s-blocked,
+.dg-b-card.s-risk,
+.dg-b-card.is-trough {
+  border-style: dashed;
+  border-color: #f06060;
+  background: rgba(240, 96, 96, 0.08);
+  box-shadow: inset 4px 0 0 #f06060;
+}
+.dg-b-card.s-blocked::before,
+.dg-b-card.s-risk::before,
+.dg-b-card.is-trough::before {
+  color: #f06060;
+}
+.dg-b-card.s-waiting {
+  border-style: dashed;
+  border-color: #85858f;
+}
+.dg-b-card.s-done {
+  border-color: #3a3a42;
+  background: rgba(255, 255, 255, 0.04);
+}
+.dg-b-card.s-done .dg-b-title {
+  color: #a9a9b2;
+  font-weight: 500;
+}
+.dg-b-card.s-focus {
+  border-color: #f0b450;
+  background: rgba(240, 180, 80, 0.1);
+  box-shadow: inset 4px 0 0 #f0b450;
+}
+.dg-b-card.s-focus::before {
+  color: #f0b450;
+}
+
+/* Rules between rows: the release cut, the line of visibility. */
+.dg-b-line {
+  position: relative;
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  height: 18px;
+  margin: -4px 0;
+}
+.dg-b-line::before {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  border-top: 1px solid #5a5a64;
+}
+.dg-b-line > span {
+  position: relative;
+  align-self: center;
+  padding: 0 8px;
+  background: var(--openui-background, #121214);
+  color: var(--austere-muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.dg-b-line.is-interaction::before {
+  border-top-style: dashed;
+  border-top-color: #4a4a52;
+}
+.dg-b-line.is-visibility::before {
+  border-top: 2px solid #c4c4cc;
+}
+.dg-b-line.is-visibility > span {
+  color: #ececef;
+}
+.dg-b-line.is-cut::before {
+  border-top: 2px solid #f0b450;
+}
+.dg-b-line.is-cut > span {
+  color: #f0b450;
+}
+
+/* Blueprint: the layers below the line are hidden work. */
+.dg-b-cell.k-backstage,
+.dg-b-cell.k-support {
+  background: rgba(255, 255, 255, 0.06);
+}
+.dg-b-card.k-backstage,
+.dg-b-card.k-support {
+  border-color: #4a4a52;
+}
+
+/* Event model: a colour and a row label for each kind. */
+.dg-b-card.k-command {
+  box-shadow: inset 4px 0 0 #8fb0ff;
+}
+.dg-b-card.k-event {
+  box-shadow: inset 4px 0 0 #f0b450;
+}
+.dg-b-card.k-read-model {
+  box-shadow: inset 4px 0 0 #6fcf97;
+}
+
+/* UserJourney: the feeling curve runs through the top of each stage. */
+.dg-board-journey .dg-b-grid {
+  border: 1px solid #5a5a64;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.dg-board-journey .dg-b-head {
+  padding: 10px 12px;
+}
+.dg-board-journey .dg-b-head + .dg-b-head {
+  border-left: 1px solid var(--austere-line);
+}
+.dg-board-journey .dg-b-cell {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+.dg-board-journey .dg-b-card {
+  flex: 1;
+  gap: 6px;
+  padding: 0 12px 12px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.dg-board-journey .dg-b-cell + .dg-b-cell .dg-b-card {
+  border-left: 1px solid var(--austere-line);
+}
+.dg-b-sent {
+  position: relative;
+  order: -1;
+  height: 96px;
+  margin: 0 -12px 4px;
+  background:
+    linear-gradient(var(--austere-line), var(--austere-line)) 0 12% / 100% 1px no-repeat,
+    linear-gradient(var(--austere-line), var(--austere-line)) 0 50% / 100% 1px no-repeat,
+    linear-gradient(var(--austere-line), var(--austere-line)) 0 88% / 100% 1px no-repeat;
+}
+.dg-b-sent svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.dg-b-sent line {
+  stroke: #8b8b94;
+  stroke-width: 1.6;
+}
+.dg-b-dot {
+  position: absolute;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid #8b8b94;
+  border-radius: 50%;
+  background: #1b1b1f;
+  transform: translate(-50%, -50%);
+}
+.dg-b-score {
+  color: #ececef;
+  font-family: var(--openui-font-code);
+  font-size: 11px;
+  font-weight: 600;
+}
+.dg-b-card.is-trough .dg-b-dot {
+  border-color: #f06060;
+}
+.dg-b-card.is-trough {
+  background: rgba(240, 96, 96, 0.08);
+  border-style: solid;
+  box-shadow: none;
+}
+.dg-b-pain {
+  padding: 3px 6px;
+  border: 1px dashed #f06060;
+  border-radius: 3px;
+  color: #f8b4b4;
+}
+.dg-b-legend {
+  margin: 8px 2px 0;
+  color: var(--austere-muted);
+  font-size: 12px;
+}
+
+/* ── Matrices: Heatmap, PermissionMatrix, Traceability ── */
+.dg-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.dg-mx-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 3px;
+  font-family: var(--openui-font-body);
+  font-size: 13px;
+  table-layout: auto;
+}
+.dg-mx-table th {
+  padding: 6px 8px;
+  color: #ececef;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  vertical-align: bottom;
+}
+.dg-mx-table thead th {
+  border-bottom: 1px solid #5a5a64;
+  text-align: center;
+}
+.dg-mx-table thead th.dg-mx-corner,
+.dg-tr-table thead th {
+  text-align: left;
+}
+.dg-mx-table tbody th {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 96px;
+  max-width: 180px;
+  background: var(--austere-surface);
+  vertical-align: middle;
+}
+.dg-mx-table td {
+  /* The hidden text is absolute: its box must be this cell, or it widens the page. */
+  position: relative;
+  min-width: 56px;
+  padding: 8px;
+  text-align: center;
+  overflow-wrap: break-word;
+  vertical-align: middle;
+}
+/* The hint for a screen reader, as generated content: it is not in the text a click quotes. */
+.dg-mx-table td[data-sr]::after {
+  content: attr(data-sr);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+.dg-mx-hint {
+  display: block;
+  color: var(--austere-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+.dg-mx-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 8px 2px 0;
+  color: var(--austere-muted);
+  font-size: 12px;
+}
+
+/* Heatmap: the number is in the cell; ink flips with the fill so every cell passes 4.5:1. */
+.dg-hm-cell {
+  border-radius: 3px;
+  font-family: var(--openui-font-code);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.dg-hm-cell[data-ink="light"] {
+  color: #fff;
+}
+.dg-hm-cell[data-ink="dark"] {
+  color: #000;
+}
+.dg-hm-cell.is-na {
+  border: 1px dashed var(--austere-line);
+  color: var(--austere-muted);
+  font-weight: 400;
+}
+.dg-hm-cell.is-focal {
+  box-shadow: inset 0 0 0 3px #fff;
+}
+.dg-hm-ramp {
+  display: inline-flex;
+  gap: 2px;
+}
+.dg-hm-ramp i {
+  width: 18px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+/* PermissionMatrix: the word is in the cell; the style only helps the eye. */
+.dg-perm-cell {
+  border: 1px solid var(--austere-line);
+  border-radius: 3px;
+  color: #ececef;
+}
+.dg-perm-cell.l-admin {
+  border-color: rgba(143, 176, 255, 0.5);
+  background: rgba(143, 176, 255, 0.2);
+  font-weight: 700;
+}
+.dg-perm-cell.l-write {
+  background: rgba(255, 255, 255, 0.1);
+  font-weight: 600;
+}
+.dg-perm-cell.l-read {
+  background: rgba(255, 255, 255, 0.04);
+  color: #c9c9d0;
+}
+.dg-perm-cell.l-none {
+  border-style: dashed;
+  color: var(--austere-muted);
+}
+.dg-perm-cell.l-other {
+  border-style: dotted;
+  font-style: italic;
+}
+.dg-perm-cell.is-focal {
+  border-color: #fff;
+  box-shadow: inset 0 0 0 2px #fff;
+  background: rgba(240, 180, 80, 0.22);
+  font-weight: 700;
+}
+.dg-perm-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.dg-perm-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 12px;
+  border: 1px solid var(--austere-line);
+  border-radius: 2px;
+}
+.dg-perm-swatch.l-admin {
+  border-color: rgba(143, 176, 255, 0.5);
+  background: rgba(143, 176, 255, 0.35);
+}
+.dg-perm-swatch.l-write {
+  background: rgba(255, 255, 255, 0.2);
+}
+.dg-perm-swatch.l-read {
+  background: rgba(255, 255, 255, 0.06);
+}
+.dg-perm-swatch.l-none {
+  border-style: dashed;
+}
+.dg-perm-swatch.is-focal {
+  border-color: #fff;
+  background: rgba(240, 180, 80, 0.4);
+  box-shadow: inset 0 0 0 1px #fff;
+}
+
+/* Traceability: a gap is text and a dashed box, never colour alone. */
+.dg-tr-table td,
+.dg-tr-table tbody th {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--austere-line);
+  text-align: left;
+  vertical-align: top;
+}
+.dg-tr-source {
+  max-width: 200px;
+  color: var(--austere-muted);
+  overflow-wrap: anywhere;
+}
+.dg-tr-source-inline {
+  display: none;
+  color: var(--austere-muted);
+  font-size: 12px;
+}
+.dg-tr-code {
+  font-family: var(--openui-font-code);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--austere-accent);
+  overflow-wrap: anywhere;
+}
+.dg-tr-name {
+  overflow-wrap: anywhere;
+}
+.dg-tr-links {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dg-tr-table tbody th {
+  min-width: 160px;
+  max-width: 260px;
+  font-weight: 400;
+}
+.dg-tr-table td.is-gap {
+  min-width: 9ch;
+  border: 1px dashed #f06060;
+  border-radius: 3px;
+  background: rgba(240, 96, 96, 0.08);
+}
+.dg-tr-gap {
+  color: #f8b4b4;
+  font-weight: 600;
+}
+.dg-tr-gap::before {
+  content: "⚠ ";
+}
+
+/* UnitGrid: 100 squares; each part has a shape and a colour, so grayscale reads too. */
+.dg-ug {
+  --dg-u-0: #8fb0ff;
+  --dg-u-1: #f2c46d;
+  --dg-u-2: #74d3a0;
+  --dg-u-3: #e88fc7;
+  --dg-u-4: #b79cff;
+  --dg-u-5: #5fb4e6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 20px 28px;
+  padding: 8px 2px;
+  font-family: var(--openui-font-body);
+}
+.dg-ug-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 4px;
+  width: min(100%, 280px);
+  flex: none;
+}
+.dg-ug-cell {
+  display: block;
+  aspect-ratio: 1;
+}
+.dg-ug-unit,
+.dg-ug-mark {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--u);
+}
+.dg-ug-mark {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.dg-ug .is-rest {
+  --u: transparent;
+}
+.dg-ug-unit.is-rest {
+  border: 1px solid #4a4a52;
+  background: transparent;
+}
+.dg-ug-mark.is-rest {
+  border: 1px solid #4a4a52;
+  background: transparent;
+}
+.dg-ug .u-0 {
+  --u: var(--dg-u-0);
+}
+.dg-ug .u-1 {
+  --u: var(--dg-u-1);
+  clip-path: circle(50%);
+}
+.dg-ug .u-2 {
+  --u: var(--dg-u-2);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+.dg-ug .u-3 {
+  --u: var(--dg-u-3);
+  clip-path: polygon(50% 4%, 100% 96%, 0 96%);
+}
+.dg-ug .u-4 {
+  --u: var(--dg-u-4);
+  clip-path: polygon(0 20%, 100% 20%, 100% 80%, 0 80%);
+}
+.dg-ug .u-5 {
+  --u: var(--dg-u-5);
+  clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
+}
+.dg-ug-legend {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 200px;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dg-ug-legend li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2px 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+.dg-ug-name {
+  flex: 1 1 0;
+  min-width: 0;
+  color: #ececef;
+  overflow-wrap: anywhere;
+}
+.dg-ug-count {
+  flex: none;
+  color: #ececef;
+  font-family: var(--openui-font-code);
+  font-weight: 600;
+}
+.dg-ug-note {
+  flex-basis: 100%;
+  padding-left: 24px;
+  color: var(--austere-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.dg-ug-legend li.is-rest .dg-ug-name,
+.dg-ug-legend li.is-rest .dg-ug-count {
+  color: var(--austere-muted);
+  font-weight: 400;
+}
+
+/* ── Time and plan: Gantt, GitGraph, ScheduleNetwork ── */
+.dg-gt {
+  padding-right: 8px;
+  --dg-gt-label: clamp(88px, 28%, 200px);
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-family: var(--openui-font-body);
+  font-size: 13px;
+}
+.dg-gt-title {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.dg-gt-row {
+  display: grid;
+  grid-template-columns: var(--dg-gt-label) minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+.dg-gt-label {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dg-gt-owner {
+  font-size: 11.5px;
+  color: var(--austere-muted);
+}
+.dg-gt-track {
+  position: relative;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--austere-surface-2);
+}
+.dg-gt-track[data-sr]::after {
+  content: attr(data-sr);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+.dg-gt-axis .dg-gt-track {
+  height: 16px;
+  overflow: visible;
+  background: none;
+  color: var(--austere-muted);
+  font-size: 11px;
+}
+.dg-gt-axis .dg-gt-track span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.dg-gt-axis .dg-gt-track span.is-end {
+  transform: translateX(-100%);
+}
+.dg-gt-bar {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  min-width: 6px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--austere-accent);
+  border-radius: 4px;
+  background: var(--austere-accent-bg);
+}
+.dg-gt-fill {
+  display: block;
+  height: 100%;
+  background: var(--austere-accent);
+  opacity: 0.55;
+}
+.dg-gt-bar.is-done {
+  border-color: var(--austere-queued);
+  background: var(--austere-queued);
+}
+.dg-gt-bar.is-done .dg-gt-fill {
+  background: var(--austere-queued);
+  opacity: 1;
+}
+.dg-gt-bar.is-milestone {
+  top: 5px;
+  bottom: 5px;
+  width: 12px;
+  min-width: 0;
+  margin-left: -6px;
+  border-color: var(--austere-changed);
+  border-radius: 2px;
+  background: var(--austere-changed);
+  transform: rotate(45deg) scale(0.75);
+}
+.dg-gt-error {
+  position: absolute;
+  inset: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  color: var(--austere-del-strong);
+  font-size: 12px;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dg-gg-svg,
+.dg-sn-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0 auto;
+  font-family: var(--openui-font-body);
+}
+.dg-gg-rail {
+  stroke: #4a4a52;
+  stroke-width: 1.4;
+}
+.dg-gg-link {
+  fill: none;
+  stroke: #8b8b94;
+  stroke-width: 1.6;
+  pointer-events: none;
+}
+.dg-gg-lane-name {
+  fill: #c4c4cc;
+  font-family: var(--openui-font-code, monospace);
+  font-size: 12px;
+}
+.dg-gg-hit {
+  fill: transparent;
+  pointer-events: all;
+}
+.dg-gg-dot {
+  fill: #c4c4cc;
+}
+.dg-gg-commit.is-focal .dg-gg-dot {
+  fill: var(--austere-accent);
+}
+.dg-gg-ring {
+  fill: none;
+  stroke: #c4c4cc;
+  stroke-width: 1.4;
+}
+.dg-gg-ring.is-focal,
+.dg-gg-commit.is-focal .dg-gg-ring {
+  stroke: var(--austere-accent);
+}
+.dg-gg-tag {
+  fill: #1b1b1f;
+  stroke: #8b8b94;
+  stroke-width: 1;
+}
+.dg-gg-tag-text,
+.dg-gg-label {
+  fill: #ececef;
+  font-size: 11.5px;
+}
+.dg-gg-tag-text {
+  font-family: var(--openui-font-code, monospace);
+  font-size: 11px;
+}
+.dg-gg-label {
+  fill: #c4c4cc;
+}
+
+.dg-sn-box {
+  fill: #1b1b1f;
+  stroke: #8b8b94;
+  stroke-width: 1;
+}
+.dg-sn-task.is-critical .dg-sn-box {
+  fill: var(--austere-accent-bg);
+  stroke: var(--austere-accent);
+  stroke-width: 2;
+}
+.dg-sn-name {
+  fill: #ececef;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.dg-sn-field,
+.dg-sn-status {
+  fill: #c4c4cc;
+  font-family: var(--openui-font-code, monospace);
+  font-size: 12px;
+}
+.dg-sn-status {
+  font-weight: 600;
+}
+.dg-sn-task.is-critical .dg-sn-status {
+  fill: var(--austere-accent);
+}
+.dg-sn-line {
+  fill: none;
+  stroke: #8b8b94;
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+}
+.dg-sn-head {
+  fill: none;
+  stroke: #8b8b94;
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+}
+.dg-sn-link.is-critical .dg-sn-line,
+.dg-sn-link.is-critical .dg-sn-head {
+  stroke: var(--austere-accent);
+  stroke-width: 2.4;
+}
+.dg-sn-summary {
+  margin: 8px 0 0;
+  color: var(--austere-muted);
+  font-size: 12.5px;
+}
+.dg-sn-summary strong {
+  color: #ececef;
+}
+@media (max-width: 520px) {
+  /* Half the axis labels: eight do not fit a phone's track. */
+  .dg-gt-axis .dg-gt-track span:nth-child(even):not(.is-end) {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  /* A phone shows the first columns: keep the labels narrow so the cells that matter fit. */
+  .dg-mx-table tbody th {
+    min-width: 72px;
+    max-width: 96px;
+  }
+  .dg-mx-table td {
+    min-width: 44px;
+    padding: 8px 4px;
+  }
+  .dg-tr-table tbody th {
+    min-width: 130px;
+    max-width: 150px;
+  }
+  .dg-tr-table .dg-tr-source {
+    display: none;
+  }
+  .dg-tr-source-inline {
+    display: block;
+  }
+}
+
+/* ── Shapes: Quadrant, Venn, Pyramid, Loop, Fishbone, WardleyMap ── */
+.dg-qd-svg,
+.dg-vn-svg,
+.dg-py-svg,
+.dg-lp-svg,
+.dg-fb-svg,
+.dg-wd-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0 auto;
+  font-family: var(--openui-font-body);
+}
+.dg-sh-hit {
+  fill: transparent;
+  pointer-events: all;
+}
+
+.dg-qd-plot {
+  fill: rgba(255, 255, 255, 0.02);
+  stroke: #3a3a42;
+  stroke-width: 1;
+}
+.dg-qd-axis {
+  stroke: #8b8b94;
+  stroke-width: 1.2;
+}
+.dg-qd-tip {
+  fill: #8b8b94;
+}
+.dg-qd-axis-name,
+.dg-qd-quadrant {
+  fill: var(--austere-muted);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+}
+.dg-qd-quadrant {
+  fill: #a8a8b2;
+}
+.dg-qd-dot {
+  fill: #c4c4cc;
+  stroke: #121214;
+  stroke-width: 1;
+}
+.dg-qd-item.is-focal .dg-qd-dot {
+  fill: var(--austere-accent);
+}
+.dg-qd-label {
+  fill: #ececef;
+  font-size: 12px;
+}
+.dg-qd-item.is-focal .dg-qd-label {
+  fill: var(--austere-accent);
+  font-weight: 600;
+}
+
+.dg-vn-circle {
+  fill: rgba(255, 255, 255, 0.04);
+  stroke: #8b8b94;
+  stroke-width: 1.2;
+}
+.dg-vn-set.s-0 .dg-vn-circle {
+  fill: rgba(143, 176, 255, 0.1);
+  stroke: #8fb0ff;
+}
+.dg-vn-set.s-1 .dg-vn-circle {
+  fill: rgba(242, 196, 109, 0.09);
+  stroke: #f2c46d;
+}
+.dg-vn-set.s-2 .dg-vn-circle {
+  fill: rgba(116, 211, 160, 0.09);
+  stroke: #74d3a0;
+}
+.dg-vn-tint {
+  fill: var(--austere-accent);
+  fill-opacity: 0.16;
+  pointer-events: none;
+}
+.dg-vn-t-name {
+  fill: #ececef;
+  font-size: 13px;
+  font-weight: 600;
+}
+.dg-vn-t-detail {
+  fill: #a8a8b2;
+  font-size: 11px;
+}
+.dg-vn-t-overlap {
+  fill: #ececef;
+  font-size: 13px;
+  font-weight: 600;
+}
+.dg-vn-overlap.is-focal .dg-vn-t-overlap {
+  fill: var(--austere-accent);
+}
+
+.dg-py-shape {
+  fill: rgba(255, 255, 255, 0.05);
+  stroke: #8b8b94;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+.dg-py-layer.t-1 .dg-py-shape {
+  fill: rgba(255, 255, 255, 0.07);
+}
+.dg-py-layer.t-2 .dg-py-shape {
+  fill: rgba(255, 255, 255, 0.09);
+}
+.dg-py-layer.t-3 .dg-py-shape {
+  fill: rgba(255, 255, 255, 0.11);
+}
+.dg-py-layer.t-4 .dg-py-shape {
+  fill: rgba(255, 255, 255, 0.13);
+}
+.dg-py-layer.t-5 .dg-py-shape {
+  fill: rgba(255, 255, 255, 0.15);
+}
+.dg-py-layer.is-focal .dg-py-shape {
+  fill: color-mix(in srgb, var(--austere-accent) 22%, transparent);
+  stroke: var(--austere-accent);
+}
+.dg-py-leader {
+  stroke: #4a4a52;
+  stroke-dasharray: 2 3;
+}
+.dg-py-name {
+  fill: #ececef;
+  font-size: 13px;
+  font-weight: 600;
+}
+.dg-py-layer.is-focal .dg-py-name {
+  fill: var(--austere-accent);
+}
+.dg-py-value {
+  fill: #c4c4cc;
+  font-family: var(--openui-font-code, monospace);
+  font-size: 12px;
+}
+.dg-py-detail {
+  fill: #a8a8b2;
+  font-size: 11px;
+}
+.dg-py-note {
+  margin: 6px 0 0;
+  color: var(--austere-muted);
+  font-size: 12px;
+}
+
+.dg-lp-arc {
+  fill: none;
+  stroke: #8b8b94;
+  stroke-width: 1.4;
+}
+.dg-lp-head {
+  fill: #8b8b94;
+}
+.dg-lp-write {
+  fill: none;
+  stroke: #6a6a74;
+  stroke-width: 1.2;
+  stroke-dasharray: 5 4;
+}
+.dg-lp-write-head {
+  fill: #6a6a74;
+}
+.dg-lp-mask {
+  fill: #121214;
+}
+.dg-lp-writes {
+  fill: #a8a8b2;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+.dg-lp-box {
+  fill: #1b1b1f;
+  stroke: #8b8b94;
+  stroke-width: 1.2;
+}
+.dg-lp-step.is-focal .dg-lp-box {
+  fill: color-mix(in srgb, var(--austere-accent) 14%, #1b1b1f);
+  stroke: var(--austere-accent);
+}
+.dg-lp-name {
+  fill: #ececef;
+  font-size: 13px;
+  font-weight: 600;
+}
+.dg-lp-step.is-focal .dg-lp-name {
+  fill: var(--austere-accent);
+}
+.dg-lp-detail {
+  fill: #a8a8b2;
+  font-size: 11px;
+}
+.dg-lp-hub-box {
+  fill: #ececef;
+  stroke: #ececef;
+}
+.dg-lp-hub-name {
+  fill: #121214;
+  font-size: 14px;
+  font-weight: 700;
+}
+.dg-lp-hub-detail {
+  fill: #3a3a42;
+  font-size: 11px;
+}
+
+.dg-fb-spine,
+.dg-fb-line {
+  stroke: #8b8b94;
+  stroke-width: 1.4;
+}
+.dg-fb-spine-head {
+  fill: #8b8b94;
+}
+.dg-fb-bone.is-root .dg-fb-line {
+  stroke: var(--austere-accent);
+  stroke-width: 2;
+}
+.dg-fb-tick {
+  stroke: #6a6a74;
+  stroke-width: 1.2;
+}
+.dg-fb-cause.is-root .dg-fb-tick {
+  stroke: var(--austere-accent);
+}
+.dg-fb-cause-text {
+  fill: #c4c4cc;
+  font-size: 12.5px;
+}
+.dg-fb-cause.is-root .dg-fb-cause-text {
+  fill: var(--austere-accent);
+  font-weight: 600;
+}
+.dg-fb-tag,
+.dg-fb-effect-box {
+  fill: #1b1b1f;
+  stroke: #8b8b94;
+  stroke-width: 1.2;
+}
+.dg-fb-bone.is-root .dg-fb-tag,
+.dg-fb-effect.is-root .dg-fb-effect-box {
+  fill: color-mix(in srgb, var(--austere-accent) 14%, #1b1b1f);
+  stroke: var(--austere-accent);
+}
+.dg-fb-tag-text {
+  fill: #ececef;
+  font-size: 12px;
+  font-weight: 600;
+}
+.dg-fb-effect-text {
+  fill: #ececef;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.dg-wd-band {
+  stroke: #3a3a42;
+  stroke-dasharray: 4 4;
+}
+.dg-wd-axis {
+  stroke: #6a6a74;
+  stroke-width: 1.2;
+}
+.dg-wd-stage,
+.dg-wd-vis {
+  fill: var(--austere-muted);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+}
+.dg-wd-vis {
+  letter-spacing: 0.04em;
+  font-size: 11px;
+}
+.dg-wd-link {
+  stroke: #6a6a74;
+  stroke-width: 1;
+}
+.dg-wd-dot {
+  fill: #1b1b1f;
+  stroke: #ececef;
+  stroke-width: 1.2;
+}
+.dg-wd-part.is-moving .dg-wd-dot {
+  fill: color-mix(in srgb, var(--austere-accent) 30%, #1b1b1f);
+  stroke: var(--austere-accent);
+}
+.dg-wd-label {
+  stroke: #121214;
+  stroke-width: 4px;
+  paint-order: stroke;
+  stroke-linejoin: round;
+  fill: #ececef;
+  font-size: 12px;
+  font-weight: 600;
+}
+.dg-wd-move {
+  stroke: var(--austere-accent);
+  stroke-width: 1.4;
+  stroke-dasharray: 5 4;
+}
+.dg-wd-move-head {
+  fill: var(--austere-accent);
+}
+
+/* ── Quantity: Radar, PolarChart, Waterfall, Treemap, Sankey ── */
+.dg-rd-svg,
+.dg-pl-svg,
+.dg-wf-svg,
+.dg-tm-svg,
+.dg-sk-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0 auto;
+  font-family: var(--openui-font-body);
+}
+.dg-note {
+  margin: 6px 0 0;
+  color: var(--austere-muted);
+  font-size: 12px;
+}
+
+.dg-rd-ring {
+  fill: none;
+  stroke: #3a3a42;
+  stroke-width: 1;
+}
+.dg-rd-ring.is-outer {
+  stroke: #5a5a64;
+}
+.dg-rd-spoke {
+  stroke: #4a4a52;
+  stroke-width: 0.8;
+}
+.dg-rd-tick {
+  fill: var(--austere-muted);
+  font-size: 11px;
+}
+.dg-rd-axis {
+  fill: #ececef;
+  font-size: 12px;
+  font-weight: 600;
+}
+.dg-rd-series,
+.dg-rd-legend li {
+  --c: #aab3c5;
+}
+.dg-rd-series.c-1,
+.dg-rd-legend li.c-1 {
+  --c: #74d3a0;
+}
+.dg-rd-series.c-2,
+.dg-rd-legend li.c-2 {
+  --c: #f2c46d;
+}
+.dg-rd-series.c-3,
+.dg-rd-legend li.c-3 {
+  --c: #e08a5b;
+}
+.dg-rd-series.c-4,
+.dg-rd-legend li.c-4 {
+  --c: #c4a7ff;
+}
+.dg-rd-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14px;
+  stroke-linejoin: round;
+  pointer-events: stroke;
+}
+.dg-rd-shape {
+  fill: var(--c);
+  fill-opacity: 0.16;
+  stroke: var(--c);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  pointer-events: stroke;
+}
+.dg-rd-series.is-focal .dg-rd-shape {
+  fill: var(--austere-accent);
+  fill-opacity: 0.22;
+  stroke: var(--austere-accent);
+  stroke-width: 2.6;
+}
+.dg-rd-dot {
+  fill: var(--austere-accent);
+  pointer-events: none;
+}
+.dg-rd-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: #ececef;
+}
+.dg-rd-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dg-rd-swatch {
+  width: 16px;
+  height: 8px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--c) 30%, transparent);
+  border: 1.5px solid var(--c);
+}
+.dg-rd-legend li.is-focal .dg-rd-swatch {
+  border-color: var(--austere-accent);
+  background: color-mix(in srgb, var(--austere-accent) 30%, transparent);
+}
+.dg-rd-legend li.is-focal {
+  color: var(--austere-accent);
+  font-weight: 600;
+}
+.dg-rd-legend .dg-rd-scale {
+  flex-basis: 100%;
+  color: var(--austere-muted);
+  font-size: 12px;
+}
+
+.dg-pl-ring {
+  fill: none;
+  stroke: #3a3a42;
+  stroke-width: 1;
+}
+.dg-pl-ring.is-outer {
+  stroke: #5a5a64;
+}
+.dg-pl-spoke {
+  stroke: #4a4a52;
+  stroke-width: 0.8;
+}
+.dg-pl-tick {
+  fill: var(--austere-muted);
+  font-size: 11px;
+}
+.dg-pl-hit {
+  stroke: transparent;
+  stroke-width: 16px;
+  pointer-events: stroke;
+}
+.dg-pl-ray {
+  stroke: #a8a8b2;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+.dg-pl-end {
+  fill: #a8a8b2;
+}
+.dg-pl-cat.is-focal .dg-pl-ray {
+  stroke: var(--austere-accent);
+  stroke-width: 3;
+}
+.dg-pl-cat.is-focal .dg-pl-end {
+  fill: var(--austere-accent);
+}
+.dg-pl-name {
+  fill: #ececef;
+  font-size: 12px;
+  font-weight: 600;
+}
+.dg-pl-value {
+  fill: #c4c4cc;
+  font-family: var(--openui-font-code, monospace);
+  font-size: 11px;
+}
+.dg-pl-cat.is-focal .dg-pl-name {
+  fill: var(--austere-accent);
+}
+
+.dg-wf-grid {
+  stroke: #2e2e34;
+  stroke-width: 0.8;
+}
+.dg-wf-base {
+  stroke: #6a6a74;
+  stroke-width: 1;
+}
+.dg-wf-tick {
+  fill: var(--austere-muted);
+  font-size: 11px;
+}
+.dg-wf-carry {
+  stroke: #9a9aa4;
+  stroke-width: 1;
+  stroke-dasharray: 3 2;
+}
+.dg-wf-rect {
+  fill: rgba(255, 255, 255, 0.14);
+  stroke: #c4c4cc;
+  stroke-width: 1.4;
+}
+.dg-wf-bar.k-up .dg-wf-rect {
+  fill: rgba(116, 211, 160, 0.3);
+  stroke: #74d3a0;
+}
+.dg-wf-bar.k-down .dg-wf-rect {
+  fill: transparent;
+  stroke: #f08a8a;
+  stroke-dasharray: 4 2;
+}
+.dg-wf-bar.is-focal .dg-wf-rect {
+  stroke: var(--austere-accent);
+  stroke-width: 2;
+}
+.dg-wf-bar.is-focal:not(.k-down) .dg-wf-rect {
+  stroke-dasharray: none;
+}
+.dg-wf-bar.k-up.is-focal .dg-wf-rect {
+  fill: color-mix(in srgb, var(--austere-accent) 24%, transparent);
+}
+.dg-wf-value {
+  fill: #ececef;
+  font-family: var(--openui-font-code, monospace);
+  font-size: 11px;
+}
+.dg-wf-bar.is-focal .dg-wf-value,
+.dg-wf-bar.is-focal .dg-wf-label {
+  fill: var(--austere-accent);
+}
+.dg-wf-label {
+  fill: #ececef;
+  font-size: 12px;
+}
+
+.dg-tm-group-box {
+  fill: none;
+  stroke: #8b8b94;
+  stroke-width: 1.4;
+}
+.dg-tm-group-name {
+  fill: #c4c4cc;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+.dg-tm-rect {
+  fill: rgba(255, 255, 255, 0.15);
+  stroke: #6a6a74;
+  stroke-width: 1;
+}
+.dg-tm-cell.r-1 .dg-tm-rect {
+  fill: rgba(255, 255, 255, 0.125);
+}
+.dg-tm-cell.r-2 .dg-tm-rect {
+  fill: rgba(255, 255, 255, 0.1);
+}
+.dg-tm-cell.r-3 .dg-tm-rect {
+  fill: rgba(255, 255, 255, 0.08);
+}
+.dg-tm-cell.r-4 .dg-tm-rect {
+  fill: rgba(255, 255, 255, 0.06);
+}
+.dg-tm-cell.r-5 .dg-tm-rect {
+  fill: rgba(255, 255, 255, 0.045);
+}
+.dg-tm-cell.is-focal .dg-tm-rect {
+  fill: color-mix(in srgb, var(--austere-accent) 20%, transparent);
+  stroke: var(--austere-accent);
+  stroke-width: 2;
+}
+.dg-tm-name {
+  fill: #ececef;
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.dg-tm-value {
+  fill: #c4c4cc;
+  font-family: var(--openui-font-code, monospace);
+  font-size: 12px;
+  pointer-events: none;
+}
+.dg-tm-cell.is-focal .dg-tm-name {
+  fill: var(--austere-accent);
+}
+
+.dg-sk-band {
+  fill: #a8a8b2;
+  fill-opacity: 0.22;
+  stroke: #a8a8b2;
+  stroke-opacity: 0.45;
+  stroke-width: 0.6px;
+}
+.dg-sk-band:hover {
+  fill-opacity: 0.34;
+}
+.dg-sk-band.is-focal {
+  fill: var(--austere-accent);
+  fill-opacity: 0.36;
+}
+.dg-sk-bar {
+  fill: #c4c4cc;
+}
+.dg-sk-node.is-focal .dg-sk-bar {
+  fill: var(--austere-accent);
+}
+.dg-sk-name {
+  fill: #ececef;
+  font-size: 12px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: #121214;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.dg-sk-value {
+  fill: #c4c4cc;
+  font-family: var(--openui-font-code, monospace);
+  font-size: 11px;
+  paint-order: stroke;
+  stroke: #121214;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.dg-sk-node.is-focal .dg-sk-name {
+  fill: var(--austere-accent);
+}

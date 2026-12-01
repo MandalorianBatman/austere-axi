@@ -1,13 +1,11 @@
-/* The review page (chrome.ts), after the redesign's Review artboards. Tokens in tokens.css; the bar's
-   crumbs, the copy switcher and the Go to page switcher in nav.css. */
+/* The review page (review-*.tsx), after the redesign's Review artboards. Tokens in tokens.css. */
 @import "./tokens.css";
-@import "./nav.css";
+@import "./tailwind-review.css";
 
 :root {
   --panel-w: 384px;
-  --bar-h: 52px;
-  --sub-h: 45px; /* the bar above the page and the panel's tabs, side by side */
-  --dock-h: 52px;
+  --bar-h: 44px;
+  --sub-h: 45px; /* the sheet's header on a phone */
   --amber-ink: #241a05; /* text on an amber fill (the pressed "Outline them") */
 }
 
@@ -24,27 +22,53 @@ body {
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }
-button {
-  font: inherit;
-  color: inherit;
+/* The shorthand above sets 13px on <html> too, which would shrink every rem (shadcn's sizes are in rem): rem stays 16px. */
+html {
+  font-size: 16px;
 }
 code {
   font-family: var(--font-mono);
   font-size: 0.92em;
-}
-:where(button, a, textarea, input, select, summary):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 .icon {
   flex: none;
   display: block;
 }
 
+.review-shell {
+  background: var(--bg-2);
+}
+.review-shell > .app {
+  flex: 1;
+  min-width: 0;
+}
 .app {
   display: flex;
   flex-direction: column;
   height: 100dvh;
+}
+/* A wide screen: the bar, the page and the panel are one card, inset 8px from the window and flush with the
+   projects sidebar's column (which has its own 8px). A phone's page is full-bleed. */
+@media (width > 860px) {
+  html,
+  body {
+    background: var(--bg-2);
+  }
+  .app {
+    height: calc(100dvh - 16px);
+    margin: 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .review-shell:has(> [data-slot="sidebar"][data-state="expanded"]) > .app {
+    margin-left: 0;
+  }
+  /* The card's own edge separates it from the sidebar. */
+  .review-shell [data-slot="sidebar-container"] {
+    border-right-color: transparent;
+  }
 }
 
 /* ── top bar ── */
@@ -53,60 +77,38 @@ code {
   height: var(--bar-h);
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 12px 0 10px;
+  gap: 6px;
+  padding: 0 8px 0 16px;
   border-bottom: 1px solid var(--line);
-  background: var(--bg-2);
+  background: var(--bg);
 }
 /* Takes what the right side leaves: a long title is cut short, never the agent pill or the presence. */
 .bar-start {
   flex: 1 1 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   min-width: 0;
 }
-.bar-home {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius);
-}
-.bar-home:hover {
-  background: var(--surface);
-}
-.bar-home .logo-box {
-  fill: var(--surface);
-  stroke: var(--line-3);
-  stroke-width: 1;
-}
-.bar-home .logo-a {
-  stroke: var(--accent);
-  stroke-width: 2.2;
+/* A reviewer's bar starts with the mark, the sidebar's lowercase tile (the owner's sidebar carries the name). */
+.bar-mark {
+  display: inline-flex;
 }
 .bar-title {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   min-width: 0;
+}
+/* The sidebar's toggle, there while the sidebar is folded or a sheet: its icon where the hub's sits. */
+.bar .side-toggle {
+  margin-left: -8px;
 }
 .title {
   margin: 0;
   min-width: 0;
-  font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.file {
-  flex-shrink: 2;
-  min-width: 0;
-  color: var(--faint);
-  font: var(--fs-xs) var(--font-mono);
+  font-size: var(--fs);
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -116,55 +118,12 @@ code {
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   margin-left: auto;
 }
-.share-btn {
-  flex: none;
-  height: var(--control-h);
-}
 
-/* Annotate / Explore, in the bar above the page. The attach popover's On / Off / default uses it too. */
-.seg {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--bg-2);
-}
-.seg button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-3);
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.seg button:hover {
-  color: var(--text);
-}
-.seg button.on {
-  background: var(--surface-2);
-  color: var(--text);
-  font-weight: 600;
-}
-.seg button[data-mode="annotate"].on .icon {
-  color: var(--accent);
-}
-.seg button:disabled {
-  color: var(--faint);
-  cursor: not-allowed;
-}
-/* "3 changed": outlines what changed, until switched off. */
+/* Changes "v3 → v4": outlines what changed, until switched off. */
 .changes[hidden] {
   display: none;
 }
@@ -173,21 +132,32 @@ code {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
-  padding: 0 10px;
+  height: 24px;
+  padding: 0 8px;
   border: 1px solid var(--line-3);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
 }
-.changes .icon {
-  color: var(--amber);
+.changes svg {
+  width: 14px;
+  height: 14px;
+}
+.changes .count {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
 }
 .changes:hover {
+  background: var(--surface-2);
   color: var(--text);
 }
 .changes[aria-pressed="true"] {
@@ -195,17 +165,20 @@ code {
   background: var(--amber-soft);
   color: var(--amber);
 }
+.changes[aria-pressed="true"] .count {
+  color: inherit;
+}
 /* Who listens, as a pill. The longest label ("Took your notes 14 min ago, no reply yet") gives way first on a narrow desktop, before the Agent pill. */
 .presence {
   flex-shrink: 100;
   min-width: 0;
-  height: var(--control-h);
-  padding: 0 12px 0 10px;
+  height: 24px;
+  padding: 0 10px 0 8px;
   border: 1px solid var(--line-2);
   border-radius: var(--pill);
-  font-size: var(--fs);
+  font-size: var(--fs-sm);
   font-weight: 500;
-  line-height: 30px;
+  line-height: 22px;
   color: var(--text-3);
   white-space: nowrap;
   overflow: hidden;
@@ -214,10 +187,10 @@ code {
 .presence::before {
   content: "";
   display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 8px;
-  vertical-align: 0;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  vertical-align: 1px;
   border-radius: 50%;
   background: var(--faint);
 }
@@ -244,7 +217,8 @@ code {
 .presence.ended::before {
   background: var(--red);
 }
-.presence.stale::before {
+.presence.stale::before,
+.presence.busy::before {
   background: var(--amber);
 }
 .presence.attached {
@@ -255,25 +229,26 @@ code {
     opacity: 0.35;
   }
 }
-/* Presence: your own chip first (ringed), then one per other viewer, in their colour. Away is faded; writing gets a dot. */
+/* Presence: overlapping faces, your own first, then one per other viewer, in their colour. Away is faded; writing gets a dot. */
 .viewers {
   display: inline-flex;
   align-items: center;
-  padding-right: 4px;
+  padding: 0 4px 0 6px;
 }
 .viewers[hidden] {
   display: none;
 }
 .viewer {
   position: relative;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   margin-left: -6px;
-  border: 2px solid var(--bg-2);
+  border: 0;
+  box-shadow: 0 0 0 2px var(--bg);
   border-radius: 50%;
   background: var(--viewer);
   color: var(--text);
-  font: 600 11px/22px var(--font-sans);
+  font: 600 10px/24px var(--font-sans);
   text-align: center;
   padding: 0;
   cursor: pointer;
@@ -281,13 +256,11 @@ code {
 .viewer:first-child {
   margin-left: 0;
 }
-.viewer:disabled {
+.viewer[aria-disabled="true"] {
   cursor: default;
 }
 .viewer.self {
   cursor: default;
-  box-shadow: 0 0 0 1px var(--text);
-  margin-right: 6px;
 }
 .viewer.away {
   opacity: 0.45;
@@ -299,7 +272,7 @@ code {
   bottom: -3px;
   width: 9px;
   height: 9px;
-  border: 2px solid var(--bg-2);
+  border: 2px solid var(--bg);
   border-radius: 50%;
   background: var(--amber);
   animation: blink 1.2s infinite;
@@ -315,75 +288,61 @@ code {
   width: var(--control-h);
   height: var(--control-h);
   padding: 0;
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   cursor: pointer;
-  font-size: 18px;
+  font-size: var(--fs-md);
   line-height: 1;
 }
 .icon-btn:hover {
   background: var(--surface);
   color: var(--text);
 }
-.menu {
-  position: relative;
-}
-.menu-pop {
-  position: absolute;
-  right: 0;
-  top: 40px;
-  z-index: 20;
-  min-width: 220px;
-  padding: 6px;
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  border: 1px solid var(--line-3);
-  box-shadow: var(--shadow-pop);
-  display: grid;
-}
-.menu-pop[hidden] {
-  display: none;
-}
-.menu-pop button,
-.menu-pop a {
-  text-align: left;
-  border: 0;
-  background: transparent;
-  padding: 8px 10px;
+/* The bar's ⋯ and panel toggle: 28px, the toggle filled while the panel is open. */
+.bar .icon-btn {
+  width: 28px;
+  height: 28px;
   border-radius: var(--radius-sm);
-  color: var(--text);
-  text-decoration: none;
-  font-size: var(--fs);
-  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
 }
-.menu-pop button:hover,
-.menu-pop a:hover {
+.bar .icon-btn:hover {
   background: var(--surface-2);
 }
-.menu-pop .danger {
-  color: var(--red);
-}
-.menu-pop button:disabled {
-  color: var(--muted);
-  cursor: progress;
-}
-.menu-note {
-  max-width: 300px;
-  padding: 8px 10px;
-  color: var(--muted);
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-  cursor: text;
-}
-.menu-note code {
-  display: block;
-  margin: 4px 0;
-  font-size: 11px;
-  white-space: nowrap;
+.bar .panel-toggle[aria-expanded="true"] {
+  background: var(--surface-2);
   color: var(--text);
-  user-select: all;
+}
+.bar .icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+/* Narrow, the toggle opens the notes sheet: a dot for a reply not read yet, a flash when the frame queued a press. */
+.bar .panel-toggle[data-fresh] {
+  position: relative;
+}
+.bar .panel-toggle[data-fresh]::after {
+  content: "";
+  position: absolute;
+  top: 22%;
+  right: 22%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.bar .panel-toggle.pulse {
+  animation: togglepulse 0.6s;
+}
+@keyframes togglepulse {
+  40% {
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+  }
 }
 
-/* ── the Agent pill and its panel (RLM-346, owner only) ── */
+/* ── the Agent pill and its panel (owner only) ── */
 .attach {
   position: relative;
   display: inline-flex;
@@ -425,9 +384,6 @@ code {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.attach-short {
-  display: none;
-}
 .attach-dot {
   flex: none;
   width: 8px;
@@ -461,7 +417,7 @@ code {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--amber);
   white-space: nowrap;
 }
@@ -476,24 +432,27 @@ code {
 }
 /* On a wide screen the Agent panel opens over the side panel, below its tabs; on a narrow one it is a popover. */
 .attach-pop {
-  position: absolute;
-  top: var(--sub-h);
-  right: 0;
-  bottom: 0;
-  z-index: 20;
-  width: var(--panel-w);
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 16px;
-  border-left: 1px solid var(--line);
+  width: min(var(--panel-w), calc(100vw - 16px));
+  padding: 0;
+  border: 1px solid var(--line-3);
   background: var(--bg-2);
+  color: var(--text);
+  font-size: var(--fs);
+  box-shadow: var(--shadow-pop);
+}
+/* The popover scrolls inside the room the page leaves it. */
+.attach-scroll {
+  max-height: min(80dvh, var(--radix-popover-content-available-height));
+}
+.attach-scroll [data-slot="scroll-area-viewport"] {
+  max-height: inherit;
+}
+.attach-body,
+.attach-loading {
   display: grid;
   align-content: start;
-  gap: 14px;
-  font-size: var(--fs);
-}
-.attach-pop[hidden] {
-  display: none;
+  gap: 12px;
+  padding: 16px;
 }
 .attach-head {
   display: flex;
@@ -504,35 +463,12 @@ code {
 .attach-head strong {
   font-weight: 600;
 }
-.attach-close {
-  width: 28px;
-  height: 28px;
-}
 .attach-note,
 .attach-hint {
   margin: 0;
   color: var(--muted);
   font-size: var(--fs-sm);
   line-height: 1.45;
-}
-.attach-state {
-  display: flex;
-  border-radius: var(--radius-md);
-  background: var(--bg-3);
-}
-.attach-state button {
-  flex: 1 1 auto;
-  height: 30px;
-  padding: 0 8px;
-  border-radius: 7px;
-}
-.attach-state button.on {
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-.attach-state button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 .attach-field {
   margin: 0;
@@ -551,11 +487,11 @@ code {
 .attach-radio {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 8px;
   min-height: 34px;
-  padding: 7px 10px;
+  padding: 8px 10px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   cursor: pointer;
 }
 .attach-radio:hover {
@@ -569,10 +505,10 @@ code {
   color: var(--faint);
   cursor: not-allowed;
 }
-.attach-radio input {
-  margin: 0;
+.attach-radio [role="radio"],
+.share-opt [role="radio"] {
   align-self: center;
-  accent-color: var(--accent);
+  border-color: var(--line-3);
 }
 .attach-session small {
   margin-left: auto;
@@ -590,7 +526,7 @@ code {
   min-height: var(--control-h);
   padding: 0 10px;
   border: 1px solid var(--line-2);
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   background: var(--bg-3);
   color: var(--text);
   font: inherit;
@@ -609,7 +545,7 @@ code {
   gap: 6px;
   padding: 8px 10px;
   border: 1px solid var(--amber-pill);
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   background: var(--amber-soft);
   color: var(--amber);
   font-size: var(--fs-sm);
@@ -626,7 +562,7 @@ code {
   flex: 1;
   min-width: 0;
   padding: 4px 6px;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-sm);
   background: var(--bg);
   color: var(--text);
   font-size: var(--fs-xs);
@@ -635,7 +571,7 @@ code {
 }
 .attach-error {
   color: var(--red);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .attach-run-slot:empty {
   display: none;
@@ -644,7 +580,7 @@ code {
 .attach-run {
   display: grid;
   gap: 8px;
-  padding: 14px;
+  padding: 12px;
   border: 1px solid var(--line-3);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -696,13 +632,13 @@ code {
   gap: 8px;
   padding: 2px 8px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   text-align: center;
 }
 .run-mark time {
   flex: none;
   color: var(--faint);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .run-mark.failed {
   color: var(--red);
@@ -732,14 +668,14 @@ code {
   background: var(--bg-3);
   color: var(--amber);
   border-bottom: 1px solid var(--line);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   text-align: center;
   overflow-wrap: anywhere;
 }
 .notice[hidden] {
   display: none;
 }
-@media (max-width: 860px) {
+@media (width <= 860px) {
   .notice {
     white-space: nowrap;
     overflow: hidden;
@@ -748,19 +684,19 @@ code {
   }
 }
 
-/* ── history (RLM-352) ── */
+/* ── history ── */
 /* "2 revisions since you last looked", in amber. */
 .since {
   flex: none;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 10px;
+  gap: 6px 8px;
   padding: 6px 12px;
   background: var(--bg-3);
   color: var(--amber);
   border-bottom: 1px solid var(--line);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 500;
 }
 .since[hidden] {
@@ -782,32 +718,31 @@ code {
   width: 24px;
   height: 24px;
 }
-/* On a wide screen History opens over the side panel, below its tabs; on a narrow one it is a popover. */
+/* History fills the panel's bottom part, in place of the notes. */
 .hist {
-  position: absolute;
-  top: var(--sub-h);
-  right: 0;
-  bottom: 0;
-  z-index: 20;
-  width: var(--panel-w);
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--line);
-  background: var(--bg-2);
   font-size: var(--fs);
 }
 .hist[hidden] {
   display: none;
 }
+/* The header: back to the notes, History, how many versions. */
 .hist-head {
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding: 10px 8px 10px 16px;
-  border-bottom: 1px solid var(--line);
-  font-weight: 600;
+  height: 36px;
+  padding: 0 12px 0 8px;
+  font-weight: 500;
+}
+.hist-close {
+  width: 24px;
+  height: 24px;
+  color: var(--muted);
 }
 .hist-title {
   min-width: 0;
@@ -818,16 +753,19 @@ code {
 .hist-body {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
+}
+.hist-list,
+.hist-loading {
   display: flex;
   flex-direction: column;
+  padding: 0 8px 12px;
+}
+.hist-loading {
   gap: 8px;
-  padding: 14px 12px;
 }
 .hist-since,
 .hist-empty {
-  padding: 0 4px;
+  padding: 4px 8px 8px;
   color: var(--muted);
   font-size: var(--fs-sm);
 }
@@ -835,35 +773,67 @@ code {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
 }
+/* One version: its number, what it was and when, and Open on the current one. */
 .hist-pick {
   display: grid;
-  gap: 4px;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  column-gap: 8px;
+  align-items: start;
   width: 100%;
-  padding: 10px 12px;
+  padding: 8px;
   border: 0;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: none;
   text-align: left;
+  font-weight: 400;
   cursor: pointer;
 }
-.hist-pick:hover {
-  background: var(--surface);
+.hist-pick.shown {
+  background: var(--surface-2);
 }
-.hist-row:has(.hist-pick[aria-pressed="true"]) {
-  border-color: var(--line-3);
-  background: var(--surface);
+.hist-v {
+  color: var(--text-2);
+  font: 500 var(--fs-sm) / 20px var(--font-mono);
+}
+.hist-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.hist-sum {
+  color: var(--text-2);
+  font-size: var(--fs);
+  line-height: 19px;
+  overflow-wrap: anywhere;
 }
 .hist-meta {
   color: var(--muted);
   font-size: var(--fs-sm);
 }
-.hist-names {
-  color: var(--amber);
-  font: var(--fs-xs)/1.5 var(--font-mono);
-  overflow-wrap: anywhere;
+.hist-pick .chip {
+  margin-top: 2px;
+}
+/* An older version's Compare: the board's small ghost button, here a label (the row is the button). */
+.hist-act {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  margin-top: -2px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  transition:
+    background-color var(--dur-hover) ease,
+    color var(--dur-hover) ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .hist-pick:hover .hist-act {
+    color: var(--text);
+    transition-duration: 0ms;
+  }
 }
 .hist-cause {
   display: block;
@@ -871,17 +841,17 @@ code {
   font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
-.hist-row > .hist-meta,
-.hist-row > .hist-text,
-.hist-row > .hist-cause,
-.hist-row > .restore {
-  margin: 0 12px;
+/* One part's earlier texts. */
+.hist-version {
+  padding: 8px;
 }
-.hist-row > .hist-meta {
-  margin-top: 10px;
+.hist-version + .hist-version {
+  border-top: 1px solid var(--line);
 }
-.hist-row > :last-child:not(.hist-pick) {
-  margin-bottom: 12px;
+.hist-version .hist-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 .hist-row > .restore {
   align-self: flex-start;
@@ -892,7 +862,7 @@ code {
   overflow: auto;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   background: var(--bg-3);
   font: var(--fs-xs)/1.55 var(--font-mono);
   white-space: pre-wrap;
@@ -915,49 +885,6 @@ code {
   flex-direction: column;
   background: var(--bg-page);
 }
-/* The bar above the page: the mode, what a click does, the revision and History. */
-.subbar {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  min-height: var(--sub-h);
-  padding: 5px 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg-3);
-}
-.subbar-hint {
-  min-width: 0;
-  color: var(--faint);
-  font-size: var(--fs-sm);
-}
-.subbar-end {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-}
-.rev {
-  color: var(--muted);
-  font: var(--fs-xs) var(--font-mono);
-  white-space: nowrap;
-}
-.rev[hidden] {
-  display: none;
-}
-.hist-btn {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 7px;
-  font-size: 12.5px;
-}
-.hist-btn[aria-expanded="true"] {
-  border-color: var(--line-3);
-  background: var(--surface-2);
-  color: var(--text);
-  font-weight: 600;
-}
 .frame {
   display: block;
   flex: 1 1 auto;
@@ -966,106 +893,566 @@ code {
   border: 0;
   background: var(--bg-page);
 }
-.scrim {
-  display: none;
+#content:focus {
+  outline: none;
 }
-/* Explore mode: the artifact takes the full width; the conversation returns on Annotate. */
-html.exploring .main {
+/* The first tab stop: hidden until it has focus, then over the bar. */
+.skip-link {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+  transform: translateY(-200%);
+}
+.skip-link:focus {
+  transform: none;
+}
+/* The mode switch on a wide screen: icons in a toolbar floating at the foot of the page, the current mode on an
+   accent wash. Pointer and Edit, a rule, then Annotate. */
+.modebar {
+  position: absolute;
+  z-index: 14;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--line-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+.modebar .mb {
+  position: relative;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0;
+  overflow: visible;
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.modebar .mb svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.8;
+}
+.modebar .mb[data-state="on"] {
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+.modebar .mb:active:not(:disabled) {
+  transform: scale(0.95);
+}
+@media (hover: hover) and (pointer: fine) {
+  .modebar .mb[data-state="off"]:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+}
+.modebar .mbsep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--line-3);
+}
+/* Each icon's name, above it on hover or keyboard focus. */
+.modebar .mb::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  padding: 5px 9px;
+  border: 1px solid var(--line-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font: 400 var(--fs-sm) / 16px var(--font-sans);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.modebar .mb:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+.modebar .mb:hover:not([data-tip-off])::after {
+  opacity: 1;
+  transition-delay: 300ms;
+}
+.modebar .mb:focus-visible::after {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .modebar .mb:active {
+    transform: none;
+  }
+}
+/* Collapsed: the page has the full width. */
+html.panel-closed .main {
   grid-template-columns: minmax(0, 1fr);
-  padding-bottom: 0;
 }
-html.exploring .panel,
-html.exploring .scrim,
-html.exploring .dock {
+html.panel-closed .panel {
   display: none;
-}
-html.exploring .attach-pop,
-html.exploring .hist {
-  top: 0;
 }
 
-/* ── panel: Notes, Agent and History ── */
+/* ── panel: the page's properties above, the notes (or History) below ── */
+/* The panel's motion (tokens.css): colour changes are fast; only a pressed control moves. */
 .panel {
   min-height: 0;
   display: flex;
   flex-direction: column;
   border-left: 1px solid var(--line);
-  background: var(--bg-2);
+  background: var(--bg);
 }
+/* The sheet's grip (a button that closes it) and the mode control under it: a phone only. */
 .panel-head {
+  flex: none;
+  display: none;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0 16px 10px;
+}
+/* The owner's rows and Share: as tall as they are until the divider sets a height; never leaves the notes less than 140px. */
+.panel-top {
+  flex: none;
+  min-height: 88px;
+  max-height: calc(100% - 140px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 10px;
+}
+/* Properties: an 84px label column, one 30px row each. */
+.props {
+  display: flex;
+  flex-direction: column;
+}
+.prop {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+}
+.prop-label {
+  flex: none;
+  width: 84px;
+  color: var(--muted);
+  font-size: var(--fs);
+}
+.prop-value {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--fs);
+}
+.prop-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-2);
+}
+.prop-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prop-move {
+  margin-left: auto;
+  color: var(--muted);
+}
+/* Values that are buttons look like text: the Agent's status, Versions. */
+.prop-versions,
+.prop .attach-pill {
+  height: 26px;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: -6px;
+  padding: 0 6px;
+  gap: 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs);
+  font-weight: 400;
+}
+/* The Agent row: the run's state, when there is one, sits after the value. */
+.prop.attach {
+  display: flex;
+  gap: 0;
+}
+.prop.attach .run-state {
+  margin-left: 8px;
+}
+.prop .attach-pill[aria-expanded="true"] {
+  background: var(--surface-2);
+  color: var(--text);
+}
+/* The agent's dot: green while one listens or works (or is attached). */
+.attach-pill[data-presence="listening"] .attach-dot,
+.attach-pill[data-presence="working"] .attach-dot {
+  background: var(--green);
+}
+.prop-muted {
+  color: var(--muted);
+}
+.prop-chevron {
+  width: 14px;
+  height: 14px;
+  color: var(--faint);
+}
+.prop-unarchive {
+  align-self: flex-start;
+  height: var(--control-h);
+  margin-top: 8px;
+}
+/* The Share section: a header with New link, then every way in, one 32px line each. */
+.panel-share {
+  display: flex;
+  flex-direction: column;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  outline: none;
+}
+.panel-share-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+}
+.panel-share-h h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.share-new {
+  margin-right: -6px;
+  color: var(--muted);
+}
+/* New link and Send are the board's small buttons: 8px in, 6px between, a 14px icon. */
+.share-new,
+.composer .send {
+  gap: 6px;
+  padding: 0 8px;
+}
+.share-new svg,
+.composer .send svg {
+  width: 14px;
+  height: 14px;
+}
+.share-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.share-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: var(--fs);
+  color: var(--text-2);
+}
+.share-row.sub {
+  padding-left: 22px;
+}
+.share-icon {
+  flex: none;
+  display: inline-flex;
+  color: var(--muted);
+}
+.share-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.share-row-name {
+  flex: none;
+  width: 100px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-row-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.share-row-meta.mono {
+  font-family: var(--font-mono);
+}
+.share-row-actions {
   flex: none;
   display: flex;
   align-items: center;
   gap: 2px;
-  min-height: var(--sub-h);
-  padding: 0 8px;
-  border-bottom: 1px solid var(--line);
 }
-.panel-tabs {
+.share-btn-icon {
+  color: var(--muted);
+}
+.share-btn-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.share-mode {
+  justify-content: space-between;
+  min-height: 28px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.share-note {
+  margin: 4px 0;
+  color: var(--faint);
+  font-size: var(--fs-sm);
+}
+/* Publish: filled in the light ink; locked, faded with a lock. */
+.share-publish {
+  background: var(--text-2);
+  color: var(--accent-ink);
+}
+.share-publish:hover {
+  background: var(--text);
+}
+.share-publish.locked {
+  background: transparent;
+  color: var(--text-2);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+/* The line between the parts, with a grip to drag. */
+.panel-divider {
+  flex: none;
+  position: relative;
+  z-index: 1;
+  height: 11px;
+  cursor: row-resize;
+  touch-action: none;
+  outline: none;
+}
+.panel-divider::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 5px;
+  height: 1px;
+  background: var(--line);
+}
+.panel-divider::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  width: 32px;
+  height: 5px;
+  margin-left: -16px;
+  border: 1px solid var(--line-3);
+  border-radius: var(--pill);
+  background: var(--surface-3);
+  transition:
+    background-color var(--dur-hover) ease,
+    border-color var(--dur-hover) ease;
+}
+.panel-divider:hover::after,
+.panel-divider:focus-visible::after {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+/* A phone with both folds closed: the line and grip only, nothing to drag until a fold is open. */
+.panel-divider[data-static] {
+  cursor: default;
+  pointer-events: none;
+}
+/* A phone: Details and Share each fold to one 40px row, in one bordered list, lined up with the mode control 10px
+   above it; the divider follows, as on a wide screen. */
+.panel-top.folds {
+  min-height: 0;
+  padding: 0 16px 10px;
+}
+.fold-list {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.fold + .fold {
+  border-top: 1px solid var(--line);
+}
+.fold-row {
   display: flex;
   align-items: center;
-  gap: 2px;
-  min-width: 0;
-}
-.panel-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 10px;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-lg);
   background: transparent;
-  color: var(--text-3);
-  font-weight: 500;
+  color: var(--text);
+  font: 500 var(--fs) / 1.4 var(--font-sans);
+  text-align: left;
   cursor: pointer;
 }
-.panel-tab:hover {
-  color: var(--text);
+.fold-chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--faint);
+  transition: transform 150ms var(--ease-out);
 }
-.panel-tab[aria-current] {
-  background: var(--surface-2);
-  color: var(--text);
-  font-weight: 600;
+.fold.open .fold-chevron {
+  transform: rotate(90deg);
 }
-.tab-count {
-  color: var(--green);
+.fold-label {
+  flex: none;
 }
-.tab-count:empty {
+/* Right-aligned on one line: the main part gives way to an ellipsis, the kept end (counts, the version) stays whole. */
+.fold-summary {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+.fold-summary-main {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fold-summary-keep {
+  flex: none;
+  white-space: pre;
+}
+.fold-body {
+  padding: 0 12px 8px;
+}
+.fold-body .panel-share {
+  border-top: 0;
+  padding-top: 0;
+}
+/* Folded, the row names the section: its own heading is for screen readers only. */
+.fold-body .panel-share-h {
+  justify-content: flex-end;
+}
+.fold-body .panel-share-h h3 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.panel-bottom {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* History in place of the notes, the queue and the composer. */
+.panel-bottom.covered > :not(.hist) {
   display: none;
 }
-.tab-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--faint);
-}
-.tab-dot.listening,
-.tab-dot.working {
-  background: var(--green);
-}
-.tab-dot.stale {
-  background: var(--amber);
-}
-.tab-dot.ended {
-  background: var(--red);
-}
-.tab-dot.hosted {
-  background: var(--accent);
+.panel-toggle[aria-expanded="true"] {
+  color: var(--text);
 }
 .sheet-close {
   display: none;
   margin-left: auto;
 }
+/* Panels scroll in shadcn ScrollAreas: the viewport is what moves, and it keeps its scroll to itself. */
+[data-slot="scroll-area-viewport"] {
+  overscroll-behavior: contain;
+}
+/* Radix wraps the content in a table so it can measure it; a table does not wrap long lines. */
+[data-slot="scroll-area-viewport"] > div {
+  display: block !important;
+}
+/* "Notes 4": the log's header. */
+.notes-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px 0 16px;
+}
+.notes-head h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs);
+  font-weight: 500;
+}
+.notes-count,
+.hist-count {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
 .log {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  padding: 16px 12px;
+}
+/* The notes stack on the queue or the composer, any spare room above them; the oldest fades out under the header.
+   The mask is the viewport's, so the scrollbar is not faded. */
+.log [data-slot="scroll-area-viewport"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 40px);
+  mask-image: linear-gradient(to bottom, transparent, #000 40px);
+}
+.log [data-slot="scroll-area-viewport"] > div {
+  display: flex !important;
+  flex-direction: column;
+  min-height: 100%;
+}
+.log-body {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  overscroll-behavior: contain;
+  justify-content: flex-end;
+  gap: 14px;
+  /* The log scrolls (the board's does not): at its top, the first note sits below the fade. */
+  padding: 40px 16px 12px;
+}
+/* Nothing sent yet, or still loading: said at the top, unfaded. */
+.log:has(.empty, .log-loading) [data-slot="scroll-area-viewport"] {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.log-body:has(> .empty, > .log-loading) {
+  justify-content: flex-start;
+  padding-top: 2px;
+}
+.log-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .empty {
   display: flex;
@@ -1082,46 +1469,97 @@ html.exploring .hist {
   color: var(--text);
   font-weight: 600;
 }
+/* One entry: a round initial, then who and when (with where it is), then what it says. No card. */
 .msg {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
-.msg .who {
-  padding: 0 4px;
-  font-size: var(--fs-sm);
-  color: var(--faint);
-}
-/* A sent batch: each note a numbered card. */
-.msg.user {
-  counter-reset: note;
-}
-.msg.user .item {
-  position: relative;
-  padding: 10px 12px 10px 42px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
-.msg.user .item::before {
-  counter-increment: note;
-  content: counter(note);
-  position: absolute;
-  left: 12px;
-  top: 10px;
-  width: 20px;
-  height: 20px;
+.msg-av {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  background: var(--line-3);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 10px;
+  font-weight: 600;
+}
+.msg-av.agent {
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+.msg-av.b {
+  background: var(--green-soft);
+  color: var(--green);
+}
+.msg-av.c {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.msg-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--text-2);
+  line-height: 19px;
+}
+.msg-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.msg-meta .who {
   color: var(--text);
-  font: 700 11px/20px var(--font-sans);
-  text-align: center;
+  font-size: var(--fs);
+  font-weight: 500;
 }
-.msg.agent {
-  padding: 0 4px;
+.msg-meta time {
+  font-variant-numeric: tabular-nums;
 }
-.msg.agent .who {
-  padding: 0;
+.msg.user .item + .item {
+  margin-top: 4px;
+}
+.msg-acts {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+/* Status chips: where a note is. */
+.chip {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--pill);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.chip.held {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.chip.queued {
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+.chip.seen {
+  background: var(--green-soft);
+  color: var(--green);
+}
+.chip.working,
+.chip.edit {
+  background: var(--accent-wash);
+  color: var(--accent-hover);
 }
 .md {
   text-wrap: pretty;
@@ -1135,19 +1573,25 @@ html.exploring .hist {
 .md ul,
 .md ol {
   margin: 4px 0 6px;
-  padding-left: 20px;
+  padding-left: 16px;
+}
+.md ul {
+  list-style: disc;
+}
+.md ol {
+  list-style: decimal;
 }
 .md pre {
   margin: 6px 0;
   padding: 8px 10px;
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   background: var(--bg-3);
   overflow-x: auto;
 }
 .md code {
   background: var(--surface-3);
   padding: 1px 4px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 .md pre code {
   background: none;
@@ -1155,11 +1599,15 @@ html.exploring .hist {
 }
 .md a {
   color: var(--accent);
+  text-decoration: underline;
 }
 .md a:hover {
   color: var(--accent-hover);
 }
 /* A note's target: its statement as a chip, then the kind of part. */
+span.anchor {
+  cursor: default;
+}
 .anchor {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1178,13 +1626,14 @@ html.exploring .hist {
   color: var(--accent);
   font-size: var(--fs-sm);
 }
-.kind-annotation .anchor-icon {
+.kind-annotation .anchor-icon,
+.kind-edit .anchor-icon {
   display: none;
 }
 .anchor-text {
   max-width: 100%;
   padding: 1px 6px;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-sm);
   background: var(--surface-3);
   color: var(--text-2);
   font: 500 11px/1.5 var(--font-mono);
@@ -1203,89 +1652,134 @@ html.exploring .hist {
   margin-top: 4px;
   overflow-wrap: anywhere;
 }
+.item > .anchor-sub.stale {
+  color: var(--amber);
+}
 .anchor:hover .anchor-text {
   color: var(--accent);
 }
-.item blockquote {
-  margin: 6px 0 0;
-  padding: 6px 10px;
-  border-radius: 7px;
-  background: var(--bg-3);
+/* "Show in notes" from a callout on the page. */
+.item.note-shown {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* An edit in the queue and the log: the old text struck through above the new, each on a faint wash. */
+.item-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
+}
+.item-part {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.edit-diff {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: var(--fs);
+  line-height: 19px;
   overflow-wrap: anywhere;
+}
+.edit-diff del {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--red-soft);
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--red);
+}
+.edit-diff ins {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--green-soft);
+  color: var(--text);
+  text-decoration: none;
+}
+/* What a note quotes, with a bar at its left; two lines unless held (then all of it). */
+.item-quote {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  width: 100%;
+  margin: 0;
+  padding: 0 0 0 8px;
+  border: 0;
+  border-left: 2px solid var(--line-3);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: 16px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+button.item-quote {
+  cursor: pointer;
+}
+button.item-quote:hover {
+  border-left-color: var(--accent);
+  color: var(--text-2);
+}
+.item-quote.full {
+  display: block;
+}
+.item-quote.mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+.item-quote + .note,
+.item-quote + .anchor-sub {
+  margin-top: 5px;
 }
 .note {
   margin-top: 4px;
+  color: var(--text-2);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-textarea.edit {
-  width: 100%;
-  margin-top: 6px;
-  padding: 7px 9px;
-  border-radius: var(--radius);
-  border: 1px solid var(--accent);
-  background: var(--bg-3);
-  color: var(--text);
-  font: inherit;
-  resize: vertical;
+.msg .item > :first-child,
+.q-item .item > :first-child {
+  margin-top: 0;
 }
-.receipt {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  padding: 0 4px;
-  font-size: 11px;
-  color: var(--faint);
-}
-.receipt span::before {
-  content: "○ ";
-}
-.receipt span.on {
-  color: var(--green);
-}
-.receipt span.on::before {
-  content: "● ";
-}
-.receipt em {
-  font-style: normal;
-  color: var(--faint);
-  flex-basis: 100%;
-}
-/* "Ready to send": the queue, between the conversation and the composer. */
+/* "Ready to send": the queue, a card between the conversation and the composer. */
 .queue {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   max-height: 45%;
-  padding: 12px;
-  border-top: 1px solid var(--line);
+  margin: 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
 }
 .queue[hidden] {
   display: none;
 }
 .queue-head {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   gap: 8px;
-  padding: 0 2px;
   font-size: var(--fs-sm);
 }
 .queue-title {
-  color: var(--text-2);
-  font-weight: 600;
-}
-.queue-sub {
-  color: var(--faint);
+  color: var(--muted);
+  font-weight: 500;
 }
 .queue-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
   min-height: 0;
   margin: 0;
   padding: 0;
@@ -1296,20 +1790,19 @@ textarea.edit {
 .q-item {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 10px 8px 10px 12px;
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius-md);
-  background: var(--surface);
+  gap: 8px;
+  color: var(--text-2);
+  line-height: 19px;
 }
 .q-num {
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
   border-radius: 50%;
-  background: var(--green);
-  color: var(--green-ink);
-  font: 700 11px/20px var(--font-sans);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font: 500 11px/18px var(--font-sans);
   text-align: center;
 }
 .q-item > .item {
@@ -1317,21 +1810,56 @@ textarea.edit {
   min-width: 0;
 }
 .q-item .note {
-  margin-top: 4px;
+  margin-top: 6px;
 }
 .q-actions {
   flex: none;
   display: flex;
-  margin: -4px 0;
+  gap: 2px;
 }
-.q-actions .icon-btn {
-  width: 28px;
-  height: 28px;
+.q-action {
+  color: var(--muted);
+}
+.q-action svg {
+  width: 14px;
+  height: 14px;
+}
+/* A queued edit's comment: a 28px field, the placeholder until it has one. A click opens it. */
+.cmt {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 28px;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
   border-radius: var(--radius-sm);
-  color: var(--faint);
+  background: var(--bg-page);
+  color: var(--muted);
+  font: var(--fs-sm) / 16px var(--font-sans);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: text;
 }
-.q-actions .icon-btn:hover {
-  color: var(--text);
+.cmt.filled {
+  color: var(--text-2);
+}
+.cmt:hover {
+  border-color: var(--line-3);
+}
+/* A queued note open to edit: its box, and Remove under it. */
+.edit-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+.edit-acts {
+  display: flex;
+  justify-content: flex-end;
+}
+.edit-remove {
+  color: var(--muted);
 }
 .issues {
   border: 1px solid var(--red);
@@ -1350,7 +1878,7 @@ textarea.edit {
   gap: 8px;
   align-items: flex-start;
   justify-content: space-between;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 .issue + .issue {
@@ -1363,215 +1891,248 @@ textarea.edit {
   align-self: center;
   margin: 0 auto 8px;
 }
-.archived-note,
 .final-note {
   text-align: center;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--faint);
   padding: 6px;
 }
-.confirm {
-  width: min(480px, calc(100vw - 32px));
-  box-sizing: border-box;
-  padding: 18px 20px;
-  border: 1px solid var(--line-2);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--text);
-}
-.confirm::backdrop {
-  background: rgba(0, 0, 0, 0.55);
-}
-.confirm h2 {
-  margin: 0 0 8px;
-  font-size: 15px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.confirm p,
+/* The owner's dialogs (shadcn Dialog): the pieces it does not style. */
 .confirm ul {
-  margin: 0 0 8px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.confirm ul {
-  padding-left: 18px;
-  color: var(--text);
   overflow-wrap: anywhere;
-}
-.confirm-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 14px;
-}
-.share fieldset {
-  margin: 10px 0 0;
-  padding: 0;
-  border: 0;
-}
-.share legend {
-  margin-bottom: 4px;
-  color: var(--muted);
-  font-size: 12px;
 }
 .share-opt {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 3px 0;
-  font-size: 13px;
-}
-.share input[type="text"] {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line-2);
-  background: var(--bg-3);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-}
-.share input[type="text"]:focus {
-  outline: none;
-  border-color: var(--accent);
+  padding: 4px 0;
 }
 .share-link {
   font-family: var(--font-mono);
 }
-.share .share-error {
-  margin-top: 8px;
+/* The Publish form opened from the panel: a popover under its button. */
+.publish-pop {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 336px;
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  padding: 14px;
+  border: 1px solid var(--line-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--fs);
+}
+.publish-pop-title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-title);
+  font-weight: 500;
+}
+.publish-pop-text {
+  margin: -6px 0 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: 16px;
+}
+/* Cancel and Publish: the board's 28px buttons. */
+.publish-pop [data-slot="dialog-footer"] button {
+  height: calc(var(--spacing) * 7);
+  padding: 0 10px;
+}
+.publish-pop [data-slot="dialog-footer"] button[data-variant="default"] {
+  background: var(--text-2);
+  color: var(--accent-ink);
+}
+.publish-pop [data-slot="dialog-footer"] button[data-variant="default"]:hover {
+  background: var(--text);
+}
+/* The Publish form's choices: a native radio or checkbox, its name, and what it means under it. */
+.pub-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pub-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.pub-opt input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.pub-opt-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: var(--fs);
+}
+.pub-opt-note {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: 16px;
+}
+/* Who to invite: one 32px field of name tags, then the box for the next name. */
+.pub-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 1px solid var(--line-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-page);
+  cursor: text;
+  transition: border-color var(--dur-hover) ease;
+}
+.pub-field:focus-within {
+  border-color: var(--accent-line);
+}
+.pub-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  max-width: 100%;
+  padding: 0 4px 0 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  cursor: default;
+}
+.pub-tag-x {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.pub-tag-x svg {
+  width: 12px;
+  height: 12px;
+}
+.pub-tag-x:hover {
+  color: var(--text);
+}
+.pub-tag-x:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 0;
+}
+.pub-field input {
+  flex: 1;
+  min-width: 80px;
+  height: 22px;
+  padding: 0 2px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font: var(--fs) var(--font-sans);
+}
+.pub-field input::placeholder {
+  color: var(--muted);
+}
+.share-error {
   color: var(--red);
 }
 
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border: 1px solid var(--line-3);
-  background: var(--surface-2);
-  color: var(--text);
-  border-radius: var(--radius);
-  padding: 7px 12px;
-  font-size: var(--fs);
-  font-weight: 600;
-  line-height: 1.2;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.btn:hover {
-  border-color: var(--line-3);
-  background: var(--surface-3);
-}
-.btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
-}
-.btn.primary:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
-}
-.btn.primary:disabled {
-  opacity: 1;
-  background: var(--surface-2);
-  border-color: var(--surface-2);
-  color: var(--faint);
-}
-.btn.ghost {
-  background: transparent;
-  border-color: var(--line-2);
-  color: var(--text-2);
-  font-weight: 500;
-}
-.btn.ghost:hover {
-  background: var(--surface);
-  color: var(--text);
-}
-.btn.tiny {
-  padding: 3px 8px;
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  border-radius: var(--radius-sm);
-}
-
-/* The whole-page note, Send and finish, Send N notes, and who takes them. */
+/* The whole-page note, Send and finish, Send, and what Send does when nobody listens: a card at the foot. */
 .composer {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  border-top: 1px solid var(--line);
-  background: var(--bg-2);
+  gap: 8px;
+  margin: 10px 12px 12px;
 }
-.composer textarea {
-  width: 100%;
-  min-height: 60px;
-  max-height: 160px;
-  resize: vertical;
-  padding: 9px 10px;
-  border-radius: var(--radius);
-  border: 1px solid var(--line-2);
-  background: var(--bg-3);
-  color: var(--text);
-  font: inherit;
-  outline: none;
+.composer[hidden] {
+  display: none;
 }
-.composer textarea::placeholder {
-  color: var(--faint);
+.composer-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 8px 8px 12px;
+  border: 1px solid var(--line-3);
+  border-radius: var(--radius-lg);
+  background: var(--bg-page);
+  transition: border-color var(--dur-hover) ease;
 }
-.composer textarea:focus {
-  border-color: var(--accent);
+.composer-box:focus-within {
+  border-color: var(--accent-line);
+}
+.composer-input::placeholder {
+  color: var(--muted);
 }
 .composer-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.composer-row .btn {
-  height: 34px;
-  padding: 0 12px;
-}
-.composer-row .send {
-  gap: 8px;
-  padding: 0 14px;
+  gap: 6px;
 }
 .composer-hint {
-  font-size: 11px;
-  color: var(--faint);
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  line-height: 18px;
+  color: var(--muted);
 }
-.composer-error {
-  font-size: var(--fs-sm);
-  color: var(--red);
+.composer-hint kbd {
+  margin-right: 2px;
+  padding: 0 5px;
+  border: 1px solid var(--line-3);
+  border-radius: 4px;
+  background: var(--bg-2);
+  font: inherit;
+  line-height: 16px;
 }
-.composer-error[hidden] {
-  display: none;
+.composer .send-end {
+  color: var(--muted);
 }
-.composer-listen {
+.composer .send {
+  background: var(--text-2);
+  color: var(--accent-ink);
+}
+.composer .send:hover {
+  background: var(--text);
+}
+/* What the page says about the notes when it is archived: in the composer's place. */
+.locknote {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: var(--fs-sm);
+  margin: 10px 12px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
   color: var(--muted);
+  font-size: var(--fs);
 }
-.composer-listen[hidden] {
-  display: none;
-}
-.composer-dot {
+.locknote svg {
   flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--green);
+  width: 14px;
+  height: 14px;
+}
+.composer-error {
+  padding: 8px 12px;
+  font-size: var(--fs-sm);
 }
 /* Nobody listens: what Send does now, and the owner's Copy agent prompt. */
 .composer-presence {
@@ -1584,9 +2145,6 @@ textarea.edit {
 }
 .composer-presence[hidden] {
   display: none;
-}
-.composer-presence .btn {
-  flex: none;
 }
 
 /* ── hosted mode: name prompt, report box, footer ── */
@@ -1602,7 +2160,7 @@ textarea.edit {
   padding: 10px 12px;
   border-top: 1px solid var(--line);
   background: var(--surface);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .name-ask[hidden],
@@ -1615,24 +2173,6 @@ textarea.edit {
   align-items: center;
   gap: 6px;
 }
-.name-ask input,
-.report-box textarea {
-  flex: 1;
-  min-width: 0;
-  padding: 7px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line-2);
-  background: var(--bg-3);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  outline: none;
-  resize: vertical;
-}
-.name-ask input:focus,
-.report-box textarea:focus {
-  border-color: var(--accent);
-}
 .report-status {
   margin-right: auto;
   color: var(--red);
@@ -1642,44 +2182,46 @@ textarea.edit {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 14px 9px;
+  padding: 8px 12px 8px;
   border-top: 1px solid var(--line);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--faint);
 }
-.hosted-foot a,
-.link-btn {
+.hosted-foot a {
   color: var(--muted);
   text-decoration: none;
 }
-.hosted-foot a:hover,
-.link-btn:hover {
+.hosted-foot a:hover {
   color: var(--text);
   text-decoration: underline;
 }
-.link-btn {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  cursor: pointer;
-}
-
-.dock {
-  display: none;
-}
 
 /* ── narrow screens: full-bleed artifact + notes sheet ── */
-@media (max-width: 860px) {
+@media (width <= 860px) {
   .bar {
     gap: 8px;
     padding: 0 6px 0 8px;
   }
-  .bar-home,
-  .share-btn,
-  .goto-btn,
-  .bar-title .file,
-  .presence {
+  .bar .side-toggle {
+    margin-left: 0;
+  }
+  /* A reviewer's bar has no sidebar toggle, and the mark goes at this width: the title keeps the page's 16px edge. */
+  .bar-start:not(:has(.side-toggle)) {
+    padding-left: 8px;
+  }
+  /* No room in the bar for the agent's state beside Changes, the crumbs and the title: the panel toggle's description
+     says it, and so does the notes sheet: a reviewer's first line (.sheet-status), the owner's Details fold (and that
+     line only for what the fold's one word leaves out). */
+  .bar-mark,
+  .bar .presence {
+    display: none;
+  }
+  .sheet-status {
+    display: flex;
+    padding: 0 16px 8px;
+  }
+  /* An attached agent's pill says what runs; the line has nothing to add. */
+  .sheet-status:has(> .presence.attached) {
     display: none;
   }
   .bar-title {
@@ -1698,249 +2240,260 @@ textarea.edit {
   .attach-pill {
     padding: 0 10px;
   }
-  .attach-pill.on .attach-detail {
-    display: none;
-  }
-  .attach-pill.on .attach-short {
-    display: inline;
-  }
-  .attach-pop,
-  .hist {
-    position: fixed;
-    left: 8px;
-    right: 8px;
-    bottom: auto;
-    width: auto;
-    z-index: 40;
-    border: 1px solid var(--line-3);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    box-shadow: var(--shadow-pop);
-  }
   .attach-pop {
-    top: calc(var(--bar-h) + 4px);
-    max-height: calc(100dvh - var(--bar-h) - 16px);
-  }
-  .hist {
-    top: calc(var(--bar-h) + 8px);
-    max-height: calc(100dvh - var(--bar-h) - 24px);
-  }
-  html.exploring .attach-pop {
-    top: calc(var(--bar-h) + 4px);
-  }
-  html.exploring .hist {
-    top: calc(var(--bar-h) + 8px);
-  }
-  .subbar-hint {
-    display: none;
+    width: calc(100vw - 16px);
   }
   .main {
     grid-template-columns: 1fr;
-    padding-bottom: calc(var(--dock-h) + env(safe-area-inset-bottom));
   }
+  /* The notes sheet is a shadcn Sheet (side="bottom"); its content carries the panel class. */
   .panel {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 30;
-    height: min(78dvh, 640px);
+    gap: 0;
+    height: min(80dvh, 680px);
     border-left: 0;
     border-top: 1px solid var(--line-3);
-    border-radius: 18px 18px 0 0;
+    border-radius: 16px 16px 0 0;
     box-shadow: var(--shadow-pop);
-    transform: translateY(105%);
-    transition: transform 0.22s ease-out;
     padding-bottom: env(safe-area-inset-bottom);
   }
-  html.sheet-open .panel {
-    transform: none;
-  }
-  .scrim {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 25;
-    background: rgba(0, 0, 0, 0.6);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.2s;
-  }
-  html.sheet-open .scrim {
-    opacity: 1;
-    pointer-events: auto;
-  }
-  /* The sheet's grip, above its tabs. */
+  /* The sheet's grip, a button that closes it, above the mode control. */
   .panel-head {
-    position: relative;
-    gap: 4px;
-    padding: 14px 8px 8px;
-  }
-  .panel-head::before {
-    content: "";
-    position: absolute;
-    top: 6px;
-    left: 50%;
-    width: 36px;
-    height: 4px;
-    margin-left: -18px;
-    border-radius: var(--pill);
-    background: var(--line-3);
-  }
-  .panel-tab {
-    height: var(--touch);
-    padding: 0 14px;
-    border-radius: var(--radius-md);
+    display: flex;
   }
   .sheet-close {
-    display: inline-flex;
-    width: var(--touch);
-    height: var(--touch);
-    border-radius: var(--radius-md);
-  }
-  .composer-hint {
-    display: none;
-  }
-  .dock {
-    display: flex;
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 24;
-    height: calc(var(--dock-h) + env(safe-area-inset-bottom));
-    padding: 0 16px env(safe-area-inset-bottom);
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
+    position: relative;
+    display: block;
+    align-self: center;
+    width: 96px;
+    height: 24px;
+    margin: 0 0 6px;
+    padding: 0;
     border: 0;
-    border-top: 1px solid var(--line-2);
-    background: var(--bg-2);
-    color: var(--text);
-    font-size: 13.5px;
-    font-weight: 500;
+    border-radius: var(--radius-sm);
+    background: none;
     cursor: pointer;
   }
-  .dock-grip {
+  .sheet-close::before {
+    content: "";
     position: absolute;
-    top: 6px;
+    top: 8px;
     left: 50%;
     width: 36px;
-    height: 4px;
+    height: 5px;
     margin-left: -18px;
     border-radius: var(--pill);
-    background: var(--line-3);
+    background: var(--surface-3);
   }
-  .dock-text {
+  .sheet-close:focus-visible {
+    outline: 2px solid var(--accent-line);
+    outline-offset: -2px;
+  }
+  /* Pointer, Annotate and Edit, named, across the sheet. */
+  .seg {
     display: flex;
-    flex-direction: column;
-    align-items: center;
-    min-width: 0;
-    max-width: 100%;
-    line-height: 1.3;
+    width: 100%;
+    gap: 0;
+    padding: 2px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--bg-page);
   }
-  .dock-title {
-    max-width: 100%;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .dock-caret {
-    display: none;
+  .seg .seg-i {
+    flex: 1;
+    height: 28px;
+    gap: 6px;
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
+    font-size: var(--fs);
+    font-weight: 500;
     color: var(--muted);
-    transform: rotate(180deg);
   }
-  .dock-presence {
-    display: block;
-    max-width: 100%;
-    font-size: var(--fs-xs);
-    font-weight: 400;
-    color: var(--muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .seg .seg-i svg {
+    width: 14px;
+    height: 14px;
   }
-  .dock-presence::before {
-    content: "";
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    margin-right: 6px;
-    vertical-align: 1px;
-    border-radius: 50%;
-    background: var(--faint);
-  }
-  .dock-presence.listening {
+  .seg .seg-i[data-state="on"] {
+    background: var(--surface-2);
     color: var(--text);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
   }
-  .dock-presence.listening::before,
-  .dock-presence.working::before {
-    background: var(--green);
+  .seg .seg-i[data-state="off"]:hover {
+    background: transparent;
+    color: var(--text-2);
   }
-  .dock-presence.stale::before {
-    background: var(--amber);
-  }
-  .dock-presence.ended::before {
-    background: var(--red);
-  }
-  .dock-presence.hosted::before {
-    background: var(--accent);
-  }
-  .dock.pulse {
-    animation: dockpulse 0.6s;
-  }
-  @keyframes dockpulse {
-    40% {
-      background: var(--accent-soft);
-    }
+  .seg .seg-i:focus-visible {
+    outline: 2px solid var(--accent-line);
+    outline-offset: -2px;
   }
 }
 
-/* team review: held notes */
-.receipt.held span::before {
-  content: "";
+/* The panel's tooltips (locked Publish, the queue's Edit and Remove, a refused send): the board's tip, a raised
+   surface with a line, wrapped at 260px, no arrow; not shadcn's inverted one. */
+.panel-tip {
+  max-width: 260px;
+  padding: 6px 9px;
+  border: 1px solid var(--line-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: 16px;
+  text-wrap: pretty;
+  box-shadow: var(--shadow-pop);
 }
-.receipt.held .held-label {
-  color: var(--amber);
-  margin-right: auto;
+/* No arrow. Radix adds the arrow's measured height to sideOffset, so it must measure 0: display: none (!important
+   beats the arrow's inline display: block) leaves its wrapper empty. Hidden, it would still push the tip 10px off. */
+.panel-tip svg {
+  display: none !important;
 }
-.msg.user.held .item {
-  border-style: dashed;
-  border-color: var(--amber);
-  background: var(--amber-soft);
+
+/* The panel's buttons in the board's roles: outline is a line on nothing in --text-2 (Release, Unarchive, Copy
+   agent prompt); ghost in an action row is --muted (Discard, Cancel). Other ghost buttons there are values. */
+:is(.panel, .publish-pop) [data-slot="button"][data-variant="outline"] {
+  border: 1px solid var(--line-3);
+  background: transparent;
+  color: var(--text-2);
+  box-shadow: none;
 }
+:is(.msg-acts, .held-bar, .publish-pop [data-slot="dialog-footer"])
+  [data-slot="button"][data-variant="ghost"] {
+  background: transparent;
+  color: var(--muted);
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(.panel, .publish-pop)
+    [data-slot="button"][data-variant="outline"]:not(:disabled):not([aria-disabled="true"]):hover,
+  :is(.msg-acts, .held-bar, .publish-pop [data-slot="dialog-footer"])
+    [data-slot="button"][data-variant="ghost"]:hover {
+    background: var(--surface-2);
+    color: var(--text);
+    transition-duration: 0ms;
+  }
+}
+
+/* team review: held notes, all at once (shown with two or more; one has its own Release and Discard). */
 .held-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--amber-pill);
+  padding: 6px 6px 6px 10px;
   border-radius: var(--radius-md);
   background: var(--amber-soft);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--amber);
 }
 .held-bar span {
   margin-right: auto;
 }
 
-/* A phone (Phone-Review, Phone-Annotate, Phone-Notes). The title keeps its room; the crumbs are a 44 px
-   back chevron to the hub (nav.css). The mode switch, the notes and Send sit in one bar at the bottom,
-   and every control is a 44 px target. */
+/* The panel's controls: hover changes colour at once and fades back; a press scales them a little. */
+.panel
+  :is(
+    .prop-move,
+    .prop-versions,
+    .attach-pill,
+    .share-new,
+    .share-btn-icon,
+    .share-publish,
+    .q-action,
+    .msg-acts button,
+    .held-bar button,
+    .send,
+    .send-end,
+    .hist-close,
+    .fold-row,
+    .prop-unarchive
+  ) {
+  transition:
+    background-color var(--dur-hover) ease,
+    color var(--dur-hover) ease,
+    border-color var(--dur-hover) ease,
+    transform var(--dur-press) var(--ease-out);
+}
+.panel .hist-pick {
+  transition: background-color var(--dur-hover) ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .panel
+    :is(
+      .prop-move,
+      .prop-versions,
+      .attach-pill,
+      .share-new,
+      .share-btn-icon,
+      .q-action,
+      .send-end,
+      .hist-close,
+      .fold-row
+    ):hover {
+    background: var(--surface-2);
+    color: var(--text);
+    transition-duration: 0ms;
+  }
+  .panel .hist-pick:hover {
+    background: var(--surface-2);
+    transition-duration: 0ms;
+  }
+}
+.panel
+  :is(.panel-top, .panel-bottom)
+  :is(button, [role="button"]):not(:disabled):not([aria-disabled="true"]):active {
+  transform: scale(0.97);
+  transition-duration: 80ms;
+}
+.panel :is(.hist-pick, .fold-row, .item-quote):active {
+  transform: none;
+}
+.panel :is(.panel-top, .panel-bottom) :is(a, button, [role="switch"]):focus-visible,
+.panel-divider:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel :active {
+    transform: none !important;
+  }
+  .fold-chevron {
+    transition: none;
+  }
+}
+
+/* A phone (PhoneReview): the bar is the sidebar's menu button, the title, ⋯ and the panel toggle, which opens the
+   notes sheet (the mode switch is at its top). The breadcrumb leaves the bar (the hub is in the drawer), as the
+   presence did at 860 px (the sheet's first line says it). Every control is a 44 px target. */
 @media (max-width: 480px) {
   :root {
-    --bar-h: 56px;
-    --dock-h: 72px;
+    --bar-h: 52px;
   }
   .bar {
     gap: 2px;
-    padding: 0 6px;
+    padding: 0 4px;
   }
   .bar-title .title {
     min-width: 0;
-    font-size: 15px;
+    padding-left: 2px;
+    font-size: var(--fs-md);
+  }
+  .bar-start:not(:has(.side-toggle)) {
+    padding-left: 10px;
+  }
+  .bar-start,
+  .bar-right {
+    gap: 2px;
+  }
+  .changes .changes-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .bar .icon-btn,
+  .bar .side-toggle {
+    color: var(--text-2);
   }
   .attach-pill {
     height: var(--touch);
@@ -1950,99 +2503,27 @@ textarea.edit {
     min-width: var(--touch);
     height: var(--touch);
   }
-  .bar .icon-btn {
-    width: var(--touch);
-    border-radius: var(--radius-md);
-  }
-  .menu-pop {
-    top: 48px;
-  }
-  .menu-pop button,
-  .menu-pop a {
-    min-height: var(--touch);
-  }
-  .subbar {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 24;
-    flex-wrap: nowrap;
-    gap: 8px;
-    min-height: calc(var(--dock-h) + env(safe-area-inset-bottom));
-    padding: 10px 12px calc(14px + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--line);
-    border-bottom: 0;
-    background: var(--bg-2);
-  }
-  .subbar-end {
-    display: none;
-  }
-  .seg {
-    flex: none;
-    padding: 2px;
-    border-radius: var(--radius-lg);
-    background: var(--bg-3);
-  }
-  .seg button {
+  .bar .icon-btn,
+  .bar .side-toggle {
     width: var(--touch);
     height: var(--touch);
-    padding: 0;
     border-radius: var(--radius-md);
   }
-  .seg button .icon {
+  .bar .side-toggle svg,
+  .bar .icon-btn svg {
     width: 20px;
     height: 20px;
-  }
-  .seg-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  html.exploring .main {
-    padding-bottom: calc(var(--dock-h) + env(safe-area-inset-bottom));
-  }
-  .subbar .dock {
-    position: static;
-    flex: 1 1 auto;
-    min-width: 0;
-    height: 48px;
-    padding: 0 10px 0 12px;
-    justify-content: flex-start;
-    gap: 8px;
-    border: 1px solid var(--line-2);
-    border-radius: var(--radius-lg);
-    background: transparent;
-  }
-  .dock-grip {
-    display: none;
-  }
-  .dock-text {
-    flex: 1 1 auto;
-    align-items: flex-start;
-  }
-  .dock-title {
-    font-weight: 600;
-  }
-  .dock-caret {
-    display: block;
   }
   .composer textarea,
   .attach-input,
   .attach-select,
-  textarea.edit {
+  textarea.edit,
+  .pub-field input {
+    /* iOS zooms a focused field under 16 px: an exception to the type scale. */
     font-size: 16px;
   }
-  .composer-row .btn {
-    flex: 1;
-    height: 48px;
-    border-radius: var(--radius-lg);
-  }
-  .composer-row .send {
-    flex: 1.2;
+  .copy-prompt {
+    min-height: var(--control-h);
   }
   /* The actions take the card's first line only: the note below them has the card's width. */
   .q-item {
@@ -2050,7 +2531,7 @@ textarea.edit {
     border-radius: var(--radius-lg);
   }
   .q-num {
-    margin-top: 7px;
+    margin-top: 8px;
   }
   .q-actions {
     position: absolute;
@@ -2058,22 +2539,44 @@ textarea.edit {
     right: 0;
     margin: 0;
   }
-  .q-actions .icon-btn {
+  .q-actions button {
     width: var(--touch);
     height: var(--touch);
     border-radius: var(--radius-md);
   }
+  /* One action each: Edit on a note, Remove on an edit. */
   .q-item > .item > .anchor:first-child {
     min-height: 34px;
-    max-width: calc(100% - 2 * var(--touch) + 8px);
+    max-width: calc(100% - var(--touch) + 8px);
   }
   .q-item > .item > :first-child:not(.anchor) {
-    margin-right: calc(2 * var(--touch) - 8px);
+    margin-right: calc(var(--touch) - 8px);
   }
-  .btn.tiny {
-    min-height: 32px;
+  .edit-remove {
+    height: var(--touch);
+  }
+  /* An invite tag's × (the Publish dialog on a phone): a 44px hit area round the 16px button, the tag stays 22px. */
+  .pub-tag-x {
+    position: relative;
+  }
+  .pub-tag-x::before {
+    content: "";
+    position: absolute;
+    inset: -14px;
   }
   .attach-radio {
     min-height: var(--touch);
+  }
+}
+
+/* Phone: the composer and the sheet close button take a thumb. The composer's row stays the wide screen's (the key
+   hint, then Done and Send at their own width); only its buttons are 44px tall. */
+@media (width <= 480px) {
+  .composer-row > button {
+    height: var(--touch);
+  }
+  /* The mode control is a thumb's target: 44px, like every control on a phone. */
+  .seg .seg-i {
+    height: calc(var(--touch) - 6px);
   }
 }

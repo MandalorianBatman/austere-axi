@@ -30,6 +30,17 @@ export interface AnnotationItem {
   detail?: AnnotationDetail;
 }
 
+/** A text change the reviewer kept: `old` became `new` in the block the detail points at (a table cell's column and row), inside `target`. */
+export interface EditItem {
+  kind: "edit";
+  target: string;
+  component: string;
+  path: string[];
+  detail?: AnnotationDetail;
+  old: string;
+  new: string;
+}
+
 /**
  * Messages the annotator posts to the chrome. For presence: `focus` is the statement this viewer
  * clicked, `writing` whether the note box has the keyboard.
@@ -40,8 +51,115 @@ export type AnnotatorMessage =
   | { type: "writing"; on: boolean }
   | { type: "toggle-mode" }
   | { type: "history"; id: string }
+  | { type: "note-action"; action: NoteAction; id: string }
+  | { type: "edit"; item: EditItem }
   // Ctrl/Cmd+K inside the frame, for the owner's quick switcher (only after init said the chrome has one).
-  | { type: "quick-switch" };
+  | { type: "quick-switch" }
+  // Ctrl/Cmd+B inside the frame, for the owner's projects sidebar (same condition).
+  | { type: "toggle-sidebar" };
+
+/** Where a note stands, as the chrome sends it. A `done` or `discarded` note is not drawn. */
+export type NoteStatus =
+  | "queued"
+  | "sending"
+  | "held"
+  | "sent"
+  | "seen"
+  | "working"
+  | "done"
+  | "discarded";
+
+/** A note from the chrome's log: the statement, the piece of it (what AnnotationDetail names), and what the log shows. */
+export interface NoteMark {
+  id: string;
+  target: string;
+  piece?: { part?: string; row?: string; rowIndex?: number; column?: string };
+  quote?: string;
+  note: string;
+  author?: string;
+  status: NoteStatus;
+  /** Still in the review page's queue: only those offer Edit and Delete. */
+  queued: boolean;
+  /** An edit of the page's text, shown in place until the agent's next version: the text it changed and what it became. */
+  edit?: { old: string; new: string };
+}
+
+/** What a callout button asks the review page for; it owns the queue. */
+export type NoteAction = "edit" | "delete" | "show";
+
+// ── Edit mode helpers ──
+// Prose only: headings, paragraphs, list items, table cells, labels and button text inside a named statement.
+const EDIT_BLOCK = "h1,h2,h3,h4,h5,h6,p,li,td,th,label,button,dt,dd,figcaption";
+// Code, diffs, file trees, charts and diagrams (SVG) are not prose; a marked part is one of those.
+const EDIT_DENY =
+  "pre,code,svg,canvas,[contenteditable],[data-austere-part],[data-oui-c='Diff'],[data-oui-c='FileTree'],[data-oui-c='CodeBlock'],[data-oui-c$='Chart']";
+// A block that holds another block or a control (a list item with a list, a cell with a component) is not one piece of text.
+const EDIT_INSIDE =
+  "ul,ol,table,pre,p,h1,h2,h3,h4,h5,h6,li,button,input,select,textarea,[data-oui-id]";
+
+/** Text as the reviewer reads it: whitespace runs are one space. */
+const squash = (t: string | null | undefined) =>
+  String(t ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** The block of text under `el` that Edit may change, and the statement it belongs to; null for anything else. */
+function editableAt(el: Element): { block: HTMLElement; target: Element } | null {
+  const block = el.closest<HTMLElement>(EDIT_BLOCK);
+  const target = block?.closest("[data-oui-id]");
+  if (
+    !block ||
+    !target ||
+    el.closest(EDIT_DENY) ||
+    block.closest(EDIT_DENY) ||
+    block.querySelector(EDIT_INSIDE) ||
+    !squash(block.textContent)
+  )
+    return null;
+  return { block, target };
+}
+
+/** The backend's limit on an edit's text (`usableItem`): longer ones are dropped there. */
+const EDIT_MAX = 20_000;
+
+/**
+ * Another editable block in the same statement with the same text and the same piece (a cell's row and column tell
+ * cells apart): the agent and a reload could not tell which one was changed. shortcut: no ordinal in `detail`, which needs a backend change.
+ */
+function twinOf(el: HTMLElement, old: string): boolean {
+  const hit = editableAt(el);
+  if (!hit) return false;
+  const piece = JSON.stringify(detailOf(hit.target, el) ?? null);
+  return Array.from(hit.target.querySelectorAll<HTMLElement>(EDIT_BLOCK)).some(
+    (b) =>
+      b !== el &&
+      editableAt(b)?.target === hit.target &&
+      squash(b.textContent) === old &&
+      JSON.stringify(detailOf(hit.target, b) ?? null) === piece,
+  );
+}
+
+/** A block whose children this frame replaced with text. `original` are the page's own nodes, kept out of the page, untouched, to put back. */
+interface Swap {
+  id: string;
+  el: Element;
+  original: Node[];
+  node: Text;
+}
+
+interface EditSession {
+  el: HTMLElement;
+  original: Node[];
+  old: string;
+  item: Omit<EditItem, "old" | "new">;
+}
+
+function swapText(el: Element, text: string): Pick<Swap, "original" | "node"> {
+  const original = Array.from(el.childNodes);
+  const node = document.createTextNode(text);
+  el.replaceChildren(node);
+  return { original, node };
+}
 
 /** Ids of the statements that reference `id` (shared/statements.ts referencesTo). */
 export type RefsTo = (map: StatementMap, id: string) => string[];
@@ -53,10 +171,14 @@ export interface AnnotatorOptions {
 
 export interface Annotator {
   setMode(next: unknown): void;
-  /** Whether Ctrl/Cmd+K in the frame goes to the chrome (the owner's quick switcher) instead of the browser. */
+  /** Whether Ctrl/Cmd+K and Ctrl/Cmd+B in the frame go to the chrome (the owner's quick switcher and sidebar) instead of the browser. */
   setQuickSwitch(on: boolean): void;
   /** How many revisions changed each statement (the owner's history); a statement with earlier versions gets a History button in its popover. */
   setHistory(counts: Record<string, number>): void;
+  /** The notes the chrome's log shows: while in Annotate, each part with a note is outlined, and hovering it opens its notes. */
+  setNotes(notes: NoteMark[]): void;
+  /** Puts back the text of every edit shown in place (a new version of the page is coming). */
+  clearEdits(): void;
   flash(ids: string[], tone?: string, map?: StatementMap, refsTo?: RefsTo): Element[];
   reveal(id: string, map?: StatementMap, refsTo?: RefsTo): boolean;
   highlight(ids: string[], scroll?: boolean): number;
@@ -137,7 +259,9 @@ const INTERACTIVE = [
 const UI_ATTR = "data-austere-ui";
 
 function clip(text: string | null | undefined, max: number): string {
-  const t = String(text ?? "").replace(/\s+/g, " ").trim();
+  const t = String(text ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
   return t.length > max ? t.slice(0, max - 1) + "…" : t;
 }
 
@@ -182,12 +306,19 @@ export function boxOf(node: Element): DOMRect {
 
 /** A statement element's name and component: every [data-oui-id] element carries both attributes. */
 function statementOf(el: Element): PathEntry {
-  return { id: el.getAttribute("data-oui-id") as string, component: el.getAttribute("data-oui-c") as string };
+  return {
+    id: el.getAttribute("data-oui-id") as string,
+    component: el.getAttribute("data-oui-c") as string,
+  };
 }
 
 function pathOf(target: Element): PathEntry[] {
   const path: PathEntry[] = [];
-  for (let n: Element | null | undefined = target; n; n = n.parentElement?.closest("[data-oui-id]")) {
+  for (
+    let n: Element | null | undefined = target;
+    n;
+    n = n.parentElement?.closest("[data-oui-id]")
+  ) {
     path.unshift(statementOf(n));
   }
   return path;
@@ -207,7 +338,9 @@ function partOf(target: Element, el: Element): Element | null {
 /** A table row's 1-based place in its tbody; undefined for header and footer rows. */
 function rowIndexOf(row: Element): number | undefined {
   const body = row.parentElement;
-  return body?.tagName === "TBODY" ? Array.prototype.indexOf.call(body.children, row) + 1 : undefined;
+  return body?.tagName === "TBODY"
+    ? Array.prototype.indexOf.call(body.children, row) + 1
+    : undefined;
 }
 
 function detailOf(target: Element, el: Element): AnnotationDetail | undefined {
@@ -266,9 +399,95 @@ function relocatorOf(target: Element, piece: Element): (target: Element) => Elem
   return (t) => t.querySelectorAll(sel)[at] ?? null;
 }
 
+const STATUS_LABEL: Record<NoteStatus, string> = {
+  queued: "Queued",
+  sending: "Sending…",
+  held: "Held",
+  sent: "Sent",
+  seen: "Seen",
+  working: "Working",
+  done: "Done",
+  discarded: "Discarded",
+};
+
+/**
+ * The piece of a statement a note points at, found again in the current render: a marked part by its value, else a
+ * table cell or row by its header, first-cell text and place (the way detailOf wrote them). The statement itself when
+ * the note has no piece; null when the piece is gone.
+ */
+function pieceFor(target: Element, piece: NoteMark["piece"]): Element | null {
+  if (!piece || !Object.keys(piece).length) return target;
+  if (piece.part !== undefined)
+    return (
+      Array.from(target.querySelectorAll("[data-austere-part]")).find(
+        (p) => p.getAttribute("data-austere-part") === piece.part,
+      ) ?? null
+    );
+  let row: Element | null = null;
+  if (piece.rowIndex) {
+    const rows = Array.from(target.querySelectorAll("tbody")).flatMap((b) => {
+      const r = b.children[piece.rowIndex! - 1];
+      return r ? [r] : [];
+    });
+    const same = (r: Element) =>
+      piece.row === undefined || clip(r.children[0]?.textContent, 60) === piece.row;
+    row =
+      rows.find(same) ??
+      // A row that moved: look for it by its first cell.
+      (piece.row !== undefined
+        ? (Array.from(target.querySelectorAll("tbody tr")).find(same) ?? null)
+        : null);
+    if (!row) return null;
+  }
+  if (piece.column === undefined) return row;
+  const column = piece.column;
+  const table = (row ?? target).closest("table") ?? target.querySelector("table");
+  const head = Array.from(table?.querySelector("thead tr")?.children ?? []);
+  const at = head.findIndex((h) => clip(h.textContent, 60) === column);
+  if (at < 0) return null;
+  return (row ? row.children[at] : head[at]) ?? null;
+}
+
+/** Where the hover box's label sits: "" above it on the left (the default), or another corner. */
+type LabelSpot = "" | "right" | "below" | "below-right";
+const LABEL_SPOTS: LabelSpot[] = ["", "right", "below", "below-right"];
+/** What the label must not sit on besides text: controls and pictures (a card's fold chevron). */
+const LABEL_BLOCKERS =
+  "a,button,input,select,textarea,summary,svg,img,canvas,video,[role='button']";
+
+/** The label's box at `spot`, `w` wide: 20px tall, 2px off the box's outline, which is 4px out from the part (austere.css). */
+function labelRect(box: Box, spot: LabelSpot, w: number): Box {
+  return {
+    left: spot.endsWith("right") ? box.left + box.width + 4 - w : box.left - 4,
+    top: spot.startsWith("below") ? box.top + box.height + 4.5 : box.top - 24.5,
+    width: w,
+    height: 20,
+  };
+}
+
+/** Whether any of el's text is drawn inside rect. */
+function textIn(el: Element, rect: Box): boolean {
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  let n = walk.nextNode();
+  for (let i = 0; n && i < 200; n = walk.nextNode(), i++) {
+    if (!n.textContent?.trim()) continue;
+    range.selectNodeContents(n);
+    for (const r of range.getClientRects())
+      if (
+        r.right > rect.left &&
+        r.left < rect.left + rect.width &&
+        r.bottom > rect.top &&
+        r.top < rect.top + rect.height
+      )
+        return true;
+  }
+  return false;
+}
+
 /** lookup() returns [statementMap, referencesTo] for the program on screen; marks resolve ids through it. */
 export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
-  let mode = "explore";
+  let mode: "pointer" | "annotate" | "edit" = "pointer";
   const root = document.createElement("div");
   root.setAttribute(UI_ATTR, "");
   root.className = "austere-ui";
@@ -287,7 +506,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
           <button type="button" data-act="queue" class="primary">Add to queue</button>
         </span>
       </div>
-    </div>`;
+    </div>
+    <div class="austere-callout" hidden role="group" aria-label="Notes on this part"></div>`;
   document.body.appendChild(root);
 
   // Known elements, from the markup just above.
@@ -299,6 +519,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   const popQuote = root.querySelector(".austere-pop-quote") as HTMLQuoteElement;
   const popText = root.querySelector("textarea") as HTMLTextAreaElement;
   const popHistory = root.querySelector('[data-act="history"]') as HTMLButtonElement;
+  const callout = root.querySelector(".austere-callout") as HTMLDivElement;
   let historyCounts: Record<string, number> = {};
   let quickSwitch = false;
   /** History (n) for the statement the note is on: only where it has an earlier version to show. */
@@ -316,7 +537,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   let lastHoverEl: EventTarget | null = null;
 
   const isOurs = (el: EventTarget | null) => el instanceof Element && !!el.closest(`[${UI_ATTR}]`);
-  const targetOf = (el: EventTarget | null) => (el instanceof Element && el.closest("[data-oui-id]")) || null;
+  const targetOf = (el: EventTarget | null) =>
+    (el instanceof Element && el.closest("[data-oui-id]")) || null;
 
   function placeBox(box: HTMLElement, rect: Box, pad = 4) {
     box.style.left = `${rect.left - pad}px`;
@@ -336,13 +558,61 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   function placeHoverOn(target: Element, piece: Element | null) {
     const box = piece ? visibleBox(piece) : boxOf(target);
     hover.style.visibility = box ? "" : "hidden";
-    if (box) placeBox(hover, box);
+    if (!box) return;
+    placeBox(hover, box);
+    placeLabel(piece ?? target, box);
+  }
+
+  /**
+   * The label's corner of the box: above it on the left, unless that covers the page's text (a section heading right
+   * over the part), a control or the window's edge; then above on the right, under it on the left, under it on the right.
+   * The first spot that covers nothing wins, else the one that covers least (text is the worst).
+   */
+  function placeLabel(own: Element, box: Box) {
+    delete hover.dataset.label;
+    const w = hoverLabel.offsetWidth;
+    if (!w) return; // Edit hides the label.
+    let best: LabelSpot = "";
+    let least = Infinity;
+    for (const spot of LABEL_SPOTS) {
+      const cost = labelCover(labelRect(box, spot, w), own);
+      if (cost < least) [best, least] = [spot, cost];
+      if (!cost) break;
+    }
+    if (best) hover.dataset.label = best;
+  }
+
+  /** What the label would cover at `rect`: 0 nothing, 1 a control, a picture or the window's edge, 2 the page's text. */
+  function labelCover(rect: Box, own: Element): number {
+    const right = rect.left + rect.width;
+    const bottom = rect.top + rect.height;
+    if (rect.left < 0 || rect.top < 0 || right > window.innerWidth || bottom > window.innerHeight)
+      return 1;
+    let cost = 0;
+    const seen = new Set<Element>();
+    for (const fx of [0.06, 0.5, 0.94])
+      for (const fy of [0.25, 0.75]) {
+        const el = document.elementFromPoint(
+          rect.left + rect.width * fx,
+          rect.top + rect.height * fy,
+        );
+        // A callout or the note box over the spot would hide the label.
+        if (el && isOurs(el)) return 2;
+        // The box's own part, and what holds it (the space around it), are not in the way; the overlays let the pointer through.
+        if (!el || seen.has(el) || own.contains(el) || el.contains(own)) continue;
+        seen.add(el);
+        if (textIn(el, rect)) return 2;
+        if (el.closest(LABEL_BLOCKERS)) cost = 1;
+      }
+    return cost;
   }
 
   function showHover(
     target: Element | null,
     piece: Element | null = null,
-    locator: ((target: Element) => Element | null) | null = target && piece ? relocatorOf(target, piece) : null,
+    locator: ((target: Element) => Element | null) | null = target && piece
+      ? relocatorOf(target, piece)
+      : null,
     label = pieceLabel(piece),
   ) {
     hovered = target;
@@ -352,19 +622,26 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       hover.hidden = true;
       return;
     }
-    placeHoverOn(target, piece);
+    // Named and shown first: where the label goes depends on how wide it is.
     hoverLabel.textContent = `${target.getAttribute("data-oui-id")} · ${target.getAttribute("data-oui-c")}${label}`;
     hover.hidden = false;
+    placeHoverOn(target, piece);
   }
 
   function onMove(e: MouseEvent) {
-    if (mode !== "annotate" || !pop.hidden) return;
+    if (mode === "pointer" || !pop.hidden || session) return;
     lastHoverEl = e.target;
     if (hoverRaf) return;
     hoverRaf = requestAnimationFrame(() => {
       hoverRaf = 0;
       const el = lastHoverEl;
       if (!(el instanceof Element) || isOurs(el)) return;
+      if (mode === "edit") {
+        const hit = editableAt(el);
+        document.documentElement.classList.toggle("austere-can-edit", !!hit);
+        showHover(hit?.target ?? null, hit?.block ?? null, null, "");
+        return;
+      }
       const target = targetOf(el);
       showHover(target, target && pieceOf(target, el));
     });
@@ -413,7 +690,12 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       return;
     }
     const rect = range.getBoundingClientRect();
-    pendingSelection = { target, el, selection: clip(text, 600), point: { x: rect.left, y: rect.bottom } };
+    pendingSelection = {
+      target,
+      el,
+      selection: clip(text, 600),
+      point: { x: rect.left, y: rect.bottom },
+    };
     selBtn.hidden = false;
     const w = selBtn.offsetWidth || 140;
     selBtn.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, rect.left + rect.width / 2 - w / 2))}px`;
@@ -455,7 +737,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
         const innermost = i === current.path.length - 1;
         if (!current.target.isConnected) {
           const id = current.path[current.path.length - 1].id;
-          current.target = document.querySelector(`[data-oui-id="${CSS.escape(id)}"]`) ?? current.target;
+          current.target =
+            document.querySelector(`[data-oui-id="${CSS.escape(id)}"]`) ?? current.target;
         }
         const sel = `[data-oui-id="${CSS.escape(p.id)}"]`;
         showHover(
@@ -487,7 +770,9 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     if (!selection) {
       const node = part || el;
       // SVG elements have no innerText.
-      excerpt = clip((node instanceof HTMLElement ? node.innerText : undefined) || node.textContent, 200) || undefined;
+      excerpt =
+        clip((node instanceof HTMLElement ? node.innerText : undefined) || node.textContent, 200) ||
+        undefined;
       if (part && excerpt === detail?.part) excerpt = undefined;
     }
     const statement = statementOf(target);
@@ -510,6 +795,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     popQuote.textContent = clip(quote, 220);
     popQuote.hidden = !quote;
     popText.value = "";
+    hideCallout();
     hover.hidden = true;
     selBtn.hidden = true;
     showHover(target, piece, draft.relocate, draft.pieceLabel);
@@ -563,7 +849,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     };
     if (draft.selection) item.selection = draft.selection;
     if (draft.excerpt && !draft.selection) item.excerpt = draft.excerpt;
-    if (draft.detail && draft.targetId === draft.path[draft.path.length - 1].id) item.detail = draft.detail;
+    if (draft.detail && draft.targetId === draft.path[draft.path.length - 1].id)
+      item.detail = draft.detail;
     post({ type: "annotate", item });
     const id = draft.targetId;
     // A note on a piece (a row, a node) flashes that piece, as the box outlined it.
@@ -575,7 +862,10 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   }
 
   pop.addEventListener("click", (e) => {
-    const act = e.target instanceof Element ? e.target.closest("[data-act]")?.getAttribute("data-act") : undefined;
+    const act =
+      e.target instanceof Element
+        ? e.target.closest("[data-act]")?.getAttribute("data-act")
+        : undefined;
     if (act === "cancel") close();
     if (act === "queue") queue();
     if (act === "history" && draft) {
@@ -593,6 +883,168 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     }
   });
 
+  // ── Edit mode ──
+  // One block is edited at a time, as plain text. A kept edit goes to the chrome, which answers with the notes; those
+  // that are edits (`edit` on a NoteMark) are shown in place until the agent's next version. `applied` is what this frame
+  // changed in the DOM, newest last, so it is put back newest first.
+  let session: EditSession | null = null;
+  let applied: Swap[] = [];
+  let editNotes: NoteMark[] = [];
+  const editEl = new Map<string, Element>();
+
+  /** The block an edit note changed: in its statement and piece, the editable block that reads as the note's old text. */
+  function findBlock(n: NoteMark): Element | null {
+    for (const statement of document.querySelectorAll(`[data-oui-id="${CSS.escape(n.target)}"]`)) {
+      const within = pieceFor(statement, n.piece);
+      if (!within) continue;
+      // shortcut: the first block with that text; two identical paragraphs in one statement both match the first.
+      for (const b of [statement, ...statement.querySelectorAll(EDIT_BLOCK)]) {
+        const hit = editableAt(b);
+        if (
+          within.contains(b) &&
+          hit?.block === b &&
+          hit.target === statement &&
+          squash(b.textContent) === n.edit?.old
+        )
+          return b;
+      }
+    }
+    return null;
+  }
+
+  /** Shows the edits the chrome holds: the page's own text back first, then each edit in order, so a block edited twice reads right. */
+  function applyEdits() {
+    // A block being typed in is the reviewer's; endEdit brings this up to date.
+    if (session) return;
+    for (const s of applied.reverse())
+      if (s.node.parentNode === s.el) s.el.replaceChildren(...s.original);
+    applied = [];
+    editEl.clear();
+    for (const n of editNotes) {
+      const el = n.edit && findBlock(n);
+      if (!n.edit || !el) continue;
+      applied.push({ id: n.id, el, ...swapText(el, n.edit.new) });
+      editEl.set(n.id, el);
+    }
+  }
+
+  /** A shown edit lost its text: a re-render replaced the block or its text. (Only a block's newest swap is in the page.) */
+  function editsStale(): boolean {
+    if (session) return false;
+    const newest = new Map<Element, Swap>();
+    for (const s of applied) newest.set(s.el, s);
+    return [...newest.values()].some((s) => !s.el.isConnected || s.node.parentNode !== s.el);
+  }
+
+  function startEdit(block: HTMLElement, target: Element) {
+    hideCallout();
+    hover.hidden = true;
+    document.documentElement.classList.remove("austere-can-edit");
+    const statement = statementOf(target);
+    const detail = detailOf(target, block);
+    const old = squash(block.textContent);
+    session = {
+      el: block,
+      original: Array.from(block.childNodes),
+      old,
+      item: {
+        kind: "edit",
+        target: statement.id,
+        component: statement.component,
+        path: pathOf(target).map((p) => p.id),
+        ...(detail ? { detail } : {}),
+      },
+    };
+    block.replaceChildren(document.createTextNode(old));
+    try {
+      block.contentEditable = "plaintext-only";
+    } catch {
+      block.contentEditable = "true"; // Firefox before 136
+    }
+    block.focus();
+    const sel = window.getSelection();
+    sel?.selectAllChildren(block);
+    sel?.collapseToEnd();
+  }
+
+  /** Keeps the change (Enter, clicking away) or undoes it (Esc). An empty block, or no change, is put back as it was. */
+  function endEdit(keep: boolean) {
+    const s = session;
+    if (!s) return;
+    session = null;
+    const text = squash(s.el.textContent);
+    s.el.removeAttribute("contenteditable");
+    if (document.activeElement === s.el) s.el.blur();
+    // Refused, as an emptied block is: too long for the agent, or indistinguishable from another block of the same piece.
+    const refused =
+      keep && (text.length > EDIT_MAX || s.old.length > EDIT_MAX || twinOf(s.el, s.old));
+    if (keep && text && text !== s.old && !refused) {
+      // The text stays until the chrome's answer (the notes) shows it again as an edit.
+      const node = document.createTextNode(text);
+      s.el.replaceChildren(node);
+      applied.push({ id: "", el: s.el, original: s.original, node });
+      post({ type: "edit", item: { ...s.item, old: s.old, new: text } });
+      return;
+    }
+    s.el.replaceChildren(...s.original);
+    if (keep && (!text || refused)) flashElement(s.el, "refused");
+    applyEdits();
+  }
+
+  function onEditClick(e: MouseEvent) {
+    const el = e.target;
+    if (mode !== "edit" || !(el instanceof Element) || isOurs(el)) return;
+    if (session?.el.contains(el)) {
+      // The caret goes where the click landed; a button's or label's own action does not run.
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (hasTextSelection()) return;
+    const hit = editableAt(el);
+    if (!hit) return;
+    e.preventDefault();
+    e.stopPropagation();
+    startEdit(hit.block, hit.target);
+  }
+
+  document.addEventListener("click", onEditClick, true);
+  document.addEventListener("focusout", (e) => {
+    if (session && e.target === session.el) endEdit(true);
+  });
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (
+        !session ||
+        e.isComposing ||
+        !(e.target instanceof Node) ||
+        !session.el.contains(e.target)
+      )
+        return;
+      if (e.key === "Enter" || e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        endEdit(e.key === "Enter");
+      } else if (e.key === " " && session.el.tagName === "BUTTON") {
+        // A button takes the space key as a press, not as text.
+        e.preventDefault();
+        document.execCommand("insertText", false, " ");
+      }
+    },
+    true,
+  );
+  document.addEventListener(
+    "paste",
+    (e) => {
+      if (!session || !(e.target instanceof Node) || !session.el.contains(e.target)) return;
+      e.preventDefault();
+      const text = e.clipboardData?.getData("text/plain") ?? "";
+      document.execCommand("insertText", false, text.replace(/\s*[\r\n]+\s*/g, " "));
+    },
+    true,
+  );
+
   document.addEventListener("mousemove", onMove, { passive: true });
   document.addEventListener("click", onClickCapture, true);
   document.addEventListener("mouseup", scheduleSelection);
@@ -606,22 +1058,46 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     if ((e.metaKey || e.ctrlKey) && (e.key === "i" || e.key === "I")) {
       e.preventDefault();
       post({ type: "toggle-mode" });
-    } else if (quickSwitch && (e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "k" || e.key === "K")) {
+    } else if (
+      quickSwitch &&
+      (e.metaKey || e.ctrlKey) &&
+      !e.altKey &&
+      (e.key === "k" || e.key === "K")
+    ) {
       e.preventDefault();
       post({ type: "quick-switch" });
+    } else if (
+      quickSwitch &&
+      (e.metaKey || e.ctrlKey) &&
+      !e.altKey &&
+      (e.key === "b" || e.key === "B")
+    ) {
+      e.preventDefault();
+      post({ type: "toggle-sidebar" });
     }
   });
-  window.addEventListener("scroll", () => {
-    // The box is position: fixed, so a locked one has to follow the page.
-    if (!pop.hidden) return scheduleLayout();
-    hover.hidden = true;
-    selBtn.hidden = true;
-  }, { passive: true });
+  window.addEventListener(
+    "scroll",
+    () => {
+      // The box is position: fixed, so a locked one has to follow the page.
+      if (!pop.hidden) return scheduleLayout();
+      hideCallout();
+      hover.hidden = true;
+      selBtn.hidden = true;
+      scheduleNotes();
+    },
+    { passive: true },
+  );
   document.addEventListener("mouseleave", () => {
     if (pop.hidden) hover.hidden = true;
   });
 
-  function elementsFor(id: string, map: StatementMap | undefined, refsTo: RefsTo | undefined, seen = new Set<string>()): Element[] {
+  function elementsFor(
+    id: string,
+    map: StatementMap | undefined,
+    refsTo: RefsTo | undefined,
+    seen = new Set<string>(),
+  ): Element[] {
     if (seen.has(id)) return [];
     seen.add(id);
     const direct = document.querySelectorAll(`[data-oui-id="${CSS.escape(id)}"]`);
@@ -631,7 +1107,11 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   }
 
   /** The outermost elements rendering any of ids (nested ones are covered by their ancestor). */
-  function outermost(ids: string[], map: StatementMap | undefined, refsTo: RefsTo | undefined): Element[] {
+  function outermost(
+    ids: string[],
+    map: StatementMap | undefined,
+    refsTo: RefsTo | undefined,
+  ): Element[] {
     const els = new Set<Element>();
     for (const id of ids) for (const el of elementsFor(id, map, refsTo)) els.add(el);
     return Array.from(els).filter((el) => !Array.from(els).some((o) => o !== el && o.contains(el)));
@@ -658,7 +1138,12 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
     const add = (r: DOMRect) => {
       if (!r.width && !r.height) return;
-      [left, top, right, bottom] = [Math.min(left, r.left), Math.min(top, r.top), Math.max(right, r.right), Math.max(bottom, r.bottom)];
+      [left, top, right, bottom] = [
+        Math.min(left, r.left),
+        Math.min(top, r.top),
+        Math.max(right, r.right),
+        Math.max(bottom, r.bottom),
+      ];
     };
     const walk = (node: Node) => {
       for (const c of node.childNodes) {
@@ -678,7 +1163,11 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
 
   /** el, or the card that holds it when it sits in a folded card (hidden="until-found"). */
   function shown(el: Element): Element {
-    for (let fold = el.closest("[hidden='until-found']"); fold?.parentElement; fold = el.closest("[hidden='until-found']")) {
+    for (
+      let fold = el.closest("[hidden='until-found']");
+      fold?.parentElement;
+      fold = el.closest("[hidden='until-found']")
+    ) {
       el = fold.parentElement;
     }
     return el;
@@ -725,7 +1214,11 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     const els = elementsFor(id, map, refsTo);
     if (!els.length) return false;
     // Unfold what hides it, as find-in-page does: drop hidden, then fire beforematch.
-    for (let fold = els[0].closest("[hidden='until-found']"); fold; fold = els[0].closest("[hidden='until-found']")) {
+    for (
+      let fold = els[0].closest("[hidden='until-found']");
+      fold;
+      fold = els[0].closest("[hidden='until-found']")
+    ) {
       fold.removeAttribute("hidden");
       fold.dispatchEvent(new Event("beforematch"));
     }
@@ -744,6 +1237,28 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   root.appendChild(marks);
   let marked: string[] | null = null; // statement ids
   let layoutRaf = 0;
+
+  // Notes from the chrome's log. In Annotate, each part with a note is outlined (one outline per part) and
+  // hovering it opens a callout with its notes; the outlines are laid out with the other marks.
+  const noteLayer = document.createElement("div");
+  noteLayer.setAttribute(UI_ATTR, "");
+  root.appendChild(noteLayer);
+  let notes: NoteMark[] = [];
+  let noted: { el: Element; box: Box; notes: NoteMark[] }[] = [];
+  let calloutEl: Element | null = null;
+  let calloutTimer = 0;
+  let calloutKey = "";
+  let notesRaf = 0;
+  const hasActiveNotes = () =>
+    mode !== "pointer" && notes.some((n) => n.status !== "done" && n.status !== "discarded");
+
+  function scheduleNotes() {
+    if (notesRaf || !hasActiveNotes()) return;
+    notesRaf = requestAnimationFrame(() => {
+      notesRaf = 0;
+      if (hasActiveNotes()) drawNotes();
+    });
+  }
 
   // Other viewers' focus: one outline per statement, in the first viewer's colour, with a
   // name tag per viewer. Redrawn with the marks, so it follows the statement.
@@ -780,17 +1295,24 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       hovered = document.querySelector(`[data-oui-id="${CSS.escape(id)}"]`);
     }
     // A piece missing for a frame stays detached (no box) and is looked for again on the next update.
-    if (hovered && hoveredPiece && !hoveredPiece.isConnected) hoveredPiece = relocate?.(hovered) ?? hoveredPiece;
+    if (hovered && hoveredPiece && !hoveredPiece.isConnected)
+      hoveredPiece = relocate?.(hovered) ?? hoveredPiece;
     if (hovered) placeHoverOn(hovered, hoveredPiece);
     else hover.hidden = true;
   }
 
   function scheduleLayout() {
-    if (layoutRaf || (!marked && hover.hidden && !focused.length)) return;
+    if (
+      layoutRaf ||
+      (!marked && hover.hidden && !focused.length && !hasActiveNotes() && !applied.length)
+    )
+      return;
     layoutRaf = requestAnimationFrame(() => {
       layoutRaf = 0;
+      if (editsStale()) applyEdits();
       if (marked) drawMarks();
       if (focused.length) drawFocus();
+      if (hasActiveNotes()) drawNotes();
       placeHover();
     });
   }
@@ -799,13 +1321,26 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   // Our own overlays mutate too; redrawing for them would loop every frame.
   // SVG geometry attributes count: a live update can move a diagram box without other changes.
   new MutationObserver((records) => {
-    if (records.some((r) => !isOurs(r.target.nodeType === 1 ? r.target : r.target.parentElement))) scheduleLayout();
+    if (records.some((r) => !isOurs(r.target.nodeType === 1 ? r.target : r.target.parentElement)))
+      scheduleLayout();
   }).observe(document.body, {
     childList: true,
     subtree: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ["class", "style", "hidden", "open", "x", "y", "width", "height", "d", "transform", "viewBox"],
+    attributeFilter: [
+      "class",
+      "style",
+      "hidden",
+      "open",
+      "x",
+      "y",
+      "width",
+      "height",
+      "d",
+      "transform",
+      "viewBox",
+    ],
   });
   document.addEventListener(
     "scroll",
@@ -814,6 +1349,160 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     },
     { capture: true, passive: true },
   );
+
+  /** Where the outlines are drawn: only in Annotate, and not while a note is being written. */
+  function drawNotes() {
+    cancelAnimationFrame(notesRaf);
+    notesRaf = 0;
+    const groups = new Map<Element, NoteMark[]>();
+    // One lookup per target in this pass, not one per note.
+    const byTarget = new Map<string, NodeListOf<Element>>();
+    if (mode !== "pointer")
+      for (const n of notes) {
+        if (n.status === "done" || n.status === "discarded") continue;
+        if (n.edit) {
+          const el = editEl.get(n.id);
+          if (el?.isConnected) groups.set(el, [...(groups.get(el) ?? []), n]);
+          continue;
+        }
+        let statements = byTarget.get(n.target);
+        if (!statements) {
+          statements = document.querySelectorAll(`[data-oui-id="${CSS.escape(n.target)}"]`);
+          byTarget.set(n.target, statements);
+        }
+        for (const statement of statements) {
+          const el = pieceFor(statement, n.piece);
+          if (el) groups.set(el, [...(groups.get(el) ?? []), n]);
+        }
+      }
+    noted = [];
+    for (const [el, list] of groups) {
+      const box = visibleBox(el);
+      if (box) noted.push({ el, box, notes: list });
+    }
+    noteLayer.replaceChildren(...noted.map((n) => overlay(n.box, "austere-note-outline")));
+    // An open callout follows its part, and goes when the part has no note left.
+    const open = noted.find((n) => n.el === calloutEl);
+    if (open) renderCallout(open);
+    else hideCallout();
+  }
+
+  function hideCallout() {
+    clearTimeout(calloutTimer);
+    calloutTimer = 0;
+    calloutEl = null;
+    if (callout.hidden) return;
+    callout.hidden = true;
+    // The hover box's label may go back to the spot the callout took.
+    placeHover();
+  }
+
+  function renderCallout(entry: { el: Element; box: Box; notes: NoteMark[] }) {
+    calloutEl = entry.el;
+    // A redraw that changes nothing keeps the buttons the pointer may be pressing.
+    const key = JSON.stringify(entry.notes);
+    if (key !== calloutKey || callout.hidden)
+      callout.replaceChildren(
+        ...entry.notes.map((n, i) => {
+          const item = document.createElement("section");
+          item.className = "austere-callout-note";
+          item.dataset.noteId = n.id;
+          const parts: (Element | null)[] = [];
+          const add = (tag: string, cls: string, text: string) => {
+            const e = document.createElement(tag);
+            e.className = cls;
+            e.textContent = text;
+            parts.push(e);
+            return e;
+          };
+          if (n.edit) {
+            add("del", "austere-callout-old", clip(n.edit.old, 300));
+            add("div", "austere-callout-new", clip(n.edit.new, 300));
+          } else {
+            // The part's text once, above its notes: a note on the same text as the one before it does not repeat it.
+            const quote = clip(n.quote, 160);
+            const before = entry.notes[i - 1];
+            if (quote && (!before || before.edit || clip(before.quote, 160) !== quote))
+              add("blockquote", "austere-callout-quote", quote);
+          }
+          if (n.note) add("div", "austere-callout-text", n.note);
+          // Where it is, after who wrote it (another reviewer): "Queued", "Maya · Held".
+          add(
+            "div",
+            "austere-callout-meta",
+            [n.author, STATUS_LABEL[n.status]].filter(Boolean).join(" · "),
+          );
+          const actions = document.createElement("div");
+          actions.className = "austere-callout-actions";
+          const acts: [NoteAction, string][] = [
+            ...(n.queued
+              ? ([
+                  ["edit", "Edit"],
+                  ["delete", "Delete"],
+                ] as [NoteAction, string][])
+              : []),
+            ["show", "Show in notes"],
+          ];
+          for (const [act, label] of acts) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.dataset.act = act;
+            b.textContent = label;
+            actions.appendChild(b);
+          }
+          parts.push(actions);
+          item.append(...(parts as Element[]));
+          return item;
+        }),
+      );
+    calloutKey = key;
+    callout.hidden = false;
+    // Under the outline with a 4px gap, or above it when there is no room. It hangs from the outline's left edge (4px
+    // out from the part), or ends on its right edge when it would run off the window (a part at the right, a table's
+    // last cell). The pointer can cross the gap: the callout hides only 250ms after the pointer leaves the part and itself.
+    const w = callout.offsetWidth;
+    const h = callout.offsetHeight;
+    const { left, top, width, height } = entry.box;
+    const below = top + height + 4;
+    const x = left - 4 + w <= window.innerWidth - 8 ? left - 4 : left + width + 4 - w;
+    callout.style.left = `${Math.max(8, x)}px`;
+    callout.style.top = `${below + h > window.innerHeight - 8 && top - 4 - h >= 8 ? top - 4 - h : below}px`;
+    // Its label leaves the spot the callout now takes.
+    placeHover();
+  }
+
+  /** The innermost outlined part holding el: its notes are the ones the pointer is over. */
+  function notedAt(el: Element) {
+    const held = noted.filter((n) => n.el.contains(el));
+    return held.find((n) => !held.some((o) => o !== n && n.el.contains(o.el))) ?? null;
+  }
+
+  function onNoteMove(e: MouseEvent) {
+    if (mode === "pointer" || session || !noted.length || !(e.target instanceof Element)) return;
+    if (callout.contains(e.target)) {
+      // Open while the pointer is over it.
+      clearTimeout(calloutTimer);
+      calloutTimer = 0;
+      return;
+    }
+    if (!pop.hidden || isOurs(e.target)) return;
+    const entry = notedAt(e.target);
+    if (entry) {
+      clearTimeout(calloutTimer);
+      calloutTimer = 0;
+      if (calloutEl !== entry.el || callout.hidden) renderCallout(entry);
+    } else if (!callout.hidden && !calloutTimer) {
+      calloutTimer = window.setTimeout(hideCallout, 250);
+    }
+  }
+  document.addEventListener("mousemove", onNoteMove, { passive: true });
+  callout.addEventListener("click", (e) => {
+    const b = e.target instanceof Element ? e.target.closest("button[data-act]") : null;
+    const id = b?.closest<HTMLElement>("[data-note-id]")?.dataset.noteId;
+    if (!b || !id) return;
+    post({ type: "note-action", action: b.getAttribute("data-act") as NoteAction, id });
+    hideCallout();
+  });
 
   /** Mark ids until called again; an empty list clears. With scroll, bring the first mark into view if none is. */
   function highlight(ids: string[], scroll = false): number {
@@ -833,7 +1522,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   function drawFocus() {
     const [map, refsTo]: [StatementMap?, RefsTo?] = focused.length && lookup ? lookup() : [];
     const byStatement = new Map<string, FocusMark[]>();
-    for (const m of focused) byStatement.set(m.statement, [...(byStatement.get(m.statement) ?? []), m]);
+    for (const m of focused)
+      byStatement.set(m.statement, [...(byStatement.get(m.statement) ?? []), m]);
     const outlines: HTMLDivElement[] = [];
     for (const [statement, viewers] of byStatement) {
       // Every visible element of the statement is outlined (an edge's line and label, a reused
@@ -877,13 +1567,31 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       if (draft) renderHistory();
     },
     setMode(next: unknown) {
-      mode = next === "annotate" ? "annotate" : "explore";
-      document.documentElement.classList.toggle("austere-annotating", mode === "annotate");
+      endEdit(true);
+      mode = next === "annotate" || next === "edit" ? next : "pointer";
+      const html = document.documentElement.classList;
+      html.toggle("austere-annotating", mode === "annotate");
+      html.toggle("austere-editing", mode === "edit");
+      html.remove("austere-can-edit");
+      hover.classList.toggle("edit", mode === "edit");
       if (mode !== "annotate") {
         close();
         selBtn.hidden = true;
         hover.hidden = true;
       }
+      drawNotes();
+    },
+    setNotes(next: NoteMark[]) {
+      notes = next;
+      editNotes = next.filter((n) => n.edit);
+      applyEdits();
+      drawNotes();
+    },
+    clearEdits() {
+      endEdit(false);
+      editNotes = [];
+      applyEdits();
+      drawNotes();
     },
     flash,
     reveal,

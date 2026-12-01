@@ -1,0 +1,10 @@
+/* The review page's Tailwind entry: the shared base (tailwind.css) and the utilities of its own components and the
+   shadcn primitives it uses (ui/ is never edited, so list what the page imports). */
+@import "./tailwind.css";
+
+@source "./review-*.tsx";
+@source "./ui/{alert,badge,breadcrumb,button,command,dialog,dropdown-menu,form,input,label,popover,radio-group,scroll-area,select,separator,sheet,sidebar,skeleton,tabs,textarea,toggle,toggle-group,tooltip}.tsx";
+@source "./projects-sidebar.tsx";
+/* The page menu (the sidebar rows' ⋯ and right-click, the header's ⋯) is shared with the hub: its utilities
+   (MENU, MENU_ITEM) are drawn here too. */
+@source "./page-menu.tsx";

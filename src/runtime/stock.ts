@@ -8,6 +8,13 @@ import { WholeImageRenderer } from "./overrides/Image.tsx";
 import type { ImageProps } from "./overrides/Image.tsx";
 import { FoldableCardRenderer } from "./overrides/Card.tsx";
 import type { CardProps } from "./overrides/Card.tsx";
+import {
+  METRIC_INLINE_DESCRIPTION,
+  MetricInlineRenderer,
+  MetricInlineProps,
+  OverviewBlockRenderer,
+} from "./overrides/Metric.tsx";
+import type { MetricInline, OverviewBlockProps } from "./overrides/Metric.tsx";
 import { GROUP_NAMES } from "./groups.ts";
 
 // Stock components that do not earn their prompt tokens in review artifacts
@@ -65,11 +72,21 @@ export const EXTENDED = [
 ];
 
 /** Stock renderers replaced with page-appropriate behavior (props unchanged). Each reads only its own props. */
-export const STOCK_RENDERERS: Record<string, ComponentRenderer<TabsProps & ImageProps & CardProps>> = {
+export const STOCK_RENDERERS: Record<
+  string,
+  ComponentRenderer<TabsProps & ImageProps & CardProps & MetricInline & OverviewBlockProps>
+> = {
+  MetricIndicatorInline: MetricInlineRenderer,
+  OverviewCardBlock: OverviewBlockRenderer,
   Tabs: StaticTabsRenderer,
   Image: WholeImageRenderer,
   Card: FoldableCardRenderer,
 };
+
+/** Stock components whose props gain an appended optional argument: the schema and description that replace the stock ones. */
+export const STOCK_PROPS = {
+  MetricIndicatorInline: { props: MetricInlineProps, description: METRIC_INLINE_DESCRIPTION },
+} as const;
 
 // Value-only components are read by their parent (never rendered as DOM on
 // their own) or must stay direct children of a list; leave them untagged.
@@ -183,6 +200,11 @@ export const STOCK_GROUPS = [
       '- Charts take column arrays: BarChart(labels, [Series("p50", [..]), Series("p99", [..])], "grouped", "Week", "ms").',
       "- PieChart(labels, values) with plain number arrays.",
     ],
+  },
+  {
+    name: "Diagrams",
+    components: [],
+    notes: [],
   },
   {
     name: "Forms",

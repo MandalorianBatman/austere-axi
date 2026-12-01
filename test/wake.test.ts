@@ -1,0 +1,418 @@
+// Push delivery: the server's wake-poll and wake-ack routes, and the omp,
+// Copilot and OpenCode extensions' client against a real server with a fake harness (idle or busy, and what it was sent).
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { copilotWake } from "../src/harness/copilot.ts";
+import type { CopilotEvent } from "../src/harness/copilot.ts";
+import { ompWake } from "../src/harness/omp.ts";
+import type { HostApi, HostContext } from "../src/harness/omp.ts";
+import { opencodeWake } from "../src/harness/opencode.ts";
+import { quote } from "../src/cli/paths.ts";
+import { ownerHeaders } from "./owner.ts";
+import { freePort } from "./port.ts";
+
+const PORT = await freePort();
+const STATE = fs.mkdtempSync(path.join(os.tmpdir(), "austere-wake-state-"));
+const WORK = fs.mkdtempSync(path.join(os.tmpdir(), "austere-wake-work-"));
+const OWNER = ownerHeaders(STATE);
+const ENV = { AUSTERE_AXI_STATE_DIR: STATE, AUSTERE_AXI_PORT: String(PORT) };
+let server: ChildProcess | undefined;
+
+interface Answer {
+  status: string;
+  claim?: string;
+  prompt?: string;
+  pages?: { file: string; notes: number; cursor: number }[];
+  delivered?: number;
+  name?: string;
+  session?: { id: string };
+  entries?: { status: string }[];
+}
+
+function req(route: string, body: unknown, headers: Record<string, string> = {}): Promise<Answer> {
+  const { promise, resolve, reject } = Promise.withResolvers<Answer>();
+  const r = http.request(
+    {
+      host: "127.0.0.1",
+      port: PORT,
+      method: "POST",
+      path: route,
+      headers: { "content-type": "application/json", ...OWNER, ...headers },
+    },
+    (res) => {
+      let data = "";
+      res.on("data", (c) => (data += c));
+      res.on("end", () => resolve(JSON.parse(data) as Answer));
+    },
+  );
+  r.on("error", reject);
+  r.end(JSON.stringify(body));
+  return promise;
+}
+
+const wakePoll = (id: string, client: string, timeoutMs = 0) =>
+  req(`/api/sessions/omp:${id}/wake-poll`, { client, timeoutMs });
+const wakeAck = (id: string, client: string, claim: string, outcome: string) =>
+  req(`/api/sessions/omp:${id}/wake-ack`, { client, claim, outcome });
+
+function page(name: string): string {
+  const file = path.join(WORK, name);
+  fs.writeFileSync(
+    file,
+    `<!doctype html><html><head><title>Plan</title></head><body><script type="text/openui">
+root = Stack([intro])
+intro = TextContent("hello")
+</script></body></html>`,
+  );
+  return file;
+}
+
+/** `open` from an agent session: the session becomes the page's author. */
+async function openAs(file: string, sessionId: string, harness = "omp"): Promise<string> {
+  const r = await req("/api/open", { file, session: { harness, sessionId } });
+  return r.session?.id ?? "";
+}
+
+/** The owner presses Send on the review page. */
+const send = (id: string, text: string) =>
+  req(
+    `/s/${id}/send`,
+    { items: [{ kind: "message", text }] },
+    { host: `127.0.0.1:${PORT}`, origin: `http://127.0.0.1:${PORT}` },
+  );
+
+async function until(what: string, ok: () => boolean, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!ok()) {
+    if (Date.now() > deadline) assert.fail(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+before(async () => {
+  server = spawn(process.execPath, ["src/cli/main.ts", "server", "--port", String(PORT)], {
+    env: {
+      ...process.env,
+      AUSTERE_AXI_STATE_DIR: STATE,
+      AUSTERE_AXI_NO_TAILSCALE: "1",
+      OPENUI_TELEMETRY_DISABLED: "1",
+    },
+    stdio: "ignore",
+  });
+  for (let i = 0; i < 200; i++) {
+    try {
+      if ((await req("/api/health", {})).name === "austere-axi") return;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error("server did not start");
+});
+
+after(async () => {
+  if (server && server.exitCode === null) {
+    const child = server;
+    const exited = new Promise((r) => child.once("exit", r));
+    child.kill();
+    await exited;
+  }
+  fs.rmSync(STATE, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+});
+
+test("a session with no page role gets no_role at once", async () => {
+  assert.equal((await wakePoll("no-page-session", "client-aaaa", 30_000)).status, "no_role");
+});
+
+test("the owner's note wakes one waiting client of the author session, once, with a pointer only", async () => {
+  const file = page("plan.html");
+  const id = await openAs(file, "author-1");
+  assert.equal((await wakePoll("author-1", "client-aaaa")).status, "idle");
+
+  // Two processes on one session wait; only one gets the claim.
+  const a = wakePoll("author-1", "client-aaaa", 20_000);
+  const b = wakePoll("author-1", "client-bbbb", 2_000);
+  await new Promise((r) => setTimeout(r, 100));
+  await send(id, "SECRET-NOTE-TEXT make it louder");
+  const got = await a;
+  assert.equal(got.status, "wake");
+  assert.deepEqual(got.pages, [{ file, notes: 1, cursor: got.pages?.[0].cursor }]);
+  assert.match(got.prompt ?? "", /austere-axi feedback/);
+  assert.doesNotMatch(got.prompt ?? "", /SECRET-NOTE-TEXT/, "the prompt never carries note text");
+  assert.equal((await b).status, "timeout", "the claim holds the page for one client");
+
+  // Another session's ack changes nothing; the right one marks the note delivered.
+  assert.equal((await wakeAck("other", "client-aaaa", got.claim ?? "", "delivered")).delivered, 0);
+  assert.equal(
+    (await wakeAck("author-1", "client-aaaa", got.claim ?? "", "delivered")).delivered,
+    1,
+  );
+  assert.equal((await wakePoll("author-1", "client-bbbb")).status, "idle", "never twice");
+});
+
+test("a busy session releases its claim, and the note waits for the next idle poll", async () => {
+  const file = page("busy.html");
+  const id = await openAs(file, "author-2");
+  await send(id, "one");
+  const first = await wakePoll("author-2", "client-aaaa");
+  assert.equal(first.status, "wake");
+  assert.equal((await wakePoll("author-2", "client-bbbb")).status, "idle", "claimed");
+  await wakeAck("author-2", "client-aaaa", first.claim ?? "", "released");
+  const again = await wakePoll("author-2", "client-bbbb");
+  assert.equal(again.status, "wake");
+  await wakeAck("author-2", "client-bbbb", again.claim ?? "", "delivered");
+});
+
+test("a page an agent polls is the poll's: no wake", async () => {
+  const file = page("polled.html");
+  const id = await openAs(file, "author-3");
+  const poll = req("/api/poll", { file, timeoutMs: 5_000 });
+  await new Promise((r) => setTimeout(r, 100));
+  await send(id, "for the poll");
+  assert.equal((await poll).status, "feedback");
+  assert.equal((await wakePoll("author-3", "client-aaaa")).status, "idle");
+});
+
+/** The owner's review page as it first loads: presence, the wake status and the notes. */
+interface Snapshot {
+  presence: string;
+  wake?: { harness: string; state: string };
+  transcript: { role: string; seenAt?: number; seenBy?: string }[];
+}
+
+function snapshot(id: string): Promise<Snapshot> {
+  const { promise, resolve, reject } = Promise.withResolvers<Snapshot>();
+  const r = http.get(
+    { host: "127.0.0.1", port: PORT, path: `/s/${id}/events`, headers: OWNER },
+    (res) => {
+      let buf = "";
+      res.setEncoding("utf8");
+      res.on("data", (c: string) => {
+        buf += c;
+        const m = /event: snapshot\ndata: (.*)\n\n/.exec(buf);
+        if (!m) return;
+        r.destroy();
+        resolve(JSON.parse(m[1]) as Snapshot);
+      });
+    },
+  );
+  r.on("error", (err) => (r.destroyed ? undefined : reject(err)));
+  return promise;
+}
+
+async function wakeUntil(id: string, state: string): Promise<Snapshot["wake"]> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const { wake } = await snapshot(id);
+    if (wake?.state === state) return wake;
+    if (Date.now() > deadline) assert.fail(`wake never read ${state}: ${JSON.stringify(wake)}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+test("the review page says whether a session would be woken, and which harness a note was delivered to", async () => {
+  const file = page("status.html");
+  const id = await openAs(file, "status-1");
+  assert.equal((await snapshot(id)).wake, undefined, "no client has asked: nothing to say");
+
+  // The client waits: Send wakes it now.
+  const ac = new AbortController();
+  const waiting = http.request({
+    host: "127.0.0.1",
+    port: PORT,
+    method: "POST",
+    path: "/api/sessions/omp:status-1/wake-poll",
+    headers: { "content-type": "application/json", ...OWNER },
+    signal: ac.signal,
+  });
+  waiting.on("error", () => {});
+  waiting.end(JSON.stringify({ client: "client-status", timeoutMs: 20_000 }));
+  assert.deepEqual(await wakeUntil(id, "idle"), { harness: "omp", state: "idle" });
+
+  // A turn starts (the client stops waiting), and the process cannot be checked: busy.
+  ac.abort();
+  await wakeUntil(id, "busy");
+
+  // The turn ends; the client takes the note; the page names the harness it went to.
+  await send(id, "note for the status line");
+  const got = await wakePoll("status-1", "client-status");
+  assert.equal(got.status, "wake");
+  await wakeAck("status-1", "client-status", got.claim ?? "", "delivered");
+  const note = (await snapshot(id)).transcript.find((e) => e.role === "user");
+  assert.equal(note?.seenBy, "omp");
+  assert.ok(note?.seenAt);
+});
+
+/** A fake omp session: idle or busy, and the turns the extension started. */
+function fakeHarness(sessionId: string) {
+  const sent: string[] = [];
+  const host = { busy: false };
+  const ctx: HostContext = {
+    isIdle: () => !host.busy,
+    hasPendingMessages: () => false,
+    sessionManager: { getSessionId: () => sessionId },
+  };
+  const api: HostApi = { on: () => {}, sendUserMessage: (t) => sent.push(t) };
+  const { client, context } = ompWake(api, ENV);
+  context(ctx);
+  return { sent, host, client };
+}
+
+test("the omp extension stays inert without a role, and wakes its idle session once a page has it", async () => {
+  const h = fakeHarness("ext-1");
+  await h.client.check();
+  assert.equal(h.client.active, false, "no role: inert after one check");
+
+  const file = page("ext.html");
+  const id = await openAs(file, "ext-1");
+  // A turn that ran austere-axi makes the next turn end check again.
+  h.client.toolRan("bash", { command: `austere-axi ${file}` });
+  h.client.turnEnd();
+  await until("the client to activate", () => h.client.active);
+
+  try {
+    // Busy: nothing is sent.
+    h.host.busy = true;
+    await send(id, "busy note");
+    // Real time: the absence of a turn is the point, over more than two of the client's 1 s ticks.
+    await new Promise((r) => setTimeout(r, 2500));
+    assert.equal(h.sent.length, 0, "never folds into a running turn");
+    // The turn ends: the note arrives within ~3 s, once.
+    const idleAt = Date.now();
+    h.host.busy = false;
+    await until("the wake", () => h.sent.length > 0, 8_000);
+    assert.ok(Date.now() - idleAt < 4000, `woken ${Date.now() - idleAt} ms after idle`);
+    assert.ok(h.sent[0].includes(`austere-axi feedback ${quote(file)}`), h.sent[0]);
+    // As above: a second turn would come within two ticks.
+    await new Promise((r) => setTimeout(r, 2500));
+    assert.equal(h.sent.length, 1, "delivered once");
+    const fb = await req("/api/feedback", { file, peek: true });
+    assert.equal(fb.entries?.[0].status, "open", "delivered, not yet read by the agent");
+  } finally {
+    h.client.stop();
+  }
+});
+
+/** A fake Copilot session: the events the extension hears, and the messages it sent. */
+function fakeCopilot(sessionId: string) {
+  const sent: { prompt: string; source?: string }[] = [];
+  let handler: (e: CopilotEvent) => void = () => {};
+  const client = copilotWake(
+    {
+      sessionId,
+      on: (h) => (handler = h),
+      send: async (m) => (sent.push(m), "msg"),
+    },
+    ENV,
+  );
+  return { sent, client, emit: (e: CopilotEvent) => handler(e) };
+}
+
+test("the Copilot extension is busy from a turn's start to session.idle, and wakes its idle session once", async () => {
+  const h = fakeCopilot("cop-1");
+  const file = page("copilot.html");
+  try {
+    // A turn runs `austere-axi open` from Copilot's shell tool; the session ends it idle.
+    h.emit({ type: "user.message" });
+    h.emit({ type: "assistant.turn_start" });
+    const id = await openAs(file, "cop-1", "copilot");
+    h.emit({
+      type: "tool.execution_start",
+      data: { toolName: "bash", arguments: { command: `austere-axi open ${file}` } },
+    });
+    h.emit({ type: "session.idle" });
+    await until("the client to activate", () => h.client.active);
+
+    // A new turn; a sub-agent's idle is not the session's.
+    h.emit({ type: "user.message" });
+    h.emit({ type: "assistant.turn_start" });
+    h.emit({ type: "assistant.idle", agentId: "sub-1" });
+    await send(id, "busy note");
+    // Real time, as above: the absence of a turn is the point, over more than two 1 s ticks.
+    await new Promise((r) => setTimeout(r, 2500));
+    assert.equal(h.sent.length, 0, "never folds into a running turn");
+
+    const idleAt = Date.now();
+    h.emit({ type: "session.idle" });
+    await until("the wake", () => h.sent.length > 0, 8_000);
+    assert.ok(Date.now() - idleAt < 4000, `woken ${Date.now() - idleAt} ms after idle`);
+    assert.ok(h.sent[0].prompt.includes(`austere-axi feedback ${quote(file)}`), h.sent[0].prompt);
+    assert.equal(h.sent[0].source, "automation-austere-axi");
+    await new Promise((r) => setTimeout(r, 2500));
+    assert.equal(h.sent.length, 1, "delivered once");
+  } finally {
+    h.client.stop();
+  }
+});
+
+/** A fake OpenCode process: the bus events the plugin hears, and the prompts it started. */
+function fakeOpenCode() {
+  const sent: { id: string; text: string }[] = [];
+  const { hooks, sessions } = opencodeWake(
+    {
+      session: {
+        promptAsync: async ({ path: p, body }) => (
+          sent.push({ id: p.id, text: body.parts[0].text }),
+          {}
+        ),
+      },
+    },
+    ENV,
+  );
+  const status = (sessionID: string, type: string) =>
+    hooks.event({ event: { type: "session.status", properties: { sessionID, status: { type } } } });
+  return { sent, hooks, sessions, status };
+}
+
+test("the OpenCode plugin names the root session to bash, and wakes that idle session once", async () => {
+  const h = fakeOpenCode();
+  const file = page("opencode.html");
+  try {
+    // A subagent's bash names the session that started it.
+    await h.hooks.event({
+      event: {
+        type: "session.created",
+        properties: { info: { id: "ses_sub", parentID: "ses_oc1" } },
+      },
+    });
+    const env: Record<string, string> = {};
+    await h.hooks["shell.env"]({ cwd: WORK, sessionID: "ses_sub" }, { env });
+    assert.equal(env.OPENCODE_SESSION_ID, "ses_oc1");
+
+    // A turn runs `austere-axi open`; the session ends it idle.
+    await h.status("ses_oc1", "busy");
+    const id = await openAs(file, "ses_oc1", "opencode");
+    await h.hooks["tool.execute.after"](
+      { tool: "bash", sessionID: "ses_oc1", args: { command: `austere-axi ${file}` } },
+      {},
+    );
+    await h.status("ses_oc1", "idle");
+    await until("the client to activate", () => h.sessions.get("ses_oc1")?.client.active ?? false);
+    assert.equal(h.sessions.has("ses_sub"), false, "a subagent's session is not watched");
+
+    // A new turn; the subagent's idle is not the root's.
+    await h.status("ses_oc1", "busy");
+    await h.status("ses_sub", "idle");
+    await send(id, "busy note");
+    // Real time, as above: the absence of a turn is the point, over more than two 1 s ticks.
+    await new Promise((r) => setTimeout(r, 2500));
+    assert.equal(h.sent.length, 0, "never folds into a running turn");
+
+    const idleAt = Date.now();
+    await h.status("ses_oc1", "idle");
+    await until("the wake", () => h.sent.length > 0, 8_000);
+    assert.ok(Date.now() - idleAt < 4000, `woken ${Date.now() - idleAt} ms after idle`);
+    assert.equal(h.sent[0].id, "ses_oc1");
+    assert.ok(h.sent[0].text.includes(`austere-axi feedback ${quote(file)}`), h.sent[0].text);
+    // The wake counts as busy until OpenCode says otherwise: no second turn.
+    await new Promise((r) => setTimeout(r, 2500));
+    assert.equal(h.sent.length, 1, "delivered once");
+  } finally {
+    for (const w of h.sessions.values()) w.client.stop();
+  }
+});

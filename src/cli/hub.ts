@@ -10,8 +10,20 @@ import { stateDirHolder } from "./lock.ts";
 import { VERSION, stateDir } from "./paths.ts";
 import { DEVICES_SCHEMA, importInvites } from "./devices.ts";
 import { REQUESTS_SCHEMA } from "./requests.ts";
-import { backfillProjects, copyLabel, inTransaction, listProjects, resolveProject } from "./projects.ts";
-import type { SameRepository } from "./projects.ts";
+import {
+  backfillProjects,
+  rekeyPin,
+  unpinClosedPages,
+  copyLabel,
+  dropFolderProjects,
+  inTransaction,
+  listProjects,
+  pageMove,
+  resolveMoved,
+  resolveProject,
+  setPageMove,
+} from "./projects.ts";
+import type { PageMove, SameRepository } from "./projects.ts";
 import type { NoteItem } from "./sessions.ts";
 
 /** A row of `artifacts`: every artifact reviewed or checked on this machine (a copy of a page), and its review state. */
@@ -70,8 +82,8 @@ export interface HubCopy extends HubCounts {
 /** Hub.list(): a page (one path in a project) with its copies, counts summed across them. */
 export interface HubPage extends HubCounts {
   id: string;
-  project_id: string;
-  project: string;
+  project_id: string | null;
+  project: string | null;
   rel_path: string;
   title: string | null;
   updated_at: number;
@@ -96,14 +108,14 @@ export interface HubNoteRow {
   text: string | null;
   status: string;
   author: string;
-  /** The team-review device that wrote it (RLM-397); null for the owner's notes and notes from before devices. */
+  /** The team-review device that wrote it; null for the owner's notes and notes from before devices. */
   device_id: string | null;
   /** 1 when the note came from a hosted page. */
   remote: number;
   title: string | null;
   file: string;
-  /** The project's name. */
-  project: string;
+  /** The project's name; null for a page with no project. */
+  project: string | null;
   project_id: string | null;
   root: string | null;
   /** The copy's label (copyLabel of its root). */
@@ -148,9 +160,20 @@ let DatabaseSync: typeof sqlite.DatabaseSync | null = null;
 async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
   if (DatabaseSync) return DatabaseSync;
   // node:sqlite prints an ExperimentalWarning on load; the hub is not the place to show it.
-  const emit = process.emitWarning as (this: NodeJS.Process, warning: string | Error, ...rest: unknown[]) => void;
+  const emit = process.emitWarning as (
+    this: NodeJS.Process,
+    warning: string | Error,
+    ...rest: unknown[]
+  ) => void;
   process.emitWarning = function (warning: string | Error, ...rest: unknown[]) {
-    if (/sqlite/i.test(String(typeof warning !== "string" && warning && warning.message ? warning.message : warning))) return;
+    if (
+      /sqlite/i.test(
+        String(
+          typeof warning !== "string" && warning && warning.message ? warning.message : warning,
+        ),
+      )
+    )
+      return;
     return emit.call(process, warning, ...rest);
   };
   try {
@@ -164,40 +187,54 @@ async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
 /**
  * hub.db's schema version, kept in `PRAGMA user_version`. Raise it with every change to migrate():
  * a build whose schema is newer than a database's must not read it without migrating it.
- * 1 is the schema of 0.12.0, the first build that records it. 2 adds attach (RLM-343–346):
- * `agent_sessions`, `page_sessions`, `attach_settings`, `runs`. 3 adds team-review devices
- * (RLM-397): `devices`, and `device_id` on `notes` and `items`. 4 adds access requests
- * (RLM-398): `access_requests` and `access_settings`. 5 adds history (RLM-349–354):
+ * 1 is the schema of 0.12.0, the first build that records it. 2 adds attach:
+ * `agent_sessions`, `page_sessions`, `attach_settings`, `runs`. 3 adds team-review devices:
+ * `devices`, and `device_id` on `notes` and `items`. 4 adds access requests:
+ * `access_requests` and `access_settings`. 5 adds history:
  * `revisions`, `statements`, `statements_fts` and `statement_origins`. 6 adds activity
- * triggers (RLM-360): `trigger_state` and `runs.trigger_id`.
+ * triggers: `trigger_state` and `runs.trigger_id`. 7 adds push delivery:
+ * `notes.seen_by`, the harness a wake handed a note to. 8 ends guessed folder projects: their roots, and the projects
+ * left with none, are dropped (`dropFolderProjects`); a page outside git and `project add` has no project. 9 adds pins:
+ * `pins`, the pages the owner keeps at the top of the sidebar, in order. 10 adds moves: `page_moves`, the project the owner
+ * moved a page to (null: "No project"), which wins over the folder rules.
  */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 10;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {
   const recorded = Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0);
   if (recorded) return recorded;
-  const has = (table: string, column: string): boolean => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
+  const has = (table: string, column: string): boolean =>
+    db
+      .prepare(`PRAGMA table_info(${table})`)
+      .all()
+      .some((c) => c.name === column);
   if (!has("artifacts", "archived_at") || !has("project_roots", "prefix")) return 0;
   if (!has("runs", "requeued_from") || !has("page_sessions", "role")) return 1;
   if (!has("notes", "device_id") || !has("items", "device_id")) return 2;
   if (!has("access_requests", "secret_hash")) return 3;
   if (!has("revisions", "program_sha")) return 4;
-  return has("runs", "trigger_id") ? 6 : 5;
+  if (!has("runs", "trigger_id")) return 5;
+  return has("notes", "seen_by") ? 7 : 6;
 }
 
 /**
  * Open hub.db with the schema in place; `readOnly`: as it is, refused when it is older than this build's schema.
  * `fts: false` makes the full-text index unavailable, as it is where SQLite was built without FTS5: `find` then falls back to LIKE.
  */
-export async function openDatabase(file = hubDbFile(), { readOnly = false, fts = true }: { readOnly?: boolean; fts?: boolean } = {}): Promise<sqlite.DatabaseSync> {
+export async function openDatabase(
+  file = hubDbFile(),
+  { readOnly = false, fts = true }: { readOnly?: boolean; fts?: boolean } = {},
+): Promise<sqlite.DatabaseSync> {
   const Database = await loadSqlite();
   if (readOnly) {
     const db = new Database(file, { readOnly: true });
     const version = schemaVersion(db);
     if (version < SCHEMA_VERSION) {
       db.close();
-      throw new Error(`its schema (version ${version}) is older than this build's (${SCHEMA_VERSION}) and can only be read after a migration`);
+      throw new Error(
+        `its schema (version ${version}) is older than this build's (${SCHEMA_VERSION}) and can only be read after a migration`,
+      );
     }
     return db;
   }
@@ -226,7 +263,9 @@ export async function openHubDirect({ write }: { write: boolean }): Promise<Hub>
   try {
     return new Hub(await openDatabase(hubDbFile(), { readOnly: true }));
   } catch (err) {
-    throw new Error(`it is in use by ${who}; ${leave}, and ${err instanceof Error ? err.message : String(err)}. ${fix}`);
+    throw new Error(
+      `it is in use by ${who}; ${leave}, and ${err instanceof Error ? err.message : String(err)}. ${fix}`,
+    );
   }
 }
 
@@ -326,7 +365,7 @@ CREATE INDEX IF NOT EXISTS project_roots_project ON project_roots(project_id);
 CREATE TABLE IF NOT EXISTS pages (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, rel_path TEXT NOT NULL, UNIQUE (project_id, rel_path));
 `;
 
-// Attach (agent-sessions.ts, RLM-343): the harness sessions that ran a CLI command on a page.
+// Attach (agent-sessions.ts): the harness sessions that ran a CLI command on a page.
 // A session id stays on this machine: nothing here is published, exported or synced.
 // page_sessions keeps one row per page, session and role; `at` is the last time.
 const AGENT_SESSIONS = `
@@ -355,7 +394,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS page_sessions_key ON page_sessions(artifact_id
 CREATE INDEX IF NOT EXISTS page_sessions_session ON page_sessions(agent_session_id);
 `;
 
-// Attach (attach.ts, dispatch.ts, RLM-345/346): the owner's attach setting per page (`pages.id`)
+// Attach (attach.ts, dispatch.ts): the owner's attach setting per page (`pages.id`)
 // and per project, and the agent runs the dispatcher started. A run's log is a file beside
 // hub.db (`log_file`); `requeued_from` names the run a restart interrupted, so it is queued once;
 // `pid`, `pid_start` and `bin` (the file it spawned) are its process, which a restart after a crash kills.
@@ -395,7 +434,7 @@ CREATE TABLE IF NOT EXISTS runs (
 CREATE INDEX IF NOT EXISTS runs_artifact ON runs(artifact_id, status);
 `;
 
-// History (history.ts, RLM-349–354). `revisions` keeps every version of a page's program, whole
+// History (history.ts). `revisions` keeps every version of a page's program, whole
 // (programs are a few KB; diffs are computed on read): `id` is global and only grows, so a
 // `changes` cursor is one number; `rev` counts per copy from 1. `statements` is the head
 // revision of each copy as plain text, and `statements_fts` its full-text index (its rowid is
@@ -439,29 +478,42 @@ CREATE TABLE IF NOT EXISTS statement_origins (
 function migrate(db: sqlite.DatabaseSync, fts = true): void {
   db.exec(PRAGMAS);
   inTransaction(db, () => {
+    const was = schemaVersion(db);
     db.exec(SCHEMA);
-    const has = (table: string, column: string): boolean => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
+    const has = (table: string, column: string): boolean =>
+      db
+        .prepare(`PRAGMA table_info(${table})`)
+        .all()
+        .some((c) => c.name === column);
     // Indexes made before team review have no author column.
-    if (!has("items", "author")) db.exec("ALTER TABLE items ADD COLUMN author TEXT NOT NULL DEFAULT ''");
+    if (!has("items", "author"))
+      db.exec("ALTER TABLE items ADD COLUMN author TEXT NOT NULL DEFAULT ''");
     // Before sessions moved into the database, artifacts had no review state of their own.
     if (!has("artifacts", "ended_at")) db.exec("ALTER TABLE artifacts ADD COLUMN ended_at INTEGER");
-    if (!has("artifacts", "closed_at")) db.exec("ALTER TABLE artifacts ADD COLUMN closed_at INTEGER");
-    if (!has("artifacts", "acked_seq")) db.exec("ALTER TABLE artifacts ADD COLUMN acked_seq INTEGER NOT NULL DEFAULT 0");
+    if (!has("artifacts", "closed_at"))
+      db.exec("ALTER TABLE artifacts ADD COLUMN closed_at INTEGER");
+    if (!has("artifacts", "acked_seq"))
+      db.exec("ALTER TABLE artifacts ADD COLUMN acked_seq INTEGER NOT NULL DEFAULT 0");
     db.exec(NOTES);
     // Notes from before hosted pages have no remote row.
     if (!has("notes", "remote_id")) db.exec("ALTER TABLE notes ADD COLUMN remote_id TEXT");
     db.exec("CREATE UNIQUE INDEX IF NOT EXISTS notes_remote ON notes(remote_id)");
     db.exec(CLOUD);
     db.exec(PROJECTS);
-    if (!has("project_roots", "prefix")) db.exec("ALTER TABLE project_roots ADD COLUMN prefix TEXT NOT NULL DEFAULT ''");
-    if (!has("artifacts", "project_id")) db.exec("ALTER TABLE artifacts ADD COLUMN project_id TEXT");
+    if (!has("project_roots", "prefix"))
+      db.exec("ALTER TABLE project_roots ADD COLUMN prefix TEXT NOT NULL DEFAULT ''");
+    if (!has("artifacts", "project_id"))
+      db.exec("ALTER TABLE artifacts ADD COLUMN project_id TEXT");
     if (!has("artifacts", "page_id")) db.exec("ALTER TABLE artifacts ADD COLUMN page_id TEXT");
     if (!has("artifacts", "root")) db.exec("ALTER TABLE artifacts ADD COLUMN root TEXT");
-    if (!has("artifacts", "archived_at")) db.exec("ALTER TABLE artifacts ADD COLUMN archived_at INTEGER");
+    if (!has("artifacts", "archived_at"))
+      db.exec("ALTER TABLE artifacts ADD COLUMN archived_at INTEGER");
     // Archive replaces close: a review the owner closed is put away. On every open, not only when the
     // column is added: 0.11.0 added `archived_at` without copying `closed_at`, and a 0.10.4 CLI sharing
     // this hub.db can still close one.
-    db.exec("UPDATE artifacts SET archived_at = COALESCE(archived_at, closed_at), closed_at = NULL WHERE closed_at IS NOT NULL");
+    db.exec(
+      "UPDATE artifacts SET archived_at = COALESCE(archived_at, closed_at), closed_at = NULL WHERE closed_at IS NOT NULL",
+    );
     db.exec("CREATE INDEX IF NOT EXISTS artifacts_page ON artifacts(page_id)");
     db.exec("CREATE INDEX IF NOT EXISTS artifacts_project_id ON artifacts(project_id, updated_at)");
     db.exec(AGENT_SESSIONS);
@@ -470,33 +522,56 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     if (!has("runs", "pid")) db.exec("ALTER TABLE runs ADD COLUMN pid INTEGER");
     if (!has("runs", "pid_start")) db.exec("ALTER TABLE runs ADD COLUMN pid_start TEXT");
     if (!has("runs", "bin")) db.exec("ALTER TABLE runs ADD COLUMN bin TEXT");
-    // Activity triggers (RLM-360): a trigger run has no page (`artifact_id` NULL) and names its trigger; what a trigger last saw is kept here, not in triggers.json.
+    // Activity triggers: a trigger run has no page (`artifact_id` NULL) and names its trigger; what a trigger last saw is kept here, not in triggers.json.
     if (!has("runs", "trigger_id")) db.exec("ALTER TABLE runs ADD COLUMN trigger_id TEXT");
-    db.exec("CREATE TABLE IF NOT EXISTS trigger_state (trigger_id TEXT PRIMARY KEY, last_cursor INTEGER NOT NULL DEFAULT 0, last_run_at INTEGER)");
-    // Team review devices (RLM-397): who may review, and which device wrote each note.
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS trigger_state (trigger_id TEXT PRIMARY KEY, last_cursor INTEGER NOT NULL DEFAULT 0, last_run_at INTEGER)",
+    );
+    // Team review devices: who may review, and which device wrote each note.
     db.exec(DEVICES_SCHEMA);
     if (!has("notes", "device_id")) db.exec("ALTER TABLE notes ADD COLUMN device_id TEXT");
+    // Push delivery: which harness a wake handed the note to.
+    if (!has("notes", "seen_by")) db.exec("ALTER TABLE notes ADD COLUMN seen_by TEXT");
     if (!has("items", "device_id")) db.exec("ALTER TABLE items ADD COLUMN device_id TEXT");
-    // Access requests (RLM-398): browsers that asked to review, and where the owner lets them ask.
+    // Access requests: browsers that asked to review, and where the owner lets them ask.
     db.exec(REQUESTS_SCHEMA);
-    // History (RLM-349–354): a page's versions, its statements as text, and where parts were copied from.
+    // History: a page's versions, its statements as text, and where parts were copied from.
     db.exec(HISTORY);
     // The newest revision the owner had the page open on, to say what changed since they last looked.
-    if (!has("artifacts", "last_viewed_rev")) db.exec("ALTER TABLE artifacts ADD COLUMN last_viewed_rev INTEGER NOT NULL DEFAULT 0");
+    if (!has("artifacts", "last_viewed_rev"))
+      db.exec("ALTER TABLE artifacts ADD COLUMN last_viewed_rev INTEGER NOT NULL DEFAULT 0");
     // FTS5 may be missing from this SQLite: the index is then left out and `find` searches with LIKE.
     if (fts) {
       try {
-        const had = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'statements_fts'").get() != null;
-        db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS statements_fts USING fts5(title, name, component, text)");
+        const had =
+          db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'statements_fts'").get() != null;
+        db.exec(
+          "CREATE VIRTUAL TABLE IF NOT EXISTS statements_fts USING fts5(title, name, component, text)",
+        );
         // A database that ran without FTS5 may hold statements already: index them with the new table.
-        if (!had) db.exec("INSERT INTO statements_fts (rowid, title, name, component, text) SELECT s.id, COALESCE(a.title, ''), s.name, s.component, s.text FROM statements s LEFT JOIN artifacts a ON a.id = s.artifact_id");
+        if (!had)
+          db.exec(
+            "INSERT INTO statements_fts (rowid, title, name, component, text) SELECT s.id, COALESCE(a.title, ''), s.name, s.component, s.text FROM statements s LEFT JOIN artifacts a ON a.id = s.artifact_id",
+          );
       } catch {
         // no FTS5
       }
     }
+    // Pins: a page id (an artifact's `page_id`, or its id when it has none) and its place; compact from 0.
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS pins (page_id TEXT PRIMARY KEY, position INTEGER NOT NULL, pinned_at INTEGER NOT NULL)",
+    );
+    // Moves: the page's id as the folder rules give it; project_id NULL is "No project", a missing row is no move.
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS page_moves (page_id TEXT PRIMARY KEY, project_id TEXT, moved_at INTEGER NOT NULL)",
+    );
     backfillProjects(db);
+    if (was < 8) dropFolderProjects(db);
+    // A 0.10 CLI sharing this hub.db can still close a page, and a copy's archive is the only thing that unpins it.
+    unpinClosedPages(db);
     // Recorded from now on; a newer build's database keeps its number: the steps above are all this build adds.
-    if (Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0) < SCHEMA_VERSION) db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+    if (Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0) < SCHEMA_VERSION)
+      db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   });
 }
 
@@ -508,6 +583,7 @@ export function bindText(v: unknown): string | null {
 /** The text the hub shows and searches for one item of a note. */
 export function itemText(it: NoteItem): unknown {
   if (it.kind === "annotation") return it.note || it.selection || it.excerpt || "";
+  if (it.kind === "edit") return it.note || it.new || "";
   if (it.kind === "action") return it.message || "";
   if (it.kind === "render-error") return it.message || "";
   return it.text ?? it.note ?? "";
@@ -542,7 +618,7 @@ export class Hub {
           reviewed = MAX(artifacts.reviewed, excluded.reviewed),
           project_id = COALESCE(artifacts.project_id, excluded.project_id),
           root = COALESCE(artifacts.root, excluded.root),
-          page_id = COALESCE(artifacts.page_id, excluded.page_id)`),
+          page_id = CASE WHEN artifacts.project_id IS NULL THEN excluded.page_id ELSE COALESCE(artifacts.page_id, excluded.page_id) END`),
       artifact: db.prepare(`SELECT * FROM artifacts WHERE id = ?`),
     };
   }
@@ -551,12 +627,37 @@ export class Hub {
     this.db.close();
   }
 
-  /** An artifact `check` or `patch` saw (not necessarily reviewed); `cwd`: the folder the CLI ran in. */
-  register({ id, file, title, at = Date.now(), cwd }: { id: string; file: string; title?: string | null; at?: number; cwd?: string }): void {
+  /** An artifact `check` or `patch` saw (not necessarily reviewed). */
+  register({
+    id,
+    file,
+    title,
+    at = Date.now(),
+  }: {
+    id: string;
+    file: string;
+    title?: string | null;
+    at?: number;
+  }): void {
     // One transaction: a merge or forget-root in another process cannot prune the page between the two.
     inTransaction(this.db, () => {
-      const loc = resolveProject(this.db, file, cwd);
-      this.q.upsertArtifact.run(id, file, loc.root, title || null, at, at, 0, loc.projectId, loc.root, loc.pageId);
+      const was = this.artifact(id);
+      const loc = resolveMoved(this.db, file, was ? was.page_id || was.id : null);
+      this.q.upsertArtifact.run(
+        id,
+        file,
+        loc.root ?? path.dirname(loc.file),
+        title || null,
+        at,
+        at,
+        0,
+        loc.projectId,
+        loc.root,
+        loc.pageId,
+      );
+      // An upsert may file a page that had no project: its id changes, and its pin follows.
+      const now = this.artifact(id);
+      if (was && now) rekeyPin(this.db, was.page_id || was.id, now.page_id || now.id);
     });
   }
 
@@ -566,7 +667,106 @@ export class Hub {
 
   /** Archive a copy (`at`), or bring it back (null). False when it is not in the hub. */
   setArchived(id: string, at: number | null): boolean {
-    return Number(this.db.prepare("UPDATE artifacts SET archived_at = ? WHERE id = ?").run(at, id).changes) > 0;
+    return inTransaction(this.db, () => {
+      const changed =
+        Number(
+          this.db.prepare("UPDATE artifacts SET archived_at = ? WHERE id = ?").run(at, id).changes,
+        ) > 0;
+      if (changed && at != null) unpinClosedPages(this.db);
+      return changed;
+    });
+  }
+
+  /** The pinned pages' ids, in the owner's order: only pages with a copy open for review, as the sidebar lists them. Pin results, reorder and the sidebar all read this list. */
+  pins(): string[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT page_id FROM pins WHERE EXISTS (SELECT 1 FROM artifacts a WHERE COALESCE(a.page_id, a.id) = pins.page_id AND a.reviewed = 1 AND a.archived_at IS NULL) ORDER BY position`,
+        )
+        .all() as { page_id: string }[]
+    ).map((r) => r.page_id);
+  }
+
+  /**
+   * Pin the page that holds copy `id`, last. Pinned already: nothing changes (it keeps its place). `unknown`: the hub does not
+   * know the copy; `closed`: the page has no copy open for review (archived, or only checked), as the sidebar does not list it.
+   */
+  pin(id: string, at = Date.now()): "ok" | "unknown" | "closed" {
+    return inTransaction(this.db, () => {
+      const a = this.artifact(id);
+      if (!a) return "unknown";
+      const page = a.page_id || a.id;
+      const open = this.db
+        .prepare(
+          "SELECT 1 FROM artifacts WHERE COALESCE(page_id, id) = ? AND reviewed = 1 AND archived_at IS NULL",
+        )
+        .get(page);
+      if (!open) return "closed";
+      this.db
+        .prepare(
+          "INSERT OR IGNORE INTO pins (page_id, position, pinned_at) VALUES (?, (SELECT COALESCE(MAX(position) + 1, 0) FROM pins), ?)",
+        )
+        .run(page, at);
+      return "ok";
+    });
+  }
+
+  /**
+   * Move the page that holds copy `id`, every copy of it, to `to.project` (null: "No project"), or with `to` null back to the
+   * folder rules. `previous` is the move it had (null: none), so restoring it is Undo. `unknown`: the hub does not know the
+   * copy; `no project`: `to.project` is not a project.
+   */
+  movePage(
+    id: string,
+    to: PageMove | null,
+  ): { previous: PageMove | null; move: PageMove | null } | "unknown" | "no project" {
+    return inTransaction(this.db, () => {
+      const a = this.artifact(id);
+      if (!a) return "unknown";
+      if (
+        to &&
+        to.project !== null &&
+        !this.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(to.project)
+      )
+        return "no project";
+      const page = a.page_id || a.id;
+      const previous = pageMove(this.db, page);
+      setPageMove(this.db, page, to);
+      return { previous, move: to };
+    });
+  }
+
+  /** Unpin the page that holds copy `id`; the others close the gap. False when the hub does not know the copy. Not pinned: nothing changes. */
+  unpin(id: string): boolean {
+    return inTransaction(this.db, () => {
+      const a = this.artifact(id);
+      if (!a) return false;
+      this.db.prepare("DELETE FROM pins WHERE page_id = ?").run(a.page_id || a.id);
+      this.renumberPins(this.pins());
+      return true;
+    });
+  }
+
+  /**
+   * Put the pins in the order of `ids` (page ids). Pins `ids` leaves out follow, in their order. Null and nothing changed when
+   * `ids` repeats an id or names a page that is not pinned (unknown, or unpinned since the client read them).
+   */
+  reorderPins(ids: string[]): string[] | null {
+    return inTransaction(this.db, () => {
+      const now = this.pins();
+      if (new Set(ids).size !== ids.length || ids.some((x) => !now.includes(x))) return null;
+      const next = [...ids, ...now.filter((x) => !ids.includes(x))];
+      this.renumberPins(next);
+      return next;
+    });
+  }
+
+  private renumberPins(order: string[]): void {
+    const set = this.db.prepare("UPDATE pins SET position = ? WHERE page_id = ?");
+    order.forEach((page, i) => {
+      set.run(i, page);
+    });
   }
 
   /**
@@ -583,9 +783,19 @@ export class Hub {
          WHERE a.id = ? OR (a.reviewed = 1 AND a.archived_at IS NULL AND a.page_id = (SELECT page_id FROM artifacts WHERE id = ?))
          ORDER BY a.id = ? DESC, a.updated_at DESC`,
       )
-      .all(id, id, id) as unknown as { id: string; file: string; root: string; unanswered: number }[];
+      .all(id, id, id) as unknown as {
+      id: string;
+      file: string;
+      root: string;
+      unanswered: number;
+    }[];
     if (rows[0]?.id !== id) return null;
-    const live = rows.map((r): ArchiveCopy => ({ id: r.id, file: r.file, copy: copyLabel(r.root), unanswered: r.unanswered }));
+    const live = rows.map((r): ArchiveCopy => ({
+      id: r.id,
+      file: r.file,
+      copy: copyLabel(r.root),
+      unanswered: r.unanswered,
+    }));
     const archived = every ? live : live.slice(0, 1);
     return { copy: live[0].copy, archived, others: live.slice(archived.length) };
   }
@@ -612,11 +822,23 @@ export class Hub {
    * and a page with no copy left is too; `archived` lists archived copies instead, `all` every copy.
    * A copy whose file is gone is listed, marked `missing`.
    */
-  list({ q = "", project = "", archived = false, all = false, limit = 500 }: { q?: string; project?: string; archived?: boolean; all?: boolean; limit?: number } = {}): HubPage[] {
+  list({
+    q = "",
+    project = "",
+    archived = false,
+    all = false,
+    limit = 500,
+  }: {
+    q?: string;
+    project?: string;
+    archived?: boolean;
+    all?: boolean;
+    limit?: number;
+  } = {}): HubPage[] {
     const view = all ? "all" : archived ? "archived" : "default";
     const rows = this.db
       .prepare(
-        `SELECT a.*, COALESCE(p.name, a.project) AS project_name, g.rel_path,
+        `SELECT a.*, p.name AS project_name, g.rel_path,
            SUM(CASE WHEN i.status = 'open' THEN 1 ELSE 0 END) AS open,
            SUM(CASE WHEN i.status = 'received' THEN 1 ELSE 0 END) AS received,
            SUM(CASE WHEN i.status = 'addressed' THEN 1 ELSE 0 END) AS addressed,
@@ -627,7 +849,10 @@ export class Hub {
            AND (? = 'all' OR (? = 'archived' AND a.archived_at IS NOT NULL) OR (? = 'default' AND a.archived_at IS NULL AND a.reviewed = 1))
          GROUP BY a.id ORDER BY a.updated_at DESC`,
       )
-      .all(...filterArgs(q, project), view, view, view) as unknown as (ArtifactRow & { project_name: string; rel_path: string | null } & Record<keyof HubCounts, number | null>)[];
+      .all(...filterArgs(q, project), view, view, view) as unknown as (ArtifactRow & {
+      project_name: string | null;
+      rel_path: string | null;
+    } & Record<keyof HubCounts, number | null>)[];
     const labels = new Map<string, string>();
     const pages = new Map<string, HubPage>();
     for (const r of rows) {
@@ -654,7 +879,19 @@ export class Hub {
       let page = pages.get(key);
       if (!page) {
         // Rows come newest first: the first copy seen gives the page its title and last activity.
-        page = { id: key, project_id: r.project_id || r.project, project: r.project_name, rel_path: r.rel_path ?? path.basename(r.file), title: r.title, updated_at: r.updated_at, open: 0, received: 0, addressed: 0, held: 0, copies: [] };
+        page = {
+          id: key,
+          project_id: r.project_id,
+          project: r.project_name,
+          rel_path: r.rel_path ?? path.basename(r.file),
+          title: r.title,
+          updated_at: r.updated_at,
+          open: 0,
+          received: 0,
+          addressed: 0,
+          held: 0,
+          copies: [],
+        };
         pages.set(key, page);
       }
       page.copies.push(copy);
@@ -664,16 +901,26 @@ export class Hub {
       page.held += copy.held;
     }
     // Projects by their newest activity (rows come newest first), then the order inside a project.
-    const rank = new Map<string, number>();
+    const rank = new Map<string | null, number>();
     for (const p of pages.values()) if (!rank.has(p.project_id)) rank.set(p.project_id, rank.size);
     return [...pages.values()]
-      .sort((a, b) => (rank.get(a.project_id) ?? 0) - (rank.get(b.project_id) ?? 0) || Number(unanswered(b) > 0) - Number(unanswered(a) > 0) || b.updated_at - a.updated_at)
+      .sort(
+        (a, b) =>
+          (rank.get(a.project_id) ?? 0) - (rank.get(b.project_id) ?? 0) ||
+          Number(unanswered(b) > 0) - Number(unanswered(a) > 0) ||
+          b.updated_at - a.updated_at,
+      )
       .slice(0, limit);
   }
 
   /** Every project, its root folders (main root first) and an older project of the same repository, if any. */
   projects(): HubProject[] {
-    return listProjects(this.db).map((p) => ({ id: p.id, name: p.name, roots: p.roots.map((r) => r.root), ...(p.sameAs ? { sameAs: p.sameAs } : {}) }));
+    return listProjects(this.db).map((p) => ({
+      id: p.id,
+      name: p.name,
+      roots: p.roots.map((r) => r.root),
+      ...(p.sameAs ? { sameAs: p.sameAs } : {}),
+    }));
   }
 
   /**
@@ -683,16 +930,32 @@ export class Hub {
    * `device`: one team-review device's id (one person, where two share a name), or "" for any. Discarded notes are left out.
    * `limit` is the most rows returned; -1 returns all.
    */
-  notes({ q = "", status = "", project = "", artifact = "", author = "", device = "", limit = 200 }: { q?: string; status?: string; project?: string; artifact?: string; author?: string; device?: string; limit?: number } = {}): HubNoteRow[] {
+  notes({
+    q = "",
+    status = "",
+    project = "",
+    artifact = "",
+    author = "",
+    device = "",
+    limit = 200,
+  }: {
+    q?: string;
+    status?: string;
+    project?: string;
+    artifact?: string;
+    author?: string;
+    device?: string;
+    limit?: number;
+  } = {}): HubNoteRow[] {
     const anyAuthor = author === "" ? "all" : "one";
     const who = author === "owner" ? "" : author;
     const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
     const rows = this.db
       .prepare(
         `SELECT i.id, i.artifact_id, i.at, i.kind, i.target, i.text, i.status, i.author, i.device_id,
-                n.remote_id IS NOT NULL AS remote, a.title, a.file, COALESCE(p.name, a.project) AS project, a.project_id, COALESCE(a.root, a.project) AS root
+                n.remote_id IS NOT NULL AS remote, a.title, a.file, p.name AS project, a.project_id, COALESCE(a.root, a.project) AS root
          FROM items i JOIN artifacts a ON a.id = i.artifact_id LEFT JOIN notes n ON n.id = i.entry_id LEFT JOIN projects p ON p.id = a.project_id
-         WHERE i.kind IN ('annotation', 'message') AND i.status != 'discarded'
+         WHERE i.kind IN ('annotation', 'message', 'edit') AND i.status != 'discarded'
            AND (? = 'all' OR i.author = ?)
            AND (? = '' OR i.device_id = ?)
            AND (? = '' OR i.text LIKE ? ESCAPE '\\' OR i.target LIKE ? ESCAPE '\\' OR a.title LIKE ? ESCAPE '\\')
@@ -701,7 +964,24 @@ export class Hub {
            AND (? = '' OR (? = 'unanswered' AND i.status != 'addressed') OR (? = 'answered' AND i.status = 'addressed'))
          ORDER BY i.at DESC, i.id LIMIT ?`,
       )
-      .all(anyAuthor, who, device, device, q, like, like, like, project, project, artifact, artifact, status, status, status, limit) as unknown as Omit<HubNoteRow, "label">[];
+      .all(
+        anyAuthor,
+        who,
+        device,
+        device,
+        q,
+        like,
+        like,
+        like,
+        project,
+        project,
+        artifact,
+        artifact,
+        status,
+        status,
+        status,
+        limit,
+      ) as unknown as Omit<HubNoteRow, "label">[];
     const labels = new Map<string, string>();
     return rows.map((r) => {
       const root = r.root || "";
@@ -714,7 +994,9 @@ export class Hub {
   /** Reviewer names with notes in the index (the owner's own notes are not listed). */
   authors(): string[] {
     return this.db
-      .prepare(`SELECT DISTINCT author FROM items WHERE author != '' AND status != 'discarded' ORDER BY author COLLATE NOCASE`)
+      .prepare(
+        `SELECT DISTINCT author FROM items WHERE author != '' AND status != 'discarded' ORDER BY author COLLATE NOCASE`,
+      )
       .all()
       .map((r) => String(r.author));
   }
@@ -738,15 +1020,28 @@ export class Hub {
 
 /**
  * Whether work is going on: a run is active, or an agent is attached to a page somewhere.
- * The idle exit waits while this is true (RLM-340). The tables come with the dispatcher and
- * the attach settings (RLM-345, RLM-346); before they exist there is no run and no attach,
+ * The idle exit waits while this is true. The tables come with the dispatcher and
+ * the attach settings; before they exist there is no run and no attach,
  * so the answer is false.
  */
 export function hasActiveWork(db: sqlite.DatabaseSync): boolean {
-  const table = (name: string): boolean => db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name) != null;
+  const table = (name: string): boolean =>
+    db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name) != null;
   try {
-    if (table("runs") && db.prepare(`SELECT 1 FROM runs WHERE status IN ('queued', 'waiting_for_session', 'running') LIMIT 1`).get()) return true;
-    if (table("attach_settings") && db.prepare(`SELECT 1 FROM attach_settings WHERE state = 'on' LIMIT 1`).get()) return true;
+    if (
+      table("runs") &&
+      db
+        .prepare(
+          `SELECT 1 FROM runs WHERE status IN ('queued', 'waiting_for_session', 'running') LIMIT 1`,
+        )
+        .get()
+    )
+      return true;
+    if (
+      table("attach_settings") &&
+      db.prepare(`SELECT 1 FROM attach_settings WHERE state = 'on' LIMIT 1`).get()
+    )
+      return true;
   } catch {
     // The table is there but not shaped as expected: treat it as no work.
   }
@@ -775,12 +1070,44 @@ export async function activeWorkNow(file = hubDbFile()): Promise<boolean> {
   }
 }
 
-/** Register an artifact with the hub from a CLI command. Never fails the command; skipped while another version holds the state dir. */
-export async function registerWithHub(file: string, title: string | null | undefined, id: string): Promise<void> {
+/**
+ * Where the local hub files `file`: its project's name and its path in the project (the group and path the cloud hub
+ * lists a published page under). Stores the page as `register` does. Null when hub.db cannot be written (another
+ * version holds the state dir): `publish` then sends neither, and the page is listed as Ungrouped.
+ */
+export async function placeWithHub(
+  file: string,
+): Promise<{ project: string; relPath: string } | null> {
   try {
     const hub = await openHubDirect({ write: true });
     try {
-      hub.register({ id, file, title, cwd: process.cwd() });
+      return inTransaction(hub.db, () => {
+        const loc = resolveProject(hub.db, file);
+        const row = loc.projectId
+          ? (hub.db.prepare("SELECT name FROM projects WHERE id = ?").get(loc.projectId) as
+              | { name: string }
+              | undefined)
+          : undefined;
+        return row ? { project: row.name, relPath: loc.relPath } : null;
+      });
+    } finally {
+      hub.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+/** Register an artifact with the hub from a CLI command. Never fails the command; skipped while another version holds the state dir. */
+export async function registerWithHub(
+  file: string,
+  title: string | null | undefined,
+  id: string,
+): Promise<void> {
+  try {
+    const hub = await openHubDirect({ write: true });
+    try {
+      hub.register({ id, file, title });
     } finally {
       hub.close();
     }
@@ -788,4 +1115,3 @@ export async function registerWithHub(file: string, title: string | null | undef
     // the index is a convenience
   }
 }
-

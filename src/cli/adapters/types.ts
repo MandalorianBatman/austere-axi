@@ -1,7 +1,7 @@
-// Harness adapters (RLM-344): turn (mode, session, model, prompt) into one command line per
+// Harness adapters: turn (mode, session, model, prompt) into one command line per
 // harness, and read the session id of the run back from its output. The argv of each harness
-// is the "Adapter argv (RLM-344)" table in docs/review-loop-v2.md. An adapter only builds and
-// parses: the dispatcher (RLM-345) spawns, times out and logs.
+// is in docs/cli.md "Adapters". An adapter only builds and
+// parses: the dispatcher spawns, times out and logs.
 
 /** A harness an agent session can run in. */
 export type HarnessId = "omp" | "copilot";
@@ -27,7 +27,7 @@ export interface Capabilities {
   maxCost: Capability;
 }
 
-/** Per-run limits from `<state>/attach.json` (RLM-345). Each adapter passes only its own. Time is the dispatcher's timeout (A15). */
+/** Per-run limits from `<state>/attach.json`. Each adapter passes only its own. Time is the dispatcher's timeout (A15). */
 export interface Limits {
   /** omp `--max-cost`, in dollars. */
   maxCost?: number;
@@ -105,14 +105,16 @@ export const OK: Capability = { ok: true };
 
 /** The session id build() needs for `same` and `fork`. */
 export function requireSession(id: AdapterKind, input: BuildInput): string {
-  if (!input.sessionId) throw new AdapterError("missing_session", `${id} ${input.mode} needs a session id`);
+  if (!input.sessionId)
+    throw new AdapterError("missing_session", `${id} ${input.mode} needs a session id`);
   return input.sessionId;
 }
 
 /** Throws when the capability for this mode is off, with its reason. */
 export function requireMode(id: AdapterKind, caps: Capabilities, mode: AttachMode): void {
   const cap = caps[mode];
-  if (!cap.ok) throw new AdapterError("unsupported_mode", `${id} cannot run mode ${mode}: ${cap.reason}`);
+  if (!cap.ok)
+    throw new AdapterError("unsupported_mode", `${id} cannot run mode ${mode}: ${cap.reason}`);
 }
 
 /** Non-empty lines of a run's stdout. */
@@ -131,4 +133,5 @@ export function jsonLine(line: string | undefined): Record<string, unknown> | nu
   }
 }
 
-export const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
+export const str = (v: unknown): string | undefined =>
+  typeof v === "string" && v !== "" ? v : undefined;
