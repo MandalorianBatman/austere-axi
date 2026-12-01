@@ -27,6 +27,27 @@ function authorOf(entry: Entry, viewerName: string): string | undefined {
   return entry.author === viewerName ? "You" : entry.author;
 }
 
+/**
+ * A v3 text edit rides on an annotation (`excerpt` is the old text, `edit.new` the new). Back as a `kind: "edit"` item
+ * it shows like a local one: the new text stays on the page and the card shows the diff, until the owner applies it.
+ */
+export function editOfAnnotation(item: QueueItem, revision: number): QueueItem {
+  const edit = item.edit as { new?: unknown; note?: unknown } | undefined;
+  if (item.kind !== "annotation" || typeof edit?.new !== "string" || !item.excerpt) return item;
+  // The annotation's own `note` is the words for readers before v3: the edit's comment replaces it.
+  return {
+    kind: "edit",
+    target: item.target,
+    component: item.component,
+    path: item.path,
+    detail: item.detail,
+    old: item.excerpt,
+    new: edit.new,
+    ...(typeof edit.note === "string" && edit.note ? { note: edit.note } : {}),
+    revision,
+  };
+}
+
 /** An edit counts while the page is on the revision it was made on: the agent's next version takes it away. */
 function markOf(
   id: string,
@@ -83,7 +104,13 @@ export function noteMarks(
   for (const o of Array.isArray(s.pending) ? s.pending : [])
     (Array.isArray(o?.m?.args?.items) ? o.m.args.items : []).forEach((item, i) =>
       add(
-        markOf(sentNoteId(`out:${o.m.clientId}:${o.m.n}`, i), item, "sending", s.revision, "You"),
+        markOf(
+          sentNoteId(`out:${o.m.clientId}:${o.m.n}`, i),
+          editOfAnnotation(item as QueueItem, s.revision),
+          "sending",
+          s.revision,
+          "You",
+        ),
       ),
     );
   for (const item of Array.isArray(s.queue) ? s.queue : [])

@@ -11,6 +11,7 @@ import { reload, showBanner } from "./review-banner.ts";
 import type { BannerAction } from "./review-banner.ts";
 import { getFrame } from "./review-bridge.ts";
 import { getSync, mine, refreshPending, sendWhenDue, setSync, settle } from "./review-outbox.ts";
+import { editOfAnnotation } from "./review-note-marks.ts";
 import { getRoster } from "./review-presence.ts";
 import { S, set } from "./review-store.ts";
 import { mergeEntries } from "./review-transcript.ts";
@@ -261,26 +262,11 @@ function applyChanges(changes: ReceivedChanges): void {
 }
 
 /**
- * A v3 text edit rides on an annotation (`excerpt` is the old text, `edit.new` the new). Back as a `kind: "edit"` item it
- * shows like a local one: the new text stays on the page and the card shows the diff, until the owner applies it. Hosted
- * pages have no revisions: an edit sent after the current publish counts as made on this page (revision 0, as the
- * store holds); an older one belongs to a version gone (-1), as the agent's next version takes a local edit away.
+ * A hosted edit made on a page published before the current one belongs to a version gone (-1), as the agent's next
+ * version takes a local edit away; hosted pages have no revisions, so a current one counts as made on this page.
  */
 function hostedItem(item: NoteItem, at: number): QueueItem {
-  if (item.kind !== "annotation" || typeof item.edit?.new !== "string" || !item.excerpt)
-    return item as QueueItem;
-  // The annotation's own `note` is the words for readers before v3: the edit's comment replaces it.
-  return {
-    kind: "edit",
-    target: item.target,
-    component: item.component,
-    path: item.path,
-    detail: item.detail,
-    old: item.excerpt,
-    new: item.edit.new,
-    ...(item.edit.note ? { note: item.edit.note } : {}),
-    revision: at >= (publishedAt ?? 0) ? S().revision : -1,
-  } as QueueItem;
+  return editOfAnnotation(item as QueueItem, at >= (publishedAt ?? 0) ? S().revision : -1);
 }
 
 function applyPage(row: PageRow): void {

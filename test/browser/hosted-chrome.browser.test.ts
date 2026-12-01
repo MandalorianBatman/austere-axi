@@ -677,11 +677,22 @@ test("hosted chrome: a sent edit keeps the new text on the page and shows its di
     await page.keyboard.type("hello, edited");
     await page.keyboard.press("Enter");
     await page.locator(".queue-list .q-item").waitFor();
+    svc.holdAcks = true;
     await page.click(".composer .send");
     await mutationsReceived(1);
     // The service stores it as an annotation carrying `edit`; the row comes back to the page as it was sent.
     const [m] = svc.mutations;
     assert.equal(m.name, "addNote");
+    // Unacked: the page already keeps the new text, and the card shows the diff.
+    await page.waitForSelector(".msg.user .receipt em:text('Sending…')");
+    await frame.locator(".austere-note-outline").first().waitFor();
+    assert.equal(await para.innerText(), "hello, edited");
+    assert.equal(
+      await page.locator(".msg.user .edit-diff ins").first().innerText(),
+      "hello, edited",
+    );
+    svc.holdAcks = false;
+    for (const s of svc.sockets) s.ws.terminate();
     await page.waitForSelector(".msg.user .receipt em:text('Sent to the page owner')");
     // Synced back: the card shows old and new, and the page keeps the new text.
     assert.equal(await page.locator(".msg.user .edit-diff del").first().innerText(), "hello");
