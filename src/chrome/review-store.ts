@@ -20,7 +20,8 @@ import { BOOT, HOSTED, LS, SID, SS, VIEWER } from "./review-env.ts";
 /** The top part of the panel is never shorter than SPLIT_MIN (a row and a half) nor taller than SPLIT_MAX. */
 export const SPLIT_MIN = 88;
 export const SPLIT_MAX = 480;
-const SPLIT_DEFAULT = 208;
+// Tall enough for the properties and a Share section with an address or two; CSS keeps the notes 140px.
+const SPLIT_DEFAULT = 300;
 
 export interface ReviewState {
   /** The page's title: the shell's, then the frame's or (hosted) the asset-token answer's. */

@@ -91,7 +91,11 @@ export function PageMenuList({
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent>
             {it.copies.map((c) => (
-              <DropdownMenuItem key={c.href} asChild className={cn("font-mono", className)}>
+              <DropdownMenuItem
+                key={c.href}
+                asChild
+                className={cn("font-mono text-popover-foreground", className)}
+              >
                 <a href={c.href} title={c.title}>
                   {c.label}
                 </a>
@@ -125,9 +129,10 @@ export function PageMenuList({
           <Lock className="ml-auto size-3.5" aria-hidden="true" />
         </DropdownMenuItem>
       );
+    // A link item takes the menu's text colour, not the page's link blue.
     if (it.href)
       return (
-        <DropdownMenuItem key={slot} asChild className={className}>
+        <DropdownMenuItem key={slot} asChild className={cn("text-popover-foreground", className)}>
           <a data-cmd={cmd} href={it.href} title={it.title}>
             {it.label}
           </a>

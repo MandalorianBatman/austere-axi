@@ -1595,4 +1595,10 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
   border: 0;
   border-radius: var(--austere-radius);
   background: var(--austere-fill);
+  /* OpenUI sets inline code in the 16px body font; on the 14px page it is mono, a step smaller than its text. */
+  font-family: var(--openui-font-code);
+  font-size: 0.9em;
+  font-weight: 400;
+  line-height: inherit;
+  letter-spacing: normal;
 }
