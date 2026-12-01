@@ -12,9 +12,9 @@ austere-axi should work for everyone who reviews an agent's work: the review pag
 
 - Review page controls are native buttons, inputs, selects and `<dialog>` elements.
   - Labels on icon-only buttons (`More`, `Close`), the mode switch, presence and attach controls.
-  - Toggles expose state: Annotate/Explore and Changes (`aria-pressed`), Agent attach (`aria-expanded`).
+  - Toggles expose state: Annotate/Pointer and Changes (`aria-pressed`), Agent attach (`aria-expanded`).
 - Keyboard:
-  - `Ctrl+I` (`⌘I` on macOS) switches Annotate and Explore.
+  - `Ctrl+I` (`⌘I` on macOS) switches Annotate and Pointer.
   - In the note box and composer, `Enter` sends or queues; `Shift+Enter` adds a line.
   - `Escape` closes the empty note box, the Agent panel and the notes sheet.
   - While the Agent or History panel covers the notes, the notes, queue and composer take no focus.

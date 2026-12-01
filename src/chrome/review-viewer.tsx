@@ -56,12 +56,11 @@ export function TitleBlock(): ReactElement {
   );
 }
 
-/** Annotate or Explore. An archived page takes no notes, so it is in Explore and the switch says so. */
-export function ModeSwitch(): ReactElement {
+/** The mode the frame is in, and what its key does. An archived page takes no notes, so it is in Pointer. Mounted once: the switch may be in the panel or, on a phone, in the sheet's header. */
+export function useModeEffects(): void {
   const mode = useReview((s) => s.mode);
   const archived = useReview((s) => s.archived);
-  const shown: Mode = archived ? "explore" : mode;
-  // The frame follows the switch.
+  const shown: Mode = archived ? "pointer" : mode;
   useEffect(() => {
     post({ type: "mode", mode: shown });
   }, [shown]);
@@ -76,56 +75,54 @@ export function ModeSwitch(): ReactElement {
         )
           return;
         e.preventDefault();
-        setMode(S().mode === "annotate" ? "explore" : "annotate");
+        setMode(S().mode === "annotate" ? "pointer" : "annotate");
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
+}
+
+/** Annotate or Pointer: the segmented control at the top of the panel. */
+export function ModeSwitch(): ReactElement {
+  const mode = useReview((s) => s.mode);
+  const archived = useReview((s) => s.archived);
+  const shown: Mode = archived ? "pointer" : mode;
   const item =
-    "h-6 gap-1.5 !rounded-md px-2.5 text-xs font-medium text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-secondary data-[state=on]:font-semibold data-[state=on]:text-foreground data-[state=on]:[&_svg]:text-primary max-xs:size-[var(--touch)] max-xs:px-0 max-xs:[&_svg]:size-5";
+    "h-6 gap-1.5 !rounded-md px-2.5 text-xs font-medium text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-secondary data-[state=on]:font-semibold data-[state=on]:text-foreground data-[state=on]:[&_svg]:text-primary max-xs:h-[var(--touch)] max-xs:px-3 max-xs:[&_svg]:size-5";
   return (
-    <>
-      <ToggleGroup
-        type="single"
-        aria-label="Mode"
-        value={shown}
-        // Clicking the chosen item again would clear it: a mode is always on.
-        onValueChange={(next) => next && setMode(next as Mode)}
-        className="gap-0.5 rounded-lg border bg-card p-0.5 max-xs:flex-none max-xs:bg-muted max-xs:p-0.5"
+    <ToggleGroup
+      type="single"
+      aria-label="Mode"
+      value={shown}
+      // Clicking the chosen item again would clear it: a mode is always on.
+      onValueChange={(next) => next && setMode(next as Mode)}
+      className="gap-0.5 rounded-lg border bg-card p-0.5 max-xs:flex-none max-xs:bg-muted max-xs:p-0.5"
+    >
+      <ToggleGroupItem
+        value="annotate"
+        data-mode="annotate"
+        disabled={archived}
+        title={
+          archived
+            ? "The page is archived: it takes no notes"
+            : `Click anything to comment on it (${shortcut("I")})`
+        }
+        className={item}
       >
-        <ToggleGroupItem
-          value="annotate"
-          data-mode="annotate"
-          disabled={archived}
-          title={
-            archived
-              ? "The page is archived: it takes no notes"
-              : `Click anything to comment on it (${shortcut("I")})`
-          }
-          className={item}
-        >
-          <Icon name="annotate" size={14} width={1.9} />
-          <span className="max-xs:sr-only">Annotate</span>
-        </ToggleGroupItem>
-        <ToggleGroupItem
-          value="explore"
-          data-mode="explore"
-          title={`Use the page normally: tabs, forms, links (${shortcut("I")})`}
-          className={item}
-        >
-          <Icon name="explore" size={14} width={1.9} />
-          <span className="max-xs:sr-only">Explore</span>
-        </ToggleGroupItem>
-      </ToggleGroup>
-      <span className="subbar-hint">
-        {archived
-          ? "The page is archived: it takes no notes"
-          : shown === "explore"
-            ? "Use the page normally: tabs, forms, links"
-            : "Click any part of the page to comment on it"}
-      </span>
-    </>
+        <Icon name="annotate" size={14} width={1.9} />
+        Annotate
+      </ToggleGroupItem>
+      <ToggleGroupItem
+        value="pointer"
+        data-mode="pointer"
+        title={`Use the page normally: tabs, forms, links (${shortcut("I")})`}
+        className={item}
+      >
+        <Icon name="pointer" size={14} width={1.9} />
+        Pointer
+      </ToggleGroupItem>
+    </ToggleGroup>
   );
 }
 

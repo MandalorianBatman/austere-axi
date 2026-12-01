@@ -281,7 +281,7 @@ function relocatorOf(target: Element, piece: Element): (target: Element) => Elem
 
 /** lookup() returns [statementMap, referencesTo] for the program on screen; marks resolve ids through it. */
 export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
-  let mode = "explore";
+  let mode = "pointer";
   const root = document.createElement("div");
   root.setAttribute(UI_ATTR, "");
   root.className = "austere-ui";
@@ -959,7 +959,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       if (draft) renderHistory();
     },
     setMode(next: unknown) {
-      mode = next === "annotate" ? "annotate" : "explore";
+      mode = next === "annotate" ? "annotate" : "pointer";
       document.documentElement.classList.toggle("austere-annotating", mode === "annotate");
       if (mode !== "annotate") {
         close();
