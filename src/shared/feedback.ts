@@ -73,6 +73,7 @@ export function describeItem(it: FeedbackItem, at: Locate): Record<string, unkno
     if (it.detail) o.detail = it.detail;
     o.old = it.old;
     o.new = it.new;
+    // Stored as `note` like an annotation's text; the agent sees it as `comment`, on purpose.
     if (it.note) o.comment = it.note;
     if (it.revision !== undefined) o.revision = it.revision;
     return o;

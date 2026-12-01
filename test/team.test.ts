@@ -813,6 +813,10 @@ test("a reviewer's edit is held until released, then reaches the agent with ever
   // An edit with nothing to apply is refused, not queued.
   assert.equal((await sendEdits(eve, [edit({ new: " " })])).status, 400);
   assert.equal((await sendEdits(eve, [edit({ target: "no way" })])).status, 400);
+  assert.equal((await sendEdits(eve, [edit({ new: "hello" })])).status, 400, "old equals new");
+  assert.equal((await sendEdits(eve, [edit({ old: "x".repeat(20_001) })])).status, 400);
+  assert.equal((await sendEdits(eve, [edit({ new: "x".repeat(20_001) })])).status, 400);
+  assert.equal((await sendEdits(eve, [edit({ note: "x".repeat(2_001) })])).status, 400);
 
   const waiting = request(srv.port, "POST", "/api/poll", { body: { file: FILE } });
   await new Promise((r) => setTimeout(r, 100));

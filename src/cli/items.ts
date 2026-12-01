@@ -73,9 +73,21 @@ function detailOf(d: unknown): ItemDetail | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+const EDIT_TEXT_MAX = 20_000;
+const EDIT_NOTE_MAX = 2_000;
+
 /** An edit names a statement and changes its text to something: anything less has nothing for the agent to apply. */
 export function usableItem(it: ReviewerItem): boolean {
-  return it.kind !== "edit" || (!!it.target && it.old !== undefined && !!it.new?.trim());
+  if (it.kind !== "edit") return true;
+  return (
+    !!it.target &&
+    it.old !== undefined &&
+    !!it.new?.trim() &&
+    it.old !== it.new &&
+    it.old.length <= EDIT_TEXT_MAX &&
+    it.new.length <= EDIT_TEXT_MAX &&
+    (it.note?.length ?? 0) <= EDIT_NOTE_MAX
+  );
 }
 
 /** @param x an object whose `kind` is "annotation", "message" or "edit" */
