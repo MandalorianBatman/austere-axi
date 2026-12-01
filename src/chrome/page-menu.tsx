@@ -1,7 +1,8 @@
 // The one ⋯ menu of a page, on a sidebar row and on the review page. `PAGE_MENU` is the full order; a surface hands over
 // only the items that apply to it now, so a later feature adds an item to its slot and nothing here changes.
 import { useState } from "react";
-import type { ComponentType, MouseEvent, ReactElement, ReactNode } from "react";
+import type { ComponentType, DragEvent, MouseEvent, ReactElement, ReactNode } from "react";
+import type { PageDrag } from "./page-drag.ts";
 import { cn } from "cn";
 import {
   DropdownMenu,
@@ -37,6 +38,8 @@ export interface PageMenuItem {
   onSelect?(): void;
   /** A submenu of links: the page in other worktrees. */
   copies?: { label: string; href: string; title?: string }[];
+  /** A submenu of choices (Move to project…); `current` is where the page already is. */
+  choices?: { label: string; project: string; current?: boolean; onSelect(): void }[];
 }
 
 /** The items that apply now; a slot left out is not drawn. */
@@ -54,6 +57,29 @@ export function PageMenuList({
     const it = items[slot];
     if (!it) return null;
     const cmd = it.cmd ?? slot;
+    if (it.choices)
+      return (
+        <DropdownMenuSub key={slot}>
+          <DropdownMenuSubTrigger data-cmd={cmd} className={className} title={it.title}>
+            {it.label}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+            {it.choices.map((c) => (
+              <DropdownMenuItem
+                key={c.project}
+                data-project={c.project}
+                className={className}
+                disabled={c.current}
+                aria-current={c.current ? "true" : undefined}
+                onSelect={c.onSelect}
+              >
+                {c.label}
+                {c.current ? <span className="sr-only"> (current)</span> : null}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      );
     if (it.copies)
       return (
         <DropdownMenuSub key={slot}>
@@ -107,24 +133,35 @@ export function MenuRow({
   items,
   name,
   className,
+  drag,
   children,
 }: {
   as: ComponentType<{
     className?: string;
     onContextMenu?: (e: MouseEvent) => void;
+    draggable?: boolean;
+    onDragStart?: (e: DragEvent) => void;
     children?: ReactNode;
   }>;
   items: PageMenuItems | undefined;
   /** The page's title: names the button. */
   name: string;
   className?: string;
+  /** Makes the row draggable onto a project (`pageDrag`). */
+  drag?: PageDrag;
   children: ReactNode;
 }): ReactElement {
   const [open, setOpen] = useState(false);
-  if (!items) return <Item className={className}>{children}</Item>;
+  if (!items)
+    return (
+      <Item className={className} {...drag}>
+        {children}
+      </Item>
+    );
   return (
     <Item
       className={cn("group/row", className)}
+      {...drag}
       onContextMenu={(e) => {
         // The row's own menu, not the browser's; Shift+F10 and the Menu key come here too.
         e.preventDefault();

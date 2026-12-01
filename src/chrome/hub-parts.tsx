@@ -5,13 +5,14 @@ import type { ReactElement, ReactNode } from "react";
 import type { InboxPage, ShellCopy, ShellPage } from "../shared/hub-api.ts";
 import { joinText, middle, plural, titleOf, when } from "./format.ts";
 import { Icon } from "./icon.tsx";
-import { tilde } from "./hub-env.ts";
+import { CLOUD, tilde } from "./hub-env.ts";
 import type { IconName } from "./icons.ts";
 import { openLink } from "./hub-http.ts";
 import { go, reload, setPinOrder, toUrl, useHub } from "./hub-store.ts";
 import { clearSay, fail, say } from "./hub-toast.ts";
-import { flipPage, savePinOrder, sidebarPageMenu } from "./page-actions.ts";
-import type { MenuPage, PageIO } from "./page-actions.ts";
+import { flipPage, movePage, savePinOrder, sidebarPageMenu } from "./page-actions.ts";
+import type { MenuPage, MoveTarget, PageIO } from "./page-actions.ts";
+import { pageDrag } from "./page-drag.ts";
 import type { PageMenuItems } from "./page-menu.tsx";
 import { Badge } from "@/chrome/ui/badge";
 import { Button } from "@/chrome/ui/button";
@@ -372,18 +373,21 @@ const HUB_IO: PageIO = {
   },
 };
 
-/** The ⋯ menu's items for a page in the hub's sidebar. */
+/** The ⋯ menu's items for a page in the hub's sidebar; Move to project… lists every project the hub knows. */
 export const hubPageMenu = (
   p: MenuPage,
   pageHref: (page: { open_id: string }) => string,
   pinned: boolean,
-): PageMenuItems => sidebarPageMenu(p, pageHref, HUB_IO, pinned);
+): PageMenuItems => sidebarPageMenu(p, pageHref, HUB_IO, pinned, useHub.getState().projects);
 
 /** The Pinned section's drag or Alt+arrow: show the new order now, keep it on the server. */
 export function hubReorderPins(ids: string[]): void {
   setPinOrder(ids);
   void savePinOrder(ids, HUB_IO);
 }
+
+/** A page was dropped on a project of the sidebar. */
+export const hubMovePage = (p: MenuPage, to: MoveTarget): void => void movePage(p, to, HUB_IO);
 
 const flip = (p: ShellPage, action: "archive" | "unarchive"): Promise<boolean> =>
   flipPage(p, action, HUB_IO);
@@ -411,6 +415,7 @@ export function PageRow({
     <li
       className={`row page-row ${p.group} flex flex-wrap gap-3 px-4 max-xs:p-3 ${quiet ? "items-center py-2 max-xs:py-2" : "items-start py-3"}${card ? " max-xs:rounded-lg max-xs:border max-xs:border-[var(--line)] max-xs:bg-[var(--bg-2)]" : ""}`}
       data-page={p.id}
+      {...(CLOUD ? {} : pageDrag(p))}
     >
       <span
         className={`tile ${tone} flex size-8 shrink-0 items-center justify-center rounded-md max-xs:size-9`}
