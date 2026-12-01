@@ -287,6 +287,8 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
         programRef.current = next;
         // The last turn's marks are stale now; the chrome sends this turn's.
         annotator?.highlight([]);
+        // Edited text shown in place goes back first, so the render updates the page's own text.
+        annotator?.clearEdits();
         // A new call to a bundled pack's component may need its pack first.
         const library = await prepare(next);
         if (programRef.current !== next) return;
@@ -472,6 +474,15 @@ function boot() {
         if (typeof p.rowIndex === "number" && Number.isInteger(p.rowIndex) && p.rowIndex > 0)
           piece.rowIndex = p.rowIndex;
       }
+      const e = n.edit as Record<string, unknown> | null | undefined;
+      const edit =
+        e &&
+        typeof e.old === "string" &&
+        typeof e.new === "string" &&
+        e.old.length <= 20_000 &&
+        e.new.length <= 20_000
+          ? { old: e.old, new: e.new }
+          : undefined;
       const mark: NoteMark = {
         id,
         target,
@@ -481,6 +492,7 @@ function boot() {
         author: text(n.author, 100),
         status: n.status as NoteMark["status"],
         queued: n.queued === true,
+        ...(edit ? { edit } : {}),
       };
       (mark.queued ? queued : other).push(mark);
     }

@@ -27,21 +27,33 @@ function authorOf(entry: Entry, viewerName: string): string | undefined {
   return entry.author === viewerName ? "You" : entry.author;
 }
 
-function markOf(id: string, item: QueueItem, status: NoteStatus, author?: string): NoteMark | null {
-  if (!item || typeof item !== "object" || item.kind !== "annotation" || !item.target) return null;
+/** An edit counts while the page is on the revision it was made on: the agent's next version takes it away. */
+function markOf(
+  id: string,
+  item: QueueItem,
+  status: NoteStatus,
+  revision: number,
+  author?: string,
+): NoteMark | null {
+  if (!item || typeof item !== "object" || !item.target) return null;
+  const edit = item.kind === "edit";
+  if (!edit && item.kind !== "annotation") return null;
+  if (edit && (item.revision !== revision || typeof item.old !== "string" || !item.new))
+    return null;
   const d = item.detail ?? {};
   const piece: NoteMark["piece"] = {};
   if (typeof d.part === "string") piece.part = d.part;
   if (typeof d.row === "string") piece.row = d.row;
   if (typeof d.rowIndex === "number") piece.rowIndex = d.rowIndex;
   if (typeof d.column === "string") piece.column = d.column;
-  const quote = str(itemQuote(item));
+  const quote = edit ? "" : str(itemQuote(item));
   return {
     id,
     target: item.target,
     ...(Object.keys(piece).length ? { piece } : {}),
     ...(quote ? { quote } : {}),
     note: item.note ?? "",
+    ...(edit ? { edit: { old: str(item.old), new: str(item.new) } } : {}),
     ...(author ? { author } : {}),
     status,
     queued: status === "queued",
@@ -50,7 +62,7 @@ function markOf(id: string, item: QueueItem, status: NoteStatus, author?: string
 
 /** The annotations the viewer's log shows: sent ones (held, waiting for an ack, done), then the queue. */
 export function noteMarks(
-  s: Pick<ReviewState, "transcript" | "pending" | "queue" | "viewerName">,
+  s: Pick<ReviewState, "transcript" | "pending" | "queue" | "viewerName" | "revision">,
 ): NoteMark[] {
   const out: NoteMark[] = [];
   const add = (mark: NoteMark | null): void => {
@@ -58,14 +70,24 @@ export function noteMarks(
   };
   for (const entry of Array.isArray(s.transcript) ? s.transcript : [])
     (Array.isArray(entry?.items) ? entry.items : []).forEach((item, i) =>
-      add(markOf(sentNoteId(entry.id, i), item, statusOf(entry), authorOf(entry, s.viewerName))),
+      add(
+        markOf(
+          sentNoteId(entry.id, i),
+          item,
+          statusOf(entry),
+          s.revision,
+          authorOf(entry, s.viewerName),
+        ),
+      ),
     );
   for (const o of Array.isArray(s.pending) ? s.pending : [])
     (Array.isArray(o?.m?.args?.items) ? o.m.args.items : []).forEach((item, i) =>
-      add(markOf(sentNoteId(`out:${o.m.clientId}:${o.m.n}`, i), item, "sending", "You")),
+      add(
+        markOf(sentNoteId(`out:${o.m.clientId}:${o.m.n}`, i), item, "sending", s.revision, "You"),
+      ),
     );
   for (const item of Array.isArray(s.queue) ? s.queue : [])
-    add(markOf(queuedNoteId(item?.qid), item, "queued"));
+    add(markOf(queuedNoteId(item?.qid), item, "queued", s.revision));
   return out;
 }
 
@@ -79,7 +101,8 @@ export function useNotesSync(): void {
   const pending = useReview((s) => s.pending);
   const queue = useReview((s) => s.queue);
   const viewerName = useReview((s) => s.viewerName);
-  useEffect(postNotes, [transcript, pending, queue, viewerName]);
+  const revision = useReview((s) => s.revision);
+  useEffect(postNotes, [transcript, pending, queue, viewerName, revision]);
 }
 
 function openNotes(): void {

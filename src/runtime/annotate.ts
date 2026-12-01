@@ -30,6 +30,17 @@ export interface AnnotationItem {
   detail?: AnnotationDetail;
 }
 
+/** A text change the reviewer kept: `old` became `new` in the block the detail points at (a table cell's column and row), inside `target`. */
+export interface EditItem {
+  kind: "edit";
+  target: string;
+  component: string;
+  path: string[];
+  detail?: AnnotationDetail;
+  old: string;
+  new: string;
+}
+
 /**
  * Messages the annotator posts to the chrome. For presence: `focus` is the statement this viewer
  * clicked, `writing` whether the note box has the keyboard.
@@ -41,6 +52,7 @@ export type AnnotatorMessage =
   | { type: "toggle-mode" }
   | { type: "history"; id: string }
   | { type: "note-action"; action: NoteAction; id: string }
+  | { type: "edit"; item: EditItem }
   // Ctrl/Cmd+K inside the frame, for the owner's quick switcher (only after init said the chrome has one).
   | { type: "quick-switch" }
   // Ctrl/Cmd+B inside the frame, for the owner's projects sidebar (same condition).
@@ -68,10 +80,65 @@ export interface NoteMark {
   status: NoteStatus;
   /** Still in the review page's queue: only those offer Edit and Delete. */
   queued: boolean;
+  /** An edit of the page's text, shown in place until the agent's next version: the text it changed and what it became. */
+  edit?: { old: string; new: string };
 }
 
 /** What a callout button asks the review page for; it owns the queue. */
 export type NoteAction = "edit" | "delete" | "show";
+
+// ── Edit mode helpers ──
+// Prose only: headings, paragraphs, list items, table cells, labels and button text inside a named statement.
+const EDIT_BLOCK = "h1,h2,h3,h4,h5,h6,p,li,td,th,label,button,dt,dd,figcaption";
+// Code, diffs, file trees, charts and diagrams (SVG) are not prose; a marked part is one of those.
+const EDIT_DENY =
+  "pre,code,svg,canvas,[contenteditable],[data-austere-part],[data-oui-c='Diff'],[data-oui-c='FileTree'],[data-oui-c='CodeBlock'],[data-oui-c$='Chart']";
+// A block that holds another block or a control (a list item with a list, a cell with a component) is not one piece of text.
+const EDIT_INSIDE = "ul,ol,table,pre,p,h1,h2,h3,h4,h5,h6,li,input,select,textarea,[data-oui-id]";
+
+/** Text as the reviewer reads it: whitespace runs are one space. */
+const squash = (t: string | null | undefined) =>
+  String(t ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** The block of text under `el` that Edit may change, and the statement it belongs to; null for anything else. */
+function editableAt(el: Element): { block: HTMLElement; target: Element } | null {
+  const block = el.closest<HTMLElement>(EDIT_BLOCK);
+  const target = block?.closest("[data-oui-id]");
+  if (
+    !block ||
+    !target ||
+    el.closest(EDIT_DENY) ||
+    block.closest(EDIT_DENY) ||
+    block.querySelector(EDIT_INSIDE) ||
+    !squash(block.textContent)
+  )
+    return null;
+  return { block, target };
+}
+
+/** A block whose children this frame replaced with text. `original` are the page's own nodes, kept out of the page, untouched, to put back. */
+interface Swap {
+  id: string;
+  el: Element;
+  original: Node[];
+  node: Text;
+}
+
+interface EditSession {
+  el: HTMLElement;
+  original: Node[];
+  old: string;
+  item: Omit<EditItem, "old" | "new">;
+}
+
+function swapText(el: Element, text: string): Pick<Swap, "original" | "node"> {
+  const original = Array.from(el.childNodes);
+  const node = document.createTextNode(text);
+  el.replaceChildren(node);
+  return { original, node };
+}
 
 /** Ids of the statements that reference `id` (shared/statements.ts referencesTo). */
 export type RefsTo = (map: StatementMap, id: string) => string[];
@@ -89,6 +156,8 @@ export interface Annotator {
   setHistory(counts: Record<string, number>): void;
   /** The notes the chrome's log shows: while in Annotate, each part with a note is outlined, and hovering it opens its notes. */
   setNotes(notes: NoteMark[]): void;
+  /** Puts back the text of every edit shown in place (a new version of the page is coming). */
+  clearEdits(): void;
   flash(ids: string[], tone?: string, map?: StatementMap, refsTo?: RefsTo): Element[];
   reveal(id: string, map?: StatementMap, refsTo?: RefsTo): boolean;
   highlight(ids: string[], scroll?: boolean): number;
@@ -360,7 +429,7 @@ function pieceFor(target: Element, piece: NoteMark["piece"]): Element | null {
 
 /** lookup() returns [statementMap, referencesTo] for the program on screen; marks resolve ids through it. */
 export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
-  let mode = "pointer";
+  let mode: "pointer" | "annotate" | "edit" = "pointer";
   const root = document.createElement("div");
   root.setAttribute(UI_ATTR, "");
   root.className = "austere-ui";
@@ -455,13 +524,19 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   }
 
   function onMove(e: MouseEvent) {
-    if (mode !== "annotate" || !pop.hidden) return;
+    if (mode === "pointer" || !pop.hidden || session) return;
     lastHoverEl = e.target;
     if (hoverRaf) return;
     hoverRaf = requestAnimationFrame(() => {
       hoverRaf = 0;
       const el = lastHoverEl;
       if (!(el instanceof Element) || isOurs(el)) return;
+      if (mode === "edit") {
+        const hit = editableAt(el);
+        document.documentElement.classList.toggle("austere-can-edit", !!hit);
+        showHover(hit?.target ?? null, hit?.block ?? null, null, "");
+        return;
+      }
       const target = targetOf(el);
       showHover(target, target && pieceOf(target, el));
     });
@@ -703,6 +778,165 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     }
   });
 
+  // ── Edit mode ──
+  // One block is edited at a time, as plain text. A kept edit goes to the chrome, which answers with the notes; those
+  // that are edits (`edit` on a NoteMark) are shown in place until the agent's next version. `applied` is what this frame
+  // changed in the DOM, newest last, so it is put back newest first.
+  let session: EditSession | null = null;
+  let applied: Swap[] = [];
+  let editNotes: NoteMark[] = [];
+  const editEl = new Map<string, Element>();
+
+  /** The block an edit note changed: in its statement and piece, the editable block that reads as the note's old text. */
+  function findBlock(n: NoteMark): Element | null {
+    for (const statement of document.querySelectorAll(`[data-oui-id="${CSS.escape(n.target)}"]`)) {
+      const within = pieceFor(statement, n.piece);
+      if (!within) continue;
+      // shortcut: the first block with that text; two identical paragraphs in one statement both match the first.
+      for (const b of [statement, ...statement.querySelectorAll(EDIT_BLOCK)]) {
+        const hit = editableAt(b);
+        if (
+          within.contains(b) &&
+          hit?.block === b &&
+          hit.target === statement &&
+          squash(b.textContent) === n.edit?.old
+        )
+          return b;
+      }
+    }
+    return null;
+  }
+
+  /** Shows the edits the chrome holds: the page's own text back first, then each edit in order, so a block edited twice reads right. */
+  function applyEdits() {
+    // A block being typed in is the reviewer's; endEdit brings this up to date.
+    if (session) return;
+    for (const s of applied.reverse())
+      if (s.node.parentNode === s.el) s.el.replaceChildren(...s.original);
+    applied = [];
+    editEl.clear();
+    for (const n of editNotes) {
+      const el = n.edit && findBlock(n);
+      if (!n.edit || !el) continue;
+      applied.push({ id: n.id, el, ...swapText(el, n.edit.new) });
+      editEl.set(n.id, el);
+    }
+  }
+
+  /** A shown edit lost its text: a re-render replaced the block or its text. (Only a block's newest swap is in the page.) */
+  function editsStale(): boolean {
+    if (session) return false;
+    const newest = new Map<Element, Swap>();
+    for (const s of applied) newest.set(s.el, s);
+    return [...newest.values()].some((s) => !s.el.isConnected || s.node.parentNode !== s.el);
+  }
+
+  function startEdit(block: HTMLElement, target: Element) {
+    hideCallout();
+    hover.hidden = true;
+    document.documentElement.classList.remove("austere-can-edit");
+    const statement = statementOf(target);
+    const detail = detailOf(target, block);
+    const old = squash(block.textContent);
+    session = {
+      el: block,
+      original: Array.from(block.childNodes),
+      old,
+      item: {
+        kind: "edit",
+        target: statement.id,
+        component: statement.component,
+        path: pathOf(target).map((p) => p.id),
+        ...(detail ? { detail } : {}),
+      },
+    };
+    block.replaceChildren(document.createTextNode(old));
+    try {
+      block.contentEditable = "plaintext-only";
+    } catch {
+      block.contentEditable = "true"; // Firefox before 136
+    }
+    block.focus();
+    const sel = window.getSelection();
+    sel?.selectAllChildren(block);
+    sel?.collapseToEnd();
+  }
+
+  /** Keeps the change (Enter, clicking away) or undoes it (Esc). An empty block, or no change, is put back as it was. */
+  function endEdit(keep: boolean) {
+    const s = session;
+    if (!s) return;
+    session = null;
+    const text = squash(s.el.textContent);
+    s.el.removeAttribute("contenteditable");
+    if (document.activeElement === s.el) s.el.blur();
+    if (keep && text && text !== s.old) {
+      // The text stays until the chrome's answer (the notes) shows it again as an edit.
+      const node = document.createTextNode(text);
+      s.el.replaceChildren(node);
+      applied.push({ id: "", el: s.el, original: s.original, node });
+      post({ type: "edit", item: { ...s.item, old: s.old, new: text } });
+      return;
+    }
+    s.el.replaceChildren(...s.original);
+    if (keep && !text) flashElement(s.el, "refused");
+    applyEdits();
+  }
+
+  function onEditClick(e: MouseEvent) {
+    const el = e.target;
+    if (mode !== "edit" || !(el instanceof Element) || isOurs(el)) return;
+    if (session?.el.contains(el)) {
+      // The caret goes where the click landed; a button's or label's own action does not run.
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (hasTextSelection()) return;
+    const hit = editableAt(el);
+    if (!hit) return;
+    e.preventDefault();
+    e.stopPropagation();
+    startEdit(hit.block, hit.target);
+  }
+
+  document.addEventListener("click", onEditClick, true);
+  document.addEventListener("focusout", (e) => {
+    if (session && e.target === session.el) endEdit(true);
+  });
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (
+        !session ||
+        e.isComposing ||
+        !(e.target instanceof Node) ||
+        !session.el.contains(e.target)
+      )
+        return;
+      if (e.key === "Enter" || e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        endEdit(e.key === "Enter");
+      } else if (e.key === " " && session.el.tagName === "BUTTON") {
+        // A button takes the space key as a press, not as text.
+        e.preventDefault();
+        document.execCommand("insertText", false, " ");
+      }
+    },
+    true,
+  );
+  document.addEventListener(
+    "paste",
+    (e) => {
+      if (!session || !(e.target instanceof Node) || !session.el.contains(e.target)) return;
+      e.preventDefault();
+      const text = e.clipboardData?.getData("text/plain") ?? "";
+      document.execCommand("insertText", false, text.replace(/\s*[\r\n]+\s*/g, " "));
+    },
+    true,
+  );
+
   document.addEventListener("mousemove", onMove, { passive: true });
   document.addEventListener("click", onClickCapture, true);
   document.addEventListener("mouseup", scheduleSelection);
@@ -908,7 +1142,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   let calloutKey = "";
   let notesRaf = 0;
   const hasActiveNotes = () =>
-    mode === "annotate" && notes.some((n) => n.status !== "done" && n.status !== "discarded");
+    mode !== "pointer" && notes.some((n) => n.status !== "done" && n.status !== "discarded");
 
   function scheduleNotes() {
     if (notesRaf || !hasActiveNotes()) return;
@@ -960,9 +1194,14 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   }
 
   function scheduleLayout() {
-    if (layoutRaf || (!marked && hover.hidden && !focused.length && !hasActiveNotes())) return;
+    if (
+      layoutRaf ||
+      (!marked && hover.hidden && !focused.length && !hasActiveNotes() && !applied.length)
+    )
+      return;
     layoutRaf = requestAnimationFrame(() => {
       layoutRaf = 0;
+      if (editsStale()) applyEdits();
       if (marked) drawMarks();
       if (focused.length) drawFocus();
       if (hasActiveNotes()) drawNotes();
@@ -1010,9 +1249,14 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     const groups = new Map<Element, NoteMark[]>();
     // One lookup per target in this pass, not one per note.
     const byTarget = new Map<string, NodeListOf<Element>>();
-    if (mode === "annotate")
+    if (mode !== "pointer")
       for (const n of notes) {
         if (n.status === "done" || n.status === "discarded") continue;
+        if (n.edit) {
+          const el = editEl.get(n.id);
+          if (el?.isConnected) groups.set(el, [...(groups.get(el) ?? []), n]);
+          continue;
+        }
         let statements = byTarget.get(n.target);
         if (!statements) {
           statements = document.querySelectorAll(`[data-oui-id="${CSS.escape(n.target)}"]`);
@@ -1060,8 +1304,13 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
             parts.push(e);
             return e;
           };
-          const quote = clip(n.quote, 160);
-          if (quote) add("blockquote", "austere-callout-quote", quote);
+          if (n.edit) {
+            add("del", "austere-callout-old", clip(n.edit.old, 300));
+            add("div", "austere-callout-new", clip(n.edit.new, 300));
+          } else {
+            const quote = clip(n.quote, 160);
+            if (quote) add("blockquote", "austere-callout-quote", quote);
+          }
           if (n.note) add("div", "austere-callout-text", n.note);
           add(
             "div",
@@ -1109,7 +1358,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   }
 
   function onNoteMove(e: MouseEvent) {
-    if (mode !== "annotate" || !noted.length || !(e.target instanceof Element)) return;
+    if (mode === "pointer" || session || !noted.length || !(e.target instanceof Element)) return;
     if (callout.contains(e.target)) {
       // Open while the pointer is over it.
       clearTimeout(calloutTimer);
@@ -1198,8 +1447,13 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       if (draft) renderHistory();
     },
     setMode(next: unknown) {
-      mode = next === "annotate" ? "annotate" : "pointer";
-      document.documentElement.classList.toggle("austere-annotating", mode === "annotate");
+      endEdit(true);
+      mode = next === "annotate" || next === "edit" ? next : "pointer";
+      const html = document.documentElement.classList;
+      html.toggle("austere-annotating", mode === "annotate");
+      html.toggle("austere-editing", mode === "edit");
+      html.remove("austere-can-edit");
+      hover.classList.toggle("edit", mode === "edit");
       if (mode !== "annotate") {
         close();
         selBtn.hidden = true;
@@ -1209,6 +1463,13 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     },
     setNotes(next: NoteMark[]) {
       notes = next;
+      editNotes = next.filter((n) => n.edit);
+      applyEdits();
+      drawNotes();
+    },
+    clearEdits() {
+      editNotes = [];
+      applyEdits();
       drawNotes();
     },
     flash,

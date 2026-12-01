@@ -117,6 +117,12 @@ function ItemView({
       {quote ? (
         <blockquote>{held || quote.length <= 260 ? quote : `${quote.slice(0, 259)}…`}</blockquote>
       ) : null}
+      {item.kind === "edit" ? (
+        <div className="edit-diff">
+          <del>{str(item.old)}</del>
+          <ins>{str(item.new)}</ins>
+        </div>
+      ) : null}
       {editing ? (
         <Edit item={item} text={text} />
       ) : text ? (

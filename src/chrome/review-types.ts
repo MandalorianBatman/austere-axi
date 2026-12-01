@@ -2,7 +2,8 @@
 import type { CloudAccount } from "../shared/hub-api.ts";
 import type { Mutation } from "../shared/sync.ts";
 
-export type Mode = "annotate" | "pointer";
+/** Edit changes the page's text in place (local pages only). */
+export type Mode = "annotate" | "pointer" | "edit";
 
 /** The boot object the server hands the page. */
 export interface Boot {
@@ -30,6 +31,10 @@ export interface QueueItem {
   excerpt?: string;
   message?: string;
   statement?: string;
+  /** An edit (kind "edit"): the text it changed, what it became, and the page revision it was made on. */
+  old?: string;
+  new?: string;
+  revision?: number;
   detail?: { part?: unknown; row?: unknown; column?: unknown; [key: string]: unknown };
   form?: Record<string, unknown>;
   path?: unknown;
@@ -80,6 +85,7 @@ export type FrameMessage = { austere: 1 } & (
   | { type: "open-url"; url: unknown }
   | { type: "history"; id?: unknown }
   | { type: "note-action"; action?: unknown; id?: unknown }
+  | { type: "edit"; item?: unknown }
 );
 
 /** Messages the chrome posts to the frame. */
@@ -115,6 +121,8 @@ export interface NoteMark {
   status: NoteStatus;
   /** Still in the queue: only these may be edited or deleted. */
   queued: boolean;
+  /** An edit of the page's text: shown in place on the page, not as a quote. */
+  edit?: { old: string; new: string };
 }
 
 export interface SessionInfo {

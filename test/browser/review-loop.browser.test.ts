@@ -1000,7 +1000,7 @@ test("the queue numbers its notes and brings a new one into view; History takes 
   const list = page.locator(".queue-list");
   const numbers = () => list.locator(".q-num").allInnerTexts();
   try {
-    assert.deepEqual(await pressed(), ["annotate:true", "pointer:false"]);
+    assert.deepEqual(await pressed(), ["annotate:true", "edit:false", "pointer:false"]);
     for (let i = 1; i <= 6; i++) {
       await frame.locator('[data-oui-id="intro"]').click();
       await frame.fill(".austere-pop textarea", `note ${i}\n${"line\n".repeat(3)}`);
@@ -1053,7 +1053,7 @@ test("the queue numbers its notes and brings a new one into view; History takes 
     assert.deepEqual(await inert(), [false, false, false]);
 
     await page.keyboard.press("ControlOrMeta+i");
-    assert.deepEqual(await pressed(), ["annotate:false", "pointer:true"]);
+    assert.deepEqual(await pressed(), ["annotate:false", "edit:false", "pointer:true"]);
     assert.deepEqual(problems, [], "browser errors");
   } finally {
     await context.close();
