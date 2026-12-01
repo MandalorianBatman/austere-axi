@@ -58,7 +58,7 @@ export type {
   ViewerStatus,
 } from "austere-axi/sync";
 
-export const SYNC_VERSION = 2;
+export const SYNC_VERSION = 3;
 export const MIN_SYNC_VERSION = 1;
 export const SUBPROTOCOL = "austere-sync.1";
 export const LIMITS = { frameBytes: 65536, noteItemsBytes: 4096, nameChars: 40 } as const;
@@ -115,29 +115,52 @@ const errorBody = {
   retryAfter: z.int().nonnegative().optional(),
 };
 
-const noteItem = z.discriminatedUnion("kind", [
-  z.looseObject({
-    kind: z.literal("message"),
-    text: z.string(),
-  }) satisfies z.ZodType<api.NoteMessage>,
-  z.looseObject({
-    kind: z.literal("annotation"),
-    target: z.string().optional(),
-    component: z.string().optional(),
-    path: z.array(z.string()).optional(),
-    selection: z.string().optional(),
-    excerpt: z.string().optional(),
-    note: z.string().optional(),
-    detail: z
-      .looseObject({
-        part: z.string().optional(),
-        row: z.string().optional(),
-        column: z.string().optional(),
-        rowIndex: z.int().optional(),
-      })
-      .optional(),
-  }) satisfies z.ZodType<api.NoteAnnotation>,
-]);
+const noteMessage = z.looseObject({
+  kind: z.literal("message"),
+  text: z.string(),
+}) satisfies z.ZodType<api.NoteMessage>;
+
+const annotationFields = {
+  kind: z.literal("annotation"),
+  target: z.string().optional(),
+  component: z.string().optional(),
+  path: z.array(z.string()).optional(),
+  selection: z.string().optional(),
+  excerpt: z.string().optional(),
+  note: z.string().optional(),
+  detail: z
+    .looseObject({
+      part: z.string().optional(),
+      row: z.string().optional(),
+      column: z.string().optional(),
+      rowIndex: z.int().optional(),
+    })
+    .optional(),
+};
+const noteEdit = z.looseObject({ new: z.string(), note: z.string().optional() });
+
+// Rows (read side): a malformed `edit` is dropped and the item stays a plain annotation, so a
+// service that stored it unchecked can never fail a whole `changes` frame.
+const rowItem = z.discriminatedUnion("kind", [
+  noteMessage,
+  z.looseObject({ ...annotationFields, edit: noteEdit.optional().catch(undefined) }),
+]) satisfies z.ZodType<api.NoteItem>;
+
+// addNote (write side): an annotation with `edit` must be a well-formed text edit.
+const newItem = z.discriminatedUnion("kind", [
+  noteMessage,
+  z.looseObject({ ...annotationFields, edit: noteEdit.optional() }).superRefine((it, ctx) => {
+    if (!it.edit) return;
+    if (!it.target)
+      ctx.addIssue({ code: "custom", path: ["target"], message: "required for an edit" });
+    if (!it.excerpt)
+      ctx.addIssue({ code: "custom", path: ["excerpt"], message: "required for an edit" });
+    if (!it.edit.new.trim())
+      ctx.addIssue({ code: "custom", path: ["edit", "new"], message: "must not be blank" });
+    else if (it.edit.new === it.excerpt)
+      ctx.addIssue({ code: "custom", path: ["edit", "new"], message: "must differ from excerpt" });
+  }),
+]) satisfies z.ZodType<api.NoteItem>;
 
 const packRef = z.looseObject({
   sha256,
@@ -157,7 +180,7 @@ const ARGS: { [N in api.MutationName]: z.ZodType<api.MutationArgs[N]> } = {
     project: z.string().max(200).optional(),
     relPath: z.string().max(1000).optional(),
   }),
-  addNote: z.looseObject({ items: z.array(noteItem).min(1), name: z.string().optional() }),
+  addNote: z.looseObject({ items: z.array(newItem).min(1), name: z.string().optional() }),
   releaseNote: z.looseObject({ note: z.string().min(1) }),
   discardNote: z.looseObject({ note: z.string().min(1) }),
   addReply: z.looseObject({ text: z.string().min(1) }),
@@ -200,7 +223,7 @@ const ROWS: { [T in api.RowType]: z.ZodType<Extract<api.Row, { type: T }>> } = {
     ...rowBase,
     type: z.literal("note"),
     author: z.string(),
-    items: z.array(noteItem),
+    items: z.array(rowItem),
     at: ms,
     state: z.enum(["held", "released", "discarded"]),
   }),

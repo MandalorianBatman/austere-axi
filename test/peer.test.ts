@@ -466,6 +466,71 @@ test("a held remote note stays out of poll until Send; an --auto note arrives at
   }
 });
 
+test("a hosted edit note reaches the agent as an edit; an unusable one stays an annotation with its note", async () => {
+  const held = file("edit-held.html");
+  const auto = file("edit-auto.html");
+  const heldPage = newPage();
+  const autoPage = newPage();
+  const m = await machine({
+    [held]: { id: heldPage, auto: false },
+    [auto]: { id: autoPage, auto: true },
+  });
+  const edit = (neu: string) =>
+    ({
+      kind: "annotation",
+      target: "intro",
+      component: "TextContent",
+      path: ["root", "intro"],
+      excerpt: "Ships in Q3.",
+      note: `Replace the excerpt with exactly:\n${neu}`,
+      edit: { new: neu, note: "date moved" },
+    }) as NoteItem;
+  try {
+    addNote(heldPage, "Ana", [edit("Ships in Q4.")]);
+    addNote(autoPage, "Bo", [edit("Ships in Q4.")], "released");
+    const sid = await open(m, held);
+    await open(m, auto);
+
+    // Held: in the transcript as an edit, not yet with the agent.
+    const [note] = await until("the held edit", async () => {
+      const r = await m.api("GET", `/s/${sid}/transcript`);
+      const n = (
+        r.data.entries as { held?: boolean; remote?: boolean; items?: unknown[] }[]
+      ).filter((e) => e.remote);
+      return n.length ? n : null;
+    });
+    assert.equal(note.held, true);
+    assert.deepEqual(
+      (note.items as Record<string, unknown>[]).map((i) => [i.kind, i.old, i.new, i.note]),
+      [["edit", "Ships in Q3.", "Ships in Q4.", "date moved"]],
+    );
+    let r = await m.run("poll", held, "--timeout-ms", "1500");
+    assert.equal(field(r.out, "status"), "timeout", r.out);
+
+    // Released: straight to the agent.
+    r = await m.run("poll", auto, "--timeout-ms", "5000");
+    assert.equal(field(r.out, "status"), "feedback", r.out);
+    assert.match(r.out, /old: Ships in Q3\./);
+    assert.match(r.out, /new: Ships in Q4\./);
+
+    // An edit the owner's side refuses (new equals old) is kept as the annotation it carries.
+    addNote(autoPage, "Bo", [edit("Ships in Q3.")], "released");
+    r = await m.run(
+      "poll",
+      auto,
+      "--cursor",
+      field(r.out, "cursor") ?? "0",
+      "--timeout-ms",
+      "5000",
+    );
+    assert.equal(field(r.out, "status"), "feedback", r.out);
+    assert.match(r.out, /Replace the excerpt with exactly:\s+Ships in Q3\./);
+    assert.doesNotMatch(r.out, /\bnew:/);
+  } finally {
+    await cleanup(m);
+  }
+});
+
 test("Send on machine A arrives released on machine B", async () => {
   const f = file("shared.html");
   const id = newPage();

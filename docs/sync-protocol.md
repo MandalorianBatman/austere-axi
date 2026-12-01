@@ -27,13 +27,13 @@ import type { Mutation, Row } from "austere-axi/sync";
 
 ## Versioning and compatibility
 
-- `v` = integer protocol version (`SYNC_VERSION`, now 2; v2 added optional `project` and `relPath` to `publish`). Every frame, mutation and row carries it.
+- `v` = integer protocol version (`SYNC_VERSION`, now 3; v2 added optional `project` and `relPath` to `publish`; v3 added optional `edit` to `annotation` note items). Every frame, mutation and row carries it.
 - `v` below `MIN_SYNC_VERSION` → `upgrade_required`. A higher `v` is read as far as this version knows it.
 - Unknown fields: kept on the parsed value, ignored.
 - Unknown row `type`: kept (`skipped` on the parsed `changes` frame), not applied; its `seq` still counts toward the cursor.
 - Unknown server frame `t`: skipped (parses to `null`).
 - Unknown mutation or client frame type: server answers `invalid`. The service deploys before a CLI that sends something new.
-- Changes are **additive only**, each with a `SYNC_VERSION` bump: new optional fields, mutations, row types, frame types. Never remove, rename or retype a field. Never add a value to an existing string set (status, note state, error code); add a field instead.
+- Changes are **additive only**, each with a `SYNC_VERSION` bump: new optional fields, mutations, row types, frame types. Never remove, rename or retype a field. Never add a value to an existing string set (status, note state, error code, note item `kind`); add a field instead.
 - `MIN_CLI_VERSION` is service configuration. The owner socket sends `?cli=<version>`; the reviewer chrome's version is the page's `cliVersion`. Missing, malformed or too old → 426 `upgrade_required`.
 - Compatibility window: the last 3 published austere-axi versions and `MIN_CLI_VERSION`.
 - When hub.db was filled under a different `SYNC_VERSION`, the CLI drops the cached rows and pulls from 0.
@@ -110,6 +110,7 @@ A reviewer session, start to first note:
 - Wrong role (`MUTATION_ROLE`) → `forbidden`. Unknown `note` or `name` → `invalid`.
 - Field rules (validators in `austere-axi/sync`): hashes are lowercase hex SHA-256; `tokenHash` is base64url SHA-256 (43 chars); invite names 1–40 chars; `addNote` needs ≥ 1 item; times are epoch ms.
 - `items` = the shape the chrome posts locally: `{ kind: "message", text }` or `{ kind: "annotation", target?, component?, path?, selection?, excerpt?, note?, detail? }`. The local server rebuilds every remote item with `reviewerItem` (`src/cli/items.ts`) before it reaches the owner or agent.
+- `edit` (v3) on an `annotation` makes it a text edit: `excerpt` is the old text, `edit.new` the new text, `edit.note` the reviewer's comment, and `note` the same change in words for clients before v3. It needs `target` and `excerpt`, and `edit.new` must be non-blank and differ from `excerpt` (else `invalid`). On a row, a malformed `edit` is dropped, not the frame. The chrome offers Edit only when the service's frames carry `v` ≥ 3.
 - The `ack` only says applied or rejected. The effect arrives, to the sender too, as rows in the change feed.
 
 ## Idempotency
