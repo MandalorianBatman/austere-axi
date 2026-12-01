@@ -10,6 +10,7 @@ import { useBanner } from "./review-banner.ts";
 import { PanelBoundary } from "./review-boundary.tsx";
 import { ChangesButton, PresencePill, Revision, SinceBar } from "./review-bar.tsx";
 import { useHighlightSync } from "./review-changes.ts";
+import { useNotesSync } from "./review-note-marks.ts";
 import { Composer } from "./review-composer.tsx";
 import { Dialogs } from "./review-dialogs.tsx";
 import { useFrameMessages } from "./review-frame.ts";
@@ -23,7 +24,15 @@ import { Queue } from "./review-queue.tsx";
 import { Dock, PanelHead, useCovered } from "./review-tabs.tsx";
 import { PanelToggle, PanelTop } from "./review-panel.tsx";
 import { setSheet, useReview } from "./review-store.ts";
-import { Frame, HostedFoot, ModeSwitch, MoreMenu, Notice, TitleBlock } from "./review-viewer.tsx";
+import {
+  Frame,
+  HostedFoot,
+  ModeSwitch,
+  MoreMenu,
+  Notice,
+  TitleBlock,
+  useModeEffects,
+} from "./review-viewer.tsx";
 import { ReviewSidebar, SideData } from "./review-sidebar.tsx";
 import { useSidebarOpen } from "./side-state.ts";
 import { Button } from "@/chrome/ui/button";
@@ -88,6 +97,7 @@ function App(): ReactElement {
     useReview((s) => s.archived),
   );
   useHighlightSync();
+  useNotesSync();
   useFrameMessages();
   // History takes the place of the notes, the queue and the composer: what is covered takes no focus.
   const covered = useCovered();
@@ -95,13 +105,21 @@ function App(): ReactElement {
   // Collapsed, the panel leaves the page the full width (a phone's sheet has the dock instead).
   const closed = useReview((s) => !s.panelOpen);
   useRootClass("panel-closed", closed && !narrow);
-  // Explore hides the conversation, and so the sheet with it.
-  const sheetOpen = useReview((s) => s.sheetOpen && s.mode !== "explore");
+  const sheetOpen = useReview((s) => s.sheetOpen);
+  useModeEffects();
   const panel = (
     <>
       <PanelBoundary name="The sheet's grip">
-        <PanelHead />
+        <PanelHead>{narrow ? <ModeSwitch /> : null}</PanelHead>
       </PanelBoundary>
+      {narrow ? null : (
+        <PanelBoundary name="The mode switch">
+          <div className="panel-mode">
+            <ModeSwitch />
+            {OWNER ? <Revision /> : null}
+          </div>
+        </PanelBoundary>
+      )}
       {OWNER ? (
         <PanelBoundary name="The page properties">
           <PanelTop />
@@ -207,10 +225,6 @@ function App(): ReactElement {
         <div className="main">
           <main className="stage" id="content" tabIndex={-1} aria-label="Page under review">
             <div className="subbar">
-              <PanelBoundary name="The mode switch">
-                <ModeSwitch />
-                <div className="subbar-end">{OWNER ? <Revision /> : null}</div>
-              </PanelBoundary>
               <PanelBoundary name="The dock">
                 <Dock />
               </PanelBoundary>

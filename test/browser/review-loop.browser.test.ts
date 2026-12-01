@@ -625,9 +625,11 @@ test("with no agent listening the reviewer can still send; Send & finish and Don
     await page.waitForSelector(".presence:has-text('Page archived')");
     assert.equal(await page.locator(".composer textarea").isDisabled(), true);
     assert.equal(await page.locator(".archived-note").count(), 1);
-    // The frame is in Explore, and the switch shows it: Annotate is off and cannot be picked.
+    // The frame is in Pointer, and the switch shows it: Annotate is off and cannot be picked.
     assert.equal(await page.locator('[data-mode="annotate"]').isDisabled(), true);
-    assert.equal(await page.locator('[data-mode="explore"]').getAttribute("aria-checked"), "true");
+    assert.equal(await page.locator('[data-mode="pointer"]').getAttribute("aria-checked"), "true");
+    // The panel stays: the page is locked to Pointer, not hidden.
+    assert.equal(await page.locator(".panel").isVisible(), true);
 
     await page.click(".menu-btn");
     await page.click('[data-cmd="unarchive"]');
@@ -892,94 +894,92 @@ test("Copy agent prompt under the composer asks again after the prompt could not
   }
 });
 
-test("Explore hides the conversation and gives the page the full width; Annotate brings it back", async (t) => {
+test("Pointer keeps the panel open and the panel toggle alone gives the page the full width", async (t) => {
   if (skipReason) return t.skip(skipReason);
-  const file = path.join(WORK, "explore-panel.html");
+  const file = path.join(WORK, "pointer-panel.html");
   fs.writeFileSync(
     file,
     htmlPage(
-      "Explore panel",
+      "Pointer panel",
       'root = Stack([intro])\nintro = TextContent("hello")',
       CDN_RUNTIME_URL,
     ),
   );
   for (const viewport of VIEWPORTS) {
     const { context, page, problems } = await openReview(file, viewport);
-    const conversation = viewport.width > 860 ? ".panel" : ".dock";
+    const wide = viewport.width > 860;
     const frameWidth = () =>
       page.locator("iframe.frame").evaluate((el) => el.getBoundingClientRect().width);
+    const mode = (name: string) => page.locator(`button[data-mode="${name}"]`);
     try {
-      await page.click('button[data-mode="annotate"]');
-      assert.equal(
-        await page.locator(conversation).isVisible(),
-        true,
-        `${viewport.name}: conversation shown in Annotate`,
-      );
+      if (!wide) {
+        // A phone: the mode control is in the sheet's header, so open the sheet to reach it.
+        await page.locator(".dock").click();
+        assert.equal(await page.locator('.panel-head [data-mode="annotate"]').isVisible(), true);
+      }
+      assert.equal(await page.locator(".panel-mode").count(), wide ? 1 : 0);
+      await mode("annotate").click();
       const annotateWidth = await frameWidth();
 
-      await page.click('button[data-mode="explore"]');
-      assert.equal(
-        await page.locator(".panel").isVisible(),
-        false,
-        `${viewport.name}: panel hidden in Explore`,
-      );
-      assert.equal(
-        await page.locator(".dock").isVisible(),
-        false,
-        `${viewport.name}: dock hidden in Explore`,
-      );
-      // The projects sidebar (owner, wide screens) keeps its column: the page takes all the rest.
-      const sidebar = page.locator('[data-slot="sidebar-gap"]');
-      const column = (await sidebar.count())
-        ? await sidebar.evaluate((el) => el.getBoundingClientRect().width)
-        : 0;
-      assert.equal(
-        await frameWidth(),
-        viewport.width - column,
-        `${viewport.name}: page takes the full width in Explore`,
-      );
-
-      // The mode is remembered, and the panel stays hidden after a reload.
-      await page.reload();
-      await page.waitForSelector("iframe.frame");
-      assert.equal(
-        await page.locator(".panel").isVisible(),
-        false,
-        `${viewport.name}: panel hidden after reload in Explore`,
-      );
-
-      // Replies that arrive while the conversation is hidden: Annotate shows the latest one.
-      const last = `reply ${viewport.name} 24`;
-      for (let i = 0; i < 25; i++)
-        await api("/api/reply", {
-          file,
-          text: `reply ${viewport.name} ${i}\n${"line\n".repeat(4)}`,
-        });
-      if (viewport.width > 860)
-        await page.waitForSelector(`.log :text("${last}")`, { state: "attached" });
-
-      await page.keyboard.press("ControlOrMeta+i");
-      await page.waitForSelector(`${conversation}:visible`);
-      if (viewport.width <= 860) {
-        // Narrow, the log is in the notes sheet: open it to see the latest reply.
-        await page.locator(".dock").click();
-        await page.waitForSelector(`.log :text("${last}")`, { state: "attached" });
-      }
-      assert.equal(
-        await frameWidth(),
-        annotateWidth,
-        `${viewport.name}: layout restored in Annotate`,
-      );
-      if (viewport.width > 860) {
-        const gap = await page
-          .locator('.log [data-slot="scroll-area-viewport"]')
-          .evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
-        assert.ok(gap < 2, `${viewport.name}: log scrolled to the latest reply (gap ${gap}px)`);
+      await mode("pointer").click();
+      if (wide) {
+        assert.equal(await page.locator(".panel").isVisible(), true, "panel open in Pointer");
+        assert.equal(await frameWidth(), annotateWidth, "Pointer keeps the page's width");
+        assert.equal(
+          await page.locator('[data-mode="pointer"]').getAttribute("aria-checked"),
+          "true",
+        );
+        // Only the panel toggle hides the panel; the page takes all the width the projects sidebar leaves.
+        await page.click(".panel-toggle");
+        assert.equal(await page.locator(".panel").isVisible(), false, "panel hidden by the toggle");
+        const sidebar = page.locator('[data-slot="sidebar-gap"]');
+        const column = (await sidebar.count())
+          ? await sidebar.evaluate((el) => el.getBoundingClientRect().width)
+          : 0;
+        assert.equal(await frameWidth(), viewport.width - column, "page takes the full width");
+        // The control is in the panel: ⌘/Ctrl+I still switches modes while it is hidden.
+        await page.keyboard.press("ControlOrMeta+i");
+        await page.click(".panel-toggle");
+        assert.equal(await mode("annotate").getAttribute("aria-checked"), "true");
+        assert.equal(await frameWidth(), annotateWidth, "layout restored");
+        await page.keyboard.press("ControlOrMeta+i");
+        assert.equal(await mode("pointer").getAttribute("aria-checked"), "true");
+      } else {
+        await page.keyboard.press("Escape");
+        assert.equal(await page.locator(".dock").isVisible(), true, "dock stays in Pointer");
       }
       assert.deepEqual(problems, [], "browser errors");
     } finally {
       await context.close();
     }
+  }
+});
+
+test("a browser that saved Explore opens in Pointer", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const file = path.join(WORK, "saved-explore.html");
+  fs.writeFileSync(
+    file,
+    htmlPage(
+      "Saved Explore",
+      'root = Stack([intro])\nintro = TextContent("hello")',
+      CDN_RUNTIME_URL,
+    ),
+  );
+  const { context, page, problems } = await openReview(file, { width: 1280, height: 900 });
+  try {
+    await page.evaluate(() => localStorage.setItem("austere:mode", JSON.stringify("explore")));
+    await page.reload();
+    await page.waitForSelector("iframe.frame");
+    assert.equal(await page.locator('[data-mode="pointer"]').getAttribute("aria-checked"), "true");
+    assert.equal(
+      await page.locator('[data-mode="annotate"]').getAttribute("aria-checked"),
+      "false",
+    );
+    assert.equal(await page.locator(".panel").isVisible(), true);
+    assert.deepEqual(problems, [], "browser errors");
+  } finally {
+    await context.close();
   }
 });
 
@@ -1000,7 +1000,7 @@ test("the queue numbers its notes and brings a new one into view; History takes 
   const list = page.locator(".queue-list");
   const numbers = () => list.locator(".q-num").allInnerTexts();
   try {
-    assert.deepEqual(await pressed(), ["annotate:true", "explore:false"]);
+    assert.deepEqual(await pressed(), ["annotate:true", "pointer:false"]);
     for (let i = 1; i <= 6; i++) {
       await frame.locator('[data-oui-id="intro"]').click();
       await frame.fill(".austere-pop textarea", `note ${i}\n${"line\n".repeat(3)}`);
@@ -1053,7 +1053,7 @@ test("the queue numbers its notes and brings a new one into view; History takes 
     assert.deepEqual(await inert(), [false, false, false]);
 
     await page.keyboard.press("ControlOrMeta+i");
-    assert.deepEqual(await pressed(), ["annotate:false", "explore:true"]);
+    assert.deepEqual(await pressed(), ["annotate:false", "pointer:true"]);
     assert.deepEqual(problems, [], "browser errors");
   } finally {
     await context.close();

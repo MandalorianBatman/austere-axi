@@ -169,7 +169,7 @@ addEventListener("message", (e) => {
   if (e.source !== f.contentWindow || !d) return;
   if (d.austereMeasured === 1) return answers.get(d.id)?.(d);
   if (d.austere !== 1) return;
-  if (d.type === "hello") f.contentWindow.postMessage({ austere: 1, type: "init", mode: "explore", scrollY: 0 }, "*");
+  if (d.type === "hello") f.contentWindow.postMessage({ austere: 1, type: "init", mode: "pointer", scrollY: 0 }, "*");
   else if (d.type === "ready") ready = true;
   else if (d.type === "errors") for (const x of d.errors || []) errors.push({ statement: String(x.statementId || ""), error: String(x.message || "") });
   else if (d.type === "runtime-error" && d.error) errors.push({ statement: String(d.error.statementId || ""), error: String(d.error.message || "") });

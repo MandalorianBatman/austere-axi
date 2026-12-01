@@ -2,7 +2,7 @@
 import type { CloudAccount } from "../shared/hub-api.ts";
 import type { Mutation } from "../shared/sync.ts";
 
-export type Mode = "annotate" | "explore";
+export type Mode = "annotate" | "pointer";
 
 /** The boot object the server hands the page. */
 export interface Boot {
@@ -79,6 +79,7 @@ export type FrameMessage = { austere: 1 } & (
   | { type: "writing"; on?: unknown }
   | { type: "open-url"; url: unknown }
   | { type: "history"; id?: unknown }
+  | { type: "note-action"; action?: unknown; id?: unknown }
 );
 
 /** Messages the chrome posts to the frame. */
@@ -89,7 +90,32 @@ export type ChromeMessage =
   | { type: "highlight"; ids: string[]; scroll: boolean }
   | { type: "presence"; marks: { statement: string; name: string; colour: string }[] }
   | { type: "history-counts"; counts: Record<string, number> }
+  | { type: "notes"; notes: NoteMark[] }
   | { type: "source"; program: string };
+
+/** Where a note stands. `done` and `discarded` notes are not outlined on the page. */
+export type NoteStatus =
+  | "queued"
+  | "sending"
+  | "held"
+  | "sent"
+  | "seen"
+  | "working"
+  | "done"
+  | "discarded";
+
+/** A note as the frame is told of it: what the log shows, with the piece of the statement it points at. */
+export interface NoteMark {
+  id: string;
+  target: string;
+  piece?: { part?: string; row?: string; rowIndex?: number; column?: string };
+  quote?: string;
+  note: string;
+  author?: string;
+  status: NoteStatus;
+  /** Still in the queue: only these may be edited or deleted. */
+  queued: boolean;
+}
 
 export interface SessionInfo {
   archived?: boolean;

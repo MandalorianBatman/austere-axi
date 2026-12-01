@@ -58,6 +58,8 @@ type FrameMessage = { austere: 1 } & (
   | { type: "writing"; on: boolean }
   // The owner's history (a statement's earlier versions): the playground keeps none, and never sends the counts that show the button.
   | { type: "history"; id: string }
+  // Notes outlined on the page: the playground never sends the frame its notes ("notes"), so no callout button is pressed.
+  | { type: "note-action"; action: string; id: string }
   // The owner's quick switcher (Ctrl/Cmd+K): the playground's init never asks for it, so the frame never sends it.
   | { type: "quick-switch" }
 );
@@ -277,11 +279,12 @@ window.addEventListener("message", (event) => {
       }
       break;
     case "toggle-mode":
-      setMode(state.mode === "annotate" ? "explore" : "annotate");
+      setMode(state.mode === "annotate" ? "pointer" : "annotate");
       break;
     case "focus":
     case "writing":
     case "history":
+    case "note-action":
       break;
   }
 });
@@ -289,7 +292,7 @@ window.addEventListener("message", (event) => {
 function setMode(mode: string) {
   state.mode = mode;
   $("#mode-annotate").setAttribute("aria-pressed", String(mode === "annotate"));
-  $("#mode-explore").setAttribute("aria-pressed", String(mode === "explore"));
+  $("#mode-pointer").setAttribute("aria-pressed", String(mode === "pointer"));
   $("#mode-hint").textContent =
     mode === "annotate"
       ? "Click any part of the page. Buttons and links keep working; Alt-click one to annotate it."
@@ -297,7 +300,7 @@ function setMode(mode: string) {
   post({ type: "mode", mode });
 }
 $("#mode-annotate").addEventListener("click", () => setMode("annotate"));
-$("#mode-explore").addEventListener("click", () => setMode("explore"));
+$("#mode-pointer").addEventListener("click", () => setMode("pointer"));
 
 // ── what the agent receives ────────────────────────────────────────────────
 

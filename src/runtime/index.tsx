@@ -13,7 +13,7 @@ import austereCss from "./austere.css";
 import fontCss from "./font.css";
 import { austereLibrary, buildLibrary } from "./library.tsx";
 import { createAnnotator } from "./annotate.ts";
-import type { Annotator, AnnotatorMessage, FocusMark, RefsTo } from "./annotate.ts";
+import type { Annotator, AnnotatorMessage, FocusMark, NoteMark, RefsTo } from "./annotate.ts";
 import { onRuntimeError, reportRuntimeError } from "./env.ts";
 import type { RuntimeErrorEntry } from "./env.ts";
 import { registeredPacks } from "./pack-api.ts";
@@ -59,6 +59,7 @@ export type ChromeToFrame =
   | { type: "highlight"; ids: unknown; scroll: unknown }
   | { type: "presence"; marks: unknown }
   | { type: "history-counts"; counts: unknown }
+  | { type: "notes"; notes: unknown }
   | {
       type: "init";
       mode: unknown;
@@ -440,6 +441,52 @@ function boot() {
       for (const [id, n] of Object.entries(counts).slice(0, 2000))
         if (typeof n === "number" && Number.isInteger(n) && n > 0) out[id] = n;
     ann.setHistory(out);
+  });
+  // The notes the chrome's log shows. Only well-formed active ones are kept; their text is shown as text, never as markup.
+  const STATUSES = ["queued", "sending", "held", "sent", "seen", "working", "done", "discarded"];
+  bridge.on("notes", ({ notes }) => {
+    const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : undefined);
+    const other: NoteMark[] = [];
+    const queued: NoteMark[] = [];
+    for (const raw of Array.isArray(notes) ? notes : []) {
+      const n = raw as Partial<Record<keyof NoteMark, unknown>> | null;
+      const id = text(n?.id, 300);
+      const target = text(n?.target, 200);
+      if (
+        !n ||
+        !id ||
+        !target ||
+        typeof n.status !== "string" ||
+        !STATUSES.includes(n.status) ||
+        n.status === "done" ||
+        n.status === "discarded"
+      )
+        continue;
+      const p = n.piece as Record<string, unknown> | null | undefined;
+      const piece: NonNullable<NoteMark["piece"]> = {};
+      if (p && typeof p === "object") {
+        const [part, row, column] = [text(p.part, 200), text(p.row, 200), text(p.column, 200)];
+        if (part !== undefined) piece.part = part;
+        if (row !== undefined) piece.row = row;
+        if (column !== undefined) piece.column = column;
+        if (typeof p.rowIndex === "number" && Number.isInteger(p.rowIndex) && p.rowIndex > 0)
+          piece.rowIndex = p.rowIndex;
+      }
+      const mark: NoteMark = {
+        id,
+        target,
+        ...(Object.keys(piece).length ? { piece } : {}),
+        quote: text(n.quote, 600),
+        note: text(n.note, 2000) ?? "",
+        author: text(n.author, 100),
+        status: n.status as NoteMark["status"],
+        queued: n.queued === true,
+      };
+      (mark.queued ? queued : other).push(mark);
+    }
+    const keptQueued = queued.slice(-500);
+    const keptOther = other.slice(-Math.max(0, 500 - keptQueued.length));
+    ann.setNotes([...keptOther, ...keptQueued]);
   });
   // Other viewers' last clicks. Only well-formed marks are drawn; the colour goes into CSS.
   bridge.on("presence", ({ marks }) => {

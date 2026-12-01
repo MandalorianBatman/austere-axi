@@ -116,7 +116,7 @@ See also: Trust and private registries in [Components and packs](components-and-
 
 **Archive**
 - `archive <file>` (or **Archive page** in `⋯`): leaves the hub's lists and stops taking notes (`/send` answers 409). `unarchive <file>` / **Unarchive page** restores both.
-- Applied by the running server, so open pages update at once. `open` leaves an archived page archived and prints `status: archived`. While archived, the frame stays in Explore; Annotate is off.
+- Applied by the running server, so open pages update at once. `open` leaves an archived page archived and prints `status: archived`. While archived, the frame stays in Pointer; Annotate is off.
 - One copy per worktree; `archive <file>` archives that copy only. Prints `copy:`, `unanswered:` (kept, excluded from hub counts) and `still_open:` (each with unanswered notes). The hub row stays and opens a remaining copy.
 - `--every-copy` archives every copy. The `⋯` menu offers **Archive this copy** / **Archive every copy**, listing copies that stay open. Failures show on the page.
 - `poll <file>` on an archived page still returns notes queued before archiving; then answers at once with `status: archived` and a `next:` to stop (unarchive only if the user asks). A waiting poll gets the same when the page is archived.

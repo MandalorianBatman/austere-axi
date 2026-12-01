@@ -6,6 +6,7 @@ import { fmtTime } from "./review-format.ts";
 import { HOSTED, OWNER } from "./review-env.ts";
 import { Item } from "./review-item.tsx";
 import { Markdown } from "./review-markdown.tsx";
+import { sentNoteId } from "./review-note-marks.ts";
 import { addToQueue } from "./review-notes.ts";
 import { heldAction } from "./review-send.ts";
 import { loadEarlier } from "./review-transcript.ts";
@@ -177,7 +178,7 @@ function Message({ entry }: { entry: Entry }): ReactElement | null {
         <div className={`msg user${entry.held ? " held" : ""}`}>
           <div className="who">{`${who} · ${fmtTime(entry.at)}`}</div>
           {(entry.items || []).map((item, i) => (
-            <Item key={i} item={item} held={!!entry.held} />
+            <Item key={i} item={item} held={!!entry.held} noteId={sentNoteId(entry.id, i)} />
           ))}
           <Receipt entry={entry} />
         </div>
@@ -252,11 +253,6 @@ export function Log({ inert }: { inert?: boolean }): ReactElement {
     else if (follow.current || count !== prev.count) vp.scrollTop = vp.scrollHeight;
     fromEnd.current = vp.scrollHeight - vp.scrollTop;
   });
-  // A log that was hidden (Explore) has no layout to follow new messages: show the latest as it comes back.
-  useLayoutEffect(() => {
-    const vp = viewport();
-    if (vp && s.mode !== "explore") vp.scrollTop = vp.scrollHeight;
-  }, [s.mode]);
   // The sheet on a phone slides in: the latest once it has.
   useEffect(() => {
     if (!s.sheetOpen) return;

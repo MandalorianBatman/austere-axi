@@ -8,6 +8,7 @@ import { openHistory, sendHistoryCounts } from "./review-history.ts";
 import { loadHostedFrame } from "./review-hosted.ts";
 import { frameReady, toggleSwitcher } from "./review-nav.ts";
 import { addToQueue } from "./review-notes.ts";
+import { onNoteAction, postNotes } from "./review-note-marks.ts";
 import { getRoster } from "./review-presence.ts";
 import { S, set, setMode } from "./review-store.ts";
 import type { FrameMessage } from "./review-types.ts";
@@ -72,7 +73,7 @@ function onMessage(e: MessageEvent): void {
     case "hello":
       post({
         type: "init",
-        mode: s.archived ? "explore" : s.mode,
+        mode: s.archived ? "pointer" : s.mode,
         state: SS.get(`austere:form:${SID}`),
         scrollY: s.scrollY,
         // The owner's quick switcher: the frame hands Ctrl/Cmd+K over instead of letting the browser take it.
@@ -85,6 +86,7 @@ function onMessage(e: MessageEvent): void {
       // A reloaded frame starts unmarked; it handles "highlight" from the start.
       if (s.highlight) postHighlight(false);
       sendHistoryCounts();
+      postNotes();
       getRoster()?.redraw();
       // The old frame's note box is gone, whether or not its blur arrived.
       getRoster()?.setWriting("note", false);
@@ -140,7 +142,7 @@ function onMessage(e: MessageEvent): void {
       });
       break;
     case "toggle-mode":
-      setMode(s.mode === "annotate" ? "explore" : "annotate");
+      setMode(s.mode === "annotate" ? "pointer" : "annotate");
       break;
     case "quick-switch":
       // Ctrl/Cmd+K pressed inside the frame (sent only when init said the owner has a switcher).
@@ -153,6 +155,9 @@ function onMessage(e: MessageEvent): void {
     case "history":
       // The popover's History (n) on a statement: the owner's only, and only a statement name is taken from the frame.
       if (OWNER && !HOSTED && typeof d.id === "string") openHistory(d.id.slice(0, 200));
+      break;
+    case "note-action":
+      onNoteAction(d.action, d.id);
       break;
     case "open-url":
       openExternal(d.url);

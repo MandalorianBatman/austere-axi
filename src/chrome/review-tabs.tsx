@@ -1,6 +1,6 @@
 // The sheet's controls on a phone, and the dock that opens it.
 import { useEffect, useRef } from "react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Icon } from "./icon.tsx";
 import { swipe, useNow } from "./review-hooks.ts";
@@ -9,10 +9,11 @@ import { presenceView } from "./review-presence.ts";
 import { set, setSheet, useReview } from "./review-store.ts";
 import { Button } from "@/chrome/ui/button";
 
-/** On a phone, the sheet's grip and the way to close it (a swipe down does too); a wide screen draws nothing of it. */
-export function PanelHead(): ReactElement {
+/** On a phone, the sheet's grip, the mode control and the way to close it (a swipe down does too); a wide screen draws nothing of it. */
+export function PanelHead({ children }: { children?: ReactNode }): ReactElement {
   return (
     <div className="panel-head" {...swipe((dy) => dy > 60 && setSheet(false))}>
+      {children}
       <Button
         type="button"
         variant="ghost"
