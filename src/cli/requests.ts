@@ -226,6 +226,28 @@ export class RequestStore {
   }
 
   /**
+   * Settings → Cloud → Hosted pages: whether the hub's Publish button may publish, or null while nothing was stored
+   * (the server then stores the first value). Kept in access_settings as the row (scope 'hosted_pages', scope_id ''):
+   * no schema change. The CLI's `publish` does not read it.
+   */
+  hostedPages(): boolean | null {
+    const row = this.db
+      .prepare(
+        "SELECT requests FROM access_settings WHERE scope = 'hosted_pages' AND scope_id = ''",
+      )
+      .get() as { requests: number } | undefined;
+    return row ? row.requests === 1 : null;
+  }
+
+  setHostedPages(on: boolean): void {
+    this.db
+      .prepare(
+        "INSERT INTO access_settings (scope, scope_id, requests) VALUES ('hosted_pages', '', ?) ON CONFLICT (scope, scope_id) DO UPDATE SET requests = excluded.requests",
+      )
+      .run(on ? 1 : 0);
+  }
+
+  /**
    * The local-network address the owner switched on in Settings → Network, or null (off, the
    * default). Kept in access_settings as the row (scope 'lan', scope_id the address): no schema change.
    */
