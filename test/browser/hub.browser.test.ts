@@ -479,6 +479,7 @@ test("sidebar row ⋯ menu: hover swaps the time for it, click and right-click o
       "open",
       "open-copy",
       "copy-link",
+      "pin",
       "copy-path",
       "archive",
     ]);
@@ -523,7 +524,7 @@ test("sidebar row ⋯ menu: hover swaps the time for it, click and right-click o
     const quiet = rows.filter({ hasText: "Quiet page" });
     await quiet.click({ button: "right" });
     await page.locator(OPEN).waitFor();
-    assert.deepEqual(await menuCmds(page), ["open", "copy-link", "copy-path", "archive"]);
+    assert.deepEqual(await menuCmds(page), ["open", "copy-link", "pin", "copy-path", "archive"]);
     await page.locator(`${OPEN} [data-cmd="copy-path"]`).click();
     await toast("File path is copied.").waitFor();
     assert.equal(
@@ -554,8 +555,8 @@ test("review page: ⋯ menu has the page's items in order; a sidebar row there h
     await page.locator(`${OPEN} [data-cmd="goto"]`).waitFor();
     const header = await menuCmds(page);
     assert.deepEqual(
-      header.slice(0, 5),
-      ["open-copy", "copy-link", "share", "copy-path", "archive"],
+      header.slice(0, 6),
+      ["open-copy", "copy-link", "share", "pin", "copy-path", "archive"],
       "the page's items come first, in the one order",
     );
     assert.ok(header.indexOf("goto") > header.indexOf("archive"), "this page's commands follow");
@@ -567,7 +568,7 @@ test("review page: ⋯ menu has the page's items in order; a sidebar row there h
       hasText: "Quiet page",
     });
     await quiet.click({ button: "right" });
-    assert.deepEqual(await menuCmds(page), ["open", "copy-link", "copy-path", "archive"]);
+    assert.deepEqual(await menuCmds(page), ["open", "copy-link", "pin", "copy-path", "archive"]);
     await page.locator(`${OPEN} [data-cmd="archive"]`).click();
     const banner = page.locator(".banner", { hasText: "Archived Quiet page." });
     await banner.waitFor();
@@ -1790,6 +1791,87 @@ test("sidebar Load more: after the tab is hidden and shown again, the first rows
     await big.locator(".proj-link").click();
     await page.waitForURL(/project=/);
     assert.equal(await page.locator(".all-pages a").getAttribute("aria-current"), null);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("sidebar Pinned: pin from the ⋯ menu, drag and keyboard reorder survive a reload, it folds, and it hides when empty", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const pin = (id: string) => call("POST", `/hub/api/page/${id}/pin`, {}, asOwner());
+  assert.equal((await pin(ids.quiet)).status, 200);
+  assert.equal((await pin(ids.waiting)).status, 200);
+  const { page, context, problems } = await ownerTab();
+  const pinned = page.locator(".pinned-side .inbox-row");
+  const titles = async (): Promise<string[]> =>
+    (await pinned.locator("a span.truncate").allInnerTexts()).map((x) => x.trim());
+  try {
+    // Between the Inbox and the Projects; the page is still in the Inbox and in its project.
+    await pinned.first().waitFor();
+    assert.deepEqual(await titles(), ["Quiet page", "Waiting page"]);
+    const top = async (sel: string): Promise<number> =>
+      (await page.locator(sel).first().boundingBox())!.y;
+    const [inboxY, pinnedY, projY] = [
+      await top(".inbox-side"),
+      await top(".pinned-side"),
+      await top(".proj"),
+    ];
+    assert.ok(inboxY < pinnedY && pinnedY < projY, `${inboxY} ${pinnedY} ${projY}`);
+    assert.ok(await proj(page, "shop").locator("a", { hasText: "Quiet page" }).count());
+
+    // The menu offers Unpin on a pinned page and Pin on the others; Pin adds the page last.
+    await pinned.filter({ hasText: "Quiet page" }).click({ button: "right" });
+    assert.ok((await menuCmds(page)).includes("unpin"));
+    await page.keyboard.press("Escape");
+    const plan = page.locator(".inbox-side .inbox-row", { hasText: "Checkout plan" });
+    await plan.click({ button: "right" });
+    await page.locator(`${OPEN} [data-cmd="pin"]`).click();
+    await pinned.filter({ hasText: "Checkout plan" }).waitFor();
+    assert.deepEqual(await titles(), ["Quiet page", "Waiting page", "Checkout plan"]);
+    // The page just pinned is still in the Inbox (a row the seed cannot push out: the test clicked it there).
+    assert.ok(await page.locator(".inbox-side .inbox-row", { hasText: "Checkout plan" }).count());
+
+    // Drag the last row onto the first; the order is kept through a reload.
+    await pinned.nth(2).locator("a").dragTo(pinned.nth(0).locator("a"));
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".pinned-side .inbox-row a span.truncate")?.textContent ===
+        "Checkout plan",
+    );
+    assert.deepEqual(await titles(), ["Checkout plan", "Quiet page", "Waiting page"]);
+    await page.reload();
+    await pinned.first().waitFor();
+    assert.deepEqual(await titles(), ["Checkout plan", "Quiet page", "Waiting page"]);
+
+    // Alt+ArrowDown moves the focused row down one and keeps focus on it.
+    await pinned.nth(0).locator("a").focus();
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.waitForFunction(
+      () =>
+        document.activeElement?.textContent?.includes("Checkout plan") &&
+        document.activeElement.closest(".inbox-row")?.previousElementSibling,
+    );
+    assert.deepEqual(await titles(), ["Quiet page", "Checkout plan", "Waiting page"]);
+    await page.reload();
+    await pinned.first().waitFor();
+    assert.deepEqual(await titles(), ["Quiet page", "Checkout plan", "Waiting page"]);
+
+    // It folds like the other sections and remembers it.
+    await page.getByRole("button", { name: "Hide Pinned" }).click();
+    assert.equal(await pinned.count(), 0);
+    assert.deepEqual(await local(page, SECTIONS), ["pinned"]);
+    await page.getByRole("button", { name: "Show Pinned" }).click();
+    await pinned.first().waitFor();
+
+    // Unpin everything: the section is gone, the pages are still listed.
+    for (const name of ["Quiet page", "Checkout plan", "Waiting page"]) {
+      await pinned.filter({ hasText: name }).click({ button: "right" });
+      await page.locator(`${OPEN} [data-cmd="unpin"]`).click();
+      await pinned.filter({ hasText: name }).waitFor({ state: "detached" });
+    }
+    assert.equal(await page.locator(".pinned-side").count(), 0);
+    assert.ok(await page.locator(".inbox-side .inbox-row", { hasText: "Checkout plan" }).count());
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
