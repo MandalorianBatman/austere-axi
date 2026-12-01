@@ -522,9 +522,23 @@ test("hosted chrome: a signed-in viewer gets the projects sidebar and Go to page
       );
     await page.click(".menu-btn");
     await page.waitForSelector('[data-cmd="goto"]');
-    for (const cmd of ["archive", "unarchive", "share", "copy-agent-prompt", "next-unanswered"])
+    for (const cmd of [
+      "archive",
+      "unarchive",
+      "share",
+      "publish",
+      "copy-agent-prompt",
+      "next-unanswered",
+    ])
       assert.equal(await page.locator(`[data-cmd="${cmd}"]`).count(), 0, cmd);
     await page.keyboard.press("Escape");
+    // No Share section, and the owner's anchors open nothing.
+    assert.equal(await page.locator("#panel-share, [data-prop=publish]").count(), 0);
+    await page.evaluate(() => (location.hash = "#publish"));
+    await page.evaluate(() => (location.hash = "#share"));
+    await page.waitForTimeout(300);
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    assert.equal(await page.locator("#panel-share").count(), 0);
 
     // A stored choice wins over the default: folded stays folded.
     await page.keyboard.press("Control+b");

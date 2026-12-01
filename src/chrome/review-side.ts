@@ -15,6 +15,7 @@ import type {
   SidebarRow,
 } from "../shared/hub-api.ts";
 import { ACCOUNT } from "./review-env.ts";
+import { loadHostedPages } from "./hosted-state.ts";
 import { get } from "./hub-http.ts";
 import type { SideStatus } from "./views.ts";
 import { CLOSED_PROJECTS, CLOSED_SECTIONS, flip, stored } from "./side-state.ts";
@@ -129,6 +130,8 @@ export async function loadSide(signal: AbortSignal): Promise<void> {
       loadShared(signal),
       ACCOUNT ? null : get<SidebarResponse>("/hub/api/sidebar", signal),
       ACCOUNT ? { waiting: [] } : get<AccessRequestsResponse>("/hub/api/people/requests", signal),
+      // The Publish item's lock in every menu; never rejects.
+      ACCOUNT ? null : loadHostedPages(signal),
     ]);
     const group: ProjectSummary[] = shared.length
       ? [

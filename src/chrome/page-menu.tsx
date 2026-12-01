@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { ComponentType, DragEvent, MouseEvent, ReactElement, ReactNode } from "react";
 import type { PageDrag } from "./page-drag.ts";
+import { Lock } from "lucide-react";
 import { cn } from "cn";
 import {
   DropdownMenu,
@@ -33,6 +34,8 @@ export interface PageMenuItem {
   /** The item's `data-cmd`; the slot's name when absent (`archive` → `unarchive`). */
   cmd?: string;
   title?: string;
+  /** Grey with a lock and does nothing; `title` says why (Publish while Hosted pages is off). */
+  locked?: boolean;
   /** A link: opens like any link (a modifier key still works). */
   href?: string;
   onSelect?(): void;
@@ -96,6 +99,31 @@ export function PageMenuList({
             ))}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
+      );
+    if (it.locked)
+      return (
+        <DropdownMenuItem
+          key={slot}
+          data-cmd={cmd}
+          data-locked="true"
+          aria-disabled="true"
+          className={cn("opacity-50", className)}
+          title={it.title}
+          // Stays open and focusable, so the tooltip can be read.
+          onSelect={(e) => e.preventDefault()}
+        >
+          <span className="grid min-w-0 flex-1">
+            {it.label}
+            {/* Visible and read with the item: a `title` shows on hover only. */}
+            <span
+              className="text-xs whitespace-normal text-muted-foreground"
+              style={{ maxWidth: "14rem" }}
+            >
+              {it.title}
+            </span>
+          </span>
+          <Lock className="ml-auto size-3.5" aria-hidden="true" />
+        </DropdownMenuItem>
       );
     if (it.href)
       return (
