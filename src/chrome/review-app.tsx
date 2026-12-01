@@ -10,6 +10,7 @@ import { useBanner } from "./review-banner.ts";
 import { PanelBoundary } from "./review-boundary.tsx";
 import { ChangesButton, PresencePill, Revision, SinceBar } from "./review-bar.tsx";
 import { useHighlightSync } from "./review-changes.ts";
+import { useNotesSync } from "./review-note-marks.ts";
 import { Composer } from "./review-composer.tsx";
 import { Dialogs } from "./review-dialogs.tsx";
 import { useFrameMessages } from "./review-frame.ts";
@@ -96,6 +97,7 @@ function App(): ReactElement {
     useReview((s) => s.archived),
   );
   useHighlightSync();
+  useNotesSync();
   useFrameMessages();
   // History takes the place of the notes, the queue and the composer: what is covered takes no focus.
   const covered = useCovered();

@@ -1114,6 +1114,11 @@ span.anchor {
 .anchor:hover .anchor-text {
   color: var(--accent);
 }
+/* "Show in notes" from a callout on the page. */
+.item.note-shown {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .item blockquote {
   margin: 6px 0 0;
   padding: 6px 10px;
