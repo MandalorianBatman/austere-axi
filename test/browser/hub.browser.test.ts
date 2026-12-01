@@ -2150,7 +2150,19 @@ test("move a page: drag a row onto a project (it lights up, the page moves, Undo
     await page.reload();
     const bareRow = page.locator(".inbox-side .inbox-row", { hasText: "bare.html" });
     await bareRow.waitFor();
-    await bareRow.dragTo(proj(page, "shop").locator(".proj-link"));
+    // Mouse steps, as the first drag above: dragTo gave up in CI when the row or the project sat at the edge of the scrolled sidebar.
+    const shopLink = proj(page, "shop").locator(".proj-link");
+    await bareRow.scrollIntoViewIfNeeded();
+    await shopLink.scrollIntoViewIfNeeded();
+    const src = (await bareRow.boundingBox())!;
+    const dst = (await shopLink.boundingBox())!;
+    await page.mouse.move(src.x + 40, src.y + src.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(src.x + 10, src.y + src.height / 2 + 10, { steps: 3 });
+    await page.mouse.move(dst.x + 20, dst.y + dst.height / 2, { steps: 8 });
+    await page.mouse.move(dst.x + 24, dst.y + dst.height / 2, { steps: 3 });
+    await proj(page, "shop").and(page.locator('[data-drop="over"]')).waitFor();
+    await page.mouse.up();
     await toast("Moved bare.html to shop.").waitFor();
     await projectIs(shopId, bareId);
 
