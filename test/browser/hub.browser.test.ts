@@ -10,6 +10,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
@@ -2137,6 +2138,21 @@ test("move a page: drag a row onto a project (it lights up, the page moves, Undo
     assert.equal(await needs.count(), 1, "still in the Inbox");
     await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
     await projectIs(shopId, ids.changed);
+
+    // A page with no title drags too; the toast names it by its file.
+    const bare = path.join(DOCK, "docs", "bare.html");
+    fs.writeFileSync(bare, "<!doctype html><body><p>no title here</p></body>");
+    const bareId = await open(bare);
+    // A page whose file has no <title> is registered with none: clear the one the open session gave it.
+    const db = new DatabaseSync(path.join(STATE, "hub.db"));
+    db.prepare("UPDATE artifacts SET title = NULL WHERE file = ?").run(bare);
+    db.close();
+    await page.reload();
+    const bareRow = page.locator(".inbox-side .inbox-row", { hasText: "bare.html" });
+    await bareRow.waitFor();
+    await bareRow.dragTo(proj(page, "shop").locator(".proj-link"));
+    await toast("Moved bare.html to shop.").waitFor();
+    await projectIs(shopId, bareId);
 
     // Something that is not a page is not taken.
     moves.length = 0;
