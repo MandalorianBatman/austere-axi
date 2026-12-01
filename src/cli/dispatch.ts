@@ -481,7 +481,7 @@ const deliverable = (e: TranscriptEntry): e is QueuedEntry =>
  * the owner never gave it (no `releasedAt`), as an `--auto` invite, since revoked, gave it. Notes
  * from a hosted page are the hosted page's to release (a hosted `--auto` page is refused as a
  * whole), and the page's own render check is not a reviewer: its notes hold only `render-error`
- * items, which a reviewer cannot send (server.ts keeps a reviewer to annotations and messages),
+ * items, which a reviewer cannot send (server.ts keeps a reviewer to annotations, messages and edits),
  * so a reviewer whose invite took that name before it was reserved still counts.
  */
 export function unreleasedNotes(open: readonly QueuedEntry[]): string | null {

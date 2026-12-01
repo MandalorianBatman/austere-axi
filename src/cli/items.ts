@@ -45,7 +45,20 @@ export type ReviewerAnnotation = {
   detail?: ItemDetail;
 };
 
-export type ReviewerItem = ReviewerMessage | ReviewerAnnotation;
+/** Text the reviewer changed on the page: `old` became `new` on page revision `revision`. */
+export type ReviewerEdit = {
+  kind: "edit";
+  target?: string;
+  component?: string;
+  path?: string[];
+  detail?: ItemDetail;
+  old?: string;
+  new?: string;
+  note?: string;
+  revision?: number;
+};
+
+export type ReviewerItem = ReviewerMessage | ReviewerAnnotation | ReviewerEdit;
 
 /** Mirrors `detailOf` in runtime/annotate.ts: string part/row/column and an integer rowIndex. */
 function detailOf(d: unknown): ItemDetail | undefined {
@@ -60,9 +73,41 @@ function detailOf(d: unknown): ItemDetail | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
-/** @param x an object whose `kind` is "annotation" or "message" */
+const EDIT_TEXT_MAX = 20_000;
+const EDIT_NOTE_MAX = 2_000;
+
+/** An edit names a statement and changes its text to something: anything less has nothing for the agent to apply. */
+export function usableItem(it: ReviewerItem): boolean {
+  if (it.kind !== "edit") return true;
+  return (
+    !!it.target &&
+    it.old !== undefined &&
+    !!it.new?.trim() &&
+    it.old !== it.new &&
+    it.old.length <= EDIT_TEXT_MAX &&
+    it.new.length <= EDIT_TEXT_MAX &&
+    (it.note?.length ?? 0) <= EDIT_NOTE_MAX
+  );
+}
+
+/** @param x an object whose `kind` is "annotation", "message" or "edit" */
 export function reviewerItem(x: Record<string, unknown>): ReviewerItem {
   if (x.kind === "message") return { kind: "message", text: str(x.text) ?? "" };
+  if (x.kind === "edit")
+    return defined<ReviewerEdit>({
+      kind: "edit",
+      target: match(ID, x.target),
+      component: match(COMPONENT, x.component),
+      path: Array.isArray(x.path)
+        ? x.path.filter((p): p is string => match(ID, p) !== undefined)
+        : undefined,
+      detail: detailOf(x.detail),
+      old: str(x.old),
+      new: str(x.new),
+      note: str(x.note),
+      revision:
+        typeof x.revision === "number" && Number.isInteger(x.revision) ? x.revision : undefined,
+    });
   return defined<ReviewerAnnotation>({
     kind: "annotation",
     target: match(ID, x.target),
