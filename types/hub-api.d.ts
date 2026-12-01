@@ -465,6 +465,104 @@ export interface CloudSettings {
   account: string | null;
   /** Pages this machine published (cloud.json): with cloud off they stay up but no longer sync. */
   published: number;
+  /**
+   * Settings → Cloud → Hosted pages: whether the hub may publish a page (`PublishRequest`). Stored in the hub's
+   * settings; its first value is on when this machine is signed in to the hosted service (holds a cloud account), else off. Only the owner changes it
+   * (POST /hub/api/settings/hosted-pages {on}). The CLI's `publish` ignores it.
+   */
+  hosted_pages: boolean;
+}
+
+/** Why a hosted-page route refused, when the answer is `{ error, code }`. */
+export type HostedErrorCode =
+  | "hosted_pages_off" // the Hosted pages setting is off (409, publish only)
+  | "cloud_off" // cloud features are off (409)
+  | "unreachable" // the service could not be reached (502)
+  | "login_required" // this machine is not signed in to the service (409)
+  | "attach_on" // `auto` while an agent is attached to the page (409)
+  | "not_published"; // the page has no hosted link from this machine (404, revoke)
+
+/** One invite on a hosted page. */
+export interface HostedInvite {
+  name: string;
+  /** The reviewer's own link; only when this machine made the invite and it is live. Never the owner's key. */
+  link: string | null;
+  /** Live, but under a token this machine does not hold (granted again from another machine): no link. */
+  replaced: boolean;
+  /** Epoch ms. */
+  granted_at: number;
+  /** Epoch ms; null: lasts with the page. */
+  expires_at: number | null;
+  status: "live" | "expired" | "revoked";
+}
+
+/** A page's hosted link, as the service has it. */
+export interface HostedPage {
+  /** The hosted page id. */
+  id: string;
+  /** The page's hosted link. With `unlisted` false it admits only a signed-in owner; reviewers use their invite's link. */
+  url: string;
+  unlisted: boolean;
+  auto: boolean;
+  presence: boolean;
+  invites: HostedInvite[];
+}
+
+/**
+ * GET /hub/api/page/<copy id>/hosted: the copy's hosted link and its invites. `hosted` is null (and the service
+ * not asked) when the copy was not published from this machine or cloud features are off. A failing or unreachable service answers
+ * 502 `{ error, code?, http? }`.
+ */
+export interface HostedResponse {
+  hosted: HostedPage | null;
+  /** The Hosted pages setting: whether `publish` below may run. */
+  hosted_pages: boolean;
+  /** Cloud features are on and this machine is signed in. */
+  signed_in: boolean;
+}
+
+/**
+ * POST /hub/api/page/<copy id>/publish: the CLI's `publish <file>` for a copy. Same options and the same path. A
+ * second publish of the same file updates the same link. Refused while the Hosted pages setting is off.
+ */
+export interface PublishRequest {
+  /** Anyone with the page URL may review. Default false: invite-only. */
+  unlisted?: boolean;
+  /** Reviewers' notes go straight to the agent. Default false: held for the owner. Refused while an agent is attached. */
+  auto?: boolean;
+  /** Default true: viewers see each other. */
+  presence?: boolean;
+  /** A new link even when the copy has one. */
+  fresh?: boolean;
+  /** Names to invite; each gets its own link in the answer. */
+  invite?: string[];
+  /** How long the invites of this publish last: `30m`, `12h`, `7d` or `2w`. Needs `invite`. Default: with the page. */
+  expires?: string;
+}
+
+export interface PublishResult {
+  ok: true;
+  /** The page already had a link and kept it. */
+  updated: boolean;
+  /** The hosted link; the same value as `hosted.url` of GET .../hosted. */
+  url: string;
+  unlisted: boolean;
+  auto: boolean;
+  presence: boolean;
+  /** The page's expiry, epoch ms; null when unknown. */
+  expires_at: number | null;
+  /** The invites this publish granted, with their links. */
+  invites: { name: string; link: string; expires_at: number | null }[];
+  /** Other live invites on the page; null when the service's rows did not arrive. */
+  other_invites: number | null;
+  packs: number;
+  images: number;
+}
+
+/** POST /hub/api/page/<copy id>/hosted/revoke {name}: that invite's link stops working at once. */
+export interface RevokeInviteResult {
+  ok: true;
+  name: string;
 }
 
 /**
