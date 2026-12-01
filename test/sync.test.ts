@@ -14,7 +14,13 @@ import {
   readProtocols,
   syncProtocols,
 } from "../src/shared/sync.ts";
-import type { MutationArgs, MutationName, Parsed } from "../src/shared/sync.ts";
+import type {
+  MutationArgs,
+  MutationName,
+  NoteAnnotation,
+  NoteRow,
+  Parsed,
+} from "../src/shared/sync.ts";
 
 const key = { clientId: "cli_8f3Kq2", n: 1 };
 const sha = "a".repeat(64);
@@ -407,4 +413,57 @@ test("the published bundle (austere-axi/sync) imports nothing and parses frames"
     mutation("revoke", { name: "Ana" }, key),
   );
   assert.equal(error(pub.parseClientFrame({ v: 0, t: "bye" })).code, "upgrade_required");
+});
+
+const editItem: NoteAnnotation = {
+  kind: "annotation",
+  target: "intro",
+  component: "TextContent",
+  path: ["root", "intro"],
+  excerpt: "Ships in Q3.",
+  note: "Replace the excerpt with exactly:\nShips in Q4.\n\nComment: date moved",
+  edit: { new: "Ships in Q4.", note: "date moved" },
+};
+
+test("v3: SYNC_VERSION is 3", () => {
+  assert.equal(SYNC_VERSION, 3);
+});
+
+test("an edit item round-trips through addNote and a note row", () => {
+  const frame = mutation("addNote", { items: [editItem] }, key);
+  assert.deepEqual(value(parseClientFrame(JSON.stringify(frame))), frame);
+  const row = { ...rows.note, items: [editItem] };
+  const got = value(parseServerFrame({ v: 1, t: "changes", rows: [row], cursor: 2 }));
+  assert.ok(got && got.t === "changes");
+  assert.deepEqual(got.rows, [row]);
+});
+
+test("an invalid edit is rejected by addNote, naming the field", () => {
+  const send = (item: Record<string, unknown>) =>
+    error(
+      parseClientFrame({ v: 3, t: "mutation", ...key, name: "addNote", args: { items: [item] } }),
+    );
+  for (const [item, where] of [
+    [{ ...editItem, edit: {} }, /^addNote\.args\.items\.0\.edit\.new:/],
+    [{ ...editItem, edit: { new: "  " } }, /^addNote\.args\.items\.0\.edit\.new:/],
+    [{ ...editItem, edit: { new: editItem.excerpt } }, /^addNote\.args\.items\.0\.edit\.new:/],
+    [{ ...editItem, excerpt: undefined }, /^addNote\.args\.items\.0\.excerpt:/],
+    [{ ...editItem, excerpt: "" }, /^addNote\.args\.items\.0\.excerpt:/],
+    [{ ...editItem, target: undefined }, /^addNote\.args\.items\.0\.target:/],
+  ] as [Record<string, unknown>, RegExp][]) {
+    const e = send(item);
+    assert.equal(e.code, "invalid");
+    assert.match(e.message, where);
+  }
+});
+
+test("a malformed edit on a note row is dropped; the item and the other rows stay", () => {
+  const bad = { ...rows.note, id: "n2", items: [{ ...editItem, edit: { new: 7 } }] };
+  const got = value(parseServerFrame({ v: 3, t: "changes", rows: [bad, rows.reply], cursor: 3 }));
+  assert.ok(got && got.t === "changes");
+  assert.equal(got.rows.length, 2);
+  const item = (got.rows[0] as NoteRow).items[0] as NoteAnnotation;
+  assert.equal(item.kind, "annotation");
+  assert.equal(item.edit, undefined);
+  assert.equal(item.note, editItem.note);
 });

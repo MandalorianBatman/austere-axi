@@ -8,7 +8,7 @@
 // union of string literals (add a field instead). Bump SYNC_VERSION with each addition.
 
 /** Protocol version this module speaks. Every frame, mutation and row carries it as `v`. */
-export declare const SYNC_VERSION: 2;
+export declare const SYNC_VERSION: 3;
 /** Oldest `v` still accepted. A frame below it gets `upgrade_required`. */
 export declare const MIN_SYNC_VERSION: 1;
 /** WebSocket subprotocol both sides must agree on. */
@@ -51,6 +51,14 @@ export interface NoteMessage {
   text: string;
 }
 
+/** v3: the reviewer changed the annotation's text on the page. The old text is `excerpt`. */
+export interface NoteEdit {
+  /** The new text, exactly as the reviewer wrote it. */
+  new: string;
+  /** The reviewer's comment on the change. */
+  note?: string;
+}
+
 export interface NoteAnnotation {
   kind: "annotation";
   /** Statement id. */
@@ -61,6 +69,12 @@ export interface NoteAnnotation {
   excerpt?: string;
   note?: string;
   detail?: { part?: string; row?: string; column?: string; rowIndex?: number };
+  /**
+   * v3. When set, this annotation is a text edit: `excerpt` → `edit.new`. `note` then holds the
+   * same change in words (`Replace the excerpt with exactly:\n<new>`, then `\n\nComment: <comment>`)
+   * for clients before v3. A reader drops a malformed `edit` and keeps the annotation.
+   */
+  edit?: NoteEdit;
 }
 
 export type NoteItem = NoteMessage | NoteAnnotation;

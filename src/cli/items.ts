@@ -108,6 +108,21 @@ export function reviewerItem(x: Record<string, unknown>): ReviewerItem {
       revision:
         typeof x.revision === "number" && Number.isInteger(x.revision) ? x.revision : undefined,
     });
+  const edit = x.edit as { new?: unknown; note?: unknown } | null | undefined;
+  if (typeof edit?.new === "string") {
+    // A v3 hosted edit; one `usableItem` refuses stays the annotation below, whose `note` says the change.
+    const asEdit = reviewerItem({
+      kind: "edit",
+      target: x.target,
+      component: x.component,
+      path: x.path,
+      detail: x.detail,
+      old: x.excerpt,
+      new: edit.new,
+      note: edit.note,
+    });
+    if (usableItem(asEdit)) return asEdit;
+  }
   return defined<ReviewerAnnotation>({
     kind: "annotation",
     target: match(ID, x.target),
