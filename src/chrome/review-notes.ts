@@ -57,6 +57,7 @@ export function addEditToQueue(raw: unknown): void {
   const target = str(f.target);
   const [old, text] = [str(f.old), str(f.new)];
   if (HOSTED || S().archived || !target || !old || !text.trim() || old === text) return;
+  if (old.length > 20_000 || text.length > 20_000) return;
   const d: Record<string, unknown> =
     f.detail && typeof f.detail === "object" ? { ...f.detail } : {};
   const detail: NonNullable<QueueItem["detail"]> = {};

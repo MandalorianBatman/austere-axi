@@ -94,7 +94,8 @@ const EDIT_BLOCK = "h1,h2,h3,h4,h5,h6,p,li,td,th,label,button,dt,dd,figcaption";
 const EDIT_DENY =
   "pre,code,svg,canvas,[contenteditable],[data-austere-part],[data-oui-c='Diff'],[data-oui-c='FileTree'],[data-oui-c='CodeBlock'],[data-oui-c$='Chart']";
 // A block that holds another block or a control (a list item with a list, a cell with a component) is not one piece of text.
-const EDIT_INSIDE = "ul,ol,table,pre,p,h1,h2,h3,h4,h5,h6,li,input,select,textarea,[data-oui-id]";
+const EDIT_INSIDE =
+  "ul,ol,table,pre,p,h1,h2,h3,h4,h5,h6,li,button,input,select,textarea,[data-oui-id]";
 
 /** Text as the reviewer reads it: whitespace runs are one space. */
 const squash = (t: string | null | undefined) =>
@@ -1491,6 +1492,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       drawNotes();
     },
     clearEdits() {
+      endEdit(false);
       editNotes = [];
       applyEdits();
       drawNotes();
