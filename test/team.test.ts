@@ -633,6 +633,28 @@ test("an invite link only asks for confirmation; a cross-site GET plants no cook
   await request(srv.port, "POST", "/api/share/revoke", { body: { key: "Dee" } });
 });
 
+test("a link that does not open: a page for a browser, the same text for a script or a frame", async () => {
+  const route = `/s/${id}?invite=not-a-link`;
+  const html = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+  const browser = await request<string>(srv.port, "GET", route, { headers: { accept: html } });
+  assert.equal(browser.status, 403);
+  assert.match(String(browser.headers["content-type"]), /^text\/html/);
+  assert.match(browser.data, /<h1 id="door-h">This link does not open<\/h1>/);
+  assert.match(browser.data, /This link is not valid\./);
+  assert.equal(browser.headers["x-frame-options"], "DENY", "the page cannot be framed");
+  assert.doesNotMatch(browser.data, /<(link|img|script)\b/, "it loads nothing");
+  // The artifact frame asks for HTML too; a page it may not frame would show the browser's own error there.
+  const frame = await request<string>(srv.port, "GET", route, {
+    headers: { accept: html, "sec-fetch-dest": "iframe" },
+  });
+  const script = await request<string>(srv.port, "GET", route);
+  for (const r of [frame, script]) {
+    assert.equal(r.status, 403);
+    assert.match(String(r.headers["content-type"]), /^text\/plain/);
+    assert.equal(r.data, "This link is not valid. It may have been revoked; ask for a new one.");
+  }
+});
+
 test("a held note waits: poll and feedback skip it until the owner sends it", async () => {
   const link = (await share("Ana")).data.link;
   const ana = await accept(link);

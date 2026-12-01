@@ -3,8 +3,9 @@
 // (tokens.css values; no bundle, no font fetched), so they work on every listener and before anyone signs in.
 import { escapeHtml } from "./artifact.ts";
 
-// tokens.css, written out: --bg, --bg-2 (the card), --bg-3 (inputs), --line, --line-2, --text, --text-2, --muted,
-// --faint, --accent (the primary button) and --accent-ink, --amber-soft, --red; the type scale 12/13/15.
+// tokens.css, written out: --bg, --bg-2 (the card), --bg-3 (inputs), --line, --line-input (a field's edge), --text,
+// --text-2, --muted, --faint, --accent (the primary button and the focus ring) and --accent-ink, --amber-soft, --red;
+// the type scale 12/13/15. Change them with the tokens.
 const STYLE = `*{box-sizing:border-box}
 html{color-scheme:dark}
 body{margin:0;background:#0b0b0d;color:#ececef;font:13px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
@@ -24,8 +25,8 @@ strong{color:#ececef;font-weight:500}
 code{padding:1px 5px;border-radius:6px;background:#24242a;color:#c9c9d1;font:12px/1.4 ui-monospace,"SF Mono",Menlo,Consolas,monospace}
 form{display:flex;flex-direction:column;gap:12px;margin:0}
 label{display:flex;flex-direction:column;gap:6px;color:#a6a6b0;font-size:12px}
-input{height:36px;padding:0 10px;border:1px solid #2a2a31;border-radius:8px;background:#0d0d10;color:#ececef;font:inherit;font-size:13px}
-input:focus{border-color:#8fb0ff;outline:none}
+input{height:36px;padding:0 10px;border:1px solid #6b6b75;border-radius:8px;background:#0d0d10;color:#ececef;font:inherit;font-size:13px}
+input:focus{border-color:#8fb0ff}
 button{height:36px;padding:0 16px;border:0;border-radius:8px;background:#8fb0ff;color:#0d1220;font:inherit;font-weight:500;cursor:pointer;transition:background-color 120ms,transform 160ms}
 button:hover{background:#b3c9ff}
 button:active{transform:scale(0.97)}

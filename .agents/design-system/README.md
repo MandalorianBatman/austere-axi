@@ -117,7 +117,7 @@ Notes:
 
 - The Tailwind name is the theme name in `tailwind.css` (`@theme inline`), used as `bg-card`, `text-muted-foreground`, `text-sm` and so on. Tailwind's `muted` and `accent` are not austere's `--muted` and `--accent`.
 - `tailwind.css` also sets bare aliases in `:root` for `ui/sidebar.tsx` and `ui/sonner.tsx`: `--sidebar-border` and `--sidebar-accent` (`--line`, `--surface-2`), `--popover` and `--popover-foreground` (`--surface`, `--text`), `--border` (`--line-3`). The Tailwind `border` color is `--line-2`.
-- `src/cli/hub-page.ts` does not load `tokens.css`. It writes the colors out as hex. Change it with the tokens.
+- `src/cli/hub-page.ts` and `src/cli/door-page.ts` (the invite, request-access and refusal pages) do not load `tokens.css`. They write the colors out as hex. Change them with the tokens.
 
 ## Adding or changing a token
 

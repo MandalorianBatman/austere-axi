@@ -1247,6 +1247,10 @@ export async function runServer({
 
   /** Whether `req` is a browser opening a page (it asks for HTML), not a script, `fetch` or the CLI. */
   function opensAsPage(req: http.IncomingMessage): boolean {
+    // A frame asks for HTML too, but a door page (x-frame-options: DENY) would show there as the browser's own
+    // "refused to connect": the artifact frame, reloaded after access ended, keeps the reason as plain text.
+    if (/^(iframe|frame|embed|object)$/.test(String(req.headers["sec-fetch-dest"] || "")))
+      return false;
     return /\btext\/html\b/.test(String(req.headers.accept || ""));
   }
 
@@ -4010,7 +4014,7 @@ export async function runServer({
       const name = escapeHtml(link.name);
       const once = link.reusable
         ? ""
-        : `<p class="meta">This link works on one device only: the browser that continues becomes yours, and the link stops working.</p>`;
+        : `<p>This link works on one device only: the browser that continues becomes yours, and the link stops working.</p>`;
       // The owner testing their own link would turn this browser into the reviewer on every page the link reaches.
       const owner = isOwner(req)
         ? `<p class="warn"><strong>This browser is signed in as the page's owner.</strong> Continuing makes it ${name}'s device: the pages this link reaches then open as ${name} here. Send the link to ${name} instead.</p>`
@@ -4021,7 +4025,7 @@ export async function runServer({
         doorPage({
           title: "Join review",
           heading: "Join the review",
-          body: `<p>This link opens the review as <strong>${name}</strong>. You can read the page and leave notes on it.</p>${owner}<form method="post" action="/s/${s.id}/join"><input type="hidden" name="invite" value="${escapeHtml(invite)}"><button>Continue as ${name}</button></form>${once}`,
+          body: `<p>This link opens the review as <strong>${name}</strong>. You can read the page and leave notes on it.</p>${owner}${once}<form method="post" action="/s/${s.id}/join"><input type="hidden" name="invite" value="${escapeHtml(invite)}"><button>Continue as ${name}</button></form>`,
         }),
         // "same-origin", not "no-referrer": Chrome and Firefox send `Origin: null` on a form POST under no-referrer, which the join check would refuse.
         REQUEST_PAGE_HEADERS,
