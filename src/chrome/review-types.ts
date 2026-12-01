@@ -2,7 +2,7 @@
 import type { CloudAccount } from "../shared/hub-api.ts";
 import type { Mutation } from "../shared/sync.ts";
 
-export type Mode = "annotate" | "explore";
+export type Mode = "annotate" | "pointer";
 
 /** The boot object the server hands the page. */
 export interface Boot {

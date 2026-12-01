@@ -777,28 +777,9 @@ code {
   flex-direction: column;
   background: var(--bg-page);
 }
-/* The bar above the page: the mode, what a click does, the revision and History. */
+/* A phone's bar at the foot of the screen, which holds the dock; a wide screen has no bar above the page. */
 .subbar {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  min-height: var(--sub-h);
-  padding: 4px 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg-3);
-}
-.subbar-hint {
-  min-width: 0;
-  color: var(--faint);
-  font-size: var(--fs-sm);
-}
-.subbar-end {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
+  display: none;
 }
 .rev {
   color: var(--muted);
@@ -835,16 +816,6 @@ code {
 .skip-link:focus {
   transform: none;
 }
-/* Explore mode: the artifact takes the full width; the conversation returns on Annotate. */
-html.exploring .main {
-  grid-template-columns: minmax(0, 1fr);
-  padding-bottom: 0;
-}
-html.exploring .panel,
-html.exploring .dock,
-html.exploring .panel-toggle {
-  display: none;
-}
 /* Collapsed: the page has the full width. */
 html.panel-closed .main {
   grid-template-columns: minmax(0, 1fr);
@@ -860,6 +831,19 @@ html.panel-closed .panel {
   flex-direction: column;
   border-left: 1px solid var(--line);
   background: var(--bg-2);
+}
+/* The mode control and, for the owner, the revision: the top of the panel (a phone has the control in the sheet's header). */
+.panel-mode {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--sub-h);
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.panel-mode .rev {
+  margin-left: auto;
 }
 /* The sheet's grip and close button: a phone only. */
 .panel-head {
@@ -1428,9 +1412,6 @@ span.anchor {
   .attach-pop {
     width: calc(100vw - 16px);
   }
-  .subbar-hint {
-    display: none;
-  }
   .main {
     grid-template-columns: 1fr;
     padding-bottom: calc(var(--dock-h) + env(safe-area-inset-bottom));
@@ -1468,9 +1449,13 @@ span.anchor {
   }
   .sheet-close {
     display: inline-flex;
+    margin-left: auto;
   }
   .composer-hint {
     display: none;
+  }
+  .subbar {
+    display: contents;
   }
   .dock {
     display: flex;
@@ -1627,6 +1612,7 @@ span.anchor {
     border-radius: var(--radius-md);
   }
   .subbar {
+    display: flex;
     position: fixed;
     left: 0;
     right: 0;
@@ -1639,12 +1625,6 @@ span.anchor {
     border-top: 1px solid var(--line);
     border-bottom: 0;
     background: var(--bg-2);
-  }
-  .subbar-end {
-    display: none;
-  }
-  html.exploring .main {
-    padding-bottom: calc(var(--dock-h) + env(safe-area-inset-bottom));
   }
   .subbar .dock {
     position: static;

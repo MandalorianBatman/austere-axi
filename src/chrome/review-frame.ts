@@ -72,7 +72,7 @@ function onMessage(e: MessageEvent): void {
     case "hello":
       post({
         type: "init",
-        mode: s.archived ? "explore" : s.mode,
+        mode: s.archived ? "pointer" : s.mode,
         state: SS.get(`austere:form:${SID}`),
         scrollY: s.scrollY,
         // The owner's quick switcher: the frame hands Ctrl/Cmd+K over instead of letting the browser take it.
@@ -140,7 +140,7 @@ function onMessage(e: MessageEvent): void {
       });
       break;
     case "toggle-mode":
-      setMode(s.mode === "annotate" ? "explore" : "annotate");
+      setMode(s.mode === "annotate" ? "pointer" : "annotate");
       break;
     case "quick-switch":
       // Ctrl/Cmd+K pressed inside the frame (sent only when init said the owner has a switcher).
