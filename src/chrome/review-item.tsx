@@ -90,10 +90,12 @@ function ItemView({
   item,
   queued,
   held,
+  noteId,
 }: {
   item: QueueItem;
   queued?: boolean;
   held?: boolean;
+  noteId?: string;
 }): ReactElement {
   const editing = useReview((s) => queued === true && s.editing === item.qid);
   // What the agent receives on release: within the path above the leaf, the whole detail, the whole quote.
@@ -106,7 +108,7 @@ function ItemView({
   const quote = str(itemQuote(item));
   const text = (item.kind === "message" ? item.text : item.note) ?? "";
   return (
-    <div className={`item kind-${item.kind}${queued ? " q" : ""}`}>
+    <div className={`item kind-${item.kind}${queued ? " q" : ""}`} data-note={noteId}>
       <Anchor item={item} />
       {within.length ? <div className="anchor-sub">{`within ${within.join(" > ")}`}</div> : null}
       {held && item.kind === "annotation" && item.detail && typeof item.detail === "object" ? (
@@ -124,7 +126,12 @@ function ItemView({
   );
 }
 
-export function Item(props: { item: QueueItem; queued?: boolean; held?: boolean }): ReactElement {
+export function Item(props: {
+  item: QueueItem;
+  queued?: boolean;
+  held?: boolean;
+  noteId?: string;
+}): ReactElement {
   return (
     <ItemBoundary>
       <ItemView {...props} />
