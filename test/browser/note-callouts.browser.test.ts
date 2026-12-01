@@ -205,6 +205,13 @@ plan = Table([Col("Binding", ["PAGES", "DB", "PAGE"]), Col("Kind", ["R2", "D1", 
     await page.waitForTimeout(500);
     assert.equal(await callout.isVisible(), true);
 
+    // Show in notes brings the note's item in the panel into view and marks it.
+    await sections.first().locator('button[data-act="show"]').click();
+    await page.locator(".q-item .item.note-shown").waitFor({ state: "visible" });
+    assert.equal(await page.locator(".q-item .item.note-shown").count(), 1);
+    await frame.locator('[data-oui-id="intro"]').hover();
+    await callout.waitFor({ state: "visible" });
+
     // Edit opens the queued note's text box in the panel.
     await sections.first().locator('button[data-act="edit"]').click();
     await page.locator(".q-item textarea.edit").first().waitFor({ state: "visible" });

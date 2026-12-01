@@ -994,12 +994,17 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   /** Where the outlines are drawn: only in Annotate, and not while a note is being written. */
   function drawNotes() {
     const groups = new Map<Element, NoteMark[]>();
+    // One lookup per target in this pass, not one per note.
+    const byTarget = new Map<string, NodeListOf<Element>>();
     if (mode === "annotate")
       for (const n of notes) {
         if (n.status === "done" || n.status === "discarded") continue;
-        for (const statement of document.querySelectorAll(
-          `[data-oui-id="${CSS.escape(n.target)}"]`,
-        )) {
+        let statements = byTarget.get(n.target);
+        if (!statements) {
+          statements = document.querySelectorAll(`[data-oui-id="${CSS.escape(n.target)}"]`);
+          byTarget.set(n.target, statements);
+        }
+        for (const statement of statements) {
           const el = pieceFor(statement, n.piece);
           if (el) groups.set(el, [...(groups.get(el) ?? []), n]);
         }
@@ -1074,7 +1079,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       );
     calloutKey = key;
     callout.hidden = false;
-    // Under the outline, or above it when there is no room; the box overlaps by a little so the pointer can cross.
+    // Under the outline with a 4px gap, or above it when there is no room. The pointer can cross the gap: the callout hides only 250ms after the pointer leaves the part and itself.
     const w = callout.offsetWidth;
     const h = callout.offsetHeight;
     const { left, top, height } = entry.box;
