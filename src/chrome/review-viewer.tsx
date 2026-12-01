@@ -11,7 +11,9 @@ import type { PageMenuItems } from "./page-menu.tsx";
 import { moveItem, pinItem } from "./page-actions.ts";
 import { REVIEW_IO } from "./review-sidebar.tsx";
 import { useSide } from "./review-side.ts";
-import { archivePage, openShare, unarchivePage } from "./review-page.ts";
+import { archivePage, unarchivePage } from "./review-page.ts";
+import { HOSTED_OFF_HINT, useHostedPages } from "./hosted-state.ts";
+import { openPublish, shareFocusing, showShare } from "./review-share.ts";
 import { copyAgentPrompt, copyText, loadAgentPrompt } from "./review-clipboard.ts";
 import { post, setFrame } from "./review-bridge.ts";
 import { loadFrame } from "./review-frame.ts";
@@ -163,6 +165,7 @@ export function MoreMenu(): ReactElement {
   const pins = useSide((s) => s.pins);
   const projects = useSide((s) => s.projects);
   const here = useHere();
+  const hostedOff = useHostedPages((s) => s.on === false);
   const copies = OWNER && page ? page.copies.filter((c) => c.id !== page.id && !c.missing) : [];
   // The page's own items, in the order every ⋯ menu of a page has (page-menu.tsx); the rest are this page's commands.
   const items: PageMenuItems = {
@@ -192,9 +195,16 @@ export function MoreMenu(): ReactElement {
       ? {
           share: {
             label: "Share…",
-            title: "A named link for one teammate's device",
-            onSelect: () => void openShare(),
+            title: "Every link to this page, and a named link for one teammate's device",
+            onSelect: showShare,
           },
+          publish: hostedOff
+            ? { label: "Publish…", locked: true, title: HOSTED_OFF_HINT }
+            : {
+                label: "Publish…",
+                title: "Publish a hosted link to this page",
+                onSelect: openPublish,
+              },
           // The owner's menu only: OWNER is never a reviewer or a hosted viewer. An archived page may be moved too.
           ...(here ? { move: moveItem(here, REVIEW_IO, projects) } : {}),
           // An archived page is not pinned (the server refuses it).
@@ -240,7 +250,11 @@ export function MoreMenu(): ReactElement {
         </Button>
       </DropdownMenuTrigger>
       {/* No exit animation: the menu is gone when a choice is made, so a click on ⋯ right after a choice opens it again (during an exit animation the menu still counts that click as outside). */}
-      <DropdownMenuContent align="end" className="min-w-55 data-[state=closed]:animate-none!">
+      <DropdownMenuContent
+        align="end"
+        className="min-w-55 data-[state=closed]:animate-none!"
+        onCloseAutoFocus={(e) => shareFocusing() && e.preventDefault()}
+      >
         <PageMenuList items={items} className={ITEM} />
         {Object.keys(items).length ? <DropdownMenuSeparator /> : null}
         {NAV ? (

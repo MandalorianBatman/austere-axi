@@ -28,6 +28,7 @@ import type {
   ShareResponse,
 } from "../cli/server.ts";
 import { plural, when } from "./format.ts";
+import { setHostedPages } from "./hosted-state.ts";
 import { tilde } from "./hub-env.ts";
 import { get, send } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
@@ -1639,6 +1640,34 @@ function SettingsBody({
                   {`${plural(c.published, "page")} published from this machine${c.on ? "." : ": still up on the service, not synced while cloud is off."}`}
                 </span>
               ) : null}
+            </div>
+            <div className="set-block setting" data-slot="hosted-pages">
+              <div className="switch">
+                <div className="set-switch-text">
+                  <Label htmlFor="set-hosted-pages" className="set-title leading-normal">
+                    Hosted pages
+                  </Label>
+                  <span className="meta" id="set-hosted-pages-state">
+                    {c.hosted_pages
+                      ? "On: Publish is available in the panel and the ⋯ menu."
+                      : "Off: Publish is locked in the panel and every menu. The CLI's `publish` is not affected."}
+                  </span>
+                </div>
+                <Toggle
+                  id="set-hosted-pages"
+                  on={c.hosted_pages}
+                  describedBy="set-hosted-pages-state"
+                  onChange={async (checked) => {
+                    const ok = await act<ProjectActionResult>(
+                      "/hub/api/settings/hosted-pages",
+                      { on: checked },
+                      (d) => d.message,
+                    );
+                    if (ok) setHostedPages(checked);
+                    return ok;
+                  }}
+                />
+              </div>
             </div>
           </section>
 

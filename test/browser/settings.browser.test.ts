@@ -419,8 +419,7 @@ test("the page's Share with the default auto and attach on: untouched it holds t
   const share = async (name: string) => {
     await page.goto(`http://127.0.0.1:${port}/s/${id}`);
     await page.waitForSelector(".composer textarea");
-    await page.click(".menu-btn");
-    await page.click('[data-cmd="share"]');
+    await page.click('[data-share="new-link"]');
     await page.waitForSelector("[role=dialog].share");
     assert.ok(
       await page.locator('[role=dialog].share [role=radio][value="auto"]').isChecked(),

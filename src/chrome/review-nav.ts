@@ -5,6 +5,8 @@
 import { create } from "zustand";
 import type { CopySummary, InboxResponse, SearchResponse, ShellPage } from "../shared/hub-api.ts";
 import { flash } from "./review-banner.ts";
+import { hostedLocked, loadHostedPages } from "./hosted-state.ts";
+import { openPublish, showShare } from "./review-share.ts";
 import { openAttach } from "./review-attach.ts";
 import { post } from "./review-bridge.ts";
 import { HOSTED, SID } from "./review-env.ts";
@@ -40,20 +42,28 @@ export function restoreFocus(event: Event): void {
 /** The statement a search hit opened this page at, outlined once the frame has rendered. */
 let part: string | null = null;
 
-/** Read what the address says to do (`#part=` outlines a statement, `#attach` opens the agent popover), then drop it. */
-export function startNav(): void {
+/** Read what the address says to do (`#part=` outlines a statement, `#attach` opens the agent popover, `#share` and `#publish` bring the Share section and the Publish form), then drop it. */
+function readFragment(): void {
   const fragment = new URLSearchParams(location.hash.slice(1));
-  part = fragment.get("part");
-  if (!fragment.has("part") && !fragment.has("attach")) return;
-  const attach = fragment.has("attach");
-  fragment.delete("part");
-  fragment.delete("attach");
+  const asked = ["part", "attach", "share", "publish"].filter((k) => fragment.has(k));
+  if (!asked.length) return;
+  part = fragment.get("part") ?? part;
+  for (const k of asked) fragment.delete(k);
   history.replaceState(
     history.state,
     "",
     `${location.pathname}${location.search}${fragment.size ? `#${fragment}` : ""}`,
   );
-  if (attach) setTimeout(openAttach, 0);
+  if (asked.includes("attach")) setTimeout(openAttach, 0);
+  if (asked.includes("share")) showShare();
+  // The lock is read from the server first: the setting may not be known yet.
+  if (asked.includes("publish")) void loadHostedPages().then(() => hostedLocked() || openPublish());
+}
+
+/** The owner's page only. A link of a sidebar row to this very page changes only the fragment: that is heard too. */
+export function startNav(): void {
+  readFragment();
+  window.addEventListener("hashchange", readFragment);
 }
 
 /** The frame has rendered: outline the part a search hit named, once. */
