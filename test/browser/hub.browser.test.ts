@@ -2021,6 +2021,12 @@ test("sidebar Pinned: pin from the ⋯ menu, drag and keyboard reorder survive a
     );
     assert.deepEqual(await titles(), ["Checkout plan", "Waiting page", "Quiet page"]);
     assert.equal(await live.innerText(), "Moved Quiet page to position 3 of 3");
+    // The tab comes back while the first save is held: the sidebar is read again, the local order stays.
+    const early = page.waitForResponse((r) => r.url().includes("/hub/api/sidebar"));
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await early;
+    await page.waitForTimeout(100);
+    assert.deepEqual(await titles(), ["Checkout plan", "Waiting page", "Quiet page"]);
     const lastSave = page.waitForResponse(
       (r) => r.url().includes("/hub/api/pins/order") && saves === 2,
     );
