@@ -247,8 +247,7 @@ test("Share from the page menu: copy the link, open it in a second browser, and 
     const owner = await ownerCtx.newPage();
     await owner.goto(`http://127.0.0.1:${port}/s/${session.id}?key=${KEY}`);
     await owner.waitForSelector(".composer textarea");
-    await owner.click(".menu-btn");
-    await owner.click('[data-cmd="share"]');
+    await owner.click('[data-share="new-link"]');
     await owner.waitForSelector("[role=dialog].share");
     await owner.fill("[role=dialog].share input[name=name]", "Cleo");
     await owner.click("[role=dialog].share button[type=submit]");
