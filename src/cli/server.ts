@@ -13,6 +13,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { readArtifact, replaceProgram, rewriteRuntime, escapeHtml } from "./artifact.ts";
+import { doorPage, paragraphs } from "./door-page.ts";
 import { agentPrompt } from "./agent-prompt.ts";
 import {
   CLOUD_OFF,
@@ -1192,11 +1193,16 @@ export async function runServer({
     error = "",
   ): string {
     const state = requestStateOf(req);
-    const head = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Ask for access</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:28rem;margin:12vh auto;padding:0 1rem;color:#222}input{font:inherit;padding:.4rem .5rem;width:100%;box-sizing:border-box;margin:.25rem 0 .75rem}button{font:inherit;padding:.4rem 1rem}.err{color:#b00020}.muted{color:#666}</style>`;
+    const page = (heading: string, body: string, script = "") =>
+      doorPage({ title: "Ask for access", heading, body, script });
     if (state === "blocked")
-      return `${head}<h1>No access</h1><p>The owner has blocked this browser from asking for access.</p>`;
+      return page("No access", `<p>The owner has blocked this browser from asking for access.</p>`);
     if (state === "waiting") {
-      return `${head}<h1>Waiting for the owner</h1><p>Your request was sent. This page opens by itself once the owner lets you in.</p><p class="muted">Keep this tab open, or come back to this address later.</p><script>setInterval(function(){fetch(${JSON.stringify(`/s/${s.id}/request`)},{cache:"no-store",credentials:"same-origin"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(!j||j.state!=="waiting")location.reload()},function(){})},${REQUEST_POLL_MS})</script>`;
+      return page(
+        "Waiting for the owner",
+        `<p class="wait">Your request was sent. This page opens by itself once the owner lets you in.</p><p class="meta">Keep this tab open, or come back to this address later.</p>`,
+        `<script>setInterval(function(){fetch(${JSON.stringify(`/s/${s.id}/request`)},{cache:"no-store",credentials:"same-origin"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(!j||j.state!=="waiting")location.reload()},function(){})},${REQUEST_POLL_MS})</script>`,
+      );
     }
     const denied =
       state === "denied"
@@ -1204,13 +1210,19 @@ export async function runServer({
         : "";
     const err = error ? `<p class="err">${escapeHtml(error)}</p>` : "";
     const local = isLoopback(clientAddr(req))
-      ? `<p class="muted">If this is your page, sign this browser in instead: run <code>austere-axi login</code> and open the link it prints.</p>`
+      ? `<p class="meta">If this is your page, sign this browser in instead: run <code>austere-axi login</code> and open the link it prints.</p>`
       : "";
     if (person) {
       const device = person.device ? ` on <strong>${escapeHtml(person.device)}</strong>` : "";
-      return `${head}<h1>Ask the owner for access</h1>${denied}${err}<p>Tailscale says you are <strong>${escapeHtml(person.name)}</strong> (${escapeHtml(person.login)})${device}.</p><form method="post" action="/s/${s.id}/request"><button>Ask as ${escapeHtml(personName(person))}</button></form><p class="muted">The owner sees your Tailscale login and device, your address and your browser, and lets this browser in.</p>`;
+      return page(
+        "Ask the owner for access",
+        `${denied}${err}<p>Tailscale says you are <strong>${escapeHtml(person.name)}</strong> (${escapeHtml(person.login)})${device}.</p><form method="post" action="/s/${s.id}/request"><button>Ask as ${escapeHtml(personName(person))}</button></form><p class="meta">The owner sees your Tailscale login and device, your address and your browser, and lets this browser in.</p>`,
+      );
     }
-    return `${head}<h1>Ask the owner for access</h1>${denied}${err}<form method="post" action="/s/${s.id}/request"><label>Your name<input name="name" maxlength="40" autocomplete="name" required autofocus></label><button>Send</button></form><p class="muted">The owner sees your name, your address and your browser, and lets this browser in.</p>${local}`;
+    return page(
+      "Ask the owner for access",
+      `${denied}${err}<form method="post" action="/s/${s.id}/request"><label>Your name<input name="name" maxlength="40" autocomplete="name" required autofocus></label><button>Send</button></form><p class="meta">The owner sees your name, your address and your browser, and lets this browser in.</p>${local}`,
+    );
   }
 
   /** A reviewer name from what Tailscale says: the display name, else the login, cut to a name's 40 characters. */
@@ -1232,6 +1244,35 @@ export async function runServer({
     "referrer-policy": "same-origin",
     "x-frame-options": "DENY",
   };
+
+  /** Whether `req` is a browser opening a page (it asks for HTML), not a script, `fetch` or the CLI. */
+  function opensAsPage(req: http.IncomingMessage): boolean {
+    // A frame asks for HTML too, but a door page (x-frame-options: DENY) would show there as the browser's own
+    // "refused to connect": the artifact frame, reloaded after access ended, keeps the reason as plain text.
+    if (/^(iframe|frame|embed|object)$/.test(String(req.headers["sec-fetch-dest"] || "")))
+      return false;
+    return /\btext\/html\b/.test(String(req.headers.accept || ""));
+  }
+
+  /**
+   * A refusal at the door (a link that does not open, a page that is not shared, the owner on the local network):
+   * a browser opening it gets `text` as a page in the chrome's look under `heading`; anything else (a script, `fetch`,
+   * the CLI) gets the plain text, as before.
+   */
+  function refuse(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    status: number,
+    heading: string,
+    text: string,
+    headers: http.OutgoingHttpHeaders = {},
+  ): void {
+    if (!opensAsPage(req)) return send(res, status, text, headers);
+    send(res, status, doorPage({ title: heading, heading, body: paragraphs(text) }), {
+      ...REQUEST_PAGE_HEADERS,
+      ...headers,
+    });
+  }
 
   /**
    * The hostname of address `addr`, handed to `save` once it resolves both ways: a reverse lookup
@@ -2536,7 +2577,7 @@ export async function runServer({
     // `share default [hold|auto]`: the owner's default for a new reviewer's notes, as Settings → Review defaults sets it.
     if (route === "share/default" && req.method === "GET")
       return send(res, 200, { auto: requests.defaultAuto() });
-    // `cloud status`: the cloud switch of Settings → Cloud.
+    // `cloud status`: the Cloud features switch of Settings › About.
     if (route === "settings/cloud" && req.method === "GET")
       return send(res, 200, cloudView() satisfies CloudSettings);
     // `server lan`: the local-network switch of Settings → Network.
@@ -3303,7 +3344,7 @@ export async function runServer({
     return { url: `http://${host}:${port}`, from };
   }
 
-  /** Hosted pages (Settings → Cloud): the stored value; the first read stores on when this machine holds a cloud account, else off. */
+  /** Publish from the browser (Settings › Hosted pages): the stored value; the first read stores on when this machine holds a cloud account, else off. */
   function hostedPagesOn(): boolean {
     const stored = requests.hostedPages();
     if (stored !== null) return stored;
@@ -3312,7 +3353,7 @@ export async function runServer({
     return on;
   }
 
-  /** Settings → Cloud, from cloud.json and settings.json alone: nothing here asks the service. */
+  /** Settings › Hosted pages and About's Cloud features, from cloud.json and settings.json alone: nothing here asks the service. */
   function cloudView(): CloudSettings {
     const state = readCloud();
     return {
@@ -3401,7 +3442,7 @@ export async function runServer({
       if (!hostedPagesOn())
         return send(res, 409, {
           error:
-            "Hosted pages are off: turn them on in Settings → Cloud to publish from the browser.",
+            "Hosted pages are off: turn on Publish from the browser in Settings › Hosted pages.",
           code: "hosted_pages_off",
         });
       for (const k of ["unlisted", "auto", "presence", "fresh"])
@@ -3867,9 +3908,11 @@ export async function runServer({
         url.searchParams.has("key") ||
         url.searchParams.has("login")
       ) {
-        return send(
+        return refuse(
+          req,
           res,
           403,
+          "Not over the local network",
           LAN_NO_OWNER,
           ownerCookieSent
             ? { "set-cookie": `${OWNER_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0` }
@@ -3886,16 +3929,19 @@ export async function runServer({
     // The owner's remote link: trade the key for the owner cookie, then drop it from the URL.
     const key = url.searchParams.get("key");
     if (key != null) {
-      if (!safeEqual(key, ownerToken)) return send(res, 403, "This link is not valid.");
+      if (!safeEqual(key, ownerToken))
+        return refuse(req, res, 403, "This link does not open", "This link is not valid.");
       return signIn(res, url, "key");
     }
     // A link from the CLI: trade the single-use login code for the owner cookie, the same way.
     const login = url.searchParams.get("login");
     if (login != null) {
       if (!logins.take(login))
-        return send(
+        return refuse(
+          req,
           res,
           403,
+          "This sign-in link does not open",
           "This sign-in link was used already or has expired. Run `austere-axi login` for a new one.",
         );
       return signIn(res, url, "login");
@@ -3903,7 +3949,7 @@ export async function runServer({
     // The hub lists every page and every note: the owner's only.
     const ownerOnly =
       url.pathname === "/" || url.pathname === "/notes" || url.pathname.startsWith("/hub/");
-    if (ownerOnly && !isOwner(req)) return send(res, 403, notOwner(req));
+    if (ownerOnly && !isOwner(req)) return refuse(req, res, 403, "Owner only", notOwner(req));
     // The hub shows pages and opens reviews by link. It takes a POST for the Archive button of a missing copy, for People (/hub/api/people), and for the shell's archive (/hub/api/page/<id>/archive).
     const archiveId =
       req.method === "POST" && ownerOnly && url.pathname.startsWith("/hub/archive/")
@@ -3942,7 +3988,19 @@ export async function runServer({
     const m = /^\/s\/([a-f0-9]{12})(\/.*)?$/.exec(url.pathname);
     if (!m) return send(res, 404, "not found");
     const s = store.get(m[1]);
-    if (!s) return send(res, 404, "no such page");
+    if (!s) {
+      if (!opensAsPage(req)) return send(res, 404, "no such page");
+      return send(
+        res,
+        404,
+        doorPage({
+          title: "No such page",
+          heading: "No such page",
+          body: "<p>There is no page at this address. It may have been removed, or the link is mistyped.</p>",
+        }),
+        REQUEST_PAGE_HEADERS,
+      );
+    }
     const sub = m[2] || "";
     activity();
 
@@ -3952,25 +4010,25 @@ export async function runServer({
     if (invite != null && (sub === "" || sub === "/") && req.method === "GET") {
       const link = devices.findLink(invite);
       const refused = linkRefusal(link, s);
-      if (refused || !link) return send(res, 403, refused);
+      if (refused || !link) return refuse(req, res, 403, "This link does not open", refused);
+      const name = escapeHtml(link.name);
       const once = link.reusable
         ? ""
-        : "<p>This link works on one device only: the browser that continues becomes yours, and the link stops working.</p>";
+        : `<p>This link works on one device only: the browser that continues becomes yours, and the link stops working.</p>`;
       // The owner testing their own link would turn this browser into the reviewer on every page the link reaches.
       const owner = isOwner(req)
-        ? `<p><strong>This browser is signed in as the page's owner.</strong> Continuing makes it ${escapeHtml(link.name)}'s device: the pages this link reaches then open as ${escapeHtml(link.name)} here. Send the link to ${escapeHtml(link.name)} instead.</p>`
+        ? `<p class="warn"><strong>This browser is signed in as the page's owner.</strong> Continuing makes it ${name}'s device: the pages this link reaches then open as ${name} here. Send the link to ${name} instead.</p>`
         : "";
       return send(
         res,
         200,
-        `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Join review</title><form method="post" action="/s/${s.id}/join"><input type="hidden" name="invite" value="${escapeHtml(invite)}">${owner}${once}<button>Continue as ${escapeHtml(link.name)}</button></form>`,
+        doorPage({
+          title: "Join review",
+          heading: "Join the review",
+          body: `<p>This link opens the review as <strong>${name}</strong>. You can read the page and leave notes on it.</p>${owner}${once}<form method="post" action="/s/${s.id}/join"><input type="hidden" name="invite" value="${escapeHtml(invite)}"><button>Continue as ${name}</button></form>`,
+        }),
         // "same-origin", not "no-referrer": Chrome and Firefox send `Origin: null` on a form POST under no-referrer, which the join check would refuse.
-        {
-          "content-type": "text/html; charset=utf-8",
-          "cache-control": "no-store",
-          "referrer-policy": "same-origin",
-          "x-frame-options": "DENY",
-        },
+        REQUEST_PAGE_HEADERS,
       );
     }
     if (sub === "/join" && req.method === "POST") {
@@ -3989,11 +4047,11 @@ export async function runServer({
         new URLSearchParams(Buffer.concat(chunks).toString("utf8")).get("invite") || "",
       );
       const refused = linkRefusal(link, s);
-      if (refused || !link) return send(res, 403, refused);
+      if (refused || !link) return refuse(req, res, 403, "This link does not open", refused);
       // Claimed once: a second browser racing the first gets null here. The cookie is a fresh secret, never the link token.
       const person = await tailnetPerson(req);
       const claimed = devices.claim(link, seenMeta(req, person));
-      if (!claimed) return send(res, 403, LINK_USED);
+      if (!claimed) return refuse(req, res, 403, "This link does not open", LINK_USED);
       // Opened over the tailnet: the device is that login's from now on (identify). Else its address may have a hostname.
       const { device } = claimed;
       if (person) devices.bindLogin(device, person.login);
@@ -4046,19 +4104,38 @@ export async function runServer({
       // An unknown browser may ask for access where the owner turned requests on.
       if (!presented.length && asking && (await requestRoute(req, res, s, sub, person))) return;
       if (!presented.length)
-        return send(res, 403, notOwner(req, "Ask the owner for a link to this page."));
+        return refuse(
+          req,
+          res,
+          403,
+          "This page is shared by link",
+          notOwner(req, "Ask the owner for a link to this page."),
+        );
       // A live device whose scope does not reach this page keeps its cookie: it still opens the pages it does reach.
       if (cookieDevices(req).length)
-        return send(res, 403, "This page is not shared with you. Ask the owner for access to it.");
-      return send(res, 403, "This device no longer has access. Ask the owner for a new link.", {
-        // A device's cookie lives on /s/; an old-style invite's on its page.
-        "set-cookie": presented.flatMap(({ name }) => [
-          `${name}=; Path=/s/; HttpOnly; SameSite=Lax; Max-Age=0`,
-          ...(name === COOKIE
-            ? [`${name}=; Path=/s/${s.id}; HttpOnly; SameSite=Lax; Max-Age=0`]
-            : []),
-        ]),
-      });
+        return refuse(
+          req,
+          res,
+          403,
+          "Not shared with you",
+          "This page is not shared with you. Ask the owner for access to it.",
+        );
+      return refuse(
+        req,
+        res,
+        403,
+        "No longer shared",
+        "This device no longer has access. Ask the owner for a new link.",
+        {
+          // A device's cookie lives on /s/; an old-style invite's on its page.
+          "set-cookie": presented.flatMap(({ name }) => [
+            `${name}=; Path=/s/; HttpOnly; SameSite=Lax; Max-Age=0`,
+            ...(name === COOKIE
+              ? [`${name}=; Path=/s/${s.id}; HttpOnly; SameSite=Lax; Max-Age=0`]
+              : []),
+          ]),
+        },
+      );
     }
     // Reviewers read the page and the conversation and add notes. Everything else is the owner's.
     const reviewer = who.role === "reviewer";

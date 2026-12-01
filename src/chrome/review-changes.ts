@@ -1,4 +1,4 @@
-// "N changed": what the page outlines as changed. The control outlines the last turn's changes and, for the owner,
+// Changes (the bar's "v3 → v4" button): what the page outlines as changed. The control outlines the last turn's changes and, for the owner,
 // everything since they last looked; while it is on, new changes join the outline until it is switched off.
 import { useEffect } from "react";
 import { post } from "./review-bridge.ts";

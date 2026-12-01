@@ -226,7 +226,7 @@ export class RequestStore {
   }
 
   /**
-   * Settings → Cloud → Hosted pages: whether the hub's Publish button may publish, or null while nothing was stored
+   * Settings › Hosted pages › Publish from the browser: whether the hub's Publish button may publish, or null while nothing was stored
    * (the server then stores the first value). Kept in access_settings as the row (scope 'hosted_pages', scope_id ''):
    * no schema change. The CLI's `publish` does not read it.
    */

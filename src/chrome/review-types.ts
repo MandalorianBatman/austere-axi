@@ -35,6 +35,8 @@ export interface QueueItem {
   old?: string;
   new?: string;
   revision?: number;
+  /** A hosted edit as it travels: on an annotation (see editOfAnnotation). */
+  edit?: unknown;
   detail?: { part?: unknown; row?: unknown; column?: unknown; [key: string]: unknown };
   form?: Record<string, unknown>;
   path?: unknown;

@@ -18,11 +18,11 @@ import { UNREACHABLE } from "./hub-http.ts";
 import { copyText } from "./review-clipboard.ts";
 import { flash, showBanner } from "./review-banner.ts";
 import { SID } from "./review-env.ts";
-import { set, setPanelOpen, setSheet } from "./review-store.ts";
+import { set, setPanelOpen, setSheet, toggleFold } from "./review-store.ts";
 
 type Answer<T> =
   | { ok: true; data: T }
-  | { ok: false; status: number; error: string; code?: string };
+  | { ok: false; status: number; error: string; code?: string; url?: string };
 
 /** One call to /hub/api: the answer, or the server's reason (and its code) for a refusal. */
 async function call<T>(route: string, body?: object): Promise<Answer<T>> {
@@ -44,6 +44,7 @@ async function call<T>(route: string, body?: object): Promise<Answer<T>> {
   const data = (await r.json().catch(() => ({}))) as T & {
     error?: string;
     code?: string;
+    url?: string;
   };
   return r.ok
     ? { ok: true, data }
@@ -52,6 +53,7 @@ async function call<T>(route: string, body?: object): Promise<Answer<T>> {
         status: r.status,
         error: data.error || `austere-axi answered ${r.status}`,
         code: data.code,
+        url: data.url,
       };
 }
 
@@ -144,6 +146,8 @@ export const shareFocusing = (): boolean => sharing;
 export function showShare(): void {
   setPanelOpen(true);
   setSheet(true);
+  // A phone's sheet opens with Share folded: unfold it.
+  toggleFold("share", true);
   // The panel may not be drawn yet (it was closed, or the sheet is opening): look again for a moment.
   let frames = 30;
   sharing = true;
@@ -171,11 +175,14 @@ export function openPublish(): void {
 /** How a publish ended: the link made, or why it was refused. */
 export type Published =
   | { kind: "made"; result: PublishResult }
+  /** Live, but an agent attached meanwhile: the link, and the server's note about attach. */
+  | { kind: "made_attach_on"; url: string; note: string }
   | { kind: "failed"; error: string; code?: HostedErrorCode | string };
 
 /**
- * The CLI's `publish` for this page. A 409 `attach_on` means nothing was published; a 409 `published_attach_on` means the page
- * is live (an agent attached meanwhile). Both are shown as the error they carry, never as a success. The lists are read again either way.
+ * The CLI's `publish` for this page. A 409 `attach_on` means nothing was published: an error. A 409 `published_attach_on`
+ * (with a `url`) means the page is live (an agent attached meanwhile): a success with a note. Any other refusal is an error.
+ * The lists are read again either way.
  */
 export async function publish(body: PublishRequest): Promise<Published> {
   const r = await call<PublishResult>(`/hub/api/page/${SID}/publish`, body);
@@ -184,5 +191,7 @@ export async function publish(body: PublishRequest): Promise<Published> {
     return { kind: "made", result: r.data };
   }
   if (r.code === "attach_on" || r.code === "published_attach_on") void loadShare();
+  if (r.status === 409 && r.code === "published_attach_on" && r.url)
+    return { kind: "made_attach_on", url: r.url, note: r.error };
   return { kind: "failed", error: r.error, code: r.code };
 }
