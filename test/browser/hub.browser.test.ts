@@ -1818,7 +1818,6 @@ test("sidebar Pinned: pin from the ⋯ menu, drag and keyboard reorder survive a
       await top(".proj"),
     ];
     assert.ok(inboxY < pinnedY && pinnedY < projY, `${inboxY} ${pinnedY} ${projY}`);
-    assert.ok(await page.locator(".inbox-side .inbox-row", { hasText: "Quiet page" }).count());
     assert.ok(await proj(page, "shop").locator("a", { hasText: "Quiet page" }).count());
 
     // The menu offers Unpin on a pinned page and Pin on the others; Pin adds the page last.
@@ -1830,6 +1829,8 @@ test("sidebar Pinned: pin from the ⋯ menu, drag and keyboard reorder survive a
     await page.locator(`${OPEN} [data-cmd="pin"]`).click();
     await pinned.filter({ hasText: "Checkout plan" }).waitFor();
     assert.deepEqual(await titles(), ["Quiet page", "Waiting page", "Checkout plan"]);
+    // The page just pinned is still in the Inbox (a row the seed cannot push out: the test clicked it there).
+    assert.ok(await page.locator(".inbox-side .inbox-row", { hasText: "Checkout plan" }).count());
 
     // Drag the last row onto the first; the order is kept through a reload.
     await pinned.nth(2).locator("a").dragTo(pinned.nth(0).locator("a"));
@@ -1870,7 +1871,7 @@ test("sidebar Pinned: pin from the ⋯ menu, drag and keyboard reorder survive a
       await pinned.filter({ hasText: name }).waitFor({ state: "detached" });
     }
     assert.equal(await page.locator(".pinned-side").count(), 0);
-    assert.ok(await page.locator(".inbox-side .inbox-row", { hasText: "Quiet page" }).count());
+    assert.ok(await page.locator(".inbox-side .inbox-row", { hasText: "Checkout plan" }).count());
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
