@@ -344,6 +344,10 @@ export function PinnedSection({
   movable,
 }: PinnedSectionProps): ReactElement | null {
   const from = useRef<string | null>(null);
+  // Where a drop would land: the row, and which edge the line shows on.
+  const [over, setOver] = useState<{ id: string; edge: "before" | "after" } | null>(null);
+  // One polite live region for the section; its text is replaced on each move.
+  const [said, setSaid] = useState("");
   if (!rows.length) return null;
   const move = (id: string, to: number): void => {
     const ids = rows.map((r) => r.id);
@@ -351,12 +355,18 @@ export function PinnedSection({
     if (i < 0 || to < 0 || to >= ids.length || i === to) return;
     ids.splice(i, 1);
     ids.splice(to, 0, id);
+    const r = rows[i];
+    setSaid(`Moved ${r.title || r.rel_path} to position ${to + 1} of ${ids.length}`);
     onReorder?.(ids);
   };
   const dragOf = (r: SidebarRow, i: number): ComponentProps<"a"> | undefined =>
     onReorder
       ? {
           "aria-keyshortcuts": "Alt+ArrowUp Alt+ArrowDown",
+          // A static line at the slot the dragged row takes: above when it comes from below, below when from above.
+          className:
+            "data-[drop=before]:shadow-[inset_0_2px_0_var(--accent)] data-[drop=after]:shadow-[inset_0_-2px_0_var(--accent)]",
+          ...(over?.id === r.id ? { "data-drop": over.edge } : {}),
           onDragStart: (e: DragEvent) => {
             from.current = r.id;
             e.dataTransfer.effectAllowed = "move";
@@ -366,15 +376,23 @@ export function PinnedSection({
             if (!from.current) return;
             e.preventDefault();
             e.dataTransfer.dropEffect = "move";
+            const f = rows.findIndex((x) => x.id === from.current);
+            const edge = f < 0 || f === i ? null : f > i ? "before" : "after";
+            setOver((o) =>
+              !edge ? null : o?.id === r.id && o.edge === edge ? o : { id: r.id, edge },
+            );
           },
+          onDragLeave: () => setOver((o) => (o?.id === r.id ? null : o)),
           onDrop: (e: DragEvent) => {
             e.preventDefault();
             const id = from.current;
             from.current = null;
+            setOver(null);
             if (id) move(id, i);
           },
           onDragEnd: () => {
             from.current = null;
+            setOver(null);
           },
           onKeyDown: (e: KeyboardEvent<HTMLAnchorElement>) => {
             if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
@@ -392,6 +410,9 @@ export function PinnedSection({
         <SectionToggle label="Pinned" collapsed={collapsed} onToggle={onToggle} />
         <span className="tracking-wider uppercase">Pinned</span>
       </SidebarGroupLabel>
+      <div role="status" aria-live="polite" className="sr-only">
+        {said}
+      </div>
       {collapsed ? null : (
         <SidebarGroupContent>
           <SidebarMenu className="gap-0">

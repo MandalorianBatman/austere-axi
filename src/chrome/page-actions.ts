@@ -131,10 +131,34 @@ export const pinItem = (p: MenuPage, pinned: boolean, io: PageIO): PageMenuItem 
   onSelect: () => void pinPage(p, !pinned, io),
 });
 
-/** Keep the pinned pages in `ids` order. A refusal (a page was unpinned elsewhere) says so; the lists are read again either way. */
+let pinSaves = false;
+let queuedPins: string[] | null = null;
+
+/** Whether a pin-order save is in flight or queued: the local order is the truth until it lands. */
+export const pinSaving = (): boolean => pinSaves;
+
+/**
+ * Keep the pinned pages in `ids` order. One save at a time; a newer order replaces a queued one, and the lists are read once when the last save is done, so a late read can not show an older order.
+ * A refusal (a page was unpinned elsewhere) says so and drops what was queued; the read then shows the server's order.
+ */
 export async function savePinOrder(ids: string[], io: PageIO): Promise<void> {
-  const res = await send<PinResult>("/hub/api/pins/order", { ids });
-  if (!res.ok) io.fail(`Could not reorder the pinned pages. ${res.error}`);
+  queuedPins = ids;
+  if (pinSaves) return;
+  pinSaves = true;
+  try {
+    while (queuedPins) {
+      const next = queuedPins;
+      queuedPins = null;
+      const res = await send<PinResult>("/hub/api/pins/order", { ids: next });
+      if (!res.ok) {
+        queuedPins = null;
+        io.fail(`Could not reorder the pinned pages. ${res.error}`);
+      }
+    }
+  } finally {
+    pinSaves = false;
+    queuedPins = null;
+  }
   io.reload();
 }
 
