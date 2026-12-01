@@ -174,9 +174,8 @@ export type Published =
   | { kind: "failed"; error: string; code?: HostedErrorCode | string };
 
 /**
- * The CLI's `publish` for this page. A 409 `attach_on` has two causes the answer cannot tell apart (refused before
- * anything was published, or published while an agent attached meanwhile), so it is always shown as the error it
- * carries, never as a success. The lists are read again either way.
+ * The CLI's `publish` for this page. A 409 `attach_on` means nothing was published; a 409 `published_attach_on` means the page
+ * is live (an agent attached meanwhile). Both are shown as the error they carry, never as a success. The lists are read again either way.
  */
 export async function publish(body: PublishRequest): Promise<Published> {
   const r = await call<PublishResult>(`/hub/api/page/${SID}/publish`, body);
@@ -184,6 +183,6 @@ export async function publish(body: PublishRequest): Promise<Published> {
     await loadShare();
     return { kind: "made", result: r.data };
   }
-  if (r.code === "attach_on") void loadShare();
+  if (r.code === "attach_on" || r.code === "published_attach_on") void loadShare();
   return { kind: "failed", error: r.error, code: r.code };
 }
