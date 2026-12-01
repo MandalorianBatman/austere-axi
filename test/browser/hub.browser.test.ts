@@ -694,7 +694,14 @@ test("Pages: one list by last activity; each row has the status icon, title, una
     assert.equal(await opacity(quiet), "1");
     await quiet.click({ button: "right" });
     await page.locator(OPEN).waitFor();
-    assert.deepEqual(await menuCmds(page), ["open", "copy-link", "copy-path", "archive"]);
+    assert.deepEqual(await menuCmds(page), [
+      "open",
+      "copy-link",
+      "move",
+      "pin",
+      "copy-path",
+      "archive",
+    ]);
     await page.keyboard.press("Escape");
     await page.locator(OPEN).waitFor({ state: "detached" });
     assert.deepEqual(problems, []);
@@ -744,7 +751,7 @@ test("Pages, Archived: a row's menu brings the page back", async (t) => {
     await quiet.waitFor();
     await quiet.click({ button: "right" });
     await page.locator(OPEN).waitFor();
-    assert.deepEqual(await menuCmds(page), ["open", "copy-link", "copy-path", "unarchive"]);
+    assert.deepEqual(await menuCmds(page), ["open", "copy-link", "move", "copy-path", "unarchive"]);
     await page.locator(`${OPEN} [data-cmd="unarchive"]`).click();
     await page.locator("[data-sonner-toast]", { hasText: "Unarchived Quiet page." }).waitFor();
     await quiet.waitFor({ state: "detached" });
