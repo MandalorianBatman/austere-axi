@@ -16,6 +16,7 @@ import type { WebSocket } from "ws";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import {
   SUBPROTOCOL,
+  EDIT_SYNC_VERSION,
   SYNC_VERSION,
   parseClientFrame,
   readProtocols,
@@ -596,7 +597,7 @@ test("hosted chrome: no account, no sidebar", async (t) => {
 });
 
 for (const [name, version, shown] of [
-  ["an old service (below the current sync version) hides Edit", SYNC_VERSION - 1, false],
+  ["an old service (below the edit sync version) hides Edit", EDIT_SYNC_VERSION - 1, false],
   ["a service on the current sync version shows Edit", SYNC_VERSION, true],
 ] as const) {
   test(`hosted chrome: ${name}`, async (t) => {
