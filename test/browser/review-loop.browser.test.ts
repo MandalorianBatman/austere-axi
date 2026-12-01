@@ -627,6 +627,7 @@ test("with no agent listening the reviewer can still send; Send & finish and Don
     assert.equal(await page.locator(".archived-note").count(), 1);
     // The frame is in Pointer, and the switch shows it: Annotate is off and cannot be picked.
     assert.equal(await page.locator('[data-mode="annotate"]').isDisabled(), true);
+    assert.equal(await page.locator('[data-mode="edit"]').isDisabled(), true);
     assert.equal(await page.locator('[data-mode="pointer"]').getAttribute("aria-checked"), "true");
     // The panel stays: the page is locked to Pointer, not hidden.
     assert.equal(await page.locator(".panel").isVisible(), true);
@@ -916,6 +917,11 @@ test("Pointer keeps the panel open and the panel toggle alone gives the page the
         // A phone: the mode control is in the sheet's header, so open the sheet to reach it.
         await page.locator(".dock").click();
         assert.equal(await page.locator('.panel-head [data-mode="annotate"]').isVisible(), true);
+        // All three buttons fit the sheet's header, inside the screen.
+        for (const m of ["annotate", "edit", "pointer"]) {
+          const box = await page.locator(`.panel-head [data-mode="${m}"]`).boundingBox();
+          assert.ok(box && box.x >= 0 && box.x + box.width <= viewport.width, `${m} fits`);
+        }
       }
       assert.equal(await page.locator(".panel-mode").count(), wide ? 1 : 0);
       await mode("annotate").click();
@@ -1000,7 +1006,7 @@ test("the queue numbers its notes and brings a new one into view; History takes 
   const list = page.locator(".queue-list");
   const numbers = () => list.locator(".q-num").allInnerTexts();
   try {
-    assert.deepEqual(await pressed(), ["annotate:true", "pointer:false"]);
+    assert.deepEqual(await pressed(), ["annotate:true", "edit:false", "pointer:false"]);
     for (let i = 1; i <= 6; i++) {
       await frame.locator('[data-oui-id="intro"]').click();
       await frame.fill(".austere-pop textarea", `note ${i}\n${"line\n".repeat(3)}`);
@@ -1053,7 +1059,7 @@ test("the queue numbers its notes and brings a new one into view; History takes 
     assert.deepEqual(await inert(), [false, false, false]);
 
     await page.keyboard.press("ControlOrMeta+i");
-    assert.deepEqual(await pressed(), ["annotate:false", "pointer:true"]);
+    assert.deepEqual(await pressed(), ["annotate:false", "edit:false", "pointer:true"]);
     assert.deepEqual(problems, [], "browser errors");
   } finally {
     await context.close();

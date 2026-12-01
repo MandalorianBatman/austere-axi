@@ -60,6 +60,8 @@ type FrameMessage = { austere: 1 } & (
   | { type: "history"; id: string }
   // Notes outlined on the page: the playground never sends the frame its notes ("notes"), so no callout button is pressed.
   | { type: "note-action"; action: string; id: string }
+  // Text changed in place (Edit mode): the playground's modes are Annotate and Pointer, so the frame never sends it.
+  | { type: "edit"; item: FeedbackItem }
   // The owner's quick switcher (Ctrl/Cmd+K): the playground's init never asks for it, so the frame never sends it.
   | { type: "quick-switch" }
 );
@@ -285,6 +287,7 @@ window.addEventListener("message", (event) => {
     case "writing":
     case "history":
     case "note-action":
+    case "edit":
       break;
   }
 });

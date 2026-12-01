@@ -1050,6 +1050,25 @@ html.austere-annotating .austere-page {
 html.austere-annotating .austere-page :where(a, button, input, select, textarea, label, [role]) {
   cursor: auto;
 }
+/* Edit: a text cursor over what can be changed, and a faint outline (the hover box without its label). */
+html.austere-can-edit .austere-page,
+html.austere-can-edit .austere-page :where(a, button, label, [role]) {
+  cursor: text;
+}
+.austere-hover.edit {
+  border-style: dotted;
+  background: none;
+  opacity: 0.6;
+}
+.austere-hover.edit .austere-hover-label {
+  display: none;
+}
+.austere-page [contenteditable] {
+  outline: 1.5px solid var(--austere-accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+  cursor: text;
+}
 .austere-ui {
   position: static;
 }
@@ -1134,6 +1153,14 @@ html.austere-annotating .austere-page :where(a, button, input, select, textarea,
   border-radius: 8px;
   border: 1.5px dotted var(--austere-accent);
   opacity: 0.55;
+}
+.austere-callout-old {
+  color: var(--austere-muted);
+  text-decoration: line-through;
+  overflow-wrap: anywhere;
+}
+.austere-callout-new {
+  overflow-wrap: anywhere;
 }
 .austere-callout {
   gap: 0;
@@ -1330,6 +1357,11 @@ html.austere-annotating .austere-page :where(a, button, input, select, textarea,
 .austere-flash.queued {
   border-color: var(--austere-queued);
   background: rgba(116, 211, 160, 0.1);
+  animation-duration: 1.2s;
+}
+.austere-flash.refused {
+  border-color: var(--austere-del-strong);
+  background: var(--austere-del);
   animation-duration: 1.2s;
 }
 .austere-mark {

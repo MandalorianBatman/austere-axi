@@ -12,9 +12,9 @@ austere-axi should work for everyone who reviews an agent's work: the review pag
 
 - Review page controls are native buttons, inputs, selects and `<dialog>` elements.
   - Labels on icon-only buttons (`More`, `Close`), the mode switch, presence and attach controls.
-  - Toggles expose state: Annotate/Pointer and Changes (`aria-pressed`), Agent attach (`aria-expanded`).
+  - Toggles expose state: Annotate/Edit/Pointer and Changes (`aria-pressed`), Agent attach (`aria-expanded`).
 - Keyboard:
-  - `Ctrl+I` (`⌘I` on macOS) switches Annotate and Pointer.
+  - `Ctrl+I` (`⌘I` on macOS) switches Annotate and Pointer; from Edit it goes to Annotate.
   - In the note box and composer, `Enter` sends or queues; `Shift+Enter` adds a line.
   - `Escape` closes the empty note box, the Agent panel and the notes sheet.
   - While the Agent or History panel covers the notes, the notes, queue and composer take no focus.
@@ -25,6 +25,7 @@ austere-axi should work for everyone who reviews an agent's work: the review pag
 
 - **Picking a part to annotate needs a pointer.** No keyboard way to move between parts yet. Workaround: select text with the keyboard and annotate it, or write the note in the composer and name the part.
 - **The notes callout opens on mouse hover only.** The dotted outline and its callout (Edit, Delete, Show in notes) have no keyboard or touch route yet. Workaround: every note is also in the notes panel, where the same actions work by keyboard.
+- **Edit mode works by mouse first.** A block is chosen with a click (no key moves between blocks); once chosen, typing, `Enter` (keep) and `Escape` (undo) are the keyboard's.
 - **Motion:** changed parts flash after updates; `prefers-reduced-motion` is not followed yet.
 - **Screen readers:** the review page is untested with one. New notes and agent replies are not announced.
 - **Agent-written pages:** accessibility depends on the OpenUI and pack components and on what the agent writes; `austere-axi check` does not check accessibility.

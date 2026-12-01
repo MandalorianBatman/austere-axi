@@ -539,6 +539,9 @@ test("hosted chrome: a signed-in viewer gets the projects sidebar and Go to page
     await page.waitForTimeout(300);
     assert.equal(await page.getByRole("dialog").count(), 0);
     assert.equal(await page.locator("#panel-share").count(), 0);
+    // Edit is for local pages only.
+    assert.equal(await page.locator('[data-mode="annotate"]').count(), 1);
+    assert.equal(await page.locator('[data-mode="edit"]').count(), 0);
 
     // A stored choice wins over the default: folded stays folded.
     await page.keyboard.press("Control+b");

@@ -7,7 +7,7 @@ import { postHighlight } from "./review-changes.ts";
 import { openHistory, sendHistoryCounts } from "./review-history.ts";
 import { loadHostedFrame } from "./review-hosted.ts";
 import { frameReady, toggleSwitcher } from "./review-nav.ts";
-import { addToQueue } from "./review-notes.ts";
+import { addEditToQueue, addToQueue } from "./review-notes.ts";
 import { onNoteAction, postNotes } from "./review-note-marks.ts";
 import { getRoster } from "./review-presence.ts";
 import { S, set, setMode } from "./review-store.ts";
@@ -158,6 +158,11 @@ function onMessage(e: MessageEvent): void {
       break;
     case "note-action":
       onNoteAction(d.action, d.id);
+      break;
+    case "edit":
+      // The queue changed or not: the frame is told the notes either way, so what it shows is what the queue holds.
+      addEditToQueue(d.item);
+      postNotes();
       break;
     case "open-url":
       openExternal(d.url);

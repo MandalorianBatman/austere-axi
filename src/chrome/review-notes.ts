@@ -1,6 +1,6 @@
 // The notes waiting to be sent ("Ready to send"), and what a note says about the part it points at.
 import { S, set, setQueue } from "./review-store.ts";
-import { str } from "./review-env.ts";
+import { HOSTED, str } from "./review-env.ts";
 import type { QueueItem } from "./review-types.ts";
 
 /** A note from the frame (untrusted), or one the page makes itself, joins the queue. */
@@ -48,12 +48,40 @@ export function saveEdit(qid: string | undefined, value: string): void {
   );
 }
 
+/**
+ * An edit from the frame (untrusted) joins the queue: text and names only, stamped with the revision the page is on
+ * (the frame does not know it). Local pages only; the caller sends the frame its notes again, so it shows what the queue holds.
+ */
+export function addEditToQueue(raw: unknown): void {
+  const f: Record<string, unknown> = raw && typeof raw === "object" ? { ...raw } : {};
+  const target = str(f.target);
+  const [old, text] = [str(f.old), str(f.new)];
+  if (HOSTED || S().archived || !target || !old || !text.trim() || old === text) return;
+  if (old.length > 20_000 || text.length > 20_000) return;
+  const d: Record<string, unknown> =
+    f.detail && typeof f.detail === "object" ? { ...f.detail } : {};
+  const detail: NonNullable<QueueItem["detail"]> = {};
+  for (const k of ["part", "row", "column"]) if (typeof d[k] === "string") detail[k] = d[k];
+  if (Number.isInteger(d.rowIndex)) detail.rowIndex = d.rowIndex;
+  addToQueue({
+    kind: "edit",
+    target,
+    component: str(f.component),
+    path: Array.isArray(f.path) ? f.path.filter((p) => typeof p === "string") : [],
+    ...(Object.keys(detail).length ? { detail } : {}),
+    old,
+    new: text,
+    revision: S().revision,
+  });
+}
+
 export function anchorLabel(item: QueueItem): {
   icon: string;
   text: string | undefined;
   sub: string | undefined;
 } {
-  if (item.kind === "annotation") return { icon: "✎", text: item.target, sub: item.component };
+  if (item.kind === "annotation" || item.kind === "edit")
+    return { icon: "✎", text: item.target, sub: item.component };
   if (item.kind === "action") return { icon: "↗", text: item.message, sub: "button" };
   if (item.kind === "render-error")
     return { icon: "!", text: item.statement || "page", sub: "render issue" };
