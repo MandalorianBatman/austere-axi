@@ -14,22 +14,19 @@ import type {
   SearchResponse,
   ShellPage,
 } from "../shared/hub-api.ts";
-import { basename, joinText, middle, plural, titleOf, when } from "./format.ts";
-import { tilde } from "./hub-env.ts";
+import { basename, joinText, plural, titleOf, when } from "./format.ts";
 import { get, openLink, query } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
 import {
-  ArchiveButton,
-  Chips,
   Empty,
+  ListRow,
   PageRow,
+  PageStatus,
   ProjectFilter,
   Section,
   ViewLink,
   ViewSkeleton,
-  counts as countParts,
   joined,
-  stateWords,
 } from "./hub-parts.tsx";
 import { Icon } from "./icon.tsx";
 import { Alert, AlertDescription, AlertTitle } from "@/chrome/ui/alert";
@@ -224,81 +221,45 @@ const PAGE_VIEWS: { id: PagesView; label: string; count: "open" | "everything" |
   { id: "archived", label: "Archived", count: "archived" },
 ];
 
-const GROUP_LABEL: Record<string, string> = {
-  needs_you: "Needs you",
-  waiting_on_agent: "Waiting on agent",
-  quiet: "Quiet",
-};
-
-/** The Notes column under the count: why the page wants the owner, or who takes its notes. */
-function NotesLine({ p }: { p: ShellPage }) {
-  if (p.changed) return <span className="why-short need">Changed since you looked</span>;
-  if (p.held) return <span className="why-short need">{plural(p.held, "note")} held for you</span>;
-  if (p.failed) return <span className="why-short fail">Agent run failed</span>;
-  if (p.taker === "attach_on")
-    return (
-      <span className={`why-short${p.run_active ? " live" : ""}`}>
-        {p.run_active ? "A run is working on them" : "Agent on: your next note starts a run"}
-      </span>
-    );
-  if (p.taker === "nobody")
-    return (
-      <span className="why-short">
-        Nobody is taking them · <a href={openLink(p.open_id, { attach: "1" })}>Turn agent on</a>
-      </span>
-    );
-  return null;
-}
-
-/** A row of the Pages table: page · copies · notes · last activity · archive. */
-function TableRow({ p, archivedView }: { p: ShellPage; archivedView: boolean }) {
+/** A row of the Pages list: status icon, title, unanswered notes, project, time; ⋯ on hover. */
+function PagesRow({ p, archived }: { p: ShellPage; archived: boolean }) {
   const main = p.copies.find((c) => c.id === p.open_id) ?? p.copies[0];
-  const count = joined(countParts(p));
-  const words = joined(stateWords(p));
-  const dot = p.failed
-    ? "fail"
-    : p.group === "needs_you"
-      ? "need"
-      : p.run_active || p.taker === "listening"
-        ? "live"
-        : "idle";
+  const waiting = plural(p.unanswered, "unanswered note");
   return (
-    <li className={`row page-row trow ${p.group}`} data-page={p.id} role="row">
-      <div className="t-page" role="cell">
-        <span
-          className={`dot ${dot}`}
-          role="img"
-          aria-label={p.failed ? "Agent run failed" : (GROUP_LABEL[p.group] ?? p.group)}
-        />
-        <div className="row-main flex min-w-0 flex-[1_1_15rem] flex-col gap-1">
-          <a className="row-title" href={openLink(p.open_id)} title={main?.file ?? ""}>
-            {titleOf(p)}
-          </a>
-          <span className="path">{p.rel_path}</span>
-        </div>
-      </div>
-      <div className="t-copies" role="cell">
-        <Chips copies={p.copies} least={1} />
-      </div>
-      <div className="t-notes" role="cell">
-        {count.length ? <span className="t-count">{count}</span> : null}
-        <NotesLine p={p} />
-        {words.length ? <span className="meta">{words}</span> : null}
-      </div>
-      <span className="when" role="cell">
-        {when(p.activity)}
+    <ListRow
+      p={p}
+      archived={archived}
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 pl-4 max-xs:pl-3"
+    >
+      <PageStatus p={p} />
+      <a
+        className="row-title min-w-0 flex-1 truncate xs:flex-initial"
+        href={openLink(p.open_id)}
+        title={main?.file ?? ""}
+      >
+        {titleOf(p)}
+      </a>
+      {p.unanswered ? (
+        <span className="t-count shrink-0" title={waiting}>
+          {p.unanswered}
+          <span className="sr-only"> unanswered {p.unanswered === 1 ? "note" : "notes"}</span>
+        </span>
+      ) : null}
+      <span className="ml-auto flex min-w-0 shrink-0 items-baseline gap-3 max-xs:ml-7 max-xs:basis-full">
+        {p.project_id ? (
+          <span className="row-project max-w-40 truncate max-xs:max-w-24">
+            <ViewLink next={{ project: p.project_id }}>{p.project}</ViewLink>
+          </span>
+        ) : null}
+        <span className="when">{when(p.activity)}</span>
       </span>
-      <div className="row-actions shrink-0 items-center gap-2" role="cell">
-        <ArchiveButton p={p} archivedView={archivedView} />
-      </div>
-    </li>
+    </ListRow>
   );
 }
 
 export function PagesView(): ReactElement {
   const project = useHub((s) => s.state.project);
   const pagesView = useHub((s) => s.state.pagesView);
-  const projects = useHub((s) => s.projects);
   const result = useLoad({ project, pagesView }, (a, signal) =>
     get<PagesResponse>(`/hub/api/pages${query({ project: a.project, view: a.pagesView })}`, signal),
   );
@@ -386,75 +347,13 @@ export function PagesView(): ReactElement {
             );
           return wrap(<Empty>{body}</Empty>);
         }
-        const byProject = new Map<string, ShellPage[]>();
-        for (const p of data.pages) {
-          let list = byProject.get(p.project_id ?? "");
-          if (!list) byProject.set(p.project_id ?? "", (list = []));
-          list.push(p);
-        }
-        const info = new Map(projects.map((p) => [p.id, p]));
-        const archivedView = a.pagesView === "archived";
         return wrap(
           <>
-            <div
-              className={`table card pages-table${archivedView ? " archived" : ""}`}
-              role="table"
-              aria-label="Pages"
-            >
-              <div className="thead" role="row">
-                {["Page", "Copies", "Notes", "Last activity", ""].map((t, i) => (
-                  <span key={i} role="columnheader">
-                    {t || <span className="sr-only">Actions</span>}
-                  </span>
-                ))}
-              </div>
-              <ul className="rows" role="rowgroup">
-                {[...byProject].map(([id, list]) => {
-                  const pinfo = info.get(id);
-                  const roots = pinfo?.roots ?? [];
-                  const waiting = list.reduce((n, p) => n + p.unanswered, 0);
-                  const where = roots.length
-                    ? `${middle(tilde(roots[0]), 48)}${roots.length > 1 ? ` · +${roots.length - 1} more ${roots.length === 2 ? "folder" : "folders"}` : ""}`
-                    : "";
-                  return (
-                    <ProjectRows key={id}>
-                      <li className="proj-row" role="row">
-                        <div className="contents" role="cell">
-                          <h2>
-                            {id ? (
-                              <ViewLink next={{ project: id }}>{list[0].project}</ViewLink>
-                            ) : (
-                              "No project"
-                            )}
-                          </h2>
-                          {where ? (
-                            <small className="path" title={roots.join("\n")}>
-                              {where}
-                            </small>
-                          ) : null}
-                          {waiting ? (
-                            <span
-                              className={`proj-wait${list.some((p) => p.needs_you) ? " need" : ""}`}
-                            >
-                              {waiting} unanswered
-                            </span>
-                          ) : null}
-                          {pinfo?.same_as ? (
-                            <p className="same">
-                              Same repository as project {pinfo.same_as.name}:{" "}
-                              <code>{pinfo.same_as.merge}</code>
-                            </p>
-                          ) : null}
-                        </div>
-                      </li>
-                      {list.map((p) => (
-                        <TableRow key={p.id} p={p} archivedView={archivedView} />
-                      ))}
-                    </ProjectRows>
-                  );
-                })}
-              </ul>
-            </div>
+            <ul className="rows card pages-list" aria-label="Pages">
+              {data.pages.map((p) => (
+                <PagesRow key={p.id} p={p} archived={a.pagesView === "archived"} />
+              ))}
+            </ul>
             {a.pagesView === "open" && counts.checked ? (
               <p className="foot">
                 {plural(counts.checked, "more page was", "more pages were")} checked but never
@@ -467,8 +366,6 @@ export function PagesView(): ReactElement {
     </Loaded>
   );
 }
-
-const ProjectRows = ({ children }: { children: ReactNode }) => <>{children}</>;
 
 // ── Notes ──
 

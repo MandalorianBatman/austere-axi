@@ -127,7 +127,7 @@ const DOTS = (
   </svg>
 );
 
-/** A sidebar row's `li` with its ⋯ button (over the row's right edge, in place of its time) and its right-click menu. */
+/** A page row's `li` with its ⋯ button (on the row's right edge) and its right-click menu: the sidebar's rows and the hub's lists. */
 export function MenuRow({
   as: Item,
   items,
@@ -135,6 +135,7 @@ export function MenuRow({
   className,
   drag,
   children,
+  "data-page": dataPage,
 }: {
   as: ComponentType<{
     className?: string;
@@ -142,6 +143,7 @@ export function MenuRow({
     draggable?: boolean;
     onDragStart?: (e: DragEvent) => void;
     children?: ReactNode;
+    "data-page"?: string;
   }>;
   items: PageMenuItems | undefined;
   /** The page's title: names the button. */
@@ -150,17 +152,19 @@ export function MenuRow({
   /** Makes the row draggable onto a project (`pageDrag`). */
   drag?: PageDrag;
   children: ReactNode;
+  "data-page"?: string;
 }): ReactElement {
   const [open, setOpen] = useState(false);
   if (!items)
     return (
-      <Item className={className} {...drag}>
+      <Item className={className} data-page={dataPage} {...drag}>
         {children}
       </Item>
     );
   return (
     <Item
       className={cn("group/row", className)}
+      data-page={dataPage}
       {...drag}
       onContextMenu={(e) => {
         // The row's own menu, not the browser's; Shift+F10 and the Menu key come here too.

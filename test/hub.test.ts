@@ -14,6 +14,7 @@ import { Hub, SCHEMA_VERSION, openDatabase, placeWithHub, unanswered } from "../
 import {
   shellInbox,
   shellPages,
+  shellPagesByActivity,
   shellProjects,
   shellSidebar,
   shellSidebarProjectMore,
@@ -2788,5 +2789,36 @@ test("/hub/api/settings: the owner's only; network, defaults, about; the default
     await cliWith(env, "stop");
     fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     fs.rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("Pages list: the cut at the limit keeps the newest pages, whatever their project", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-pages-cut-")));
+  for (const repo of ["a", "b"]) fs.mkdirSync(path.join(dir, repo, ".git"), { recursive: true });
+  const store = await SessionStore.open(fs.mkdtempSync(path.join(dir, "state-")));
+  try {
+    const t = 1_000_000_000;
+    // Project a has four old pages and one touched last; b's single page is the second newest of all.
+    const at = new Map<string, number>();
+    for (const [repo, name, when] of [
+      ["a", "a0", t + 10],
+      ["a", "a1", t + 1],
+      ["a", "a2", t + 2],
+      ["a", "a3", t + 3],
+      ["b", "b0", t + 5],
+    ] as const) {
+      const f = path.join(dir, repo, `${name}.html`);
+      fs.writeFileSync(f, fs.readFileSync(FILE, "utf8").replace("Checkout plan", name));
+      at.set(store.ensure(f).id, when);
+    }
+    for (const [id, when] of at)
+      store.db.prepare("UPDATE artifacts SET updated_at = ? WHERE id = ?").run(when, id);
+    const names = shellPagesByActivity(new Hub(store.db), {}, () => false, 3).map((p) =>
+      path.basename(p.rel_path, ".html"),
+    );
+    assert.deepEqual(names, ["a0", "b0", "a3"]);
+  } finally {
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

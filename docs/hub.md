@@ -27,8 +27,8 @@ austere-axi hub notes   # every note, for an agent: [words] [--project p] [--una
     - **agent on** ([Attach](attach.md)): **a run is working on them**, or **your next note starts a run** (turning attach on does not start a run for existing notes);
     - **nobody is taking them**, with a **Turn agent on** link to the page's Agent popover.
   - **Quiet:** the rest.
-  - A row shows title (opens the page), path, project, last activity, newest unanswered notes and chips. **Archive** puts every open copy away (notes kept); **Undo** right after restores exactly those copies.
-- **Pages:** a section per project, a row per page, pages with unanswered notes first. **Open** (open for review, not archived), **Everything** and **Archived** show their counts; an empty view names the non-empty ones. **Archived** rows have **Unarchive**.
+  - A row shows the status icon (hover for the reason), title (opens the page; hover for the file path), path, project, last activity, newest unanswered notes and the next step. **⋯** (on hover; right-click works too) has the page's menu. **Archive** (the icon on hover) puts every open copy away (notes kept); **Undo** right after restores exactly those copies.
+- **Pages:** one list, newest activity first, no grouping by project. A row shows the status icon (hover for the reason), the title (hover for the file path), the number of unanswered notes when there are any, the project in muted text (it filters the list to that project), the time, and **⋯** on hover (right-click works too). **Open** (open for review, not archived), **Everything** and **Archived** show their counts; an empty view names the non-empty ones. In **Archived**, the menu's **Unarchive** brings a page back.
 - **Notes:** every note, newest first, with project and copy; search, status and author filters. `/notes` (and its old links with filters) opens this view.
 - **Runs:** the newest 100 agent runs: state, page, harness, reason.
 - **Settings:** see [Settings](#settings).
@@ -69,8 +69,7 @@ The hub is an app over `/hub/api/` (`projects`, `pages`, `inbox`, `sidebar`, `si
 
 A project is a name plus root folders. A page is a path inside a root, so one file in two worktrees of a repository is one page with two copies.
 
-- A chip per copy, labelled with the worktree's branch (or the folder name), marked when it has unanswered notes; it opens that copy.
-- A row shows 3 chips (unanswered notes first, then one with an agent listening, then newest); the rest under **+n more**. Long branch names are shortened in the middle; the tooltip has the full name and file.
+- A page with several copies has **Open a copy** in its ⋯ menu: a list of the other copies, labelled with the worktree's branch (or the folder name). The row's title opens the newest copy whose file is there; its tooltip has the file path.
 - Notes stay with their copy.
 
 **Finding a page's project** (no git is run). Walking up from the page's folder, the first of:
@@ -113,7 +112,7 @@ austere-axi project forget-root ~/gone/repo --drop  # a gone root: its pages are
 
 - Pages only `check`ed or `patch`ed, never opened for review: `hub list --all` or **Everything** shows them.
 - Archived pages. `austere-axi archive <file>` puts a page away (stops taking notes, notes kept); `unarchive <file>` brings it back; `hub list --archived` shows them. Archive is per copy: other copies keep the row (without the archived copy's notes in counts); `--every-copy` archives all.
-- Nothing else: a page whose file is gone stays listed, marked `missing`, with its notes. The title opens a copy that still exists; chips open each copy.
+- Nothing else: a page whose file is gone stays listed, marked `missing`, with its notes. The title opens a copy that still exists; the row's ⋯ menu, **Open a copy**, opens the others.
 
 ## A copy whose file is gone
 
