@@ -742,6 +742,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       hideCallout();
       hover.hidden = true;
       selBtn.hidden = true;
+      scheduleNotes();
     },
     { passive: true },
   );
@@ -905,6 +906,17 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   let calloutEl: Element | null = null;
   let calloutTimer = 0;
   let calloutKey = "";
+  let notesRaf = 0;
+  const hasActiveNotes = () =>
+    mode === "annotate" && notes.some((n) => n.status !== "done" && n.status !== "discarded");
+
+  function scheduleNotes() {
+    if (notesRaf || !hasActiveNotes()) return;
+    notesRaf = requestAnimationFrame(() => {
+      notesRaf = 0;
+      if (hasActiveNotes()) drawNotes();
+    });
+  }
 
   // Other viewers' focus: one outline per statement, in the first viewer's colour, with a
   // name tag per viewer. Redrawn with the marks, so it follows the statement.
@@ -948,12 +960,12 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   }
 
   function scheduleLayout() {
-    if (layoutRaf || (!marked && hover.hidden && !focused.length && !noted.length)) return;
+    if (layoutRaf || (!marked && hover.hidden && !focused.length && !hasActiveNotes())) return;
     layoutRaf = requestAnimationFrame(() => {
       layoutRaf = 0;
       if (marked) drawMarks();
       if (focused.length) drawFocus();
-      if (noted.length) drawNotes();
+      if (hasActiveNotes()) drawNotes();
       placeHover();
     });
   }
@@ -993,6 +1005,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
 
   /** Where the outlines are drawn: only in Annotate, and not while a note is being written. */
   function drawNotes() {
+    cancelAnimationFrame(notesRaf);
+    notesRaf = 0;
     const groups = new Map<Element, NoteMark[]>();
     // One lookup per target in this pass, not one per note.
     const byTarget = new Map<string, NodeListOf<Element>>();

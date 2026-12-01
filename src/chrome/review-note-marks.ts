@@ -28,7 +28,7 @@ function authorOf(entry: Entry, viewerName: string): string | undefined {
 }
 
 function markOf(id: string, item: QueueItem, status: NoteStatus, author?: string): NoteMark | null {
-  if (item.kind !== "annotation" || !item.target) return null;
+  if (!item || typeof item !== "object" || item.kind !== "annotation" || !item.target) return null;
   const d = item.detail ?? {};
   const piece: NoteMark["piece"] = {};
   if (typeof d.part === "string") piece.part = d.part;
@@ -56,15 +56,16 @@ export function noteMarks(
   const add = (mark: NoteMark | null): void => {
     if (mark) out.push(mark);
   };
-  for (const entry of s.transcript)
-    (entry.items ?? []).forEach((item, i) =>
+  for (const entry of Array.isArray(s.transcript) ? s.transcript : [])
+    (Array.isArray(entry?.items) ? entry.items : []).forEach((item, i) =>
       add(markOf(sentNoteId(entry.id, i), item, statusOf(entry), authorOf(entry, s.viewerName))),
     );
-  for (const o of s.pending)
-    o.m.args.items.forEach((item, i) =>
+  for (const o of Array.isArray(s.pending) ? s.pending : [])
+    (Array.isArray(o?.m?.args?.items) ? o.m.args.items : []).forEach((item, i) =>
       add(markOf(sentNoteId(`out:${o.m.clientId}:${o.m.n}`, i), item, "sending", "You")),
     );
-  for (const item of s.queue) add(markOf(queuedNoteId(item.qid), item, "queued"));
+  for (const item of Array.isArray(s.queue) ? s.queue : [])
+    add(markOf(queuedNoteId(item?.qid), item, "queued"));
   return out;
 }
 
@@ -91,7 +92,12 @@ function openNotes(): void {
 export function onNoteAction(action: unknown, id: unknown): void {
   if (typeof id !== "string" || id.length > 300) return;
   const qid = id.startsWith("q:") ? id.slice(2) : undefined;
-  const queued = qid !== undefined && S().queue.some((q) => q.qid === qid);
+  const s = S();
+  const queued =
+    !s.archived &&
+    qid !== undefined &&
+    Array.isArray(s.queue) &&
+    s.queue.some((q) => q?.qid === qid);
   if (action === "edit" && queued) {
     set({ editing: qid });
     openNotes();

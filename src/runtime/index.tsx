@@ -442,16 +442,25 @@ function boot() {
         if (typeof n === "number" && Number.isInteger(n) && n > 0) out[id] = n;
     ann.setHistory(out);
   });
-  // The notes the chrome's log shows. Only well-formed ones are kept; their text is shown as text, never as markup.
+  // The notes the chrome's log shows. Only well-formed active ones are kept; their text is shown as text, never as markup.
   const STATUSES = ["queued", "sending", "held", "sent", "seen", "working", "done", "discarded"];
   bridge.on("notes", ({ notes }) => {
     const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : undefined);
-    const out: NoteMark[] = [];
-    for (const raw of Array.isArray(notes) ? notes.slice(0, 500) : []) {
+    const other: NoteMark[] = [];
+    const queued: NoteMark[] = [];
+    for (const raw of Array.isArray(notes) ? notes : []) {
       const n = raw as Partial<Record<keyof NoteMark, unknown>> | null;
       const id = text(n?.id, 300);
       const target = text(n?.target, 200);
-      if (!n || !id || !target || typeof n.status !== "string" || !STATUSES.includes(n.status))
+      if (
+        !n ||
+        !id ||
+        !target ||
+        typeof n.status !== "string" ||
+        !STATUSES.includes(n.status) ||
+        n.status === "done" ||
+        n.status === "discarded"
+      )
         continue;
       const p = n.piece as Record<string, unknown> | null | undefined;
       const piece: NonNullable<NoteMark["piece"]> = {};
@@ -463,7 +472,7 @@ function boot() {
         if (typeof p.rowIndex === "number" && Number.isInteger(p.rowIndex) && p.rowIndex > 0)
           piece.rowIndex = p.rowIndex;
       }
-      out.push({
+      const mark: NoteMark = {
         id,
         target,
         ...(Object.keys(piece).length ? { piece } : {}),
@@ -472,9 +481,12 @@ function boot() {
         author: text(n.author, 100),
         status: n.status as NoteMark["status"],
         queued: n.queued === true,
-      });
+      };
+      (mark.queued ? queued : other).push(mark);
     }
-    ann.setNotes(out);
+    const keptQueued = queued.slice(-500);
+    const keptOther = other.slice(-Math.max(0, 500 - keptQueued.length));
+    ann.setNotes([...keptOther, ...keptQueued]);
   });
   // Other viewers' last clicks. Only well-formed marks are drawn; the colour goes into CSS.
   bridge.on("presence", ({ marks }) => {
