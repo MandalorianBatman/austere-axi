@@ -127,6 +127,8 @@ async function ownerPage(
   const { code } = await api<{ code: string }>("/api/login", {});
   await page.goto(`http://127.0.0.1:${port}/s/${session.id}?login=${code}`);
   await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor({ timeout: 15_000 });
+  // Narrow, the panel is a sheet that is not in the page until the dock opens it.
+  if (width <= 860) await page.locator(".dock").click();
   return { page, id: session.id, problems, close: () => context.close() };
 }
 
@@ -237,17 +239,18 @@ test(
     const { page, problems, close } = await ownerPage(file);
     try {
       const pill = page.locator(".attach-pill");
-      assert.equal((await pill.innerText()).trim(), "Agent: Off");
+      assert.equal((await pill.innerText()).trim(), "Nobody");
+      assert.match((await pill.getAttribute("title")) ?? "", /Attach an agent/);
       await setState(page, "on");
       await page.waitForSelector(".attach-pill.on");
-      assert.match(await pill.innerText(), /Agent: omp · same/);
+      assert.match((await pill.getAttribute("title")) ?? "", /omp · same/);
       // The model list comes from `omp models`; omp has the grant, so no warning.
       assert.equal(await page.locator("#attach-models option").count(), 2);
       assert.equal(await page.locator(".attach-grant").count(), 0);
       await page.fill(".attach-input", "anthropic/claude-haiku-4-5");
       await page.press(".attach-input", "Enter");
       await page.waitForFunction(() =>
-        document.querySelector(".attach-pill")?.textContent?.includes("claude-haiku"),
+        document.querySelector(".attach-pill")?.getAttribute("title")?.includes("claude-haiku"),
       );
 
       await send(page, "make it shorter");
@@ -392,7 +395,7 @@ test("a Copilot page shows fork disabled with its reason", { skip: posixOnly }, 
 });
 
 test(
-  "at phone width the pill fits the header and the popover spans the screen",
+  "at phone width the Agent row fits the sheet and the popover spans the screen",
   { skip: posixOnly },
   async (t) => {
     if (skipReason) return t.skip(skipReason);
@@ -409,17 +412,17 @@ test(
         () => document.documentElement.scrollWidth - window.innerWidth,
       );
       assert.ok(overflow <= 1, `the page scrolls sideways by ${overflow}px`);
-      const bar = await page.locator(".bar").boundingBox();
+      const panel = await page.locator(".panel").boundingBox();
       const pill = await page.locator(".attach-pill").boundingBox();
       assert.ok(
-        bar &&
+        panel &&
           pill &&
-          pill.y >= bar.y &&
-          pill.y + pill.height <= bar.y + bar.height &&
+          pill.y >= panel.y &&
+          pill.y + pill.height <= panel.y + panel.height &&
           pill.x + pill.width <= 390,
-        `pill ${JSON.stringify(pill)} in bar ${JSON.stringify(bar)}`,
+        `pill ${JSON.stringify(pill)} in the sheet ${JSON.stringify(panel)}`,
       );
-      assert.equal((await page.locator(".attach-pill").innerText()).trim(), "Agent: On");
+      assert.equal((await page.locator(".attach-pill").innerText()).trim(), "Nobody");
       assert.deepEqual(problems, []);
     } finally {
       await close();

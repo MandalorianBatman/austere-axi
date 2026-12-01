@@ -1,5 +1,5 @@
-// The Agent pill (the owner's) and its popover: attach an agent to the page, choose how its runs start, and follow
-// the run it started. The run's state also shows beside the pill, with Stop, View log and Retry.
+// The panel's Agent row (the owner's) and its popover: attach an agent to the page, choose how its runs start, and follow
+// the run it started. The run's state also shows beside the row's value, with Stop, View log and Retry.
 import { useEffect, useRef } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { Icon } from "./icon.tsx";
@@ -18,7 +18,7 @@ import {
   saveAttach,
 } from "./review-attach.ts";
 import { useReview } from "./review-store.ts";
-import type { AttachInfo, RunSummary } from "./review-types.ts";
+import type { AttachInfo, RunSummary, WakeInfo } from "./review-types.ts";
 import { Button } from "@/chrome/ui/button";
 import { Label } from "@/chrome/ui/label";
 import { Input } from "@/chrome/ui/input";
@@ -442,15 +442,20 @@ function Body(): ReactElement {
   );
 }
 
-/** The Agent pill and its run state; the popover hangs from the pill. */
-/** From the pill's foot to the foot of the panel's tabs (the bar's 52 px and the tabs' 45 px, less the pill's own). */
-const TABS_CLEAR = 60;
+/** The agent's state in one word, for the panel's Agent row: it listens, works, waits idle in a session, or nobody is there. */
+function agentWord(presence: string, wake: WakeInfo | null): string {
+  if (presence === "listening") return "Listening";
+  if (presence === "working" || presence === "stale") return "Working";
+  return wake ? "Idle" : "Nobody";
+}
 
-export function AttachPill(): ReactElement {
+/** The panel's Agent row: its value opens the popover, and the run's state sits beside it. */
+export function AgentRow(): ReactElement {
   const narrow = useNarrow();
   const info = useReview((s) => s.attachInfo);
   const run = useReview((s) => s.run);
   const open = useReview((s) => s.panel === "agent");
+  const word = useReview((s) => agentWord(s.presence, s.wake));
   const on = isOn(info);
   const detail =
     on && info
@@ -458,7 +463,8 @@ export function AttachPill(): ReactElement {
       : "Off";
   const showRun = !!run && ACTIVE.has(run.status);
   return (
-    <div className="attach">
+    <div className="prop attach">
+      <span className="prop-label">Agent</span>
       <Popover open={open} onOpenChange={(next) => (next ? openAttach() : closeAttach())}>
         <PopoverTrigger asChild>
           <Button
@@ -473,19 +479,17 @@ export function AttachPill(): ReactElement {
             }
           >
             <span className="attach-dot" />
-            <span className="attach-label">
-              {/* One label, so the accessible name is the visible text (a hidden second label is not part of it). */}
-              Agent: <span className="attach-detail">{narrow && on ? "On" : detail}</span>
-            </span>
+            <span className="attach-label">{word}</span>
             <Icon name="chevronDown" size={12} width={2} cls="attach-caret" />
           </Button>
         </PopoverTrigger>
         <PopoverContent
           className="attach-pop"
+          // Under its row, over the notes; on a phone, above it (the sheet is at the foot of the screen).
+          side={narrow ? "top" : "bottom"}
           align="end"
           collisionPadding={8}
-          // On a wide screen the panel's tabs sit under the pill: hang below them, so the popover covers none.
-          sideOffset={narrow ? 4 : TABS_CLEAR}
+          sideOffset={4}
           // Opened by Enter, the key's own click would land on the first control it finds: focus the popover itself,
           // once the key is released.
           onOpenAutoFocus={(ev) => {
@@ -494,12 +498,6 @@ export function AttachPill(): ReactElement {
             setTimeout(() => el.focus(), 0);
           }}
           aria-label="Agent on this page"
-          // The panel's tabs change the view themselves: a press on one is not an outside click that closes the popover
-          // it has just opened (a tab takes focus when pressed).
-          onInteractOutside={(ev) => {
-            if (ev.target instanceof Element && ev.target.closest(".panel-tab"))
-              ev.preventDefault();
-          }}
         >
           <Body />
         </PopoverContent>
