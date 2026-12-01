@@ -16,6 +16,7 @@ import type { WebSocket } from "ws";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import {
   SUBPROTOCOL,
+  EDIT_SYNC_VERSION,
   SYNC_VERSION,
   parseClientFrame,
   readProtocols,
@@ -79,6 +80,8 @@ const svc = {
   /** Answer this many coming addNotes with `rate_limited` (`retryAfter` seconds), unapplied and unstored. */
   rateLimit: 0,
   retryAfter: 1,
+  /** The sync version the service stamps on its frames: below SYNC_VERSION, an older service. */
+  version: SYNC_VERSION as number,
   /** When each mutation arrived (epoch ms), in step with `mutations`. */
   mutationTimes: [] as number[],
   /** The single-use code `publish login` printed, until used; then the owner cookie's session. */
@@ -122,7 +125,7 @@ function put(row: Row) {
   row.seq = ++svc.seq;
   svc.rows = [...svc.rows.filter((r) => !(r.type === row.type && r.id === row.id)), row];
   for (const s of svc.sockets)
-    send(s.ws, { v: SYNC_VERSION, t: "changes", rows: [row], cursor: svc.seq });
+    send(s.ws, { v: svc.version, t: "changes", rows: [row], cursor: svc.seq });
 }
 
 function send(ws: WebSocket, frame: ServerFrame) {
@@ -318,7 +321,7 @@ function reviewerSocket(s: Socket) {
     if (frame.t === "pull") {
       svc.pulls.push(frame.after);
       send(s.ws, {
-        v: SYNC_VERSION,
+        v: svc.version,
         t: "changes",
         rows: svc.rows.filter((r) => r.seq > frame.after),
         cursor: svc.seq,
@@ -468,6 +471,7 @@ beforeEach(() => {
     unlisted: false,
     rateLimit: 0,
     retryAfter: 1,
+    version: SYNC_VERSION,
     mutationTimes: [],
     loginCode: null,
     ownerSession: null,
@@ -539,9 +543,9 @@ test("hosted chrome: a signed-in viewer gets the projects sidebar and Go to page
     await page.waitForTimeout(300);
     assert.equal(await page.getByRole("dialog").count(), 0);
     assert.equal(await page.locator("#panel-share").count(), 0);
-    // Edit is for local pages only.
+    // The stub speaks the current sync version, so Edit is offered (an old service hides it: tests below).
     assert.equal(await page.locator('[data-mode="annotate"]').count(), 1);
-    assert.equal(await page.locator('[data-mode="edit"]').count(), 0);
+    assert.equal(await page.locator('[data-mode="edit"]').count(), 1);
 
     // A stored choice wins over the default: folded stays folded.
     await page.keyboard.press("Control+b");
@@ -591,6 +595,70 @@ test("hosted chrome: no account, no sidebar", async (t) => {
     await ctx.close();
   }
 });
+
+test("hosted chrome: a service that turns old mid-session takes Edit away and keeps the saved choice", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  const note = (id: string, text: string) =>
+    ({
+      v: 1,
+      type: "note",
+      id,
+      seq: 0,
+      author: "Bo",
+      items: [{ kind: "message", text }],
+      at: Date.now(),
+      state: "released",
+    }) satisfies NoteRow;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}${BASE}`);
+    await page.locator('[data-mode="edit"]').click();
+    await page.locator('[data-mode="edit"][data-state="on"]').waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem("austere:mode")), '"edit"');
+    svc.version = EDIT_SYNC_VERSION - 1;
+    put(note("n-old", "from an old service"));
+    await page.waitForSelector("text=from an old service");
+    assert.equal(await page.locator('[data-mode="edit"]').count(), 0);
+    await page.locator('[data-mode="pointer"][data-state="on"]').waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem("austere:mode")), '"edit"');
+  } finally {
+    await ctx.close();
+  }
+});
+
+for (const [name, version, shown] of [
+  ["an old service (below the edit sync version) hides Edit", EDIT_SYNC_VERSION - 1, false],
+  ["a service on the current sync version shows Edit", SYNC_VERSION, true],
+] as const) {
+  test(`hosted chrome: ${name}`, async (t) => {
+    if (skipReason) return t.skip(skipReason);
+    svc.version = version;
+    svc.unlisted = true;
+    put({
+      v: 1,
+      type: "note",
+      id: "n-bo",
+      seq: 0,
+      author: "Bo",
+      items: [{ kind: "message", text: "from Bo" }],
+      at: Date.now(),
+      state: "released",
+    } satisfies NoteRow);
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    try {
+      const page = await ctx.newPage();
+      await page.goto(`${origin}${BASE}`);
+      // The rows have been applied once a note shows; the version rides on that frame.
+      await page.waitForSelector("text=from Bo");
+      await page.locator('[data-mode="annotate"]').waitFor();
+      assert.equal(await page.locator('[data-mode="edit"]').count(), shown ? 1 : 0);
+    } finally {
+      await ctx.close();
+    }
+  });
+}
 
 /** Collects CSP violations and page errors: the hosted shell allows no inline script and no eval. */
 function watchErrors(page: Page): string[] {

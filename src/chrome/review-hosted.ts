@@ -1,7 +1,7 @@
 // A hosted page (austere-cloud, docs/sync-protocol.md): a reviewer's page that has
 // no owner controls. It trades its invite for a frame token, then syncs over the page's WebSocket instead of the local
 // event stream; notes go out through the outbox (review-outbox.ts).
-import { SYNC_VERSION, syncProtocols } from "../shared/sync.ts";
+import { EDIT_SYNC_VERSION, SYNC_VERSION, syncProtocols } from "../shared/sync.ts";
 import type { PageRow, ReceivedChanges, ReceivedFrame } from "../shared/sync.ts";
 import { LOADER_TAG, packedTag } from "../shared/standalone.ts";
 import { openSyncSocket } from "./sync-socket.ts";
@@ -232,6 +232,11 @@ export async function downloadStandalone(): Promise<void> {
 /** Applies rows as upserts by (type, id), then stores the cursor. */
 function applyChanges(changes: ReceivedChanges): void {
   if (changes.reset) set({ transcript: [] });
+  // The service's frames carry its sync version: Edit is offered only when that version knows edits.
+  const hostedEdit = changes.v >= EDIT_SYNC_VERSION;
+  set({ hostedEdit });
+  // Pointer for now; the saved choice (austere:mode) stays, so a service that knows edits again gets Edit back.
+  if (!hostedEdit && S().mode === "edit") set({ mode: "pointer" });
   const entries: Entry[] = [];
   for (const row of changes.rows) {
     if (row.type === "page") applyPage(row);

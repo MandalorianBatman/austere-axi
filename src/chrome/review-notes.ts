@@ -50,13 +50,21 @@ export function saveEdit(qid: string | undefined, value: string): void {
 
 /**
  * An edit from the frame (untrusted) joins the queue: text and names only, stamped with the revision the page is on
- * (the frame does not know it). Local pages only; the caller sends the frame its notes again, so it shows what the queue holds.
+ * (the frame does not know it). Hosted pages only once the service knows edits; the caller sends the frame its notes again, so it shows what the queue holds.
  */
 export function addEditToQueue(raw: unknown): void {
   const f: Record<string, unknown> = raw && typeof raw === "object" ? { ...raw } : {};
   const target = str(f.target);
   const [old, text] = [str(f.old), str(f.new)];
-  if (HOSTED || S().archived || !target || !old || !text.trim() || old === text) return;
+  if (
+    (HOSTED && !S().hostedEdit) ||
+    S().archived ||
+    !target ||
+    !old ||
+    !text.trim() ||
+    old === text
+  )
+    return;
   if (old.length > 20_000 || text.length > 20_000) return;
   const d: Record<string, unknown> =
     f.detail && typeof f.detail === "object" ? { ...f.detail } : {};
