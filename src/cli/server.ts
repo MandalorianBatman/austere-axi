@@ -136,7 +136,7 @@ import type { DeviceOrigin, DeviceRow, Scope, ScopeKind, SeenMeta } from "./devi
 import { RequestRefused, RequestStore, describeAgent } from "./requests.ts";
 import type { AccessRequestRow, RequestStatus } from "./requests.ts";
 import dns from "node:dns";
-import { reviewerItem } from "./items.ts";
+import { reviewerItem, usableItem } from "./items.ts";
 import { missingPage } from "./hub-page.ts";
 import {
   copiesToFlip,
@@ -579,7 +579,7 @@ const REQUEST_COOKIE_MAX_AGE = 30 * 86_400;
 // How often the waiting page asks whether the owner has decided.
 const REQUEST_POLL_MS = 2000;
 const OWNER: OwnerViewer = Object.freeze({ role: "owner", name: "" });
-const REVIEWER_KINDS = new Set<unknown>(["annotation", "message"]);
+const REVIEWER_KINDS = new Set<unknown>(["annotation", "message", "edit"]);
 // Render failures the owner's page reports on its own reach the agent as notes from RENDER_CHECK_AUTHOR.
 const MAX_RENDER_ERRORS = 20;
 // Transcript entries a page gets at once; it asks for older ones as the reader scrolls back.
@@ -4158,7 +4158,11 @@ export async function runServer({
             .filter((x: unknown) => x && typeof x === "object")
             .slice(0, reviewer ? 50 : 200)
         : [];
-      if (reviewer) items = items.filter((x) => REVIEWER_KINDS.has(x.kind)).map(reviewerItem);
+      if (reviewer)
+        items = items
+          .filter((x) => REVIEWER_KINDS.has(x.kind))
+          .map(reviewerItem)
+          .filter(usableItem);
       if (s.archivedAt)
         return send(res, 409, { error: "this page is archived; unarchive it to add notes" });
       // The owner's Done: an empty final batch only tells the agent there are no more notes.

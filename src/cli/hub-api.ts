@@ -224,7 +224,7 @@ export function shellInbox(
         `SELECT id, artifact_id, at, kind, target, text, status, author FROM (
            SELECT i.*, ROW_NUMBER() OVER (PARTITION BY i.artifact_id ORDER BY i.at DESC, i.id) AS n
            FROM items i JOIN artifacts a ON a.id = i.artifact_id
-           WHERE i.kind IN ('annotation', 'message') AND i.status IN ('open', 'received', 'held')
+           WHERE i.kind IN ('annotation', 'message', 'edit') AND i.status IN ('open', 'received', 'held')
              AND a.archived_at IS NULL AND a.reviewed = 1 AND (? = '' OR a.project_id = ?))
          WHERE n <= 3 ORDER BY at DESC, id`,
       )

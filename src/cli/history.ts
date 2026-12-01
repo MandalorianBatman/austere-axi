@@ -362,7 +362,7 @@ export function causeNotes(
     .prepare(
       `SELECT n.seq, n.at, i.author, i.target, i.text, i.kind
        FROM notes n JOIN items i ON i.entry_id = n.id
-       WHERE n.artifact_id = ? AND n.seq BETWEEN ? AND ? AND i.kind IN ('annotation', 'message', 'action') AND i.status != 'discarded'
+       WHERE n.artifact_id = ? AND n.seq BETWEEN ? AND ? AND i.kind IN ('annotation', 'message', 'edit', 'action') AND i.status != 'discarded'
        ORDER BY n.seq, i.at, i.id`,
     )
     .all(artifactId, from, to) as unknown as {
@@ -700,7 +700,7 @@ export function decisionsSince(
     if (n.ends) {
       const last = db
         .prepare(
-          "SELECT target, text FROM items WHERE entry_id = ? AND kind IN ('annotation', 'message') ORDER BY at DESC, id DESC LIMIT 1",
+          "SELECT target, text FROM items WHERE entry_id = ? AND kind IN ('annotation', 'message', 'edit') ORDER BY at DESC, id DESC LIMIT 1",
         )
         .get(n.note_id) as unknown as { target: string | null; text: string | null } | undefined;
       out.push({
