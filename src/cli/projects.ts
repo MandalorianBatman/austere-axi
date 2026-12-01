@@ -512,6 +512,30 @@ export function setPageMove(db: sqlite.DatabaseSync, page: string, move: PageMov
   });
 }
 
+/**
+ * A copy's page id changed from `from` to `to` (call before the copy is filed): `to` takes `from`'s move unless it has its own,
+ * so a copy the folder rules split off a moved page stays in the project the owner chose. `from` keeps its row while a copy is on it
+ * (`placeArtifact` and `prune` drop it with the last). True when a row was added.
+ */
+export function rekeyMove(db: sqlite.DatabaseSync, from: string | null, to: string): boolean {
+  if (!from || from === to) return false;
+  return (
+    Number(
+      db
+        .prepare(
+          "INSERT OR IGNORE INTO page_moves (page_id, project_id, moved_at) SELECT ?, project_id, moved_at FROM page_moves WHERE page_id = ?",
+        )
+        .run(to, from).changes,
+    ) > 0
+  );
+}
+
+/** `resolveProject` for a copy that was on page `was`: its page may have changed, and its move follows. */
+export function resolveMoved(db: sqlite.DatabaseSync, file: string, was: string | null): Located {
+  const loc = resolveProject(db, file);
+  return rekeyMove(db, was, loc.pageId) ? resolveProject(db, file) : loc;
+}
+
 /** The project, root and page of a file (resolved through canonicalFile), storing what it finds. A moved page is in the project it was moved to. */
 export function resolveProject(db: sqlite.DatabaseSync, file: string): Located {
   const abs = canonicalFile(file);
@@ -557,10 +581,10 @@ function placeArtifact(db: sqlite.DatabaseSync, id: string, file: string): void 
     const found = lookup(allRoots(db), dir);
     if (!own || !found || !("row" in found) || pathKey(found.row.root) !== pathKey(own)) return;
   }
-  const loc = resolveProject(db, file);
   const was = db
     .prepare("SELECT COALESCE(page_id, id) AS page FROM artifacts WHERE id = ?")
     .get(id);
+  const loc = resolveMoved(db, file, was ? String(was.page) : null);
   db.prepare("UPDATE artifacts SET project_id = ?, root = ?, page_id = ? WHERE id = ?").run(
     loc.projectId,
     loc.root,
@@ -568,6 +592,11 @@ function placeArtifact(db: sqlite.DatabaseSync, id: string, file: string): void 
     id,
   );
   rekeyPin(db, was ? String(was.page) : null, loc.pageId);
+  // The last copy off a page takes its move along: no stale row for a later page with that id to pick up.
+  if (was && String(was.page) !== loc.pageId)
+    db.prepare(
+      "DELETE FROM page_moves WHERE page_id = ? AND NOT EXISTS (SELECT 1 FROM artifacts WHERE page_id = ?)",
+    ).run(String(was.page), String(was.page));
 }
 
 /** Drop projects with no root and no artifact, and pages no artifact points at. */
@@ -618,6 +647,7 @@ export function backfillProjects(db: sqlite.DatabaseSync): void {
         r.id,
       );
       rekeyPin(db, r.id, loc.pageId);
+      rekeyMove(db, r.id, loc.pageId);
     }
   });
 }
@@ -651,6 +681,7 @@ export function dropFolderProjects(db: sqlite.DatabaseSync): void {
     if (a.page_id) rekeyed.run(page, String(a.page_id));
     unfile.run(page, String(a.id));
     rekeyPin(db, String(a.page_id ?? a.id), page);
+    rekeyMove(db, String(a.page_id ?? a.id), page);
   }
   for (const id of gone) db.prepare("DELETE FROM projects WHERE id = ?").run(id);
   prune(db);
@@ -1066,6 +1097,8 @@ export function mergeProjects(db: sqlite.DatabaseSync, a: string, b: string): Pr
       into.id,
       from.id,
     );
+    // Pages moved into the merged project are now in the one that stays.
+    db.prepare("UPDATE page_moves SET project_id = ? WHERE project_id = ?").run(into.id, from.id);
     settlePrefixes(db, into.id);
     rekey(db, null, into.id);
     for (const r of db
@@ -1085,6 +1118,7 @@ export function mergeProjects(db: sqlite.DatabaseSync, a: string, b: string): Pr
         r.id,
       );
       rekeyPin(db, r.page_id, page);
+      rekeyMove(db, r.page_id, page);
     }
     db.prepare("DELETE FROM projects WHERE id = ?").run(from.id);
     prune(db);

@@ -88,6 +88,8 @@ A bare `poll` or `feedback` finds its project from its working folder the same w
 
 **Two clones** of one origin that git does not tie together stay two projects. The newer one says so in the hub and `project list`: `same repository as project austere-axi: austere-axi project merge austere-axi <id>`. Nothing is merged automatically.
 
+**Moving a page.** The owner can put a page in another project, or in "No project", with `POST /hub/api/page/<copy id>/move` (`{move: {project: <id> | null}}`; `{move: null}` removes the move). The move belongs to the page, so every copy goes with it, the page keeps its notes, history and pin, and opening or publishing any copy files it there instead of by the rules above. "No project" is a move; no move at all means the rules decide. The answer holds `previous`; sending it back as `{move: previous}` is Undo. The move follows the page when its id changes (`project add`, `forget-root`, `project merge`; a merge repoints moves to the project that stays). Limits: a move to a project that was deleted (other than by a merge) is ignored, and removing a move files the copies by the rules, so a copy whose folder is gone keeps its project.
+
 What it finds is stored. Change it with `project`:
 
 ```sh

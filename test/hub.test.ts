@@ -1793,6 +1793,13 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
     );
     assert.equal((await cliWith(env, b)).code, 0, "opened again");
     assert.equal((await plan())?.project_id, other, "a move sticks when a copy is opened again");
+    const grouped = async (): Promise<Record<string, string[]>> => {
+      return Object.fromEntries(
+        (await sidebar()).projects.items.map((p) => [p.id, p.rows.map((r) => r.rel_path)]),
+      );
+    };
+    assert.ok((await grouped())[other].includes("docs/plan.html"), "grouped under its new project");
+    assert.ok(!(await grouped())[shop]?.includes("docs/plan.html"), "and not under the old one");
 
     // "No project" is a move; Undo of it goes back to the move before, and of the first move to none at all.
     const none = JSON.parse((await move(ida, { move: { project: null } })).data);
@@ -1803,6 +1810,10 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       project: null,
     });
     assert.equal((await plan())?.project_id, null);
+    assert.ok(
+      Object.values(await grouped()).every((rows) => !rows.includes("docs/plan.html")),
+      "No project: under no project in the sidebar",
+    );
     assert.equal((await cliWith(env, b)).code, 0);
     assert.equal((await plan())?.project_id, null, "not taken back by the folder rules");
     const undoNone = JSON.parse((await move(idb, { move: none.previous })).data);

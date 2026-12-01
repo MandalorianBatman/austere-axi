@@ -19,6 +19,7 @@ import {
   inTransaction,
   listProjects,
   pageMove,
+  resolveMoved,
   resolveProject,
   setPageMove,
 } from "./projects.ts";
@@ -639,8 +640,8 @@ export class Hub {
   }): void {
     // One transaction: a merge or forget-root in another process cannot prune the page between the two.
     inTransaction(this.db, () => {
-      const loc = resolveProject(this.db, file);
       const was = this.artifact(id);
+      const loc = resolveMoved(this.db, file, was ? was.page_id || was.id : null);
       this.q.upsertArtifact.run(
         id,
         file,
@@ -722,7 +723,11 @@ export class Hub {
     return inTransaction(this.db, () => {
       const a = this.artifact(id);
       if (!a) return "unknown";
-      if (to?.project && !this.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(to.project))
+      if (
+        to &&
+        to.project !== null &&
+        !this.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(to.project)
+      )
         return "no project";
       const page = a.page_id || a.id;
       const previous = pageMove(this.db, page);
