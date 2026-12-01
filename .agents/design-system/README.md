@@ -57,7 +57,7 @@ Every custom property in `src/chrome/tokens.css`, in file order. Group rules fro
 | `--surface` | `#17171b` | note previews, popovers, raised rows | `popover` |
 | `--surface-2` | `#1f1f25` | active nav item, filled buttons | `secondary`, `accent`, `sidebar-accent` |
 | `--surface-3` | `#24242a` | tags, inline code chips | `muted` |
-| `--line` | `#24242a` | dividers, card borders | `sidebar-border` |
+| `--line` | `#24242a` | region separators, text-wide line between stacked cards; never a card border | `sidebar-border` |
 | `--line-2` | `#2a2a31` | ghost buttons, inputs | `border` |
 | `--line-3` | `#32323a` | filled buttons, popover edge, kbd | |
 | `--text` | `#ececef` | | `foreground`, `card-foreground`, `popover-foreground`, `accent-foreground`, `sidebar-accent-foreground` |
@@ -102,7 +102,6 @@ Notes:
 
 - The Tailwind name is the theme name in `tailwind.css` (`@theme inline`), used as `bg-card`, `text-muted-foreground`, `text-sm` and so on. Tailwind's `muted` and `accent` are not austere's `--muted` and `--accent`.
 - `tailwind.css` also sets bare aliases in `:root` for `ui/sidebar.tsx` and `ui/sonner.tsx`: `--sidebar-border` and `--sidebar-accent` (`--line`, `--surface-2`), `--popover` and `--popover-foreground` (`--surface`, `--text`), `--border` (`--line-3`). The Tailwind `border` color is `--line-2`.
-- `--line` says "card borders" in `tokens.css`. In the redesign a card has no border (see Lines).
 - `src/cli/hub-page.ts` does not load `tokens.css`. It writes the colors out as hex. Change it with the tokens.
 
 ## Adding or changing a token

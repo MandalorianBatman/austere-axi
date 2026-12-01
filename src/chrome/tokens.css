@@ -13,7 +13,7 @@
   --surface-3: #24242a; /* tags, inline code chips */
 
   /* lines */
-  --line: #24242a; /* dividers, card borders */
+  --line: #24242a; /* region separators, text-wide line between stacked cards; never a card border */
   --line-2: #2a2a31; /* ghost buttons, inputs */
   --line-3: #32323a; /* filled buttons, popover edge, kbd */
 
