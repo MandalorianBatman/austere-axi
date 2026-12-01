@@ -2232,14 +2232,26 @@ test("move a page: drag a row onto a project (it lights up, the page moves, Undo
     db.prepare("UPDATE artifacts SET title = NULL WHERE file = ?").run(bare);
     db.close();
     await page.reload();
-    const bareRow = page.locator(".inbox-side .inbox-row", { hasText: "bare.html" });
+    // From the Inbox view, as the first drag above, with mouse steps (dragTo gave up in CI).
+    const bareRow = page.locator(".page-row", { hasText: "bare.html" });
     await bareRow.waitFor();
-    // Mouse steps, as the first drag above: dragTo gave up in CI when the row or the project sat at the edge of the scrolled sidebar.
     const shopLink = proj(page, "shop").locator(".proj-link");
     await bareRow.scrollIntoViewIfNeeded();
     await shopLink.scrollIntoViewIfNeeded();
-    const src = (await bareRow.boundingBox())!;
-    const dst = (await shopLink.boundingBox())!;
+    // After the reload the lists still settle as the sidebar's data lands; a box read too early can put the mouse on
+    // a neighbouring row, one already in shop, and a drop on its own project is no move. Measure once they hold still.
+    const steady = async (loc: typeof bareRow) => {
+      let last = "";
+      for (let i = 0; i < 20; i++) {
+        const now = JSON.stringify(await loc.boundingBox());
+        if (now === last) break;
+        last = now;
+        await page.waitForTimeout(100);
+      }
+      return (await loc.boundingBox())!;
+    };
+    const src = await steady(bareRow);
+    const dst = await steady(shopLink);
     await page.mouse.move(src.x + 40, src.y + src.height / 2);
     await page.mouse.down();
     await page.mouse.move(src.x + 10, src.y + src.height / 2 + 10, { steps: 3 });
@@ -2247,7 +2259,7 @@ test("move a page: drag a row onto a project (it lights up, the page moves, Undo
     await page.mouse.move(dst.x + 24, dst.y + dst.height / 2, { steps: 3 });
     await proj(page, "shop").and(page.locator('[data-drop="over"]')).waitFor();
     await page.mouse.up();
-    await toast("Moved bare.html to shop.").waitFor();
+    await toast("Moved “bare.html” to shop").waitFor();
     await projectIs(shopId, bareId);
 
     // Something that is not a page is not taken.
