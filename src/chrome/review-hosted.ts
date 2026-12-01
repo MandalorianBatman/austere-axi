@@ -12,7 +12,7 @@ import type { BannerAction } from "./review-banner.ts";
 import { getFrame } from "./review-bridge.ts";
 import { getSync, mine, refreshPending, sendWhenDue, setSync, settle } from "./review-outbox.ts";
 import { getRoster } from "./review-presence.ts";
-import { S, set, setMode } from "./review-store.ts";
+import { S, set } from "./review-store.ts";
 import { mergeEntries } from "./review-transcript.ts";
 import type { Entry } from "./review-types.ts";
 
@@ -235,7 +235,8 @@ function applyChanges(changes: ReceivedChanges): void {
   // The service's frames carry its sync version: Edit is offered only when that version knows edits.
   const hostedEdit = changes.v >= EDIT_SYNC_VERSION;
   set({ hostedEdit });
-  if (!hostedEdit && S().mode === "edit") setMode("pointer");
+  // Pointer for now; the saved choice (austere:mode) stays, so a service that knows edits again gets Edit back.
+  if (!hostedEdit && S().mode === "edit") set({ mode: "pointer" });
   const entries: Entry[] = [];
   for (const row of changes.rows) {
     if (row.type === "page") applyPage(row);

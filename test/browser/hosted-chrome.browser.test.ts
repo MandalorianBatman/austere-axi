@@ -596,6 +596,38 @@ test("hosted chrome: no account, no sidebar", async (t) => {
   }
 });
 
+test("hosted chrome: a service that turns old mid-session takes Edit away and keeps the saved choice", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  const note = (id: string, text: string) =>
+    ({
+      v: 1,
+      type: "note",
+      id,
+      seq: 0,
+      author: "Bo",
+      items: [{ kind: "message", text }],
+      at: Date.now(),
+      state: "released",
+    }) satisfies NoteRow;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}${BASE}`);
+    await page.locator('[data-mode="edit"]').click();
+    await page.locator('[data-mode="edit"][data-state="on"]').waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem("austere:mode")), '"edit"');
+    svc.version = EDIT_SYNC_VERSION - 1;
+    put(note("n-old", "from an old service"));
+    await page.waitForSelector("text=from an old service");
+    assert.equal(await page.locator('[data-mode="edit"]').count(), 0);
+    await page.locator('[data-mode="pointer"][data-state="on"]').waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem("austere:mode")), '"edit"');
+  } finally {
+    await ctx.close();
+  }
+});
+
 for (const [name, version, shown] of [
   ["an old service (below the edit sync version) hides Edit", EDIT_SYNC_VERSION - 1, false],
   ["a service on the current sync version shows Edit", SYNC_VERSION, true],
