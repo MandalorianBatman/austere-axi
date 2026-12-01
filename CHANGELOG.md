@@ -2,10 +2,11 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
-## Unreleased
+## 0.28.0 (2026-12-01)
 
 ### Added
 
+- Edit notes on hosted pages (RLM-540, RLM-541, RLM-554): `austere-axi/sync` moves to `SYNC_VERSION` 3 (and exports `EDIT_SYNC_VERSION` 3), adding optional `edit: { new, note? }` on `annotation` note items (invalid edits rejected naming the bad field; malformed `edit` on rows dropped cleanly; hosted edits reach the owner through the sync connection). Hosted review pages offer Edit when the service reports `changes.v >= EDIT_SYNC_VERSION` and hide it on older services (dropping to Pointer while keeping the saved choice); sent hosted edits keep the new text on the page and show their old/new diff on the note card until a newer version is published.
 - Review: a queued edit made on an older page version shows "Made on an older version" on its "Ready to send" row (RLM-549).
 - Hub, frontend half of publishing from the browser (RLM-534): the owner's panel has a Share section listing the page's named local links (Copy, Revoke), the local-network and Tailscale addresses (Copy), the hosted link (Copy) and its live invites (Copy, Revoke), with New link and Publish. Publish opens a form (unlisted, auto-release, invite names and how long they last) and shows the hosted link and the invites' links; a 409 `attach_on` reads the hosted link again and shows it with a warning when one exists. While Hosted pages is off, Publish is grey with a lock in the panel and in every menu, and its tooltip names Settings → Cloud → Hosted pages (new switch there). Share… and Publish… join the ⋯ menu of the review page and of every sidebar row and hub list row; Share… opens the review page with the Share section in view (`#share`), Publish… with the form open (`#publish`). Share… on the review page no longer opens the one-person dialog directly: New link in the Share section does.
 - Hub, backend half of publishing from the browser (RLM-533): `POST /hub/api/page/<copy id>/publish` runs the CLI's `publish` path (`src/cli/publish.ts`, shared) with `{unlisted, auto, presence, fresh, invite, expires}` and returns the hosted link; `GET /hub/api/page/<copy id>/hosted` lists the link and its invites; `POST /hub/api/page/<copy id>/hosted/revoke {name}` revokes one. Owner only. A "Hosted pages" setting (`POST /hub/api/settings/hosted-pages {on}`, `cloud.hosted_pages` in `GET /hub/api/settings`) gates the publish route only; its first value is on when this machine is signed in to the hosted service (holds a cloud account), else off. The CLI's `publish` ignores it.
@@ -30,6 +31,10 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 - The hub shows a page with no project without a project label: no prefix in the Inbox and search rows, a "No project" group in Pages (not counted as a project), nothing under Projects in the sidebar, and no project crumb on the review page (phones keep the back arrow to the hub). (RLM-514)
 - Page restyle (RLM-511): a page reads like a document. The column is 830 px (a wide lanes diagram still widens it); body text is 14 px / 24 px, headings 20, 18 and 16 px. Cards have no border, radius or fill: a card under another gets a 1 px line across its top, side-by-side cards one between them, both inset to the text; nested cards are separated by spacing. Code blocks, tables, diffs and file trees sit on a faint fill with the small radius and no outline. Third-party pack styles are unchanged.
 - The runtime's colours (`--austere-*`) are read from `src/chrome/tokens.css` at build time (`austere:tokens`), so the page and the chrome share one set of values.
+
+### Fixed
+
+- Hub publish (RLM-552): `POST /hub/api/page/<copy id>/publish` returns `409 published_attach_on` (with `url`) when the page went live just as attach turned on, and the Publish form shows the hosted link with the attach note instead of failing without the link.
 
 ## 0.27.0 (2026-11-27)
 
