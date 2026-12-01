@@ -116,7 +116,10 @@ after(async () => {
   await exited;
   // The server runs in WORK, and Windows refuses to remove a live process's working directory:
   // /api/shutdown answers before the server exits, `stop` returns once it has.
-  const stop = spawn(process.execPath, [path.resolve("src/cli/main.ts"), "stop"], { env: ENV, stdio: "ignore" });
+  const stop = spawn(process.execPath, [path.resolve("src/cli/main.ts"), "stop"], {
+    env: ENV,
+    stdio: "ignore",
+  });
   await new Promise((r) => stop.once("exit", r));
   fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   fs.rmSync(STATE, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
