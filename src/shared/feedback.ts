@@ -24,7 +24,14 @@ export interface FeedbackItem {
   context?: unknown;
   statement?: string;
   text?: string;
+  old?: string;
+  new?: string;
+  revision?: number;
 }
+
+/** What the agent is told with each edit. */
+export const EDIT_INSTRUCTION =
+  "The reviewer changed this text on the page. Put the new text in the source exactly as written; don't reword it.";
 
 /** Where a statement sits, as `describeItem` wants it: its line and first line of source. */
 export function locator(lines: ReadonlyMap<string, { line: number; text: string }>): Locate {
@@ -51,6 +58,23 @@ export function describeItem(it: FeedbackItem, at: Locate): Record<string, unkno
     else if (it.excerpt) o.excerpt = it.excerpt;
     if (it.detail) o.detail = it.detail;
     o.note = it.note || "(no note: the selection itself is the point)";
+    return o;
+  }
+  if (it.kind === "edit") {
+    const o: Record<string, unknown> = {
+      edit: `${it.target} (${it.component})`,
+      instruction: EDIT_INSTRUCTION,
+      ...at(it.target),
+    };
+    const within = (Array.isArray(it.path) ? it.path : [])
+      .slice(0, -1)
+      .filter((p) => typeof p === "string" && p !== "root");
+    if (within.length) o.within = within.join(" > ");
+    if (it.detail) o.detail = it.detail;
+    o.old = it.old;
+    o.new = it.new;
+    if (it.note) o.comment = it.note;
+    if (it.revision !== undefined) o.revision = it.revision;
     return o;
   }
   if (it.kind === "action") {

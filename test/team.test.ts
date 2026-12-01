@@ -781,6 +781,90 @@ test("auto mode goes straight to the agent; discard keeps a note from it", async
     await request(srv.port, "POST", "/api/share/revoke", { body: { key: name } });
 });
 
+const edit = (extra = {}) => ({
+  kind: "edit",
+  target: "intro",
+  component: "TextContent",
+  path: ["root", "intro"],
+  detail: { part: "p" },
+  old: "hello",
+  new: "hello, world",
+  note: "friendlier",
+  revision: 0,
+  ...extra,
+});
+
+const sendEdits = (as: { cookie: string } | null, items: unknown[]) =>
+  request(srv.port, "POST", `/s/${id}/send`, {
+    body: { items },
+    headers: { origin: `http://127.0.0.1:${srv.port}`, ...(as ? { cookie: as.cookie } : {}) },
+  });
+
+test("a reviewer's edit is held until released, then reaches the agent with every field", async () => {
+  const eve = await accept((await share("Eve")).data.link);
+  const sent = await sendEdits(eve, [edit({ author: "forged", extra: "dropped" })]);
+  assert.equal(sent.status, 200);
+  assert.equal(sent.data.entry.held, true);
+  const poll = await request(srv.port, "POST", "/api/poll", {
+    body: { file: FILE, timeoutMs: 200 },
+  });
+  assert.equal(poll.data.status, "timeout", "a held edit is not delivered");
+
+  // An edit with nothing to apply is refused, not queued.
+  assert.equal((await sendEdits(eve, [edit({ new: " " })])).status, 400);
+  assert.equal((await sendEdits(eve, [edit({ target: "no way" })])).status, 400);
+
+  const waiting = request(srv.port, "POST", "/api/poll", { body: { file: FILE } });
+  await new Promise((r) => setTimeout(r, 100));
+  const released = await request(srv.port, "POST", `/s/${id}/release`, {
+    body: { ids: [sent.data.entry.id] },
+    headers: { origin: `http://127.0.0.1:${srv.port}` },
+  });
+  assert.equal(released.data.count, 1);
+  const got = await waiting;
+  assert.equal(got.data.status, "feedback");
+  assert.equal(got.data.items.length, 1);
+  const { id: _id, ...item } = got.data.items[0] as unknown as Record<string, unknown>;
+  assert.deepEqual(item, {
+    author: "Eve",
+    kind: "edit",
+    target: "intro",
+    component: "TextContent",
+    path: ["root", "intro"],
+    detail: { part: "p" },
+    old: "hello",
+    new: "hello, world",
+    note: "friendlier",
+    revision: 0,
+  });
+  await request(srv.port, "POST", "/api/reply", { body: { file: FILE, text: "ok" } });
+  await request(srv.port, "POST", "/api/share/revoke", { body: { key: "Eve" } });
+});
+
+test("the owner's edit goes straight to the agent; a discarded reviewer edit never does", async () => {
+  const waiting = request(srv.port, "POST", "/api/poll", { body: { file: FILE } });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal((await sendEdits(null, [edit()])).status, 200);
+  const got = await waiting;
+  assert.equal((got.data.items[0] as { new?: string }).new, "hello, world");
+  await request(srv.port, "POST", "/api/reply", { body: { file: FILE, text: "ok" } });
+
+  const fay = await accept((await share("Fay")).data.link);
+  await sendEdits(fay, [edit({ new: "DISCARDED" })]);
+  const dropped = await request(srv.port, "POST", `/s/${id}/discard`, {
+    body: { all: true },
+    headers: { origin: `http://127.0.0.1:${srv.port}` },
+  });
+  assert.equal(dropped.data.count, 1);
+  const poll = await request(srv.port, "POST", "/api/poll", {
+    body: { file: FILE, timeoutMs: 200 },
+  });
+  assert.equal(poll.data.status, "timeout", JSON.stringify(poll.data));
+  const fb = await request(srv.port, "POST", "/api/feedback", { body: { file: FILE, all: true } });
+  assert.doesNotMatch(JSON.stringify(fb.data), /DISCARDED/);
+  await request(srv.port, "POST", "/api/share/revoke", { body: { key: "Fay" } });
+});
+
 test("reviewers add notes and nothing else", async () => {
   const dee = await accept((await share("Dee")).data.link);
   const h = { cookie: dee.cookie, origin: `http://127.0.0.1:${srv.port}` };
