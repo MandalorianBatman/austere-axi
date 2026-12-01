@@ -14,9 +14,54 @@ export const draggedFrom = (id: string): boolean => dragged?.project_id === id;
 export interface PageDrag {
   draggable: true;
   onDragStart(e: DragEvent): void;
+  onDragEnd(e: DragEvent): void;
 }
 
-/** Props for a page row (or its `li`): the row can be dragged and carries its page. */
+/**
+ * What follows the pointer (HubMove): the row's status icon and the page's name on a small tilted card. It is drawn
+ * once for the browser to copy, then removed; the colours are the tokens, read where it is drawn.
+ */
+function ghost(row: Element, name: string): HTMLElement {
+  const card = document.createElement("div");
+  card.setAttribute("aria-hidden", "true");
+  Object.assign(card.style, {
+    position: "fixed",
+    top: "-200px",
+    left: "0",
+    display: "flex",
+    alignItems: "center",
+    gap: "8px",
+    height: "32px",
+    maxWidth: "280px",
+    padding: "0 12px 0 8px",
+    boxSizing: "border-box",
+    borderRadius: "var(--radius-md)",
+    border: "1px solid var(--line-3)",
+    background: "var(--surface)",
+    boxShadow: "var(--shadow-pop)",
+    color: "var(--text)",
+    font: "500 var(--fs) var(--font-sans)",
+    whiteSpace: "nowrap",
+    transform: "rotate(-2deg)",
+    pointerEvents: "none",
+  });
+  const icon = row.querySelector('[role="img"] svg');
+  if (icon) {
+    const copy = icon.cloneNode(true) as SVGElement;
+    copy.removeAttribute("class");
+    copy.setAttribute("width", "16");
+    copy.setAttribute("height", "16");
+    copy.style.flex = "none";
+    card.append(copy);
+  }
+  const label = document.createElement("span");
+  label.textContent = name;
+  Object.assign(label.style, { overflow: "hidden", textOverflow: "ellipsis" });
+  card.append(label);
+  return card;
+}
+
+/** Props for a page row (or its `li`): the row can be dragged and carries its page; it fades while it is lifted. */
 export const pageDrag = (p: MenuPage): PageDrag => ({
   draggable: true,
   onDragStart(e) {
@@ -24,6 +69,17 @@ export const pageDrag = (p: MenuPage): PageDrag => ({
     dragged = { id, open_id, title, rel_path, project_id };
     e.dataTransfer.setData(MIME, JSON.stringify(dragged));
     e.dataTransfer.effectAllowed = "move";
+    const row = e.currentTarget;
+    const card = ghost(row, title?.trim() || rel_path.split("/").pop() || rel_path);
+    document.body.append(card);
+    e.dataTransfer.setDragImage(card, 12, 16);
+    // The browser has its copy once this handler returns.
+    setTimeout(() => card.remove(), 0);
+    requestAnimationFrame(() => row.setAttribute("data-lifted", ""));
+  },
+  onDragEnd(e) {
+    e.currentTarget.removeAttribute("data-lifted");
+    dragged = null;
   },
 });
 

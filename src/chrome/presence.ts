@@ -93,6 +93,8 @@ export class Presence {
   /** The name prompt was answered: join again under the name (same viewer id). */
   rename(): void {
     if (this.send) this.hello();
+    // Without a roster entry the own chip is drawn from this name: show the new one now.
+    this.render();
   }
 
   /** Leaving the page (`pagehide`). */
@@ -165,14 +167,17 @@ export class Presence {
     );
   }
 
-  /** The chip of this viewer: first, ringed, no status, nothing to scroll to. */
-  private selfChip(me: Present): HTMLElement {
+  /**
+   * The chip of this viewer: first, no status, nothing to scroll to. Without a roster entry (a local reviewer: the relay
+   * serves the owner only) it is drawn from the name they review under, in the board's second face colour.
+   */
+  private selfChip(me: Pick<Viewer, "id" | "name" | "colour">): HTMLElement {
     const chip = document.createElement("span");
-    chip.dataset.viewer = me.viewer.id;
+    chip.dataset.viewer = me.id;
     chip.className = "viewer self";
-    chip.style.setProperty("--viewer", me.viewer.colour);
-    chip.textContent = [...me.viewer.name][0]?.toUpperCase() ?? "?";
-    const label = `You · ${me.viewer.name}`;
+    chip.style.setProperty("--viewer", me.colour);
+    chip.textContent = [...me.name][0]?.toUpperCase() ?? "?";
+    const label = `You · ${me.name}`;
     chip.title = label;
     chip.setAttribute("role", "img");
     chip.setAttribute("aria-label", label);
@@ -206,11 +211,14 @@ export class Presence {
       chip.addEventListener("click", () => p.focus && this.host.reveal(p.focus));
       return chip;
     });
-    // This viewer's own entry, as the server named it (the name the composer posts under).
-    const me = this.self ? this.roster.get(this.self) : undefined;
-    host.replaceChildren(...(me ? [this.selfChip(me)] : []), ...chips);
+    // This viewer's own entry, as the server named it (the name the composer posts under); else the name they review
+    // under (a named link), so a reviewer always sees who they are posting as.
+    const me = this.self ? this.roster.get(this.self)?.viewer : undefined;
+    const name = me ? undefined : this.host.name();
+    const self = me ?? (name ? { id: "", name, colour: "oklch(0.42 0.08 160)" } : undefined);
+    host.replaceChildren(...(self ? [this.selfChip(self)] : []), ...chips);
     chips.find((c) => c.dataset.viewer === focusedId)?.focus();
-    host.hidden = !me && !chips.length;
+    host.hidden = !self && !chips.length;
     this.redraw();
   }
 }

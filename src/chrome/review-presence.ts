@@ -1,4 +1,4 @@
-// What the page says about the agent: one label and tone for the header, the Agent tab, the dock and the composer.
+// What the page says about the agent: one label and tone for the header, the Agent tab, the notes toggle and sheet, and the composer.
 // Pure: the same state gives the same words. Components pass `now` so the "4 min" in it counts up.
 import type { Presence } from "./presence.ts";
 import { HOSTED, OWNER, VIEWER } from "./review-env.ts";
@@ -85,6 +85,8 @@ export const notesGoToAgent = (hostedOwner: boolean): boolean =>
 let roster: Presence | null = null;
 export const setRoster = (p: Presence): void => {
   roster = p;
+  // The bar mounted first (its ref found no roster): draw now, so a local reviewer's own chip shows without a relay.
+  if (viewers) p.chipsMoved();
 };
 export const getRoster = (): Presence | null => roster;
 

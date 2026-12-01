@@ -16,7 +16,7 @@ export const hostedLocked = (): boolean => useHostedPages.getState().on === fals
 
 /** The lock's tooltip: names the switch. */
 export const HOSTED_OFF_HINT =
-  "Hosted pages is off. Turn it on in Settings → Cloud → Hosted pages.";
+  "Hosted pages is off. Turn on Publish from the browser in Settings › Hosted pages.";
 
 /** Reads the setting. Never rejects: a failed read keeps what was known (the sidebar is a convenience). */
 export async function loadHostedPages(signal?: AbortSignal): Promise<void> {

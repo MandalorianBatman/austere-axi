@@ -57,7 +57,7 @@ austere-axi share approve|deny|block <id>   let a browser in, refuse it, or stop
 austere-axi share default [hold|auto]   where a new reviewer's notes go when unspecified (hold unless changed; also hub Settings)
 
 # Hosted pages (cloud)
-austere-axi cloud on|off|status         cloud features: publish, clone, cloud login, hosted-page sync (off by default; also hub Settings → Cloud)
+austere-axi cloud on|off|status         cloud features: publish, clone, cloud login, hosted-page sync (off by default; also hub Settings › About)
 austere-axi cloud login|logout|whoami   your hosted-service account, owner of your hosted pages; publish and clone fail with login_required until signed in, and help hides them
 austere-axi publish <file>       hosted copy on austere.blundertech.com   [--invite <name>]... [--expires <dur>] [--unlisted] [--auto] [--no-presence] [--new]
 austere-axi publish invites|revoke <file> [name]   list a page's invites, cut one off
@@ -79,7 +79,7 @@ See also: Trust and private registries in [Components and packs](components-and-
 **Page state**
 - A registered page always takes notes. Nothing starts, ends, closes or reopens a review; `poll`, `reply`, `feedback` need only the page.
 - Derived states: `listening` (a poll waits), `working` (an agent has a batch), `stale` (an agent took a batch and for 10 min has not replied, polled or changed the file), `idle`, `archived`.
-- Review page labels: "Agent working (2 min)", "Took your notes 14 min ago, no reply yet", "Agent idle in omp · Send wakes it", "Agent busy in omp · notes wait for its turn" (see [Wake an idle session](#wake-an-idle-session)), and "Agent not listening" only when nothing would take a note. On a phone, the dock under the page shows the same label.
+- Review page labels: "Agent working (2 min)", "Took your notes 14 min ago, no reply yet", "Agent idle in omp · Send wakes it", "Agent busy in omp · notes wait for its turn" (see [Wake an idle session](#wake-an-idle-session)), and "Agent not listening" only when nothing would take a note. On a phone, the top bar's notes toggle carries the same label (its description and tooltip), and the notes sheet shows it at the top: always for a reviewer, and for the owner when the Details row's one word cannot say it.
 
 **Polling**
 - **Newest listener wins:** a new `poll` on a page answers the older one with `status: replaced`; its `next:` says to stop. No `--takeover`; a poll waits for notes or `--timeout-ms`, however many tabs are open.

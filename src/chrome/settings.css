@@ -2,27 +2,23 @@
    Generic hub classes (code, .meta, .summary, .empty) are restyled here only under .set-page.
    Controls (button, input, select, label) are the shadcn components: no native-element rules here.
    Spacing is Tailwind's 4px step (`--spacing`): layout gaps 1 2 3 4 6 8 12, inside a control also 0.5 1.5 2.5. */
+/* One 760px column under the view header (HubSettings): cards 16px apart. */
 .set-page {
   display: flex;
   flex-direction: column;
-  gap: calc(var(--spacing) * 6);
+  gap: calc(var(--spacing) * 4);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
   min-width: 0;
+  margin: 0 auto;
+  padding: calc(var(--spacing) * 6) calc(var(--spacing) * 6) calc(var(--spacing) * 10);
 }
 .set-page section {
   margin: 0;
 }
 .set-page p {
   margin: 0;
-}
-.set-top {
-  display: grid;
-  gap: calc(var(--spacing) * 1);
-}
-.set-top h1 {
-  margin: 0;
-  font-size: var(--fs-title);
-  font-weight: 600;
-  letter-spacing: -0.01em;
 }
 .set-page .summary {
   margin: 0;
@@ -32,6 +28,7 @@
 .set-page .meta {
   color: var(--muted);
   font-size: var(--fs-sm);
+  line-height: 16px;
   overflow-wrap: anywhere;
 }
 .set-page .empty {
@@ -43,29 +40,25 @@
   font: var(--fs-sm) var(--font-mono);
   overflow-wrap: anywhere;
 }
+/* A row's title: the artboard's .st2, 13px regular in --text-2 (a shadcn Label's font-medium loses to this sheet). */
 .set-page .row-title {
-  font-weight: 600;
+  color: var(--text-2);
+  font-weight: 400;
   overflow-wrap: anywhere;
 }
 .set-page a.row-title {
-  color: var(--text);
-  font-weight: 500;
+  color: var(--text-2);
+  font-weight: 400;
 }
 .set-page a.row-title:hover {
   color: var(--accent-hover);
 }
-.set-dim {
-  color: var(--muted);
+.set-title {
+  color: var(--text-2);
   font-weight: 400;
 }
-.set-title {
-  color: var(--text);
-  font-weight: 500;
-}
-.set-label {
-  color: var(--muted);
-  font-size: var(--fs-sm);
-  font-weight: 600;
+.set-mono {
+  font-family: var(--font-mono);
 }
 .set-req {
   color: var(--muted);
@@ -91,23 +84,34 @@
   display: inline-flex;
   align-items: center;
   gap: calc(var(--spacing) * 1.5);
-  height: var(--control-h);
-  padding: 0 calc(var(--spacing) * 3);
+  height: calc(var(--spacing) * 7);
+  padding: 0 calc(var(--spacing) * 2.5);
   border: 1px solid var(--line);
   border-radius: var(--pill);
-  color: var(--text-3);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
   font-weight: 500;
+  transition:
+    background-color var(--dur-hover) ease,
+    border-color var(--dur-hover) ease,
+    color var(--dur-hover) ease;
 }
 .set-nav a:hover,
 .set-nav a.waiting {
   border-color: var(--line-3);
-  background: var(--surface-2);
+  background: var(--bg-2);
   color: var(--text);
   text-decoration: none;
 }
+/* The count: the sidebar's pill. */
 .set-nav .n {
-  color: var(--amber);
-  font-weight: 600;
+  padding: 0 calc(var(--spacing) * 1.5);
+  border-radius: var(--pill);
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  font-size: var(--fs-xs);
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── cards and their parts ── */
@@ -118,7 +122,8 @@ section.set {
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--bg-2);
-  scroll-margin-top: calc(var(--spacing) * 3);
+  /* Clear of the sticky 44px view header. */
+  scroll-margin-top: calc(44px + var(--spacing) * 3);
 }
 /* A section jumped to from the menu takes focus (tabindex -1) so the next Tab goes into it; the card needs no ring. */
 section.set:focus-visible {
@@ -127,51 +132,53 @@ section.set:focus-visible {
 .set-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: calc(var(--spacing) * 3);
-  padding: calc(var(--spacing) * 4);
+  padding: 14px calc(var(--spacing) * 4);
 }
 .set-head-text {
   flex: 1 1 260px;
   display: grid;
-  gap: calc(var(--spacing) * 1);
+  gap: calc(var(--spacing) * 0.5);
   min-width: 0;
 }
 .set-head h2 {
   margin: 0;
-  font-size: var(--fs-md);
-  font-weight: 600;
+  color: var(--text);
+  font-size: var(--fs-title);
+  font-weight: 500;
 }
+.set-head h2:focus-visible {
+  outline: none;
+}
+/* A card's rows: 12px 16px, 13px in --text-2, a line between. */
 .set-part,
 .set-block {
   display: flex;
   flex-direction: column;
   gap: calc(var(--spacing) * 2);
   min-width: 0;
-  padding: calc(var(--spacing) * 4);
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
   border-top: 1px solid var(--line);
+  color: var(--text-2);
 }
 .set-part > h3 {
   margin: 0;
   color: var(--muted);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: 500;
 }
-.set-part.waiting > h3 {
-  color: var(--amber);
+.set-part > h3:focus-visible {
+  outline: none;
 }
-.set-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
-  gap: calc(var(--spacing) * 6);
-  align-items: start;
-}
-.set-col {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--spacing) * 6);
-  min-width: 0;
+/* A note row: the 14px info icon, 12px muted words. */
+.set-block.set-info {
+  flex-direction: row;
+  align-items: center;
+  gap: calc(var(--spacing) * 3);
+  color: var(--muted);
+  font-size: var(--fs-sm);
 }
 .set-foot {
   display: flex;
@@ -182,6 +189,103 @@ section.set:focus-visible {
   padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
   border-top: 1px solid var(--line);
   color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+/* The card's buttons (and those of Approve's popover): the artboards' btn. Default is ink (Approve, Create link),
+   outline the plain btn, ghost has no edge. `sm` is the 28px btn, `xs` the 24px btn.sm (Deny, Approve). */
+:is(.set-page, .set-pop) [data-slot="button"] {
+  border-radius: var(--radius-md);
+  box-shadow: none;
+  font-size: var(--fs);
+  font-weight: 500;
+  transition:
+    background-color var(--dur-hover) ease,
+    color var(--dur-hover) ease,
+    border-color var(--dur-hover) ease,
+    opacity var(--dur-hover) ease,
+    transform var(--dur-press) var(--ease-out);
+}
+:is(.set-page, .set-pop) [data-slot="button"][data-size="sm"] {
+  height: calc(var(--spacing) * 7);
+  padding: 0 calc(var(--spacing) * 2.5);
+}
+:is(.set-page, .set-pop) [data-slot="button"][data-size="xs"] {
+  height: calc(var(--spacing) * 6);
+  padding: 0 calc(var(--spacing) * 2);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+}
+:is(.set-page, .set-pop) [data-slot="button"][data-size="icon-xs"] {
+  border-radius: var(--radius-sm);
+}
+:is(.set-page, .set-pop) [data-slot="button"][data-variant="default"] {
+  border: 1px solid transparent;
+  background: var(--text-2);
+  color: var(--accent-ink);
+}
+:is(.set-page, .set-pop) [data-slot="button"][data-variant="outline"] {
+  border: 1px solid var(--line-3);
+  background: transparent;
+  color: var(--text-2);
+}
+:is(.set-page, .set-pop) [data-slot="button"][data-variant="ghost"] {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(.set-page, .set-pop) [data-slot="button"][data-variant="default"]:hover {
+    background: var(--text);
+  }
+  :is(.set-page, .set-pop)
+    [data-slot="button"]:is([data-variant="outline"], [data-variant="ghost"]):hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+}
+:is(.set-page, .set-pop) [data-slot="button"]:active {
+  transform: scale(0.97);
+}
+
+/* The switch: 32 by 18 on --surface-3, its 12px thumb slides 14px onto --accent. */
+.set-page [data-slot="switch"] {
+  box-sizing: border-box;
+  width: 32px;
+  height: 18px;
+  padding: 0 2px;
+  border: 1px solid var(--line-3);
+  background: var(--surface-3);
+  box-shadow: none;
+  transition:
+    background-color var(--dur-state) ease,
+    border-color var(--dur-state) ease;
+}
+.set-page [data-slot="switch"][data-state="checked"] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.set-page [data-slot="switch-thumb"] {
+  width: 12px;
+  height: 12px;
+  background: var(--text-2);
+  translate: 0 0;
+  transition:
+    translate var(--dur-state) var(--ease-out),
+    background-color var(--dur-state) ease;
+}
+.set-page [data-slot="switch"][data-state="checked"] [data-slot="switch-thumb"] {
+  background: var(--text);
+  translate: 14px 0;
+}
+.set-page [data-slot="switch"]:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .set-page [data-slot="switch-thumb"] {
+    transition-property: background-color;
+  }
 }
 
 /* ── controls ── */
@@ -198,7 +302,13 @@ section.set:focus-visible {
 /* A switch row: its label and state text on the left, the switch on the right. */
 .switches {
   display: grid;
-  gap: calc(var(--spacing) * 1);
+}
+/* A switch that is a card row of its own (where browsers may ask): 12px 16px, a line above. */
+.switch.set-switch-row {
+  min-height: 0;
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
 }
 .switch {
   position: relative;
@@ -218,11 +328,12 @@ section.set:focus-visible {
   position: relative;
   z-index: 10;
 }
+/* A row's title over its one meta line, 2px apart (the artboard's .st2). */
 .set-switch-text {
   flex: 1;
   min-width: 0;
   display: grid;
-  gap: calc(var(--spacing) * 1);
+  gap: calc(var(--spacing) * 0.5);
 }
 
 /* ── forms: new link, Tailscale login, local-network address ── */
@@ -256,32 +367,90 @@ ul.plain {
   padding: 0;
   list-style: none;
 }
-ul.set-asks {
-  gap: calc(var(--spacing) * 3);
-}
+/* A request: a card row straight under the head. One line: avatar, "<name> asks for access" with its pill over one
+   meta line, then ⋯, Deny and Approve at the right. Only an error goes under it. */
 .set-ask {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: calc(var(--spacing) * 3);
-  padding: calc(var(--spacing) * 3);
-  border-radius: var(--radius-md);
-  background: var(--surface);
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+}
+.set-ask .set-who {
+  flex: 1 1 0;
+}
+.set-ask .set-pill {
+  margin-left: calc(var(--spacing) * 1);
+}
+.set-ask .set-actions {
+  flex-wrap: nowrap;
+  gap: calc(var(--spacing) * 3);
+}
+/* A request's ⋯ (Block) keeps its place but shows only on hover or focus with a mouse, as the hub's rows; on touch it
+   is always there. */
+@media (hover: hover) and (pointer: fine) {
+  .set-ask [aria-label^="More for"] {
+    opacity: 0;
+  }
+  .set-ask .set-who .meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .set-ask:is(:hover, :focus-within) [aria-label^="More for"],
+  .set-ask [aria-label^="More for"][data-state="open"] {
+    opacity: 1;
+  }
 }
 .set-ask > [data-slot="alert"] {
   flex: 1 0 100%;
+}
+/* Approve's popover: what the reviewer reaches and where their notes go, then Approve. */
+.set-pop {
+  width: min(280px, calc(100vw - 16px));
+  padding: calc(var(--spacing) * 3);
+  border: 1px solid var(--line-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs);
+  box-shadow: var(--shadow-pop);
+}
+.set-approve {
+  display: grid;
+  gap: calc(var(--spacing) * 3);
+}
+.set-pop-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+/* Block, in a request's ⋯ menu. */
+.hub-mi.set-mi-danger,
+.hub-mi.set-mi-danger[data-highlighted] {
+  color: var(--red);
 }
 .set-avatar {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: var(--control-h);
-  height: var(--control-h);
+  width: 22px;
+  height: 22px;
   border-radius: var(--pill);
-  background: var(--line-2);
-  color: var(--text);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 10px;
   font-weight: 600;
+}
+.set-avatar.b {
+  background: oklch(0.42 0.08 160);
+  color: var(--text);
+}
+.set-avatar.c {
+  background: oklch(0.42 0.09 30);
+  color: var(--text);
 }
 .set-avatar .icon {
   color: var(--muted);
@@ -291,7 +460,7 @@ ul.set-asks {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: calc(var(--spacing) * 1);
+  gap: calc(var(--spacing) * 0.5);
 }
 .set-line {
   display: flex;
@@ -305,9 +474,6 @@ ul.set-asks {
 }
 .set-line + .set-line {
   border-top: 1px solid var(--line);
-}
-.set-lines .set-who .row-title {
-  font-weight: 500;
 }
 
 /* Devices: a table of columns on a wide card, one block per device when the card is narrow. */
@@ -343,10 +509,6 @@ ul.set-asks {
   min-width: 0;
   color: var(--text-2);
   overflow-wrap: anywhere;
-}
-.set-cell.name .row-title {
-  color: var(--text);
-  font-weight: 500;
 }
 .set-cell .meta {
   font-size: var(--fs-xs);
@@ -419,12 +581,13 @@ ul.plain {
   font-size: var(--fs-sm);
 }
 .set-pill {
-  padding: calc(var(--spacing) * 0.5) calc(var(--spacing) * 2);
+  padding: 0 calc(var(--spacing) * 1.5);
   border-radius: var(--pill);
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-hover);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  line-height: 16px;
+  font-weight: 500;
 }
 .set-block.setting {
   gap: calc(var(--spacing) * 2);
@@ -447,8 +610,17 @@ ul.plain {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The local-network dialog (portaled, so outside .set-page): the address, and who it is for. */
 .set-lan-address {
   color: var(--text);
+  font: var(--fs-sm) var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.set-lan-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: 16px;
 }
 
 /* ── Review defaults ── */
@@ -457,7 +629,7 @@ fieldset.modes {
   gap: calc(var(--spacing) * 3);
   min-width: 0;
   margin: 0;
-  padding: calc(var(--spacing) * 4);
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
   border: 0;
   border-top: 1px solid var(--line);
 }
@@ -467,7 +639,7 @@ fieldset.modes legend {
   padding: 0;
   color: var(--muted);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: 500;
 }
 .set-opt {
   display: grid;
@@ -503,7 +675,7 @@ dl.facts {
   grid-template-columns: 110px minmax(0, 1fr);
   gap: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
   margin: 0;
-  padding: calc(var(--spacing) * 4);
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
   border-top: 1px solid var(--line);
 }
 dl.facts dt {
@@ -521,21 +693,44 @@ ul.set-flush > li.set-line {
   padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
   border-top: 1px solid var(--line);
 }
+/* A project: the muted folder, its name over a mono meta line, "N open" at the right, Rename after it. */
+li.set-proj {
+  flex-wrap: nowrap;
+}
+.set-proj .set-who {
+  flex: 1 1 0;
+}
+.set-proj-icon {
+  flex: none;
+  color: var(--muted);
+}
+.set-count {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@media (hover: hover) and (pointer: fine) {
+  .set-proj .set-rename {
+    opacity: 0;
+  }
+  .set-proj:is(:hover, :focus-within) .set-rename {
+    opacity: 1;
+  }
+}
+/* Several folders, or a gone one: one mono line each, with Forget. */
 ul.folders {
-  display: flex;
-  flex-wrap: wrap;
-  gap: calc(var(--spacing) * 1) calc(var(--spacing) * 3);
+  display: grid;
+  gap: calc(var(--spacing) * 1);
 }
 ul.folders li {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: calc(var(--spacing) * 2);
   min-width: 0;
-}
-ul.folders code {
-  color: var(--faint);
-  font-size: var(--fs-xs);
 }
 .set-gone {
   color: var(--red);
@@ -548,7 +743,7 @@ ul.folders code {
 /* ── narrow screens ── */
 @media (width < 768px) {
   .set-page {
-    gap: calc(var(--spacing) * 4);
+    padding: calc(var(--spacing) * 4) calc(var(--spacing) * 4) calc(var(--spacing) * 8);
   }
   .new-link,
   .login-form {
@@ -568,10 +763,16 @@ ul.folders code {
 
 /* Phones: cards 12px, and every control a 44px touch target (shadcn buttons, fields, triggers). */
 @media (width <= 480px) {
+  .set-page {
+    gap: calc(var(--spacing) * 3);
+    padding: calc(var(--spacing) * 3) calc(var(--spacing) * 3) calc(var(--spacing) * 6);
+  }
   .set-head,
   .set-part,
   .set-block,
   .set-foot,
+  .set-ask,
+  .switch.set-switch-row,
   fieldset.modes,
   dl.facts {
     padding: calc(var(--spacing) * 3);
@@ -579,13 +780,23 @@ ul.folders code {
   ul.set-flush > li.set-line {
     padding: calc(var(--spacing) * 3);
   }
+  /* A request's actions take a line of their own under its words, at the right. */
+  .set-ask .set-who {
+    flex: 1 1 160px;
+  }
+  .set-ask .set-actions {
+    margin-left: auto;
+  }
   .set-nav a,
   .switch,
   .set-opt label,
-  .set-page [data-slot="button"],
-  .set-page [data-slot="select-trigger"],
+  :is(.set-page, .set-pop) [data-slot="button"],
+  :is(.set-page, .set-pop) [data-slot="select-trigger"],
   .set-page [data-slot="input"] {
     min-height: var(--touch);
+  }
+  :is(.set-page, .set-pop) [data-slot="button"][data-size^="icon"] {
+    min-width: var(--touch);
   }
   .set-opt label {
     display: flex;

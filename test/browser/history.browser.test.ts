@@ -213,7 +213,10 @@ test("two patches while the tab is hidden: '2 revisions since you last looked', 
       (await page.locator(".since-text").innerText()).trim(),
       "2 revisions since you last looked",
     );
-    assert.equal((await page.locator(".changes").innerText()).trim(), "2 changed");
+    assert.equal(
+      (await page.locator(".changes").innerText()).replace(/\s+/g, " ").trim(),
+      "Changes v1 → v3",
+    );
     await shot(page, "since");
     await page.locator('.since [data-since="show"]').click();
     await page.waitForFunction(
@@ -227,11 +230,25 @@ test("two patches while the tab is hidden: '2 revisions since you last looked', 
     const rows = page.locator(".hist-pick");
     await rows.first().waitFor();
     assert.equal(await rows.count(), 3);
-    assert.match(await rows.nth(0).innerText(), /^Now · Revision 3 .*patched\s+more/s);
-    assert.match(await rows.nth(1).innerText(), /Revision 2 .*patched\s+intro/s);
+    // Each row: its version, what it was (the current one, the parts it changed) and when; Open on the current one,
+    // Compare on an older one. How it was made, and the clock time, are the meta line's title.
+    assert.match(
+      await rows.nth(0).innerText(),
+      /^v3\s+Current version\s+(just now|\d+ min ago) · 1 part changed\s+Open\s*$/s,
+    );
+    assert.match(
+      (await rows.nth(0).locator(".hist-meta").getAttribute("title")) ?? "",
+      / · patched$/,
+    );
+    assert.match((await rows.nth(0).getAttribute("title")) ?? "", /: more$/);
+    assert.match(await rows.nth(1).innerText(), /^v2\s+intro\s+.*1 part changed\s+Compare\s*$/s);
     assert.match(
       await rows.nth(2).innerText(),
-      /Revision 1 .*3 statements? at the start|statements at the start/s,
+      /^v1\s+First version\s+(just now|\d+ min ago)\s*$/s,
+    );
+    assert.match(
+      (await rows.nth(2).locator(".hist-meta").getAttribute("title")) ?? "",
+      /statements? at the start/,
     );
     await shot(page, "history-1280");
     await rows.nth(1).click();
