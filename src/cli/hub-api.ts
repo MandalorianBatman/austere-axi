@@ -12,6 +12,7 @@ import type { FindHit } from "./history.ts";
 import { unanswered } from "./hub.ts";
 import type { Hub, HubPage, HubProject } from "./hub.ts";
 import { copyLabel, findProject } from "./projects.ts";
+import { sidebarReason } from "../shared/hub-reason.ts";
 import type {
   CopySummary,
   FailedRun,
@@ -29,7 +30,6 @@ import type {
   SidebarProject,
   SidebarProjectPage,
   SidebarProjects,
-  SidebarReason,
   SidebarResponse,
   SidebarRow,
 } from "../shared/hub-api.ts";
@@ -160,7 +160,7 @@ function shellPage(p: HubPage, f: Facts, listening: Listening): ShellPage {
   };
 }
 
-/** Pages of one view, in Hub.list()'s order (projects by newest activity; unanswered first, then by activity). */
+/** Pages of one view, in Hub.list()'s order (projects by newest activity; unanswered first, then by activity); `limit` cuts in that order. */
 export function shellPages(
   hub: Hub,
   {
@@ -180,6 +180,18 @@ export function shellPages(
 /** Newest activity first; equal activity by page id, so a poll never reorders rows or moves the sidebar's cut. */
 const byActivity = (a: ShellPage, b: ShellPage): number =>
   b.activity - a.activity || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** The Pages list: every page of the view, newest activity first, then the first `limit`: the cut never drops a newer page. */
+export function shellPagesByActivity(
+  hub: Hub,
+  opts: { project?: string; view?: PagesView },
+  listening: Listening,
+  limit = 500,
+): ShellPage[] {
+  return shellPages(hub, { ...opts, limit: Infinity }, listening)
+    .sort(byActivity)
+    .slice(0, limit);
+}
 
 /** The inbox: pages open for review by group, each with its newest unanswered notes; held notes and failed runs. */
 export function shellInbox(
@@ -248,13 +260,6 @@ export function shellInbox(
 export const SIDEBAR_INBOX_ROWS = 10;
 
 const GROUP_RANK = { needs_you: 0, waiting_on_agent: 1, quiet: 2 } as const;
-
-function sidebarReason(p: ShellPage): SidebarReason {
-  if (p.group === "needs_you")
-    return p.failed > 0 ? "failed_run" : p.changed > 0 ? "changed" : "held_notes";
-  if (p.group === "waiting_on_agent") return p.taker ?? "nobody";
-  return "quiet";
-}
 
 function sidebarRow(p: ShellPage): SidebarRow {
   return {

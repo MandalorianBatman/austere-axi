@@ -9,9 +9,8 @@ import { createRoot } from "react-dom/client";
 import { BOOT, CLOUD } from "./hub-env.ts";
 import { InboxView, NotesView, PagesView, RunsView, SearchView } from "./hub-views.tsx";
 import type { SidebarRow } from "../shared/hub-api.ts";
-import { openLink } from "./hub-http.ts";
 import type { PageMenuItems } from "./page-menu.tsx";
-import { hubMovePage, hubPageMenu, hubReorderPins } from "./hub-parts.tsx";
+import { hubMovePage, hubPageHref, hubPageMenu, hubReorderPins } from "./hub-parts.tsx";
 import { Icon } from "./icon.tsx";
 import { AppSidebar, SearchField, TabBar } from "./projects-sidebar.tsx";
 import { SettingsView } from "./settings.tsx";
@@ -177,8 +176,6 @@ function TopBar(): ReactElement {
     </header>
   );
 }
-
-const hubPageHref = (p: { open_id: string }): string => openLink(p.open_id);
 
 function Hub(): ReactElement {
   const state = useHub((s) => s.state);

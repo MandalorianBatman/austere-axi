@@ -131,7 +131,7 @@ import {
   shellInbox,
   shellSidebar,
   shellSidebarProjectMore,
-  shellPages,
+  shellPagesByActivity,
   shellProjects,
   shellRuns,
   shellSearch,
@@ -3195,7 +3195,7 @@ export async function runServer({
     if (route === "pages") {
       const v = url.searchParams.get("view");
       const view: PagesView = v === "all" || v === "archived" ? v : "open";
-      const pages = shellPages(hub, { project: project.id, view }, copyListening);
+      const pages = shellPagesByActivity(hub, { project: project.id, view }, copyListening);
       return send(res, 200, {
         view,
         project: projectField(project),
