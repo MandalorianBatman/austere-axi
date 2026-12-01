@@ -118,6 +118,26 @@ function editableAt(el: Element): { block: HTMLElement; target: Element } | null
   return { block, target };
 }
 
+/** The backend's limit on an edit's text (`usableItem`): longer ones are dropped there. */
+const EDIT_MAX = 20_000;
+
+/**
+ * Another editable block in the same statement with the same text and the same piece (a cell's row and column tell
+ * cells apart): the agent and a reload could not tell which one was changed. shortcut: no ordinal in `detail`, which needs a backend change.
+ */
+function twinOf(el: HTMLElement, old: string): boolean {
+  const hit = editableAt(el);
+  if (!hit) return false;
+  const piece = JSON.stringify(detailOf(hit.target, el) ?? null);
+  return Array.from(hit.target.querySelectorAll<HTMLElement>(EDIT_BLOCK)).some(
+    (b) =>
+      b !== el &&
+      editableAt(b)?.target === hit.target &&
+      squash(b.textContent) === old &&
+      JSON.stringify(detailOf(hit.target, b) ?? null) === piece,
+  );
+}
+
 /** A block whose children this frame replaced with text. `original` are the page's own nodes, kept out of the page, untouched, to put back. */
 interface Swap {
   id: string;
@@ -870,7 +890,10 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     const text = squash(s.el.textContent);
     s.el.removeAttribute("contenteditable");
     if (document.activeElement === s.el) s.el.blur();
-    if (keep && text && text !== s.old) {
+    // Refused, as an emptied block is: too long for the agent, or indistinguishable from another block of the same piece.
+    const refused =
+      keep && (text.length > EDIT_MAX || s.old.length > EDIT_MAX || twinOf(s.el, s.old));
+    if (keep && text && text !== s.old && !refused) {
       // The text stays until the chrome's answer (the notes) shows it again as an edit.
       const node = document.createTextNode(text);
       s.el.replaceChildren(node);
@@ -879,7 +902,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       return;
     }
     s.el.replaceChildren(...s.original);
-    if (keep && !text) flashElement(s.el, "refused");
+    if (keep && (!text || refused)) flashElement(s.el, "refused");
     applyEdits();
   }
 

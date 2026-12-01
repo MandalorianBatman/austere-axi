@@ -627,6 +627,7 @@ test("with no agent listening the reviewer can still send; Send & finish and Don
     assert.equal(await page.locator(".archived-note").count(), 1);
     // The frame is in Pointer, and the switch shows it: Annotate is off and cannot be picked.
     assert.equal(await page.locator('[data-mode="annotate"]').isDisabled(), true);
+    assert.equal(await page.locator('[data-mode="edit"]').isDisabled(), true);
     assert.equal(await page.locator('[data-mode="pointer"]').getAttribute("aria-checked"), "true");
     // The panel stays: the page is locked to Pointer, not hidden.
     assert.equal(await page.locator(".panel").isVisible(), true);
@@ -916,6 +917,11 @@ test("Pointer keeps the panel open and the panel toggle alone gives the page the
         // A phone: the mode control is in the sheet's header, so open the sheet to reach it.
         await page.locator(".dock").click();
         assert.equal(await page.locator('.panel-head [data-mode="annotate"]').isVisible(), true);
+        // All three buttons fit the sheet's header, inside the screen.
+        for (const m of ["annotate", "edit", "pointer"]) {
+          const box = await page.locator(`.panel-head [data-mode="${m}"]`).boundingBox();
+          assert.ok(box && box.x >= 0 && box.x + box.width <= viewport.width, `${m} fits`);
+        }
       }
       assert.equal(await page.locator(".panel-mode").count(), wide ? 1 : 0);
       await mode("annotate").click();

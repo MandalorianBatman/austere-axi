@@ -525,6 +525,9 @@ test("hosted chrome: a signed-in viewer gets the projects sidebar and Go to page
     for (const cmd of ["archive", "unarchive", "share", "copy-agent-prompt", "next-unanswered"])
       assert.equal(await page.locator(`[data-cmd="${cmd}"]`).count(), 0, cmd);
     await page.keyboard.press("Escape");
+    // Edit is for local pages only.
+    assert.equal(await page.locator('[data-mode="annotate"]').count(), 1);
+    assert.equal(await page.locator('[data-mode="edit"]').count(), 0);
 
     // A stored choice wins over the default: folded stays folded.
     await page.keyboard.press("Control+b");

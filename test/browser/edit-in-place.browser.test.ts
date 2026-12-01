@@ -108,10 +108,13 @@ after(async () => {
 });
 
 const INTRO = "Hello there, reviewer";
-const PROGRAM = `root = Stack([intro, plan, code], "column", "l")
+const PROGRAM = `root = Stack([intro, plan, code, go, twins], "column", "l")
 intro = TextContent("${INTRO}")
 plan = Table([Col("Binding", ["PAGES", "DB", "PAGE"]), Col("Kind", ["R2", "D1", "Durable Object"])])
-code = CodeBlock("const answer = 42;", "ts")`;
+code = CodeBlock("const answer = 42;", "ts")
+go = Buttons([Button("Go now", @ToAssistant("Go"), "primary")])
+twins = Card([TextContent("Same"), TextContent("Same")])`;
+const TWIN = '[data-oui-id="twins"] p';
 
 test("text edited in place is queued, sent, kept across a reload, and gone when the agent patches", async (t) => {
   if (skipReason) return t.skip(skipReason);
@@ -199,6 +202,65 @@ test("text edited in place is queued, sent, kept across a reload, and gone when 
       "Hello, Austere",
     );
     assert.equal(await page.locator(".q-item .edit-diff del").nth(1).innerText(), "D1");
+    assert.equal(await page.locator(".q-item .edit-diff ins").nth(1).innerText(), "D1 (primary)");
+
+    // Pasting is plain text: markup and line breaks in the clipboard do not reach the page.
+    await frame.locator(para).first().click();
+    await frame.locator("[contenteditable]").waitFor();
+    await page.keyboard.press("ControlOrMeta+A");
+    await frame.locator("[contenteditable]").evaluate((el) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", "Pasted\nplain");
+      data.setData("text/html", "<b>Pasted</b><br>plain");
+      el.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    });
+    assert.equal(await frame.locator("[contenteditable]").innerHTML(), "Pasted plain");
+    await page.keyboard.type("!");
+    await page.keyboard.press("Escape");
+    assert.equal(await text(para), "Hello, Austere");
+
+    // Button text: Space types a space (it does not press the button), and no action is queued.
+    await frame.locator("[data-oui-id=go] button").click();
+    await frame.locator("[contenteditable]").waitFor();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type("Go now please");
+    await page.keyboard.press("Enter");
+    await queued(3);
+    assert.equal(await text("[data-oui-id=go] button"), "Go now please");
+    assert.deepEqual(
+      await page
+        .locator(".q-item .item")
+        .evaluateAll((els) => els.map((e) => e.className.match(/kind-\S+/)?.[0])),
+      ["kind-edit", "kind-edit", "kind-edit"],
+    );
+
+    // Two blocks of one statement with the same text can't be told apart: the edit is refused.
+    await edit(TWIN, "Changed");
+    await queued(3);
+    assert.deepEqual(await frame.locator(TWIN).allInnerTexts(), ["Same", "Same"]);
+    await frame.locator(".austere-flash.refused").waitFor();
+
+    // A frame can't choose the revision: the review page stamps its own.
+    await frame.evaluate(() =>
+      parent.postMessage(
+        {
+          austere: 1,
+          type: "edit",
+          item: {
+            target: "intro",
+            component: "TextContent",
+            path: ["root", "intro"],
+            old: "x",
+            new: "y",
+            revision: 999,
+          },
+        },
+        "*",
+      ),
+    );
+    await queued(4);
 
     // Emptying a block is refused: the text stays and nothing more is queued.
     await frame.locator(para).first().click();
@@ -208,7 +270,7 @@ test("text edited in place is queued, sent, kept across a reload, and gone when 
     await page.keyboard.press("Enter");
     await frame.locator("[contenteditable]").waitFor({ state: "detached" });
     assert.equal(await text(para), "Hello, Austere");
-    await queued(2);
+    await queued(4);
 
     // The first edit takes a comment, like a note.
     await page.click('[aria-label="Edit note 1"]');
@@ -218,13 +280,13 @@ test("text edited in place is queued, sent, kept across a reload, and gone when 
     // Sent edits leave the queue but stay on the page, outlined, with the old text struck through.
     await page.click(".composer .send");
     await queued(0);
-    await outlines(2);
+    await outlines(3);
 
     // A reload before the patch keeps them.
     await page.reload();
     frame = await frameOf();
     await frame.locator(cell).waitFor({ timeout: 15_000 });
-    await outlines(2);
+    await outlines(3);
     assert.equal(await text(para), "Hello, Austere");
     assert.equal(await text(cell), "D1 (primary)");
     await frame.locator(para).hover();
@@ -244,22 +306,29 @@ test("text edited in place is queued, sent, kept across a reload, and gone when 
     const polled = await api("/api/poll", { file, timeoutMs: 5000 });
     assert.equal(polled.status, "feedback");
     const edits = polled.items.filter((i) => i.kind === "edit");
-    assert.equal(edits.length, 2);
+    assert.equal(edits.length, 4);
     assert.deepEqual(
       edits.map((i) => [i.target, i.old, i.new]),
       [
         ["intro", INTRO, "Hello, Austere"],
         ["plan", "D1", "D1 (primary)"],
+        ["go", "Go now", "Go now please"],
+        ["intro", "x", "y"],
       ],
     );
+    assert.equal(polled.items.filter((i) => i.kind === "action").length, 0, "no button press");
     assert.equal(edits[0].note, "friendlier");
     assert.deepEqual(edits[1].detail, { column: "Kind", row: "DB", rowIndex: 2 });
-    assert.equal(typeof edits[0].revision, "number");
+    // The page's revision (a freshly opened page is on revision 1); the frame's forged 999 is ignored.
+    assert.deepEqual(
+      edits.map((i) => i.revision),
+      [1, 1, 1, 1],
+    );
 
     // The agent patches the page: the marks clear and the page shows the agent's text, not the reviewer's.
     const patched = spawnSync(process.execPath, [CLI, "patch", file], {
       env: env(),
-      input: `intro = TextContent("Hello, Austere!")\nplan = Table([Col("Binding", ["PAGES", "DB", "PAGE"]), Col("Kind", ["R2", "D1 (primary)", "Durable Object"])])\n`,
+      input: `intro = TextContent("Hello, Austere!")\nplan = Table([Col("Binding", ["PAGES", "DB", "PAGE"]), Col("Kind", ["R2", "D1 (agent)", "Durable Object"])])\n`,
       encoding: "utf8",
     });
     assert.equal(patched.status, 0, `${patched.stdout}${patched.stderr}`);
@@ -272,7 +341,8 @@ test("text edited in place is queued, sent, kept across a reload, and gone when 
     await frame.locator(para).hover();
     await page.waitForTimeout(400);
     assert.equal(await callout.isVisible(), false, "no callout once the edits are gone");
-    assert.equal(await text(cell), "D1 (primary)");
+    assert.equal(await text(cell), "D1 (agent)", "the agent's text, not the reviewer's");
+    assert.equal(await text("[data-oui-id=go] button"), "Go now");
     assert.deepEqual(problems, [], "browser errors");
   } finally {
     await context.close();
