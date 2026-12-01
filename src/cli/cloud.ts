@@ -263,6 +263,9 @@ export const CLOUD_OFF = "cloud_off";
 /** CloudError.code when this machine is not signed in to the hosted service. */
 export const LOGIN_REQUIRED = "login_required";
 
+/** CloudError.code when the service cannot be reached at all (no HTTP status). */
+export const UNREACHABLE = "unreachable";
+
 const NOT_SIGNED_IN =
   "not signed in to the hosted service: run `austere-axi cloud login` first (once per machine), then try again";
 
@@ -446,7 +449,11 @@ async function call<T>(
     res = await fetch(base + route, { method, headers, body: payload, redirect: "error" });
   } catch (caught) {
     const err = caught as { message?: string; cause?: { message?: string } };
-    throw new CloudError(`could not reach ${base}: ${err.cause?.message || err.message}`);
+    throw new CloudError(
+      `could not reach ${base}: ${err.cause?.message || err.message}`,
+      undefined,
+      UNREACHABLE,
+    );
   }
   const text = await res.text();
   if (!res.ok) {

@@ -18,6 +18,7 @@ import {
   CLOUD_OFF,
   CloudError,
   LOGIN_REQUIRED,
+  UNREACHABLE,
   cloudEnabled,
   cloudUrl,
   listInvites,
@@ -3328,7 +3329,7 @@ export async function runServer({
     if (!(err instanceof CloudError)) throw err;
     if (err.code === CLOUD_OFF || err.code === LOGIN_REQUIRED)
       return send(res, 409, { error: err.message, code: err.code });
-    if (err.status !== undefined)
+    if (err.status !== undefined || err.code === UNREACHABLE)
       return send(res, 502, { error: err.message, code: err.code, http: err.status });
     return send(res, 400, { error: err.message });
   }
@@ -3428,6 +3429,12 @@ export async function runServer({
         invite: body.invite as string[] | undefined,
         expires: body.expires as string | undefined,
       });
+      // `attach on` is handled in this process and can pass its own check before the publish writes cloud.json: say so, as the CLI does.
+      if (r.auto && effectiveAttach(store.db, id).state === "on")
+        return send(res, 409, {
+          error: `${file} is published with auto, but attach was turned on for it meanwhile; runs refuse the page (auto_conflict) until attach is off, or you publish without auto.`,
+          code: "attach_on",
+        });
       return send(res, 200, {
         ok: true,
         updated: r.updated,

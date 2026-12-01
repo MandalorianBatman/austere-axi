@@ -1413,7 +1413,9 @@ test("hub publish: Hosted pages defaults from the account at first read, gates t
     assert.ok(!pub.data.includes(ownerKey(state)), "the owner key is not in the answer");
 
     // The link and its invites; revoke one.
-    let hosted = JSON.parse((await call("GET", `/hub/api/page/${id}/hosted`)).data);
+    const hostedAnswer = await call("GET", `/hub/api/page/${id}/hosted`);
+    assert.ok(!hostedAnswer.data.includes(ownerKey(state)), "nor in the hosted answer");
+    let hosted = JSON.parse(hostedAnswer.data);
     assert.equal(hosted.signed_in, true);
     assert.equal(hosted.hosted_pages, true);
     assert.equal(hosted.hosted.id, entry.id);
@@ -1429,6 +1431,7 @@ test("hub publish: Hosted pages defaults from the account at first read, gates t
     const gone = await call("POST", `/hub/api/page/${id}/hosted/revoke`, { name: "Ana" });
     assert.equal(gone.status, 200, gone.data);
     assert.deepEqual(JSON.parse(gone.data), { ok: true, name: "Ana" });
+    assert.ok(!gone.data.includes(ownerKey(state)), "nor in the revoke answer");
     hosted = JSON.parse((await call("GET", `/hub/api/page/${id}/hosted`)).data);
     assert.deepEqual(
       hosted.hosted.invites.map((i: { status: string; link: string | null }) => [i.status, i.link]),
@@ -1436,6 +1439,27 @@ test("hub publish: Hosted pages defaults from the account at first read, gates t
     );
     assert.equal((await call("POST", `/hub/api/page/${id}/hosted/revoke`, {})).status, 400);
     assert.ok(!JSON.stringify(stub.wire).includes(ownerKey(state)), "the owner key never leaves");
+
+    // `auto` while an agent is attached: refused before any request, and the answer holds no key.
+    assert.equal(
+      (await call("POST", publishRoute, {})).status,
+      200,
+      "back to hold: attach may turn on",
+    );
+    assert.equal((await call("POST", `/s/${id}/attach`, { state: "on" })).status, 200);
+    stub.requests.length = 0;
+    const attached = await call("POST", publishRoute, { auto: true });
+    assert.equal(attached.status, 409, attached.data);
+    assert.equal(JSON.parse(attached.data).code, "attach_on");
+    assert.ok(!attached.data.includes(ownerKey(state)), "nor in an error answer");
+    assert.deepEqual(stub.requests, []);
+    assert.equal((await call("POST", `/s/${id}/attach`, { state: "off" })).status, 200);
+
+    // The service failing is a 502 that carries its status.
+    stub.fail = { status: 500, error: "boom" };
+    const broken = await call("POST", publishRoute, {});
+    assert.equal(broken.status, 502, broken.data);
+    assert.equal(JSON.parse(broken.data).http, 500);
 
     // A page never published: nothing listed without asking the service; revoke says so.
     fs.writeFileSync(path.join(WORK, "hub-unpublished.html"), page('root = TextContent("y")'));
@@ -1498,6 +1522,98 @@ test("hub publish: a machine with no account starts with Hosted pages off, and s
     assert.equal((await get()).hosted_pages, false);
     signIn(state);
     assert.equal((await get()).hosted_pages, false, "only the user changes it now");
+
+    // On by the user, but signed out: publish and revoke say login_required before any request; nothing is listed.
+    const post = (route: string, body: unknown, extra: Record<string, string> = {}) =>
+      fetch(`http://127.0.0.1:${port}${route}`, {
+        method: "POST",
+        headers: {
+          ...ownerHeaders(state),
+          host: `127.0.0.1:${port}`,
+          origin: `http://127.0.0.1:${port}`,
+          "content-type": "application/json",
+          ...extra,
+        },
+        body: JSON.stringify(body),
+      });
+    fs.rmSync(path.join(state, "cloud.json"));
+    assert.equal(
+      (
+        await post(
+          "/hub/api/settings/hosted-pages",
+          { on: true },
+          { origin: "https://evil.example" },
+        )
+      ).status,
+      403,
+      "a foreign Origin cannot switch it",
+    );
+    assert.equal((await get()).hosted_pages, false);
+    assert.equal((await post("/hub/api/settings/hosted-pages", { on: true })).status, 200);
+    const id = (/\/s\/([\w-]+)/.exec(r.out) as RegExpExecArray)[1];
+    for (const [route, body] of [
+      [`/hub/api/page/${id}/publish`, {}],
+      [`/hub/api/page/${id}/hosted/revoke`, { name: "Ana" }],
+    ] as const) {
+      const out = await post(route, body);
+      assert.equal(out.status, 409, route);
+      assert.equal(JSON.parse(await out.text()).code, "login_required", route);
+    }
+    const listed = await fetch(`http://127.0.0.1:${port}/hub/api/page/${id}/hosted`, {
+      headers: { ...ownerHeaders(state), host: `127.0.0.1:${port}` },
+    });
+    assert.deepEqual(JSON.parse(await listed.text()), {
+      hosted: null,
+      hosted_pages: true,
+      signed_in: false,
+    });
+    assert.deepEqual(stub.requests, []);
+  } finally {
+    await run("stop");
+    fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("hub publish: a service that cannot be reached is a 502 with code unreachable", async () => {
+  const state = tmp("austere-publish-hub-dead-");
+  cloudOn(state);
+  const dead = `http://127.0.0.1:${await freePort()}`;
+  signIn(state, { url: dead });
+  const port = await freePort();
+  const file = path.join(WORK, "hub-dead.html");
+  fs.writeFileSync(file, page('root = TextContent("x")'));
+  const env = {
+    ...BASE_ENV,
+    AUSTERE_AXI_STATE_DIR: state,
+    AUSTERE_AXI_PORT: String(port),
+    AUSTERE_AXI_CLOUD_URL: dead,
+  };
+  const run = (...args: string[]) =>
+    new Promise<{ code: number | null; out: string }>((resolve) => {
+      const child = spawn(process.execPath, ["src/cli/main.ts", ...args], { env });
+      let out = "";
+      child.stdout.on("data", (c: Buffer) => (out += c));
+      child.stderr.on("data", (c: Buffer) => (out += c));
+      child.on("close", (code) => resolve({ code, out }));
+    });
+  try {
+    const r = await run(file, "--no-open");
+    assert.equal(r.code, 0, r.out);
+    const id = (/\/s\/([\w-]+)/.exec(r.out) as RegExpExecArray)[1];
+    const out = await fetch(`http://127.0.0.1:${port}/hub/api/page/${id}/publish`, {
+      method: "POST",
+      headers: {
+        ...ownerHeaders(state),
+        host: `127.0.0.1:${port}`,
+        origin: `http://127.0.0.1:${port}`,
+        "content-type": "application/json",
+      },
+      body: "{}",
+    });
+    assert.equal(out.status, 502);
+    const answer = JSON.parse(await out.text());
+    assert.equal(answer.code, "unreachable");
+    assert.match(answer.error, /could not reach/);
   } finally {
     await run("stop");
     fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });

@@ -467,7 +467,7 @@ export interface CloudSettings {
   published: number;
   /**
    * Settings → Cloud → Hosted pages: whether the hub may publish a page (`PublishRequest`). Stored in the hub's
-   * settings; its first value is on when this machine holds a cloud account, else off. Only the owner changes it
+   * settings; its first value is on when this machine is signed in to the hosted service (holds a cloud account), else off. Only the owner changes it
    * (POST /hub/api/settings/hosted-pages {on}). The CLI's `publish` ignores it.
    */
   hosted_pages: boolean;
@@ -477,6 +477,7 @@ export interface CloudSettings {
 export type HostedErrorCode =
   | "hosted_pages_off" // the Hosted pages setting is off (409, publish only)
   | "cloud_off" // cloud features are off (409)
+  | "unreachable" // the service could not be reached (502)
   | "login_required" // this machine is not signed in to the service (409)
   | "attach_on" // `auto` while an agent is attached to the page (409)
   | "not_published"; // the page has no hosted link from this machine (404, revoke)
@@ -509,8 +510,8 @@ export interface HostedPage {
 
 /**
  * GET /hub/api/page/<copy id>/hosted: the copy's hosted link and its invites. `hosted` is null (and the service
- * not asked) when the copy was not published from this machine or cloud features are off. A failing service answers
- * 502 `{ error, code? }`.
+ * not asked) when the copy was not published from this machine or cloud features are off. A failing or unreachable service answers
+ * 502 `{ error, code?, http? }`.
  */
 export interface HostedResponse {
   hosted: HostedPage | null;
