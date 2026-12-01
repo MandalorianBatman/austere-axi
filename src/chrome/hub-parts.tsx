@@ -6,6 +6,7 @@ import type { InboxPage, ShellPage } from "../shared/hub-api.ts";
 import { sidebarReason } from "../shared/hub-reason.ts";
 import { plural, titleOf, when } from "./format.ts";
 import { Icon } from "./icon.tsx";
+import { useHostedPages } from "./hosted-state.ts";
 import { CLOUD, tilde } from "./hub-env.ts";
 import { openLink } from "./hub-http.ts";
 import { go, reload, setPinOrder, toUrl, useHub } from "./hub-store.ts";
@@ -298,9 +299,17 @@ export const hubPageMenu = (
   pinned: boolean,
   archived = false,
 ): PageMenuItems => {
-  const items = sidebarPageMenu(p, pageHref, HUB_IO, pinned, useHub.getState().projects);
+  const items = sidebarPageMenu(
+    p,
+    pageHref,
+    HUB_IO,
+    pinned,
+    useHub.getState().projects,
+    // Share… and Publish… are the local owner's; Publish is locked while Hosted pages is off.
+    CLOUD ? undefined : useHostedPages.getState().on !== false,
+  );
   if (!archived) return items;
-  const { pin: _pin, ...rest } = items;
+  const { pin: _pin, share: _share, publish: _publish, ...rest } = items;
   return {
     ...rest,
     archive: {

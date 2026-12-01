@@ -22,7 +22,8 @@ import {
   shutdownServer,
   takeServerNote,
 } from "./client.ts";
-import { Hub, hubDbFile, openHubDirect, placeWithHub, registerWithHub, unanswered } from "./hub.ts";
+import { Hub, hubDbFile, openHubDirect, registerWithHub, unanswered } from "./hub.ts";
+import { publishFile } from "./publish.ts";
 import type { ArchiveCopy, ArchivePlan, HubCounts, HubNoteRow, HubPage } from "./hub.ts";
 import { planCopy, parseSource, recordOrigins, originsOf } from "./copy.ts";
 import type { CopyPlan } from "./copy.ts";
@@ -4060,14 +4061,13 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
             `attach is on for ${abs}: --auto would let reviewers' notes start the attached agent without you. Run \`${BIN} attach off ${quote(sub)}\` first, or publish without --auto.`,
           );
       }
-      r = await cloud.publish(abs, {
-        ...(await placeWithHub(abs)),
+      r = await publishFile(abs, {
         auto: !!flags.auto,
         fresh: !!flags.new,
         unlisted: !!flags.unlisted,
         presence: !flags["no-presence"],
         invite: flags.invite,
-        expiresAt: typeof flags.expires === "string" ? cloud.expiryOf(flags.expires) : undefined,
+        expires: typeof flags.expires === "string" ? flags.expires : undefined,
       });
     } finally {
       release?.();

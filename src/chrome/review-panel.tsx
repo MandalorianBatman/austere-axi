@@ -11,6 +11,7 @@ import { ago } from "./review-format.ts";
 import { openHistory } from "./review-history.ts";
 import { useNow } from "./review-hooks.ts";
 import { archivePage, unarchivePage } from "./review-page.ts";
+import { ShareSection } from "./review-share.tsx";
 import { REVIEW_IO } from "./review-sidebar.tsx";
 import { useSide } from "./review-side.ts";
 import { SPLIT_MAX, SPLIT_MIN, setPanelOpen, setSplit, useReview } from "./review-store.ts";
@@ -220,6 +221,7 @@ export function PanelTop(): ReactElement {
             </Button>
           )}
         </div>
+        <ShareSection here={here} />
       </section>
       <Divider />
     </>

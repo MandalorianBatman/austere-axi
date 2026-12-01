@@ -336,4 +336,5 @@ export type Ask =
       done: (every: boolean | null) => void;
       opener: HTMLElement | null;
     }
-  | { kind: "share"; offer: ShareOffer; opener: HTMLElement | null };
+  | { kind: "share"; offer: ShareOffer; opener: HTMLElement | null }
+  | { kind: "publish"; opener: HTMLElement | null };

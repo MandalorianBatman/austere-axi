@@ -901,6 +901,63 @@ html.panel-closed .panel {
 .prop-versions {
   padding: 0;
 }
+/* The Share section: every link to the page, one line each, then the buttons. */
+.panel-share {
+  padding: 8px 12px 4px 16px;
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+  outline: none;
+}
+.panel-share-h {
+  color: var(--faint);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  margin: 0 0 4px;
+}
+.share-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.share-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+}
+.share-row-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.share-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs);
+}
+.share-row-meta,
+.share-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--faint);
+  font-size: var(--fs-sm);
+}
+.share-note {
+  white-space: normal;
+  margin: 4px 0;
+}
+.share-row-actions,
+.share-actions {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+.share-actions {
+  padding: 6px 0;
+}
 .prop .attach-pill {
   min-width: 0;
   max-width: 100%;

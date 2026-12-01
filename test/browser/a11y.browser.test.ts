@@ -206,13 +206,12 @@ test("Share and History give focus back to what opened them", async (t) => {
     );
   };
   try {
-    // Share from the ⋯ menu: Esc returns to the menu's button.
-    await page.click(".menu-btn");
-    await page.click('[data-cmd="share"]');
+    // New link in the panel's Share section: Esc returns to its button.
+    await page.click('[data-share="new-link"]');
     await page.locator("[role=dialog].share").waitFor();
     await page.keyboard.press("Escape");
     await page.locator("[role=dialog].share").waitFor({ state: "hidden" });
-    await focusIs(/menu-btn/, "menu");
+    await focusIs(/share-new/, "New link");
 
     // History: Esc closes it and focus returns to the Versions row that opened it; so does the back arrow.
     await page.click(".prop-versions");

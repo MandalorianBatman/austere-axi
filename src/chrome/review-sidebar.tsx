@@ -3,6 +3,7 @@
 // cloud's views and its own pages, as the cloud hub draws them): /hub/api/* answers nobody else. Open or closed is side-state.ts's.
 import { useEffect } from "react";
 import type { ReactElement } from "react";
+import { useHostedPages } from "./hosted-state.ts";
 import { savePinOrder, sidebarPageMenu } from "./page-actions.ts";
 import type { PageIO, Undo } from "./page-actions.ts";
 import type { PageMenuItems } from "./page-menu.tsx";
@@ -71,6 +72,7 @@ export function ReviewSidebar(): ReactElement {
   const closedSections = useSide((s) => s.closedSections);
   const pins = useSide((s) => s.pins);
   const pinned = new Set(pins.map((r) => r.id));
+  const hostedPages = useHostedPages((s) => s.on);
   const rowMenu = (row: SidebarRow): PageMenuItems =>
     sidebarPageMenu(
       pages.find((p) => p.id === row.id) ?? row,
@@ -78,6 +80,7 @@ export function ReviewSidebar(): ReactElement {
       REVIEW_IO,
       pinned.has(row.id),
       projects,
+      hostedPages !== false,
     );
   const waiting = useSide((s) => s.waiting);
   // A page's row opens one of its copies: this page is the row whose page has the open session among its copies.
@@ -172,7 +175,14 @@ export function ReviewSidebar(): ReactElement {
         pageMenu: ACCOUNT
           ? undefined
           : (p) =>
-              sidebarPageMenu(p, (q) => openUrl(q.open_id), REVIEW_IO, pinned.has(p.id), projects),
+              sidebarPageMenu(
+                p,
+                (q) => openUrl(q.open_id),
+                REVIEW_IO,
+                pinned.has(p.id),
+                projects,
+                hostedPages !== false,
+              ),
         currentId: SID,
         status,
         onRetry: () => void loadSide(new AbortController().signal),
