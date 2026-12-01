@@ -144,6 +144,18 @@ test("a teammate's note is held, then the owner sends it on", async (t) => {
       "no End review for a reviewer",
     );
     assert.equal(await guest.locator(".send-end").count(), 0);
+    // None of the sharing controls, and the owner's anchors open nothing.
+    assert.equal(await guest.locator("#panel-share, [data-prop=publish]").count(), 0);
+    await guest.click(".menu-btn");
+    await guest.waitForSelector('[data-cmd="goto"], [role=menuitem]');
+    for (const cmd of ["share", "publish"])
+      assert.equal(await guest.locator(`[data-cmd="${cmd}"]`).count(), 0, cmd);
+    await guest.keyboard.press("Escape");
+    await guest.evaluate(() => (location.hash = "#publish"));
+    await guest.evaluate(() => (location.hash = "#share"));
+    await guest.waitForTimeout(300);
+    assert.equal(await guest.getByRole("dialog").count(), 0);
+    assert.equal(await guest.locator("#panel-share").count(), 0);
 
     await guest.fill(".composer textarea", "tighten the intro");
     await guest.click(".composer .send");

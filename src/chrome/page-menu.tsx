@@ -112,7 +112,16 @@ export function PageMenuList({
           // Stays open and focusable, so the tooltip can be read.
           onSelect={(e) => e.preventDefault()}
         >
-          {it.label}
+          <span className="grid min-w-0 flex-1">
+            {it.label}
+            {/* Visible and read with the item: a `title` shows on hover only. */}
+            <span
+              className="text-xs whitespace-normal text-muted-foreground"
+              style={{ maxWidth: "14rem" }}
+            >
+              {it.title}
+            </span>
+          </span>
           <Lock className="ml-auto size-3.5" aria-hidden="true" />
         </DropdownMenuItem>
       );

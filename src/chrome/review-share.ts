@@ -136,16 +136,25 @@ export async function revokeInvite(i: HostedInvite): Promise<void> {
 
 export const copyLink = (text: string, what: string): void => void copyText(text, what);
 
+/** Share… was just chosen: the menu that closes must not take focus back from the section. */
+let sharing = false;
+export const shareFocusing = (): boolean => sharing;
+
 /** Brings the Share section into view: opens the panel (and, on a phone, its sheet), then scrolls to it. */
 export function showShare(): void {
   setPanelOpen(true);
   setSheet(true);
-  // After the panel has drawn.
-  setTimeout(() => {
+  // The panel may not be drawn yet (it was closed, or the sheet is opening): look again for a moment.
+  let frames = 30;
+  sharing = true;
+  setTimeout(() => (sharing = false), 1000);
+  const focus = (): void => {
     const el = document.getElementById("panel-share");
-    el?.scrollIntoView({ block: "nearest" });
-    el?.focus({ preventScroll: true });
-  }, 0);
+    if (!el) return void (frames-- > 0 && requestAnimationFrame(focus));
+    el.scrollIntoView({ block: "nearest" });
+    el.focus({ preventScroll: true });
+  };
+  requestAnimationFrame(focus);
 }
 
 /** Opens the Publish form. */
@@ -159,34 +168,22 @@ export function openPublish(): void {
   });
 }
 
-/** How a publish ended: the link made, or the link that exists with a warning, or why nothing was published. */
+/** How a publish ended: the link made, or why it was refused. */
 export type Published =
   | { kind: "made"; result: PublishResult }
-  | { kind: "warned"; url: string; warning: string }
   | { kind: "failed"; error: string; code?: HostedErrorCode | string };
 
 /**
- * The CLI's `publish` for this page. 409 `attach_on` is two things: refused before anything was published, or a page that
- * is published with `auto` while an agent attached meanwhile (no `url` in the body). Which one is asked of the server.
+ * The CLI's `publish` for this page. A 409 `attach_on` has two causes the answer cannot tell apart (refused before
+ * anything was published, or published while an agent attached meanwhile), so it is always shown as the error it
+ * carries, never as a success. The lists are read again either way.
  */
 export async function publish(body: PublishRequest): Promise<Published> {
-  const had = !!useShare.getState().hosted?.hosted;
   const r = await call<PublishResult>(`/hub/api/page/${SID}/publish`, body);
   if (r.ok) {
     await loadShare();
     return { kind: "made", result: r.data };
   }
-  if (r.code === "attach_on") {
-    const now = await loadHosted();
-    if (now?.hosted)
-      return {
-        kind: "warned",
-        url: now.hosted.url,
-        // No link before and one now: the publish went through. A link that was there already: the answer cannot say.
-        warning: had
-          ? `This page already had a hosted link, and this publish may not have gone through: ${r.error}`
-          : `Published, with a warning: ${r.error}`,
-      };
-  }
+  if (r.code === "attach_on") void loadShare();
   return { kind: "failed", error: r.error, code: r.code };
 }

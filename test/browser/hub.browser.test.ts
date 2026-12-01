@@ -2413,8 +2413,15 @@ test("Share section: named links with Copy and Revoke, Publish locked while Host
     const publish = share.locator('[data-prop="publish"]');
     await publish.waitFor();
     assert.equal(await publish.getAttribute("aria-disabled"), "true");
-    assert.match((await publish.getAttribute("title")) ?? "", /Hosted pages/);
     assert.equal(await publish.locator("svg").count(), 1, "a lock");
+    // Reached by the keyboard, it shows its tooltip, which names the switch.
+    await publish.focus();
+    await page.locator('[role="tooltip"]').first().waitFor();
+    assert.match(
+      await page.locator('[role="tooltip"]').first().innerText(),
+      /Settings.*Hosted pages/,
+    );
+    await page.keyboard.press("Escape");
     await publish.click({ force: true });
     assert.equal(await page.getByRole("dialog").count(), 0);
     // The ⋯ menu: Share… and Publish… in their places, Publish… locked.
@@ -2425,7 +2432,8 @@ test("Share section: named links with Copy and Revoke, Publish locked while Host
     assert.equal(cmds.indexOf("publish"), cmds.indexOf("share") + 1);
     const item = page.locator(`${OPEN} [data-cmd="publish"]`);
     assert.equal(await item.getAttribute("data-locked"), "true");
-    assert.match((await item.getAttribute("title")) ?? "", /Hosted pages/);
+    // The reason is visible in the item, not only a title.
+    assert.match(await item.innerText(), /Settings.*Hosted pages/);
     await page.keyboard.press("Escape");
 
     // Revoke stops the link.
@@ -2480,6 +2488,77 @@ test("Share section: named links with Copy and Revoke, Publish locked while Host
       [],
     );
   } finally {
+    await hosted(false);
+    await context.close();
+  }
+});
+
+test("review ⋯ → Share… brings the Share section into view (panel closed, and a phone); #publish opens the form only when Hosted pages is on", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const id = await open(
+    writePage(path.join(MAIN, "docs", "anchors.html"), "Anchors page", "anchored"),
+  );
+  const hosted = (on: boolean) => call("POST", "/hub/api/settings/hosted-pages", { on }, asOwner());
+  const { page, context, problems } = await ownerTab();
+  const phone = await ownerTab(390);
+  try {
+    assert.equal((await hosted(false)).status, 200);
+    await page.goto(`http://127.0.0.1:${port}/s/${id}`);
+    await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
+    // Panel collapsed first.
+    await page.click(".panel-toggle");
+    assert.equal(await page.locator(".panel-toggle").getAttribute("aria-expanded"), "false");
+    await page.click(".menu-btn");
+    await page.locator(`${OPEN} [data-cmd="share"]`).click();
+    await page.waitForFunction(() => document.activeElement?.id === "panel-share");
+    assert.equal(await page.locator(".panel-toggle").getAttribute("aria-expanded"), "true");
+
+    // #publish while Hosted pages is off: nothing opens.
+    await page.goto(`http://127.0.0.1:${port}/s/${id}#publish`);
+    await page.locator("#panel-share").waitFor();
+    await page.waitForTimeout(500);
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    // On: the form opens, and the fragment is gone.
+    assert.equal((await hosted(true)).status, 200);
+    await page.goto(`http://127.0.0.1:${port}/s/${id}#publish`);
+    await page.getByRole("dialog", { name: "Publish this page" }).waitFor();
+    assert.equal(new URL(page.url()).hash, "");
+
+    // A phone: Share… opens the sheet with the section focused.
+    await phone.page.goto(`http://127.0.0.1:${port}/s/${id}`);
+    await phone.page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
+    await phone.page.click(".menu-btn");
+    await phone.page.locator(`${OPEN} [data-cmd="share"]`).click();
+    await phone.page.waitForFunction(() => document.activeElement?.id === "panel-share");
+    assert.ok(await phone.page.locator("#panel-share").isVisible());
+    assert.deepEqual(problems, []);
+  } finally {
+    await hosted(false);
+    await phone.context.close();
+    await context.close();
+  }
+});
+
+test("Publish form: auto-release is off and explained while attach is on for the page", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const id = await open(
+    writePage(path.join(MAIN, "docs", "attached-pub.html"), "Attached pub", "attach on"),
+  );
+  const hosted = (on: boolean) => call("POST", "/hub/api/settings/hosted-pages", { on }, asOwner());
+  const { page, context } = await ownerTab();
+  try {
+    assert.equal((await hosted(true)).status, 200);
+    const on = await call("POST", `/s/${id}/attach`, { state: "on" }, asOwner());
+    assert.equal(on.status, 200, JSON.stringify(on.data));
+    await page.goto(`http://127.0.0.1:${port}/s/${id}#publish`);
+    const dialog = page.getByRole("dialog", { name: "Publish this page" });
+    await dialog.waitFor();
+    const auto = dialog.getByRole("switch", { name: "Auto-release" });
+    await auto.waitFor();
+    assert.equal(await auto.isDisabled(), true);
+    assert.match(await dialog.innerText(), /Attach is on for this page/);
+  } finally {
+    await call("POST", `/s/${id}/attach`, { state: "off" }, asOwner());
     await hosted(false);
     await context.close();
   }

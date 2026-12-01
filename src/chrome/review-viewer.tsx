@@ -13,7 +13,7 @@ import { REVIEW_IO } from "./review-sidebar.tsx";
 import { useSide } from "./review-side.ts";
 import { archivePage, unarchivePage } from "./review-page.ts";
 import { HOSTED_OFF_HINT, useHostedPages } from "./hosted-state.ts";
-import { openPublish, showShare } from "./review-share.ts";
+import { openPublish, shareFocusing, showShare } from "./review-share.ts";
 import { copyAgentPrompt, copyText, loadAgentPrompt } from "./review-clipboard.ts";
 import { post, setFrame } from "./review-bridge.ts";
 import { loadFrame } from "./review-frame.ts";
@@ -250,7 +250,11 @@ export function MoreMenu(): ReactElement {
         </Button>
       </DropdownMenuTrigger>
       {/* No exit animation: the menu is gone when a choice is made, so a click on ⋯ right after a choice opens it again (during an exit animation the menu still counts that click as outside). */}
-      <DropdownMenuContent align="end" className="min-w-55 data-[state=closed]:animate-none!">
+      <DropdownMenuContent
+        align="end"
+        className="min-w-55 data-[state=closed]:animate-none!"
+        onCloseAutoFocus={(e) => shareFocusing() && e.preventDefault()}
+      >
         <PageMenuList items={items} className={ITEM} />
         {Object.keys(items).length ? <DropdownMenuSeparator /> : null}
         {NAV ? (

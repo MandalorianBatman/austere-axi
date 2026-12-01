@@ -5,6 +5,7 @@ import { Lock } from "lucide-react";
 import type { AccessSummary } from "../cli/server.ts";
 import type { HostedInvite, ShellPage } from "../shared/hub-api.ts";
 import { HOSTED_OFF_HINT, useHostedPages } from "./hosted-state.ts";
+import { isOn } from "./review-attach.ts";
 import { openShare } from "./review-page.ts";
 import {
   copyLink,
@@ -30,6 +31,7 @@ import {
 import { Input } from "@/chrome/ui/input";
 import { Label } from "@/chrome/ui/label";
 import { Switch } from "@/chrome/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/chrome/ui/tooltip";
 
 function Line({
   kind,
@@ -78,19 +80,28 @@ const expiry = (at: number | null): string =>
 export function PublishButton(): ReactElement {
   const locked = useHostedPages((s) => s.on === false);
   return locked ? (
-    <Button
-      type="button"
-      size="xs"
-      variant="outline"
-      data-prop="publish"
-      data-locked="true"
-      aria-disabled="true"
-      className="opacity-50"
-      title={HOSTED_OFF_HINT}
-    >
-      <Lock aria-hidden="true" />
-      Publish
-    </Button>
+    // A Radix tooltip opens on hover and on keyboard focus, which a `title` does not; the button stays focusable.
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          data-prop="publish"
+          data-locked="true"
+          aria-disabled="true"
+          aria-describedby="publish-locked-why"
+          className="opacity-50"
+        >
+          <Lock aria-hidden="true" />
+          Publish
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{HOSTED_OFF_HINT}</TooltipContent>
+      <span id="publish-locked-why" className="sr-only">
+        {HOSTED_OFF_HINT}
+      </span>
+    </Tooltip>
   ) : (
     <Button
       type="button"
@@ -217,14 +228,9 @@ function Result({ done }: { done: Published }): ReactElement {
         {done.error}
       </p>
     );
-  const url = done.kind === "made" ? done.result.url : done.url;
+  const url = done.result.url;
   return (
     <>
-      {done.kind === "warned" ? (
-        <p className="share-error text-sm" role="status">
-          {done.warning}
-        </p>
-      ) : null}
       <Input type="text" className="share-link" readOnly value={url} aria-label="Hosted link" />
       <div className="grid gap-2">
         <Button
@@ -236,27 +242,25 @@ function Result({ done }: { done: Published }): ReactElement {
         >
           Copy hosted link
         </Button>
-        {done.kind === "made"
-          ? done.result.invites.map((i) => (
-              <div key={i.name} className="share-row" data-share-row="invite">
-                <span className="share-row-text">
-                  <span className="share-row-name">{i.name}</span>
-                  <span className="share-row-meta">{expiry(i.expires_at)}</span>
-                </span>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  data-share="copy"
-                  aria-label={`Copy invite for ${i.name}`}
-                  onClick={() => copyLink(i.link, `invite for ${i.name}`)}
-                >
-                  Copy
-                </Button>
-              </div>
-            ))
-          : null}
-        {done.kind === "made" && done.result.other_invites ? (
+        {done.result.invites.map((i) => (
+          <div key={i.name} className="share-row" data-share-row="invite">
+            <span className="share-row-text">
+              <span className="share-row-name">{i.name}</span>
+              <span className="share-row-meta">{expiry(i.expires_at)}</span>
+            </span>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-share="copy"
+              aria-label={`Copy invite for ${i.name}`}
+              onClick={() => copyLink(i.link, `invite for ${i.name}`)}
+            >
+              Copy
+            </Button>
+          </div>
+        ))}
+        {done.result.other_invites ? (
           <p className="text-sm">{`${done.result.other_invites} other live invite${done.result.other_invites === 1 ? "" : "s"} on this page.`}</p>
         ) : null}
       </div>
@@ -286,12 +290,15 @@ export function PublishDialog({ opener }: { opener: HTMLElement | null }): React
     setDone(
       await publish({
         unlisted,
-        auto,
+        auto: autoOn,
         ...(invite.length ? { invite, ...(expires ? { expires } : {}) } : {}),
       }),
     );
     setBusy(false);
   };
+  const attachOn = isOn(useReview((s) => s.attachInfo));
+  // An attached agent rules auto out (the server refuses it): not offered, so that refusal cannot be hit.
+  const autoOn = auto && !attachOn;
   const finished = done && done.kind !== "failed";
   return (
     <Dialog open onOpenChange={(open) => open || close()}>
@@ -338,11 +345,19 @@ export function PublishDialog({ opener }: { opener: HTMLElement | null }): React
                 <Label htmlFor="pub-auto" className="font-medium">
                   Auto-release
                 </Label>
-                <span className="meta">
-                  Reviewers' notes go straight to the agent. Off: held for you.
+                <span className="meta" id="pub-auto-note">
+                  {attachOn
+                    ? "Attach is on for this page, so auto-release is not available. Turn attach off to use it."
+                    : "Reviewers' notes go straight to the agent. Off: held for you."}
                 </span>
               </div>
-              <Switch id="pub-auto" checked={auto} onCheckedChange={setAuto} />
+              <Switch
+                id="pub-auto"
+                checked={autoOn}
+                disabled={attachOn}
+                aria-describedby="pub-auto-note"
+                onCheckedChange={setAuto}
+              />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="pub-invite" className="font-medium">
