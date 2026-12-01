@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { ReactElement } from "react";
 import { Icon } from "./icon.tsx";
 import { Item } from "./review-item.tsx";
+import { queuedNoteId } from "./review-note-marks.ts";
 import { removeFromQueue } from "./review-notes.ts";
 import { set, useReview } from "./review-store.ts";
 import { Button } from "@/chrome/ui/button";
@@ -60,7 +61,7 @@ export function Queue({ inert }: { inert?: boolean }): ReactElement {
             <span className="q-num" aria-hidden="true">
               {i + 1}
             </span>
-            <Item item={item} queued />
+            <Item item={item} queued noteId={queuedNoteId(item.qid)} />
             <div className="q-actions">
               <IconAction
                 label={`Edit note ${i + 1}`}

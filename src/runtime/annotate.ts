@@ -40,10 +40,38 @@ export type AnnotatorMessage =
   | { type: "writing"; on: boolean }
   | { type: "toggle-mode" }
   | { type: "history"; id: string }
+  | { type: "note-action"; action: NoteAction; id: string }
   // Ctrl/Cmd+K inside the frame, for the owner's quick switcher (only after init said the chrome has one).
   | { type: "quick-switch" }
   // Ctrl/Cmd+B inside the frame, for the owner's projects sidebar (same condition).
   | { type: "toggle-sidebar" };
+
+/** Where a note stands, as the chrome sends it. A `done` or `discarded` note is not drawn. */
+export type NoteStatus =
+  | "queued"
+  | "sending"
+  | "held"
+  | "sent"
+  | "seen"
+  | "working"
+  | "done"
+  | "discarded";
+
+/** A note from the chrome's log: the statement, the piece of it (what AnnotationDetail names), and what the log shows. */
+export interface NoteMark {
+  id: string;
+  target: string;
+  piece?: { part?: string; row?: string; rowIndex?: number; column?: string };
+  quote?: string;
+  note: string;
+  author?: string;
+  status: NoteStatus;
+  /** Still in the review page's queue: only those offer Edit and Delete. */
+  queued: boolean;
+}
+
+/** What a callout button asks the review page for; it owns the queue. */
+export type NoteAction = "edit" | "delete" | "show";
 
 /** Ids of the statements that reference `id` (shared/statements.ts referencesTo). */
 export type RefsTo = (map: StatementMap, id: string) => string[];
@@ -59,6 +87,8 @@ export interface Annotator {
   setQuickSwitch(on: boolean): void;
   /** How many revisions changed each statement (the owner's history); a statement with earlier versions gets a History button in its popover. */
   setHistory(counts: Record<string, number>): void;
+  /** The notes the chrome's log shows: while in Annotate, each part with a note is outlined, and hovering it opens its notes. */
+  setNotes(notes: NoteMark[]): void;
   flash(ids: string[], tone?: string, map?: StatementMap, refsTo?: RefsTo): Element[];
   reveal(id: string, map?: StatementMap, refsTo?: RefsTo): boolean;
   highlight(ids: string[], scroll?: boolean): number;
@@ -279,6 +309,55 @@ function relocatorOf(target: Element, piece: Element): (target: Element) => Elem
   return (t) => t.querySelectorAll(sel)[at] ?? null;
 }
 
+const STATUS_LABEL: Record<NoteStatus, string> = {
+  queued: "Queued",
+  sending: "Sending…",
+  held: "Held",
+  sent: "Sent",
+  seen: "Seen",
+  working: "Working",
+  done: "Done",
+  discarded: "Discarded",
+};
+
+/**
+ * The piece of a statement a note points at, found again in the current render: a marked part by its value, else a
+ * table cell or row by its header, first-cell text and place (the way detailOf wrote them). The statement itself when
+ * the note has no piece; null when the piece is gone.
+ */
+function pieceFor(target: Element, piece: NoteMark["piece"]): Element | null {
+  if (!piece || !Object.keys(piece).length) return target;
+  if (piece.part !== undefined)
+    return (
+      Array.from(target.querySelectorAll("[data-austere-part]")).find(
+        (p) => p.getAttribute("data-austere-part") === piece.part,
+      ) ?? null
+    );
+  let row: Element | null = null;
+  if (piece.rowIndex) {
+    const rows = Array.from(target.querySelectorAll("tbody")).flatMap((b) => {
+      const r = b.children[piece.rowIndex! - 1];
+      return r ? [r] : [];
+    });
+    const same = (r: Element) =>
+      piece.row === undefined || clip(r.children[0]?.textContent, 60) === piece.row;
+    row =
+      rows.find(same) ??
+      // A row that moved: look for it by its first cell.
+      (piece.row !== undefined
+        ? (Array.from(target.querySelectorAll("tbody tr")).find(same) ?? null)
+        : null);
+    if (!row) return null;
+  }
+  if (piece.column === undefined) return row;
+  const column = piece.column;
+  const table = (row ?? target).closest("table") ?? target.querySelector("table");
+  const head = Array.from(table?.querySelector("thead tr")?.children ?? []);
+  const at = head.findIndex((h) => clip(h.textContent, 60) === column);
+  if (at < 0) return null;
+  return (row ? row.children[at] : head[at]) ?? null;
+}
+
 /** lookup() returns [statementMap, referencesTo] for the program on screen; marks resolve ids through it. */
 export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   let mode = "pointer";
@@ -300,7 +379,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
           <button type="button" data-act="queue" class="primary">Add to queue</button>
         </span>
       </div>
-    </div>`;
+    </div>
+    <div class="austere-callout" hidden role="group" aria-label="Notes on this part"></div>`;
   document.body.appendChild(root);
 
   // Known elements, from the markup just above.
@@ -312,6 +392,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   const popQuote = root.querySelector(".austere-pop-quote") as HTMLQuoteElement;
   const popText = root.querySelector("textarea") as HTMLTextAreaElement;
   const popHistory = root.querySelector('[data-act="history"]') as HTMLButtonElement;
+  const callout = root.querySelector(".austere-callout") as HTMLDivElement;
   let historyCounts: Record<string, number> = {};
   let quickSwitch = false;
   /** History (n) for the statement the note is on: only where it has an earlier version to show. */
@@ -534,6 +615,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     popQuote.textContent = clip(quote, 220);
     popQuote.hidden = !quote;
     popText.value = "";
+    hideCallout();
     hover.hidden = true;
     selBtn.hidden = true;
     showHover(target, piece, draft.relocate, draft.pieceLabel);
@@ -657,6 +739,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     () => {
       // The box is position: fixed, so a locked one has to follow the page.
       if (!pop.hidden) return scheduleLayout();
+      hideCallout();
       hover.hidden = true;
       selBtn.hidden = true;
     },
@@ -812,6 +895,17 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   let marked: string[] | null = null; // statement ids
   let layoutRaf = 0;
 
+  // Notes from the chrome's log. In Annotate, each part with a note is outlined (one outline per part) and
+  // hovering it opens a callout with its notes; the outlines are laid out with the other marks.
+  const noteLayer = document.createElement("div");
+  noteLayer.setAttribute(UI_ATTR, "");
+  root.appendChild(noteLayer);
+  let notes: NoteMark[] = [];
+  let noted: { el: Element; box: Box; notes: NoteMark[] }[] = [];
+  let calloutEl: Element | null = null;
+  let calloutTimer = 0;
+  let calloutKey = "";
+
   // Other viewers' focus: one outline per statement, in the first viewer's colour, with a
   // name tag per viewer. Redrawn with the marks, so it follows the statement.
   const focusLayer = document.createElement("div");
@@ -854,11 +948,12 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   }
 
   function scheduleLayout() {
-    if (layoutRaf || (!marked && hover.hidden && !focused.length)) return;
+    if (layoutRaf || (!marked && hover.hidden && !focused.length && !noted.length)) return;
     layoutRaf = requestAnimationFrame(() => {
       layoutRaf = 0;
       if (marked) drawMarks();
       if (focused.length) drawFocus();
+      if (noted.length) drawNotes();
       placeHover();
     });
   }
@@ -895,6 +990,131 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     },
     { capture: true, passive: true },
   );
+
+  /** Where the outlines are drawn: only in Annotate, and not while a note is being written. */
+  function drawNotes() {
+    const groups = new Map<Element, NoteMark[]>();
+    if (mode === "annotate")
+      for (const n of notes) {
+        if (n.status === "done" || n.status === "discarded") continue;
+        for (const statement of document.querySelectorAll(
+          `[data-oui-id="${CSS.escape(n.target)}"]`,
+        )) {
+          const el = pieceFor(statement, n.piece);
+          if (el) groups.set(el, [...(groups.get(el) ?? []), n]);
+        }
+      }
+    noted = [];
+    for (const [el, list] of groups) {
+      const box = visibleBox(el);
+      if (box) noted.push({ el, box, notes: list });
+    }
+    noteLayer.replaceChildren(...noted.map((n) => overlay(n.box, "austere-note-outline")));
+    // An open callout follows its part, and goes when the part has no note left.
+    const open = noted.find((n) => n.el === calloutEl);
+    if (open) renderCallout(open);
+    else hideCallout();
+  }
+
+  function hideCallout() {
+    clearTimeout(calloutTimer);
+    calloutTimer = 0;
+    calloutEl = null;
+    callout.hidden = true;
+  }
+
+  function renderCallout(entry: { el: Element; box: Box; notes: NoteMark[] }) {
+    calloutEl = entry.el;
+    // A redraw that changes nothing keeps the buttons the pointer may be pressing.
+    const key = JSON.stringify(entry.notes);
+    if (key !== calloutKey || callout.hidden)
+      callout.replaceChildren(
+        ...entry.notes.map((n) => {
+          const item = document.createElement("section");
+          item.className = "austere-callout-note";
+          item.dataset.noteId = n.id;
+          const parts: (Element | null)[] = [];
+          const add = (tag: string, cls: string, text: string) => {
+            const e = document.createElement(tag);
+            e.className = cls;
+            e.textContent = text;
+            parts.push(e);
+            return e;
+          };
+          const quote = clip(n.quote, 160);
+          if (quote) add("blockquote", "austere-callout-quote", quote);
+          if (n.note) add("div", "austere-callout-text", n.note);
+          add(
+            "div",
+            "austere-callout-meta",
+            [n.author, STATUS_LABEL[n.status]].filter(Boolean).join(" · "),
+          );
+          const actions = document.createElement("div");
+          actions.className = "austere-callout-actions";
+          const acts: [NoteAction, string][] = [
+            ...(n.queued
+              ? ([
+                  ["edit", "Edit"],
+                  ["delete", "Delete"],
+                ] as [NoteAction, string][])
+              : []),
+            ["show", "Show in notes"],
+          ];
+          for (const [act, label] of acts) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.dataset.act = act;
+            b.textContent = label;
+            actions.appendChild(b);
+          }
+          parts.push(actions);
+          item.append(...(parts as Element[]));
+          return item;
+        }),
+      );
+    calloutKey = key;
+    callout.hidden = false;
+    // Under the outline, or above it when there is no room; the box overlaps by a little so the pointer can cross.
+    const w = callout.offsetWidth;
+    const h = callout.offsetHeight;
+    const { left, top, height } = entry.box;
+    const below = top + height + 4;
+    callout.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, left))}px`;
+    callout.style.top = `${below + h > window.innerHeight - 8 && top - 4 - h >= 8 ? top - 4 - h : below}px`;
+  }
+
+  /** The innermost outlined part holding el: its notes are the ones the pointer is over. */
+  function notedAt(el: Element) {
+    const held = noted.filter((n) => n.el.contains(el));
+    return held.find((n) => !held.some((o) => o !== n && n.el.contains(o.el))) ?? null;
+  }
+
+  function onNoteMove(e: MouseEvent) {
+    if (mode !== "annotate" || !noted.length || !(e.target instanceof Element)) return;
+    if (callout.contains(e.target)) {
+      // Open while the pointer is over it.
+      clearTimeout(calloutTimer);
+      calloutTimer = 0;
+      return;
+    }
+    if (!pop.hidden || isOurs(e.target)) return;
+    const entry = notedAt(e.target);
+    if (entry) {
+      clearTimeout(calloutTimer);
+      calloutTimer = 0;
+      if (calloutEl !== entry.el || callout.hidden) renderCallout(entry);
+    } else if (!callout.hidden && !calloutTimer) {
+      calloutTimer = window.setTimeout(hideCallout, 250);
+    }
+  }
+  document.addEventListener("mousemove", onNoteMove, { passive: true });
+  callout.addEventListener("click", (e) => {
+    const b = e.target instanceof Element ? e.target.closest("button[data-act]") : null;
+    const id = b?.closest<HTMLElement>("[data-note-id]")?.dataset.noteId;
+    if (!b || !id) return;
+    post({ type: "note-action", action: b.getAttribute("data-act") as NoteAction, id });
+    hideCallout();
+  });
 
   /** Mark ids until called again; an empty list clears. With scroll, bring the first mark into view if none is. */
   function highlight(ids: string[], scroll = false): number {
@@ -966,6 +1186,11 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
         selBtn.hidden = true;
         hover.hidden = true;
       }
+      drawNotes();
+    },
+    setNotes(next: NoteMark[]) {
+      notes = next;
+      drawNotes();
     },
     flash,
     reveal,

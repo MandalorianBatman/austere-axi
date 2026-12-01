@@ -58,6 +58,8 @@ type FrameMessage = { austere: 1 } & (
   | { type: "writing"; on: boolean }
   // The owner's history (a statement's earlier versions): the playground keeps none, and never sends the counts that show the button.
   | { type: "history"; id: string }
+  // Notes outlined on the page: the playground never sends the frame its notes ("notes"), so no callout button is pressed.
+  | { type: "note-action"; action: string; id: string }
   // The owner's quick switcher (Ctrl/Cmd+K): the playground's init never asks for it, so the frame never sends it.
   | { type: "quick-switch" }
 );
@@ -282,6 +284,7 @@ window.addEventListener("message", (event) => {
     case "focus":
     case "writing":
     case "history":
+    case "note-action":
       break;
   }
 });
