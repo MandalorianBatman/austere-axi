@@ -479,7 +479,8 @@ export type HostedErrorCode =
   | "cloud_off" // cloud features are off (409)
   | "unreachable" // the service could not be reached (502)
   | "login_required" // this machine is not signed in to the service (409)
-  | "attach_on" // `auto` while an agent is attached to the page (409)
+  | "attach_on" // `auto` while an agent is attached to the page: refused, nothing published (409)
+  | "published_attach_on" // published with `auto`, but attach turned on meanwhile: the page is live, the body has `url` (409)
   | "not_published"; // the page has no hosted link from this machine (404, revoke)
 
 /** One invite on a hosted page. */

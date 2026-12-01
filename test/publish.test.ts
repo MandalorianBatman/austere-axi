@@ -89,6 +89,8 @@ const stub = {
   nextPageId: null as string | null,
   /** The next HTTP request gets this answer. */
   fail: null as { status: number; error: string } | null,
+  /** Runs once, before the next HTTP request is answered: lets a test change the hub while a publish is in flight. */
+  onRequest: null as (() => Promise<void>) | null,
   /** The next mutation (named `ackErrorOn`, or any) is acked with this error. */
   ackError: null as SyncError | null,
   ackErrorOn: null as string | null,
@@ -245,7 +247,10 @@ before(async () => {
   server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (c: Buffer) => chunks.push(c));
-    req.on("end", () => {
+    req.on("end", async () => {
+      const hook = stub.onRequest;
+      stub.onRequest = null;
+      await hook?.();
       const url = req.url ?? "";
       const raw = Buffer.concat(chunks);
       stub.wire.push(
@@ -1448,11 +1453,27 @@ test("hub publish: Hosted pages defaults from the account at first read, gates t
     );
     assert.equal((await call("POST", `/s/${id}/attach`, { state: "on" })).status, 200);
     stub.requests.length = 0;
+    const publishedBefore = stub.publishes.length;
     const attached = await call("POST", publishRoute, { auto: true });
     assert.equal(attached.status, 409, attached.data);
     assert.equal(JSON.parse(attached.data).code, "attach_on");
     assert.ok(!attached.data.includes(ownerKey(state)), "nor in an error answer");
     assert.deepEqual(stub.requests, []);
+    assert.equal(stub.publishes.length, publishedBefore, "attach_on: the publish did not run");
+    assert.equal((await call("POST", `/s/${id}/attach`, { state: "off" })).status, 200);
+
+    // Attach turns on while the publish is in flight: the page IS published, and the answer says so with its link.
+    stub.onRequest = async () => {
+      assert.equal((await call("POST", `/s/${id}/attach`, { state: "on" })).status, 200);
+    };
+    const raced = await call("POST", publishRoute, { auto: true });
+    assert.equal(raced.status, 409, raced.data);
+    const racedBody = JSON.parse(raced.data);
+    assert.equal(racedBody.code, "published_attach_on");
+    assert.equal(typeof racedBody.url, "string");
+    assert.ok(racedBody.url.startsWith(`${CLOUD}/p/`), racedBody.url);
+    assert.ok(stub.publishes.length > publishedBefore, "published_attach_on: the publish ran");
+    assert.ok(!raced.data.includes(ownerKey(state)), "nor in the race answer");
     assert.equal((await call("POST", `/s/${id}/attach`, { state: "off" })).status, 200);
 
     // The service failing is a 502 that carries its status.
