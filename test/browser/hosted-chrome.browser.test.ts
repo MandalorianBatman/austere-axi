@@ -558,8 +558,14 @@ test("hosted chrome: no account, no sidebar", async (t) => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   try {
     const page = await ctx.newPage();
+    const hubRequests: string[] = [];
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname.startsWith("/hub/")) hubRequests.push(r.url());
+    });
     await page.goto(`${origin}${BASE}`);
     await page.waitForSelector(".presence.hosted");
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(hubRequests, [], "no sidebar request");
     assert.equal(await page.locator('[data-slot="sidebar"]').count(), 0);
     await page.keyboard.press("Control+k");
     await page.waitForTimeout(300);

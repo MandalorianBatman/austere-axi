@@ -445,6 +445,10 @@ describe(
       const refused: [string, string, Record<string, string>][] = [
         ["/", "the hub", { cookie: ownerCookie }],
         ["/hub/api/settings", "Settings", { cookie: ownerCookie }],
+        // The review page's sidebar reads these: a page on this listener has no way to get them.
+        ["/hub/api/projects", "the sidebar's projects", { cookie: ownerCookie }],
+        ["/hub/api/pages", "the sidebar's pages", { cookie: ownerCookie }],
+        ["/hub/api/shared", "the sidebar's shared pages", { cookie: ownerCookie }],
         ["/hub/api/sidebar", "the sidebar data", { cookie: ownerCookie }],
         [
           "/hub/api/sidebar/project/proj0?after=1.a",
@@ -508,6 +512,11 @@ describe(
         (await call(srv.port, lan, "GET", `/s/${id}/transcript`, { headers: { cookie } })).status,
         200,
       );
+      for (const route of ["/hub/api/projects", "/hub/api/pages", "/hub/api/shared"]) {
+        const r = await call(srv.port, lan, "GET", route, { headers: { cookie } });
+        assert.equal(r.status, 403, `a joined reviewer's ${route}: ${r.status}`);
+        assert.match(r.data, reason, route);
+      }
       const note = await call(srv.port, lan, "POST", `/s/${id}/send`, {
         headers: {
           cookie,
