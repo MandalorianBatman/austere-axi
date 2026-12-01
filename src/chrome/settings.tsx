@@ -22,6 +22,7 @@ import type {
   ProjectsResponse,
   SettingsResponse,
   ShellPage,
+  ThemeChoice,
 } from "../shared/hub-api.ts";
 import type {
   AccessRequestSummary,
@@ -39,6 +40,7 @@ import { Empty, ViewHeader, ViewLink, ViewSkeleton } from "./hub-parts.tsx";
 import { reload } from "./hub-store.ts";
 import { fail, say } from "./hub-toast.ts";
 import { confirmDialog, promptDialog } from "./hub-dialog.tsx";
+import { getThemeChoice, setThemeChoice, themeChoice } from "./theme.ts";
 import { Icon, ShapeIcon } from "./icon.tsx";
 import type { Shape } from "./icons.ts";
 import { Alert, AlertDescription } from "@/chrome/ui/alert";
@@ -72,6 +74,7 @@ const PARTS = [
   { id: "cloud", label: "Hosted pages" },
   { id: "review", label: "Review defaults" },
   { id: "projects", label: "Projects" },
+  { id: "appearance", label: "Appearance" },
   { id: "about", label: "About" },
 ];
 
@@ -1297,6 +1300,68 @@ function DefaultMode({ value, children }: { value: string; children: ReactNode }
   );
 }
 
+/**
+ * Settings → Appearance: the theme shows the moment it is picked; the server's answer keeps it (the hub and the
+ * owner's review pages start in it). Not taken: the saved one comes back.
+ */
+function ThemeMode({ value }: { value: ThemeChoice }) {
+  const [shown, setShown] = useState(value);
+  const [seen, setSeen] = useState(value);
+  const saved = useRef(value);
+  const timer = useRef<number | undefined>(undefined);
+  saved.current = value;
+  if (seen !== value) {
+    setSeen(value);
+    setShown(value);
+  }
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const pick = (v: string) => {
+    const next = themeChoice(v);
+    setShown(next);
+    setThemeChoice(next);
+    // Arrow keys move the choice one option at a time: save where the owner stops.
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      if (next === saved.current) return;
+      void act<ProjectActionResult>(
+        "/hub/api/settings/appearance",
+        { theme: next },
+        (d) => d.message,
+      ).then((ok) => {
+        if (ok || getThemeChoice() !== next) return;
+        setShown(saved.current);
+        setThemeChoice(saved.current);
+      });
+    }, 400);
+  };
+  return (
+    <RadioGroup asChild value={shown} onValueChange={pick}>
+      <fieldset className="modes">
+        <legend>Theme</legend>
+        {(
+          [
+            [
+              "system",
+              "System",
+              "Light or dark as this computer is set, and switches when it does",
+            ],
+            ["dark", "Dark", "Always dark"],
+            ["light", "Light", "Always light"],
+          ] as const
+        ).map(([v, text, about]) => (
+          <div className="set-opt" key={v}>
+            <RadioGroupItem value={v} id={`set-theme-${v}`} aria-describedby={`set-theme-${v}-d`} />
+            <Label htmlFor={`set-theme-${v}`}>{text}</Label>
+            <span className="meta" id={`set-theme-${v}-d`}>
+              {about}
+            </span>
+          </div>
+        ))}
+      </fieldset>
+    </RadioGroup>
+  );
+}
+
 function ModeOption({ value, text, about }: { value: string; text: string; about: string }) {
   const id = `set-mode-${value}`;
   return (
@@ -1859,6 +1924,15 @@ function SettingsBody({
               </UiButton>
             </div>
           ) : null}
+        </section>
+
+        <section id="set-appearance" className="set" aria-labelledby="set-appearance-h">
+          <CardHead
+            id="appearance"
+            title="Appearance"
+            about="How the hub and your review pages look on this server. Reviewers' browsers follow their own setting."
+          />
+          <ThemeMode value={settings.appearance.theme} />
         </section>
 
         <section id="set-about" className="set" aria-labelledby="set-about-h">

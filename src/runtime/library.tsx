@@ -23,6 +23,8 @@ import {
 import { CONTENT_SLOTS } from "./define.ts";
 import { CORE_DETAILS } from "./guides/index.ts";
 import { storingShownDefault } from "./overrides/FieldDefaults.tsx";
+import { oneLight } from "./highlighter-styles.ts";
+import { useTheme } from "./theme.ts";
 
 export interface BuildLibraryOptions {
   /** Called for each pack component left out (its name is taken) or with a slot dropped. */
@@ -66,6 +68,8 @@ function quietButton<P extends { variant?: string }>(
  * leaves out of its call (palette, bar cap, a scatter's axis titles) are set on that element.
  */
 const CHART_PALETTE = ["#7fa7ff", "#74d3a0", "#f2c46d", "#e08a5b", "#c4a7ff", "#5fb4e6"];
+/** The same hues, deep enough for a white page (3:1 or more on white, as a chart's marks need). */
+const CHART_PALETTE_LIGHT = ["#2a56c6", "#17804a", "#9a6500", "#bf5320", "#7550d4", "#0b78ab"];
 const CHART_STYLE: Record<string, Record<string, unknown>> = {
   BarChart: { customPalette: CHART_PALETTE, maxBarWidth: 44, barRadius: 3 },
   HorizontalBarChart: { customPalette: CHART_PALETTE },
@@ -78,6 +82,7 @@ function styledChart<
 >(Comp: ComponentRenderer<P>, style: Record<string, unknown>): ComponentRenderer<P> {
   // The stock renderer calls no hooks: it maps props to one chart element, which gets the extras.
   function StyledChart(props: ComponentRenderProps<P>) {
+    const colours = useTheme() === "light" ? CHART_PALETTE_LIGHT : CHART_PALETTE;
     const el = (Comp as (p: ComponentRenderProps<P>) => React.ReactElement | null)(props);
     if (!React.isValidElement(el)) return el;
     const labels: Record<string, unknown> = {};
@@ -85,11 +90,27 @@ function styledChart<
     if (typeof props.props.yLabel === "string") labels.yAxisLabel = props.props.yLabel;
     // One colour per series, in order: the chart spreads a longer palette over its series.
     const count = [props.props.series, props.props.datasets].find(Array.isArray)?.length;
-    const palette = count ? CHART_PALETTE.slice(0, Math.max(count, 2)) : CHART_PALETTE;
+    const palette = count ? colours.slice(0, Math.max(count, 2)) : colours;
     const extra: Record<string, unknown> = { ...style, customPalette: palette, ...labels };
     return React.cloneElement(el as React.ReactElement<Record<string, unknown>>, extra);
   }
   return StyledChart;
+}
+
+/**
+ * The stock CodeBlock draws in VS Code's dark colours whatever the page's mode (OpenUI's markdown follows the mode,
+ * its CodeBlock does not): in the light theme it gets OpenUI's light Prism theme, as the markdown's code does.
+ */
+function themedCode<P>(Comp: ComponentRenderer<P>): ComponentRenderer<P> {
+  function ThemedCode(props: ComponentRenderProps<P>) {
+    const light = useTheme() === "light";
+    const el = (Comp as (p: ComponentRenderProps<P>) => React.ReactElement | null)(props);
+    if (!light || !React.isValidElement(el)) return el;
+    return React.cloneElement(el as React.ReactElement<Record<string, unknown>>, {
+      theme: oneLight,
+    });
+  }
+  return ThemedCode;
 }
 
 /**
@@ -293,9 +314,11 @@ export function buildLibrary(
         ? quietButton(c.component)
         : c.name === "Table"
           ? stackedTable(c.component)
-          : c.name in CHART_STYLE
-            ? styledChart(c.component, CHART_STYLE[c.name])
-            : c.component);
+          : c.name === "CodeBlock"
+            ? themedCode(c.component)
+            : c.name in CHART_STYLE
+              ? styledChart(c.component, CHART_STYLE[c.name])
+              : c.component);
     const renderer = storingShownDefault(c.name, stock);
     if (untagged.has(c.name) && renderer === c.component && !(c.name in STOCK_PROPS)) return [];
     const component = untagged.has(c.name) ? renderer : tagged(renderer, c.name);

@@ -123,7 +123,11 @@ intro = TextContent("Hello there")
 plan = Table([Col("Binding", ["PAGES", "DB", "PAGE"]), Col("Kind", ["R2", "D1", "Durable Object"])])`;
   fs.writeFileSync(file, htmlPage("Callouts", program, CDN_RUNTIME_URL));
   const { session } = await api("/api/open", { file });
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  // A dark browser: the owner's theme is System by default, and the colours below are the dark theme's.
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    colorScheme: "dark",
+  });
   const problems: string[] = [];
   try {
     const page = await context.newPage();

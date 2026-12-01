@@ -31,6 +31,7 @@ import type { PackRef } from "../shared/packs-meta.ts";
 import { changedStatementIds, referencesTo, statementMap } from "../shared/statements.ts";
 import type { StatementMap } from "../shared/statements.ts";
 import { normalizeProgram } from "../shared/program-strings.ts";
+import { initialTheme, setTheme, useTheme } from "./theme.ts";
 
 /** A button press queued for the agent. */
 export interface ActionItem {
@@ -67,7 +68,8 @@ export type ChromeToFrame =
       scrollY: number;
       quickSwitch?: unknown;
     }
-  | { type: "mode"; mode: unknown };
+  | { type: "mode"; mode: unknown }
+  | { type: "theme"; theme: unknown };
 
 /** What the frame posts to the chrome, sent as { austere: 1, ...message }. */
 export type FrameToChrome =
@@ -119,7 +121,7 @@ function injectStyles() {
     document.head.appendChild(meta);
   }
   document.documentElement.classList.add("austere");
-  document.documentElement.style.colorScheme = "dark";
+  setTheme(initialTheme());
 }
 
 /** Form payloads arrive as { form: { field: { value, componentType } } }; keep just the values. */
@@ -276,6 +278,7 @@ interface AppProps {
 
 function App({ programRef, initialLibrary, bridge, annotator, initialState }: AppProps) {
   const [view, setView] = useState({ program: programRef.current, library: initialLibrary });
+  const theme = useTheme();
   const program = view.program;
   const pendingFlash = useRef<string[] | null>(null);
 
@@ -371,7 +374,7 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
   );
 
   return (
-    <ThemeProvider mode="dark">
+    <ThemeProvider mode={theme}>
       <main className="austere-page">
         <Renderer
           response={normalizeProgram(program)}
@@ -419,6 +422,11 @@ function boot() {
     render(undefined);
     return;
   }
+
+  // The chrome's theme changed (Settings, or the OS while the choice is "system").
+  bridge.on("theme", ({ theme }) => {
+    if (theme === "dark" || theme === "light") setTheme(theme);
+  });
 
   // Starts empty: its null program never matches the one on screen.
   let mapped: { program: string | null; map: StatementMap } = { program: null, map: new Map() };

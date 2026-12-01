@@ -21,6 +21,7 @@ import {
   bundledPackSources,
   bundledPacksPlugin,
   chromeFontsPlugin,
+  chromeThemePlugin,
   estimateTokens,
   chromeTokensPlugin,
   fontPlugin,
@@ -173,7 +174,7 @@ async function buildChrome() {
     define: { "process.env.NODE_ENV": '"production"' },
     outdir: outDir,
     // The hosted page socket reads frames with the sync module, which bundles zod.
-    plugins: [chromeFontsPlugin, tailwindPlugin, zodLocalesPlugin],
+    plugins: [chromeFontsPlugin, chromeThemePlugin, tailwindPlugin, zodLocalesPlugin],
     logLevel: "warning",
   });
   console.log("chrome   dist/chrome/");

@@ -214,3 +214,12 @@ Invite-only by default; an unlisted open link is opt-in.
   - It forwards every presence frame unchanged to the review page as SSE event `viewer`, and replays the roster as `hello` frames to a review page that connects later.
   - The review page posts its `hello`, `status` and `focus` to `POST /s/:id/presence` (owner only). A local `bye` is not passed on.
   - When the last owner review page closes, the server sends `bye`. When the socket drops, the review page gets a `bye` for every viewer it showed.
+
+## Chrome boot object
+
+The review page (`/p/:id`) and the cloud hub load the chrome from austere-axi's build. The page hands it a boot object: the review page as JSON in `<script type="application/json" id="austere-boot">` (or `window.__AUSTERE__`), the hub as `window.__AUSTERE_HUB__` (`HubBoot` in `austere-axi/hub-api`). Besides the fields the chrome already reads (`title`, `hosted`, `account`; `mode`, `account` for the hub):
+
+- **`theme`**: `"dark"`, `"light"` or `"system"` (`ThemeChoice` in `austere-axi/hub-api`). Absent or anything else: the chrome uses the page's `<html data-theme>`, and failing that `"system"`, which follows the visitor's OS (`prefers-color-scheme`) and switches with it. austere-cloud passes the visitor's `austere_theme` cookie here.
+- **`<html data-theme>`**: write the same value (`dark`, `light` or `system`). The chrome's stylesheets read it before any script runs (`system` is a media query), so the first paint has the right colours; the chrome then sets the resolved `dark` or `light` there. A page that writes `dark` and no `theme` stays dark.
+- **`<meta name="color-scheme">`**: `dark`, `light`, or `dark light` for `system`.
+- The artifact frame follows: the chrome adds `#austere-theme=dark|light` to the frame's URL (a fragment never reaches the service) and posts the bridge message `theme` when it changes. A page published with an older runtime stays dark.

@@ -59,7 +59,7 @@ Same loop as [lavish-axi](https://github.com/kunchenguid/lavish-axi). The differ
 | After feedback | Edits the HTML; the page reloads | Edits the named statements; the page patches in place |
 | Feedback points at | CSS selector + text | Statement name and line, plus table cell, diff line, diagram node or selected text |
 | Validation | Layout audit in the browser | `austere-axi check`, in Node, no browser |
-| Look | Different for each agent | One dark design |
+| Look | Different for each agent | One design, dark or light |
 
 Fewer output tokens: faster pages, lower cost. From the [benchmark](benchmark.md):
 
@@ -73,4 +73,4 @@ lavish-axi does better in some cases. Read the benchmark caveats before you quot
 
 - Image attachments in feedback.
 - Live data: `Query` and `Mutation` are off, so pages are static.
-- Themes: one dark theme only.
+- Custom themes: one dark and one light theme only. A page opened on its own (or exported) is dark.
