@@ -235,7 +235,7 @@ export class CloudError extends Error {
  * <state>/settings.json: `{ "cloud": true }` turns the cloud features on (`publish`, `clone`,
  * `cloud login|whoami`, the server's sync peer). Off (false, no file, or an unreadable one) is the
  * default: only local features work and nothing here reaches the service. A file, not hub.db, because
- * cloud commands run without a server; Settings → Cloud and `cloud on|off` write it through the server.
+ * cloud commands run without a server; Cloud features in Settings › About and `cloud on|off` write it through the server.
  */
 export function settingsFile(): string {
   return path.join(stateDir(), "settings.json");
@@ -273,7 +273,7 @@ const NOT_SIGNED_IN =
 export function requireCloud(): void {
   if (!cloudEnabled())
     throw new CloudError(
-      "cloud features are off, so only local review works: turn them on in Settings → Cloud, or run `austere-axi cloud on`",
+      "cloud features are off, so only local review works: turn them on in Settings › About (Cloud features), or run `austere-axi cloud on`",
       undefined,
       CLOUD_OFF,
     );

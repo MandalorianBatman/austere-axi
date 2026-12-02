@@ -103,6 +103,11 @@ async function ownerTab(
 }
 
 const part = (page: Page, id: string) => page.locator(`#set-${id}`);
+/** A device row by its name: `hasText` alone would also match another row whose address or time holds the letters. */
+const device = (page: Page, name: string) =>
+  page.locator("[data-device]").filter({
+    has: page.locator(".row-title", { hasText: new RegExp(`^${name}$`) }),
+  });
 
 /** Choose an option of a shadcn select by the label of its trigger. */
 async function choose(scope: Locator | Page, trigger: string, option: string | RegExp) {
@@ -248,40 +253,114 @@ test("settings: every section loads; a request is approved; a link is made; the 
       1,
       "a Tailscale login can be let in",
     );
-    const lan = net.locator('[data-slot="local-network"]');
-    assert.equal(
-      await lan.getByRole("switch").isChecked(),
-      false,
-      "the local network is off by default",
+    // Tailscale is a row title over its state, not a small label over a value.
+    assert.match(
+      await net.locator('[data-slot="tailscale"] .set-switch-text').innerText(),
+      /^Tailscale\s+Off: not running here\.$/,
     );
+    const lan = net.locator('[data-slot="local-network"]');
+    const lanSwitch = lan.getByRole("switch");
+    assert.equal(await lanSwitch.isChecked(), false, "the local network is off by default");
     assert.match(
       await lan.innerText(),
-      /Traffic on this network is not encrypted\. Others on the same network could read pages, notes and reviewers' access\./,
+      /Listen on the local network, for reviewers only: off/,
+      "one row: the state in its meta line",
     );
+    if (await lanSwitch.isEnabled()) {
+      // Turning it on asks first, with the warning; Cancel leaves it off and nothing listens.
+      await lanSwitch.click();
+      const ask = page.getByRole("dialog", { name: "Listen on the local network?" });
+      await ask.waitFor();
+      assert.match(
+        await ask.innerText(),
+        /Traffic on this network is not encrypted\. Others on the same network could read pages, notes and reviewers' access\./,
+      );
+      await ask.getByRole("button", { name: "Cancel" }).click();
+      await ask.waitFor({ state: "detached" });
+      await page.waitForFunction(
+        () => document.querySelector("#set-lan")?.getAttribute("aria-checked") === "false",
+      );
+      await page.waitForFunction(() => document.activeElement?.id === "set-lan");
+      const read = await call<{ network: { lan: { address: string | null } } }>(
+        "GET",
+        "/hub/api/settings",
+        undefined,
+        { cookie: ownerHeaders(STATE).cookie, origin: `http://127.0.0.1:${port}` },
+      );
+      assert.equal(read.data.network.lan.address, null, "cancelled: the server does not listen");
+    } else
+      assert.match(
+        await lan.innerText(),
+        /on no local network/,
+        "no local-network address: it says so",
+      );
+    // The folder is shown under ~ when it is in the home folder (a temp dir is, on Windows); its title is the full path.
+    const home = os.homedir();
+    const shown = STATE.startsWith(home + path.sep) ? `~${STATE.slice(home.length)}` : STATE;
     assert.match(
       await part(page, "about").innerText(),
-      new RegExp(`State folder\\s+${STATE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+      new RegExp(`State folder\\s+${shown.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+    );
+    assert.equal(
+      await part(page, "about").locator("dl.facts code").getAttribute("title"),
+      STATE,
+      "the state folder",
     );
     await shot(page, "settings-1280");
 
-    // People: Bo waits; approve for the project.
+    // People: Bo waits, as one row under the head (no part heading, no empty lines); approve for the project.
+    const people = part(page, "people");
+    assert.deepEqual(
+      await people.locator("h3").allInnerTexts(),
+      ["Devices with access · 1"],
+      "only the lists that have rows are headed",
+    );
+    assert.doesNotMatch(await people.innerText(), /Nobody is asking|None yet|· 0/);
+    assert.equal(await people.locator(".new-link").count(), 0, "the New link form starts closed");
     const bo = page.locator("[data-request]", { hasText: "Bo" });
-    await choose(bo, "What Bo can review", "Every page in shop");
+    assert.match(await bo.innerText(), /Bo asks for access\s*Request/);
+    // Deny, then Approve at the right; Block is in the row's ⋯ menu.
+    assert.deepEqual(
+      await bo
+        .locator(".set-actions [data-slot=button]")
+        .evaluateAll((els) => els.map((e) => e.getAttribute("aria-label"))),
+      ["More for Bo", "Deny Bo", "Approve Bo"],
+    );
+    await bo.getByRole("button", { name: "More for Bo" }).click();
+    await page.getByRole("menuitem", { name: "Block Bo" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("menu").waitFor({ state: "detached" });
+    // Approve asks what Bo reaches and where the notes go, then approves.
     await bo.getByRole("button", { name: "Approve" }).click();
+    const letIn = page.getByRole("dialog", { name: "Let Bo in" });
+    await letIn.waitFor();
+    // The selects are named by their visible labels (the popover itself is named for Bo).
+    await choose(letIn, "They can review", "Every page in shop");
+    await letIn.getByRole("button", { name: "Approve" }).click();
     await page.locator("[data-sonner-toast]", { hasText: "Bo is in: project shop" }).waitFor();
-    await page.locator("[data-device]", { hasText: "Bo" }).waitFor();
+    await device(page, "Bo").waitFor();
     assert.equal(
       await page.locator(".settings-foot").locator(".count").count(),
       0,
       "nobody waits now",
     );
 
-    // A new link from Settings: listed under the links nobody has opened.
+    // A new link from Settings: New link opens the form (focus in its Name), and once the link is made the form
+    // closes and the link is listed under the links nobody has opened.
+    const newLink = people.getByRole("button", { name: "New link" });
+    assert.equal(await newLink.getAttribute("aria-expanded"), "false");
+    await newLink.click();
+    assert.equal(await newLink.getAttribute("aria-expanded"), "true");
+    await page.waitForFunction(
+      () => document.activeElement?.matches(".new-link input[name=name]") ?? false,
+    );
     await page.locator(".new-link input[name=name]").fill("Cy");
     await choose(page.locator(".new-link"), "Page", /Checkout plan/);
     await page.locator(".new-link").getByRole("button", { name: "Create link" }).click();
     await page.locator("[data-sonner-toast]", { hasText: "Link for Cy" }).waitFor();
     await page.locator("[data-link]", { hasText: "Cy" }).waitFor();
+    await page.locator(".new-link").waitFor({ state: "detached" });
+    assert.equal(await newLink.getAttribute("aria-expanded"), "false");
 
     // Review defaults: straight to the agent, then a share that does not say takes it.
     await part(page, "review").getByLabel("Send notes straight to the agent").check();
@@ -298,16 +377,29 @@ test("settings: every section loads; a request is approved; a link is made; the 
     });
     assert.equal(held.data.auto, false, "a share that says keeps its own");
 
+    // Hosted pages: the card is named for it; its switch publishes from the browser, with the note why it starts off.
+    const hostedCard = part(page, "cloud");
+    assert.equal(await hostedCard.locator("h2").innerText(), "Hosted pages");
+    assert.match(
+      await hostedCard.locator('[data-slot="hosted-pages"]').innerText(),
+      /Publish from the browser\s+Off: Publish is locked in the panel and in every page menu\. Publishing from the CLI still works\./,
+    );
+    assert.match(
+      await hostedCard.locator(".set-info").innerText(),
+      /hasn't published a page yet, so the switch starts off/,
+    );
+    // As the board's card, it ends with that note: Cloud features is About's, with this machine's other facts.
+    assert.equal(await hostedCard.locator('[data-slot="cloud"]').count(), 0);
     // Cloud: off by default; the switch turns it on and off, and settings.json follows.
-    const cloudSwitch = part(page, "cloud").locator('[data-slot="cloud"]').getByRole("switch");
+    const cloudSwitch = part(page, "about").locator('[data-slot="cloud"]').getByRole("switch");
     assert.equal(await cloudSwitch.isChecked(), false, "cloud features are off by default");
-    assert.match(await part(page, "cloud").innerText(), /Off: only local features work/);
+    assert.match(await part(page, "about").innerText(), /Off: only local features work/);
     await cloudSwitch.check();
     await page.locator("[data-sonner-toast]", { hasText: "Cloud features are on" }).waitFor();
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(STATE, "settings.json"), "utf8")), {
       cloud: true,
     });
-    await part(page, "cloud").locator('[data-slot="cloud"]').getByRole("switch").uncheck();
+    await part(page, "about").locator('[data-slot="cloud"]').getByRole("switch").uncheck();
     await page.locator("[data-sonner-toast]", { hasText: "Cloud features are off" }).waitFor();
     assert.equal((await call<{ on: boolean }>("GET", "/api/settings/cloud")).data.on, false);
     assert.deepEqual(problems, []);
@@ -318,19 +410,57 @@ test("settings: every section loads; a request is approved; a link is made; the 
 
 test("settings: revoke a device, rename a project; a reviewer gets 403; another site's POST is refused", async (t) => {
   if (skipReason) return t.skip(skipReason);
+  // One more device (Kim) and one unopened link (Jo) of this test's own, so the focus checks below hold whatever the
+  // first test left.
+  const plan = path.join(SHOP, "docs", "plan.html");
+  const kim = await call<{ link: string }>("POST", "/api/share", { file: plan, name: "Kim" });
+  await claimLink(port, kim.data.link);
+  assert.equal((await call("POST", "/api/share", { file: plan, name: "Jo" })).status, 200);
   const { page, context, problems } = await ownerTab(1280);
   try {
-    const ana = page.locator("[data-device]", { hasText: "Ana" });
+    const ana = device(page, "Ana");
     await ana.getByRole("button", { name: "Revoke Ana" }).click();
     await answer(page);
     await page.locator("[data-sonner-toast]", { hasText: "Revoked Ana" }).waitFor();
-    await page.locator("[data-device]", { hasText: "Ana" }).waitFor({ state: "detached" });
+    await device(page, "Ana").waitFor({ state: "detached" });
     assert.equal(
       (await call("GET", `/s/${ids.plan}`, undefined, { cookie: ids.anaCookie })).status,
       403,
       "Ana is cut off",
     );
+    // The last device and the last unopened link take their Part (and its heading) with them: focus lands on the
+    // card's heading, never on <body>.
+    const people = part(page, "people");
+    const gone = (row: string, n: number) =>
+      page.waitForFunction(
+        ([sel, left]) => document.querySelectorAll(`#set-people ${sel}`).length === left,
+        [row, n] as const,
+      );
+    const devices = people.locator("[data-device]");
+    for (let left = await devices.count(); left > 0; left--) {
+      await devices
+        .first()
+        .getByRole("button", { name: /^Revoke / })
+        .click();
+      await answer(page);
+      await gone("[data-device]", left - 1);
+    }
+    await page.waitForFunction(() => document.activeElement?.id === "set-people-h");
+    const links = people.locator("[data-link]");
+    for (let left = await links.count(); left > 0; left--) {
+      await links
+        .first()
+        .getByRole("button", { name: /^Cancel link for / })
+        .click();
+      await gone("[data-link]", left - 1);
+    }
+    await page.waitForFunction(() => document.activeElement?.id === "set-people-h");
+    assert.deepEqual(await people.locator("h3").allInnerTexts(), [], "no empty Parts are left");
 
+    // A project row: its name over its folder, "N open" at the right; no footer while no page is missing.
+    const shop = part(page, "projects").locator("[data-project]", { hasText: "shop" });
+    assert.match(await shop.innerText(), /^shop\s+.*shop\s+2 open$/);
+    assert.equal(await part(page, "projects").locator(".set-foot").count(), 0);
     await part(page, "projects").getByRole("button", { name: "Rename shop" }).click();
     await answer(page, "storefront");
     await page.locator("[data-sonner-toast]", { hasText: "Renamed shop to storefront." }).waitFor();
@@ -397,9 +527,12 @@ test("settings at phone width: one column, no sideways scroll", async (t) => {
     assert.ok(overflow <= 0, `no sideways scroll (${overflow}px): ${wide}`);
     await shot(page, "settings-390");
     await page.locator(".set-nav a", { hasText: "Network" }).click();
-    await page.waitForFunction(
-      () => Math.abs(document.getElementById("set-network")!.getBoundingClientRect().top) < 40,
-    );
+    // The card lands just under the top bar, which stays at the top.
+    await page.waitForFunction(() => {
+      const top = document.getElementById("set-network")!.getBoundingClientRect().top;
+      const bar = document.querySelector(".view-h")!.getBoundingClientRect().bottom;
+      return top >= bar && top - bar < 40;
+    });
     assert.match(page.url(), /view=settings$/, "the jump leaves the address as it is");
     assert.deepEqual(problems, []);
   } finally {
@@ -457,6 +590,8 @@ test("settings forms: a bad entry says why beside the field, Enter submits, the 
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();
   try {
+    const newLink = part(page, "people").getByRole("button", { name: "New link" });
+    await newLink.click();
     const form = page.locator(".new-link");
     // Empty name: no request, a message under the field.
     let asked = 0;
@@ -476,6 +611,10 @@ test("settings forms: a bad entry says why beside the field, Enter submits, the 
     await page.locator("[data-sonner-toast]", { hasText: "Link for Gus" }).waitFor();
     await page.locator("[data-link]", { hasText: "Gus" }).waitFor();
     assert.equal(asked, 1);
+    // The form closes and focus goes back to New link; opened again, it starts over.
+    await form.waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "New link");
+    await newLink.click();
     assert.equal(await form.getByLabel("Name").inputValue(), "", "the form starts over");
     assert.deepEqual(problems, []);
   } finally {
@@ -487,7 +626,7 @@ test("settings: a switch the server refused goes back, with an error toast; unto
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();
   try {
-    const cloud = part(page, "cloud").locator('[data-slot="cloud"]').getByRole("switch");
+    const cloud = part(page, "about").locator('[data-slot="cloud"]').getByRole("switch");
     assert.equal(await cloud.isChecked(), false);
     await page.route("**/hub/api/settings/cloud", (route) => route.abort(), { times: 1 });
     await cloud.click();
@@ -532,6 +671,7 @@ test("settings: a switch the server refused goes back, with an error toast; unto
     problems.splice(0, problems.length, ...problems.filter((p) => !p.includes("Failed to load")));
 
     // The saved default moves to auto: the new-link form, not touched, shows it too.
+    await part(page, "people").getByRole("button", { name: "New link" }).click();
     const notes = page.locator(".new-link").getByRole("combobox", { name: "Their notes" });
     assert.match(await notes.innerText(), /Hold notes/);
     await part(page, "review").getByLabel("Send notes straight to the agent").check();

@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import type { ReactElement } from "react";
 import { fmtTime } from "./review-format.ts";
 import { HOSTED, OWNER } from "./review-env.ts";
+import { useNow } from "./review-hooks.ts";
 import { Item } from "./review-item.tsx";
 import { Markdown } from "./review-markdown.tsx";
 import { editOfAnnotation, sentNoteId } from "./review-note-marks.ts";
@@ -22,88 +23,82 @@ function whoLabel(entry: Entry, viewerName: string): string {
   return entry.author === viewerName ? "You" : entry.author || "Owner";
 }
 
+/** How long ago, as the log's meta line says it: "now", "12m", "3h", "2d". */
+function short(at: number, now: number): string {
+  const min = Math.floor((now - at) / 60_000);
+  if (min < 1) return "now";
+  if (min < 60) return `${min}m`;
+  if (min < 48 * 60) return `${Math.floor(min / 60)}h`;
+  return `${Math.floor(min / 1440)}d`;
+}
+
+/** The meta line's time: short, with the time of day on hover. */
+function When({ at }: { at: number }): ReactElement {
+  const now = useNow();
+  return (
+    <time dateTime={new Date(at).toISOString()} title={fmtTime(at)}>
+      {short(at, now)}
+    </time>
+  );
+}
+
+/** A round initial for whoever wrote it: the agent in the accent, you in grey, others in a colour of their name. */
+function Avatar({ name, agent }: { name: string; agent?: boolean }): ReactElement {
+  const tone = agent
+    ? " agent"
+    : name === "You"
+      ? ""
+      : [...name].reduce((n, c) => n + c.charCodeAt(0), 0) % 2
+        ? " b"
+        : " c";
+  return (
+    <span className={`msg-av${tone}`} aria-hidden="true">
+      {(name.trim()[0] ?? "?").toUpperCase()}
+    </span>
+  );
+}
+
+/** Where a sent note is, as a chip in its meta line; the longer story is its title. */
 function Receipt({ entry }: { entry: Entry }): ReactElement | null {
   const presence = useReview((s) => s.presence);
   const wake = useReview((s) => s.wake);
   const unread = useReview((s) => s.unread);
   const viewerName = useReview((s) => s.viewerName);
   const hostedOwner = useReview((s) => s.hostedOwner);
+  const chip = (label: string, title: string, tone = ""): ReactElement => (
+    <span className={`receipt chip${tone ? ` ${tone}` : ""}`} title={title}>
+      {label}
+    </span>
+  );
   // Hosted notes have no delivery receipts: the owner's agent sees them after a sync.
   if (HOSTED) {
-    if (entry.pending)
-      return (
-        <div className="receipt">
-          <em>Sending…</em>
-        </div>
-      );
-    if (hostedOwner && !entry.held)
-      return (
-        <div className="receipt">
-          <em>Sent to the agent</em>
-        </div>
-      );
+    if (entry.pending) return chip("Sending…", "Sending…", "queued");
+    if (hostedOwner && !entry.held) return chip("Sent", "Sent to the agent");
     if (!hostedOwner)
-      return entry.author === viewerName ? (
-        <div className="receipt">
-          <em>Sent to the page owner</em>
-        </div>
-      ) : null;
+      return entry.author === viewerName ? chip("Sent", "Sent to the page owner") : null;
   }
-  const mayRelease = OWNER || hostedOwner;
   if (entry.held)
-    return (
-      <div className="receipt held">
-        <span className="held-label">
-          {mayRelease ? "Held · not sent to the agent" : "Waiting for the owner to send it on"}
-        </span>
-        {mayRelease ? (
-          <>
-            <Button size="xs" type="button" onClick={() => void heldAction("release", [entry.id])}>
-              Send
-            </Button>
-            <Button
-              size="xs"
-              type="button"
-              variant="outline"
-              onClick={() => void heldAction("discard", [entry.id])}
-            >
-              Discard
-            </Button>
-          </>
-        ) : null}
-      </div>
+    return OWNER || hostedOwner
+      ? chip("Held for you", "Held · not sent to the agent", "held")
+      : chip("Held for the owner", "Waiting for the owner to send it on", "held");
+  if (entry.doneAt) return chip("Done", `Done ${fmtTime(entry.doneAt)}`, "seen");
+  if (entry.workAt) return chip("Working", `Working since ${fmtTime(entry.workAt)}`, "working");
+  if (entry.seenAt)
+    return chip(
+      "Seen",
+      entry.seenBy
+        ? `Delivered to ${entry.seenBy} ${fmtTime(entry.seenAt)}`
+        : `Seen ${fmtTime(entry.seenAt)}`,
+      "seen",
     );
-  const steps: [string, number | undefined][] = [
-    ["Seen", entry.seenAt],
-    ["Working", entry.workAt],
-    ["Done", entry.doneAt],
-  ];
-  return (
-    <div className="receipt">
-      {steps.map(([label, at]) => (
-        <span
-          key={label}
-          className={at ? "on" : ""}
-          title={at ? `${label} ${fmtTime(at)}` : `Not ${label.toLowerCase()} yet`}
-        >
-          {label}
-          <span className="sr-only">{at ? ` ${fmtTime(at)}` : " not yet"}</span>
-        </span>
-      ))}
-      {entry.seenAt && entry.seenBy ? (
-        <em>{`Delivered to ${entry.seenBy} ${fmtTime(entry.seenAt)}`}</em>
-      ) : !entry.seenAt ? (
-        <em>
-          {presence === "listening" || wake?.state === "idle"
-            ? ""
-            : wake?.state === "busy"
-              ? "Queued · agent busy"
-              : unread
-                ? `waiting for the agent (${unread} not answered yet)`
-                : "waiting for the agent"}
-        </em>
-      ) : null}
-    </div>
+  if (wake?.state === "busy") return chip("Queued", "Queued · agent busy", "queued");
+  return chip(
+    "Sent",
+    presence === "listening" || wake?.state === "idle"
+      ? "Sent to the agent"
+      : unread
+        ? `Waiting for the agent (${unread} not answered yet)`
+        : "Waiting for the agent",
   );
 }
 
@@ -160,27 +155,61 @@ function RunRow({ mark }: { mark: RunMark }): ReactElement {
 
 function Message({ entry }: { entry: Entry }): ReactElement | null {
   const viewerName = useReview((s) => s.viewerName);
+  const hostedOwner = useReview((s) => s.hostedOwner);
   if (entry.role === "agent")
     return (
       <div className="msg agent">
-        <div className="who">{`Agent · ${fmtTime(entry.at)}`}</div>
-        <Markdown source={entry.text} />
+        <Avatar name="Agent" agent />
+        <div className="msg-body">
+          <div className="msg-meta">
+            <b className="who">Agent</b>
+            <When at={entry.at} />
+          </div>
+          <Markdown source={entry.text} />
+        </div>
       </div>
     );
   const n = entry.items?.length ?? 0;
-  const who = n
-    ? `${whoLabel(entry, viewerName)} sent ${n} note${n === 1 ? "" : "s"}`
-    : whoLabel(entry, viewerName);
+  const who = whoLabel(entry, viewerName);
+  // A held note's owner releases it to the agent, or discards it.
+  const release = !!entry.held && (OWNER || hostedOwner);
   return (
     <>
       {/* A Done is an empty final batch: it has no bubble, only the line below. */}
       {n || !entry.end ? (
         <div className={`msg user${entry.held ? " held" : ""}`}>
-          <div className="who">{`${who} · ${fmtTime(entry.at)}`}</div>
-          {(entry.items || []).map((item, i) => (
-            <Item key={i} item={item} held={!!entry.held} noteId={sentNoteId(entry.id, i)} />
-          ))}
-          <Receipt entry={entry} />
+          <Avatar name={who} />
+          <div className="msg-body">
+            <div className="msg-meta">
+              <b className="who">{who}</b>
+              <When at={entry.at} />
+              {n > 1 ? <span>{`${n} notes`}</span> : null}
+              <Receipt entry={entry} />
+            </div>
+            {(entry.items || []).map((item, i) => (
+              <Item key={i} item={item} held={!!entry.held} noteId={sentNoteId(entry.id, i)} />
+            ))}
+            {release ? (
+              <div className="msg-acts">
+                <Button
+                  size="xs"
+                  type="button"
+                  variant="outline"
+                  onClick={() => void heldAction("release", [entry.id])}
+                >
+                  Release
+                </Button>
+                <Button
+                  size="xs"
+                  type="button"
+                  variant="ghost"
+                  onClick={() => void heldAction("discard", [entry.id])}
+                >
+                  Discard
+                </Button>
+              </div>
+            ) : null}
+          </div>
         </div>
       ) : null}
       {entry.end ? (
@@ -263,67 +292,74 @@ export function Log({ inert }: { inert?: boolean }): ReactElement {
     return () => window.clearTimeout(t);
   }, [s.sheetOpen]);
 
+  // What the header counts: the notes and replies the log shows (a Done has no bubble).
+  const shown = entries.filter((e) => e.role === "agent" || e.items?.length || !e.end).length;
   return (
-    <ScrollArea className="log" ref={root} inert={inert}>
-      <div className="log-body" aria-busy={!s.loaded}>
-        <Issues />
-        {s.more ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            className="load-earlier"
-            onClick={() => void loadEarlier()}
-          >
-            Load earlier messages
-          </Button>
-        ) : null}
-        {!s.loaded ? (
-          <div className="log-loading" role="status" aria-label="Loading the conversation">
-            <Skeleton className="h-4 w-1/3" />
-            <Skeleton className="h-16 w-full" />
-            <Skeleton className="h-4 w-1/2" />
-          </div>
-        ) : null}
-        {s.loaded && !entries.length ? (
-          <div className="empty">
-            <strong>Nothing sent yet</strong>
-            <p>
-              {`Click a card, a table cell, a box in a diagram or a line of a diff, or select some text, and say what should change. Notes wait below until you send them together, ${HOSTED ? "and the page owner gets them." : "and the agent changes only the parts you pointed at."}`}
-            </p>
-          </div>
-        ) : null}
-        {rows.map((row) =>
-          "tone" in row ? (
-            <RunRow key={`${row.id}:${row.tone === "start" ? "start" : "end"}`} mark={row} />
-          ) : (
-            <Message key={row.id} entry={row} />
-          ),
-        )}
-        {heldIds.length ? (
-          <div className="held-bar">
-            <span>{`${heldIds.length} held from teammates`}</span>
-            <Button size="xs" type="button" onClick={() => void heldAction("release", heldIds)}>
-              Send all
-            </Button>
+    <>
+      <div className="notes-head" inert={inert}>
+        <h3>Notes</h3>
+        {shown ? <span className="notes-count">{shown}</span> : null}
+      </div>
+      <ScrollArea className="log" ref={root} inert={inert}>
+        <div className="log-body" aria-busy={!s.loaded}>
+          <Issues />
+          {s.more ? (
             <Button
-              size="xs"
               type="button"
               variant="outline"
-              onClick={() => void heldAction("discard")}
+              size="xs"
+              className="load-earlier"
+              onClick={() => void loadEarlier()}
             >
-              Discard all
+              Load earlier messages
             </Button>
-          </div>
-        ) : null}
-        {s.archived ? (
-          <div className="archived-note">
-            {OWNER
-              ? "This page is archived. Unarchive it from the ⋯ menu to add notes."
-              : "The owner archived this page. Ask them to reopen it if you have more notes."}
-          </div>
-        ) : null}
-      </div>
-    </ScrollArea>
+          ) : null}
+          {!s.loaded ? (
+            <div className="log-loading" role="status" aria-label="Loading the conversation">
+              <Skeleton className="h-4 w-1/3" />
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-4 w-1/2" />
+            </div>
+          ) : null}
+          {s.loaded && !entries.length ? (
+            <div className="empty">
+              <strong>Nothing sent yet</strong>
+              <p>
+                {`Click a card, a table cell, a box in a diagram or a line of a diff, or select some text, and say what should change. Notes wait below until you send them together, ${HOSTED ? "and the page owner gets them." : "and the agent changes only the parts you pointed at."}`}
+              </p>
+            </div>
+          ) : null}
+          {rows.map((row) =>
+            "tone" in row ? (
+              <RunRow key={`${row.id}:${row.tone === "start" ? "start" : "end"}`} mark={row} />
+            ) : (
+              <Message key={row.id} entry={row} />
+            ),
+          )}
+          {/* One held note has its own Release and Discard; with more, both for all of them at once. */}
+          {heldIds.length > 1 ? (
+            <div className="held-bar">
+              <span>{`${heldIds.length} held from teammates`}</span>
+              <Button
+                size="xs"
+                type="button"
+                variant="outline"
+                onClick={() => void heldAction("release", heldIds)}
+              >
+                Release all
+              </Button>
+              <Button
+                size="xs"
+                type="button"
+                variant="ghost"
+                onClick={() => void heldAction("discard")}
+              >
+                Discard all
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      </ScrollArea>
+    </>
   );
 }

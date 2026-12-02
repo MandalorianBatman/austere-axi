@@ -127,8 +127,11 @@ async function ownerPage(
   const { code } = await api<{ code: string }>("/api/login", {});
   await page.goto(`http://127.0.0.1:${port}/s/${session.id}?login=${code}`);
   await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor({ timeout: 15_000 });
-  // Narrow, the panel is a sheet that is not in the page until the dock opens it.
-  if (width <= 860) await page.locator(".dock").click();
+  // Narrow, the panel is a sheet that is not in the page until the bar's panel toggle opens it; its Details start folded.
+  if (width <= 860) {
+    await page.locator(".panel-toggle").click();
+    await page.locator('.fold-row[aria-controls="fold-props"]').click();
+  }
   return { page, id: session.id, problems, close: () => context.close() };
 }
 
@@ -423,7 +426,8 @@ test(
           pill.x + pill.width <= 390,
         `pill ${JSON.stringify(pill)} in the sheet ${JSON.stringify(panel)}`,
       );
-      assert.equal((await page.locator(".attach-pill").innerText()).trim(), "Nobody");
+      // The Agent row names the harness once one is set, as the board's "Listening · claude-code".
+      assert.equal((await page.locator(".attach-pill").innerText()).trim(), "Nobody · omp");
       assert.deepEqual(problems, []);
     } finally {
       await close();

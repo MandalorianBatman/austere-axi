@@ -465,11 +465,29 @@ function Body(): ReactElement {
   );
 }
 
-/** The agent's state in one word, for the panel's Agent row: it listens, works, waits idle in a session, or nobody is there. */
+/**
+ * The agent's state in one word, for the panel's Agent row: it listens, works, is busy in another turn of its session,
+ * waits idle in one, or nobody is there.
+ */
 function agentWord(presence: string, wake: WakeInfo | null): string {
   if (presence === "listening") return "Listening";
   if (presence === "working" || presence === "stale") return "Working";
+  if (wake?.state === "busy") return "Busy";
   return wake ? "Idle" : "Nobody";
+}
+
+/** The agent's state in one word (the phone's folded Details row, as the board's: no harness). */
+export function useAgentWord(): string {
+  return useReview((s) => agentWord(s.presence, s.wake));
+}
+
+/** The agent in a few words, as the Agent row reads: "Listening · claude-code", the harness when one is known. */
+export function useAgentLabel(): string {
+  const word = useAgentWord();
+  const harness = useReview((s) =>
+    isOn(s.attachInfo) ? s.attachInfo?.target.harness : s.wake?.harness,
+  );
+  return harness ? `${word} · ${harness}` : word;
 }
 
 /** The panel's Agent row: its value opens the popover, and the run's state sits beside it. */
@@ -478,7 +496,8 @@ export function AgentRow(): ReactElement {
   const info = useReview((s) => s.attachInfo);
   const run = useReview((s) => s.run);
   const open = useReview((s) => s.panel === "agent");
-  const word = useReview((s) => agentWord(s.presence, s.wake));
+  const presence = useReview((s) => s.presence);
+  const label = useAgentLabel();
   const on = isOn(info);
   const detail =
     on && info
@@ -495,6 +514,7 @@ export function AgentRow(): ReactElement {
             variant="ghost"
             className={`attach-pill${on ? " on" : ""}`}
             data-run={showRun ? run.status : ""}
+            data-presence={presence}
             title={
               on
                 ? `Agent attached: ${detail}. A note you send starts it.`
@@ -502,8 +522,7 @@ export function AgentRow(): ReactElement {
             }
           >
             <span className="attach-dot" />
-            <span className="attach-label">{word}</span>
-            <Icon name="chevronDown" size={12} width={2} cls="attach-caret" />
+            <span className="attach-label">{label}</span>
           </Button>
         </PopoverTrigger>
         <PopoverContent
