@@ -2594,7 +2594,7 @@ test("hub list on a state dir a server of another version holds: hub.db is left 
   }
 });
 
-test("/hub/api/settings: the owner's only; network, defaults, about; the default for notes; project commands as the CLI does them", async () => {
+test("/hub/api/settings: the owner's only; network, defaults, about; the default for notes; the theme; project commands as the CLI does them", async () => {
   const port = await freePort();
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-settings-"));
   const env = {
@@ -2637,6 +2637,7 @@ test("/hub/api/settings: the owner's only; network, defaults, about; the default
     // The owner's only: no cookie, a reviewer, another site.
     const writes = [
       "/hub/api/settings/review",
+      "/hub/api/settings/appearance",
       "/hub/api/people/share",
       "/hub/api/projects/archive-missing",
     ];
@@ -2669,6 +2670,54 @@ test("/hub/api/settings: the owner's only; network, defaults, about; the default
         403,
         route,
       );
+
+    // Appearance: the owner's theme reaches the hub and their review page before any script runs; a reviewer's browser
+    // follows its own setting whatever the owner picked.
+    const shopPage = sessionId(shopFile);
+    const themeOf = async (route: string, who: Record<string, string> = {}) => {
+      const r = await call("GET", route, who);
+      assert.equal(r.status, 200, route);
+      const boot = /window\.__AUSTERE(?:_HUB)?__=(\{.*?\})<\/script>/.exec(r.data)?.[1];
+      return {
+        attr: /<html lang="en" data-theme="([a-z]+)">/.exec(r.data)?.[1],
+        scheme: /<meta name="color-scheme" content="([a-z ]+)">/.exec(r.data)?.[1],
+        boot: boot && (JSON.parse(boot) as { theme?: string }).theme,
+      };
+    };
+    const theme = async () =>
+      (await json<{ appearance: { theme: string } }>("GET", "/hub/api/settings")).appearance.theme;
+    const system = { attr: "system", scheme: "dark light", boot: "system" };
+    const light = { attr: "light", scheme: "light", boot: "light" };
+    assert.equal(await theme(), "system", "System until the owner picks");
+    assert.deepEqual(await themeOf("/"), system);
+    assert.equal(
+      (
+        await json<{ ok: boolean }>(
+          "POST",
+          "/hub/api/settings/appearance",
+          { theme: "light" },
+          same,
+        )
+      ).ok,
+      true,
+    );
+    assert.equal(await theme(), "light");
+    assert.deepEqual(await themeOf("/"), light, "the hub");
+    assert.deepEqual(await themeOf(`/s/${shopPage}`), light, "the owner's review page");
+    assert.deepEqual(
+      await themeOf(`/s/${shopPage}`, ana),
+      system,
+      "a reviewer's page: their browser's own setting",
+    );
+    for (const bad of ["auto", "", "LIGHT", null, 1])
+      assert.equal(
+        (await call("POST", "/hub/api/settings/appearance", same, { theme: bad })).status,
+        400,
+        JSON.stringify(bad),
+      );
+    assert.equal(await theme(), "light", "a refused theme changes nothing");
+    await json("POST", "/hub/api/settings/appearance", { theme: "system" }, same);
+    assert.deepEqual(await themeOf(`/s/${shopPage}`), system, "back to System");
 
     // A newer CLI than the server says so in About.
     assert.equal((await call("GET", "/api/sessions", { "x-austere-cli": "99.0.0" })).status, 200);

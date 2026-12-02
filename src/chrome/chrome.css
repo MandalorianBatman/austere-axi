@@ -8,6 +8,10 @@
   --sub-h: 45px; /* the sheet's header on a phone */
   --amber-ink: #241a05; /* text on an amber fill (the pressed "Outline them") */
 }
+/* Light (tokens.css): the amber is dark there, so its ink is white (6.2:1). */
+:root[data-theme="light"] {
+  --amber-ink: #ffffff;
+}
 
 * {
   box-sizing: border-box;

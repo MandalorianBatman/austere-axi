@@ -1,5 +1,5 @@
 // The shapes the review page reads and writes: the boot object, the transcript, the iframe bridge, the server's events.
-import type { CloudAccount } from "../shared/hub-api.ts";
+import type { CloudAccount, ThemeChoice } from "../shared/hub-api.ts";
 import type { Mutation } from "../shared/sync.ts";
 
 /** Edit changes the page's text in place (local pages only). */
@@ -17,6 +17,8 @@ export interface Boot {
   viewer?: { role: string; name: string; auto?: boolean };
   /** Hosted only: the signed-in account that may open this page (austere-cloud writes it for a viewer with access). */
   account?: CloudAccount;
+  /** The theme (src/chrome/theme.ts); absent (or anything else) is "system". The page's `<html data-theme>` should say the same. */
+  theme?: ThemeChoice;
 }
 
 /** A queued note. Items come from the frame (untrusted), localStorage or the server. */
@@ -95,6 +97,7 @@ export type ChromeMessage =
   | { type: "init"; mode: Mode; state: unknown; scrollY: number; quickSwitch: boolean }
   | { type: "reveal"; id: string | undefined }
   | { type: "mode"; mode: Mode }
+  | { type: "theme"; theme: "dark" | "light" }
   | { type: "highlight"; ids: string[]; scroll: boolean }
   | { type: "presence"; marks: { statement: string; name: string; colour: string }[] }
   | { type: "history-counts"; counts: Record<string, number> }

@@ -190,7 +190,42 @@ const RUNTIME_TOKENS: Record<string, string> = {
   "--austere-add": "--green-soft",
   "--austere-del": "--red-soft",
   "--austere-radius": "--radius-sm",
+  // The review layer's note box, chips and toast copy the chrome's look (src/runtime/austere.css).
+  "--austere-text-2": "--text-2",
+  "--austere-text-3": "--text-3",
+  "--austere-faint": "--faint",
+  "--austere-ground-2": "--bg-2",
+  "--austere-ground-3": "--bg-3",
+  "--austere-pop": "--surface",
+  "--austere-raised": "--surface-3",
+  "--austere-line-2": "--line-2",
+  "--austere-line-3": "--line-3",
+  "--austere-line-input": "--line-input",
+  "--austere-accent-ink": "--accent-ink",
+  "--austere-accent-line": "--accent-line",
+  "--austere-shadow-pop": "--shadow-pop",
 };
+
+/** The body of the first top-level rule in `src` whose selector is exactly `selector`, or "". */
+function ruleBody(src: string, selector: string): string {
+  const at = src.indexOf(`\n${selector} {`);
+  if (at < 0) return "";
+  const start = src.indexOf("{", at) + 1;
+  return src.slice(start, src.indexOf("\n}", start));
+}
+
+/** `name: value;` pairs of a rule body, comments dropped. */
+function declarations(body: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of body.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([-\w]+)\s*:\s*([^;]+);/g))
+    out.set(m[1], m[2].trim().replace(/\s+/g, " "));
+  return out;
+}
+
+/**
+ * The runtime's colours (`import tokensCss from "austere:tokens"`): src/chrome/tokens.css's values as `--austere-*`,
+ * dark on :root and light under the runtime's own attribute (`data-austere-theme`, set by src/runtime/index.tsx).
+ */
 export const chromeTokensPlugin: Plugin = {
   name: "austere-chrome-tokens",
   setup(build) {
@@ -200,18 +235,43 @@ export const chromeTokensPlugin: Plugin = {
     }));
     build.onLoad({ filter: /.*/, namespace: "austere-chrome-tokens" }, () => {
       const file = path.join(ROOT, "src/chrome/tokens.css");
-      const src = fs.readFileSync(file, "utf8");
-      const root = /:root\s*\{([\s\S]*?)\n\}/.exec(src)?.[1] ?? "";
-      const decls = Object.entries(RUNTIME_TOKENS).map(([name, from]) => {
-        const m = new RegExp(`(?:^|[\\s;])${from}:\\s*([^;]+);`).exec(root);
-        if (!m) throw new Error(`src/chrome/tokens.css has no ${from} (needed for ${name})`);
-        return `${name}:${m[1].trim()};`;
-      });
+      const src = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+      const dark = declarations(ruleBody(src, ":root"));
+      const light = declarations(ruleBody(src, ':root[data-theme="light"]'));
+      const pick = (from: Map<string, string>, required: boolean) =>
+        Object.entries(RUNTIME_TOKENS).flatMap(([name, token]) => {
+          const value = from.get(token);
+          if (value === undefined && required)
+            throw new Error(`src/chrome/tokens.css has no ${token} (needed for ${name})`);
+          return value === undefined ? [] : [`${name}:${value};`];
+        });
+      const css =
+        `:root,body{${pick(dark, true).join("")}}` +
+        `:root[data-austere-theme="light"],:root[data-austere-theme="light"] body{${pick(light, false).join("")}}`;
       return {
-        contents: JSON.stringify(`:root,body{${decls.join("")}}`),
+        contents: JSON.stringify(css),
         loader: "json",
         watchFiles: [file],
       };
+    });
+  },
+};
+
+/**
+ * The chrome's "System" theme without a script: a chrome stylesheet's top-level `:root[data-theme="light"]` rule is
+ * copied under `@media (prefers-color-scheme: light)` for `:root[data-theme="system"]`. The local server and
+ * austere-cloud write the choice on <html>; src/chrome/theme.ts then sets the resolved "dark" or "light".
+ */
+export const chromeThemePlugin: Plugin = {
+  name: "austere-chrome-theme",
+  setup(build) {
+    build.onLoad({ filter: /src[\\/]chrome[\\/](tokens|chrome|hub|settings)\.css$/ }, (args) => {
+      const src = fs.readFileSync(args.path, "utf8").replace(/\r\n/g, "\n");
+      const body = ruleBody(src, ':root[data-theme="light"]');
+      const contents = body
+        ? `${src}\n@media (prefers-color-scheme: light) {\n  :root[data-theme="system"] {${body}\n  }\n}\n`
+        : src;
+      return { contents, loader: "css", resolveDir: path.dirname(args.path) };
     });
   },
 };
@@ -310,6 +370,8 @@ const nodeExternals: Plugin = {
   setup(build) {
     build.onResolve({ filter: /^[^./]/ }, (args) => {
       if (args.path.startsWith("austere:")) return undefined;
+      // The Prism styles (src/runtime/highlighter-styles.ts) are extensionless ESM paths Node cannot import: bundle them.
+      if (args.path.startsWith("react-syntax-highlighter/dist/esm/styles/")) return undefined;
       return args.path.startsWith("@openuidev/react-ui/") &&
         args.path !== "@openuidev/react-ui/genui-lib"
         ? undefined

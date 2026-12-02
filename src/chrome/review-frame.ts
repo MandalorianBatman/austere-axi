@@ -11,6 +11,7 @@ import { addEditToQueue, addToQueue } from "./review-notes.ts";
 import { onNoteAction, postNotes } from "./review-note-marks.ts";
 import { getRoster } from "./review-presence.ts";
 import { S, set, setMode } from "./review-store.ts";
+import { frameTheme } from "./theme.ts";
 import type { FrameMessage } from "./review-types.ts";
 
 export function loadFrame(): void {
@@ -19,7 +20,7 @@ export function loadFrame(): void {
   if (HOSTED) void loadHostedFrame();
   else {
     const frame = getFrame();
-    if (frame) frame.src = `${BOOT.artifactUrl ?? `${BASE}/a/`}?r=${Date.now()}`;
+    if (frame) frame.src = `${BOOT.artifactUrl ?? `${BASE}/a/`}?r=${Date.now()}${frameTheme()}`;
   }
 }
 

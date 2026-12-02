@@ -7,11 +7,14 @@ import {
 } from "lucide-react"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 
-// The chrome is dark only (data-theme="dark"); nothing to read a theme from.
+import { useTheme } from "@/chrome/theme"
+
+// The theme on screen (src/chrome/theme.ts): <html data-theme> is "dark" or "light" once the page starts.
 const Toaster = ({ ...props }: ToasterProps) => {
+  const theme = useTheme()
   return (
     <Sonner
-      theme="dark"
+      theme={theme}
       className="toaster group"
       icons={{
         success: <CircleCheckIcon className="size-4" />,

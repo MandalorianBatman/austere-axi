@@ -2,6 +2,7 @@
 import os from "node:os";
 import path from "node:path";
 import { escapeHtml } from "./artifact.ts";
+import { PAGE_TOKEN_STYLE } from "./page-tokens.ts";
 import type { HubNoteRow } from "./hub.ts";
 
 function day(ms: number): string {
@@ -28,38 +29,39 @@ function tilde(p: string): string {
   return p === home || p.startsWith(home + path.sep) ? "~" + p.slice(home.length) : p;
 }
 
-// The hub's look without its bundle: tokens.css is not loaded here, so its colors are written out, and no font is fetched.
-const STYLE = `*{box-sizing:border-box}
-body{margin:0;background:#0b0b0d;color:#ececef;font:13px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
-a{color:#8fb0ff;text-decoration:none}a:hover{color:#b3c9ff}
-:focus-visible{outline:2px solid #8fb0ff;outline-offset:2px}
+// The hub's look without its bundle: tokens.css is not loaded here, so its colours come from page-tokens.ts (dark, or
+// light when the browser prefers it), and no font is fetched.
+const STYLE = `${PAGE_TOKEN_STYLE}*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:var(--accent);text-decoration:none}a:hover{color:var(--accent-hover)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 main{display:flex;flex-direction:column;gap:24px;max-width:880px;margin:0 auto;padding:32px 24px 64px}
 header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
-.brand{margin:0;font-size:14px;font-weight:600}.brand small{margin-left:6px;color:#878791;font-size:12px;font-weight:400}
+.brand{margin:0;font-size:14px;font-weight:600}.brand small{margin-left:6px;color:var(--faint);font-size:12px;font-weight:400}
 .nav{display:flex;flex-wrap:wrap;gap:6px}
-.nav a{display:inline-flex;align-items:center;height:30px;padding:0 12px;border:1px solid #24242a;border-radius:999px;color:#b4b4be;font-weight:500}
-.nav a:hover{border-color:#32323a;background:#1f1f25;color:#ececef}
-.card{display:flex;flex-direction:column;border:1px solid #24242a;border-radius:12px;background:#101013}
+.nav a{display:inline-flex;align-items:center;height:30px;padding:0 12px;border:1px solid var(--line);border-radius:999px;color:var(--text-3);font-weight:500}
+.nav a:hover{border-color:var(--line-3);background:var(--surface-2);color:var(--text)}
+.card{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;background:var(--bg-2)}
 .head{display:flex;flex-direction:column;gap:4px;padding:16px 20px}
 .tl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 h1{margin:0;font-size:22px;font-weight:600;letter-spacing:-0.01em;overflow-wrap:anywhere}
 h2{margin:0;font-size:15px;font-weight:600}
-.pill{padding:1px 8px;border-radius:999px;background:rgba(240,138,138,0.12);color:#f08a8a;font-size:11px;font-weight:600}
-.block{display:flex;flex-direction:column;gap:6px;padding:14px 20px;border-top:1px solid #24242a}
+.pill{padding:1px 8px;border-radius:999px;background:var(--red-soft);color:var(--red);font-size:11px;font-weight:600}
+.block{display:flex;flex-direction:column;gap:6px;padding:14px 20px;border-top:1px solid var(--line)}
 .foot{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
 p{margin:0}
-.meta{color:#a6a6b0;font-size:12px;overflow-wrap:anywhere}
-.path{padding:8px 12px;border-radius:8px;background:#17171b;color:#c9c9d1;font:11.5px/1.5 ui-monospace,"SF Mono",Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.meta{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.path{padding:8px 12px;border-radius:8px;background:var(--surface);color:var(--text-2);font:11.5px/1.5 ui-monospace,"SF Mono",Menlo,Consolas,monospace;overflow-wrap:anywhere}
 form{margin:0}
-button{display:inline-flex;align-items:center;height:32px;padding:0 12px;border:1px solid #32323a;border-radius:8px;background:#1f1f25;color:#ececef;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
-button:hover{background:#24242a}
-.count{color:#878791;font-weight:400}
+button{display:inline-flex;align-items:center;height:32px;padding:0 12px;border:1px solid var(--line-3);border-radius:8px;background:var(--surface-2);color:var(--text);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+button:hover{background:var(--surface-3)}
+.count{color:var(--faint);font-weight:400}
 ul{list-style:none;padding:0;margin:0}
-li.n{display:flex;flex-direction:column;gap:4px;padding:12px 20px;border-top:1px solid #24242a}
+li.n{display:flex;flex-direction:column;gap:4px;padding:12px 20px;border-top:1px solid var(--line)}
 .note{overflow-wrap:anywhere;white-space:pre-wrap}
-.note-t{color:#878791;font-size:12px;overflow-wrap:anywhere}b.by{color:#c9c9d1;font-weight:600}
-.st{font-weight:600}.st.waiting{color:#f2c46d}.st.done{color:#74d3a0}
-.empty{padding:14px 20px;border-top:1px solid #24242a;color:#878791}
+.note-t{color:var(--faint);font-size:12px;overflow-wrap:anywhere}b.by{color:var(--text-2);font-weight:600}
+.st{font-weight:600}.st.waiting{color:var(--amber)}.st.done{color:var(--green)}
+.empty{padding:14px 20px;border-top:1px solid var(--line);color:var(--faint)}
 @media (max-width:600px){main{padding:20px 12px 48px}.head,.block,li.n,.empty{padding-left:14px;padding-right:14px}button,.nav a{min-height:44px}}
 `;
 
@@ -102,7 +104,7 @@ export function missingPage(
     ? `<div class="block"><p class="meta">Archived ${escapeHtml(when(copy.archived_at))}. The hub's lists leave it out; its notes are kept.</p></div>`
     : `<div class="block foot"><p class="meta">Archiving leaves it out of the hub's lists. Its notes are kept.</p><form method="post" action="/hub/archive/${escapeHtml(copy.id)}"><button type="submit">Archive this copy</button></form></div>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>File missing · austere-axi hub</title><meta name="color-scheme" content="dark">
+<title>File missing · austere-axi hub</title><meta name="color-scheme" content="dark light">
 <style>
 ${STYLE}</style></head>
 <body><main>

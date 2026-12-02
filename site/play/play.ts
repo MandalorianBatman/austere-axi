@@ -66,7 +66,7 @@ type FrameMessage = { austere: 1 } & (
   | { type: "quick-switch" }
 );
 
-/** Messages the page posts to the frame. */
+/** Messages the page posts to the frame. The review chrome's "theme" is not one: the playground's frame stays dark. */
 type PageMessage =
   | { type: "init"; mode: string; scrollY: number }
   | { type: "source"; program: string }
