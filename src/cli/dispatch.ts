@@ -421,6 +421,7 @@ export function runEnv(
   port: number,
   base: NodeJS.ProcessEnv = process.env,
   page?: string,
+  isolated = false,
 ): NodeJS.ProcessEnv {
   const env = childEnv(base);
   for (const name of INHERITED_SESSION_VARS) delete env[name];
@@ -428,6 +429,9 @@ export function runEnv(
   // The run's page: the CLI's `patch` refuses another (the server scopes the rest by the run id).
   if (page) env.AUSTERE_AXI_RUN_PAGE = page;
   else delete env.AUSTERE_AXI_RUN_PAGE;
+  // An isolated run's commands name no session, so it takes no role a later run would resume.
+  if (isolated) env.AUSTERE_AXI_RUN_ISOLATED = "1";
+  else delete env.AUSTERE_AXI_RUN_ISOLATED;
   env.AUSTERE_AXI_STATE_DIR = stateDir();
   env.AUSTERE_AXI_PORT = String(port);
   return env;
@@ -845,6 +849,11 @@ export class Dispatcher {
     this.timers.set(s.id, t);
   }
 
+  /** Whether `runId` is a running isolated run: its session takes no role on any page. */
+  isolated(runId: unknown): boolean {
+    return typeof runId === "string" && !!this.running.get(runId)?.isolated;
+  }
+
   /** A poll arrived for `s`, or a woken agent session took its notes: a run that has not started is not needed. */
   pollArrived(
     s: Session,
@@ -1220,7 +1229,7 @@ export class Dispatcher {
     } catch (err) {
       return fail("config", (err as Error).message);
     }
-    const env = runEnv(row.id, this.o.port, this.o.env ?? process.env, s.file);
+    const env = runEnv(row.id, this.o.port, this.o.env ?? process.env, s.file, isolated);
     const bin = findOnPath(adapter.bin, env);
     if (!bin) return fail("unavailable", `${adapter.bin} not found on PATH.`);
     const cap = capabilitiesOf(adapter, env)[target.mode];

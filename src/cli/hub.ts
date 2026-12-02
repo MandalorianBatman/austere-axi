@@ -1035,21 +1035,17 @@ export class Hub {
 export function hasActiveWork(db: sqlite.DatabaseSync): boolean {
   const table = (name: string): boolean =>
     db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name) != null;
+  // One statement, so one snapshot: work handed from an attached page to a run in one commit
+  // is seen on one side or the other, never missed between two reads.
+  const checks = [
+    table("runs") &&
+      `EXISTS (SELECT 1 FROM runs WHERE status IN ('queued', 'waiting_for_session', 'running'))`,
+    table("attach_settings") && `EXISTS (SELECT 1 FROM attach_settings WHERE state = 'on')`,
+  ].filter((c): c is string => !!c);
+  if (!checks.length) return false;
   try {
-    if (
-      table("runs") &&
-      db
-        .prepare(
-          `SELECT 1 FROM runs WHERE status IN ('queued', 'waiting_for_session', 'running') LIMIT 1`,
-        )
-        .get()
-    )
-      return true;
-    if (
-      table("attach_settings") &&
-      db.prepare(`SELECT 1 FROM attach_settings WHERE state = 'on' LIMIT 1`).get()
-    )
-      return true;
+    const row = db.prepare(`SELECT (${checks.join(" OR ")}) AS busy`).get() as { busy: number };
+    return Number(row.busy) === 1;
   } catch {
     // The table is there but not shaped as expected: treat it as no work.
   }

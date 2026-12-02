@@ -2726,6 +2726,8 @@ export async function runServer({
     } catch (err) {
       return send(res, 400, { error: String((err as Error).message) });
     }
+    // An isolated run's session is recorded nowhere a later run would resume it (dispatch.ts).
+    if (dispatcher.isolated(body.run)) caller = null;
     if (route === "share/default") {
       if (typeof body.auto !== "boolean")
         return send(res, 400, { error: "auto must be true or false" });
@@ -2907,7 +2909,7 @@ export async function runServer({
       });
     // A dispatched run works on its own page, and reads its notes with `feedback`: a poll would
     // take later notes (a hosted one too) and stop the run queued for them.
-    if (pageRoute && runCap(s, body) === 0)
+    if ((pageRoute || route === "note") && runCap(s, body) === 0)
       return send(res, 403, {
         error: "this run was started for another page; it works only on that one",
       });
@@ -2921,13 +2923,18 @@ export async function runServer({
       // so it wakes the page's session or starts its attached run. Its author names the sender.
       const text = String(body.text || "").trim();
       if (!text) return send(res, 400, { error: "note text is empty" });
+      // Without the sender, its own poll, wake and runs could not leave the note to others.
+      if (!caller)
+        return send(res, 400, {
+          error: "note needs the sending session, so that it is not handed its own note",
+        });
       if (text.length > 20_000)
         return send(res, 413, { error: "a note is at most 20000 characters" });
       if (s.archivedAt)
         return send(res, 409, { error: "this page is archived; unarchive it to add notes" });
       const entry = store.addUserBatch(s, [{ id: newId("i"), kind: "message", text }], {
         author: noteAuthor(caller),
-        sender: caller ? sessionKey(caller) : "",
+        sender: sessionKey(caller),
         released: true,
       });
       broadcastTranscript(s, [entry]);

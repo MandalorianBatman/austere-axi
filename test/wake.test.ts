@@ -194,6 +194,8 @@ test("note: one agent session's note wakes the page's session, signed with the s
   assert.equal((own as { ok?: boolean }).ok, true);
   assert.equal((await wakePoll("api-author", "client-api2", 1_000)).status, "timeout");
   assert.match(String((await req("/api/note", { file, text: "  " })).error), /empty/);
+  // Without the sender, its own poll could take the note: refused.
+  assert.match(String((await req("/api/note", { file, text: "x" })).error), /sending session/);
 
   // Another session whose id ends like the author's is still another session: its note wakes.
   const twin = page("twin.html");
@@ -322,6 +324,14 @@ test("note at the CLI: signed with the short id, says who takes it, and refuses 
   const anonymous = run("hello");
   assert.equal(anonymous.status, 2, anonymous.stdout + anonymous.stderr);
   assert.match(anonymous.stdout + anonymous.stderr, /needs the sending session/);
+  // An isolated run's commands name no session, --session included.
+  const isolated = spawnSync(
+    process.execPath,
+    [path.resolve("src/cli/main.ts"), "note", file, "hello", "--session", "claude:0c5e7d1a"],
+    { env: { ...env, AUSTERE_AXI_RUN_ISOLATED: "1" }, encoding: "utf8" },
+  );
+  assert.equal(isolated.status, 2, isolated.stdout + isolated.stderr);
+  assert.match(isolated.stdout + isolated.stderr, /needs the sending session/);
   const sent = run("hello", "--session", "claude:0c5e7d1a-1111-4222-8333-444455556666");
   assert.equal(sent.status, 0, sent.stdout + sent.stderr);
   assert.match(sent.stdout, /from: "?Agent \(claude 556666\)/);
@@ -424,6 +434,10 @@ test("a dispatched run reads and closes only the notes it was started for; a not
     ["/api/feedback", { file: other, run: "run-range" }],
     ["/api/reply", { file: other, text: "x", run: "run-range" }],
     ["/api/poll", { file: other, run: "run-range" }],
+    [
+      "/api/note",
+      { file: other, text: "x", run: "run-range", session: { harness: "omp", sessionId: "r1" } },
+    ],
   ] as const) {
     const r = await req(route, body);
     assert.match(r.error ?? "", /another page/, `${route}: ${JSON.stringify(r)}`);

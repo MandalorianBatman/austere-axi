@@ -967,6 +967,8 @@ async function cmdHome() {
 
 /** The caller: `--session`, else the harness's environment, with its harness process when that is among this process's parents. */
 function callerOf(flags: Flags): CallerReport | null {
+  // An isolated run (dispatch.ts) registers its session nowhere: no role, no author.
+  if (process.env.AUSTERE_AXI_RUN_ISOLATED) return null;
   const caller = detectCaller(
     process.env,
     typeof flags.session === "string" ? flags.session : undefined,
@@ -1401,7 +1403,12 @@ async function cmdNote(file: string | undefined, words: string[], flags: Flags):
   const r = await request<{ ok?: boolean; seq?: number | null; error?: string }>(
     "POST",
     "/api/note",
-    { file: abs, text, session: caller ?? undefined },
+    {
+      file: abs,
+      text,
+      session: caller ?? undefined,
+      run: process.env.AUSTERE_AXI_RUN_ID || undefined,
+    },
     { timeoutMs: 15_000 },
   );
   if (r.status === 404 && !fs.existsSync(abs)) return fail(`no such file: ${abs}`);

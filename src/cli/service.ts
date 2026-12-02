@@ -19,6 +19,7 @@ import {
   launcherSettings,
   systemdSettings,
   taskCommand,
+  taskCommands,
   taskSettings,
 } from "./unit-file.ts";
 import type { KeptLine, UnitSettings } from "./unit-file.ts";
@@ -615,6 +616,8 @@ foreach ($t in $targets) {
     $null = $h.Handle
     if ((Get-AxiStart $h.StartTime) -ne $t.started) { continue }
     $h.Kill()
+    # Kill() returns before the process has exited: wait on the same handle, then count it failed.
+    if (-not $h.WaitForExit(5000)) { $failed += [ordered]@{ pid = $t.pid; name = $t.name; started = $t.started; error = 'it did not exit within 5 seconds of being ended' } }
   } catch {
     $why = $_.Exception.Message; $gone = $false
     try { $gone = $h.HasExited } catch {}
@@ -691,12 +694,18 @@ const isProgram = (file: string, name: string): boolean =>
 
 /**
  * Whether a task runs `launcher` (the file `server install` writes) as install registers it:
- * `conhost --headless <node> <launcher>`, or node with the launcher and nothing else.
+ * `conhost --headless <node> <launcher>`, or node with the launcher and nothing else. Its first
+ * action only, as install registers it; `anyAction` looks at every action (what uninstall must
+ * not take a launcher from).
  */
-export function taskRunsLauncher(xml: string, launcher: string): boolean {
+export function taskRunsLauncher(xml: string, launcher: string, anyAction = false): boolean {
+  if (anyAction) return taskCommands(xml).some((words) => runsLauncher(words, launcher));
+  return runsLauncher(taskCommand(xml), launcher);
+}
+
+function runsLauncher(words: string[], launcher: string): boolean {
   const same = (a: string): boolean =>
     path.win32.normalize(a).toLowerCase() === path.win32.normalize(launcher).toLowerCase();
-  const words = taskCommand(xml);
   if (words.length === 4)
     return (
       isProgram(words[0], "conhost") &&
@@ -2019,6 +2028,24 @@ function queryTask(
  * whose start time is not known is named, never kept: a later stop could not tell it from
  * another process with its pid.
  */
+/**
+ * The scheduled task `task` as Task Scheduler has it now (its XML, null when it is not
+ * registered), which must still be `definition`, what the owner was shown; else it throws.
+ */
+function checkDefinition(ctx: ServiceContext, task: string, definition: string | null): TaskState {
+  const asked = queryTask(ctx, task);
+  if (!asked.info)
+    throw new Error(
+      `whether the scheduled task ${task} still runs could not be checked: Task Scheduler does not answer here (${asked.error})`,
+    );
+  const now = asked.info.found ? (asked.info.xml ?? "") : null;
+  if (now !== definition)
+    throw new Error(
+      `the scheduled task ${task} ${definition == null ? "was registered" : now == null ? "was removed" : "was changed"} while you were asked, so it is not what you said yes to. Run \`${BIN} server install\` again to see what it does now`,
+    );
+  return asked.info;
+}
+
 function stopTask(
   ctx: ServiceContext,
   ran: string[],
@@ -2028,17 +2055,15 @@ function stopTask(
 ): boolean {
   let t = known;
   if (!t) {
-    const asked = queryTask(ctx, task);
-    if (!asked.info)
-      throw new Error(
-        `whether the scheduled task ${task} still runs could not be checked: Task Scheduler does not answer here (${asked.error})`,
-      );
-    const now = asked.info.found ? (asked.info.xml ?? "") : null;
-    if (definition !== undefined && now !== definition)
-      throw new Error(
-        `the scheduled task ${task} ${definition == null ? "was registered" : now == null ? "was removed" : "was changed"} while you were asked, so it is not what you said yes to. Run \`${BIN} server install\` again to see what it does now`,
-      );
-    t = asked.info;
+    if (definition !== undefined) t = checkDefinition(ctx, task, definition);
+    else {
+      const asked = queryTask(ctx, task);
+      if (!asked.info)
+        throw new Error(
+          `whether the scheduled task ${task} still runs could not be checked: Task Scheduler does not answer here (${asked.error})`,
+        );
+      t = asked.info;
+    }
   }
   const file = stoppingFile(ctx);
   const records = file ? readStopping(file) : [];
@@ -2400,6 +2425,15 @@ async function installTask(
     // task whose running instance this ended is started again on a rollback. A task whose
     // definition changed while the owner was asked, or one registered since at the task's path,
     // is not what they said yes to: nothing goes ahead.
+    // Every task and the launcher are checked before the first stop, so a change found later
+    // stops nothing; each task is asked about again as it is stopped, for what it runs then.
+    for (const t of olds) checkDefinition(ctx, t.path, t.xml);
+    if (!taskBefore) checkDefinition(ctx, task, null);
+    const launcherNow = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    if (launcherNow !== launcherBefore)
+      throw new Error(
+        `${file} was ${launcherBefore == null ? "written" : launcherNow == null ? "removed" : "changed"} while you were asked, so it is not what you said yes to. Run \`${BIN} server install\` again to see what it does now`,
+      );
     for (const t of olds) if (stopTask(ctx, ran, t.path, undefined, t.xml)) stopped.push(t);
     if (!taskBefore) stopTask(ctx, ran, task, undefined, null);
     // Whole or not at all: a write that fails half way leaves the launcher that was there.
@@ -2514,7 +2548,7 @@ function uninstallTask(ctx: ServiceContext, file: string, force: boolean): Recor
   const theirs = [
     info.found && !taskOurs ? { path: task, xml: info.xml ?? "" } : null,
     legacy && !legacyOurs ? { path: LEGACY_TASK_PATH, xml: legacy.xml ?? "" } : null,
-  ].find((t) => t != null && launcher != null && taskRunsLauncher(t.xml, file));
+  ].find((t) => t != null && launcher != null && taskRunsLauncher(t.xml, file, true));
   if (theirs)
     throw new Error(
       `the scheduled task ${theirs.path} runs ${file}, but \`${BIN} server install\` did not write it; nothing was removed. End and delete that task yourself (\`${commandLine(["schtasks", "/End", "/TN", theirs.path], "win32")}\`, \`${BIN} stop\` if the server still runs, \`${commandLine(["schtasks", "/Delete", "/TN", theirs.path, "/F"], "win32")}\`), or let \`${BIN} server install --adopt\` take it over, then run \`${BIN} server uninstall\` again.`,

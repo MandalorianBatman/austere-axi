@@ -18,6 +18,7 @@ import { systemProcessTable } from "../src/cli/caller.ts";
 import {
   isolatedRun,
   runArgs,
+  runEnv,
   runPool,
   runProfile,
   versionAtLeast,
@@ -714,6 +715,14 @@ test("runProfile: a hosted note in the run's range gives the page's profile; loc
   assert.equal(isolatedRun("page", open), true);
   assert.equal(isolatedRun("full", open), false);
   assert.equal(isolatedRun("page", runPool(open, false)), false);
+  // Its commands then name no session (callerOf), and only its page may be patched.
+  const env = runEnv("r1", 1, { AUSTERE_AXI_RUN_ISOLATED: "1" }, "/w/plan.html", true);
+  assert.equal(env.AUSTERE_AXI_RUN_ISOLATED, "1");
+  assert.equal(env.AUSTERE_AXI_RUN_PAGE, "/w/plan.html");
+  assert.equal(
+    runEnv("r2", 1, { AUSTERE_AXI_RUN_ISOLATED: "1" }).AUSTERE_AXI_RUN_ISOLATED,
+    undefined,
+  );
 });
 
 test("versionAtLeast: a page-limited Claude Code run needs the version that blocks on a failed hook", () => {

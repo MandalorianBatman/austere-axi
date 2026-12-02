@@ -703,6 +703,14 @@ test("the Windows task runs node with the launcher at logon, hidden, as the user
     [`"${WIN_NODE}"`, `-e x ${launcher}`],
   ])
     assert.equal(taskRunsLauncher(runs(command, args), launcher), false, `${command} ${args}`);
+  // A task that runs a setup command first and the launcher second: install's check reads its
+  // first action, uninstall's guard every action.
+  const second = runs("cmd.exe", "/c echo setup").replace(
+    /(<Exec>[\s\S]*?<\/Exec>)/,
+    `$1<Exec><Command>"${WIN_NODE}"</Command><Arguments>${launcher}</Arguments></Exec>`,
+  );
+  assert.equal(taskRunsLauncher(second, launcher), false);
+  assert.equal(taskRunsLauncher(second, launcher, true), true);
   assert.ok(
     xml.includes(
       `<Arguments>--headless &quot;C:\\Program Files\\nodejs\\node.exe&quot; ${launcher}</Arguments>`,
@@ -1394,6 +1402,50 @@ test("install replaces no task whose definition changed while the owner was aske
   await assert.rejects(installService({}, fresh.ctx), /was registered while you were asked/);
   assert.equal(fresh.machine.task?.xml, HAND_TASK_XML);
   assert.equal(fs.existsSync(fresh.launcher), false, "no launcher written");
+});
+
+test("install checks every task and the launcher before it stops any: a change found stops nothing", async () => {
+  // The legacy task changes while the owner reads the plan: the running task is not stopped first.
+  const m = windowsMachine();
+  await installService({}, m.ctx);
+  const own = m.machine.task as FakeTask;
+  m.machine.legacy = { xml: own.xml, state: 3, enabled: true, pids: [] };
+  m.calls.length = 0;
+  m.ctx.confirm = async (q) => {
+    m.asked.push(q);
+    m.machine.legacy = { xml: `${own.xml}<!-- edited -->`, state: 3, enabled: true, pids: [] };
+    return true;
+  };
+  await assert.rejects(
+    installService({ port: 5000 }, m.ctx),
+    new RegExp(`the scheduled task ${escapeRegExp(LEGACY)} was changed while you were asked`),
+  );
+  assert.ok(!m.calls.some((c) => /^(?:Stop-Process|schtasks \/End)/.test(c)), m.calls.join("\n"));
+  assert.ok(m.machine.task?.pids.length, "the running task still runs");
+
+  // The launcher is replaced while the owner reads the plan: not overwritten, nothing stopped.
+  const l = windowsMachine();
+  await installService({}, l.ctx);
+  l.calls.length = 0;
+  l.ctx.confirm = async (q) => {
+    l.asked.push(q);
+    fs.writeFileSync(l.launcher, "// the owner's own launcher\n");
+    return true;
+  };
+  await assert.rejects(installService({ port: 5000 }, l.ctx), /was changed while you were asked/);
+  assert.equal(fs.readFileSync(l.launcher, "utf8"), "// the owner's own launcher\n");
+  assert.ok(!l.calls.some((c) => /^(?:Stop-Process|schtasks \/End)/.test(c)), l.calls.join("\n"));
+
+  // None when asked, one written since: not overwritten either.
+  const fresh = windowsMachine({ task: null });
+  fresh.ctx.confirm = async (q) => {
+    fresh.asked.push(q);
+    fs.mkdirSync(path.dirname(fresh.launcher), { recursive: true });
+    fs.writeFileSync(fresh.launcher, "// written meanwhile\n");
+    return true;
+  };
+  await assert.rejects(installService({}, fresh.ctx), /was written while you were asked/);
+  assert.equal(fs.readFileSync(fresh.launcher, "utf8"), "// written meanwhile\n");
 });
 
 test("a stop checks what it found below the task's processes too: one it could not end is not stopped", async () => {

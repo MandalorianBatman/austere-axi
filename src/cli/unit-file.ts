@@ -248,13 +248,21 @@ export function windowsWords(line: string): string[] {
 
 /** The command a scheduled task's first Exec action runs, as words. */
 export function taskCommand(xml: string): string[] {
+  return taskCommands(xml)[0] ?? [];
+}
+
+/** Every Exec action of a scheduled task, in the order Task Scheduler runs them, as words. */
+export function taskCommands(xml: string): string[][] {
   // `<Exec>` may carry attributes (`<Exec id="server">`); `<ExecutionTimeLimit>` is not one.
-  const exec = /<Exec(?:\s[^>]*)?>([\s\S]*?)<\/Exec>/.exec(xml)?.[1] ?? "";
-  const field = (key: string): string =>
-    unxml(new RegExp(`<${key}>([\\s\\S]*?)</${key}>`).exec(exec)?.[1] ?? "").trim();
-  // Command is one field, a path with spaces or not, quoted or not.
-  const command = field("Command").replace(/"/g, "");
-  return command ? [command, ...windowsWords(field("Arguments"))] : [];
+  return [...xml.matchAll(/<Exec(?:\s[^>]*)?>([\s\S]*?)<\/Exec>/g)]
+    .map(([, exec]) => {
+      const field = (key: string): string =>
+        unxml(new RegExp(`<${key}>([\\s\\S]*?)</${key}>`).exec(exec)?.[1] ?? "").trim();
+      // Command is one field, a path with spaces or not, quoted or not.
+      const command = field("Command").replace(/"/g, "");
+      return command ? [command, ...windowsWords(field("Arguments"))] : [];
+    })
+    .filter((words) => words.length > 0);
 }
 
 /** What a scheduled task runs with, out of its XML: a task has no variables of its own. */
