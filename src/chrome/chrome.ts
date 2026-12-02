@@ -8,7 +8,7 @@ import "./zod-jitless.ts";
 import { Presence } from "./presence.ts";
 import { mountApp } from "./review-app.tsx";
 import { post } from "./review-bridge.ts";
-import { HOSTED, OWNER } from "./review-env.ts";
+import { BOOT, HOSTED, OWNER } from "./review-env.ts";
 import { connect } from "./review-events.ts";
 import { loadFrame } from "./review-frame.ts";
 import { startHosted } from "./review-hosted.ts";
@@ -16,8 +16,12 @@ import { startNav } from "./review-nav.ts";
 import { refreshPending } from "./review-outbox.ts";
 import { getViewers, setRoster } from "./review-presence.ts";
 import { S } from "./review-store.ts";
+import { onTheme, startTheme } from "./theme.ts";
 
+startTheme(BOOT.theme);
 mountApp();
+// The page inside the frame follows the theme (it started in the one its URL's fragment named).
+onTheme((theme) => post({ type: "theme", theme }));
 
 // Presence (Q17): chips for the others on the page and their last click in the frame. The
 // transport calls connect/handle/disconnect: the page socket when hosted, the server's relay locally.

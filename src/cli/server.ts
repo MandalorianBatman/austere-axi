@@ -169,6 +169,7 @@ import type {
   HubRunsResponse,
   SearchResponse,
   SettingsResponse,
+  ThemeChoice,
   HostedResponse,
   PublishResult,
   RevokeInviteResult,
@@ -605,6 +606,19 @@ const PAGE_HOLD_MS = 10 * 60_000;
 export const STALE_WORKING_MS = 10 * 60_000;
 // The longest delay setTimeout takes: a larger one fires after 1 ms and warns. A longer wait is armed in several steps.
 const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * The hub's and the review page's <html> theme attribute: the choice itself ("system" is a media query in
+ * tokens.css), so the first paint is right before src/chrome/theme.ts runs.
+ */
+function themeAttributes(theme: ThemeChoice): string {
+  return `data-theme="${theme}"`;
+}
+
+/** The page's `color-scheme` meta for a theme choice: both for "system", so the browser follows the OS. */
+function colorSchemeMeta(theme: ThemeChoice): string {
+  return theme === "system" ? "dark light" : theme;
+}
 
 /** Whether triggers.json names a trigger: the server stays up to run it. A file that cannot be read counts as none. */
 function triggersConfigured(): boolean {
@@ -3101,13 +3115,15 @@ export async function runServer({
       name: path.basename(s.file),
       artifactUrl: `/s/${s.id}/a/${assetToken(s, viewer)}/${encodeURIComponent(path.basename(s.file))}`,
       version: VERSION,
+      // The owner's choice (Settings → Appearance); a reviewer's browser follows its own OS setting.
+      theme: viewer.role === "owner" ? requests.theme() : ("system" as ThemeChoice),
     };
     return `<!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" ${themeAttributes(boot.theme)}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="${colorSchemeMeta(boot.theme)}">
 <title>${escapeHtml(s.title)} · austere</title>
 <link rel="stylesheet" href="/__austere/chrome/chrome.css?v=${VERSION}">
 <script>window.__AUSTERE__=${JSON.stringify(boot).replace(/</g, "\\u003c")}</script>
@@ -3141,13 +3157,13 @@ export async function runServer({
 
   /** The hub: a client app over /hub/api, built like the review chrome (src/chrome/shell.tsx). */
   function hubShell(): string {
-    const boot = { version: VERSION, home: os.homedir(), sep: path.sep };
+    const boot = { version: VERSION, home: os.homedir(), sep: path.sep, theme: requests.theme() };
     return `<!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" ${themeAttributes(boot.theme)}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="${colorSchemeMeta(boot.theme)}">
 <title>austere-axi hub</title>
 <link rel="stylesheet" href="/__austere/chrome/shell.css?v=${VERSION}">
 <script>window.__AUSTERE_HUB__=${JSON.stringify(boot).replace(/</g, "\\u003c")}</script>
@@ -3557,6 +3573,7 @@ export async function runServer({
       },
       review: { auto: requests.defaultAuto(), viewing },
       cloud: cloudView(),
+      appearance: { theme: requests.theme() },
       missing: hub.missingCopies().length,
       gone_folders: listProjects(hub.db).flatMap((p) =>
         p.roots.filter((r) => !fs.existsSync(r.root)).map((r) => r.root),
@@ -3619,6 +3636,19 @@ export async function runServer({
         body.on
           ? "Hosted pages are on: the hub may publish a page."
           : "Hosted pages are off: the hub cannot publish a page. The CLI's publish still works.",
+      );
+    }
+    // Appearance: `{ theme: "system" | "dark" | "light" }`, the owner's theme for the hub and their review pages.
+    if (route === "settings/appearance") {
+      const theme = body.theme;
+      if (theme !== "system" && theme !== "dark" && theme !== "light")
+        return send(res, 400, { error: 'theme must be "system", "dark" or "light"' });
+      requests.setTheme(theme);
+      log("settings-theme", theme);
+      return done(
+        theme === "system"
+          ? "The hub and your review pages follow this computer's light or dark setting."
+          : `The hub and your review pages are ${theme}.`,
       );
     }
     // The local network (P6): `{ lan: "<address>" }` listens there, `{ lan: null }` stops. `server lan` at a terminal does the same.

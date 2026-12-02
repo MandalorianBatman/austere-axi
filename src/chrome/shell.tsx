@@ -40,9 +40,11 @@ import {
   SharedView,
   pageHref,
 } from "./cloud-views.tsx";
+import { fail } from "./hub-toast.ts";
 import { Toaster } from "@/chrome/ui/sonner";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/chrome/ui/sidebar";
 import { HubDialogs } from "./hub-dialog.tsx";
+import { serviceKeepsTheme, startTheme } from "./theme.ts";
 
 /** The views listed: the local hub's, or on austere-cloud the ones D1 can fill. */
 const SHELL_VIEWS = CLOUD ? CLOUD_VIEWS : VIEWS;
@@ -183,6 +185,7 @@ function Hub(): ReactElement {
         Skip to content
       </a>
       <AppSidebar
+        themeSwitch={serviceKeepsTheme() ? { onFail: (text) => void fail(text) } : undefined}
         version={BOOT.version}
         view={state.view}
         viewHref={(v) => toUrl({ ...state, view: v })}
@@ -293,7 +296,6 @@ function Hub(): ReactElement {
         />
       </SidebarInset>
       <Toaster
-        theme="dark"
         position="bottom-center"
         offset={{ bottom: 28 }}
         mobileOffset={{ bottom: "calc(var(--tabbar-h) + var(--spacing) * 3)" }}
@@ -305,6 +307,7 @@ function Hub(): ReactElement {
   );
 }
 
+startTheme(BOOT.theme);
 const container = document.createElement("div");
 container.style.display = "contents";
 document.body.append(container);

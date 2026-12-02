@@ -835,10 +835,10 @@ test("hosted chrome: invite link, asset-token frame, synced rows, addNote as the
     );
     assert.deepEqual(svc.inviteHeaders, [ANA]);
 
-    // The frame loads from the artifact prefix plus the traded asset token, and renders.
+    // The frame loads from the artifact prefix plus the traded asset token (its fragment names the theme: the shell says dark), and renders.
     assert.equal(
       await page.locator(".frame").getAttribute("src"),
-      `${BASE}/a/${[...svc.assetTokens].at(-1)}/`,
+      `${BASE}/a/${[...svc.assetTokens].at(-1)}/#austere-theme=dark`,
     );
     await page.frameLocator(".frame").locator("text=hello").waitFor();
 

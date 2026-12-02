@@ -10,6 +10,7 @@ import { clip, hashSecret, isLive, newDeviceId, randomToken, sameName } from "./
 import type { DeviceRow, Scope, SeenMeta } from "./devices.ts";
 import { cleanName } from "./invites.ts";
 import { inTransaction } from "./projects.ts";
+import type { ThemeChoice } from "../shared/hub-api.ts";
 
 /** Where a request stands: waiting for the owner, what the owner decided, or lapsed (nobody decided within WAITING_TTL_MS). */
 export type RequestStatus = "waiting" | "approved" | "denied" | "blocked" | "lapsed";
@@ -245,6 +246,28 @@ export class RequestStore {
         "INSERT INTO access_settings (scope, scope_id, requests) VALUES ('hosted_pages', '', ?) ON CONFLICT (scope, scope_id) DO UPDATE SET requests = excluded.requests",
       )
       .run(on ? 1 : 0);
+  }
+
+  /**
+   * Settings → Appearance: the owner's theme for the hub and their review pages, "system" (follow the OS, the default)
+   * while nothing was stored. Kept in access_settings as the row (scope 'theme', scope_id "dark" or "light"):
+   * no schema change.
+   */
+  theme(): ThemeChoice {
+    const row = this.db
+      .prepare("SELECT scope_id FROM access_settings WHERE scope = 'theme' AND requests = 1")
+      .get() as { scope_id: string } | undefined;
+    return row?.scope_id === "dark" || row?.scope_id === "light" ? row.scope_id : "system";
+  }
+
+  setTheme(theme: ThemeChoice): void {
+    inTransaction(this.db, () => {
+      this.db.prepare("DELETE FROM access_settings WHERE scope = 'theme'").run();
+      if (theme !== "system")
+        this.db
+          .prepare("INSERT INTO access_settings (scope, scope_id, requests) VALUES ('theme', ?, 1)")
+          .run(theme);
+    });
   }
 
   /**

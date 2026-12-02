@@ -1,5 +1,8 @@
 /* Shared design tokens for the review page (chrome.css) and the hub shell (shell.css).
-   Fonts are inlined at build time (scripts/lib/plugins.ts, chromeFontsPlugin): nothing is fetched from the network. */
+   Fonts are inlined at build time (scripts/lib/plugins.ts, chromeFontsPlugin): nothing is fetched from the network.
+   Two themes: dark (:root) and light (:root[data-theme="light"], colours only). <html data-theme> is "dark", "light" or
+   "system"; the build copies the light block under @media (prefers-color-scheme: light) for "system" (chromeThemePlugin),
+   so the first paint is right before any script runs. src/chrome/theme.ts then sets the resolved "dark" or "light". */
 @import "austere:fonts.css";
 
 :root {
@@ -76,4 +79,52 @@
   --dur-state: 200ms; /* switch thumb, toast */
 
   color-scheme: dark;
+}
+
+/* Light: the same names, colours only. Grounds lightest first; every text token passes 4.5:1 on --bg through
+   --surface-2; --line-input passes 3:1 there; --accent-ink on --accent 6.5:1. */
+:root[data-theme="light"] {
+  /* grounds, lightest first */
+  --bg: #f9f9fa;
+  --bg-page: #ffffff;
+  --bg-2: #f3f3f5;
+  --bg-3: #fcfcfd;
+  --surface: #eeeef1;
+  --surface-2: #e7e7eb;
+  --surface-3: #e0e0e6;
+
+  /* lines */
+  --line: #e0e0e6;
+  --line-2: #d6d6dd;
+  --line-3: #cacad2;
+
+  /* text, darkest first: 14.6, 10.0, 7.9, 6.4 and 4.9:1 at least (on --surface-2) */
+  --text: #16161a;
+  --text-2: #34343c;
+  --text-3: #43434b;
+  --muted: #51515a;
+  --faint: #62626b;
+
+  /* accent and states: each passes 4.5:1 as text on --bg through --surface-2 */
+  --accent: #2a56c6;
+  --accent-hover: #1f45a6;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(42, 86, 198, 0.12);
+  --accent-wash: rgba(42, 86, 198, 0.06);
+  --accent-line: rgba(42, 86, 198, 0.5);
+  --green: #14703f;
+  --green-ink: #ffffff;
+  --green-soft: rgba(20, 112, 63, 0.1);
+  --amber: #875700;
+  --amber-soft: rgba(135, 87, 0, 0.1);
+  --amber-pill: rgba(135, 87, 0, 0.14);
+  --red: #b83232;
+  --red-soft: rgba(184, 50, 50, 0.1);
+
+  --line-input: #7d7d87; /* 3.3–4.1:1 on --bg … --surface-2 */
+  --red-ink: #ffffff; /* text on a --red fill: 5.9:1 */
+
+  --shadow-pop: 0 12px 32px rgba(22, 22, 26, 0.14), 0 2px 6px rgba(22, 22, 26, 0.06);
+
+  color-scheme: light;
 }

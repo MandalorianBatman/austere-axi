@@ -269,6 +269,8 @@ try {
   const context = await browser.newContext({
     viewport: { width: W, height: H },
     deviceScaleFactor: 1,
+    // The theme is System by default; the recording stays dark.
+    colorScheme: "dark",
   });
   // Reviews are owner-only (SameSite=Lax cookie). Sign this browser in with the single-use
   // link `austere-axi login` prints, as a reviewer's browser is, and serve the stage from the
