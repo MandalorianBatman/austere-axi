@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { plural } from "./format.ts";
 import { ArrowLeft } from "lucide-react";
-import { BASE } from "./review-env.ts";
+import { BASE, thisPage } from "./review-env.ts";
 import { post } from "./review-bridge.ts";
 import { postHighlight } from "./review-changes.ts";
 import { ago, isoTime } from "./review-format.ts";
@@ -50,13 +50,13 @@ function Revisions(): ReactElement {
   const sinceChanges = useReview((s) => s.sinceChanges);
   const [picked, setPicked] = useState<number | null>(null);
   const previewed = useRef(false);
-  // Closing the panel (leaving this component) puts back what the control outlines.
-  useEffect(
-    () => () => {
-      if (previewed.current) postHighlight(false);
-    },
-    [],
-  );
+  // Closing the panel (leaving this component) puts back what the control outlines; a page left took its frame along.
+  useEffect(() => {
+    const page = thisPage();
+    return () => {
+      if (previewed.current && page.live()) postHighlight(false);
+    };
+  }, []);
   if (!hist) return failed ? <Empty>{FAILED}</Empty> : <Loading />;
   if (!hist.revisions.length) return <Empty>No revision is recorded yet.</Empty>;
   const pick = (r: HistoryRevision): void => {

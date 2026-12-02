@@ -16,7 +16,7 @@ import type {
   RunSummary,
   WakeInfo,
 } from "./review-types.ts";
-import { BOOT, HOSTED, LS, SID, SS, VIEWER } from "./review-env.ts";
+import { BOOT, HOSTED, LS, SID, SS, VIEWER, onPageEnter } from "./review-env.ts";
 
 /** The top part of the panel is never shorter than SPLIT_MIN (a row and a half) nor taller than SPLIT_MAX. */
 export const SPLIT_MIN = 88;
@@ -141,7 +141,8 @@ export interface ReviewState {
   askName: boolean;
 }
 
-const initial: ReviewState = {
+/** A page as it opens: nothing from the server yet, and what this browser kept for it (its unsent notes, the sheet). */
+const initial = (): ReviewState => ({
   title: BOOT.title,
   packs: [],
   unlisted: null,
@@ -209,12 +210,14 @@ const initial: ReviewState = {
   inviteName: undefined,
   viewerName: HOSTED ? "" : VIEWER.name,
   askName: false,
-};
+});
 
-export const useReview = create<ReviewState>()(() => initial);
+export const useReview = create<ReviewState>()(initial);
 /** The current state, for code outside React (the frame bridge, the server events, the outbox). */
 export const S = useReview.getState;
 export const set = useReview.setState;
+// Another page opened in the owner's app starts from nothing too.
+onPageEnter(() => useReview.setState(initial(), true));
 
 export const isNarrow = (): boolean => window.matchMedia("(width <= 860px)").matches;
 

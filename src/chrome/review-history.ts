@@ -1,7 +1,7 @@
 // The owner's history: what changed since they last looked, every version, a part's earlier texts, restore.
 // The newest answer wins without counters: each load belongs to an effect, and the effect's cleanup aborts it.
 import { useEffect, useRef, useState } from "react";
-import { BASE, UNREACHABLE, failure } from "./review-env.ts";
+import { UNREACHABLE, failure, onPageLeave, thisPage } from "./review-env.ts";
 import { flash, showBanner } from "./review-banner.ts";
 import { post } from "./review-bridge.ts";
 import { S, isNarrow, set, setPanelOpen, setSheet, useReview } from "./review-store.ts";
@@ -33,12 +33,15 @@ function applySince(hist: HistoryData, baseline: number): void {
 /** The owner has the page in view: the server remembers the newest revision they could have seen. */
 async function markViewed(hist: HistoryData): Promise<void> {
   if (!inView() || hist.viewed >= hist.head) return;
+  const page = thisPage();
   const head = hist.head;
-  const r = await fetch(`${BASE}/viewed`, {
+  const r = await fetch(`${page.base}/viewed`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ rev: head }),
+    signal: page.signal,
   }).catch(() => null);
+  if (!page.live()) return;
   const now = S().hist;
   if (r?.ok && now) set({ hist: { ...now, viewed: Math.max(now.viewed, head) } });
 }
@@ -68,18 +71,20 @@ export function useHistoryFeed(): void {
   useEffect(() => {
     // The first snapshot brings the revision: until then there is nothing to compare.
     if (revision === 0) return;
+    // A page left keeps this effect until its tree goes: its answer must not land on the next page.
+    const page = thisPage();
     const ctl = new AbortController();
     void (async () => {
       let data: HistoryData;
       try {
-        const r = await fetch(`${BASE}/history`, { signal: ctl.signal });
+        const r = await fetch(`${page.base}/history`, { signal: ctl.signal });
         if (!r.ok) throw new Error(String(r.status));
         data = (await r.json()) as HistoryData;
       } catch {
-        if (!ctl.signal.aborted) set({ histError: true });
+        if (!ctl.signal.aborted && page.live()) set({ histError: true });
         return;
       }
-      if (ctl.signal.aborted) return;
+      if (ctl.signal.aborted || !page.live()) return;
       set({ hist: data, histError: false });
       // The first look at a page has nothing to compare with: every revision so far is what the owner sees now.
       if (handled.current !== entered) {
@@ -109,6 +114,10 @@ export function openHistory(statement: string | null = null): void {
 
 /** What had focus when History opened (the Versions row or a menu item): focus goes back to it when History closes. */
 let opener: HTMLElement | null = null;
+// What opened a page's History stays with that page.
+onPageLeave(() => {
+  opener = null;
+});
 
 export const closePanel = (): void => set({ panel: "notes" });
 
@@ -121,14 +130,22 @@ export function closeHistory(): void {
 
 /** Puts one statement back as it was in an earlier revision. */
 export async function restoreStatement(name: string, rev: number): Promise<void> {
-  const r = await fetch(`${BASE}/restore`, {
+  const page = thisPage();
+  const r = await fetch(`${page.base}/restore`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ rev, statements: [name] }),
+    signal: page.signal,
   }).catch(() => null);
+  if (!page.live()) return;
   if (!r) return showBanner(UNREACHABLE);
-  if (!r.ok) return showBanner(`Could not restore ${name}: ${await failure(r)}`);
+  if (!r.ok) {
+    const why = await failure(r);
+    if (page.live()) showBanner(`Could not restore ${name}: ${why}`);
+    return;
+  }
   const done = (await r.json().catch(() => ({}))) as { unchanged?: boolean };
+  if (!page.live()) return;
   closeHistory();
   flash(
     done.unchanged

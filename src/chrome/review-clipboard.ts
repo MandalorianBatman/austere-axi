@@ -1,5 +1,5 @@
 // Copying text, and the agent prompt the owner can hand to an agent.
-import { BASE } from "./review-env.ts";
+import { onPageLeave, thisPage } from "./review-env.ts";
 import { flash, showBanner } from "./review-banner.ts";
 
 /**
@@ -8,9 +8,15 @@ import { flash, showBanner } from "./review-banner.ts";
  */
 let agentPrompt: Promise<string> | null = null;
 let agentPromptText: string | null = null;
+// Each page has its own prompt: the next page fetches its own.
+onPageLeave(() => {
+  agentPrompt = null;
+  agentPromptText = null;
+});
 export function loadAgentPrompt(): Promise<string> {
   agentPromptText = null;
-  const p = fetch(`${BASE}/agent-prompt`).then((r) => {
+  const page = thisPage();
+  const p = fetch(`${page.base}/agent-prompt`, { signal: page.signal }).then((r) => {
     if (!r.ok) throw new Error(String(r.status));
     return r.text();
   });
@@ -67,15 +73,19 @@ export async function copyText(text: string, what: string): Promise<void> {
 }
 
 export async function copyAgentPrompt(): Promise<void> {
+  const page = thisPage();
   let text = agentPromptText;
   if (text == null) {
     try {
       text = await (agentPrompt ?? loadAgentPrompt());
     } catch {
-      return showBanner(
-        "Could not get the agent prompt from austere-axi. Check that it is still running.",
-      );
+      if (page.live())
+        showBanner(
+          "Could not get the agent prompt from austere-axi. Check that it is still running.",
+        );
+      return;
     }
+    if (!page.live()) return;
   }
   await copyText(text, "Agent prompt");
 }
