@@ -44,6 +44,8 @@ export const LEGACY_TASK_PATH = "\\austere-axi";
 /** The script the task runs (in %LOCALAPPDATA%\austere-axi), and the file it says what it is doing in. */
 export const LAUNCHER = "austere-axi-service.cjs";
 const LAUNCHER_STATE = "austere-axi-service.state.json";
+/** The processes a stop could not end (pid and start time), beside the launcher, for the next stop. */
+const STOPPING = "austere-axi-service.stopping.json";
 /** Stands in a restart hint for the label of a launchd agent that runs the server but could not be found (`launchctl list` shows it). */
 export const UNKNOWN_LAUNCHD_LABEL = "<launchd-label>";
 const BIN = "austere-axi";
@@ -1340,7 +1342,7 @@ async function serviceAnswer(
 ): Promise<string | null> {
   let seen = "nothing answers";
   // Asking Task Scheduler takes a second: the 15 s are a deadline, not a count of tries.
-  const deadline = Date.now() + 15_000;
+  const deadline = Date.now() + (Number(ctx.env.AUSTERE_AXI_SERVICE_WAIT_MS) || 15_000);
   for (let i = 0; i < 150 && Date.now() < deadline; i++) {
     const answer = await ctx.probe(port);
     if (answer?.foreign) seen = "something that is not austere-axi answers";
@@ -1817,6 +1819,10 @@ function queryTask(
  * processes the task ran (asked for before the kill) are looked for again: one that already
  * exited is fine, one that still runs is an error that names it and says how to end it, and
  * nothing is to be removed or started after it. `known`: the task as the caller asked for it.
+ *
+ * What a stop could not end is kept beside the launcher (STOPPING): once /End has ended conhost,
+ * the task says it runs nothing, but the server it started may run on. The next stop ends those
+ * too (the same pid started at the same time, never a reused pid) before it says it stopped.
  */
 function stopTask(
   ctx: ServiceContext,
@@ -1825,18 +1831,45 @@ function stopTask(
   known?: Pick<TaskState, "pids" | "tree">,
 ): void {
   const t = known ?? queryTask(ctx, task).info;
-  if (!t?.pids.length) return;
+  const file = stoppingFile(ctx);
+  const left = file ? readStopping(file) : [];
+  if (!t?.pids.length && !left.length) return;
   const refused: string[] = [];
-  for (const pid of t.pids) {
+  for (const pid of t?.pids ?? []) {
     const { failure } = runRecorded(ctx, ran, "taskkill", ["/T", "/F", "/PID", String(pid)]);
     if (failure) refused.push(failure);
   }
+  if (left.length) {
+    const live = liveProcesses(ctx, left);
+    if (live === null)
+      refused.push("whether the processes an earlier stop left still run could not be checked");
+    for (const p of live ?? []) {
+      const { failure } = runRecorded(ctx, ran, "taskkill", ["/T", "/F", "/PID", String(p.pid)]);
+      if (failure) refused.push(failure);
+    }
+  }
   // A task the kill already ended says it is not running: that is fine.
-  runRecorded(ctx, ran, "schtasks", ["/End", "/TN", task]);
-  if (!refused.length) return;
-  const procs = t.tree.length ? t.tree : t.pids.map((pid) => ({ pid, name: "", started: 0 }));
+  if (t?.pids.length) runRecorded(ctx, ran, "schtasks", ["/End", "/TN", task]);
+  const forget = (): void => {
+    if (file) fs.rmSync(file, { force: true });
+  };
+  if (!refused.length) return forget();
+  const procs = [
+    ...(t?.tree.length ? t.tree : (t?.pids ?? []).map((pid) => ({ pid, name: "", started: 0 }))),
+    ...left,
+  ].filter((p, i, all) => all.findIndex((q) => q.pid === p.pid) === i);
   const still = liveProcesses(ctx, procs);
-  if (still && !still.length) return;
+  if (still && !still.length) return forget();
+  // Kept with their start times, so the next stop knows them, and only them.
+  if (file) {
+    const keep = procs.filter((p) => !still || still.some((s) => s.pid === p.pid));
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(keep) + "\n");
+    } catch {
+      // the error below still names them
+    }
+  }
   const named = (still ?? procs).map((p) => `pid ${p.pid}${p.name ? ` (${p.name})` : ""}`);
   const end = `\`taskkill /F ${(still ?? procs).map((p) => `/PID ${p.pid}`).join(" ")}\``;
   throw new Error(
@@ -1844,6 +1877,20 @@ function stopTask(
       ? `the scheduled task ${task} did not stop: ${named.join(", ")} still ${still.length > 1 ? "run" : "runs"} (${refused.join("; ")}). End ${still.length > 1 ? "them" : "it"} with ${end} or in Task Manager, then try again`
       : `the scheduled task ${task} may not have stopped: ${refused.join("; ")}, and whether ${named.join(", ")} still run could not be checked. End what still runs with ${end} or in Task Manager, then try again`,
   );
+}
+
+/** Where a stop keeps the processes it could not end: beside the launcher. */
+function stoppingFile(ctx: Pick<ServiceContext, "platform" | "home" | "env">): string | null {
+  const launcher = unitFile({ platform: ctx.platform, home: ctx.home, env: ctx.env })?.file;
+  return launcher ? path.join(path.dirname(launcher), STOPPING) : null;
+}
+
+function readStopping(file: string): TaskProcess[] {
+  try {
+    return processesOf(JSON.parse(fs.readFileSync(file, "utf8")));
+  } catch {
+    return [];
+  }
 }
 
 /** What the launcher last said it was doing (`running`, `waiting`, `gave up`, `stopped`), or null. */
@@ -2073,7 +2120,12 @@ async function installTask(
       try {
         stopTask(ctx, ran, task);
       } catch (err) {
-        problems.push((err as Error).message);
+        // Its server may run on: replacing the task or the launcher under it would leave a server
+        // nothing knows about. Everything stays as it is now, for the owner to end it first.
+        problems.push(
+          `${(err as Error).message}. Nothing else was put back while it runs: end it, then run \`server install\` or \`server uninstall\` again`,
+        );
+        return problems;
       }
     }
     if (registered && !taskBefore) attempt(["/Delete", "/TN", task, "/F"]);

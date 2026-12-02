@@ -959,6 +959,19 @@ test("a failed install on Windows puts back what was there", async () => {
   assert.equal(over.calls.at(-1), `schtasks /Run /TN ${LEGACY}`);
   // The launcher, the saved definition and the folder they were in are gone.
   assert.equal(fs.existsSync(path.dirname(over.launcher)), false);
+  // Its server never answers as the task's, and the task's processes cannot be ended: nothing is
+  // deleted or replaced under a server that may still run.
+  const stuck = windowsMachine({ unitOf: () => null });
+  stuck.ctx.env = { ...stuck.ctx.env, AUSTERE_AXI_SERVICE_WAIT_MS: "300" };
+  const run = stuck.ctx.run;
+  stuck.ctx.run = (cmd, args) =>
+    cmd === "taskkill"
+      ? { code: 1, stdout: "", stderr: "ERROR: Access is denied." }
+      : run(cmd, args);
+  await assert.rejects(installService({}, stuck.ctx), /Nothing else was put back while it runs/);
+  assert.ok(stuck.machine.task, "the task stays");
+  assert.ok(fs.existsSync(stuck.launcher), "the launcher stays");
+  assert.ok(!stuck.calls.some((c) => c.startsWith("schtasks /Delete")));
 });
 
 test("install on Windows counts a task Task Scheduler registered even when the file it read cannot be removed", async () => {
@@ -1055,6 +1068,21 @@ test("uninstall on Windows removes nothing while the server it ran still runs; a
   assert.ok(m.machine.task, "the task is still registered");
   assert.ok(fs.existsSync(m.launcher), "the launcher is still there");
   assert.ok(!m.calls.some((c) => c.startsWith("schtasks /Delete")));
+  // Again: /End ended conhost, so the task says it runs nothing, but the server still runs. The
+  // stop remembers it, by pid and start time, and still removes nothing.
+  assert.equal(m.machine.task?.pids.length, 0, "the task runs nothing now");
+  assert.throws(() => uninstallService(m.ctx), /did not stop: pid 7001 \(node\.exe\)/);
+  assert.ok(m.machine.task, "still registered");
+  // Once taskkill works, the next uninstall ends those processes first, then removes the task.
+  m.ctx.run = run;
+  const done = uninstallService(m.ctx);
+  assert.equal(done.status, "uninstalled");
+  assert.ok(m.calls.includes("taskkill /T /F /PID 7001"));
+  assert.equal(m.machine.task, null);
+  assert.equal(
+    fs.existsSync(path.join(path.dirname(m.launcher), "austere-axi-service.stopping.json")),
+    false,
+  );
   // taskkill says the process is gone, and it is: that is a stop.
   const gone = windowsMachine();
   await installService({}, gone.ctx);
