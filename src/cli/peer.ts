@@ -88,6 +88,11 @@ interface Link {
   live: boolean;
   /** A pull is owed: at start and for `feedback`. */
   pullWanted: boolean;
+  /**
+   * The highest doorbell seq the cursor has not reached yet, 0 when none. The socket stays until
+   * the rows up to it arrive: a pull can finish before the rung row is written.
+   */
+  rung: number;
   /** Called when a pull finishes, or the socket fails before it does. */
   pulls: (() => void)[];
   /** Queue numbers sent on this socket and not acknowledged yet. */
@@ -174,6 +179,8 @@ export class Peer {
     if (!entry) return;
     const link = this.link(page, entry[0]);
     const pulled = seq > 0 && seq <= this.cursor(page);
+    // Rows not here yet hold the socket until the cursor reaches them, live or not.
+    if (!pulled && seq > link.rung) link.rung = seq;
     // A live socket gets the rows on its own: rows still on their way settle it when they arrive.
     // Up to date, it closes now unless something else wants it (the channel is back, say, and
     // nothing holds the page's socket any more).
@@ -344,6 +351,7 @@ export class Peer {
         connecting: false,
         live: false,
         pullWanted: false,
+        rung: 0,
         pulls: [],
         sent: new Set(),
         retry: null,
@@ -361,7 +369,7 @@ export class Peer {
 
   private wanted(link: Link): boolean {
     if (link.stopped || this.closed || !cloudEnabled()) return false;
-    if (link.pullWanted || link.pulls.length) return true;
+    if (link.pullWanted || link.rung > 0 || link.pulls.length) return true;
     const s = this.host.store.byFile(link.file);
     if (s && this.host.listening(s)) return true;
     if (s && link.presence && this.host.viewing(s)) return true;
@@ -645,6 +653,8 @@ export class Peer {
         .run(link.page, f.cursor);
     });
     link.lastError = "";
+    // The rung row is here; after a storage reset the old seq means nothing, and the pull has it all.
+    if (f.reset || f.cursor >= link.rung) link.rung = 0;
     const deleted = f.rows.some((r) => r.type === "page" && r.id === link.page && r.deleted);
     const page = f.rows.find((r) => r.type === "page" && r.id === link.page);
     if (page?.type === "page" && page.presence !== link.presence) {

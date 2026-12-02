@@ -248,7 +248,8 @@ export function windowsWords(line: string): string[] {
 
 /** The command a scheduled task's first Exec action runs, as words. */
 export function taskCommand(xml: string): string[] {
-  const exec = /<Exec>([\s\S]*?)<\/Exec>/.exec(xml)?.[1] ?? "";
+  // `<Exec>` may carry attributes (`<Exec id="server">`); `<ExecutionTimeLimit>` is not one.
+  const exec = /<Exec(?:\s[^>]*)?>([\s\S]*?)<\/Exec>/.exec(xml)?.[1] ?? "";
   const field = (key: string): string =>
     unxml(new RegExp(`<${key}>([\\s\\S]*?)</${key}>`).exec(exec)?.[1] ?? "").trim();
   // Command is one field, a path with spaces or not, quoted or not.

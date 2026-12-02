@@ -172,10 +172,13 @@ export class Wake {
         .get(s.id)
     )
       return [];
-    // A session is not woken by a note it sent itself (`note`).
-    return this.o.store
-      .after(s, s.deliveredSeq)
-      .filter((e) => (e.items || []).length > 0 && this.o.store.senderOf(e) !== key);
+    // A session is not woken for a page while the page has an unread note it sent itself (`note`),
+    // as a poll of its session does not hold such a page: the page goes to another session, which
+    // gets the notes in order. Waking the sender for a later note would move the delivery cursor
+    // past its own note, and no other session would be woken for it.
+    const { store } = this.o;
+    if (store.unread(s).some((e) => store.senderOf(e) === key)) return [];
+    return store.after(s, s.deliveredSeq).filter((e) => (e.items || []).length > 0);
   }
 
   /** Claim what waits on `pages` for this client, or null when nothing does. */

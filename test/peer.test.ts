@@ -81,6 +81,8 @@ interface StubPage {
   viewers: Map<string, StubViewer>;
   /** Presence frames the owner peer sent. */
   heard: ClientPresence[];
+  /** Pull frames answered. */
+  pulls: number;
 }
 
 const stub = {
@@ -101,10 +103,9 @@ const deviceWss = new WebSocketServer({
 });
 
 /** What the page object does on a note change: ring every device of the account. */
-function ring(id: string): void {
-  const p = stub.pages.get(id) as StubPage;
+function ring(id: string, seq = (stub.pages.get(id) as StubPage).seq): void {
   for (const ws of stub.deviceSockets.keys())
-    ws.send(JSON.stringify({ v: SYNC_VERSION, t: "doorbell", page: id, seq: p.seq }));
+    ws.send(JSON.stringify({ v: SYNC_VERSION, t: "doorbell", page: id, seq }));
 }
 
 /** The newest page list each connected device gave, by hello or pages. */
@@ -129,6 +130,7 @@ function newPage(): string {
     live: new Set(),
     viewers: new Map(),
     heard: [],
+    pulls: 0,
   });
   return id;
 }
@@ -251,6 +253,7 @@ function pageSocket(ws: WebSocket, id: string) {
         .sort((a, b) => a.seq - b.seq);
       ws.send(JSON.stringify({ v: SYNC_VERSION, t: "changes", rows, cursor: p.seq }));
       p.live.add(ws);
+      p.pulls++;
       return;
     }
     if (f.t === "hello" || f.t === "status" || f.t === "focus" || f.t === "bye")
@@ -983,6 +986,38 @@ test("device channel: one socket per machine names its attached pages; a doorbel
 
     assert.equal((await m.api("POST", `/s/${sid}/attach`, { state: "off" })).status, 200);
     await until("the page is no longer listed", () => !devicePages()[0]?.includes(id));
+  } finally {
+    stub.devices = false;
+    await cleanup(m);
+  }
+});
+
+test("device channel: a doorbell ahead of what its pull returns keeps the page socket until that row arrives", async () => {
+  stub.devices = true;
+  const f = file("rung-ahead.html");
+  const id = newPage();
+  const m = await machine({ [f]: { id, auto: false } });
+  try {
+    const sid = await open(m, f);
+    const p = stub.pages.get(id) as StubPage;
+    await until("the device channel", () => stub.deviceSockets.size === 1);
+    assert.equal((await m.api("POST", `/s/${sid}/attach`, { state: "on" })).status, 200);
+    await until("the attached page is listed", () => devicePages()[0]?.includes(id));
+    await until("no page socket while the channel is up", () => p.live.size === 0);
+    // The doorbell names a row the pull does not return yet (written after the pull read the page).
+    const pulls = p.pulls;
+    ring(id, p.seq + 1);
+    await until("the doorbell's pull", () => p.pulls > pulls);
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(p.live.size, 1, "the page socket waits for the rung row");
+    addNote(id, "Ana", [{ kind: "message", text: "written late" }], "released");
+    await until("the rung row arrived", async () =>
+      (await remoteNotes(m, sid)).some((e) => !e.held),
+    );
+    await until(
+      "the page socket closes once the cursor reaches the doorbell",
+      () => p.live.size === 0,
+    );
   } finally {
     stub.devices = false;
     await cleanup(m);

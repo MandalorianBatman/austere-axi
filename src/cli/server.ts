@@ -1692,7 +1692,8 @@ export async function runServer({
   function sharedListener(s: Session): Poll | undefined {
     const root = store.rootOf(s);
     const byRoot = root ? rootPolls.get(root) : undefined;
-    if (byRoot && !byRoot.done) return held(s, byRoot) || sentHere(s, byRoot) ? undefined : byRoot;
+    // A checkout poll whose own session sent the page's unread note passes it to the project's.
+    if (rootHolds(byRoot, s)) return held(s, byRoot as Poll) ? undefined : byRoot;
     const pid = store.projectIdOf(s);
     const byProject = pid ? projectPolls.get(pid) : undefined;
     return byProject && !byProject.done && !held(s, byProject) && !sentHere(s, byProject)
@@ -2236,9 +2237,13 @@ export async function runServer({
       if (pagePoll(s) || held(s, poll) || sentHere(s, poll)) return false;
       if (poll.root) return true;
       const root = store.rootOf(s);
-      const byRoot = root ? rootPolls.get(root) : undefined;
-      return !(byRoot && !byRoot.done);
+      return !rootHolds(root ? rootPolls.get(root) : undefined, s);
     });
+  }
+
+  /** Whether checkout poll `byRoot` listens for `s` before the project's: it is on, and its own session did not send the page's unread note. */
+  function rootHolds(byRoot: Poll | undefined, s: Session): boolean {
+    return !!byRoot && !byRoot.done && !sentHere(s, byRoot);
   }
 
   /** What a shared poll would hand over now: each covered page's notes after its own cursor (or after `--after`), the page with the oldest note first, so the agent reads them in the order they were sent. */
@@ -2515,7 +2520,12 @@ export async function runServer({
       const pages = root ? store.inRoot(root) : store.inProject(project.id);
       await Promise.all(pages.map((s) => peer.pull(s.file))); // together, so slow hosted pages wait once, not each
       for (const s of pages) {
-        const { entries, fresh } = store.feedback(s, { all: !!body.all, peek: !!body.peek });
+        // A dispatched run reads only its own page's notes, up to its range (runCap).
+        const { entries, fresh } = store.feedback(s, {
+          all: !!body.all,
+          peek: !!body.peek,
+          upTo: runCap(s, body) ?? Infinity,
+        });
         if (fresh.length) {
           broadcastTranscript(s, fresh);
           broadcastPresence(s);

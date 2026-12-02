@@ -2447,9 +2447,11 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
   const caller = callerOf(flags);
   let registered = true;
   let batches: ProjectFeedbackResponse["batches"] = [];
-  // Hosted notes come in through the server: start it when a page of the project is published.
+  // Hosted notes come in through the server: start it when a page of the project is published. A
+  // dispatched run reads through the server too, which keeps it to its own page's notes.
   const published = cloud.readCloud().pages;
-  if (project.files.some((f) => published[f])) await ensureServer();
+  const run = process.env.AUSTERE_AXI_RUN_ID || undefined;
+  if (project.files.some((f) => published[f]) || run) await ensureServer();
   if (await serverIfRunning()) {
     const r = await request<ProjectFeedbackResponse>(
       "POST",
@@ -2459,6 +2461,7 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
         root: project.root ?? undefined,
         ...opts,
         session: caller ?? undefined,
+        run,
       },
       { timeoutMs: 15_000 },
     );

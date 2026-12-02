@@ -705,7 +705,7 @@ test("settings: always on under Windows' Task Scheduler says so, and offers no i
     await always.waitFor();
     assert.match(
       await always.innerText(),
-      /On: Task Scheduler starts it when you sign in \(austere-axi\), and its launcher starts it again when it stops\./,
+      /On: Task Scheduler starts it when you sign in \(austere-axi\), and its launcher starts it again when it fails \(up to 5 times in 2 minutes\)\./,
     );
     assert.doesNotMatch(await always.innerText(), /server install/);
     assert.deepEqual(problems, []);

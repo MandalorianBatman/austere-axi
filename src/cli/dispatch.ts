@@ -351,9 +351,9 @@ function versionOf(bin: string, env: NodeJS.ProcessEnv): string {
 }
 
 /**
- * The remote profile a run on notes `seqFrom`..`seqTo` of `s` gets: the page's (`remote()`) when a
- * note from the hosted page is among them (D3 in .agents/agent-loop-v2.md), else null, the
- * owner's grant.
+ * The remote profile a run on notes `seqFrom`..`seqTo` of `s` gets: the page's (`remote()`) when an
+ * open note from the hosted page is among them (D3 in .agents/agent-loop-v2.md), else null, the
+ * owner's grant. A hosted note discarded or answered already is not the run's to act on.
  */
 export function runProfile(
   s: Session,
@@ -362,7 +362,7 @@ export function runProfile(
   remote: () => RemoteProfile,
 ): RemoteProfile | null {
   const hosted = s.transcript.some(
-    (e) => e.role === "user" && e.remote && e.seq != null && e.seq >= seqFrom && e.seq <= seqTo,
+    (e) => deliverable(e) && e.remote && !e.doneAt && e.seq >= seqFrom && e.seq <= seqTo,
   );
   return hosted ? remote() : null;
 }
@@ -1496,8 +1496,17 @@ export class Dispatcher {
     else {
       const from = row.seq_from ?? 0;
       const to = row.seq_to ?? 0;
+      // A note the resumed session sent itself is not the run's to answer (as in pump).
+      const own = r.from
+        ? sessionKey({ harness: r.from.harness, sessionId: r.from.session_id })
+        : null;
       const missing = s.transcript.filter(
-        (e): e is QueuedEntry => deliverable(e) && e.seq >= from && e.seq <= to && !e.doneAt,
+        (e): e is QueuedEntry =>
+          deliverable(e) &&
+          e.seq >= from &&
+          e.seq <= to &&
+          !e.doneAt &&
+          (!own || this.o.store.senderOf(e) !== own),
       );
       if (missing.length)
         [status, reason, message] = [

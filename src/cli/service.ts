@@ -45,6 +45,8 @@ export const LEGACY_TASK_PATH = "\\austere-axi";
 /** The script the task runs (in %LOCALAPPDATA%\austere-axi), and the file it says what it is doing in. */
 export const LAUNCHER = "austere-axi-service.cjs";
 const LAUNCHER_STATE = "austere-axi-service.state.json";
+/** Milliseconds from 1601-01-01 (FILETIME's epoch, which a process's `started` counts from) to 1970-01-01 (Date.now()'s). */
+const FILETIME_UNIX_EPOCH_MS = 11_644_473_600_000;
 /** The processes a stop could not end (pid and start time), beside the launcher, for the next stop. */
 const STOPPING = "austere-axi-service.stopping.json";
 /** Stands in a restart hint for the label of a launchd agent that runs the server but could not be found (`launchctl list` shows it). */
@@ -578,9 +580,15 @@ function liveProcesses(
 /**
  * The script that ends each of `procs` that still runs as itself (the same pid, started at the
  * same time), and every process below it as the processes are now (GROW_TREE), oldest first so
- * a launcher is gone before its server, as JSON: `targets`, the pids it set out to end, and
- * `failed`, those it could not end, with why. A process whose start time is not known is not
- * ended: it may be another process with the same pid, and is said as one it could not end.
+ * a launcher is gone before its server, as JSON: `targets`, the processes it set out to end
+ * (`{ pid, name, started }`, those found below them included), and `failed`, those it could not
+ * end, with why. A process whose start time is not known is not ended: it may be another process
+ * with the same pid, and is said as one it could not end.
+ *
+ * Each is ended through a handle to it, opened before its start time is checked through that
+ * same handle: while the handle is open its pid goes to no other process, so the process ended is
+ * the one checked. One that exited before the handle was opened, or whose pid has since gone to a
+ * process started at another time, has stopped.
  */
 export function endProcessesScript(procs: TaskProcess[]): string {
   const want = procs
@@ -590,19 +598,34 @@ export function endProcessesScript(procs: TaskProcess[]): string {
 $all = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CreationDate)
 $by = @{}; foreach ($x in $all) { $by[[int]$x.ProcessId] = $x }
 $failed = @(); $in = @{}
+function Get-AxiStart($d) { [int64][Math]::Floor($d.ToFileTimeUtc() / 10000) }
 foreach ($w in @($want.Keys)) {
   $x = $by[[int]$w]
   if (-not $x) { continue }
-  if ($want[$w] -le 0 -or -not $x.CreationDate) { $failed += [ordered]@{ pid = [int]$w; name = [string]$x.Name; error = 'its start time is not known, so it was not ended' } }
-  elseif ([int64][Math]::Floor($x.CreationDate.ToFileTimeUtc() / 10000) -eq $want[$w]) { $in[[int]$w] = $true }
+  if ($want[$w] -le 0 -or -not $x.CreationDate) { $failed += [ordered]@{ pid = [int]$w; name = [string]$x.Name; started = 0; error = 'its start time is not known, so it was not ended' } }
+  elseif ((Get-AxiStart $x.CreationDate) -eq $want[$w]) { $in[[int]$w] = $true }
 }
 ${GROW_TREE}
 $order = @($in.Keys | Sort-Object { $by[$_].CreationDate }, { $_ })
-foreach ($p in $order) {
-  try { Stop-Process -Id $p -Force -ErrorAction Stop }
-  catch { if (Get-Process -Id $p -ErrorAction SilentlyContinue) { $failed += [ordered]@{ pid = [int]$p; name = [string]$by[$p].Name; error = $_.Exception.Message } } }
+$targets = @(foreach ($p in $order) { [ordered]@{ pid = [int]$p; name = [string]$by[$p].Name; started = (Get-AxiStart $by[$p].CreationDate) } })
+foreach ($t in $targets) {
+  $h = $null
+  try { $h = [System.Diagnostics.Process]::GetProcessById($t.pid) } catch { continue }
+  try {
+    $null = $h.Handle
+    if ((Get-AxiStart $h.StartTime) -ne $t.started) { continue }
+    $h.Kill()
+  } catch {
+    $why = $_.Exception.Message; $gone = $false
+    try { $gone = $h.HasExited } catch {}
+    if (-not $gone) {
+      $y = Get-CimInstance Win32_Process -Filter "ProcessId = $($t.pid)" -Property CreationDate -ErrorAction SilentlyContinue
+      $gone = -not ($y -and $y.CreationDate -and (Get-AxiStart $y.CreationDate) -eq $t.started)
+    }
+    if (-not $gone) { $failed += [ordered]@{ pid = $t.pid; name = $t.name; started = $t.started; error = $why } }
+  } finally { $h.Dispose() }
 }
-ConvertTo-Json -Compress -Depth 3 -InputObject ([pscustomobject]@{ targets = @($order); failed = @($failed) })
+ConvertTo-Json -Compress -Depth 3 -InputObject ([pscustomobject]@{ targets = @($targets); failed = @($failed) })
 `;
 }
 
@@ -610,14 +633,15 @@ ConvertTo-Json -Compress -Depth 3 -InputObject ([pscustomobject]@{ targets = @($
  * End `procs` and what runs below them, each only while it is still the process it was
  * (endProcessesScript), in one PowerShell call: never a pid that has since gone to another
  * process, and never through a parent link a reused pid left. `ran` gets the Stop-Process it
- * amounts to. Returns what could not be ended, in words; none when all of it ended or had exited.
+ * amounts to. Returns what could not be ended, in words (none when all of it ended or had
+ * exited), and `targets`: what it set out to end, those it found below `procs` included.
  */
 function endProcesses(
   ctx: Pick<ServiceContext, "run">,
   ran: string[],
   procs: TaskProcess[],
-): string[] {
-  if (!procs.length) return [];
+): { refused: string[]; targets: TaskProcess[] } {
+  if (!procs.length) return { refused: [], targets: [] };
   const r = ctx.run("powershell.exe", powershellArgs(endProcessesScript(procs)));
   let answer: { targets?: unknown; failed?: unknown } | null = null;
   try {
@@ -629,13 +653,16 @@ function endProcesses(
   if (!answer) {
     const asked = procs.map((p) => p.pid);
     ran.push(`Stop-Process -Force -Id ${asked.join(",")}`);
-    return [
-      `ending pid ${asked.join(", ")} through powershell.exe ${r.code == null ? "could not run" : r.code === 0 ? "gave no answer" : `failed (exit ${r.code})`}: ${commandOutput(r)}`,
-    ];
+    return {
+      refused: [
+        `ending pid ${asked.join(", ")} through powershell.exe ${r.code == null ? "could not run" : r.code === 0 ? "gave no answer" : `failed (exit ${r.code})`}: ${commandOutput(r)}`,
+      ],
+      targets: [],
+    };
   }
-  const targets = pidsOf(answer.targets);
-  if (targets.length) ran.push(`Stop-Process -Force -Id ${targets.join(",")}`);
-  return listOf(answer.failed).flatMap((x): string[] => {
+  const targets = processesOf(answer.targets);
+  if (targets.length) ran.push(`Stop-Process -Force -Id ${targets.map((p) => p.pid).join(",")}`);
+  const refused = listOf(answer.failed).flatMap((x): string[] => {
     const [p] = processesOf([x]);
     if (!p) return [];
     const why = (x as { error?: unknown }).error;
@@ -643,6 +670,7 @@ function endProcesses(
       `\`Stop-Process -Force -Id ${p.pid}\`${p.name ? ` (${p.name})` : ""} failed: ${typeof why === "string" && why ? why.trim() : "no reason given"}`,
     ];
   });
+  return { refused, targets };
 }
 
 /**
@@ -1895,6 +1923,22 @@ function writeTaskXml(file: string, text: string, flag = "w"): void {
   fs.writeFileSync(file, `\ufeff${text}`, { encoding: "utf16le", flag });
 }
 
+/** Replace `file` with `text` whole or not at all: written beside it, then renamed over it. */
+function replaceFile(file: string, text: string): void {
+  const tmp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    fs.writeFileSync(tmp, text, { flag: "wx" });
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      // the write failed already; that is the error to report
+    }
+    throw err;
+  }
+}
+
 /**
  * Hand `xml` to `schtasks /Create /XML` for `task`, from a file of its own beside the launcher
  * (`austere-axi-task-<random>.xml`) that only this call creates and removes. Returns why Task
@@ -1965,6 +2009,9 @@ function queryTask(
  * fine, one that still runs is an error that names it and says how to end it, and nothing is to
  * be removed or started after it. Returns whether the task ran an instance that it ended.
  *
+ * `definition`, when given, is the task's XML as the owner was shown it (null: no task): a task
+ * asked about now whose definition is another is not stopped, and that is an error.
+ *
  * What a stop could not end is kept beside the launcher (STOPPING), with the task it belongs to:
  * once /End has ended conhost, the task says it runs nothing, but the server it started may run
  * on. The next stop of that task ends those too (the same pid started at the same time, never a
@@ -1977,6 +2024,7 @@ function stopTask(
   ran: string[],
   task: string,
   known?: Pick<TaskState, "pids" | "tree">,
+  definition?: string | null,
 ): boolean {
   let t = known;
   if (!t) {
@@ -1984,6 +2032,11 @@ function stopTask(
     if (!asked.info)
       throw new Error(
         `whether the scheduled task ${task} still runs could not be checked: Task Scheduler does not answer here (${asked.error})`,
+      );
+    const now = asked.info.found ? (asked.info.xml ?? "") : null;
+    if (definition !== undefined && now !== definition)
+      throw new Error(
+        `the scheduled task ${task} ${definition == null ? "was registered" : now == null ? "was removed" : "was changed"} while you were asked, so it is not what you said yes to. Run \`${BIN} server install\` again to see what it does now`,
       );
     t = asked.info;
   }
@@ -1999,7 +2052,13 @@ function stopTask(
   const procs = [...t.tree, ...left].filter(
     (p, i, all) => all.findIndex((q) => q.pid === p.pid) === i,
   );
-  const refused = endProcesses(ctx, ran, procs);
+  const { refused, targets } = endProcesses(ctx, ran, procs);
+  // What it set out to end includes what it found below them since the task was asked about (a
+  // server the launcher started meanwhile): those are checked and kept too. Of one pid, what it
+  // found now (its start time known) counts.
+  const watched = [...targets, ...procs].filter(
+    (p, i, all) => all.findIndex((q) => q.pid === p.pid) === i,
+  );
   // A task whose process has ended says it is not running: that is fine.
   if (t.pids.length) runRecorded(ctx, ran, "schtasks", ["/End", "/TN", task]);
   const forget = (): boolean => {
@@ -2011,11 +2070,11 @@ function stopTask(
     return t.pids.length > 0;
   };
   if (!refused.length) return forget();
-  const still = liveProcesses(ctx, procs);
+  const still = liveProcesses(ctx, watched);
   if (still && !still.length) return forget();
   // Kept with their start times and their task, so the next stop of it knows them, and only them.
   if (file) {
-    const keep = procs.filter(
+    const keep = watched.filter(
       (p) => p.started > 0 && (!still || still.some((s) => s.pid === p.pid)),
     );
     try {
@@ -2024,8 +2083,8 @@ function stopTask(
       // the error below still names them
     }
   }
-  const named = (still ?? procs).map((p) => `pid ${p.pid}${p.name ? ` (${p.name})` : ""}`);
-  const end = `\`taskkill /F ${(still ?? procs).map((p) => `/PID ${p.pid}`).join(" ")}\``;
+  const named = (still ?? watched).map((p) => `pid ${p.pid}${p.name ? ` (${p.name})` : ""}`);
+  const end = `\`taskkill /F ${(still ?? watched).map((p) => `/PID ${p.pid}`).join(" ")}\``;
   throw new Error(
     still
       ? `the scheduled task ${task} did not stop: ${named.join(", ")} still ${still.length > 1 ? "run" : "runs"} (${refused.join("; ")}). End ${still.length > 1 ? "them" : "it"} with ${end} or in Task Manager, then try again`
@@ -2083,7 +2142,13 @@ function launcherState(launcher: string, running?: TaskProcess[]): string | null
   if (!o || typeof o !== "object") return null;
   const { state, pid, at } = o as { state?: unknown; pid?: unknown; at?: unknown };
   if (typeof state !== "string") return null;
-  if (running && !running.some((p) => p.pid === pid && typeof at === "number" && at >= p.started))
+  // `at` is the launcher's Date.now() (ms since 1970); `started` counts ms since 1601 (FILETIME).
+  if (
+    running &&
+    !running.some(
+      (p) => p.pid === pid && typeof at === "number" && at + FILETIME_UNIX_EPOCH_MS >= p.started,
+    )
+  )
     return null;
   return state;
 }
@@ -2317,22 +2382,34 @@ async function installTask(
       });
     }
     for (const t of foreign) if (t.backup) writeTaskXml(t.backup, t.xml);
+    /** Whether the launcher at `file` is the one that was there: its backup goes only then. */
+    let launcherIntact = true;
     if (launcherBackup) {
       fs.copyFileSync(file, launcherBackup);
-      undo.push(() => fs.rmSync(launcherBackup, { force: true }));
+      undo.push(() => {
+        if (!launcherIntact)
+          throw new Error(
+            `the launcher it replaced is saved at ${launcherBackup}: copy it back to ${file}`,
+          );
+        fs.rmSync(launcherBackup, { force: true });
+      });
     }
     // What the tasks run now goes first: it would keep the port, and run the launcher being
     // replaced. Each is asked about again (one may have started while the owner was asked), and
     // what an earlier stop of it could not end goes too, even when it runs nothing now. Only a
-    // task whose running instance this ended is started again on a rollback.
-    for (const t of olds) if (stopTask(ctx, ran, t.path)) stopped.push(t);
-    if (!taskBefore) stopTask(ctx, ran, task, { pids: [], tree: [] });
-    fs.writeFileSync(file, text);
-    undo.push(() =>
-      launcherBefore == null
-        ? fs.rmSync(file, { force: true })
-        : fs.writeFileSync(file, launcherBefore),
-    );
+    // task whose running instance this ended is started again on a rollback. A task whose
+    // definition changed while the owner was asked, or one registered since at the task's path,
+    // is not what they said yes to: nothing goes ahead.
+    for (const t of olds) if (stopTask(ctx, ran, t.path, undefined, t.xml)) stopped.push(t);
+    if (!taskBefore) stopTask(ctx, ran, task, undefined, null);
+    // Whole or not at all: a write that fails half way leaves the launcher that was there.
+    replaceFile(file, text);
+    launcherIntact = false;
+    undo.push(() => {
+      if (launcherBefore == null) fs.rmSync(file, { force: true });
+      else replaceFile(file, launcherBefore);
+      launcherIntact = true;
+    });
     const failure = register(definition);
     if (failure) throw new Error(failure);
     registered = true;
@@ -2431,6 +2508,16 @@ function uninstallTask(ctx: ServiceContext, file: string, force: boolean): Recor
   if (!info)
     throw new Error(
       `Task Scheduler does not answer here (${asked.error}); nothing was removed: whether the task ${USER_TASK} still runs the server could not be checked. Run \`${BIN} server uninstall\` again from a terminal in your own desktop session, or remove it yourself: \`${BIN} stop\`, \`${commandLine(["schtasks", "/Delete", "/TN", USER_TASK, "/F"], "win32")}\` (\`whoami /user\` shows your SID), then delete ${file}.`,
+    );
+  // A task it did not write (its description edited, say) that still runs the launcher stays, and
+  // so does the launcher: without it the task would start nothing at logon.
+  const theirs = [
+    info.found && !taskOurs ? { path: task, xml: info.xml ?? "" } : null,
+    legacy && !legacyOurs ? { path: LEGACY_TASK_PATH, xml: legacy.xml ?? "" } : null,
+  ].find((t) => t != null && launcher != null && taskRunsLauncher(t.xml, file));
+  if (theirs)
+    throw new Error(
+      `the scheduled task ${theirs.path} runs ${file}, but \`${BIN} server install\` did not write it; nothing was removed. End and delete that task yourself (\`${commandLine(["schtasks", "/End", "/TN", theirs.path], "win32")}\`, \`${BIN} stop\` if the server still runs, \`${commandLine(["schtasks", "/Delete", "/TN", theirs.path, "/F"], "win32")}\`), or let \`${BIN} server install --adopt\` take it over, then run \`${BIN} server uninstall\` again.`,
     );
   const ran: string[] = [];
   const problems: string[] = [];
@@ -2844,6 +2931,9 @@ export function serviceStatus(
     next = `The server runs v${server.version} and this CLI is v${version}. Restart it: ${restartHint({ supervisor: server.supervised, unit: server.unit ?? defaultUnit(server.supervised) }, ctx.uid)}`;
   } else if (state.startsWith("not registered")) {
     next = `\`${BIN} server install\` registers it again (at a terminal; --adopt over a task it did not write); \`${BIN} server uninstall\` removes the launcher.`;
+  } else if (state === "failing to start" && disabledTask) {
+    // server restart refuses a disabled task: enabling it comes first.
+    next = `It does not stay up (see why: ${why}), and the scheduled task ${disabledTask} is disabled, so nothing starts it. ${enableTask(disabledTask)}`;
   } else if (state === "failing to start") {
     next = `It does not stay up. See why: ${why}; then \`${BIN} server restart\`.`;
   } else if (!server && state === "running") {

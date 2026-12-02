@@ -678,6 +678,17 @@ test("runProfile: a hosted note in the run's range gives the page's profile; loc
     runProfile(s, 2, 2, () => "full"),
     "full",
   );
+  // A hosted note discarded, held, or answered already in the range does not limit a run on local notes.
+  const gone = {
+    transcript: [
+      entry(1),
+      { ...entry(2, true), discarded: true },
+      { ...entry(3, true), doneAt: 9 },
+      { ...entry(4, true), held: true },
+      entry(5),
+    ],
+  } as unknown as Session;
+  assert.equal(runProfile(gone, 1, 5, page), null);
   // The profile the run gets decides its arguments: page-only for claude, refused for omp.
   const cfg = { extraArgs: { claude: ["--dangerously-skip-permissions"] }, commands: {} };
   const g = () => "GUARD";

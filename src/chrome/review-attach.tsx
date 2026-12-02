@@ -215,6 +215,8 @@ function Settings({ info }: { info: AttachInfo }): ReactElement {
   const grant = info.harnesses[info.target.harness]?.grantCommand;
   // Hosted notes limited to austere-axi commands start no run on a harness that cannot be held to them.
   const remoteRefused = e.remote === "page" && info.harnesses[runHarness]?.pageProfile === false;
+  // A run that resumes a session uses that session's harness: the Harness field does not change it.
+  const bound = e.mode !== "new" && !!sessionHarness;
   const pageHarnesses = Object.entries(info.harnesses)
     .filter(([, hi]) => hi.pageProfile)
     .map(([name]) => (name === "claude" ? "claude (Claude Code)" : name));
@@ -400,7 +402,7 @@ function Settings({ info }: { info: AttachInfo }): ReactElement {
         </Select>
         {remoteRefused ? (
           <div className="attach-warn attach-remote-warn" id="attach-remote-hint">
-            {`Hosted notes start no run on ${runHarness}: it cannot be limited to austere-axi commands. Choose Full write grant${pageHarnesses.length ? `, or ${pageHarnesses.join(" or ")} as the harness` : ""}.`}
+            {`Hosted notes start no run on ${runHarness}: it cannot be limited to austere-axi commands. Choose Full write grant${pageHarnesses.length ? (bound ? `, or a session of ${pageHarnesses.join(" or ")} under Session (or Mode New with it as the harness)` : `, or ${pageHarnesses.join(" or ")} as the harness`) : ""}.`}
           </div>
         ) : (
           <div className="attach-hint" id="attach-remote-hint">

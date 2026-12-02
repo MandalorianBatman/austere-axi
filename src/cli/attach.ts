@@ -411,7 +411,7 @@ export function attachReport(
     liveness(target.session) !== "exited"
   ) {
     warnings.push(
-      `${target.session.harness} session ${shortId(target.session.session_id)} may still be open, so a same run forks it rather than write into it; the fork becomes the page's session for later runs`,
+      `${target.session.harness} session ${shortId(target.session.session_id)} may still be open, so a same run forks it rather than write into it; ${effective.session === "author" ? "the fork becomes the page's author session for later runs" : "later runs fork the chosen session again (choose author to follow the fork)"}`,
     );
   }
   // D3: the `page` profile on a harness that cannot be limited to austere-axi's commands.
@@ -423,7 +423,7 @@ export function attachReport(
     readCloud().pages[file]
   )
     warnings.push(
-      `hosted notes start no run on ${target.harness}: runs from the hosted page get the page profile (only austere-axi's own commands), which only claude can be limited to, so they fail with profile. Choose claude, or give such runs the full grant: \`austere-axi attach on ${file} --remote full\``,
+      `hosted notes start no run on ${target.harness}: runs from the hosted page get the page profile (only austere-axi's own commands), which only claude can be limited to, so they fail with profile. ${target.session ? `The run resumes ${target.harness} session ${shortId(target.session.session_id)}, so its harness is that session's: choose a claude session (--session), or mode new with harness claude` : "Choose harness claude"}, or give such runs the full grant: \`austere-axi attach on ${file} --remote full\``,
     );
   if (auto && effective.state === "on")
     warnings.push(

@@ -1077,6 +1077,11 @@ test("hosted chrome: the owner's agents frame says none, online or offline; only
         if (s.owner) send(s.ws, { v: svc.version, t: "agents", devices });
     };
     const status = page.locator(".composer-agents [role=status]");
+    // The composer's hint comes from /asset-token, not the socket: wait for the owner's socket too.
+    for (const until = Date.now() + 10_000; ![...svc.sockets].some((s) => s.owner);) {
+      assert.ok(Date.now() < until, "the owner's sync socket never connected");
+      await new Promise((r) => setTimeout(r, 50));
+    }
 
     agents([]);
     await status.waitFor();
