@@ -32,9 +32,15 @@ export const SYSTEMD_UNIT = "austere-axi.service";
 /** The line every unit carries (the Windows task in its description), so the command knows a unit is its own. */
 export const UNIT_MARKER = "Written by `austere-axi server install`";
 export const LAUNCHD_LABEL = "xyz.kasat.austere-axi";
-/** The Windows scheduled task, in the root folder: its name, and its path as Task Scheduler reports it. */
-export const TASK_NAME = "austere-axi";
-export const TASK_PATH = `\\${TASK_NAME}`;
+/**
+ * The Windows scheduled task, in the root folder, which every user of the machine shares: one per
+ * user, named with the user's SID (`\austere-axi-S-1-5-21-…`), so each user can install their own.
+ */
+export const taskPath = (sid: string): string => `\\austere-axi-${sid}`;
+/** The task as the owner reads it in a hint, where its SID is not known. */
+export const USER_TASK = taskPath("<your SID>");
+/** The task older versions told the owner to create by hand (`schtasks /Create /TN austere-axi`), and early builds of `server install` registered. */
+export const LEGACY_TASK_PATH = "\\austere-axi";
 /** The script the task runs (in %LOCALAPPDATA%\austere-axi), and the file it says what it is doing in. */
 export const LAUNCHER = "austere-axi-service.cjs";
 const LAUNCHER_STATE = "austere-axi-service.state.json";
@@ -405,10 +411,15 @@ function taskUnit(pid: number, view: ProcessView): ServerUnit | null {
   return null;
 }
 
-/** A scheduled task as Task Scheduler describes it, and who asks. */
-export interface TaskInfo {
-  /** The SID of the user the script ran as: the task's principal and its logon trigger. */
-  user: string;
+/** A process a running task started, or one below it: `started` (when it started, in ms of a FILETIME: exact in a double) tells it from a later process with its pid. */
+export interface TaskProcess {
+  pid: number;
+  name: string;
+  started: number;
+}
+
+/** One scheduled task as Task Scheduler describes it. */
+export interface TaskState {
   found: boolean;
   /** TASK_STATE: 1 disabled, 2 queued, 3 ready, 4 running. */
   state?: number;
@@ -417,17 +428,91 @@ export interface TaskInfo {
   xml?: string;
   /** The processes its running instances started. */
   pids: number[];
+  /** Those processes and every process below them (the launcher, the server). */
+  tree: TaskProcess[];
 }
 
-/** The script that describes the task at `task` (one PowerShell call), as JSON. */
-export function taskInfoScript(task: string = TASK_PATH): string {
-  return `${PS_HEAD}$s = New-Object -ComObject Schedule.Service; $s.Connect()
-$t = $null
-try { $t = $s.GetFolder('\\').GetTask(${psString(task)}) } catch {}
-$o = [ordered]@{ user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; found = $null -ne $t }
-if ($t) { $o.state = [int]$t.State; $o.enabled = [bool]$t.Enabled; $o.lastResult = [int64]$t.LastTaskResult; $o.xml = [string]$t.Xml; $o.pids = @(foreach ($i in $t.GetInstances(0)) { [int]$i.EnginePID }) }
-ConvertTo-Json -Compress -InputObject ([pscustomobject]$o)
+/** The task asked about, who asks, and (when it is this user's own task) the legacy `\austere-axi`. */
+export interface TaskInfo extends TaskState {
+  /** The SID of the user the script ran as: the task's principal and its logon trigger. */
+  user: string;
+  /** The task's path: this user's own (taskPath), unless another one was asked about. */
+  path: string;
+  legacy?: TaskState;
+}
+
+/**
+ * The script that describes a task (one PowerShell call), as JSON: the one at `task`, or this
+ * user's own (taskPath of their SID) and the legacy `\austere-axi`. A running task's processes
+ * come with every process below them (a child started before its parent is a reused pid).
+ */
+export function taskInfoScript(task?: string): string {
+  return `${PS_HEAD}$s = New-Object -ComObject Schedule.Service; $s.Connect(); $root = $s.GetFolder('\\')
+$user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+function Get-AxiTask($name) {
+  $t = $null
+  try { $t = $root.GetTask($name) } catch {}
+  if (-not $t) { return [ordered]@{ found = $false; pids = @(); tree = @() } }
+  $o = [ordered]@{ found = $true; state = [int]$t.State; enabled = [bool]$t.Enabled; lastResult = [int64]$t.LastTaskResult; xml = [string]$t.Xml }
+  $o.pids = @(foreach ($i in $t.GetInstances(0)) { [int]$i.EnginePID })
+  $o.tree = @()
+  if ($o.pids.Count) {
+    $all = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CreationDate)
+    $by = @{}; foreach ($x in $all) { $by[[int]$x.ProcessId] = $x }
+    $in = @{}; foreach ($p in $o.pids) { if ($by.ContainsKey($p)) { $in[$p] = $true } }
+    for ($round = 0; $round -lt 20; $round++) {
+      $more = $false
+      foreach ($x in $all) {
+        $p = [int]$x.ProcessId; $q = [int]$x.ParentProcessId
+        if ($p -ne $q -and -not $in.ContainsKey($p) -and $in.ContainsKey($q) -and $x.CreationDate -and $by[$q].CreationDate -and $x.CreationDate -ge $by[$q].CreationDate) { $in[$p] = $true; $more = $true }
+      }
+      if (-not $more) { break }
+    }
+    $o.tree = @(foreach ($p in $in.Keys) { $x = $by[$p]; [ordered]@{ pid = $p; name = [string]$x.Name; started = $(if ($x.CreationDate) { [int64][Math]::Floor($x.CreationDate.ToFileTimeUtc() / 10000) } else { 0 }) } })
+  }
+  return $o
+}
+${task == null ? "$path = '\\austere-axi-' + $user" : `$path = ${psString(task)}`}
+$o = Get-AxiTask $path
+$o.user = $user; $o.path = $path
+${task == null ? `$o.legacy = Get-AxiTask ${psString(LEGACY_TASK_PATH)}\n` : ""}ConvertTo-Json -Compress -Depth 6 -InputObject ([pscustomobject]$o)
 `;
+}
+
+const pidsOf = (v: unknown): number[] =>
+  listOf(v)
+    .map((p) => positivePid(String(p)))
+    .filter((p): p is number => p != null);
+
+/** The processes in a script's answer: `{ pid, name, started }` each. */
+function processesOf(v: unknown): TaskProcess[] {
+  const out: TaskProcess[] = [];
+  for (const x of listOf(v)) {
+    if (!x || typeof x !== "object") continue;
+    const { pid, name, started } = x as { pid?: unknown; name?: unknown; started?: unknown };
+    const n = positivePid(String(pid));
+    if (n != null)
+      out.push({
+        pid: n,
+        name: typeof name === "string" ? name : "",
+        started: typeof started === "number" ? started : 0,
+      });
+  }
+  return out;
+}
+
+function taskStateOf(r: Record<string, unknown>): TaskState | null {
+  if (typeof r.found !== "boolean") return null;
+  const num = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);
+  return {
+    found: r.found,
+    state: num(r.state),
+    enabled: typeof r.enabled === "boolean" ? r.enabled : undefined,
+    lastResult: num(r.lastResult),
+    xml: typeof r.xml === "string" ? r.xml : undefined,
+    pids: pidsOf(r.pids),
+    tree: processesOf(r.tree),
+  };
 }
 
 /** The answer of taskInfoScript, or null when it is not one. */
@@ -440,24 +525,64 @@ export function parseTaskInfo(text: string): TaskInfo | null {
   }
   if (!o || typeof o !== "object") return null;
   const r = o as Record<string, unknown>;
-  if (typeof r.found !== "boolean") return null;
-  const num = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);
+  const own = taskStateOf(r);
+  if (!own || typeof r.path !== "string" || !r.path) return null;
+  const legacy =
+    r.legacy && typeof r.legacy === "object"
+      ? taskStateOf(r.legacy as Record<string, unknown>)
+      : null;
   return {
+    ...own,
     user: typeof r.user === "string" ? r.user : "",
-    found: r.found,
-    state: num(r.state),
-    enabled: typeof r.enabled === "boolean" ? r.enabled : undefined,
-    lastResult: num(r.lastResult),
-    xml: typeof r.xml === "string" ? r.xml : undefined,
-    pids: listOf(r.pids)
-      .map((p) => positivePid(String(p)))
-      .filter((p): p is number => p != null),
+    path: r.path,
+    legacy: legacy ?? undefined,
   };
 }
 
-/** The task at `task` as Task Scheduler describes it; null when Task Scheduler (or PowerShell) does not answer. */
-function taskInfo(ctx: Pick<ServiceContext, "run">, task: string = TASK_PATH): TaskInfo | null {
-  return queryTask(ctx, task).info ?? null;
+/** The script that says which of `procs` still run (the same pid, started at the same time), as JSON. */
+export function liveProcessesScript(procs: TaskProcess[]): string {
+  const want = procs
+    .map((p) => `${Math.trunc(p.pid)} = [int64]${Math.trunc(p.started)}`)
+    .join("; ");
+  return `${PS_HEAD}$want = @{ ${want} }
+$live = @(foreach ($x in Get-CimInstance Win32_Process -Property ProcessId,Name,CreationDate) { $p = [int]$x.ProcessId; if ($want.ContainsKey($p) -and ($want[$p] -eq 0 -or ($x.CreationDate -and [int64][Math]::Floor($x.CreationDate.ToFileTimeUtc() / 10000) -eq $want[$p]))) { [ordered]@{ pid = $p; name = [string]$x.Name } } })
+ConvertTo-Json -Compress -Depth 3 -InputObject $live
+`;
+}
+
+/** Which of `procs` still run; null when PowerShell does not say. */
+function liveProcesses(
+  ctx: Pick<ServiceContext, "run">,
+  procs: TaskProcess[],
+): TaskProcess[] | null {
+  if (!procs.length) return [];
+  const r = ctx.run("powershell.exe", powershellArgs(liveProcessesScript(procs)));
+  if (r.code !== 0) return null;
+  try {
+    return processesOf(JSON.parse(r.stdout.trim() || "[]"));
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a task's principal is this user: its SID or name, or no user named (Task Scheduler then runs it as whoever registered it). */
+export function taskIsUsers(xml: string, sid: string, env: NodeJS.ProcessEnv): boolean {
+  const id = /<Principal\b[^>]*>[\s\S]*?<UserId>([\s\S]*?)<\/UserId>/
+    .exec(xml)?.[1]
+    ?.trim()
+    .toLowerCase();
+  if (!id) return true;
+  const name = (env.USERNAME ?? "").toLowerCase();
+  const mine = [sid.toLowerCase(), name, `${(env.USERDOMAIN ?? "").toLowerCase()}\\${name}`];
+  return mine.filter((m) => m && m !== "\\").includes(id);
+}
+
+/** Whether a task's command runs `launcher` (the file `server install` writes): an argument names it. */
+export function taskRunsLauncher(xml: string, launcher: string): boolean {
+  const want = path.win32.normalize(launcher).toLowerCase();
+  return taskCommand(xml)
+    .slice(1)
+    .some((a) => path.win32.normalize(a).toLowerCase() === want);
 }
 
 /** The `[pid, label]` rows of `launchctl list` that have a running pid (its columns: PID, last exit status, label). */
@@ -506,7 +631,7 @@ export function childEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEn
  * writes, except a launchd agent's, which may carry any label (the hint does not guess one).
  */
 export function defaultUnit(s: Supervisor): string {
-  return s === "systemd" ? SYSTEMD_UNIT : s === "schtasks" ? TASK_PATH : UNKNOWN_LAUNCHD_LABEL;
+  return s === "systemd" ? SYSTEMD_UNIT : s === "schtasks" ? USER_TASK : UNKNOWN_LAUNCHD_LABEL;
 }
 
 /** The command that restarts the server under `s`; `unit` names a unit `server install` did not write. */
@@ -551,10 +676,13 @@ export function restartUnit(ctx: ServiceContext, unit: ServerUnit): string[] {
     const { failure } = runRecorded(ctx, ran, "systemctl", ["--user", "restart", unit.unit]);
     if (failure) throw new Error(`${failure} (see why: systemctl --user status ${unit.unit})`);
   } else if (unit.supervisor === "schtasks") {
-    stopTask(ctx, ran, unit.unit);
-    const { failure } = runRecorded(ctx, ran, "schtasks", ["/Run", "/TN", unit.unit]);
-    if (failure)
-      throw new Error(`${failure} (see why: schtasks /Query /TN ${unit.unit} /V /FO LIST)`);
+    // The task `server install` registers, when the server did not say which: this user's.
+    const asked = queryTask(ctx, unit.unit === USER_TASK ? undefined : unit.unit);
+    if (!asked.info) throw new Error(`Task Scheduler does not answer here (${asked.error})`);
+    const task = asked.info.path;
+    stopTask(ctx, ran, task, asked.info);
+    const { failure } = runRecorded(ctx, ran, "schtasks", ["/Run", "/TN", task]);
+    if (failure) throw new Error(`${failure} (see why: ${statusCommand("schtasks", null, task)})`);
   } else {
     const { failure } = runRecorded(ctx, ran, "launchctl", [
       "kickstart",
@@ -575,12 +703,13 @@ export function lockedOutNote(pid: number, port: number): string {
   return `the service cannot start: pid ${pid} holds port ${port} and was not started by the service. Run \`${BIN} stop\`.`;
 }
 
-/** The command that shows the state of the server's unit under `s`, and why it failed. */
+/** The command that shows the state of the server's unit under `s` (on Windows, the task at `task`), and why it failed. */
 export function statusCommand(
   s: Supervisor,
   uid: number | null = process.getuid?.() ?? null,
+  task: string = USER_TASK,
 ): string {
-  if (s === "schtasks") return `schtasks /Query /TN ${TASK_NAME} /V /FO LIST`;
+  if (s === "schtasks") return `schtasks /Query /TN ${task} /V /FO LIST`;
   return s === "systemd"
     ? `systemctl --user status ${SYSTEMD_UNIT}`
     : `launchctl print gui/${uid ?? "$(id -u)"}/${LAUNCHD_LABEL}`;
@@ -681,33 +810,37 @@ export function launchdPlist(spec: ServiceSpec, log: string): string {
  * The script the Windows task runs. Task Scheduler restarts a task only when it fails to launch,
  * not when its program exits with an error, and it ends only the process it started: so this
  * script, run by node, runs the server and is what restarts it. 5 s after the server fails it
- * starts it again; after 5 failed starts in 2 minutes it gives up, as the systemd unit does. A
+ * starts it again; after 5 failures within 2 minutes it gives up, as the systemd unit does. A
  * server that stops on its own (`austere-axi stop`) exits 0 and is not started again. Its state
  * goes to `state`, for `server status`: conhost, which hides the window, exits 0 whatever node does,
  * so the task's last result says nothing. The server's stderr goes to `log`.
  */
-export function windowsLauncher(spec: ServiceSpec, log: string, state: string): string {
+export function windowsLauncher(
+  spec: ServiceSpec,
+  log: string,
+  state: string,
+  { retryMs = 5000, windowMs = 120_000 }: { retryMs?: number; windowMs?: number } = {},
+): string {
   const config = { argv: serverArgs(spec), env: Object.fromEntries(serverEnv(spec)), log, state };
   return [
     `// ${UNIT_MARKER}; \`${BIN} server uninstall\` removes it.`,
-    `// The scheduled task ${TASK_PATH} runs it at logon, with no window. It runs the server and starts`,
-    "// it again 5 s after it fails; after 5 failed starts in 2 minutes it gives up. A server that",
-    "// stops on its own exits 0 and is not started again.",
+    "// The scheduled task `server install` registers runs it at logon, with no window. It runs the",
+    "// server and starts it again 5 s after it fails; after 5 failures within 2 minutes it gives up.",
+    "// A server that stops on its own exits 0 and is not started again.",
     '"use strict";',
     `const config = ${JSON.stringify(config)};`,
     'const { spawn } = require("node:child_process");',
     'const fs = require("node:fs");',
     'const path = require("node:path");',
-    "const starts = [];",
+    // When the server failed, within the window before its latest failure: a server that ran for
+    // minutes before it failed does not count its earlier quick failures against it.
+    "const failures = [];",
     "const say = (state, code) => {",
     "  try {",
     '    fs.writeFileSync(config.state, JSON.stringify({ state, code, pid: process.pid, at: Date.now() }) + "\\n");',
     "  } catch {}",
     "};",
     "const start = () => {",
-    "  const now = Date.now();",
-    "  starts.push(now);",
-    "  while (now - starts[0] > 120000) starts.shift();",
     '  let err = "ignore";',
     "  try {",
     "    fs.mkdirSync(path.dirname(config.log), { recursive: true });",
@@ -721,12 +854,15 @@ export function windowsLauncher(spec: ServiceSpec, log: string, state: string): 
     '      say("stopped", 0);',
     "      process.exit(0);",
     "    }",
-    "    if (starts.length >= 5) {",
+    "    const now = Date.now();",
+    "    failures.push(now);",
+    `    while (now - failures[0] > ${Math.trunc(windowMs)}) failures.shift();`,
+    "    if (failures.length >= 5) {",
     '      say("gave up", code);',
     "      process.exit(code);",
     "    }",
     '    say("waiting", code);',
-    "    setTimeout(start, 5000);",
+    `    setTimeout(start, ${Math.trunc(retryMs)});`,
     "  };",
     "  const child = spawn(config.argv[0], config.argv.slice(1), {",
     "    env: { ...process.env, ...config.env },",
@@ -745,6 +881,8 @@ export function windowsLauncher(spec: ServiceSpec, log: string, state: string): 
 
 /** What the Windows task runs: conhost with no window (`--headless`), and in it node with the launcher. */
 export interface TaskSpec {
+  /** Its path (taskPath). */
+  task: string;
   /** conhost.exe. */
   conhost: string;
   node: string;
@@ -773,7 +911,7 @@ export function taskXml(t: TaskSpec): string {
     '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">',
     "  <RegistrationInfo>",
     `    <Description>austere-axi review server. ${xml(UNIT_MARKER)}; \`${BIN} server uninstall\` removes it.</Description>`,
-    `    <URI>${xml(TASK_PATH)}</URI>`,
+    `    <URI>${xml(t.task)}</URI>`,
     "  </RegistrationInfo>",
     "  <Triggers>",
     "    <LogonTrigger>",
@@ -1091,11 +1229,11 @@ interface Replaced {
   settings: UnitSettings;
 }
 
-/** A free name beside `file` for its backup: `.bak`, then `.bak.1` and on. A backup is never overwritten. */
-function backupName(file: string): string {
+/** A free name beside `file` for its backup: `.bak`, then `.bak.1` and on, none of `taken`. A backup is never overwritten. */
+function backupName(file: string, taken: (string | null)[] = []): string {
   for (let i = 0; ; i++) {
     const name = i ? `${file}.bak.${i}` : `${file}.bak`;
-    if (!fs.existsSync(name)) return name;
+    if (!fs.existsSync(name) && !taken.includes(name)) return name;
   }
 }
 
@@ -1198,6 +1336,7 @@ async function serviceAnswer(
   supervisor: Supervisor,
   port: number,
   stateDir: string,
+  task: string = USER_TASK,
 ): Promise<string | null> {
   let seen = "nothing answers";
   // Asking Task Scheduler takes a second: the 15 s are a deadline, not a count of tries.
@@ -1210,12 +1349,12 @@ async function serviceAnswer(
       const unit = ctx.unitOf(answer.pid);
       if (
         unit?.supervisor === "schtasks" &&
-        unit.unit.toLowerCase() === TASK_PATH &&
+        unit.unit.toLowerCase() === task.toLowerCase() &&
         answer.stateDir != null &&
         path.resolve(answer.stateDir) === stateDir
       )
         return null;
-      seen = `pid ${answer.pid} answers, and ${unit ? `it runs under ${unit.unit}` : `the task ${TASK_PATH} does not run it`}`;
+      seen = `pid ${answer.pid} answers, and ${unit ? `it runs under ${unit.unit}` : `the task ${task} does not run it`}`;
     } else if (answer?.pid != null) {
       const main =
         supervisor === "systemd"
@@ -1655,10 +1794,10 @@ function writeTaskXml(file: string, text: string): void {
   fs.writeFileSync(file, `\ufeff${text}`, "utf16le");
 }
 
-/** Ask Task Scheduler about the task at `task`; `error` says why it could not be asked. */
+/** Ask Task Scheduler about the task at `task`, or this user's own and the legacy one; `error` says why it could not be asked. */
 function queryTask(
   ctx: Pick<ServiceContext, "run">,
-  task: string = TASK_PATH,
+  task?: string,
 ): { info: TaskInfo; error?: undefined } | { info?: undefined; error: string } {
   const r = ctx.run("powershell.exe", powershellArgs(taskInfoScript(task)));
   const info = r.code === 0 ? parseTaskInfo(r.stdout) : null;
@@ -1674,20 +1813,37 @@ function queryTask(
 /**
  * End the task's processes, then the task. Task Scheduler's End stops only the process it
  * started (conhost); the launcher and the server below it would keep running and keep the port.
- * `taskkill /T` ends the tree while its parent links are there. `pids`: the task's processes,
- * when the caller asked for them already.
+ * `taskkill /T` ends the tree while its parent links are there. When taskkill fails, the
+ * processes the task ran (asked for before the kill) are looked for again: one that already
+ * exited is fine, one that still runs is an error that names it and says how to end it, and
+ * nothing is to be removed or started after it. `known`: the task as the caller asked for it.
  */
 function stopTask(
   ctx: ServiceContext,
   ran: string[],
-  task: string = TASK_PATH,
-  pids?: number[],
+  task: string,
+  known?: Pick<TaskState, "pids" | "tree">,
 ): void {
-  const running = pids ?? taskInfo(ctx, task)?.pids ?? [];
-  if (!running.length) return;
-  for (const pid of running) runRecorded(ctx, ran, "taskkill", ["/T", "/F", "/PID", String(pid)]);
+  const t = known ?? queryTask(ctx, task).info;
+  if (!t?.pids.length) return;
+  const refused: string[] = [];
+  for (const pid of t.pids) {
+    const { failure } = runRecorded(ctx, ran, "taskkill", ["/T", "/F", "/PID", String(pid)]);
+    if (failure) refused.push(failure);
+  }
   // A task the kill already ended says it is not running: that is fine.
   runRecorded(ctx, ran, "schtasks", ["/End", "/TN", task]);
+  if (!refused.length) return;
+  const procs = t.tree.length ? t.tree : t.pids.map((pid) => ({ pid, name: "", started: 0 }));
+  const still = liveProcesses(ctx, procs);
+  if (still && !still.length) return;
+  const named = (still ?? procs).map((p) => `pid ${p.pid}${p.name ? ` (${p.name})` : ""}`);
+  const end = `\`taskkill /F ${(still ?? procs).map((p) => `/PID ${p.pid}`).join(" ")}\``;
+  throw new Error(
+    still
+      ? `the scheduled task ${task} did not stop: ${named.join(", ")} still ${still.length > 1 ? "run" : "runs"} (${refused.join("; ")}). End ${still.length > 1 ? "them" : "it"} with ${end} or in Task Manager, then try again`
+      : `the scheduled task ${task} may not have stopped: ${refused.join("; ")}, and whether ${named.join(", ")} still run could not be checked. End what still runs with ${end} or in Task Manager, then try again`,
+  );
 }
 
 /** What the launcher last said it was doing (`running`, `waiting`, `gave up`, `stopped`), or null. */
@@ -1723,12 +1879,24 @@ interface TaskInstall {
   warnings: string[];
 }
 
+/** A scheduled task `server install` finds before it registers its own. */
+interface OldTask {
+  path: string;
+  xml: string;
+  ours: boolean;
+  state: TaskState;
+  /** Where its definition is saved, for one it did not write. */
+  backup: string | null;
+}
+
 /**
- * Windows: write the launcher and register the scheduled task that runs it, then start it, or
- * change nothing. The same refusals as the other platforms: Task Scheduler has to answer, no
- * server the task does not run may hold the state dir, a task it did not write is replaced only
- * with --adopt (its definition is saved beside the launcher), one of another CLI or state dir only
- * with --force. A failure on the way puts back what was there.
+ * Windows: write the launcher and register the scheduled task that runs it (this user's own,
+ * taskPath), then start it, or change nothing. The same refusals as the other platforms: Task
+ * Scheduler has to answer, no server the task does not run may hold the state dir, a task it did
+ * not write is replaced only with --adopt (its definition is saved beside the launcher), one of
+ * another CLI or state dir only with --force. The legacy `\austere-axi`, when it runs as this
+ * user, is one it replaces too: ended, and removed once the new task's server answers. A failure
+ * on the way puts back what was there.
  */
 async function installTask(
   o: InstallOptions,
@@ -1744,39 +1912,53 @@ async function installTask(
     );
   }
   const info = asked.info;
+  const task = info.path;
   const dir = path.dirname(file);
   const launcherBefore = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
   const launcherOurs = launcherBefore == null || launcherBefore.includes(UNIT_MARKER);
-  const taskBefore = info.found
-    ? {
-        xml: info.xml ?? "",
-        ours: (info.xml ?? "").includes(UNIT_MARKER),
-        running: info.pids.length > 0,
-      }
-    : null;
-  const { holder, holderUnit } = await lockHolder(ctx, stateDir, TASK_PATH, o, "schtasks");
-  if (holder && holderUnit && holderUnit.unit.toLowerCase() !== TASK_PATH) {
+  // Another user's `\austere-axi` (when this user may see it at all) is theirs, not in the way.
+  const old = (t: TaskState | undefined, at: string): OldTask | null =>
+    t?.found && (at === task || taskIsUsers(t.xml ?? "", info.user, ctx.env))
+      ? {
+          path: at,
+          xml: t.xml ?? "",
+          ours: (t.xml ?? "").includes(UNIT_MARKER),
+          state: t,
+          backup: null,
+        }
+      : null;
+  const taskBefore = old(info, task);
+  const legacyBefore = old(info.legacy, LEGACY_TASK_PATH);
+  const olds = [taskBefore, legacyBefore].filter((t): t is OldTask => t != null);
+  const { holder, holderUnit } = await lockHolder(ctx, stateDir, task, o, "schtasks");
+  if (
+    holder &&
+    holderUnit &&
+    ![task, ...olds.map((t) => t.path)].some(
+      (p) => p.toLowerCase() === holderUnit.unit.toLowerCase(),
+    )
+  ) {
     throw new Error(
       `the server here (pid ${holder.pid}) runs under the scheduled task ${holderUnit.unit}, which \`${BIN} server install\` did not write and does not take over. End and disable it yourself (\`schtasks /End /TN ${holderUnit.unit}\`, \`schtasks /Change /TN ${holderUnit.unit} /DISABLE\`, and \`${BIN} stop\` if the server still runs), then run \`${installCommand(o, ctx.platform)}\` again.`,
     );
   }
   // A task (or a file at the launcher's path) this command did not write is the owner's: it is
   // replaced only when they say so.
-  const foreignTask = taskBefore && !taskBefore.ours ? taskBefore : null;
-  if ((foreignTask || !launcherOurs) && !o.adopt) {
-    const what = foreignTask
-      ? `there is already a scheduled task ${TASK_PATH} that \`${BIN} server install\` did not write (it runs ${commandLine(taskCommand(foreignTask.xml), "win32") || "nothing it can read"})`
+  const foreign = olds.filter((t) => !t.ours);
+  if ((foreign.length || !launcherOurs) && !o.adopt) {
+    const what = foreign.length
+      ? `there is already a scheduled task ${foreign[0].path} that \`${BIN} server install\` did not write (it runs ${commandLine(taskCommand(foreign[0].xml), "win32") || "nothing it can read"})`
       : `there is already a file at ${file} that \`${BIN} server install\` did not write`;
     throw new Error(
       `${what}. \`${installCommand({ ...o, adopt: true }, ctx.platform)}\` takes its place: it shows what it keeps of it (its port) and asks, then saves it beside the launcher, ends it, and installs its own.`,
     );
   }
   const own = launcherBefore != null && launcherOurs ? launcherSettings(launcherBefore) : null;
-  const adopted = foreignTask ? taskSettings(foreignTask.xml) : null;
+  const adopted = foreign.length ? taskSettings(foreign[0].xml) : null;
   if (!o.force) {
     const other =
       (own && otherOwner(own, file, ctx, true)) ??
-      (adopted && otherOwner(adopted, TASK_PATH, ctx, false));
+      (adopted && otherOwner(adopted, foreign[0].path, ctx, false));
     if (other)
       throw new Error(
         `${other}. Run \`${BIN} server install\` from the CLI and with the state dir the service uses, or add --force to make the service run this CLI on ${stateDir}.`,
@@ -1802,29 +1984,39 @@ async function installTask(
   const user = info.user || [ctx.env.USERDOMAIN, ctx.env.USERNAME].filter(Boolean).join("\\");
   if (!user) throw new Error("no user to register the scheduled task for; nothing was written");
   const windows = ctx.env.SystemRoot || ctx.env.windir || "C:\\Windows";
-  const task: TaskSpec = {
+  const definition = taskXml({
+    task,
     conhost: path.win32.join(windows, "System32", "conhost.exe"),
     node: spec.node,
     launcher: file,
     home: ctx.home,
     user,
-  };
-  const definition = taskXml(task);
+  });
   const launcherBackup =
     launcherBefore != null && launcherBefore !== text ? backupName(file) : null;
-  const taskBackup = foreignTask ? backupName(path.join(dir, TASK_XML)) : null;
+  for (const t of foreign)
+    t.backup = backupName(path.join(dir, TASK_XML), [
+      launcherBackup,
+      ...foreign.map((f) => f.backup),
+    ]);
 
   const was = <T>(now: T, then: T | null | undefined): string =>
     then != null && then !== now ? ` (was ${then})` : "";
   const plan = [
-    `${BIN} server install will ${launcherBefore == null ? "write" : "replace"} ${file} and ${taskBefore ? "replace" : "register"} the scheduled task ${TASK_PATH}, which runs it at logon with no window:`,
+    `${BIN} server install will ${launcherBefore == null ? "write" : "replace"} ${file} and ${taskBefore ? "replace" : "register"} the scheduled task ${task}, which runs it at logon with no window:`,
     `  runs: ${commandLine(serverArgs(spec), "win32")}${before?.cli && before.cli !== spec.cli ? ` (was ${before.cli})` : ""}`,
     `  port: ${port}${was(port, before?.port)}`,
     `  state dir: ${stateDir}${was(stateDir, before && unitSettingsStateDir(before, ctx.home))}`,
     `  link url: ${linkUrl ?? "none"}${was(linkUrl ?? "none", before?.linkUrl)}`,
     ...(kept.length ? ["  keeps, in its environment:", ...kept.map((k) => `    ${k.line}`)] : []),
-    ...(foreignTask && taskBackup
-      ? [`  ends ${TASK_PATH} and saves its definition to ${taskBackup}`]
+    ...foreign.map(
+      (t) =>
+        `  ends ${t.path} and saves its definition to ${t.backup}${t.path === task ? "" : ", then removes it"}`,
+    ),
+    ...(legacyBefore?.ours
+      ? [
+          `  ends and removes ${LEGACY_TASK_PATH}, which an earlier \`${BIN} server install\` registered`,
+        ]
       : []),
     ...(launcherBackup ? [`  backs up the launcher it replaces to ${launcherBackup}`] : []),
   ];
@@ -1833,19 +2025,42 @@ async function installTask(
 
   const ran: string[] = [];
   const undo: (() => void)[] = [];
+  /** What could not be cleaned up and did no harm: said, not a failure. */
+  const leftovers: string[] = [];
   const xmlFile = path.join(dir, TASK_XML);
-  let stoppedBefore = false;
+  const stopped: OldTask[] = [];
   let registered = false;
   let started = false;
-  /** Register `xml` as the task; the file schtasks reads goes again either way. */
+  /**
+   * Register `xml` as the task; returns why Task Scheduler refused it, or null. The file schtasks
+   * reads goes again either way; when it cannot, that is said and is no failure: what Task
+   * Scheduler did is what counts.
+   */
   const register = (xml: string): string | null => {
     try {
       writeTaskXml(xmlFile, xml);
-      return runRecorded(ctx, ran, "schtasks", ["/Create", "/TN", TASK_NAME, "/XML", xmlFile, "/F"])
-        .failure;
-    } finally {
-      fs.rmSync(xmlFile, { force: true });
+    } catch (err) {
+      try {
+        fs.rmSync(xmlFile, { force: true });
+      } catch {
+        // the write failed already; that is the error to report
+      }
+      throw err;
     }
+    const { failure } = runRecorded(ctx, ran, "schtasks", [
+      "/Create",
+      "/TN",
+      task,
+      "/XML",
+      xmlFile,
+      "/F",
+    ]);
+    try {
+      fs.rmSync(xmlFile, { force: true });
+    } catch (err) {
+      leftovers.push(`${xmlFile} could not be removed (${(err as Error).message}); delete it`);
+    }
+    return failure;
   };
   /** Put back what was there; returns what could not be put back. */
   const rollback = (): string[] => {
@@ -1854,14 +2069,25 @@ async function installTask(
       const { failure } = runRecorded(ctx, ran, "schtasks", args);
       if (failure) problems.push(failure);
     };
-    if (started) stopTask(ctx, ran);
-    if (registered && !taskBefore) attempt(["/Delete", "/TN", TASK_NAME, "/F"]);
+    if (started) {
+      try {
+        stopTask(ctx, ran, task);
+      } catch (err) {
+        problems.push((err as Error).message);
+      }
+    }
+    if (registered && !taskBefore) attempt(["/Delete", "/TN", task, "/F"]);
     if (registered && taskBefore) {
-      const failure = register(taskBefore.xml);
-      if (failure) problems.push(failure);
+      try {
+        const failure = register(taskBefore.xml);
+        if (failure) problems.push(failure);
+      } catch (err) {
+        problems.push((err as Error).message);
+      }
     }
     // The saved definition of the owner's task stays when their task could not be put back.
-    if (taskBackup && !problems.length) fs.rmSync(taskBackup, { force: true });
+    if (!problems.length)
+      for (const t of foreign) if (t.backup) fs.rmSync(t.backup, { force: true });
     for (const step of undo.reverse()) {
       try {
         step();
@@ -1869,8 +2095,8 @@ async function installTask(
         problems.push((err as Error).message);
       }
     }
-    // The task it replaced runs again as it was.
-    if (stoppedBefore && taskBefore?.running) attempt(["/Run", "/TN", TASK_NAME]);
+    // The tasks it ended run again as they were.
+    for (const t of stopped) attempt(["/Run", "/TN", t.path]);
     return problems;
   };
   try {
@@ -1880,15 +2106,16 @@ async function installTask(
         if (!fs.readdirSync(dir).length) fs.rmdirSync(dir);
       });
     }
-    if (foreignTask && taskBackup) writeTaskXml(taskBackup, foreignTask.xml);
+    for (const t of foreign) if (t.backup) writeTaskXml(t.backup, t.xml);
     if (launcherBackup) {
       fs.copyFileSync(file, launcherBackup);
       undo.push(() => fs.rmSync(launcherBackup, { force: true }));
     }
-    // What the task runs now goes first: it would keep the port, and run the launcher being replaced.
-    if (info.pids.length) {
-      stoppedBefore = true;
-      stopTask(ctx, ran, TASK_PATH, info.pids);
+    // What the tasks run now goes first: it would keep the port, and run the launcher being replaced.
+    for (const t of olds) {
+      if (!t.state.pids.length) continue;
+      stopTask(ctx, ran, t.path, t.state);
+      stopped.push(t);
     }
     fs.writeFileSync(file, text);
     undo.push(() =>
@@ -1900,62 +2127,78 @@ async function installTask(
     if (failure) throw new Error(failure);
     registered = true;
     started = true;
-    runChecked(ctx, ran, "schtasks", ["/Run", "/TN", TASK_NAME]);
+    runChecked(ctx, ran, "schtasks", ["/Run", "/TN", task]);
     // The service has to answer: a server that dies at once (a port taken, a bad path) would
     // restart in a loop while install said "installed".
-    const seen = await serviceAnswer(ctx, "schtasks", port, stateDir);
+    const seen = await serviceAnswer(ctx, "schtasks", port, stateDir, task);
     if (seen) throw new Error(`the service did not answer on port ${port} within 15 s (${seen})`);
+    // Last, so that nothing after it can fail: the legacy task would start a second server at logon.
+    if (legacyBefore) runChecked(ctx, ran, "schtasks", ["/Delete", "/TN", LEGACY_TASK_PATH, "/F"]);
   } catch (err) {
     const problems = rollback();
     const after = problems.length
       ? `Putting back what was there failed too: ${problems.join("; ")}.`
       : `Nothing was changed: ${!registered ? "no task was registered" : taskBefore ? "the task it replaced is back" : "the task it registered was removed"}.`;
-    throw new Error(`${(err as Error).message}. ${after} See why: ${log}`);
+    const left = leftovers.length ? ` ${leftovers.join("; ")}.` : "";
+    throw new Error(`${(err as Error).message}. ${after}${left} See why: ${log}`);
   }
-  const note = portNote(ctx, port);
-  const backups = [launcherBackup, taskBackup].filter((b): b is string => b != null);
+  const notes = [portNote(ctx, port), ...leftovers].filter((n): n is string => n != null);
+  const backups = [launcherBackup, ...foreign.map((t) => t.backup)].filter(
+    (b): b is string => b != null,
+  );
   return {
     status: "installed",
     supervisor: "schtasks",
     unit: file,
-    task: TASK_PATH,
+    task,
     runs: commandLine(serverArgs(spec), "win32"),
     port,
     link_url: linkUrl,
     kept: kept.length ? kept.map((k) => k.line) : undefined,
-    stopped: foreignTask ? [TASK_PATH] : undefined,
+    stopped: foreign.length ? foreign.map((t) => t.path) : undefined,
+    removed: legacyBefore ? [LEGACY_TASK_PATH] : undefined,
     backups: backups.length ? backups : undefined,
     ran,
     warnings: warnings.length ? warnings : undefined,
-    notes: note ? [note] : undefined,
+    notes: notes.length ? notes : undefined,
     next: `${BIN} server status shows it; ${BIN} server restart restarts it (after upgrading ${BIN}, too); ${BIN} server uninstall removes it.`,
   };
 }
 
 /**
- * Windows: end the task's processes, delete the task and remove the launcher. A task or a launcher
- * it did not write is left alone; one of another CLI or state dir only goes with --force.
+ * Windows: end the task's processes, delete the task and remove the launcher, and the legacy
+ * `\austere-axi` an earlier `server install` registered. A task or a launcher it did not write is
+ * left alone; one of another CLI or state dir only goes with --force. Nothing goes while a process
+ * the task ran still runs: the server would keep running with no task behind it.
  */
 function uninstallTask(ctx: ServiceContext, file: string, force: boolean): Record<string, unknown> {
   const asked = queryTask(ctx);
   const info = asked.info;
   const launcher = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+  const task = info?.path ?? USER_TASK;
   const taskOurs = !!info?.found && (info.xml ?? "").includes(UNIT_MARKER);
+  const legacy =
+    info?.legacy?.found && taskIsUsers(info.legacy.xml ?? "", info.user, ctx.env)
+      ? info.legacy
+      : null;
+  const legacyOurs = !!legacy && (legacy.xml ?? "").includes(UNIT_MARKER);
   if (launcher != null && !launcher.includes(UNIT_MARKER))
     return {
       status: "not installed",
       unit: file,
       note: `that file was not written by \`${BIN} server install\`; it was left alone`,
     };
-  if (launcher == null && !taskOurs)
-    return info?.found
+  if (launcher == null && !taskOurs && !legacyOurs) {
+    const theirs = info?.found ? task : legacy ? LEGACY_TASK_PATH : null;
+    return theirs
       ? {
           status: "not installed",
           unit: file,
-          task: TASK_PATH,
-          note: `the scheduled task ${TASK_PATH} was not written by \`${BIN} server install\`; it was left alone`,
+          task: theirs,
+          note: `the scheduled task ${theirs} was not written by \`${BIN} server install\`; it was left alone`,
         }
       : { status: "not installed", unit: file };
+  }
   // Taking a service away is the owner's decision, like setting one up (design note, Security).
   if (!ctx.isTTY) {
     throw new Error(
@@ -1971,15 +2214,27 @@ function uninstallTask(ctx: ServiceContext, file: string, force: boolean): Recor
   }
   const ran: string[] = [];
   const problems: string[] = [];
+  const ours = [
+    taskOurs && info ? { path: task, state: info } : null,
+    legacyOurs && legacy ? { path: LEGACY_TASK_PATH, state: legacy } : null,
+  ].filter((t): t is { path: string; state: TaskState } => t != null);
   if (!info) {
     // The launcher goes either way: a task left behind fails at the next logon, and starts nothing.
     problems.push(
-      `Task Scheduler does not answer here (${asked.error}); the task ${TASK_PATH} was not removed. \`schtasks /Delete /TN ${TASK_NAME} /F\` removes it, and \`${BIN} stop\` stops a server it still runs.`,
+      `Task Scheduler does not answer here (${asked.error}); the task ${USER_TASK} was not removed (\`whoami /user\` shows your SID). \`schtasks /Delete /TN ${USER_TASK} /F\` removes it, and \`${BIN} stop\` stops a server it still runs.`,
     );
-  } else if (taskOurs) {
-    stopTask(ctx, ran, TASK_PATH, info.pids);
-    const { failure } = runRecorded(ctx, ran, "schtasks", ["/Delete", "/TN", TASK_NAME, "/F"]);
-    if (failure) problems.push(failure);
+  } else {
+    try {
+      for (const t of ours) stopTask(ctx, ran, t.path, t.state);
+    } catch (err) {
+      throw new Error(
+        `${(err as Error).message}. Nothing was removed: the task and ${file} are still there; run \`${BIN} server uninstall\` again once it has stopped.`,
+      );
+    }
+    for (const t of ours) {
+      const { failure } = runRecorded(ctx, ran, "schtasks", ["/Delete", "/TN", t.path, "/F"]);
+      if (failure) problems.push(failure);
+    }
   }
   fs.rmSync(file, { force: true });
   fs.rmSync(path.join(path.dirname(file), LAUNCHER_STATE), { force: true });
@@ -1992,7 +2247,8 @@ function uninstallTask(ctx: ServiceContext, file: string, force: boolean): Recor
     status: problems.length ? "removed with errors" : "uninstalled",
     supervisor: "schtasks",
     unit: file,
-    task: info && !taskOurs ? undefined : TASK_PATH,
+    task: taskOurs || !info ? task : undefined,
+    removed: legacyOurs ? [LEGACY_TASK_PATH] : undefined,
     ran,
     problems: problems.length ? problems : undefined,
   };
@@ -2216,20 +2472,50 @@ export function startInstalledService(
 ): boolean {
   const target = installedServiceFor(ctx, dir, port);
   if (!target) return false;
+  if (target.supervisor === "schtasks") return startTask(ctx, target.file, restart);
   // A unit that hit its start limit (it was locked out) refuses to start until it is reset.
   if (target.supervisor === "systemd")
     ctx.run("systemctl", ["--user", "reset-failed", SYSTEMD_UNIT]);
-  // A running task ignores /Run (one instance at a time): a restart ends it first.
-  if (target.supervisor === "schtasks" && restart) stopTask(ctx, []);
   const r =
     target.supervisor === "systemd"
       ? ctx.run("systemctl", ["--user", restart ? "restart" : "start", SYSTEMD_UNIT])
-      : target.supervisor === "schtasks"
-        ? ctx.run("schtasks", ["/Run", "/TN", TASK_NAME])
-        : ctx.run("launchctl", ["kickstart", "-k", launchdTarget(ctx.uid)]);
+      : ctx.run("launchctl", ["kickstart", "-k", launchdTarget(ctx.uid)]);
   if (r.code !== 0)
     throw new Error(
       `the installed service did not start: ${commandOutput(r)} (see why: ${statusCommand(target.supervisor, ctx.uid)}; remove it: ${BIN} server uninstall)`,
+    );
+  return true;
+}
+
+/**
+ * Windows: start this user's task, which runs `launcher`. The launcher is where CLI commands
+ * read the service's port; a task that runs something else (the owner's task put back by hand,
+ * or changed) would start a server elsewhere while the CLI waits on that port, so it is not
+ * started, and the error says so, as one that is not registered.
+ */
+function startTask(ctx: ServiceContext, launcher: string, restart: boolean): boolean {
+  const asked = queryTask(ctx);
+  const remove = `remove it: ${BIN} server uninstall`;
+  if (!asked.info)
+    throw new Error(
+      `the installed service did not start: Task Scheduler does not answer here (${asked.error}); ${remove}`,
+    );
+  const info = asked.info;
+  const again = `\`${BIN} server install\` registers it again (at a terminal; --adopt over a task it did not write), \`${BIN} server uninstall\` removes the launcher`;
+  if (!info.found)
+    throw new Error(
+      `the installed service did not start: its scheduled task ${info.path} is not registered. ${again}.`,
+    );
+  if (!taskRunsLauncher(info.xml ?? "", launcher))
+    throw new Error(
+      `the installed service was not started: the scheduled task ${info.path} runs ${commandLine(taskCommand(info.xml ?? ""), "win32") || "nothing it can read"}, not ${launcher}. ${again}.`,
+    );
+  // A running task ignores /Run (one instance at a time): a restart ends it first.
+  if (restart) stopTask(ctx, [], info.path, info);
+  const r = ctx.run("schtasks", ["/Run", "/TN", info.path]);
+  if (r.code !== 0)
+    throw new Error(
+      `the installed service did not start: ${commandOutput(r)} (see why: ${statusCommand("schtasks", ctx.uid, info.path)}; ${remove})`,
     );
   return true;
 }
@@ -2292,8 +2578,10 @@ export function serviceStatus(
     state = !info
       ? "unknown: Task Scheduler does not answer here"
       : !info.found
-        ? `not registered: the scheduled task ${TASK_PATH} is gone`
-        : taskState(info.state, launcherState(target.file));
+        ? `not registered: the scheduled task ${info.path} is gone`
+        : !taskRunsLauncher(info.xml ?? "", target.file)
+          ? `not registered: the scheduled task ${info.path} runs ${commandLine(taskCommand(info.xml ?? ""), "win32") || "nothing it can read"}, not the launcher`
+          : taskState(info.state, launcherState(target.file));
     enabled = !info ? null : info.found ? (info.enabled ?? null) : false;
   } else {
     const r = ctx.run("launchctl", ["print", launchdTarget(ctx.uid)]);
@@ -2319,7 +2607,7 @@ export function serviceStatus(
   } else if (server?.supervised && server.version !== version) {
     next = `The server runs v${server.version} and this CLI is v${version}. Restart it: ${restartHint({ supervisor: server.supervised, unit: server.unit ?? defaultUnit(server.supervised) }, ctx.uid)}`;
   } else if (state.startsWith("not registered")) {
-    next = `\`${BIN} server install\` registers it again (at a terminal); \`${BIN} server uninstall\` removes the launcher.`;
+    next = `\`${BIN} server install\` registers it again (at a terminal; --adopt over a task it did not write); \`${BIN} server uninstall\` removes the launcher.`;
   } else if (state === "failing to start") {
     next = `It does not stay up. See why: ${why}; then \`${BIN} server restart\`.`;
   } else if (!server && state === "running") {

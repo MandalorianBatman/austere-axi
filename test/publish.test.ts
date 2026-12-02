@@ -1463,7 +1463,7 @@ test("hub publish: Hosted pages defaults from the account at first read, gates t
     assert.ok(!attached.data.includes(ownerKey(state)), "nor in an error answer");
     // An attached page keeps its page socket open (no device channel here): that is not the publish.
     assert.deepEqual(
-      stub.requests.filter(
+      (stub.requests as string[]).filter(
         (r) => !/^WS \/api\/pages\/[^/]+\/sync$/.test(r) && !r.startsWith("ws "),
       ),
       [],
