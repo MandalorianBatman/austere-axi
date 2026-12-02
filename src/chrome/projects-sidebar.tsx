@@ -206,6 +206,8 @@ const chevron = (collapsed: boolean): string =>
 /** A small icon button (24px) in a section's header or the sidebar's top row. */
 const ICON_BTN =
   "grid size-6 shrink-0 place-items-center rounded-sm text-[var(--muted)] transition-colors duration-(--dur-hover) hover:bg-[var(--surface-2)] hover:text-[var(--text)] active:scale-[0.97]";
+/** The brand row's buttons on a phone, where the row heads the drawer: a 32px target, not 24px. */
+const PHONE_ROW_BTN = "max-sm:size-8";
 
 /** The chevron that folds a section, with the section's name beside it (`children`) when the name is not a link. */
 function SectionToggle({
@@ -983,7 +985,7 @@ function CollapseButton(): ReactElement {
   return (
     <button
       type="button"
-      className={cn("side-collapse", ICON_BTN)}
+      className={cn("side-collapse", ICON_BTN, PHONE_ROW_BTN)}
       aria-controls="side"
       aria-expanded="true"
       aria-label={label}
@@ -1092,7 +1094,9 @@ export function AppSidebar({
             {brand.name}
           </a>
           {/* The local owner's: the theme is theirs to save (Settings → Appearance). */}
-          {local ? <ThemeSwitch className={ICON_BTN} onFail={local.fail} /> : null}
+          {local ? (
+            <ThemeSwitch className={cn(ICON_BTN, PHONE_ROW_BTN)} onFail={local.fail} />
+          ) : null}
           <CollapseButton />
         </div>
         {/* Flush under the 36px brand row, the Inbox head straight after it (Sidebar, PhoneDrawer). */}

@@ -200,6 +200,7 @@ const RUNTIME_TOKENS: Record<string, string> = {
   "--austere-raised": "--surface-3",
   "--austere-line-2": "--line-2",
   "--austere-line-3": "--line-3",
+  "--austere-line-input": "--line-input",
   "--austere-accent-ink": "--accent-ink",
   "--austere-accent-line": "--accent-line",
   "--austere-shadow-pop": "--shadow-pop",

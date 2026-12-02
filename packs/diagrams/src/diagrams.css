@@ -257,6 +257,25 @@
   --dg-edge: 0.95;
   border-width: 1.5px;
 }
+/* Light: the rings are the ink's and the tones' light values, at the same strengths. */
+:root[data-austere-theme="light"] .dg-nest-level {
+  --dg-ring: 22 22 26;
+}
+:root[data-austere-theme="light"] .dg-nest-level.t-info {
+  --dg-ring: 42 86 198;
+}
+:root[data-austere-theme="light"] .dg-nest-level.t-success {
+  --dg-ring: 20 112 63;
+}
+:root[data-austere-theme="light"] .dg-nest-level.t-warning {
+  --dg-ring: 135 87 0;
+}
+:root[data-austere-theme="light"] .dg-nest-level.t-danger {
+  --dg-ring: 184 50 50;
+}
+:root[data-austere-theme="light"] .dg-nest-level.t-strong {
+  --dg-ring: 22 22 26;
+}
 .dg-nest-head {
   display: flex;
   flex-wrap: wrap;
@@ -758,9 +777,11 @@
   font-size: 12px;
 }
 
-/* Heatmap: the number is in the cell; ink flips with the fill so every cell passes 4.5:1. */
+/* Heatmap: the number is in the cell; ink flips with the fill so every cell passes 4.5:1. Dark: lighter is higher;
+   light: the same ramp turned round, darker is higher, so the high values stand out on either page. */
 .dg-hm-cell {
   border-radius: 3px;
+  background: var(--dg-hm-fill);
   font-family: var(--openui-font-code);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
@@ -771,13 +792,29 @@
 .dg-hm-cell[data-ink="dark"] {
   color: #000;
 }
+:root[data-austere-theme="light"] .dg-hm-cell {
+  background: var(--dg-hm-fill-light);
+}
+:root[data-austere-theme="light"] .dg-hm-cell[data-ink-light="light"] {
+  color: #fff;
+}
+:root[data-austere-theme="light"] .dg-hm-cell[data-ink-light="dark"] {
+  color: #000;
+}
+.dg-hm-dir-light,
+:root[data-austere-theme="light"] .dg-hm-dir-dark {
+  display: none;
+}
+:root[data-austere-theme="light"] .dg-hm-dir-light {
+  display: inline;
+}
 .dg-hm-cell.is-na {
   border: 1px dashed var(--austere-line);
   color: var(--austere-muted);
   font-weight: 400;
 }
 .dg-hm-cell.is-focal {
-  box-shadow: inset 0 0 0 3px #fff;
+  box-shadow: inset 0 0 0 3px var(--dg-ink);
 }
 .dg-hm-ramp {
   display: inline-flex;
@@ -787,6 +824,10 @@
   width: 18px;
   height: 12px;
   border-radius: 2px;
+  background: var(--dg-hm-fill);
+}
+:root[data-austere-theme="light"] .dg-hm-ramp i {
+  background: var(--dg-hm-fill-light);
 }
 
 /* PermissionMatrix: the word is in the cell; the style only helps the eye. */
@@ -817,8 +858,8 @@
   font-style: italic;
 }
 .dg-perm-cell.is-focal {
-  border-color: #fff;
-  box-shadow: inset 0 0 0 2px #fff;
+  border-color: var(--dg-ink);
+  box-shadow: inset 0 0 0 2px var(--dg-ink);
   background: color-mix(in srgb, var(--dg-amber) 22%, transparent);
   font-weight: 700;
 }
@@ -848,9 +889,9 @@
   border-style: dashed;
 }
 .dg-perm-swatch.is-focal {
-  border-color: #fff;
+  border-color: var(--dg-ink);
   background: color-mix(in srgb, var(--dg-amber) 40%, transparent);
-  box-shadow: inset 0 0 0 1px #fff;
+  box-shadow: inset 0 0 0 1px var(--dg-ink);
 }
 
 /* Traceability: a gap is text and a dashed box, never colour alone. */

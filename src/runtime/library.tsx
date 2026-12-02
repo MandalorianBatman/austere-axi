@@ -23,7 +23,7 @@ import {
 import { CONTENT_SLOTS } from "./define.ts";
 import { CORE_DETAILS } from "./guides/index.ts";
 import { storingShownDefault } from "./overrides/FieldDefaults.tsx";
-import { oneLight } from "./highlighter-styles.ts";
+import { oneLight, vscDarkPlus } from "./highlighter-styles.ts";
 import { useTheme } from "./theme.ts";
 
 export interface BuildLibraryOptions {
@@ -97,6 +97,32 @@ function styledChart<
   return StyledChart;
 }
 
+const PRE = 'pre[class*="language-"]';
+const CODE = 'code[class*="language-"]';
+/** The dark theme's type: the light one keeps the block's size and font, so a page reads the same in both. */
+const CODE_METRICS = (({ fontSize, fontFamily, tabSize, MozTabSize, OTabSize }) => ({
+  fontSize,
+  fontFamily,
+  tabSize,
+  MozTabSize,
+  OTabSize,
+}))(vscDarkPlus[PRE] ?? {});
+/**
+ * OpenUI's light Prism theme on the dark one's metrics. Its `code` paints a band of its own over the block's fill
+ * (austere.css), so it has none; its comments (2.3:1) take the page's faint text (4.9:1 or more).
+ */
+const LIGHT_CODE: typeof oneLight = {
+  ...oneLight,
+  [PRE]: { ...oneLight[PRE], ...CODE_METRICS },
+  [CODE]: { ...oneLight[CODE], ...CODE_METRICS, background: "none" },
+  ...Object.fromEntries(
+    ["comment", "prolog", "cdata"].map((k) => [
+      k,
+      { ...oneLight[k], color: "var(--austere-faint)" },
+    ]),
+  ),
+};
+
 /**
  * The stock CodeBlock draws in VS Code's dark colours whatever the page's mode (OpenUI's markdown follows the mode,
  * its CodeBlock does not): in the light theme it gets OpenUI's light Prism theme, as the markdown's code does.
@@ -107,7 +133,7 @@ function themedCode<P>(Comp: ComponentRenderer<P>): ComponentRenderer<P> {
     const el = (Comp as (p: ComponentRenderProps<P>) => React.ReactElement | null)(props);
     if (!light || !React.isValidElement(el)) return el;
     return React.cloneElement(el as React.ReactElement<Record<string, unknown>>, {
-      theme: oneLight,
+      theme: LIGHT_CODE,
     });
   }
   return ThemedCode;

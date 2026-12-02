@@ -10,6 +10,11 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 - The page inside the review frame follows the theme: the runtime's `--austere-*` colours, OpenUI's light mode, the code highlighting, charts and the built-in diagrams. The chrome names the theme in the frame URL's fragment (`#austere-theme=light`) and sends a new bridge message, `theme`, when it changes. A page opened on its own (or exported) stays dark. Third-party pack styles keep the colours they set.
 - Hosted pages and the cloud hub: the chrome reads `theme` (`"dark" | "light" | "system"`, `ThemeChoice` in `austere-axi/hub-api`) from the boot object, else the page's `<html data-theme>`, else System. See [Chrome boot object](docs/sync-protocol.md#chrome-boot-object).
 - The invite, request-access and refusal pages and the hub's missing-file page follow the browser's light or dark setting.
+- A Heatmap's ramp turns round in the light theme (darker is higher; its legend says so), and the sidebar's top-row buttons are 32px on a phone.
+
+### Fixed
+
+- A page's form controls (checkbox, switch, text field, select) have an edge that reads, 3:1 or more, in both themes; OpenUI's was 6–12% of the text colour, so an unchecked box nearly vanished.
 
 ## 0.29.0 (2026-12-02)
 

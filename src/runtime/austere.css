@@ -972,6 +972,11 @@ span.austere-filetree-toggle {
   --austere-t-warning: #875700;
   --austere-t-danger: #b8322a;
 }
+/* A data box (ERDiagram, ClassDiagram) has no kind colour: dark draws it by its fill, light by the frame's edge. */
+:root[data-austere-theme="light"] .austere-data-node:not([class*=" t-"]) .austere-arch-node-box {
+  stroke: var(--austere-frame);
+  stroke-opacity: 1;
+}
 :root[data-austere-theme="light"] .austere-filetree {
   --austere-ft-renamed: #6a46c9;
 }
@@ -1768,6 +1773,16 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
   font-size: 14px;
   line-height: 24px;
   font-weight: 600;
+}
+
+/* ── Form controls: an edge that reads, 3:1 or more in both themes (OpenUI's is 6–12% of the text colour). The
+   checked, focused, open, disabled and error states keep OpenUI's own. ── */
+.austere-page .openui-checkbox-item-root:not([data-state="checked"]):not(:disabled),
+.austere-page .openui-switch-item-root:not([data-state="checked"]):not([data-disabled]),
+.austere-page .openui-input:not(.openui-input-error):not(:focus):not(:disabled),
+.austere-page .openui-textarea:not(.openui-textarea-error):not(:focus):not(:disabled),
+.austere-page .openui-select-trigger:not([data-state="open"]):not(:disabled) {
+  border-color: var(--austere-line-input);
 }
 
 /* ── Code, tables, diffs and file trees: a faint fill, the small radius, no outline ── */

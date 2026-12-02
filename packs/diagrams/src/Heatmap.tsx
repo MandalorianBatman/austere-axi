@@ -2,7 +2,7 @@ import React from "react";
 import { z } from "zod";
 import { austereComponent, DiagramFrame } from "austere-axi/pack";
 import type { RendererArgs } from "austere-axi/pack";
-import { buildHeatmap, rampFill } from "./_matrix-model.ts";
+import { buildHeatmap, rampFill, rampFillLight } from "./_matrix-model.ts";
 import { useProblems } from "./_matrix-view.tsx";
 import guide from "./Heatmap.md";
 
@@ -28,6 +28,10 @@ type HeatmapProps = { columns?: unknown; rows?: unknown; unit?: unknown };
 
 const STEPS = [0, 0.25, 0.5, 0.75, 1];
 
+/** Both themes' fills as custom properties: diagrams.css picks one by the page's theme. */
+const fills = (dark: string, light: string) =>
+  ({ "--dg-hm-fill": dark, "--dg-hm-fill-light": light }) as React.CSSProperties;
+
 function HeatmapView({ props, statementId }: RendererArgs<HeatmapProps>) {
   const map = React.useMemo(() => buildHeatmap(props), [props]);
   useProblems(map.problems, "heatmap", "Heatmap", statementId);
@@ -51,10 +55,14 @@ function HeatmapView({ props, statementId }: RendererArgs<HeatmapProps>) {
                 <>
                   <span className="dg-hm-ramp" aria-hidden="true">
                     {STEPS.map((t) => (
-                      <i key={t} style={{ background: rampFill(t).fill }} />
+                      <i key={t} style={fills(rampFill(t).fill, rampFillLight(t).fillLight)} />
                     ))}
                   </span>
-                  Lighter is higher: {map.low} to {map.high}.
+                  <span>
+                    <span className="dg-hm-dir-dark">Lighter</span>
+                    <span className="dg-hm-dir-light">Darker</span> is higher: {map.low} to{" "}
+                    {map.high}.
+                  </span>
                 </>
               ) : null}
               {map.hasFocal
@@ -91,8 +99,9 @@ function HeatmapView({ props, statementId }: RendererArgs<HeatmapProps>) {
                       <td
                         key={c}
                         className={`dg-hm-cell${cell.value === null ? " is-na" : ""}${cell.focal ? " is-focal" : ""}`}
-                        style={cell.fill ? { background: cell.fill } : undefined}
+                        style={cell.fill ? fills(cell.fill, cell.fillLight) : undefined}
                         data-ink={cell.fill ? cell.ink : undefined}
+                        data-ink-light={cell.fill ? cell.inkLight : undefined}
                         data-sr={cell.focal ? " (key cell)" : undefined}
                       >
                         {cell.text}
