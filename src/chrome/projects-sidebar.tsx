@@ -206,8 +206,8 @@ const chevron = (collapsed: boolean): string =>
 /** A small icon button (24px) in a section's header or the sidebar's top row. */
 const ICON_BTN =
   "grid size-6 shrink-0 place-items-center rounded-sm text-[var(--muted)] transition-colors duration-(--dur-hover) hover:bg-[var(--surface-2)] hover:text-[var(--text)] active:scale-[0.97]";
-/** The brand row's buttons on a phone, where the row heads the drawer: a 32px target, not 24px. */
-const PHONE_ROW_BTN = "max-sm:size-8";
+/** The brand row's buttons on a phone, where the row heads the drawer: the 44px touch target (--touch), not 24px. */
+const PHONE_ROW_BTN = "max-sm:size-11";
 
 /** The chevron that folds a section, with the section's name beside it (`children`) when the name is not a link. */
 function SectionToggle({
@@ -773,8 +773,6 @@ export interface LocalSideProps {
   /** Settings in the footer; its count is `counts.settings`. */
   settings: { href: string; onClick?(e: MouseEvent): void };
   projects: ProjectsSectionProps;
-  /** Says what went wrong where the page speaks (the hub's toast, the review page's banner): the theme switch's refused save. */
-  fail(text: string): void;
 }
 
 const isCurrent = (p: ShellPage, id: string | undefined): boolean =>
@@ -1055,6 +1053,11 @@ export interface AppSidebarProps {
   projects: ProjectsSidebarProps;
   /** The local server's sidebar: no views list; Inbox, Pinned, the projects the server sends, All pages, Settings in the footer. */
   local?: LocalSideProps;
+  /**
+   * The sun/moon switch beside the fold button, where the page's service keeps the viewer's theme (serviceKeepsTheme):
+   * the local server, and austere-cloud. `onFail` says a refused save where the page speaks (toast, banner).
+   */
+  themeSwitch?: { onFail(text: string): void };
 }
 
 const needsTitle = (n: number): string => `${plural(n, "page needs", "pages need")} you`;
@@ -1075,6 +1078,7 @@ export function AppSidebar({
   brand = { name: "austere-axi", href: "/?view=inbox" },
   footer,
   local,
+  themeSwitch,
 }: AppSidebarProps): ReactElement {
   return (
     <Sidebar
@@ -1084,7 +1088,7 @@ export function AppSidebar({
       className="side group-data-[side=left]:border-r-0"
     >
       <SidebarHeader className="gap-0 px-2 pt-2 pb-0">
-        <div className="brand flex h-9 items-center gap-2 px-2 text-title font-semibold">
+        <div className="brand flex h-9 items-center gap-2 px-2 text-title font-semibold max-sm:h-11">
           <LogoMark />
           <a
             href={brand.href}
@@ -1093,9 +1097,8 @@ export function AppSidebar({
           >
             {brand.name}
           </a>
-          {/* The local owner's: the theme is theirs to save (Settings → Appearance). */}
-          {local ? (
-            <ThemeSwitch className={cn(ICON_BTN, PHONE_ROW_BTN)} onFail={local.fail} />
+          {themeSwitch ? (
+            <ThemeSwitch className={cn(ICON_BTN, PHONE_ROW_BTN)} onFail={themeSwitch.onFail} />
           ) : null}
           <CollapseButton />
         </div>

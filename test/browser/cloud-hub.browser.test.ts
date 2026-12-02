@@ -37,6 +37,9 @@ let boot: HubBoot;
 let owned: ShellPage[];
 let grants: Map<string, { email: string; added_at: number }[]>;
 let shared: SharedResponse;
+// The theme switch's saves, and what the stub answers them.
+const themeSaves: unknown[] = [];
+let themeAnswer: { status: number; body: unknown } = { status: 200, body: { ok: true } };
 
 function shellPage(
   id: string,
@@ -163,6 +166,10 @@ function route(req: http.IncomingMessage, res: http.ServerResponse, body: string
     return send(res, 200, out);
   }
   if (p === "/hub/api/shared") return send(res, 200, shared);
+  if (p === "/hub/api/settings/appearance" && req.method === "POST") {
+    themeSaves.push(JSON.parse(body || "{}"));
+    return send(res, themeAnswer.status, themeAnswer.body);
+  }
   if (p === "/hub/api/search") {
     const q = (url.searchParams.get("q") ?? "").toLowerCase();
     const out: SearchResponse = {
@@ -229,8 +236,10 @@ after(async () => {
 
 async function tab(
   width = 1280,
+  setup?: () => void,
 ): Promise<{ page: Page; context: BrowserContext; problems: string[] }> {
   seed();
+  setup?.();
   asked.length = 0;
   const context = await browser.newContext({
     viewport: { width, height: width > 500 ? 900 : 844 },
@@ -560,5 +569,64 @@ test("a phone: a two-tab bar, the account in the drawer, no sideways scroll", as
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
+  }
+});
+
+test("the theme switch: absent where the boot names no theme; where it does, it saves to the service, puts the theme back when refused, and is 44px on a phone", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const switchIn = (page: Page) =>
+    page.getByRole("complementary", { name: "Sidebar" }).locator(".theme-switch");
+  // A service that keeps no theme (an older austere-cloud): its boot names none, and there is no switch.
+  const older = await tab();
+  try {
+    await older.page.getByRole("complementary", { name: "Sidebar" }).locator(".brand").waitFor();
+    assert.equal(await switchIn(older.page).count(), 0);
+  } finally {
+    await older.context.close();
+  }
+
+  const { page, context, problems } = await tab(1280, () => {
+    boot = { ...boot, theme: "dark" };
+  });
+  try {
+    const toLight = switchIn(page);
+    assert.equal(await toLight.getAttribute("aria-label"), "Switch to the light theme");
+    themeSaves.length = 0;
+    await toLight.click();
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+    for (let i = 0; i < 100 && !themeSaves.length; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(themeSaves, [{ theme: "light" }], "saved to the service's own route");
+
+    // Refused: the kept theme comes back and the toast gives the service's reason.
+    themeAnswer = { status: 503, body: { error: "try again in a minute" } };
+    await switchIn(page).click();
+    await page
+      .locator("[data-sonner-toast]", {
+        hasText: "Could not keep the theme. try again in a minute",
+      })
+      .waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+    assert.deepEqual(
+      problems.filter((p) => !/503/.test(p)),
+      [],
+      "nothing but the refused request in the console",
+    );
+  } finally {
+    themeAnswer = { status: 200, body: { ok: true } };
+    await context.close();
+  }
+
+  // A phone: the switch heads the drawer with the close button, each a 44px target.
+  const phone = await tab(390, () => {
+    boot = { ...boot, theme: "dark" };
+  });
+  try {
+    await phone.page.getByRole("button", { name: "Toggle the sidebar" }).click();
+    for (const name of [/Switch to the (light|dark) theme/, /Close the sidebar/]) {
+      const box = await phone.page.getByRole("button", { name }).boundingBox();
+      assert.ok(box && box.height >= 43.5 && box.width >= 43.5, `${name}: ${JSON.stringify(box)}`);
+    }
+  } finally {
+    await phone.context.close();
   }
 });
