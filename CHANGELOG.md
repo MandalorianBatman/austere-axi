@@ -11,6 +11,21 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 - Hosted pages and the cloud hub: the chrome reads `theme` (`"dark" | "light" | "system"`, `ThemeChoice` in `austere-axi/hub-api`) from the boot object, else the page's `<html data-theme>`, else System. See [Chrome boot object](docs/sync-protocol.md#chrome-boot-object).
 - The invite, request-access and refusal pages and the hub's missing-file page follow the browser's light or dark setting.
 
+## 0.29.0 (2026-12-02)
+
+### Changed
+
+- Hub and review page follow the redesign board: the sidebar, menus, panels and folds, toasts, presence chips, tooltips, the Details summary, the owner's phone sheet and the edit-in-place boxes. Edit uses the pencil icon in the mode bar. Cloud features moved to Settings › About; the CLI hints and docs point there.
+- Door pages in the app's look (`src/cli/door-page.ts`): opening a share link, asking for access and waiting for the owner, and the refusals (a link that is not valid, used or expired; a page that is not shared; the hub without the owner; the owner on the local network; a page that does not exist) render a dark centred card with the austere-axi mark instead of a bare page. Only a browser navigation (`Accept: text/html`, not a frame load) gets the styled page; `fetch()`, the CLI and frames get the same plain text as before, with unchanged status codes and headers.
+- Review panel: the top part starts 300 px tall (was 208), so the page's properties and the whole Share section show on first load; a saved height still wins.
+- Review page: the sidebar starts open as a column at 1100 px and wider for every owner, as on the hub; a sheet still starts closed.
+
+### Fixed
+
+- Page ⋯ menu: Open, Share… and copy items used the link blue; they use the menu's text colour like the other items.
+- Move to submenu was transparent on the review page (its Tailwind entry had no `@source` for `page-menu.tsx`).
+- Runtime: inline code in markdown is monospace at 0.9em on the faint fill (it was 16 px Inter inside 14 px text).
+
 ## 0.28.0 (2026-12-01)
 
 ### Added

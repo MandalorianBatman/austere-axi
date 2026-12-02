@@ -86,7 +86,7 @@ export const pageDrag = (p: MenuPage): PageDrag => ({
 /** Whether a drag in progress carries a page (readable while it is over a target; the data only on drop). */
 export const carriesPage = (e: DragEvent): boolean => e.dataTransfer.types.includes(MIME);
 
-/** The page a drop carries; null for anything else (a file, a link, a selection). */
+/** The page a drop carries (its title may be null: a page with no title); null for anything else (a file, a link, a selection). */
 export function droppedPage(e: DragEvent): MenuPage | null {
   try {
     const p: unknown = JSON.parse(e.dataTransfer.getData(MIME));
@@ -95,7 +95,7 @@ export function droppedPage(e: DragEvent): MenuPage | null {
     if (
       typeof id !== "string" ||
       typeof open_id !== "string" ||
-      typeof title !== "string" ||
+      (title !== null && typeof title !== "string") ||
       typeof rel_path !== "string"
     )
       return null;

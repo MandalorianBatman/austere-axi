@@ -43,6 +43,12 @@ On hover a Pages or sidebar row swaps its time for ⋯. An Inbox row keeps its t
 - A tooltip is a raised `--surface-3` chip with a 1px `--line-3` edge: `--fs-sm` on a 16px line in `--text`, 6px 9px padding, `--radius-md`, `--shadow-pop`, at most 260px wide, no arrow. It sits 6px from its trigger and 8px clear of the window's edge.
 - A toast is centred on the view card, not the window, and never wider than the card. It names a page in curly quotes: Moved “Plan” to austere-cloud.
 
+### Dragging
+
+- The row being dragged stays where it is, lifted: 40% opacity, on `--surface-2` with a dashed 1px `--line-3` outline.
+- A project the page can move to lights up while the page is over it: `--accent-wash` with a 1px inset `--accent-line` edge. The page's own project does not light up, since dropping there is no move.
+- Reordering Pinned: a static 2px `--accent` line, inset at the edge of the row where the dragged row will land (its top when the row comes from below, its bottom when from above). The other rows do not move until the drop.
+
 ### Density
 
 - The sidebar shows up to 10 inbox rows.

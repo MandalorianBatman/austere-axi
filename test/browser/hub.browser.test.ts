@@ -10,6 +10,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
@@ -2078,9 +2079,52 @@ test("sidebar Pinned: pin from the ⋯ menu, drag and keyboard reorder survive a
         document.activeElement.closest(".inbox-row")?.previousElementSibling,
     );
     assert.deepEqual(await titles(), ["Quiet page", "Checkout plan", "Waiting page"]);
+    // The move was announced in the section's one polite live region.
+    const live = page.locator(".pinned-side [role=status][aria-live=polite]");
+    assert.equal(await live.count(), 1);
+    assert.equal(await live.innerText(), "Moved Checkout plan to position 2 of 3");
     await page.reload();
     await pinned.first().waitFor();
     assert.deepEqual(await titles(), ["Quiet page", "Checkout plan", "Waiting page"]);
+
+    // Two quick reorders while the first save is held on a slow link: the newer order stays, the late answer does not bring the old one back.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let saves = 0;
+    await page.route("**/hub/api/pins/order", async (route) => {
+      if (++saves === 1) await held;
+      await route.continue();
+    });
+    await pinned.nth(0).locator("a").focus();
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.waitForFunction(
+      () => document.activeElement?.closest(".inbox-row")?.previousElementSibling,
+    );
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.waitForFunction(
+      () => !document.activeElement?.closest(".inbox-row")?.nextElementSibling,
+    );
+    assert.deepEqual(await titles(), ["Checkout plan", "Waiting page", "Quiet page"]);
+    assert.equal(await live.innerText(), "Moved Quiet page to position 3 of 3");
+    // The tab comes back while the first save is held: the sidebar is read again, the local order stays.
+    const early = page.waitForResponse((r) => r.url().includes("/hub/api/sidebar"));
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await early;
+    await page.waitForTimeout(100);
+    assert.deepEqual(await titles(), ["Checkout plan", "Waiting page", "Quiet page"]);
+    const lastSave = page.waitForResponse(
+      (r) => r.url().includes("/hub/api/pins/order") && saves === 2,
+    );
+    const lastRead = page.waitForResponse((r) => r.url().includes("/hub/api/sidebar"));
+    release();
+    await lastSave;
+    await lastRead;
+    assert.equal(saves, 2, "one save at a time, the newest order last");
+    assert.deepEqual(await titles(), ["Checkout plan", "Waiting page", "Quiet page"]);
+    await page.unroute("**/hub/api/pins/order");
+    await page.reload();
+    await pinned.first().waitFor();
+    assert.deepEqual(await titles(), ["Checkout plan", "Waiting page", "Quiet page"]);
 
     // It folds like the other sections and remembers it.
     await page.getByRole("button", { name: "Hide Pinned" }).click();
@@ -2221,6 +2265,45 @@ test("move a page: drag a row onto a project (it lights up, the page moves, Undo
     assert.equal(await needs.count(), 1, "still in the Inbox");
     await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
     await projectIs(shopId, ids.changed);
+
+    // A page with no title drags too; the toast names it by its file.
+    const bare = path.join(DOCK, "docs", "bare.html");
+    fs.writeFileSync(bare, "<!doctype html><body><p>no title here</p></body>");
+    const bareId = await open(bare);
+    // A page whose file has no <title> is registered with none: clear the one the open session gave it.
+    const db = new DatabaseSync(path.join(STATE, "hub.db"));
+    db.prepare("UPDATE artifacts SET title = NULL WHERE file = ?").run(bare);
+    db.close();
+    await page.reload();
+    // From the Inbox view, as the first drag above, with mouse steps (dragTo gave up in CI).
+    const bareRow = page.locator(".page-row", { hasText: "bare.html" });
+    await bareRow.waitFor();
+    const shopLink = proj(page, "shop").locator(".proj-link");
+    await bareRow.scrollIntoViewIfNeeded();
+    await shopLink.scrollIntoViewIfNeeded();
+    // After the reload the lists still settle as the sidebar's data lands; a box read too early can put the mouse on
+    // a neighbouring row, one already in shop, and a drop on its own project is no move. Measure once they hold still.
+    const steady = async (loc: typeof bareRow) => {
+      let last = "";
+      for (let i = 0; i < 20; i++) {
+        const now = JSON.stringify(await loc.boundingBox());
+        if (now === last) break;
+        last = now;
+        await page.waitForTimeout(100);
+      }
+      return (await loc.boundingBox())!;
+    };
+    const src = await steady(bareRow);
+    const dst = await steady(shopLink);
+    await page.mouse.move(src.x + 40, src.y + src.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(src.x + 10, src.y + src.height / 2 + 10, { steps: 3 });
+    await page.mouse.move(dst.x + 20, dst.y + dst.height / 2, { steps: 8 });
+    await page.mouse.move(dst.x + 24, dst.y + dst.height / 2, { steps: 3 });
+    await proj(page, "shop").and(page.locator('[data-drop="over"]')).waitFor();
+    await page.mouse.up();
+    await toast("Moved “bare.html” to shop").waitFor();
+    await projectIs(shopId, bareId);
 
     // Something that is not a page is not taken.
     moves.length = 0;
