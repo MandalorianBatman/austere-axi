@@ -2185,8 +2185,18 @@ export async function runServer({
   // ── polling ──
 
   /** Answer `poll` with every note after its read point. The notes stay unread until the agent acknowledges them. */
+  /**
+   * The notes on `s` after `from` that `poll` may take: never one its own session sent (`note`),
+   * even once another reader has acknowledged it.
+   */
+  function forPoll(s: Session, poll: Poll, from: number): QueuedEntry[] {
+    const key = poll.session;
+    return store.after(s, from).filter((e) => !key || store.senderOf(e) !== key);
+  }
+
   function deliver(s: Session, poll: Poll): void {
-    const entries = store.after(s, poll.from);
+    const entries = forPoll(s, poll, poll.from);
+    if (!entries.length) return;
     // A page always takes notes: final only tells the agent the newest batch was sent with Done or Send & finish, so it stops listening after applying it. A later plain note in the same answer means the reviewer carries on.
     const final = Boolean(entries[entries.length - 1].end);
     const body: PollResponse = {
@@ -2249,7 +2259,7 @@ export async function runServer({
   /** What a shared poll would hand over now: each covered page's notes after its own cursor (or after `--after`), the page with the oldest note first, so the agent reads them in the order they were sent. */
   function projectBatches(poll: Poll): { s: Session; entries: QueuedEntry[] }[] {
     return covered(poll)
-      .map((s) => ({ s, entries: store.after(s, poll.after ?? s.ackedSeq) }))
+      .map((s) => ({ s, entries: forPoll(s, poll, poll.after ?? s.ackedSeq) }))
       .filter((b) => b.entries.length)
       .sort((a, b) => a.entries[0].seq - b.entries[0].seq);
   }
@@ -2284,7 +2294,7 @@ export async function runServer({
   function wake(s: Session): void {
     const own = pagePoll(s);
     if (own) {
-      if (store.after(s, own.from).length) deliver(s, own);
+      if (forPoll(s, own, own.from).length) deliver(s, own);
       return;
     }
     const shared = sharedListener(s);
@@ -2360,11 +2370,16 @@ export async function runServer({
    * Either way it stops at a note no poll handed over (an `--after` replay skips some), so that note comes back.
    * A bare poll acknowledges nothing, so an agent that lost an answer gets it again.
    */
-  function acknowledge(s: Session, body: RequestBody, replying: boolean): UserEntry[] {
+  function acknowledge(
+    s: Session,
+    body: RequestBody,
+    replying: boolean,
+    own: readonly string[],
+  ): UserEntry[] {
     const cap = runCap(s, body) ?? Infinity;
     const cursor = seqParam(body.cursor);
-    if (cursor != null) return store.ackDelivered(s, Math.min(cursor, cap));
-    return replying ? store.ackDelivered(s, Math.min(s.deliveredSeq, cap)) : [];
+    if (cursor != null) return store.ackDelivered(s, Math.min(cursor, cap), own);
+    return replying ? store.ackDelivered(s, Math.min(s.deliveredSeq, cap), own) : [];
   }
 
   /** Whether the request names a run this server dispatched (`AUSTERE_AXI_RUN_ID`). */
@@ -2594,7 +2609,7 @@ export async function runServer({
     const mine = covered(poll);
     if (cursor != null) {
       for (const s of mine) {
-        const acked = store.ackDelivered(s, cursor);
+        const acked = store.ackDelivered(s, cursor, poll.session ? [poll.session] : []);
         if (acked.length) broadcastTranscript(s, acked);
       }
     }
@@ -2969,7 +2984,7 @@ export async function runServer({
     if (route === "reply") {
       const text = String(body.text || "").trim();
       if (!text) return send(res, 400, { error: "reply text is empty" });
-      const acked = acknowledge(s, body, true);
+      const acked = acknowledge(s, body, true, ownKeys(caller, body));
       // The reply and its addReply for a published file's hosted page commit together; when the page cannot take it yet, the reply stands here and the agent is told.
       let pushed: Promise<string | undefined> = Promise.resolve(undefined);
       const entry = store.tx(() => {
@@ -3009,7 +3024,7 @@ export async function runServer({
 
     if (route === "poll") {
       const after = seqParam(body.after);
-      const acked = acknowledge(s, body, !!body.agentReply);
+      const acked = acknowledge(s, body, !!body.agentReply, ownKeys(caller, body));
       if (body.agentReply) {
         const entry = store.tx(() => {
           const e = store.addAgentReply(
@@ -3044,7 +3059,7 @@ export async function runServer({
       // session sent the page's unread note (that note is for another session or the run).
       const holds = !sentHere(s, poll);
       if (holds) dispatcher.pollArrived(s);
-      if (store.after(s, poll.from).length && holds) return deliver(s, poll);
+      if (holds && forPoll(s, poll, poll.from).length) return deliver(s, poll);
       // Nothing waits and the page takes no notes: say so now rather than wait for nothing.
       if (s.archivedAt) return send(res, 200, { status: "archived" } satisfies PollResponse);
       polls.set(s.id, poll);
@@ -3688,8 +3703,13 @@ export async function runServer({
         invite: body.invite as string[] | undefined,
         expires: body.expires as string | undefined,
       });
-      // A newly published attached page: the device channel takes its notes from now on.
+      // A newly published attached page: the device channel takes its notes from now on, or,
+      // while that channel is down (an older service never opens one), the page's own socket.
       device.pagesChanged();
+      if (!device.connected) {
+        const published = store.get(id);
+        if (published && effectiveAttach(store.db, id).state === "on") peer.watch(published);
+      }
       // `attach on` is handled in this process and can pass its own check before the publish writes cloud.json: say so, as the CLI does.
       if (r.auto && effectiveAttach(store.db, id).state === "on")
         return send(res, 409, {

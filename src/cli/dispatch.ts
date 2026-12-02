@@ -850,13 +850,16 @@ export class Dispatcher {
   }
 
   /**
-   * Cloud features are on again: a page whose last run ended `cloud_off` and that still has open
-   * notes gets a run queued for them, as a note would (noteSeq does nothing with attach off).
+   * Cloud features are on again: a page with an open hosted note that waited for them (a run
+   * that ended `cloud_off`, or one that ran only the local notes before it) gets a run queued,
+   * as a note would (noteSeq does nothing with attach off, nor while a run is queued already).
    */
   cloudBack(): void {
     const ids = this.db
       .prepare(
-        "SELECT artifact_id FROM runs r WHERE reason = 'cloud_off' AND artifact_id IS NOT NULL AND rowid = (SELECT MAX(rowid) FROM runs WHERE artifact_id = r.artifact_id)",
+        `SELECT artifact_id FROM notes WHERE remote_id IS NOT NULL AND done_at IS NULL
+         UNION SELECT artifact_id FROM runs r WHERE reason = 'cloud_off' AND artifact_id IS NOT NULL
+           AND rowid = (SELECT MAX(rowid) FROM runs WHERE artifact_id = r.artifact_id)`,
       )
       .all() as { artifact_id: string }[];
     for (const { artifact_id } of ids) {
@@ -1104,13 +1107,21 @@ export class Dispatcher {
       if (resumes) {
         const caller = { harness: resumes.harness, sessionId: resumes.session_id };
         const own = sessionKey(caller);
-        const others = pool.filter((e) => this.o.store.senderOf(e) !== own);
+        // What that session may read (store.feedback with its key): not its own notes, and
+        // nothing after the first of them still unread, which is another session's to read first.
+        const mine = (e: QueuedEntry): boolean => this.o.store.senderOf(e) === own;
+        const firstOwn = Math.min(
+          ...pool.filter((e) => mine(e) && e.seq > s.ackedSeq).map((e) => e.seq),
+        );
+        const others = pool.filter((e) => !mine(e) && e.seq < firstOwn);
         if (!others.length) {
           this.end(
             row,
             "stopped",
             "answered",
-            `The open notes are from ${noteAuthor(caller)}, the session this run would resume; a session is not started by its own note.`,
+            pool.some((e) => !mine(e))
+              ? `The open notes come after one from ${noteAuthor(caller)}, the session this run would resume; they wait until another session reads that note (a session is never handed its own).`
+              : `The open notes are from ${noteAuthor(caller)}, the session this run would resume; a session is not started by its own note.`,
           );
           continue;
         }

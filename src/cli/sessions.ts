@@ -644,10 +644,11 @@ export class SessionStore {
    * A cursor from the agent (`poll`, `reply`, or a project poll): acknowledge up to `cursor`, but only the run of notes a poll already handed over (`seenAt`).
    * A note skipped by `--after`, or a page registered, merged or written to after the batch was made, keeps its unseen notes unread.
    */
-  ackDelivered(s: Session, cursor: number): QueuedEntry[] {
+  ackDelivered(s: Session, cursor: number, own: readonly string[] = []): QueuedEntry[] {
     let target = 0;
     for (const e of this.after(s, s.ackedSeq)) {
-      if (e.seq > cursor || !e.seenAt) break;
+      // Not past a note the acknowledging session sent itself: that one is another's to read.
+      if (e.seq > cursor || !e.seenAt || this.sentBy(e, own)) break;
       target = e.seq;
     }
     return target ? this.ack(s, target) : [];

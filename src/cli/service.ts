@@ -607,27 +607,47 @@ foreach ($w in @($want.Keys)) {
   elseif ((Get-AxiStart $x.CreationDate) -eq $want[$w]) { $in[[int]$w] = $true }
 }
 ${GROW_TREE}
-$order = @($in.Keys | Sort-Object { $by[$_].CreationDate }, { $_ })
-$targets = @(foreach ($p in $order) { [ordered]@{ pid = [int]$p; name = [string]$by[$p].Name; started = (Get-AxiStart $by[$p].CreationDate) } })
-foreach ($t in $targets) {
-  $h = $null
-  try { $h = [System.Diagnostics.Process]::GetProcessById($t.pid) } catch { continue }
-  try {
-    $null = $h.Handle
-    if ((Get-AxiStart $h.StartTime) -ne $t.started) { continue }
-    $h.Kill()
-    # Kill() returns before the process has exited: wait on the same handle, then count it failed.
-    if (-not $h.WaitForExit(5000)) { $failed += [ordered]@{ pid = $t.pid; name = $t.name; started = $t.started; error = 'it did not exit within 5 seconds of being ended' } }
-  } catch {
-    $why = $_.Exception.Message; $gone = $false
-    try { $gone = $h.HasExited } catch {}
-    if (-not $gone) {
-      $y = Get-CimInstance Win32_Process -Filter "ProcessId = $($t.pid)" -Property CreationDate -ErrorAction SilentlyContinue
-      $gone = -not ($y -and $y.CreationDate -and (Get-AxiStart $y.CreationDate) -eq $t.started)
-    }
-    if (-not $gone) { $failed += [ordered]@{ pid = $t.pid; name = $t.name; started = $t.started; error = $why } }
-  } finally { $h.Dispose() }
+function Get-AxiBatch { @(foreach ($p in @($in.Keys | Sort-Object { $by[$_].CreationDate }, { $_ })) { [ordered]@{ pid = [int]$p; name = [string]$by[$p].Name; started = (Get-AxiStart $by[$p].CreationDate) } }) }
+$batch = @(Get-AxiBatch)
+$targets = @(); $ended = @{}
+# Ended in passes: what the ended processes started while the stop ran (the launcher restarting
+# its server) is found by its parent and start time in a fresh list, and ended too.
+for ($pass = 0; $pass -lt 5 -and $batch.Count; $pass++) {
+  foreach ($t in $batch) {
+    $ended[[int]$t.pid] = [int64]$t.started
+    $h = $null
+    try { $h = [System.Diagnostics.Process]::GetProcessById($t.pid) } catch { continue }
+    try {
+      $null = $h.Handle
+      if ((Get-AxiStart $h.StartTime) -ne $t.started) { continue }
+      $h.Kill()
+      # Kill() returns before the process has exited: wait on the same handle, then count it failed.
+      if (-not $h.WaitForExit(5000)) { $failed += [ordered]@{ pid = $t.pid; name = $t.name; started = $t.started; error = 'it did not exit within 5 seconds of being ended' } }
+    } catch {
+      $why = $_.Exception.Message; $gone = $false
+      try { $gone = $h.HasExited } catch {}
+      if (-not $gone) {
+        $y = Get-CimInstance Win32_Process -Filter "ProcessId = $($t.pid)" -Property CreationDate -ErrorAction SilentlyContinue
+        $gone = -not ($y -and $y.CreationDate -and (Get-AxiStart $y.CreationDate) -eq $t.started)
+      }
+      if (-not $gone) { $failed += [ordered]@{ pid = $t.pid; name = $t.name; started = $t.started; error = $why } }
+    } finally { $h.Dispose() }
+  }
+  $targets += $batch
+  $all = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CreationDate)
+  $by = @{}; foreach ($x in $all) { $by[[int]$x.ProcessId] = $x }
+  $in = @{}
+  foreach ($x in $all) {
+    $p = [int]$x.ProcessId; $q = [int]$x.ParentProcessId
+    if ($p -eq $q -or $ended.ContainsKey($p) -or -not $ended.ContainsKey($q) -or -not $x.CreationDate) { continue }
+    if ($by[$q] -and $by[$q].CreationDate -and (Get-AxiStart $by[$q].CreationDate) -ne $ended[$q]) { continue }
+    if ((Get-AxiStart $x.CreationDate) -ge $ended[$q]) { $in[$p] = $true }
+  }
+${GROW_TREE}
+  $batch = @(Get-AxiBatch)
 }
+foreach ($t in $batch) { $failed += [ordered]@{ pid = $t.pid; name = $t.name; started = $t.started; error = 'it was started again while the stop ran' } }
+$targets += $batch
 ConvertTo-Json -Compress -Depth 3 -InputObject ([pscustomobject]@{ targets = @($targets); failed = @($failed) })
 `;
 }

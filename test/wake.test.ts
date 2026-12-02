@@ -802,7 +802,6 @@ test("note: the sender's own feedback and reply leave its note to the other sess
   // cursor cannot pass a note no one has read), and it acknowledges nothing.
   const read = await req("/api/feedback", { file, session: a });
   assert.doesNotMatch(JSON.stringify(read), /A-HANDOFF-FOR-B|OWNER-NOTE/);
-  await req("/api/reply", { file, text: "done", cursor: 2, session: a });
   const db = new DatabaseSync(path.join(STATE, "hub.db"));
   const open = () =>
     (
@@ -811,17 +810,67 @@ test("note: the sender's own feedback and reply leave its note to the other sess
         .all(id) as { seq: number }[]
     ).map((r) => Number(r.seq));
   try {
-    assert.equal(open().length, 2, "A's reply closed nothing");
+    // Note seqs are global across pages: the newest of the two is the cursor.
+    const both = open();
+    assert.equal(both.length, 2);
+    await req("/api/reply", { file, text: "done", cursor: both[1], session: a });
+    assert.deepEqual(open(), both, "A's reply closed nothing");
     // B gets both, in order, and its reply closes both.
     const b = await req("/api/feedback", { file, session: { harness: "omp", sessionId: "own-b" } });
     assert.match(JSON.stringify(b), /A-HANDOFF-FOR-B[\s\S]*OWNER-NOTE/);
     await req("/api/reply", {
       file,
       text: "done",
-      cursor: 2,
+      cursor: both[1],
       session: { harness: "omp", sessionId: "own-b" },
     });
     assert.deepEqual(open(), []);
+  } finally {
+    db.close();
+  }
+});
+
+test("note: the sender's poll never gets its own note, and its reply acknowledges nothing past it", async () => {
+  const file = page("own-poll-ack.html");
+  const id = await openAs(file, "opa-b");
+  await openAs(file, "opa-a");
+  const a = { harness: "omp", sessionId: "opa-a" };
+  const b = { harness: "omp", sessionId: "opa-b" };
+  const db = new DatabaseSync(path.join(STATE, "hub.db"));
+  const open = () =>
+    (
+      db
+        .prepare("SELECT seq FROM notes WHERE artifact_id = ? AND done_at IS NULL ORDER BY seq")
+        .all(id) as { seq: number }[]
+    ).map((r) => Number(r.seq));
+  try {
+    // A's page poll waits from the start; A's note keeps it from the page while unread.
+    const aPoll = req("/api/poll", { file, session: a, timeoutMs: 8_000 });
+    await new Promise((r) => setTimeout(r, 300));
+    await req("/api/note", { file, text: "OPA-HANDOFF", session: a });
+    await send(id, "OPA-OWNER-1");
+    // B is woken with both (delivered, not yet acknowledged by a reply): A's reply then
+    // acknowledges and closes nothing, since A's own note comes first.
+    const woke = await wakePoll("opa-b", "client-opab", 5_000);
+    assert.equal(woke.status, "wake", JSON.stringify(woke));
+    assert.equal(woke.pages?.[0].notes, 2, "both notes, A's first");
+    await wakeAck("opa-b", "client-opab", woke.claim ?? "", "delivered");
+    const seen = db
+      .prepare("SELECT COUNT(*) AS n FROM notes WHERE artifact_id = ? AND seen_at IS NOT NULL")
+      .get(id) as { n: number };
+    assert.equal(Number(seen.n), 2, "both delivered to B");
+    // Note seqs are global across pages: the second of these two is the cursor.
+    const both = open();
+    assert.equal(both.length, 2);
+    await req("/api/reply", { file, text: "done", cursor: both[1], session: a });
+    assert.deepEqual(open(), both, "A's reply closed nothing");
+    // B acknowledges both; the owner's next note goes to A's waiting poll, without A's own note.
+    await req("/api/reply", { file, text: "done", cursor: both[1], session: b });
+    assert.deepEqual(open(), []);
+    await send(id, "OPA-OWNER-2");
+    const got = JSON.stringify(await aPoll);
+    assert.match(got, /OPA-OWNER-2/, got);
+    assert.doesNotMatch(got, /OPA-HANDOFF/);
   } finally {
     db.close();
   }
