@@ -49,7 +49,9 @@ const REASON =
   (pages[0] ? sh(pages[0]) : "<the page>") +
   " (feedback may add --peek; reply takes --cursor and --agent-reply); patch reads its statements " +
   "from a here-document with a quoted delimiter (<<'EOF'). Quote any text. No ;, |, &, redirects, " +
-  "$ or backtick expansion, #, globs, ~, or other files.";
+  "$ or backtick expansion, #, globs, ~, or other files. Name the page as given here: no .. or >. " +
+  (process.platform === "win32" ? "No two backslashes in a row anywhere (write / in paths). " : "") +
+  "No CR anywhere.";
 // One command line into words, as the shell splits it; null when it holds anything else.
 function words(s) {
   const out = [];

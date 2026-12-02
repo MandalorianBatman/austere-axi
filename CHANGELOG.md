@@ -20,6 +20,9 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 - A run limited to the page runs in a fresh session of its own: it resumes no session you or a full-grant run continue, and later runs do not resume it, so hosted notes never enter a full-grant run's history; its commands name no session, so it becomes no page's author.
 - `cloud off` now also keeps queued runs from hosted notes from starting (new reason `cloud_off`): hosted notes wait for cloud features, and a run takes only the notes before the first of them.
 - `note` needs the sending session (detected, or `--session`): without one its own poll could not leave the note to others. The sender's own `feedback` and reply, and a run that resumes or forks it, leave its note to others; a run's own commands register its session nowhere. Turning cloud features back on queues a run for notes that waited.
+- A run that resumes or forks a session leaves the notes of that session and of every session it came from (continuations and forks) to others; when such a note is unread ahead of other notes, the run starts in a fresh session instead. `feedback` from the sender of an unread note reports `waiting` (that note and the notes after it go to another session), and a reply or ack never closes the replying session's own notes. A run's `open` registers no session either.
+- A run limited to the page also runs with `--no-session-persistence` (Claude Code), and on Windows with `MSYS=noglob`; the page guard refuses two backslashes in a row on Windows, a `..` segment or `>` in the page word, and names these rules in its refusal.
+- The review page shows a run held by `cloud off` as "Agent run did not start".
 
 ### Fixed
 

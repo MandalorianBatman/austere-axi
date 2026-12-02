@@ -996,6 +996,8 @@ async function cmdOpen(file: string | undefined, flags: Flags): Promise<void> {
     file: abs,
     cwd: process.cwd(),
     session: caller ?? undefined,
+    // Inside a run its session takes no role (the server's noteCaller leaves runs out).
+    run: process.env.AUSTERE_AXI_RUN_ID || undefined,
   });
   if (r.status !== 200) return fail(r.data?.error || `open failed (${r.status})`);
   const d = r.data;
@@ -1422,7 +1424,7 @@ async function cmdNote(file: string | undefined, words: string[], flags: Flags):
     file: abs,
     seq: r.data?.seq ?? undefined,
     from: noteAuthor(caller),
-    next: `Whoever takes this page's notes gets it: its poll, a woken agent session with a role on it, or its attached run. Your own session is not handed it${typeof flags.session === "string" ? ", as long as your poll and feedback pass the same --session" : ""}.`,
+    next: `Whoever takes this page's notes gets it: its poll, a woken agent session with a role on it, or its attached run. Your own session is not handed it${typeof flags.session === "string" ? ", as long as your poll, feedback and reply pass the same --session" : ""}.`,
   });
 }
 
@@ -2400,6 +2402,7 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
   const opts = { all: !!flags.all, peek: !!flags.peek };
   let entries: FeedbackEntry[] | null = null;
   let archived = false;
+  let ownUnread = false;
   const caller = callerOf(flags);
   let registered = true;
   // A published file's hosted notes come in through the server: start it so it can catch up. A
@@ -2416,6 +2419,7 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
     if (r.status === 200) {
       entries = r.data.entries;
       archived = r.data.session.archived;
+      ownUnread = !!r.data.ownUnread;
     } else if (r.status !== 404) return fail(r.data?.error || `feedback failed (${r.status})`);
   } else {
     // No server: read hub.db directly, holding the state dir's lock so a server cannot start on it meanwhile.
@@ -2426,7 +2430,10 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
         const s = store.byFile(abs);
         registered = registerHere(store.db, caller, s ? [s.id] : []);
         if (s) {
-          ({ entries } = store.feedback(s, { ...opts, own: caller ? [sessionKey(caller)] : [] }));
+          ({ entries, ownUnread } = store.feedback(s, {
+            ...opts,
+            own: caller ? [sessionKey(caller)] : [],
+          }));
           archived = Boolean(s.archivedAt);
         }
       } finally {
@@ -2440,12 +2447,16 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
   if (!entries) {
     return print({ status: "none", file: abs, note: notRegistered(file), session });
   }
+  // Its own note waits for another session, and so does every note after it.
+  const waiting = ownUnread
+    ? "Your own note on this page is unread: it, and the notes after it, go to another agent session (a session is never handed its own note)."
+    : undefined;
   if (!entries.length) {
     return print({
-      status: "none",
+      status: waiting ? "waiting" : "none",
       file: abs,
       archived: archived || undefined,
-      note: "Every piece of feedback on it has been answered.",
+      note: waiting ?? "Every piece of feedback on it has been answered.",
       session,
     });
   }
@@ -2457,6 +2468,7 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
     archived: archived || undefined,
     final: final || undefined,
     items: feedbackItems(abs, entries, opts.all),
+    waiting,
     session,
     next:
       `Apply what still applies with \`${BIN} patch ${f}\` (changed statements only; names are stable), then \`${BIN} reply ${f} --agent-reply "<what changed>"\`, ` +

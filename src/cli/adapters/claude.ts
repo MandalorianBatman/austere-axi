@@ -84,6 +84,9 @@ export const claude: Adapter = {
         ],
       },
     }),
+    // Not saved to disk: a later `claude -c` in that folder would continue the hosted text with
+    // the owner's full tools (the run is recorded nowhere either: an isolated run).
+    "--no-session-persistence",
   ],
   // `onFailure: "block"` came in 2.1.295; before it, a guard that cannot start lets the call through.
   pageOnlyMinVersion: "2.1.295",

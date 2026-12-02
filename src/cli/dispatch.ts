@@ -22,6 +22,7 @@ import {
   noteAuthor,
   recordContinuation,
   sessionKey,
+  sessionLineage,
 } from "./agent-sessions.ts";
 import type { AgentSessionRow, ParentKind } from "./agent-sessions.ts";
 import { runPrompt } from "./agent-prompt.ts";
@@ -426,6 +427,10 @@ export function runEnv(
   const env = childEnv(base);
   for (const name of INHERITED_SESSION_VARS) delete env[name];
   env.AUSTERE_AXI_RUN_ID = runId;
+  // Git Bash on Windows halves runs of backslashes in its argv unless globbing is off; the page
+  // guard refuses them anyway, and this keeps a shell from rewriting what it allowed.
+  if (process.platform === "win32" && !/\bnoglob\b/.test(env.MSYS ?? ""))
+    env.MSYS = [env.MSYS, "noglob"].filter(Boolean).join(" ");
   // The run's page: the CLI's `patch` refuses another (the server scopes the rest by the run id).
   if (page) env.AUSTERE_AXI_RUN_PAGE = page;
   else delete env.AUSTERE_AXI_RUN_PAGE;
@@ -615,6 +620,8 @@ interface Running {
   edge: ParentKind;
   /** A run limited to the page in a fresh session: its session is recorded nowhere later runs resume. */
   isolated: boolean;
+  /** The sender keys of `from` and the sessions it came from: their own notes are not this run's. */
+  ownKeys: string[];
   promptFile: string;
   logFd: number;
   logged: number;
@@ -873,8 +880,7 @@ export class Dispatcher {
    * none: that session's own notes are not the run's to read or answer.
    */
   resumedSender(runId: unknown): string[] {
-    const from = typeof runId === "string" ? this.running.get(runId)?.from : null;
-    return from ? [sessionKey({ harness: from.harness, sessionId: from.session_id })] : [];
+    return (typeof runId === "string" && this.running.get(runId)?.ownKeys) || [];
   }
 
   /** Whether `runId` is a running isolated run: its session takes no role on any page. */
@@ -1087,17 +1093,16 @@ export class Dispatcher {
           row,
           "stopped",
           "cloud_off",
-          "The first open note came from the hosted page, and cloud features are off: it and the notes after it wait until cloud features are on again (`austere-axi cloud on`, or Settings), or until it is answered or discarded.",
+          "The first open note came from the hosted page, and cloud features are off: it and the notes after it wait until cloud features are on again (`austere-axi cloud on`, or Settings), which starts their run.",
         );
         continue;
       }
-      const isolated = isolatedRun(setting.remote, pool);
+      let isolated = isolatedRun(setting.remote, pool);
       const resolved = resolveTarget(this.db, s.id, setting);
-      const target: RunTarget = isolated
-        ? { mode: "new", harness: resolved.harness, session: null }
-        : resolved;
+      const fresh: RunTarget = { mode: "new", harness: resolved.harness, session: null };
+      let target: RunTarget = isolated ? fresh : resolved;
       // A session is never started by its own note (`note`): the run would resume, or fork, the
-      // sender. Only notes from others (the owner, reviewers, another session) count.
+      // sender or a session that came from it. Only notes from others count.
       const resumes = isolated
         ? null
         : target.mode === "new"
@@ -1106,26 +1111,29 @@ export class Dispatcher {
       open = pool.map((e) => e.seq);
       if (resumes) {
         const caller = { harness: resumes.harness, sessionId: resumes.session_id };
-        const own = sessionKey(caller);
-        // What that session may read (store.feedback with its key): not its own notes, and
+        const lineage = sessionLineage(this.db, resumes);
+        // What that session may read (store.feedback with these keys): not its own notes, and
         // nothing after the first of them still unread, which is another session's to read first.
-        const mine = (e: QueuedEntry): boolean => this.o.store.senderOf(e) === own;
+        const mine = (e: QueuedEntry): boolean => this.o.store.sentBy(e, lineage);
         const firstOwn = Math.min(
           ...pool.filter((e) => mine(e) && e.seq > s.ackedSeq).map((e) => e.seq),
         );
-        const others = pool.filter((e) => !mine(e) && e.seq < firstOwn);
-        if (!others.length) {
+        if (!pool.some((e) => !mine(e))) {
           this.end(
             row,
             "stopped",
             "answered",
-            pool.some((e) => !mine(e))
-              ? `The open notes come after one from ${noteAuthor(caller)}, the session this run would resume; they wait until another session reads that note (a session is never handed its own).`
-              : `The open notes are from ${noteAuthor(caller)}, the session this run would resume; a session is not started by its own note.`,
+            `The open notes are from ${noteAuthor(caller)}, the session this run would resume, or one it came from; a session is not started by its own note.`,
           );
           continue;
         }
-        open = others.map((e) => e.seq);
+        if (pool.some((e) => !mine(e) && e.seq > firstOwn)) {
+          // Notes wait behind that session's own unread note, which it may not read: the run
+          // starts a fresh session of its own (another agent, so it may take that note too),
+          // resumes nothing and is recorded nowhere.
+          isolated = true;
+          target = fresh;
+        } else open = pool.filter((e) => !mine(e)).map((e) => e.seq);
       }
       let forked = false;
       if (target.mode === "same" && target.session) {
@@ -1458,6 +1466,7 @@ export class Dispatcher {
       from,
       edge,
       isolated,
+      ownKeys: from ? sessionLineage(this.db, from) : [],
       promptFile,
       logFd,
       logged: 0,
@@ -1597,17 +1606,14 @@ export class Dispatcher {
     else {
       const from = row.seq_from ?? 0;
       const to = row.seq_to ?? 0;
-      // A note the resumed session sent itself is not the run's to answer (as in pump).
-      const own = r.from
-        ? sessionKey({ harness: r.from.harness, sessionId: r.from.session_id })
-        : null;
+      // A note the resumed session (or one it came from) sent is not the run's to answer (as in pump).
       const missing = s.transcript.filter(
         (e): e is QueuedEntry =>
           deliverable(e) &&
           e.seq >= from &&
           e.seq <= to &&
           !e.doneAt &&
-          (!own || this.o.store.senderOf(e) !== own),
+          !this.o.store.sentBy(e, r.ownKeys),
       );
       if (missing.length)
         [status, reason, message] = [

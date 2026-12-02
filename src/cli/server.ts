@@ -294,6 +294,8 @@ export interface NoteResponse {
 export interface FeedbackResponse {
   session: PublicSession;
   entries: FeedbackEntry[];
+  /** The reader's own note on the page is unread: it, and the notes after it, are another session's. */
+  ownUnread?: true;
 }
 
 /** /api/feedback for a project: the pages that have notes. */
@@ -3009,7 +3011,7 @@ export async function runServer({
     if (route === "feedback") {
       // A later agent session catching up: what no agent has acted on yet.
       // Unless peeking, pending entries count as received, so a poll does not repeat them.
-      const { entries, fresh } = store.feedback(s, {
+      const { entries, fresh, ownUnread } = store.feedback(s, {
         all: !!body.all,
         peek: !!body.peek,
         upTo: runCap(s, body) ?? Infinity,
@@ -3019,7 +3021,11 @@ export async function runServer({
         broadcastTranscript(s, fresh);
         broadcastPresence(s);
       }
-      return send(res, 200, { session: publicSession(s), entries } satisfies FeedbackResponse);
+      return send(res, 200, {
+        session: publicSession(s),
+        entries,
+        ownUnread: ownUnread || undefined,
+      } satisfies FeedbackResponse);
     }
 
     if (route === "poll") {

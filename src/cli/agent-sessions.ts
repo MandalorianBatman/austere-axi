@@ -100,6 +100,29 @@ export function sessionKey(caller: Pick<Caller, "harness" | "sessionId">): strin
   return `${caller.harness}:${caller.sessionId}`;
 }
 
+/**
+ * The sender keys of `row` and every session it came from (`parent_id`, continuation and fork
+ * edges alike): a run that resumes or forks any of them carries their conversation, so their
+ * own notes are not its to read or answer.
+ */
+export function sessionLineage(
+  db: sqlite.DatabaseSync,
+  row: Pick<AgentSessionRow, "id" | "harness" | "session_id" | "parent_id">,
+): string[] {
+  const parent = db.prepare(
+    "SELECT id, harness, session_id, parent_id FROM agent_sessions WHERE id = ?",
+  );
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  let cur: typeof row | undefined = row;
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    keys.push(sessionKey({ harness: cur.harness, sessionId: cur.session_id }));
+    cur = cur.parent_id ? (parent.get(cur.parent_id) as typeof row | undefined) : undefined;
+  }
+  return keys;
+}
+
 /** Link a session to a page in a role; the same link again only moves its time. */
 export function linkPage(
   db: sqlite.DatabaseSync,

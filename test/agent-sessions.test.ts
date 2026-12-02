@@ -25,6 +25,7 @@ import {
   parseCallerReport,
   recordContinuation,
   registerSession,
+  sessionLineage,
 } from "../src/cli/agent-sessions.ts";
 import { openDatabase } from "../src/cli/hub.ts";
 import { newestContinuation } from "../src/cli/attach.ts";
@@ -431,6 +432,18 @@ test("roles: the first session to open or patch a copy is its author, later ones
     assert.equal(newestContinuation(db, ra).id, sameFork.id);
     assert.equal(forked.parent_kind, "fork");
     assert.equal(sessionEdge("new"), "continuation");
+    // A run that resumes the fork of a fork carries every one of their conversations: each of
+    // them counts as the sender of its own notes for that run (continuation and fork edges).
+    assert.deepEqual(sessionLineage(db, sameFork), [
+      "omp:same-fork",
+      `omp:${next.session_id}`,
+      `omp:${ra.session_id}`,
+    ]);
+    assert.deepEqual(sessionLineage(db, forked), [
+      "omp:fork-of-next",
+      `omp:${next.session_id}`,
+      `omp:${ra.session_id}`,
+    ]);
     assert.throws(() => recordContinuation(db, "nope", "x", "fork"), /no agent session nope/);
   } finally {
     db.close();

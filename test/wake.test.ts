@@ -785,6 +785,8 @@ test("a run's own commands give its session no role: an authorless page gets no 
   assert.match(patched.stdout, /a run: the server records its session/);
   const read = cli(undefined, "feedback", file, "--peek");
   assert.equal(read.status, 0, read.stdout + read.stderr);
+  const opened = cli(undefined, "open", file, "--no-open");
+  assert.equal(opened.status, 0, opened.stdout + opened.stderr);
   const check = new DatabaseSync(path.join(STATE, "hub.db"));
   const rows = check.prepare("SELECT id FROM agent_sessions WHERE session_id = ?").all(sessionId);
   check.close();
@@ -802,6 +804,7 @@ test("note: the sender's own feedback and reply leave its note to the other sess
   // cursor cannot pass a note no one has read), and it acknowledges nothing.
   const read = await req("/api/feedback", { file, session: a });
   assert.doesNotMatch(JSON.stringify(read), /A-HANDOFF-FOR-B|OWNER-NOTE/);
+  assert.equal((read as { ownUnread?: boolean }).ownUnread, true, "it says why");
   const db = new DatabaseSync(path.join(STATE, "hub.db"));
   const open = () =>
     (

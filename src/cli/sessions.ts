@@ -669,7 +669,7 @@ export class SessionStore {
       upTo = Infinity,
       own = [],
     }: { all?: boolean; peek?: boolean; upTo?: number; own?: readonly string[] } = {},
-  ): { entries: FeedbackEntry[]; fresh: QueuedEntry[] } {
+  ): { entries: FeedbackEntry[]; fresh: QueuedEntry[]; ownUnread: boolean } {
     // The reader's own notes (`own`: its sender keys) are for another session: left out, and the
     // read stops before the first of them not yet acknowledged, so the cursor never passes it.
     const mine = (e: QueuedEntry): boolean => this.sentBy(e, own);
@@ -701,7 +701,7 @@ export class SessionStore {
     }));
     const fresh = picked.filter((e) => e.seq > s.ackedSeq);
     if (fresh.length && !peek) this.ack(s, Math.max(...fresh.map((e) => e.seq)));
-    return { entries, fresh: peek ? [] : fresh };
+    return { entries, fresh: peek ? [] : fresh, ownUnread: Number.isFinite(firstOwn) };
   }
 
   /** The agent started on delivered notes (the file changed after it got them). */

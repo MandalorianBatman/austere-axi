@@ -649,6 +649,7 @@ test("runArgs: a run hosted notes started gets page-only arguments, or refuses f
       ],
     },
   });
+  assert.equal(page[9], "--no-session-persistence", "the hosted text is not kept to continue");
   // Copilot CLI applies saved approvals and auto-approves reads: it cannot be limited.
   for (const a of [ADAPTERS.omp, ADAPTERS.codex, ADAPTERS.copilot, adapterFor("wiki", cfg)])
     assert.match(String(runArgs(a as NonNullable<typeof a>, "page", cfg, g)), /cannot be limited/);
@@ -719,6 +720,8 @@ test("runProfile: a hosted note in the run's range gives the page's profile; loc
   const env = runEnv("r1", 1, { AUSTERE_AXI_RUN_ISOLATED: "1" }, "/w/plan.html", true);
   assert.equal(env.AUSTERE_AXI_RUN_ISOLATED, "1");
   assert.equal(env.AUSTERE_AXI_RUN_PAGE, "/w/plan.html");
+  // Git Bash then keeps the command's backslashes as the page guard read them.
+  if (process.platform === "win32") assert.match(env.MSYS ?? "", /\bnoglob\b/);
   assert.equal(
     runEnv("r2", 1, { AUSTERE_AXI_RUN_ISOLATED: "1" }).AUSTERE_AXI_RUN_ISOLATED,
     undefined,
@@ -1110,7 +1113,7 @@ test("the 13th run in an hour is refused with the reason", { skip }, async () =>
 });
 
 test(
-  "a session's own note (`note`) starts no run that resumes it; another sender's note does",
+  "a session's own note (`note`) starts no run that resumes it or a session that came from it; the owner's note after it runs in a fresh session",
   { skip },
   async () => {
     const { file, id } = await page("self-note");
@@ -1125,6 +1128,12 @@ test(
       id,
       now,
     );
+    // An earlier run forked the author: the fork is its continuation, which `author` follows.
+    exec(
+      "INSERT INTO agent_sessions (id, harness, session_id, parent_id, parent_kind, first_seen, last_seen) VALUES ('as-fork', 'omp', 'sess-fork-0001', 'as-self', 'continuation', ?, ?)",
+      now + 1,
+      now + 1,
+    );
     attach(id, { mode: "same", session: "author" });
     const sent = await owner("/api/note", {
       file,
@@ -1136,12 +1145,14 @@ test(
     assert.equal(first.status, "stopped");
     assert.equal(first.reason, "answered");
     assert.equal(first.started_at, null, "nothing was launched");
-    // Another sender's note: the run goes ahead (here it cannot tell whether the session is open).
+    // The owner's note waits behind the author's own unread note, which a run resuming the
+    // author's lineage may not read: the run starts a fresh session (another agent) instead.
     await say(id, "fix");
-    const second = await until("the second run ends", () =>
+    const second = await until("the second run starts", () =>
       runsOf(id).find((r) => r.id !== first.id && r.status !== "queued"),
     );
-    assert.equal(second.reason, "session_unknown");
+    assert.notEqual(second.reason, "session_unknown");
+    assert.equal(second.mode, "new", JSON.stringify(second));
   },
 );
 
