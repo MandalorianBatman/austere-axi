@@ -624,17 +624,22 @@ test("runArgs: a run hosted notes started gets page-only arguments, or refuses f
     },
     commands: { wiki: { bin: "wiki", args: ["ingest"] } },
   };
-  assert.deepEqual(runArgs(ADAPTERS.claude, "page", cfg), [
+  const page = runArgs(ADAPTERS.claude, "page", cfg, () => "GUARD") as string[];
+  assert.deepEqual(page.slice(0, 7), [
     "--permission-mode",
     "dontAsk",
+    "--tools",
+    "Bash",
     "--allowedTools",
     "Bash(austere-axi:*)",
+    "--strict-mcp-config",
   ]);
-  assert.deepEqual(runArgs(ADAPTERS.copilot, "page", cfg), [
-    "--allow-tool",
-    "shell(austere-axi:*)",
-  ]);
-  for (const a of [ADAPTERS.omp, ADAPTERS.codex, adapterFor("wiki", cfg)])
+  assert.equal(page[7], "--settings");
+  assert.deepEqual(JSON.parse(page[8]), {
+    hooks: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "GUARD" }] }] },
+  });
+  // Copilot CLI applies saved approvals and auto-approves reads: it cannot be limited.
+  for (const a of [ADAPTERS.omp, ADAPTERS.codex, ADAPTERS.copilot, adapterFor("wiki", cfg)])
     assert.match(String(runArgs(a as NonNullable<typeof a>, "page", cfg)), /cannot be limited/);
   // The owner's grant: a full profile, or a run local notes started.
   assert.deepEqual(runArgs(ADAPTERS.claude, "full", cfg), ["--dangerously-skip-permissions"]);
@@ -1012,6 +1017,42 @@ test("the 13th run in an hour is refused with the reason", { skip }, async () =>
   const shown = await cli("run", "log", run.id);
   assert.match(shown.out, /12 runs started on this page in the last hour; the limit is 12/);
 });
+
+test(
+  "a session's own note (`note`) starts no run that resumes it; another sender's note does",
+  { skip },
+  async () => {
+    const { file, id } = await page("self-note");
+    const now = Date.now();
+    exec(
+      "INSERT INTO agent_sessions (id, harness, session_id, first_seen, last_seen) VALUES ('as-self', 'omp', 'sess-self-0001', ?, ?)",
+      now,
+      now,
+    );
+    exec(
+      "INSERT INTO page_sessions (artifact_id, agent_session_id, role, at) VALUES (?, 'as-self', 'author', ?)",
+      id,
+      now,
+    );
+    attach(id, { mode: "same", session: "author" });
+    const sent = await owner("/api/note", {
+      file,
+      text: "note to self",
+      session: { harness: "omp", sessionId: "sess-self-0001" },
+    });
+    assert.equal(sent.status, 200, sent.data);
+    const first = await until("the run ends", () => runsOf(id).find((r) => r.status !== "queued"));
+    assert.equal(first.status, "stopped");
+    assert.equal(first.reason, "answered");
+    assert.equal(first.started_at, null, "nothing was launched");
+    // Another sender's note: the run goes ahead (here it cannot tell whether the session is open).
+    await say(id, "fix");
+    const second = await until("the second run ends", () =>
+      runsOf(id).find((r) => r.id !== first.id && r.status !== "queued"),
+    );
+    assert.equal(second.reason, "session_unknown");
+  },
+);
 
 test(
   "with a listener on the page the note goes to its poll and no run starts",

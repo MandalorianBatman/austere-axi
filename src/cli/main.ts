@@ -129,6 +129,7 @@ import {
   hasWriteGrant,
   isCommandName,
   isHarness,
+  isLegacyCommand,
   readAdapters,
   shellJoin,
   shellWords,
@@ -762,6 +763,8 @@ const VALUE_FLAGS = new Set([
   "rev",
   "component",
   "from",
+  "remote",
+  "note-file",
 ]);
 
 function parseArgs(argv: string[]): { flags: Flags; pos: string[]; error?: string } {
@@ -2239,12 +2242,14 @@ function cmdAdapter(sub: string | undefined, args: string[], flags: Flags): void
         );
       let flag: "extra-args" | "command";
       let value: string;
-      if (isHarness(name)) {
+      // A command adapter set under a name that later became a harness: change or remove it.
+      const legacy = isLegacyCommand(name, cfg) && command !== undefined;
+      if (isHarness(name) && !legacy) {
         if (typeof extra !== "string" || command !== undefined)
           return usage(`set ${name} takes --extra-args "…" ("" clears it)`, "adapter");
         flag = "extra-args";
         value = extra;
-      } else if (isCommandName(name)) {
+      } else if (isCommandName(name) || legacy) {
         if (typeof command !== "string" || extra !== undefined)
           return usage(`set ${name} takes --command "<bin> <args…>" ("" removes it)`, "adapter");
         flag = "command";
@@ -2274,7 +2279,7 @@ function cmdAdapter(sub: string | undefined, args: string[], flags: Flags): void
           "adapter",
         );
       }
-      if (isHarness(name)) {
+      if (flag === "extra-args" && isHarness(name)) {
         if (words.length) cfg.extraArgs[name] = words;
         else delete cfg.extraArgs[name];
       } else if (words.length) cfg.commands[name] = { bin: words[0], args: words.slice(1) };

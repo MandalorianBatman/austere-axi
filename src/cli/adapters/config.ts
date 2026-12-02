@@ -60,6 +60,14 @@ const COMMAND_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 
 export const isCommandName = (v: string): boolean => COMMAND_NAME.test(v) && !isHarness(v);
 
+/**
+ * Harnesses added after command adapters existed (0.29): a command adapter an owner set under one
+ * of these names before keeps running as set, until `adapter set <name> --command ""` removes it.
+ */
+const LATER_HARNESSES: readonly string[] = ["claude", "codex", "opencode"];
+export const isLegacyCommand = (name: string, cfg: AdaptersConfig): boolean =>
+  LATER_HARNESSES.includes(name) && Object.hasOwn(cfg.commands, name);
+
 export function adaptersFile(): string {
   return path.join(stateDir(), "adapters.json");
 }
@@ -107,8 +115,9 @@ export function readAdapters(): AdaptersConfig {
     if (!d.commands || typeof d.commands !== "object" || Array.isArray(d.commands))
       throw bad("commands is not an object");
     for (const [name, spec] of Object.entries(d.commands)) {
-      // A name a later version made a harness (claude, codex, opencode) still reads: the harness wins in adapterFor.
-      if (!COMMAND_NAME.test(name)) throw bad(`command name ${JSON.stringify(name)}`);
+      // A name a later version made a harness (claude, codex, opencode) still reads, and runs as set.
+      if (!isCommandName(name) && !LATER_HARNESSES.includes(name))
+        throw bad(`command name ${JSON.stringify(name)}`);
       const s = spec as { bin?: unknown; args?: unknown } | null;
       if (!s || typeof s.bin !== "string" || !s.bin || !isStrings(s.args))
         throw bad(`commands.${name} needs bin (a string) and args (a list of strings)`);

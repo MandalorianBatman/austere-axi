@@ -281,15 +281,23 @@ test("opencode argv: run --format json, --session for same, --fork for fork; the
   assert.equal(ADAPTERS.opencode.pageOnly, undefined, "cannot be limited to the CLI");
 });
 
-test("an adapters.json command named like a later harness still reads; the harness wins", () => {
+test("an adapters.json command named like a later harness still reads and runs as set; an older harness name is refused", () => {
   fs.writeFileSync(
     path.join(STATE, "adapters.json"),
-    JSON.stringify({ format: 1, commands: { claude: { bin: "my-claude", args: [] } } }),
+    JSON.stringify({ format: 1, commands: { claude: { bin: "my-claude", args: ["--x"] } } }),
   );
   try {
     const cfg = readAdapters();
-    assert.deepEqual(cfg.commands.claude, { bin: "my-claude", args: [] });
-    assert.equal(adapterFor("claude", cfg), ADAPTERS.claude);
+    assert.deepEqual(cfg.commands.claude, { bin: "my-claude", args: ["--x"] });
+    const a = adapterFor("claude", cfg);
+    assert.equal(a?.id, "command");
+    assert.equal(a?.bin, "my-claude");
+    assert.equal(adapterFor("codex", cfg), ADAPTERS.codex, "no command of that name: the harness");
+    fs.writeFileSync(
+      path.join(STATE, "adapters.json"),
+      JSON.stringify({ format: 1, commands: { omp: { bin: "my-omp", args: [] } } }),
+    );
+    assert.throws(() => readAdapters(), /command name "omp"/);
   } finally {
     fs.rmSync(path.join(STATE, "adapters.json"), { force: true });
   }
@@ -742,7 +750,8 @@ test(
       fs.writeFileSync(promptFile, prompt, { mode: 0o600 });
       const log = path.join(dir, "argv.json");
 
-      for (const a of Object.values(ADAPTERS))
+      // The fake speaks omp's and Copilot's output; the other harnesses have their own tests above.
+      for (const a of [ADAPTERS.omp, ADAPTERS.copilot])
         assert.equal(capabilitiesOf(a, env).new.ok, true, `${a.id} found on the fake PATH`);
 
       const cases = [

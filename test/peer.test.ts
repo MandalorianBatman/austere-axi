@@ -975,6 +975,33 @@ test("device channel: one socket per machine names its attached pages; a doorbel
   }
 });
 
+test("device channel: a state dir where device.json cannot be written fails the channel, not the server; the page socket carries the attached page", async () => {
+  stub.devices = true;
+  const f = file("no-identity.html");
+  const id = newPage();
+  const m = await machine({ [f]: { id, auto: false } });
+  // A directory where device.json goes: reading and replacing it both fail.
+  fs.mkdirSync(path.join(m.state, "device.json"));
+  try {
+    const sid = await open(m, f);
+    const p = stub.pages.get(id) as StubPage;
+    assert.equal((await m.api("POST", `/s/${sid}/attach`, { state: "on" })).status, 200);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.ok(
+      [...stub.deviceSockets.values()].every((frames) => frames.length === 0),
+      "no hello was sent",
+    );
+    await until("the attached page keeps its own socket", () => p.live.size > 0);
+    addNote(id, "Ana", [{ kind: "message", text: "still reaches" }], "released");
+    await until("the note arrived over the page socket", async () =>
+      (await remoteNotes(m, sid)).some((e) => !e.held),
+    );
+  } finally {
+    stub.devices = false;
+    await cleanup(m);
+  }
+});
+
 test("the agent prompt names the file and the project poll, the shared page when published, and never a secret", async () => {
   const held = file("prompt-held.html");
   const auto = file("prompt-auto.html");

@@ -77,8 +77,8 @@ export const copilot: Adapter = {
   id: "copilot",
   bin: "copilot",
   capabilities,
-  // With --no-ask-user, a tool no rule allows is denied: only the CLI's shell commands run.
-  pageOnly: ["--allow-tool", "shell(austere-axi:*)"],
+  // No `pageOnly`: Copilot CLI approves read-only tools by itself and applies the approvals saved
+  // for the repository, so no flag keeps a run to the CLI's own commands. A `page` run refuses.
   build,
   readResult,
 };

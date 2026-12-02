@@ -157,10 +157,21 @@ export class DeviceChannel {
     }
     this.ws = ws;
     ws.on("open", () => {
-      const { id, name } = deviceIdentity();
-      const pages = this.host.attachedPages();
-      const hello: DeviceHello = { v: SYNC_VERSION, t: "hello", device: id, name, pages };
-      ws.send(JSON.stringify(hello));
+      if (ws !== this.ws) return;
+      let pages: string[];
+      try {
+        // A state dir it cannot write (device.json) fails the channel, never the server: the
+        // page sockets carry attached pages meanwhile.
+        const { id, name } = deviceIdentity();
+        pages = this.host.attachedPages();
+        const hello: DeviceHello = { v: SYNC_VERSION, t: "hello", device: id, name, pages };
+        ws.send(JSON.stringify(hello));
+      } catch (err) {
+        this.lastError = `device channel: ${(err as Error).message}`;
+        this.host.log("device-hello", this.lastError);
+        this.drop();
+        return this.later(Math.max(this.backoff(), IDLE_RECHECK_MS), this.lastError);
+      }
       this.sentPages = pages.join(",");
       this.lastFrame = Date.now();
       this.answers = false;

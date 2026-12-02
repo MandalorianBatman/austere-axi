@@ -1461,7 +1461,13 @@ test("hub publish: Hosted pages defaults from the account at first read, gates t
     assert.equal(attached.status, 409, attached.data);
     assert.equal(JSON.parse(attached.data).code, "attach_on");
     assert.ok(!attached.data.includes(ownerKey(state)), "nor in an error answer");
-    assert.deepEqual(stub.requests, []);
+    // An attached page keeps its page socket open (no device channel here): that is not the publish.
+    assert.deepEqual(
+      stub.requests.filter(
+        (r) => !/^WS \/api\/pages\/[^/]+\/sync$/.test(r) && !r.startsWith("ws "),
+      ),
+      [],
+    );
     assert.equal(stub.publishes.length, publishedBefore, "attach_on: the publish did not run");
     assert.equal((await call("POST", `/s/${id}/attach`, { state: "off" })).status, 200);
 

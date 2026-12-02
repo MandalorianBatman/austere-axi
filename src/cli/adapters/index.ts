@@ -8,14 +8,18 @@ import { commandAdapter } from "./command.ts";
 import { copilot } from "./copilot.ts";
 import { omp } from "./omp.ts";
 import { opencode } from "./opencode.ts";
-import { isHarness } from "./config.ts";
+import { isHarness, isLegacyCommand } from "./config.ts";
 import type { AdaptersConfig } from "./config.ts";
 import type { Adapter, Capabilities, Capability, HarnessId } from "./types.ts";
 
 export const ADAPTERS: Record<HarnessId, Adapter> = { omp, copilot, claude, codex, opencode };
 
-/** A harness adapter, or the `command` adapter of that name from adapters.json; null when there is none. */
+/**
+ * A harness adapter, or the `command` adapter of that name from adapters.json; null when there is
+ * none. A command set under a name that later became a harness still runs as set.
+ */
 export function adapterFor(name: string, cfg: AdaptersConfig): Adapter | null {
+  if (isLegacyCommand(name, cfg)) return commandAdapter(name, cfg.commands[name]);
   if (isHarness(name)) return ADAPTERS[name];
   return Object.hasOwn(cfg.commands, name) ? commandAdapter(name, cfg.commands[name]) : null;
 }

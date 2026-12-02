@@ -61,7 +61,7 @@ austere-axi adapter set codex --extra-args "-c sandbox_mode=danger-full-access"
 austere-axi adapter set opencode --extra-args "--auto"
 ```
 
-- The omp, Copilot, Codex and OpenCode grants give runs full permissions on your machine; the Claude Code one lets runs use only austere-axi's own commands.
+- The omp, Copilot, Codex and OpenCode grants give runs full permissions on your machine; the Claude Code one lets runs use austere-axi's own commands without asking (Claude Code also runs read-only shell commands such as `cat` by itself).
 - `attach status` and the popover warn while the attached harness has no grant.
 - A command adapter counts as granted (its arguments are yours). See [Adapters](cli.md#adapters).
 
@@ -71,7 +71,7 @@ A note you send or release on a hosted page, from any browser or your phone, sta
 
 | Setting | A run that hosted notes started may |
 |---|---|
-| `page` (default) | Run only `austere-axi` commands: read the notes, patch the page, reply. Claude Code runs with `--permission-mode dontAsk --allowedTools "Bash(austere-axi:*)"`, Copilot CLI with `--allow-tool "shell(austere-axi:*)"`, in place of your grant. omp, Codex, OpenCode and command adapters cannot be limited this way, so their runs fail with `profile`. |
+| `page` (default) | Run only `austere-axi` commands: read the notes, patch the page, reply. Claude Code runs with only its Bash tool, no MCP servers, `--permission-mode dontAsk --allowedTools "Bash(austere-axi:*)"` in place of your grant, and a PreToolUse hook that refuses any command but one plain `austere-axi …` (Claude Code would otherwise run read-only commands such as `cat` by itself). Other harnesses cannot be limited this way (Copilot CLI, for one, applies the approvals saved for the repository), so their runs fail with `profile`. |
 | `full` | Use the harness's write grant from `adapter set`, as a run from a local note does. |
 
 Set it in the popover (**Runs from hosted notes**) or at a terminal:

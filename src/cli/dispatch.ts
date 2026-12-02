@@ -16,7 +16,7 @@ import { extraArgsFor, isHarness, readAdapters } from "./adapters/config.ts";
 import type { AdaptersConfig } from "./adapters/config.ts";
 import { AdapterError } from "./adapters/types.ts";
 import type { Adapter, AttachMode, BuiltCommand, Limits } from "./adapters/types.ts";
-import { linkPage, liveness, recordContinuation } from "./agent-sessions.ts";
+import { linkPage, liveness, noteAuthor, recordContinuation } from "./agent-sessions.ts";
 import type { AgentSessionRow } from "./agent-sessions.ts";
 import { runPrompt } from "./agent-prompt.ts";
 import { effectiveAttach, newestContinuation, resolveTarget } from "./attach.ts";
@@ -24,6 +24,7 @@ import type { RemoteProfile, RunTarget } from "./attach.ts";
 import { systemProcessTable } from "./caller.ts";
 import { CLI_ENTRY, stateDir } from "./paths.ts";
 import { childEnv } from "./service.ts";
+import { writePageGuard } from "./page-guard.ts";
 import { RENDER_CHECK_AUTHOR } from "./sessions.ts";
 import type { QueuedEntry, Session, SessionStore, TranscriptEntry } from "./sessions.ts";
 
@@ -298,10 +299,11 @@ export function runArgs(
   adapter: Adapter,
   profile: RemoteProfile | null,
   cfg: AdaptersConfig,
+  guard: () => string = () => writePageGuard(path.join(runsDir(), "bin")),
 ): string[] | string {
   if (profile === "page") {
-    if (adapter.pageOnly) return [...adapter.pageOnly];
-    return `Notes from the hosted page started this run, and such runs may only run austere-axi's own commands, which ${adapter.id === "command" ? `command adapter ${adapter.bin}` : adapter.id} cannot be limited to (claude and copilot can).`;
+    if (adapter.pageOnly) return adapter.pageOnly(guard());
+    return `Notes from the hosted page started this run, and such runs may only run austere-axi's own commands, which ${adapter.id === "command" ? `command adapter ${adapter.bin}` : adapter.id} cannot be limited to (only claude can).`;
   }
   return isHarness(adapter.id) ? extraArgsFor(adapter.id, cfg) : [];
 }
@@ -904,7 +906,7 @@ export class Dispatcher {
         this.end(row, "failed", "auto_conflict", unreleased);
         continue;
       }
-      const open = openNotes.map((e) => e.seq);
+      let open = openNotes.map((e) => e.seq);
       const started = Number(
         (
           this.db
@@ -922,6 +924,24 @@ export class Dispatcher {
         continue;
       }
       const target = resolveTarget(this.db, s.id, setting);
+      // A session is never started by its own note (`note`): the run would resume, or fork, the
+      // sender. Only notes from others (the owner, reviewers, another session) count.
+      const resumes =
+        target.mode === "new" ? this.dispatcherSession(s.id, target.harness) : target.session;
+      if (resumes) {
+        const own = noteAuthor({ harness: resumes.harness, sessionId: resumes.session_id });
+        const others = openNotes.filter((e) => e.author !== own);
+        if (!others.length) {
+          this.end(
+            row,
+            "stopped",
+            "answered",
+            `The open notes are from ${own}, the session this run would resume; a session is not started by its own note.`,
+          );
+          continue;
+        }
+        open = others.map((e) => e.seq);
+      }
       if (target.mode === "same" && target.session) {
         // Busy when this dispatcher runs on it (another page, the same author session), else when its own process still runs.
         const holder = this.holderOf(target.session);

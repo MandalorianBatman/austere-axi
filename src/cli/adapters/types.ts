@@ -90,9 +90,10 @@ export interface Adapter {
   /**
    * The arguments of a run limited to the page (the `page` profile of a run hosted notes started):
    * the harness may run only the CLI's own commands. They replace the owner's extra arguments.
-   * Absent: the harness cannot be limited so, and such a run refuses (`profile`).
+   * `guard` is the command of the hook that enforces it (src/cli/page-guard.ts), for a harness
+   * that runs one. Absent: the harness cannot be limited so, and such a run refuses (`profile`).
    */
-  pageOnly?: readonly string[];
+  pageOnly?: (guard: string) => string[];
   /**
    * Resuming a session still open in another process is safe: the harness continues it in a copy
    * with a new id (A14), which the run's output names. Such a `same` run neither waits for the
