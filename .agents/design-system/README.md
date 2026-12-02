@@ -129,7 +129,7 @@ Notes:
 
 ## Themes
 
-The theme choice is System (follow the OS, the default), Dark or Light: the owner's in Settings → Appearance, a hosted visitor's from austere-cloud's boot object (`docs/sync-protocol.md`, "Chrome boot object").
+The theme choice is System (follow the OS, the default), Dark or Light: the owner's in Settings → Appearance or with the sidebar's quick switch (top row, beside the fold button: a sun on dark, a moon on light; one click goes to the other and is saved), a hosted visitor's from austere-cloud's boot object (`docs/sync-protocol.md`, "Chrome boot object").
 
 - The server writes the choice on `<html data-theme="system|dark|light">`. The build copies the light block under `@media (prefers-color-scheme: light)` for `data-theme="system"` (`chromeThemePlugin`), so the first paint is right with no script.
 - `src/chrome/theme.ts` then sets the resolved `dark` or `light` on `<html data-theme>` and follows the OS live while the choice is System. Style for a theme with `:root[data-theme="light"]` (a stylesheet's top-level rule of that exact selector also gets the System copy) or Tailwind's `dark:`.

@@ -28,6 +28,7 @@ import { cn } from "cn";
 import { middle, plural, since, titleOf } from "./format.ts";
 import { Icon } from "./icon.tsx";
 import { MenuRow } from "./page-menu.tsx";
+import { ThemeSwitch } from "./theme-switch.tsx";
 import type { PageMenuItems } from "./page-menu.tsx";
 import { VIEWS } from "./views.ts";
 import type { NavView, SideStatus, View } from "./views.ts";
@@ -1088,6 +1089,8 @@ export function AppSidebar({
           >
             {brand.name}
           </a>
+          {/* The local owner's: the theme is theirs to save (Settings → Appearance). */}
+          {local ? <ThemeSwitch className={ICON_BTN} /> : null}
           <CollapseButton />
         </div>
         {/* Flush under the 36px brand row, the Inbox head straight after it (Sidebar, PhoneDrawer). */}

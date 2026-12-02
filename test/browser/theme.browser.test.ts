@@ -295,3 +295,68 @@ test("theme: a door page follows the browser's setting", async (t) => {
     }
   }
 });
+
+test("theme: the sidebar's switch goes light ↔ dark at once, is kept, and Settings → Appearance shows it", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab("/?view=settings", "light");
+  // What the server holds, read again until it is `want` (the switch saves without a pause).
+  const saved = (want: string) =>
+    page.waitForFunction(
+      (w) =>
+        fetch("/hub/api/settings")
+          .then((r) => r.json() as Promise<{ appearance: { theme: string } }>)
+          .then((s) => s.appearance.theme === w),
+      want,
+      { polling: 100, timeout: 5000 },
+    );
+  try {
+    // Start from Dark on a light browser, so the switch's first click is a change both ways round.
+    await page.evaluate(() =>
+      fetch("/hub/api/settings/appearance", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ theme: "dark" }),
+      }),
+    );
+    await page.reload();
+    await page.locator("#set-appearance").waitFor();
+    const toLight = page
+      .locator(".side")
+      .getByRole("button", { name: "Switch to the light theme" });
+    await toLight.waitFor();
+    assert.equal((await colours(page)).theme, "dark");
+
+    await toLight.click();
+    assert.equal((await colours(page)).theme, "light", "it shows before the server answers");
+    assert.ok(
+      await page.getByRole("radio", { name: "Light" }).isChecked(),
+      "Settings shows the choice",
+    );
+    await saved("light");
+    const toDark = page.locator(".side").getByRole("button", { name: "Switch to the dark theme" });
+    await toDark.click();
+    assert.equal((await colours(page)).theme, "dark");
+    assert.ok(await page.getByRole("radio", { name: "Dark" }).isChecked());
+    await saved("dark");
+
+    // Settings still saves after the switch: System is not the choice the server holds, so it goes out.
+    await page.getByRole("radio", { name: "System" }).click();
+    await saved("system");
+    assert.equal((await colours(page)).theme, "light", "System on a light browser");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+
+  // The review page's sidebar has the switch too.
+  const review = await ownerTab(`/s/${pageId}`, "dark");
+  try {
+    await review.page
+      .locator(".side")
+      .getByRole("button", { name: "Switch to the light theme" })
+      .waitFor();
+    assert.deepEqual(review.problems, []);
+  } finally {
+    await review.context.close();
+  }
+});

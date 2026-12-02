@@ -22,7 +22,6 @@ import type {
   ProjectsResponse,
   SettingsResponse,
   ShellPage,
-  ThemeChoice,
 } from "../shared/hub-api.ts";
 import type {
   AccessRequestSummary,
@@ -40,7 +39,14 @@ import { Empty, ViewHeader, ViewLink, ViewSkeleton } from "./hub-parts.tsx";
 import { reload } from "./hub-store.ts";
 import { fail, say } from "./hub-toast.ts";
 import { confirmDialog, promptDialog } from "./hub-dialog.tsx";
-import { getThemeChoice, setThemeChoice, themeChoice } from "./theme.ts";
+import {
+  getThemeChoice,
+  keepThemeChoice,
+  keptThemeChoice,
+  setThemeChoice,
+  themeChoice,
+  useThemeChoice,
+} from "./theme.ts";
 import { Icon, ShapeIcon } from "./icon.tsx";
 import type { Shape } from "./icons.ts";
 import { Alert, AlertDescription } from "@/chrome/ui/alert";
@@ -1302,35 +1308,27 @@ function DefaultMode({ value, children }: { value: string; children: ReactNode }
 
 /**
  * Settings → Appearance: the theme shows the moment it is picked; the server's answer keeps it (the hub and the
- * owner's review pages start in it). Not taken: the saved one comes back.
+ * owner's review pages start in it). Not taken: the saved one comes back. The sidebar's switch picks too, and this
+ * shows its choice.
  */
-function ThemeMode({ value }: { value: ThemeChoice }) {
-  const [shown, setShown] = useState(value);
-  const [seen, setSeen] = useState(value);
-  const saved = useRef(value);
+function ThemeMode() {
+  const shown = useThemeChoice();
   const timer = useRef<number | undefined>(undefined);
-  saved.current = value;
-  if (seen !== value) {
-    setSeen(value);
-    setShown(value);
-  }
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const pick = (v: string) => {
     const next = themeChoice(v);
-    setShown(next);
     setThemeChoice(next);
     // Arrow keys move the choice one option at a time: save where the owner stops.
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
-      if (next === saved.current) return;
+      if (next === keptThemeChoice()) return;
       void act<ProjectActionResult>(
         "/hub/api/settings/appearance",
         { theme: next },
         (d) => d.message,
       ).then((ok) => {
-        if (ok || getThemeChoice() !== next) return;
-        setShown(saved.current);
-        setThemeChoice(saved.current);
+        if (ok) return keepThemeChoice(next);
+        if (getThemeChoice() === next) setThemeChoice(keptThemeChoice());
       });
     }, 400);
   };
@@ -1932,7 +1930,7 @@ function SettingsBody({
             title="Appearance"
             about="How the hub and your review pages look on this server. Reviewers' browsers follow their own setting."
           />
-          <ThemeMode value={settings.appearance.theme} />
+          <ThemeMode />
         </section>
 
         <section id="set-about" className="set" aria-labelledby="set-about-h">

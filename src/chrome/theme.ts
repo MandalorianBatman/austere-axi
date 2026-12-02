@@ -16,8 +16,11 @@ export function themeChoice(v: unknown): ThemeChoice {
 
 const LIGHT_QUERY = "(prefers-color-scheme: light)";
 let choice: ThemeChoice = "system";
+// The choice the server holds, as far as this page knows: the boot's, then each save it took.
+let kept: ThemeChoice = "system";
 let resolved: Theme = "dark";
 const listeners = new Set<(theme: Theme) => void>();
+const choiceListeners = new Set<() => void>();
 let watching = false;
 
 function systemTheme(): Theme {
@@ -45,6 +48,7 @@ function apply(): void {
 export function startTheme(fromBoot: unknown): void {
   const attr = document.documentElement.dataset.theme;
   choice = themeChoice(fromBoot ?? attr);
+  kept = choice;
   resolved = attr === "light" ? "light" : "dark";
   if (!watching) {
     watching = true;
@@ -60,14 +64,37 @@ export function startTheme(fromBoot: unknown): void {
   apply();
 }
 
-/** The owner picked another theme (Settings → Appearance): it shows now, before the server answers. */
+/** The owner picked another theme (Settings → Appearance, the sidebar's switch): it shows now, before the server answers. */
 export function setThemeChoice(next: ThemeChoice): void {
   choice = next;
   apply();
+  for (const fn of choiceListeners) fn();
 }
 
 export function getThemeChoice(): ThemeChoice {
   return choice;
+}
+
+/** The choice the server holds, as far as this page knows: put back when a save is refused. */
+export function keptThemeChoice(): ThemeChoice {
+  return kept;
+}
+
+/** The server took `saved`. */
+export function keepThemeChoice(saved: ThemeChoice): void {
+  kept = saved;
+}
+
+function onChoice(fn: () => void): () => void {
+  choiceListeners.add(fn);
+  return () => {
+    choiceListeners.delete(fn);
+  };
+}
+
+/** The owner's choice ("system", "dark" or "light"), for Settings → Appearance. */
+export function useThemeChoice(): ThemeChoice {
+  return useSyncExternalStore(onChoice, getThemeChoice, getThemeChoice);
 }
 
 /** The theme on screen. */
