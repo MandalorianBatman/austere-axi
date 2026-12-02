@@ -328,6 +328,8 @@ export interface HarnessInfo {
   writeGrant: boolean;
   /** The terminal command that grants it, when it has none. */
   grantCommand?: string;
+  /** Whether a run hosted notes start can be limited to the page (`page` profile): only then does such a run start without `--remote full`. */
+  pageProfile: boolean;
 }
 
 export function harnessInfo(
@@ -341,6 +343,7 @@ export function harnessInfo(
     found: findOnPath(adapter.bin, env) !== null,
     capabilities: adapter.capabilities,
     writeGrant: grant,
+    pageProfile: !!adapter.pageOnly,
   };
   if (!grant && isHarness(adapter.id)) info.grantCommand = grantCommand(adapter.id);
   return info;
@@ -400,6 +403,28 @@ export function attachReport(
       `cannot tell whether ${target.session.harness} session ${shortId(target.session.session_id)} is still open (no harness process was recorded for it), so a same run fails with session_unknown: choose fork or new`,
     );
   }
+  const adapter = adapterFor(target.harness, cfg);
+  if (
+    target.mode === "same" &&
+    target.session &&
+    adapter?.forksOpen &&
+    liveness(target.session) !== "exited"
+  ) {
+    warnings.push(
+      `${target.session.harness} session ${shortId(target.session.session_id)} may still be open, so a same run forks it rather than write into it; the fork becomes the page's session for later runs`,
+    );
+  }
+  // D3: the `page` profile on a harness that cannot be limited to austere-axi's commands.
+  if (
+    effective.state === "on" &&
+    effective.remote === "page" &&
+    adapter &&
+    !adapter.pageOnly &&
+    readCloud().pages[file]
+  )
+    warnings.push(
+      `hosted notes start no run on ${target.harness}: runs from the hosted page get the page profile (only austere-axi's own commands), which only claude can be limited to, so they fail with profile. Choose claude, or give such runs the full grant: \`austere-axi attach on ${file} --remote full\``,
+    );
   if (auto && effective.state === "on")
     warnings.push(
       `${auto}; runs refuse to start on it (Q3): attach off, or publish or share it without --auto`,

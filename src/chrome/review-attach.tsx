@@ -213,6 +213,11 @@ function Settings({ info }: { info: AttachInfo }): ReactElement {
   const models = info.harnesses[runHarness]?.models;
   const modelCap = info.harnesses[runHarness]?.capabilities.model;
   const grant = info.harnesses[info.target.harness]?.grantCommand;
+  // Hosted notes limited to austere-axi commands start no run on a harness that cannot be held to them.
+  const remoteRefused = e.remote === "page" && info.harnesses[runHarness]?.pageProfile === false;
+  const pageHarnesses = Object.entries(info.harnesses)
+    .filter(([, hi]) => hi.pageProfile)
+    .map(([name]) => (name === "claude" ? "claude (Claude Code)" : name));
   return (
     <>
       <p className="attach-note">
@@ -319,12 +324,17 @@ function Settings({ info }: { info: AttachInfo }): ReactElement {
       </Field>
 
       <Field legend="Harness (for a new session)">
+        {/* While a save is out the trigger keeps focus (aria-disabled; saveAttach ignores the pick): `disabled` would drop it to <body>. */}
         <Select
           value={e.harness}
-          disabled={fieldsOff}
+          disabled={!own}
           onValueChange={(harness) => void saveAttach({ harness })}
         >
-          <SelectTrigger className="attach-select w-full" aria-label="Harness">
+          <SelectTrigger
+            className="attach-select w-full"
+            aria-label="Harness"
+            aria-disabled={busy || undefined}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -370,12 +380,17 @@ function Settings({ info }: { info: AttachInfo }): ReactElement {
       <Field legend="Runs from hosted notes">
         <Select
           value={e.remote}
-          disabled={fieldsOff}
+          disabled={!own}
           onValueChange={(remote) =>
             void saveAttach({ remote: remote === "full" ? "full" : "page" })
           }
         >
-          <SelectTrigger className="attach-select w-full" aria-label="Runs from hosted notes">
+          <SelectTrigger
+            className="attach-select w-full"
+            aria-label="Runs from hosted notes"
+            aria-disabled={busy || undefined}
+            aria-describedby="attach-remote-hint"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -383,11 +398,17 @@ function Settings({ info }: { info: AttachInfo }): ReactElement {
             <SelectItem value="full">Full write grant</SelectItem>
           </SelectContent>
         </Select>
-        <div className="attach-hint">
-          {e.remote === "full"
-            ? "A note from the hosted page or your phone runs the harness with its full write grant."
-            : "A note from the hosted page or your phone may only read notes, patch this page and reply."}
-        </div>
+        {remoteRefused ? (
+          <div className="attach-warn attach-remote-warn" id="attach-remote-hint">
+            {`Hosted notes start no run on ${runHarness}: it cannot be limited to austere-axi commands. Choose Full write grant${pageHarnesses.length ? `, or ${pageHarnesses.join(" or ")} as the harness` : ""}.`}
+          </div>
+        ) : (
+          <div className="attach-hint" id="attach-remote-hint">
+            {e.remote === "full"
+              ? "A note from the hosted page or your phone runs the harness with its full write grant."
+              : "A note from the hosted page or your phone may only read notes, patch this page and reply."}
+          </div>
+        )}
       </Field>
 
       {grant ? (
@@ -409,7 +430,13 @@ function Settings({ info }: { info: AttachInfo }): ReactElement {
         </div>
       ) : null}
       {info.warnings
-        .filter((w) => !(grant && w.includes(grant)) && !(info.auto && w.startsWith(info.auto)))
+        .filter(
+          (w) =>
+            !(grant && w.includes(grant)) &&
+            !(info.auto && w.startsWith(info.auto)) &&
+            // The Runs from hosted notes row says it already.
+            !(remoteRefused && /hosted notes/i.test(w)),
+        )
         .map((w) => (
           <div className="attach-warn" key={w}>
             {w}

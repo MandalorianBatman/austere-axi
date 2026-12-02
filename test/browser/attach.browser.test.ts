@@ -99,10 +99,11 @@ more = TextContent("unchanged")
 const fakeMode = (name: string, mode: string) =>
   fs.writeFileSync(path.join(CTL, `${name}.mode`), mode);
 
-/** The page opened for review and the owner signed in, at desktop or phone width. */
+/** The page opened for review and the owner signed in, at desktop or phone width. `realFocus` keeps the browser's own focus(). */
 async function ownerPage(
   file: string,
   width = 1280,
+  realFocus = false,
 ): Promise<{ page: Page; id: string; problems: string[]; close: () => Promise<void> }> {
   const { session } = await api<{ session: { id: string } }>("/api/open", { file });
   const context = await browser.newContext({
@@ -110,14 +111,15 @@ async function ownerPage(
   });
   // A DOM method that hands back a value (some browsers do) must not break a component: React takes what an effect
   // returns for its cleanup. Made to return one here, so a one-line effect body that leaks it fails on any Chrome.
-  await context.addInitScript(() => {
+  await context.addInitScript((keepFocus) => {
     Element.prototype.scrollIntoView = function () {
       return {} as unknown as undefined;
     };
-    HTMLElement.prototype.focus = function () {
-      return {} as unknown as undefined;
-    };
-  });
+    if (!keepFocus)
+      HTMLElement.prototype.focus = function () {
+        return {} as unknown as undefined;
+      };
+  }, realFocus);
   const page = await context.newPage();
   const problems: string[] = [];
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.stack ?? e.message}`));
@@ -152,7 +154,6 @@ async function send(page: Page, text: string) {
 }
 
 before(async () => {
-  if (posixOnly) return;
   for (const f of ["austere.js", "chrome/chrome.js"]) {
     if (!fs.existsSync(path.join("dist", f))) {
       skipReason = `dist/${f} missing; run npm run test:browser (it builds first)`;
@@ -168,7 +169,8 @@ before(async () => {
   fs.mkdirSync(path.join(PROJECT, ".git"), { recursive: true });
   fs.mkdirSync(CTL);
   fs.mkdirSync(BIN);
-  for (const harness of ["omp", "copilot"]) {
+  // On Windows no fake harness: only the cases that start no run go ahead there.
+  for (const harness of posixOnly ? [] : ["omp", "copilot"]) {
     const script = path.join(WORK, "fakes", harness, "fake.mjs");
     fs.mkdirSync(path.dirname(script), { recursive: true });
     fs.writeFileSync(script, FAKE);
@@ -434,3 +436,107 @@ test(
     }
   },
 );
+
+test("Runs from hosted notes: the project default is shown and copied by On, a pick round-trips and keeps focus, omp warns", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const file = writePage("golf");
+  // Where focus goes is under test: the browser's own focus().
+  const { page, id, problems, close } = await ownerPage(file, 1280, true);
+  type Info = {
+    effective: { state: string; remote: string; harness: string };
+    page: { state: string; remote: string | null } | null;
+    project: { id: string } | null;
+  };
+  const info = () =>
+    page.evaluate((x) => fetch(`/s/${x}/attach`).then((r) => r.json()), id) as Promise<Info>;
+  const trigger = page.locator('[aria-label="Runs from hosted notes"]');
+  const warn = page.locator(".attach-remote-warn");
+  try {
+    const project = (await info()).project;
+    assert.ok(project, "the page is in a project");
+    // The project's default lets hosted notes use the write grant; the page inherits it.
+    const set = await api<{ ok?: boolean; error?: string }>("/api/attach", {
+      project: project.id,
+      change: { state: "on", remote: "full" },
+    });
+    assert.ok(set.ok, set.error ?? "the project default was not set");
+    const inherited = await info();
+    assert.equal(inherited.effective.remote, "full");
+    assert.equal(inherited.page?.remote ?? null, null);
+
+    await page.click(".attach-pill");
+    await page.locator(".attach-pop").waitFor({ state: "visible" });
+    await page.waitForFunction(() =>
+      document
+        .querySelector('[aria-label="Runs from hosted notes"]')
+        ?.textContent?.includes("Full write grant"),
+    );
+    assert.ok(await trigger.isDisabled(), "under the project default the row is the project's");
+    assert.equal(await warn.count(), 0);
+
+    // On from "Use project default": the page takes the fields it showed, remote too.
+    await setState(page, "on");
+    const pinned = await info();
+    assert.equal(pinned.page?.state, "on");
+    assert.equal(pinned.page?.remote, "full", "On copies the project's remote into the page row");
+    await page.waitForFunction(
+      () =>
+        !document.querySelector<HTMLButtonElement>('[aria-label="Runs from hosted notes"]')
+          ?.disabled,
+    );
+
+    // A keyboard pick saves, and focus stays on the trigger while and after it saves.
+    await trigger.focus();
+    const saved = page.waitForResponse(
+      (r) => r.url().endsWith("/attach") && r.request().method() === "POST",
+    );
+    await page.keyboard.press("Enter");
+    await page.getByRole("option", { name: "Only austere-axi commands" }).waitFor();
+    await page.keyboard.press("ArrowUp");
+    // Radix moves focus to the option a tick later.
+    await page.waitForFunction(() =>
+      document.activeElement?.textContent?.includes("Only austere-axi commands"),
+    );
+    await page.keyboard.press("Enter");
+    assert.equal((await saved).status(), 200);
+    await page.waitForFunction(() =>
+      document
+        .querySelector('[aria-label="Runs from hosted notes"]')
+        ?.textContent?.includes("Only austere-axi commands"),
+    );
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.getAttribute("aria-label")),
+      "Runs from hosted notes",
+    );
+    const tightened = await info();
+    assert.equal(tightened.effective.remote, "page");
+    assert.equal(tightened.page?.remote, "page");
+
+    // omp (the run harness here) cannot be limited to austere-axi commands: the row says so, once, with the way out.
+    assert.equal(tightened.effective.harness, "omp");
+    await warn.waitFor();
+    const text = await warn.innerText();
+    assert.match(text, /Hosted notes start no run on omp/);
+    assert.match(text, /Full write grant/);
+    assert.match(text, /claude \(Claude Code\)/);
+    assert.equal(await page.locator(".attach-warn", { hasText: /hosted notes/i }).count(), 1);
+    assert.equal(await trigger.getAttribute("aria-describedby"), "attach-remote-hint");
+
+    // Full write grant: no warning; back to the project default: the project's again.
+    await trigger.click();
+    const back = page.waitForResponse(
+      (r) => r.url().endsWith("/attach") && r.request().method() === "POST",
+    );
+    await page.getByRole("option", { name: "Full write grant" }).click();
+    assert.equal((await back).status(), 200);
+    await warn.waitFor({ state: "detached" });
+    assert.equal((await info()).page?.remote, "full");
+    await setState(page, "inherit");
+    const reset = await info();
+    assert.equal(reset.page?.state ?? "inherit", "inherit");
+    assert.equal(reset.effective.remote, "full");
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});

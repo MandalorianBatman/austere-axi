@@ -199,7 +199,7 @@ async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * moved a page to (null: "No project"), which wins over the folder rules. 11 adds
  * `attach_settings.remote`, the permissions of a run that hosted notes started (`page` or `full`).
  */
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {
@@ -537,6 +537,8 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     if (!has("notes", "device_id")) db.exec("ALTER TABLE notes ADD COLUMN device_id TEXT");
     // Push delivery: which harness a wake handed the note to.
     if (!has("notes", "seen_by")) db.exec("ALTER TABLE notes ADD COLUMN seen_by TEXT");
+    // Agent notes: the session that sent one (`<harness>:<session id>`), apart from its shown author.
+    if (!has("notes", "sender")) db.exec("ALTER TABLE notes ADD COLUMN sender TEXT");
     if (!has("items", "device_id")) db.exec("ALTER TABLE items ADD COLUMN device_id TEXT");
     // Access requests: browsers that asked to review, and where the owner lets them ask.
     db.exec(REQUESTS_SCHEMA);

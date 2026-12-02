@@ -17,13 +17,15 @@ import { autoConflict } from "../src/cli/attach.ts";
 import { systemProcessTable } from "../src/cli/caller.ts";
 import {
   runArgs,
+  runProfile,
+  versionAtLeast,
   Dispatcher,
   readAttachLimits,
   unreleasedNotes,
   windowsLeftover,
 } from "../src/cli/dispatch.ts";
 import { RENDER_CHECK_AUTHOR, SessionStore } from "../src/cli/sessions.ts";
-import type { QueuedEntry } from "../src/cli/sessions.ts";
+import type { QueuedEntry, Session } from "../src/cli/sessions.ts";
 import { ownerKey } from "../src/cli/invites.ts";
 import { claimLink, cloudOn, ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
@@ -654,6 +656,52 @@ test("runArgs: a run hosted notes started gets page-only arguments, or refuses f
     runArgs(adapterFor("wiki", cfg) as NonNullable<ReturnType<typeof adapterFor>>, null, cfg, g),
     [],
   );
+});
+
+test("runProfile: a hosted note in the run's range gives the page's profile; local notes, or a hosted one outside it, the owner's grant", () => {
+  const entry = (seq: number, remote = false): QueuedEntry => ({
+    id: `u${seq}`,
+    role: "user",
+    at: seq,
+    items: [{ id: `i${seq}`, kind: "message", text: "x" }],
+    seenAt: null,
+    doneAt: null,
+    seq,
+    ...(remote ? { remote: true as const, remoteId: `p/${seq}` } : {}),
+  });
+  const s = { transcript: [entry(1), entry(2, true), entry(3)] } as unknown as Session;
+  const page = () => "page" as const;
+  assert.equal(runProfile(s, 1, 1, page), null);
+  assert.equal(runProfile(s, 3, 3, page), null);
+  assert.equal(runProfile(s, 1, 3, page), "page");
+  assert.equal(
+    runProfile(s, 2, 2, () => "full"),
+    "full",
+  );
+  // The profile the run gets decides its arguments: page-only for claude, refused for omp.
+  const cfg = { extraArgs: { claude: ["--dangerously-skip-permissions"] }, commands: {} };
+  const g = () => "GUARD";
+  const claude = runArgs(ADAPTERS.claude, runProfile(s, 1, 3, page), cfg, g);
+  assert.ok(Array.isArray(claude) && claude.includes("dontAsk"), String(claude));
+  assert.match(
+    String(runArgs(ADAPTERS.omp, runProfile(s, 2, 2, page), cfg, g)),
+    /cannot be limited/,
+  );
+  assert.deepEqual(runArgs(ADAPTERS.claude, runProfile(s, 1, 1, page), cfg, g), [
+    "--dangerously-skip-permissions",
+  ]);
+});
+
+test("versionAtLeast: a page-limited Claude Code run needs the version that blocks on a failed hook", () => {
+  const min = ADAPTERS.claude.pageOnlyMinVersion as string;
+  assert.equal(min, "2.1.295");
+  assert.equal(versionAtLeast("2.1.333 (Claude Code)", min), true);
+  assert.equal(versionAtLeast("2.1.295 (Claude Code)", min), true);
+  assert.equal(versionAtLeast("2.1.294 (Claude Code)", min), false);
+  assert.equal(versionAtLeast("2.0.999", min), false);
+  assert.equal(versionAtLeast("3.0.0", min), true);
+  assert.equal(versionAtLeast("", min), false);
+  assert.equal(versionAtLeast("claude: command failed", min), false);
 });
 
 test("unreleasedNotes names reviewers' notes with a seq the owner never gave; not the owner's, released, hosted or render-check notes", () => {

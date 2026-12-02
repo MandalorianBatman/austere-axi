@@ -71,7 +71,7 @@ A note you send or release on a hosted page, from any browser or your phone, sta
 
 | Setting | A run that hosted notes started may |
 |---|---|
-| `page` (default) | Run only `austere-axi` commands: read the notes, patch the page, reply. Claude Code runs with only its Bash tool, no MCP servers, `--permission-mode dontAsk --allowedTools "Bash(austere-axi:*)"` in place of your grant, and a PreToolUse hook that refuses any command but one plain `austere-axi …` (Claude Code would otherwise run read-only commands such as `cat` by itself). Other harnesses cannot be limited this way (Copilot CLI, for one, applies the approvals saved for the repository), so their runs fail with `profile`. |
+| `page` (default) | Run only `austere-axi` commands: read the notes, patch the page, reply. Claude Code runs with only its Bash tool, no MCP servers, `--permission-mode dontAsk --allowedTools "Bash(austere-axi:*)"` in place of your grant, and a PreToolUse hook that refuses any command but one plain `austere-axi …` (Claude Code would otherwise run read-only commands such as `cat` by itself), and a $2 spending cap unless `attach.json` sets `maxCost`. It needs Claude Code 2.1.295 or later (the first that blocks a call when the hook cannot run); an older one fails with `profile`. Other harnesses cannot be limited this way (Copilot CLI, for one, applies the approvals saved for the repository), so their runs fail with `profile`. |
 | `full` | Use the harness's write grant from `adapter set`, as a run from a local note does. |
 
 Set it in the popover (**Runs from hosted notes**) or at a terminal:
@@ -81,7 +81,11 @@ austere-axi attach on plan.html --remote full          # this page
 austere-axi attach on --project site --remote page     # the project default
 ```
 
-A page without its own value takes its project's, then `page`. Runs started by notes you send on this machine always use your grant.
+A page without its own value takes its project's, then `page`. Runs started by notes you send on this machine always use your grant. A run reads and answers only the notes it was started for: a hosted note that arrives while a run from your own note works waits for the next run, which gets the `page` profile.
+
+`attach status` and the popover warn when a published page's runs would fail with `profile` (the `page` profile on a harness other than Claude Code).
+
+To stop runs from hosted notes on this machine, turn cloud features off (`austere-axi cloud off`, or Settings): queued runs from hosted notes then do not start (`cloud_off`), and no new hosted note comes in. A run already going keeps going; **Stop** ends it.
 
 ## Runs
 

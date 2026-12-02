@@ -19,6 +19,7 @@ import type { Mutation, Row } from "austere-axi/sync";
 - Exports:
   - Constants: `SYNC_VERSION`, `EDIT_SYNC_VERSION`, `MIN_SYNC_VERSION`, `SUBPROTOCOL`, `LIMITS`, `ERROR_CODES`, `MUTATIONS`, `MUTATION_ROLE`, `ROW_TYPES`.
   - `parseClientFrame` (server side), `parseServerFrame` (client side).
+  - Device channel (v4): `DEVICE_SYNC_VERSION`, `DEVICE_SUBPROTOCOL`, `DEVICE_LIMITS`, `parseDeviceClientFrame` (server side), `parseDeviceServerFrame` (client side).
   - `mutation`: builds a mutation frame at `SYNC_VERSION`.
   - `syncProtocols` / `readProtocols`: handshake.
   - `grantId`: the `acl` row's `grant` for a token hash.
@@ -27,7 +28,7 @@ import type { Mutation, Row } from "austere-axi/sync";
 
 ## Versioning and compatibility
 
-- `v` = integer protocol version (`SYNC_VERSION`, now 4; `EDIT_SYNC_VERSION` is the version that added `edit`, below which a hosted page hides Edit; v2 added optional `project` and `relPath` to `publish`; v3 added optional `edit` to `annotation` note items; v4 added the [device channel](#device-channel), `DEVICE_SYNC_VERSION`). Every frame, mutation and row carries it.
+- `v` = integer protocol version (`SYNC_VERSION`, now 4; `EDIT_SYNC_VERSION` is the version that added `edit`, below which a hosted page hides Edit; v2 added optional `project` and `relPath` to `publish`; v3 added optional `edit` to `annotation` note items; v4 added the [device channel](#device-channel), `DEVICE_SYNC_VERSION`, and the [`agents`](#agents) server frame on page sockets). Every frame, mutation and row carries it.
 - `v` below `MIN_SYNC_VERSION` → `upgrade_required`. A higher `v` is read as far as this version knows it.
 - Unknown fields: kept on the parsed value, ignored.
 - Unknown row `type`: kept (`skipped` on the parsed `changes` frame), not applied; its `seq` still counts toward the cursor.
@@ -51,7 +52,7 @@ One socket per machine to the owner's account, beside the page sockets (v4, `DEV
 - **Server frames** (`parseDeviceServerFrame`): `doorbell` (`page`, `seq`: the page's row cursor after the change), `error`. An unknown `t` is skipped.
 - **When it rings:** a note row of the page is added or changes state (held, released, discarded), on a page whose owner is an account. Every connected device of the account hears it; a machine that never published the page ignores it, and one already at `seq` does not pull.
 - **What it carries:** a machine id, its label and page ids. Never a session id, a file, a command or note text. A doorbell can only make the machine pull one of the owner's pages; what an agent then does is decided on the machine (attach, [Runs from hosted notes](attach.md#runs-from-hosted-notes)).
-- **Liveness:** the machine pings every 30 s and reopens a socket silent for 90 s; on reopening it pulls every attached page once.
+- **Liveness:** the machine pings every 30 s. Once the service has answered a ping on a socket, the machine reopens it after 90 s of silence; a socket whose pings are never answered (a proxy in between) gets no silence check. On reopening it pulls every attached page once.
 
 ## Objects and pages (HTTP)
 
@@ -96,6 +97,15 @@ Every frame is `{ "v": <version>, "t": "<type>", … }`.
 | server → client | `changes` | `rows`, `cursor`, `more?`, `reset?` |
 | server → client | `error` | `code`, `message`, `retryAfter?` |
 | server → client | `hello`, `status`, `focus`, `bye` | presence, with a `viewer` |
+| server → client | `agents` | `devices`: `{ name, online, lastSeen }[]` (v4, see [`agents`](#agents)) |
+
+### `agents`
+
+The machines that take the page's notes unattended: each device whose [device channel](#device-channel) lists the page. `name` is the machine's label, `online` whether its channel is open now (a note reaches it at once), `lastSeen` when the service last heard from it (epoch ms). An empty list: no machine takes the notes on its own.
+
+- **Who gets it:** only the owner's own viewers of an account-owned page (the owning account, or the owner's page sign-in). Never a reviewer.
+- **When:** on join, and again whenever the list changes.
+- Older chromes skip it (unknown server frame `t`); a service without it never sends it, and the chrome then says nothing about machines.
 
 A reviewer session, start to first note:
 

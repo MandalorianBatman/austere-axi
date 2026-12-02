@@ -213,8 +213,9 @@ austere-axi note ../api/plan.html --note-file -      the note on stdin
 ```
 
 - The note goes where the owner's would: a poll on the page, else the page's idle session (woken), else its attached run.
-- It is released as it is sent, like the owner's, and signed `Agent (<harness> <session id>)` with the sending session (`Agent` when no session is known). Reviewers cannot take a name starting with `Agent (`.
-- The session that sent it is never woken by it, so a note on its own page waits for another agent.
+- It is released as it is sent, like the owner's, and signed `Agent (<harness> <short id>)` (`Agent` when no session is known). Which session sent it is kept apart in `hub.db`, never shown. Reviewers cannot take a name starting with `Agent (`, and a hosted note signed like one is shown quoted.
+- The session that sent it is never handed it: not woken by it, not given it by its own poll (a poll of its session does not hold a page while that note is unread), and not resumed by a run for it. So a note on its own page waits for another agent.
+- Words and `--note-file` together are refused.
 - An attached run it starts uses your grant, as a run from your own note does: the sending agent already runs as you on this machine.
 - Runs per page per hour (`runsPerHour`) bound two agents that keep noting each other's pages.
 
@@ -237,7 +238,7 @@ austere-axi adapter set <name> --command "<bin> <args…>"          command adap
 |---|---|---|---|
 | `omp` | `omp -p --mode json --wait-async`, `--model` if chosen | `--resume <id>` (same), `--fork <id>` (fork), none (new) | `--max-cost` |
 | `copilot` | `copilot --no-ask-user --output-format json`, always `--model` (default `auto`) | `--resume=<id>` (same), `--session-id <minted UUID>` (new); no fork (refused) | `--max-ai-credits` |
-| `claude` | `claude -p --output-format stream-json --verbose`, `--model` if chosen; a resume runs in the session's own folder | `--resume <id>` (same), `--resume <id> --fork-session` (fork), `--session-id <minted UUID>` (new) | `--max-budget-usd` (`maxCost`) |
+| `claude` | `claude -p --output-format stream-json --verbose`, `--model` if chosen; a resume runs in the session's own folder | `--resume <id>` (same; `--fork-session` added when the session may be open), `--resume <id> --fork-session` (fork), `--session-id <minted UUID>` (new) | `--max-budget-usd` (`maxCost`; a `page`-profile run gets 2 when `maxCost` is unset) |
 | `codex` | `codex exec --json --skip-git-repo-check -`, `--model` if chosen | `codex exec resume <id>` (same), none (new); no fork (refused) | none |
 | `opencode` | `opencode run --format json`, `--model` if chosen; a resume runs in the session's own folder | `--session <id>` (same), `--session <id> --fork` (fork), none (new) | none |
 
@@ -263,9 +264,11 @@ austere-axi run stop --project p            end the project's trigger runs
   - No session registered: `new`. A harness's first `new` session is kept; later `new` runs resume it. Command adapters: always new.
   - `same` (or resumed `new`) waits as `waiting_for_session` (announced once) while the session's process runs or another page's run uses it; rechecked every second, every `recheckMs`, and on poll.
   - Liveness `unknown`: not resumed; fails `session_unknown`; choose fork or new.
+  - Claude Code: a session that may be open (its process runs, or liveness `unknown`) is forked (`--resume <id> --fork-session`) instead of waited for: `claude -p --resume` of an open session would write into it. Only this server's own run on it is waited for. The fork is recorded as the session's continuation.
 - **Statuses:** `queued`, `waiting_for_session`, `running`, `done`, `failed`, `stopped`, `interrupted`. `done` only when every note was replied to.
-- **Reasons:** `no_reply` (exit 0 without reply, e.g. no write grant), `exit`, `timeout`, `cost_cap` (omp exit 3, Claude Code budget), `session_in_use` (Copilot), `stopped`, `session_unknown`, `unsupported` (Copilot or Codex fork), `unavailable` (no adapter or binary), `rate_limit`, `auto_conflict`, `config` (malformed `attach.json`/`adapters.json`); `profile` (hosted notes, `page` profile, a harness that cannot be limited to austere-axi's commands); ended before start: `listener`, `answered`, `attach_off`.
+- **Reasons:** `no_reply` (exit 0 without reply, e.g. no write grant), `exit`, `timeout`, `cost_cap` (omp exit 3, Claude Code budget), `session_in_use` (Copilot), `stopped`, `session_unknown`, `unsupported` (Copilot or Codex fork), `unavailable` (no adapter or binary), `rate_limit`, `auto_conflict`, `config` (malformed `attach.json`/`adapters.json`); `profile` (hosted notes, `page` profile, a harness that cannot be limited to austere-axi's commands), `cloud_off` (hosted notes, cloud features turned off before the run started); ended before start: `listener`, `answered`, `attach_off`.
 - Failed runs leave notes unanswered and are not retried. The review page sees each run change, with the last 20 log lines on failure.
+- **Reads:** a run's `feedback` and `reply` name the run (`AUSTERE_AXI_RUN_ID`), and the server keeps them to the notes it was started for: a note that arrives during the run waits for the next run, which chooses its own profile.
 - **Environment:** 0600 prompt file on stdin (path, three commands, seq to acknowledge; no note text; deleted after). Working directory: page's root (else its folder). Server env plus `AUSTERE_AXI_RUN_ID`, `AUSTERE_AXI_STATE_DIR`, `AUSTERE_AXI_PORT`; `<state>/runs/bin` first on `PATH` (this server's CLI). Never the owner key.
 - **Logs:** `<state>/runs/<id>.log`, 0600, stdout+stderr, 1 MB cap, deleted after 30 days.
 - **Time limit:** after `maxMinutes` the process tree is killed (SIGTERM, SIGKILL 5 s later; `taskkill /T /F` on Windows). `run stop` and the review page's stop do so at once.

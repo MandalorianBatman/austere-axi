@@ -687,3 +687,29 @@ test("settings: a switch the server refused goes back, with an error toast; unto
     await context.close();
   }
 });
+
+test("settings: always on under Windows' Task Scheduler says so, and offers no install command", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab();
+  try {
+    // As the server reports a scheduled task that runs it (`server install` on Windows).
+    await context.route("**/hub/api/settings", async (route) => {
+      const res = await route.fetch();
+      const data = (await res.json()) as { network: { always_on: Record<string, unknown> } };
+      data.network.always_on = { mode: "service", supervisor: "schtasks", unit: "austere-axi" };
+      await route.fulfill({ response: res, json: data });
+    });
+    await page.reload();
+    await page.locator("h1", { hasText: "Settings" }).waitFor();
+    const always = part(page, "network").locator('[data-always="service"]');
+    await always.waitFor();
+    assert.match(
+      await always.innerText(),
+      /On: Task Scheduler starts it when you sign in \(austere-axi\), and its launcher starts it again when it stops\./,
+    );
+    assert.doesNotMatch(await always.innerText(), /server install/);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});

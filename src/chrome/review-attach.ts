@@ -40,7 +40,7 @@ export const RUN_REASONS: Record<string, string> = {
   auto_conflict: "the page takes notes without you (--auto)",
   config: "a settings file is malformed",
   profile:
-    "hosted notes may only run austere-axi commands, and this harness cannot be limited to them",
+    "hosted notes may only run austere-axi commands, and this harness cannot be limited to them: choose Full write grant under Runs from hosted notes",
 };
 
 /** The states the pill shows a run in; a finished or stopped one is only a line in the Conversation. */

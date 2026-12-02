@@ -46,7 +46,13 @@ import {
   unitInCgroup,
   windowsLauncher,
 } from "../src/cli/service.ts";
-import type { ProcessView, RunResult, ServiceContext, ServiceSpec } from "../src/cli/service.ts";
+import type {
+  ProcessView,
+  RunResult,
+  ServiceContext,
+  ServiceSpec,
+  TaskProcess,
+} from "../src/cli/service.ts";
 import { format } from "../src/cli/output.ts";
 import {
   launchdSettings,
@@ -426,6 +432,7 @@ const psScript = (args: string[]): string =>
 /** The PowerShell script a call ran, by what it asks. */
 const psAsks = (args: string[]): string => {
   const script = psScript(args);
+  if (script.includes("Stop-Process")) return "powershell end-processes";
   return script.includes("GetRunningTasks")
     ? "powershell process-tasks"
     : script.includes("Get-AxiTask")
@@ -444,10 +451,11 @@ interface FakeTask {
  * A Windows machine whose Task Scheduler (asked through PowerShell, changed through schtasks)
  * holds this user's own task `task` and the legacy `\austere-axi` `legacy`, or nothing. /Create
  * registers the XML file it is handed, /Delete removes the task, /Run starts it (conhost, pid
- * 7000, with the launcher 7001 below it and the server 7002 below that), taskkill /T ends a
- * process and every process below it, /End only the task's own process. Processes are known by
- * pid and start time (`machine.procs`): a process asked about by both is found only when both
- * match. While a task runs, its server (its process + 2) holds server.lock and answers, and the
+ * 7000, with the launcher 7001 below it and the server 7002 below that), PowerShell's
+ * Stop-Process ends a process asked for by pid and start time and every process below it (none
+ * while `machine.denyEnd`, or `refuse` names its Stop-Process), /End only the task's own process.
+ * Processes are known by pid and start time (`machine.procs`): a process asked about by both is
+ * found only when both match. While a task runs, its server (its process + 2) holds server.lock and answers, and the
  * system says the task runs it. A command starting with `refuse` fails. `defaultDir`: the CLI
  * uses the default state dir, as a hand-written task does. `xmlStuck`: the file /Create reads
  * cannot be removed afterwards.
@@ -497,6 +505,7 @@ function windowsMachine({
   const machine = {
     registered: [] as string[],
     procs,
+    denyEnd: false,
     get task(): FakeTask | null {
       return tasks.get(key(OWN))?.task ?? null;
     },
@@ -543,6 +552,36 @@ function windowsMachine({
         const asks = psAsks(args);
         calls.push(asks);
         const script = psScript(args);
+        if (asks === "powershell end-processes") {
+          // Only a process that is still the one asked for (no start time: not known), then what is below it, oldest first.
+          const failed: { pid: number; name: string; error: string }[] = [];
+          const roots: number[] = [];
+          for (const m of script.matchAll(/(\d+) = \[int64\](\d+)/g)) {
+            const [pid, started] = [Number(m[1]), Number(m[2])];
+            if (!procs.has(pid)) continue;
+            if (started <= 0)
+              failed.push({ pid, name: "node.exe", error: "its start time is not known" });
+            else if (startOf(pid) === started) roots.push(pid);
+          }
+          const targets = [...new Set(roots.flatMap(below))].sort(
+            (a, b) => startOf(a) - startOf(b) || a - b,
+          );
+          for (const pid of targets) {
+            const line = `Stop-Process -Force -Id ${pid}`;
+            if (machine.denyEnd || (refuse && line.startsWith(refuse))) {
+              failed.push({
+                pid,
+                name: pid % 10 ? "node.exe" : "conhost.exe",
+                error: "Access is denied.",
+              });
+              continue;
+            }
+            procs.delete(pid);
+            for (const { path: p, task: t } of tasks.values())
+              if (t.pids.includes(pid)) put(p, { ...t, state: 3, pids: [] });
+          }
+          return { code: 0, stdout: JSON.stringify({ targets, failed }), stderr: "" };
+        }
         if (asks === "powershell processes") {
           // Started 0: any start time; otherwise the same pid started at another time is another process.
           const live = [...script.matchAll(/(\d+) = \[int64\](\d+)/g)]
@@ -577,20 +616,20 @@ function windowsMachine({
           }
         }
         if (args[0] === "/Delete") put(args[2], null);
+        // Task Scheduler refuses to run a disabled task (SCHED_E_TASK_DISABLED).
+        if (args[0] === "/Run" && t && !t.enabled)
+          return { code: 1, stdout: "", stderr: "ERROR: The task is disabled." };
         if (args[0] === "/Run" && t && !t.pids.length) {
-          put(args[2], { ...t, state: 4, pids: [7000] });
-          spawn(7000);
+          // conhost is 7000, or the next free pid of 7010, 7020...
+          let pid = 7000;
+          while (procs.has(pid) || procs.has(pid + 1) || procs.has(pid + 2)) pid += 10;
+          put(args[2], { ...t, state: 4, pids: [pid] });
+          spawn(pid);
         }
         if (args[0] === "/End" && t) {
           t.pids.forEach((p) => procs.delete(p));
           put(args[2], { ...t, state: 3, pids: [] });
         }
-      }
-      if (cmd === "taskkill") {
-        const pid = Number(args[3]);
-        below(pid).forEach((x) => procs.delete(x));
-        for (const { path: p, task: t } of tasks.values())
-          if (t.pids.includes(pid)) put(p, { ...t, state: 3, pids: [] });
       }
       return { code: 0, stdout: "SUCCESS", stderr: "" };
     },
@@ -808,7 +847,7 @@ test("install on Windows writes the launcher, registers this user's own task fro
   assert.equal(r.task, OWN);
   assert.equal(r.runs, `"${WIN_NODE}" ${WIN_CLI} server --persist --port 5000`);
   // schtasks reads the task from a file of this install's own, under a name no other file has.
-  assert.match(String(r.ran), /\\austere-axi-task-[0-9a-f]{12}\.xml /);
+  assert.match(String(r.ran), /[\\/]austere-axi-task-[0-9a-f]{12}\.xml /);
   assert.deepEqual(xmlsNamed(r.ran), [
     `schtasks /Create /TN ${OWN} /XML ${xmlFile} /F`,
     `schtasks /Run /TN ${OWN}`,
@@ -884,7 +923,7 @@ test("each Windows user has a task of their own: another user's austere-axi task
   earlier.machine.task = null;
   const moved = await installService({}, earlier.ctx);
   assert.deepEqual(xmlsNamed(moved.ran), [
-    "taskkill /T /F /PID 7000",
+    "Stop-Process -Force -Id 7000,7001,7002",
     `schtasks /End /TN ${LEGACY}`,
     `schtasks /Create /TN ${OWN} /XML ${path.join(path.dirname(earlier.launcher), "austere-axi-task.xml")} /F`,
     `schtasks /Run /TN ${OWN}`,
@@ -947,7 +986,7 @@ test("install on Windows refuses while a server Task Scheduler did not start hol
   });
   await assert.rejects(
     installService({}, other.ctx),
-    /runs under the scheduled task \\My server, which `austere-axi server install` did not write.*schtasks \/Change \/TN \\My server \/DISABLE/,
+    /runs under the scheduled task \\My server, which `austere-axi server install` did not write.*`schtasks \/End \/TN "\\My server"`, `schtasks \/Change \/TN "\\My server" \/DISABLE`/,
   );
   assert.equal(fs.existsSync(other.launcher), false);
 });
@@ -969,7 +1008,7 @@ test("install on Windows replaces the hand-written austere-axi task only with --
   assert.deepEqual(r.removed, [LEGACY]);
   assert.deepEqual(r.backups, [backup]);
   assert.deepEqual(xmlsNamed(r.ran), [
-    "taskkill /T /F /PID 6000",
+    "Stop-Process -Force -Id 6000,6001,6002",
     `schtasks /End /TN ${LEGACY}`,
     `schtasks /Create /TN ${OWN} /XML ${path.join(dir, "austere-axi-task.xml")} /F`,
     `schtasks /Run /TN ${OWN}`,
@@ -1019,19 +1058,15 @@ test("a failed install on Windows puts back what was there", async () => {
   // Its server never answers as the task's, and the task's processes cannot be ended: nothing is
   // deleted or replaced under a server that may still run.
   const stuck = windowsMachine({ unitOf: () => null });
-  stuck.ctx.env = { ...stuck.ctx.env, AUSTERE_AXI_SERVICE_WAIT_MS: "300" };
-  const run = stuck.ctx.run;
-  stuck.ctx.run = (cmd, args) =>
-    cmd === "taskkill"
-      ? { code: 1, stdout: "", stderr: "ERROR: Access is denied." }
-      : run(cmd, args);
+  stuck.ctx.answerWaitMs = 300;
+  stuck.machine.denyEnd = true;
   await assert.rejects(installService({}, stuck.ctx), /Nothing else was put back while it runs/);
   assert.ok(stuck.machine.task, "the task stays");
   assert.ok(fs.existsSync(stuck.launcher), "the launcher stays");
   assert.ok(!stuck.calls.some((c) => c.startsWith("schtasks /Delete")));
   // The same when Task Scheduler stops answering once the task runs: not knowing is not "nothing runs".
   const silent = windowsMachine({ unitOf: () => null });
-  silent.ctx.env = { ...silent.ctx.env, AUSTERE_AXI_SERVICE_WAIT_MS: "300" };
+  silent.ctx.answerWaitMs = 300;
   const silentRun = silent.ctx.run;
   silent.ctx.run = (cmd, args) =>
     cmd === "powershell.exe" && silent.calls.includes(`schtasks /Run /TN ${OWN}`)
@@ -1116,7 +1151,7 @@ test("re-install on Windows ends the running task first, keeps the launcher's po
   assert.deepEqual(r.kept, ["HTTPS_PROXY=http://proxy:3128"]);
   assert.deepEqual(r.backups, [`${m.launcher}.bak`]);
   assert.deepEqual((r.ran as string[]).slice(0, 2), [
-    "taskkill /T /F /PID 7000",
+    "Stop-Process -Force -Id 7000,7001,7002",
     `schtasks /End /TN ${OWN}`,
   ]);
   const now = launcherSettings(fs.readFileSync(m.launcher, "utf8"));
@@ -1138,7 +1173,7 @@ test("uninstall on Windows ends the task's processes, deletes the task and remov
   const r = uninstallService(m.ctx);
   assert.equal(r.status, "uninstalled");
   assert.deepEqual(r.ran, [
-    "taskkill /T /F /PID 7000",
+    "Stop-Process -Force -Id 7000,7001,7002",
     `schtasks /End /TN ${OWN}`,
     `schtasks /Delete /TN ${OWN} /F`,
   ]);
@@ -1157,20 +1192,16 @@ test("uninstall on Windows ends the task's processes, deletes the task and remov
 });
 
 test("uninstall on Windows removes nothing while the server it ran still runs; a process that already exited is fine", async () => {
-  // taskkill is refused: /End ends conhost, the launcher and the server stay. Nothing goes.
+  // Stop-Process is refused: /End ends conhost, the launcher and the server stay. Nothing goes.
   const m = windowsMachine();
   await installService({}, m.ctx);
-  const run = m.ctx.run;
-  m.ctx.run = (cmd, args) =>
-    cmd === "taskkill"
-      ? { code: 1, stdout: "", stderr: "ERROR: Access is denied." }
-      : run(cmd, args);
+  m.machine.denyEnd = true;
   assert.throws(
     () => uninstallService(m.ctx),
     (err: Error) => {
       assert.match(
         err.message,
-        /did not stop: pid 7001 \(node\.exe\), pid 7002 \(node\.exe\) still run \(`taskkill \/T \/F \/PID 7000` failed \(exit 1\): ERROR: Access is denied\.\)\. End them with `taskkill \/F \/PID 7001 \/PID 7002` or in Task Manager/,
+        /did not stop: pid 7001 \(node\.exe\), pid 7002 \(node\.exe\) still run \(`Stop-Process -Force -Id 7000` \(conhost\.exe\) failed: Access is denied\.; `Stop-Process -Force -Id 7001` \(node\.exe\) failed: Access is denied\.; `Stop-Process -Force -Id 7002` \(node\.exe\) failed: Access is denied\.\)\. End them with `taskkill \/F \/PID 7001 \/PID 7002` or in Task Manager/,
       );
       assert.match(err.message, /Nothing was removed: the task and .* are still there/);
       return true;
@@ -1197,27 +1228,29 @@ test("uninstall on Windows removes nothing while the server it ran still runs; a
   );
   // Meanwhile the server exited and another process got its pid: the same pid, another start time.
   m.machine.procs.set(7002, { started: 999_999, parent: 0 });
-  // Once taskkill works, the next uninstall ends those processes first, then removes the task.
-  m.ctx.run = run;
+  // Once Stop-Process works, the next uninstall ends those processes first, then removes the task.
+  m.machine.denyEnd = false;
   const done = uninstallService(m.ctx);
   assert.equal(done.status, "uninstalled");
-  assert.ok(m.calls.includes("taskkill /T /F /PID 7001"));
+  // The reused pid is not asked to end.
+  assert.deepEqual(done.ran, ["Stop-Process -Force -Id 7001", `schtasks /Delete /TN ${OWN} /F`]);
   assert.ok(!m.machine.procs.has(7001), "the launcher that survived is ended");
-  assert.ok(!m.calls.includes("taskkill /T /F /PID 7002"), "the reused pid is not asked to end");
   assert.equal(m.machine.procs.get(7002)?.started, 999_999, "and it still runs");
   assert.equal(m.machine.task, null);
   assert.equal(
     fs.existsSync(path.join(path.dirname(m.launcher), "austere-axi-service.stopping.json")),
     false,
   );
-  // taskkill says the process is gone, and it is: that is a stop.
+  // Stop-Process says the process is gone, and it is: that is a stop.
   const gone = windowsMachine();
   await installService({}, gone.ctx);
   const goneRun = gone.ctx.run;
   gone.ctx.run = (cmd, args) => {
-    if (cmd !== "taskkill") return goneRun(cmd, args);
-    goneRun(cmd, args);
-    return { code: 128, stdout: "", stderr: `ERROR: The process "${args[3]}" not found.` };
+    const out = goneRun(cmd, args);
+    if (cmd !== "powershell.exe" || psAsks(args) !== "powershell end-processes") return out;
+    const { targets } = JSON.parse(out.stdout) as { targets: number[] };
+    const failed = targets.map((pid) => ({ pid, error: `Cannot find a process ${pid}.` }));
+    return { ...out, stdout: JSON.stringify({ targets, failed }) };
   };
   const r = uninstallService(gone.ctx);
   assert.equal(r.status, "uninstalled");
@@ -1242,25 +1275,20 @@ test("uninstall on Windows removes nothing while the server it ran still runs; a
 });
 
 test("what a stop could not end is ended by the next stop of that task, a re-install's too, and by no other task's", async () => {
-  const denied = { code: 1, stdout: "", stderr: "ERROR: Access is denied." };
   // A restart cannot end the task's processes; /End ends conhost, and the task runs nothing now.
   const m = windowsMachine();
   await installService({}, m.ctx);
-  const run = m.ctx.run;
-  m.ctx.run = (cmd, args) => (cmd === "taskkill" ? denied : run(cmd, args));
+  m.machine.denyEnd = true;
   assert.throws(
     () => restartUnit(m.ctx, { supervisor: "schtasks", unit: OWN }),
     /did not stop: pid 7001 \(node\.exe\), pid 7002 \(node\.exe\) still run/,
   );
   assert.equal(m.machine.task?.pids.length, 0);
   // A re-install ends them before it replaces the launcher they run, though the task runs nothing.
-  m.ctx.run = run;
+  m.machine.denyEnd = false;
   const r = await installService({}, m.ctx);
   assert.equal(r.status, "installed");
-  assert.deepEqual((r.ran as string[]).slice(0, 2), [
-    "taskkill /T /F /PID 7001",
-    "taskkill /T /F /PID 7002",
-  ]);
+  assert.equal((r.ran as string[])[0], "Stop-Process -Force -Id 7001,7002");
   assert.ok(!(r.ran as string[]).includes(`schtasks /End /TN ${OWN}`), "no instance to end");
   const stopping = path.join(path.dirname(m.launcher), "austere-axi-service.stopping.json");
   assert.equal(fs.existsSync(stopping), false);
@@ -1269,15 +1297,17 @@ test("what a stop could not end is ended by the next stop of that task, a re-ins
   m.machine.procs.set(6001, { started: 5, parent: 0 });
   const legacyLeft = { task: LEGACY, pid: 6001, name: "node.exe", started: 5 };
   fs.writeFileSync(stopping, JSON.stringify([legacyLeft]));
-  m.calls.length = 0;
-  restartUnit(m.ctx, { supervisor: "schtasks", unit: OWN });
-  assert.ok(m.calls.includes("taskkill /T /F /PID 7000"));
-  assert.ok(!m.calls.includes("taskkill /T /F /PID 6001"), m.calls.join("\n"));
+  const own = restartUnit(m.ctx, { supervisor: "schtasks", unit: OWN });
+  assert.equal(own[0], "Stop-Process -Force -Id 7000,7001,7002");
+  assert.ok(!own.some((l) => l.includes("6001")), own.join("\n"));
   assert.ok(m.machine.procs.has(6001));
   assert.deepEqual(JSON.parse(fs.readFileSync(stopping, "utf8")), [legacyLeft]);
   // A stop of \austere-axi ends it.
-  restartUnit(m.ctx, { supervisor: "schtasks", unit: LEGACY });
-  assert.ok(m.calls.includes("taskkill /T /F /PID 6001"));
+  assert.equal(
+    restartUnit(m.ctx, { supervisor: "schtasks", unit: LEGACY })[0],
+    "Stop-Process -Force -Id 6001",
+  );
+  assert.ok(!m.machine.procs.has(6001));
   assert.equal(fs.existsSync(stopping), false);
 
   // A re-install that fails starts again only a task whose running instance it ended.
@@ -1306,9 +1336,130 @@ test("install stops what a task runs once the owner said yes: one started while 
   const r = await installService({ port: 5000 }, m.ctx);
   assert.equal(r.status, "installed");
   assert.deepEqual((r.ran as string[]).slice(0, 2), [
-    "taskkill /T /F /PID 7000",
+    "Stop-Process -Force -Id 7000,7001,7002",
     `schtasks /End /TN ${OWN}`,
   ]);
+});
+
+test("install acts on the machine as it is once the owner said yes, not as it was when they were asked", async () => {
+  // The task runs when install asks about it. While the owner reads the plan its processes exit
+  // and conhost's pid goes to an unrelated process (their editor): install ends nothing of it.
+  const m = windowsMachine();
+  await installService({}, m.ctx);
+  m.ctx.confirm = async (q) => {
+    m.asked.push(q);
+    m.machine.task = { ...(m.machine.task as FakeTask), state: 3, pids: [] };
+    m.machine.procs.clear();
+    m.machine.procs.set(7000, { started: 50_000, parent: 0 });
+    return true;
+  };
+  const r = await installService({ port: 5000 }, m.ctx);
+  assert.equal(r.status, "installed");
+  assert.deepEqual(
+    (r.ran as string[]).filter((c) => !c.startsWith("schtasks /Create")),
+    [`schtasks /Run /TN ${OWN}`],
+  );
+  assert.equal(m.machine.procs.get(7000)?.started, 50_000, "the editor still runs");
+  assert.deepEqual(m.machine.task?.pids, [7010]);
+
+  // A command that needs a server starts the task after install stopped it, before /Run, with the
+  // launcher it read then: /Run would leave that instance be. It is stopped, and the new one answers.
+  const late = windowsMachine();
+  await installService({}, late.ctx);
+  const run = late.ctx.run;
+  let early = 0;
+  late.ctx.run = (cmd, args) => {
+    const out = run(cmd, args);
+    if (cmd === "schtasks" && args[0] === "/Create" && !early) {
+      run("schtasks", ["/Run", "/TN", OWN]);
+      early = late.machine.procs.get(7000)?.started ?? 0;
+    }
+    return out;
+  };
+  const again = await installService({ linkUrl: "https://new.example.com" }, late.ctx);
+  assert.equal(again.status, "installed");
+  const ran = again.ran as string[];
+  assert.deepEqual(ran.slice(ran.findIndex((c) => c.startsWith("schtasks /Create")) + 1), [
+    "Stop-Process -Force -Id 7000,7001,7002",
+    `schtasks /End /TN ${OWN}`,
+    `schtasks /Run /TN ${OWN}`,
+  ]);
+  assert.ok(early > 0 && late.machine.procs.get(7000)?.started !== early, "a new instance runs");
+});
+
+test("a stop never keeps a process whose start time is not known: a later stop could end another process with its pid", async () => {
+  const m = windowsMachine();
+  await installService({}, m.ctx);
+  const stopping = path.join(path.dirname(m.launcher), "austere-axi-service.stopping.json");
+  const run = m.ctx.run;
+  // Task Scheduler names the task's processes, but not when they started.
+  m.ctx.run = (cmd, args) => {
+    const out = run(cmd, args);
+    if (cmd !== "powershell.exe" || psAsks(args) !== "powershell task-info") return out;
+    const info = JSON.parse(out.stdout) as { tree: TaskProcess[] };
+    info.tree = info.tree.map((p) => ({ ...p, started: 0 }));
+    return { ...out, stdout: JSON.stringify(info) };
+  };
+  assert.throws(
+    () => restartUnit(m.ctx, { supervisor: "schtasks", unit: OWN }),
+    /did not stop: pid 7001 \(node\.exe\), pid 7002 \(node\.exe\) still run \(.*its start time is not known/,
+  );
+  assert.ok(m.machine.procs.has(7001), "not ended without its start time");
+  assert.equal(fs.existsSync(stopping), false, "and not kept");
+  // No tree at all (its process exited as it was asked about), and ending is refused: nothing is kept.
+  m.machine.task = { ...(m.machine.task as FakeTask), state: 4, pids: [7000] };
+  m.machine.denyEnd = true;
+  m.ctx.run = (cmd, args) => {
+    const out = run(cmd, args);
+    if (cmd !== "powershell.exe" || psAsks(args) !== "powershell task-info") return out;
+    return { ...out, stdout: JSON.stringify({ ...JSON.parse(out.stdout), tree: [] }) };
+  };
+  restartUnit(m.ctx, { supervisor: "schtasks", unit: OWN });
+  assert.equal(fs.existsSync(stopping), false);
+  // A record with no start time (an earlier version wrote those) is not a process to end.
+  m.machine.denyEnd = false;
+  m.ctx.run = run;
+  m.machine.procs.set(6001, { started: 5, parent: 0 });
+  fs.writeFileSync(
+    stopping,
+    JSON.stringify([{ task: OWN, pid: 6001, name: "node.exe", started: 0 }]),
+  );
+  const ran = restartUnit(m.ctx, { supervisor: "schtasks", unit: OWN });
+  assert.ok(!ran.some((c) => c.includes("6001")), ran.join("\n"));
+  assert.ok(m.machine.procs.has(6001));
+});
+
+test("a CLI on Windows does not start a disabled task, and says how to enable it", async () => {
+  const m = windowsMachine();
+  await installService({}, m.ctx);
+  const enable = `Enable it with \`schtasks /Change /TN ${OWN} /ENABLE\`, then \`austere-axi server restart\` starts it; or \`austere-axi server uninstall\` removes the service.`;
+  // Disabled while it runs: a restart would end it and could not start it again.
+  m.machine.task = { ...(m.machine.task as FakeTask), enabled: false };
+  m.calls.length = 0;
+  assert.throws(
+    () => startInstalledService(m.ctx, STATE, 4388, { restart: true }),
+    (err: Error) => {
+      assert.equal(
+        err.message,
+        `the installed service was not started: its scheduled task ${OWN} is disabled. ${enable}`,
+      );
+      return true;
+    },
+  );
+  assert.throws(
+    () => restartUnit(m.ctx, { supervisor: "schtasks", unit: OWN }),
+    (err: Error) => err.message === `the scheduled task ${OWN} is disabled. ${enable}`,
+  );
+  assert.deepEqual(
+    m.calls,
+    ["powershell task-info", "powershell task-info"],
+    "nothing ended or run",
+  );
+  assert.ok(m.machine.procs.has(7002), "its server still runs");
+  // Stopped: not started either.
+  m.machine.task = { ...(m.machine.task as FakeTask), state: 1, pids: [] };
+  assert.throws(() => startInstalledService(m.ctx, STATE, 4388), /is disabled\. Enable it with/);
+  assert.ok(!m.calls.some((c) => c.startsWith("schtasks")));
 });
 
 test("status on Windows: Task Scheduler's state and the launcher's, in the same words as the other platforms", async () => {
@@ -1365,6 +1516,11 @@ test("status on Windows: Task Scheduler's state and the launcher's, in the same 
   fs.writeFileSync(stateFile, JSON.stringify({ state: "stopped", code: 0 }));
   const off = serviceStatus(m.ctx, null, "0.28.0");
   assert.deepEqual([off.service, off.starts], ["stopped", "not on its own (disabled)"]);
+  // Nothing starts a disabled task, a command that needs a server included: the next step says how to enable it.
+  assert.equal(
+    off.next,
+    `The scheduled task ${OWN} is disabled, so nothing starts it, a command that needs a server included. Enable it with \`schtasks /Change /TN ${OWN} /ENABLE\`, then \`austere-axi server restart\` starts it; or \`austere-axi server uninstall\` removes the service.`,
+  );
   // An older server under the task is restarted with server restart.
   assert.match(
     String(serviceStatus(m.ctx, { ...server, version: "0.27.0" }, "0.28.0").next),
@@ -1405,18 +1561,18 @@ test("a CLI on Windows starts the installed task, and a restart ends its process
   startInstalledService(m.ctx, STATE, 4388, { restart: true });
   assert.deepEqual(m.calls, [
     "powershell task-info",
-    "taskkill /T /F /PID 7000",
+    "powershell end-processes",
     `schtasks /End /TN ${OWN}`,
     `schtasks /Run /TN ${OWN}`,
   ]);
   assert.deepEqual(restartUnit(m.ctx, { supervisor: "schtasks", unit: OWN }), [
-    "taskkill /T /F /PID 7000",
+    "Stop-Process -Force -Id 7000,7001,7002",
     `schtasks /End /TN ${OWN}`,
     `schtasks /Run /TN ${OWN}`,
   ]);
   // A server that said it was supervised but not by which task: this user's own.
   assert.deepEqual(restartUnit(m.ctx, { supervisor: "schtasks", unit: defaultUnit("schtasks") }), [
-    "taskkill /T /F /PID 7000",
+    "Stop-Process -Force -Id 7000,7001,7002",
     `schtasks /End /TN ${OWN}`,
     `schtasks /Run /TN ${OWN}`,
   ]);

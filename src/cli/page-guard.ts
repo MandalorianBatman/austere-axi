@@ -13,18 +13,26 @@ const BT = "`";
  * The hook's source: a CommonJS script that reads the PreToolUse event on stdin, with the run's
  * pages (base64url JSON) as its argument. Allowed: the Bash tool running one command line split
  * as the shell would (outside quotes no separator, pipe, redirect, substitution, subshell or
- * brace; in double quotes no `$` or backtick), whose words are `austere-axi`, one of `feedback`,
- * `patch`, `reply`, the page, and only the flags in FLAGS. `patch` may take its statements from a
- * here-document whose delimiter is quoted (the shell expands nothing in it), ending the command.
+ * brace, comment (`#`), glob (`*`, `?`, `[`) or tilde; in double quotes no `$` or backtick), whose
+ * words are `austere-axi`, one of `feedback`, `patch`, `reply`, the page, and only that command's
+ * flags in FLAGS. `patch` may take its statements from a here-document whose delimiter is quoted
+ * (the shell expands nothing in it), ending the command.
  */
 export const PAGE_GUARD_SOURCE = String.raw`"use strict";
 // Written by austere-axi for runs limited to the page. Regenerated on every such run.
 const path = require("node:path");
-const COMMANDS = ["feedback", "patch", "reply"];
-// Flags that take a value, and switches. Nothing that reads a file (--agent-reply-file, --from).
-const VALUE = ["cursor", "agent-reply"];
-const SWITCH = ["peek"];
-const SPECIAL = "${BT}$;&|<>(){}\n\r";
+// Each command's flags, as the CLI accepts them: those that take a value, and switches. Nothing
+// that reads a file (--agent-reply-file, --from).
+const FLAGS = {
+  feedback: { value: [], switch: ["peek"] },
+  patch: { value: [], switch: [] },
+  reply: { value: ["cursor", "agent-reply"], switch: [] },
+};
+const COMMANDS = Object.keys(FLAGS);
+// Outside quotes: separators, pipes, redirects, expansions, subshells and braces, and what the
+// shell would turn into other words: # starts a comment that hides the lines after it, * ? [
+// glob into other paths, ~ is a home directory.
+const SPECIAL = "${BT}$;&|<>(){}#*?[~\n\r";
 let pages = [];
 try {
   pages = JSON.parse(Buffer.from(process.argv[2] || "", "base64url").toString("utf8"));
@@ -34,8 +42,9 @@ try {
 const REASON =
   "This run may only run, one per call: austere-axi feedback|patch|reply " +
   (pages[0] || "<the page>") +
-  " with --cursor, --agent-reply or --peek; patch reads its statements from a here-document " +
-  "with a quoted delimiter (<<'EOF'). No ;, |, &, redirects, $ or backtick expansion, or other files.";
+  " (feedback may add --peek; reply takes --cursor and --agent-reply); patch reads its statements " +
+  "from a here-document with a quoted delimiter (<<'EOF'). Quote any text. No ;, |, &, redirects, " +
+  "$ or backtick expansion, #, globs, ~, or other files.";
 // One command line into words, as the shell splits it; null when it holds anything else.
 function words(s) {
   const out = [];
@@ -90,15 +99,16 @@ function allowed(event) {
   const w = words(line);
   if (!w || w[0] !== "austere-axi" || !COMMANDS.includes(w[1])) return false;
   if (heredoc && w[1] !== "patch") return false;
+  const flags = FLAGS[w[1]];
   let file = 0;
   for (let i = 2; i < w.length; i++) {
     const a = w[i];
     if (a.startsWith("--")) {
       const eq = a.indexOf("=");
       const name = a.slice(2, eq < 0 ? undefined : eq);
-      if (VALUE.includes(name)) {
+      if (flags.value.includes(name)) {
         if (eq < 0 && ++i >= w.length) return false;
-      } else if (!(SWITCH.includes(name) && eq < 0)) return false;
+      } else if (!(flags.switch.includes(name) && eq < 0)) return false;
     } else if (a.startsWith("-")) return false;
     else if (++file > 1 || !onPage(a, event.cwd)) return false;
   }

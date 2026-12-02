@@ -273,6 +273,34 @@ test("attach status warns while the harness has no write grant, and not once it 
   }
 });
 
+test("attach status warns when a published page's hosted notes cannot start a run on its harness (page profile)", () => {
+  const file = page("hosted");
+  assert.equal(cli(["attach", "on", file], { tty: true }).code, 0);
+  const status = () => cli(["attach", "status", file]).out;
+  try {
+    assert.doesNotMatch(status(), /hosted notes start no run/, "not published: no warning");
+    fs.writeFileSync(
+      path.join(STATE, "cloud.json"),
+      JSON.stringify({
+        url: "http://127.0.0.1:9",
+        token: "t",
+        pages: { [file]: { id: "p2", auto: false, unlisted: false, presence: true, invites: {} } },
+      }),
+    );
+    assert.match(status(), /hosted notes start no run on omp[\s\S]*--remote full/);
+    assert.equal(cli(["attach", "on", file, "--remote", "full"], { tty: true }).code, 0);
+    assert.doesNotMatch(status(), /hosted notes start no run/);
+    assert.equal(
+      cli(["attach", "on", file, "--remote", "page", "--harness", "claude"], { tty: true }).code,
+      0,
+    );
+    assert.doesNotMatch(status(), /hosted notes start no run/, "claude can be limited");
+  } finally {
+    fs.rmSync(path.join(STATE, "cloud.json"), { force: true });
+    cli(["attach", "off", file], { tty: true });
+  }
+});
+
 test("at a terminal: on, off and inherit write the page's row; an auto page and an unsupported mode are refused", () => {
   const file = page("term");
   let r = cli(["attach", "on", file, "--mode", "new", "--model", "haiku"], { tty: true });

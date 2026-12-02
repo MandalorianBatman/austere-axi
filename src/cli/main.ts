@@ -55,6 +55,7 @@ import {
   serverUnit,
   serviceContext,
   serviceStatus,
+  supervisorName,
   uninstallService,
 } from "./service.ts";
 import { SessionStore, sessionId } from "./sessions.ts";
@@ -114,6 +115,7 @@ import {
   callerReport,
   listSessions,
   liveness,
+  noteAuthor,
   registerSession,
   registerWithHubDb,
   shortId,
@@ -361,7 +363,7 @@ const COMMANDS: Record<string, CommandSpec> = {
   note: {
     usage: "note <file> text | --note-file path|-",
     summary:
-      "send a note on a page as this agent session, as the owner would: a poll on the page gets it, else the page's idle agent session is woken, else its attached agent runs. For handing work to the agent that owns another page. Signed Agent (<harness> <id>); the session that sends it is not woken by it",
+      "send a note on a page as this agent session, as the owner would: a poll on the page gets it, else the page's idle agent session is woken, else its attached agent runs. For handing work to the agent that owns another page. Signed Agent (<harness> <short id>); the session that sends it is never handed it (not woken, not given it by its own poll). Text as words or --note-file, not both",
     flags: {
       "note-file": "read the note from a file, or - for stdin",
       session: SESSION_FLAG,
@@ -1355,7 +1357,13 @@ async function cmdReply(file: string | undefined, flags: Flags): Promise<void> {
   const r = await request<{ ok?: boolean; warning?: string; error?: string }>(
     "POST",
     "/api/reply",
-    { file: abs, text, cursor: seqFlag(flags, "cursor"), session: caller ?? undefined },
+    {
+      file: abs,
+      text,
+      cursor: seqFlag(flags, "cursor"),
+      session: caller ?? undefined,
+      run: process.env.AUSTERE_AXI_RUN_ID || undefined,
+    },
     { timeoutMs: 15_000 },
   );
   // The hub keeps a page whose file was deleted, so its notes can still be answered; a path it never saw is just a wrong path.
@@ -1370,6 +1378,8 @@ async function cmdNote(file: string | undefined, words: string[], flags: Flags):
   const abs = needFile(file, "note", false);
   if (!abs) return;
   const fromFile = flags["note-file"];
+  if (typeof fromFile === "string" && words.length)
+    return usage("note takes its text as words or from --note-file, not both", "note");
   const text = (
     typeof fromFile === "string"
       ? fromFile === "-"
@@ -1389,7 +1399,13 @@ async function cmdNote(file: string | undefined, words: string[], flags: Flags):
   if (r.status === 404 && !fs.existsSync(abs)) return fail(`no such file: ${abs}`);
   if (r.status === 404) return fail(notRegistered(file ?? abs));
   if (r.status !== 200) return fail(r.data?.error || `note failed (${r.status})`);
-  print({ status: "sent", file: abs, seq: r.data?.seq ?? undefined, session: sessionLine(caller) });
+  print({
+    status: "sent",
+    file: abs,
+    seq: r.data?.seq ?? undefined,
+    from: noteAuthor(caller),
+    next: "Whoever takes this page's notes gets it: its poll, a woken agent session with a role on it, or its attached run. Your own session is not handed it.",
+  });
 }
 
 /** `check --fix`: make the page's <meta name="austere-packs"> match the installed packs its program calls. */
@@ -2356,13 +2372,15 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
   let archived = false;
   const caller = callerOf(flags);
   let registered = true;
-  // A published file's hosted notes come in through the server: start it so it can catch up.
-  if (cloud.readCloud().pages[abs]) await ensureServer();
+  // A published file's hosted notes come in through the server: start it so it can catch up. A
+  // dispatched run reads through the server too, which keeps it to the notes it was started for.
+  const run = process.env.AUSTERE_AXI_RUN_ID || undefined;
+  if (cloud.readCloud().pages[abs] || run) await ensureServer();
   if (await serverIfRunning()) {
     const r = await request<FeedbackResponse>(
       "POST",
       "/api/feedback",
-      { file: abs, ...opts, session: caller ?? undefined },
+      { file: abs, ...opts, session: caller ?? undefined, run },
       { timeoutMs: 15_000 },
     );
     if (r.status === 200) {
@@ -4336,7 +4354,7 @@ async function cmdStop(): Promise<void> {
     status: pid && processAlive(pid) ? "stopping" : "stopped",
     port,
     note: h.supervised
-      ? `It runs under ${h.supervised}; the next command that needs a server starts the service again. \`${BIN} server uninstall\` takes the service away for good.`
+      ? `It runs under ${supervisorName(h.supervised)}; the next command that needs a server starts the service again. \`${BIN} server uninstall\` takes the service away for good.`
       : undefined,
   });
 }

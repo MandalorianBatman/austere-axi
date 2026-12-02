@@ -264,6 +264,8 @@ export interface AttachInfo {
       found: boolean;
       capabilities: Record<AttachModeId | "model", Capability>;
       writeGrant: boolean;
+      /** Runs hosted notes start can be limited to the page (the `page` profile). */
+      pageProfile: boolean;
       grantCommand?: string;
       models?: string[];
     }

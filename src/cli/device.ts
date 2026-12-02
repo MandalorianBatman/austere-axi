@@ -31,6 +31,8 @@ import { VERSION, msEnv, stateDir } from "./paths.ts";
 const MAX_RETRY_MS = 5 * 60_000;
 /** While signed out or refused, how often to look again (a `cloud login` may have happened since). */
 const IDLE_RECHECK_MS = 60_000;
+/** A service without the channel (404, 426): how often to look again, in case it has been deployed since. */
+const UNSUPPORTED_RECHECK_MS = msEnv("AUSTERE_AXI_DEVICE_RECHECK_MS", 60 * 60_000) || 60 * 60_000;
 /** Without a frame from the service for this long, the socket is taken for dead and reopened. */
 const SILENT_MS = 90_000;
 /** How often the socket is pinged and the attached pages looked at again (tests shorten it). */
@@ -88,11 +90,18 @@ export class DeviceChannel {
   private lastFrame = 0;
   /** The service answered a ping on this socket: from then on, silence means a dead socket. */
   private answers = false;
-  /** Open, and the service took `hello`. */
+  /**
+   * The socket is open and `hello` is sent; the service has not necessarily answered yet (one that
+   * refuses the hello closes the socket, and this turns false again). The server's `agentWaiting`
+   * reads it: while it is false, every attached page keeps its own page socket.
+   */
   connected = false;
-  /** Why the channel is not open, for `server status` and the logs. */
+  /** Why the channel last failed or is not open. Only this class reads it; refusals and errors are logged where they happen. */
   lastError = "";
-  /** The service has no device channel (an older service): page sockets do its work. */
+  /**
+   * The service answered 404 or 426: it has no device channel (an older service), and page sockets
+   * do its work. The channel looks again every UNSUPPORTED_RECHECK_MS. Only this class reads it.
+   */
   unsupported = false;
 
   constructor(host: DeviceHost) {
@@ -102,6 +111,11 @@ export class DeviceChannel {
   /** Server start, or cloud features turned on: open the channel when signed in. */
   start(): void {
     this.closed = false;
+    // A service found without the channel is looked at again now, not at the next hourly look.
+    if (this.unsupported) {
+      clearTimeout(this.retry ?? undefined);
+      this.retry = null;
+    }
     this.unsupported = false;
     this.kick();
   }
@@ -159,6 +173,7 @@ export class DeviceChannel {
     this.ws = ws;
     ws.on("open", () => {
       if (ws !== this.ws) return;
+      this.unsupported = false;
       let pages: string[];
       try {
         // A state dir it cannot write (device.json) fails the channel, never the server: the
@@ -224,11 +239,15 @@ export class DeviceChannel {
       if (ws !== this.ws) return;
       this.lastError = err.message;
       this.drop();
-      // 404: a service without the channel; the page sockets carry attached pages instead.
+      // 404: a service without the channel; the page sockets carry attached pages instead, until a
+      // later look finds it deployed.
       if (err.status === 404 || err.status === 426) {
         this.unsupported = true;
-        return this.host.log("device-unsupported", err.message);
+        this.host.log("device-unsupported", err.message);
+        return this.later(UNSUPPORTED_RECHECK_MS, err.message);
       }
+      // The message names the service, the status and its error, never the credential.
+      this.host.log("device-refused", err.status ?? 0, err.message);
       if (err.status === 429) return this.later((retryAfter ?? 60) * 1000, err.message);
       this.later(
         err.status === 401 || err.status === 403 ? IDLE_RECHECK_MS : this.backoff(),
@@ -274,7 +293,7 @@ export class DeviceChannel {
 
   private later(ms: number, why: string): void {
     this.lastError = why;
-    if (this.closed || this.unsupported) return;
+    if (this.closed) return;
     clearTimeout(this.retry ?? undefined);
     this.retry = setTimeout(() => {
       this.retry = null;

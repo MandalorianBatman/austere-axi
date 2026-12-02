@@ -445,6 +445,20 @@ export interface TaskInfo extends TaskState {
 }
 
 /**
+ * PowerShell that adds to `$in` (a table of pids) every process below them, from `$all` (every
+ * process) and `$by` (the same, by pid): a child started before its parent is a reused pid's, and
+ * no child of it.
+ */
+const GROW_TREE = `for ($round = 0; $round -lt 20; $round++) {
+  $more = $false
+  foreach ($x in $all) {
+    $p = [int]$x.ProcessId; $q = [int]$x.ParentProcessId
+    if ($p -ne $q -and -not $in.ContainsKey($p) -and $in.ContainsKey($q) -and $x.CreationDate -and $by[$q].CreationDate -and $x.CreationDate -ge $by[$q].CreationDate) { $in[$p] = $true; $more = $true }
+  }
+  if (-not $more) { break }
+}`;
+
+/**
  * The script that describes a task (one PowerShell call), as JSON: the one at `task`, or this
  * user's own (taskPath of their SID) and the legacy `\austere-axi`. A running task's processes
  * come with every process below them (a child started before its parent is a reused pid).
@@ -463,14 +477,7 @@ function Get-AxiTask($name) {
     $all = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CreationDate)
     $by = @{}; foreach ($x in $all) { $by[[int]$x.ProcessId] = $x }
     $in = @{}; foreach ($p in $o.pids) { if ($by.ContainsKey($p)) { $in[$p] = $true } }
-    for ($round = 0; $round -lt 20; $round++) {
-      $more = $false
-      foreach ($x in $all) {
-        $p = [int]$x.ProcessId; $q = [int]$x.ParentProcessId
-        if ($p -ne $q -and -not $in.ContainsKey($p) -and $in.ContainsKey($q) -and $x.CreationDate -and $by[$q].CreationDate -and $x.CreationDate -ge $by[$q].CreationDate) { $in[$p] = $true; $more = $true }
-      }
-      if (-not $more) { break }
-    }
+    ${GROW_TREE}
     $o.tree = @(foreach ($p in $in.Keys) { $x = $by[$p]; [ordered]@{ pid = $p; name = [string]$x.Name; started = $(if ($x.CreationDate) { [int64][Math]::Floor($x.CreationDate.ToFileTimeUtc() / 10000) } else { 0 }) } })
   }
   return $o
@@ -566,6 +573,76 @@ function liveProcesses(
   } catch {
     return null;
   }
+}
+
+/**
+ * The script that ends each of `procs` that still runs as itself (the same pid, started at the
+ * same time), and every process below it as the processes are now (GROW_TREE), oldest first so
+ * a launcher is gone before its server, as JSON: `targets`, the pids it set out to end, and
+ * `failed`, those it could not end, with why. A process whose start time is not known is not
+ * ended: it may be another process with the same pid, and is said as one it could not end.
+ */
+export function endProcessesScript(procs: TaskProcess[]): string {
+  const want = procs
+    .map((p) => `${Math.trunc(p.pid)} = [int64]${Math.trunc(p.started)}`)
+    .join("; ");
+  return `${PS_HEAD}$want = @{ ${want} }
+$all = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CreationDate)
+$by = @{}; foreach ($x in $all) { $by[[int]$x.ProcessId] = $x }
+$failed = @(); $in = @{}
+foreach ($w in @($want.Keys)) {
+  $x = $by[[int]$w]
+  if (-not $x) { continue }
+  if ($want[$w] -le 0 -or -not $x.CreationDate) { $failed += [ordered]@{ pid = [int]$w; name = [string]$x.Name; error = 'its start time is not known, so it was not ended' } }
+  elseif ([int64][Math]::Floor($x.CreationDate.ToFileTimeUtc() / 10000) -eq $want[$w]) { $in[[int]$w] = $true }
+}
+${GROW_TREE}
+$order = @($in.Keys | Sort-Object { $by[$_].CreationDate }, { $_ })
+foreach ($p in $order) {
+  try { Stop-Process -Id $p -Force -ErrorAction Stop }
+  catch { if (Get-Process -Id $p -ErrorAction SilentlyContinue) { $failed += [ordered]@{ pid = [int]$p; name = [string]$by[$p].Name; error = $_.Exception.Message } } }
+}
+ConvertTo-Json -Compress -Depth 3 -InputObject ([pscustomobject]@{ targets = @($order); failed = @($failed) })
+`;
+}
+
+/**
+ * End `procs` and what runs below them, each only while it is still the process it was
+ * (endProcessesScript), in one PowerShell call: never a pid that has since gone to another
+ * process, and never through a parent link a reused pid left. `ran` gets the Stop-Process it
+ * amounts to. Returns what could not be ended, in words; none when all of it ended or had exited.
+ */
+function endProcesses(
+  ctx: Pick<ServiceContext, "run">,
+  ran: string[],
+  procs: TaskProcess[],
+): string[] {
+  if (!procs.length) return [];
+  const r = ctx.run("powershell.exe", powershellArgs(endProcessesScript(procs)));
+  let answer: { targets?: unknown; failed?: unknown } | null = null;
+  try {
+    const o: unknown = r.code === 0 ? JSON.parse(r.stdout.trim()) : null;
+    if (o && typeof o === "object") answer = o;
+  } catch {
+    // no answer: said below
+  }
+  if (!answer) {
+    const asked = procs.map((p) => p.pid);
+    ran.push(`Stop-Process -Force -Id ${asked.join(",")}`);
+    return [
+      `ending pid ${asked.join(", ")} through powershell.exe ${r.code == null ? "could not run" : r.code === 0 ? "gave no answer" : `failed (exit ${r.code})`}: ${commandOutput(r)}`,
+    ];
+  }
+  const targets = pidsOf(answer.targets);
+  if (targets.length) ran.push(`Stop-Process -Force -Id ${targets.join(",")}`);
+  return listOf(answer.failed).flatMap((x): string[] => {
+    const [p] = processesOf([x]);
+    if (!p) return [];
+    const why = (x as { error?: unknown }).error;
+    return [
+      `\`Stop-Process -Force -Id ${p.pid}\`${p.name ? ` (${p.name})` : ""} failed: ${typeof why === "string" && why ? why.trim() : "no reason given"}`,
+    ];
+  });
 }
 
 /**
@@ -697,6 +774,9 @@ export function restartUnit(ctx: ServiceContext, unit: ServerUnit): string[] {
     const asked = queryTask(ctx, unit.unit === USER_TASK ? undefined : unit.unit);
     if (!asked.info) throw new Error(`Task Scheduler does not answer here (${asked.error})`);
     const task = asked.info.path;
+    // Task Scheduler would refuse to run it again: it is not stopped.
+    if (asked.info.enabled === false)
+      throw new Error(`the scheduled task ${task} is disabled. ${enableTask(task)}`);
     stopTask(ctx, ran, task, asked.info);
     const { failure } = runRecorded(ctx, ran, "schtasks", ["/Run", "/TN", task]);
     if (failure) throw new Error(`${failure} (see why: ${statusCommand("schtasks", null, task)})`);
@@ -726,7 +806,8 @@ export function statusCommand(
   uid: number | null = process.getuid?.() ?? null,
   task: string = USER_TASK,
 ): string {
-  if (s === "schtasks") return `schtasks /Query /TN ${task} /V /FO LIST`;
+  if (s === "schtasks")
+    return commandLine(["schtasks", "/Query", "/TN", task, "/V", "/FO", "LIST"], "win32");
   return s === "systemd"
     ? `systemctl --user status ${SYSTEMD_UNIT}`
     : `launchctl print gui/${uid ?? "$(id -u)"}/${LAUNCHD_LABEL}`;
@@ -1141,6 +1222,8 @@ export interface ServiceContext {
   isAncestor: (ancestor: number, pid: number) => boolean;
   /** Ask the owner at the terminal; only a yes counts. */
   confirm: (question: string) => Promise<boolean>;
+  /** How long install waits for the new service to answer, in ms (15 s when not given); tests shorten it. */
+  answerWaitMs?: number;
 }
 
 export interface InstallOptions {
@@ -1358,7 +1441,7 @@ async function serviceAnswer(
 ): Promise<string | null> {
   let seen = "nothing answers";
   // Asking Task Scheduler takes a second: the 15 s are a deadline, not a count of tries.
-  const deadline = Date.now() + (Number(ctx.env.AUSTERE_AXI_SERVICE_WAIT_MS) || 15_000);
+  const deadline = Date.now() + (ctx.answerWaitMs ?? 15_000);
   for (let i = 0; i < 150 && Date.now() < deadline; i++) {
     const answer = await ctx.probe(port);
     if (answer?.foreign) seen = "something that is not austere-axi answers";
@@ -1874,17 +1957,20 @@ function queryTask(
 /**
  * End the task's processes, then the task. Task Scheduler's End stops only the process it
  * started (conhost); the launcher and the server below it would keep running and keep the port.
- * `taskkill /T` ends the tree while its parent links are there. When taskkill fails, the
- * processes the task ran (asked for before the kill) are looked for again: one that already
- * exited is fine, one that still runs is an error that names it and says how to end it, and
- * nothing is to be removed or started after it. `known`: the task as the caller asked for it;
- * without it the task is asked about now, and a Task Scheduler that does not answer is an error,
- * never "nothing runs". Returns whether the task ran an instance that it ended.
+ * The processes are those of `known`, the task as the caller just asked for it, or else of the
+ * task asked about now (a Task Scheduler that does not answer is an error, never "nothing
+ * runs"), and each is ended only while it is still that process, with what runs below it then
+ * (endProcesses): a pid the task's process left behind, or a parent link a reused pid left, ends
+ * nothing else. When one cannot be ended, they are looked for again: one that already exited is
+ * fine, one that still runs is an error that names it and says how to end it, and nothing is to
+ * be removed or started after it. Returns whether the task ran an instance that it ended.
  *
  * What a stop could not end is kept beside the launcher (STOPPING), with the task it belongs to:
  * once /End has ended conhost, the task says it runs nothing, but the server it started may run
  * on. The next stop of that task ends those too (the same pid started at the same time, never a
- * reused pid) before it says it stopped; a stop of another task leaves them alone.
+ * reused pid) before it says it stopped; a stop of another task leaves them alone. A process
+ * whose start time is not known is named, never kept: a later stop could not tell it from
+ * another process with its pid.
  */
 function stopTask(
   ctx: ServiceContext,
@@ -1909,21 +1995,12 @@ function stopTask(
     .filter(ofTask)
     .map(({ pid, name, started }) => ({ pid, name, started }));
   if (!t.pids.length && !left.length) return false;
-  const refused: string[] = [];
-  for (const pid of t.pids) {
-    const { failure } = runRecorded(ctx, ran, "taskkill", ["/T", "/F", "/PID", String(pid)]);
-    if (failure) refused.push(failure);
-  }
-  if (left.length) {
-    const live = liveProcesses(ctx, left);
-    if (live === null)
-      refused.push("whether the processes an earlier stop left still run could not be checked");
-    for (const p of live ?? []) {
-      const { failure } = runRecorded(ctx, ran, "taskkill", ["/T", "/F", "/PID", String(p.pid)]);
-      if (failure) refused.push(failure);
-    }
-  }
-  // A task the kill already ended says it is not running: that is fine.
+  // What the task runs now first: of two records of one pid, the earlier one has exited.
+  const procs = [...t.tree, ...left].filter(
+    (p, i, all) => all.findIndex((q) => q.pid === p.pid) === i,
+  );
+  const refused = endProcesses(ctx, ran, procs);
+  // A task whose process has ended says it is not running: that is fine.
   if (t.pids.length) runRecorded(ctx, ran, "schtasks", ["/End", "/TN", task]);
   const forget = (): boolean => {
     try {
@@ -1934,15 +2011,13 @@ function stopTask(
     return t.pids.length > 0;
   };
   if (!refused.length) return forget();
-  const procs = [
-    ...(t.tree.length ? t.tree : t.pids.map((pid) => ({ pid, name: "", started: 0 }))),
-    ...left,
-  ].filter((p, i, all) => all.findIndex((q) => q.pid === p.pid) === i);
   const still = liveProcesses(ctx, procs);
   if (still && !still.length) return forget();
   // Kept with their start times and their task, so the next stop of it knows them, and only them.
   if (file) {
-    const keep = procs.filter((p) => !still || still.some((s) => s.pid === p.pid));
+    const keep = procs.filter(
+      (p) => p.started > 0 && (!still || still.some((s) => s.pid === p.pid)),
+    );
     try {
       writeStopping(file, [...others, ...keep.map((p) => ({ ...p, task }))]);
     } catch {
@@ -1979,7 +2054,8 @@ function readStopping(file: string): Pending[] {
   return listOf(o).flatMap((x): Pending[] => {
     const task = x && typeof x === "object" ? (x as { task?: unknown }).task : null;
     const [p] = processesOf([x]);
-    return typeof task === "string" && task && p ? [{ ...p, task }] : [];
+    // One with no start time (an earlier version kept those) could be any process with its pid.
+    return typeof task === "string" && task && p && p.started > 0 ? [{ ...p, task }] : [];
   });
 }
 
@@ -2090,7 +2166,7 @@ async function installTask(
     )
   ) {
     throw new Error(
-      `the server here (pid ${holder.pid}) runs under the scheduled task ${holderUnit.unit}, which \`${BIN} server install\` did not write and does not take over. End and disable it yourself (\`schtasks /End /TN ${holderUnit.unit}\`, \`schtasks /Change /TN ${holderUnit.unit} /DISABLE\`, and \`${BIN} stop\` if the server still runs), then run \`${installCommand(o, ctx.platform)}\` again.`,
+      `the server here (pid ${holder.pid}) runs under the scheduled task ${holderUnit.unit}, which \`${BIN} server install\` did not write and does not take over. End and disable it yourself (\`${commandLine(["schtasks", "/End", "/TN", holderUnit.unit], "win32")}\`, \`${commandLine(["schtasks", "/Change", "/TN", holderUnit.unit, "/DISABLE"], "win32")}\`, and \`${BIN} stop\` if the server still runs), then run \`${installCommand(o, ctx.platform)}\` again.`,
     );
   }
   // A task (or a file at the launcher's path) this command did not write is the owner's: it is
@@ -2261,6 +2337,10 @@ async function installTask(
     if (failure) throw new Error(failure);
     registered = true;
     started = true;
+    // A CLI that needed a server may have started the task since it was stopped above: that
+    // instance runs what the launcher said then, and /Run would leave it be (one instance at a
+    // time). It is stopped, so that the server the answer comes from is the new launcher's.
+    stopTask(ctx, ran, task);
     runChecked(ctx, ran, "schtasks", ["/Run", "/TN", task]);
     // The service has to answer: a server that dies at once (a port taken, a bad path) would
     // restart in a loop while install said "installed".
@@ -2350,7 +2430,7 @@ function uninstallTask(ctx: ServiceContext, file: string, force: boolean): Recor
   // CLI finds that server. Nothing goes.
   if (!info)
     throw new Error(
-      `Task Scheduler does not answer here (${asked.error}); nothing was removed: whether the task ${USER_TASK} still runs the server could not be checked. Run \`${BIN} server uninstall\` again from a terminal in your own desktop session, or remove it yourself: \`${BIN} stop\`, \`schtasks /Delete /TN ${USER_TASK} /F\` (\`whoami /user\` shows your SID), then delete ${file}.`,
+      `Task Scheduler does not answer here (${asked.error}); nothing was removed: whether the task ${USER_TASK} still runs the server could not be checked. Run \`${BIN} server uninstall\` again from a terminal in your own desktop session, or remove it yourself: \`${BIN} stop\`, \`${commandLine(["schtasks", "/Delete", "/TN", USER_TASK, "/F"], "win32")}\` (\`whoami /user\` shows your SID), then delete ${file}.`,
     );
   const ran: string[] = [];
   const problems: string[] = [];
@@ -2620,11 +2700,17 @@ export function startInstalledService(
   return true;
 }
 
+/** What the owner runs about a disabled task: enable it and start it, or remove the service. */
+function enableTask(task: string): string {
+  return `Enable it with \`${commandLine(["schtasks", "/Change", "/TN", task, "/ENABLE"], "win32")}\`, then \`${BIN} server restart\` starts it; or \`${BIN} server uninstall\` removes the service.`;
+}
+
 /**
  * Windows: start this user's task, which runs `launcher`. The launcher is where CLI commands
  * read the service's port; a task that runs something else (the owner's task put back by hand,
  * or changed) would start a server elsewhere while the CLI waits on that port, so it is not
- * started, and the error says so, as one that is not registered.
+ * started, and the error says so, as one that is not registered. A disabled task is not started
+ * either: Task Scheduler would refuse it.
  */
 function startTask(ctx: ServiceContext, launcher: string, restart: boolean): boolean {
   const asked = queryTask(ctx);
@@ -2642,6 +2728,12 @@ function startTask(ctx: ServiceContext, launcher: string, restart: boolean): boo
   if (!taskRunsLauncher(info.xml ?? "", launcher))
     throw new Error(
       `the installed service was not started: the scheduled task ${info.path} runs ${commandLine(taskCommand(info.xml ?? ""), "win32") || "nothing it can read"}, not ${launcher}. ${again}.`,
+    );
+  // Task Scheduler refuses to run a disabled task. A server of the CLI's own would hold the port
+  // and the state dir when the task is enabled again, so none starts: the owner decides.
+  if (info.enabled === false)
+    throw new Error(
+      `the installed service was not started: its scheduled task ${info.path} is disabled. ${enableTask(info.path)}`,
     );
   // A running task ignores /Run (one instance at a time): a restart ends it first.
   if (restart) stopTask(ctx, [], info.path, info);
@@ -2698,6 +2790,8 @@ export function serviceStatus(
   let enabled: boolean | null = true; // a launchd agent in LaunchAgents loads at login
   let off = "not on its own (disabled)";
   let lingers: boolean | null | undefined;
+  /** Windows: the task that runs the launcher, when it is disabled (Task Scheduler runs it no more). */
+  let disabledTask: string | null = null;
   if (systemd) {
     const info = systemdUnitInfo(ctx, SYSTEMD_UNIT);
     // No answer (a `su` shell, a container): nothing is known, not "stopped" or "disabled".
@@ -2724,6 +2818,7 @@ export function serviceStatus(
             );
     enabled = !info ? null : runsIt ? (info.enabled ?? null) : false;
     if (info && !runsIt) off = "not on its own (not registered)";
+    if (info && runsIt && info.enabled === false) disabledTask = info.path;
   } else {
     const r = ctx.run("launchctl", ["print", launchdTarget(ctx.uid)]);
     // launchctl that could not run says nothing about the agent: not "stopped".
@@ -2753,6 +2848,8 @@ export function serviceStatus(
     next = `It does not stay up. See why: ${why}; then \`${BIN} server restart\`.`;
   } else if (!server && state === "running") {
     next = `The unit runs, but no server answers on port ${port}. See why: ${why}`;
+  } else if (!server && disabledTask) {
+    next = `The scheduled task ${disabledTask} is disabled, so nothing starts it, a command that needs a server included. ${enableTask(disabledTask)}`;
   } else if (!server && state === "stopped") {
     next = `Start it: \`${BIN} server restart\` (the next command that needs a server starts it too).`;
   }

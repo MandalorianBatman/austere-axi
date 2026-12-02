@@ -204,9 +204,11 @@ function settingsOf(argv: string[], vars: [string, string][]): UnitSettings {
 }
 
 /**
- * A Windows command line split into words as the Microsoft C runtime splits it
- * (CommandLineToArgvW): spaces, with double quotes grouping, `""` inside quotes a quote, and
- * backslashes escaping only a quote that follows them.
+ * A Windows command line split into words as the Microsoft C runtime (2008 and later) splits
+ * it: spaces, with double quotes grouping, `""` inside quotes a quote that keeps the quoted run
+ * going, and backslashes escaping only a quote that follows them. shell32's CommandLineToArgvW
+ * ends the quoted run at `""` instead; the two differ only on quotes, which Windows paths cannot
+ * hold.
  */
 export function windowsWords(line: string): string[] {
   const out: string[] = [];

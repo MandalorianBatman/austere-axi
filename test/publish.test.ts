@@ -813,6 +813,9 @@ test("invite flags are checked before any request; a failed grant still records 
     [["--invite", "N".repeat(41)], /must be 1-40 characters/],
     // The schema counts UTF-16 units: 21 emoji are 42, which the service would refuse after the publish.
     [["--invite", "😀".repeat(21)], /must be 1-40 characters/],
+    // An agent session's signature: the reviewer's notes would read as that session's own.
+    [["--invite", "Agent (claude x)"], /reserved for agents/],
+    [["--invite", " agent"], /reserved for agents/],
   ] as const) {
     const r = await cli(["publish", file, ...args]);
     assert.equal(r.code, 1, r.out);

@@ -27,6 +27,8 @@ import {
   registerSession,
 } from "../src/cli/agent-sessions.ts";
 import { openDatabase } from "../src/cli/hub.ts";
+import { newestContinuation } from "../src/cli/attach.ts";
+import { sessionEdge } from "../src/cli/dispatch.ts";
 import { freePort } from "./port.ts";
 
 const MAIN = path.resolve("src/cli/main.ts");
@@ -420,6 +422,15 @@ test("roles: the first session to open or patch a copy is its author, later ones
     );
     linkPage(db, "aaaaaaaaaaaa", next.id, "editor", 9000);
     assert.equal(listSessions(db, { artifactId: "aaaaaaaaaaaa" })[0].session.id, next.id);
+    // A `same` run that forked an open Claude Code session records a continuation, so the page's
+    // author follows to the fork and the next run resumes it; a `fork` run's session is not followed.
+    assert.equal(newestContinuation(db, ra).id, next.id);
+    const forked = recordContinuation(db, next.id, "fork-of-next", sessionEdge("fork"), 9100);
+    assert.equal(newestContinuation(db, ra).id, next.id);
+    const sameFork = recordContinuation(db, next.id, "same-fork", sessionEdge("same"), 9200);
+    assert.equal(newestContinuation(db, ra).id, sameFork.id);
+    assert.equal(forked.parent_kind, "fork");
+    assert.equal(sessionEdge("new"), "continuation");
     assert.throws(() => recordContinuation(db, "nope", "x", "fork"), /no agent session nope/);
   } finally {
     db.close();

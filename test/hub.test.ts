@@ -2197,6 +2197,22 @@ test("a schema 9 hub.db upgrades to 10: page_moves appears, data and pins stay, 
   try {
     const old = await openDatabase(file);
     old.exec("DROP TABLE page_moves");
+    // A hub.db from before Runs from hosted notes: attach_settings without `remote`, so migrate() must add it.
+    old.exec("ALTER TABLE attach_settings DROP COLUMN remote");
+    // Nor `notes.sender` (schema 12).
+    old.exec("ALTER TABLE notes DROP COLUMN sender");
+    assert.ok(
+      !old
+        .prepare("PRAGMA table_info(attach_settings)")
+        .all()
+        .some((c) => c.name === "remote"),
+      "the old attach_settings has no remote",
+    );
+    old
+      .prepare(
+        "INSERT INTO attach_settings (scope, scope_id, state, mode) VALUES ('page', 'aaaaaaaaaaaa', 'on', 'new')",
+      )
+      .run();
     old
       .prepare(
         "INSERT INTO artifacts (id, file, project, title, created_at, updated_at, reviewed) VALUES ('aaaaaaaaaaaa', ?, ?, 'A', 1, 1, 1)",
@@ -2212,17 +2228,33 @@ test("a schema 9 hub.db upgrades to 10: page_moves appears, data and pins stay, 
       .run();
     old.exec("PRAGMA user_version = 9");
     old.close();
-    assert.equal(SCHEMA_VERSION, 11);
+    assert.equal(SCHEMA_VERSION, 12);
     for (const pass of [1, 2]) {
       const hub = await Hub.open(file);
       try {
-        assert.equal(hub.db.prepare("PRAGMA user_version").get()?.user_version, 11, `pass ${pass}`);
+        assert.equal(hub.db.prepare("PRAGMA user_version").get()?.user_version, 12, `pass ${pass}`);
+        assert.ok(
+          hub.db
+            .prepare("PRAGMA table_info(notes)")
+            .all()
+            .some((c) => c.name === "sender"),
+          "notes.sender",
+        );
         assert.ok(
           hub.db
             .prepare("PRAGMA table_info(attach_settings)")
             .all()
             .some((c) => c.name === "remote"),
           "attach_settings.remote",
+        );
+        assert.deepEqual(
+          {
+            ...hub.db
+              .prepare("SELECT state, mode, remote FROM attach_settings WHERE scope = 'page'")
+              .get(),
+          },
+          { state: "on", mode: "new", remote: null },
+          "the attach row stays, with no remote of its own",
         );
         assert.ok(
           hub.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'page_moves'").get(),

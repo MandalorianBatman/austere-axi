@@ -4,7 +4,7 @@
 // 0600 log in `<state>/runs/`. Limits come from `<state>/attach.json`, read only from the state
 // dir (docs/security.md). The adapters build the command line; this module
 // decides when a run starts, spawns it, times it out, kills its process tree and judges it.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -16,8 +16,14 @@ import { extraArgsFor, isHarness, readAdapters } from "./adapters/config.ts";
 import type { AdaptersConfig } from "./adapters/config.ts";
 import { AdapterError } from "./adapters/types.ts";
 import type { Adapter, AttachMode, BuiltCommand, Limits } from "./adapters/types.ts";
-import { linkPage, liveness, noteAuthor, recordContinuation } from "./agent-sessions.ts";
-import type { AgentSessionRow } from "./agent-sessions.ts";
+import {
+  linkPage,
+  liveness,
+  noteAuthor,
+  recordContinuation,
+  sessionKey,
+} from "./agent-sessions.ts";
+import type { AgentSessionRow, ParentKind } from "./agent-sessions.ts";
 import { runPrompt } from "./agent-prompt.ts";
 import { effectiveAttach, newestContinuation, resolveTarget } from "./attach.ts";
 import type { RemoteProfile, RunTarget } from "./attach.ts";
@@ -57,7 +63,8 @@ export type RunReasonCode =
   | "listener"
   | "answered"
   | "attach_off"
-  | "profile";
+  | "profile"
+  | "cloud_off";
 
 /** A row of `runs`. */
 export interface RunRow {
@@ -136,6 +143,12 @@ export const DEFAULT_ATTACH_LIMITS: Readonly<AttachLimits> = Object.freeze({
   debounceMs: 5000,
   recheckMs: 30_000,
 });
+
+/**
+ * The spending cap, in USD, of a run that hosted notes started with the `page` profile, when
+ * attach.json sets no `maxCost`: such a run only reads notes, patches the page and replies.
+ */
+export const PAGE_MAX_COST = 2;
 
 /** The largest value each limit takes: the timers stay within setTimeout's 2^31-1 ms. */
 const MAX_ATTACH_LIMITS: Readonly<Record<keyof AttachLimits, number>> = Object.freeze({
@@ -288,6 +301,71 @@ const INHERITED_SESSION_VARS = [
   "CLAUDE_CODE_MESSAGING_SOCKET",
   "CLAUDE_CODE_MESSAGING_TOKEN",
 ];
+
+/**
+ * How the session a run wrote to stands to the one it started from, by the mode the page asked
+ * for: a `fork` run's is a fork, which `author` does not follow. Any other's continues it, a
+ * `same` run that forked an open Claude Code session (`forksOpen`) too, so the next run resumes
+ * the fork rather than forking the original again.
+ */
+export function sessionEdge(asked: AttachMode): ParentKind {
+  return asked === "fork" ? "fork" : "continuation";
+}
+
+/**
+ * Whether the first `x.y.z` in `text` (a `--version` line) is `min` or newer; false when it has none.
+ */
+export function versionAtLeast(text: string, min: string): boolean {
+  const found = /(\d+)\.(\d+)\.(\d+)/.exec(text);
+  if (!found) return false;
+  const want = min.split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    const have = Number(found[i + 1]);
+    if (have !== want[i]) return have > want[i];
+  }
+  return true;
+}
+
+/** `<bin> --version`, by binary path and modification time: asked once per installed version. */
+const versions = new Map<string, string>();
+function versionOf(bin: string, env: NodeJS.ProcessEnv): string {
+  let key = bin;
+  try {
+    key = `${bin}\0${fs.statSync(bin).mtimeMs}`;
+  } catch {
+    // not a file we can stat: ask each time
+  }
+  const known = versions.get(key);
+  if (known !== undefined) return known;
+  const spec = spawnSpec(bin, ["--version"], process.platform, env);
+  const r = spawnSync(spec.file, spec.args, {
+    env,
+    encoding: "utf8",
+    timeout: 15_000,
+    windowsHide: true,
+    windowsVerbatimArguments: spec.windowsVerbatimArguments,
+  });
+  const text = r.status === 0 ? String(r.stdout || "").trim() : "";
+  if (text) versions.set(key, text);
+  return text;
+}
+
+/**
+ * The remote profile a run on notes `seqFrom`..`seqTo` of `s` gets: the page's (`remote()`) when a
+ * note from the hosted page is among them (D3 in .agents/agent-loop-v2.md), else null, the
+ * owner's grant.
+ */
+export function runProfile(
+  s: Session,
+  seqFrom: number,
+  seqTo: number,
+  remote: () => RemoteProfile,
+): RemoteProfile | null {
+  const hosted = s.transcript.some(
+    (e) => e.role === "user" && e.remote && e.seq != null && e.seq >= seqFrom && e.seq <= seqTo,
+  );
+  return hosted ? remote() : null;
+}
 
 /**
  * The arguments a run adds after the adapter's own. A run that notes from the hosted service
@@ -492,6 +570,12 @@ interface Running {
   built: BuiltCommand;
   /** The session the run resumed or forked, when there was one. */
   from: AgentSessionRow | null;
+  /**
+   * How the session the run wrote to stands to `from`: a `fork` run's is a fork; any other's
+   * continues it, a `same` run that forked an open session (`forksOpen`) too, so the page's
+   * `author` follows to it.
+   */
+  edge: ParentKind;
   promptFile: string;
   logFd: number;
   logged: number;
@@ -548,6 +632,8 @@ export interface DispatcherOptions {
   emit: (artifactId: string, event: RunEvent) => void;
   /** The environment runs start from (tests put fake harnesses on PATH). */
   env?: NodeJS.ProcessEnv;
+  /** Whether cloud features are on: a run hosted notes started does not start while they are off. */
+  cloudOn?: () => boolean;
 }
 
 export class Dispatcher {
@@ -929,14 +1015,15 @@ export class Dispatcher {
       const resumes =
         target.mode === "new" ? this.dispatcherSession(s.id, target.harness) : target.session;
       if (resumes) {
-        const own = noteAuthor({ harness: resumes.harness, sessionId: resumes.session_id });
-        const others = openNotes.filter((e) => e.author !== own);
+        const caller = { harness: resumes.harness, sessionId: resumes.session_id };
+        const own = sessionKey(caller);
+        const others = openNotes.filter((e) => this.o.store.senderOf(e) !== own);
         if (!others.length) {
           this.end(
             row,
             "stopped",
             "answered",
-            `The open notes are from ${own}, the session this run would resume; a session is not started by its own note.`,
+            `The open notes are from ${noteAuthor(caller)}, the session this run would resume; a session is not started by its own note.`,
           );
           continue;
         }
@@ -967,7 +1054,15 @@ export class Dispatcher {
       if (this.running.size >= limits.maxConcurrent) continue;
       try {
         const run: RunTarget = forked ? { ...target, mode: "fork" } : target;
-        this.launch(row, s, run, setting.model, Math.min(...open), Math.max(...open));
+        this.launch(
+          row,
+          s,
+          run,
+          setting.model,
+          Math.min(...open),
+          Math.max(...open),
+          sessionEdge(target.mode),
+        );
       } catch (err) {
         // launch ends its run itself on every failure it knows; this keeps the server up, and no row stuck, on one it does not.
         this.o.log("run-launch", row.id, (err as Error).message);
@@ -1035,6 +1130,7 @@ export class Dispatcher {
     model: string | null,
     seqFrom: number,
     seqTo: number,
+    edge: ParentKind,
   ): void {
     const fail = (reason: RunReasonCode, message: string) => {
       this.db
@@ -1080,22 +1176,33 @@ export class Dispatcher {
       );
 
     // A run that hosted notes started gets the page's remote profile (D3 in .agents/agent-loop-v2.md).
-    const remote = s.transcript.some(
-      (e) => e.role === "user" && e.remote && e.seq != null && e.seq >= seqFrom && e.seq <= seqTo,
-    );
+    const profile = runProfile(s, seqFrom, seqTo, () => effectiveAttach(this.db, s.id).remote);
+    // `cloud off` is a kill switch: a run queued, or waiting for its session, from hosted notes
+    // before it was turned off does not start after.
+    if (profile && this.o.cloudOn && !this.o.cloudOn())
+      return fail(
+        "cloud_off",
+        "Notes from the hosted page started this run, and cloud features are off. Turn them on (`austere-axi cloud on`, or Settings) and send the notes again to run on them.",
+      );
     let extraArgs: string[];
     try {
-      const args = runArgs(
-        adapter,
-        remote ? effectiveAttach(this.db, s.id).remote : null,
-        readAdapters(),
-        () => writePageGuard(path.join(runsDir(), "bin"), [s.file]),
+      const args = runArgs(adapter, profile, readAdapters(), () =>
+        writePageGuard(path.join(runsDir(), "bin"), [s.file]),
       );
       if (typeof args === "string")
         return fail(
           "profile",
           `${args} To give such runs the full grant, run at a terminal: \`austere-axi attach on ${s.file} --remote full\`.`,
         );
+      const min = profile === "page" ? adapter.pageOnlyMinVersion : undefined;
+      if (min) {
+        const version = versionOf(bin, env);
+        if (!versionAtLeast(version, min))
+          return fail(
+            "profile",
+            `Notes from the hosted page started this run, and limiting ${adapter.bin} to austere-axi's own commands needs version ${min} or later (older ones let a call through when the guard cannot run); found ${version || "no readable version"}. Update it, or give such runs the full grant at a terminal: \`austere-axi attach on ${s.file} --remote full\`.`,
+          );
+      }
       extraArgs = args;
     } catch (err) {
       return fail("config", (err as Error).message);
@@ -1147,6 +1254,7 @@ export class Dispatcher {
     const cwd = art?.root && fs.existsSync(art.root) ? art.root : path.dirname(s.file);
     const runLimits: Limits = {};
     if (fileLimits.maxCost !== undefined) runLimits.maxCost = fileLimits.maxCost;
+    else if (profile === "page") runLimits.maxCost = PAGE_MAX_COST;
     if (fileLimits.maxAiCredits !== undefined) runLimits.maxAiCredits = fileLimits.maxAiCredits;
     let built: BuiltCommand;
     try {
@@ -1248,6 +1356,7 @@ export class Dispatcher {
       adapter,
       built,
       from,
+      edge,
       promptFile,
       logFd,
       logged: 0,
@@ -1430,12 +1539,7 @@ export class Dispatcher {
     try {
       if (r.from) {
         if (r.from.session_id === sessionId) return r.from.id;
-        const next = recordContinuation(
-          this.db,
-          r.from.id,
-          sessionId,
-          r.row.mode === "fork" ? "fork" : "continuation",
-        );
+        const next = recordContinuation(this.db, r.from.id, sessionId, r.edge);
         linkPage(this.db, r.s.id, next.id, "editor");
         return next.id;
       }

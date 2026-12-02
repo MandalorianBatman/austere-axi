@@ -84,6 +84,8 @@ export const claude: Adapter = {
       },
     }),
   ],
+  // `onFailure: "block"` came in 2.1.295; before it, a guard that cannot start lets the call through.
+  pageOnlyMinVersion: "2.1.295",
   // Resuming a session open elsewhere runs a turn in that same session (observed, 2.1.333), and
   // fails for a running background session: a run forks such a session instead.
   forksOpen: true,

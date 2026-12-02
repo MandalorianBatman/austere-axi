@@ -1059,6 +1059,56 @@ test("hosted chrome: the shell names no page until access is granted; the owner 
   }
 });
 
+test("hosted chrome: the owner's agents frame says none, online or offline; only the state is a live region", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    const errors = watchErrors(page);
+    const code = "c0de0123456789abcdef0123456789abcdef01234cd";
+    svc.loginCode = code;
+    await page.goto(`${origin}${BASE}?login=${code}`);
+    await page.frameLocator(".frame").locator("text=hello").waitFor();
+    await page.waitForSelector(".composer-hint >> text=sends to the agent");
+    // Until the service tells (an older one never does), nothing is said about machines.
+    assert.equal(await page.locator(".composer-agents").count(), 0);
+    const agents = (devices: { name: string; online: boolean; lastSeen: number }[]) => {
+      for (const s of svc.sockets)
+        if (s.owner) send(s.ws, { v: svc.version, t: "agents", devices });
+    };
+    const status = page.locator(".composer-agents [role=status]");
+
+    agents([]);
+    await status.waitFor();
+    assert.equal(await status.getAttribute("data-agents"), "none");
+    assert.match(await status.innerText(), /No machine takes this page's notes on its own/);
+
+    agents([
+      { name: "laptop", online: true, lastSeen: Date.now() },
+      { name: "desk", online: false, lastSeen: Date.now() - 3_600_000 },
+    ]);
+    await page.waitForSelector('.composer-agents [data-agents="online"]');
+    assert.equal(await status.innerText(), "Agent on laptop: notes you send reach it now.");
+    // The dot shows (it has a size and a colour of its own).
+    const dot = await page.locator(".composer-dot").boundingBox();
+    assert.ok(dot && dot.width >= 6 && dot.height >= 6, `dot ${JSON.stringify(dot)}`);
+    assert.equal(await page.locator(".composer-seen").count(), 0);
+
+    agents([{ name: "laptop", online: false, lastSeen: Date.now() - 5 * 60_000 }]);
+    await page.waitForSelector('.composer-agents [data-agents="offline"]');
+    // The live region holds the state only: the relative time beside it changes every minute.
+    assert.equal(await status.innerText(), "laptop is offline: notes wait until it comes back.");
+    assert.equal(await page.locator(".composer-dot").count(), 0);
+    const seen = page.locator(".composer-seen");
+    assert.match(await seen.innerText(), /^Last seen 5 min ago$/);
+    assert.equal(await page.locator(".composer-agents [role=status] .composer-seen").count(), 0);
+    assert.ok(await seen.locator("time[datetime]").count());
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test("hosted chrome: the ⋯ menu downloads a standalone copy; sharing follows the page's unlisted flag", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const ctx = await browser.newContext({

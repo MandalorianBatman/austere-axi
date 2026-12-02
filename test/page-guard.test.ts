@@ -28,7 +28,9 @@ test("page guard: feedback, patch and reply on the run's page pass", () => {
   for (const cmd of [
     `austere-axi feedback ${P}`,
     "austere-axi feedback plan.html --peek",
-    `  austere-axi feedback ${P} --cursor 4`,
+    `  austere-axi reply ${P} --cursor 4`,
+    `austere-axi reply ${P} --agent-reply "#1 * ? [x] ~ done"`,
+    "austere-axi reply plan.html --agent-reply 'see #2, ~/x and *.html'",
     `austere-axi reply ${P} --cursor=4 --agent-reply 'Moved it; cost is $5 | see \`x\` (done) & more'`,
     `austere-axi reply ${P} --cursor 4 --agent-reply "Done, it's Friday now"`,
     String.raw`austere-axi reply plan.html --agent-reply "a \"quoted\" \$5 word"`,
@@ -75,6 +77,24 @@ test("page guard: other commands, files, flags and shell syntax are refused, wit
     `austere-axi patch ${P} <<'EOF'\nx = 1\nEOF\ncat secret.txt`,
     `austere-axi patch ${P} <<'EOF'\nx = 1\n`,
     `austere-axi patch ${P}; cat secret.txt <<'EOF'\nx\nEOF`,
+    // Flags only on the commands that take them.
+    `austere-axi feedback ${P} --cursor 4`,
+    `austere-axi feedback ${P} --agent-reply x`,
+    `austere-axi reply ${P} --peek`,
+    `austere-axi patch ${P} --cursor 4 <<'EOF'\nx = 1\nEOF`,
+    // An unquoted # starts a comment: the lines after it would run as commands.
+    `austere-axi reply plan.html --agent-reply #'\ncat secret.txt\n#'`,
+    `austere-axi reply #/../plan.html --agent-reply 'x\ncat secret.txt\n#'`,
+    `austere-axi patch #/../plan.html <<'EOF'\ncat secret.txt\nEOF`,
+    `austere-axi patch plan.html --cursor #<<'EOF'\ncat secret.txt\nEOF`,
+    `austere-axi reply plan.html --agent-reply #'\naustere-axi reply plan.html --agent-reply-file secret.txt\n#'`,
+    "austere-axi reply plan.html --agent-reply x#y",
+    // Globs and ~ expand into other paths, which the CLI would take as the page.
+    "austere-axi reply --agent-reply ../*/plan.html plan.html",
+    "austere-axi reply --agent-reply ../proj[AB]/plan.html --agent-reply 'Chosen text' plan.html",
+    "austere-axi reply --agent-reply ../proj?/plan.html plan.html",
+    "austere-axi reply --agent-reply ~/plan.html plan.html",
+    "austere-axi feedback plan.htm?",
   ])
     assert.equal(bash(cmd), 2, cmd);
   const r = run({ tool_name: "Bash", tool_input: { command: "cat x" }, cwd: work });

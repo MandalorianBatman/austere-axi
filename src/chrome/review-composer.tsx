@@ -142,25 +142,26 @@ export function HostedAgents(): ReactElement | null {
   const agents = useReview((s) => s.hostedAgents);
   const now = useNow();
   if (!agents) return null;
-  if (!agents.length)
-    return (
-      <div className="composer-agents" role="status">
-        No machine takes this page's notes on its own: they wait until an agent asks for them.
-      </div>
-    );
   const online = agents.filter((a) => a.online);
+  const offline = agents.length > 0 && !online.length;
+  const lastSeen = offline ? Math.max(...agents.map((a) => a.lastSeen)) : 0;
+  // The live region holds the state only (none, online, offline): the "last seen" beside it changes every minute and
+  // would have the whole sentence read out again each time.
   return (
-    <div className="composer-agents" role="status">
-      {online.length ? (
-        <span>
-          <span className="composer-dot" aria-hidden="true" />
-          {`Agent on ${online.map((a) => a.name).join(", ")}: notes you send reach it now.`}
+    <div className="composer-agents">
+      <span role="status" data-agents={!agents.length ? "none" : offline ? "offline" : "online"}>
+        {online.length ? <span className="composer-dot" aria-hidden="true" /> : null}
+        {!agents.length
+          ? "No machine takes this page's notes on its own: they wait until an agent asks for them."
+          : online.length
+            ? `Agent on ${online.map((a) => a.name).join(", ")}: notes you send reach it now.`
+            : `${agents.map((a) => a.name).join(", ")} ${agents.length === 1 ? "is" : "are"} offline: notes wait until ${agents.length === 1 ? "it comes" : "one comes"} back.`}
+      </span>
+      {offline ? (
+        <span className="composer-seen">
+          Last seen <time dateTime={new Date(lastSeen).toISOString()}>{seen(lastSeen, now)}</time>
         </span>
-      ) : (
-        <span>
-          {`${agents.map((a) => a.name).join(", ")} ${agents.length === 1 ? "is" : "are"} offline (last seen ${seen(Math.max(...agents.map((a) => a.lastSeen)), now)}): notes wait until ${agents.length === 1 ? "it comes" : "one comes"} back.`}
-        </span>
-      )}
+      ) : null}
     </div>
   );
 }

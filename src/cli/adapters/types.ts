@@ -95,6 +95,11 @@ export interface Adapter {
    */
   pageOnly?: (guard: string) => string[];
   /**
+   * The oldest version of the harness (`<bin> --version`) whose `pageOnly` arguments hold. A run
+   * limited to the page refuses (`profile`) on an older one, or one whose version it cannot read.
+   */
+  pageOnlyMinVersion?: string;
+  /**
    * A `same` run on a session that may be open in another process (alive, or its liveness
    * unknown, as always on Windows) forks it instead of resuming it: resuming would put a second
    * writer on the open session (Claude Code continues it under the same id), or fail outright for

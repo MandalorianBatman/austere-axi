@@ -541,6 +541,7 @@ code {
   font-size: var(--fs-sm);
 }
 .attach-select:disabled,
+.attach-select[aria-disabled="true"],
 .attach-input:disabled {
   color: var(--muted);
 }
@@ -2152,13 +2153,27 @@ button.item-quote:hover {
 }
 /* Hosted, the owner: the machines that take the page's notes on their own. */
 .composer-agents {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
   font-size: var(--fs-sm);
   color: var(--muted);
 }
-.composer-agents > span {
+.composer-agents > [role="status"] {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+.composer-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.composer-seen {
+  color: var(--faint);
 }
 
 /* ── hosted mode: name prompt, report box, footer ── */

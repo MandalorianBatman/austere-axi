@@ -20,6 +20,7 @@ import {
   serverUnit,
   serviceContext,
   startInstalledService,
+  supervisorName,
 } from "./service.ts";
 import type { PortProbe, ServerUnit } from "./service.ts";
 
@@ -236,7 +237,7 @@ export async function ensureServer({
   } else if (h && plan?.action === "restart-unit") {
     // A server a unit runs is never replaced: two would fight over the port and the state dir. It still serves.
     leaveNote(
-      `The server runs v${h.version} under ${plan.unit.supervisor} and this CLI is v${VERSION}; it keeps serving. Restart it to update: ${restartHint(plan.unit)}`,
+      `The server runs v${h.version} under ${supervisorName(plan.unit.supervisor)} and this CLI is v${VERSION}; it keeps serving. Restart it to update: ${restartHint(plan.unit)}`,
     );
   } else if (h && plan?.action === "replace") {
     // A newer CLI replaces an older server; sessions are on disk. The new one listens where the
