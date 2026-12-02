@@ -141,6 +141,10 @@ const changes = (calls: string[]): string[] =>
 const unitPath = (home: string): string =>
   path.join(home, ".config", "systemd", "user", "austere-axi.service");
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Text with the file schtasks read a task from under one name: each install's has a random one. */
+const xmlNamed = (s: string): string =>
+  s.replace(/austere-axi-task-[0-9a-f]{12}\.xml/g, "austere-axi-task.xml");
+const xmlsNamed = (v: unknown): string[] => (v as string[]).map(xmlNamed);
 
 test("the systemd unit runs the installed CLI with --persist, supervised, restarting on failure", () => {
   assert.equal(
@@ -440,11 +444,13 @@ interface FakeTask {
  * A Windows machine whose Task Scheduler (asked through PowerShell, changed through schtasks)
  * holds this user's own task `task` and the legacy `\austere-axi` `legacy`, or nothing. /Create
  * registers the XML file it is handed, /Delete removes the task, /Run starts it (conhost, pid
- * 7000), taskkill /T ends a task's process and the two below it (the launcher, the server), /End
- * only the task's own process. While a task runs, its server (its process + 2) holds server.lock
- * and answers, and the system says the task runs it. A command starting with `refuse` fails.
- * `defaultDir`: the CLI uses the default state dir, as a hand-written task does. `xmlStuck`: the
- * file /Create reads cannot be removed afterwards.
+ * 7000, with the launcher 7001 below it and the server 7002 below that), taskkill /T ends a
+ * process and every process below it, /End only the task's own process. Processes are known by
+ * pid and start time (`machine.procs`): a process asked about by both is found only when both
+ * match. While a task runs, its server (its process + 2) holds server.lock and answers, and the
+ * system says the task runs it. A command starting with `refuse` fails. `defaultDir`: the CLI
+ * uses the default state dir, as a hand-written task does. `xmlStuck`: the file /Create reads
+ * cannot be removed afterwards.
  */
 function windowsMachine({
   task = null,
@@ -468,14 +474,29 @@ function windowsMachine({
   };
   put(OWN, task);
   put(LEGACY, legacy);
-  /** The processes that run: a task's process, the launcher below it and the server below that. */
-  const alive = new Set<number>();
-  const tree = (p: number): number[] => [p, p + 1, p + 2];
-  for (const { task: t } of tasks.values())
-    for (const p of t.pids) tree(p).forEach((x) => alive.add(x));
+  /** The processes that run, by pid: when each started, and its parent (0: none). */
+  const procs = new Map<number, { started: number; parent: number }>();
+  let clock = 1000;
+  /** A task's process, the launcher below it and the server below that. */
+  const spawn = (p: number): void => {
+    const started = (clock += 1000);
+    procs.set(p, { started, parent: 0 });
+    procs.set(p + 1, { started, parent: p });
+    procs.set(p + 2, { started, parent: p + 1 });
+  };
+  const startOf = (p: number): number => procs.get(p)?.started ?? 0;
+  /** A process and every one below it: a child started after its parent (a reused pid is no child). */
+  const below = (pid: number): number[] => {
+    const out = procs.has(pid) ? [pid] : [];
+    for (let i = 0; i < out.length; i++)
+      for (const [c, x] of procs)
+        if (x.parent === out[i] && !out.includes(c) && x.started >= startOf(out[i])) out.push(c);
+    return out;
+  };
+  for (const { task: t } of tasks.values()) for (const p of t.pids) spawn(p);
   const machine = {
     registered: [] as string[],
-    alive,
+    procs,
     get task(): FakeTask | null {
       return tasks.get(key(OWN))?.task ?? null;
     },
@@ -496,16 +517,18 @@ function windowsMachine({
           lastResult: 0,
           ...t,
           tree: t.pids.flatMap((p) =>
-            tree(p)
-              .filter((x) => alive.has(x))
-              .map((x) => ({ pid: x, name: x === p ? "conhost.exe" : "node.exe", started: x })),
+            below(p).map((x) => ({
+              pid: x,
+              name: x === p ? "conhost.exe" : "node.exe",
+              started: startOf(x),
+            })),
           ),
         }
       : { found: false, pids: [], tree: [] };
   /** The running task whose server answers. */
   const serving = (): { path: string; server: number } | null => {
     for (const { path: p, task: t } of tasks.values())
-      if (t.pids.length && alive.has(t.pids[0] + 2)) return { path: p, server: t.pids[0] + 2 };
+      if (t.pids.length && procs.has(t.pids[0] + 2)) return { path: p, server: t.pids[0] + 2 };
     return null;
   };
   const calls: string[] = [];
@@ -521,10 +544,11 @@ function windowsMachine({
         calls.push(asks);
         const script = psScript(args);
         if (asks === "powershell processes") {
-          const want = [...script.matchAll(/(\d+) = \[int64\]/g)].map((m) => Number(m[1]));
-          const live = want
-            .filter((p) => alive.has(p))
-            .map((pid) => ({ pid, name: pid % 10 ? "node.exe" : "conhost.exe" }));
+          // Started 0: any start time; otherwise the same pid started at another time is another process.
+          const live = [...script.matchAll(/(\d+) = \[int64\](\d+)/g)]
+            .map((m) => ({ pid: Number(m[1]), started: Number(m[2]) }))
+            .filter((w) => procs.has(w.pid) && (w.started === 0 || startOf(w.pid) === w.started))
+            .map(({ pid }) => ({ pid, name: pid % 10 ? "node.exe" : "conhost.exe" }));
           return { code: 0, stdout: JSON.stringify(live), stderr: "" };
         }
         const explicit = /\$path = '((?:[^']|'')*)'\r?\n/.exec(script)?.[1]?.replace(/''/g, "'");
@@ -553,18 +577,18 @@ function windowsMachine({
           }
         }
         if (args[0] === "/Delete") put(args[2], null);
-        if (args[0] === "/Run" && t) {
+        if (args[0] === "/Run" && t && !t.pids.length) {
           put(args[2], { ...t, state: 4, pids: [7000] });
-          tree(7000).forEach((x) => alive.add(x));
+          spawn(7000);
         }
         if (args[0] === "/End" && t) {
-          t.pids.forEach((p) => alive.delete(p));
+          t.pids.forEach((p) => procs.delete(p));
           put(args[2], { ...t, state: 3, pids: [] });
         }
       }
       if (cmd === "taskkill") {
         const pid = Number(args[3]);
-        tree(pid).forEach((x) => alive.delete(x));
+        below(pid).forEach((x) => procs.delete(x));
         for (const { path: p, task: t } of tasks.values())
           if (t.pids.includes(pid)) put(p, { ...t, state: 3, pids: [] });
       }
@@ -608,6 +632,27 @@ test("the Windows task runs node with the launcher at logon, hidden, as the user
   assert.deepEqual(taskCommand(xml), [CONHOST, "--headless", WIN_NODE, launcher]);
   assert.equal(taskRunsLauncher(xml, launcher.toUpperCase()), true);
   assert.equal(taskRunsLauncher(HAND_TASK_XML, launcher), false);
+  // The launcher where install puts it, run by node (through conhost, or not); naming it is not enough.
+  const runs = (command: string, args: string): string =>
+    HAND_TASK_XML.replace(/<Command>.*<\/Command>/, `<Command>${command}</Command>`).replace(
+      /<Arguments>.*<\/Arguments>/,
+      `<Arguments>${args}</Arguments>`,
+    );
+  assert.equal(taskRunsLauncher(runs(`"${WIN_NODE}"`, launcher), launcher), true);
+  assert.equal(
+    taskRunsLauncher(runs("conhost", `--headless node.exe ${launcher}`), launcher),
+    true,
+  );
+  for (const [command, args] of [
+    ["cmd.exe", `/c echo &quot;${launcher}&quot;`],
+    ["cmd.exe", `/c node ${launcher}`],
+    [CONHOST, `--headless cmd.exe ${launcher}`],
+    [CONHOST, `${WIN_NODE} --headless ${launcher}`],
+    [CONHOST, `--headless &quot;${WIN_NODE}&quot; ${launcher} --port 5000`],
+    [`"${WIN_NODE}"`, `${launcher} extra`],
+    [`"${WIN_NODE}"`, `-e x ${launcher}`],
+  ])
+    assert.equal(taskRunsLauncher(runs(command, args), launcher), false, `${command} ${args}`);
   assert.ok(
     xml.includes(
       `<Arguments>--headless &quot;C:\\Program Files\\nodejs\\node.exe&quot; ${launcher}</Arguments>`,
@@ -762,7 +807,9 @@ test("install on Windows writes the launcher, registers this user's own task fro
   assert.equal(r.unit, m.launcher);
   assert.equal(r.task, OWN);
   assert.equal(r.runs, `"${WIN_NODE}" ${WIN_CLI} server --persist --port 5000`);
-  assert.deepEqual(r.ran, [
+  // schtasks reads the task from a file of this install's own, under a name no other file has.
+  assert.match(String(r.ran), /\\austere-axi-task-[0-9a-f]{12}\.xml /);
+  assert.deepEqual(xmlsNamed(r.ran), [
     `schtasks /Create /TN ${OWN} /XML ${xmlFile} /F`,
     `schtasks /Run /TN ${OWN}`,
   ]);
@@ -813,6 +860,16 @@ test("each Windows user has a task of their own: another user's austere-axi task
     true,
   );
   assert.equal(taskIsUsers(HAND_TASK_XML, SID, {}), true, "no user named: whoever registered it");
+  // A group's task is not this user's, even with no user named.
+  const group = theirs.replace(
+    "<UserId>S-1-5-21-1-2-3-1002</UserId>",
+    "<GroupId>S-1-5-32-545</GroupId>",
+  );
+  assert.equal(taskIsUsers(group, SID, { USERNAME: "ana" }), false);
+  const grouped = windowsMachine({ legacy: { xml: group, state: 3, enabled: true, pids: [] } });
+  assert.equal((await installService({ adopt: true }, grouped.ctx)).removed, undefined);
+  assert.equal(grouped.machine.legacy?.xml, group);
+  assert.ok(!grouped.calls.some((c) => c.includes(`/TN ${LEGACY} `)), grouped.calls.join("\n"));
   const other = { xml: theirs, state: 3, enabled: true, pids: [] };
   const m = windowsMachine({ legacy: other });
   const r = await installService({}, m.ctx);
@@ -826,7 +883,7 @@ test("each Windows user has a task of their own: another user's austere-axi task
   earlier.machine.legacy = earlier.machine.task;
   earlier.machine.task = null;
   const moved = await installService({}, earlier.ctx);
-  assert.deepEqual(moved.ran, [
+  assert.deepEqual(xmlsNamed(moved.ran), [
     "taskkill /T /F /PID 7000",
     `schtasks /End /TN ${LEGACY}`,
     `schtasks /Create /TN ${OWN} /XML ${path.join(path.dirname(earlier.launcher), "austere-axi-task.xml")} /F`,
@@ -911,7 +968,7 @@ test("install on Windows replaces the hand-written austere-axi task only with --
   assert.deepEqual(r.stopped, [LEGACY]);
   assert.deepEqual(r.removed, [LEGACY]);
   assert.deepEqual(r.backups, [backup]);
-  assert.deepEqual(r.ran, [
+  assert.deepEqual(xmlsNamed(r.ran), [
     "taskkill /T /F /PID 6000",
     `schtasks /End /TN ${LEGACY}`,
     `schtasks /Create /TN ${OWN} /XML ${path.join(dir, "austere-axi-task.xml")} /F`,
@@ -972,6 +1029,49 @@ test("a failed install on Windows puts back what was there", async () => {
   assert.ok(stuck.machine.task, "the task stays");
   assert.ok(fs.existsSync(stuck.launcher), "the launcher stays");
   assert.ok(!stuck.calls.some((c) => c.startsWith("schtasks /Delete")));
+  // The same when Task Scheduler stops answering once the task runs: not knowing is not "nothing runs".
+  const silent = windowsMachine({ unitOf: () => null });
+  silent.ctx.env = { ...silent.ctx.env, AUSTERE_AXI_SERVICE_WAIT_MS: "300" };
+  const silentRun = silent.ctx.run;
+  silent.ctx.run = (cmd, args) =>
+    cmd === "powershell.exe" && silent.calls.includes(`schtasks /Run /TN ${OWN}`)
+      ? { code: 1, stdout: "", stderr: "Access is denied." }
+      : silentRun(cmd, args);
+  await assert.rejects(
+    installService({}, silent.ctx),
+    new RegExp(
+      `whether the scheduled task ${escapeRegExp(OWN)} still runs could not be checked: Task Scheduler does not answer here .*Access is denied\\.\\)\\. Nothing else was put back while it runs`,
+    ),
+  );
+  assert.ok(silent.machine.task, "the task stays");
+  assert.ok(fs.existsSync(silent.launcher), "the launcher stays");
+  assert.ok(!silent.calls.some((c) => c.startsWith("schtasks /Delete")));
+  // The owner's saved definition cannot be removed: that is said, the rest is still put back.
+  const kept = windowsMachine({
+    legacy: { xml: HAND_TASK_XML, state: 4, enabled: true, pids: [6000] },
+    refuse: `schtasks /Run /TN ${OWN}`,
+    defaultDir: true,
+  });
+  const backup = path.join(path.dirname(kept.launcher), "austere-axi-task.xml.bak");
+  const keptRun = kept.ctx.run;
+  kept.ctx.run = (cmd, args) => {
+    if (cmd === "schtasks" && args[0] === "/Run" && fs.statSync(backup).isFile()) {
+      fs.rmSync(backup);
+      fs.mkdirSync(backup);
+    }
+    return keptRun(cmd, args);
+  };
+  await assert.rejects(installService({ adopt: true }, kept.ctx), (err: Error) => {
+    assert.match(
+      err.message,
+      /Access is denied\.\. Nothing was changed: the task it registered was removed\. .*austere-axi-task\.xml\.bak could not be removed \(.*\); delete it\. See why/,
+    );
+    return true;
+  });
+  assert.equal(kept.machine.task, null);
+  assert.equal(fs.existsSync(kept.launcher), false, "the launcher it wrote is gone");
+  assert.ok(fs.existsSync(backup), "the saved definition stays");
+  assert.equal(kept.calls.at(-1), `schtasks /Run /TN ${LEGACY}`, "the owner's task runs again");
 });
 
 test("install on Windows counts a task Task Scheduler registered even when the file it read cannot be removed", async () => {
@@ -980,7 +1080,7 @@ test("install on Windows counts a task Task Scheduler registered even when the f
   const xmlFile = path.join(path.dirname(norun.launcher), "austere-axi-task.xml");
   await assert.rejects(installService({}, norun.ctx), (err: Error) => {
     assert.match(err.message, /Nothing was changed: the task it registered was removed\./);
-    assert.ok(err.message.includes(`${xmlFile} could not be removed`), err.message);
+    assert.ok(xmlNamed(err.message).includes(`${xmlFile} could not be removed`), err.message);
     return true;
   });
   assert.equal(norun.machine.task, null);
@@ -989,7 +1089,18 @@ test("install on Windows counts a task Task Scheduler registered even when the f
   const ok = windowsMachine({ xmlStuck: true });
   const r = await installService({}, ok.ctx);
   assert.equal(r.status, "installed");
-  assert.match(String(r.notes), /austere-axi-task\.xml could not be removed .*; delete it/);
+  assert.match(
+    String(r.notes),
+    /austere-axi-task-[0-9a-f]{12}\.xml could not be removed .*; delete it/,
+  );
+  // A file of the owner's beside the launcher, under any name install once used, is not touched.
+  const theirs = windowsMachine();
+  const dir = path.dirname(theirs.launcher);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "austere-axi-task.xml"), "mine");
+  assert.equal((await installService({}, theirs.ctx)).status, "installed");
+  assert.equal(fs.readFileSync(path.join(dir, "austere-axi-task.xml"), "utf8"), "mine");
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["austere-axi-service.cjs", "austere-axi-task.xml"]);
 });
 
 test("re-install on Windows ends the running task first, keeps the launcher's port and added variables, and backs it up", async () => {
@@ -1073,11 +1184,27 @@ test("uninstall on Windows removes nothing while the server it ran still runs; a
   assert.equal(m.machine.task?.pids.length, 0, "the task runs nothing now");
   assert.throws(() => uninstallService(m.ctx), /did not stop: pid 7001 \(node\.exe\)/);
   assert.ok(m.machine.task, "still registered");
+  const stopping = path.join(path.dirname(m.launcher), "austere-axi-service.stopping.json");
+  assert.deepEqual(
+    JSON.parse(fs.readFileSync(stopping, "utf8")).map((p: { task: string; pid: number }) => [
+      p.task,
+      p.pid,
+    ]),
+    [
+      [OWN, 7001],
+      [OWN, 7002],
+    ],
+  );
+  // Meanwhile the server exited and another process got its pid: the same pid, another start time.
+  m.machine.procs.set(7002, { started: 999_999, parent: 0 });
   // Once taskkill works, the next uninstall ends those processes first, then removes the task.
   m.ctx.run = run;
   const done = uninstallService(m.ctx);
   assert.equal(done.status, "uninstalled");
   assert.ok(m.calls.includes("taskkill /T /F /PID 7001"));
+  assert.ok(!m.machine.procs.has(7001), "the launcher that survived is ended");
+  assert.ok(!m.calls.includes("taskkill /T /F /PID 7002"), "the reused pid is not asked to end");
+  assert.equal(m.machine.procs.get(7002)?.started, 999_999, "and it still runs");
   assert.equal(m.machine.task, null);
   assert.equal(
     fs.existsSync(path.join(path.dirname(m.launcher), "austere-axi-service.stopping.json")),
@@ -1096,6 +1223,92 @@ test("uninstall on Windows removes nothing while the server it ran still runs; a
   assert.equal(r.status, "uninstalled");
   assert.equal(gone.machine.task, null);
   assert.ok(gone.calls.includes("powershell processes"), "it looked");
+  // Task Scheduler does not answer: whether the server runs is not known, and nothing goes.
+  const silent = windowsMachine();
+  await installService({}, silent.ctx);
+  const silentRun = silent.ctx.run;
+  silent.ctx.run = (cmd, args) =>
+    cmd === "powershell.exe"
+      ? { code: 1, stdout: "", stderr: "Access is denied." }
+      : silentRun(cmd, args);
+  silent.calls.length = 0;
+  assert.throws(
+    () => uninstallService(silent.ctx),
+    /Task Scheduler does not answer here \(.*Access is denied\.\); nothing was removed: whether the task .* still runs the server could not be checked/,
+  );
+  assert.ok(fs.existsSync(silent.launcher), "the launcher stays");
+  assert.ok(silent.machine.task, "the task stays");
+  assert.deepEqual(silent.calls, [], "nothing ran");
+});
+
+test("what a stop could not end is ended by the next stop of that task, a re-install's too, and by no other task's", async () => {
+  const denied = { code: 1, stdout: "", stderr: "ERROR: Access is denied." };
+  // A restart cannot end the task's processes; /End ends conhost, and the task runs nothing now.
+  const m = windowsMachine();
+  await installService({}, m.ctx);
+  const run = m.ctx.run;
+  m.ctx.run = (cmd, args) => (cmd === "taskkill" ? denied : run(cmd, args));
+  assert.throws(
+    () => restartUnit(m.ctx, { supervisor: "schtasks", unit: OWN }),
+    /did not stop: pid 7001 \(node\.exe\), pid 7002 \(node\.exe\) still run/,
+  );
+  assert.equal(m.machine.task?.pids.length, 0);
+  // A re-install ends them before it replaces the launcher they run, though the task runs nothing.
+  m.ctx.run = run;
+  const r = await installService({}, m.ctx);
+  assert.equal(r.status, "installed");
+  assert.deepEqual((r.ran as string[]).slice(0, 2), [
+    "taskkill /T /F /PID 7001",
+    "taskkill /T /F /PID 7002",
+  ]);
+  assert.ok(!(r.ran as string[]).includes(`schtasks /End /TN ${OWN}`), "no instance to end");
+  const stopping = path.join(path.dirname(m.launcher), "austere-axi-service.stopping.json");
+  assert.equal(fs.existsSync(stopping), false);
+
+  // Another task's leftovers (a failed stop of \austere-axi left its launcher) are that task's.
+  m.machine.procs.set(6001, { started: 5, parent: 0 });
+  const legacyLeft = { task: LEGACY, pid: 6001, name: "node.exe", started: 5 };
+  fs.writeFileSync(stopping, JSON.stringify([legacyLeft]));
+  m.calls.length = 0;
+  restartUnit(m.ctx, { supervisor: "schtasks", unit: OWN });
+  assert.ok(m.calls.includes("taskkill /T /F /PID 7000"));
+  assert.ok(!m.calls.includes("taskkill /T /F /PID 6001"), m.calls.join("\n"));
+  assert.ok(m.machine.procs.has(6001));
+  assert.deepEqual(JSON.parse(fs.readFileSync(stopping, "utf8")), [legacyLeft]);
+  // A stop of \austere-axi ends it.
+  restartUnit(m.ctx, { supervisor: "schtasks", unit: LEGACY });
+  assert.ok(m.calls.includes("taskkill /T /F /PID 6001"));
+  assert.equal(fs.existsSync(stopping), false);
+
+  // A re-install that fails starts again only a task whose running instance it ended.
+  const idle = windowsMachine({ refuse: "schtasks /Run" });
+  const lone = windowsMachine();
+  await installService({}, lone.ctx);
+  fs.mkdirSync(path.dirname(idle.launcher), { recursive: true });
+  fs.copyFileSync(lone.launcher, idle.launcher);
+  idle.machine.task = { ...(lone.machine.task as FakeTask), state: 3, pids: [] };
+  await assert.rejects(installService({}, idle.ctx), /the task it replaced is back/);
+  assert.equal(idle.calls.filter((c) => c.startsWith("schtasks /Run")).length, 1);
+});
+
+test("install stops what a task runs once the owner said yes: one started while they were asked too", async () => {
+  const m = windowsMachine();
+  await installService({}, m.ctx);
+  // Stopped when install asks Task Scheduler about it.
+  m.machine.task = { ...(m.machine.task as FakeTask), state: 3, pids: [] };
+  m.machine.procs.clear();
+  // Started from another terminal while the owner reads the plan.
+  m.ctx.confirm = async (q) => {
+    m.asked.push(q);
+    m.ctx.run("schtasks", ["/Run", "/TN", OWN]);
+    return true;
+  };
+  const r = await installService({ port: 5000 }, m.ctx);
+  assert.equal(r.status, "installed");
+  assert.deepEqual((r.ran as string[]).slice(0, 2), [
+    "taskkill /T /F /PID 7000",
+    `schtasks /End /TN ${OWN}`,
+  ]);
 });
 
 test("status on Windows: Task Scheduler's state and the launcher's, in the same words as the other platforms", async () => {
@@ -1128,12 +1341,26 @@ test("status on Windows: Task Scheduler's state and the launcher's, in the same 
     ],
   );
   const stateFile = path.join(path.dirname(m.launcher), "austere-axi-service.state.json");
-  fs.writeFileSync(stateFile, JSON.stringify({ state: "waiting", code: 1 }));
+  // What the launcher of the instance that runs now (7001) said since it started counts.
+  const launcherStarted = m.machine.procs.get(7001)?.started ?? 0;
+  const said = (o: object): void =>
+    fs.writeFileSync(stateFile, JSON.stringify({ code: 1, at: Date.now(), ...o }));
+  said({ state: "waiting", pid: 7001 });
   assert.equal(serviceStatus(m.ctx, null, "0.28.0").service, "failing to start");
   assert.match(
     String(serviceStatus(m.ctx, null, "0.28.0").next),
     /It does not stay up\. See why: .*server\.log/,
   );
+  // An earlier instance's launcher said it: another pid, the same pid before this one started, or no pid.
+  said({ state: "waiting", pid: 6001 });
+  assert.equal(serviceStatus(m.ctx, null, "0.28.0").service, "running");
+  said({ state: "waiting", pid: 7001, at: launcherStarted - 1 });
+  assert.equal(serviceStatus(m.ctx, null, "0.28.0").service, "running");
+  said({ state: "waiting", pid: undefined });
+  assert.equal(serviceStatus(m.ctx, null, "0.28.0").service, "running");
+  // This instance's launcher waits to start the server again: a server that answers does not change that.
+  said({ state: "waiting", pid: 7001 });
+  assert.equal(serviceStatus(m.ctx, server, "0.28.0").service, "failing to start");
   m.machine.task = { ...(m.machine.task as FakeTask), state: 1, enabled: false, pids: [] };
   fs.writeFileSync(stateFile, JSON.stringify({ state: "stopped", code: 0 }));
   const off = serviceStatus(m.ctx, null, "0.28.0");
@@ -1153,9 +1380,12 @@ test("status on Windows: Task Scheduler's state and the launcher's, in the same 
     ),
   );
   assert.match(String(other.next), /`austere-axi server install` registers it again/);
+  // Its own Enabled says nothing about the launcher: that one does not start at login.
+  assert.equal(other.starts, "not on its own (not registered)");
   m.machine.task = null;
   const gone = serviceStatus(m.ctx, null, "0.28.0");
   assert.equal(gone.service, `not registered: the scheduled task ${OWN} is gone`);
+  assert.equal(gone.starts, "not on its own (not registered)");
   assert.match(String(gone.next), /`austere-axi server install` registers it again/);
   m.ctx.run = () => ({ code: null, stdout: "", stderr: "spawnSync powershell.exe ENOENT" });
   const unknown = serviceStatus(m.ctx, null, "0.28.0");

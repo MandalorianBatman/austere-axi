@@ -393,7 +393,7 @@ export function attachReport(
   if (
     target.mode === "same" &&
     target.session &&
-    !adapterFor(target.harness, cfg)?.resumesOpen &&
+    !adapterFor(target.harness, cfg)?.forksOpen &&
     liveness(target.session) === "unknown"
   ) {
     warnings.push(

@@ -50,6 +50,7 @@ const BASE_ENV = {
   AUSTERE_AXI_NO_OPEN: "1",
   OPENUI_TELEMETRY_DISABLED: "1",
   AUSTERE_AXI_SYNC_RETRY_MS: "200",
+  AUSTERE_AXI_DEVICE_PING_MS: "300",
 };
 const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
 /** The account's access token: the CLI reads only `exp`, so it never refreshes within the run; the stub takes it as the owner. */
@@ -950,7 +951,10 @@ test("device channel: one socket per machine names its attached pages; a doorbel
   try {
     const sid = await open(m, f);
     const p = stub.pages.get(id) as StubPage;
-    await until("the machine opens its device channel", () => stub.deviceSockets.size === 1);
+    await until(
+      "the machine says hello on its device channel",
+      () => stub.deviceSockets.size === 1 && [...stub.deviceSockets.values()][0][0]?.t === "hello",
+    );
     const hello = [...stub.deviceSockets.values()][0][0];
     assert.equal(hello?.t, "hello");
     assert.match(String((hello as { device?: string }).device), /^[A-Za-z0-9_-]{16,64}$/);
@@ -967,8 +971,20 @@ test("device channel: one socket per machine names its attached pages; a doorbel
       (await remoteNotes(m, sid)).some((e) => !e.held),
     );
 
+    // Published by another process (a CLI writing cloud.json): the channel hears of it unasked.
+    const g = file("rung-later.html");
+    const gid = newPage();
+    const gsid = await open(m, g);
+    assert.equal((await m.api("POST", `/s/${gsid}/attach`, { state: "on" })).status, 200);
+    const cloud = JSON.parse(fs.readFileSync(path.join(m.state, "cloud.json"), "utf8")) as {
+      pages: Record<string, { id: string; auto: boolean }>;
+    };
+    cloud.pages[g] = { id: gid, auto: false };
+    fs.writeFileSync(path.join(m.state, "cloud.json"), JSON.stringify(cloud), { mode: 0o600 });
+    await until("the page published elsewhere is listed", () => devicePages()[0]?.includes(gid));
+
     assert.equal((await m.api("POST", `/s/${sid}/attach`, { state: "off" })).status, 200);
-    await until("the page is no longer listed", () => devicePages()[0]?.length === 0);
+    await until("the page is no longer listed", () => !devicePages()[0]?.includes(id));
   } finally {
     stub.devices = false;
     await cleanup(m);

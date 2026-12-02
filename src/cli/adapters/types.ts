@@ -95,11 +95,13 @@ export interface Adapter {
    */
   pageOnly?: (guard: string) => string[];
   /**
-   * Resuming a session still open in another process is safe: the harness continues it in a copy
-   * with a new id (A14), which the run's output names. Such a `same` run neither waits for the
-   * open session to exit nor needs its liveness (Windows has no process table).
+   * A `same` run on a session that may be open in another process (alive, or its liveness
+   * unknown, as always on Windows) forks it instead of resuming it: resuming would put a second
+   * writer on the open session (Claude Code continues it under the same id), or fail outright for
+   * a running background session. The fork is the run's session, recorded as a continuation, so
+   * the next run takes it up. Such a run neither waits for the open session nor needs its liveness.
    */
-  resumesOpen?: true;
+  forksOpen?: true;
   /** What it can do once its binary is found (see `capabilitiesOf` in index.ts for the live answer). */
   capabilities: Capabilities;
   /** Throws AdapterError for a mode it cannot run or a missing session id. */

@@ -2247,6 +2247,12 @@ function cmdAdapter(sub: string | undefined, args: string[], flags: Flags): void
       if (isHarness(name) && !legacy) {
         if (typeof extra !== "string" || command !== undefined)
           return usage(`set ${name} takes --extra-args "…" ("" clears it)`, "adapter");
+        // The harness's arguments would be saved but unused: the older command of that name runs.
+        if (isLegacyCommand(name, cfg))
+          return usage(
+            `a command adapter named ${name} (${cfg.commands[name].bin}) runs in place of the ${name} harness, so --extra-args would not be used. Remove it first: \`${BIN} adapter set ${name} --command ""\`, then set the arguments.`,
+            "adapter",
+          );
         flag = "extra-args";
         value = extra;
       } else if (isCommandName(name) || legacy) {

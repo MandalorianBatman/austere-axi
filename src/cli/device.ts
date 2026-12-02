@@ -33,7 +33,8 @@ const MAX_RETRY_MS = 5 * 60_000;
 const IDLE_RECHECK_MS = 60_000;
 /** Without a frame from the service for this long, the socket is taken for dead and reopened. */
 const SILENT_MS = 90_000;
-const PING_MS = 30_000;
+/** How often the socket is pinged and the attached pages looked at again (tests shorten it). */
+const PING_MS = msEnv("AUSTERE_AXI_DEVICE_PING_MS", 30_000) || 30_000;
 
 export interface DeviceHost {
   log: (...a: unknown[]) => void;
@@ -191,6 +192,13 @@ export class DeviceChannel {
           return;
         }
         if (ws.readyState === WebSocket.OPEN) ws.ping();
+        // Attached pages also change where this process does not see it (a `publish` or
+        // `unpublish` from another CLI process writes cloud.json): look again each tick.
+        try {
+          this.pagesChanged();
+        } catch (err) {
+          this.host.log("device-pages", (err as Error).message);
+        }
       }, PING_MS);
       this.ping.unref();
     });

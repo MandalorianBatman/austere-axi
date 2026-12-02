@@ -64,7 +64,8 @@ export const claude: Adapter = {
   capabilities,
   // Only the Bash tool and no MCP server; dontAsk denies what no rule allows. Claude Code still
   // approves read-only shell commands (`cat`) by itself, so the PreToolUse hook is what keeps the
-  // run to austere-axi's own commands (src/cli/page-guard.ts).
+  // run to austere-axi's own commands (src/cli/page-guard.ts). The hook stays on even where the
+  // owner's settings turn hooks off, and a hook that cannot run refuses the call (onFailure).
   pageOnly: (guard) => [
     "--permission-mode",
     "dontAsk",
@@ -75,11 +76,17 @@ export const claude: Adapter = {
     "--strict-mcp-config",
     "--settings",
     JSON.stringify({
-      hooks: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: guard }] }] },
+      disableAllHooks: false,
+      hooks: {
+        PreToolUse: [
+          { matcher: "*", hooks: [{ type: "command", command: guard, onFailure: "block" }] },
+        ],
+      },
     }),
   ],
-  // `--resume` of a session open elsewhere "starts a copy and says so" (claude --help).
-  resumesOpen: true,
+  // Resuming a session open elsewhere runs a turn in that same session (observed, 2.1.333), and
+  // fails for a running background session: a run forks such a session instead.
+  forksOpen: true,
   build,
   readResult,
 };

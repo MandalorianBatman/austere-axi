@@ -2010,8 +2010,13 @@ export async function runServer({
     }
   }
 
-  /** After pages change project (merge, forget-root): every open reviewer stream is checked against its device's scope again. */
+  /**
+   * After pages change project (merge, forget-root): every open reviewer stream is checked against
+   * its device's scope again, and the device channel hears which pages are attached now (a page
+   * may inherit attach from its new project).
+   */
   function recheckScopes(): void {
+    device.pagesChanged();
     const ids = new Set<string>();
     for (const set of clients.values())
       for (const c of set)
@@ -3281,6 +3286,8 @@ export async function runServer({
       const r = hub.movePage(move[1], to === null ? null : { project: (to as PageMove).project });
       if (r === "unknown") return send(res, 404, { error: "not in the hub" });
       if (r === "no project") return send(res, 404, { error: "no such project" });
+      // The page may now inherit another project's attach setting.
+      device.pagesChanged();
       return send(res, 200, {
         ok: true,
         ...r,
@@ -3542,6 +3549,8 @@ export async function runServer({
         invite: body.invite as string[] | undefined,
         expires: body.expires as string | undefined,
       });
+      // A newly published attached page: the device channel takes its notes from now on.
+      device.pagesChanged();
       // `attach on` is handled in this process and can pass its own check before the publish writes cloud.json: say so, as the CLI does.
       if (r.auto && effectiveAttach(store.db, id).state === "on")
         return send(res, 409, {

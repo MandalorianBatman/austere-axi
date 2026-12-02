@@ -637,7 +637,12 @@ test("runArgs: a run hosted notes started gets page-only arguments, or refuses f
   ]);
   assert.equal(page[7], "--settings");
   assert.deepEqual(JSON.parse(page[8]), {
-    hooks: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "GUARD" }] }] },
+    disableAllHooks: false,
+    hooks: {
+      PreToolUse: [
+        { matcher: "*", hooks: [{ type: "command", command: "GUARD", onFailure: "block" }] },
+      ],
+    },
   });
   // Copilot CLI applies saved approvals and auto-approves reads: it cannot be limited.
   for (const a of [ADAPTERS.omp, ADAPTERS.codex, ADAPTERS.copilot, adapterFor("wiki", cfg)])

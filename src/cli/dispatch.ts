@@ -942,13 +942,14 @@ export class Dispatcher {
         }
         open = others.map((e) => e.seq);
       }
+      let forked = false;
       if (target.mode === "same" && target.session) {
         // Busy when this dispatcher runs on it (another page, the same author session), else when its own process still runs.
         const holder = this.holderOf(target.session);
         const live = holder ? "alive" : liveness(target.session);
-        // A harness that resumes an open session in a copy only waits for this dispatcher's own run on it.
-        const open = !holder && this.resumesOpen(target.harness);
-        if (live === "unknown" && !open) {
+        // A harness that forks an open session only waits for this dispatcher's own run on it.
+        const forks = !holder && live !== "exited" && this.forksOpen(target.harness);
+        if (live === "unknown" && !forks) {
           this.end(
             row,
             "failed",
@@ -957,14 +958,16 @@ export class Dispatcher {
           );
           continue;
         }
-        if (live === "alive" && !open) {
+        if (live === "alive" && !forks) {
           this.park(row, target.session, target, setting.model, holder);
           continue;
         }
+        forked = forks;
       }
       if (this.running.size >= limits.maxConcurrent) continue;
       try {
-        this.launch(row, s, target, setting.model, Math.min(...open), Math.max(...open));
+        const run: RunTarget = forked ? { ...target, mode: "fork" } : target;
+        this.launch(row, s, run, setting.model, Math.min(...open), Math.max(...open));
       } catch (err) {
         // launch ends its run itself on every failure it knows; this keeps the server up, and no row stuck, on one it does not.
         this.o.log("run-launch", row.id, (err as Error).message);
@@ -1005,10 +1008,10 @@ export class Dispatcher {
     });
   }
 
-  /** Whether `harness` resumes a session open elsewhere in a copy (Adapter.resumesOpen); false when adapters.json cannot be read. */
-  private resumesOpen(harness: string): boolean {
+  /** Whether `harness` forks a session that may be open elsewhere (Adapter.forksOpen); false when adapters.json cannot be read. */
+  private forksOpen(harness: string): boolean {
     try {
-      return !!adapterFor(harness, readAdapters())?.resumesOpen;
+      return !!adapterFor(harness, readAdapters())?.forksOpen;
     } catch {
       return false;
     }
@@ -1109,10 +1112,10 @@ export class Dispatcher {
         // A session nobody can observe (no process recorded, as the dispatcher records its own) is free.
         const holder = this.holderOf(from);
         const live = holder ? "alive" : liveness(from);
-        const open = !holder && !!adapter.resumesOpen;
+        const open = !holder && live !== "exited" && !!adapter.forksOpen;
         if (!open && (live === "alive" || (live === "unknown" && from.pid != null)))
           return this.park(row, from, target, model, holder);
-        buildMode = "same";
+        buildMode = open ? "fork" : "same";
       }
     }
     // The run's files: a failure here (a full disk, a runs dir it cannot write) fails the run, not the server.

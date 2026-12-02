@@ -298,6 +298,21 @@ test("an adapters.json command named like a later harness still reads and runs a
       JSON.stringify({ format: 1, commands: { omp: { bin: "my-omp", args: [] } } }),
     );
     assert.throws(() => readAdapters(), /command name "omp"/);
+    // While the older command runs as `claude`, the harness's arguments would go unused: refused,
+    // and the way out named; removing the command is allowed.
+    fs.writeFileSync(
+      path.join(STATE, "adapters.json"),
+      JSON.stringify({ format: 1, commands: { claude: { bin: "my-claude", args: ["--x"] } } }),
+    );
+    const shadowed = cli(["adapter", "set", "claude", "--extra-args", "--model opus"], {
+      tty: true,
+    });
+    assert.notEqual(shadowed.code, 0);
+    assert.match(shadowed.out, /a command adapter named claude \(my-claude\) runs in place/);
+    assert.match(shadowed.out, /Remove it first: `austere-axi adapter set claude --command /);
+    const removed = cli(["adapter", "set", "claude", "--command", ""], { tty: true });
+    assert.equal(removed.code, 0, removed.out);
+    assert.equal(readAdapters().commands.claude, undefined);
   } finally {
     fs.rmSync(path.join(STATE, "adapters.json"), { force: true });
   }

@@ -104,19 +104,28 @@ function allowed(event) {
   }
   return file === 1;
 }
+// Fail closed: Claude Code blocks a call only on exit 2, so every error ends in a refusal.
+function refuse() {
+  try {
+    process.stderr.write(REASON + "\n");
+  } finally {
+    process.exit(2);
+  }
+}
+process.on("uncaughtException", refuse);
 let input = "";
 process.stdin.setEncoding("utf8");
+process.stdin.on("error", refuse);
 process.stdin.on("data", (c) => (input += c));
 process.stdin.on("end", () => {
-  let event = null;
+  let ok = false;
   try {
-    event = JSON.parse(input);
+    ok = allowed(JSON.parse(input)) === true;
   } catch {
-    // unreadable: refuse
+    // unreadable, or the check failed: refuse
   }
-  if (allowed(event)) process.exit(0);
-  process.stderr.write(REASON + "\n");
-  process.exit(2);
+  if (ok) process.exit(0);
+  refuse();
 });
 `;
 
@@ -132,7 +141,19 @@ export function writePageGuard(
 ): string {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = path.join(dir, "page-guard.cjs");
-  fs.writeFileSync(file, PAGE_GUARD_SOURCE, { mode: 0o600 });
+  // Runs share this file, and a hook may start while another launch writes it: a half-written
+  // guard would not refuse anything. So it is replaced whole (rename), and only when it differs.
+  let current: string | null = null;
+  try {
+    current = fs.readFileSync(file, "utf8");
+  } catch {
+    // none yet
+  }
+  if (current !== PAGE_GUARD_SOURCE) {
+    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, PAGE_GUARD_SOURCE, { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  }
   const slash = (p: string) => p.replace(/\\/g, "/");
   const arg = Buffer.from(JSON.stringify(pages), "utf8").toString("base64url");
   return `"${slash(node)}" "${slash(file)}" ${arg}`;

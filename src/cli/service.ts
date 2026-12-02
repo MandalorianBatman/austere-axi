@@ -4,6 +4,7 @@
 // in server.lock and /api/health, and is never replaced by a newer CLI (that CLI prints how to
 // restart the unit instead).
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -567,24 +568,38 @@ function liveProcesses(
   }
 }
 
-/** Whether a task's principal is this user: its SID or name, or no user named (Task Scheduler then runs it as whoever registered it). */
+/**
+ * Whether a task's principal is this user: its SID or name, or no principal named at all (Task
+ * Scheduler then runs it as whoever registered it). A group's principal is not this user's.
+ */
 export function taskIsUsers(xml: string, sid: string, env: NodeJS.ProcessEnv): boolean {
-  const id = /<Principal\b[^>]*>[\s\S]*?<UserId>([\s\S]*?)<\/UserId>/
-    .exec(xml)?.[1]
-    ?.trim()
-    .toLowerCase();
-  if (!id) return true;
+  const principal = /<Principal\b[^>]*>([\s\S]*?)<\/Principal>/.exec(xml)?.[1] ?? "";
+  const id = /<UserId>([\s\S]*?)<\/UserId>/.exec(principal)?.[1]?.trim().toLowerCase();
+  if (!id) return !/<GroupId>/.test(principal);
   const name = (env.USERNAME ?? "").toLowerCase();
   const mine = [sid.toLowerCase(), name, `${(env.USERDOMAIN ?? "").toLowerCase()}\\${name}`];
   return mine.filter((m) => m && m !== "\\").includes(id);
 }
 
-/** Whether a task's command runs `launcher` (the file `server install` writes): an argument names it. */
+const isProgram = (file: string, name: string): boolean =>
+  new RegExp(`^${name}(?:\\.exe)?$`, "i").test(path.win32.basename(file));
+
+/**
+ * Whether a task runs `launcher` (the file `server install` writes) as install registers it:
+ * `conhost --headless <node> <launcher>`, or node with the launcher and nothing else.
+ */
 export function taskRunsLauncher(xml: string, launcher: string): boolean {
-  const want = path.win32.normalize(launcher).toLowerCase();
-  return taskCommand(xml)
-    .slice(1)
-    .some((a) => path.win32.normalize(a).toLowerCase() === want);
+  const same = (a: string): boolean =>
+    path.win32.normalize(a).toLowerCase() === path.win32.normalize(launcher).toLowerCase();
+  const words = taskCommand(xml);
+  if (words.length === 4)
+    return (
+      isProgram(words[0], "conhost") &&
+      words[1] === "--headless" &&
+      isProgram(words[2], "node") &&
+      same(words[3])
+    );
+  return words.length === 2 && isProgram(words[0], "node") && same(words[1]);
 }
 
 /** The `[pid, label]` rows of `launchctl list` that have a running pid (its columns: PID, last exit status, label). */
@@ -814,7 +829,8 @@ export function launchdPlist(spec: ServiceSpec, log: string): string {
  * script, run by node, runs the server and is what restarts it. 5 s after the server fails it
  * starts it again; after 5 failures within 2 minutes it gives up, as the systemd unit does. A
  * server that stops on its own (`austere-axi stop`) exits 0 and is not started again. Its state
- * goes to `state`, for `server status`: conhost, which hides the window, exits 0 whatever node does,
+ * goes to `state`, with its pid and the time (so `server status` tells this launcher's record from
+ * an earlier one's), for `server status`: conhost, which hides the window, exits 0 whatever node does,
  * so the task's last result says nothing. The server's stderr goes to `log`.
  */
 export function windowsLauncher(
@@ -1788,12 +1804,55 @@ function manualSteps(
   };
 }
 
-/** The task definition `server install` hands to `schtasks /Create /XML`, beside the launcher while it does. */
+/** The name a saved task definition is backed up under (`.bak`, then `.bak.1`), beside the launcher. */
 const TASK_XML = "austere-axi-task.xml";
 
 /** Write a task's XML where schtasks reads it: UTF-16 with a byte order mark, as its declaration says. */
-function writeTaskXml(file: string, text: string): void {
-  fs.writeFileSync(file, `\ufeff${text}`, "utf16le");
+function writeTaskXml(file: string, text: string, flag = "w"): void {
+  fs.writeFileSync(file, `\ufeff${text}`, { encoding: "utf16le", flag });
+}
+
+/**
+ * Hand `xml` to `schtasks /Create /XML` for `task`, from a file of its own beside the launcher
+ * (`austere-axi-task-<random>.xml`) that only this call creates and removes. Returns why Task
+ * Scheduler refused it, or null; a file that could not be removed goes to `leftovers`: what Task
+ * Scheduler did is what counts.
+ */
+function registerTask(
+  ctx: ServiceContext,
+  ran: string[],
+  leftovers: string[],
+  dir: string,
+  task: string,
+  xml: string,
+): string | null {
+  const file = path.join(dir, `austere-axi-task-${randomBytes(6).toString("hex")}.xml`);
+  try {
+    writeTaskXml(file, xml, "wx");
+  } catch (err) {
+    // A file already there is not this call's: it stays.
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST")
+      try {
+        fs.rmSync(file, { force: true });
+      } catch {
+        // the write failed already; that is the error to report
+      }
+    throw err;
+  }
+  const { failure } = runRecorded(ctx, ran, "schtasks", [
+    "/Create",
+    "/TN",
+    task,
+    "/XML",
+    file,
+    "/F",
+  ]);
+  try {
+    fs.rmSync(file, { force: true });
+  } catch (err) {
+    leftovers.push(`${file} could not be removed (${(err as Error).message}); delete it`);
+  }
+  return failure;
 }
 
 /** Ask Task Scheduler about the task at `task`, or this user's own and the legacy one; `error` says why it could not be asked. */
@@ -1818,24 +1877,40 @@ function queryTask(
  * `taskkill /T` ends the tree while its parent links are there. When taskkill fails, the
  * processes the task ran (asked for before the kill) are looked for again: one that already
  * exited is fine, one that still runs is an error that names it and says how to end it, and
- * nothing is to be removed or started after it. `known`: the task as the caller asked for it.
+ * nothing is to be removed or started after it. `known`: the task as the caller asked for it;
+ * without it the task is asked about now, and a Task Scheduler that does not answer is an error,
+ * never "nothing runs". Returns whether the task ran an instance that it ended.
  *
- * What a stop could not end is kept beside the launcher (STOPPING): once /End has ended conhost,
- * the task says it runs nothing, but the server it started may run on. The next stop ends those
- * too (the same pid started at the same time, never a reused pid) before it says it stopped.
+ * What a stop could not end is kept beside the launcher (STOPPING), with the task it belongs to:
+ * once /End has ended conhost, the task says it runs nothing, but the server it started may run
+ * on. The next stop of that task ends those too (the same pid started at the same time, never a
+ * reused pid) before it says it stopped; a stop of another task leaves them alone.
  */
 function stopTask(
   ctx: ServiceContext,
   ran: string[],
   task: string,
   known?: Pick<TaskState, "pids" | "tree">,
-): void {
-  const t = known ?? queryTask(ctx, task).info;
+): boolean {
+  let t = known;
+  if (!t) {
+    const asked = queryTask(ctx, task);
+    if (!asked.info)
+      throw new Error(
+        `whether the scheduled task ${task} still runs could not be checked: Task Scheduler does not answer here (${asked.error})`,
+      );
+    t = asked.info;
+  }
   const file = stoppingFile(ctx);
-  const left = file ? readStopping(file) : [];
-  if (!t?.pids.length && !left.length) return;
+  const records = file ? readStopping(file) : [];
+  const ofTask = (r: Pending): boolean => r.task.toLowerCase() === task.toLowerCase();
+  const others = records.filter((r) => !ofTask(r));
+  const left: TaskProcess[] = records
+    .filter(ofTask)
+    .map(({ pid, name, started }) => ({ pid, name, started }));
+  if (!t.pids.length && !left.length) return false;
   const refused: string[] = [];
-  for (const pid of t?.pids ?? []) {
+  for (const pid of t.pids) {
     const { failure } = runRecorded(ctx, ran, "taskkill", ["/T", "/F", "/PID", String(pid)]);
     if (failure) refused.push(failure);
   }
@@ -1849,23 +1924,27 @@ function stopTask(
     }
   }
   // A task the kill already ended says it is not running: that is fine.
-  if (t?.pids.length) runRecorded(ctx, ran, "schtasks", ["/End", "/TN", task]);
-  const forget = (): void => {
-    if (file) fs.rmSync(file, { force: true });
+  if (t.pids.length) runRecorded(ctx, ran, "schtasks", ["/End", "/TN", task]);
+  const forget = (): boolean => {
+    try {
+      if (file && left.length) writeStopping(file, others);
+    } catch {
+      // what stays is checked by pid and start time: a later stop ends nothing else
+    }
+    return t.pids.length > 0;
   };
   if (!refused.length) return forget();
   const procs = [
-    ...(t?.tree.length ? t.tree : (t?.pids ?? []).map((pid) => ({ pid, name: "", started: 0 }))),
+    ...(t.tree.length ? t.tree : t.pids.map((pid) => ({ pid, name: "", started: 0 }))),
     ...left,
   ].filter((p, i, all) => all.findIndex((q) => q.pid === p.pid) === i);
   const still = liveProcesses(ctx, procs);
   if (still && !still.length) return forget();
-  // Kept with their start times, so the next stop knows them, and only them.
+  // Kept with their start times and their task, so the next stop of it knows them, and only them.
   if (file) {
     const keep = procs.filter((p) => !still || still.some((s) => s.pid === p.pid));
     try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, JSON.stringify(keep) + "\n");
+      writeStopping(file, [...others, ...keep.map((p) => ({ ...p, task }))]);
     } catch {
       // the error below still names them
     }
@@ -1879,31 +1958,58 @@ function stopTask(
   );
 }
 
+/** A process a stop could not end, and the task whose stop it was. */
+interface Pending extends TaskProcess {
+  task: string;
+}
+
 /** Where a stop keeps the processes it could not end: beside the launcher. */
 function stoppingFile(ctx: Pick<ServiceContext, "platform" | "home" | "env">): string | null {
   const launcher = unitFile({ platform: ctx.platform, home: ctx.home, env: ctx.env })?.file;
   return launcher ? path.join(path.dirname(launcher), STOPPING) : null;
 }
 
-function readStopping(file: string): TaskProcess[] {
+function readStopping(file: string): Pending[] {
+  let o: unknown;
   try {
-    return processesOf(JSON.parse(fs.readFileSync(file, "utf8")));
+    o = JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {
     return [];
   }
+  return listOf(o).flatMap((x): Pending[] => {
+    const task = x && typeof x === "object" ? (x as { task?: unknown }).task : null;
+    const [p] = processesOf([x]);
+    return typeof task === "string" && task && p ? [{ ...p, task }] : [];
+  });
 }
 
-/** What the launcher last said it was doing (`running`, `waiting`, `gave up`, `stopped`), or null. */
-function launcherState(launcher: string): string | null {
+/** Keep `records`; none left removes the file. */
+function writeStopping(file: string, records: Pending[]): void {
+  if (!records.length) return fs.rmSync(file, { force: true });
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(records) + "\n");
+}
+
+/**
+ * What the launcher last said it was doing (`running`, `waiting`, `gave up`, `stopped`), or null.
+ * `running`: the processes of the task's instance that runs now. Then only that instance's
+ * launcher counts: the record's pid is one of them and was written after that process started
+ * (an earlier launcher with the same pid wrote before it). A record of an earlier instance says
+ * nothing about this one: null.
+ */
+function launcherState(launcher: string, running?: TaskProcess[]): string | null {
+  let o: unknown;
   try {
-    const o: unknown = JSON.parse(
-      fs.readFileSync(path.join(path.dirname(launcher), LAUNCHER_STATE), "utf8"),
-    );
-    const state = o && typeof o === "object" ? (o as { state?: unknown }).state : null;
-    return typeof state === "string" ? state : null;
+    o = JSON.parse(fs.readFileSync(path.join(path.dirname(launcher), LAUNCHER_STATE), "utf8"));
   } catch {
     return null;
   }
+  if (!o || typeof o !== "object") return null;
+  const { state, pid, at } = o as { state?: unknown; pid?: unknown; at?: unknown };
+  if (typeof state !== "string") return null;
+  if (running && !running.some((p) => p.pid === pid && typeof at === "number" && at >= p.started))
+    return null;
+  return state;
 }
 
 /**
@@ -1931,7 +2037,6 @@ interface OldTask {
   path: string;
   xml: string;
   ours: boolean;
-  state: TaskState;
   /** Where its definition is saved, for one it did not write. */
   backup: string | null;
 }
@@ -1970,7 +2075,6 @@ async function installTask(
           path: at,
           xml: t.xml ?? "",
           ours: (t.xml ?? "").includes(UNIT_MARKER),
-          state: t,
           backup: null,
         }
       : null;
@@ -2074,41 +2178,11 @@ async function installTask(
   const undo: (() => void)[] = [];
   /** What could not be cleaned up and did no harm: said, not a failure. */
   const leftovers: string[] = [];
-  const xmlFile = path.join(dir, TASK_XML);
   const stopped: OldTask[] = [];
   let registered = false;
   let started = false;
-  /**
-   * Register `xml` as the task; returns why Task Scheduler refused it, or null. The file schtasks
-   * reads goes again either way; when it cannot, that is said and is no failure: what Task
-   * Scheduler did is what counts.
-   */
-  const register = (xml: string): string | null => {
-    try {
-      writeTaskXml(xmlFile, xml);
-    } catch (err) {
-      try {
-        fs.rmSync(xmlFile, { force: true });
-      } catch {
-        // the write failed already; that is the error to report
-      }
-      throw err;
-    }
-    const { failure } = runRecorded(ctx, ran, "schtasks", [
-      "/Create",
-      "/TN",
-      task,
-      "/XML",
-      xmlFile,
-      "/F",
-    ]);
-    try {
-      fs.rmSync(xmlFile, { force: true });
-    } catch (err) {
-      leftovers.push(`${xmlFile} could not be removed (${(err as Error).message}); delete it`);
-    }
-    return failure;
-  };
+  const register = (xml: string): string | null =>
+    registerTask(ctx, ran, leftovers, dir, task, xml);
   /** Put back what was there; returns what could not be put back. */
   const rollback = (): string[] => {
     const problems: string[] = [];
@@ -2137,9 +2211,17 @@ async function installTask(
         problems.push((err as Error).message);
       }
     }
-    // The saved definition of the owner's task stays when their task could not be put back.
+    // The saved definition of the owner's task stays when their task could not be put back. One
+    // that cannot be removed is said, and the rest is still put back.
     if (!problems.length)
-      for (const t of foreign) if (t.backup) fs.rmSync(t.backup, { force: true });
+      for (const t of foreign) {
+        if (!t.backup) continue;
+        try {
+          fs.rmSync(t.backup, { force: true });
+        } catch (err) {
+          leftovers.push(`${t.backup} could not be removed (${(err as Error).message}); delete it`);
+        }
+      }
     for (const step of undo.reverse()) {
       try {
         step();
@@ -2163,12 +2245,12 @@ async function installTask(
       fs.copyFileSync(file, launcherBackup);
       undo.push(() => fs.rmSync(launcherBackup, { force: true }));
     }
-    // What the tasks run now goes first: it would keep the port, and run the launcher being replaced.
-    for (const t of olds) {
-      if (!t.state.pids.length) continue;
-      stopTask(ctx, ran, t.path, t.state);
-      stopped.push(t);
-    }
+    // What the tasks run now goes first: it would keep the port, and run the launcher being
+    // replaced. Each is asked about again (one may have started while the owner was asked), and
+    // what an earlier stop of it could not end goes too, even when it runs nothing now. Only a
+    // task whose running instance this ended is started again on a rollback.
+    for (const t of olds) if (stopTask(ctx, ran, t.path)) stopped.push(t);
+    if (!taskBefore) stopTask(ctx, ran, task, { pids: [], tree: [] });
     fs.writeFileSync(file, text);
     undo.push(() =>
       launcherBefore == null
@@ -2264,29 +2346,28 @@ function uninstallTask(ctx: ServiceContext, file: string, force: boolean): Recor
         `${other}. Run \`${BIN} server uninstall\` from the CLI and with the state dir the service uses, or add --force to remove it anyway.`,
       );
   }
+  // No answer: whether the task still runs the server is not known, and the launcher is how the
+  // CLI finds that server. Nothing goes.
+  if (!info)
+    throw new Error(
+      `Task Scheduler does not answer here (${asked.error}); nothing was removed: whether the task ${USER_TASK} still runs the server could not be checked. Run \`${BIN} server uninstall\` again from a terminal in your own desktop session, or remove it yourself: \`${BIN} stop\`, \`schtasks /Delete /TN ${USER_TASK} /F\` (\`whoami /user\` shows your SID), then delete ${file}.`,
+    );
   const ran: string[] = [];
   const problems: string[] = [];
   const ours = [
-    taskOurs && info ? { path: task, state: info } : null,
+    taskOurs ? { path: task, state: info } : null,
     legacyOurs && legacy ? { path: LEGACY_TASK_PATH, state: legacy } : null,
   ].filter((t): t is { path: string; state: TaskState } => t != null);
-  if (!info) {
-    // The launcher goes either way: a task left behind fails at the next logon, and starts nothing.
-    problems.push(
-      `Task Scheduler does not answer here (${asked.error}); the task ${USER_TASK} was not removed (\`whoami /user\` shows your SID). \`schtasks /Delete /TN ${USER_TASK} /F\` removes it, and \`${BIN} stop\` stops a server it still runs.`,
+  try {
+    for (const t of ours) stopTask(ctx, ran, t.path, t.state);
+  } catch (err) {
+    throw new Error(
+      `${(err as Error).message}. Nothing was removed: the task and ${file} are still there; run \`${BIN} server uninstall\` again once it has stopped.`,
     );
-  } else {
-    try {
-      for (const t of ours) stopTask(ctx, ran, t.path, t.state);
-    } catch (err) {
-      throw new Error(
-        `${(err as Error).message}. Nothing was removed: the task and ${file} are still there; run \`${BIN} server uninstall\` again once it has stopped.`,
-      );
-    }
-    for (const t of ours) {
-      const { failure } = runRecorded(ctx, ran, "schtasks", ["/Delete", "/TN", t.path, "/F"]);
-      if (failure) problems.push(failure);
-    }
+  }
+  for (const t of ours) {
+    const { failure } = runRecorded(ctx, ran, "schtasks", ["/Delete", "/TN", t.path, "/F"]);
+    if (failure) problems.push(failure);
   }
   fs.rmSync(file, { force: true });
   fs.rmSync(path.join(path.dirname(file), LAUNCHER_STATE), { force: true });
@@ -2299,7 +2380,7 @@ function uninstallTask(ctx: ServiceContext, file: string, force: boolean): Recor
     status: problems.length ? "removed with errors" : "uninstalled",
     supervisor: "schtasks",
     unit: file,
-    task: taskOurs || !info ? task : undefined,
+    task: taskOurs ? task : undefined,
     removed: legacyOurs ? [LEGACY_TASK_PATH] : undefined,
     ran,
     problems: problems.length ? problems : undefined,
@@ -2615,6 +2696,7 @@ export function serviceStatus(
   const port = settings.port ?? REAL_PORT;
   let state: string;
   let enabled: boolean | null = true; // a launchd agent in LaunchAgents loads at login
+  let off = "not on its own (disabled)";
   let lingers: boolean | null | undefined;
   if (systemd) {
     const info = systemdUnitInfo(ctx, SYSTEMD_UNIT);
@@ -2626,15 +2708,22 @@ export function serviceStatus(
     lingers = linger(ctx);
   } else if (target.supervisor === "schtasks") {
     const { info } = queryTask(ctx);
-    // No answer: nothing is known, not "stopped". A launcher whose task is gone starts nothing.
+    // No answer: nothing is known, not "stopped". A launcher whose task is gone, or whose task
+    // runs something else, starts nothing at login, whatever that task's own Enabled says.
+    const runsIt = !!info?.found && taskRunsLauncher(info.xml ?? "", target.file);
     state = !info
       ? "unknown: Task Scheduler does not answer here"
       : !info.found
         ? `not registered: the scheduled task ${info.path} is gone`
-        : !taskRunsLauncher(info.xml ?? "", target.file)
+        : !runsIt
           ? `not registered: the scheduled task ${info.path} runs ${commandLine(taskCommand(info.xml ?? ""), "win32") || "nothing it can read"}, not the launcher`
-          : taskState(info.state, launcherState(target.file));
-    enabled = !info ? null : info.found ? (info.enabled ?? null) : false;
+          : // While it runs, only what this instance's launcher said counts.
+            taskState(
+              info.state,
+              launcherState(target.file, info.state === 4 ? info.tree : undefined),
+            );
+    enabled = !info ? null : runsIt ? (info.enabled ?? null) : false;
+    if (info && !runsIt) off = "not on its own (not registered)";
   } else {
     const r = ctx.run("launchctl", ["print", launchdTarget(ctx.uid)]);
     // launchctl that could not run says nothing about the agent: not "stopped".
@@ -2671,14 +2760,7 @@ export function serviceStatus(
     service: state,
     ...unit,
     port,
-    starts:
-      enabled === null
-        ? "unknown"
-        : !enabled
-          ? "not on its own (disabled)"
-          : lingers
-            ? "at boot"
-            : "at login",
+    starts: enabled === null ? "unknown" : !enabled ? off : lingers ? "at boot" : "at login",
     linger:
       lingers === undefined ? undefined : lingers === null ? "unknown" : lingers ? "on" : "off",
     server: answering,

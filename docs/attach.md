@@ -39,7 +39,7 @@ Page setting → else project setting → else off. Copies of a page in differen
 
 | Mode | What a run does |
 |---|---|
-| `same` (default) | Resumes the session. If it is still open in your terminal, the run waits until it exits ("Waiting for session"), so two processes never write one session. |
+| `same` (default) | Resumes the session. If it is still open in your terminal, the run waits until it exits ("Waiting for session"), so two processes never write one session. Claude Code is the exception: a session that may still be open (on Windows, always: it cannot tell) is forked instead, and the fork becomes the page's session for later runs. |
 | `fork` | Branches a new session from it each run; your open session is untouched. Not on Copilot CLI or Codex. |
 | `new` | The first run starts a session; later runs on the page continue it. |
 
