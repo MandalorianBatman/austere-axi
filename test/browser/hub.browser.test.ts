@@ -2079,9 +2079,52 @@ test("sidebar Pinned: pin from the ⋯ menu, drag and keyboard reorder survive a
         document.activeElement.closest(".inbox-row")?.previousElementSibling,
     );
     assert.deepEqual(await titles(), ["Quiet page", "Checkout plan", "Waiting page"]);
+    // The move was announced in the section's one polite live region.
+    const live = page.locator(".pinned-side [role=status][aria-live=polite]");
+    assert.equal(await live.count(), 1);
+    assert.equal(await live.innerText(), "Moved Checkout plan to position 2 of 3");
     await page.reload();
     await pinned.first().waitFor();
     assert.deepEqual(await titles(), ["Quiet page", "Checkout plan", "Waiting page"]);
+
+    // Two quick reorders while the first save is held on a slow link: the newer order stays, the late answer does not bring the old one back.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let saves = 0;
+    await page.route("**/hub/api/pins/order", async (route) => {
+      if (++saves === 1) await held;
+      await route.continue();
+    });
+    await pinned.nth(0).locator("a").focus();
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.waitForFunction(
+      () => document.activeElement?.closest(".inbox-row")?.previousElementSibling,
+    );
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.waitForFunction(
+      () => !document.activeElement?.closest(".inbox-row")?.nextElementSibling,
+    );
+    assert.deepEqual(await titles(), ["Checkout plan", "Waiting page", "Quiet page"]);
+    assert.equal(await live.innerText(), "Moved Quiet page to position 3 of 3");
+    // The tab comes back while the first save is held: the sidebar is read again, the local order stays.
+    const early = page.waitForResponse((r) => r.url().includes("/hub/api/sidebar"));
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await early;
+    await page.waitForTimeout(100);
+    assert.deepEqual(await titles(), ["Checkout plan", "Waiting page", "Quiet page"]);
+    const lastSave = page.waitForResponse(
+      (r) => r.url().includes("/hub/api/pins/order") && saves === 2,
+    );
+    const lastRead = page.waitForResponse((r) => r.url().includes("/hub/api/sidebar"));
+    release();
+    await lastSave;
+    await lastRead;
+    assert.equal(saves, 2, "one save at a time, the newest order last");
+    assert.deepEqual(await titles(), ["Checkout plan", "Waiting page", "Quiet page"]);
+    await page.unroute("**/hub/api/pins/order");
+    await page.reload();
+    await pinned.first().waitFor();
+    assert.deepEqual(await titles(), ["Checkout plan", "Waiting page", "Quiet page"]);
 
     // It folds like the other sections and remembers it.
     await page.getByRole("button", { name: "Hide Pinned" }).click();
