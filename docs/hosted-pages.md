@@ -17,7 +17,7 @@ austere-axi cloud status
 - Same as **Cloud features** in the hub's **Settings › About**. Stored in `<state dir>/settings.json` (`{ "cloud": true }`); missing file or anything else = off.
 - Off: every request and socket to the service is refused before it is made.
   - `publish`, `publish list|invites|revoke|login|rm`, `clone`, `cloud login|whoami` fail with `cloud features are off`.
-  - The local server opens no socket, queues no reply, Send or Discard for hosted pages, and treats published files as local.
+  - The local server opens no socket, queues no reply, Release or Discard for hosted pages, and treats published files as local.
   - `cloud logout` still works (it only edits `cloud.json`).
   - Published pages stay up until they expire; to remove them first, `publish rm` while cloud is on.
 - Turning cloud on again pulls every published page; nothing done while off is sent.
@@ -38,7 +38,7 @@ austere-axi publish rm plan.html                 # or the page id; every link st
 ```
 
 - **Uploaded:** the file (runtime tag pointed at the service's copy of this CLI version), the installed packs it declares, and adjacent images, inlined as by `export`. A declared pack not installed at that version, or an image that cannot be inlined, is an error. Max 1 MB per upload after gzip.
-- **Notes** reach `poll` and `feedback` like any other, with the reviewer's name and `remote: true`. Held by default: Send or Discard in the review page; `--auto` on publish sends them straight to the agent. Picked up while a `poll` listens, at server start, and on `feedback`; offline, retried (up to every 60 s) while local review continues.
+- **Notes** reach `poll` and `feedback` like any other, with the reviewer's name and `remote: true`. Held by default: Release or Discard in the review page; `--auto` on publish sends them straight to the agent. Picked up while a `poll` listens, at server start, and on `feedback`; offline, retried (up to every 60 s) while local review continues.
 - **Replies:** `reply` (and `poll --agent-reply`) on a published file also post to the hosted page. If unreachable, `reply` warns and sends later.
 - **Hosted page `⋯` menu:** "Download standalone HTML" saves the page with runtime and packs inlined (same as `export`). On `--unlisted` pages, "Copy page link" copies the open link; on invite-only pages the menu explains how the owner invites someone.
 - **Presence:** everyone sees who is there: your chip first (with your posting name), then one per viewer (viewing, away, writing), and the part each last clicked in Annotate mode, outlined with their name. While your local review page is open you are present too: hosted viewers show as chips there, your clicks as outlines for them. Nothing is stored. `--no-presence` turns it off for that page.
