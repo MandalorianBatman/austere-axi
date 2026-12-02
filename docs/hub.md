@@ -148,18 +148,18 @@ austere-axi server uninstall    # stop it and remove the unit
 |---|---|
 | Linux | systemd user unit `~/.config/systemd/user/austere-axi.service`; then `systemctl --user daemon-reload` and `systemctl --user enable --now austere-axi.service`. With linger off (default) it starts at login and stops when your last session ends (logout or last ssh connection). `loginctl enable-linger` keeps it running without a session and starts it at boot. `server install` warns when linger is off; `server status` shows `linger: on\|off`, `starts: at login\|at boot`. |
 | macOS | launchd agent `~/Library/LaunchAgents/xyz.kasat.austere-axi.plist`, loaded with `launchctl bootstrap gui/<uid>`. |
-| Windows | Prints the Task Scheduler (`schtasks`) commands; changes nothing. |
+| Windows | Task Scheduler task `\austere-axi`, registered for your user with `schtasks /Create /XML` and started with `schtasks /Run`: at your logon, as you with least privilege, no time limit, also on battery. It runs `conhost.exe --headless node %LOCALAPPDATA%\austere-axi\austere-axi-service.cjs` (no window), a launcher `server install` writes that runs the server with its settings, restarts it 5 s after it fails and gives up after 5 failed starts in 2 minutes. |
 
 ### Install checks
 
-- Checks the service manager answers first (`systemctl --user show-environment`; macOS `launchctl print gui/<uid>`). None (shell from `su`/`sudo`, a container, WSL without systemd): writes nothing, prints the command to run at login another way.
-- Refuses without a terminal (an agent or a page cannot set it up). On Windows it refuses the same way and prints the steps to a terminal.
+- Checks the service manager answers first (`systemctl --user show-environment`; macOS `launchctl print gui/<uid>`; Windows asks Task Scheduler through `powershell.exe`). None (shell from `su`/`sudo`, a container, WSL without systemd): writes nothing, prints the command to run at login another way.
+- Refuses without a terminal (an agent or a page cannot set it up).
 - Refuses while a server no service started holds the state dir (`server.lock`): run `austere-axi stop` first.
 - Printed commands are quoted for your shell.
 - Warns when run from npx (npm may clear its cache and the service would stop starting).
 - Warns when run by a node in a single-release folder (nvm's `~/.nvm/versions/node/v24.1.0/bin/node`, a tarball's `node-v24.22.3-linux-x64/bin/node`, Homebrew's `Cellar/node/24.1.0`): the next Node update removes it. If a versionless `node` leads to the same file (on `PATH`, or in `/usr/local/bin`, `/usr/bin`, `/opt/homebrew/bin`), the unit runs that link instead. `server status` repeats the warning, and says when the unit's node is gone.
 - Shows what it will do and asks (y/N): the command, port, state dir, link url, and what it keeps or drops of the unit it replaces.
-- If the service fails to start, or another server answers on its port within 15 s, it stops the unit, restores what was there, and says where to look (`journalctl --user -u austere-axi.service`; on macOS `server.log` in the state dir).
+- If the service fails to start, or another server answers on its port within 15 s, it stops the unit, restores what was there, and says where to look (`journalctl --user -u austere-axi.service`; on macOS and Windows `server.log` in the state dir).
 - `server install` and `server uninstall` refuse a unit that runs another CLI or another state dir (so a build from a checkout, with its own state dir, cannot repoint or remove your service); `--force` overrides. A unit running from npx's cache is not refused for its CLI.
 
 ### Port, link url and re-install
@@ -168,21 +168,22 @@ austere-axi server uninstall    # stop it and remove the unit
 - `--link-url`: sets `AUSTERE_AXI_LINK_URL` in the unit.
 - Running `server install` again changes either (omitted flags keep the installed values) and restarts the service.
 - A re-install that changes the unit backs it up first (`austere-axi.service.bak`, then `.bak.1`; never overwritten).
-- Lines you added (`Environment=`, `EnvironmentFile=`, `ExecStartPre=`, `ExecStartPost=`, `After=`, `Wants=`, `Requires=`) move to the drop-in `~/.config/systemd/user/austere-axi.service.d/kept.conf`, which later installs leave alone, as are your own drop-ins (`systemctl --user edit austere-axi.service`). Other changed lines are not kept; the summary names them. On macOS, extra `EnvironmentVariables` are kept.
+- Lines you added (`Environment=`, `EnvironmentFile=`, `ExecStartPre=`, `ExecStartPost=`, `After=`, `Wants=`, `Requires=`) move to the drop-in `~/.config/systemd/user/austere-axi.service.d/kept.conf`, which later installs leave alone, as are your own drop-ins (`systemctl --user edit austere-axi.service`). Other changed lines are not kept; the summary names them. On macOS, extra `EnvironmentVariables` are kept; on Windows, extra variables in the launcher's `env`.
 
 ### Status and restart
 
-- `server status` states: `running`, `starting`, `failing to start` (systemd restart loop, or gave up after 5 tries; launchd's last start exited with an error), `stopped`. When it starts: `at login`, `at boot` (linger on), or `not on its own` (disabled). Also the answering server's version, pid and whether a service runs it. A unit serving another state dir (`AUSTERE_AXI_STATE_DIR` elsewhere) shows as `not installed for this state dir`.
-- `server restart` restarts the server for this state dir and waits until it answers. Under a service: restarts its unit, whatever the name (`systemctl --user reset-failed` + `restart`, or `launchctl kickstart -k`), starting a stopped one. Without a service: stops and restarts it where it listened, with `--persist` if it had it; a CLI older than the server refuses. No server and no service: starts one.
+- `server status` states: `running`, `starting`, `failing to start` (systemd restart loop, or gave up after 5 tries; launchd's last start exited with an error; the Windows launcher is waiting to restart the server, or gave up), `stopped`. When it starts: `at login`, `at boot` (linger on), or `not on its own` (disabled). Also the answering server's version, pid and whether a service runs it. A unit serving another state dir (`AUSTERE_AXI_STATE_DIR` elsewhere) shows as `not installed for this state dir`. On Windows, a launcher whose task was deleted shows as `not registered`.
+- `server restart` restarts the server for this state dir and waits until it answers. Under a service: restarts its unit, whatever the name (`systemctl --user reset-failed` + `restart`, `launchctl kickstart -k`, or on Windows `taskkill /T /F` of the task's processes, `schtasks /End` and `schtasks /Run`: Task Scheduler's End alone leaves the server below conhost running), starting a stopped one. Without a service: stops and restarts it where it listened, with `--persist` if it had it; a CLI older than the server refuses. No server and no service: starts one.
 
 ### Service-run servers
 
 - A service-run server never idles out and is never replaced by a CLI.
-- What counts as a service is checked with systemd/launchd: the owning unit must run the austere server (a `server` command naming `austere-axi`, or the script this server runs; another project's `cli.mjs server` is not) and run this process. `npx -y austere-axi server --persist` counts too.
+- What counts as a service is checked with systemd/launchd/Task Scheduler: the owning unit must run the austere server (a `server` command naming `austere-axi`, or the script this server runs; another project's `cli.mjs server` is not) and run this process. `npx -y austere-axi server --persist` counts too.
+- Windows: a running scheduled task counts when the process it started (its `EnginePID`) is the server or one of its parents, and its command runs the austere server, directly or through the launcher `server install` writes. A task under any name counts; `server restart` restarts that task. A server asks Task Scheduler about itself only when that launcher exists (the PowerShell query takes about a second).
 - macOS: any agent label works; the CLI finds it via `launchctl list` (main process is the server or above it and runs the austere server), and `server restart` restarts that label. A wrapper script that neither names `austere-axi` nor `exec`s it is not recognised; stop that server with `austere-axi stop` before updating.
 - No variable can fake a supervisor: a server started by hand is ordinary. A CLI checks the same before replacing any server, so a unit-run server (including your own unit) is left alone.
 - After updating austere-axi, the old server keeps running and every CLI command says it needs `austere-axi server restart` (for a launchd agent whose label it cannot find: `launchctl kickstart -k gui/<uid>/<its label>`).
-- A command that needs a server starts the service, not its own. If the service does not start, the error names `systemctl --user status austere-axi.service` (or `launchctl print`) and `austere-axi server uninstall`.
+- A command that needs a server starts the service, not its own. If the service does not start, the error names `systemctl --user status austere-axi.service` (or `launchctl print`, or `schtasks /Query /TN austere-axi /V /FO LIST`) and `austere-axi server uninstall`.
 - `austere-axi stop` stops the server; the next command that needs one starts the service again. `server uninstall` removes the service for good.
 - A server started any other way is replaced by a newer CLI, which says so on stderr (`replaced server 0.11.0 (pid N) with 0.12.0 from <path>`) and starts the new one where the old one listened, with `--persist` if it had it and the old one's `AUSTERE_AXI_LINK_URL`, `AUSTERE_AXI_LINK_HOST` and `AUSTERE_AXI_ALLOWED_HOSTS`. `AUSTERE_AXI_PERSIST=1` equals `--persist`.
 - While a non-service server holds the service's port, the service cannot start; `server status` and every command say: ``the service cannot start: pid N holds port P and was not started by the service. Run `austere-axi stop`.`` The unit stops trying after 5 failed starts in 2 minutes (`failed` in `systemctl --user status`); after `austere-axi stop`, the next CLI command resets and starts it.
@@ -205,6 +206,7 @@ austere-axi server install --adopt
 - A unit outside `~/.config/systemd/user` (in `/etc`, or linked) is not moved: disable it yourself (`systemctl --user disable --now <name>`) and rerun `server install`.
 - Other units of yours (a watchdog timer, a wait script) are not touched.
 - macOS: `--adopt` replaces a non-generated agent at `~/Library/LaunchAgents/xyz.kasat.austere-axi.plist`, keeping its `EnvironmentVariables`. Agents under other labels are not found.
+- Windows: `--adopt` replaces a task named `\austere-axi` that `server install` did not write (the one older versions told you to create with `schtasks /Create /SC ONLOGON /TN austere-axi`), keeping its `--port`. It ends the task's processes, saves its definition to `%LOCALAPPDATA%\austere-axi\austere-axi-task.xml.bak` (`schtasks /Create /TN austere-axi /XML <that file> /F` brings it back) and registers its own. A server run by a task under another name is not taken over: end and disable that task (`schtasks /End /TN <name>`, `schtasks /Change /TN <name> /DISABLE`) and rerun `server install`. `server uninstall` leaves a task it did not write alone.
 
 ### Behind a reverse proxy
 

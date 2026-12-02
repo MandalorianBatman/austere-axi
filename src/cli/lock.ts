@@ -185,7 +185,9 @@ async function lockHolder(text: string, dir: string): Promise<LockHolder | null>
       ? lock.port
       : undefined;
   const supervised =
-    lock.supervised === "systemd" || lock.supervised === "launchd" ? lock.supervised : undefined;
+    lock.supervised === "systemd" || lock.supervised === "launchd" || lock.supervised === "schtasks"
+      ? lock.supervised
+      : undefined;
   const unit = supervised && typeof lock.unit === "string" && lock.unit ? lock.unit : undefined;
   if (port) {
     // A server proves it holds this state dir's owner key (no key is sent) and is that pid on that dir.

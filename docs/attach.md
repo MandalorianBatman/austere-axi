@@ -11,7 +11,7 @@ The side panel of the review page has an **Agent** row: Listening, Working, Idle
 - **On / Off / Use project default.** On and Off set this page; Use project default follows the project (off if the project has none).
 - **Mode** (see [Modes](#modes)). Modes the harness cannot run are greyed out with the reason (Copilot CLI has no fork).
 - **Session.** `Author` (default): the session that wrote the page. Also lists every session that opened, patched or polled the page (harness, short id, role, last seen, whether its process runs); pick one to always resume it.
-- **Harness** for a new session (omp, Copilot CLI, or a command set up with `adapter set`) and **Model** (omp's models listed when `omp models` answers within a second). Empty = harness default.
+- **Harness** for a new session (omp, Copilot CLI, Claude Code, Codex, OpenCode, or a command set up with `adapter set`) and **Model** (omp's models listed when `omp models` answers within a second). Empty = harness default.
 - Under Same and Fork: "Resends the whole session each run", with the session file size when known. Long sessions cost more per run.
 - A warning when the harness has no [write grant](#the-write-grant), with the command and a Copy button.
 
@@ -40,27 +40,48 @@ Page setting → else project setting → else off. Copies of a page in differen
 | Mode | What a run does |
 |---|---|
 | `same` (default) | Resumes the session. If it is still open in your terminal, the run waits until it exits ("Waiting for session"), so two processes never write one session. |
-| `fork` | Branches a new session from it each run; your open session is untouched. Not on Copilot CLI. |
+| `fork` | Branches a new session from it each run; your open session is untouched. Not on Copilot CLI or Codex. |
 | `new` | The first run starts a session; later runs on the page continue it. |
 
 ## Sessions: author
 
 - `author` (unless you pick one) is the session that first opened or patched the page. If omp continued it in a new session (it does when the old one was open elsewhere), `author` follows to the newest continuation.
 - No author registered: a `new` session with the project's harness (omp unless set).
-- Harnesses that name their session in the environment: omp, Copilot CLI, dsh. `austere-axi sessions list <file>` shows what was registered.
+- Harnesses that name their session in the environment: omp, Copilot CLI, Claude Code, dsh. Codex names none, so a Codex session is known only once a run started it (or from `--session codex:<id>`). `austere-axi sessions list <file>` shows what was registered.
 
 ## The write grant
 
-Headless omp and Copilot CLI refuse writing commands unless allowed, and still exit with success, so the run cannot `austere-axi patch` and ends without replying (`no_reply`). austere-axi never adds a permission-bypass flag itself. Grant once, at a terminal:
+Headless omp, Copilot CLI, Claude Code, Codex and OpenCode refuse writing commands unless allowed, and still exit with success, so the run cannot `austere-axi patch` and ends without replying (`no_reply`). austere-axi never adds a permission-bypass flag itself. Grant once, at a terminal:
 
 ```sh
 austere-axi adapter set omp --extra-args "--approval-mode yolo"
 austere-axi adapter set copilot --extra-args "--allow-all"
+austere-axi adapter set claude --extra-args "--allowedTools Bash(austere-axi:*)"
+austere-axi adapter set codex --extra-args "-c sandbox_mode=danger-full-access"
+austere-axi adapter set opencode --extra-args "--auto"
 ```
 
-- Both give runs full permissions on your machine.
+- The omp, Copilot, Codex and OpenCode grants give runs full permissions on your machine; the Claude Code one lets runs use only austere-axi's own commands.
 - `attach status` and the popover warn while the attached harness has no grant.
 - A command adapter counts as granted (its arguments are yours). See [Adapters](cli.md#adapters).
+
+## Runs from hosted notes
+
+A note you send or release on a hosted page, from any browser or your phone, starts a run the same way. Such a run gets less by default:
+
+| Setting | A run that hosted notes started may |
+|---|---|
+| `page` (default) | Run only `austere-axi` commands: read the notes, patch the page, reply. Claude Code runs with `--permission-mode dontAsk --allowedTools "Bash(austere-axi:*)"`, Copilot CLI with `--allow-tool "shell(austere-axi:*)"`, in place of your grant. omp, Codex, OpenCode and command adapters cannot be limited this way, so their runs fail with `profile`. |
+| `full` | Use the harness's write grant from `adapter set`, as a run from a local note does. |
+
+Set it in the popover (**Runs from hosted notes**) or at a terminal:
+
+```sh
+austere-axi attach on plan.html --remote full          # this page
+austere-axi attach on --project site --remote page     # the project default
+```
+
+A page without its own value takes its project's, then `page`. Runs started by notes you send on this machine always use your grant.
 
 ## Runs
 
@@ -100,6 +121,7 @@ A run reads only notes you sent or released. `publish --auto` and `share --auto`
 
 - Only you turn attach on: owner cookie on the review page, or a terminal. Reviewers, hosted pages, MCP tools and an agent's ordinary tool calls cannot. Attach routes refuse reviewers and cross-site requests.
 - A teammate's note starts nothing until you release it.
+- Anyone signed in as your hosted-service account can send notes as you and start runs on every machine where the page is attached. What such a run may do is decided on your machine: `page` by default ([Runs from hosted notes](#runs-from-hosted-notes)), and only a terminal or your own review page sets `full`.
 - `adapters.json` and `attach.json` are read only from the state directory (`~/.austere-axi`), never from a project or page.
 - Runs get the prompt from a private file on stdin and use the normal CLI. Run logs are mode 0600 and deleted after 30 days. Session ids stay local: not in `publish`, `export` or hosted sync.
 - The terminal rule stops a careless or prompt-injected agent from turning attach on. It cannot stop a program already running as you with a terminal. See [Security](security.md).

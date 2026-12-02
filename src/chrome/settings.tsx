@@ -1313,7 +1313,7 @@ function SettingsBody({
   const always = net.always_on;
   const alwaysText =
     always.mode === "service"
-      ? `On: ${always.supervisor === "launchd" ? "launchd" : "systemd"} runs it${always.unit ? ` (${always.unit})` : ""} and starts it again when it stops.`
+      ? `On: ${always.supervisor === "launchd" ? "launchd" : always.supervisor === "schtasks" ? "Task Scheduler" : "systemd"} runs it${always.unit ? ` (${always.unit})` : ""} and starts it again when it stops.`
       : always.mode === "kept_on"
         ? "On while this process runs: it was started to stay on, but no service starts it again after a restart of the computer."
         : `Off: it stops after ${plural(always.idle_minutes ?? 30, "minute")} without use, and the next command starts it again.`;

@@ -270,7 +270,7 @@ const NOT_SIGNED_IN =
   "not signed in to the hosted service: run `austere-axi cloud login` first (once per machine), then try again";
 
 /** Every request and socket to the service goes through here first. */
-function requireCloud(): void {
+export function requireCloud(): void {
   if (!cloudEnabled())
     throw new CloudError(
       "cloud features are off, so only local review works: turn them on in Settings → Cloud, or run `austere-axi cloud on`",

@@ -144,10 +144,11 @@ import {
   effectiveAttach,
   isAttachMode,
   readSetting,
+  isRemoteProfile,
   resolveSessionValue,
   resolveSetting,
 } from "./attach.ts";
-import type { AttachFields, AttachSettingRow, AttachState } from "./attach.ts";
+import type { AttachFields, AttachSettingRow, AttachState, RemoteProfile } from "./attach.ts";
 import { endLeftover, getRun, listRuns, readAttachLimits, readRunLog } from "./dispatch.ts";
 import {
   headCursor,
@@ -291,8 +292,8 @@ NOTES
   check --render needs Chrome, Chromium or Edge (or CHROME_PATH).
   open, patch, poll, reply and feedback print \`session:\`, the agent session they ran in: from the
   harness's environment (omp PI_SESSION_ID, Copilot CLI COPILOT_AGENT_SESSION_ID, OpenCode
-  OPENCODE_SESSION_ID from the austere-axi plugin, dsh DSH_SESSION_ID)
-  or --session <harness>:<id>. Session ids stay on this machine; \`${BIN} sessions list\` shows them.
+  OPENCODE_SESSION_ID from the austere-axi plugin, dsh DSH_SESSION_ID, Claude Code
+  CLAUDE_CODE_SESSION_ID) or --session <harness>:<id> (Codex names none). Session ids stay on this machine; \`${BIN} sessions list\` shows them.
   With attach on, a note the owner sends or releases starts the attached harness headless
   (\`${BIN} run list\`); limits in <state dir>/attach.json. A run gets AUSTERE_AXI_RUN_ID.
 
@@ -307,7 +308,7 @@ ENV
 
 /** `--session` on the commands that register their caller. */
 const SESSION_FLAG =
-  "the agent session this runs in, as <harness>:<id> (omp, copilot, opencode, dsh), when the harness's environment does not name it; the id stays on this machine";
+  "the agent session this runs in, as <harness>:<id> (omp, copilot, opencode, dsh, claude, codex), when the harness's environment does not name it; the id stays on this machine";
 
 /**
  * Every command: usage line, one-line summary, the flags it accepts (name → help) and an example.
@@ -356,6 +357,18 @@ const COMMANDS: Record<string, CommandSpec> = {
     example: 'reply plan.html --cursor 3 --agent-reply "Done."',
   },
 
+  note: {
+    usage: "note <file> text | --note-file path|-",
+    summary:
+      "send a note on a page as this agent session, as the owner would: a poll on the page gets it, else the page's idle agent session is woken, else its attached agent runs. For handing work to the agent that owns another page. Signed Agent (<harness> <id>); the session that sends it is not woken by it",
+    flags: {
+      "note-file": "read the note from a file, or - for stdin",
+      session: SESSION_FLAG,
+    },
+    example:
+      'note ../api/plan.html "The client now sends ids as strings; update the schema section."',
+  },
+
   login: {
     usage: "login [file]",
     summary: "single-use link that signs a browser in as you (SSH, --no-open, another browser)",
@@ -397,8 +410,10 @@ const COMMANDS: Record<string, CommandSpec> = {
       session:
         "on/off: author (the session that wrote the page; the default) or a session's short or full id from sessions list",
       harness:
-        "on/off: omp, copilot or a command adapter's name; runs a new session with it (default: the project's, else omp)",
+        "on/off: omp, copilot, claude, codex, opencode or a command adapter's name; runs a new session with it (default: the project's, else omp)",
       model: 'on/off: the model runs use (default: the harness\'s own); "" clears it',
+      remote:
+        "on/off: what a run that notes from the hosted page started may do: page (only austere-axi's own commands; the default) or full (the harness's write grant from adapter set)",
     },
     example: "attach status plan.html   |   attach on plan.html --mode fork",
   },
@@ -560,9 +575,9 @@ const COMMANDS: Record<string, CommandSpec> = {
   },
   adapter: {
     usage:
-      'adapter [list | command <name> [--model m] | set <omp|copilot> --extra-args "…" | set <name> --command "<bin> <args…>"]',
+      'adapter [list | command <name> [--model m] | set <omp|copilot|claude|codex|opencode> --extra-args "…" | set <name> --command "<bin> <args…>"]',
     summary:
-      "how runs start an agent: each harness's binary, what it can do (same/fork/new session, model, cost cap) and the owner's extra arguments. No adapter grants write permission by default; the owner does with set, at a terminal only (omp: --approval-mode yolo, copilot: --allow-all). An empty value clears",
+      "how runs start an agent: each harness's binary, what it can do (same/fork/new session, model, cost cap) and the owner's extra arguments. No adapter grants write permission by default; the owner does with set, at a terminal only (omp: --approval-mode yolo, copilot: --allow-all, claude: --allowedTools Bash(austere-axi:*), codex: -c sandbox_mode=danger-full-access, opencode: --auto). An empty value clears",
     flags: {
       model: "command: the model the command selects (the harness's own default when absent)",
       "extra-args":
@@ -683,7 +698,7 @@ const COMMANDS: Record<string, CommandSpec> = {
     usage:
       "server [install|uninstall|status|restart] [--persist] [--port n] [--also-listen addr]... [--verbose] [--link-url u] [--adopt] [--force] | server lan [<address>|off]",
     summary:
-      "run the server in the foreground (behind a reverse proxy); `server install` (at a terminal only) makes it always on as a per-user systemd or launchd service that starts at login and restarts on failure: it shows what it will write and asks first, and puts back what was there when the service does not start. `server status` says whether it runs, `server restart` restarts it (after an upgrade too), `server uninstall` removes it. `server lan <address>` also listens on one of this computer's local-network addresses, for reviewers only (the owner never signs in there; its traffic is not encrypted); `server lan off` stops; `server lan` lists the addresses (Settings → Network does the same)",
+      "run the server in the foreground (behind a reverse proxy); `server install` (at a terminal only) makes it always on as a per-user service (systemd, launchd, or Task Scheduler on Windows) that starts at login and restarts on failure: it shows what it will write and asks first, and puts back what was there when the service does not start. `server status` says whether it runs, `server restart` restarts it (after an upgrade too), `server uninstall` removes it. `server lan <address>` also listens on one of this computer's local-network addresses, for reviewers only (the owner never signs in there; its traffic is not encrypted); `server lan off` stops; `server lan` lists the addresses (Settings → Network does the same)",
     flags: {
       persist: "never idle out",
       port: "listen port (default: AUSTERE_AXI_PORT, else the port in the state dir's server.lock, else the installed service's, else 4388); with install, the port the service listens on (default: the installed unit's)",
@@ -1345,6 +1360,33 @@ async function cmdReply(file: string | undefined, flags: Flags): Promise<void> {
   if (r.status === 404) return fail(notRegistered(file ?? abs));
   if (r.status !== 200) return fail(r.data?.error || `reply failed (${r.status})`);
   print({ status: "replied", file: abs, warning: r.data?.warning, session: sessionLine(caller) });
+}
+
+/** `note <file> text`: a note from this agent session to whoever takes the page's notes. */
+async function cmdNote(file: string | undefined, words: string[], flags: Flags): Promise<void> {
+  const abs = needFile(file, "note", false);
+  if (!abs) return;
+  const fromFile = flags["note-file"];
+  const text = (
+    typeof fromFile === "string"
+      ? fromFile === "-"
+        ? await readStdin()
+        : fs.readFileSync(fromFile, "utf8")
+      : words.join(" ")
+  ).trim();
+  if (!text) return usage('note needs text: note <file> "..." or --note-file <path|->', "note");
+  const caller = callerOf(flags);
+  await ensureServer();
+  const r = await request<{ ok?: boolean; seq?: number | null; error?: string }>(
+    "POST",
+    "/api/note",
+    { file: abs, text, session: caller ?? undefined },
+    { timeoutMs: 15_000 },
+  );
+  if (r.status === 404 && !fs.existsSync(abs)) return fail(`no such file: ${abs}`);
+  if (r.status === 404) return fail(notRegistered(file ?? abs));
+  if (r.status !== 200) return fail(r.data?.error || `note failed (${r.status})`);
+  print({ status: "sent", file: abs, seq: r.data?.seq ?? undefined, session: sessionLine(caller) });
 }
 
 /** `check --fix`: make the page's <meta name="austere-packs"> match the installed packs its program calls. */
@@ -2136,14 +2178,14 @@ function cmdAdapter(sub: string | undefined, args: string[], flags: Flags): void
     case "list":
       return print({
         ...adapterListing(cfg),
-        note: `No adapter grants write permission by default: without it a run cannot use \`${BIN} patch\` (omp and Copilot deny it and still exit 0). The user grants it at a terminal: \`${grantCommand("omp")}\`, \`${grantCommand("copilot")}\`.`,
+        note: `No adapter grants write permission by default: without it a run cannot use \`${BIN} patch\` (the harnesses deny it and still exit 0). The user grants it at a terminal: ${HARNESSES.map((h) => `\`${grantCommand(h)}\``).join(", ")}.`,
       });
     case "command": {
       // What a `new` run of this adapter would run, for a program that starts the harness itself with its own prompt (the wiki's ingest). It reads; nothing starts.
       const name = args[0];
       if (!name)
         return usage(
-          `command needs an adapter: ${BIN} adapter command <omp|copilot|name> [--model m]`,
+          `command needs an adapter: ${BIN} adapter command <${HARNESSES.join("|")}|name> [--model m]`,
           "adapter",
         );
       const adapter = adapterFor(name, cfg);
@@ -2192,7 +2234,7 @@ function cmdAdapter(sub: string | undefined, args: string[], flags: Flags): void
       const command = flags.command;
       if (!name)
         return usage(
-          `set needs a harness or a command name: ${BIN} adapter set <omp|copilot> --extra-args "…"`,
+          `set needs a harness or a command name: ${BIN} adapter set <${HARNESSES.join("|")}> --extra-args "…"`,
           "adapter",
         );
       let flag: "extra-args" | "command";
@@ -2997,7 +3039,7 @@ async function cmdSessions(sub: string | undefined, args: string[], flags: Flags
       return print({
         ...scope,
         sessions: "none",
-        note: "No agent session has opened, patched, polled, replied to or read the feedback of this yet. A harness that names its session in the environment (omp, Copilot CLI, dsh) registers itself; otherwise pass --session <harness>:<id>.",
+        note: "No agent session has opened, patched, polled, replied to or read the feedback of this yet. A harness that names its session in the environment (omp, Copilot CLI, Claude Code, dsh) registers itself; otherwise pass --session <harness>:<id>.",
       });
     }
     print({
@@ -3379,6 +3421,7 @@ function attachStatusOf(hub: Hub, abs: string, cfg: AdaptersConfig): Printed {
         : session,
     harness: t.harness,
     model: e.model ?? "the harness's default",
+    remote: remoteWords(e.remote),
     page_setting: r.page?.state ?? "none",
     project_setting: r.project
       ? `${r.project.setting?.state ?? "none"} (${r.project.name})`
@@ -3415,9 +3458,17 @@ function attachProjectStatus(
         : e.session,
     harness: e.harness,
     model: e.model ?? "the harness's default",
+    remote: remoteWords(e.remote),
     warnings: warnings.length ? warnings : undefined,
     next: `A page's own setting wins over this one: ${BIN} attach status <file>.`,
   };
+}
+
+/** What a run that hosted notes started may do, for `attach status`. */
+function remoteWords(profile: RemoteProfile): string {
+  return profile === "full"
+    ? "full: runs that hosted notes start get the harness's write grant"
+    : "page: runs that hosted notes start may run only austere-axi's own commands";
 }
 
 /** `attach status [<file>|--project p]` (anywhere, read-only) and `attach on|off [<file>|--project p]`, `attach inherit <file>` (the owner's, at a terminal only, Q4). */
@@ -3434,7 +3485,7 @@ async function cmdAttach(sub: string | undefined, args: string[], flags: Flags):
   const project = typeof flags.project === "string" ? flags.project : undefined;
   if (file !== undefined && project !== undefined)
     return usage(`attach ${verb} takes a file or --project, not both`, "attach");
-  const given = (["mode", "session", "harness", "model"] as const).filter(
+  const given = (["mode", "session", "harness", "model", "remote"] as const).filter(
     (k) => flags[k] !== undefined,
   );
   if ((verb === "status" || verb === "inherit") && given.length)
@@ -3460,7 +3511,7 @@ async function cmdAttach(sub: string | undefined, args: string[], flags: Flags):
   }
 
   const fields: AttachFields = {};
-  const value = (k: "mode" | "session" | "harness" | "model"): string | undefined =>
+  const value = (k: "mode" | "session" | "harness" | "model" | "remote"): string | undefined =>
     typeof flags[k] === "string" ? flags[k] : undefined;
   const mode = value("mode");
   if (mode !== undefined) {
@@ -3491,6 +3542,12 @@ async function cmdAttach(sub: string | undefined, args: string[], flags: Flags):
     if (/[\s\0-\x1f]/.test(model) || model.length > 200)
       return usage('--model is one model name, without spaces ("" clears it)', "attach");
     fields.model = model || null;
+  }
+  const remote = value("remote");
+  if (remote !== undefined) {
+    if (!isRemoteProfile(remote))
+      return usage(`--remote is page or full; it got ${JSON.stringify(remote)}`, "attach");
+    fields.remote = remote;
   }
   // Attach decides what runs on this machine, unattended (Q4): only the user at a terminal, or the owner's review page, sets it.
   if (!process.stdin.isTTY) {
@@ -4506,6 +4563,8 @@ async function main(): Promise<unknown> {
       return cmdPoll(rest[0], flags);
     case "reply":
       return cmdReply(rest[0], flags);
+    case "note":
+      return cmdNote(rest[0], rest.slice(1), flags);
     case "login":
       return cmdLogin(rest[0]);
     case "check":

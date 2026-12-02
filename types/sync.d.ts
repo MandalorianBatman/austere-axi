@@ -8,9 +8,11 @@
 // union of string literals (add a field instead). Bump SYNC_VERSION with each addition.
 
 /** Protocol version this module speaks. Every frame, mutation and row carries it as `v`. */
-export declare const SYNC_VERSION: 3;
+export declare const SYNC_VERSION: 4;
 /** The contract version that added `annotation.edit`. */
 export declare const EDIT_SYNC_VERSION: 3;
+/** The contract version that added the device channel (`DEVICE_SUBPROTOCOL`). */
+export declare const DEVICE_SYNC_VERSION: 4;
 /** Oldest `v` still accepted. A frame below it gets `upgrade_required`. */
 export declare const MIN_SYNC_VERSION: 1;
 /** WebSocket subprotocol both sides must agree on. */
@@ -372,7 +374,28 @@ export interface ViewerBye {
 }
 
 export type ServerPresence = ViewerHello | ViewerStatus | ViewerFocus | ViewerBye;
-export type ServerFrame = AckFrame | ChangesFrame | ErrorFrame | ServerPresence;
+
+/** One machine that takes a page's notes unattended (it listed the page on its device channel). */
+export interface PageAgent {
+  /** The machine's label. */
+  name: string;
+  /** Its device channel is open now: a note reaches it at once. */
+  online: boolean;
+  /** When the service last heard from it, ms since the epoch. */
+  lastSeen: number;
+}
+
+/**
+ * The machines that take the page's notes unattended (v4). Sent only to the owner's own viewers
+ * (the account that owns the page, or the owner's page sign-in): on join, and when it changes.
+ */
+export interface AgentsFrame {
+  v: number;
+  t: "agents";
+  devices: PageAgent[];
+}
+
+export type ServerFrame = AckFrame | ChangesFrame | ErrorFrame | ServerPresence | AgentsFrame;
 
 /** A parsed `changes` frame: rows of unknown types are moved to `skipped`. */
 export interface ReceivedChanges extends ChangesFrame {
@@ -413,3 +436,54 @@ export declare function readProtocols(
 
 /** The `acl` row's `grant` for a token hash (`GrantArgs.tokenHash`, base64url SHA-256): its first 16 characters. */
 export declare function grantId(tokenHash: string): string;
+
+// ── Device channel (v4) ─────────────────────────────────────────────────────
+// One socket per machine to the owner's account (`GET /api/devices/sync`), beside the page
+// sockets. The service rings a doorbell when a page's notes change; the machine then pulls that
+// page over its page socket. Nothing on this channel names a session, a file or a command.
+
+/** The device channel's WebSocket subprotocol. The credential is the account's access token, in `Authorization`. */
+export declare const DEVICE_SUBPROTOCOL: "austere-device.1";
+
+export declare const DEVICE_LIMITS: {
+  /** Most hosted page ids a `hello` or `pages` frame may list. */
+  readonly pages: 1000;
+};
+
+/** The first frame on the device channel. */
+export interface DeviceHello {
+  v: number;
+  t: "hello";
+  /** The machine's own id: 16-64 base64url characters, random, kept in its state dir. */
+  device: string;
+  /** A label for the owner (default: the host name), at most `LIMITS.nameChars`. */
+  name: string;
+  /** The hosted pages whose notes this machine takes unattended (attach on): a hint for the service. */
+  pages: string[];
+}
+
+/** The machine's list of unattended pages changed. */
+export interface DevicePages {
+  v: number;
+  t: "pages";
+  pages: string[];
+}
+
+export type DeviceClientFrame = DeviceHello | DevicePages;
+
+/** Notes on one of the account's pages changed (added, released, discarded): pull the page from `seq` on. */
+export interface Doorbell {
+  v: number;
+  t: "doorbell";
+  page: string;
+  /** The page's row cursor after the change. */
+  seq: number;
+}
+
+export type DeviceServerFrame = Doorbell | ErrorFrame;
+
+/** Validates one device-channel frame from a machine (the service's side). Unknown fields are kept. */
+export declare function parseDeviceClientFrame(data: unknown): Parsed<DeviceClientFrame>;
+
+/** Validates one device-channel frame from the service (a machine's side); an unknown `t` parses to null. */
+export declare function parseDeviceServerFrame(data: unknown): Parsed<DeviceServerFrame | null>;

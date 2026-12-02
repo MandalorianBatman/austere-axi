@@ -407,8 +407,8 @@ export interface LocalNetwork {
 /** How the server stays up: a service runs it (`server install`), it was started to stay on, or it stops after `idle_minutes` without use. */
 export interface AlwaysOn {
   mode: "service" | "kept_on" | "idles";
-  supervisor: "systemd" | "launchd" | null;
-  /** The systemd unit or launchd label that runs it. */
+  supervisor: "systemd" | "launchd" | "schtasks" | null;
+  /** The systemd unit, launchd label or Task Scheduler task that runs it. */
   unit: string | null;
   idle_minutes: number | null;
 }

@@ -29,7 +29,18 @@ export interface AttachSettingRow {
   /** A harness (`omp`, `copilot`) or a `command` adapter's name. */
   harness: string | null;
   model: string | null;
+  /** What a run that hosted notes started may do: `page` (the CLI's own commands) or `full` (the owner's grant); null inherits. */
+  remote: RemoteProfile | null;
 }
+
+/**
+ * The permissions of a run that notes from the hosted service started: `page` lets the harness run
+ * only the CLI's own commands (the default), `full` gives it the owner's grant from adapters.json.
+ * Runs started by notes sent on this machine always get the owner's grant.
+ */
+export type RemoteProfile = "page" | "full";
+
+export const isRemoteProfile = (v: unknown): v is RemoteProfile => v === "page" || v === "full";
 
 /** The setting that applies to one copy: its page row, unless `inherit`, then its project row, then off. */
 export interface EffectiveAttach {
@@ -39,6 +50,7 @@ export interface EffectiveAttach {
   session: string;
   harness: string;
   model: string | null;
+  remote: RemoteProfile;
 }
 
 /** The harness of a `new` run when neither the page nor the project names one (Q11). */
@@ -97,6 +109,7 @@ export function resolveSetting(
       session: "author",
       harness: project?.harness || DEFAULT_HARNESS,
       model: null,
+      remote: "page",
     };
   return {
     state: chosen.state === "on" ? "on" : "off",
@@ -106,6 +119,12 @@ export function resolveSetting(
     // A page row without a harness takes the project's default (Q11), then omp.
     harness: chosen.harness || project?.harness || DEFAULT_HARNESS,
     model: chosen.model || null,
+    // Like the harness: a page row without one takes the project's, then `page`.
+    remote: isRemoteProfile(chosen.remote)
+      ? chosen.remote
+      : isRemoteProfile(project?.remote)
+        ? project.remote
+        : "page",
   };
 }
 
@@ -210,6 +229,7 @@ export interface AttachFields {
   harness?: string;
   /** "" or null clears it (the harness's own default). */
   model?: string | null;
+  remote?: RemoteProfile;
 }
 
 /** Write a row of `attach_settings`, keeping the fields not given. Returns the row as stored. */
@@ -229,10 +249,20 @@ export function writeSetting(
     session: fields.session ?? old?.session ?? null,
     harness: fields.harness ?? old?.harness ?? null,
     model: fields.model === undefined ? (old?.model ?? null) : fields.model || null,
+    remote: fields.remote ?? (isRemoteProfile(old?.remote) ? old.remote : null),
   };
   db.prepare(
-    "INSERT OR REPLACE INTO attach_settings (scope, scope_id, state, mode, session, harness, model) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  ).run(row.scope, row.scope_id, row.state, row.mode, row.session, row.harness, row.model);
+    "INSERT OR REPLACE INTO attach_settings (scope, scope_id, state, mode, session, harness, model, remote) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    row.scope,
+    row.scope_id,
+    row.state,
+    row.mode,
+    row.session,
+    row.harness,
+    row.model,
+    row.remote,
+  );
   return row;
 }
 
@@ -264,7 +294,7 @@ export function resolveSessionValue(db: sqlite.DatabaseSync, value: string): str
 export function unsupported(harness: string, mode: AttachMode, cfg: AdaptersConfig): string | null {
   const adapter = adapterFor(harness, cfg);
   if (!adapter)
-    return `no adapter named ${harness}: a harness (omp, copilot) or a command set with \`austere-axi adapter set <name> --command\``;
+    return `no adapter named ${harness}: a harness (omp, copilot, claude, codex, opencode) or a command set with \`austere-axi adapter set <name> --command\``;
   const cap = adapter.capabilities[mode];
   return cap.ok ? null : `${harness} cannot run mode ${mode}: ${cap.reason}`;
 }
@@ -360,7 +390,12 @@ export function attachReport(
   const target = resolveTarget(db, artifactId, effective);
   const auto = autoConflict(db, file, artifactId, liveAuto);
   const warnings = adapterWarnings(target, cfg, env);
-  if (target.mode === "same" && target.session && liveness(target.session) === "unknown") {
+  if (
+    target.mode === "same" &&
+    target.session &&
+    !adapterFor(target.harness, cfg)?.resumesOpen &&
+    liveness(target.session) === "unknown"
+  ) {
     warnings.push(
       `cannot tell whether ${target.session.harness} session ${shortId(target.session.session_id)} is still open (no harness process was recorded for it), so a same run fails with session_unknown: choose fork or new`,
     );
@@ -390,7 +425,7 @@ export function adapterWarnings(
   const adapter = adapterFor(target.harness, cfg);
   if (!adapter)
     return [
-      `no adapter named ${target.harness}: runs fail (unavailable). Use omp, copilot, or a command set with \`austere-axi adapter set <name> --command\``,
+      `no adapter named ${target.harness}: runs fail (unavailable). Use omp, copilot, claude, codex, opencode, or a command set with \`austere-axi adapter set <name> --command\``,
     ];
   const warnings: string[] = [];
   const cap = adapter.capabilities[target.mode];

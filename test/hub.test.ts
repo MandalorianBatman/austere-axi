@@ -1946,6 +1946,7 @@ test("a 0.10.4 hub.db opens: a repo and its worktree become one project with two
         "session",
         "harness",
         "model",
+        "remote",
       ]);
       assert.deepEqual(columns("runs"), [
         "id",
@@ -2211,11 +2212,18 @@ test("a schema 9 hub.db upgrades to 10: page_moves appears, data and pins stay, 
       .run();
     old.exec("PRAGMA user_version = 9");
     old.close();
-    assert.equal(SCHEMA_VERSION, 10);
+    assert.equal(SCHEMA_VERSION, 11);
     for (const pass of [1, 2]) {
       const hub = await Hub.open(file);
       try {
-        assert.equal(hub.db.prepare("PRAGMA user_version").get()?.user_version, 10, `pass ${pass}`);
+        assert.equal(hub.db.prepare("PRAGMA user_version").get()?.user_version, 11, `pass ${pass}`);
+        assert.ok(
+          hub.db
+            .prepare("PRAGMA table_info(attach_settings)")
+            .all()
+            .some((c) => c.name === "remote"),
+          "attach_settings.remote",
+        );
         assert.ok(
           hub.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'page_moves'").get(),
           "the page_moves table",

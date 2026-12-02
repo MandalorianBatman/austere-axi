@@ -450,6 +450,7 @@ export class SessionStore {
       hold = false,
       remote = "",
       at = Date.now(),
+      released = false,
     }: {
       end?: boolean;
       author?: string;
@@ -457,6 +458,8 @@ export class SessionStore {
       hold?: boolean;
       remote?: string;
       at?: number;
+      /** Released as it is sent: an agent session's note, which needs no owner to let it through. */
+      released?: boolean;
     } = {},
   ): UserEntry {
     const entry: UserEntry = {
@@ -473,6 +476,7 @@ export class SessionStore {
     if (deviceId) entry.deviceId = deviceId;
     if (hold) entry.held = true;
     if (remote) Object.assign(entry, { remote: true, remoteId: remote });
+    if (released && !hold) entry.releasedAt = at;
     this.tx(() => {
       if (!hold) entry.seq = this.nextSeq();
       this.saveNote(s, entry);

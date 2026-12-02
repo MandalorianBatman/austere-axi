@@ -24,7 +24,9 @@ export function cleanName(raw: unknown): string {
     .trim();
   if (!name) throw new Error('a reviewer name is required: --as "<name>"');
   if (name.length > 40) throw new Error("the reviewer name is longer than 40 characters");
-  if (RESERVED.has(name.toLowerCase())) throw new Error(`"${name}" is reserved; pick another name`);
+  // `Agent (<harness> <id>)` signs an agent session's own note (`note`).
+  if (RESERVED.has(name.toLowerCase()) || /^agent\s*\(/i.test(name))
+    throw new Error(`"${name}" is reserved; pick another name`);
   return name;
 }
 

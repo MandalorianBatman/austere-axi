@@ -1,6 +1,7 @@
 // What a unit `server install` replaces runs with, read out of its text: a systemd unit (the
-// one it wrote, or one the owner wrote by hand) or a launchd agent. Text in, settings out;
-// service.ts does the file and service manager work.
+// one it wrote, or one the owner wrote by hand), a launchd agent, or on Windows the launcher
+// the scheduled task runs and a task's XML. Text in, settings out; service.ts does the file and
+// service manager work.
 
 /** The variables the unit `server install` writes sets itself, from its options. */
 const MANAGED_ENV: Record<string, true> = {
@@ -174,10 +175,20 @@ export function launchdSettings(text: string): UnitSettings {
   const array = /<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/.exec(text)?.[1] ?? "";
   const argv = [...array.matchAll(/<string>([\s\S]*?)<\/string>/g)].map((m) => unxml(m[1]));
   const dict = /<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/.exec(text)?.[1] ?? "";
+  return settingsOf(
+    argv,
+    [...dict.matchAll(/<key>([\s\S]*?)<\/key>\s*<string>([\s\S]*?)<\/string>/g)].map((m) => [
+      unxml(m[1]),
+      unxml(m[2]),
+    ]),
+  );
+}
+
+/** Settings out of a command and the variables it runs with; the variables besides the managed ones are kept. */
+function settingsOf(argv: string[], vars: [string, string][]): UnitSettings {
   const env = new Map<string, string>();
   const kept: KeptLine[] = [];
-  for (const m of dict.matchAll(/<key>([\s\S]*?)<\/key>\s*<string>([\s\S]*?)<\/string>/g)) {
-    const [name, value] = [unxml(m[1]), unxml(m[2])];
+  for (const [name, value] of vars) {
     if (MANAGED_ENV[name] === true) env.set(name, value);
     else kept.push({ section: "Service", line: `${name}=${value}` });
   }
@@ -190,4 +201,103 @@ export function launchdSettings(text: string): UnitSettings {
     kept,
     other: [],
   };
+}
+
+/**
+ * A Windows command line split into words as the Microsoft C runtime splits it
+ * (CommandLineToArgvW): spaces, with double quotes grouping, `""` inside quotes a quote, and
+ * backslashes escaping only a quote that follows them.
+ */
+export function windowsWords(line: string): string[] {
+  const out: string[] = [];
+  let i = 0;
+  while (i < line.length) {
+    while (i < line.length && /\s/.test(line[i])) i++;
+    if (i >= line.length) break;
+    let word = "";
+    let quoted = false;
+    while (i < line.length && (quoted || !/\s/.test(line[i]))) {
+      if (line[i] === "\\") {
+        const start = i;
+        while (line[i] === "\\") i++;
+        const n = i - start;
+        if (line[i] !== '"') word += "\\".repeat(n);
+        else {
+          word += "\\".repeat(Math.floor(n / 2));
+          if (n % 2) {
+            word += '"';
+            i++;
+          }
+        }
+      } else if (line[i] === '"') {
+        if (quoted && line[i + 1] === '"') {
+          word += '"';
+          i += 2;
+        } else {
+          quoted = !quoted;
+          i++;
+        }
+      } else word += line[i++];
+    }
+    out.push(word);
+  }
+  return out;
+}
+
+/** The command a scheduled task's first Exec action runs, as words. */
+export function taskCommand(xml: string): string[] {
+  const exec = /<Exec>([\s\S]*?)<\/Exec>/.exec(xml)?.[1] ?? "";
+  const field = (key: string): string =>
+    unxml(new RegExp(`<${key}>([\\s\\S]*?)</${key}>`).exec(exec)?.[1] ?? "").trim();
+  // Command is one field, a path with spaces or not, quoted or not.
+  const command = field("Command").replace(/"/g, "");
+  return command ? [command, ...windowsWords(field("Arguments"))] : [];
+}
+
+/** What a scheduled task runs with, out of its XML: a task has no variables of its own. */
+export function taskSettings(xml: string): UnitSettings {
+  return settingsOf(taskCommand(xml), []);
+}
+
+/** The launcher's settings line: the command it runs, its variables, the log and the state file. */
+export interface LauncherConfig {
+  argv: string[];
+  env: Record<string, string>;
+  log: string;
+  state: string;
+}
+
+const LAUNCHER_CONFIG = /^const config = (\{.*\});\r?$/m;
+
+/** The settings line out of the launcher `server install` writes on Windows, or null. */
+export function launcherConfig(text: string): LauncherConfig | null {
+  const line = LAUNCHER_CONFIG.exec(text)?.[1];
+  if (!line) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const o = parsed as Record<string, unknown>;
+  const argv = Array.isArray(o.argv)
+    ? o.argv.filter((a): a is string => typeof a === "string")
+    : [];
+  const env: Record<string, string> = {};
+  if (o.env && typeof o.env === "object")
+    for (const [k, v] of Object.entries(o.env as Record<string, unknown>))
+      if (typeof v === "string") env[k] = v;
+  return {
+    argv,
+    env,
+    log: typeof o.log === "string" ? o.log : "",
+    state: typeof o.state === "string" ? o.state : "",
+  };
+}
+
+/** What the Windows launcher runs with; the variables it sets besides the managed ones are kept. */
+export function launcherSettings(text: string): UnitSettings {
+  const config = launcherConfig(text);
+  return settingsOf(config?.argv ?? [], Object.entries(config?.env ?? {}));
 }

@@ -13,13 +13,14 @@ import type * as sqlite from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { adapterFor, capabilitiesOf, findOnPath, spawnSpec } from "./adapters/index.ts";
 import { extraArgsFor, isHarness, readAdapters } from "./adapters/config.ts";
+import type { AdaptersConfig } from "./adapters/config.ts";
 import { AdapterError } from "./adapters/types.ts";
 import type { Adapter, AttachMode, BuiltCommand, Limits } from "./adapters/types.ts";
 import { linkPage, liveness, recordContinuation } from "./agent-sessions.ts";
 import type { AgentSessionRow } from "./agent-sessions.ts";
 import { runPrompt } from "./agent-prompt.ts";
 import { effectiveAttach, newestContinuation, resolveTarget } from "./attach.ts";
-import type { RunTarget } from "./attach.ts";
+import type { RemoteProfile, RunTarget } from "./attach.ts";
 import { systemProcessTable } from "./caller.ts";
 import { CLI_ENTRY, stateDir } from "./paths.ts";
 import { childEnv } from "./service.ts";
@@ -54,7 +55,8 @@ export type RunReasonCode =
   | "config"
   | "listener"
   | "answered"
-  | "attach_off";
+  | "attach_off"
+  | "profile";
 
 /** A row of `runs`. */
 export interface RunRow {
@@ -270,7 +272,8 @@ const PID_CHECK_MS = 1000;
 
 /**
  * The caller-detection variables of the harness the server was started from (caller.ts): a run
- * is its own session and must not report the server's. Plus the service manager's markers.
+ * is its own session and must not report the server's. Claude Code's also name that session's
+ * inbox and its token, which a run must not hold.
  */
 const INHERITED_SESSION_VARS = [
   "PI_SESSION_ID",
@@ -278,7 +281,30 @@ const INHERITED_SESSION_VARS = [
   "COPILOT_AGENT_SESSION_ID",
   "OPENCODE_SESSION_ID",
   "DSH_SESSION_ID",
+  "CLAUDE_CODE_SESSION_ID",
+  "CLAUDE_CODE_HOST_SESSION_ID",
+  "CLAUDE_CODE_CHILD_SESSION",
+  "CLAUDE_CODE_MESSAGING_SOCKET",
+  "CLAUDE_CODE_MESSAGING_TOKEN",
 ];
+
+/**
+ * The arguments a run adds after the adapter's own. A run that notes from the hosted service
+ * started (`profile` set) with the `page` profile gets the adapter's page-only arguments instead
+ * of the owner's grant, or, when the harness cannot be limited so, why it does not start. Every
+ * other run gets the owner's extra arguments (a command adapter: none).
+ */
+export function runArgs(
+  adapter: Adapter,
+  profile: RemoteProfile | null,
+  cfg: AdaptersConfig,
+): string[] | string {
+  if (profile === "page") {
+    if (adapter.pageOnly) return [...adapter.pageOnly];
+    return `Notes from the hosted page started this run, and such runs may only run austere-axi's own commands, which ${adapter.id === "command" ? `command adapter ${adapter.bin}` : adapter.id} cannot be limited to (claude and copilot can).`;
+  }
+  return isHarness(adapter.id) ? extraArgsFor(adapter.id, cfg) : [];
+}
 
 /** The environment of a run: the server's, without the markers above, with `AUSTERE_AXI_RUN_ID` and the state dir and port of this server (never the owner key). */
 export function runEnv(
@@ -312,14 +338,18 @@ export function withCliShim(
       `@"${process.execPath}" "${CLI_ENTRY}" %*\r\n`,
       { mode: 0o700 },
     );
-  } else {
-    const sh = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-    const file = path.join(dir, "austere-axi");
-    fs.writeFileSync(file, `#!/bin/sh\nexec ${sh(process.execPath)} ${sh(CLI_ENTRY)} "$@"\n`, {
-      mode: 0o700,
-    });
-    fs.chmodSync(file, 0o700);
   }
+  // POSIX shells, and Git Bash on Windows (Claude Code's Bash tool there): they skip a `.cmd` and
+  // would find a global install's own script instead. Git Bash reads forward-slashed Windows paths.
+  const sh = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+  const posix = (p: string) => (platform === "win32" ? p.replace(/\\/g, "/") : p);
+  const file = path.join(dir, "austere-axi");
+  fs.writeFileSync(
+    file,
+    `#!/bin/sh\nexec ${sh(posix(process.execPath))} ${sh(posix(CLI_ENTRY))} "$@"\n`,
+    { mode: 0o700 },
+  );
+  if (platform !== "win32") fs.chmodSync(file, 0o700);
   // Windows spells it `Path`; keep whichever key the environment already uses.
   const key = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
   const delimiter = platform === "win32" ? ";" : ":";
@@ -896,7 +926,9 @@ export class Dispatcher {
         // Busy when this dispatcher runs on it (another page, the same author session), else when its own process still runs.
         const holder = this.holderOf(target.session);
         const live = holder ? "alive" : liveness(target.session);
-        if (live === "unknown") {
+        // A harness that resumes an open session in a copy only waits for this dispatcher's own run on it.
+        const open = !holder && this.resumesOpen(target.harness);
+        if (live === "unknown" && !open) {
           this.end(
             row,
             "failed",
@@ -905,7 +937,7 @@ export class Dispatcher {
           );
           continue;
         }
-        if (live === "alive") {
+        if (live === "alive" && !open) {
           this.park(row, target.session, target, setting.model, holder);
           continue;
         }
@@ -953,6 +985,15 @@ export class Dispatcher {
     });
   }
 
+  /** Whether `harness` resumes a session open elsewhere in a copy (Adapter.resumesOpen); false when adapters.json cannot be read. */
+  private resumesOpen(harness: string): boolean {
+    try {
+      return !!adapterFor(harness, readAdapters())?.resumesOpen;
+    } catch {
+      return false;
+    }
+  }
+
   /** The session the first `new` run on this copy made with this harness, followed through continuations (A18). */
   private dispatcherSession(artifactId: string, harness: string): AgentSessionRow | null {
     const prior = this.db
@@ -997,7 +1038,7 @@ export class Dispatcher {
     if (!adapter)
       return fail(
         "unavailable",
-        `No adapter named ${target.harness}: a harness (omp, copilot) or a command set with \`austere-axi adapter set\`.`,
+        `No adapter named ${target.harness}: a harness (omp, copilot, claude, codex, opencode) or a command set with \`austere-axi adapter set\`.`,
       );
     let fileLimits: AttachLimits;
     try {
@@ -1015,6 +1056,27 @@ export class Dispatcher {
         `${target.harness} cannot run mode ${target.mode}: ${cap.reason}.`,
       );
 
+    // A run that hosted notes started gets the page's remote profile (D3 in .agents/agent-loop-v2.md).
+    const remote = s.transcript.some(
+      (e) => e.role === "user" && e.remote && e.seq != null && e.seq >= seqFrom && e.seq <= seqTo,
+    );
+    let extraArgs: string[];
+    try {
+      const args = runArgs(
+        adapter,
+        remote ? effectiveAttach(this.db, s.id).remote : null,
+        readAdapters(),
+      );
+      if (typeof args === "string")
+        return fail(
+          "profile",
+          `${args} To give such runs the full grant, run at a terminal: \`austere-axi attach on ${s.file} --remote full\`.`,
+        );
+      extraArgs = args;
+    } catch (err) {
+      return fail("config", (err as Error).message);
+    }
+
     // A `new` run resumes the session the dispatcher's first `new` run on this page made (A18).
     let from = target.session;
     let buildMode = target.mode;
@@ -1026,7 +1088,8 @@ export class Dispatcher {
         // A session nobody can observe (no process recorded, as the dispatcher records its own) is free.
         const holder = this.holderOf(from);
         const live = holder ? "alive" : liveness(from);
-        if (live === "alive" || (live === "unknown" && from.pid != null))
+        const open = !holder && !!adapter.resumesOpen;
+        if (!open && (live === "alive" || (live === "unknown" && from.pid != null)))
           return this.park(row, from, target, model, holder);
         buildMode = "same";
       }
@@ -1066,11 +1129,12 @@ export class Dispatcher {
       built = adapter.build({
         mode: buildMode,
         sessionId: from?.session_id,
+        sessionCwd: from?.cwd && fs.existsSync(from.cwd) ? from.cwd : undefined,
         model: model ?? undefined,
         promptFile,
         cwd,
         limits: runLimits,
-        extraArgs: isHarness(adapter.id) ? extraArgsFor(adapter.id, readAdapters()) : [],
+        extraArgs,
       });
     } catch (err) {
       discardPrompt();

@@ -1411,6 +1411,16 @@ span.anchor {
 .composer-presence[hidden] {
   display: none;
 }
+/* Hosted, the owner: the machines that take the page's notes on their own. */
+.composer-agents {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.composer-agents > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
 
 /* ── hosted mode: name prompt, report box, footer ── */
 .presence.hosted::before {

@@ -12,9 +12,11 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
+import { ADAPTERS, adapterFor } from "../src/cli/adapters/index.ts";
 import { autoConflict } from "../src/cli/attach.ts";
 import { systemProcessTable } from "../src/cli/caller.ts";
 import {
+  runArgs,
   Dispatcher,
   readAttachLimits,
   unreleasedNotes,
@@ -75,6 +77,7 @@ for (const name of [
   "PI_SESSION_ID",
   "PI_SESSION_FILE",
   "COPILOT_AGENT_SESSION_ID",
+  "CLAUDE_CODE_SESSION_ID",
   "DSH_SESSION_ID",
 ])
   delete BASE_ENV[name];
@@ -611,6 +614,36 @@ test(
     );
   },
 );
+
+test("runArgs: a run hosted notes started gets page-only arguments, or refuses for a harness that has none; other runs get the owner's grant", () => {
+  const cfg = {
+    extraArgs: {
+      claude: ["--dangerously-skip-permissions"],
+      copilot: ["--allow-all"],
+      omp: ["--approval-mode", "yolo"],
+    },
+    commands: { wiki: { bin: "wiki", args: ["ingest"] } },
+  };
+  assert.deepEqual(runArgs(ADAPTERS.claude, "page", cfg), [
+    "--permission-mode",
+    "dontAsk",
+    "--allowedTools",
+    "Bash(austere-axi:*)",
+  ]);
+  assert.deepEqual(runArgs(ADAPTERS.copilot, "page", cfg), [
+    "--allow-tool",
+    "shell(austere-axi:*)",
+  ]);
+  for (const a of [ADAPTERS.omp, ADAPTERS.codex, adapterFor("wiki", cfg)])
+    assert.match(String(runArgs(a as NonNullable<typeof a>, "page", cfg)), /cannot be limited/);
+  // The owner's grant: a full profile, or a run local notes started.
+  assert.deepEqual(runArgs(ADAPTERS.claude, "full", cfg), ["--dangerously-skip-permissions"]);
+  assert.deepEqual(runArgs(ADAPTERS.omp, null, cfg), ["--approval-mode", "yolo"]);
+  assert.deepEqual(
+    runArgs(adapterFor("wiki", cfg) as NonNullable<ReturnType<typeof adapterFor>>, null, cfg),
+    [],
+  );
+});
 
 test("unreleasedNotes names reviewers' notes with a seq the owner never gave; not the owner's, released, hosted or render-check notes", () => {
   const note = (extra: Partial<QueuedEntry>): QueuedEntry => ({

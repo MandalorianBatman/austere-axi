@@ -27,6 +27,7 @@ import {
   setCloudEnabled,
   signedIn,
 } from "./cloud.ts";
+import { DeviceChannel } from "./device.ts";
 import { publishFile } from "./publish.ts";
 import { exportHtml } from "./export.ts";
 import {
@@ -54,6 +55,7 @@ import { lockStateDir } from "./lock.ts";
 import {
   listSessions,
   liveness,
+  noteAuthor,
   parseCallerReport,
   registerSession,
   shortId,
@@ -92,6 +94,7 @@ import {
   autoConflict,
   changeSetting,
   effectiveAttach,
+  isRemoteProfile,
   harnessInfos,
   isAttachMode,
   resolveSessionValue,
@@ -276,6 +279,12 @@ export interface PollBatch {
   copy: string;
   items: NoteItem[];
   final?: true;
+}
+
+/** /api/note: the note's seq. */
+export interface NoteResponse {
+  ok: true;
+  seq: number | null;
 }
 
 /** /api/feedback. */
@@ -641,7 +650,7 @@ export async function runServer({
   // Notes commit to hub.db before any request that adds them is answered. The lock names
   // the port, so a later process can tell this server from an unrelated one with its pid,
   // and the unit, so `server install` can tell a server it started from one it did not.
-  // Who runs this server: a systemd or launchd unit, when one does. A supervised server is the
+  // Who runs this server: a systemd or launchd unit or a Task Scheduler task, when one does. A supervised server is the
   // unit's, so a CLI never replaces it.
   const runBy: ServerUnit | null = unit === undefined ? detectUnit() : unit;
   const supervisorName: Supervisor | null = runBy?.supervisor ?? null;
@@ -684,10 +693,39 @@ export async function runServer({
       broadcastPresence(s);
     },
     viewing: (s) => Array.from(clients.get(s.id) || []).some((c) => c.viewer.role === "owner"),
+    // An attached page needs its own socket only while the device channel is down to ring for it.
+    agentWaiting: (s) =>
+      wakes.status(s) !== null ||
+      (!device.connected && effectiveAttach(store.db, s.id).state === "on"),
     relay: (s, frame) => {
       for (const c of Array.from(clients.get(s.id) || []))
         if (c.viewer.role === "owner")
           sseWrite(clients.get(s.id) as Set<SseClient>, c, viewerEvent(frame));
+    },
+  });
+  // The device channel: the hosted service rings when notes change on one of the owner's pages.
+  const device = new DeviceChannel({
+    log,
+    attachedPages: () => {
+      if (!cloudEnabled()) return [];
+      const pages = readCloud().pages;
+      const ids: string[] = [];
+      for (const [file, e] of Object.entries(pages)) {
+        const s = store.byFile(file);
+        if (s && effectiveAttach(store.db, s.id).state === "on") ids.push(e.id);
+      }
+      return ids.sort();
+    },
+    ring: (page, seq) => peer.ring(page, seq),
+    changed: (connected) => {
+      if (!cloudEnabled()) return;
+      for (const [file, e] of Object.entries(readCloud().pages)) {
+        const s = store.byFile(file);
+        if (!s || effectiveAttach(store.db, s.id).state !== "on") continue;
+        // Up: catch what was missed while it was down, then let the page socket close. Down: hold it open again.
+        if (connected) peer.ring(e.id, 0);
+        else peer.watch(s);
+      }
     },
   });
   const liveAuto: LiveAuto = (pageId, fallback) => peer.liveAuto(pageId, fallback);
@@ -720,7 +758,11 @@ export async function runServer({
     changed: (pageIds) => {
       for (const id of pageIds) {
         const s = store.get(id);
-        if (s) broadcastPresence(s);
+        if (!s) continue;
+        broadcastPresence(s);
+        // A session began or stopped waiting on the page: its hosted socket opens or may close.
+        if (wakes.status(s)) peer.watch(s);
+        else peer.unwatch(s);
       }
     },
   });
@@ -1830,6 +1872,10 @@ export async function runServer({
         return "model must be a name without spaces, or empty";
       fields.model = m || null;
     }
+    if (body.remote !== undefined && body.remote !== null) {
+      if (!isRemoteProfile(body.remote)) return "remote must be page or full";
+      fields.remote = body.remote;
+    }
     return { state, fields };
   }
 
@@ -1867,7 +1913,14 @@ export async function runServer({
             .all(scopeIds(store.db, where.page.artifactId).page, where.page.artifactId)
         : store.db.prepare("SELECT id FROM artifacts WHERE project_id = ?").all(where.projectId)
     ) as { id: string }[];
-    for (const c of copies) broadcastOwners(c.id, "attach", {});
+    device.pagesChanged();
+    for (const c of copies) {
+      broadcastOwners(c.id, "attach", {});
+      // Attach on: the page's hosted notes must arrive with its review page closed; off: its socket may close.
+      const s = store.get(c.id);
+      if (s && effectiveAttach(store.db, s.id).state === "on") peer.watch(s);
+      else if (s) peer.unwatch(s);
+    }
     log(
       "attach",
       "page" in where ? where.page.artifactId : `project:${where.projectId}`,
@@ -2731,6 +2784,25 @@ export async function runServer({
         error: "this page is not registered yet: run `austere-axi <file>` first",
       });
 
+    if (route === "note") {
+      // A note from an agent session (`austere-axi note`): released as it is sent, like the owner's,
+      // so it wakes the page's session or starts its attached run. Its author names the sender.
+      const text = String(body.text || "").trim();
+      if (!text) return send(res, 400, { error: "note text is empty" });
+      if (text.length > 20_000)
+        return send(res, 413, { error: "a note is at most 20000 characters" });
+      if (s.archivedAt)
+        return send(res, 409, { error: "this page is archived; unarchive it to add notes" });
+      const entry = store.addUserBatch(s, [{ id: newId("i"), kind: "message", text }], {
+        author: noteAuthor(caller),
+        released: true,
+      });
+      broadcastTranscript(s, [entry]);
+      wakeOrRun(s, true);
+      broadcastPresence(s);
+      return send(res, 200, { ok: true, seq: entry.seq } satisfies NoteResponse);
+    }
+
     if (route === "reply") {
       const text = String(body.text || "").trim();
       if (!text) return send(res, 400, { error: "reply text is empty" });
@@ -3457,8 +3529,13 @@ export async function runServer({
   /** Turn cloud features on (sync picks up every published page) or off (every socket to the service closes). */
   function setCloud(on: boolean): void {
     setCloudEnabled(on);
-    if (on) peer.start();
-    else peer.pause();
+    if (on) {
+      peer.start();
+      device.start();
+    } else {
+      peer.pause();
+      device.close();
+    }
     log("settings-cloud", on ? "on" : "off");
   }
 
@@ -4632,6 +4709,7 @@ export async function runServer({
     wakes.close();
     for (const id of watchers.keys()) unwatch(id);
     peer.close();
+    device.close();
     for (const server of listeners.values()) server.close();
     // The runs' process trees go first (dispatcher.close waits for them): until then a harness could
     // still write the page, so the lock stays. Everything else is on disk; then a replacement server can take the state dir.
@@ -4679,5 +4757,6 @@ export async function runServer({
   // After the dispatcher, which marks the runs a restart interrupted: the scheduler gives back what they consumed.
   triggers.start();
   peer.start();
+  device.start();
   return { port, shutdown };
 }

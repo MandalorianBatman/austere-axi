@@ -302,6 +302,9 @@ before(async () => {
   });
   server.on("upgrade", (req, socket, head) => {
     const u = new URL(req.url ?? "", "http://stub");
+    // A server opens the device channel on its own; this stub is a service without one (an older
+    // service), so the server keeps page sockets. Not counted: tests here count page traffic.
+    if (u.pathname === "/api/devices/sync") return refuse(socket, 404, "not_found", "not found");
     const m = /^\/api\/pages\/([^/]+)\/sync$/.exec(u.pathname);
     const creds = readProtocols(req.headers["sec-websocket-protocol"]);
     stub.requests.push(`WS ${u.pathname}`);

@@ -3,6 +3,9 @@ import fs from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  DEVICE_LIMITS,
+  parseDeviceClientFrame,
+  parseDeviceServerFrame,
   LIMITS,
   MIN_SYNC_VERSION,
   SUBPROTOCOL,
@@ -425,8 +428,8 @@ const editItem: NoteAnnotation = {
   edit: { new: "Ships in Q4.", note: "date moved" },
 };
 
-test("v3: SYNC_VERSION is 3", () => {
-  assert.equal(SYNC_VERSION, 3);
+test("v4: SYNC_VERSION is 4 (the device channel)", () => {
+  assert.equal(SYNC_VERSION, 4);
 });
 
 test("an edit item round-trips through addNote and a note row", () => {
@@ -466,4 +469,61 @@ test("a malformed edit on a note row is dropped; the item and the other rows sta
   assert.equal(item.kind, "annotation");
   assert.equal(item.edit, undefined);
   assert.equal(item.note, editItem.note);
+});
+
+test("device channel: hello and pages parse; a bad device id, too many pages or an unknown type are invalid", () => {
+  const hello = {
+    v: 4,
+    t: "hello",
+    device: "d".repeat(24),
+    name: "laptop",
+    pages: ["pageAAAAAAAA"],
+  };
+  assert.deepEqual(value(parseDeviceClientFrame(JSON.stringify(hello))), hello);
+  assert.deepEqual(value(parseDeviceClientFrame({ v: 4, t: "pages", pages: [], extra: 1 })), {
+    v: 4,
+    t: "pages",
+    pages: [],
+    extra: 1,
+  });
+  for (const bad of [
+    { ...hello, device: "short" },
+    { ...hello, name: "" },
+    { ...hello, pages: ["no spaces allowed"] },
+    { ...hello, pages: Array.from({ length: DEVICE_LIMITS.pages + 1 }, (_, i) => `page${i}`) },
+    { v: 4, t: "doorbell", page: "pageAAAA", seq: 1 },
+  ]) {
+    const r = parseDeviceClientFrame(bad);
+    assert.equal(r.ok, false, JSON.stringify(bad).slice(0, 80));
+  }
+  assert.equal(
+    parseDeviceClientFrame({ v: 0, t: "pages", pages: [] }).ok,
+    false,
+    "below MIN_SYNC_VERSION",
+  );
+});
+
+test("device channel: a doorbell and an error parse for the machine; an unknown frame is skipped", () => {
+  const bell = { v: 4, t: "doorbell", page: "pageAAAAAAAA", seq: 7 };
+  assert.deepEqual(value(parseDeviceServerFrame(JSON.stringify(bell))), bell);
+  assert.equal(
+    value(parseDeviceServerFrame({ v: 4, t: "error", code: "forbidden", message: "x" }))?.t,
+    "error",
+  );
+  assert.equal(value(parseDeviceServerFrame({ v: 5, t: "devices", list: [] })), null);
+  assert.equal(parseDeviceServerFrame({ v: 4, t: "doorbell", page: "x", seq: -1 }).ok, false);
+});
+
+test("agents frame (v4): the owner's viewers hear which machines take the page's notes", () => {
+  const frame = {
+    v: 4,
+    t: "agents",
+    devices: [{ name: "laptop", online: true, lastSeen: 1_796_000_000_000 }],
+  };
+  assert.deepEqual(value(parseServerFrame(JSON.stringify(frame))), frame);
+  assert.equal(
+    parseServerFrame({ v: 4, t: "agents", devices: [{ name: "x", online: "yes", lastSeen: 1 }] })
+      .ok,
+    false,
+  );
 });

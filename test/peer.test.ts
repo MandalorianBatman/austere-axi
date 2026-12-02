@@ -18,7 +18,15 @@ import { freePort } from "./port.ts";
 import { format } from "../src/cli/output.ts";
 import { quote } from "../src/cli/paths.ts";
 import { cloudOn, ownerHeaders } from "./owner.ts";
-import { SUBPROTOCOL, SYNC_VERSION, parseClientFrame, readProtocols } from "../src/shared/sync.ts";
+import {
+  DEVICE_SUBPROTOCOL,
+  SUBPROTOCOL,
+  SYNC_VERSION,
+  parseClientFrame,
+  parseDeviceClientFrame,
+  readProtocols,
+} from "../src/shared/sync.ts";
+import type { DeviceClientFrame } from "../src/shared/sync.ts";
 import type {
   AckFrame,
   ClientPresence,
@@ -81,7 +89,29 @@ const stub = {
   /** Every mutation applied, once per (clientId, n). */
   applied: [] as { page: string; name: string; args: unknown }[],
   sockets: new Set<WebSocket>(),
+  /** The service has the device channel; off, it answers 404 there, as one from before it did. */
+  devices: false,
+  /** Device sockets, with the frames each sent. */
+  deviceSockets: new Map<WebSocket, DeviceClientFrame[]>(),
 };
+const deviceWss = new WebSocketServer({
+  noServer: true,
+  handleProtocols: (p) => (p.has(DEVICE_SUBPROTOCOL) ? DEVICE_SUBPROTOCOL : false),
+});
+
+/** What the page object does on a note change: ring every device of the account. */
+function ring(id: string): void {
+  const p = stub.pages.get(id) as StubPage;
+  for (const ws of stub.deviceSockets.keys())
+    ws.send(JSON.stringify({ v: SYNC_VERSION, t: "doorbell", page: id, seq: p.seq }));
+}
+
+/** The newest page list each connected device gave, by hello or pages. */
+function devicePages(): string[][] {
+  return [...stub.deviceSockets.values()].map(
+    (frames) => [...frames].reverse().find((f) => f.pages)?.pages ?? [],
+  );
+}
 let CLOUD = "";
 let server: http.Server;
 const wss = new WebSocketServer({
@@ -255,6 +285,36 @@ before(async () => {
   server.on("upgrade", (req, socket, head) => {
     if (stub.offline) return socket.destroy();
     const u = new URL(req.url ?? "", "http://stub");
+    if (u.pathname === "/api/devices/sync") {
+      if (!stub.devices || req.headers.authorization !== `Bearer ${TOKEN}`) {
+        const body = JSON.stringify({ error: { code: "invalid", message: "not found" } });
+        return socket.end(
+          `HTTP/1.1 404 Not Found
+
+content-type: application/json
+
+content-length: ${body.length}
+
+connection: close
+
+
+
+${body}`,
+        );
+      }
+      return deviceWss.handleUpgrade(req, socket, head, (ws) => {
+        stub.sockets.add(ws);
+        stub.deviceSockets.set(ws, []);
+        ws.on("message", (data) => {
+          const f = parseDeviceClientFrame(data.toString());
+          if (f.ok) stub.deviceSockets.get(ws)?.push(f.value);
+        });
+        ws.on("close", () => {
+          stub.deviceSockets.delete(ws);
+          stub.sockets.delete(ws);
+        });
+      });
+    }
     const m = /^\/api\/pages\/([^/]+)\/sync$/.exec(u.pathname);
     const creds = readProtocols(req.headers["sec-websocket-protocol"]);
     if (!m || !creds.sync || req.headers.authorization !== `Bearer ${TOKEN}`)
@@ -275,6 +335,7 @@ before(async () => {
 after(() => {
   for (const ws of stub.sockets) ws.terminate();
   wss.close();
+  deviceWss.close();
   server.close();
   fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
@@ -851,6 +912,65 @@ test("a project poll keeps the hosted socket of every published page in the proj
     );
     assert.ok(sidA && sidB);
   } finally {
+    await cleanup(m);
+  }
+});
+
+test("attach on keeps the hosted socket open, so a released hosted note arrives with no poll and no review page; off lets it close", async () => {
+  const f = file("attached.html");
+  const id = newPage();
+  const m = await machine({ [f]: { id, auto: false } });
+  try {
+    const sid = await open(m, f);
+    const p = stub.pages.get(id) as StubPage;
+    await until("no socket held for an idle page", () => p.live.size === 0);
+
+    const on = await m.api("POST", `/s/${sid}/attach`, { state: "on", mode: "new" });
+    assert.equal(on.status, 200, JSON.stringify(on.data));
+    await until("the attached page's socket opens", () => p.live.size > 0);
+
+    addNote(id, "Ana", [{ kind: "message", text: "from the phone" }], "released");
+    await until("the hosted note reaches this machine", async () =>
+      (await remoteNotes(m, sid)).some((e) => !e.held),
+    );
+
+    const off = await m.api("POST", `/s/${sid}/attach`, { state: "off" });
+    assert.equal(off.status, 200, JSON.stringify(off.data));
+    await until("the socket closes once attach is off", () => p.live.size === 0);
+  } finally {
+    await cleanup(m);
+  }
+});
+
+test("device channel: one socket per machine names its attached pages; a doorbell pulls a page with no page socket held open", async () => {
+  stub.devices = true;
+  const f = file("rung.html");
+  const id = newPage();
+  const m = await machine({ [f]: { id, auto: false } });
+  try {
+    const sid = await open(m, f);
+    const p = stub.pages.get(id) as StubPage;
+    await until("the machine opens its device channel", () => stub.deviceSockets.size === 1);
+    const hello = [...stub.deviceSockets.values()][0][0];
+    assert.equal(hello?.t, "hello");
+    assert.match(String((hello as { device?: string }).device), /^[A-Za-z0-9_-]{16,64}$/);
+    assert.deepEqual(devicePages(), [[]], "nothing attached yet");
+
+    assert.equal((await m.api("POST", `/s/${sid}/attach`, { state: "on" })).status, 200);
+    await until("the attached page is listed", () => devicePages()[0]?.includes(id));
+    // The channel rings for it: its own socket closes once the catch-up pull is done.
+    await until("no page socket held for the attached page", () => p.live.size === 0);
+
+    addNote(id, "Ana", [{ kind: "message", text: "rung in" }], "released");
+    ring(id);
+    await until("the doorbell pulled the note", async () =>
+      (await remoteNotes(m, sid)).some((e) => !e.held),
+    );
+
+    assert.equal((await m.api("POST", `/s/${sid}/attach`, { state: "off" })).status, 200);
+    await until("the page is no longer listed", () => devicePages()[0]?.length === 0);
+  } finally {
+    stub.devices = false;
     await cleanup(m);
   }
 });

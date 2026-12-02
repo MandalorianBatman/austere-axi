@@ -65,6 +65,12 @@ export interface PeerHost {
   changed: (s: Session, entries: UserEntry[]) => void;
   /** Whether the owner has this session's review page open. */
   viewing: (s: Session) => boolean;
+  /**
+   * Whether an agent takes this page's notes without a poll: attach is on, or an agent session's
+   * client waits to be woken on it (or is in a turn). A hosted note must then arrive with nobody
+   * watching the page.
+   */
+  agentWaiting: (s: Session) => boolean;
   /** A presence frame from the page object, for the owner's review page. */
   relay: (s: Session, frame: ServerPresence) => void;
 }
@@ -153,7 +159,22 @@ export class Peer {
     for (const q of this.queued()) this.kick(this.link(q.page_id, q.file));
   }
 
-  /** A poll started listening on `s`, or the owner opened its review page: keep its page's socket open. */
+  /**
+   * The device channel rang: notes changed on hosted page `page`, whose rows now reach `seq`. Pull
+   * it once (the socket stays open only while something wants it). A page this machine never
+   * published, or one already pulled that far, is ignored.
+   */
+  ring(page: string, seq: number): void {
+    if (!cloudEnabled()) return;
+    const state = readCloud();
+    if (!signedIn(state)) return;
+    const entry = Object.entries(state.pages).find(([, e]) => e.id === page);
+    if (!entry) return;
+    if (seq > 0 && seq <= this.cursor(page)) return;
+    this.kick(this.link(page, entry[0]), { pull: true });
+  }
+
+  /** A poll started listening on `s`, the owner opened its review page, or an agent began waiting on it: keep its page's socket open. */
   watch(s: Session): void {
     const link = this.linkFor(s.file);
     if (!link) return;
@@ -333,6 +354,7 @@ export class Peer {
     const s = this.host.store.byFile(link.file);
     if (s && this.host.listening(s)) return true;
     if (s && link.presence && this.host.viewing(s)) return true;
+    if (s && this.host.agentWaiting(s)) return true;
     return this.queued(link.page).length > 0;
   }
 

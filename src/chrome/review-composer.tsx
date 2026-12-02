@@ -104,6 +104,46 @@ function hint(viewerName: string, hostedOwner: boolean): string {
   return viewerName ? `Posting as ${viewerName} · ${base}` : base;
 }
 
+/** When a time was, in words: "just now", "5 min ago", "3 h ago", else the date. */
+function seen(at: number, now: number): string {
+  const min = Math.round((now - at) / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  if (min < 24 * 60) return `${Math.round(min / 60)} h ago`;
+  return new Date(at).toLocaleDateString();
+}
+
+/**
+ * Hosted, the owner only: which of their machines take this page's notes unattended, and whether
+ * one is online now. Says nothing until the service tells (an older service never does).
+ */
+export function HostedAgents(): ReactElement | null {
+  const agents = useReview((s) => s.hostedAgents);
+  const now = useNow();
+  if (!agents) return null;
+  if (!agents.length)
+    return (
+      <div className="composer-agents" role="status">
+        No machine takes this page's notes on its own: they wait until an agent asks for them.
+      </div>
+    );
+  const online = agents.filter((a) => a.online);
+  return (
+    <div className="composer-agents" role="status">
+      {online.length ? (
+        <span>
+          <span className="composer-dot" aria-hidden="true" />
+          {`Agent on ${online.map((a) => a.name).join(", ")}: notes you send reach it now.`}
+        </span>
+      ) : (
+        <span>
+          {`${agents.map((a) => a.name).join(", ")} ${agents.length === 1 ? "is" : "are"} offline (last seen ${seen(Math.max(...agents.map((a) => a.lastSeen)), now)}): notes wait until ${agents.length === 1 ? "it comes" : "one comes"} back.`}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function Composer({ inert }: { inert?: boolean }): ReactElement {
   const s = useReview(
     useShallow((r) => ({
@@ -272,6 +312,7 @@ export function Composer({ inert }: { inert?: boolean }): ReactElement {
             <span className="composer-dot" aria-hidden="true" />
             <span>An agent is listening and takes your notes as soon as you send</span>
           </div>
+          {HOSTED && s.hostedOwner ? <HostedAgents /> : null}
           <div className="composer-presence" hidden={!showSaved}>
             <span>Saved. The agent gets them the next time it checks.</span>
             {OWNER ? (

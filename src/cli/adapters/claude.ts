@@ -1,0 +1,71 @@
+// Claude Code (2.1.333 observed, docs/cli.md "Adapters"): print mode with the prompt on stdin,
+// `--output-format stream-json --verbose` so every line carries the session id and the last is the
+// result. `new` mints the id (`--session-id`); `same` is `--resume`, `fork` adds `--fork-session`.
+// A resume runs in the session's own folder: Claude Code keeps sessions per project directory.
+// A resume of a session open elsewhere continues in a copy with a new id (A14), which the output names.
+import crypto from "node:crypto";
+import { OK, jsonLine, lines, requireMode, requireSession, str } from "./types.ts";
+import type {
+  Adapter,
+  BuildInput,
+  BuiltCommand,
+  Capabilities,
+  RunOutput,
+  RunResult,
+} from "./types.ts";
+
+const capabilities: Capabilities = { same: OK, fork: OK, new: OK, model: OK, maxCost: OK };
+
+function build(input: BuildInput): BuiltCommand {
+  requireMode("claude", capabilities, input.mode);
+  const args = ["-p", "--output-format", "stream-json", "--verbose"];
+  let sessionId: string | undefined;
+  if (input.mode === "new") {
+    sessionId = (input.mintId ?? crypto.randomUUID)();
+    args.push("--session-id", sessionId);
+  } else {
+    args.push("--resume", requireSession("claude", input));
+    if (input.mode === "fork") args.push("--fork-session");
+  }
+  if (input.model) args.push("--model", input.model);
+  if (input.limits.maxCost !== undefined)
+    args.push("--max-budget-usd", String(input.limits.maxCost));
+  args.push(...input.extraArgs);
+  const cwd = input.mode !== "new" && input.sessionCwd ? input.sessionCwd : input.cwd;
+  const built: BuiltCommand = { bin: "claude", args, env: {}, stdinFile: input.promptFile, cwd };
+  if (sessionId) built.sessionId = sessionId;
+  return built;
+}
+
+/**
+ * The session the run wrote to: the `result` line's `session_id`, else the `system`/`init` line's.
+ * A minted id counts only once the output names it (as Copilot, A18). `error_max_budget_usd` is the cost cap.
+ */
+function readResult(out: RunOutput): RunResult {
+  const result: RunResult = {};
+  let id: string | undefined;
+  let subtype: string | undefined;
+  for (const line of lines(out.stdout)) {
+    const l = jsonLine(line);
+    if (!l) continue;
+    if (l.type === "result") {
+      id = str(l.session_id) ?? id;
+      subtype = str(l.subtype);
+    } else if (!id && l.type === "system" && l.subtype === "init") id = str(l.session_id);
+  }
+  if (id) result.sessionId = id;
+  if (subtype === "error_max_budget_usd") result.reason = "cost_cap";
+  return result;
+}
+
+export const claude: Adapter = {
+  id: "claude",
+  bin: "claude",
+  capabilities,
+  // dontAsk denies every tool call no rule allows, without asking: only the CLI runs.
+  pageOnly: ["--permission-mode", "dontAsk", "--allowedTools", "Bash(austere-axi:*)"],
+  // `--resume` of a session open elsewhere "starts a copy and says so" (claude --help).
+  resumesOpen: true,
+  build,
+  readResult,
+};

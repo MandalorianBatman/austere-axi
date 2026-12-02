@@ -226,7 +226,11 @@ export interface AttachRow {
   session: string | null;
   harness: string | null;
   model: string | null;
+  remote: RemoteProfileId | null;
 }
+
+/** What a run that hosted notes started may do: only the CLI's own commands, or the harness's write grant. */
+export type RemoteProfileId = "page" | "full";
 
 /** GET /s/:id/attach (AttachInfo in src/cli/server.ts). */
 export interface AttachInfo {
@@ -237,6 +241,7 @@ export interface AttachInfo {
     session: string;
     harness: string;
     model: string | null;
+    remote: RemoteProfileId;
   };
   page: AttachRow | null;
   project: { name: string; setting: AttachRow | null } | null;
@@ -273,6 +278,7 @@ export interface AttachChange {
   session?: string;
   harness?: string;
   model?: string | null;
+  remote?: RemoteProfileId;
 }
 
 export interface ItemOptions {

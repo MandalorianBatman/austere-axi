@@ -85,6 +85,14 @@ export function shortId(sessionId: string): string {
   return sessionId.replace(/-/g, "").slice(-6);
 }
 
+/**
+ * The author of a note an agent session sent with `note`: `Agent (claude 1a2b3c)`, or `Agent`
+ * when the session is unknown. Reviewers cannot take a name starting with `Agent` (reserved).
+ */
+export function noteAuthor(caller: { harness: string; sessionId: string } | null): string {
+  return caller ? `Agent (${caller.harness} ${shortId(caller.sessionId)})` : "Agent";
+}
+
 /** Link a session to a page in a role; the same link again only moves its time. */
 export function linkPage(
   db: sqlite.DatabaseSync,

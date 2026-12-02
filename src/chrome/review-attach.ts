@@ -39,6 +39,8 @@ export const RUN_REASONS: Record<string, string> = {
   rate_limit: "too many runs on this page in the last hour",
   auto_conflict: "the page takes notes without you (--auto)",
   config: "a settings file is malformed",
+  profile:
+    "hosted notes may only run austere-axi commands, and this harness cannot be limited to them",
 };
 
 /** The states the pill shows a run in; a finished or stopped one is only a line in the Conversation. */
@@ -146,6 +148,7 @@ export async function saveAttach(change: AttachChange): Promise<void> {
         session: e.session,
         harness: e.harness,
         model: e.model,
+        remote: e.remote,
         ...change,
       };
   set({ attachBusy: true, attachError: "" });

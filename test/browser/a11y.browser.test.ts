@@ -91,6 +91,7 @@ before(async () => {
     "PI_SESSION_ID",
     "PI_SESSION_FILE",
     "COPILOT_AGENT_SESSION_ID",
+    "CLAUDE_CODE_SESSION_ID",
     "DSH_SESSION_ID",
   ])
     delete env[name];

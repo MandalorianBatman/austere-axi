@@ -73,4 +73,12 @@ function readResult(out: RunOutput): RunResult {
   return result;
 }
 
-export const copilot: Adapter = { id: "copilot", bin: "copilot", capabilities, build, readResult };
+export const copilot: Adapter = {
+  id: "copilot",
+  bin: "copilot",
+  capabilities,
+  // With --no-ask-user, a tool no rule allows is denied: only the CLI's shell commands run.
+  pageOnly: ["--allow-tool", "shell(austere-axi:*)"],
+  build,
+  readResult,
+};

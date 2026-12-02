@@ -367,6 +367,29 @@ function Settings({ info }: { info: AttachInfo }): ReactElement {
         ) : null}
       </Field>
 
+      <Field legend="Runs from hosted notes">
+        <Select
+          value={e.remote}
+          disabled={fieldsOff}
+          onValueChange={(remote) =>
+            void saveAttach({ remote: remote === "full" ? "full" : "page" })
+          }
+        >
+          <SelectTrigger className="attach-select w-full" aria-label="Runs from hosted notes">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="page">Only austere-axi commands</SelectItem>
+            <SelectItem value="full">Full write grant</SelectItem>
+          </SelectContent>
+        </Select>
+        <div className="attach-hint">
+          {e.remote === "full"
+            ? "A note from the hosted page or your phone runs the harness with its full write grant."
+            : "A note from the hosted page or your phone may only read notes, patch this page and reply."}
+        </div>
+      </Field>
+
       {grant ? (
         <div className="attach-warn attach-grant">
           <span>

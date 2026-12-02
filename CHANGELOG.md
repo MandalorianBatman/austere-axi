@@ -2,6 +2,22 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Added
+
+- Claude Code and Codex as harnesses: a Claude Code session registers itself (`CLAUDE_CODE_SESSION_ID`); attach runs `claude -p --output-format stream-json` (same: `--resume`, fork: `--fork-session`, new: `--session-id`; `maxCost` is `--max-budget-usd`) and `codex exec --json` (same: `exec resume`; no fork). Grants: `adapter set claude --extra-args "--allowedTools Bash(austere-axi:*)"`, `adapter set codex --extra-args "-c sandbox_mode=danger-full-access"`. A Claude Code resume runs in the session's own folder, and a `same` run resumes an open Claude Code session as a copy instead of waiting or failing `session_unknown` (Windows).
+- OpenCode adapter (`opencode run --format json`, same `--session`, fork `--fork`; grant `--auto`).
+- Runs from hosted notes (`attach on --remote page|full`, the popover's **Runs from hosted notes**; hub.db schema 11 adds `attach_settings.remote`): a run that notes from the hosted page started may, by default, run only austere-axi's own commands (Claude Code, Copilot CLI); other harnesses fail with the new reason `profile` unless the page or project is `full`.
+- Device channel (`austere-axi/sync` v4, `DEVICE_SYNC_VERSION`): one socket per machine to the account (`/api/devices/sync`, `austere-device.1`); the service rings a `doorbell` when a page's notes change and the machine pulls it. A note sent from a phone now reaches an attached page with its review page closed. Without the channel (an older service), an attached page keeps its own socket open. New `agents` frame: the owner's hosted page names the machines that take its notes and whether one is online.
+- `austere-axi note <file> "text"`: an agent session sends a note on a page as the owner would (it wakes the page's session or starts its attached run), signed `Agent (<harness> <id>)`; the sender is never woken by it. Reviewer names starting with `Agent (` are reserved.
+- `server install` on Windows: a per-user Task Scheduler task (at logon, no window, no administrator) runs the server through a small launcher in `%LOCALAPPDATA%\austere-axi` that restarts it after a crash. `server status|restart|uninstall` manage it; a hand-made `austere-axi` task is replaced only with `--adopt`. Settings says "Task Scheduler runs it".
+
+### Fixed
+
+- A run's `austere-axi` shim now also exists for POSIX shells on Windows (Git Bash, Claude Code's Bash tool), so a run uses this server's CLI rather than a global install.
+- A command adapter in `adapters.json` named like a newer harness (`claude`, `codex`, `opencode`) no longer makes the file unreadable; the harness wins.
+
 ## 0.28.0 (2026-12-01)
 
 ### Added

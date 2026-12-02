@@ -20,7 +20,7 @@ export interface AdaptersConfig {
   commands: Record<string, CommandSpec>;
 }
 
-export const HARNESSES: readonly HarnessId[] = ["omp", "copilot"];
+export const HARNESSES: readonly HarnessId[] = ["omp", "copilot", "claude", "codex", "opencode"];
 
 export const isHarness = (v: string): v is HarnessId =>
   (HARNESSES as readonly string[]).includes(v);
@@ -30,12 +30,23 @@ export const isHarness = (v: string): v is HarnessId =>
  * permission-bypass flag by default (A13); the owner grants it with `adapter set`. Reversing A13
  * (always passing `--approval-mode yolo` / `--allow-all`) is a change to this one constant.
  */
-export const DEFAULT_EXTRA_ARGS: Record<HarnessId, string[]> = { omp: [], copilot: [] };
+export const DEFAULT_EXTRA_ARGS: Record<HarnessId, string[]> = {
+  omp: [],
+  copilot: [],
+  claude: [],
+  codex: [],
+  opencode: [],
+};
 
 /** The owner's extra arguments that grant a harness's runs the right to write (A13): what `attach status` and the attach popover tell the user to set. */
 export const GRANT_ARGS: Record<HarnessId, string> = {
   omp: "--approval-mode yolo",
   copilot: "--allow-all",
+  // Only the CLI's own commands: enough to read the notes, patch the page and reply.
+  claude: "--allowedTools Bash(austere-axi:*)",
+  // `codex exec` never asks; its sandbox blocks the CLI's state dir and the loopback server.
+  codex: "-c sandbox_mode=danger-full-access",
+  opencode: "--auto",
 };
 
 /** The terminal command that grants `harness` the right to write. */
@@ -96,7 +107,8 @@ export function readAdapters(): AdaptersConfig {
     if (!d.commands || typeof d.commands !== "object" || Array.isArray(d.commands))
       throw bad("commands is not an object");
     for (const [name, spec] of Object.entries(d.commands)) {
-      if (!isCommandName(name)) throw bad(`command name ${JSON.stringify(name)}`);
+      // A name a later version made a harness (claude, codex, opencode) still reads: the harness wins in adapterFor.
+      if (!COMMAND_NAME.test(name)) throw bad(`command name ${JSON.stringify(name)}`);
       const s = spec as { bin?: unknown; args?: unknown } | null;
       if (!s || typeof s.bin !== "string" || !s.bin || !isStrings(s.args))
         throw bad(`commands.${name} needs bin (a string) and args (a list of strings)`);
@@ -126,20 +138,57 @@ export function extraArgsFor(harness: HarnessId, cfg: AdaptersConfig): string[] 
 
 /**
  * Whether the adapter's runs may write (run `austere-axi patch`, edit files): omp with
- * `--approval-mode yolo`, Copilot with `--allow-all` or `--allow-tool`, and any `command`
- * adapter (its arguments are the owner's own). Without it, both harnesses deny writing
- * commands and still exit 0 (A13); `attach status` warns.
+ * `--approval-mode yolo`, Copilot with `--allow-all` or `--allow-tool`, Claude Code with
+ * `--allowedTools` naming `Bash` or `Bash(austere-axi…)` (or a bypass), Codex with the sandbox off,
+ * and any `command` adapter (its arguments are the owner's own). Without it, the harnesses deny
+ * writing commands and still exit 0 (A13); `attach status` warns.
  */
 export function hasWriteGrant(harness: AdapterKind, cfg: AdaptersConfig): boolean {
   if (harness === "command") return true;
   const args = extraArgsFor(harness, cfg);
-  if (harness === "omp")
-    return args.some(
-      (a, i) => a === "--approval-mode=yolo" || (a === "--approval-mode" && args[i + 1] === "yolo"),
-    );
-  return args.some(
-    (a) => a === "--allow-all" || a === "--allow-tool" || a.startsWith("--allow-tool="),
-  );
+  /** The value of `flag` (`--flag v` or `--flag=v`) at each place it is given. */
+  const values = (...flags: string[]): string[] =>
+    args.flatMap((a, i) => {
+      for (const f of flags) {
+        if (a === f && i + 1 < args.length) return [args[i + 1]];
+        if (a.startsWith(`${f}=`)) return [a.slice(f.length + 1)];
+      }
+      return [];
+    });
+  switch (harness) {
+    case "omp":
+      return values("--approval-mode").includes("yolo");
+    case "copilot":
+      return args.some(
+        (a) => a === "--allow-all" || a === "--allow-tool" || a.startsWith("--allow-tool="),
+      );
+    case "claude": {
+      if (args.includes("--dangerously-skip-permissions")) return true;
+      if (values("--permission-mode").includes("bypassPermissions")) return true;
+      // `--allowedTools` takes the words after it up to the next flag, each one or more rules
+      // (`Bash(austere-axi:*) Read`): `Bash` alone, or a `Bash(austere-axi…)` rule, lets the CLI run.
+      let allowed: string[] = [];
+      args.forEach((a, i) => {
+        if (a.startsWith("--allowedTools=") || a.startsWith("--allowed-tools="))
+          allowed.push(a.slice(a.indexOf("=") + 1));
+        else if (a === "--allowedTools" || a === "--allowed-tools") {
+          const end = args.findIndex((b, j) => j > i && b.startsWith("-"));
+          allowed = allowed.concat(args.slice(i + 1, end < 0 ? undefined : end));
+        }
+      });
+      return allowed.some((w) => /(^|[\s,])Bash($|[\s,]|\(austere-axi[:\s)])/.test(w));
+    }
+    case "opencode":
+      return args.includes("--auto");
+    case "codex":
+      return (
+        args.includes("--dangerously-bypass-approvals-and-sandbox") ||
+        values("-s", "--sandbox").includes("danger-full-access") ||
+        values("-c", "--config").some((v) =>
+          /^sandbox_mode\s*=\s*["']?danger-full-access["']?$/.test(v.trim()),
+        )
+      );
+  }
 }
 
 /**

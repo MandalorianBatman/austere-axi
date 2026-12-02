@@ -2,17 +2,21 @@
 // not on PATH can do nothing, and says why. Nothing here spawns a process.
 import fs from "node:fs";
 import path from "node:path";
+import { claude } from "./claude.ts";
+import { codex } from "./codex.ts";
 import { commandAdapter } from "./command.ts";
 import { copilot } from "./copilot.ts";
 import { omp } from "./omp.ts";
+import { opencode } from "./opencode.ts";
+import { isHarness } from "./config.ts";
 import type { AdaptersConfig } from "./config.ts";
 import type { Adapter, Capabilities, Capability, HarnessId } from "./types.ts";
 
-export const ADAPTERS: Record<HarnessId, Adapter> = { omp, copilot };
+export const ADAPTERS: Record<HarnessId, Adapter> = { omp, copilot, claude, codex, opencode };
 
 /** A harness adapter, or the `command` adapter of that name from adapters.json; null when there is none. */
 export function adapterFor(name: string, cfg: AdaptersConfig): Adapter | null {
-  if (name === "omp" || name === "copilot") return ADAPTERS[name];
+  if (isHarness(name)) return ADAPTERS[name];
   return Object.hasOwn(cfg.commands, name) ? commandAdapter(name, cfg.commands[name]) : null;
 }
 

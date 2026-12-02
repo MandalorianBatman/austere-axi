@@ -9,7 +9,7 @@
 // The prompt names files and commands only, never note text (teammates' notes are untrusted).
 import crypto from "node:crypto";
 import type sqlite from "node:sqlite";
-import { liveness } from "./agent-sessions.ts";
+import { liveness, noteAuthor } from "./agent-sessions.ts";
 import type { Caller, CallerHarness } from "./caller.ts";
 import { wakePrompt } from "./agent-prompt.ts";
 import type { QueuedEntry, Session, SessionStore } from "./sessions.ts";
@@ -166,7 +166,7 @@ export class Wake {
   }
 
   /** The notes on `s` a wake would deliver now: the owner's (sent or released), none a poll took, none a claim holds. */
-  private pending(s: Session, client: string): QueuedEntry[] {
+  private pending(s: Session, client: string, key: string): QueuedEntry[] {
     if (s.archivedAt || this.o.listening(s) || this.o.autoConflict(s)) return [];
     const held = this.claimed.get(s.id);
     if (held && held.client !== client) return [];
@@ -177,7 +177,12 @@ export class Wake {
         .get(s.id)
     )
       return [];
-    return this.o.store.after(s, s.deliveredSeq).filter((e) => (e.items || []).length > 0);
+    // A session is not woken by a note it sent itself (`note`).
+    const seen = this.seen.get(key);
+    const own = seen ? noteAuthor(seen) : null;
+    return this.o.store
+      .after(s, s.deliveredSeq)
+      .filter((e) => (e.items || []).length > 0 && e.author !== own);
   }
 
   /** Claim what waits on `pages` for this client, or null when nothing does. */
@@ -185,7 +190,7 @@ export class Wake {
     const found: { s: Session; entries: QueuedEntry[] }[] = [];
     for (const id of pages) {
       const s = this.o.store.get(id);
-      const entries = s ? this.pending(s, client) : [];
+      const entries = s ? this.pending(s, client, key) : [];
       if (s && entries.length) found.push({ s, entries });
     }
     if (!found.length) return null;

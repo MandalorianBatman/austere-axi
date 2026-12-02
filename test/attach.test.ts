@@ -39,6 +39,7 @@ for (const name of [
   "PI_SESSION_ID",
   "PI_SESSION_FILE",
   "COPILOT_AGENT_SESSION_ID",
+  "CLAUDE_CODE_SESSION_ID",
   "DSH_SESSION_ID",
 ])
   delete ENV[name];
@@ -87,6 +88,7 @@ const row = (
   session: null,
   harness: null,
   model: null,
+  remote: null,
   ...fields,
 });
 
@@ -132,6 +134,7 @@ test("the effective setting: the page's row, unless inherit, then the project's,
       session: "author",
       harness: "copilot",
       model: "m",
+      remote: "page",
     },
   );
   assert.deepEqual(
@@ -143,6 +146,7 @@ test("the effective setting: the page's row, unless inherit, then the project's,
       session: "author",
       harness: "omp",
       model: null,
+      remote: "page",
     },
   );
   assert.deepEqual(resolveSetting(null, null), {
@@ -152,7 +156,18 @@ test("the effective setting: the page's row, unless inherit, then the project's,
     session: "author",
     harness: "omp",
     model: null,
+    remote: "page",
   });
+  // Runs from hosted notes: the page's choice, else the project's, else page-only.
+  const remoteOf = (page: AttachSettingRow | null, project: AttachSettingRow | null) =>
+    resolveSetting(page, project).remote;
+  assert.equal(remoteOf(row("page", "on"), row("project", "on", { remote: "full" })), "full");
+  assert.equal(
+    remoteOf(row("page", "on", { remote: "page" }), row("project", "on", { remote: "full" })),
+    "page",
+  );
+  assert.equal(remoteOf(row("page", "inherit"), row("project", "on", { remote: "full" })), "full");
+  assert.equal(remoteOf(row("page", "on", { remote: "full" }), null), "full");
 });
 
 test("a project change is checked against each copy's own target: a copy Copilot wrote cannot go on in fork", async () => {

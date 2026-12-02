@@ -1,6 +1,7 @@
 // The review page's state in one store (zustand), as the hub's is in hub-store.ts. The panels read the slices they
 // draw; the server events, the frame and the hosted socket write them through `set`. Anything that needs a
 // cleanup (timers, requests that may arrive late) is an effect in the component that owns it.
+import type { PageAgent } from "../shared/sync.ts";
 import { create } from "zustand";
 import type {
   Ask,
@@ -31,6 +32,8 @@ export interface ReviewState {
   unlisted: boolean | null;
   /** Hosted: the service let this browser in as the page's owner (`publish login`); its notes go straight to the agent. */
   hostedOwner: boolean;
+  /** Hosted, the owner only: the machines that take this page's notes unattended; null until the service says (or never, for an older one). */
+  hostedAgents: PageAgent[] | null;
   /** Hosted: "Download standalone HTML" is being built. */
   exporting: boolean;
   /** The ⋯ menu is open. */
@@ -138,6 +141,7 @@ const initial: ReviewState = {
   packs: [],
   unlisted: null,
   hostedOwner: false,
+  hostedAgents: null,
   exporting: false,
   menuOpen: false,
   mode: modeOf(LS.get<string>("austere:mode", "annotate"), !HOSTED),

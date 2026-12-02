@@ -11,6 +11,7 @@ import type { AddressSettings } from "./net.ts";
 import type { HealthInfo, LoginResponse } from "./server.ts";
 import {
   childEnv,
+  defaultUnit,
   installedServiceFor,
   lockedOutNote,
   restartHint,
@@ -19,8 +20,6 @@ import {
   serverUnit,
   serviceContext,
   startInstalledService,
-  SYSTEMD_UNIT,
-  UNKNOWN_LAUNCHD_LABEL,
 } from "./service.ts";
 import type { PortProbe, ServerUnit } from "./service.ts";
 
@@ -317,7 +316,7 @@ export function serverAction(
     (!h.legacy && h.supervised
       ? {
           supervisor: h.supervised,
-          unit: h.unit ?? (h.supervised === "systemd" ? SYSTEMD_UNIT : UNKNOWN_LAUNCHD_LABEL),
+          unit: h.unit ?? defaultUnit(h.supervised),
         }
       : null);
   return unit ? { action: "restart-unit", unit } : { action: "replace" };

@@ -33,6 +33,7 @@ interface Answer {
   name?: string;
   session?: { id: string };
   entries?: { status: string }[];
+  error?: string;
 }
 
 function req(route: string, body: unknown, headers: Record<string, string> = {}): Promise<Answer> {
@@ -153,6 +154,42 @@ test("the owner's note wakes one waiting client of the author session, once, wit
     1,
   );
   assert.equal((await wakePoll("author-1", "client-bbbb")).status, "idle", "never twice");
+});
+
+test("note: one agent session's note wakes the page's session, signed with the sender; its own note never wakes itself", async () => {
+  const file = page("api.html");
+  await openAs(file, "api-author");
+  const waiting = wakePoll("api-author", "client-api1", 20_000);
+  await new Promise((r) => setTimeout(r, 100));
+  const sent = await req("/api/note", {
+    file,
+    text: "The client sends ids as strings now",
+    session: { harness: "claude", sessionId: "0c5e7d1a-1111-4222-8333-444455556666" },
+  });
+  assert.equal((sent as { ok?: boolean }).ok, true, JSON.stringify(sent));
+  const got = await waiting;
+  assert.equal(got.status, "wake", "another session's note wakes the author");
+  assert.equal(got.pages?.[0].file, file);
+  const fb = await req("/api/feedback", { file, peek: true });
+  const notes = (fb.entries ?? []) as { author?: string; status: string }[];
+  assert.ok(
+    notes.some((n) => n.author === "Agent (claude 556666)"),
+    JSON.stringify(notes),
+  );
+  assert.equal(
+    (await wakeAck("api-author", "client-api1", got.claim ?? "", "delivered")).delivered,
+    1,
+  );
+
+  // The author sends a note on its own page: nobody else takes it, and it does not wake the author.
+  const own = await req("/api/note", {
+    file,
+    text: "note to self",
+    session: { harness: "omp", sessionId: "api-author" },
+  });
+  assert.equal((own as { ok?: boolean }).ok, true);
+  assert.equal((await wakePoll("api-author", "client-api2", 1_000)).status, "timeout");
+  assert.match(String((await req("/api/note", { file, text: "  " })).error), /empty/);
 });
 
 test("a busy session releases its claim, and the note waits for the next idle poll", async () => {

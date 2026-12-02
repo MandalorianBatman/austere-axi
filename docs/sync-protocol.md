@@ -27,7 +27,7 @@ import type { Mutation, Row } from "austere-axi/sync";
 
 ## Versioning and compatibility
 
-- `v` = integer protocol version (`SYNC_VERSION`, now 3; `EDIT_SYNC_VERSION` is the version that added `edit`, below which a hosted page hides Edit; v2 added optional `project` and `relPath` to `publish`; v3 added optional `edit` to `annotation` note items). Every frame, mutation and row carries it.
+- `v` = integer protocol version (`SYNC_VERSION`, now 4; `EDIT_SYNC_VERSION` is the version that added `edit`, below which a hosted page hides Edit; v2 added optional `project` and `relPath` to `publish`; v3 added optional `edit` to `annotation` note items; v4 added the [device channel](#device-channel), `DEVICE_SYNC_VERSION`). Every frame, mutation and row carries it.
 - `v` below `MIN_SYNC_VERSION` → `upgrade_required`. A higher `v` is read as far as this version knows it.
 - Unknown fields: kept on the parsed value, ignored.
 - Unknown row `type`: kept (`skipped` on the parsed `changes` frame), not applied; its `seq` still counts toward the cursor.
@@ -38,6 +38,20 @@ import type { Mutation, Row } from "austere-axi/sync";
 - Compatibility window: the last 3 published austere-axi versions and `MIN_CLI_VERSION`.
 - When hub.db was filled under a different `SYNC_VERSION`, the CLI drops the cached rows and pulls from 0.
 - Local page states (`archive` etc.) are not on the wire. A hosted page has no archive state; its viewers' notes reach a local archived page held for the owner.
+
+## Device channel
+
+One socket per machine to the owner's account, beside the page sockets (v4, `DEVICE_SYNC_VERSION`). The service rings a doorbell when notes change on one of the account's pages; the machine pulls that page over its page socket. Without it, a page an agent takes notes for unattended (attach on) keeps its own socket open; with it, only the channel stays open.
+
+- **Endpoint:** `GET /api/devices/sync?cli=<version>`, subprotocol `austere-device.1` (`DEVICE_SUBPROTOCOL`), credential the account's access token in `Authorization: Bearer`. An anonymous owner token is refused. Handshake refusals are as on the page sockets; a service without the channel answers 404, and the CLI then keeps per-page sockets.
+- **Client frames** (`parseDeviceClientFrame`):
+  - `hello` first, within 10 s: `device` (16-64 base64url characters, random, kept in the machine's state dir as `device.json`), `name` (a label, at most `LIMITS.nameChars`; default the host name), `pages` (the hosted page ids whose notes this machine takes unattended; at most `DEVICE_LIMITS.pages`).
+  - `pages`: the list changed.
+  - A second `hello` from the same `device` replaces the older socket.
+- **Server frames** (`parseDeviceServerFrame`): `doorbell` (`page`, `seq`: the page's row cursor after the change), `error`. An unknown `t` is skipped.
+- **When it rings:** a note row of the page is added or changes state (held, released, discarded), on a page whose owner is an account. Every connected device of the account hears it; a machine that never published the page ignores it, and one already at `seq` does not pull.
+- **What it carries:** a machine id, its label and page ids. Never a session id, a file, a command or note text. A doorbell can only make the machine pull one of the owner's pages; what an agent then does is decided on the machine (attach, [Runs from hosted notes](attach.md#runs-from-hosted-notes)).
+- **Liveness:** the machine pings every 30 s and reopens a socket silent for 90 s; on reopening it pulls every attached page once.
 
 ## Objects and pages (HTTP)
 

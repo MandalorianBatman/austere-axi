@@ -49,7 +49,13 @@ const BASE: NodeJS.ProcessEnv = {
   AUSTERE_AXI_PERSIST: "1",
   OPENUI_TELEMETRY_DISABLED: "1",
 };
-for (const v of ["PI_SESSION_ID", "PI_SESSION_FILE", "COPILOT_AGENT_SESSION_ID", "DSH_SESSION_ID"])
+for (const v of [
+  "PI_SESSION_ID",
+  "PI_SESSION_FILE",
+  "COPILOT_AGENT_SESSION_ID",
+  "DSH_SESSION_ID",
+  "CLAUDE_CODE_SESSION_ID",
+])
   delete BASE[v];
 
 const OMP = "0a1b2c3d-1111-4222-8333-444455556666";
@@ -114,6 +120,18 @@ test("each harness is detected from its own variables; none set is not detected"
     harness: "copilot",
     sessionId: COPILOT,
   });
+  assert.deepEqual(
+    detectCaller(
+      { CLAUDE_CODE_SESSION_ID: "73512c92-2eeb-4ace-b7b8-b35f894a3b76" },
+      undefined,
+      none,
+    ),
+    { harness: "claude", sessionId: "73512c92-2eeb-4ace-b7b8-b35f894a3b76" },
+  );
+  assert.deepEqual(detectCaller({}, "codex:019a0c1e-aaaa", none), {
+    harness: "codex",
+    sessionId: "019a0c1e-aaaa",
+  });
   assert.deepEqual(detectCaller({ DSH_SESSION_ID: DSH }, undefined, none), {
     harness: "dsh",
     sessionId: DSH,
@@ -144,7 +162,7 @@ test("--session overrides the environment; a malformed one is refused", () => {
     "omp",
     "omp:",
     ":abc",
-    "claude:abc",
+    "cursor:abc",
     "omp:a b",
     "omp:a/b",
     "omp:a:b",

@@ -283,6 +283,7 @@ function applyPage(row: PageRow): void {
 function onSyncFrame(frame: ReceivedFrame): void {
   if (frame.t === "changes") applyChanges(frame);
   else if (frame.t === "ack") settle(frame);
+  else if (frame.t === "agents") set({ hostedAgents: frame.devices });
   // `forbidden` and `upgrade_required` come before the server closes the socket: onSyncClose says why.
   else if (frame.t === "error" && frame.code !== "forbidden" && frame.code !== "upgrade_required")
     set({ composerError: frame.message });
