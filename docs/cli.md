@@ -213,7 +213,7 @@ austere-axi note ../api/plan.html --note-file -      the note on stdin
 ```
 
 - The note goes where the owner's would: a poll on the page, else the page's idle session (woken), else its attached run.
-- It is released as it is sent, like the owner's, and signed `Agent (<harness> <short id>)` with the sending session (`Agent` when no session is known). Reviewers cannot take a name starting with `Agent (`.
+- It is released as it is sent, like the owner's, and signed `Agent (<harness> <session id>)` with the sending session (`Agent` when no session is known). Reviewers cannot take a name starting with `Agent (`.
 - The session that sent it is never woken by it, so a note on its own page waits for another agent.
 - An attached run it starts uses your grant, as a run from your own note does: the sending agent already runs as you on this machine.
 - Runs per page per hour (`runsPerHour`) bound two agents that keep noting each other's pages.
@@ -321,7 +321,7 @@ austere-axi attach inherit <file>                        page reverts to project
   - `--session author|<id>` (default `author`; or short/full id from `sessions list`)
   - `--harness omp|copilot|<command adapter>` (default the project's, else omp)
   - `--model` (default the harness's own; `""` clears)
-  - `--remote`: what a run that hosted notes started may do: `page` (default; only `austere-axi` commands, Claude Code and Copilot only) or `full` (the harness's write grant). See [Runs from hosted notes](attach.md#runs-from-hosted-notes)
+  - `--remote`: what a run that hosted notes started may do: `page` (default; only `austere-axi feedback|patch|reply` on the page, Claude Code only) or `full` (the harness's write grant). See [Runs from hosted notes](attach.md#runs-from-hosted-notes)
 - **Refused** (nothing written): leaving a page published or shared with `--auto` attached (`attach on`, `inherit` onto an on default, `attach on --project` while it inherits), or a mode the harness cannot run (Copilot fork).
 
 ## Environment

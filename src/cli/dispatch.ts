@@ -299,7 +299,7 @@ export function runArgs(
   adapter: Adapter,
   profile: RemoteProfile | null,
   cfg: AdaptersConfig,
-  guard: () => string = () => writePageGuard(path.join(runsDir(), "bin")),
+  guard: () => string,
 ): string[] | string {
   if (profile === "page") {
     if (adapter.pageOnly) return adapter.pageOnly(guard());
@@ -1086,6 +1086,7 @@ export class Dispatcher {
         adapter,
         remote ? effectiveAttach(this.db, s.id).remote : null,
         readAdapters(),
+        () => writePageGuard(path.join(runsDir(), "bin"), [s.file]),
       );
       if (typeof args === "string")
         return fail(

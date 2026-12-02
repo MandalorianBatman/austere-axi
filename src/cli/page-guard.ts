@@ -1,47 +1,108 @@
 // The guard of a run limited to the page (the `page` profile, D3 in .agents/agent-loop-v2.md).
 // Claude Code approves read-only shell commands (`cat`, `head`, `ls`) on its own, whatever the
-// permission mode and allow rules say, so flags alone do not keep such a run to austere-axi's own
-// commands. This hook does: Claude Code asks it before every tool call, and it refuses (exit 2,
-// the reason on stderr for the model) anything that is not one plain `austere-axi …` command.
+// permission mode and allow rules say, so flags alone do not keep such a run to the page. This
+// hook does: Claude Code asks it before every tool call, and it refuses (exit 2, the reason on
+// stderr for the model) anything but `austere-axi feedback|patch|reply` on the run's own page,
+// with flags that read no other file.
 import fs from "node:fs";
 import path from "node:path";
 
 const BT = "`";
 
 /**
- * The hook's source: a CommonJS script that reads the PreToolUse event on stdin. Allowed: the Bash
- * tool running `austere-axi` with arguments, read left to right as the shell does: outside quotes
- * no command separator, pipe, redirect, substitution, subshell or brace; in double quotes no `$`
- * or backtick; every quote closed. Anything else, and any other tool, is refused.
+ * The hook's source: a CommonJS script that reads the PreToolUse event on stdin, with the run's
+ * pages (base64url JSON) as its argument. Allowed: the Bash tool running one command line split
+ * as the shell would (outside quotes no separator, pipe, redirect, substitution, subshell or
+ * brace; in double quotes no `$` or backtick), whose words are `austere-axi`, one of `feedback`,
+ * `patch`, `reply`, the page, and only the flags in FLAGS. `patch` may take its statements from a
+ * here-document whose delimiter is quoted (the shell expands nothing in it), ending the command.
  */
 export const PAGE_GUARD_SOURCE = String.raw`"use strict";
 // Written by austere-axi for runs limited to the page. Regenerated on every such run.
-const REASON =
-  "This run may only run austere-axi's own commands (feedback, patch, reply), one per call, " +
-  "without ;, |, &, redirects or $ and backtick expansion. Put text in single quotes.";
+const path = require("node:path");
+const COMMANDS = ["feedback", "patch", "reply"];
+// Flags that take a value, and switches. Nothing that reads a file (--agent-reply-file, --from).
+const VALUE = ["cursor", "agent-reply"];
+const SWITCH = ["peek"];
 const SPECIAL = "${BT}$;&|<>(){}\n\r";
-function plain(s) {
+let pages = [];
+try {
+  pages = JSON.parse(Buffer.from(process.argv[2] || "", "base64url").toString("utf8"));
+} catch {
+  // no pages: nothing is allowed
+}
+const REASON =
+  "This run may only run, one per call: austere-axi feedback|patch|reply " +
+  (pages[0] || "<the page>") +
+  " with --cursor, --agent-reply or --peek; patch reads its statements from a here-document " +
+  "with a quoted delimiter (<<'EOF'). No ;, |, &, redirects, $ or backtick expansion, or other files.";
+// One command line into words, as the shell splits it; null when it holds anything else.
+function words(s) {
+  const out = [];
+  let word = null;
   let quote = null;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (quote === "'") {
       if (c === "'") quote = null;
+      else word += c;
     } else if (quote === '"') {
-      if (c === "\\") i++;
+      if (c === "\\" && i + 1 < s.length && "\\\"$${BT}".includes(s[i + 1])) word += s[++i];
       else if (c === '"') quote = null;
-      else if (c === "$" || c === "${BT}") return false;
-    } else if (c === "'" || c === '"') quote = c;
-    else if (c === "\\") i++;
-    else if (SPECIAL.includes(c)) return false;
+      else if (c === "$" || c === "${BT}") return null;
+      else word += c;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+      word = word === null ? "" : word;
+    } else if (c === " " || c === "\t") {
+      if (word !== null) out.push(word);
+      word = null;
+    } else if (c === "\\") {
+      if (i + 1 >= s.length || s[i + 1] === "\n") return null;
+      word = (word === null ? "" : word) + s[++i];
+    } else if (SPECIAL.includes(c)) return null;
+    else word = (word === null ? "" : word) + c;
   }
-  return quote === null;
+  if (quote !== null) return null;
+  if (word !== null) out.push(word);
+  return out;
+}
+const same = (a, b) =>
+  process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+function onPage(arg, cwd) {
+  const full = path.resolve(cwd || process.cwd(), arg);
+  return pages.some((p) => same(path.resolve(p), full));
 }
 function allowed(event) {
   if (!event || event.tool_name !== "Bash") return false;
   const command = event.tool_input && event.tool_input.command;
   if (typeof command !== "string") return false;
-  const s = command.trim();
-  return /^austere-axi(\s|$)/.test(s) && plain(s);
+  let line = command.trim();
+  let heredoc = false;
+  const doc = /^([^\n]*?)[ \t]*<<-?[ \t]*(['"])([A-Za-z_][A-Za-z0-9_]*)\2[ \t]*\r?\n([\s\S]*)$/.exec(line);
+  if (doc) {
+    const body = doc[4].split("\n");
+    const end = body.findIndex((l) => l.replace(/\r$/, "").replace(/^\t+/, "") === doc[3]);
+    if (end < 0 || body.slice(end + 1).some((l) => l.trim())) return false;
+    line = doc[1];
+    heredoc = true;
+  }
+  const w = words(line);
+  if (!w || w[0] !== "austere-axi" || !COMMANDS.includes(w[1])) return false;
+  if (heredoc && w[1] !== "patch") return false;
+  let file = 0;
+  for (let i = 2; i < w.length; i++) {
+    const a = w[i];
+    if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      const name = a.slice(2, eq < 0 ? undefined : eq);
+      if (VALUE.includes(name)) {
+        if (eq < 0 && ++i >= w.length) return false;
+      } else if (!(SWITCH.includes(name) && eq < 0)) return false;
+    } else if (a.startsWith("-")) return false;
+    else if (++file > 1 || !onPage(a, event.cwd)) return false;
+  }
+  return file === 1;
 }
 let input = "";
 process.stdin.setEncoding("utf8");
@@ -59,11 +120,20 @@ process.stdin.on("end", () => {
 });
 `;
 
-/** Write the guard into `dir` and return the hook command that runs it (forward slashes: cmd and Git Bash read them). */
-export function writePageGuard(dir: string, node: string = process.execPath): string {
+/**
+ * Write the guard into `dir` and return the hook command that runs it for `pages` (the run's page
+ * files). Forward slashes: cmd and Git Bash both read them. The pages travel as one base64url
+ * argument, so no path needs quoting inside the command.
+ */
+export function writePageGuard(
+  dir: string,
+  pages: readonly string[],
+  node: string = process.execPath,
+): string {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = path.join(dir, "page-guard.cjs");
   fs.writeFileSync(file, PAGE_GUARD_SOURCE, { mode: 0o600 });
   const slash = (p: string) => p.replace(/\\/g, "/");
-  return `"${slash(node)}" "${slash(file)}"`;
+  const arg = Buffer.from(JSON.stringify(pages), "utf8").toString("base64url");
+  return `"${slash(node)}" "${slash(file)}" ${arg}`;
 }

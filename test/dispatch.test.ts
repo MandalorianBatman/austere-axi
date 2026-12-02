@@ -624,7 +624,8 @@ test("runArgs: a run hosted notes started gets page-only arguments, or refuses f
     },
     commands: { wiki: { bin: "wiki", args: ["ingest"] } },
   };
-  const page = runArgs(ADAPTERS.claude, "page", cfg, () => "GUARD") as string[];
+  const g = () => "GUARD";
+  const page = runArgs(ADAPTERS.claude, "page", cfg, g) as string[];
   assert.deepEqual(page.slice(0, 7), [
     "--permission-mode",
     "dontAsk",
@@ -640,12 +641,12 @@ test("runArgs: a run hosted notes started gets page-only arguments, or refuses f
   });
   // Copilot CLI applies saved approvals and auto-approves reads: it cannot be limited.
   for (const a of [ADAPTERS.omp, ADAPTERS.codex, ADAPTERS.copilot, adapterFor("wiki", cfg)])
-    assert.match(String(runArgs(a as NonNullable<typeof a>, "page", cfg)), /cannot be limited/);
+    assert.match(String(runArgs(a as NonNullable<typeof a>, "page", cfg, g)), /cannot be limited/);
   // The owner's grant: a full profile, or a run local notes started.
-  assert.deepEqual(runArgs(ADAPTERS.claude, "full", cfg), ["--dangerously-skip-permissions"]);
-  assert.deepEqual(runArgs(ADAPTERS.omp, null, cfg), ["--approval-mode", "yolo"]);
+  assert.deepEqual(runArgs(ADAPTERS.claude, "full", cfg, g), ["--dangerously-skip-permissions"]);
+  assert.deepEqual(runArgs(ADAPTERS.omp, null, cfg, g), ["--approval-mode", "yolo"]);
   assert.deepEqual(
-    runArgs(adapterFor("wiki", cfg) as NonNullable<ReturnType<typeof adapterFor>>, null, cfg),
+    runArgs(adapterFor("wiki", cfg) as NonNullable<ReturnType<typeof adapterFor>>, null, cfg, g),
     [],
   );
 });

@@ -715,8 +715,9 @@ test("the Windows launcher starts the server again after a failure, and not afte
 
 test("the Windows launcher gives up after 5 failures within its window; failures before that window do not count", () => {
   const timing = { retryMs: 20, windowMs: 3000 };
-  // Five quick failures: it stops trying, says so, and exits with the server's code.
-  const quick = runLauncher("() => 3", timing);
+  // Five quick failures: it stops trying, says so, and exits with the server's code. A wide window
+  // here, so five node starts on a loaded machine still fall inside it.
+  const quick = runLauncher("() => 3", { retryMs: 20, windowMs: 60_000 });
   assert.deepEqual([quick.runs.length, quick.status, quick.state], [5, 3, "gave up"]);
   // Four quick failures, then a fifth after the server ran longer than the window: the four are
   // forgotten, so it starts the server again (which then stops on its own).

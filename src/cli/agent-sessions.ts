@@ -86,11 +86,13 @@ export function shortId(sessionId: string): string {
 }
 
 /**
- * The author of a note an agent session sent with `note`: `Agent (claude 1a2b3c)`, or `Agent`
+ * The author of a note an agent session sent with `note`: `Agent (claude <full session id>)`, or `Agent`
  * when the session is unknown. Reviewers cannot take a name starting with `Agent` (reserved).
  */
 export function noteAuthor(caller: { harness: string; sessionId: string } | null): string {
-  return caller ? `Agent (${caller.harness} ${shortId(caller.sessionId)})` : "Agent";
+  // The full id: the label is how a run and a wake know a session's own note, and two sessions
+  // may share a short id.
+  return caller ? `Agent (${caller.harness} ${caller.sessionId})` : "Agent";
 }
 
 /** Link a session to a page in a role; the same link again only moves its time. */

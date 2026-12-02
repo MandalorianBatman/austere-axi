@@ -173,7 +173,7 @@ test("note: one agent session's note wakes the page's session, signed with the s
   const fb = await req("/api/feedback", { file, peek: true });
   const notes = (fb.entries ?? []) as { author?: string; status: string }[];
   assert.ok(
-    notes.some((n) => n.author === "Agent (claude 556666)"),
+    notes.some((n) => n.author === "Agent (claude 0c5e7d1a-1111-4222-8333-444455556666)"),
     JSON.stringify(notes),
   );
   assert.equal(
@@ -190,6 +190,21 @@ test("note: one agent session's note wakes the page's session, signed with the s
   assert.equal((own as { ok?: boolean }).ok, true);
   assert.equal((await wakePoll("api-author", "client-api2", 1_000)).status, "timeout");
   assert.match(String((await req("/api/note", { file, text: "  " })).error), /empty/);
+
+  // Another session whose id ends like the author's is still another session: its note wakes.
+  const twin = page("twin.html");
+  await openAs(twin, "target-123456");
+  const twinWait = wakePoll("target-123456", "client-twin1", 20_000);
+  await new Promise((r) => setTimeout(r, 100));
+  const fromTwin = await req("/api/note", {
+    file: twin,
+    text: "from the other one",
+    session: { harness: "omp", sessionId: "sender-123456" },
+  });
+  assert.equal((fromTwin as { ok?: boolean }).ok, true, JSON.stringify(fromTwin));
+  const woke = await twinWait;
+  assert.equal(woke.status, "wake", "same short id, different session: woken");
+  await wakeAck("target-123456", "client-twin1", woke.claim ?? "", "delivered");
 });
 
 test("a busy session releases its claim, and the note waits for the next idle poll", async () => {
