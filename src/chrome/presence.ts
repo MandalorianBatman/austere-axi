@@ -102,6 +102,14 @@ export class Presence {
     this.send?.({ v: V, t: "bye" });
   }
 
+  /** The owner's app moves to another page: say bye here, and take nothing of this page to the next. */
+  end(): void {
+    this.leave();
+    this.disconnect();
+    this.focus = null;
+    this.writing.clear();
+  }
+
   private hello(): void {
     const name = this.host.name();
     this.send?.(

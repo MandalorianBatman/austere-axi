@@ -9,7 +9,7 @@ import { hostedLocked, loadHostedPages } from "./hosted-state.ts";
 import { openPublish, showShare } from "./review-share.ts";
 import { openAttach } from "./review-attach.ts";
 import { post } from "./review-bridge.ts";
-import { HOSTED, SID } from "./review-env.ts";
+import { HOSTED, SID, onPageLeave, thisPage } from "./review-env.ts";
 
 interface NavState {
   /** This page and its copies in other worktrees; null until the hub answers. */
@@ -42,11 +42,19 @@ export function restoreFocus(event: Event): void {
 /** The statement a search hit opened this page at, outlined once the frame has rendered. */
 let part: string | null = null;
 
+// The page is left: its summary, its switcher and the part it was asked to outline are not the next page's.
+onPageLeave(() => {
+  useNav.setState({ page: null, switcher: false });
+  returnFocus = null;
+  part = null;
+});
+
 /** Read what the address says to do (`#part=` outlines a statement, `#attach` opens the agent popover, `#share` and `#publish` bring the Share section and the Publish form), then drop it. */
 function readFragment(): void {
   const fragment = new URLSearchParams(location.hash.slice(1));
   const asked = ["part", "attach", "share", "publish"].filter((k) => fragment.has(k));
   if (!asked.length) return;
+  const page = thisPage();
   part = fragment.get("part") ?? part;
   for (const k of asked) fragment.delete(k);
   history.replaceState(
@@ -54,16 +62,18 @@ function readFragment(): void {
     "",
     `${location.pathname}${location.search}${fragment.size ? `#${fragment}` : ""}`,
   );
-  if (asked.includes("attach")) setTimeout(openAttach, 0);
+  if (asked.includes("attach")) setTimeout(() => page.live() && openAttach(), 0);
   if (asked.includes("share")) showShare();
   // The lock is read from the server first: the setting may not be known yet.
-  if (asked.includes("publish")) void loadHostedPages().then(() => hostedLocked() || openPublish());
+  if (asked.includes("publish"))
+    void loadHostedPages(page.signal).then(() => page.live() && !hostedLocked() && openPublish());
 }
 
 /** The owner's page only. A link of a sidebar row to this very page changes only the fragment: that is heard too. */
-export function startNav(): void {
+export function startNav(): () => void {
   readFragment();
   window.addEventListener("hashchange", readFragment);
+  return () => window.removeEventListener("hashchange", readFragment);
 }
 
 /** The frame has rendered: outline the part a search hit named, once. */
@@ -126,10 +136,13 @@ export const openUrl = (id: string, extra = ""): string =>
 export async function loadPage(signal: AbortSignal): Promise<void> {
   // The cloud has no per-page summary: the crumb takes its project from the sidebar's list.
   if (HOSTED) return;
+  const visit = thisPage();
   try {
-    const r = await fetch(`/hub/api/page/${SID}`, { signal });
+    const r = await fetch(`/hub/api/page/${visit.id}`, { signal });
     if (!r.ok) return;
     const page = (await r.json()) as CopySummary;
+    // Another page is shown now: this summary is not its.
+    if (!visit.live()) return;
     useNav.setState({ page });
     remember({
       id: page.id,
@@ -234,17 +247,21 @@ export async function search(q: string, signal: AbortSignal): Promise<Item[] | n
 
 /** Opens the next page in the hub's inbox with notes no agent answered, at the copy that has them. */
 export async function nextUnanswered(): Promise<void> {
+  const page = thisPage();
   let inbox: InboxResponse;
   try {
-    const r = await fetch("/hub/api/inbox");
+    const r = await fetch("/hub/api/inbox", { signal: page.signal });
     if (!r.ok) throw new Error(String(r.status));
     inbox = (await r.json()) as InboxResponse;
   } catch {
-    return flash("Could not reach austere-axi.");
+    if (page.live()) flash("Could not reach austere-axi.");
+    return;
   }
+  // The owner went to another page meanwhile: "next" was asked from this one.
+  if (!page.live()) return;
   // The inbox's order: pages that need the owner, then pages waiting on an agent.
   const pages = [...inbox.needs_you, ...inbox.waiting_on_agent].filter((p) => p.unanswered > 0);
-  const here = pages.findIndex((p) => p.copies.some((c) => c.id === SID));
+  const here = pages.findIndex((p) => p.copies.some((c) => c.id === page.id));
   const next = here < 0 ? pages[0] : pages.slice(here + 1).concat(pages.slice(0, here))[0];
   if (!next)
     return flash(

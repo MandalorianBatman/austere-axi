@@ -2,7 +2,7 @@
 // point at; what a callout there asks for (Edit, Delete, Show in notes) comes back here, where the queue lives.
 import { useEffect } from "react";
 import { post } from "./review-bridge.ts";
-import { OWNER, str } from "./review-env.ts";
+import { OWNER, str, thisPage } from "./review-env.ts";
 import { itemQuote, removeFromQueue } from "./review-notes.ts";
 import { S, isNarrow, set, setPanelOpen, setSheet, useReview } from "./review-store.ts";
 import type { ReviewState } from "./review-store.ts";
@@ -164,8 +164,10 @@ export function onNoteAction(action: unknown, id: unknown): void {
     removeFromQueue(qid);
   } else if (action === "show") {
     openNotes();
-    // The panel may have just opened: look once it has drawn.
+    const page = thisPage();
+    // The panel may have just opened: look once it has drawn, unless another page is shown by then.
     window.setTimeout(() => {
+      if (!page.live()) return;
       const el = document.querySelector(`[data-note="${CSS.escape(id)}"]`);
       if (!el) return;
       el.scrollIntoView({ block: "center", behavior: "smooth" });

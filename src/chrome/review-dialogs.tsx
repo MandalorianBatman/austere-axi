@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import * as z from "zod/mini";
-import { BASE, UNREACHABLE, failure } from "./review-env.ts";
+import { BASE, UNREACHABLE, failure, thisPage } from "./review-env.ts";
 import { copyText } from "./review-clipboard.ts";
 import { PublishDialog } from "./review-share.tsx";
 import { set, useReview } from "./review-store.ts";
@@ -30,8 +30,11 @@ const close = (): void => set({ ask: null });
  * (the bar's Share button); a menu item has closed by then, so it goes to the menu's button instead.
  */
 function giveFocusBack(opener: HTMLElement | null): (e: Event) => void {
+  // Radix calls it as the dialog goes, also when it goes with its page: the next page keeps its focus.
+  const page = thisPage();
   return (e) => {
     e.preventDefault();
+    if (!page.live()) return;
     const shown = opener?.isConnected && opener.getClientRects().length > 0;
     (shown ? opener : document.querySelector<HTMLElement>(".menu-btn"))?.focus();
   };

@@ -34,8 +34,12 @@ function agentState(d: {
   });
 }
 
-export function connect(): void {
-  const source = new EventSource(`${BASE}/events`);
+/** Listen to the page's events; the returned function stops (the page is left). */
+export function connect(): () => void {
+  // This page's address for the whole connection: what it sends never follows the app to another page.
+  const base = BASE;
+  const source = new EventSource(`${base}/events`);
+  let closed = false;
   source.addEventListener("open", () => {
     set({ connected: true });
     disconnectedAt = 0;
@@ -44,8 +48,9 @@ export function connect(): void {
   source.addEventListener("error", () => {
     set({ connected: false });
     if (!disconnectedAt) disconnectedAt = Date.now();
+    // One timer per error: the reconnects keep failing every 2 s while the server is down, and the first still fires.
     setTimeout(() => {
-      if (!S().connected && Date.now() - disconnectedAt > 3500) {
+      if (!closed && !S().connected && Date.now() - disconnectedAt > 3500) {
         showBanner(
           "Lost the austere-axi server. Run any austere-axi command to restart it; this page reconnects on its own.",
           [reload()],
@@ -57,7 +62,7 @@ export function connect(): void {
     // A published page's hosted viewers, relayed by the server (Q17), and the owner's own status and focus sent back.
     // The server keeps them for the page's socket; an unpublished page ignores them.
     const sendPresence = (frame: ClientPresence): void => {
-      fetch(`${BASE}/presence`, {
+      fetch(`${base}/presence`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(frame),
@@ -152,4 +157,12 @@ export function connect(): void {
       );
     }
   });
+  // close() fires no error event: the roster says bye to this page and is let go here.
+  return () => {
+    source.close();
+    closed = true;
+    disconnectedAt = 0;
+    getRoster()?.leave();
+    getRoster()?.disconnect();
+  };
 }

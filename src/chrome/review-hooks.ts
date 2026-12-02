@@ -15,6 +15,8 @@ export function useNow(every = 30_000): number {
 export function useRootClass(name: string, on: boolean): void {
   useEffect(() => {
     document.documentElement.classList.toggle(name, on);
+    // Gone with the page that set it: the hub, or the next page, starts without it.
+    return () => document.documentElement.classList.remove(name);
   }, [name, on]);
 }
 
