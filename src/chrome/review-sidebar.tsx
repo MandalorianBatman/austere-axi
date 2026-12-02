@@ -128,6 +128,7 @@ export function ReviewSidebar(): ReactElement {
           ? undefined
           : {
               allPages: { count: inbox?.total, href: "/?view=pages" },
+              fail: (text) => void REVIEW_IO.fail(text),
               pinned: {
                 rows: pins,
                 pageHref: (p) => openUrl(p.open_id),

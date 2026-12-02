@@ -40,6 +40,7 @@ import {
   SharedView,
   pageHref,
 } from "./cloud-views.tsx";
+import { fail } from "./hub-toast.ts";
 import { Toaster } from "@/chrome/ui/sonner";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/chrome/ui/sidebar";
 import { HubDialogs } from "./hub-dialog.tsx";
@@ -236,6 +237,7 @@ function Hub(): ReactElement {
                   href: toUrl({ ...state, view: "settings" }),
                   onClick: (e) => go(e, { view: "settings" }),
                 },
+                fail: (text) => void fail(text),
                 projects: {
                   projects: sideProjects,
                   status: sideStatus,

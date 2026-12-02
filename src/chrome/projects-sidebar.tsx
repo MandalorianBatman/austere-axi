@@ -771,6 +771,8 @@ export interface LocalSideProps {
   /** Settings in the footer; its count is `counts.settings`. */
   settings: { href: string; onClick?(e: MouseEvent): void };
   projects: ProjectsSectionProps;
+  /** Says what went wrong where the page speaks (the hub's toast, the review page's banner): the theme switch's refused save. */
+  fail(text: string): void;
 }
 
 const isCurrent = (p: ShellPage, id: string | undefined): boolean =>
@@ -1090,7 +1092,7 @@ export function AppSidebar({
             {brand.name}
           </a>
           {/* The local owner's: the theme is theirs to save (Settings → Appearance). */}
-          {local ? <ThemeSwitch className={ICON_BTN} /> : null}
+          {local ? <ThemeSwitch className={ICON_BTN} onFail={local.fail} /> : null}
           <CollapseButton />
         </div>
         {/* Flush under the 36px brand row, the Inbox head straight after it (Sidebar, PhoneDrawer). */}

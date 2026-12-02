@@ -360,3 +360,110 @@ test("theme: the sidebar's switch goes light ↔ dark at once, is kept, and Sett
     await review.context.close();
   }
 });
+
+/** Sets the owner's theme from inside \`page\`, as Settings does. */
+const setTheme = (page: Page, theme: string) =>
+  page.evaluate(
+    (th) =>
+      fetch("/hub/api/settings/appearance", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ theme: th }),
+      }).then((r) => r.status),
+    theme,
+  );
+
+test("theme: on the review page, a save the server refuses puts the theme back and the banner says why", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab(`/s/${pageId}`, "light");
+  try {
+    assert.equal(await setTheme(page, "dark"), 200);
+    await page.reload();
+    const toLight = page
+      .locator(".side")
+      .getByRole("button", { name: "Switch to the light theme" });
+    await toLight.waitFor();
+    assert.equal((await colours(page)).theme, "dark");
+    // The server stops taking it: the click shows light, the refusal brings dark back and says so where the page speaks.
+    await page.route("**/hub/api/settings/appearance", (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "the disk is full" }),
+      }),
+    );
+    await toLight.click();
+    await page.locator(".banner", { hasText: "Could not keep the theme." }).waitFor();
+    assert.equal((await colours(page)).theme, "dark", "the kept theme comes back");
+    await page.unroute("**/hub/api/settings/appearance");
+    assert.deepEqual(problems, []);
+  } finally {
+    await setTheme(page, "system").catch(() => {});
+    await context.close();
+  }
+});
+
+test("theme: a pick in Settings is kept when the owner leaves Settings before the pause ends", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab("/?view=settings", "dark");
+  try {
+    assert.equal(await setTheme(page, "system"), 200);
+    await page.reload();
+    await page.locator("#set-appearance").waitFor();
+    await page.getByRole("radio", { name: "Light" }).click();
+    // Straight to All pages, inside Settings' 400ms pause: Settings goes away, the pick still goes out.
+    await page.locator(".all-pages").click();
+    await page.locator("#set-appearance").waitFor({ state: "detached" });
+    await page.waitForFunction(
+      () =>
+        fetch("/hub/api/settings")
+          .then((r) => r.json() as Promise<{ appearance: { theme: string } }>)
+          .then((s) => s.appearance.theme === "light"),
+      undefined,
+      { polling: 100, timeout: 5000 },
+    );
+    await page.reload();
+    await page.locator(".all-pages").waitFor();
+    assert.equal((await colours(page)).theme, "light", "kept: the next load starts light");
+    assert.deepEqual(problems, []);
+  } finally {
+    await setTheme(page, "system").catch(() => {});
+    await context.close();
+  }
+});
+
+test("theme: a boot theme that is no choice falls back to the page's data-theme", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab(`/s/${pageId}`, "dark");
+  try {
+    assert.equal(await setTheme(page, "light"), 200);
+    // The page as a service might write it: <html data-theme="light">, and a boot \`theme\` the chrome does not know.
+    let rewritten = false;
+    await page.route(
+      (url) => url.pathname === `/s/${pageId}`,
+      async (route) => {
+        const res = await route.fetch();
+        const body = await res.text();
+        rewritten =
+          body.includes('<html lang="en" data-theme="light">') && body.includes('"theme":"light"');
+        await route.fulfill({
+          response: res,
+          body: body.replace('"theme":"light"', '"theme":"auto"'),
+        });
+      },
+    );
+    await page.reload();
+    await page.locator(".side").waitFor();
+    assert.ok(rewritten, "the boot carried the owner's light, rewritten to an unknown value");
+    assert.equal(
+      (await colours(page)).theme,
+      "light",
+      "the page's data-theme, not System on a dark browser",
+    );
+    assert.deepEqual(problems, []);
+  } finally {
+    await page.unrouteAll().catch(() => {});
+    await setTheme(page, "system").catch(() => {});
+    await context.close();
+  }
+});

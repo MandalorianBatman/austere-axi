@@ -1314,13 +1314,22 @@ function DefaultMode({ value, children }: { value: string; children: ReactNode }
 function ThemeMode() {
   const shown = useThemeChoice();
   const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const pending = useRef<(() => void) | null>(null);
+  // Leaving Settings inside the pause sends the pick now: the theme on screen is the one kept.
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current);
+      pending.current?.();
+    },
+    [],
+  );
   const pick = (v: string) => {
     const next = themeChoice(v);
     setThemeChoice(next);
     // Arrow keys move the choice one option at a time: save where the owner stops.
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
+    const save = (): void => {
+      pending.current = null;
       if (next === keptThemeChoice()) return;
       void act<ProjectActionResult>(
         "/hub/api/settings/appearance",
@@ -1330,7 +1339,9 @@ function ThemeMode() {
         if (ok) return keepThemeChoice(next);
         if (getThemeChoice() === next) setThemeChoice(keptThemeChoice());
       });
-    }, 400);
+    };
+    pending.current = save;
+    timer.current = window.setTimeout(save, 400);
   };
   return (
     <RadioGroup asChild value={shown} onValueChange={pick}>

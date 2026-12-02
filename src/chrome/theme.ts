@@ -10,8 +10,11 @@ import type { ThemeChoice } from "../shared/hub-api.ts";
 export type Theme = "dark" | "light";
 
 /** A choice from the boot object or the page, else "system". */
+const isThemeChoice = (v: unknown): v is ThemeChoice =>
+  v === "dark" || v === "light" || v === "system";
+
 export function themeChoice(v: unknown): ThemeChoice {
-  return v === "dark" || v === "light" || v === "system" ? v : "system";
+  return isThemeChoice(v) ? v : "system";
 }
 
 const LIGHT_QUERY = "(prefers-color-scheme: light)";
@@ -42,12 +45,12 @@ function apply(): void {
 }
 
 /**
- * Starts theming from the boot object's `theme`, else what the server wrote on <html data-theme>, else "system".
- * Call once, before the first render.
+ * Starts theming from the boot object's `theme` when it is a choice, else what the server wrote on <html data-theme>,
+ * else "system". Call once, before the first render.
  */
 export function startTheme(fromBoot: unknown): void {
   const attr = document.documentElement.dataset.theme;
-  choice = themeChoice(fromBoot ?? attr);
+  choice = isThemeChoice(fromBoot) ? fromBoot : themeChoice(attr);
   kept = choice;
   resolved = attr === "light" ? "light" : "dark";
   if (!watching) {
