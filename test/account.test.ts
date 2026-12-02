@@ -163,6 +163,11 @@ before(async () => {
     });
   });
   server.on("upgrade", (req, socket, head) => {
+    // A service without the device channel: the server keeps page sockets, and wsAuth counts only those.
+    if ((req.url ?? "").startsWith("/api/devices/sync")) {
+      socket.end("HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+      return;
+    }
     const m = /^\/api\/pages\/([^/?]+)\/sync/.exec(req.url ?? "");
     const creds = readProtocols(req.headers["sec-websocket-protocol"]);
     const me = who(req.headers.authorization);

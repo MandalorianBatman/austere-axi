@@ -28,6 +28,7 @@ import {
   setCloudEnabled,
   signedIn,
 } from "./cloud.ts";
+import { DeviceChannel } from "./device.ts";
 import { publishFile } from "./publish.ts";
 import { exportHtml } from "./export.ts";
 import {
@@ -55,6 +56,8 @@ import { lockStateDir } from "./lock.ts";
 import {
   listSessions,
   liveness,
+  noteAuthor,
+  sessionKey,
   parseCallerReport,
   registerSession,
   shortId,
@@ -93,6 +96,7 @@ import {
   autoConflict,
   changeSetting,
   effectiveAttach,
+  isRemoteProfile,
   harnessInfos,
   isAttachMode,
   resolveSessionValue,
@@ -280,10 +284,18 @@ export interface PollBatch {
   final?: true;
 }
 
+/** /api/note: the note's seq. */
+export interface NoteResponse {
+  ok: true;
+  seq: number | null;
+}
+
 /** /api/feedback. */
 export interface FeedbackResponse {
   session: PublicSession;
   entries: FeedbackEntry[];
+  /** The reader's own note on the page is unread: it, and the notes after it, are another session's. */
+  ownUnread?: true;
 }
 
 /** /api/feedback for a project: the pages that have notes. */
@@ -514,6 +526,8 @@ interface Poll {
   project?: string;
   root?: string;
   after?: number | null;
+  /** The agent session polling (`sessionKey`), when the CLI named one: its own notes (`note`) are not for it. */
+  session?: string;
   /** A shared poll's refresh of its pages' hosted connections (membership can change under it: `project merge`). */
   refresh?: ReturnType<typeof setInterval>;
 }
@@ -656,7 +670,7 @@ export async function runServer({
   // Notes commit to hub.db before any request that adds them is answered. The lock names
   // the port, so a later process can tell this server from an unrelated one with its pid,
   // and the unit, so `server install` can tell a server it started from one it did not.
-  // Who runs this server: a systemd or launchd unit, when one does. A supervised server is the
+  // Who runs this server: a systemd or launchd unit or a Task Scheduler task, when one does. A supervised server is the
   // unit's, so a CLI never replaces it.
   const runBy: ServerUnit | null = unit === undefined ? detectUnit() : unit;
   const supervisorName: Supervisor | null = runBy?.supervisor ?? null;
@@ -699,10 +713,39 @@ export async function runServer({
       broadcastPresence(s);
     },
     viewing: (s) => Array.from(clients.get(s.id) || []).some((c) => c.viewer.role === "owner"),
+    // An attached page needs its own socket only while the device channel is down to ring for it.
+    agentWaiting: (s) =>
+      wakes.status(s) !== null ||
+      (!device.connected && effectiveAttach(store.db, s.id).state === "on"),
     relay: (s, frame) => {
       for (const c of Array.from(clients.get(s.id) || []))
         if (c.viewer.role === "owner")
           sseWrite(clients.get(s.id) as Set<SseClient>, c, viewerEvent(frame));
+    },
+  });
+  // The device channel: the hosted service rings when notes change on one of the owner's pages.
+  const device = new DeviceChannel({
+    log,
+    attachedPages: () => {
+      if (!cloudEnabled()) return [];
+      const pages = readCloud().pages;
+      const ids: string[] = [];
+      for (const [file, e] of Object.entries(pages)) {
+        const s = store.byFile(file);
+        if (s && effectiveAttach(store.db, s.id).state === "on") ids.push(e.id);
+      }
+      return ids.sort();
+    },
+    ring: (page, seq) => peer.ring(page, seq),
+    changed: (connected) => {
+      if (!cloudEnabled()) return;
+      for (const [file, e] of Object.entries(readCloud().pages)) {
+        const s = store.byFile(file);
+        if (!s || effectiveAttach(store.db, s.id).state !== "on") continue;
+        // Up: catch what was missed while it was down, then let the page socket close. Down: hold it open again.
+        if (connected) peer.ring(e.id, 0);
+        else peer.watch(s);
+      }
     },
   });
   const liveAuto: LiveAuto = (pageId, fallback) => peer.liveAuto(pageId, fallback);
@@ -716,6 +759,7 @@ export async function runServer({
     // The page row the last pull cached counts too: --auto may have been turned on elsewhere since; either saying auto refuses.
     autoConflict: (s) => autoConflict(store.db, s.file, s.id, liveAuto),
     emit: (id, event) => broadcastOwners(id, "run", event),
+    cloudOn: cloudEnabled,
   });
   // Push delivery: a live, idle agent session with a role on the page is woken when no poll holds it.
   const wakes = new Wake({
@@ -735,7 +779,11 @@ export async function runServer({
     changed: (pageIds) => {
       for (const id of pageIds) {
         const s = store.get(id);
-        if (s) broadcastPresence(s);
+        if (!s) continue;
+        broadcastPresence(s);
+        // A session began or stopped waiting on the page: its hosted socket opens or may close.
+        if (wakes.status(s)) peer.watch(s);
+        else peer.unwatch(s);
       }
     },
   });
@@ -1622,19 +1670,37 @@ export async function runServer({
 
   /** The poll that gets this page's notes: its own, else its checkout's, else its project's. */
   function listener(s: Session): Poll | undefined {
-    const own = polls.get(s.id);
-    if (own && !own.done) return own;
+    const own = pagePoll(s);
+    if (own) return own;
     return sharedListener(s);
+  }
+
+  /** The page's own poll, while it listens and the page has no unread note of its session's own. */
+  function pagePoll(s: Session): Poll | undefined {
+    const own = polls.get(s.id);
+    return own && !own.done && !sentHere(s, own) ? own : undefined;
+  }
+
+  /**
+   * A poll does not hold a page while the page has an unread note its own session sent (`note`):
+   * that note is for another session or run, which the poll would keep from it.
+   */
+  function sentHere(s: Session, poll: Poll): boolean {
+    const key = poll.session;
+    return Boolean(key) && store.unread(s).some((e) => store.senderOf(e) === key);
   }
 
   /** The shared poll a page without a poll of its own falls to: its root's (this checkout), else its project's, unless an unacknowledged batch holds it (`held`). */
   function sharedListener(s: Session): Poll | undefined {
     const root = store.rootOf(s);
     const byRoot = root ? rootPolls.get(root) : undefined;
-    if (byRoot && !byRoot.done) return held(s, byRoot) ? undefined : byRoot;
+    // A checkout poll whose own session sent the page's unread note passes it to the project's.
+    if (rootHolds(byRoot, s)) return held(s, byRoot as Poll) ? undefined : byRoot;
     const pid = store.projectIdOf(s);
     const byProject = pid ? projectPolls.get(pid) : undefined;
-    return byProject && !byProject.done && !held(s, byProject) ? byProject : undefined;
+    return byProject && !byProject.done && !held(s, byProject) && !sentHere(s, byProject)
+      ? byProject
+      : undefined;
   }
 
   /**
@@ -1885,6 +1951,10 @@ export async function runServer({
         return "model must be a name without spaces, or empty";
       fields.model = m || null;
     }
+    if (body.remote !== undefined && body.remote !== null) {
+      if (!isRemoteProfile(body.remote)) return "remote must be page or full";
+      fields.remote = body.remote;
+    }
     return { state, fields };
   }
 
@@ -1922,7 +1992,14 @@ export async function runServer({
             .all(scopeIds(store.db, where.page.artifactId).page, where.page.artifactId)
         : store.db.prepare("SELECT id FROM artifacts WHERE project_id = ?").all(where.projectId)
     ) as { id: string }[];
-    for (const c of copies) broadcastOwners(c.id, "attach", {});
+    device.pagesChanged();
+    for (const c of copies) {
+      broadcastOwners(c.id, "attach", {});
+      // Attach on: the page's hosted notes must arrive with its review page closed; off: its socket may close.
+      const s = store.get(c.id);
+      if (s && effectiveAttach(store.db, s.id).state === "on") peer.watch(s);
+      else if (s) peer.unwatch(s);
+    }
     log(
       "attach",
       "page" in where ? where.page.artifactId : `project:${where.projectId}`,
@@ -1971,8 +2048,13 @@ export async function runServer({
     }
   }
 
-  /** After pages change project (merge, forget-root): every open reviewer stream is checked against its device's scope again. */
+  /**
+   * After pages change project (merge, forget-root): every open reviewer stream is checked against
+   * its device's scope again, and the device channel hears which pages are attached now (a page
+   * may inherit attach from its new project).
+   */
   function recheckScopes(): void {
+    device.pagesChanged();
     const ids = new Set<string>();
     for (const set of clients.values())
       for (const c of set)
@@ -2105,8 +2187,18 @@ export async function runServer({
   // ── polling ──
 
   /** Answer `poll` with every note after its read point. The notes stay unread until the agent acknowledges them. */
+  /**
+   * The notes on `s` after `from` that `poll` may take: never one its own session sent (`note`),
+   * even once another reader has acknowledged it.
+   */
+  function forPoll(s: Session, poll: Poll, from: number): QueuedEntry[] {
+    const key = poll.session;
+    return store.after(s, from).filter((e) => !key || store.senderOf(e) !== key);
+  }
+
   function deliver(s: Session, poll: Poll): void {
-    const entries = store.after(s, poll.from);
+    const entries = forPoll(s, poll, poll.from);
+    if (!entries.length) return;
     // A page always takes notes: final only tells the agent the newest batch was sent with Done or Send & finish, so it stops listening after applying it. A later plain note in the same answer means the reviewer carries on.
     const final = Boolean(entries[entries.length - 1].end);
     const body: PollResponse = {
@@ -2154,19 +2246,22 @@ export async function runServer({
   function covered(poll: Poll): Session[] {
     const pages = poll.root ? store.inRoot(poll.root) : store.inProject(poll.project as string);
     return pages.filter((s) => {
-      const own = polls.get(s.id);
-      if ((own && !own.done) || held(s, poll)) return false;
+      if (pagePoll(s) || held(s, poll) || sentHere(s, poll)) return false;
       if (poll.root) return true;
       const root = store.rootOf(s);
-      const byRoot = root ? rootPolls.get(root) : undefined;
-      return !(byRoot && !byRoot.done);
+      return !rootHolds(root ? rootPolls.get(root) : undefined, s);
     });
+  }
+
+  /** Whether checkout poll `byRoot` listens for `s` before the project's: it is on, and its own session did not send the page's unread note. */
+  function rootHolds(byRoot: Poll | undefined, s: Session): boolean {
+    return !!byRoot && !byRoot.done && !sentHere(s, byRoot);
   }
 
   /** What a shared poll would hand over now: each covered page's notes after its own cursor (or after `--after`), the page with the oldest note first, so the agent reads them in the order they were sent. */
   function projectBatches(poll: Poll): { s: Session; entries: QueuedEntry[] }[] {
     return covered(poll)
-      .map((s) => ({ s, entries: store.after(s, poll.after ?? s.ackedSeq) }))
+      .map((s) => ({ s, entries: forPoll(s, poll, poll.after ?? s.ackedSeq) }))
       .filter((b) => b.entries.length)
       .sort((a, b) => a.entries[0].seq - b.entries[0].seq);
   }
@@ -2199,9 +2294,9 @@ export async function runServer({
 
   /** A listening poll gets new notes at once: the page's own, else its checkout's, else its project's. */
   function wake(s: Session): void {
-    const own = polls.get(s.id);
-    if (own && !own.done) {
-      if (store.after(s, own.from).length) deliver(s, own);
+    const own = pagePoll(s);
+    if (own) {
+      if (forPoll(s, own, own.from).length) deliver(s, own);
       return;
     }
     const shared = sharedListener(s);
@@ -2277,10 +2372,58 @@ export async function runServer({
    * Either way it stops at a note no poll handed over (an `--after` replay skips some), so that note comes back.
    * A bare poll acknowledges nothing, so an agent that lost an answer gets it again.
    */
-  function acknowledge(s: Session, body: RequestBody, replying: boolean): UserEntry[] {
+  function acknowledge(
+    s: Session,
+    body: RequestBody,
+    replying: boolean,
+    own: readonly string[],
+  ): UserEntry[] {
+    const cap = runCap(s, body) ?? Infinity;
     const cursor = seqParam(body.cursor);
-    if (cursor != null) return store.ackDelivered(s, cursor);
-    return replying ? store.ackDelivered(s, s.deliveredSeq) : [];
+    if (cursor != null) return store.ackDelivered(s, Math.min(cursor, cap), own);
+    return replying ? store.ackDelivered(s, Math.min(s.deliveredSeq, cap), own) : [];
+  }
+
+  /** Whether the request names a run this server dispatched (`AUSTERE_AXI_RUN_ID`). */
+  function isRun(body: RequestBody): boolean {
+    return (
+      typeof body.run === "string" &&
+      !!body.run &&
+      store.db.prepare("SELECT 1 FROM runs WHERE id = ?").get(body.run) != null
+    );
+  }
+
+  /**
+   * The newest note a dispatched run may read or acknowledge on `s`: the end of the range its
+   * profile was chosen on (`runs.seq_to`). A note that came later (a hosted one above all) waits
+   * for the next run, which chooses its own profile. The CLI names the run (`AUSTERE_AXI_RUN_ID`).
+   * Null when it names none, one this server does not know, or a trigger run (no page); 0 for a
+   * run of another page.
+   */
+  function runCap(s: Session, body: RequestBody): number | null {
+    if (typeof body.run !== "string" || !body.run) return null;
+    const row = store.db
+      .prepare("SELECT artifact_id, seq_to FROM runs WHERE id = ?")
+      .get(body.run) as { artifact_id: string | null; seq_to: number | null } | undefined;
+    if (!row || row.artifact_id == null) return null;
+    return row.artifact_id === s.id ? Number(row.seq_to ?? 0) : 0;
+  }
+
+  /**
+   * The sender keys whose notes the request's session must not read or answer: its own, and for
+   * a run, those of the session it resumed or forked (a note is never handed to its sender).
+   */
+  function ownKeys(caller: CallerReport | null, body: RequestBody): string[] {
+    return [...(caller ? [sessionKey(caller)] : []), ...dispatcher.resumedSender(body.run)];
+  }
+
+  /** Whether the request names a run started for a page other than `s`. */
+  function runOfOther(s: Session, body: RequestBody): boolean {
+    if (typeof body.run !== "string" || !body.run) return false;
+    const row = store.db.prepare("SELECT artifact_id FROM runs WHERE id = ?").get(body.run) as
+      | { artifact_id: string | null }
+      | undefined;
+    return !!row?.artifact_id && row.artifact_id !== s.id;
   }
 
   /**
@@ -2413,6 +2556,7 @@ export async function runServer({
       caller,
       (root ? store.inRoot(root) : store.inProject(project.id)).map((s) => s.id),
       route,
+      body,
     );
 
     if (route === "feedback") {
@@ -2420,7 +2564,13 @@ export async function runServer({
       const pages = root ? store.inRoot(root) : store.inProject(project.id);
       await Promise.all(pages.map((s) => peer.pull(s.file))); // together, so slow hosted pages wait once, not each
       for (const s of pages) {
-        const { entries, fresh } = store.feedback(s, { all: !!body.all, peek: !!body.peek });
+        // A dispatched run reads only its own page's notes, up to its range (runCap).
+        const { entries, fresh } = store.feedback(s, {
+          all: !!body.all,
+          peek: !!body.peek,
+          upTo: runCap(s, body) ?? Infinity,
+          own: ownKeys(caller, body),
+        });
         if (fresh.length) {
           broadcastTranscript(s, fresh);
           broadcastPresence(s);
@@ -2441,6 +2591,11 @@ export async function runServer({
       return send(res, 400, {
         error: "a reply belongs to one page: use `reply <file> --agent-reply ...`",
       });
+    if (isRun(body))
+      return send(res, 403, {
+        error:
+          "a run reads its notes with `austere-axi feedback <file>` and answers with `reply`, not poll",
+      });
     const projectId = project.id;
     const poll: Poll = {
       res,
@@ -2450,12 +2605,13 @@ export async function runServer({
       project: projectId,
       root,
       after: seqParam(body.after),
+      session: caller ? sessionKey(caller) : undefined,
     };
     const cursor = seqParam(body.cursor);
     const mine = covered(poll);
     if (cursor != null) {
       for (const s of mine) {
-        const acked = store.ackDelivered(s, cursor);
+        const acked = store.ackDelivered(s, cursor, poll.session ? [poll.session] : []);
         if (acked.length) broadcastTranscript(s, acked);
       }
     }
@@ -2494,8 +2650,11 @@ export async function runServer({
     caller: CallerReport | null,
     artifactIds: string[],
     action: SessionAction,
+    body: RequestBody,
   ): void {
-    if (!caller) return;
+    // A run's own commands give its session no role: the dispatcher records a run's session (an
+    // isolated run's nowhere), so no later run resumes it as a page's author.
+    if (!caller || isRun(body)) return;
     try {
       registerSession(store.db, caller, { artifactIds, action });
     } catch (err) {
@@ -2606,6 +2765,8 @@ export async function runServer({
     } catch (err) {
       return send(res, 400, { error: String((err as Error).message) });
     }
+    // An isolated run's session is recorded nowhere a later run would resume it (dispatch.ts).
+    if (dispatcher.isolated(body.run)) caller = null;
     if (route === "share/default") {
       if (typeof body.auto !== "boolean")
         return send(res, 400, { error: "auto must be true or false" });
@@ -2742,7 +2903,7 @@ export async function runServer({
       watch(s);
       rescanSharedPolls();
       store.touch(s);
-      noteCaller(caller, [s.id], "open");
+      noteCaller(caller, [s.id], "open", body);
       const p = projectOfPage(s);
       // A bare poll from `cwd` covers its checkout only: the page's root must be that one.
       const project: OpenResponse["project"] = p && {
@@ -2780,20 +2941,57 @@ export async function runServer({
     if (route === "feedback") await peer.pull(file);
     const s = store.byFile(file);
     const pageRoute = route === "reply" || route === "feedback" || route === "poll" ? route : null;
-    if (pageRoute) noteCaller(caller, s ? [s.id] : [], pageRoute);
+    if (pageRoute) noteCaller(caller, s ? [s.id] : [], pageRoute, body);
     if (!s)
       return send(res, 404, {
         error: "this page is not registered yet: run `austere-axi <file>` first",
       });
+    // A dispatched run works on its own page, and reads its notes with `feedback`: a poll would
+    // take later notes (a hosted one too) and stop the run queued for them.
+    if ((pageRoute || route === "note") && runOfOther(s, body))
+      return send(res, 403, {
+        error: "this run was started for another page; it works only on that one",
+      });
+    // Any run: a trigger run (no page) too, as the project poll refuses it.
+    if (route === "poll" && isRun(body))
+      return send(res, 403, {
+        error: `a run reads its notes with \`austere-axi feedback <file>\` and answers with \`reply\`, not poll`,
+      });
+
+    if (route === "note") {
+      // A note from an agent session (`austere-axi note`): released as it is sent, like the owner's,
+      // so it wakes the page's session or starts its attached run. Its author names the sender.
+      const text = String(body.text || "").trim();
+      if (!text) return send(res, 400, { error: "note text is empty" });
+      // Without the sender, its own poll, wake and runs could not leave the note to others.
+      if (!caller)
+        return send(res, 400, {
+          error: "note needs the sending session, so that it is not handed its own note",
+        });
+      if (text.length > 20_000)
+        return send(res, 413, { error: "a note is at most 20000 characters" });
+      if (s.archivedAt)
+        return send(res, 409, { error: "this page is archived; unarchive it to add notes" });
+      const entry = store.addUserBatch(s, [{ id: newId("i"), kind: "message", text }], {
+        author: noteAuthor(caller),
+        sender: sessionKey(caller),
+        released: true,
+      });
+      broadcastTranscript(s, [entry]);
+      wakeOrRun(s, true);
+      broadcastPresence(s);
+      return send(res, 200, { ok: true, seq: entry.seq } satisfies NoteResponse);
+    }
 
     if (route === "reply") {
       const text = String(body.text || "").trim();
       if (!text) return send(res, 400, { error: "reply text is empty" });
-      const acked = acknowledge(s, body, true);
+      const acked = acknowledge(s, body, true, ownKeys(caller, body));
       // The reply and its addReply for a published file's hosted page commit together; when the page cannot take it yet, the reply stands here and the agent is told.
       let pushed: Promise<string | undefined> = Promise.resolve(undefined);
       const entry = store.tx(() => {
-        const e = store.addAgentReply(s, text);
+        // A run closes only the notes it was started for, whatever else was acknowledged meanwhile.
+        const e = store.addAgentReply(s, text, runCap(s, body) ?? Infinity, ownKeys(caller, body));
         pushed = peer.reply(s, text, { wait: true });
         return e;
       });
@@ -2813,21 +3011,34 @@ export async function runServer({
     if (route === "feedback") {
       // A later agent session catching up: what no agent has acted on yet.
       // Unless peeking, pending entries count as received, so a poll does not repeat them.
-      const { entries, fresh } = store.feedback(s, { all: !!body.all, peek: !!body.peek });
+      const { entries, fresh, ownUnread } = store.feedback(s, {
+        all: !!body.all,
+        peek: !!body.peek,
+        upTo: runCap(s, body) ?? Infinity,
+        own: ownKeys(caller, body),
+      });
       if (fresh.length) {
         broadcastTranscript(s, fresh);
         broadcastPresence(s);
       }
-      return send(res, 200, { session: publicSession(s), entries } satisfies FeedbackResponse);
+      return send(res, 200, {
+        session: publicSession(s),
+        entries,
+        ownUnread: ownUnread || undefined,
+      } satisfies FeedbackResponse);
     }
 
     if (route === "poll") {
       const after = seqParam(body.after);
-      dispatcher.pollArrived(s);
-      const acked = acknowledge(s, body, !!body.agentReply);
+      const acked = acknowledge(s, body, !!body.agentReply, ownKeys(caller, body));
       if (body.agentReply) {
         const entry = store.tx(() => {
-          const e = store.addAgentReply(s, String(body.agentReply).trim());
+          const e = store.addAgentReply(
+            s,
+            String(body.agentReply).trim(),
+            Infinity,
+            ownKeys(caller, body),
+          );
           void peer.reply(s, e.text);
           return e;
         });
@@ -2843,8 +3054,18 @@ export async function runServer({
       // The newest listener wins: the older poll is told to stop.
       const existing = polls.get(s.id);
       if (existing && !existing.done) finishPoll(s, existing, { status: "replaced" });
-      const poll: Poll = { res, startedAt: Date.now(), done: false, from: after ?? s.ackedSeq };
-      if (store.after(s, poll.from).length) return deliver(s, poll);
+      const poll: Poll = {
+        res,
+        startedAt: Date.now(),
+        done: false,
+        from: after ?? s.ackedSeq,
+        session: caller ? sessionKey(caller) : undefined,
+      };
+      // Only a poll that holds the page takes its notes from a queued run: not one whose own
+      // session sent the page's unread note (that note is for another session or the run).
+      const holds = !sentHere(s, poll);
+      if (holds) dispatcher.pollArrived(s);
+      if (holds && forPoll(s, poll, poll.from).length) return deliver(s, poll);
       // Nothing waits and the page takes no notes: say so now rather than wait for nothing.
       if (s.archivedAt) return send(res, 200, { status: "archived" } satisfies PollResponse);
       polls.set(s.id, poll);
@@ -3225,6 +3446,8 @@ export async function runServer({
       const r = hub.movePage(move[1], to === null ? null : { project: (to as PageMove).project });
       if (r === "unknown") return send(res, 404, { error: "not in the hub" });
       if (r === "no project") return send(res, 404, { error: "no such project" });
+      // The page may now inherit another project's attach setting.
+      device.pagesChanged();
       return send(res, 200, {
         ok: true,
         ...r,
@@ -3486,6 +3709,13 @@ export async function runServer({
         invite: body.invite as string[] | undefined,
         expires: body.expires as string | undefined,
       });
+      // A newly published attached page: the device channel takes its notes from now on, or,
+      // while that channel is down (an older service never opens one), the page's own socket.
+      device.pagesChanged();
+      if (!device.connected) {
+        const published = store.get(id);
+        if (published && effectiveAttach(store.db, id).state === "on") peer.watch(published);
+      }
       // `attach on` is handled in this process and can pass its own check before the publish writes cloud.json: say so, as the CLI does.
       if (r.auto && effectiveAttach(store.db, id).state === "on")
         return send(res, 409, {
@@ -3514,8 +3744,15 @@ export async function runServer({
   /** Turn cloud features on (sync picks up every published page) or off (every socket to the service closes). */
   function setCloud(on: boolean): void {
     setCloudEnabled(on);
-    if (on) peer.start();
-    else peer.pause();
+    if (on) {
+      peer.start();
+      device.start();
+      // Notes held while cloud features were off get their run now.
+      dispatcher.cloudBack();
+    } else {
+      peer.pause();
+      device.close();
+    }
     log("settings-cloud", on ? "on" : "off");
   }
 
@@ -4739,6 +4976,7 @@ export async function runServer({
     wakes.close();
     for (const id of watchers.keys()) unwatch(id);
     peer.close();
+    device.close();
     for (const server of listeners.values()) server.close();
     // The runs' process trees go first (dispatcher.close waits for them): until then a harness could
     // still write the page, so the lock stays. Everything else is on disk; then a replacement server can take the state dir.
@@ -4786,5 +5024,6 @@ export async function runServer({
   // After the dispatcher, which marks the runs a restart interrupted: the scheduler gives back what they consumed.
   triggers.start();
   peer.start();
+  device.start();
   return { port, shutdown };
 }

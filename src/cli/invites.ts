@@ -24,8 +24,28 @@ export function cleanName(raw: unknown): string {
     .trim();
   if (!name) throw new Error('a reviewer name is required: --as "<name>"');
   if (name.length > 40) throw new Error("the reviewer name is longer than 40 characters");
-  if (RESERVED.has(name.toLowerCase())) throw new Error(`"${name}" is reserved; pick another name`);
+  if (RESERVED.has(name.toLowerCase()) || agentSignature(name))
+    throw new Error(`"${name}" is reserved; pick another name`);
   return name;
+}
+
+/**
+ * Whether `name` reads as an agent session's signature: `Agent (<harness> <id>)`, or `Agent` when the
+ * session is unknown (agent-sessions.ts noteAuthor). No reviewer may take one, here or on a hosted invite.
+ */
+export function agentSignature(name: string): boolean {
+  const n = name.trim();
+  return n.toLowerCase() === "agent" || /^agent\s*\(/i.test(n);
+}
+
+/**
+ * A hosted note's author as this machine stores it. The service checks no names against ours, so one
+ * that reads as an agent's signature is quoted (`"Agent (claude x)"`): it shows what the reviewer
+ * typed and cannot pass for an agent session's own note.
+ */
+export function hostedAuthor(author: string): string {
+  if (!author.trim()) return "Reviewer";
+  return agentSignature(author) ? JSON.stringify(author.trim()) : author;
 }
 
 /** The value of cookie `name` (default: an old-style reviewer cookie) in a Cookie header, or null. */

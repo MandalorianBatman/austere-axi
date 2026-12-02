@@ -2,6 +2,32 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Added
+
+- Claude Code and Codex as harnesses: a Claude Code session registers itself (`CLAUDE_CODE_SESSION_ID`); attach runs `claude -p --output-format stream-json` (same: `--resume`, fork: `--fork-session`, new: `--session-id`; `maxCost` is `--max-budget-usd`) and `codex exec --json` (same: `exec resume`; no fork). Grants: `adapter set claude --extra-args "--allowedTools Bash(austere-axi:*)"`, `adapter set codex --extra-args "-c sandbox_mode=danger-full-access"`. A Claude Code resume runs in the session's own folder, and a `same` run forks a Claude Code session that may still be open (always on Windows, which cannot tell) instead of resuming it under a second writer, waiting, or failing `session_unknown`; the fork is recorded as the session's continuation, so with session `author` the next run continues from it (forking it in turn while it cannot tell that it has exited; a session chosen by id stays the target, forked again only while it may be open), and `attach status` says a run may fork.
+- OpenCode adapter (`opencode run --format json`, same `--session`, fork `--fork`; grant `--auto`).
+- Runs from hosted notes (`attach on --remote page|full`, the popover's **Runs from hosted notes**; hub.db schema 11 adds `attach_settings.remote`): choose what a run that notes from the hosted page started may do. See Changed for the new default.
+- Device channel (`austere-axi/sync` v4, `DEVICE_SYNC_VERSION`): one socket per machine to the account (`/api/devices/sync`, `austere-device.1`); the service rings a `doorbell` when a page's notes change and the machine pulls it. A note sent from a phone now reaches an attached page with its review page closed. Without the channel (an older service), an attached page keeps its own socket open. New `agents` frame: the owner's hosted page names the machines that take its notes and whether one is online.
+- `austere-axi note <file> "text"`: an agent session sends a note on a page as the owner would (it wakes the page's session or starts its attached run), signed `Agent (<harness> <short id>)`; the sender's session is kept in hub.db (schema 12 adds `notes.sender`), never shown, and the sender is never handed its own note (not woken, not given it by its own poll, not resumed for it). Reviewer and hosted-invite names starting with `Agent (` are reserved; a hosted note signed like one is shown quoted. Words and `--note-file` together are refused.
+- `server install` on Windows: a per-user Task Scheduler task (at logon, no window, no administrator) runs the server through a small launcher in `%LOCALAPPDATA%\austere-axi` that restarts it after a crash. `server status|restart|uninstall` manage it; a hand-made `austere-axi` task is replaced only with `--adopt`. Settings says Task Scheduler starts it at sign-in and its launcher starts it again when it stops.
+
+### Changed
+
+- Runs started by notes from the hosted page get the `page` profile by default: only austere-axi's own commands on that page (Claude Code: Bash only, no MCP servers, a PreToolUse hook that admits one plain `austere-axi feedback|patch|reply` on the page and refuses comments, globs, `~` and anything else the shell would expand, and `--max-budget-usd 2` unless `maxCost` is set; Claude Code 2.1.295 or later, whose hooks can block on failure). Other harnesses (omp, Copilot CLI, Codex, OpenCode, command adapters) cannot be held to that, so such runs now fail with the new reason `profile` until the page or project is set to `--remote full`; `attach status` and the popover warn about it for a published page.
+- A dispatched run reads and answers only the notes it was started for (`feedback`/`reply` send `AUSTERE_AXI_RUN_ID`; the server caps them at the run's range): a note that arrives during the run waits for the next run. A run does not poll (refused), works on its own page only (`feedback`, `reply`, `note` and `patch` of another page are refused), and its reply closes only the notes it was started for.
+- A run limited to the page runs in a fresh session of its own: it resumes no session you or a full-grant run continue, and later runs do not resume it, so hosted notes never enter a full-grant run's history; its commands name no session, so it becomes no page's author.
+- `cloud off` now also keeps queued runs from hosted notes from starting (new reason `cloud_off`): hosted notes wait for cloud features, and a run takes only the notes before the first of them.
+- `note` needs the sending session (detected, or `--session`): without one its own poll could not leave the note to others. The sender's own `feedback` and reply, and a run that resumes or forks it, leave its note to others; a run's own commands register its session nowhere. Turning cloud features back on queues a run for notes that waited.
+- A run that resumes or forks a session leaves the notes of that session and of every session it came from (continuations and forks) to others; when such a note is unread ahead of other notes, the run starts in a fresh session instead. `feedback` from the sender of an unread note reports `waiting` (that note and the notes after it go to another session), and a reply or ack never closes the replying session's own notes. A run's `open` registers no session either.
+- A run limited to the page also runs with `--no-session-persistence` (Claude Code), and on Windows with `MSYS=noglob`; the page guard refuses two backslashes in a row on Windows, a `..` segment or `>` in the page word, and names these rules in its refusal.
+- The review page shows a run held by `cloud off` as "Agent run did not start".
+
+### Fixed
+
+- A run's `austere-axi` shim now also exists for POSIX shells on Windows (Git Bash, Claude Code's Bash tool), so a run uses this server's CLI rather than a global install.
+- A command adapter set before this version as `claude`, `codex` or `opencode` keeps running as set; `adapter set <name> --command ""` removes it, and the new harness of that name takes over.
 ## 0.30.0 (2026-12-02)
 
 ### Added

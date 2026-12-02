@@ -11,6 +11,7 @@ import type { AddressSettings } from "./net.ts";
 import type { HealthInfo, LoginResponse } from "./server.ts";
 import {
   childEnv,
+  defaultUnit,
   installedServiceFor,
   lockedOutNote,
   restartHint,
@@ -19,8 +20,7 @@ import {
   serverUnit,
   serviceContext,
   startInstalledService,
-  SYSTEMD_UNIT,
-  UNKNOWN_LAUNCHD_LABEL,
+  supervisorName,
 } from "./service.ts";
 import type { PortProbe, ServerUnit } from "./service.ts";
 
@@ -237,7 +237,7 @@ export async function ensureServer({
   } else if (h && plan?.action === "restart-unit") {
     // A server a unit runs is never replaced: two would fight over the port and the state dir. It still serves.
     leaveNote(
-      `The server runs v${h.version} under ${plan.unit.supervisor} and this CLI is v${VERSION}; it keeps serving. Restart it to update: ${restartHint(plan.unit)}`,
+      `The server runs v${h.version} under ${supervisorName(plan.unit.supervisor)} and this CLI is v${VERSION}; it keeps serving. Restart it to update: ${restartHint(plan.unit)}`,
     );
   } else if (h && plan?.action === "replace") {
     // A newer CLI replaces an older server; sessions are on disk. The new one listens where the
@@ -317,7 +317,7 @@ export function serverAction(
     (!h.legacy && h.supervised
       ? {
           supervisor: h.supervised,
-          unit: h.unit ?? (h.supervised === "systemd" ? SYSTEMD_UNIT : UNKNOWN_LAUNCHD_LABEL),
+          unit: h.unit ?? defaultUnit(h.supervised),
         }
       : null);
   return unit ? { action: "restart-unit", unit } : { action: "replace" };

@@ -4,7 +4,7 @@
 // parses: the dispatcher spawns, times out and logs.
 
 /** A harness an agent session can run in. */
-export type HarnessId = "omp" | "copilot";
+export type HarnessId = "omp" | "copilot" | "claude" | "codex" | "opencode";
 
 /** What a configured adapter is: a harness, or a fixed `command` from adapters.json. */
 export type AdapterKind = HarnessId | "command";
@@ -23,13 +23,13 @@ export interface Capabilities {
   new: Capability;
   /** Choosing the model per run. */
   model: Capability;
-  /** A spending cap per run (omp `--max-cost`, Copilot `--max-ai-credits`). */
+  /** A spending cap per run (omp `--max-cost`, Copilot `--max-ai-credits`, Claude Code `--max-budget-usd`). */
   maxCost: Capability;
 }
 
 /** Per-run limits from `<state>/attach.json`. Each adapter passes only its own. Time is the dispatcher's timeout (A15). */
 export interface Limits {
-  /** omp `--max-cost`, in dollars. */
+  /** omp `--max-cost` and Claude Code `--max-budget-usd`, in dollars. */
   maxCost?: number;
   /** Copilot `--max-ai-credits`. */
   maxAiCredits?: number;
@@ -39,6 +39,8 @@ export interface BuildInput {
   mode: AttachMode;
   /** The harness session to resume (`same`) or fork (`fork`). */
   sessionId?: string;
+  /** The folder that session ran in, when the registry knows it: Claude Code finds a session by it. */
+  sessionCwd?: string;
   model?: string;
   /** The 0600 prompt file; it goes on stdin, never in argv. */
   promptFile: string;
@@ -85,6 +87,26 @@ export interface Adapter {
   id: AdapterKind;
   /** The binary looked up on PATH. */
   bin: string;
+  /**
+   * The arguments of a run limited to the page (the `page` profile of a run hosted notes started):
+   * the harness may run only the CLI's own commands. They replace the owner's extra arguments.
+   * `guard` is the command of the hook that enforces it (src/cli/page-guard.ts), for a harness
+   * that runs one. Absent: the harness cannot be limited so, and such a run refuses (`profile`).
+   */
+  pageOnly?: (guard: string) => string[];
+  /**
+   * The oldest version of the harness (`<bin> --version`) whose `pageOnly` arguments hold. A run
+   * limited to the page refuses (`profile`) on an older one, or one whose version it cannot read.
+   */
+  pageOnlyMinVersion?: string;
+  /**
+   * A `same` run on a session that may be open in another process (alive, or its liveness
+   * unknown, as always on Windows) forks it instead of resuming it: resuming would put a second
+   * writer on the open session (Claude Code continues it under the same id), or fail outright for
+   * a running background session. The fork is the run's session, recorded as a continuation, so
+   * the next run takes it up. Such a run neither waits for the open session nor needs its liveness.
+   */
+  forksOpen?: true;
   /** What it can do once its binary is found (see `capabilitiesOf` in index.ts for the live answer). */
   capabilities: Capabilities;
   /** Throws AdapterError for a mode it cannot run or a missing session id. */

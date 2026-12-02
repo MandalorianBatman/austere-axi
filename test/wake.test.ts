@@ -1,13 +1,14 @@
 // Push delivery: the server's wake-poll and wake-ack routes, and the omp,
 // Copilot and OpenCode extensions' client against a real server with a fake harness (idle or busy, and what it was sent).
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import { copilotWake } from "../src/harness/copilot.ts";
 import type { CopilotEvent } from "../src/harness/copilot.ts";
 import { ompWake } from "../src/harness/omp.ts";
@@ -33,6 +34,7 @@ interface Answer {
   name?: string;
   session?: { id: string };
   entries?: { status: string }[];
+  error?: string;
 }
 
 function req(route: string, body: unknown, headers: Record<string, string> = {}): Promise<Answer> {
@@ -155,6 +157,189 @@ test("the owner's note wakes one waiting client of the author session, once, wit
   assert.equal((await wakePoll("author-1", "client-bbbb")).status, "idle", "never twice");
 });
 
+test("note: one agent session's note wakes the page's session, signed with the sender; its own note never wakes itself", async () => {
+  const file = page("api.html");
+  const apiId = await openAs(file, "api-author");
+  const waiting = wakePoll("api-author", "client-api1", 20_000);
+  await new Promise((r) => setTimeout(r, 100));
+  const sent = await req("/api/note", {
+    file,
+    text: "The client sends ids as strings now",
+    session: { harness: "claude", sessionId: "0c5e7d1a-1111-4222-8333-444455556666" },
+  });
+  assert.equal((sent as { ok?: boolean }).ok, true, JSON.stringify(sent));
+  const got = await waiting;
+  assert.equal(got.status, "wake", "another session's note wakes the author");
+  assert.equal(got.pages?.[0].file, file);
+  const fb = await req("/api/feedback", { file, peek: true });
+  const notes = (fb.entries ?? []) as { author?: string; status: string }[];
+  assert.ok(
+    notes.some((n) => n.author === "Agent (claude 556666)"),
+    JSON.stringify(notes),
+  );
+  // The sender's session id stays on this machine: not in the author, not in what a page's viewers get.
+  assert.doesNotMatch(JSON.stringify(fb), /0c5e7d1a/);
+  assert.doesNotMatch(JSON.stringify(await snapshot(apiId)), /0c5e7d1a/);
+  assert.equal(
+    (await wakeAck("api-author", "client-api1", got.claim ?? "", "delivered")).delivered,
+    1,
+  );
+
+  // The author sends a note on its own page: nobody else takes it, and it does not wake the author.
+  const own = await req("/api/note", {
+    file,
+    text: "note to self",
+    session: { harness: "omp", sessionId: "api-author" },
+  });
+  assert.equal((own as { ok?: boolean }).ok, true);
+  assert.equal((await wakePoll("api-author", "client-api2", 1_000)).status, "timeout");
+  assert.match(String((await req("/api/note", { file, text: "  " })).error), /empty/);
+  // Without the sender, its own poll could take the note: refused.
+  assert.match(String((await req("/api/note", { file, text: "x" })).error), /sending session/);
+
+  // Another session whose id ends like the author's is still another session: its note wakes.
+  const twin = page("twin.html");
+  await openAs(twin, "target-123456");
+  const twinWait = wakePoll("target-123456", "client-twin1", 20_000);
+  await new Promise((r) => setTimeout(r, 100));
+  const fromTwin = await req("/api/note", {
+    file: twin,
+    text: "from the other one",
+    session: { harness: "omp", sessionId: "sender-123456" },
+  });
+  assert.equal((fromTwin as { ok?: boolean }).ok, true, JSON.stringify(fromTwin));
+  const woke = await twinWait;
+  assert.equal(woke.status, "wake", "same short id, different session: woken");
+  await wakeAck("target-123456", "client-twin1", woke.claim ?? "", "delivered");
+});
+
+test("note: the sender's own checkout poll does not take its note; the page's session is woken", async () => {
+  const repo = path.join(WORK, "checkout");
+  fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+  const web = path.join(repo, "web.html");
+  const api = path.join(repo, "api.html");
+  for (const f of [web, api]) fs.copyFileSync(page("seed.html"), f);
+  await openAs(web, "poller-a");
+  await openAs(api, "owner-b");
+  const poll = spawn(
+    process.execPath,
+    [path.resolve("src/cli/main.ts"), "poll", "--session", "omp:poller-a", "--timeout-ms", "4000"],
+    { cwd: repo, env: { ...process.env, ...ENV, OPENUI_TELEMETRY_DISABLED: "1" } },
+  );
+  let out = "";
+  poll.stdout.on("data", (c) => (out += c));
+  const ended = new Promise<number | null>((r) => poll.once("exit", r));
+  const b = wakePoll("owner-b", "client-b1", 20_000);
+  await new Promise((r) => setTimeout(r, 1_000)); // the poll is waiting
+  const sent = await req("/api/note", {
+    file: api,
+    text: "hand-off",
+    session: { harness: "omp", sessionId: "poller-a" },
+  });
+  assert.equal((sent as { ok?: boolean }).ok, true, JSON.stringify(sent));
+  const woke = await b;
+  assert.equal(woke.status, "wake", "the page's session gets the note");
+  assert.equal(woke.pages?.[0].file, api);
+  await ended;
+  assert.match(out, /timeout/, `the sender's poll only times out: ${out}`);
+  assert.doesNotMatch(out, /hand-off|api\.html/);
+  await wakeAck("owner-b", "client-b1", woke.claim ?? "", "delivered");
+});
+
+test("note: a checkout poll whose session sent the note passes the page to another session's project poll", async () => {
+  const repo = path.join(WORK, "handoff");
+  fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+  const web = path.join(repo, "web.html");
+  const api = path.join(repo, "api.html");
+  for (const f of [web, api]) fs.copyFileSync(page("seed2.html"), f);
+  await openAs(web, "root-a");
+  await openAs(api, "project-b");
+  const env = { ...process.env, ...ENV, OPENUI_TELEMETRY_DISABLED: "1" };
+  const listen = (...args: string[]) => {
+    const child = spawn(
+      process.execPath,
+      [path.resolve("src/cli/main.ts"), "poll", ...args, "--timeout-ms", "6000"],
+      { cwd: repo, env },
+    );
+    let out = "";
+    child.stdout.on("data", (c) => (out += c));
+    return new Promise<string>((r) => child.once("exit", () => r(out)));
+  };
+  // A polls its checkout; B polls the whole project (the checkout's poll has precedence).
+  const a = listen("--session", "omp:root-a");
+  const b = listen("--session", "omp:project-b", "--project", repo);
+  await new Promise((r) => setTimeout(r, 1_500)); // both polls are waiting
+  const sent = await req("/api/note", {
+    file: api,
+    text: "over to you",
+    session: { harness: "omp", sessionId: "root-a" },
+  });
+  assert.equal((sent as { ok?: boolean }).ok, true, JSON.stringify(sent));
+  const got = await b;
+  assert.match(got, /over to you/, `the project poll takes it: ${got}`);
+  const own = await a;
+  assert.doesNotMatch(own, /over to you/, `the sender's checkout poll does not: ${own}`);
+});
+
+test("note: a later note does not wake the sender past its own note; another session gets both, in order", async () => {
+  const file = page("gap.html");
+  const id = await openAs(file, "gap-b");
+  await openAs(file, "gap-a");
+  const sent = await req("/api/note", {
+    file,
+    text: "for b",
+    session: { harness: "omp", sessionId: "gap-a" },
+  });
+  assert.equal((sent as { ok?: boolean }).ok, true, JSON.stringify(sent));
+  await send(id, "from the owner");
+  // A has a role on the page but its own note is unread there: the page is not A's to take.
+  assert.notEqual((await wakePoll("gap-a", "client-gapa", 800)).status, "wake");
+  const b = await wakePoll("gap-b", "client-gapb", 5_000);
+  assert.equal(b.status, "wake", JSON.stringify(b));
+  assert.equal(b.pages?.[0].notes, 2, "both notes, A's first");
+  assert.equal((await wakeAck("gap-b", "client-gapb", b.claim ?? "", "delivered")).delivered, 1);
+});
+
+test("note at the CLI: signed with the short id, says who takes it, and refuses words with --note-file", () => {
+  const file = page("cli-note.html");
+  // No harness session in the environment (the one running the tests, say): only --session names one.
+  const env: NodeJS.ProcessEnv = { ...process.env, ...ENV, OPENUI_TELEMETRY_DISABLED: "1" };
+  for (const name of Object.keys(env))
+    if (/^(PI|COPILOT_AGENT|OPENCODE|DSH|CLAUDE_CODE(_HOST)?)_SESSION_ID$/.test(name))
+      delete env[name];
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), "note", file, ...args], {
+      env,
+      encoding: "utf8",
+    });
+  const text = path.join(WORK, "note.txt");
+  fs.writeFileSync(text, "from a file");
+  const both = run("words too", "--note-file", text);
+  assert.equal(both.status, 2, both.stdout + both.stderr);
+  assert.match(both.stdout + both.stderr, /not both/);
+  spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), "open", file], {
+    env: { ...process.env, ...ENV, OPENUI_TELEMETRY_DISABLED: "1" },
+  });
+  // With no session known, its own poll could not leave the note to others: refused.
+  const anonymous = run("hello");
+  assert.equal(anonymous.status, 2, anonymous.stdout + anonymous.stderr);
+  assert.match(anonymous.stdout + anonymous.stderr, /needs the sending session/);
+  // An isolated run's commands name no session, --session included.
+  const isolated = spawnSync(
+    process.execPath,
+    [path.resolve("src/cli/main.ts"), "note", file, "hello", "--session", "claude:0c5e7d1a"],
+    { env: { ...env, AUSTERE_AXI_RUN_ISOLATED: "1" }, encoding: "utf8" },
+  );
+  assert.equal(isolated.status, 2, isolated.stdout + isolated.stderr);
+  assert.match(isolated.stdout + isolated.stderr, /needs the sending session/);
+  const sent = run("hello", "--session", "claude:0c5e7d1a-1111-4222-8333-444455556666");
+  assert.equal(sent.status, 0, sent.stdout + sent.stderr);
+  assert.match(sent.stdout, /from: "?Agent \(claude 556666\)/);
+  assert.match(sent.stdout, /Whoever takes this page's notes gets it/);
+  assert.match(sent.stdout, /pass the same --session/);
+  assert.doesNotMatch(sent.stdout, /registered|0c5e7d1a/);
+});
+
 test("a busy session releases its claim, and the note waits for the next idle poll", async () => {
   const file = page("busy.html");
   const id = await openAs(file, "author-2");
@@ -176,6 +361,159 @@ test("a page an agent polls is the poll's: no wake", async () => {
   await send(id, "for the poll");
   assert.equal((await poll).status, "feedback");
   assert.equal((await wakePoll("author-3", "client-aaaa")).status, "idle");
+});
+
+test("a dispatched run reads and closes only the notes it was started for; a note sent during it waits", async () => {
+  // Its own checkout, so `feedback` with no file finds the project.
+  const repo = path.join(WORK, "runs");
+  fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+  const inRepo = (name: string) => {
+    const f = path.join(repo, name);
+    fs.copyFileSync(page(`seed-${name}`), f);
+    return f;
+  };
+  const file = inRepo("run-range.html");
+  const id = await openAs(file, "run-author");
+  await send(id, "the note the run started for");
+  const first = await req("/api/feedback", { file, peek: true });
+  assert.equal(first.entries?.length, 1);
+  // The run, as the dispatcher records it: its profile was chosen on the notes up to the first.
+  const db = new DatabaseSync(path.join(STATE, "hub.db"));
+  const seqTo = Number(
+    (
+      db.prepare("SELECT MAX(seq) AS n FROM notes WHERE artifact_id = ?").get(id) as {
+        n: number;
+      }
+    ).n,
+  );
+  db.prepare(
+    "INSERT INTO runs (id, kind, artifact_id, seq_from, seq_to, status, started_at) VALUES ('run-range', 'note', ?, ?, ?, 'running', ?)",
+  ).run(id, seqTo, seqTo, Date.now());
+  db.close();
+  // A note comes in while the run starts (from a hosted page, say: the profile was not chosen on it).
+  await send(id, "LATER-NOTE");
+  const read = await req("/api/feedback", { file, run: "run-range" });
+  assert.equal(read.entries?.length, 1, JSON.stringify(read));
+  assert.doesNotMatch(JSON.stringify(read), /LATER-NOTE/);
+  // A run does not poll, the page or its project: a poll would take the later note too.
+  const ids = new DatabaseSync(path.join(STATE, "hub.db"));
+  const projectId = String(
+    (ids.prepare("SELECT project_id FROM artifacts WHERE id = ?").get(id) as { project_id: string })
+      .project_id,
+  );
+  ids.close();
+  for (const body of [
+    { file, run: "run-range" },
+    { project: projectId, run: "run-range" },
+  ]) {
+    const polled = await req("/api/poll", body);
+    assert.match(polled.error ?? "", /not poll/, JSON.stringify(polled));
+  }
+  // Something else acknowledges the later note meanwhile (feedback outside the run).
+  const peeked = await req("/api/feedback", { file, peek: true });
+  assert.match(JSON.stringify(peeked), /LATER-NOTE/);
+  await req("/api/feedback", { file });
+  const replied = await req("/api/reply", { file, text: "done", cursor: 999, run: "run-range" });
+  assert.equal((replied as { ok?: boolean }).ok, true, JSON.stringify(replied));
+  // The run's reply closes only the notes it was started for.
+  const done = new DatabaseSync(path.join(STATE, "hub.db"));
+  const open = done
+    .prepare("SELECT seq FROM notes WHERE artifact_id = ? AND done_at IS NULL")
+    .all(id) as { seq: number }[];
+  done.close();
+  assert.deepEqual(
+    open.map((r) => Number(r.seq)),
+    [seqTo + 1],
+    "the later note is still open for the next run",
+  );
+  // A run of another page may not read, answer or poll here.
+  const other = inRepo("run-other.html");
+  await openAs(other, "run-author");
+  const otherId = (await req("/api/open", { file: other })).session?.id ?? "";
+  await send(otherId, "not for that run");
+  for (const [route, body] of [
+    ["/api/feedback", { file: other, run: "run-range" }],
+    ["/api/reply", { file: other, text: "x", run: "run-range" }],
+    ["/api/poll", { file: other, run: "run-range" }],
+    [
+      "/api/note",
+      { file: other, text: "x", run: "run-range", session: { harness: "omp", sessionId: "r1" } },
+    ],
+  ] as const) {
+    const r = await req(route, body);
+    assert.match(r.error ?? "", /another page/, `${route}: ${JSON.stringify(r)}`);
+  }
+  // A run's patch is refused on another page before anything is read.
+  const patch = spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), "patch", other], {
+    cwd: repo,
+    env: {
+      ...process.env,
+      ...ENV,
+      OPENUI_TELEMETRY_DISABLED: "1",
+      AUSTERE_AXI_RUN_PAGE: file,
+    },
+    input: 'x = TextContent("y")\n',
+    encoding: "utf8",
+  });
+  assert.notEqual(patch.status, 0);
+  assert.match(
+    patch.stdout + patch.stderr,
+    /started for .*run-range\.html; it changes only that page/,
+  );
+  const restore = spawnSync(
+    process.execPath,
+    [path.resolve("src/cli/main.ts"), "restore", other, "--rev", "1"],
+    {
+      cwd: repo,
+      env: { ...process.env, ...ENV, OPENUI_TELEMETRY_DISABLED: "1", AUSTERE_AXI_RUN_PAGE: file },
+      encoding: "utf8",
+    },
+  );
+  assert.notEqual(restore.status, 0);
+  assert.match(restore.stdout + restore.stderr, /it changes only that page/);
+  // Nor does project-wide feedback from inside the run: the CLI names the run, the server caps each page.
+  const feedback = (run: string | undefined, ...args: string[]) =>
+    spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), "feedback", ...args, "--peek"], {
+      cwd: repo,
+      env: {
+        ...process.env,
+        ...ENV,
+        OPENUI_TELEMETRY_DISABLED: "1",
+        ...(run ? { AUSTERE_AXI_RUN_ID: run } : {}),
+      },
+      encoding: "utf8",
+    });
+  const free = feedback(undefined);
+  assert.equal(free.status, 0, free.stdout + free.stderr);
+  assert.match(free.stdout, /LATER-NOTE/, "without a run, the project's open notes");
+  assert.match(free.stdout, /not for that run/);
+  const scoped = feedback("run-range");
+  assert.equal(scoped.status, 0, scoped.stdout + scoped.stderr);
+  assert.doesNotMatch(scoped.stdout, /LATER-NOTE|not for that run/);
+  // The CLI names the run for one page too: the later note is not the run's, another page refused.
+  assert.match(feedback(undefined, file).stdout, /LATER-NOTE/);
+  const own = feedback("run-range", file);
+  assert.equal(own.status, 0, own.stdout + own.stderr);
+  assert.doesNotMatch(own.stdout, /LATER-NOTE/);
+  const elsewhere = feedback("run-range", other);
+  assert.notEqual(elsewhere.status, 0);
+  assert.match(elsewhere.stdout + elsewhere.stderr, /another page/);
+  // The CLI names the run on poll too, the page's and the project's: refused, and it says so.
+  for (const args of [["poll", file], ["poll"]]) {
+    const polled = spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), ...args], {
+      cwd: repo,
+      env: {
+        ...process.env,
+        ...ENV,
+        OPENUI_TELEMETRY_DISABLED: "1",
+        AUSTERE_AXI_RUN_ID: "run-range",
+      },
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    assert.notEqual(polled.status, 0, `${args.join(" ")}: ${polled.stdout}${polled.stderr}`);
+    assert.match(polled.stdout + polled.stderr, /not poll/, args.join(" "));
+  }
 });
 
 /** The owner's review page as it first loads: presence, the wake status and the notes. */
@@ -414,5 +752,162 @@ test("the OpenCode plugin names the root session to bash, and wakes that idle se
     assert.equal(h.sent.length, 1, "delivered once");
   } finally {
     for (const w of h.sessions.values()) w.client.stop();
+  }
+});
+
+test("a run's own commands give its session no role: an authorless page gets no author from it", async () => {
+  const file = page("run-author.html");
+  const id = (await req("/api/open", { file })).session?.id ?? "";
+  assert.ok(id);
+  const db = new DatabaseSync(path.join(STATE, "hub.db"));
+  db.prepare(
+    "INSERT INTO runs (id, kind, artifact_id, seq_from, seq_to, status, started_at) VALUES ('run-author', 'note', ?, 0, 0, 'running', ?)",
+  ).run(id, Date.now());
+  db.close();
+  const sessionId = "0c5e7d1a-2222-4222-8333-444455556666";
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...ENV,
+    OPENUI_TELEMETRY_DISABLED: "1",
+    AUSTERE_AXI_RUN_ID: "run-author",
+    AUSTERE_AXI_RUN_PAGE: file,
+    CLAUDE_CODE_SESSION_ID: sessionId,
+  };
+  const cli = (input: string | undefined, ...args: string[]) =>
+    spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), ...args], {
+      env,
+      input,
+      encoding: "utf8",
+    });
+  // The run patches the page (the CLI writes hub.db itself), reads and answers (the server).
+  const patched = cli('intro = TextContent("changed")\n', "patch", file);
+  assert.equal(patched.status, 0, patched.stdout + patched.stderr);
+  assert.match(patched.stdout, /a run: the server records its session/);
+  const read = cli(undefined, "feedback", file, "--peek");
+  assert.equal(read.status, 0, read.stdout + read.stderr);
+  const opened = cli(undefined, "open", file, "--no-open");
+  assert.equal(opened.status, 0, opened.stdout + opened.stderr);
+  const check = new DatabaseSync(path.join(STATE, "hub.db"));
+  const rows = check.prepare("SELECT id FROM agent_sessions WHERE session_id = ?").all(sessionId);
+  check.close();
+  assert.deepEqual(rows, [], "the run's session was registered");
+});
+
+test("note: the sender's own feedback and reply leave its note to the other session", async () => {
+  const file = page("own-feedback.html");
+  const id = await openAs(file, "own-b");
+  await openAs(file, "own-a");
+  const a = { harness: "omp", sessionId: "own-a" };
+  await req("/api/note", { file, text: "A-HANDOFF-FOR-B", session: a });
+  await send(id, "OWNER-NOTE");
+  // A reads the page as the wake prompt says: not its own note, nor anything after it (the
+  // cursor cannot pass a note no one has read), and it acknowledges nothing.
+  const read = await req("/api/feedback", { file, session: a });
+  assert.doesNotMatch(JSON.stringify(read), /A-HANDOFF-FOR-B|OWNER-NOTE/);
+  assert.equal((read as { ownUnread?: boolean }).ownUnread, true, "it says why");
+  const db = new DatabaseSync(path.join(STATE, "hub.db"));
+  const open = () =>
+    (
+      db
+        .prepare("SELECT seq FROM notes WHERE artifact_id = ? AND done_at IS NULL ORDER BY seq")
+        .all(id) as { seq: number }[]
+    ).map((r) => Number(r.seq));
+  try {
+    // Note seqs are global across pages: the newest of the two is the cursor.
+    const both = open();
+    assert.equal(both.length, 2);
+    await req("/api/reply", { file, text: "done", cursor: both[1], session: a });
+    assert.deepEqual(open(), both, "A's reply closed nothing");
+    // B gets both, in order, and its reply closes both.
+    const b = await req("/api/feedback", { file, session: { harness: "omp", sessionId: "own-b" } });
+    assert.match(JSON.stringify(b), /A-HANDOFF-FOR-B[\s\S]*OWNER-NOTE/);
+    await req("/api/reply", {
+      file,
+      text: "done",
+      cursor: both[1],
+      session: { harness: "omp", sessionId: "own-b" },
+    });
+    assert.deepEqual(open(), []);
+  } finally {
+    db.close();
+  }
+});
+
+test("note: the sender's poll never gets its own note, and its reply acknowledges nothing past it", async () => {
+  const file = page("own-poll-ack.html");
+  const id = await openAs(file, "opa-b");
+  await openAs(file, "opa-a");
+  const a = { harness: "omp", sessionId: "opa-a" };
+  const b = { harness: "omp", sessionId: "opa-b" };
+  const db = new DatabaseSync(path.join(STATE, "hub.db"));
+  const open = () =>
+    (
+      db
+        .prepare("SELECT seq FROM notes WHERE artifact_id = ? AND done_at IS NULL ORDER BY seq")
+        .all(id) as { seq: number }[]
+    ).map((r) => Number(r.seq));
+  try {
+    // A's page poll waits from the start; A's note keeps it from the page while unread.
+    const aPoll = req("/api/poll", { file, session: a, timeoutMs: 8_000 });
+    await new Promise((r) => setTimeout(r, 300));
+    await req("/api/note", { file, text: "OPA-HANDOFF", session: a });
+    await send(id, "OPA-OWNER-1");
+    // B is woken with both (delivered, not yet acknowledged by a reply): A's reply then
+    // acknowledges and closes nothing, since A's own note comes first.
+    const woke = await wakePoll("opa-b", "client-opab", 5_000);
+    assert.equal(woke.status, "wake", JSON.stringify(woke));
+    assert.equal(woke.pages?.[0].notes, 2, "both notes, A's first");
+    await wakeAck("opa-b", "client-opab", woke.claim ?? "", "delivered");
+    const seen = db
+      .prepare("SELECT COUNT(*) AS n FROM notes WHERE artifact_id = ? AND seen_at IS NOT NULL")
+      .get(id) as { n: number };
+    assert.equal(Number(seen.n), 2, "both delivered to B");
+    // Note seqs are global across pages: the second of these two is the cursor.
+    const both = open();
+    assert.equal(both.length, 2);
+    await req("/api/reply", { file, text: "done", cursor: both[1], session: a });
+    assert.deepEqual(open(), both, "A's reply closed nothing");
+    // B acknowledges both; the owner's next note goes to A's waiting poll, without A's own note.
+    await req("/api/reply", { file, text: "done", cursor: both[1], session: b });
+    assert.deepEqual(open(), []);
+    await send(id, "OPA-OWNER-2");
+    const got = JSON.stringify(await aPoll);
+    assert.match(got, /OPA-OWNER-2/, got);
+    assert.doesNotMatch(got, /OPA-HANDOFF/);
+  } finally {
+    db.close();
+  }
+});
+
+test("cloud features back on: a page whose notes waited (cloud_off) gets its run queued", async () => {
+  const file = page("cloud-back.html");
+  const id = await openAs(file, "cloud-back");
+  await send(id, "held while cloud was off");
+  const db = new DatabaseSync(path.join(STATE, "hub.db"));
+  try {
+    // Attach is set per page (its page id), which a copy's id stands for only without one.
+    const pageId =
+      (
+        db.prepare("SELECT page_id FROM artifacts WHERE id = ?").get(id) as {
+          page_id: string | null;
+        }
+      ).page_id || id;
+    db.prepare(
+      "INSERT INTO attach_settings (scope, scope_id, state) VALUES ('page', ?, 'on') ON CONFLICT DO UPDATE SET state = 'on'",
+    ).run(pageId);
+    db.prepare("DELETE FROM runs WHERE artifact_id = ?").run(id);
+    db.prepare(
+      "INSERT INTO runs (id, kind, artifact_id, seq_from, seq_to, status, reason) VALUES ('run-cloud-off', 'note', ?, 1, 1, 'stopped', 'cloud_off')",
+    ).run(id);
+    const on = await req("/api/settings/cloud", { on: true });
+    assert.equal((on as { error?: string }).error, undefined, JSON.stringify(on));
+    const queued = db
+      .prepare("SELECT status FROM runs WHERE artifact_id = ? AND id != 'run-cloud-off'")
+      .all(id) as { status: string }[];
+    assert.equal(queued.length, 1, "a run is queued for the held note");
+  } finally {
+    await req("/api/settings/cloud", { on: false });
+    db.prepare("DELETE FROM attach_settings WHERE scope = 'page'").run();
+    db.close();
   }
 });

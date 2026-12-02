@@ -10,6 +10,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { AttachRefused, changeSetting, readSetting, resolveSetting } from "../src/cli/attach.ts";
 import type { AttachSettingRow, AttachState } from "../src/cli/attach.ts";
+import { attachRunHarness } from "../src/chrome/attach-harness.ts";
 import { commandLine } from "../src/cli/adapters/config.ts";
 import type { AdaptersConfig } from "../src/cli/adapters/config.ts";
 import { openDatabase } from "../src/cli/hub.ts";
@@ -39,6 +40,7 @@ for (const name of [
   "PI_SESSION_ID",
   "PI_SESSION_FILE",
   "COPILOT_AGENT_SESSION_ID",
+  "CLAUDE_CODE_SESSION_ID",
   "DSH_SESSION_ID",
 ])
   delete ENV[name];
@@ -87,6 +89,7 @@ const row = (
   session: null,
   harness: null,
   model: null,
+  remote: null,
   ...fields,
 });
 
@@ -132,6 +135,7 @@ test("the effective setting: the page's row, unless inherit, then the project's,
       session: "author",
       harness: "copilot",
       model: "m",
+      remote: "page",
     },
   );
   assert.deepEqual(
@@ -143,6 +147,7 @@ test("the effective setting: the page's row, unless inherit, then the project's,
       session: "author",
       harness: "omp",
       model: null,
+      remote: "page",
     },
   );
   assert.deepEqual(resolveSetting(null, null), {
@@ -152,7 +157,18 @@ test("the effective setting: the page's row, unless inherit, then the project's,
     session: "author",
     harness: "omp",
     model: null,
+    remote: "page",
   });
+  // Runs from hosted notes: the page's choice, else the project's, else page-only.
+  const remoteOf = (page: AttachSettingRow | null, project: AttachSettingRow | null) =>
+    resolveSetting(page, project).remote;
+  assert.equal(remoteOf(row("page", "on"), row("project", "on", { remote: "full" })), "full");
+  assert.equal(
+    remoteOf(row("page", "on", { remote: "page" }), row("project", "on", { remote: "full" })),
+    "page",
+  );
+  assert.equal(remoteOf(row("page", "inherit"), row("project", "on", { remote: "full" })), "full");
+  assert.equal(remoteOf(row("page", "on", { remote: "full" }), null), "full");
 });
 
 test("a project change is checked against each copy's own target: a copy Copilot wrote cannot go on in fork", async () => {
@@ -255,6 +271,34 @@ test("attach status warns while the harness has no write grant, and not once it 
     assert.doesNotMatch(granted.out, /write grant/);
   } finally {
     fs.rmSync(path.join(STATE, "adapters.json"));
+  }
+});
+
+test("attach status warns when a published page's hosted notes cannot start a run on its harness (page profile)", () => {
+  const file = page("hosted");
+  assert.equal(cli(["attach", "on", file], { tty: true }).code, 0);
+  const status = () => cli(["attach", "status", file]).out;
+  try {
+    assert.doesNotMatch(status(), /hosted notes start no run/, "not published: no warning");
+    fs.writeFileSync(
+      path.join(STATE, "cloud.json"),
+      JSON.stringify({
+        url: "http://127.0.0.1:9",
+        token: "t",
+        pages: { [file]: { id: "p2", auto: false, unlisted: false, presence: true, invites: {} } },
+      }),
+    );
+    assert.match(status(), /hosted notes start no run on omp[\s\S]*--remote full/);
+    assert.equal(cli(["attach", "on", file, "--remote", "full"], { tty: true }).code, 0);
+    assert.doesNotMatch(status(), /hosted notes start no run/);
+    assert.equal(
+      cli(["attach", "on", file, "--remote", "page", "--harness", "claude"], { tty: true }).code,
+      0,
+    );
+    assert.doesNotMatch(status(), /hosted notes start no run/, "claude can be limited");
+  } finally {
+    fs.rmSync(path.join(STATE, "cloud.json"), { force: true });
+    cli(["attach", "off", file], { tty: true });
   }
 });
 
@@ -468,4 +512,16 @@ test("the owner's attach routes: reviewers and a foreign Origin get 403; the own
   assert.match(set.out, /status: on\n[\s\S]*attach: on\nfrom: page\nmode: "?fork/);
   await heard.promise;
   events.destroy();
+});
+
+test("the popover's run harness: Mode New uses the Harness field, a resumed session its own", () => {
+  // An omp session chosen, Mode New with claude: the run is claude's (as resolveTarget says).
+  assert.deepEqual(attachRunHarness("new", "omp", "claude"), { harness: "claude", bound: false });
+  assert.deepEqual(attachRunHarness("same", "omp", "claude"), { harness: "omp", bound: true });
+  assert.deepEqual(attachRunHarness("fork", "omp", "claude"), { harness: "omp", bound: true });
+  // No session known (no author yet): the Harness field's.
+  assert.deepEqual(attachRunHarness("same", undefined, "claude"), {
+    harness: "claude",
+    bound: false,
+  });
 });

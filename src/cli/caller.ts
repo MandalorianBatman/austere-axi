@@ -7,9 +7,16 @@ import fs from "node:fs";
 import path from "node:path";
 
 /** The harnesses a caller can be detected from. The adapters run only some of them. */
-export type CallerHarness = "omp" | "copilot" | "opencode" | "dsh";
+export type CallerHarness = "omp" | "copilot" | "opencode" | "dsh" | "claude" | "codex";
 
-export const CALLER_HARNESSES: readonly CallerHarness[] = ["omp", "copilot", "opencode", "dsh"];
+export const CALLER_HARNESSES: readonly CallerHarness[] = [
+  "omp",
+  "copilot",
+  "opencode",
+  "dsh",
+  "claude",
+  "codex",
+];
 
 /** The agent session a command runs in. */
 export interface Caller {
@@ -19,13 +26,18 @@ export interface Caller {
   sessionFile?: string;
 }
 
-/** The variables each harness sets in its tool calls' environment (docs/cli.md, "Adapters"). */
-const ENV: Record<CallerHarness, { id: string; file?: string }> = {
+/**
+ * The variables each harness sets in its tool calls' environment (docs/cli.md, "Adapters"). Codex
+ * sets none: its sessions are known from the runs the dispatcher starts, or from `--session codex:<id>`.
+ */
+const ENV: Record<CallerHarness, { id: string; file?: string } | null> = {
   omp: { id: "PI_SESSION_ID", file: "PI_SESSION_FILE" },
   copilot: { id: "COPILOT_AGENT_SESSION_ID" },
   // Set by our OpenCode plugin (src/harness/opencode.ts): OpenCode itself names no session there.
   opencode: { id: "OPENCODE_SESSION_ID" },
   dsh: { id: "DSH_SESSION_ID" },
+  claude: { id: "CLAUDE_CODE_SESSION_ID" },
+  codex: null,
 };
 
 /** A session id as harnesses mint them (UUIDs and the like): no spaces, no path separators, no `:`. */
@@ -66,9 +78,11 @@ export function detectCaller(
   if (override !== undefined) return parseSessionOverride(override);
   const found: Caller[] = [];
   for (const harness of CALLER_HARNESSES) {
-    const id = env[ENV[harness].id]?.trim();
+    const vars = ENV[harness];
+    if (!vars) continue;
+    const id = env[vars.id]?.trim();
     if (!id || !SESSION_ID.test(id)) continue;
-    const fileVar = ENV[harness].file;
+    const fileVar = vars.file;
     const file = fileVar ? env[fileVar]?.trim() : undefined;
     found.push(file ? { harness, sessionId: id, sessionFile: file } : { harness, sessionId: id });
   }

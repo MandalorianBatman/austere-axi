@@ -31,6 +31,7 @@ import {
   signedIn,
 } from "./cloud.ts";
 import type { CloudError } from "./cloud.ts";
+import { hostedAuthor } from "./invites.ts";
 import { reviewerItem } from "./items.ts";
 import { msEnv } from "./paths.ts";
 import { newId } from "./sessions.ts";
@@ -65,6 +66,12 @@ export interface PeerHost {
   changed: (s: Session, entries: UserEntry[]) => void;
   /** Whether the owner has this session's review page open. */
   viewing: (s: Session) => boolean;
+  /**
+   * Whether an agent takes this page's notes without a poll: attach is on, or an agent session's
+   * client waits to be woken on it (or is in a turn). A hosted note must then arrive with nobody
+   * watching the page.
+   */
+  agentWaiting: (s: Session) => boolean;
   /** A presence frame from the page object, for the owner's review page. */
   relay: (s: Session, frame: ServerPresence) => void;
 }
@@ -81,6 +88,11 @@ interface Link {
   live: boolean;
   /** A pull is owed: at start and for `feedback`. */
   pullWanted: boolean;
+  /**
+   * The highest doorbell seq the cursor has not reached yet, 0 when none. The socket stays until
+   * the rows up to it arrive: a pull can finish before the rung row is written.
+   */
+  rung: number;
   /** Called when a pull finishes, or the socket fails before it does. */
   pulls: (() => void)[];
   /** Queue numbers sent on this socket and not acknowledged yet. */
@@ -153,7 +165,34 @@ export class Peer {
     for (const q of this.queued()) this.kick(this.link(q.page_id, q.file));
   }
 
-  /** A poll started listening on `s`, or the owner opened its review page: keep its page's socket open. */
+  /**
+   * The device channel rang: notes changed on hosted page `page`, whose rows now reach `seq`. Pull
+   * it once (the socket stays open only while something wants it). A page this machine never
+   * published, or one already pulled that far, is ignored. `seq` 0 (the channel just opened): catch
+   * up on whatever was missed.
+   */
+  ring(page: string, seq: number): void {
+    if (!cloudEnabled()) return;
+    const state = readCloud();
+    if (!signedIn(state)) return;
+    const entry = Object.entries(state.pages).find(([, e]) => e.id === page);
+    if (!entry) return;
+    const link = this.link(page, entry[0]);
+    const pulled = seq > 0 && seq <= this.cursor(page);
+    // Rows not here yet hold the socket until the cursor reaches them, live or not.
+    if (!pulled && seq > link.rung) link.rung = seq;
+    // A live socket gets the rows on its own: rows still on their way settle it when they arrive.
+    // Up to date, it closes now unless something else wants it (the channel is back, say, and
+    // nothing holds the page's socket any more).
+    if (link.live) {
+      if (seq === 0 || pulled) this.settle(link);
+      return;
+    }
+    if (pulled) return;
+    this.kick(link, { pull: true });
+  }
+
+  /** A poll started listening on `s`, the owner opened its review page, or an agent began waiting on it: keep its page's socket open. */
   watch(s: Session): void {
     const link = this.linkFor(s.file);
     if (!link) return;
@@ -312,6 +351,7 @@ export class Peer {
         connecting: false,
         live: false,
         pullWanted: false,
+        rung: 0,
         pulls: [],
         sent: new Set(),
         retry: null,
@@ -329,16 +369,21 @@ export class Peer {
 
   private wanted(link: Link): boolean {
     if (link.stopped || this.closed || !cloudEnabled()) return false;
-    if (link.pullWanted || link.pulls.length) return true;
+    if (link.pullWanted || link.rung > 0 || link.pulls.length) return true;
     const s = this.host.store.byFile(link.file);
     if (s && this.host.listening(s)) return true;
     if (s && link.presence && this.host.viewing(s)) return true;
+    if (s && this.host.agentWaiting(s)) return true;
     return this.queued(link.page).length > 0;
   }
 
-  /** Connect now if the link is wanted; a pending retry is cut short. */
+  /**
+   * Connect now if the link is wanted; a pending retry is cut short. A live socket owes no pull (it
+   * gets rows as they change), and only a fresh socket's first pull clears `pullWanted`: set there,
+   * it would hold the socket open for good.
+   */
   private kick(link: Link, { pull = false }: { pull?: boolean } = {}): void {
-    if (pull) link.pullWanted = true;
+    if (pull && !link.live) link.pullWanted = true;
     if (link.ws || link.connecting || !this.wanted(link)) return;
     clearTimeout(link.retry ?? undefined);
     link.retry = null;
@@ -608,6 +653,8 @@ export class Peer {
         .run(link.page, f.cursor);
     });
     link.lastError = "";
+    // The rung row is here; after a storage reset the old seq means nothing, and the pull has it all.
+    if (f.reset || f.cursor >= link.rung) link.rung = 0;
     const deleted = f.rows.some((r) => r.type === "page" && r.id === link.page && r.deleted);
     const page = f.rows.find((r) => r.type === "page" && r.id === link.page);
     if (page?.type === "page" && page.presence !== link.presence) {
@@ -646,7 +693,7 @@ export class Peer {
     // An archived page takes no notes straight to the agent, as /send refuses a tailnet reviewer's: it holds them for the owner.
     const hold = row.state !== "released" || !!s.archivedAt;
     const entry = store.addUserBatch(s, items, {
-      author: row.author || "Reviewer",
+      author: hostedAuthor(row.author),
       hold,
       remote: key,
       at: Math.min(row.at, Date.now()),

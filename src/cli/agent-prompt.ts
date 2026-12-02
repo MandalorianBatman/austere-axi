@@ -57,19 +57,36 @@ export function agentPrompt({ file, hosted, project }: AgentPromptInput): string
 }
 
 /**
+ * `file` as one shell word the page guard accepts: bare when it holds only characters no shell
+ * reads specially, else single-quoted (the guard refuses an unquoted # * ? [ ~ and a $ in
+ * double quotes).
+ */
+export function shellWord(file: string, platform: string = process.platform): string {
+  // Windows: forward slashes, since the guard refuses \\ there (Git Bash halves such runs) and a
+  // UNC path starts with one; Node and the CLI read either.
+  const p = platform === "win32" ? file.replace(/\\/g, "/") : file;
+  return /^[A-Za-z0-9_./:@%+=,-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
  * The prompt of a dispatched run: the page, the three commands, and `cursor`, the
  * newest note the run is for, so its reply acknowledges exactly those notes. It goes in a 0600
  * file piped on stdin, never in argv.
  */
 export function runPrompt({ file, cursor }: { file: string; cursor: number }): string {
-  const f = quote(file);
+  const f = shellWord(file);
   return [
     `The owner of an austere-axi review page sent notes on it. Address them now, without asking questions: nobody is at the terminal.`,
     ``,
     `Page file: ${file}`,
     ``,
     `1. Run \`${BIN} feedback ${f}\` to read the notes.`,
-    `2. Change the page with \`${BIN} patch ${f}\` (send only the changed statements on stdin).`,
+    `2. Change the page with \`${BIN} patch ${f}\`, sending only the changed statements in a here-document with a quoted delimiter:`,
+    ``,
+    `${BIN} patch ${f} <<'EOF'`,
+    `<changed statements>`,
+    `EOF`,
+    ``,
     `3. Run \`${BIN} reply ${f} --cursor ${cursor} --agent-reply "<one line: what changed>"\`. Without this reply the run counts as failed.`,
     ``,
     LOOKS_RULE.join(" "),

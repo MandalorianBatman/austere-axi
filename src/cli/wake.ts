@@ -9,7 +9,7 @@
 // The prompt names files and commands only, never note text (teammates' notes are untrusted).
 import crypto from "node:crypto";
 import type sqlite from "node:sqlite";
-import { liveness } from "./agent-sessions.ts";
+import { liveness, sessionKey } from "./agent-sessions.ts";
 import type { Caller, CallerHarness } from "./caller.ts";
 import { wakePrompt } from "./agent-prompt.ts";
 import type { QueuedEntry, Session, SessionStore } from "./sessions.ts";
@@ -98,11 +98,6 @@ export interface WakeOptions {
   log: (...a: unknown[]) => void;
 }
 
-/** `<harness>:<id>`: the key of a session, as the route names it. */
-export function sessionKey(caller: Pick<Caller, "harness" | "sessionId">): string {
-  return `${caller.harness}:${caller.sessionId}`;
-}
-
 /** A client id: one per extension instance, so a second process on one session is told apart. */
 const CLIENT_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -166,7 +161,7 @@ export class Wake {
   }
 
   /** The notes on `s` a wake would deliver now: the owner's (sent or released), none a poll took, none a claim holds. */
-  private pending(s: Session, client: string): QueuedEntry[] {
+  private pending(s: Session, client: string, key: string): QueuedEntry[] {
     if (s.archivedAt || this.o.listening(s) || this.o.autoConflict(s)) return [];
     const held = this.claimed.get(s.id);
     if (held && held.client !== client) return [];
@@ -177,7 +172,13 @@ export class Wake {
         .get(s.id)
     )
       return [];
-    return this.o.store.after(s, s.deliveredSeq).filter((e) => (e.items || []).length > 0);
+    // A session is not woken for a page while the page has an unread note it sent itself (`note`),
+    // as a poll of its session does not hold such a page: the page goes to another session, which
+    // gets the notes in order. Waking the sender for a later note would move the delivery cursor
+    // past its own note, and no other session would be woken for it.
+    const { store } = this.o;
+    if (store.unread(s).some((e) => store.senderOf(e) === key)) return [];
+    return store.after(s, s.deliveredSeq).filter((e) => (e.items || []).length > 0);
   }
 
   /** Claim what waits on `pages` for this client, or null when nothing does. */
@@ -185,7 +186,7 @@ export class Wake {
     const found: { s: Session; entries: QueuedEntry[] }[] = [];
     for (const id of pages) {
       const s = this.o.store.get(id);
-      const entries = s ? this.pending(s, client) : [];
+      const entries = s ? this.pending(s, client, key) : [];
       if (s && entries.length) found.push({ s, entries });
     }
     if (!found.length) return null;
@@ -308,7 +309,10 @@ export class Wake {
       if (!s) continue;
       const entries = this.o.store
         .after(s, s.deliveredSeq)
-        .filter((e) => e.seq <= cursor && (e.items || []).length > 0);
+        .filter(
+          (e) =>
+            e.seq <= cursor && (e.items || []).length > 0 && this.o.store.senderOf(e) !== claim.key,
+        );
       if (!entries.length) continue;
       this.o.delivered(s, entries, harness);
       delivered++;

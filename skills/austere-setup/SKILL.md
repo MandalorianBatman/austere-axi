@@ -23,7 +23,7 @@ If the command is not found, austere-axi is not installed: tell the user, point 
 Ask the user about each item. Default: no.
 
 - **Phone review.** If Tailscale is running, the server also listens on the tailnet, and `open` prints a phone link. Run `tailscale status` to check.
-- **Always-on server.** `austere-axi server install` makes the server a per-user service (systemd or launchd) that starts at login, so the hub and notes are there without an agent running. The user runs it at a terminal: it shows what it will write and asks first. See `docs/hub.md`.
+- **Always-on server.** `austere-axi server install` makes the server a per-user service (systemd, launchd, or Task Scheduler on Windows) that starts at login, so the hub and notes are there without an agent running. The user runs it at a terminal: it shows what it will write and asks first. See `docs/hub.md`.
 
 On a machine with no screen (SSH, CI, container), tell the user to set `AUSTERE_AXI_NO_OPEN=1`, so the CLI prints links and does not try to open a browser. A browser the CLI did not open gets "403" at a printed link until it signs in: run `austere-axi login <file>` and give the user the link it prints. It works once, within 60 seconds.
 

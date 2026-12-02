@@ -4,7 +4,7 @@
 // 0600 log in `<state>/runs/`. Limits come from `<state>/attach.json`, read only from the state
 // dir (docs/security.md). The adapters build the command line; this module
 // decides when a run starts, spawns it, times it out, kills its process tree and judges it.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -13,16 +13,25 @@ import type * as sqlite from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { adapterFor, capabilitiesOf, findOnPath, spawnSpec } from "./adapters/index.ts";
 import { extraArgsFor, isHarness, readAdapters } from "./adapters/config.ts";
+import type { AdaptersConfig } from "./adapters/config.ts";
 import { AdapterError } from "./adapters/types.ts";
 import type { Adapter, AttachMode, BuiltCommand, Limits } from "./adapters/types.ts";
-import { linkPage, liveness, recordContinuation } from "./agent-sessions.ts";
-import type { AgentSessionRow } from "./agent-sessions.ts";
+import {
+  linkPage,
+  liveness,
+  noteAuthor,
+  recordContinuation,
+  sessionKey,
+  sessionLineage,
+} from "./agent-sessions.ts";
+import type { AgentSessionRow, ParentKind } from "./agent-sessions.ts";
 import { runPrompt } from "./agent-prompt.ts";
 import { effectiveAttach, newestContinuation, resolveTarget } from "./attach.ts";
-import type { RunTarget } from "./attach.ts";
+import type { RemoteProfile, RunTarget } from "./attach.ts";
 import { systemProcessTable } from "./caller.ts";
 import { CLI_ENTRY, stateDir } from "./paths.ts";
 import { childEnv } from "./service.ts";
+import { writePageGuard } from "./page-guard.ts";
 import { RENDER_CHECK_AUTHOR } from "./sessions.ts";
 import type { QueuedEntry, Session, SessionStore, TranscriptEntry } from "./sessions.ts";
 
@@ -54,7 +63,9 @@ export type RunReasonCode =
   | "config"
   | "listener"
   | "answered"
-  | "attach_off";
+  | "attach_off"
+  | "profile"
+  | "cloud_off";
 
 /** A row of `runs`. */
 export interface RunRow {
@@ -133,6 +144,12 @@ export const DEFAULT_ATTACH_LIMITS: Readonly<AttachLimits> = Object.freeze({
   debounceMs: 5000,
   recheckMs: 30_000,
 });
+
+/**
+ * The spending cap, in USD, of a run that hosted notes started with the `page` profile, when
+ * attach.json sets no `maxCost`: such a run only reads notes, patches the page and replies.
+ */
+export const PAGE_MAX_COST = 2;
 
 /** The largest value each limit takes: the timers stay within setTimeout's 2^31-1 ms. */
 const MAX_ATTACH_LIMITS: Readonly<Record<keyof AttachLimits, number>> = Object.freeze({
@@ -270,7 +287,8 @@ const PID_CHECK_MS = 1000;
 
 /**
  * The caller-detection variables of the harness the server was started from (caller.ts): a run
- * is its own session and must not report the server's. Plus the service manager's markers.
+ * is its own session and must not report the server's. Claude Code's also name that session's
+ * inbox and its token, which a run must not hold.
  */
 const INHERITED_SESSION_VARS = [
   "PI_SESSION_ID",
@@ -278,17 +296,147 @@ const INHERITED_SESSION_VARS = [
   "COPILOT_AGENT_SESSION_ID",
   "OPENCODE_SESSION_ID",
   "DSH_SESSION_ID",
+  "CLAUDE_CODE_SESSION_ID",
+  "CLAUDE_CODE_HOST_SESSION_ID",
+  "CLAUDE_CODE_CHILD_SESSION",
+  "CLAUDE_CODE_MESSAGING_SOCKET",
+  "CLAUDE_CODE_MESSAGING_TOKEN",
 ];
+
+/**
+ * How the session a run wrote to stands to the one it started from, by the mode the page asked
+ * for: a `fork` run's is a fork, which `author` does not follow. Any other's continues it, a
+ * `same` run that forked an open Claude Code session (`forksOpen`) too, so the next run starts
+ * from the fork (forking it in turn while its liveness is unknown) rather than from the original.
+ */
+export function sessionEdge(asked: AttachMode): ParentKind {
+  return asked === "fork" ? "fork" : "continuation";
+}
+
+/**
+ * Whether the version `<bin> --version` printed (`text`) is `min` or newer: the first `x.y.z` on
+ * the line that names Claude Code, else on the last line that has one (a wrapper may print its
+ * own version first). False when there is none.
+ */
+export function versionAtLeast(text: string, min: string): boolean {
+  const XYZ = /(\d+)\.(\d+)\.(\d+)/;
+  const lines = text.split("\n").filter((l) => XYZ.test(l));
+  const line = lines.find((l) => /claude code/i.test(l)) ?? lines.at(-1);
+  const found = line === undefined ? null : XYZ.exec(line);
+  if (!found) return false;
+  const want = min.split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    const have = Number(found[i + 1]);
+    if (have !== want[i]) return have > want[i];
+  }
+  return true;
+}
+
+/**
+ * `<bin> --version`, by binary path and modification time: asked once per installed version. It
+ * runs on the server's event loop, so it is short, and a failure ("") is kept for a minute rather
+ * than asked again on every run.
+ */
+const versions = new Map<string, { text: string; at: number }>();
+const VERSION_RETRY_MS = 60_000;
+function versionOf(bin: string, env: NodeJS.ProcessEnv): string {
+  let key = bin;
+  try {
+    key = `${bin}|${fs.statSync(bin).mtimeMs}`;
+  } catch {
+    // not a file we can stat: keyed by path alone
+  }
+  const known = versions.get(key);
+  if (known && (known.text || Date.now() - known.at < VERSION_RETRY_MS)) return known.text;
+  const spec = spawnSpec(bin, ["--version"], process.platform, env);
+  const r = spawnSync(spec.file, spec.args, {
+    env,
+    encoding: "utf8",
+    timeout: 5_000,
+    windowsHide: true,
+    windowsVerbatimArguments: spec.windowsVerbatimArguments,
+  });
+  const text = r.status === 0 ? String(r.stdout || "").trim() : "";
+  versions.set(key, { text, at: Date.now() });
+  return text;
+}
+
+/**
+ * The remote profile a run on notes `seqFrom`..`seqTo` of `s` gets: the page's (`remote()`) when an
+ * open note from the hosted page is among them (D3 in .agents/agent-loop-v2.md), else null, the
+ * owner's grant. A hosted note discarded or answered already is not the run's to act on.
+ */
+export function runProfile(
+  s: Session,
+  seqFrom: number,
+  seqTo: number,
+  remote: () => RemoteProfile,
+): RemoteProfile | null {
+  const hosted = s.transcript.some(
+    (e) => deliverable(e) && e.remote && !e.doneAt && e.seq >= seqFrom && e.seq <= seqTo,
+  );
+  return hosted ? remote() : null;
+}
+
+/**
+ * The open notes a run may take now. With cloud features off (a kill switch) hosted notes wait
+ * until they are on again, and only the notes before the first of them run, so no range takes one in.
+ */
+export function runPool(open: readonly QueuedEntry[], cloudOn: boolean): QueuedEntry[] {
+  if (cloudOn) return [...open];
+  const firstHosted = Math.min(...open.filter((e) => e.remote).map((e) => e.seq));
+  return open.filter((e) => e.seq < firstHosted);
+}
+
+/**
+ * Whether a run on `pool` is limited to the page (an open hosted note, the `page` profile) and so
+ * works in a fresh session of its own: it resumes none the owner or a full-grant run continues, is
+ * not seeded with their history, and its own session is not recorded for later runs.
+ */
+export function isolatedRun(remote: RemoteProfile, pool: readonly QueuedEntry[]): boolean {
+  return remote === "page" && pool.some((e) => e.remote);
+}
+
+/**
+ * The arguments a run adds after the adapter's own. A run that notes from the hosted service
+ * started (`profile` set) with the `page` profile gets the adapter's page-only arguments instead
+ * of the owner's grant, or, when the harness cannot be limited so, why it does not start. Every
+ * other run gets the owner's extra arguments (a command adapter: none).
+ */
+export function runArgs(
+  adapter: Adapter,
+  profile: RemoteProfile | null,
+  cfg: AdaptersConfig,
+  guard: () => string,
+): string[] | string {
+  if (profile === "page") {
+    if (adapter.pageOnly) return adapter.pageOnly(guard());
+    return `Notes from the hosted page started this run, and such runs may only run austere-axi's own commands, which ${adapter.id === "command" ? `command adapter ${adapter.bin}` : adapter.id} cannot be limited to (only claude can).`;
+  }
+  return isHarness(adapter.id) ? extraArgsFor(adapter.id, cfg) : [];
+}
 
 /** The environment of a run: the server's, without the markers above, with `AUSTERE_AXI_RUN_ID` and the state dir and port of this server (never the owner key). */
 export function runEnv(
   runId: string,
   port: number,
   base: NodeJS.ProcessEnv = process.env,
+  page?: string,
+  isolated = false,
 ): NodeJS.ProcessEnv {
   const env = childEnv(base);
   for (const name of INHERITED_SESSION_VARS) delete env[name];
   env.AUSTERE_AXI_RUN_ID = runId;
+  // Git Bash on Windows halves runs of backslashes in its argv unless globbing is off; the page
+  // guard refuses them anyway, and this keeps a shell from rewriting what it allowed.
+  if (process.platform === "win32" && !/\bnoglob\b/.test(env.MSYS ?? ""))
+    env.MSYS = [env.MSYS, "noglob"].filter(Boolean).join(" ");
+  // The run's page: the CLI's `patch` refuses another (the server scopes the rest by the run id).
+  if (page) env.AUSTERE_AXI_RUN_PAGE = page;
+  else delete env.AUSTERE_AXI_RUN_PAGE;
+  // An isolated run's commands name no session, so it takes no role a later run would resume.
+  if (isolated) env.AUSTERE_AXI_RUN_ISOLATED = "1";
+  else delete env.AUSTERE_AXI_RUN_ISOLATED;
   env.AUSTERE_AXI_STATE_DIR = stateDir();
   env.AUSTERE_AXI_PORT = String(port);
   return env;
@@ -312,14 +460,18 @@ export function withCliShim(
       `@"${process.execPath}" "${CLI_ENTRY}" %*\r\n`,
       { mode: 0o700 },
     );
-  } else {
-    const sh = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-    const file = path.join(dir, "austere-axi");
-    fs.writeFileSync(file, `#!/bin/sh\nexec ${sh(process.execPath)} ${sh(CLI_ENTRY)} "$@"\n`, {
-      mode: 0o700,
-    });
-    fs.chmodSync(file, 0o700);
   }
+  // POSIX shells, and Git Bash on Windows (Claude Code's Bash tool there): they skip a `.cmd` and
+  // would find a global install's own script instead. Git Bash reads forward-slashed Windows paths.
+  const sh = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+  const posix = (p: string) => (platform === "win32" ? p.replace(/\\/g, "/") : p);
+  const file = path.join(dir, "austere-axi");
+  fs.writeFileSync(
+    file,
+    `#!/bin/sh\nexec ${sh(posix(process.execPath))} ${sh(posix(CLI_ENTRY))} "$@"\n`,
+    { mode: 0o700 },
+  );
+  if (platform !== "win32") fs.chmodSync(file, 0o700);
   // Windows spells it `Path`; keep whichever key the environment already uses.
   const key = Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
   const delimiter = platform === "win32" ? ";" : ":";
@@ -460,6 +612,16 @@ interface Running {
   built: BuiltCommand;
   /** The session the run resumed or forked, when there was one. */
   from: AgentSessionRow | null;
+  /**
+   * How the session the run wrote to stands to `from`: a `fork` run's is a fork; any other's
+   * continues it, a `same` run that forked an open session (`forksOpen`) too, so the page's
+   * `author` follows to it.
+   */
+  edge: ParentKind;
+  /** A run limited to the page in a fresh session: its session is recorded nowhere later runs resume. */
+  isolated: boolean;
+  /** The sender keys of `from` and the sessions it came from: their own notes are not this run's. */
+  ownKeys: string[];
   promptFile: string;
   logFd: number;
   logged: number;
@@ -516,6 +678,8 @@ export interface DispatcherOptions {
   emit: (artifactId: string, event: RunEvent) => void;
   /** The environment runs start from (tests put fake harnesses on PATH). */
   env?: NodeJS.ProcessEnv;
+  /** Whether cloud features are on: a run hosted notes started does not start while they are off. */
+  cloudOn?: () => boolean;
 }
 
 export class Dispatcher {
@@ -690,6 +854,38 @@ export class Dispatcher {
     }, debounceMs);
     t.unref();
     this.timers.set(s.id, t);
+  }
+
+  /**
+   * Cloud features are on again: a page with an open hosted note that waited for them (a run
+   * that ended `cloud_off`, or one that ran only the local notes before it) gets a run queued,
+   * as a note would (noteSeq does nothing with attach off, nor while a run is queued already).
+   */
+  cloudBack(): void {
+    const ids = this.db
+      .prepare(
+        `SELECT artifact_id FROM notes WHERE remote_id IS NOT NULL AND done_at IS NULL
+         UNION SELECT artifact_id FROM runs r WHERE reason = 'cloud_off' AND artifact_id IS NOT NULL
+           AND rowid = (SELECT MAX(rowid) FROM runs WHERE artifact_id = r.artifact_id)`,
+      )
+      .all() as { artifact_id: string }[];
+    for (const { artifact_id } of ids) {
+      const s = this.o.store.get(artifact_id);
+      if (s && s.transcript.some((e) => deliverable(e) && !e.doneAt)) this.noteSeq(s);
+    }
+  }
+
+  /**
+   * The sender key of the session a running run resumed or forked (`<harness>:<sessionId>`), or
+   * none: that session's own notes are not the run's to read or answer.
+   */
+  resumedSender(runId: unknown): string[] {
+    return (typeof runId === "string" && this.running.get(runId)?.ownKeys) || [];
+  }
+
+  /** Whether `runId` is a running isolated run: its session takes no role on any page. */
+  isolated(runId: unknown): boolean {
+    return typeof runId === "string" && !!this.running.get(runId)?.isolated;
   }
 
   /** A poll arrived for `s`, or a woken agent session took its notes: a run that has not started is not needed. */
@@ -874,7 +1070,7 @@ export class Dispatcher {
         this.end(row, "failed", "auto_conflict", unreleased);
         continue;
       }
-      const open = openNotes.map((e) => e.seq);
+      let open = openNotes.map((e) => e.seq);
       const started = Number(
         (
           this.db
@@ -891,12 +1087,62 @@ export class Dispatcher {
         );
         continue;
       }
-      const target = resolveTarget(this.db, s.id, setting);
+      const pool = runPool(openNotes, !this.o.cloudOn || this.o.cloudOn());
+      if (!pool.length) {
+        this.end(
+          row,
+          "stopped",
+          "cloud_off",
+          "The first open note came from the hosted page, and cloud features are off: it and the notes after it wait until cloud features are on again (`austere-axi cloud on`, or Settings), which starts their run.",
+        );
+        continue;
+      }
+      let isolated = isolatedRun(setting.remote, pool);
+      const resolved = resolveTarget(this.db, s.id, setting);
+      const fresh: RunTarget = { mode: "new", harness: resolved.harness, session: null };
+      let target: RunTarget = isolated ? fresh : resolved;
+      // A session is never started by its own note (`note`): the run would resume, or fork, the
+      // sender or a session that came from it. Only notes from others count.
+      const resumes = isolated
+        ? null
+        : target.mode === "new"
+          ? this.dispatcherSession(s.id, target.harness)
+          : target.session;
+      open = pool.map((e) => e.seq);
+      if (resumes) {
+        const caller = { harness: resumes.harness, sessionId: resumes.session_id };
+        const lineage = sessionLineage(this.db, resumes);
+        // What that session may read (store.feedback with these keys): not its own notes, and
+        // nothing after the first of them still unread, which is another session's to read first.
+        const mine = (e: QueuedEntry): boolean => this.o.store.sentBy(e, lineage);
+        const firstOwn = Math.min(
+          ...pool.filter((e) => mine(e) && e.seq > s.ackedSeq).map((e) => e.seq),
+        );
+        if (!pool.some((e) => !mine(e))) {
+          this.end(
+            row,
+            "stopped",
+            "answered",
+            `The open notes are from ${noteAuthor(caller)}, the session this run would resume, or one it came from; a session is not started by its own note.`,
+          );
+          continue;
+        }
+        if (pool.some((e) => !mine(e) && e.seq > firstOwn)) {
+          // Notes wait behind that session's own unread note, which it may not read: the run
+          // starts a fresh session of its own (another agent, so it may take that note too),
+          // resumes nothing and is recorded nowhere.
+          isolated = true;
+          target = fresh;
+        } else open = pool.filter((e) => !mine(e)).map((e) => e.seq);
+      }
+      let forked = false;
       if (target.mode === "same" && target.session) {
         // Busy when this dispatcher runs on it (another page, the same author session), else when its own process still runs.
         const holder = this.holderOf(target.session);
         const live = holder ? "alive" : liveness(target.session);
-        if (live === "unknown") {
+        // A harness that forks an open session only waits for this dispatcher's own run on it.
+        const forks = !holder && live !== "exited" && this.forksOpen(target.harness);
+        if (live === "unknown" && !forks) {
           this.end(
             row,
             "failed",
@@ -905,14 +1151,25 @@ export class Dispatcher {
           );
           continue;
         }
-        if (live === "alive") {
+        if (live === "alive" && !forks) {
           this.park(row, target.session, target, setting.model, holder);
           continue;
         }
+        forked = forks;
       }
       if (this.running.size >= limits.maxConcurrent) continue;
       try {
-        this.launch(row, s, target, setting.model, Math.min(...open), Math.max(...open));
+        const run: RunTarget = forked ? { ...target, mode: "fork" } : target;
+        this.launch(
+          row,
+          s,
+          run,
+          setting.model,
+          Math.min(...open),
+          Math.max(...open),
+          sessionEdge(target.mode),
+          isolated,
+        );
       } catch (err) {
         // launch ends its run itself on every failure it knows; this keeps the server up, and no row stuck, on one it does not.
         this.o.log("run-launch", row.id, (err as Error).message);
@@ -953,6 +1210,15 @@ export class Dispatcher {
     });
   }
 
+  /** Whether `harness` forks a session that may be open elsewhere (Adapter.forksOpen); false when adapters.json cannot be read. */
+  private forksOpen(harness: string): boolean {
+    try {
+      return !!adapterFor(harness, readAdapters())?.forksOpen;
+    } catch {
+      return false;
+    }
+  }
+
   /** The session the first `new` run on this copy made with this harness, followed through continuations (A18). */
   private dispatcherSession(artifactId: string, harness: string): AgentSessionRow | null {
     const prior = this.db
@@ -971,6 +1237,8 @@ export class Dispatcher {
     model: string | null,
     seqFrom: number,
     seqTo: number,
+    edge: ParentKind,
+    isolated = false,
   ): void {
     const fail = (reason: RunReasonCode, message: string) => {
       this.db
@@ -997,7 +1265,7 @@ export class Dispatcher {
     if (!adapter)
       return fail(
         "unavailable",
-        `No adapter named ${target.harness}: a harness (omp, copilot) or a command set with \`austere-axi adapter set\`.`,
+        `No adapter named ${target.harness}: a harness (omp, copilot, claude, codex, opencode) or a command set with \`austere-axi adapter set\`.`,
       );
     let fileLimits: AttachLimits;
     try {
@@ -1005,7 +1273,7 @@ export class Dispatcher {
     } catch (err) {
       return fail("config", (err as Error).message);
     }
-    const env = runEnv(row.id, this.o.port, this.o.env ?? process.env);
+    const env = runEnv(row.id, this.o.port, this.o.env ?? process.env, s.file, isolated);
     const bin = findOnPath(adapter.bin, env);
     if (!bin) return fail("unavailable", `${adapter.bin} not found on PATH.`);
     const cap = capabilitiesOf(adapter, env)[target.mode];
@@ -1015,10 +1283,43 @@ export class Dispatcher {
         `${target.harness} cannot run mode ${target.mode}: ${cap.reason}.`,
       );
 
+    // A run that hosted notes started gets the page's remote profile (D3 in .agents/agent-loop-v2.md).
+    const profile = runProfile(s, seqFrom, seqTo, () => effectiveAttach(this.db, s.id).remote);
+    // `cloud off` is a kill switch: a run queued, or waiting for its session, from hosted notes
+    // before it was turned off does not start after.
+    if (profile && this.o.cloudOn && !this.o.cloudOn())
+      return fail(
+        "cloud_off",
+        "Notes from the hosted page started this run, and cloud features are off. Turn them on (`austere-axi cloud on`, or Settings) and send the notes again to run on them.",
+      );
+    let extraArgs: string[];
+    try {
+      const args = runArgs(adapter, profile, readAdapters(), () =>
+        writePageGuard(path.join(runsDir(), "bin"), [s.file]),
+      );
+      if (typeof args === "string")
+        return fail(
+          "profile",
+          `${args} To give such runs the full grant, run at a terminal: \`austere-axi attach on ${s.file} --remote full\`.`,
+        );
+      const min = profile === "page" ? adapter.pageOnlyMinVersion : undefined;
+      if (min) {
+        const version = versionOf(bin, env);
+        if (!versionAtLeast(version, min))
+          return fail(
+            "profile",
+            `Notes from the hosted page started this run, and limiting ${adapter.bin} to austere-axi's own commands needs version ${min} or later (older ones let a call through when the guard cannot run); found ${version || "no readable version"}. Update it, or give such runs the full grant at a terminal: \`austere-axi attach on ${s.file} --remote full\`.`,
+          );
+      }
+      extraArgs = args;
+    } catch (err) {
+      return fail("config", (err as Error).message);
+    }
+
     // A `new` run resumes the session the dispatcher's first `new` run on this page made (A18).
     let from = target.session;
     let buildMode = target.mode;
-    if (target.mode === "new" && adapter.id !== "command") {
+    if (target.mode === "new" && adapter.id !== "command" && !isolated) {
       from = this.dispatcherSession(s.id, target.harness);
       if (from) {
         // Now a resume of that session: it waits, as a `same` run does, while a run of this
@@ -1026,9 +1327,10 @@ export class Dispatcher {
         // A session nobody can observe (no process recorded, as the dispatcher records its own) is free.
         const holder = this.holderOf(from);
         const live = holder ? "alive" : liveness(from);
-        if (live === "alive" || (live === "unknown" && from.pid != null))
+        const open = !holder && live !== "exited" && !!adapter.forksOpen;
+        if (!open && (live === "alive" || (live === "unknown" && from.pid != null)))
           return this.park(row, from, target, model, holder);
-        buildMode = "same";
+        buildMode = open ? "fork" : "same";
       }
     }
     // The run's files: a failure here (a full disk, a runs dir it cannot write) fails the run, not the server.
@@ -1060,17 +1362,19 @@ export class Dispatcher {
     const cwd = art?.root && fs.existsSync(art.root) ? art.root : path.dirname(s.file);
     const runLimits: Limits = {};
     if (fileLimits.maxCost !== undefined) runLimits.maxCost = fileLimits.maxCost;
+    else if (profile === "page") runLimits.maxCost = PAGE_MAX_COST;
     if (fileLimits.maxAiCredits !== undefined) runLimits.maxAiCredits = fileLimits.maxAiCredits;
     let built: BuiltCommand;
     try {
       built = adapter.build({
         mode: buildMode,
         sessionId: from?.session_id,
+        sessionCwd: from?.cwd && fs.existsSync(from.cwd) ? from.cwd : undefined,
         model: model ?? undefined,
         promptFile,
         cwd,
         limits: runLimits,
-        extraArgs: isHarness(adapter.id) ? extraArgsFor(adapter.id, readAdapters()) : [],
+        extraArgs,
       });
     } catch (err) {
       discardPrompt();
@@ -1160,6 +1464,9 @@ export class Dispatcher {
       adapter,
       built,
       from,
+      edge,
+      isolated,
+      ownKeys: from ? sessionLineage(this.db, from) : [],
       promptFile,
       logFd,
       logged: 0,
@@ -1299,8 +1606,14 @@ export class Dispatcher {
     else {
       const from = row.seq_from ?? 0;
       const to = row.seq_to ?? 0;
+      // A note the resumed session (or one it came from) sent is not the run's to answer (as in pump).
       const missing = s.transcript.filter(
-        (e): e is QueuedEntry => deliverable(e) && e.seq >= from && e.seq <= to && !e.doneAt,
+        (e): e is QueuedEntry =>
+          deliverable(e) &&
+          e.seq >= from &&
+          e.seq <= to &&
+          !e.doneAt &&
+          !this.o.store.sentBy(e, r.ownKeys),
       );
       if (missing.length)
         [status, reason, message] = [
@@ -1338,16 +1651,11 @@ export class Dispatcher {
    * Returns its `agent_sessions.id`, or null when the run named none.
    */
   private recordSession(r: Running, sessionId: string | undefined): string | null {
-    if (!sessionId || !isHarness(r.adapter.id)) return null;
+    if (!sessionId || !isHarness(r.adapter.id) || r.isolated) return null;
     try {
       if (r.from) {
         if (r.from.session_id === sessionId) return r.from.id;
-        const next = recordContinuation(
-          this.db,
-          r.from.id,
-          sessionId,
-          r.row.mode === "fork" ? "fork" : "continuation",
-        );
+        const next = recordContinuation(this.db, r.from.id, sessionId, r.edge);
         linkPage(this.db, r.s.id, next.id, "editor");
         return next.id;
       }
