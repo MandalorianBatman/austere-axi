@@ -1562,7 +1562,9 @@ function SettingsBody({
   const always = net.always_on;
   const alwaysText =
     always.mode === "service"
-      ? `On: ${always.supervisor === "launchd" ? "launchd" : "systemd"} runs it${always.unit ? ` (${always.unit})` : ""} and starts it again when it stops.`
+      ? always.supervisor === "schtasks"
+        ? `On: Task Scheduler starts it when you sign in${always.unit ? ` (${always.unit})` : ""}, and its launcher starts it again when it fails (up to 5 times in 2 minutes).`
+        : `On: ${always.supervisor === "launchd" ? "launchd" : "systemd"} runs it${always.unit ? ` (${always.unit})` : ""} and starts it again when it stops.`
       : always.mode === "kept_on"
         ? "On while this process runs: it was started to stay on, but no service starts it again after a restart of the computer."
         : `Off: it stops after ${plural(always.idle_minutes ?? 30, "minute")} without use, and the next command starts it again.`;

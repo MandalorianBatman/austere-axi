@@ -2,6 +2,7 @@
 // the run it started. The run's state also shows beside the row's value, with Stop, View log and Retry.
 import { useEffect, useRef } from "react";
 import type { ReactElement, ReactNode } from "react";
+import { attachRunHarness } from "./attach-harness.ts";
 import { Icon } from "./icon.tsx";
 import { copyText } from "./review-clipboard.ts";
 import { ago, bytes, clock } from "./review-format.ts";
@@ -204,7 +205,9 @@ function Settings({ info }: { info: AttachInfo }): ReactElement {
     e.session === "author"
       ? info.author?.harness
       : info.sessions.find((s) => s.id === e.session)?.harness;
-  const runHarness = sessionHarness ?? e.harness;
+  // A run that resumes a session uses that session's harness: the Harness field does not change
+  // it. Mode New uses the Harness field's.
+  const { harness: runHarness, bound } = attachRunHarness(e.mode, sessionHarness, e.harness);
   const caps = info.harnesses[runHarness]?.capabilities;
   const blocked = MODES.flatMap((m) => {
     const cap = caps?.[m.id];
@@ -213,6 +216,11 @@ function Settings({ info }: { info: AttachInfo }): ReactElement {
   const models = info.harnesses[runHarness]?.models;
   const modelCap = info.harnesses[runHarness]?.capabilities.model;
   const grant = info.harnesses[info.target.harness]?.grantCommand;
+  // Hosted notes limited to austere-axi commands start no run on a harness that cannot be held to them.
+  const remoteRefused = e.remote === "page" && info.harnesses[runHarness]?.pageProfile === false;
+  const pageHarnesses = Object.entries(info.harnesses)
+    .filter(([, hi]) => hi.pageProfile)
+    .map(([name]) => (name === "claude" ? "claude (Claude Code)" : name));
   return (
     <>
       <p className="attach-note">
@@ -319,12 +327,17 @@ function Settings({ info }: { info: AttachInfo }): ReactElement {
       </Field>
 
       <Field legend="Harness (for a new session)">
+        {/* While a save is out the trigger keeps focus (aria-disabled; saveAttach ignores the pick): `disabled` would drop it to <body>. */}
         <Select
           value={e.harness}
-          disabled={fieldsOff}
+          disabled={!own}
           onValueChange={(harness) => void saveAttach({ harness })}
         >
-          <SelectTrigger className="attach-select w-full" aria-label="Harness">
+          <SelectTrigger
+            className="attach-select w-full"
+            aria-label="Harness"
+            aria-disabled={busy || undefined}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -367,6 +380,40 @@ function Settings({ info }: { info: AttachInfo }): ReactElement {
         ) : null}
       </Field>
 
+      <Field legend="Runs from hosted notes">
+        <Select
+          value={e.remote}
+          disabled={!own}
+          onValueChange={(remote) =>
+            void saveAttach({ remote: remote === "full" ? "full" : "page" })
+          }
+        >
+          <SelectTrigger
+            className="attach-select w-full"
+            aria-label="Runs from hosted notes"
+            aria-disabled={busy || undefined}
+            aria-describedby="attach-remote-hint"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="page">Only austere-axi commands</SelectItem>
+            <SelectItem value="full">Full write grant</SelectItem>
+          </SelectContent>
+        </Select>
+        {remoteRefused ? (
+          <div className="attach-warn attach-remote-warn" id="attach-remote-hint">
+            {`Hosted notes start no run on ${runHarness}: it cannot be limited to austere-axi commands. Choose Full write grant${pageHarnesses.length ? (bound ? `, or a session of ${pageHarnesses.join(" or ")} under Session (or Mode New with it as the harness)` : `, or ${pageHarnesses.join(" or ")} as the harness`) : ""}.`}
+          </div>
+        ) : (
+          <div className="attach-hint" id="attach-remote-hint">
+            {e.remote === "full"
+              ? "A note from the hosted page or your phone runs the harness with its full write grant."
+              : "A note from the hosted page or your phone may only read notes, patch this page and reply."}
+          </div>
+        )}
+      </Field>
+
       {grant ? (
         <div className="attach-warn attach-grant">
           <span>
@@ -386,7 +433,13 @@ function Settings({ info }: { info: AttachInfo }): ReactElement {
         </div>
       ) : null}
       {info.warnings
-        .filter((w) => !(grant && w.includes(grant)) && !(info.auto && w.startsWith(info.auto)))
+        .filter(
+          (w) =>
+            !(grant && w.includes(grant)) &&
+            !(info.auto && w.startsWith(info.auto)) &&
+            // The Runs from hosted notes row says it already.
+            !(remoteRefused && /hosted notes/i.test(w)),
+        )
         .map((w) => (
           <div className="attach-warn" key={w}>
             {w}
@@ -484,44 +537,47 @@ export function AgentRow(): ReactElement {
   return (
     <div className="prop attach">
       <span className="prop-label">Agent</span>
-      <Popover open={open} onOpenChange={(next) => (next ? openAttach() : closeAttach())}>
-        <PopoverTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            className={`attach-pill${on ? " on" : ""}`}
-            data-run={showRun ? run.status : ""}
-            data-presence={presence}
-            title={
-              on
-                ? `Agent attached: ${detail}. A note you send starts it.`
-                : "Attach an agent to this page"
-            }
+      {/* One value column: a run's state that does not fit beside the pill goes under it. */}
+      <span className="attach-value">
+        <Popover open={open} onOpenChange={(next) => (next ? openAttach() : closeAttach())}>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              className={`attach-pill${on ? " on" : ""}`}
+              data-run={showRun ? run.status : ""}
+              data-presence={presence}
+              title={
+                on
+                  ? `Agent attached: ${detail}. A note you send starts it.`
+                  : "Attach an agent to this page"
+              }
+            >
+              <span className="attach-dot" />
+              <span className="attach-label">{label}</span>
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent
+            className="attach-pop"
+            // Under its row, over the notes; on a phone, above it (the sheet is at the foot of the screen).
+            side={narrow ? "top" : "bottom"}
+            align="end"
+            collisionPadding={8}
+            sideOffset={4}
+            // Opened by Enter, the key's own click would land on the first control it finds: focus the popover itself,
+            // once the key is released.
+            onOpenAutoFocus={(ev) => {
+              ev.preventDefault();
+              const el = ev.currentTarget as HTMLElement;
+              setTimeout(() => el.focus(), 0);
+            }}
+            aria-label="Agent on this page"
           >
-            <span className="attach-dot" />
-            <span className="attach-label">{label}</span>
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent
-          className="attach-pop"
-          // Under its row, over the notes; on a phone, above it (the sheet is at the foot of the screen).
-          side={narrow ? "top" : "bottom"}
-          align="end"
-          collisionPadding={8}
-          sideOffset={4}
-          // Opened by Enter, the key's own click would land on the first control it finds: focus the popover itself,
-          // once the key is released.
-          onOpenAutoFocus={(ev) => {
-            ev.preventDefault();
-            const el = ev.currentTarget as HTMLElement;
-            setTimeout(() => el.focus(), 0);
-          }}
-          aria-label="Agent on this page"
-        >
-          <Body />
-        </PopoverContent>
-      </Popover>
-      <RunState />
+            <Body />
+          </PopoverContent>
+        </Popover>
+        <RunState />
+      </span>
     </div>
   );
 }

@@ -125,6 +125,47 @@ function Hint({
   );
 }
 
+/** When a time was, in words: "just now", "5 min ago", "3 h ago", else the date. */
+function seen(at: number, now: number): string {
+  const min = Math.round((now - at) / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  if (min < 24 * 60) return `${Math.round(min / 60)} h ago`;
+  return new Date(at).toLocaleDateString();
+}
+
+/**
+ * Hosted, the owner only: which of their machines take this page's notes unattended, and whether
+ * one is online now. Says nothing until the service tells (an older service never does).
+ */
+export function HostedAgents(): ReactElement | null {
+  const agents = useReview((s) => s.hostedAgents);
+  const now = useNow();
+  if (!agents) return null;
+  const online = agents.filter((a) => a.online);
+  const offline = agents.length > 0 && !online.length;
+  const lastSeen = offline ? Math.max(...agents.map((a) => a.lastSeen)) : 0;
+  // The live region holds the state only (none, online, offline): the "last seen" beside it changes every minute and
+  // would have the whole sentence read out again each time.
+  return (
+    <div className="composer-agents">
+      <span role="status" data-agents={!agents.length ? "none" : offline ? "offline" : "online"}>
+        {online.length ? <span className="composer-dot" aria-hidden="true" /> : null}
+        {!agents.length
+          ? "No machine takes this page's notes on its own: they wait until an agent asks for them."
+          : online.length
+            ? `Agent on ${online.map((a) => a.name).join(", ")}: notes you send reach it now.`
+            : `${agents.map((a) => a.name).join(", ")} ${agents.length === 1 ? "is" : "are"} offline: notes wait until ${agents.length === 1 ? "it comes" : "one comes"} back.`}
+      </span>
+      {offline ? (
+        <span className="composer-seen">
+          Last seen <time dateTime={new Date(lastSeen).toISOString()}>{seen(lastSeen, now)}</time>
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 export function Composer({ inert }: { inert?: boolean }): ReactElement {
   const s = useReview(
     useShallow((r) => ({
@@ -309,6 +350,7 @@ export function Composer({ inert }: { inert?: boolean }): ReactElement {
             {s.rateLimit ? "Too many notes. Sending again soon." : ""}
           </p>
           {/* A listening agent needs no line here: the Agent row (or the presence pill) says so. */}
+          {HOSTED && s.hostedOwner ? <HostedAgents /> : null}
           <div className="composer-presence" hidden={!showSaved}>
             <span>Saved. The agent gets them the next time it checks.</span>
             {OWNER ? (

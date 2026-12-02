@@ -55,6 +55,7 @@ import {
   serverUnit,
   serviceContext,
   serviceStatus,
+  supervisorName,
   uninstallService,
 } from "./service.ts";
 import { SessionStore, sessionId } from "./sessions.ts";
@@ -114,8 +115,10 @@ import {
   callerReport,
   listSessions,
   liveness,
+  noteAuthor,
   registerSession,
   registerWithHubDb,
+  sessionKey,
   shortId,
 } from "./agent-sessions.ts";
 import type { CallerReport, PageSession } from "./agent-sessions.ts";
@@ -129,6 +132,7 @@ import {
   hasWriteGrant,
   isCommandName,
   isHarness,
+  isLegacyCommand,
   readAdapters,
   shellJoin,
   shellWords,
@@ -144,10 +148,11 @@ import {
   effectiveAttach,
   isAttachMode,
   readSetting,
+  isRemoteProfile,
   resolveSessionValue,
   resolveSetting,
 } from "./attach.ts";
-import type { AttachFields, AttachSettingRow, AttachState } from "./attach.ts";
+import type { AttachFields, AttachSettingRow, AttachState, RemoteProfile } from "./attach.ts";
 import { endLeftover, getRun, listRuns, readAttachLimits, readRunLog } from "./dispatch.ts";
 import {
   headCursor,
@@ -291,8 +296,8 @@ NOTES
   check --render needs Chrome, Chromium or Edge (or CHROME_PATH).
   open, patch, poll, reply and feedback print \`session:\`, the agent session they ran in: from the
   harness's environment (omp PI_SESSION_ID, Copilot CLI COPILOT_AGENT_SESSION_ID, OpenCode
-  OPENCODE_SESSION_ID from the austere-axi plugin, dsh DSH_SESSION_ID)
-  or --session <harness>:<id>. Session ids stay on this machine; \`${BIN} sessions list\` shows them.
+  OPENCODE_SESSION_ID from the austere-axi plugin, dsh DSH_SESSION_ID, Claude Code
+  CLAUDE_CODE_SESSION_ID) or --session <harness>:<id> (Codex names none). Session ids stay on this machine; \`${BIN} sessions list\` shows them.
   With attach on, a note the owner sends or releases starts the attached harness headless
   (\`${BIN} run list\`); limits in <state dir>/attach.json. A run gets AUSTERE_AXI_RUN_ID.
 
@@ -307,7 +312,7 @@ ENV
 
 /** `--session` on the commands that register their caller. */
 const SESSION_FLAG =
-  "the agent session this runs in, as <harness>:<id> (omp, copilot, opencode, dsh), when the harness's environment does not name it; the id stays on this machine";
+  "the agent session this runs in, as <harness>:<id> (omp, copilot, opencode, dsh, claude, codex), when the harness's environment does not name it; the id stays on this machine";
 
 /**
  * Every command: usage line, one-line summary, the flags it accepts (name → help) and an example.
@@ -356,6 +361,18 @@ const COMMANDS: Record<string, CommandSpec> = {
     example: 'reply plan.html --cursor 3 --agent-reply "Done."',
   },
 
+  note: {
+    usage: "note <file> text | --note-file path|-",
+    summary:
+      "send a note on a page as this agent session, as the owner would: a poll on the page gets it, else the page's idle agent session is woken, else its attached agent runs. For handing work to the agent that owns another page. Signed Agent (<harness> <short id>); the session that sends it is never handed it (not woken, not given it by its own poll). Text as words or --note-file, not both",
+    flags: {
+      "note-file": "read the note from a file, or - for stdin",
+      session: SESSION_FLAG,
+    },
+    example:
+      'note ../api/plan.html "The client now sends ids as strings; update the schema section."',
+  },
+
   login: {
     usage: "login [file]",
     summary: "single-use link that signs a browser in as you (SSH, --no-open, another browser)",
@@ -397,8 +414,10 @@ const COMMANDS: Record<string, CommandSpec> = {
       session:
         "on/off: author (the session that wrote the page; the default) or a session's short or full id from sessions list",
       harness:
-        "on/off: omp, copilot or a command adapter's name; runs a new session with it (default: the project's, else omp)",
+        "on/off: omp, copilot, claude, codex, opencode or a command adapter's name; runs a new session with it (default: the project's, else omp)",
       model: 'on/off: the model runs use (default: the harness\'s own); "" clears it',
+      remote:
+        "on/off: what a run that notes from the hosted page started may do: page (only austere-axi's own commands; the default) or full (the harness's write grant from adapter set)",
     },
     example: "attach status plan.html   |   attach on plan.html --mode fork",
   },
@@ -560,9 +579,9 @@ const COMMANDS: Record<string, CommandSpec> = {
   },
   adapter: {
     usage:
-      'adapter [list | command <name> [--model m] | set <omp|copilot> --extra-args "…" | set <name> --command "<bin> <args…>"]',
+      'adapter [list | command <name> [--model m] | set <omp|copilot|claude|codex|opencode> --extra-args "…" | set <name> --command "<bin> <args…>"]',
     summary:
-      "how runs start an agent: each harness's binary, what it can do (same/fork/new session, model, cost cap) and the owner's extra arguments. No adapter grants write permission by default; the owner does with set, at a terminal only (omp: --approval-mode yolo, copilot: --allow-all). An empty value clears",
+      "how runs start an agent: each harness's binary, what it can do (same/fork/new session, model, cost cap) and the owner's extra arguments. No adapter grants write permission by default; the owner does with set, at a terminal only (omp: --approval-mode yolo, copilot: --allow-all, claude: --allowedTools Bash(austere-axi:*), codex: -c sandbox_mode=danger-full-access, opencode: --auto). An empty value clears",
     flags: {
       model: "command: the model the command selects (the harness's own default when absent)",
       "extra-args":
@@ -683,7 +702,7 @@ const COMMANDS: Record<string, CommandSpec> = {
     usage:
       "server [install|uninstall|status|restart] [--persist] [--port n] [--also-listen addr]... [--verbose] [--link-url u] [--adopt] [--force] | server lan [<address>|off]",
     summary:
-      "run the server in the foreground (behind a reverse proxy); `server install` (at a terminal only) makes it always on as a per-user systemd or launchd service that starts at login and restarts on failure: it shows what it will write and asks first, and puts back what was there when the service does not start. `server status` says whether it runs, `server restart` restarts it (after an upgrade too), `server uninstall` removes it. `server lan <address>` also listens on one of this computer's local-network addresses, for reviewers only (the owner never signs in there; its traffic is not encrypted); `server lan off` stops; `server lan` lists the addresses (Settings → Network does the same)",
+      "run the server in the foreground (behind a reverse proxy); `server install` (at a terminal only) makes it always on as a per-user service (systemd, launchd, or Task Scheduler on Windows) that starts at login and restarts on failure: it shows what it will write and asks first, and puts back what was there when the service does not start. `server status` says whether it runs, `server restart` restarts it (after an upgrade too), `server uninstall` removes it. `server lan <address>` also listens on one of this computer's local-network addresses, for reviewers only (the owner never signs in there; its traffic is not encrypted); `server lan off` stops; `server lan` lists the addresses (Settings → Network does the same)",
     flags: {
       persist: "never idle out",
       port: "listen port (default: AUSTERE_AXI_PORT, else the port in the state dir's server.lock, else the installed service's, else 4388); with install, the port the service listens on (default: the installed unit's)",
@@ -747,6 +766,8 @@ const VALUE_FLAGS = new Set([
   "rev",
   "component",
   "from",
+  "remote",
+  "note-file",
 ]);
 
 function parseArgs(argv: string[]): { flags: Flags; pos: string[]; error?: string } {
@@ -947,6 +968,8 @@ async function cmdHome() {
 
 /** The caller: `--session`, else the harness's environment, with its harness process when that is among this process's parents. */
 function callerOf(flags: Flags): CallerReport | null {
+  // An isolated run (dispatch.ts) registers its session nowhere: no role, no author.
+  if (process.env.AUSTERE_AXI_RUN_ISOLATED) return null;
   const caller = detectCaller(
     process.env,
     typeof flags.session === "string" ? flags.session : undefined,
@@ -957,6 +980,8 @@ function callerOf(flags: Flags): CallerReport | null {
 /** The `session:` line: the harness and the last six characters of the id, never the whole id. */
 function sessionLine(caller: CallerReport | null, registered = true): string {
   if (!caller) return "not detected (attach: new only)";
+  if (process.env.AUSTERE_AXI_RUN_ID)
+    return `${caller.harness} ${shortId(caller.sessionId)} (a run: the server records its session)`;
   return `${caller.harness} ${shortId(caller.sessionId)} ${registered ? "registered" : "not registered (hub.db could not be written)"}`;
 }
 
@@ -971,6 +996,8 @@ async function cmdOpen(file: string | undefined, flags: Flags): Promise<void> {
     file: abs,
     cwd: process.cwd(),
     session: caller ?? undefined,
+    // Inside a run its session takes no role (the server's noteCaller leaves runs out).
+    run: process.env.AUSTERE_AXI_RUN_ID || undefined,
   });
   if (r.status !== 200) return fail(r.data?.error || `open failed (${r.status})`);
   const d = r.data;
@@ -1194,6 +1221,7 @@ async function cmdProjectPoll(flags: Flags): Promise<void> {
       project: project.id,
       root: project.root ?? undefined,
       session: caller ?? undefined,
+      run: process.env.AUSTERE_AXI_RUN_ID || undefined,
       cursor: seqFlag(flags, "cursor"),
       after: seqFlag(flags, "after"),
       timeoutMs,
@@ -1283,6 +1311,7 @@ async function cmdPoll(file: string | undefined, flags: Flags): Promise<void> {
     r = await request<PollResponse>("POST", "/api/poll", {
       file: abs,
       session: caller ?? undefined,
+      run: process.env.AUSTERE_AXI_RUN_ID || undefined,
       agentReply: reply || undefined,
       cursor: seqFlag(flags, "cursor"),
       after: seqFlag(flags, "after"),
@@ -1301,7 +1330,7 @@ async function cmdPoll(file: string | undefined, flags: Flags): Promise<void> {
   if (r.status === 404) {
     return fail(notRegistered(file));
   }
-  if (r.status === 400) return fail(r.data?.error || "bad request");
+  if (r.status === 400 || r.status === 403) return fail(r.data?.error || "bad request");
   const d: Partial<PollResponse> = r.data || {};
   const f = quote(file);
   if (d.status === "feedback") {
@@ -1337,7 +1366,13 @@ async function cmdReply(file: string | undefined, flags: Flags): Promise<void> {
   const r = await request<{ ok?: boolean; warning?: string; error?: string }>(
     "POST",
     "/api/reply",
-    { file: abs, text, cursor: seqFlag(flags, "cursor"), session: caller ?? undefined },
+    {
+      file: abs,
+      text,
+      cursor: seqFlag(flags, "cursor"),
+      session: caller ?? undefined,
+      run: process.env.AUSTERE_AXI_RUN_ID || undefined,
+    },
     { timeoutMs: 15_000 },
   );
   // The hub keeps a page whose file was deleted, so its notes can still be answered; a path it never saw is just a wrong path.
@@ -1345,6 +1380,52 @@ async function cmdReply(file: string | undefined, flags: Flags): Promise<void> {
   if (r.status === 404) return fail(notRegistered(file ?? abs));
   if (r.status !== 200) return fail(r.data?.error || `reply failed (${r.status})`);
   print({ status: "replied", file: abs, warning: r.data?.warning, session: sessionLine(caller) });
+}
+
+/** `note <file> text`: a note from this agent session to whoever takes the page's notes. */
+async function cmdNote(file: string | undefined, words: string[], flags: Flags): Promise<void> {
+  const abs = needFile(file, "note", false);
+  if (!abs) return;
+  const fromFile = flags["note-file"];
+  if (typeof fromFile === "string" && words.length)
+    return usage("note takes its text as words or from --note-file, not both", "note");
+  const text = (
+    typeof fromFile === "string"
+      ? fromFile === "-"
+        ? await readStdin()
+        : fs.readFileSync(fromFile, "utf8")
+      : words.join(" ")
+  ).trim();
+  if (!text) return usage('note needs text: note <file> "..." or --note-file <path|->', "note");
+  // The sender is kept so its own poll, wake and runs leave the note to others; unknown, they could not.
+  const caller = callerOf(flags);
+  if (!caller)
+    return usage(
+      "note needs the sending session, so that it is not handed its own note: run it from a harness austere-axi knows, or pass --session <harness>:<id>",
+      "note",
+    );
+  await ensureServer();
+  const r = await request<{ ok?: boolean; seq?: number | null; error?: string }>(
+    "POST",
+    "/api/note",
+    {
+      file: abs,
+      text,
+      session: caller ?? undefined,
+      run: process.env.AUSTERE_AXI_RUN_ID || undefined,
+    },
+    { timeoutMs: 15_000 },
+  );
+  if (r.status === 404 && !fs.existsSync(abs)) return fail(`no such file: ${abs}`);
+  if (r.status === 404) return fail(notRegistered(file ?? abs));
+  if (r.status !== 200) return fail(r.data?.error || `note failed (${r.status})`);
+  print({
+    status: "sent",
+    file: abs,
+    seq: r.data?.seq ?? undefined,
+    from: noteAuthor(caller),
+    next: `Whoever takes this page's notes gets it: its poll, a woken agent session with a role on it, or its attached run. Your own session is not handed it${typeof flags.session === "string" ? ", as long as your poll, feedback and reply pass the same --session" : ""}.`,
+  });
 }
 
 /** `check --fix`: make the page's <meta name="austere-packs"> match the installed packs its program calls. */
@@ -1442,9 +1523,19 @@ async function recordBaseline(abs: string, html: string): Promise<void> {
   await recordWithHub(id, html, "open", null);
 }
 
+/** Why a dispatched run may not change `abs`: it changes only the page it was started for. */
+function otherRunPage(abs: string): string | null {
+  const runPage = process.env.AUSTERE_AXI_RUN_PAGE;
+  return runPage && canonicalFile(abs) !== canonicalFile(runPage)
+    ? `this run was started for ${runPage}; it changes only that page`
+    : null;
+}
+
 async function cmdPatch(file: string | undefined, flags: Flags): Promise<void> {
   const abs = needFile(file, "patch");
   if (!abs || file === undefined) return; // needFile reported a missing file
+  const other = otherRunPage(abs);
+  if (other) return fail(other);
   if (process.stdin.isTTY)
     return usage(
       `pipe the changed statements on stdin: ${BIN} patch ${quote(file)} <<'EOF' ... EOF`,
@@ -1617,6 +1708,8 @@ async function cmdRestore(file: string | undefined, names: string[], flags: Flag
       "restore",
     );
   if (!fs.existsSync(page.abs)) return fail(`no such file: ${page.abs}`);
+  const other = otherRunPage(page.abs);
+  if (other) return fail(other);
   const hub = await readHub();
   try {
     const old = programAt(hub?.db ?? null, page.id, page.abs, rev);
@@ -2136,14 +2229,14 @@ function cmdAdapter(sub: string | undefined, args: string[], flags: Flags): void
     case "list":
       return print({
         ...adapterListing(cfg),
-        note: `No adapter grants write permission by default: without it a run cannot use \`${BIN} patch\` (omp and Copilot deny it and still exit 0). The user grants it at a terminal: \`${grantCommand("omp")}\`, \`${grantCommand("copilot")}\`.`,
+        note: `No adapter grants write permission by default: without it a run cannot use \`${BIN} patch\` (the harnesses deny it and still exit 0). The user grants it at a terminal: ${HARNESSES.map((h) => `\`${grantCommand(h)}\``).join(", ")}.`,
       });
     case "command": {
       // What a `new` run of this adapter would run, for a program that starts the harness itself with its own prompt (the wiki's ingest). It reads; nothing starts.
       const name = args[0];
       if (!name)
         return usage(
-          `command needs an adapter: ${BIN} adapter command <omp|copilot|name> [--model m]`,
+          `command needs an adapter: ${BIN} adapter command <${HARNESSES.join("|")}|name> [--model m]`,
           "adapter",
         );
       const adapter = adapterFor(name, cfg);
@@ -2192,17 +2285,25 @@ function cmdAdapter(sub: string | undefined, args: string[], flags: Flags): void
       const command = flags.command;
       if (!name)
         return usage(
-          `set needs a harness or a command name: ${BIN} adapter set <omp|copilot> --extra-args "…"`,
+          `set needs a harness or a command name: ${BIN} adapter set <${HARNESSES.join("|")}> --extra-args "…"`,
           "adapter",
         );
       let flag: "extra-args" | "command";
       let value: string;
-      if (isHarness(name)) {
+      // A command adapter set under a name that later became a harness: change or remove it.
+      const legacy = isLegacyCommand(name, cfg) && command !== undefined;
+      if (isHarness(name) && !legacy) {
         if (typeof extra !== "string" || command !== undefined)
           return usage(`set ${name} takes --extra-args "…" ("" clears it)`, "adapter");
+        // The harness's arguments would be saved but unused: the older command of that name runs.
+        if (isLegacyCommand(name, cfg))
+          return usage(
+            `a command adapter named ${name} (${cfg.commands[name].bin}) runs in place of the ${name} harness, so --extra-args would not be used. Remove it first: \`${BIN} adapter set ${name} --command ""\`, then set the arguments.`,
+            "adapter",
+          );
         flag = "extra-args";
         value = extra;
-      } else if (isCommandName(name)) {
+      } else if (isCommandName(name) || legacy) {
         if (typeof command !== "string" || extra !== undefined)
           return usage(`set ${name} takes --command "<bin> <args…>" ("" removes it)`, "adapter");
         flag = "command";
@@ -2232,7 +2333,7 @@ function cmdAdapter(sub: string | undefined, args: string[], flags: Flags): void
           "adapter",
         );
       }
-      if (isHarness(name)) {
+      if (flag === "extra-args" && isHarness(name)) {
         if (words.length) cfg.extraArgs[name] = words;
         else delete cfg.extraArgs[name];
       } else if (words.length) cfg.commands[name] = { bin: words[0], args: words.slice(1) };
@@ -2283,7 +2384,7 @@ function registerHere(
   caller: CallerReport | null,
   artifactIds: string[],
 ): boolean {
-  if (!caller) return false;
+  if (!caller || process.env.AUSTERE_AXI_RUN_ID) return false;
   try {
     registerSession(db, caller, { artifactIds, action: "feedback" });
     return true;
@@ -2301,20 +2402,24 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
   const opts = { all: !!flags.all, peek: !!flags.peek };
   let entries: FeedbackEntry[] | null = null;
   let archived = false;
+  let ownUnread = false;
   const caller = callerOf(flags);
   let registered = true;
-  // A published file's hosted notes come in through the server: start it so it can catch up.
-  if (cloud.readCloud().pages[abs]) await ensureServer();
+  // A published file's hosted notes come in through the server: start it so it can catch up. A
+  // dispatched run reads through the server too, which keeps it to the notes it was started for.
+  const run = process.env.AUSTERE_AXI_RUN_ID || undefined;
+  if (cloud.readCloud().pages[abs] || run) await ensureServer();
   if (await serverIfRunning()) {
     const r = await request<FeedbackResponse>(
       "POST",
       "/api/feedback",
-      { file: abs, ...opts, session: caller ?? undefined },
+      { file: abs, ...opts, session: caller ?? undefined, run },
       { timeoutMs: 15_000 },
     );
     if (r.status === 200) {
       entries = r.data.entries;
       archived = r.data.session.archived;
+      ownUnread = !!r.data.ownUnread;
     } else if (r.status !== 404) return fail(r.data?.error || `feedback failed (${r.status})`);
   } else {
     // No server: read hub.db directly, holding the state dir's lock so a server cannot start on it meanwhile.
@@ -2325,7 +2430,10 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
         const s = store.byFile(abs);
         registered = registerHere(store.db, caller, s ? [s.id] : []);
         if (s) {
-          ({ entries } = store.feedback(s, opts));
+          ({ entries, ownUnread } = store.feedback(s, {
+            ...opts,
+            own: caller ? [sessionKey(caller)] : [],
+          }));
           archived = Boolean(s.archivedAt);
         }
       } finally {
@@ -2339,12 +2447,16 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
   if (!entries) {
     return print({ status: "none", file: abs, note: notRegistered(file), session });
   }
+  // Its own note waits for another session, and so does every note after it.
+  const waiting = ownUnread
+    ? "Your own note on this page is unread: it, and the notes after it, go to another agent session (a session is never handed its own note)."
+    : undefined;
   if (!entries.length) {
     return print({
-      status: "none",
+      status: waiting ? "waiting" : "none",
       file: abs,
       archived: archived || undefined,
-      note: "Every piece of feedback on it has been answered.",
+      note: waiting ?? "Every piece of feedback on it has been answered.",
       session,
     });
   }
@@ -2356,13 +2468,16 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
     archived: archived || undefined,
     final: final || undefined,
     items: feedbackItems(abs, entries, opts.all),
+    waiting,
     session,
     next:
       `Apply what still applies with \`${BIN} patch ${f}\` (changed statements only; names are stable), then \`${BIN} reply ${f} --agent-reply "<what changed>"\`, ` +
       `which marks it addressed. ` +
-      (final
-        ? `The reviewer pressed Done or Send & finish on the newest batch: continue in chat, do not poll afterwards.`
-        : `To continue live with the reviewer: ${archived ? `\`${BIN} unarchive ${f}\` (the page is archived, so it takes no notes), then ` : ""}\`${BIN} ${f}\`, then poll.`),
+      (process.env.AUSTERE_AXI_RUN_ID
+        ? `This run ends with that reply; it does not poll.`
+        : final
+          ? `The reviewer pressed Done or Send & finish on the newest batch: continue in chat, do not poll afterwards.`
+          : `To continue live with the reviewer: ${archived ? `\`${BIN} unarchive ${f}\` (the page is archived, so it takes no notes), then ` : ""}\`${BIN} ${f}\`, then poll.`),
   });
 }
 
@@ -2376,9 +2491,11 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
   const caller = callerOf(flags);
   let registered = true;
   let batches: ProjectFeedbackResponse["batches"] = [];
-  // Hosted notes come in through the server: start it when a page of the project is published.
+  // Hosted notes come in through the server: start it when a page of the project is published. A
+  // dispatched run reads through the server too, which keeps it to its own page's notes.
   const published = cloud.readCloud().pages;
-  if (project.files.some((f) => published[f])) await ensureServer();
+  const run = process.env.AUSTERE_AXI_RUN_ID || undefined;
+  if (project.files.some((f) => published[f]) || run) await ensureServer();
   if (await serverIfRunning()) {
     const r = await request<ProjectFeedbackResponse>(
       "POST",
@@ -2388,6 +2505,7 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
         root: project.root ?? undefined,
         ...opts,
         session: caller ?? undefined,
+        run,
       },
       { timeoutMs: 15_000 },
     );
@@ -2406,7 +2524,10 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
           pages.map((s) => s.id),
         );
         for (const s of pages) {
-          const { entries } = store.feedback(s, opts);
+          const { entries } = store.feedback(s, {
+            ...opts,
+            own: caller ? [sessionKey(caller)] : [],
+          });
           const root = roots.artifact(s.id)?.root;
           if (entries.length)
             batches.push({
@@ -2997,7 +3118,7 @@ async function cmdSessions(sub: string | undefined, args: string[], flags: Flags
       return print({
         ...scope,
         sessions: "none",
-        note: "No agent session has opened, patched, polled, replied to or read the feedback of this yet. A harness that names its session in the environment (omp, Copilot CLI, dsh) registers itself; otherwise pass --session <harness>:<id>.",
+        note: "No agent session has opened, patched, polled, replied to or read the feedback of this yet. A harness that names its session in the environment (omp, Copilot CLI, Claude Code, dsh) registers itself; otherwise pass --session <harness>:<id>.",
       });
     }
     print({
@@ -3379,6 +3500,7 @@ function attachStatusOf(hub: Hub, abs: string, cfg: AdaptersConfig): Printed {
         : session,
     harness: t.harness,
     model: e.model ?? "the harness's default",
+    remote: remoteWords(e.remote),
     page_setting: r.page?.state ?? "none",
     project_setting: r.project
       ? `${r.project.setting?.state ?? "none"} (${r.project.name})`
@@ -3415,9 +3537,17 @@ function attachProjectStatus(
         : e.session,
     harness: e.harness,
     model: e.model ?? "the harness's default",
+    remote: remoteWords(e.remote),
     warnings: warnings.length ? warnings : undefined,
     next: `A page's own setting wins over this one: ${BIN} attach status <file>.`,
   };
+}
+
+/** What a run that hosted notes started may do, for `attach status`. */
+function remoteWords(profile: RemoteProfile): string {
+  return profile === "full"
+    ? "full: runs that hosted notes start get the harness's write grant"
+    : "page: runs that hosted notes start may run only austere-axi's own commands";
 }
 
 /** `attach status [<file>|--project p]` (anywhere, read-only) and `attach on|off [<file>|--project p]`, `attach inherit <file>` (the owner's, at a terminal only, Q4). */
@@ -3434,7 +3564,7 @@ async function cmdAttach(sub: string | undefined, args: string[], flags: Flags):
   const project = typeof flags.project === "string" ? flags.project : undefined;
   if (file !== undefined && project !== undefined)
     return usage(`attach ${verb} takes a file or --project, not both`, "attach");
-  const given = (["mode", "session", "harness", "model"] as const).filter(
+  const given = (["mode", "session", "harness", "model", "remote"] as const).filter(
     (k) => flags[k] !== undefined,
   );
   if ((verb === "status" || verb === "inherit") && given.length)
@@ -3460,7 +3590,7 @@ async function cmdAttach(sub: string | undefined, args: string[], flags: Flags):
   }
 
   const fields: AttachFields = {};
-  const value = (k: "mode" | "session" | "harness" | "model"): string | undefined =>
+  const value = (k: "mode" | "session" | "harness" | "model" | "remote"): string | undefined =>
     typeof flags[k] === "string" ? flags[k] : undefined;
   const mode = value("mode");
   if (mode !== undefined) {
@@ -3491,6 +3621,12 @@ async function cmdAttach(sub: string | undefined, args: string[], flags: Flags):
     if (/[\s\0-\x1f]/.test(model) || model.length > 200)
       return usage('--model is one model name, without spaces ("" clears it)', "attach");
     fields.model = model || null;
+  }
+  const remote = value("remote");
+  if (remote !== undefined) {
+    if (!isRemoteProfile(remote))
+      return usage(`--remote is page or full; it got ${JSON.stringify(remote)}`, "attach");
+    fields.remote = remote;
   }
   // Attach decides what runs on this machine, unattended (Q4): only the user at a terminal, or the owner's review page, sets it.
   if (!process.stdin.isTTY) {
@@ -4268,7 +4404,7 @@ async function cmdStop(): Promise<void> {
     status: pid && processAlive(pid) ? "stopping" : "stopped",
     port,
     note: h.supervised
-      ? `It runs under ${h.supervised}; the next command that needs a server starts the service again. \`${BIN} server uninstall\` takes the service away for good.`
+      ? `It runs under ${supervisorName(h.supervised)}; the next command that needs a server starts the service again. \`${BIN} server uninstall\` takes the service away for good.`
       : undefined,
   });
 }
@@ -4506,6 +4642,8 @@ async function main(): Promise<unknown> {
       return cmdPoll(rest[0], flags);
     case "reply":
       return cmdReply(rest[0], flags);
+    case "note":
+      return cmdNote(rest[0], rest.slice(1), flags);
     case "login":
       return cmdLogin(rest[0]);
     case "check":

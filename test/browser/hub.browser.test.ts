@@ -155,6 +155,7 @@ before(async () => {
     "PI_SESSION_ID",
     "PI_SESSION_FILE",
     "COPILOT_AGENT_SESSION_ID",
+    "CLAUDE_CODE_SESSION_ID",
     "DSH_SESSION_ID",
   ])
     delete env[name];
@@ -1952,6 +1953,11 @@ test("Notes and Runs have no link in the sidebar or the phone's tab bar, but the
       (await bar.getByRole("link").allInnerTexts()).map((s) => s.trim().split("\n")[0]),
       ["Inbox", "Pages", "Settings"],
     );
+    // The count comes with the (mocked) requests answer, a moment after the bar.
+    await bar
+      .locator("a[data-view=settings] .count")
+      .waitFor({ timeout: 5_000 })
+      .catch(() => undefined);
     assert.equal(
       await bar.locator("a[data-view=settings] .count").count(),
       1,

@@ -302,6 +302,9 @@ before(async () => {
   });
   server.on("upgrade", (req, socket, head) => {
     const u = new URL(req.url ?? "", "http://stub");
+    // A server opens the device channel on its own; this stub is a service without one (an older
+    // service), so the server keeps page sockets. Not counted: tests here count page traffic.
+    if (u.pathname === "/api/devices/sync") return refuse(socket, 404, "not_found", "not found");
     const m = /^\/api\/pages\/([^/]+)\/sync$/.exec(u.pathname);
     const creds = readProtocols(req.headers["sec-websocket-protocol"]);
     stub.requests.push(`WS ${u.pathname}`);
@@ -810,6 +813,9 @@ test("invite flags are checked before any request; a failed grant still records 
     [["--invite", "N".repeat(41)], /must be 1-40 characters/],
     // The schema counts UTF-16 units: 21 emoji are 42, which the service would refuse after the publish.
     [["--invite", "😀".repeat(21)], /must be 1-40 characters/],
+    // An agent session's signature: the reviewer's notes would read as that session's own.
+    [["--invite", "Agent (claude x)"], /reserved for agents/],
+    [["--invite", " agent"], /reserved for agents/],
   ] as const) {
     const r = await cli(["publish", file, ...args]);
     assert.equal(r.code, 1, r.out);
@@ -1458,7 +1464,14 @@ test("hub publish: Hosted pages defaults from the account at first read, gates t
     assert.equal(attached.status, 409, attached.data);
     assert.equal(JSON.parse(attached.data).code, "attach_on");
     assert.ok(!attached.data.includes(ownerKey(state)), "nor in an error answer");
-    assert.deepEqual(stub.requests, []);
+    // An attached page keeps its page socket open (no device channel here) and pulls over it: that
+    // is not the publish. Every other frame, a publish among them, still counts.
+    assert.deepEqual(
+      (stub.requests as string[]).filter(
+        (r) => !/^WS \/api\/pages\/[^/]+\/sync$/.test(r) && !/^ws pull \d+$/.test(r),
+      ),
+      [],
+    );
     assert.equal(stub.publishes.length, publishedBefore, "attach_on: the publish did not run");
     assert.equal((await call("POST", `/s/${id}/attach`, { state: "off" })).status, 200);
 

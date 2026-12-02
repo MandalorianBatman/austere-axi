@@ -38,6 +38,16 @@ The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus o
 | Local network | Nobody until switched on; then devices you let in, over unencrypted HTTP. Never you. |
 | HTTPS behind your proxy (`AUSTERE_AXI_LINK_URL`) | You and devices you let in; Tailscale names nobody. |
 
+## Hosted notes and agent runs
+
+- **The hosted-service account is trusted to send you notes.** Anyone signed in as it (or anyone who controls the service) can send notes as you on your hosted pages and start runs on every machine where the page is attached ([Attach](attach.md)). What such a run may do is decided on your machine, never by the service.
+- **By default it may do little:** a run that hosted notes started gets the `page` profile: only `austere-axi` commands on that page, with a $2 spending cap on Claude Code (unless `attach.json` sets `maxCost`, which then applies). Other harnesses cannot be held to that, so their runs from hosted notes do not start. `full` gives such runs your harness's write grant; only you set it, at a terminal or on your own review page.
+- **A run reads only what it was started for.** A hosted note that arrives while a run from your own note works is not given to that run; it waits for a run with its own profile. A run works on its own page only, and does not poll.
+- **A `page` run keeps to itself:** it starts a fresh session, so it sees none of your sessions' history and later runs do not resume what it read.
+- **The profile holds only the runs attach starts.** A hosted note is a note like any other: a session that polls the page, or is woken for it, reads it with that session's own permissions, whether the page is attached or not, and even while cloud features are off (`cloud off` stops new hosted notes and queued runs, not a session reading notes that already came in). Have only sessions you would trust with a reviewer's words listen on hosted pages.
+- **To stop it on this machine:** `austere-axi cloud off` (or Settings). Queued runs from hosted notes then do not start (hosted notes wait, and a run takes only your notes before the first of them) and no new hosted note comes in; a running one keeps going until it ends or you press Stop. Revoking this machine's device on the service closes only its device channel: pages you attached then fetch their notes over their own connection, so use `cloud off`.
+- **What leaves the machine:** the device channel tells the service which of your published pages are attached and whether this machine is online. Session ids, run logs and local notes do not.
+
 ## Page sandbox
 
 - Pages (and their packs) run in a sandboxed iframe without same-origin access.

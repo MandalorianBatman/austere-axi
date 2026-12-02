@@ -12,16 +12,23 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
+import { ADAPTERS, adapterFor } from "../src/cli/adapters/index.ts";
 import { autoConflict } from "../src/cli/attach.ts";
 import { systemProcessTable } from "../src/cli/caller.ts";
 import {
+  isolatedRun,
+  runArgs,
+  runEnv,
+  runPool,
+  runProfile,
+  versionAtLeast,
   Dispatcher,
   readAttachLimits,
   unreleasedNotes,
   windowsLeftover,
 } from "../src/cli/dispatch.ts";
 import { RENDER_CHECK_AUTHOR, SessionStore } from "../src/cli/sessions.ts";
-import type { QueuedEntry } from "../src/cli/sessions.ts";
+import type { QueuedEntry, Session } from "../src/cli/sessions.ts";
 import { ownerKey } from "../src/cli/invites.ts";
 import { claimLink, cloudOn, ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
@@ -75,6 +82,7 @@ for (const name of [
   "PI_SESSION_ID",
   "PI_SESSION_FILE",
   "COPILOT_AGENT_SESSION_ID",
+  "CLAUDE_CODE_SESSION_ID",
   "DSH_SESSION_ID",
 ])
   delete BASE_ENV[name];
@@ -612,6 +620,130 @@ test(
   },
 );
 
+test("runArgs: a run hosted notes started gets page-only arguments, or refuses for a harness that has none; other runs get the owner's grant", () => {
+  const cfg = {
+    extraArgs: {
+      claude: ["--dangerously-skip-permissions"],
+      copilot: ["--allow-all"],
+      omp: ["--approval-mode", "yolo"],
+    },
+    commands: { wiki: { bin: "wiki", args: ["ingest"] } },
+  };
+  const g = () => "GUARD";
+  const page = runArgs(ADAPTERS.claude, "page", cfg, g) as string[];
+  assert.deepEqual(page.slice(0, 7), [
+    "--permission-mode",
+    "dontAsk",
+    "--tools",
+    "Bash",
+    "--allowedTools",
+    "Bash(austere-axi:*)",
+    "--strict-mcp-config",
+  ]);
+  assert.equal(page[7], "--settings");
+  assert.deepEqual(JSON.parse(page[8]), {
+    disableAllHooks: false,
+    hooks: {
+      PreToolUse: [
+        { matcher: "*", hooks: [{ type: "command", command: "GUARD", onFailure: "block" }] },
+      ],
+    },
+  });
+  assert.equal(page[9], "--no-session-persistence", "the hosted text is not kept to continue");
+  // Copilot CLI applies saved approvals and auto-approves reads: it cannot be limited.
+  for (const a of [ADAPTERS.omp, ADAPTERS.codex, ADAPTERS.copilot, adapterFor("wiki", cfg)])
+    assert.match(String(runArgs(a as NonNullable<typeof a>, "page", cfg, g)), /cannot be limited/);
+  // The owner's grant: a full profile, or a run local notes started.
+  assert.deepEqual(runArgs(ADAPTERS.claude, "full", cfg, g), ["--dangerously-skip-permissions"]);
+  assert.deepEqual(runArgs(ADAPTERS.omp, null, cfg, g), ["--approval-mode", "yolo"]);
+  assert.deepEqual(
+    runArgs(adapterFor("wiki", cfg) as NonNullable<ReturnType<typeof adapterFor>>, null, cfg, g),
+    [],
+  );
+});
+
+test("runProfile: a hosted note in the run's range gives the page's profile; local notes, or a hosted one outside it, the owner's grant", () => {
+  const entry = (seq: number, remote = false): QueuedEntry => ({
+    id: `u${seq}`,
+    role: "user",
+    at: seq,
+    items: [{ id: `i${seq}`, kind: "message", text: "x" }],
+    seenAt: null,
+    doneAt: null,
+    seq,
+    ...(remote ? { remote: true as const, remoteId: `p/${seq}` } : {}),
+  });
+  const s = { transcript: [entry(1), entry(2, true), entry(3)] } as unknown as Session;
+  const page = () => "page" as const;
+  assert.equal(runProfile(s, 1, 1, page), null);
+  assert.equal(runProfile(s, 3, 3, page), null);
+  assert.equal(runProfile(s, 1, 3, page), "page");
+  assert.equal(
+    runProfile(s, 2, 2, () => "full"),
+    "full",
+  );
+  // A hosted note discarded, held, or answered already in the range does not limit a run on local notes.
+  const gone = {
+    transcript: [
+      entry(1),
+      { ...entry(2, true), discarded: true },
+      { ...entry(3, true), doneAt: 9 },
+      { ...entry(4, true), held: true },
+      entry(5),
+    ],
+  } as unknown as Session;
+  assert.equal(runProfile(gone, 1, 5, page), null);
+  // The profile the run gets decides its arguments: page-only for claude, refused for omp.
+  const cfg = { extraArgs: { claude: ["--dangerously-skip-permissions"] }, commands: {} };
+  const g = () => "GUARD";
+  const claude = runArgs(ADAPTERS.claude, runProfile(s, 1, 3, page), cfg, g);
+  assert.ok(Array.isArray(claude) && claude.includes("dontAsk"), String(claude));
+  assert.match(
+    String(runArgs(ADAPTERS.omp, runProfile(s, 2, 2, page), cfg, g)),
+    /cannot be limited/,
+  );
+  assert.deepEqual(runArgs(ADAPTERS.claude, runProfile(s, 1, 1, page), cfg, g), [
+    "--dangerously-skip-permissions",
+  ]);
+  // With cloud features off, hosted notes wait: a run takes only the notes before the first.
+  const seqs = (l: readonly QueuedEntry[]) => l.map((e) => e.seq);
+  const open = s.transcript as QueuedEntry[];
+  assert.deepEqual(seqs(runPool(open, true)), [1, 2, 3]);
+  assert.deepEqual(seqs(runPool(open, false)), [1]);
+  assert.deepEqual(seqs(runPool([entry(1, true), entry(2)], false)), []);
+  assert.deepEqual(seqs(runPool([entry(1), entry(2)], false)), [1, 2]);
+  // A page-limited run on hosted notes is isolated: a fresh session, no lineage.
+  assert.equal(isolatedRun("page", open), true);
+  assert.equal(isolatedRun("full", open), false);
+  assert.equal(isolatedRun("page", runPool(open, false)), false);
+  // Its commands then name no session (callerOf), and only its page may be patched.
+  const env = runEnv("r1", 1, { AUSTERE_AXI_RUN_ISOLATED: "1" }, "/w/plan.html", true);
+  assert.equal(env.AUSTERE_AXI_RUN_ISOLATED, "1");
+  assert.equal(env.AUSTERE_AXI_RUN_PAGE, "/w/plan.html");
+  // Git Bash then keeps the command's backslashes as the page guard read them.
+  if (process.platform === "win32") assert.match(env.MSYS ?? "", /\bnoglob\b/);
+  assert.equal(
+    runEnv("r2", 1, { AUSTERE_AXI_RUN_ISOLATED: "1" }).AUSTERE_AXI_RUN_ISOLATED,
+    undefined,
+  );
+});
+
+test("versionAtLeast: a page-limited Claude Code run needs the version that blocks on a failed hook", () => {
+  const min = ADAPTERS.claude.pageOnlyMinVersion as string;
+  assert.equal(min, "2.1.295");
+  assert.equal(versionAtLeast("2.1.333 (Claude Code)", min), true);
+  assert.equal(versionAtLeast("2.1.295 (Claude Code)", min), true);
+  assert.equal(versionAtLeast("2.1.294 (Claude Code)", min), false);
+  assert.equal(versionAtLeast("2.0.999", min), false);
+  assert.equal(versionAtLeast("3.0.0", min), true);
+  assert.equal(versionAtLeast("", min), false);
+  assert.equal(versionAtLeast("claude: command failed", min), false);
+  // A wrapper that prints its own version first: the line naming Claude Code, else the last one.
+  assert.equal(versionAtLeast("v22.11.0\n2.1.200 (Claude Code)", min), false);
+  assert.equal(versionAtLeast("v22.11.0\n2.1.200", min), false);
+  assert.equal(versionAtLeast("2.1.300 (Claude Code)\nnode v22.11.0", min), true);
+});
+
 test("unreleasedNotes names reviewers' notes with a seq the owner never gave; not the owner's, released, hosted or render-check notes", () => {
   const note = (extra: Partial<QueuedEntry>): QueuedEntry => ({
     id: "u",
@@ -979,6 +1111,50 @@ test("the 13th run in an hour is refused with the reason", { skip }, async () =>
   const shown = await cli("run", "log", run.id);
   assert.match(shown.out, /12 runs started on this page in the last hour; the limit is 12/);
 });
+
+test(
+  "a session's own note (`note`) starts no run that resumes it or a session that came from it; the owner's note after it runs in a fresh session",
+  { skip },
+  async () => {
+    const { file, id } = await page("self-note");
+    const now = Date.now();
+    exec(
+      "INSERT INTO agent_sessions (id, harness, session_id, first_seen, last_seen) VALUES ('as-self', 'omp', 'sess-self-0001', ?, ?)",
+      now,
+      now,
+    );
+    exec(
+      "INSERT INTO page_sessions (artifact_id, agent_session_id, role, at) VALUES (?, 'as-self', 'author', ?)",
+      id,
+      now,
+    );
+    // An earlier run forked the author: the fork is its continuation, which `author` follows.
+    exec(
+      "INSERT INTO agent_sessions (id, harness, session_id, parent_id, parent_kind, first_seen, last_seen) VALUES ('as-fork', 'omp', 'sess-fork-0001', 'as-self', 'continuation', ?, ?)",
+      now + 1,
+      now + 1,
+    );
+    attach(id, { mode: "same", session: "author" });
+    const sent = await owner("/api/note", {
+      file,
+      text: "note to self",
+      session: { harness: "omp", sessionId: "sess-self-0001" },
+    });
+    assert.equal(sent.status, 200, sent.data);
+    const first = await until("the run ends", () => runsOf(id).find((r) => r.status !== "queued"));
+    assert.equal(first.status, "stopped");
+    assert.equal(first.reason, "answered");
+    assert.equal(first.started_at, null, "nothing was launched");
+    // The owner's note waits behind the author's own unread note, which a run resuming the
+    // author's lineage may not read: the run starts a fresh session (another agent) instead.
+    await say(id, "fix");
+    const second = await until("the second run starts", () =>
+      runsOf(id).find((r) => r.id !== first.id && r.status !== "queued"),
+    );
+    assert.notEqual(second.reason, "session_unknown");
+    assert.equal(second.mode, "new", JSON.stringify(second));
+  },
+);
 
 test(
   "with a listener on the page the note goes to its poll and no run starts",

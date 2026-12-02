@@ -39,6 +39,10 @@ export const RUN_REASONS: Record<string, string> = {
   rate_limit: "too many runs on this page in the last hour",
   auto_conflict: "the page takes notes without you (--auto)",
   config: "a settings file is malformed",
+  profile:
+    "hosted notes may only run austere-axi commands, and this harness cannot be limited to them: choose Full write grant under Runs from hosted notes",
+  cloud_off:
+    "cloud features are off: notes from the hosted page wait until they are on again (Settings, or `austere-axi cloud on`)",
 };
 
 /** The states the pill shows a run in; a finished or stopped one is only a line in the Conversation. */
@@ -56,7 +60,10 @@ export function reloadAttach(): void {
   set({ attachTick: S().attachTick + 1 });
 }
 
-/** A run's start and end as Conversation entries. A run that never started shows only when it failed (it was refused). */
+/**
+ * A run's start and end as Conversation entries. A run that never started shows only when it
+ * failed (it was refused), or stopped because cloud features are off (its notes wait).
+ */
 export function addRunMarks(run: RunSummary, message?: string): void {
   const what = [run.harness, run.mode, run.model].filter(Boolean).join(" · ");
   if (run.started_at)
@@ -66,7 +73,8 @@ export function addRunMarks(run: RunSummary, message?: string): void {
       text: `Agent run started${what ? ` · ${what}` : ""}`,
       tone: "start",
     });
-  if (!run.ended_at || (!run.started_at && run.status !== "failed")) return;
+  const held = run.status === "stopped" && run.reason === "cloud_off";
+  if (!run.ended_at || (!run.started_at && run.status !== "failed" && !held)) return;
   const took = run.started_at ? ` after ${clock(run.ended_at - run.started_at)}` : "";
   const why = message || RUN_REASONS[run.reason ?? ""] || run.reason || "";
   const end: Pick<RunMark, "text" | "tone"> =
@@ -77,9 +85,11 @@ export function addRunMarks(run: RunSummary, message?: string): void {
             text: `Agent run ${run.started_at ? "failed" : "did not start"}${why ? `: ${why}` : ""}`,
             tone: "failed",
           }
-        : run.status === "stopped"
-          ? { text: `Agent run stopped${took}`, tone: "stopped" }
-          : { text: "Agent run interrupted: the server restarted", tone: "stopped" };
+        : held
+          ? { text: `Agent run did not start: ${why}`, tone: "stopped" }
+          : run.status === "stopped"
+            ? { text: `Agent run stopped${took}`, tone: "stopped" }
+            : { text: "Agent run interrupted: the server restarted", tone: "stopped" };
   putRunMark(`${run.id}:end`, { id: run.id, at: run.ended_at, ...end });
 }
 
@@ -146,6 +156,7 @@ export async function saveAttach(change: AttachChange): Promise<void> {
         session: e.session,
         harness: e.harness,
         model: e.model,
+        remote: e.remote,
         ...change,
       };
   set({ attachBusy: true, attachError: "" });

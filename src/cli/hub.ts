@@ -196,9 +196,11 @@ async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * `notes.seen_by`, the harness a wake handed a note to. 8 ends guessed folder projects: their roots, and the projects
  * left with none, are dropped (`dropFolderProjects`); a page outside git and `project add` has no project. 9 adds pins:
  * `pins`, the pages the owner keeps at the top of the sidebar, in order. 10 adds moves: `page_moves`, the project the owner
- * moved a page to (null: "No project"), which wins over the folder rules.
+ * moved a page to (null: "No project"), which wins over the folder rules. 11 adds
+ * `attach_settings.remote`, the permissions of a run that hosted notes started (`page` or `full`). 12 adds
+ * `notes.sender`, the agent session that sent a note with `note` (kept off entries).
  */
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 12;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {
@@ -407,6 +409,7 @@ CREATE TABLE IF NOT EXISTS attach_settings (
   session TEXT,
   harness TEXT,
   model TEXT,
+  remote TEXT,
   PRIMARY KEY (scope, scope_id)
 );
 CREATE TABLE IF NOT EXISTS runs (
@@ -524,6 +527,9 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     if (!has("runs", "bin")) db.exec("ALTER TABLE runs ADD COLUMN bin TEXT");
     // Activity triggers: a trigger run has no page (`artifact_id` NULL) and names its trigger; what a trigger last saw is kept here, not in triggers.json.
     if (!has("runs", "trigger_id")) db.exec("ALTER TABLE runs ADD COLUMN trigger_id TEXT");
+    // Runs started by hosted notes: `page` (only the CLI's own commands, the default) or `full` (the owner's grant).
+    if (!has("attach_settings", "remote"))
+      db.exec("ALTER TABLE attach_settings ADD COLUMN remote TEXT");
     db.exec(
       "CREATE TABLE IF NOT EXISTS trigger_state (trigger_id TEXT PRIMARY KEY, last_cursor INTEGER NOT NULL DEFAULT 0, last_run_at INTEGER)",
     );
@@ -532,6 +538,8 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     if (!has("notes", "device_id")) db.exec("ALTER TABLE notes ADD COLUMN device_id TEXT");
     // Push delivery: which harness a wake handed the note to.
     if (!has("notes", "seen_by")) db.exec("ALTER TABLE notes ADD COLUMN seen_by TEXT");
+    // Agent notes: the session that sent one (`<harness>:<session id>`), apart from its shown author.
+    if (!has("notes", "sender")) db.exec("ALTER TABLE notes ADD COLUMN sender TEXT");
     if (!has("items", "device_id")) db.exec("ALTER TABLE items ADD COLUMN device_id TEXT");
     // Access requests: browsers that asked to review, and where the owner lets them ask.
     db.exec(REQUESTS_SCHEMA);
@@ -1027,21 +1035,17 @@ export class Hub {
 export function hasActiveWork(db: sqlite.DatabaseSync): boolean {
   const table = (name: string): boolean =>
     db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name) != null;
+  // One statement, so one snapshot: work handed from an attached page to a run in one commit
+  // is seen on one side or the other, never missed between two reads.
+  const checks = [
+    table("runs") &&
+      `EXISTS (SELECT 1 FROM runs WHERE status IN ('queued', 'waiting_for_session', 'running'))`,
+    table("attach_settings") && `EXISTS (SELECT 1 FROM attach_settings WHERE state = 'on')`,
+  ].filter((c): c is string => !!c);
+  if (!checks.length) return false;
   try {
-    if (
-      table("runs") &&
-      db
-        .prepare(
-          `SELECT 1 FROM runs WHERE status IN ('queued', 'waiting_for_session', 'running') LIMIT 1`,
-        )
-        .get()
-    )
-      return true;
-    if (
-      table("attach_settings") &&
-      db.prepare(`SELECT 1 FROM attach_settings WHERE state = 'on' LIMIT 1`).get()
-    )
-      return true;
+    const row = db.prepare(`SELECT (${checks.join(" OR ")}) AS busy`).get() as { busy: number };
+    return Number(row.busy) === 1;
   } catch {
     // The table is there but not shaped as expected: treat it as no work.
   }

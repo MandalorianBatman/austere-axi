@@ -21,6 +21,7 @@ import zlib from "node:zlib";
 import WebSocket from "ws";
 import { CDN_RUNTIME_URL, readArtifact, rewriteRuntime } from "./artifact.ts";
 import { inlineImages } from "./export.ts";
+import { agentSignature } from "./invites.ts";
 import { VERSION, msEnv, stateDir } from "./paths.ts";
 import { bundledPacks, implicitPacks, pagePacks } from "./packs.ts";
 import {
@@ -270,7 +271,7 @@ const NOT_SIGNED_IN =
   "not signed in to the hosted service: run `austere-axi cloud login` first (once per machine), then try again";
 
 /** Every request and socket to the service goes through here first. */
-function requireCloud(): void {
+export function requireCloud(): void {
   if (!cloudEnabled())
     throw new CloudError(
       "cloud features are off, so only local review works: turn them on in Settings › About (Cloud features), or run `austere-axi cloud on`",
@@ -851,8 +852,21 @@ function latest(rows: Row[]): Row[] {
 
 // ── invites ──
 
-/** `name` trimmed, or an error for one the service would refuse (the same UTF-16 length rule as the schema). */
+/**
+ * A new invite's name: `name` trimmed, or an error for one the service would refuse (see
+ * `invitedName`) or that reads as an agent session's signature (`Agent (…)`), which no reviewer may take.
+ */
 export function inviteName(name: string): string {
+  const n = invitedName(name);
+  if (agentSignature(n))
+    throw new CloudError(
+      `invite name ${JSON.stringify(n)} is reserved for agents; pick another name`,
+    );
+  return n;
+}
+
+/** `name` trimmed, or an error for one the service would refuse (the same UTF-16 length rule as the schema). Revoking takes any name an invite may have, one made before the agent rule too. */
+function invitedName(name: string): string {
   const n = name.trim();
   if (!n || n.length > MAX_INVITE_NAME)
     throw new CloudError(
@@ -1119,7 +1133,7 @@ export async function revokeInvite(
   const base = cloudUrl();
   const state = ownerState(base);
   const entry = entryOf(state, abs);
-  const n = inviteName(name);
+  const n = invitedName(name);
   await ownerSession(base, await credential(state), entry.id, [
     { name: "revoke", args: { name: n } },
   ]);

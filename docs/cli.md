@@ -14,6 +14,7 @@ austere-axi                      pages + command list
 austere-axi <file>               validate + register + open a review   [--no-open]
 austere-axi poll [file]          long-poll for feedback; no file: every page of this checkout   [--project p: every checkout] [--cursor n] [--agent-reply "..."] [--after n]
 austere-axi reply <file>         post a reply without polling   [--cursor n]
+austere-axi note <file> "text"  send a note on a page as this agent session (wakes or runs the page's agent)   [--note-file path|-]
 austere-axi feedback [file]      feedback no agent has answered yet; no file: every page of this checkout   [--project p: every checkout] [--all] [--peek]
 austere-axi login [file]         single-use link that signs a browser in as you (SSH, --no-open)
 
@@ -40,7 +41,7 @@ austere-axi registry list|add|remove   private npm registries for scopes
 # Agents
 austere-axi sessions list [file]   sessions that opened, patched or listened to a page; no file: the project   [--project p]   (any command: --session <harness>:<id>)
 austere-axi attach status [file] whether an agent is attached and what would stop it; no file: the project   [--project p]
-austere-axi attach on|off [file] attach an agent to a page or project (user, at a terminal)   [--mode m] [--session s] [--harness h] [--model x]; attach inherit <file>
+austere-axi attach on|off [file] attach an agent to a page or project (user, at a terminal)   [--mode m] [--session s] [--harness h] [--model x] [--remote page|full]; attach inherit <file>
 austere-axi run list [file]      runs of the attached agent; no file: the project   [--project p]; run log <id>; run stop <file> | --project p
 austere-axi adapter list|command|set   how a run starts an agent: binaries, capabilities, extra arguments
 austere-axi trigger list|add|remove    run a command once a project is quiet (user, at a terminal)   add --project p --on quiet:2h [--max-time 30m] -- <bin> [args…]
@@ -68,7 +69,7 @@ austere-axi clone [<id> [<file>]]   your hosted pages from any machine; one as a
 # Server
 austere-axi stop                 stop the background server
 austere-axi server --persist     run in the foreground, never idle out
-austere-axi server install|uninstall|status|restart   always-on per-user systemd or launchd service   [--port n] [--link-url u] [--adopt] [--force]
+austere-axi server install|uninstall|status|restart   always-on per-user service (systemd, launchd, Task Scheduler)   [--port n] [--link-url u] [--adopt] [--force]
 austere-axi mcp                  MCP server on stdio
 ```
 
@@ -200,7 +201,23 @@ ln -s "$(npm root -g)/austere-axi/dist/harness/opencode.js" ~/.config/opencode/p
 - **Routes** (owner key required, as for all `/api/*`; a waiting client does not keep an idle server up):
   - `POST /api/sessions/<harness>:<id>/wake-poll` `{client, timeoutMs}` → `no_role`, `idle` (`timeoutMs` 0), `timeout`, `interrupted`, or `wake` `{claim, prompt, pages}`.
   - `POST /api/sessions/<harness>:<id>/wake-ack` `{client, claim, outcome: delivered|released}`.
-- **Limits:** claims are in server memory; a restart between wake and `feedback` can wake once more. Notes a page poll left untaken reach a waiting session within 50 s. Claude Code and Codex have no client yet.
+- **Limits:** claims are in server memory; a restart between wake and `feedback` can wake once more. Notes a page poll left untaken reach a waiting session within 50 s. Claude Code and Codex have no client yet: a Claude Code session runs `poll` as a background job instead (it wakes when the job ends), and a closed session of either is resumed by an attached run.
+
+## Notes between agent sessions
+
+An agent session hands work to the agent of another page with `note`:
+
+```
+austere-axi note ../api/plan.html "The client now sends ids as strings; update the schema section."
+austere-axi note ../api/plan.html --note-file -      the note on stdin
+```
+
+- The note goes where the owner's would: a poll on the page, else the page's idle session (woken), else its attached run.
+- It is released as it is sent, like the owner's, and signed `Agent (<harness> <short id>)`. It needs the sending session (detected, or `--session <harness>:<id>`), and is refused without one. A run started for another page cannot send one here. Which session sent it is kept apart in `hub.db`, never shown. Reviewers cannot take a name starting with `Agent (`, and a hosted note signed like one is shown quoted.
+- The session that sent it is never handed it: not woken by it, not given it by its own poll (a poll of its session does not hold a page while that note is unread), and not resumed by a run for it. Nor does its `feedback` show it, or its reply close it, and a run that resumes or forks that session leaves it too. So a note on its own page waits for another agent, and while it is unread that session's polls and `feedback` of the page give it none of the notes after it either.
+- Words and `--note-file` together are refused.
+- An attached run it starts uses your grant, as a run from your own note does: the sending agent already runs as you on this machine.
+- Runs per page per hour (`runsPerHour`) bound two agents that keep noting each other's pages.
 
 ## Adapters
 
@@ -211,6 +228,9 @@ austere-axi adapter list                                   per harness: bin, fou
 austere-axi adapter command <name> [--model m]             command a new run would use (bin, args incl. extra arguments and limits, env; prompt on stdin), for programs that start the harness themselves
 austere-axi adapter set omp --extra-args "--approval-mode yolo"   arguments appended to every omp run ("" clears)
 austere-axi adapter set copilot --extra-args "--allow-all"        same for Copilot CLI
+austere-axi adapter set claude --extra-args "--allowedTools Bash(austere-axi:*)"   same for Claude Code (only the CLI's own commands)
+austere-axi adapter set codex --extra-args "-c sandbox_mode=danger-full-access"    same for Codex (its sandbox blocks the CLI)
+austere-axi adapter set opencode --extra-args "--auto"                            same for OpenCode
 austere-axi adapter set <name> --command "<bin> <args…>"          command adapter: fixed binary and args, new session only ("" removes)
 ```
 
@@ -218,9 +238,12 @@ austere-axi adapter set <name> --command "<bin> <args…>"          command adap
 |---|---|---|---|
 | `omp` | `omp -p --mode json --wait-async`, `--model` if chosen | `--resume <id>` (same), `--fork <id>` (fork), none (new) | `--max-cost` |
 | `copilot` | `copilot --no-ask-user --output-format json`, always `--model` (default `auto`) | `--resume=<id>` (same), `--session-id <minted UUID>` (new); no fork (refused) | `--max-ai-credits` |
+| `claude` | `claude -p --output-format stream-json --verbose`, `--model` if chosen; a resume runs in the session's own folder | `--resume <id>` (same; `--fork-session` added when the session may be open), `--resume <id> --fork-session` (fork), `--session-id <minted UUID>` (new) | `--max-budget-usd` (`maxCost`; a `page`-profile run gets 2 when `maxCost` is unset) |
+| `codex` | `codex exec --json --skip-git-repo-check -`, `--model` if chosen | `codex exec resume <id>` (same), none (new); no fork (refused) | none |
+| `opencode` | `opencode run --format json`, `--model` if chosen; a resume runs in the session's own folder | `--session <id>` (same), `--session <id> --fork` (fork), none (new) | none |
 
 - Prompt always on stdin from a 0600 file, never argv. No wall-clock flag; the run timeout applies.
-- **No write permission by default:** without a grant, omp and Copilot deny `austere-axi patch` and still exit 0. Grant once at a terminal: `adapter set omp --extra-args "--approval-mode yolo"` or `adapter set copilot --extra-args "--allow-all"` (or `--allow-tool 'shell(austere-axi:*)'`). `write_grant` shows it; command adapters always count as granted.
+- **No write permission by default:** without a grant, the harnesses deny `austere-axi patch` and still exit 0. Grant once at a terminal: `adapter set omp --extra-args "--approval-mode yolo"`, `adapter set copilot --extra-args "--allow-all"` (or `--allow-tool 'shell(austere-axi:*)'`), `adapter set claude --extra-args "--allowedTools Bash(austere-axi:*)"` (or `Bash`, `--permission-mode bypassPermissions`), `adapter set codex --extra-args "-c sandbox_mode=danger-full-access"` (or `--dangerously-bypass-approvals-and-sandbox`), `adapter set opencode --extra-args "--auto"`. Cursor has no adapter: its CLI's arguments are not verified here; set one up as a command adapter (`adapter set cursor --command "…"`, new sessions only). `write_grant` shows it; command adapters always count as granted.
 - **Terminal only:** `adapter set` without a terminal exits 2, changes nothing, prints the command to run. `--extra-args`/`--command` are split like a shell line (quotes, backslashes), without variable or glob expansion.
 - **Settings:** `<state>/adapters.json` (0600) only; same-named files elsewhere are ignored.
 - **Missing binary:** not an error; capabilities read `no: <bin> not found on PATH`.
@@ -238,13 +261,15 @@ austere-axi run stop --project p            end the project's trigger runs
 
 - **Start:** `debounceMs` (5 s) after the owner's last note. One run per page; notes during a run make the next run. Max `maxConcurrent` (2) per machine; others `queued`.
 - **Session:** mode `same`/`fork`/`new`; session `author` (the page's writer, followed to its newest continuation).
-  - No session registered: `new`. A harness's first `new` session is kept; later `new` runs resume it. Command adapters: always new.
+  - No session registered: `new`. A harness's first `new` session is kept; later `new` runs continue from it (a Claude Code session that may still be open is forked). Command adapters: always new.
   - `same` (or resumed `new`) waits as `waiting_for_session` (announced once) while the session's process runs or another page's run uses it; rechecked every second, every `recheckMs`, and on poll.
   - Liveness `unknown`: not resumed; fails `session_unknown`; choose fork or new.
+  - Claude Code: a session that may be open (its process runs, or liveness `unknown`) is forked (`--resume <id> --fork-session`) instead of waited for: `claude -p --resume` of an open session would write into it. Only this server's own run on it is waited for. The fork is recorded as the session's continuation, so `author` follows to it (and forks it in turn, its liveness being `unknown`); a session chosen by id stays the next run's target, forked again only while it may be open.
 - **Statuses:** `queued`, `waiting_for_session`, `running`, `done`, `failed`, `stopped`, `interrupted`. `done` only when every note was replied to.
-- **Reasons:** `no_reply` (exit 0 without reply, e.g. no write grant), `exit`, `timeout`, `cost_cap` (omp exit 3), `session_in_use` (Copilot), `stopped`, `session_unknown`, `unsupported` (Copilot fork), `unavailable` (no adapter or binary), `rate_limit`, `auto_conflict`, `config` (malformed `attach.json`/`adapters.json`); ended before start: `listener`, `answered`, `attach_off`.
+- **Reasons:** `no_reply` (exit 0 without reply, e.g. no write grant), `exit`, `timeout`, `cost_cap` (omp exit 3, Claude Code budget), `session_in_use` (Copilot), `stopped`, `session_unknown`, `unsupported` (Copilot or Codex fork), `unavailable` (no adapter or binary), `rate_limit`, `auto_conflict`, `config` (malformed `attach.json`/`adapters.json`); `profile` (hosted notes, `page` profile, a harness that cannot be limited to austere-axi's commands), `cloud_off` (cloud features are off: hosted notes wait for them, and a run takes only the notes before the first); ended before start: `listener`, `answered`, `attach_off`.
 - Failed runs leave notes unanswered and are not retried. The review page sees each run change, with the last 20 log lines on failure.
-- **Environment:** 0600 prompt file on stdin (path, three commands, seq to acknowledge; no note text; deleted after). Working directory: page's root (else its folder). Server env plus `AUSTERE_AXI_RUN_ID`, `AUSTERE_AXI_STATE_DIR`, `AUSTERE_AXI_PORT`; `<state>/runs/bin` first on `PATH` (this server's CLI). Never the owner key.
+- **Reads:** a run's `feedback` and `reply` name the run (`AUSTERE_AXI_RUN_ID`), and the server keeps them to the notes it was started for: a note that arrives during the run waits for the next run, which chooses its own profile.
+- **Environment:** 0600 prompt file on stdin (path, three commands, seq to acknowledge; no note text; deleted after). Working directory: page's root (else its folder). Server env plus `AUSTERE_AXI_RUN_ID`, `AUSTERE_AXI_RUN_PAGE` (the page; `patch` and `restore` refuse another), `AUSTERE_AXI_RUN_ISOLATED` (a fresh-session run: its commands name no session), `AUSTERE_AXI_STATE_DIR`, `AUSTERE_AXI_PORT`, and on Windows `MSYS=noglob`; `<state>/runs/bin` first on `PATH` (this server's CLI). Never the owner key.
 - **Logs:** `<state>/runs/<id>.log`, 0600, stdout+stderr, 1 MB cap, deleted after 30 days.
 - **Time limit:** after `maxMinutes` the process tree is killed (SIGTERM, SIGKILL 5 s later; `taskkill /T /F` on Windows). `run stop` and the review page's stop do so at once.
 - **Restart:** a stopping server kills runs (waits for their trees) and leaves rows `running`. The next server kills leftovers, marks rows `interrupted`, requeues each once (a second interruption stays `interrupted`; the next owner note starts a run reading all notes).
@@ -262,7 +287,7 @@ austere-axi run stop --project p            end the project's trigger runs
 | `maxConcurrent` | `2` | `16` | runs at once on the machine |
 | `debounceMs` | `5000` | `3600000` | wait after the owner's last note |
 | `recheckMs` | `30000` | `3600000` | how often a waiting run rechecks |
-| `maxCost` | | | omp `--max-cost` (dollars) |
+| `maxCost` | | | omp `--max-cost`, Claude Code `--max-budget-usd` (dollars) |
 | `maxAiCredits` | | | Copilot `--max-ai-credits` |
 
 ## Triggers
@@ -276,7 +301,7 @@ austere-axi trigger remove <id>
 ```
 
 - **Terminal only:** `add`/`remove` without a terminal exit 2, change nothing, print the command. `<state>/triggers.json` (0600) is read only from the state dir; never from projects, pages or notes. Agents may `trigger list` and read runs.
-- **When:** once `<duration>` (`quiet:90s`, `quiet:30m`, `quiet:2h`, `quiet:1d`) passes after the project's last revision or note, the command runs once: no shell, in the project's first folder, server env plus `AUSTERE_AXI_RUN_ID`, `AUSTERE_AXI_PROJECT`, `AUSTERE_AXI_CHANGES_CURSOR` (prior cursor, for `changes --since`); `austere-axi` on `PATH` is this server's CLI. Never the owner key.
+- **When:** once `<duration>` (`quiet:90s`, `quiet:30m`, `quiet:2h`, `quiet:1d`) passes after the project's last revision or note, the command runs once: no shell, in the project's first folder, server env plus `AUSTERE_AXI_RUN_ID`, `AUSTERE_AXI_PROJECT`, `AUSTERE_AXI_CHANGES_CURSOR` (prior cursor, for `changes --since`); `austere-axi` on `PATH` is this server's CLI. Never the owner key. Because it names a run, the command's own `poll` is refused, as a page run's is: it reads with `feedback` or `changes`.
 - **Activity:** counted from when the trigger was added. Activity during a run makes exactly one more run once quiet again. A restart-interrupted run returns its cursor, so it reruns.
 - **Runs:** listed in `run list --project p` (`trigger: <id>`, cursor range); `run log <id>`; `run stop --project p`. Same log rules (1 MB, 0600, 30 days), `maxTime` (else `maxMinutes`), `runsPerHour` (per trigger), `maxConcurrent`. Statuses: `done`, `failed` (`exit`, `timeout`, `rate_limit`, `unavailable`), `stopped`, `interrupted`.
 - **Needs a server:** a server with triggers never idles out; with no server nothing runs (`server install` keeps one).
@@ -286,8 +311,8 @@ austere-axi trigger remove <id>
 Whether an owner's note starts an agent on a page (see [Attach an agent](attach.md)). Page setting, else project default, else off.
 
 ```
-austere-axi attach status [file] [--project p]          setting and its source, mode, resumed session, harness, model, last run, warnings
-austere-axi attach on [file] [--mode m] [--session s] [--harness h] [--model x]   turn on for the page (no file: current folder's project, or --project)
+austere-axi attach status [file] [--project p]          setting and its source, mode, resumed session, harness, model, remote profile, last run, warnings
+austere-axi attach on [file] [--mode m] [--session s] [--harness h] [--model x] [--remote page|full]   turn on for the page (no file: current folder's project, or --project)
 austere-axi attach off [file]                            turn off for the page (or project)
 austere-axi attach inherit <file>                        page reverts to project default
 ```
@@ -299,6 +324,7 @@ austere-axi attach inherit <file>                        page reverts to project
   - `--session author|<id>` (default `author`; or short/full id from `sessions list`)
   - `--harness omp|copilot|<command adapter>` (default the project's, else omp)
   - `--model` (default the harness's own; `""` clears)
+  - `--remote`: what a run that hosted notes started may do: `page` (default; only `austere-axi feedback|patch|reply` on the page, Claude Code only) or `full` (the harness's write grant). See [Runs from hosted notes](attach.md#runs-from-hosted-notes)
 - **Refused** (nothing written): leaving a page published or shared with `--auto` attached (`attach on`, `inherit` onto an on default, `attach on --project` while it inherits), or a mode the harness cannot run (Copilot fork).
 
 ## Environment

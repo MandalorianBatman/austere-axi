@@ -25,8 +25,11 @@ import {
   parseCallerReport,
   recordContinuation,
   registerSession,
+  sessionLineage,
 } from "../src/cli/agent-sessions.ts";
 import { openDatabase } from "../src/cli/hub.ts";
+import { newestContinuation } from "../src/cli/attach.ts";
+import { sessionEdge } from "../src/cli/dispatch.ts";
 import { freePort } from "./port.ts";
 
 const MAIN = path.resolve("src/cli/main.ts");
@@ -49,7 +52,13 @@ const BASE: NodeJS.ProcessEnv = {
   AUSTERE_AXI_PERSIST: "1",
   OPENUI_TELEMETRY_DISABLED: "1",
 };
-for (const v of ["PI_SESSION_ID", "PI_SESSION_FILE", "COPILOT_AGENT_SESSION_ID", "DSH_SESSION_ID"])
+for (const v of [
+  "PI_SESSION_ID",
+  "PI_SESSION_FILE",
+  "COPILOT_AGENT_SESSION_ID",
+  "DSH_SESSION_ID",
+  "CLAUDE_CODE_SESSION_ID",
+])
   delete BASE[v];
 
 const OMP = "0a1b2c3d-1111-4222-8333-444455556666";
@@ -114,6 +123,18 @@ test("each harness is detected from its own variables; none set is not detected"
     harness: "copilot",
     sessionId: COPILOT,
   });
+  assert.deepEqual(
+    detectCaller(
+      { CLAUDE_CODE_SESSION_ID: "73512c92-2eeb-4ace-b7b8-b35f894a3b76" },
+      undefined,
+      none,
+    ),
+    { harness: "claude", sessionId: "73512c92-2eeb-4ace-b7b8-b35f894a3b76" },
+  );
+  assert.deepEqual(detectCaller({}, "codex:019a0c1e-aaaa", none), {
+    harness: "codex",
+    sessionId: "019a0c1e-aaaa",
+  });
   assert.deepEqual(detectCaller({ DSH_SESSION_ID: DSH }, undefined, none), {
     harness: "dsh",
     sessionId: DSH,
@@ -144,7 +165,7 @@ test("--session overrides the environment; a malformed one is refused", () => {
     "omp",
     "omp:",
     ":abc",
-    "claude:abc",
+    "cursor:abc",
     "omp:a b",
     "omp:a/b",
     "omp:a:b",
@@ -402,6 +423,27 @@ test("roles: the first session to open or patch a copy is its author, later ones
     );
     linkPage(db, "aaaaaaaaaaaa", next.id, "editor", 9000);
     assert.equal(listSessions(db, { artifactId: "aaaaaaaaaaaa" })[0].session.id, next.id);
+    // A `same` run that forked an open Claude Code session records a continuation, so the page's
+    // author follows to the fork and the next run resumes it; a `fork` run's session is not followed.
+    assert.equal(newestContinuation(db, ra).id, next.id);
+    const forked = recordContinuation(db, next.id, "fork-of-next", sessionEdge("fork"), 9100);
+    assert.equal(newestContinuation(db, ra).id, next.id);
+    const sameFork = recordContinuation(db, next.id, "same-fork", sessionEdge("same"), 9200);
+    assert.equal(newestContinuation(db, ra).id, sameFork.id);
+    assert.equal(forked.parent_kind, "fork");
+    assert.equal(sessionEdge("new"), "continuation");
+    // A run that resumes the fork of a fork carries every one of their conversations: each of
+    // them counts as the sender of its own notes for that run (continuation and fork edges).
+    assert.deepEqual(sessionLineage(db, sameFork), [
+      "omp:same-fork",
+      `omp:${next.session_id}`,
+      `omp:${ra.session_id}`,
+    ]);
+    assert.deepEqual(sessionLineage(db, forked), [
+      "omp:fork-of-next",
+      `omp:${next.session_id}`,
+      `omp:${ra.session_id}`,
+    ]);
     assert.throws(() => recordContinuation(db, "nope", "x", "fork"), /no agent session nope/);
   } finally {
     db.close();

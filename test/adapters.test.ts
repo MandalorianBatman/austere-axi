@@ -14,6 +14,7 @@ import {
 } from "../src/cli/adapters/index.ts";
 import {
   DEFAULT_EXTRA_ARGS,
+  GRANT_ARGS,
   commandLine,
   extraArgsFor,
   hasWriteGrant,
@@ -148,11 +149,183 @@ test("copilot fork is unavailable with its reason, and build refuses it", () => 
   );
 });
 
+test("claude argv: new mints --session-id, same resumes, fork adds --fork-session; budget from maxCost; resume runs in the session's folder", () => {
+  const head = ["-p", "--output-format", "stream-json", "--verbose"];
+  const modeArgs: Record<AttachMode, string[]> = {
+    same: ["--resume", ID],
+    fork: ["--resume", ID, "--fork-session"],
+    new: ["--session-id", UUID],
+  };
+  for (const mode of ["same", "fork", "new"] as const) {
+    for (const model of [undefined, "haiku"]) {
+      for (const limits of [{}, { maxCost: 0.5, maxAiCredits: 9 }] as Limits[]) {
+        const built = ADAPTERS.claude.build(input(mode, { model, limits, sessionCwd: "/s" }));
+        assert.deepEqual(
+          built.args,
+          [
+            ...head,
+            ...modeArgs[mode],
+            ...(model ? ["--model", model] : []),
+            ...(limits.maxCost !== undefined ? ["--max-budget-usd", "0.5"] : []),
+          ],
+          `${mode} ${model} ${JSON.stringify(limits)}`,
+        );
+        assert.equal(built.bin, "claude");
+        assert.equal(built.stdinFile, "/tmp/prompt.md");
+        assert.equal(built.cwd, mode === "new" ? "/work" : "/s");
+        assert.equal(built.sessionId, mode === "new" ? UUID : undefined);
+      }
+    }
+  }
+  assert.equal(ADAPTERS.claude.build(input("same")).cwd, "/work", "no known folder: the page's");
+});
+
+test("codex argv: exec --json, resume for same, the prompt as stdin (-) last; no fork, no cost cap", () => {
+  assert.deepEqual(ADAPTERS.codex.build(input("new", { model: "gpt-5" })).args, [
+    "exec",
+    "--json",
+    "--skip-git-repo-check",
+    "--model",
+    "gpt-5",
+    "-",
+  ]);
+  const same = ADAPTERS.codex.build(
+    input("same", { limits: { maxCost: 1 }, extraArgs: ["-c", "sandbox_mode=danger-full-access"] }),
+  );
+  assert.deepEqual(same.args, [
+    "exec",
+    "resume",
+    ID,
+    "--json",
+    "--skip-git-repo-check",
+    "-c",
+    "sandbox_mode=danger-full-access",
+    "-",
+  ]);
+  assert.equal(same.bin, "codex");
+  assert.equal(same.sessionId, undefined);
+  assert.equal(ADAPTERS.codex.capabilities.fork.ok, false);
+  assert.equal(ADAPTERS.codex.capabilities.maxCost.ok, false);
+  assert.throws(
+    () => ADAPTERS.codex.build(input("fork")),
+    (err: unknown) => err instanceof AdapterError && err.code === "unsupported_mode",
+  );
+});
+
+test("claude readResult: the result line's session, else init's; error_max_budget_usd is the cost cap", () => {
+  const line = (o: object) => JSON.stringify(o);
+  const init = line({ type: "system", subtype: "init", session_id: "s-init" });
+  const hook = line({ type: "system", subtype: "hook_started", session_id: "s-hook" });
+  assert.deepEqual(
+    ADAPTERS.claude.readResult({
+      stdout: [hook, init, line({ type: "result", subtype: "success", session_id: "s-res" })].join(
+        "\n",
+      ),
+      stderr: "",
+      exitCode: 0,
+    }),
+    { sessionId: "s-res" },
+  );
+  assert.deepEqual(
+    ADAPTERS.claude.readResult({ stdout: `${init}\nnot json\n`, stderr: "", exitCode: 1 }),
+    { sessionId: "s-init" },
+  );
+  assert.deepEqual(
+    ADAPTERS.claude.readResult({
+      stdout: line({ type: "result", subtype: "error_max_budget_usd", session_id: "s" }),
+      stderr: "",
+      exitCode: 1,
+    }),
+    { sessionId: "s", reason: "cost_cap" },
+  );
+  assert.deepEqual(
+    ADAPTERS.claude.readResult({ stdout: "No conversation found", stderr: "", exitCode: 1 }),
+    {},
+  );
+});
+
+test("codex readResult: thread.started names the session", () => {
+  const stdout = [
+    JSON.stringify({ type: "thread.started", thread_id: "t-1" }),
+    JSON.stringify({ type: "turn.completed" }),
+  ].join("\n");
+  assert.deepEqual(ADAPTERS.codex.readResult({ stdout, stderr: "", exitCode: 0 }), {
+    sessionId: "t-1",
+  });
+  assert.deepEqual(ADAPTERS.codex.readResult({ stdout: "", stderr: "boom", exitCode: 1 }), {});
+});
+
+test("opencode argv: run --format json, --session for same, --fork for fork; the last event's sessionID is the session", () => {
+  assert.deepEqual(
+    ADAPTERS.opencode.build(input("new", { model: "anthropic/claude-haiku" })).args,
+    ["run", "--format", "json", "--model", "anthropic/claude-haiku"],
+  );
+  assert.deepEqual(ADAPTERS.opencode.build(input("same", { extraArgs: ["--auto"] })).args, [
+    "run",
+    "--format",
+    "json",
+    "--session",
+    ID,
+    "--auto",
+  ]);
+  const fork = ADAPTERS.opencode.build(input("fork", { sessionCwd: "/s" }));
+  assert.deepEqual(fork.args.slice(3), ["--session", ID, "--fork"]);
+  assert.equal(fork.cwd, "/s");
+  const stdout = [
+    JSON.stringify({ type: "step_start", sessionID: "ses_old" }),
+    JSON.stringify({ type: "text", sessionID: "ses_new" }),
+  ].join("\n");
+  assert.deepEqual(ADAPTERS.opencode.readResult({ stdout, stderr: "", exitCode: 0 }), {
+    sessionId: "ses_new",
+  });
+  assert.equal(ADAPTERS.opencode.pageOnly, undefined, "cannot be limited to the CLI");
+});
+
+test("an adapters.json command named like a later harness still reads and runs as set; an older harness name is refused", () => {
+  fs.writeFileSync(
+    path.join(STATE, "adapters.json"),
+    JSON.stringify({ format: 1, commands: { claude: { bin: "my-claude", args: ["--x"] } } }),
+  );
+  try {
+    const cfg = readAdapters();
+    assert.deepEqual(cfg.commands.claude, { bin: "my-claude", args: ["--x"] });
+    const a = adapterFor("claude", cfg);
+    assert.equal(a?.id, "command");
+    assert.equal(a?.bin, "my-claude");
+    assert.equal(adapterFor("codex", cfg), ADAPTERS.codex, "no command of that name: the harness");
+    fs.writeFileSync(
+      path.join(STATE, "adapters.json"),
+      JSON.stringify({ format: 1, commands: { omp: { bin: "my-omp", args: [] } } }),
+    );
+    assert.throws(() => readAdapters(), /command name "omp"/);
+    // While the older command runs as `claude`, the harness's arguments would go unused: refused,
+    // and the way out named; removing the command is allowed.
+    fs.writeFileSync(
+      path.join(STATE, "adapters.json"),
+      JSON.stringify({ format: 1, commands: { claude: { bin: "my-claude", args: ["--x"] } } }),
+    );
+    const shadowed = cli(["adapter", "set", "claude", "--extra-args", "--model opus"], {
+      tty: true,
+    });
+    assert.notEqual(shadowed.code, 0);
+    assert.match(shadowed.out, /a command adapter named claude \(my-claude\) runs in place/);
+    assert.match(shadowed.out, /Remove it first: `austere-axi adapter set claude --command /);
+    const removed = cli(["adapter", "set", "claude", "--command", ""], { tty: true });
+    assert.equal(removed.code, 0, removed.out);
+    assert.equal(readAdapters().commands.claude, undefined);
+  } finally {
+    fs.rmSync(path.join(STATE, "adapters.json"), { force: true });
+  }
+});
+
 test("same and fork need a session id", () => {
   for (const [h, mode] of [
     ["omp", "same"],
     ["omp", "fork"],
     ["copilot", "same"],
+    ["claude", "same"],
+    ["claude", "fork"],
+    ["codex", "same"],
   ] as const) {
     assert.throws(
       () => ADAPTERS[h].build(input(mode, { sessionId: undefined })),
@@ -314,7 +487,13 @@ test("commandLine quotes a hint for the platform's shell: single quotes on POSIX
 });
 
 test("write grant: omp --approval-mode yolo, copilot --allow-all or --allow-tool; nothing by default (A13)", () => {
-  assert.deepEqual(DEFAULT_EXTRA_ARGS, { omp: [], copilot: [] });
+  assert.deepEqual(DEFAULT_EXTRA_ARGS, {
+    omp: [],
+    copilot: [],
+    claude: [],
+    codex: [],
+    opencode: [],
+  });
   const cfg = (extraArgs: AdaptersConfig["extraArgs"]): AdaptersConfig => ({
     extraArgs,
     commands: {},
@@ -335,6 +514,34 @@ test("write grant: omp --approval-mode yolo, copilot --allow-all or --allow-tool
     true,
   );
   assert.deepEqual(extraArgsFor("omp", cfg({ omp: ["--x"] })), ["--x"]);
+
+  const claude = (...args: string[]) => hasWriteGrant("claude", cfg({ claude: args }));
+  assert.equal(claude(), false);
+  assert.equal(claude("--allowedTools", "Bash(austere-axi:*)"), true);
+  assert.equal(claude("--allowedTools", "Read", "Bash(austere-axi *)"), true);
+  assert.equal(claude("--allowed-tools=Bash"), true);
+  assert.equal(claude("--allowedTools", "Bash(git:*)", "Read"), false);
+  assert.equal(
+    claude("--allowedTools", "Read", "--model", "Bash"),
+    false,
+    "the list ends at a flag",
+  );
+  assert.equal(claude("--permission-mode", "bypassPermissions"), true);
+  assert.equal(claude("--permission-mode", "acceptEdits"), false);
+  assert.equal(claude("--dangerously-skip-permissions"), true);
+  const codex = (...args: string[]) => hasWriteGrant("codex", cfg({ codex: args }));
+  assert.equal(codex(), false);
+  assert.equal(codex("-c", "sandbox_mode=danger-full-access"), true);
+  assert.equal(codex("--config", 'sandbox_mode="danger-full-access"'), true);
+  assert.equal(codex("-c", "sandbox_mode=workspace-write"), false);
+  assert.equal(codex("--sandbox", "danger-full-access"), true);
+  assert.equal(codex("--dangerously-bypass-approvals-and-sandbox"), true);
+  for (const h of ["claude", "codex"] as const)
+    assert.equal(
+      hasWriteGrant(h, cfg({ [h]: shellWords(GRANT_ARGS[h]) })),
+      true,
+      `${h}: the grant the hints name counts`,
+    );
 });
 
 test("a missing binary makes every capability unavailable with the reason; findOnPath scans PATH", () => {
@@ -558,7 +765,8 @@ test(
       fs.writeFileSync(promptFile, prompt, { mode: 0o600 });
       const log = path.join(dir, "argv.json");
 
-      for (const a of Object.values(ADAPTERS))
+      // The fake speaks omp's and Copilot's output; the other harnesses have their own tests above.
+      for (const a of [ADAPTERS.omp, ADAPTERS.copilot])
         assert.equal(capabilitiesOf(a, env).new.ok, true, `${a.id} found on the fake PATH`);
 
       const cases = [

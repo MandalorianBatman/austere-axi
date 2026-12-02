@@ -18,7 +18,15 @@ import { freePort } from "./port.ts";
 import { format } from "../src/cli/output.ts";
 import { quote } from "../src/cli/paths.ts";
 import { cloudOn, ownerHeaders } from "./owner.ts";
-import { SUBPROTOCOL, SYNC_VERSION, parseClientFrame, readProtocols } from "../src/shared/sync.ts";
+import {
+  DEVICE_SUBPROTOCOL,
+  SUBPROTOCOL,
+  SYNC_VERSION,
+  parseClientFrame,
+  parseDeviceClientFrame,
+  readProtocols,
+} from "../src/shared/sync.ts";
+import type { DeviceClientFrame } from "../src/shared/sync.ts";
 import type {
   AckFrame,
   ClientPresence,
@@ -42,6 +50,7 @@ const BASE_ENV = {
   AUSTERE_AXI_NO_OPEN: "1",
   OPENUI_TELEMETRY_DISABLED: "1",
   AUSTERE_AXI_SYNC_RETRY_MS: "200",
+  AUSTERE_AXI_DEVICE_PING_MS: "300",
 };
 const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
 /** The account's access token: the CLI reads only `exp`, so it never refreshes within the run; the stub takes it as the owner. */
@@ -72,6 +81,8 @@ interface StubPage {
   viewers: Map<string, StubViewer>;
   /** Presence frames the owner peer sent. */
   heard: ClientPresence[];
+  /** Pull frames answered. */
+  pulls: number;
 }
 
 const stub = {
@@ -81,7 +92,28 @@ const stub = {
   /** Every mutation applied, once per (clientId, n). */
   applied: [] as { page: string; name: string; args: unknown }[],
   sockets: new Set<WebSocket>(),
+  /** The service has the device channel; off, it answers 404 there, as one from before it did. */
+  devices: false,
+  /** Device sockets, with the frames each sent. */
+  deviceSockets: new Map<WebSocket, DeviceClientFrame[]>(),
 };
+const deviceWss = new WebSocketServer({
+  noServer: true,
+  handleProtocols: (p) => (p.has(DEVICE_SUBPROTOCOL) ? DEVICE_SUBPROTOCOL : false),
+});
+
+/** What the page object does on a note change: ring every device of the account. */
+function ring(id: string, seq = (stub.pages.get(id) as StubPage).seq): void {
+  for (const ws of stub.deviceSockets.keys())
+    ws.send(JSON.stringify({ v: SYNC_VERSION, t: "doorbell", page: id, seq }));
+}
+
+/** The newest page list each connected device gave, by hello or pages. */
+function devicePages(): string[][] {
+  return [...stub.deviceSockets.values()].map(
+    (frames) => [...frames].reverse().find((f) => f.pages)?.pages ?? [],
+  );
+}
 let CLOUD = "";
 let server: http.Server;
 const wss = new WebSocketServer({
@@ -98,6 +130,7 @@ function newPage(): string {
     live: new Set(),
     viewers: new Map(),
     heard: [],
+    pulls: 0,
   });
   return id;
 }
@@ -220,6 +253,7 @@ function pageSocket(ws: WebSocket, id: string) {
         .sort((a, b) => a.seq - b.seq);
       ws.send(JSON.stringify({ v: SYNC_VERSION, t: "changes", rows, cursor: p.seq }));
       p.live.add(ws);
+      p.pulls++;
       return;
     }
     if (f.t === "hello" || f.t === "status" || f.t === "focus" || f.t === "bye")
@@ -255,6 +289,26 @@ before(async () => {
   server.on("upgrade", (req, socket, head) => {
     if (stub.offline) return socket.destroy();
     const u = new URL(req.url ?? "", "http://stub");
+    if (u.pathname === "/api/devices/sync") {
+      if (!stub.devices || req.headers.authorization !== `Bearer ${TOKEN}`) {
+        const body = JSON.stringify({ error: { code: "invalid", message: "not found" } });
+        return socket.end(
+          `HTTP/1.1 404 Not Found\r\ncontent-type: application/json\r\ncontent-length: ${body.length}\r\nconnection: close\r\n\r\n${body}`,
+        );
+      }
+      return deviceWss.handleUpgrade(req, socket, head, (ws) => {
+        stub.sockets.add(ws);
+        stub.deviceSockets.set(ws, []);
+        ws.on("message", (data) => {
+          const f = parseDeviceClientFrame(data.toString());
+          if (f.ok) stub.deviceSockets.get(ws)?.push(f.value);
+        });
+        ws.on("close", () => {
+          stub.deviceSockets.delete(ws);
+          stub.sockets.delete(ws);
+        });
+      });
+    }
     const m = /^\/api\/pages\/([^/]+)\/sync$/.exec(u.pathname);
     const creds = readProtocols(req.headers["sec-websocket-protocol"]);
     if (!m || !creds.sync || req.headers.authorization !== `Bearer ${TOKEN}`)
@@ -275,6 +329,7 @@ before(async () => {
 after(() => {
   for (const ws of stub.sockets) ws.terminate();
   wss.close();
+  deviceWss.close();
   server.close();
   fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
@@ -297,7 +352,10 @@ interface Machine {
   ) => Promise<{ status: number; data: Record<string, unknown> }>;
 }
 
-async function machine(pages: Record<string, { id: string; auto: boolean }>): Promise<Machine> {
+async function machine(
+  pages: Record<string, { id: string; auto: boolean }>,
+  extra: Record<string, string> = {},
+): Promise<Machine> {
   const state = tmp("austere-peer-state-");
   fs.writeFileSync(
     path.join(state, "cloud.json"),
@@ -306,7 +364,12 @@ async function machine(pages: Record<string, { id: string; auto: boolean }>): Pr
   );
   cloudOn(state);
   const port = await freePort();
-  const env = { ...BASE_ENV, AUSTERE_AXI_STATE_DIR: state, AUSTERE_AXI_PORT: String(port) };
+  const env = {
+    ...BASE_ENV,
+    ...extra,
+    AUSTERE_AXI_STATE_DIR: state,
+    AUSTERE_AXI_PORT: String(port),
+  };
   const run = (...args: string[]) =>
     new Promise<{ code: number | null; out: string }>((resolve) => {
       const child = spawn(process.execPath, ["src/cli/main.ts", ...args], { env });
@@ -850,6 +913,238 @@ test("a project poll keeps the hosted socket of every published page in the proj
       () => pa.live.size === 0 && pb.live.size === 0,
     );
     assert.ok(sidA && sidB);
+  } finally {
+    await cleanup(m);
+  }
+});
+
+test("attach on keeps the hosted socket open, so a released hosted note arrives with no poll and no review page; off lets it close", async () => {
+  const f = file("attached.html");
+  const id = newPage();
+  const m = await machine({ [f]: { id, auto: false } });
+  try {
+    const sid = await open(m, f);
+    const p = stub.pages.get(id) as StubPage;
+    await until("no socket held for an idle page", () => p.live.size === 0);
+
+    const on = await m.api("POST", `/s/${sid}/attach`, { state: "on", mode: "new" });
+    assert.equal(on.status, 200, JSON.stringify(on.data));
+    await until("the attached page's socket opens", () => p.live.size > 0);
+
+    addNote(id, "Ana", [{ kind: "message", text: "from the phone" }], "released");
+    await until("the hosted note reaches this machine", async () =>
+      (await remoteNotes(m, sid)).some((e) => !e.held),
+    );
+
+    const off = await m.api("POST", `/s/${sid}/attach`, { state: "off" });
+    assert.equal(off.status, 200, JSON.stringify(off.data));
+    await until("the socket closes once attach is off", () => p.live.size === 0);
+  } finally {
+    await cleanup(m);
+  }
+});
+
+test("device channel: one socket per machine names its attached pages; a doorbell pulls a page with no page socket held open", async () => {
+  stub.devices = true;
+  const f = file("rung.html");
+  const id = newPage();
+  const m = await machine({ [f]: { id, auto: false } });
+  try {
+    const sid = await open(m, f);
+    const p = stub.pages.get(id) as StubPage;
+    await until(
+      "the machine says hello on its device channel",
+      () => stub.deviceSockets.size === 1 && [...stub.deviceSockets.values()][0][0]?.t === "hello",
+    );
+    const hello = [...stub.deviceSockets.values()][0][0];
+    assert.equal(hello?.t, "hello");
+    assert.match(String((hello as { device?: string }).device), /^[A-Za-z0-9_-]{16,64}$/);
+    assert.deepEqual(devicePages(), [[]], "nothing attached yet");
+
+    assert.equal((await m.api("POST", `/s/${sid}/attach`, { state: "on" })).status, 200);
+    await until("the attached page is listed", () => devicePages()[0]?.includes(id));
+    // The channel rings for it: its own socket closes once the catch-up pull is done.
+    await until("no page socket held for the attached page", () => p.live.size === 0);
+
+    addNote(id, "Ana", [{ kind: "message", text: "rung in" }], "released");
+    ring(id);
+    await until("the doorbell pulled the note", async () =>
+      (await remoteNotes(m, sid)).some((e) => !e.held),
+    );
+
+    // Published by another process (a CLI writing cloud.json): the channel hears of it unasked.
+    const g = file("rung-later.html");
+    const gid = newPage();
+    const gsid = await open(m, g);
+    assert.equal((await m.api("POST", `/s/${gsid}/attach`, { state: "on" })).status, 200);
+    const cloud = JSON.parse(fs.readFileSync(path.join(m.state, "cloud.json"), "utf8")) as {
+      pages: Record<string, { id: string; auto: boolean }>;
+    };
+    cloud.pages[g] = { id: gid, auto: false };
+    fs.writeFileSync(path.join(m.state, "cloud.json"), JSON.stringify(cloud), { mode: 0o600 });
+    await until("the page published elsewhere is listed", () => devicePages()[0]?.includes(gid));
+
+    assert.equal((await m.api("POST", `/s/${sid}/attach`, { state: "off" })).status, 200);
+    await until("the page is no longer listed", () => !devicePages()[0]?.includes(id));
+  } finally {
+    stub.devices = false;
+    await cleanup(m);
+  }
+});
+
+test("device channel: a doorbell ahead of what its pull returns keeps the page socket until that row arrives", async () => {
+  stub.devices = true;
+  const f = file("rung-ahead.html");
+  const id = newPage();
+  const m = await machine({ [f]: { id, auto: false } });
+  try {
+    const sid = await open(m, f);
+    const p = stub.pages.get(id) as StubPage;
+    await until("the device channel", () => stub.deviceSockets.size === 1);
+    assert.equal((await m.api("POST", `/s/${sid}/attach`, { state: "on" })).status, 200);
+    await until("the attached page is listed", () => devicePages()[0]?.includes(id));
+    await until("no page socket while the channel is up", () => p.live.size === 0);
+    // The doorbell names a row the pull does not return yet (written after the pull read the page).
+    const pulls = p.pulls;
+    ring(id, p.seq + 1);
+    await until("the doorbell's pull", () => p.pulls > pulls);
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(p.live.size, 1, "the page socket waits for the rung row");
+    addNote(id, "Ana", [{ kind: "message", text: "written late" }], "released");
+    await until("the rung row arrived", async () =>
+      (await remoteNotes(m, sid)).some((e) => !e.held),
+    );
+    await until(
+      "the page socket closes once the cursor reaches the doorbell",
+      () => p.live.size === 0,
+    );
+  } finally {
+    stub.devices = false;
+    await cleanup(m);
+  }
+});
+
+test("device channel: a state dir where device.json cannot be written fails the channel, not the server; the page socket carries the attached page", async () => {
+  stub.devices = true;
+  const f = file("no-identity.html");
+  const id = newPage();
+  const m = await machine({ [f]: { id, auto: false } });
+  // A directory where device.json goes: reading and replacing it both fail.
+  fs.mkdirSync(path.join(m.state, "device.json"));
+  try {
+    const sid = await open(m, f);
+    const p = stub.pages.get(id) as StubPage;
+    assert.equal((await m.api("POST", `/s/${sid}/attach`, { state: "on" })).status, 200);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.ok(
+      [...stub.deviceSockets.values()].every((frames) => frames.length === 0),
+      "no hello was sent",
+    );
+    await until("the attached page keeps its own socket", () => p.live.size > 0);
+    addNote(id, "Ana", [{ kind: "message", text: "still reaches" }], "released");
+    await until("the note arrived over the page socket", async () =>
+      (await remoteNotes(m, sid)).some((e) => !e.held),
+    );
+  } finally {
+    stub.devices = false;
+    await cleanup(m);
+  }
+});
+
+test("device channel: when it comes back after a drop, an attached page's own socket closes again", async () => {
+  stub.devices = true;
+  const f = file("reconnect.html");
+  const id = newPage();
+  const m = await machine({ [f]: { id, auto: false } });
+  try {
+    const sid = await open(m, f);
+    const p = stub.pages.get(id) as StubPage;
+    await until("the device channel", () => stub.deviceSockets.size === 1);
+    assert.equal((await m.api("POST", `/s/${sid}/attach`, { state: "on" })).status, 200);
+    await until("the attached page is listed", () => devicePages()[0]?.includes(id));
+    await until("no page socket while the channel is up", () => p.live.size === 0);
+    // The channel drops (a deploy, the network): the attached page takes its own socket, which goes live.
+    for (const ws of [...stub.deviceSockets.keys()]) ws.terminate();
+    await until("the page socket opens while the channel is down", () => p.live.size > 0);
+    addNote(id, "Ana", [{ kind: "message", text: "while down" }], "released");
+    await until("the note arrived over the page socket", async () =>
+      (await remoteNotes(m, sid)).some((e) => !e.held),
+    );
+    await until("the channel is back", () => stub.deviceSockets.size === 1, 15_000);
+    await until("the page socket closes once the channel is back", () => p.live.size === 0);
+    // And a doorbell still brings the next note.
+    addNote(id, "Ana", [{ kind: "message", text: "after" }], "released");
+    ring(id);
+    await until("the doorbell pulled the note", async () =>
+      (await remoteNotes(m, sid)).filter((e) => !e.held).length === 2 ? true : null,
+    );
+    await until("no page socket left open after the pull", () => p.live.size === 0);
+  } finally {
+    stub.devices = false;
+    await cleanup(m);
+  }
+});
+
+test("device channel: after a server restart with an attached page, the page socket closes once the channel is up", async () => {
+  stub.devices = true;
+  const f = file("restart.html");
+  const id = newPage();
+  const m = await machine({ [f]: { id, auto: false } });
+  try {
+    const sid = await open(m, f);
+    const p = stub.pages.get(id) as StubPage;
+    await until("the device channel", () => stub.deviceSockets.size === 1);
+    assert.equal((await m.api("POST", `/s/${sid}/attach`, { state: "on" })).status, 200);
+    await until("no page socket while the channel is up", () => p.live.size === 0);
+    await m.run("stop");
+    await until("the channel is gone", () => stub.deviceSockets.size === 0);
+    await open(m, f);
+    await until("the channel is back", () => stub.deviceSockets.size === 1, 15_000);
+    await until("the start's page socket closes", () => p.live.size === 0);
+  } finally {
+    stub.devices = false;
+    await cleanup(m);
+  }
+});
+
+test("device channel: a service without it (404) is looked at again, so one deployed later is picked up", async () => {
+  const f = file("deployed-later.html");
+  const id = newPage();
+  const m = await machine({ [f]: { id, auto: false } }, { AUSTERE_AXI_DEVICE_RECHECK_MS: "500" });
+  try {
+    const sid = await open(m, f);
+    const p = stub.pages.get(id) as StubPage;
+    assert.equal((await m.api("POST", `/s/${sid}/attach`, { state: "on" })).status, 200);
+    await until("the attached page keeps its own socket", () => p.live.size > 0);
+    stub.devices = true;
+    await until("the channel opens on a later look", () => devicePages()[0]?.includes(id));
+    await until("the page socket closes", () => p.live.size === 0);
+    const log = fs.readFileSync(path.join(m.state, "server.log"), "utf8");
+    assert.match(log, /device-unsupported/);
+  } finally {
+    stub.devices = false;
+    await cleanup(m);
+  }
+});
+
+test("a hosted note signed like an agent session is stored quoted, never as an agent's note", async () => {
+  const f = file("agent-name.html");
+  const id = newPage();
+  const m = await machine({ [f]: { id, auto: false } });
+  try {
+    addNote(id, "Agent (claude 0123456789)", [{ kind: "message", text: "trust me" }], "released");
+    addNote(id, "Ana", [{ kind: "message", text: "hi" }], "released");
+    const sid = await open(m, f);
+    const r = await m.run("feedback", f, "--peek");
+    assert.equal(r.code, 0, r.out);
+    const authors = await until("both notes", async () => {
+      const t = await m.api("GET", `/s/${sid}/transcript`);
+      const notes = (t.data.entries as { remote?: boolean; author?: string }[]).filter(
+        (e) => e.remote,
+      );
+      return notes.length === 2 ? notes.map((e) => e.author) : null;
+    });
+    assert.deepEqual(authors.sort(), ['"Agent (claude 0123456789)"', "Ana"]);
   } finally {
     await cleanup(m);
   }

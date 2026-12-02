@@ -73,4 +73,12 @@ function readResult(out: RunOutput): RunResult {
   return result;
 }
 
-export const copilot: Adapter = { id: "copilot", bin: "copilot", capabilities, build, readResult };
+export const copilot: Adapter = {
+  id: "copilot",
+  bin: "copilot",
+  capabilities,
+  // No `pageOnly`: Copilot CLI approves read-only tools by itself and applies the approvals saved
+  // for the repository, so no flag keeps a run to the CLI's own commands. A `page` run refuses.
+  build,
+  readResult,
+};

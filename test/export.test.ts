@@ -202,7 +202,8 @@ test("session ids stay on this machine: export of a page an agent session patche
     PI_SESSION_ID: sid,
     PI_SESSION_FILE: sessionFile,
   };
-  for (const name of ["COPILOT_AGENT_SESSION_ID", "DSH_SESSION_ID"]) delete env[name];
+  for (const name of ["COPILOT_AGENT_SESSION_ID", "DSH_SESSION_ID", "CLAUDE_CODE_SESSION_ID"])
+    delete env[name];
   fs.writeFileSync(file, page('root = Stack([intro])\nintro = TextContent("hello")'));
   const patch = spawnSync(process.execPath, ["src/cli/main.ts", "patch", file], {
     env,

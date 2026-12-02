@@ -9,6 +9,7 @@ import type * as api from "austere-axi/sync";
 
 export type {
   AckFrame,
+  AgentsFrame,
   AclRow,
   AddNoteArgs,
   AddReplyArgs,
@@ -19,6 +20,11 @@ export type {
   Credentials,
   DeleteArgs,
   ErrorCode,
+  DeviceClientFrame,
+  DeviceHello,
+  DevicePages,
+  DeviceServerFrame,
+  Doorbell,
   ErrorFrame,
   FocusFrame,
   GrantArgs,
@@ -34,6 +40,7 @@ export type {
   NoteRow,
   NoteState,
   PackRef,
+  PageAgent,
   PageRow,
   Parsed,
   PresenceStatus,
@@ -58,10 +65,14 @@ export type {
   ViewerStatus,
 } from "austere-axi/sync";
 
-export const SYNC_VERSION = 3;
+export const SYNC_VERSION = 4;
 /** The contract version that added `annotation.edit`: a service below it cannot take a hosted edit. */
 export const EDIT_SYNC_VERSION = 3;
 export const MIN_SYNC_VERSION = 1;
+/** The contract version that added the device channel. */
+export const DEVICE_SYNC_VERSION = 4;
+export const DEVICE_SUBPROTOCOL = "austere-device.1";
+export const DEVICE_LIMITS = { pages: 1000 } as const;
 export const SUBPROTOCOL = "austere-sync.1";
 export const LIMITS = { frameBytes: 65536, noteItemsBytes: 4096, nameChars: 40 } as const;
 export const ERROR_CODES = [
@@ -288,6 +299,13 @@ const SERVER_FRAMES: {
   status: z.looseObject({ v: z.int(), t: z.literal("status"), viewer: viewerId, status }),
   focus: z.looseObject({ v: z.int(), t: z.literal("focus"), viewer: viewerId, statement }),
   bye: z.looseObject({ v: z.int(), t: z.literal("bye"), viewer: viewerId }),
+  agents: z.looseObject({
+    v: z.int(),
+    t: z.literal("agents"),
+    devices: z.array(
+      z.looseObject({ name: z.string().max(LIMITS.nameChars), online: z.boolean(), lastSeen: ms }),
+    ),
+  }),
 };
 
 const ok = <T>(value: T): api.Parsed<T> => ({ ok: true, value });
@@ -466,6 +484,56 @@ export function readProtocols(
   return out;
 }
 
+// ── Device channel ──
+
+const DEVICE_ID = /^[A-Za-z0-9_-]{16,64}$/;
+const PAGE_ID = /^[A-Za-z0-9_-]{4,64}$/;
+const pageList = z.array(z.string().regex(PAGE_ID)).max(DEVICE_LIMITS.pages);
+
+const DEVICE_CLIENT_FRAMES: {
+  [T in api.DeviceClientFrame["t"]]: z.ZodType<Extract<api.DeviceClientFrame, { t: T }>>;
+} = {
+  hello: z.looseObject({
+    v: z.int(),
+    t: z.literal("hello"),
+    device: z.string().regex(DEVICE_ID),
+    name,
+    pages: pageList,
+  }),
+  pages: z.looseObject({ v: z.int(), t: z.literal("pages"), pages: pageList }),
+};
+
+const DEVICE_SERVER_FRAMES: {
+  [T in api.DeviceServerFrame["t"]]: z.ZodType<Extract<api.DeviceServerFrame, { t: T }>>;
+} = {
+  doorbell: z.looseObject({
+    v: z.int(),
+    t: z.literal("doorbell"),
+    page: z.string().regex(PAGE_ID),
+    seq: cursor,
+  }),
+  error: z.looseObject({ v: z.int(), t: z.literal("error"), ...errorBody }),
+};
+
+export function parseDeviceClientFrame(data: unknown): api.Parsed<api.DeviceClientFrame> {
+  const decoded = frameOf(data, LIMITS.frameBytes);
+  if (!decoded.ok) return decoded;
+  const frame = decoded.value;
+  if (!has(DEVICE_CLIENT_FRAMES, frame.t))
+    return fail("invalid", `unknown device frame type ${JSON.stringify(frame.t)}`);
+  const parsed = DEVICE_CLIENT_FRAMES[frame.t].safeParse(frame);
+  return parsed.success ? ok(parsed.data) : invalid(frame.t, parsed.error);
+}
+
+export function parseDeviceServerFrame(data: unknown): api.Parsed<api.DeviceServerFrame | null> {
+  const decoded = frameOf(data, null);
+  if (!decoded.ok) return decoded;
+  const frame = decoded.value;
+  if (!has(DEVICE_SERVER_FRAMES, frame.t)) return ok(null);
+  const parsed = DEVICE_SERVER_FRAMES[frame.t].safeParse(frame);
+  return parsed.success ? ok(parsed.data) : invalid(frame.t, parsed.error);
+}
+
 export function grantId(tokenHash: string): string {
   // 96 bits of a hash of a 256-bit random token: names the grant, reveals nothing usable.
   return tokenHash.slice(0, 16);
@@ -488,4 +556,9 @@ export function grantId(tokenHash: string): string {
   syncProtocols,
   readProtocols,
   grantId,
+  DEVICE_SYNC_VERSION,
+  DEVICE_SUBPROTOCOL,
+  DEVICE_LIMITS,
+  parseDeviceClientFrame,
+  parseDeviceServerFrame,
 }) satisfies typeof api;
