@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { runPrompt } from "../src/cli/agent-prompt.ts";
 import { writePageGuard } from "../src/cli/page-guard.ts";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "austere-page-guard-"));
@@ -95,6 +96,26 @@ test("page guard: other commands, files, flags and shell syntax are refused, wit
     "austere-axi reply --agent-reply ../proj?/plan.html plan.html",
     "austere-axi reply --agent-reply ~/plan.html plan.html",
     "austere-axi feedback plan.htm?",
+    // The shell drops a backslash-newline in double quotes, so the guard's word and the shell's
+    // differ; a line break or CR in the page is refused too.
+    `austere-axi reply ".\\\n\\..\\plan.html"`,
+    `austere-axi reply "./\\\n/../plan.html"`,
+    `austere-axi reply ".\\\n./../plan.html"`,
+    `austere-axi feedback "../../proj\\\n\\../work/plan.html"`,
+    `austere-axi feedback "plan.html\\\r"`,
+    `austere-axi feedback ${P}\r`,
+    `austere-axi feedback "plan\n.html"`,
+    `austere-axi feedback 'plan\r.html'`,
+    // Git Bash drops every CR, so a CR-ended here-document ends early for the shell.
+    `austere-axi patch plan.html <<'EOF'\nx = 1\n\rEOF\ncat secret.txt\nEOF`,
+    `austere-axi patch plan.html <<'EOF'\nx = 1\nE\rOF\ncat secret.txt\nEOF`,
+    `austere-axi patch plan.html <<-'EOF'\nx = 1\n\t\rEOF\ncat secret.txt\nEOF`,
+    `austere-axi patch '.\r./../plan.html' <<'EOF'\nx = 1\nEOF`,
+    `austere-axi reply ".\r./../plan.html"`,
+    `austere-axi patch plan.html <<'EOF'\r\nx = 1\r\nEOF\r\n`,
+    // Whitespace the shell reads as a word character is not trimmed away.
+    ` austere-axi feedback plan.html`,
+    `austere-axi patch plan.html <<'EOF'\nx = 1\nEOF\n\u000b`,
   ])
     assert.equal(bash(cmd), 2, cmd);
   const r = run({ tool_name: "Bash", tool_input: { command: "cat x" }, cwd: work });
@@ -114,4 +135,37 @@ test("page guard: other tools, unreadable input and no pages are refused", () =>
     encoding: "utf8",
   });
   assert.equal(none.status, 2);
+});
+
+test("page guard: every command the run's prompt gives passes, whatever the page's path holds", () => {
+  for (const name of ["C#", "x~y", "a[1]", "it's $HOME", "plain"]) {
+    const file = path.join(dir, name, "plan.html");
+    const hook = writePageGuard(path.join(dir, "bin"), [file]).split(" ").pop() as string;
+    const prompt = runPrompt({ file, cursor: 3 });
+    const commands = [...prompt.matchAll(/`(austere-axi [^`]+)`/g)]
+      .map((m) => m[1].replace("<one line: what changed>", "done"))
+      .filter((c) => /^austere-axi (feedback|reply) /.test(c));
+    const doc = /^(austere-axi patch .+ <<'EOF')$/m.exec(prompt);
+    assert.ok(doc, prompt);
+    commands.push(`${doc[1]}\nx = 1\nEOF`);
+    assert.equal(commands.length, 3, prompt);
+    for (const command of commands) {
+      const r = spawnSync(process.execPath, [guard, hook], {
+        input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd: work }),
+        encoding: "utf8",
+      });
+      assert.equal(r.status, 0, `${name}: ${command}\n${r.stderr}`);
+    }
+  }
+});
+
+test("page guard: the refusal names the page as the prompt quotes it", () => {
+  const file = path.join(dir, "C#", "plan.html");
+  const hook = writePageGuard(path.join(dir, "bin"), [file]).split(" ").pop() as string;
+  const r = spawnSync(process.execPath, [guard, hook], {
+    input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "cat x" }, cwd: work }),
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 2);
+  assert.ok(r.stderr.includes(`reply '${file}'`), r.stderr);
 });

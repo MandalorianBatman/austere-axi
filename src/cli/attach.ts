@@ -411,7 +411,7 @@ export function attachReport(
     liveness(target.session) !== "exited"
   ) {
     warnings.push(
-      `${target.session.harness} session ${shortId(target.session.session_id)} may still be open, so a same run forks it rather than write into it; ${effective.session === "author" ? "the fork becomes the page's author session for later runs" : "later runs fork the chosen session again (choose author to follow the fork)"}`,
+      `${target.session.harness} session ${shortId(target.session.session_id)} may still be open, so a same run forks it rather than write into it; ${effective.session === "author" ? "the fork becomes the page's author session for later runs" : "later runs still target the chosen session, forking it only while it may be open (choose author to follow the fork)"}`,
     );
   }
   // D3: the `page` profile on a harness that cannot be limited to austere-axi's commands.

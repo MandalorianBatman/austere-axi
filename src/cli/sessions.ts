@@ -552,11 +552,11 @@ export class SessionStore {
   }
 
   /** The agent replied: every note it has acknowledged and not answered counts as addressed. */
-  addAgentReply(s: Session, text: string): AgentEntry {
+  addAgentReply(s: Session, text: string, upTo = Infinity): AgentEntry {
     const now = Date.now();
     const entry: AgentEntry = { id: newId("a"), role: "agent", at: now, text };
     const done = s.transcript.filter(
-      (e): e is QueuedEntry => deliverable(e) && e.seq <= s.ackedSeq && !e.doneAt,
+      (e): e is QueuedEntry => deliverable(e) && e.seq <= Math.min(s.ackedSeq, upTo) && !e.doneAt,
     );
     this.updateNotes(
       s,

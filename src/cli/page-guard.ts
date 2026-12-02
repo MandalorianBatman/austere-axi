@@ -39,9 +39,11 @@ try {
 } catch {
   // no pages: nothing is allowed
 }
+// The page as one shell word, as the run's prompt gives it (shellWord in agent-prompt.ts).
+const sh = (p) => (/^[A-Za-z0-9_./:@%+=,-]+$/.test(p) ? p : "'" + p.replace(/'/g, "'\\''") + "'");
 const REASON =
   "This run may only run, one per call: austere-axi feedback|patch|reply " +
-  (pages[0] || "<the page>") +
+  (pages[0] ? sh(pages[0]) : "<the page>") +
   " (feedback may add --peek; reply takes --cursor and --agent-reply); patch reads its statements " +
   "from a here-document with a quoted delimiter (<<'EOF'). Quote any text. No ;, |, &, redirects, " +
   "$ or backtick expansion, #, globs, ~, or other files.";
@@ -56,6 +58,8 @@ function words(s) {
       if (c === "'") quote = null;
       else word += c;
     } else if (quote === '"') {
+      // The shell drops a backslash-newline here; refuse it rather than guess the word.
+      if (c === "\\" && (s[i + 1] === "\n" || s[i + 1] === "\r")) return null;
       if (c === "\\" && i + 1 < s.length && "\\\"$${BT}".includes(s[i + 1])) word += s[++i];
       else if (c === '"') quote = null;
       else if (c === "$" || c === "${BT}") return null;
@@ -85,14 +89,17 @@ function onPage(arg, cwd) {
 function allowed(event) {
   if (!event || event.tool_name !== "Bash") return false;
   const command = event.tool_input && event.tool_input.command;
-  if (typeof command !== "string") return false;
-  let line = command.trim();
+  // A CR anywhere: Git Bash drops it, so the shell would end a here-document or read a word
+  // where the guard does not.
+  if (typeof command !== "string" || command.includes("\r")) return false;
+  // Not trim(): the shell reads other whitespace (\v, NBSP, ...) as part of a word.
+  let line = command.replace(/^[ \t\n]+|[ \t\n]+$/g, "");
   let heredoc = false;
-  const doc = /^([^\n]*?)[ \t]*<<-?[ \t]*(['"])([A-Za-z_][A-Za-z0-9_]*)\2[ \t]*\r?\n([\s\S]*)$/.exec(line);
+  const doc = /^([^\n]*?)[ \t]*<<-?[ \t]*(['"])([A-Za-z_][A-Za-z0-9_]*)\2[ \t]*\n([\s\S]*)$/.exec(line);
   if (doc) {
     const body = doc[4].split("\n");
-    const end = body.findIndex((l) => l.replace(/\r$/, "").replace(/^\t+/, "") === doc[3]);
-    if (end < 0 || body.slice(end + 1).some((l) => l.trim())) return false;
+    const end = body.findIndex((l) => l.replace(/^\t+/, "") === doc[3]);
+    if (end < 0 || body.slice(end + 1).some((l) => !/^[ \t]*$/.test(l))) return false;
     line = doc[1];
     heredoc = true;
   }
@@ -110,7 +117,7 @@ function allowed(event) {
         if (eq < 0 && ++i >= w.length) return false;
       } else if (!(flags.switch.includes(name) && eq < 0)) return false;
     } else if (a.startsWith("-")) return false;
-    else if (++file > 1 || !onPage(a, event.cwd)) return false;
+    else if (++file > 1 || /[\n\r]/.test(a) || !onPage(a, event.cwd)) return false;
   }
   return file === 1;
 }

@@ -10,6 +10,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { AttachRefused, changeSetting, readSetting, resolveSetting } from "../src/cli/attach.ts";
 import type { AttachSettingRow, AttachState } from "../src/cli/attach.ts";
+import { attachRunHarness } from "../src/chrome/attach-harness.ts";
 import { commandLine } from "../src/cli/adapters/config.ts";
 import type { AdaptersConfig } from "../src/cli/adapters/config.ts";
 import { openDatabase } from "../src/cli/hub.ts";
@@ -511,4 +512,16 @@ test("the owner's attach routes: reviewers and a foreign Origin get 403; the own
   assert.match(set.out, /status: on\n[\s\S]*attach: on\nfrom: page\nmode: "?fork/);
   await heard.promise;
   events.destroy();
+});
+
+test("the popover's run harness: Mode New uses the Harness field, a resumed session its own", () => {
+  // An omp session chosen, Mode New with claude: the run is claude's (as resolveTarget says).
+  assert.deepEqual(attachRunHarness("new", "omp", "claude"), { harness: "claude", bound: false });
+  assert.deepEqual(attachRunHarness("same", "omp", "claude"), { harness: "omp", bound: true });
+  assert.deepEqual(attachRunHarness("fork", "omp", "claude"), { harness: "omp", bound: true });
+  // No session known (no author yet): the Harness field's.
+  assert.deepEqual(attachRunHarness("same", undefined, "claude"), {
+    harness: "claude",
+    bound: false,
+  });
 });

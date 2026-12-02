@@ -2,6 +2,7 @@
 // the run it started. The run's state also shows beside the row's value, with Stop, View log and Retry.
 import { useEffect, useRef } from "react";
 import type { ReactElement, ReactNode } from "react";
+import { attachRunHarness } from "./attach-harness.ts";
 import { Icon } from "./icon.tsx";
 import { copyText } from "./review-clipboard.ts";
 import { ago, bytes, clock } from "./review-format.ts";
@@ -204,7 +205,9 @@ function Settings({ info }: { info: AttachInfo }): ReactElement {
     e.session === "author"
       ? info.author?.harness
       : info.sessions.find((s) => s.id === e.session)?.harness;
-  const runHarness = sessionHarness ?? e.harness;
+  // A run that resumes a session uses that session's harness: the Harness field does not change
+  // it. Mode New uses the Harness field's.
+  const { harness: runHarness, bound } = attachRunHarness(e.mode, sessionHarness, e.harness);
   const caps = info.harnesses[runHarness]?.capabilities;
   const blocked = MODES.flatMap((m) => {
     const cap = caps?.[m.id];
@@ -215,8 +218,6 @@ function Settings({ info }: { info: AttachInfo }): ReactElement {
   const grant = info.harnesses[info.target.harness]?.grantCommand;
   // Hosted notes limited to austere-axi commands start no run on a harness that cannot be held to them.
   const remoteRefused = e.remote === "page" && info.harnesses[runHarness]?.pageProfile === false;
-  // A run that resumes a session uses that session's harness: the Harness field does not change it.
-  const bound = e.mode !== "new" && !!sessionHarness;
   const pageHarnesses = Object.entries(info.harnesses)
     .filter(([, hi]) => hi.pageProfile)
     .map(([name]) => (name === "claude" ? "claude (Claude Code)" : name));

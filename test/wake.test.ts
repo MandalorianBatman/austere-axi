@@ -300,9 +300,14 @@ test("note: a later note does not wake the sender past its own note; another ses
 
 test("note at the CLI: signed with the short id, says who takes it, and refuses words with --note-file", () => {
   const file = page("cli-note.html");
+  // No harness session in the environment (the one running the tests, say): only --session names one.
+  const env: NodeJS.ProcessEnv = { ...process.env, ...ENV, OPENUI_TELEMETRY_DISABLED: "1" };
+  for (const name of Object.keys(env))
+    if (/^(PI|COPILOT_AGENT|OPENCODE|DSH|CLAUDE_CODE(_HOST)?)_SESSION_ID$/.test(name))
+      delete env[name];
   const run = (...args: string[]) =>
     spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), "note", file, ...args], {
-      env: { ...process.env, ...ENV, OPENUI_TELEMETRY_DISABLED: "1" },
+      env,
       encoding: "utf8",
     });
   const text = path.join(WORK, "note.txt");
@@ -313,6 +318,10 @@ test("note at the CLI: signed with the short id, says who takes it, and refuses 
   spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), "open", file], {
     env: { ...process.env, ...ENV, OPENUI_TELEMETRY_DISABLED: "1" },
   });
+  // With no session known, its own poll could not leave the note to others: refused.
+  const anonymous = run("hello");
+  assert.equal(anonymous.status, 2, anonymous.stdout + anonymous.stderr);
+  assert.match(anonymous.stdout + anonymous.stderr, /needs the sending session/);
   const sent = run("hello", "--session", "claude:0c5e7d1a-1111-4222-8333-444455556666");
   assert.equal(sent.status, 0, sent.stdout + sent.stderr);
   assert.match(sent.stdout, /from: "?Agent \(claude 556666\)/);
@@ -375,20 +384,70 @@ test("a dispatched run reads and closes only the notes it was started for; a not
   const read = await req("/api/feedback", { file, run: "run-range" });
   assert.equal(read.entries?.length, 1, JSON.stringify(read));
   assert.doesNotMatch(JSON.stringify(read), /LATER-NOTE/);
+  // A run does not poll, the page or its project: a poll would take the later note too.
+  const ids = new DatabaseSync(path.join(STATE, "hub.db"));
+  const projectId = String(
+    (ids.prepare("SELECT project_id FROM artifacts WHERE id = ?").get(id) as { project_id: string })
+      .project_id,
+  );
+  ids.close();
+  for (const body of [
+    { file, run: "run-range" },
+    { project: projectId, run: "run-range" },
+  ]) {
+    const polled = await req("/api/poll", body);
+    assert.match(polled.error ?? "", /not poll/, JSON.stringify(polled));
+  }
+  // Something else acknowledges the later note meanwhile (feedback outside the run).
+  const peeked = await req("/api/feedback", { file, peek: true });
+  assert.match(JSON.stringify(peeked), /LATER-NOTE/);
+  await req("/api/feedback", { file });
   const replied = await req("/api/reply", { file, text: "done", cursor: 999, run: "run-range" });
   assert.equal((replied as { ok?: boolean }).ok, true, JSON.stringify(replied));
-  const left = await req("/api/feedback", { file, peek: true });
-  assert.equal(left.entries?.length, 1, "the later note is still open for the next run");
-  assert.match(JSON.stringify(left), /LATER-NOTE/);
-  // A run of another page reads nothing here.
+  // The run's reply closes only the notes it was started for.
+  const done = new DatabaseSync(path.join(STATE, "hub.db"));
+  const open = done
+    .prepare("SELECT seq FROM notes WHERE artifact_id = ? AND done_at IS NULL")
+    .all(id) as { seq: number }[];
+  done.close();
+  assert.deepEqual(
+    open.map((r) => Number(r.seq)),
+    [seqTo + 1],
+    "the later note is still open for the next run",
+  );
+  // A run of another page may not read, answer or poll here.
   const other = inRepo("run-other.html");
   await openAs(other, "run-author");
   const otherId = (await req("/api/open", { file: other })).session?.id ?? "";
   await send(otherId, "not for that run");
-  assert.equal((await req("/api/feedback", { file: other, run: "run-range" })).entries?.length, 0);
+  for (const [route, body] of [
+    ["/api/feedback", { file: other, run: "run-range" }],
+    ["/api/reply", { file: other, text: "x", run: "run-range" }],
+    ["/api/poll", { file: other, run: "run-range" }],
+  ] as const) {
+    const r = await req(route, body);
+    assert.match(r.error ?? "", /another page/, `${route}: ${JSON.stringify(r)}`);
+  }
+  // A run's patch is refused on another page before anything is read.
+  const patch = spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), "patch", other], {
+    cwd: repo,
+    env: {
+      ...process.env,
+      ...ENV,
+      OPENUI_TELEMETRY_DISABLED: "1",
+      AUSTERE_AXI_RUN_PAGE: file,
+    },
+    input: 'x = TextContent("y")\n',
+    encoding: "utf8",
+  });
+  assert.notEqual(patch.status, 0);
+  assert.match(
+    patch.stdout + patch.stderr,
+    /started for .*run-range\.html; it changes only that page/,
+  );
   // Nor does project-wide feedback from inside the run: the CLI names the run, the server caps each page.
-  const projectFeedback = (run?: string) =>
-    spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), "feedback", "--peek"], {
+  const feedback = (run: string | undefined, ...args: string[]) =>
+    spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), "feedback", ...args, "--peek"], {
       cwd: repo,
       env: {
         ...process.env,
@@ -398,13 +457,21 @@ test("a dispatched run reads and closes only the notes it was started for; a not
       },
       encoding: "utf8",
     });
-  const free = projectFeedback();
+  const free = feedback(undefined);
   assert.equal(free.status, 0, free.stdout + free.stderr);
   assert.match(free.stdout, /LATER-NOTE/, "without a run, the project's open notes");
   assert.match(free.stdout, /not for that run/);
-  const scoped = projectFeedback("run-range");
+  const scoped = feedback("run-range");
   assert.equal(scoped.status, 0, scoped.stdout + scoped.stderr);
   assert.doesNotMatch(scoped.stdout, /LATER-NOTE|not for that run/);
+  // The CLI names the run for one page too: the later note is not the run's, another page refused.
+  assert.match(feedback(undefined, file).stdout, /LATER-NOTE/);
+  const own = feedback("run-range", file);
+  assert.equal(own.status, 0, own.stdout + own.stderr);
+  assert.doesNotMatch(own.stdout, /LATER-NOTE/);
+  const elsewhere = feedback("run-range", other);
+  assert.notEqual(elsewhere.status, 0);
+  assert.match(elsewhere.stdout + elsewhere.stderr, /another page/);
 });
 
 /** The owner's review page as it first loads: presence, the wake status and the notes. */

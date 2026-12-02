@@ -2,7 +2,8 @@
 // `--output-format stream-json --verbose` so every line carries the session id and the last is the
 // result. `new` mints the id (`--session-id`); `same` is `--resume`, `fork` adds `--fork-session`.
 // A resume runs in the session's own folder: Claude Code keeps sessions per project directory.
-// A resume of a session open elsewhere continues in a copy with a new id (A14), which the output names.
+// A resume of a session open elsewhere would write into it, so such a `same` run forks it
+// (`forksOpen`); the fork's new id is in the output.
 import crypto from "node:crypto";
 import { OK, jsonLine, lines, requireMode, requireSession, str } from "./types.ts";
 import type {

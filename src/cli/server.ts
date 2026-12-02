@@ -2367,6 +2367,15 @@ export async function runServer({
     return replying ? store.ackDelivered(s, Math.min(s.deliveredSeq, cap)) : [];
   }
 
+  /** Whether the request names a run this server dispatched (`AUSTERE_AXI_RUN_ID`). */
+  function isRun(body: RequestBody): boolean {
+    return (
+      typeof body.run === "string" &&
+      !!body.run &&
+      store.db.prepare("SELECT 1 FROM runs WHERE id = ?").get(body.run) != null
+    );
+  }
+
   /**
    * The newest note a dispatched run may read or acknowledge on `s`: the end of the range its
    * profile was chosen on (`runs.seq_to`). A note that came later (a hosted one above all) waits
@@ -2545,6 +2554,11 @@ export async function runServer({
     if (body.agentReply)
       return send(res, 400, {
         error: "a reply belongs to one page: use `reply <file> --agent-reply ...`",
+      });
+    if (isRun(body))
+      return send(res, 403, {
+        error:
+          "a run reads its notes with `austere-axi feedback <file>` and answers with `reply`, not poll",
       });
     const projectId = project.id;
     const poll: Poll = {
@@ -2891,6 +2905,16 @@ export async function runServer({
       return send(res, 404, {
         error: "this page is not registered yet: run `austere-axi <file>` first",
       });
+    // A dispatched run works on its own page, and reads its notes with `feedback`: a poll would
+    // take later notes (a hosted one too) and stop the run queued for them.
+    if (pageRoute && runCap(s, body) === 0)
+      return send(res, 403, {
+        error: "this run was started for another page; it works only on that one",
+      });
+    if (route === "poll" && runCap(s, body) != null)
+      return send(res, 403, {
+        error: `a run reads its notes with \`austere-axi feedback <file>\` and answers with \`reply\`, not poll`,
+      });
 
     if (route === "note") {
       // A note from an agent session (`austere-axi note`): released as it is sent, like the owner's,
@@ -2919,7 +2943,8 @@ export async function runServer({
       // The reply and its addReply for a published file's hosted page commit together; when the page cannot take it yet, the reply stands here and the agent is told.
       let pushed: Promise<string | undefined> = Promise.resolve(undefined);
       const entry = store.tx(() => {
-        const e = store.addAgentReply(s, text);
+        // A run closes only the notes it was started for, whatever else was acknowledged meanwhile.
+        const e = store.addAgentReply(s, text, runCap(s, body) ?? Infinity);
         pushed = peer.reply(s, text, { wait: true });
         return e;
       });
@@ -2953,7 +2978,6 @@ export async function runServer({
 
     if (route === "poll") {
       const after = seqParam(body.after);
-      dispatcher.pollArrived(s);
       const acked = acknowledge(s, body, !!body.agentReply);
       if (body.agentReply) {
         const entry = store.tx(() => {
@@ -2980,7 +3004,11 @@ export async function runServer({
         from: after ?? s.ackedSeq,
         session: caller ? sessionKey(caller) : undefined,
       };
-      if (store.after(s, poll.from).length && !sentHere(s, poll)) return deliver(s, poll);
+      // Only a poll that holds the page takes its notes from a queued run: not one whose own
+      // session sent the page's unread note (that note is for another session or the run).
+      const holds = !sentHere(s, poll);
+      if (holds) dispatcher.pollArrived(s);
+      if (store.after(s, poll.from).length && holds) return deliver(s, poll);
       // Nothing waits and the page takes no notes: say so now rather than wait for nothing.
       if (s.archivedAt) return send(res, 200, { status: "archived" } satisfies PollResponse);
       polls.set(s.id, poll);

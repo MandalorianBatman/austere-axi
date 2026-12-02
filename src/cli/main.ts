@@ -1214,6 +1214,7 @@ async function cmdProjectPoll(flags: Flags): Promise<void> {
       project: project.id,
       root: project.root ?? undefined,
       session: caller ?? undefined,
+      run: process.env.AUSTERE_AXI_RUN_ID || undefined,
       cursor: seqFlag(flags, "cursor"),
       after: seqFlag(flags, "after"),
       timeoutMs,
@@ -1303,6 +1304,7 @@ async function cmdPoll(file: string | undefined, flags: Flags): Promise<void> {
     r = await request<PollResponse>("POST", "/api/poll", {
       file: abs,
       session: caller ?? undefined,
+      run: process.env.AUSTERE_AXI_RUN_ID || undefined,
       agentReply: reply || undefined,
       cursor: seqFlag(flags, "cursor"),
       after: seqFlag(flags, "after"),
@@ -1388,7 +1390,13 @@ async function cmdNote(file: string | undefined, words: string[], flags: Flags):
       : words.join(" ")
   ).trim();
   if (!text) return usage('note needs text: note <file> "..." or --note-file <path|->', "note");
+  // The sender is kept so its own poll, wake and runs leave the note to others; unknown, they could not.
   const caller = callerOf(flags);
+  if (!caller)
+    return usage(
+      "note needs the sending session, so that it is not handed its own note: run it from a harness austere-axi knows, or pass --session <harness>:<id>",
+      "note",
+    );
   await ensureServer();
   const r = await request<{ ok?: boolean; seq?: number | null; error?: string }>(
     "POST",
@@ -1506,6 +1514,10 @@ async function recordBaseline(abs: string, html: string): Promise<void> {
 async function cmdPatch(file: string | undefined, flags: Flags): Promise<void> {
   const abs = needFile(file, "patch");
   if (!abs || file === undefined) return; // needFile reported a missing file
+  // A dispatched run changes only the page it was started for.
+  const runPage = process.env.AUSTERE_AXI_RUN_PAGE;
+  if (runPage && canonicalFile(abs) !== canonicalFile(runPage))
+    return fail(`this run was started for ${runPage}; it changes only that page`);
   if (process.stdin.isTTY)
     return usage(
       `pipe the changed statements on stdin: ${BIN} patch ${quote(file)} <<'EOF' ... EOF`,
@@ -2431,9 +2443,11 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
     next:
       `Apply what still applies with \`${BIN} patch ${f}\` (changed statements only; names are stable), then \`${BIN} reply ${f} --agent-reply "<what changed>"\`, ` +
       `which marks it addressed. ` +
-      (final
-        ? `The reviewer pressed Done or Send & finish on the newest batch: continue in chat, do not poll afterwards.`
-        : `To continue live with the reviewer: ${archived ? `\`${BIN} unarchive ${f}\` (the page is archived, so it takes no notes), then ` : ""}\`${BIN} ${f}\`, then poll.`),
+      (process.env.AUSTERE_AXI_RUN_ID
+        ? `This run ends with that reply; it does not poll.`
+        : final
+          ? `The reviewer pressed Done or Send & finish on the newest batch: continue in chat, do not poll afterwards.`
+          : `To continue live with the reviewer: ${archived ? `\`${BIN} unarchive ${f}\` (the page is archived, so it takes no notes), then ` : ""}\`${BIN} ${f}\`, then poll.`),
   });
 }
 

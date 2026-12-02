@@ -39,7 +39,7 @@ Page setting → else project setting → else off. Copies of a page in differen
 
 | Mode | What a run does |
 |---|---|
-| `same` (default) | Resumes the session. If it is still open in your terminal, the run waits until it exits ("Waiting for session"), so two processes never write one session. Claude Code is the exception: a session that may still be open (on Windows, always: it cannot tell) is forked instead. With session `author` the fork becomes the page's session for later runs; a session you chose by id stays the one each run forks. |
+| `same` (default) | Resumes the session. If it is still open in your terminal, the run waits until it exits ("Waiting for session"), so two processes never write one session. Claude Code is the exception: a session that may still be open (on Windows, always: it cannot tell) is forked instead. With session `author` the fork becomes the page's session for later runs, each of which forks the newest one in turn while it cannot tell that it has exited; a session you chose by id stays the one each run targets: resumed once it has exited, forked while it may still be open. |
 | `fork` | Branches a new session from it each run; your open session is untouched. Not on Copilot CLI or Codex. |
 | `new` | The first run starts a session; later runs on the page continue it. |
 
@@ -71,7 +71,7 @@ A note you send or release on a hosted page, from any browser or your phone, sta
 
 | Setting | A run that hosted notes started may |
 |---|---|
-| `page` (default) | Run only `austere-axi` commands: read the notes, patch the page, reply. Claude Code runs with only its Bash tool, no MCP servers, `--permission-mode dontAsk --allowedTools "Bash(austere-axi:*)"` in place of your grant, and a PreToolUse hook that refuses any command but one plain `austere-axi …` (Claude Code would otherwise run read-only commands such as `cat` by itself), and a $2 spending cap unless `attach.json` sets `maxCost`. It needs Claude Code 2.1.295 or later (the first that blocks a call when the hook cannot run); an older one fails with `profile`. Other harnesses cannot be limited this way (Copilot CLI, for one, applies the approvals saved for the repository), so their runs fail with `profile`. |
+| `page` (default) | Run only `austere-axi` commands: read the notes, patch the page, reply. Claude Code runs with only its Bash tool, no MCP servers, `--permission-mode dontAsk --allowedTools "Bash(austere-axi:*)"` in place of your grant, and a PreToolUse hook that refuses any command but one plain `austere-axi …` (Claude Code would otherwise run read-only commands such as `cat` by itself), and a $2 spending cap unless `attach.json` sets `maxCost`. It starts a fresh session of its own: it resumes none of yours (whatever Session says), and later runs do not resume it. It needs Claude Code 2.1.295 or later (the first that blocks a call when the hook cannot run); an older one fails with `profile`. Other harnesses cannot be limited this way (Copilot CLI, for one, applies the approvals saved for the repository), so their runs fail with `profile`. |
 | `full` | Use the harness's write grant from `adapter set`, as a run from a local note does. |
 
 Set it in the popover (**Runs from hosted notes**) or at a terminal:
@@ -81,7 +81,7 @@ austere-axi attach on plan.html --remote full          # this page
 austere-axi attach on --project site --remote page     # the project default
 ```
 
-A page without its own value takes its project's, then `page`. Runs started by notes you send on this machine always use your grant. A run reads and answers only the notes it was started for: a hosted note that arrives while a run from your own note works waits for the next run, which gets the `page` profile.
+A page without its own value takes its project's, then `page`. Runs started by notes you send on this machine always use your grant. A run reads and answers only the notes it was started for: a hosted note that arrives while a run from your own note works waits for the next run, which gets the `page` profile. A run does not poll, and works on its own page only. While cloud features are off (`austere-axi cloud off`), hosted notes wait, and a run takes only the notes before the first of them (`cloud_off` when there are none).
 
 `attach status` and the popover warn when a published page's runs would fail with `profile` (the `page` profile on a harness other than Claude Code).
 

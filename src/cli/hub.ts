@@ -197,7 +197,8 @@ async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * left with none, are dropped (`dropFolderProjects`); a page outside git and `project add` has no project. 9 adds pins:
  * `pins`, the pages the owner keeps at the top of the sidebar, in order. 10 adds moves: `page_moves`, the project the owner
  * moved a page to (null: "No project"), which wins over the folder rules. 11 adds
- * `attach_settings.remote`, the permissions of a run that hosted notes started (`page` or `full`).
+ * `attach_settings.remote`, the permissions of a run that hosted notes started (`page` or `full`). 12 adds
+ * `notes.sender`, the agent session that sent a note with `note` (kept off entries).
  */
 export const SCHEMA_VERSION = 12;
 

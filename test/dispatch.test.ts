@@ -16,7 +16,9 @@ import { ADAPTERS, adapterFor } from "../src/cli/adapters/index.ts";
 import { autoConflict } from "../src/cli/attach.ts";
 import { systemProcessTable } from "../src/cli/caller.ts";
 import {
+  isolatedRun,
   runArgs,
+  runPool,
   runProfile,
   versionAtLeast,
   Dispatcher,
@@ -701,6 +703,17 @@ test("runProfile: a hosted note in the run's range gives the page's profile; loc
   assert.deepEqual(runArgs(ADAPTERS.claude, runProfile(s, 1, 1, page), cfg, g), [
     "--dangerously-skip-permissions",
   ]);
+  // With cloud features off, hosted notes wait: a run takes only the notes before the first.
+  const seqs = (l: readonly QueuedEntry[]) => l.map((e) => e.seq);
+  const open = s.transcript as QueuedEntry[];
+  assert.deepEqual(seqs(runPool(open, true)), [1, 2, 3]);
+  assert.deepEqual(seqs(runPool(open, false)), [1]);
+  assert.deepEqual(seqs(runPool([entry(1, true), entry(2)], false)), []);
+  assert.deepEqual(seqs(runPool([entry(1), entry(2)], false)), [1, 2]);
+  // A page-limited run on hosted notes is isolated: a fresh session, no lineage.
+  assert.equal(isolatedRun("page", open), true);
+  assert.equal(isolatedRun("full", open), false);
+  assert.equal(isolatedRun("page", runPool(open, false)), false);
 });
 
 test("versionAtLeast: a page-limited Claude Code run needs the version that blocks on a failed hook", () => {
@@ -713,6 +726,10 @@ test("versionAtLeast: a page-limited Claude Code run needs the version that bloc
   assert.equal(versionAtLeast("3.0.0", min), true);
   assert.equal(versionAtLeast("", min), false);
   assert.equal(versionAtLeast("claude: command failed", min), false);
+  // A wrapper that prints its own version first: the line naming Claude Code, else the last one.
+  assert.equal(versionAtLeast("v22.11.0\n2.1.200 (Claude Code)", min), false);
+  assert.equal(versionAtLeast("v22.11.0\n2.1.200", min), false);
+  assert.equal(versionAtLeast("2.1.300 (Claude Code)\nnode v22.11.0", min), true);
 });
 
 test("unreleasedNotes names reviewers' notes with a seq the owner never gave; not the owner's, released, hosted or render-check notes", () => {

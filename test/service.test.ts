@@ -2507,30 +2507,29 @@ test("a supervised server says so in server.lock and /api/health, never idles ou
 });
 
 test("an unsupervised server waits out the idle exit while a run is active or an agent is attached", async () => {
-  // The tables come with the dispatcher and the attach settings; the
-  // idle exit waits for them.
-  const { child, port } = await startServer({ AUSTERE_AXI_IDLE_TIMEOUT_MS: "200" });
+  // An agent is attached before the server starts: with a 200 ms idle exit, work marked after it
+  // starts could come too late. (A run cannot come first: a restarted server interrupts it.)
   const db = await openDatabase(path.join(STATE, "hub.db"));
+  db.exec("INSERT INTO attach_settings (scope, scope_id, state) VALUES ('page', 'p1', 'on')");
+  assert.equal(hasActiveWork(db), true);
+  const { child, port } = await startServer({ AUSTERE_AXI_IDLE_TIMEOUT_MS: "200" });
   try {
-    assert.equal(hasActiveWork(db), false);
-    // A run is active: the server stays up over several idle intervals, without a request
-    // to keep it awake (a health check would reset the idle timer on its own).
-    db.exec("INSERT INTO runs (id, kind, status) VALUES ('r1', 'note', 'running')");
-    assert.equal(hasActiveWork(db), true);
+    // The server stays up over several idle intervals, without a request to keep it awake (a
+    // health check would reset the idle timer on its own).
     await new Promise((r) => setTimeout(r, 1200));
-    assert.equal(child.exitCode, null, "the server idle-exited while a run was active");
+    assert.equal(child.exitCode, null, "the server idle-exited while an agent was attached");
     assert.ok(await health(port));
-    // The run is done and an agent is attached instead: still no idle exit. One transaction: between
-    // two commits there is no work at all, and the server's check may land there (a slow commit on Windows).
+    // The agent is detached and a run is active instead: still no idle exit. One transaction:
+    // between two commits there is no work at all, and the server's check may land there.
     db.exec("BEGIN");
-    db.exec("UPDATE runs SET status = 'done'");
-    db.exec("INSERT INTO attach_settings (scope, scope_id, state) VALUES ('page', 'p1', 'on')");
+    db.exec("UPDATE attach_settings SET state = 'off'");
+    db.exec("INSERT INTO runs (id, kind, status) VALUES ('r1', 'note', 'running')");
     db.exec("COMMIT");
     assert.equal(hasActiveWork(db), true);
     await new Promise((r) => setTimeout(r, 1200));
-    assert.equal(child.exitCode, null, "the server idle-exited while an agent was attached");
+    assert.equal(child.exitCode, null, "the server idle-exited while a run was active");
     // Nothing is going on: now the idle exit may do its work.
-    db.exec("UPDATE attach_settings SET state = 'off'");
+    db.exec("UPDATE runs SET status = 'done'");
     assert.equal(hasActiveWork(db), false);
     const exited = new Promise((r) => child.once("exit", r));
     await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
