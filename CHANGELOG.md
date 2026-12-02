@@ -2,7 +2,7 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
-## Unreleased
+## 0.31.0 (2026-12-02)
 
 ### Added
 
@@ -28,6 +28,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 - A run's `austere-axi` shim now also exists for POSIX shells on Windows (Git Bash, Claude Code's Bash tool), so a run uses this server's CLI rather than a global install.
 - A command adapter set before this version as `claude`, `codex` or `opencode` keeps running as set; `adapter set <name> --command ""` removes it, and the new harness of that name takes over.
+
 ## 0.30.0 (2026-12-02)
 
 ### Added
