@@ -504,10 +504,18 @@ test("Runs from hosted notes: the project default is shown and copied by On, a p
         .querySelector('[aria-label="Runs from hosted notes"]')
         ?.textContent?.includes("Only austere-axi commands"),
     );
-    assert.equal(
-      await page.evaluate(() => document.activeElement?.getAttribute("aria-label")),
-      "Runs from hosted notes",
-    );
+    // Radix gives focus back to the trigger as the list closes, a frame or more after the pick.
+    await page
+      .waitForFunction(
+        () => document.activeElement?.getAttribute("aria-label") === "Runs from hosted notes",
+        null,
+        { timeout: 3_000 },
+      )
+      .catch(async () =>
+        assert.fail(
+          `focus left the trigger: ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160) ?? "none")}`,
+        ),
+      );
     const tightened = await info();
     assert.equal(tightened.effective.remote, "page");
     assert.equal(tightened.page?.remote, "page");
