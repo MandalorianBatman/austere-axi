@@ -1103,13 +1103,26 @@ html.panel-closed .panel {
   font-size: var(--fs);
   font-weight: 400;
 }
-/* The Agent row: the run's state, when there is one, sits after the value. */
+/* The Agent row: the run's state, when there is one, sits after the value, or under it when the
+   two do not fit (a failed run's label and two buttons beside a long harness name). */
 .prop.attach {
   display: flex;
   gap: 0;
+  /* The label stays on the pill's line when the run's state wraps under it. */
+  align-items: flex-start;
+  padding-block: 2px;
 }
-.prop.attach .run-state {
-  margin-left: 8px;
+.prop.attach .prop-label {
+  line-height: 26px;
+}
+.attach-value {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 2px;
 }
 .prop .attach-pill[aria-expanded="true"] {
   background: var(--surface-2);

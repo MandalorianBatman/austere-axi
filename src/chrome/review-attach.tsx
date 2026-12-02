@@ -534,44 +534,47 @@ export function AgentRow(): ReactElement {
   return (
     <div className="prop attach">
       <span className="prop-label">Agent</span>
-      <Popover open={open} onOpenChange={(next) => (next ? openAttach() : closeAttach())}>
-        <PopoverTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            className={`attach-pill${on ? " on" : ""}`}
-            data-run={showRun ? run.status : ""}
-            data-presence={presence}
-            title={
-              on
-                ? `Agent attached: ${detail}. A note you send starts it.`
-                : "Attach an agent to this page"
-            }
+      {/* One value column: a run's state that does not fit beside the pill goes under it. */}
+      <span className="attach-value">
+        <Popover open={open} onOpenChange={(next) => (next ? openAttach() : closeAttach())}>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              className={`attach-pill${on ? " on" : ""}`}
+              data-run={showRun ? run.status : ""}
+              data-presence={presence}
+              title={
+                on
+                  ? `Agent attached: ${detail}. A note you send starts it.`
+                  : "Attach an agent to this page"
+              }
+            >
+              <span className="attach-dot" />
+              <span className="attach-label">{label}</span>
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent
+            className="attach-pop"
+            // Under its row, over the notes; on a phone, above it (the sheet is at the foot of the screen).
+            side={narrow ? "top" : "bottom"}
+            align="end"
+            collisionPadding={8}
+            sideOffset={4}
+            // Opened by Enter, the key's own click would land on the first control it finds: focus the popover itself,
+            // once the key is released.
+            onOpenAutoFocus={(ev) => {
+              ev.preventDefault();
+              const el = ev.currentTarget as HTMLElement;
+              setTimeout(() => el.focus(), 0);
+            }}
+            aria-label="Agent on this page"
           >
-            <span className="attach-dot" />
-            <span className="attach-label">{label}</span>
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent
-          className="attach-pop"
-          // Under its row, over the notes; on a phone, above it (the sheet is at the foot of the screen).
-          side={narrow ? "top" : "bottom"}
-          align="end"
-          collisionPadding={8}
-          sideOffset={4}
-          // Opened by Enter, the key's own click would land on the first control it finds: focus the popover itself,
-          // once the key is released.
-          onOpenAutoFocus={(ev) => {
-            ev.preventDefault();
-            const el = ev.currentTarget as HTMLElement;
-            setTimeout(() => el.focus(), 0);
-          }}
-          aria-label="Agent on this page"
-        >
-          <Body />
-        </PopoverContent>
-      </Popover>
-      <RunState />
+            <Body />
+          </PopoverContent>
+        </Popover>
+        <RunState />
+      </span>
     </div>
   );
 }
