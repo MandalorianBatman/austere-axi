@@ -214,7 +214,7 @@ austere-axi note ../api/plan.html --note-file -      the note on stdin
 
 - The note goes where the owner's would: a poll on the page, else the page's idle session (woken), else its attached run.
 - It is released as it is sent, like the owner's, and signed `Agent (<harness> <short id>)`. It needs the sending session (detected, or `--session <harness>:<id>`), and is refused without one. A run started for another page cannot send one here. Which session sent it is kept apart in `hub.db`, never shown. Reviewers cannot take a name starting with `Agent (`, and a hosted note signed like one is shown quoted.
-- The session that sent it is never handed it: not woken by it, not given it by its own poll (a poll of its session does not hold a page while that note is unread), and not resumed by a run for it. So a note on its own page waits for another agent, and while it is unread that session's polls of the page get none of the page's other notes either: `feedback` still reads them.
+- The session that sent it is never handed it: not woken by it, not given it by its own poll (a poll of its session does not hold a page while that note is unread), and not resumed by a run for it. Nor does its `feedback` show it, or its reply close it, and a run that resumes or forks that session leaves it too. So a note on its own page waits for another agent, and while it is unread that session's polls and `feedback` of the page give it none of the notes after it either.
 - Words and `--note-file` together are refused.
 - An attached run it starts uses your grant, as a run from your own note does: the sending agent already runs as you on this machine.
 - Runs per page per hour (`runsPerHour`) bound two agents that keep noting each other's pages.

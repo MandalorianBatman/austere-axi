@@ -382,6 +382,12 @@ export class SessionStore {
     return this.senders.get(e.id) ?? null;
   }
 
+  /** Whether one of `keys` (sender keys, `<harness>:<sessionId>`) sent `e` with `note`. */
+  sentBy(e: UserEntry, keys: readonly string[]): boolean {
+    const k = this.senders.get(e.id);
+    return !!k && keys.includes(k);
+  }
+
   /** Index each item of a note for the hub, with where the note stands. */
   indexNote(s: Session, e: UserEntry): void {
     const status = noteStatus(e, s.ackedSeq);
@@ -552,11 +558,18 @@ export class SessionStore {
   }
 
   /** The agent replied: every note it has acknowledged and not answered counts as addressed. */
-  addAgentReply(s: Session, text: string, upTo = Infinity): AgentEntry {
+  addAgentReply(
+    s: Session,
+    text: string,
+    upTo = Infinity,
+    own: readonly string[] = [],
+  ): AgentEntry {
     const now = Date.now();
     const entry: AgentEntry = { id: newId("a"), role: "agent", at: now, text };
+    // Never the replying session's own notes (`own`: its sender keys): those are for another.
     const done = s.transcript.filter(
-      (e): e is QueuedEntry => deliverable(e) && e.seq <= Math.min(s.ackedSeq, upTo) && !e.doneAt,
+      (e): e is QueuedEntry =>
+        deliverable(e) && e.seq <= Math.min(s.ackedSeq, upTo) && !e.doneAt && !this.sentBy(e, own),
     );
     this.updateNotes(
       s,
@@ -644,7 +657,8 @@ export class SessionStore {
    * Feedback no agent has acted on (`feedback <file>`): notes not yet acknowledged,
    * plus acknowledged ones with no agent reply since; `all` adds the addressed ones.
    * Unless `peek`, reading acknowledges them, so a later poll does not deliver them again.
-   * `upTo` leaves out every note after that seq (a dispatched run's range).
+   * `upTo` leaves out every note after that seq (a dispatched run's range); `own` the reader's
+   * own notes, and every note after the first of them still unread.
    */
   feedback(
     s: Session,
@@ -652,13 +666,24 @@ export class SessionStore {
       all = false,
       peek = false,
       upTo = Infinity,
-    }: { all?: boolean; peek?: boolean; upTo?: number } = {},
+      own = [],
+    }: { all?: boolean; peek?: boolean; upTo?: number; own?: readonly string[] } = {},
   ): { entries: FeedbackEntry[]; fresh: QueuedEntry[] } {
+    // The reader's own notes (`own`: its sender keys) are for another session: left out, and the
+    // read stops before the first of them not yet acknowledged, so the cursor never passes it.
+    const mine = (e: QueuedEntry): boolean => this.sentBy(e, own);
+    const firstOwn = Math.min(
+      ...s.transcript
+        .filter((e): e is QueuedEntry => deliverable(e) && e.seq > s.ackedSeq && mine(e))
+        .map((e) => e.seq),
+    );
+    const limit = Math.min(upTo, firstOwn - 1);
     const picked = s.transcript
       .filter(
         (e): e is QueuedEntry =>
           deliverable(e) &&
-          e.seq <= upTo &&
+          e.seq <= limit &&
+          !mine(e) &&
           (e.items || []).length > 0 &&
           (all || e.seq > s.ackedSeq || !e.doneAt),
       )

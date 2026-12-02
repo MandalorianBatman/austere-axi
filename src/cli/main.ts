@@ -118,6 +118,7 @@ import {
   noteAuthor,
   registerSession,
   registerWithHubDb,
+  sessionKey,
   shortId,
 } from "./agent-sessions.ts";
 import type { CallerReport, PageSession } from "./agent-sessions.ts";
@@ -979,6 +980,8 @@ function callerOf(flags: Flags): CallerReport | null {
 /** The `session:` line: the harness and the last six characters of the id, never the whole id. */
 function sessionLine(caller: CallerReport | null, registered = true): string {
   if (!caller) return "not detected (attach: new only)";
+  if (process.env.AUSTERE_AXI_RUN_ID)
+    return `${caller.harness} ${shortId(caller.sessionId)} (a run: the server records its session)`;
   return `${caller.harness} ${shortId(caller.sessionId)} ${registered ? "registered" : "not registered (hub.db could not be written)"}`;
 }
 
@@ -1325,7 +1328,7 @@ async function cmdPoll(file: string | undefined, flags: Flags): Promise<void> {
   if (r.status === 404) {
     return fail(notRegistered(file));
   }
-  if (r.status === 400) return fail(r.data?.error || "bad request");
+  if (r.status === 400 || r.status === 403) return fail(r.data?.error || "bad request");
   const d: Partial<PollResponse> = r.data || {};
   const f = quote(file);
   if (d.status === "feedback") {
@@ -1419,7 +1422,7 @@ async function cmdNote(file: string | undefined, words: string[], flags: Flags):
     file: abs,
     seq: r.data?.seq ?? undefined,
     from: noteAuthor(caller),
-    next: "Whoever takes this page's notes gets it: its poll, a woken agent session with a role on it, or its attached run. Your own session is not handed it.",
+    next: `Whoever takes this page's notes gets it: its poll, a woken agent session with a role on it, or its attached run. Your own session is not handed it${typeof flags.session === "string" ? ", as long as your poll and feedback pass the same --session" : ""}.`,
   });
 }
 
@@ -1518,13 +1521,19 @@ async function recordBaseline(abs: string, html: string): Promise<void> {
   await recordWithHub(id, html, "open", null);
 }
 
+/** Why a dispatched run may not change `abs`: it changes only the page it was started for. */
+function otherRunPage(abs: string): string | null {
+  const runPage = process.env.AUSTERE_AXI_RUN_PAGE;
+  return runPage && canonicalFile(abs) !== canonicalFile(runPage)
+    ? `this run was started for ${runPage}; it changes only that page`
+    : null;
+}
+
 async function cmdPatch(file: string | undefined, flags: Flags): Promise<void> {
   const abs = needFile(file, "patch");
   if (!abs || file === undefined) return; // needFile reported a missing file
-  // A dispatched run changes only the page it was started for.
-  const runPage = process.env.AUSTERE_AXI_RUN_PAGE;
-  if (runPage && canonicalFile(abs) !== canonicalFile(runPage))
-    return fail(`this run was started for ${runPage}; it changes only that page`);
+  const other = otherRunPage(abs);
+  if (other) return fail(other);
   if (process.stdin.isTTY)
     return usage(
       `pipe the changed statements on stdin: ${BIN} patch ${quote(file)} <<'EOF' ... EOF`,
@@ -1697,6 +1706,8 @@ async function cmdRestore(file: string | undefined, names: string[], flags: Flag
       "restore",
     );
   if (!fs.existsSync(page.abs)) return fail(`no such file: ${page.abs}`);
+  const other = otherRunPage(page.abs);
+  if (other) return fail(other);
   const hub = await readHub();
   try {
     const old = programAt(hub?.db ?? null, page.id, page.abs, rev);
@@ -2371,7 +2382,7 @@ function registerHere(
   caller: CallerReport | null,
   artifactIds: string[],
 ): boolean {
-  if (!caller) return false;
+  if (!caller || process.env.AUSTERE_AXI_RUN_ID) return false;
   try {
     registerSession(db, caller, { artifactIds, action: "feedback" });
     return true;
@@ -2415,7 +2426,7 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
         const s = store.byFile(abs);
         registered = registerHere(store.db, caller, s ? [s.id] : []);
         if (s) {
-          ({ entries } = store.feedback(s, opts));
+          ({ entries } = store.feedback(s, { ...opts, own: caller ? [sessionKey(caller)] : [] }));
           archived = Boolean(s.archivedAt);
         }
       } finally {
@@ -2501,7 +2512,10 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
           pages.map((s) => s.id),
         );
         for (const s of pages) {
-          const { entries } = store.feedback(s, opts);
+          const { entries } = store.feedback(s, {
+            ...opts,
+            own: caller ? [sessionKey(caller)] : [],
+          });
           const root = roots.artifact(s.id)?.root;
           if (entries.length)
             batches.push({

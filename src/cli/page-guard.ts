@@ -40,7 +40,10 @@ try {
   // no pages: nothing is allowed
 }
 // The page as one shell word, as the run's prompt gives it (shellWord in agent-prompt.ts).
-const sh = (p) => (/^[A-Za-z0-9_./:@%+=,-]+$/.test(p) ? p : "'" + p.replace(/'/g, "'\\''") + "'");
+function sh(file) {
+  const p = process.platform === "win32" ? file.replace(/\\/g, "/") : file;
+  return /^[A-Za-z0-9_./:@%+=,-]+$/.test(p) ? p : "'" + p.replace(/'/g, "'\\''") + "'";
+}
 const REASON =
   "This run may only run, one per call: austere-axi feedback|patch|reply " +
   (pages[0] ? sh(pages[0]) : "<the page>") +
@@ -92,6 +95,10 @@ function allowed(event) {
   // A CR anywhere: Git Bash drops it, so the shell would end a here-document or read a word
   // where the guard does not.
   if (typeof command !== "string" || command.includes("\r")) return false;
+  // Two backslashes in a row on Windows: Git Bash rebuilds its argv from the Windows command
+  // line and halves such runs before bash parses them, so a \ the guard reads as one escaped
+  // backslash reaches bash as one that escapes the next character.
+  if (process.platform === "win32" && command.includes("\\\\")) return false;
   // Not trim(): the shell reads other whitespace (\v, NBSP, ...) as part of a word.
   let line = command.replace(/^[ \t\n]+|[ \t\n]+$/g, "");
   let heredoc = false;
@@ -117,7 +124,10 @@ function allowed(event) {
         if (eq < 0 && ++i >= w.length) return false;
       } else if (!(flags.switch.includes(name) && eq < 0)) return false;
     } else if (a.startsWith("-")) return false;
-    else if (++file > 1 || /[\n\r]/.test(a) || !onPage(a, event.cwd)) return false;
+    // The page as it is spelled: no line break, no > (Claude Code rewrites >nul in the command
+    // after this hook), and no .. segment, so nothing that rewrites the word can climb out of it.
+    else if (++file > 1 || /[\n\r>]/.test(a) || /(^|[\\/])\.\.([\\/]|$)/.test(a)) return false;
+    else if (!onPage(a, event.cwd)) return false;
   }
   return file === 1;
 }

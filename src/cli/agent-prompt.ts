@@ -61,8 +61,11 @@ export function agentPrompt({ file, hosted, project }: AgentPromptInput): string
  * reads specially, else single-quoted (the guard refuses an unquoted # * ? [ ~ and a $ in
  * double quotes).
  */
-export function shellWord(file: string): string {
-  return /^[A-Za-z0-9_./:@%+=,-]+$/.test(file) ? file : `'${file.replace(/'/g, `'\\''`)}'`;
+export function shellWord(file: string, platform: string = process.platform): string {
+  // Windows: forward slashes, since the guard refuses \\ there (Git Bash halves such runs) and a
+  // UNC path starts with one; Node and the CLI read either.
+  const p = platform === "win32" ? file.replace(/\\/g, "/") : file;
+  return /^[A-Za-z0-9_./:@%+=,-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`;
 }
 
 /**

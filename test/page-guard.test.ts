@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { runPrompt } from "../src/cli/agent-prompt.ts";
+import { runPrompt, shellWord } from "../src/cli/agent-prompt.ts";
 import { writePageGuard } from "../src/cli/page-guard.ts";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "austere-page-guard-"));
@@ -23,7 +23,8 @@ function run(event: unknown): { status: number | null; stderr: string } {
 }
 const bash = (cmd: string, cwd = work) =>
   run({ tool_name: "Bash", tool_input: { command: cmd }, cwd }).status;
-const P = JSON.stringify(page);
+// The page as the run's prompt spells it (forward slashes on Windows, where a doubled backslash is refused).
+const P = shellWord(page);
 
 test("page guard: feedback, patch and reply on the run's page pass", () => {
   for (const cmd of [
@@ -39,7 +40,9 @@ test("page guard: feedback, patch and reply on the run's page pass", () => {
     `austere-axi patch ${P} <<"EOF"\nwhen = TextContent("Friday")\nEOF\n`,
   ])
     assert.equal(bash(cmd), 0, cmd);
-  assert.equal(bash(`austere-axi feedback ../work/plan.html`, path.join(dir, "bin")), 0);
+  assert.equal(bash(`austere-axi feedback ${P}`, path.join(dir, "bin")), 0, "from another folder");
+  // A .. segment is refused: nothing that rewrites the word may climb out of a folder.
+  assert.equal(bash(`austere-axi feedback ../work/plan.html`, path.join(dir, "bin")), 2);
 });
 
 test("page guard: other commands, files, flags and shell syntax are refused, with the reason", () => {
@@ -115,6 +118,9 @@ test("page guard: other commands, files, flags and shell syntax are refused, wit
     `austere-axi patch plan.html <<'EOF'\r\nx = 1\r\nEOF\r\n`,
     // Whitespace the shell reads as a word character is not trimmed away.
     ` austere-axi feedback plan.html`,
+    // Claude Code rewrites >nul to >/dev/null after this hook, whatever the quotes.
+    "austere-axi reply 'docs/v2/>nul;/../../../plan.html' --agent-reply probe",
+    `austere-axi reply "x/>nul;/../plan.html"`,
     `austere-axi patch plan.html <<'EOF'\nx = 1\nEOF\n\u000b`,
   ])
     assert.equal(bash(cmd), 2, cmd);
@@ -167,5 +173,24 @@ test("page guard: the refusal names the page as the prompt quotes it", () => {
     encoding: "utf8",
   });
   assert.equal(r.status, 2);
-  assert.ok(r.stderr.includes(`reply '${file}'`), r.stderr);
+  assert.ok(r.stderr.includes(`reply ${shellWord(file)}`), r.stderr);
 });
+
+test(
+  "page guard on Windows: two backslashes in a row are refused (Git Bash halves them before bash parses)",
+  {
+    skip: process.platform !== "win32" && "Git Bash rewrites the command line on Windows only",
+  },
+  () => {
+    for (const cmd of [
+      String.raw`austere-axi reply plan.html --agent-reply x\\'; cat notes.txt; echo PWNED; echo \\'`,
+      String.raw`austere-axi patch plan.html\\<<'EOF'` + "\ncat notes.txt\nEOF",
+      String.raw`austere-axi feedback .\\./plan.html`,
+      String.raw`austere-axi reply plan.html --agent-reply "a\\b"`,
+      `austere-axi feedback ${JSON.stringify(page)}`,
+    ])
+      assert.equal(bash(cmd), 2, cmd);
+    // One backslash is fine: the shell and the guard read it alike.
+    assert.equal(bash(`austere-axi feedback '${page}'`), 0);
+  },
+);

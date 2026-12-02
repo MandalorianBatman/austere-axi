@@ -19,7 +19,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 - A dispatched run reads and answers only the notes it was started for (`feedback`/`reply` send `AUSTERE_AXI_RUN_ID`; the server caps them at the run's range): a note that arrives during the run waits for the next run. A run does not poll (refused), works on its own page only (`feedback`, `reply`, `note` and `patch` of another page are refused), and its reply closes only the notes it was started for.
 - A run limited to the page runs in a fresh session of its own: it resumes no session you or a full-grant run continue, and later runs do not resume it, so hosted notes never enter a full-grant run's history; its commands name no session, so it becomes no page's author.
 - `cloud off` now also keeps queued runs from hosted notes from starting (new reason `cloud_off`): hosted notes wait for cloud features, and a run takes only the notes before the first of them.
-- `note` needs the sending session (detected, or `--session`): without one its own poll could not leave the note to others.
+- `note` needs the sending session (detected, or `--session`): without one its own poll could not leave the note to others. The sender's own `feedback` and reply, and a run that resumes or forks it, leave its note to others; a run's own commands register its session nowhere. Turning cloud features back on queues a run for notes that waited.
 
 ### Fixed
 

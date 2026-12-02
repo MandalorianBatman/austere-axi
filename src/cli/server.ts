@@ -2393,6 +2393,23 @@ export async function runServer({
   }
 
   /**
+   * The sender keys whose notes the request's session must not read or answer: its own, and for
+   * a run, those of the session it resumed or forked (a note is never handed to its sender).
+   */
+  function ownKeys(caller: CallerReport | null, body: RequestBody): string[] {
+    return [...(caller ? [sessionKey(caller)] : []), ...dispatcher.resumedSender(body.run)];
+  }
+
+  /** Whether the request names a run started for a page other than `s`. */
+  function runOfOther(s: Session, body: RequestBody): boolean {
+    if (typeof body.run !== "string" || !body.run) return false;
+    const row = store.db.prepare("SELECT artifact_id FROM runs WHERE id = ?").get(body.run) as
+      | { artifact_id: string | null }
+      | undefined;
+    return !!row?.artifact_id && row.artifact_id !== s.id;
+  }
+
+  /**
    * The owner puts a copy away, or brings it back: the composer locks or opens. A poll waiting on the copy is told
    * `archived` at once, as a poll started on it later is: no note can reach it. False when the hub does not know the copy.
    */
@@ -2522,6 +2539,7 @@ export async function runServer({
       caller,
       (root ? store.inRoot(root) : store.inProject(project.id)).map((s) => s.id),
       route,
+      body,
     );
 
     if (route === "feedback") {
@@ -2534,6 +2552,7 @@ export async function runServer({
           all: !!body.all,
           peek: !!body.peek,
           upTo: runCap(s, body) ?? Infinity,
+          own: ownKeys(caller, body),
         });
         if (fresh.length) {
           broadcastTranscript(s, fresh);
@@ -2614,8 +2633,11 @@ export async function runServer({
     caller: CallerReport | null,
     artifactIds: string[],
     action: SessionAction,
+    body: RequestBody,
   ): void {
-    if (!caller) return;
+    // A run's own commands give its session no role: the dispatcher records a run's session (an
+    // isolated run's nowhere), so no later run resumes it as a page's author.
+    if (!caller || isRun(body)) return;
     try {
       registerSession(store.db, caller, { artifactIds, action });
     } catch (err) {
@@ -2864,7 +2886,7 @@ export async function runServer({
       watch(s);
       rescanSharedPolls();
       store.touch(s);
-      noteCaller(caller, [s.id], "open");
+      noteCaller(caller, [s.id], "open", body);
       const p = projectOfPage(s);
       // A bare poll from `cwd` covers its checkout only: the page's root must be that one.
       const project: OpenResponse["project"] = p && {
@@ -2902,18 +2924,19 @@ export async function runServer({
     if (route === "feedback") await peer.pull(file);
     const s = store.byFile(file);
     const pageRoute = route === "reply" || route === "feedback" || route === "poll" ? route : null;
-    if (pageRoute) noteCaller(caller, s ? [s.id] : [], pageRoute);
+    if (pageRoute) noteCaller(caller, s ? [s.id] : [], pageRoute, body);
     if (!s)
       return send(res, 404, {
         error: "this page is not registered yet: run `austere-axi <file>` first",
       });
     // A dispatched run works on its own page, and reads its notes with `feedback`: a poll would
     // take later notes (a hosted one too) and stop the run queued for them.
-    if ((pageRoute || route === "note") && runCap(s, body) === 0)
+    if ((pageRoute || route === "note") && runOfOther(s, body))
       return send(res, 403, {
         error: "this run was started for another page; it works only on that one",
       });
-    if (route === "poll" && runCap(s, body) != null)
+    // Any run: a trigger run (no page) too, as the project poll refuses it.
+    if (route === "poll" && isRun(body))
       return send(res, 403, {
         error: `a run reads its notes with \`austere-axi feedback <file>\` and answers with \`reply\`, not poll`,
       });
@@ -2951,7 +2974,7 @@ export async function runServer({
       let pushed: Promise<string | undefined> = Promise.resolve(undefined);
       const entry = store.tx(() => {
         // A run closes only the notes it was started for, whatever else was acknowledged meanwhile.
-        const e = store.addAgentReply(s, text, runCap(s, body) ?? Infinity);
+        const e = store.addAgentReply(s, text, runCap(s, body) ?? Infinity, ownKeys(caller, body));
         pushed = peer.reply(s, text, { wait: true });
         return e;
       });
@@ -2975,6 +2998,7 @@ export async function runServer({
         all: !!body.all,
         peek: !!body.peek,
         upTo: runCap(s, body) ?? Infinity,
+        own: ownKeys(caller, body),
       });
       if (fresh.length) {
         broadcastTranscript(s, fresh);
@@ -2988,7 +3012,12 @@ export async function runServer({
       const acked = acknowledge(s, body, !!body.agentReply);
       if (body.agentReply) {
         const entry = store.tx(() => {
-          const e = store.addAgentReply(s, String(body.agentReply).trim());
+          const e = store.addAgentReply(
+            s,
+            String(body.agentReply).trim(),
+            Infinity,
+            ownKeys(caller, body),
+          );
           void peer.reply(s, e.text);
           return e;
         });
@@ -3692,6 +3721,8 @@ export async function runServer({
     if (on) {
       peer.start();
       device.start();
+      // Notes held while cloud features were off get their run now.
+      dispatcher.cloudBack();
     } else {
       peer.pause();
       device.close();

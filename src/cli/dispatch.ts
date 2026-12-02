@@ -849,6 +849,31 @@ export class Dispatcher {
     this.timers.set(s.id, t);
   }
 
+  /**
+   * Cloud features are on again: a page whose last run ended `cloud_off` and that still has open
+   * notes gets a run queued for them, as a note would (noteSeq does nothing with attach off).
+   */
+  cloudBack(): void {
+    const ids = this.db
+      .prepare(
+        "SELECT artifact_id FROM runs r WHERE reason = 'cloud_off' AND artifact_id IS NOT NULL AND rowid = (SELECT MAX(rowid) FROM runs WHERE artifact_id = r.artifact_id)",
+      )
+      .all() as { artifact_id: string }[];
+    for (const { artifact_id } of ids) {
+      const s = this.o.store.get(artifact_id);
+      if (s && s.transcript.some((e) => deliverable(e) && !e.doneAt)) this.noteSeq(s);
+    }
+  }
+
+  /**
+   * The sender key of the session a running run resumed or forked (`<harness>:<sessionId>`), or
+   * none: that session's own notes are not the run's to read or answer.
+   */
+  resumedSender(runId: unknown): string[] {
+    const from = typeof runId === "string" ? this.running.get(runId)?.from : null;
+    return from ? [sessionKey({ harness: from.harness, sessionId: from.session_id })] : [];
+  }
+
   /** Whether `runId` is a running isolated run: its session takes no role on any page. */
   isolated(runId: unknown): boolean {
     return typeof runId === "string" && !!this.running.get(runId)?.isolated;

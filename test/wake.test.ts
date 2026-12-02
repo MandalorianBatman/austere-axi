@@ -336,6 +336,7 @@ test("note at the CLI: signed with the short id, says who takes it, and refuses 
   assert.equal(sent.status, 0, sent.stdout + sent.stderr);
   assert.match(sent.stdout, /from: "?Agent \(claude 556666\)/);
   assert.match(sent.stdout, /Whoever takes this page's notes gets it/);
+  assert.match(sent.stdout, /pass the same --session/);
   assert.doesNotMatch(sent.stdout, /registered|0c5e7d1a/);
 });
 
@@ -459,6 +460,17 @@ test("a dispatched run reads and closes only the notes it was started for; a not
     patch.stdout + patch.stderr,
     /started for .*run-range\.html; it changes only that page/,
   );
+  const restore = spawnSync(
+    process.execPath,
+    [path.resolve("src/cli/main.ts"), "restore", other, "--rev", "1"],
+    {
+      cwd: repo,
+      env: { ...process.env, ...ENV, OPENUI_TELEMETRY_DISABLED: "1", AUSTERE_AXI_RUN_PAGE: file },
+      encoding: "utf8",
+    },
+  );
+  assert.notEqual(restore.status, 0);
+  assert.match(restore.stdout + restore.stderr, /it changes only that page/);
   // Nor does project-wide feedback from inside the run: the CLI names the run, the server caps each page.
   const feedback = (run: string | undefined, ...args: string[]) =>
     spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), "feedback", ...args, "--peek"], {
@@ -486,6 +498,22 @@ test("a dispatched run reads and closes only the notes it was started for; a not
   const elsewhere = feedback("run-range", other);
   assert.notEqual(elsewhere.status, 0);
   assert.match(elsewhere.stdout + elsewhere.stderr, /another page/);
+  // The CLI names the run on poll too, the page's and the project's: refused, and it says so.
+  for (const args of [["poll", file], ["poll"]]) {
+    const polled = spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), ...args], {
+      cwd: repo,
+      env: {
+        ...process.env,
+        ...ENV,
+        OPENUI_TELEMETRY_DISABLED: "1",
+        AUSTERE_AXI_RUN_ID: "run-range",
+      },
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    assert.notEqual(polled.status, 0, `${args.join(" ")}: ${polled.stdout}${polled.stderr}`);
+    assert.match(polled.stdout + polled.stderr, /not poll/, args.join(" "));
+  }
 });
 
 /** The owner's review page as it first loads: presence, the wake status and the notes. */
@@ -724,5 +752,110 @@ test("the OpenCode plugin names the root session to bash, and wakes that idle se
     assert.equal(h.sent.length, 1, "delivered once");
   } finally {
     for (const w of h.sessions.values()) w.client.stop();
+  }
+});
+
+test("a run's own commands give its session no role: an authorless page gets no author from it", async () => {
+  const file = page("run-author.html");
+  const id = (await req("/api/open", { file })).session?.id ?? "";
+  assert.ok(id);
+  const db = new DatabaseSync(path.join(STATE, "hub.db"));
+  db.prepare(
+    "INSERT INTO runs (id, kind, artifact_id, seq_from, seq_to, status, started_at) VALUES ('run-author', 'note', ?, 0, 0, 'running', ?)",
+  ).run(id, Date.now());
+  db.close();
+  const sessionId = "0c5e7d1a-2222-4222-8333-444455556666";
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...ENV,
+    OPENUI_TELEMETRY_DISABLED: "1",
+    AUSTERE_AXI_RUN_ID: "run-author",
+    AUSTERE_AXI_RUN_PAGE: file,
+    CLAUDE_CODE_SESSION_ID: sessionId,
+  };
+  const cli = (input: string | undefined, ...args: string[]) =>
+    spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), ...args], {
+      env,
+      input,
+      encoding: "utf8",
+    });
+  // The run patches the page (the CLI writes hub.db itself), reads and answers (the server).
+  const patched = cli('intro = TextContent("changed")\n', "patch", file);
+  assert.equal(patched.status, 0, patched.stdout + patched.stderr);
+  assert.match(patched.stdout, /a run: the server records its session/);
+  const read = cli(undefined, "feedback", file, "--peek");
+  assert.equal(read.status, 0, read.stdout + read.stderr);
+  const check = new DatabaseSync(path.join(STATE, "hub.db"));
+  const rows = check.prepare("SELECT id FROM agent_sessions WHERE session_id = ?").all(sessionId);
+  check.close();
+  assert.deepEqual(rows, [], "the run's session was registered");
+});
+
+test("note: the sender's own feedback and reply leave its note to the other session", async () => {
+  const file = page("own-feedback.html");
+  const id = await openAs(file, "own-b");
+  await openAs(file, "own-a");
+  const a = { harness: "omp", sessionId: "own-a" };
+  await req("/api/note", { file, text: "A-HANDOFF-FOR-B", session: a });
+  await send(id, "OWNER-NOTE");
+  // A reads the page as the wake prompt says: not its own note, nor anything after it (the
+  // cursor cannot pass a note no one has read), and it acknowledges nothing.
+  const read = await req("/api/feedback", { file, session: a });
+  assert.doesNotMatch(JSON.stringify(read), /A-HANDOFF-FOR-B|OWNER-NOTE/);
+  await req("/api/reply", { file, text: "done", cursor: 2, session: a });
+  const db = new DatabaseSync(path.join(STATE, "hub.db"));
+  const open = () =>
+    (
+      db
+        .prepare("SELECT seq FROM notes WHERE artifact_id = ? AND done_at IS NULL ORDER BY seq")
+        .all(id) as { seq: number }[]
+    ).map((r) => Number(r.seq));
+  try {
+    assert.equal(open().length, 2, "A's reply closed nothing");
+    // B gets both, in order, and its reply closes both.
+    const b = await req("/api/feedback", { file, session: { harness: "omp", sessionId: "own-b" } });
+    assert.match(JSON.stringify(b), /A-HANDOFF-FOR-B[\s\S]*OWNER-NOTE/);
+    await req("/api/reply", {
+      file,
+      text: "done",
+      cursor: 2,
+      session: { harness: "omp", sessionId: "own-b" },
+    });
+    assert.deepEqual(open(), []);
+  } finally {
+    db.close();
+  }
+});
+
+test("cloud features back on: a page whose notes waited (cloud_off) gets its run queued", async () => {
+  const file = page("cloud-back.html");
+  const id = await openAs(file, "cloud-back");
+  await send(id, "held while cloud was off");
+  const db = new DatabaseSync(path.join(STATE, "hub.db"));
+  try {
+    // Attach is set per page (its page id), which a copy's id stands for only without one.
+    const pageId =
+      (
+        db.prepare("SELECT page_id FROM artifacts WHERE id = ?").get(id) as {
+          page_id: string | null;
+        }
+      ).page_id || id;
+    db.prepare(
+      "INSERT INTO attach_settings (scope, scope_id, state) VALUES ('page', ?, 'on') ON CONFLICT DO UPDATE SET state = 'on'",
+    ).run(pageId);
+    db.prepare("DELETE FROM runs WHERE artifact_id = ?").run(id);
+    db.prepare(
+      "INSERT INTO runs (id, kind, artifact_id, seq_from, seq_to, status, reason) VALUES ('run-cloud-off', 'note', ?, 1, 1, 'stopped', 'cloud_off')",
+    ).run(id);
+    const on = await req("/api/settings/cloud", { on: true });
+    assert.equal((on as { error?: string }).error, undefined, JSON.stringify(on));
+    const queued = db
+      .prepare("SELECT status FROM runs WHERE artifact_id = ? AND id != 'run-cloud-off'")
+      .all(id) as { status: string }[];
+    assert.equal(queued.length, 1, "a run is queued for the held note");
+  } finally {
+    await req("/api/settings/cloud", { on: false });
+    db.prepare("DELETE FROM attach_settings WHERE scope = 'page'").run();
+    db.close();
   }
 });

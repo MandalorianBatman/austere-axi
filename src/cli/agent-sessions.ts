@@ -274,6 +274,9 @@ export async function registerWithHubDb(
   artifactIds: string[],
   action: SessionAction,
 ): Promise<boolean> {
+  // A run's session takes no role from its own commands: the dispatcher records it (or, for an
+  // isolated run, nothing does), so no later run resumes it as a page's author.
+  if (process.env.AUSTERE_AXI_RUN_ID) return false;
   try {
     const hub = await openHubDirect({ write: true });
     try {
