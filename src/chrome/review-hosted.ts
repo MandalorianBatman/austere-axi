@@ -15,6 +15,7 @@ import { editOfAnnotation } from "./review-note-marks.ts";
 import { getRoster } from "./review-presence.ts";
 import { S, set } from "./review-store.ts";
 import { mergeEntries } from "./review-transcript.ts";
+import { frameTheme } from "./theme.ts";
 import type { Entry, QueueItem } from "./review-types.ts";
 
 // Hosted pages are invite-only by default (Q16). An invite link carries its token in the fragment,
@@ -157,7 +158,7 @@ export async function loadHostedFrame(): Promise<boolean> {
   // The notes waiting for an ack are the ones of the reviewer this page now is.
   refreshPending();
   const frame = getFrame();
-  if (frame) frame.src = `${BOOT.artifactUrl ?? `${BASE}/a/`}${answer.token}/`;
+  if (frame) frame.src = `${BOOT.artifactUrl ?? `${BASE}/a/`}${answer.token}/${frameTheme()}`;
   return true;
 }
 

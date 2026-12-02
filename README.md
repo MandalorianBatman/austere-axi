@@ -97,7 +97,7 @@ Claude Desktop, Cursor, Codex and manual setup: [install guide](docs/install.md)
 Other tools have the agent hand-write a whole web page: slow, costly, and different every time. With austere-axi the agent writes a short outline naming what goes on the page, and austere-axi draws it.
 
 - **Faster and cheaper.** In our [benchmark](docs/benchmark.md), hand-writing the same pages as full web pages took more than twice as long and cost more than twice as much. The benchmark also lists where the other approach did better.
-- **Every page looks the same.** One clean dark design; learn where things are once.
+- **Every page looks the same.** One clean design, dark or light; learn where things are once.
 - **Small changes.** The agent edits the one part you pointed at, not the whole page.
 
 ## Private by default
@@ -114,7 +114,7 @@ Details: [security guide](docs/security.md).
 
 - Attaching an image to a note.
 - Live data: a page is a snapshot.
-- Themes: dark only.
+- Custom themes: dark and light only (Settings › Appearance).
 
 ## Documentation
 

@@ -1,11 +1,76 @@
 /* The diagrams pack. Class prefix dg-; one section for each type. */
 
+/* Colours: dark, and light under the page's light theme (<html data-austere-theme="light">, set by the runtime).
+   A light grey matches its dark one's contrast with the page. */
+:root {
+  --dg-ink: #ececef;
+  --dg-ink-1: #d6d6dc;
+  --dg-ink-2: #c4c4cc;
+  --dg-ink-3: #a8a8b2;
+  --dg-ink-4: #9a9aa4;
+  --dg-icon: #8b8b94;
+  --dg-icon-2: #85858f;
+  --dg-line: #6a6a74;
+  --dg-dim: #5a5a64;
+  --dg-frame: #4a4a52;
+  --dg-rule: #3a3a42;
+  --dg-rule-2: #2e2e34;
+  --dg-node: #1b1b1f;
+  --dg-deep: #121214;
+  --dg-red: #f06060;
+  --dg-red-ink: #f8b4b4;
+  --dg-amber: #f0b450;
+  --dg-green: #6fcf97;
+  --dg-blue: #8fb0ff;
+  --dg-gold: #f2c46d;
+  --dg-mint: #74d3a0;
+  --dg-salmon: #f08a8a;
+  --dg-pink: #e88fc7;
+  --dg-violet: #b79cff;
+  --dg-violet-2: #c4a7ff;
+  --dg-sky: #5fb4e6;
+  --dg-orange: #e08a5b;
+  --dg-slate: #aab3c5;
+  --dg-overlay: 255, 255, 255; /* faint fills over the page: rgba(var(--dg-overlay), a) */
+}
+:root[data-austere-theme="light"] {
+  --dg-ink: #1d1d20;
+  --dg-ink-1: #2d2d33;
+  --dg-ink-2: #393941;
+  --dg-ink-3: #4d4d57;
+  --dg-ink-4: #575761;
+  --dg-icon: #64646d;
+  --dg-icon-2: #696973;
+  --dg-line: #84848e;
+  --dg-dim: #9797a1;
+  --dg-frame: #acacb4;
+  --dg-rule: #c3c3cb;
+  --dg-rule-2: #d5d5db;
+  --dg-node: #ffffff;
+  --dg-deep: #f7f7f9;
+  --dg-red: #b83232;
+  --dg-red-ink: #8f1f1f;
+  --dg-amber: #875700;
+  --dg-green: #14703f;
+  --dg-blue: #2a56c6;
+  --dg-gold: #875700;
+  --dg-mint: #14703f;
+  --dg-salmon: #b83232;
+  --dg-pink: #a8336f;
+  --dg-violet: #6a46c9;
+  --dg-violet-2: #7550d4;
+  --dg-sky: #0b6e9f;
+  --dg-orange: #bf5320;
+  --dg-slate: #56607a;
+  --dg-overlay: 0, 0, 0;
+}
+
 /* ── Sequence ── */
 .dg-seq {
-  --dg-k-service: #c4c4cc;
-  --dg-k-external: #85858f;
-  --dg-k-database: #b79cff;
-  --dg-k-user: #5fb4e6;
+  --dg-k-service: var(--dg-ink-2);
+  --dg-k-external: var(--dg-icon-2);
+  --dg-k-database: var(--dg-violet);
+  --dg-k-user: var(--dg-sky);
 }
 .dg-seq-svg {
   display: block;
@@ -15,7 +80,7 @@
   font-family: var(--openui-font-body);
 }
 .dg-seq-lifeline {
-  stroke: #4a4a52;
+  stroke: var(--dg-frame);
   stroke-width: 1;
   stroke-dasharray: 3 4;
 }
@@ -32,7 +97,7 @@
   --k: var(--dg-k-user);
 }
 .dg-seq-actor-box {
-  fill: #1b1b1f;
+  fill: var(--dg-node);
   stroke: var(--k);
   stroke-opacity: 0.7;
   stroke-width: 1.3;
@@ -46,7 +111,7 @@
   stroke-width: 1.3;
 }
 .dg-seq-actor-label {
-  fill: #ececef;
+  fill: var(--dg-ink);
   font-size: 13px;
   font-weight: 600;
 }
@@ -56,7 +121,7 @@
 }
 .dg-seq-message-line {
   fill: none;
-  stroke: #8b8b94;
+  stroke: var(--dg-icon);
   stroke-width: 1.4;
   pointer-events: none;
 }
@@ -69,7 +134,7 @@
   stroke-width: 2;
 }
 .dg-seq-message-label {
-  fill: #d6d6dc;
+  fill: var(--dg-ink-1);
   font-size: 12px;
 }
 .dg-seq-message.is-emphasis .dg-seq-message-label {
@@ -77,24 +142,24 @@
   font-weight: 600;
 }
 .dg-seq-arrow {
-  fill: #8b8b94;
+  fill: var(--dg-icon);
 }
 .dg-seq-arrow.is-emphasis {
   fill: var(--austere-accent);
 }
 .dg-seq-arrow.is-open {
   fill: none;
-  stroke: #8b8b94;
+  stroke: var(--dg-icon);
   stroke-width: 1.4;
 }
 .dg-seq-branch-frame {
-  fill: rgba(255, 255, 255, 0.03);
-  stroke: #5a5a64;
+  fill: rgba(var(--dg-overlay), 0.03);
+  stroke: var(--dg-dim);
   stroke-width: 1;
 }
 .dg-seq-branch-tab {
-  fill: #121214;
-  stroke: #5a5a64;
+  fill: var(--dg-deep);
+  stroke: var(--dg-dim);
 }
 .dg-seq-branch-op {
   fill: var(--austere-muted);
@@ -103,12 +168,12 @@
   letter-spacing: 0.1em;
 }
 .dg-seq-branch-guard {
-  fill: #c4c4cc;
+  fill: var(--dg-ink-2);
   font-family: var(--openui-font-code);
   font-size: 11px;
 }
 .dg-seq-branch-divider {
-  stroke: #5a5a64;
+  stroke: var(--dg-dim);
   stroke-dasharray: 4 3;
 }
 .dg-seq-legend {
@@ -125,7 +190,7 @@
   gap: 6px;
 }
 .dg-seq-legend-item line {
-  stroke: #8b8b94;
+  stroke: var(--dg-icon);
   stroke-width: 1.6;
 }
 .dg-seq-legend-item.is-dashed line {
@@ -192,6 +257,25 @@
   --dg-edge: 0.95;
   border-width: 1.5px;
 }
+/* Light: the rings are the ink's and the tones' light values, at the same strengths. */
+:root[data-austere-theme="light"] .dg-nest-level {
+  --dg-ring: 22 22 26;
+}
+:root[data-austere-theme="light"] .dg-nest-level.t-info {
+  --dg-ring: 42 86 198;
+}
+:root[data-austere-theme="light"] .dg-nest-level.t-success {
+  --dg-ring: 20 112 63;
+}
+:root[data-austere-theme="light"] .dg-nest-level.t-warning {
+  --dg-ring: 135 87 0;
+}
+:root[data-austere-theme="light"] .dg-nest-level.t-danger {
+  --dg-ring: 184 50 50;
+}
+:root[data-austere-theme="light"] .dg-nest-level.t-strong {
+  --dg-ring: 22 22 26;
+}
 .dg-nest-head {
   display: flex;
   flex-wrap: wrap;
@@ -200,7 +284,7 @@
   min-width: 0;
 }
 .dg-nest-label {
-  color: #ececef;
+  color: var(--dg-ink);
   font-size: 13px;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -223,7 +307,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  border: 1px solid #5a5a64;
+  border: 1px solid var(--dg-dim);
   border-radius: 10px;
   overflow: hidden;
 }
@@ -272,7 +356,7 @@
   letter-spacing: 0.06em;
 }
 .dg-layer-name {
-  color: #ececef;
+  color: var(--dg-ink);
   font-size: 14px;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -295,29 +379,29 @@
   padding: 2px 8px;
   border: 1px solid var(--austere-line);
   border-radius: 6px;
-  color: #c4c4cc;
+  color: var(--dg-ink-2);
   font-family: var(--openui-font-code);
   font-size: 12px;
 }
 .dg-layer.t-info {
-  --dg-tint: rgba(143, 176, 255, 0.12);
-  box-shadow: inset 3px 0 0 #8fb0ff;
+  --dg-tint: color-mix(in srgb, var(--dg-blue) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--dg-blue);
 }
 .dg-layer.t-success {
-  --dg-tint: rgba(111, 207, 151, 0.1);
-  box-shadow: inset 3px 0 0 #6fcf97;
+  --dg-tint: color-mix(in srgb, var(--dg-green) 10%, transparent);
+  box-shadow: inset 3px 0 0 var(--dg-green);
 }
 .dg-layer.t-warning {
-  --dg-tint: rgba(240, 180, 80, 0.1);
-  box-shadow: inset 3px 0 0 #f0b450;
+  --dg-tint: color-mix(in srgb, var(--dg-amber) 10%, transparent);
+  box-shadow: inset 3px 0 0 var(--dg-amber);
 }
 .dg-layer.t-danger {
-  --dg-tint: rgba(240, 96, 96, 0.12);
-  box-shadow: inset 3px 0 0 #f06060;
+  --dg-tint: color-mix(in srgb, var(--dg-red) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--dg-red);
 }
 .dg-layer.t-strong {
-  --dg-tint: rgba(255, 255, 255, 0.08);
-  box-shadow: inset 3px 0 0 #ececef;
+  --dg-tint: rgba(var(--dg-overlay), 0.08);
+  box-shadow: inset 3px 0 0 var(--dg-ink);
 }
 
 /* ── Boards: Kanban, StoryMap, UserJourney, ServiceBlueprint, EventModel ── */
@@ -336,11 +420,11 @@
   gap: 8px;
   min-width: 0;
   padding: 6px 4px 8px;
-  border-bottom: 1px solid #5a5a64;
+  border-bottom: 1px solid var(--dg-dim);
 }
 .dg-b-head-name {
   min-width: 0;
-  color: #ececef;
+  color: var(--dg-ink);
   font-size: 13px;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -356,8 +440,8 @@
 }
 .dg-b-head.is-over .dg-b-chip {
   border-style: dashed;
-  border-color: #f06060;
-  color: #f06060;
+  border-color: var(--dg-red);
+  color: var(--dg-red);
 }
 .dg-b-chip[data-over]::after {
   content: " " attr(data-over);
@@ -385,7 +469,7 @@
   padding: 8px;
   list-style: none;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.025);
+  background: rgba(var(--dg-overlay), 0.025);
 }
 .dg-b-cell.is-empty {
   min-height: 40px;
@@ -397,12 +481,12 @@
   gap: 3px;
   min-width: 0;
   padding: 8px 10px;
-  border: 1px solid #5a5a64;
+  border: 1px solid var(--dg-dim);
   border-radius: 6px;
-  background: #1b1b1f;
+  background: var(--dg-node);
 }
 .dg-b-title {
-  color: #ececef;
+  color: var(--dg-ink);
   font-size: 13px;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -431,34 +515,34 @@
 .dg-b-card.s-risk,
 .dg-b-card.is-trough {
   border-style: dashed;
-  border-color: #f06060;
-  background: rgba(240, 96, 96, 0.08);
-  box-shadow: inset 4px 0 0 #f06060;
+  border-color: var(--dg-red);
+  background: color-mix(in srgb, var(--dg-red) 8%, transparent);
+  box-shadow: inset 4px 0 0 var(--dg-red);
 }
 .dg-b-card.s-blocked::before,
 .dg-b-card.s-risk::before,
 .dg-b-card.is-trough::before {
-  color: #f06060;
+  color: var(--dg-red);
 }
 .dg-b-card.s-waiting {
   border-style: dashed;
-  border-color: #85858f;
+  border-color: var(--dg-icon-2);
 }
 .dg-b-card.s-done {
-  border-color: #3a3a42;
-  background: rgba(255, 255, 255, 0.04);
+  border-color: var(--dg-rule);
+  background: rgba(var(--dg-overlay), 0.04);
 }
 .dg-b-card.s-done .dg-b-title {
-  color: #a9a9b2;
+  color: var(--dg-ink-3);
   font-weight: 500;
 }
 .dg-b-card.s-focus {
-  border-color: #f0b450;
-  background: rgba(240, 180, 80, 0.1);
-  box-shadow: inset 4px 0 0 #f0b450;
+  border-color: var(--dg-amber);
+  background: color-mix(in srgb, var(--dg-amber) 10%, transparent);
+  box-shadow: inset 4px 0 0 var(--dg-amber);
 }
 .dg-b-card.s-focus::before {
-  color: #f0b450;
+  color: var(--dg-amber);
 }
 
 /* Rules between rows: the release cut, the line of visibility. */
@@ -474,13 +558,13 @@
   content: "";
   position: absolute;
   inset: 50% 0 auto;
-  border-top: 1px solid #5a5a64;
+  border-top: 1px solid var(--dg-dim);
 }
 .dg-b-line > span {
   position: relative;
   align-self: center;
   padding: 0 8px;
-  background: var(--openui-background, #121214);
+  background: var(--openui-background, var(--dg-deep));
   color: var(--austere-muted);
   font-size: 10px;
   font-weight: 600;
@@ -489,45 +573,45 @@
 }
 .dg-b-line.is-interaction::before {
   border-top-style: dashed;
-  border-top-color: #4a4a52;
+  border-top-color: var(--dg-frame);
 }
 .dg-b-line.is-visibility::before {
-  border-top: 2px solid #c4c4cc;
+  border-top: 2px solid var(--dg-ink-2);
 }
 .dg-b-line.is-visibility > span {
-  color: #ececef;
+  color: var(--dg-ink);
 }
 .dg-b-line.is-cut::before {
-  border-top: 2px solid #f0b450;
+  border-top: 2px solid var(--dg-amber);
 }
 .dg-b-line.is-cut > span {
-  color: #f0b450;
+  color: var(--dg-amber);
 }
 
 /* Blueprint: the layers below the line are hidden work. */
 .dg-b-cell.k-backstage,
 .dg-b-cell.k-support {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--dg-overlay), 0.06);
 }
 .dg-b-card.k-backstage,
 .dg-b-card.k-support {
-  border-color: #4a4a52;
+  border-color: var(--dg-frame);
 }
 
 /* Event model: a colour and a row label for each kind. */
 .dg-b-card.k-command {
-  box-shadow: inset 4px 0 0 #8fb0ff;
+  box-shadow: inset 4px 0 0 var(--dg-blue);
 }
 .dg-b-card.k-event {
-  box-shadow: inset 4px 0 0 #f0b450;
+  box-shadow: inset 4px 0 0 var(--dg-amber);
 }
 .dg-b-card.k-read-model {
-  box-shadow: inset 4px 0 0 #6fcf97;
+  box-shadow: inset 4px 0 0 var(--dg-green);
 }
 
 /* UserJourney: the feeling curve runs through the top of each stage. */
 .dg-board-journey .dg-b-grid {
-  border: 1px solid #5a5a64;
+  border: 1px solid var(--dg-dim);
   border-radius: 10px;
   overflow: hidden;
 }
@@ -572,7 +656,7 @@
   overflow: visible;
 }
 .dg-b-sent line {
-  stroke: #8b8b94;
+  stroke: var(--dg-icon);
   stroke-width: 1.6;
 }
 .dg-b-dot {
@@ -582,30 +666,30 @@
   place-items: center;
   width: 22px;
   height: 22px;
-  border: 2px solid #8b8b94;
+  border: 2px solid var(--dg-icon);
   border-radius: 50%;
-  background: #1b1b1f;
+  background: var(--dg-node);
   transform: translate(-50%, -50%);
 }
 .dg-b-score {
-  color: #ececef;
+  color: var(--dg-ink);
   font-family: var(--openui-font-code);
   font-size: 11px;
   font-weight: 600;
 }
 .dg-b-card.is-trough .dg-b-dot {
-  border-color: #f06060;
+  border-color: var(--dg-red);
 }
 .dg-b-card.is-trough {
-  background: rgba(240, 96, 96, 0.08);
+  background: color-mix(in srgb, var(--dg-red) 8%, transparent);
   border-style: solid;
   box-shadow: none;
 }
 .dg-b-pain {
   padding: 3px 6px;
-  border: 1px dashed #f06060;
+  border: 1px dashed var(--dg-red);
   border-radius: 3px;
-  color: #f8b4b4;
+  color: var(--dg-red-ink);
 }
 .dg-b-legend {
   margin: 8px 2px 0;
@@ -635,14 +719,14 @@
 }
 .dg-mx-table th {
   padding: 6px 8px;
-  color: #ececef;
+  color: var(--dg-ink);
   font-weight: 600;
   text-align: left;
   overflow-wrap: anywhere;
   vertical-align: bottom;
 }
 .dg-mx-table thead th {
-  border-bottom: 1px solid #5a5a64;
+  border-bottom: 1px solid var(--dg-dim);
   text-align: center;
 }
 .dg-mx-table thead th.dg-mx-corner,
@@ -693,9 +777,11 @@
   font-size: 12px;
 }
 
-/* Heatmap: the number is in the cell; ink flips with the fill so every cell passes 4.5:1. */
+/* Heatmap: the number is in the cell; ink flips with the fill so every cell passes 4.5:1. Dark: lighter is higher;
+   light: the same ramp turned round, darker is higher, so the high values stand out on either page. */
 .dg-hm-cell {
   border-radius: 3px;
+  background: var(--dg-hm-fill);
   font-family: var(--openui-font-code);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
@@ -706,13 +792,29 @@
 .dg-hm-cell[data-ink="dark"] {
   color: #000;
 }
+:root[data-austere-theme="light"] .dg-hm-cell {
+  background: var(--dg-hm-fill-light);
+}
+:root[data-austere-theme="light"] .dg-hm-cell[data-ink-light="light"] {
+  color: #fff;
+}
+:root[data-austere-theme="light"] .dg-hm-cell[data-ink-light="dark"] {
+  color: #000;
+}
+.dg-hm-dir-light,
+:root[data-austere-theme="light"] .dg-hm-dir-dark {
+  display: none;
+}
+:root[data-austere-theme="light"] .dg-hm-dir-light {
+  display: inline;
+}
 .dg-hm-cell.is-na {
   border: 1px dashed var(--austere-line);
   color: var(--austere-muted);
   font-weight: 400;
 }
 .dg-hm-cell.is-focal {
-  box-shadow: inset 0 0 0 3px #fff;
+  box-shadow: inset 0 0 0 3px var(--dg-ink);
 }
 .dg-hm-ramp {
   display: inline-flex;
@@ -722,26 +824,30 @@
   width: 18px;
   height: 12px;
   border-radius: 2px;
+  background: var(--dg-hm-fill);
+}
+:root[data-austere-theme="light"] .dg-hm-ramp i {
+  background: var(--dg-hm-fill-light);
 }
 
 /* PermissionMatrix: the word is in the cell; the style only helps the eye. */
 .dg-perm-cell {
   border: 1px solid var(--austere-line);
   border-radius: 3px;
-  color: #ececef;
+  color: var(--dg-ink);
 }
 .dg-perm-cell.l-admin {
-  border-color: rgba(143, 176, 255, 0.5);
-  background: rgba(143, 176, 255, 0.2);
+  border-color: color-mix(in srgb, var(--dg-blue) 50%, transparent);
+  background: color-mix(in srgb, var(--dg-blue) 20%, transparent);
   font-weight: 700;
 }
 .dg-perm-cell.l-write {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--dg-overlay), 0.1);
   font-weight: 600;
 }
 .dg-perm-cell.l-read {
-  background: rgba(255, 255, 255, 0.04);
-  color: #c9c9d0;
+  background: rgba(var(--dg-overlay), 0.04);
+  color: var(--dg-ink-2);
 }
 .dg-perm-cell.l-none {
   border-style: dashed;
@@ -752,9 +858,9 @@
   font-style: italic;
 }
 .dg-perm-cell.is-focal {
-  border-color: #fff;
-  box-shadow: inset 0 0 0 2px #fff;
-  background: rgba(240, 180, 80, 0.22);
+  border-color: var(--dg-ink);
+  box-shadow: inset 0 0 0 2px var(--dg-ink);
+  background: color-mix(in srgb, var(--dg-amber) 22%, transparent);
   font-weight: 700;
 }
 .dg-perm-key {
@@ -770,22 +876,22 @@
   border-radius: 2px;
 }
 .dg-perm-swatch.l-admin {
-  border-color: rgba(143, 176, 255, 0.5);
-  background: rgba(143, 176, 255, 0.35);
+  border-color: color-mix(in srgb, var(--dg-blue) 50%, transparent);
+  background: color-mix(in srgb, var(--dg-blue) 35%, transparent);
 }
 .dg-perm-swatch.l-write {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(var(--dg-overlay), 0.2);
 }
 .dg-perm-swatch.l-read {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--dg-overlay), 0.06);
 }
 .dg-perm-swatch.l-none {
   border-style: dashed;
 }
 .dg-perm-swatch.is-focal {
-  border-color: #fff;
-  background: rgba(240, 180, 80, 0.4);
-  box-shadow: inset 0 0 0 1px #fff;
+  border-color: var(--dg-ink);
+  background: color-mix(in srgb, var(--dg-amber) 40%, transparent);
+  box-shadow: inset 0 0 0 1px var(--dg-ink);
 }
 
 /* Traceability: a gap is text and a dashed box, never colour alone. */
@@ -831,12 +937,12 @@
 }
 .dg-tr-table td.is-gap {
   min-width: 9ch;
-  border: 1px dashed #f06060;
+  border: 1px dashed var(--dg-red);
   border-radius: 3px;
-  background: rgba(240, 96, 96, 0.08);
+  background: color-mix(in srgb, var(--dg-red) 8%, transparent);
 }
 .dg-tr-gap {
-  color: #f8b4b4;
+  color: var(--dg-red-ink);
   font-weight: 600;
 }
 .dg-tr-gap::before {
@@ -845,12 +951,12 @@
 
 /* UnitGrid: 100 squares; each part has a shape and a colour, so grayscale reads too. */
 .dg-ug {
-  --dg-u-0: #8fb0ff;
-  --dg-u-1: #f2c46d;
-  --dg-u-2: #74d3a0;
-  --dg-u-3: #e88fc7;
-  --dg-u-4: #b79cff;
-  --dg-u-5: #5fb4e6;
+  --dg-u-0: var(--dg-blue);
+  --dg-u-1: var(--dg-gold);
+  --dg-u-2: var(--dg-mint);
+  --dg-u-3: var(--dg-pink);
+  --dg-u-4: var(--dg-violet);
+  --dg-u-5: var(--dg-sky);
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -885,11 +991,11 @@
   --u: transparent;
 }
 .dg-ug-unit.is-rest {
-  border: 1px solid #4a4a52;
+  border: 1px solid var(--dg-frame);
   background: transparent;
 }
 .dg-ug-mark.is-rest {
-  border: 1px solid #4a4a52;
+  border: 1px solid var(--dg-frame);
   background: transparent;
 }
 .dg-ug .u-0 {
@@ -936,12 +1042,12 @@
 .dg-ug-name {
   flex: 1 1 0;
   min-width: 0;
-  color: #ececef;
+  color: var(--dg-ink);
   overflow-wrap: anywhere;
 }
 .dg-ug-count {
   flex: none;
-  color: #ececef;
+  color: var(--dg-ink);
   font-family: var(--openui-font-code);
   font-weight: 600;
 }
@@ -1076,17 +1182,17 @@
   font-family: var(--openui-font-body);
 }
 .dg-gg-rail {
-  stroke: #4a4a52;
+  stroke: var(--dg-frame);
   stroke-width: 1.4;
 }
 .dg-gg-link {
   fill: none;
-  stroke: #8b8b94;
+  stroke: var(--dg-icon);
   stroke-width: 1.6;
   pointer-events: none;
 }
 .dg-gg-lane-name {
-  fill: #c4c4cc;
+  fill: var(--dg-ink-2);
   font-family: var(--openui-font-code, monospace);
   font-size: 12px;
 }
@@ -1095,14 +1201,14 @@
   pointer-events: all;
 }
 .dg-gg-dot {
-  fill: #c4c4cc;
+  fill: var(--dg-ink-2);
 }
 .dg-gg-commit.is-focal .dg-gg-dot {
   fill: var(--austere-accent);
 }
 .dg-gg-ring {
   fill: none;
-  stroke: #c4c4cc;
+  stroke: var(--dg-ink-2);
   stroke-width: 1.4;
 }
 .dg-gg-ring.is-focal,
@@ -1110,13 +1216,13 @@
   stroke: var(--austere-accent);
 }
 .dg-gg-tag {
-  fill: #1b1b1f;
-  stroke: #8b8b94;
+  fill: var(--dg-node);
+  stroke: var(--dg-icon);
   stroke-width: 1;
 }
 .dg-gg-tag-text,
 .dg-gg-label {
-  fill: #ececef;
+  fill: var(--dg-ink);
   font-size: 11.5px;
 }
 .dg-gg-tag-text {
@@ -1124,12 +1230,12 @@
   font-size: 11px;
 }
 .dg-gg-label {
-  fill: #c4c4cc;
+  fill: var(--dg-ink-2);
 }
 
 .dg-sn-box {
-  fill: #1b1b1f;
-  stroke: #8b8b94;
+  fill: var(--dg-node);
+  stroke: var(--dg-icon);
   stroke-width: 1;
 }
 .dg-sn-task.is-critical .dg-sn-box {
@@ -1138,13 +1244,13 @@
   stroke-width: 2;
 }
 .dg-sn-name {
-  fill: #ececef;
+  fill: var(--dg-ink);
   font-size: 12.5px;
   font-weight: 600;
 }
 .dg-sn-field,
 .dg-sn-status {
-  fill: #c4c4cc;
+  fill: var(--dg-ink-2);
   font-family: var(--openui-font-code, monospace);
   font-size: 12px;
 }
@@ -1156,13 +1262,13 @@
 }
 .dg-sn-line {
   fill: none;
-  stroke: #8b8b94;
+  stroke: var(--dg-icon);
   stroke-width: 1.3;
   stroke-linejoin: round;
 }
 .dg-sn-head {
   fill: none;
-  stroke: #8b8b94;
+  stroke: var(--dg-icon);
   stroke-width: 1.3;
   stroke-linejoin: round;
 }
@@ -1177,7 +1283,7 @@
   font-size: 12.5px;
 }
 .dg-sn-summary strong {
-  color: #ececef;
+  color: var(--dg-ink);
 }
 @media (max-width: 520px) {
   /* Half the axis labels: eight do not fit a phone's track. */
@@ -1226,16 +1332,16 @@
 }
 
 .dg-qd-plot {
-  fill: rgba(255, 255, 255, 0.02);
-  stroke: #3a3a42;
+  fill: rgba(var(--dg-overlay), 0.02);
+  stroke: var(--dg-rule);
   stroke-width: 1;
 }
 .dg-qd-axis {
-  stroke: #8b8b94;
+  stroke: var(--dg-icon);
   stroke-width: 1.2;
 }
 .dg-qd-tip {
-  fill: #8b8b94;
+  fill: var(--dg-icon);
 }
 .dg-qd-axis-name,
 .dg-qd-quadrant {
@@ -1244,18 +1350,18 @@
   letter-spacing: 0.16em;
 }
 .dg-qd-quadrant {
-  fill: #a8a8b2;
+  fill: var(--dg-ink-3);
 }
 .dg-qd-dot {
-  fill: #c4c4cc;
-  stroke: #121214;
+  fill: var(--dg-ink-2);
+  stroke: var(--dg-deep);
   stroke-width: 1;
 }
 .dg-qd-item.is-focal .dg-qd-dot {
   fill: var(--austere-accent);
 }
 .dg-qd-label {
-  fill: #ececef;
+  fill: var(--dg-ink);
   font-size: 12px;
 }
 .dg-qd-item.is-focal .dg-qd-label {
@@ -1264,21 +1370,21 @@
 }
 
 .dg-vn-circle {
-  fill: rgba(255, 255, 255, 0.04);
-  stroke: #8b8b94;
+  fill: rgba(var(--dg-overlay), 0.04);
+  stroke: var(--dg-icon);
   stroke-width: 1.2;
 }
 .dg-vn-set.s-0 .dg-vn-circle {
-  fill: rgba(143, 176, 255, 0.1);
-  stroke: #8fb0ff;
+  fill: color-mix(in srgb, var(--dg-blue) 10%, transparent);
+  stroke: var(--dg-blue);
 }
 .dg-vn-set.s-1 .dg-vn-circle {
-  fill: rgba(242, 196, 109, 0.09);
-  stroke: #f2c46d;
+  fill: color-mix(in srgb, var(--dg-gold) 9%, transparent);
+  stroke: var(--dg-gold);
 }
 .dg-vn-set.s-2 .dg-vn-circle {
-  fill: rgba(116, 211, 160, 0.09);
-  stroke: #74d3a0;
+  fill: color-mix(in srgb, var(--dg-mint) 9%, transparent);
+  stroke: var(--dg-mint);
 }
 .dg-vn-tint {
   fill: var(--austere-accent);
@@ -1286,16 +1392,16 @@
   pointer-events: none;
 }
 .dg-vn-t-name {
-  fill: #ececef;
+  fill: var(--dg-ink);
   font-size: 13px;
   font-weight: 600;
 }
 .dg-vn-t-detail {
-  fill: #a8a8b2;
+  fill: var(--dg-ink-3);
   font-size: 11px;
 }
 .dg-vn-t-overlap {
-  fill: #ececef;
+  fill: var(--dg-ink);
   font-size: 13px;
   font-weight: 600;
 }
@@ -1304,36 +1410,36 @@
 }
 
 .dg-py-shape {
-  fill: rgba(255, 255, 255, 0.05);
-  stroke: #8b8b94;
+  fill: rgba(var(--dg-overlay), 0.05);
+  stroke: var(--dg-icon);
   stroke-width: 1.2;
   stroke-linejoin: round;
 }
 .dg-py-layer.t-1 .dg-py-shape {
-  fill: rgba(255, 255, 255, 0.07);
+  fill: rgba(var(--dg-overlay), 0.07);
 }
 .dg-py-layer.t-2 .dg-py-shape {
-  fill: rgba(255, 255, 255, 0.09);
+  fill: rgba(var(--dg-overlay), 0.09);
 }
 .dg-py-layer.t-3 .dg-py-shape {
-  fill: rgba(255, 255, 255, 0.11);
+  fill: rgba(var(--dg-overlay), 0.11);
 }
 .dg-py-layer.t-4 .dg-py-shape {
-  fill: rgba(255, 255, 255, 0.13);
+  fill: rgba(var(--dg-overlay), 0.13);
 }
 .dg-py-layer.t-5 .dg-py-shape {
-  fill: rgba(255, 255, 255, 0.15);
+  fill: rgba(var(--dg-overlay), 0.15);
 }
 .dg-py-layer.is-focal .dg-py-shape {
   fill: color-mix(in srgb, var(--austere-accent) 22%, transparent);
   stroke: var(--austere-accent);
 }
 .dg-py-leader {
-  stroke: #4a4a52;
+  stroke: var(--dg-frame);
   stroke-dasharray: 2 3;
 }
 .dg-py-name {
-  fill: #ececef;
+  fill: var(--dg-ink);
   font-size: 13px;
   font-weight: 600;
 }
@@ -1341,12 +1447,12 @@
   fill: var(--austere-accent);
 }
 .dg-py-value {
-  fill: #c4c4cc;
+  fill: var(--dg-ink-2);
   font-family: var(--openui-font-code, monospace);
   font-size: 12px;
 }
 .dg-py-detail {
-  fill: #a8a8b2;
+  fill: var(--dg-ink-3);
   font-size: 11px;
 }
 .dg-py-note {
@@ -1357,40 +1463,40 @@
 
 .dg-lp-arc {
   fill: none;
-  stroke: #8b8b94;
+  stroke: var(--dg-icon);
   stroke-width: 1.4;
 }
 .dg-lp-head {
-  fill: #8b8b94;
+  fill: var(--dg-icon);
 }
 .dg-lp-write {
   fill: none;
-  stroke: #6a6a74;
+  stroke: var(--dg-line);
   stroke-width: 1.2;
   stroke-dasharray: 5 4;
 }
 .dg-lp-write-head {
-  fill: #6a6a74;
+  fill: var(--dg-line);
 }
 .dg-lp-mask {
-  fill: #121214;
+  fill: var(--dg-deep);
 }
 .dg-lp-writes {
-  fill: #a8a8b2;
+  fill: var(--dg-ink-3);
   font-size: 10px;
   letter-spacing: 0.1em;
 }
 .dg-lp-box {
-  fill: #1b1b1f;
-  stroke: #8b8b94;
+  fill: var(--dg-node);
+  stroke: var(--dg-icon);
   stroke-width: 1.2;
 }
 .dg-lp-step.is-focal .dg-lp-box {
-  fill: color-mix(in srgb, var(--austere-accent) 14%, #1b1b1f);
+  fill: color-mix(in srgb, var(--austere-accent) 14%, var(--dg-node));
   stroke: var(--austere-accent);
 }
 .dg-lp-name {
-  fill: #ececef;
+  fill: var(--dg-ink);
   font-size: 13px;
   font-weight: 600;
 }
@@ -1398,44 +1504,44 @@
   fill: var(--austere-accent);
 }
 .dg-lp-detail {
-  fill: #a8a8b2;
+  fill: var(--dg-ink-3);
   font-size: 11px;
 }
 .dg-lp-hub-box {
-  fill: #ececef;
-  stroke: #ececef;
+  fill: var(--dg-ink);
+  stroke: var(--dg-ink);
 }
 .dg-lp-hub-name {
-  fill: #121214;
+  fill: var(--dg-deep);
   font-size: 14px;
   font-weight: 700;
 }
 .dg-lp-hub-detail {
-  fill: #3a3a42;
+  fill: var(--dg-rule);
   font-size: 11px;
 }
 
 .dg-fb-spine,
 .dg-fb-line {
-  stroke: #8b8b94;
+  stroke: var(--dg-icon);
   stroke-width: 1.4;
 }
 .dg-fb-spine-head {
-  fill: #8b8b94;
+  fill: var(--dg-icon);
 }
 .dg-fb-bone.is-root .dg-fb-line {
   stroke: var(--austere-accent);
   stroke-width: 2;
 }
 .dg-fb-tick {
-  stroke: #6a6a74;
+  stroke: var(--dg-line);
   stroke-width: 1.2;
 }
 .dg-fb-cause.is-root .dg-fb-tick {
   stroke: var(--austere-accent);
 }
 .dg-fb-cause-text {
-  fill: #c4c4cc;
+  fill: var(--dg-ink-2);
   font-size: 12.5px;
 }
 .dg-fb-cause.is-root .dg-fb-cause-text {
@@ -1444,32 +1550,32 @@
 }
 .dg-fb-tag,
 .dg-fb-effect-box {
-  fill: #1b1b1f;
-  stroke: #8b8b94;
+  fill: var(--dg-node);
+  stroke: var(--dg-icon);
   stroke-width: 1.2;
 }
 .dg-fb-bone.is-root .dg-fb-tag,
 .dg-fb-effect.is-root .dg-fb-effect-box {
-  fill: color-mix(in srgb, var(--austere-accent) 14%, #1b1b1f);
+  fill: color-mix(in srgb, var(--austere-accent) 14%, var(--dg-node));
   stroke: var(--austere-accent);
 }
 .dg-fb-tag-text {
-  fill: #ececef;
+  fill: var(--dg-ink);
   font-size: 12px;
   font-weight: 600;
 }
 .dg-fb-effect-text {
-  fill: #ececef;
+  fill: var(--dg-ink);
   font-size: 14px;
   font-weight: 600;
 }
 
 .dg-wd-band {
-  stroke: #3a3a42;
+  stroke: var(--dg-rule);
   stroke-dasharray: 4 4;
 }
 .dg-wd-axis {
-  stroke: #6a6a74;
+  stroke: var(--dg-line);
   stroke-width: 1.2;
 }
 .dg-wd-stage,
@@ -1483,24 +1589,24 @@
   font-size: 11px;
 }
 .dg-wd-link {
-  stroke: #6a6a74;
+  stroke: var(--dg-line);
   stroke-width: 1;
 }
 .dg-wd-dot {
-  fill: #1b1b1f;
-  stroke: #ececef;
+  fill: var(--dg-node);
+  stroke: var(--dg-ink);
   stroke-width: 1.2;
 }
 .dg-wd-part.is-moving .dg-wd-dot {
-  fill: color-mix(in srgb, var(--austere-accent) 30%, #1b1b1f);
+  fill: color-mix(in srgb, var(--austere-accent) 30%, var(--dg-node));
   stroke: var(--austere-accent);
 }
 .dg-wd-label {
-  stroke: #121214;
+  stroke: var(--dg-deep);
   stroke-width: 4px;
   paint-order: stroke;
   stroke-linejoin: round;
-  fill: #ececef;
+  fill: var(--dg-ink);
   font-size: 12px;
   font-weight: 600;
 }
@@ -1533,14 +1639,14 @@
 
 .dg-rd-ring {
   fill: none;
-  stroke: #3a3a42;
+  stroke: var(--dg-rule);
   stroke-width: 1;
 }
 .dg-rd-ring.is-outer {
-  stroke: #5a5a64;
+  stroke: var(--dg-dim);
 }
 .dg-rd-spoke {
-  stroke: #4a4a52;
+  stroke: var(--dg-frame);
   stroke-width: 0.8;
 }
 .dg-rd-tick {
@@ -1548,29 +1654,29 @@
   font-size: 11px;
 }
 .dg-rd-axis {
-  fill: #ececef;
+  fill: var(--dg-ink);
   font-size: 12px;
   font-weight: 600;
 }
 .dg-rd-series,
 .dg-rd-legend li {
-  --c: #aab3c5;
+  --c: var(--dg-slate);
 }
 .dg-rd-series.c-1,
 .dg-rd-legend li.c-1 {
-  --c: #74d3a0;
+  --c: var(--dg-mint);
 }
 .dg-rd-series.c-2,
 .dg-rd-legend li.c-2 {
-  --c: #f2c46d;
+  --c: var(--dg-gold);
 }
 .dg-rd-series.c-3,
 .dg-rd-legend li.c-3 {
-  --c: #e08a5b;
+  --c: var(--dg-orange);
 }
 .dg-rd-series.c-4,
 .dg-rd-legend li.c-4 {
-  --c: #c4a7ff;
+  --c: var(--dg-violet-2);
 }
 .dg-rd-hit {
   fill: none;
@@ -1605,7 +1711,7 @@
   padding: 0;
   list-style: none;
   font-size: 13px;
-  color: #ececef;
+  color: var(--dg-ink);
 }
 .dg-rd-legend li {
   display: inline-flex;
@@ -1635,14 +1741,14 @@
 
 .dg-pl-ring {
   fill: none;
-  stroke: #3a3a42;
+  stroke: var(--dg-rule);
   stroke-width: 1;
 }
 .dg-pl-ring.is-outer {
-  stroke: #5a5a64;
+  stroke: var(--dg-dim);
 }
 .dg-pl-spoke {
-  stroke: #4a4a52;
+  stroke: var(--dg-frame);
   stroke-width: 0.8;
 }
 .dg-pl-tick {
@@ -1655,12 +1761,12 @@
   pointer-events: stroke;
 }
 .dg-pl-ray {
-  stroke: #a8a8b2;
+  stroke: var(--dg-ink-3);
   stroke-width: 2.4;
   stroke-linecap: round;
 }
 .dg-pl-end {
-  fill: #a8a8b2;
+  fill: var(--dg-ink-3);
 }
 .dg-pl-cat.is-focal .dg-pl-ray {
   stroke: var(--austere-accent);
@@ -1670,12 +1776,12 @@
   fill: var(--austere-accent);
 }
 .dg-pl-name {
-  fill: #ececef;
+  fill: var(--dg-ink);
   font-size: 12px;
   font-weight: 600;
 }
 .dg-pl-value {
-  fill: #c4c4cc;
+  fill: var(--dg-ink-2);
   font-family: var(--openui-font-code, monospace);
   font-size: 11px;
 }
@@ -1684,11 +1790,11 @@
 }
 
 .dg-wf-grid {
-  stroke: #2e2e34;
+  stroke: var(--dg-rule-2);
   stroke-width: 0.8;
 }
 .dg-wf-base {
-  stroke: #6a6a74;
+  stroke: var(--dg-line);
   stroke-width: 1;
 }
 .dg-wf-tick {
@@ -1696,22 +1802,22 @@
   font-size: 11px;
 }
 .dg-wf-carry {
-  stroke: #9a9aa4;
+  stroke: var(--dg-ink-4);
   stroke-width: 1;
   stroke-dasharray: 3 2;
 }
 .dg-wf-rect {
-  fill: rgba(255, 255, 255, 0.14);
-  stroke: #c4c4cc;
+  fill: rgba(var(--dg-overlay), 0.14);
+  stroke: var(--dg-ink-2);
   stroke-width: 1.4;
 }
 .dg-wf-bar.k-up .dg-wf-rect {
-  fill: rgba(116, 211, 160, 0.3);
-  stroke: #74d3a0;
+  fill: color-mix(in srgb, var(--dg-mint) 30%, transparent);
+  stroke: var(--dg-mint);
 }
 .dg-wf-bar.k-down .dg-wf-rect {
   fill: transparent;
-  stroke: #f08a8a;
+  stroke: var(--dg-salmon);
   stroke-dasharray: 4 2;
 }
 .dg-wf-bar.is-focal .dg-wf-rect {
@@ -1725,7 +1831,7 @@
   fill: color-mix(in srgb, var(--austere-accent) 24%, transparent);
 }
 .dg-wf-value {
-  fill: #ececef;
+  fill: var(--dg-ink);
   font-family: var(--openui-font-code, monospace);
   font-size: 11px;
 }
@@ -1734,41 +1840,41 @@
   fill: var(--austere-accent);
 }
 .dg-wf-label {
-  fill: #ececef;
+  fill: var(--dg-ink);
   font-size: 12px;
 }
 
 .dg-tm-group-box {
   fill: none;
-  stroke: #8b8b94;
+  stroke: var(--dg-icon);
   stroke-width: 1.4;
 }
 .dg-tm-group-name {
-  fill: #c4c4cc;
+  fill: var(--dg-ink-2);
   font-size: 11px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   pointer-events: none;
 }
 .dg-tm-rect {
-  fill: rgba(255, 255, 255, 0.15);
-  stroke: #6a6a74;
+  fill: rgba(var(--dg-overlay), 0.15);
+  stroke: var(--dg-line);
   stroke-width: 1;
 }
 .dg-tm-cell.r-1 .dg-tm-rect {
-  fill: rgba(255, 255, 255, 0.125);
+  fill: rgba(var(--dg-overlay), 0.125);
 }
 .dg-tm-cell.r-2 .dg-tm-rect {
-  fill: rgba(255, 255, 255, 0.1);
+  fill: rgba(var(--dg-overlay), 0.1);
 }
 .dg-tm-cell.r-3 .dg-tm-rect {
-  fill: rgba(255, 255, 255, 0.08);
+  fill: rgba(var(--dg-overlay), 0.08);
 }
 .dg-tm-cell.r-4 .dg-tm-rect {
-  fill: rgba(255, 255, 255, 0.06);
+  fill: rgba(var(--dg-overlay), 0.06);
 }
 .dg-tm-cell.r-5 .dg-tm-rect {
-  fill: rgba(255, 255, 255, 0.045);
+  fill: rgba(var(--dg-overlay), 0.045);
 }
 .dg-tm-cell.is-focal .dg-tm-rect {
   fill: color-mix(in srgb, var(--austere-accent) 20%, transparent);
@@ -1776,13 +1882,13 @@
   stroke-width: 2;
 }
 .dg-tm-name {
-  fill: #ececef;
+  fill: var(--dg-ink);
   font-size: 13px;
   font-weight: 600;
   pointer-events: none;
 }
 .dg-tm-value {
-  fill: #c4c4cc;
+  fill: var(--dg-ink-2);
   font-family: var(--openui-font-code, monospace);
   font-size: 12px;
   pointer-events: none;
@@ -1792,9 +1898,9 @@
 }
 
 .dg-sk-band {
-  fill: #a8a8b2;
+  fill: var(--dg-ink-3);
   fill-opacity: 0.22;
-  stroke: #a8a8b2;
+  stroke: var(--dg-ink-3);
   stroke-opacity: 0.45;
   stroke-width: 0.6px;
 }
@@ -1806,26 +1912,26 @@
   fill-opacity: 0.36;
 }
 .dg-sk-bar {
-  fill: #c4c4cc;
+  fill: var(--dg-ink-2);
 }
 .dg-sk-node.is-focal .dg-sk-bar {
   fill: var(--austere-accent);
 }
 .dg-sk-name {
-  fill: #ececef;
+  fill: var(--dg-ink);
   font-size: 12px;
   font-weight: 600;
   paint-order: stroke;
-  stroke: #121214;
+  stroke: var(--dg-deep);
   stroke-width: 3px;
   stroke-linejoin: round;
 }
 .dg-sk-value {
-  fill: #c4c4cc;
+  fill: var(--dg-ink-2);
   font-family: var(--openui-font-code, monospace);
   font-size: 11px;
   paint-order: stroke;
-  stroke: #121214;
+  stroke: var(--dg-deep);
   stroke-width: 3px;
   stroke-linejoin: round;
 }

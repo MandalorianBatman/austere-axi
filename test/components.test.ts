@@ -39,6 +39,7 @@ import {
   luminance,
   parseAccess,
   rampFill,
+  rampFillLight,
 } from "../packs/diagrams/src/_matrix-model.ts";
 import {
   buildGantt,
@@ -1480,7 +1481,19 @@ test("Heatmap: every cell reads at 4.5:1 on its fill, the focal cell is outside 
     const c = fill.match(/\d+/g)!.map(Number) as [number, number, number];
     assert.ok(ratio(c, ink) >= 4.5, `t=${t.toFixed(2)} ${fill} ${ink}`);
     assert.equal(inkFor(c), ink);
+    // Light: the same ramp turned round, so darker is higher on a white page.
+    assert.deepEqual(rampFillLight(t), {
+      fillLight: rampFill(1 - t).fill,
+      inkLight: rampFill(1 - t).ink,
+    });
   }
+  const lum = (fill: string) =>
+    luminance(fill.match(/\d+/g)!.map(Number) as [number, number, number]);
+  assert.ok(lum(rampFill(1).fill) > lum(rampFill(0).fill), "dark: lighter is higher");
+  assert.ok(
+    lum(rampFillLight(1).fillLight) < lum(rampFillLight(0).fillLight),
+    "light: darker is higher",
+  );
   const heat = buildHeatmap({
     columns: ["A", "B", "C"],
     unit: "%",
@@ -1503,6 +1516,19 @@ test("Heatmap: every cell reads at 4.5:1 on its fill, the focal cell is outside 
   );
   assert.equal(heat.rows[0].cells[2].focal, true);
   assert.equal(heat.rows[1].cells[1].fill, "", "a missing value has no fill");
+  assert.equal(heat.rows[1].cells[1].fillLight, "");
+  const focal = heat.rows[0].cells[2];
+  assert.deepEqual(
+    [focal.fillLight, focal.inkLight],
+    [focal.fill, focal.ink],
+    "the focal cell is the same in both",
+  );
+  const lowest = heat.rows[0].cells[0];
+  assert.deepEqual(
+    [lowest.fill, lowest.fillLight],
+    [rampFill(0).fill, rampFill(1).fill],
+    "the lowest value: the darkest fill on a dark page, the palest on a light one",
+  );
   assert.equal(heat.problems.length, 0);
   const bad = buildHeatmap({
     columns: ["A", "B"],

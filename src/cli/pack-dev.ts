@@ -73,7 +73,7 @@ export default austereComponent({
 });
 `,
   "src/style.css": `/* Use the page's theme variables (--austere-*, --openui-*) so the pack fits the
-   dark theme, and prefix every class with the pack's name. */
+   dark and the light theme, and prefix every class with the pack's name. */
 .pack-milestones {
   list-style: none;
   margin: 0;

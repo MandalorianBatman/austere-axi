@@ -23,6 +23,7 @@ import {
   toggleSection,
   useSide,
 } from "./review-side.ts";
+import { serviceKeepsTheme } from "./theme.ts";
 import { CLOUD_VIEWS } from "./views.ts";
 
 /** The review page speaks in its banner: one message at a time, as the hub's toast. */
@@ -89,6 +90,9 @@ export function ReviewSidebar(): ReactElement {
   )?.id;
   return (
     <AppSidebar
+      themeSwitch={
+        serviceKeepsTheme() ? { onFail: (text) => void REVIEW_IO.fail(text) } : undefined
+      }
       version=""
       view=""
       {...(ACCOUNT

@@ -441,6 +441,8 @@ export interface SettingsResponse {
     viewing: PageViewers[];
   };
   cloud: CloudSettings;
+  /** Settings → Appearance: the owner's theme for the hub and their review pages. */
+  appearance: { theme: ThemeChoice };
   /** Copies opened for review whose file is gone: what "Archive missing pages" puts away. */
   missing: number;
   /** Project folders (roots) that are gone from disk: forgetting one archives its pages (`project forget-root --drop`). */
@@ -592,6 +594,12 @@ export interface CloudAccount {
 }
 
 /**
+ * The chrome's theme: follow the OS ("system", the default), or always "dark" or "light". The local server keeps
+ * the owner's (`POST /hub/api/settings/appearance`); austere-cloud passes the visitor's choice in the boot object.
+ */
+export type ThemeChoice = "system" | "dark" | "light";
+
+/**
  * What the server writes into the hub page as `window.__AUSTERE_HUB__`. `mode: "cloud"` switches the shell to
  * the cloud's views (Pages, Shared) and needs `account`.
  */
@@ -601,6 +609,8 @@ export interface HubBoot {
   sep: string;
   mode?: "cloud";
   account?: CloudAccount;
+  /** The theme; absent (or anything else) is "system". The page's `<html data-theme>` should say the same. */
+  theme?: ThemeChoice;
 }
 
 /** What `ShellPage.cloud` carries. */

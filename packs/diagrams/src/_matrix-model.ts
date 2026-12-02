@@ -71,6 +71,9 @@ export interface HeatCell {
   fill: string;
   /** The text colour that reads on `fill`. */
   ink: "light" | "dark";
+  /** The light theme's fill: the ramp turned round, so darker is higher on a white page. */
+  fillLight: string;
+  inkLight: "light" | "dark";
 }
 
 export interface HeatRowModel {
@@ -115,10 +118,16 @@ export function inkFor(c: Rgb): "light" | "dark" {
   return luminance(c) > 0.179 ? "dark" : "light";
 }
 
-/** The fill of a ramp step, t from 0 (lowest) to 1 (highest). */
+/** The fill of a ramp step, t from 0 (lowest) to 1 (highest): lighter is higher. */
 export function rampFill(t: number): { fill: string; ink: "light" | "dark" } {
   const c = mix(RAMP_LOW, RAMP_HIGH, Math.min(1, Math.max(0, t)));
   return { fill: rgb(c), ink: inkFor(c) };
+}
+
+/** The light theme's fill of a ramp step: the same ramp turned round, darker is higher. */
+export function rampFillLight(t: number): { fillLight: string; inkLight: "light" | "dark" } {
+  const { fill, ink } = rampFill(1 - Math.min(1, Math.max(0, t)));
+  return { fillLight: fill, inkLight: ink };
 }
 
 /** Heatmap(columns, rows, unit?): one HeatRow of values for each row, the fill following the value. */
@@ -156,6 +165,8 @@ export function buildHeatmap(props: Record<string, unknown> | undefined): HeatMo
         focal,
         fill: "",
         ink: "light",
+        fillLight: "",
+        inkLight: "light",
       };
     });
     return { id: part.id, named: part.named, label, cells };
@@ -169,10 +180,11 @@ export function buildHeatmap(props: Record<string, unknown> | undefined): HeatMo
   for (const row of rows) {
     for (const cell of row.cells) {
       if (cell.focal) {
-        cell.fill = rgb(FOCAL_FILL);
-        cell.ink = inkFor(FOCAL_FILL);
+        cell.fill = cell.fillLight = rgb(FOCAL_FILL);
+        cell.ink = cell.inkLight = inkFor(FOCAL_FILL);
       } else if (cell.value !== null) {
-        Object.assign(cell, rampFill(max === min ? 0.5 : (cell.value - min) / (max - min)));
+        const t = max === min ? 0.5 : (cell.value - min) / (max - min);
+        Object.assign(cell, rampFill(t), rampFillLight(t));
       }
     }
   }
