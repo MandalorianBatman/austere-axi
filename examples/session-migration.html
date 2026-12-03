@@ -2,16 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="description" content="Plan for moving session storage from Redis to Postgres: KPIs, diagram, rollout options, diff and a decision form.">
+<meta name="description" content="Plan for moving session storage from Redis to Postgres: the numbers behind it, the new request path, two rollout options, the cache question, the core diff and a decision form.">
 <title>Session storage migration</title>
 <script src="../dist/austere.js"></script>
 </head>
 <body>
 <script type="text/openui">
-root = Stack([title, intro, kpis, flow, options, openQuestion, change, files, decide], "column", "l")
+root = Stack([title, intro, kpis, flow, options, cache, change, files, decide], "column", "l")
 title = MarkDownRenderer("# Session storage migration\n\nMove sessions from Redis to Postgres · plan for review")
 intro = Card([introText])
-introText = MarkDownRenderer("Sessions live only in Redis and are lost on failover — last month that logged out **~38k users** twice.
+introText = MarkDownRenderer("Sessions live only in Redis and are lost on failover: the two failovers in October logged out **38,214 users**.
 
 **Goal:** durable sessions with no forced logout, and no extra p99 latency on the auth path.
 
@@ -28,22 +28,23 @@ edge = Node("Edge worker", "cloud", "Cloudflare")
 api = Node("API", "backend", "Node :8080")
 pg = Node("Postgres", "database", "sessions table", "added", "success")
 redis = Node("Redis", "database", "read-through cache", "changed", "warning")
-toEdge = Edge(client, edge, "HTTPS", "emphasis")
+toEdge = Edge(client, edge, "HTTPS")
 toApi = Edge(edge, api)
-toPg = Edge(api, pg, "SQL")
-toRedis = Edge(api, redis, "during rollout", "dashed")
+toPg = Edge(api, pg, "SQL", "emphasis")
+toRedis = Edge(api, redis, "read-through", "solid", "warning")
 platform = Group("Platform VPC", [api, pg, redis])
-options = Card([CardHeader("Rollout options"), optionTable, latencyChart])
+options = Card([CardHeader("Rollout options"), optionTable])
 optionTable = Table([Col("Option", ["Big bang", "Dual-write"]), Col("Effort", ["2 days", "5 days"]), Col("Downtime", ["~10 min", "none"]), Col("Risk", [riskHigh, riskLow])])
 riskHigh = Tag("high", null, "sm", "danger")
 riskLow = Tag("low", null, "sm", "success")
-latencyChart = BarChart(["p50", "p90", "p99"], [Series("Redis", [4, 11, 38]), Series("Postgres", [6, 15, 44])], "grouped", "Percentile", "ms")
-openQuestion = Callout("warning", "Open question", "Keep Redis as a read-through cache after cutover, or drop it entirely?")
-change = Card([CardHeader("Core change", "src/session/store.ts"), storePatch])
+cache = Card([CardHeader("Keep Redis after cutover?", "Session reads in the staging load test"), latencyChart, openQuestion])
+latencyChart = BarChart(["p50", "p90", "p99"], [Series("Redis", [0.4, 1.1, 3.8]), Series("Postgres", [1.2, 3.5, 9.8])], "grouped", "Percentile", "ms", 200)
+openQuestion = Callout("warning", "Open question", "Postgres alone adds 6 ms at p99. Without Redis as a read-through cache, auth p99 would be about 47 ms, over the 45 ms target.")
+change = Card([CardHeader("Core change", "A miss in Redis reads Postgres and refills the cache"), storePatch])
 storePatch = Diff("diff --git a/src/session/store.ts b/src/session/store.ts
 --- a/src/session/store.ts
 +++ b/src/session/store.ts
-@@ -12,7 +12,11 @@ export class SessionStore {
+@@ -12,3 +12,7 @@ export class SessionStore {
    async get(id: string) {
 -    return this.redis.get(key(id));
 +    const cached = await this.redis.get(key(id));
@@ -53,12 +54,12 @@ storePatch = Diff("diff --git a/src/session/store.ts b/src/session/store.ts
 +    return row;
    }")
 files = Card([CardHeader("Files touched"), changedFiles])
-changedFiles = FileTree(["M src/session/store.ts # read-through to Postgres", "A src/session/pg-store.ts", "A migrations/0042_sessions.sql # table + expiry index", "M src/config.ts # SESSIONS_PG flag", "M test/session.test.ts"])
+changedFiles = FileTree(["M src/session/store.ts # read-through to Postgres", "A src/session/pg-store.ts", "A migrations/0042_sessions.sql # table + expiry index", "M src/config.ts # sessions_pg flag", "M test/session.test.ts"])
 decide = Card([CardHeader("Your call"), decideForm])
-decideForm = Form("rollout", decideButtons, [strategyField, notesField])
-strategyField = FormControl("Rollout", RadioGroup("strategy", [RadioItem("Big bang", "One deploy, short maintenance window", "bigbang"), RadioItem("Dual-write", "Two weeks writing to both stores", "dualwrite")]))
-notesField = FormControl("Notes", TextArea("notes", "Anything to change?", 3))
-decideButtons = Buttons([Button("Send decision", @ToAssistant("Decision: rollout strategy"), "primary"), Button("Explain the risk column", null, "secondary")])
+decideForm = Form("rollout", decideButtons, [strategyField, cacheField])
+strategyField = FormControl("Rollout", RadioGroup("strategy", [RadioItem("Big bang", "One deploy, short maintenance window", "bigbang"), RadioItem("Dual-write", "5 days of work, then two weeks writing to both stores", "dualwrite")]))
+cacheField = FormControl("After cutover", RadioGroup("cache", [RadioItem("Keep Redis as a cache", "Auth p99 stays near 41 ms; Redis stays in the on-call rota", "keep"), RadioItem("Drop Redis", "One store fewer to run; auth p99 near 47 ms, over target", "drop")]))
+decideButtons = Buttons([Button("Send decision", @ToAssistant("Decision: rollout strategy"), "primary")])
 </script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 
 ## Binding
 
-The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus one local-network address when switched on (`server lan`, Settings → Network; off by default). Never all interfaces.
+The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus one local-network address when switched on (`server lan`, Settings › Network; off by default). Never all interfaces.
 
 ## Owner
 
@@ -17,15 +17,16 @@ The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus o
 ## Files
 
 - macOS and Linux: the state dir is set to mode 0700 on every run; new files in it (`owner.key`, `server.log`, `hub.db` with every note) are 0600. Files created by older versions keep their mode, behind the 0700 dir.
-- Windows: file modes do not apply; only your user profile's permissions protect the state dir.
+- Windows: file modes do not apply; only your user profile's permissions protect the state dir, the hosted-service tokens in `cloud.json` included.
 
 ## Requests
 
 - `Host` headers must be on an allowlist (DNS-rebinding defense).
 - State-changing browser routes refuse a foreign `Origin`.
-- **Share links** are random, claimed by one browser, and expire unopened. Claiming swaps the link for a fresh device secret in an `HttpOnly` cookie; `hub.db` keeps only its hash. Tokens and secrets stay out of the log. A device reaches only its page, project or all pages, and can only read and add notes. See [Team review](team-review.md).
+- **Share links** are random, claimed by one browser, and expire unopened. Claiming swaps the link for a fresh device secret in an `HttpOnly` cookie; `hub.db` keeps only its hash. Tokens and secrets stay out of the log. A device reaches only its page, project or all pages, and can only read and add notes (text edits included, held for you like notes unless that device's notes go straight to the agent). See [Team review](team-review.md).
 - **Access requests** are off until the owner turns them on (per project or every page). An unknown browser sees a name form, never the page's title or content. Approval binds the asking browser (a pending secret in an `HttpOnly` cookie, hashed in `hub.db`), not its address or name. Limits: 5 requests per address per hour, 50 waiting.
 - **Who a reviewer is.** Addresses and hostnames are shown as evidence only, never let anyone in. On the Tailscale listener only, the server asks `tailscale whois` about the connection's remote address (never a `Tailscale-User-*` or `X-Forwarded-For` header) and gets a login backed by the device key. Tagged devices, or a missing/failing `tailscale`, are unknown. A login you let in (`share tailscale`) works over Tailscale only; a device cookie seen over Tailscale belongs to that login from then on. See [Team review](team-review.md#who-is-this-reviewer).
+- **Publishing from the browser** (Publish on the review page) is the owner's only, from the same site, and refused while Settings › Hosted pages is off. It needs cloud features on and a signed-in account, as `publish` does; with cloud features off nothing reaches the hosted service.
 - **The local-network listener serves reviewers only**, over plain HTTP others on the network can read. Owner sign-in, the owner key link, the owner cookie (also cleared), the hub and `/api/*` answer 403 there; no owner-key link points at it.
 - Files are served only from the page's own directory, never dotfiles.
 
@@ -40,13 +41,14 @@ The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus o
 
 ## Hosted notes and agent runs
 
-- **The hosted-service account is trusted to send you notes.** Anyone signed in as it (or anyone who controls the service) can send notes as you on your hosted pages and start runs on every machine where the page is attached ([Attach](attach.md)). What such a run may do is decided on your machine, never by the service.
-- **By default it may do little:** a run that hosted notes started gets the `page` profile: only `austere-axi` commands on that page, with a $2 spending cap on Claude Code (unless `attach.json` sets `maxCost`, which then applies). Other harnesses cannot be held to that, so their runs from hosted notes do not start. `full` gives such runs your harness's write grant; only you set it, at a terminal or on your own review page.
+- **The hosted-service account is trusted to send you notes.** Anyone signed in as it (or anyone who controls the service) can send or release notes as you on your hosted pages and start runs on every machine where the page is attached ([Attach](attach.md)). What such a run may do is decided on your machine, never by the service.
+- **By default it may do little:** a run that hosted notes started gets the `page` profile: only `austere-axi feedback`, `patch` and `reply` on that page, with a $2 spending cap on Claude Code (unless `attach.json` sets `maxCost`, which then applies). Other harnesses cannot be held to that, so their runs from hosted notes fail with `profile`. `full` gives such runs your harness's write grant; only you set it, at a terminal or on your own review page.
 - **A run reads only what it was started for.** A hosted note that arrives while a run from your own note works is not given to that run; it waits for a run with its own profile. A run works on its own page only, and does not poll.
 - **A `page` run keeps to itself:** it starts a fresh session, so it sees none of your sessions' history and later runs do not resume what it read.
 - **The profile holds only the runs attach starts.** A hosted note is a note like any other: a session that polls the page, or is woken for it, reads it with that session's own permissions, whether the page is attached or not, and even while cloud features are off (`cloud off` stops new hosted notes and queued runs, not a session reading notes that already came in). Have only sessions you would trust with a reviewer's words listen on hosted pages.
-- **To stop it on this machine:** `austere-axi cloud off` (or Settings). Queued runs from hosted notes then do not start (hosted notes wait, and a run takes only your notes before the first of them) and no new hosted note comes in; a running one keeps going until it ends or you press Stop. Revoking this machine's device on the service closes only its device channel: pages you attached then fetch their notes over their own connection, so use `cloud off`.
-- **What leaves the machine:** the device channel tells the service which of your published pages are attached and whether this machine is online. Session ids, run logs and local notes do not.
+- **A note from another agent session** (`note`) starts runs with your grant, as your own note does: that session already runs as you. `runsPerHour` in `attach.json` bounds two agents that keep noting each other's pages.
+- **What leaves the machine:** the device channel (one connection from this machine to your account, open while cloud features are on and you are signed in) tells the service a random id for this machine, its name (the computer's host name by default, shown only to you on your hosted pages), which of your published pages are attached, and whether it is online. Session ids, run logs and local notes do not.
+- **To stop it on this machine:** `austere-axi cloud off` (or Settings › About). Queued runs from hosted notes then do not start (hosted notes wait, and a run takes only your notes before the first of them) and no new hosted note comes in; a running one keeps going until it ends or you press Stop. Revoking this machine's device on the service closes only its device channel: pages you attached then fetch their notes over their own connection, so use `cloud off`.
 
 ## Page sandbox
 

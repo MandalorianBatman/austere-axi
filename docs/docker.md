@@ -44,7 +44,7 @@ Each follows from a server rule ([Security](security.md)):
 
 ## Limits
 
-- **Keep versions equal.** A host CLI newer than the image stops the container's server and starts its own on the host (see [Always on](hub.md#always-on)); with `restart: unless-stopped` the container returns and fails to take the port. Rebuild on CLI update (`docker compose up -d --build`), or run the CLI from the image: `docker exec -w "$PWD" austere-axi austere-axi <command>` (the folder must be mounted).
-- **Attach and triggers run in the container**, which has Node and npm but no coding agent. A [run](attach.md) or [trigger](cli.md#triggers) needs `server install` on the host instead.
+- **Keep versions equal.** A host CLI newer than the image stops the container's server and starts its own on the host (see [Always on](hub.md#always-on)); with `restart: unless-stopped` the container returns and fails to take the port. Rebuild on CLI update (`docker compose up -d --build`), or run the CLI from the image: `docker exec -w "$PWD" <container> austere-axi <command>` (the folder must be mounted). The container is `austere-axi` with `docker run` above; `docker compose ps` names the compose one.
+- **Attach and triggers run in the container**, which has Node and npm but no coding agent (no Claude Code, Codex, OpenCode, omp or Copilot CLI). A [run](attach.md), including one that a note from a hosted page or a phone starts, or a [trigger](cli.md#triggers) needs `server install` on the host instead.
 - **Tailscale:** the image has no `tailscale` CLI, so the server listens on loopback only; no phone review over the tailnet. `AUSTERE_AXI_HOST` and the local-network switch still work (shared host addresses).
 - **`server install` / `server restart`** manage a host systemd unit, not the container; `server status` reports the container's server as `not run by a service`. Use `docker compose restart` and `docker compose logs`; the server also writes `server.log` in the state dir.

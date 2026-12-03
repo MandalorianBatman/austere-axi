@@ -1,123 +1,134 @@
-/* The /play page. Builds on ../site.css (colours, header, buttons, footer). */
-.wrap.wide {
+/* The /play page. Builds on ../site.css (the chrome's tokens, fonts, header, buttons, footer, OpenUI Lang colours). */
+.play .wrap.wide,
+.play .site-header .wrap,
+.play .site-footer .wrap {
   max-width: 1600px;
+}
+.play .site-footer {
+  margin-top: 16px;
+}
+.foot-note {
+  margin: 16px auto 0;
+  color: var(--faint);
+  font-size: var(--fs-sm);
+  line-height: 20px;
 }
 
 .toolbar {
   display: flex;
-  align-items: flex-end;
-  gap: 10px;
+  align-items: center;
   flex-wrap: wrap;
-  padding: 16px 0 12px;
+  gap: 8px;
+  padding: 16px 0 0;
 }
 .toolbar .spacer {
   flex: 1;
 }
-.toolbar .btn {
-  cursor: pointer;
-  font: inherit;
-  font-weight: 550;
-  white-space: nowrap;
-}
 .field {
-  display: grid;
-  gap: 4px;
-  font-size: 0.8rem;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   color: var(--muted);
-}
-.field select,
-#ref-filter {
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--text);
-  font: inherit;
-  font-size: 1rem;
+  font-size: var(--fs);
 }
 .field select {
-  min-width: 220px;
+  min-width: 240px;
   max-width: 100%;
+  height: var(--control-h-lg);
+  padding: 0 32px 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-md);
+  background: var(--bg-3)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a6a6b0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+    no-repeat right 10px center / 14px;
+  color: var(--text);
+  font: 500 var(--fs) var(--font-sans);
+  appearance: none;
+  cursor: pointer;
+}
+.field select:hover {
+  border-color: var(--line-3);
+}
+#ref-filter {
+  width: 100%;
+  height: var(--control-h-lg);
+  padding: 0 12px;
+  border: 1px solid var(--line-input);
+  border-radius: var(--radius-md);
+  background: var(--bg-3);
+  color: var(--text);
+  font: var(--fs) var(--font-sans);
+}
+#ref-filter::placeholder {
+  color: var(--faint);
+}
+#ref-filter:focus {
+  border-color: var(--accent);
+  outline: none;
 }
 .btn.small {
-  min-height: 32px;
-  padding: 0 12px;
-  font-size: 0.85rem;
-  cursor: pointer;
-  font-family: inherit;
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--fs-sm);
 }
 
-/* Tabs: one panel at a time on a phone; on a desktop Source and Components share the left side. */
+/* Tabs, as the hub's view tabs: the chosen one on the raised fill. One panel at a time on a phone;
+   on a desktop Source and Components share the left side and the preview is always on the right. */
 .tabs {
   display: flex;
-  gap: 4px;
-  margin: 0 0 12px;
-  border-bottom: 1px solid var(--line);
+  align-items: center;
+  gap: 2px;
+  min-height: var(--control-h-lg);
 }
 .tabs [role="tab"] {
-  min-height: 44px;
-  padding: 0 16px;
-  background: none;
+  height: var(--control-h);
+  padding: 0 12px;
   border: 0;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-  color: var(--muted);
-  font: inherit;
-  font-weight: 550;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-3);
+  font: 500 var(--fs) / 1 var(--font-sans);
   cursor: pointer;
+  transition:
+    color var(--dur-hover) var(--ease-out),
+    background-color var(--dur-hover) var(--ease-out);
+}
+.tabs [role="tab"]:hover {
+  background: var(--surface);
+  color: var(--text);
 }
 .tabs [role="tab"][aria-selected="true"] {
+  background: var(--surface-2);
   color: var(--text);
-  border-bottom-color: var(--accent);
 }
 
 .panes {
   display: grid;
   gap: 16px;
-  margin-bottom: 24px;
 }
 .pane {
-  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
 }
 
-/* Phone: the selected panel only (a desktop shows the preview beside Source or Components).
-   The preview is parked off-screen, not display:none: the diagram layout measures the
-   frame, and a frame with no box renders it wrong. */
-@media (max-width: 899px) {
-  #app[data-view="source"] #pane-ref,
-  #app[data-view="preview"] #pane-ref,
-  #app[data-view="preview"] #pane-source,
-  #app[data-view="ref"] #pane-source {
-    display: none;
-  }
-  #app[data-view="source"] #pane-preview,
-  #app[data-view="ref"] #pane-preview {
-    position: absolute;
-    left: -10000px;
-    width: calc(100vw - 40px);
-    visibility: hidden;
-  }
-}
-
-/* Editor */
+/* Editor: the view's card, a line around it and the large radius. */
 .editor {
   --lh: 20px;
   --fs: 13px;
-  --pad: 12px;
+  --pad: 14px;
   position: relative;
   display: flex;
   min-height: 320px;
   height: 58vh;
   height: 58dvh;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
   overflow: hidden;
-  font: var(--fs)/var(--lh) var(--mono);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
+  font: var(--fs) / var(--lh) var(--font-mono);
+  transition: border-color var(--dur-hover) var(--ease-out);
 }
 @media (pointer: coarse) {
   .editor {
@@ -125,13 +136,15 @@
     --lh: 24px;
   }
 } /* 16px keeps iOS from zooming on focus */
+.editor:focus-within {
+  border-color: var(--accent-line);
+}
 .gutter {
   flex: none;
-  width: 3.4em;
+  width: 3.6em;
   overflow: hidden;
-  background: var(--panel-2);
   border-right: 1px solid var(--line);
-  color: #6b6b75;
+  color: var(--faint);
   text-align: right;
   user-select: none;
 }
@@ -141,15 +154,15 @@
 .gutter span {
   display: block;
   height: var(--lh);
-  padding-right: 0.7em;
+  padding-right: 0.8em;
 }
 .gutter span.error {
-  color: #fca5a5;
-  background: rgba(239, 68, 68, 0.18);
+  background: var(--red-soft);
+  color: var(--red);
 }
 .gutter span.warning {
-  color: #fcd34d;
-  background: rgba(245, 158, 11, 0.14);
+  background: var(--amber-soft);
+  color: var(--amber);
 }
 .code {
   position: relative;
@@ -170,19 +183,19 @@
   height: var(--lh);
 }
 .marks i.error {
-  background: rgba(239, 68, 68, 0.16);
-  box-shadow: inset 2px 0 #ef4444;
+  background: var(--red-soft);
+  box-shadow: inset 2px 0 var(--red);
 }
 .marks i.warning {
-  background: rgba(245, 158, 11, 0.12);
-  box-shadow: inset 2px 0 #f59e0b;
+  background: var(--amber-soft);
+  box-shadow: inset 2px 0 var(--amber);
 }
 .hl,
 .code textarea {
   margin: 0;
+  padding: var(--pad);
   border: 0;
   border-radius: 0;
-  padding: var(--pad);
   font: inherit;
   letter-spacing: 0;
   white-space: pre;
@@ -194,89 +207,71 @@
   position: absolute;
   left: 0;
   top: 0;
-  background: none;
-  color: #e4e4e7;
-  pointer-events: none;
-  overflow: visible;
   min-width: 100%;
+  overflow: visible;
+  background: none;
+  color: var(--text-2);
+  pointer-events: none;
 }
 .code textarea {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  resize: none;
   overflow: auto;
+  resize: none;
   outline: none;
   background: transparent;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  caret-color: #fff;
+  caret-color: var(--text);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  scrollbar-width: thin;
 }
 .code textarea::selection {
-  background: rgba(59, 130, 246, 0.4);
+  background: var(--accent-line);
   -webkit-text-fill-color: transparent;
 }
-.editor:focus-within {
-  border-color: var(--accent);
-}
-.t-def {
-  color: #93c5fd;
-  font-weight: 600;
-}
-.t-component {
-  color: #c4b5fd;
-}
-.t-string {
-  color: #86efac;
-}
-.t-number {
-  color: #fcd34d;
-}
-.t-comment {
-  color: #71717a;
-  font-style: italic;
-}
-.t-action {
-  color: #f9a8d4;
-}
-.t-keyword {
-  color: #fdba74;
-}
-.t-punct {
-  color: #8b8b95;
-}
 
+/* What check says: one line with a state dot, then the problems as rows. */
 .status {
-  font-size: 0.85rem;
-  padding: 6px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--panel);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  padding: 0 2px;
   color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: 18px;
+}
+.status::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--faint);
 }
 .status.ok::before {
-  content: "✓ ";
-  color: #4ade80;
+  background: var(--green);
 }
 .status.bad {
-  border-color: #7f1d1d;
-  color: #fca5a5;
+  color: var(--red);
 }
 .status.bad::before {
-  content: "✗ ";
+  background: var(--red);
 }
 
 .diag {
-  list-style: none;
+  display: grid;
+  gap: 4px;
+  max-height: 190px;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: 6px;
-  max-height: 190px;
   overflow: auto;
+  list-style: none;
+  scrollbar-width: thin;
 }
 .diag:empty {
   display: none;
@@ -284,86 +279,92 @@
 .diag button {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 8px;
-  width: 100%;
-  text-align: left;
   align-items: baseline;
+  gap: 2px 10px;
+  width: 100%;
   padding: 8px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  border-left-width: 3px;
-  background: var(--panel);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.85rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--bg-2);
+  box-shadow: inset 2px 0 var(--line-3);
+  color: var(--text-2);
+  font: var(--fs) / 20px var(--font-sans);
+  text-align: left;
   cursor: pointer;
+  transition: background-color var(--dur-hover) var(--ease-out);
+}
+.diag button:hover:not(:disabled) {
+  background: var(--surface);
 }
 .diag button:disabled {
   cursor: default;
 }
 .diag .error button {
-  border-left-color: #ef4444;
+  box-shadow: inset 2px 0 var(--red);
 }
 .diag .warning button {
-  border-left-color: #f59e0b;
+  box-shadow: inset 2px 0 var(--amber);
 }
 .diag b {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: var(--fs-sm);
+  font-weight: 500;
 }
 .diag .error b {
-  color: #fca5a5;
+  color: var(--red);
 }
 .diag .warning b {
-  color: #fcd34d;
+  color: var(--amber);
 }
 .diag .where {
-  color: var(--muted);
-  font-family: var(--mono);
-  font-size: 0.8rem;
+  color: var(--faint);
+  font: var(--fs-xs) var(--font-mono);
 }
 .diag .msg {
   flex-basis: 100%;
-  color: #d4d4d8;
   overflow-wrap: anywhere;
 }
 
-/* Preview */
+/* Preview: Annotate / Pointer as the review page's mode switch, then the frame. */
 .preview-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
   flex-wrap: wrap;
+  gap: 8px 12px;
+  min-height: var(--control-h-lg);
 }
 .seg {
   display: inline-flex;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  overflow: hidden;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-md);
 }
 .seg button {
-  min-height: 36px;
-  padding: 0 14px;
-  background: var(--panel);
+  height: 30px;
+  padding: 0 12px;
   border: 0;
-  color: var(--muted);
-  font: inherit;
-  font-size: 0.9rem;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-3);
+  font: 500 var(--fs) / 1 var(--font-sans);
   cursor: pointer;
+  transition:
+    color var(--dur-hover) var(--ease-out),
+    background-color var(--dur-hover) var(--ease-out);
 }
-.seg button + button {
-  border-left: 1px solid var(--line);
+.seg button:hover {
+  color: var(--text);
 }
 .seg button[aria-pressed="true"] {
-  background: var(--accent-strong);
-  color: #fff;
+  background: var(--surface-2);
+  color: var(--text);
 }
 .hint {
-  font-size: 0.82rem;
-  color: var(--muted);
   flex: 1;
   min-width: 200px;
+  color: var(--faint);
+  font-size: var(--fs-sm);
+  line-height: 18px;
 }
 #frame {
   width: 100%;
@@ -371,41 +372,51 @@
   height: 70dvh;
   min-height: 360px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: #0a0a0a;
+  border-radius: var(--radius-lg);
+  background: var(--bg-page);
 }
 
+/* What the agent receives: a card like the review page's "Ready to send". */
 .feedback {
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
 }
 .feedback summary {
-  padding: 10px 14px;
-  cursor: pointer;
-  font-weight: 600;
-  font-size: 0.92rem;
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 14px;
+  color: var(--text);
+  font-size: var(--fs);
+  font-weight: 500;
+}
+.feedback summary::before {
+  color: var(--muted);
 }
 .feedback .count {
-  color: var(--muted);
+  margin-left: 6px;
+  color: var(--faint);
   font-weight: 400;
 }
 .fb-empty {
   margin: 0;
   padding: 0 14px 14px;
   color: var(--muted);
-  font-size: 0.88rem;
+  font-size: var(--fs);
+  line-height: 20px;
 }
 .fb-empty strong {
-  color: var(--text);
+  font-weight: 500;
 }
 .fb-body {
   padding: 0 14px 14px;
 }
 .fb-body pre {
-  margin: 0 0 10px;
   max-height: 240px;
-  font-size: 0.78rem;
+  margin: 0 0 10px;
+  background: var(--bg-3);
+  font-size: var(--fs-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -413,58 +424,62 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
   flex-wrap: wrap;
+  gap: 8px;
 }
 #fb-jump {
   display: flex;
-  gap: 6px;
   flex-wrap: wrap;
+  gap: 6px;
 }
 .chip {
-  min-height: 32px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--panel-2);
-  color: var(--text);
-  font: 0.8rem var(--mono);
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font: var(--fs-xs) var(--font-mono);
   cursor: pointer;
+  transition: border-color var(--dur-hover) var(--ease-out);
+}
+.chip:hover:not(:disabled) {
+  border-color: var(--line-3);
+  color: var(--text);
 }
 .chip:disabled {
   opacity: 0.5;
   cursor: default;
 }
 
-/* Component reference */
+/* Component reference, in the same card as the editor. */
 .ref-head {
   position: sticky;
   top: 0;
 }
-#ref-filter {
-  width: 100%;
-}
 .ref {
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-  padding: 4px 16px 16px;
   max-height: 70vh;
   max-height: 70dvh;
+  padding: 0 16px 16px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
+  scrollbar-width: thin;
 }
 .ref h3 {
   margin: 20px 0 6px;
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 20px;
 }
 .ref .notes {
   margin: 0 0 8px;
   padding-left: 18px;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
+  line-height: 18px;
 }
 .ref .comp {
   padding: 12px 0;
@@ -475,96 +490,118 @@
   align-items: center;
   gap: 8px;
   margin: 0 0 4px;
-  font: 600 0.95rem var(--mono);
+  color: var(--text);
+  font: 500 var(--fs) / 20px var(--font-mono);
 }
 .ref .comp h4 span {
   flex: none;
 }
 .ref .comp p {
   margin: 0 0 8px;
-  color: #c4c4cc;
-  font-size: 0.85rem;
+  color: var(--muted);
+  font-size: var(--fs);
+  line-height: 20px;
 }
 .ref .comp pre {
+  max-height: 160px;
   margin: 0;
   padding: 8px 10px;
-  font-size: 0.74rem;
+  background: var(--bg-3);
+  font-size: var(--fs-xs);
+  line-height: 17px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  max-height: 160px;
 }
 .ref .tag {
-  font:
-    500 0.68rem system-ui,
-    sans-serif;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  color: var(--text-3);
+  font: 500 var(--fs-xs) / 18px var(--font-sans);
   font-style: normal;
-  padding: 1px 7px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  color: var(--muted);
 }
 .ref .copy {
+  height: 26px;
   margin-left: auto;
-  min-height: 28px;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--panel-2);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
   color: var(--muted);
-  font:
-    0.75rem system-ui,
-    sans-serif;
+  font: 500 var(--fs-sm) var(--font-sans);
   cursor: pointer;
+}
+.ref .copy:hover {
+  background: var(--surface-2);
+  color: var(--text);
 }
 .ref .none {
   color: var(--muted);
 }
 
+/* A toast, centred at the foot of the window. */
 .toast {
   position: fixed;
   left: 50%;
   bottom: 20px;
-  transform: translateX(-50%);
   z-index: 20;
   max-width: min(560px, calc(100vw - 32px));
-  padding: 10px 16px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--panel-2);
+  padding: 8px 12px;
+  border: 1px solid var(--line-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-pop);
   color: var(--text);
-  font-size: 0.9rem;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+  font-size: var(--fs);
+  line-height: 20px;
+  transform: translateX(-50%);
 }
 .toast[hidden] {
   display: none;
 }
 
-/* Desktop: Source (or Components) beside the preview, filling the window. */
+/* Desktop: one grid under the header. The tabs sit level with the preview's mode switch; Source (or Components)
+   fills the left column, the preview the right. .panes steps aside so its panes are the grid's own items. */
 @media (min-width: 900px) {
+  #app {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    gap: 12px 16px;
+    height: calc(100vh - 53px);
+    height: calc(100dvh - 53px);
+    min-height: 620px;
+    padding-bottom: 16px;
+  }
+  .toolbar {
+    grid-column: 1 / -1;
+    padding-bottom: 4px;
+  }
+  .tabs {
+    grid-column: 1;
+    grid-row: 2;
+  }
   .tabs [data-view="preview"] {
     display: none;
   }
   .panes {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-    height: calc(100vh - 210px);
-    height: calc(100dvh - 210px);
-    min-height: 560px;
+    display: contents;
   }
   .pane {
     min-height: 0;
   }
-  #app[data-view="ref"] #pane-source,
-  #app:not([data-view="ref"]) #pane-ref {
-    display: none;
-  }
-  #pane-source {
-    grid-column: 1;
-  }
+  #pane-source,
   #pane-ref {
     grid-column: 1;
+    grid-row: 3;
   }
   #pane-preview {
     grid-column: 2;
+    grid-row: 2 / 4;
+  }
+  #app[data-view="ref"] #pane-source,
+  #app:not([data-view="ref"]) #pane-ref {
+    display: none;
   }
   .editor {
     flex: 1;
@@ -588,19 +625,64 @@
     max-height: 24%;
   }
 }
+
+/* Phone: the chosen panel only. The preview is parked off-screen, not display:none: the diagram layout
+   measures the frame, and a frame with no box renders it wrong. */
 @media (max-width: 899px) {
+  #app[data-view="source"] #pane-ref,
+  #app[data-view="preview"] #pane-ref,
+  #app[data-view="preview"] #pane-source,
+  #app[data-view="ref"] #pane-source {
+    display: none;
+  }
+  #app[data-view="source"] #pane-preview,
+  #app[data-view="ref"] #pane-preview {
+    position: absolute;
+    left: -10000px;
+    width: calc(100vw - 32px);
+    visibility: hidden;
+  }
+  .toolbar {
+    padding-bottom: 12px;
+  }
   .toolbar .spacer {
     display: none;
   }
   .toolbar .btn {
     flex: 1;
-    justify-content: center;
+    height: var(--touch);
     padding: 0 10px;
   }
   .field {
     flex: 1 1 100%;
+    min-width: 0; /* else the longest template name sets its width, past the column */
+  }
+  .field span {
+    flex: none;
   }
   .field select {
-    width: 100%;
+    flex: 1;
+    min-width: 0;
+    height: var(--touch);
+    font-size: 16px; /* iOS zooms a focused field under 16px */
+  }
+  .tabs {
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .tabs [role="tab"] {
+    flex: 1;
+    height: 40px;
+  }
+  .seg button {
+    height: 38px;
+  }
+  #ref-filter {
+    height: var(--touch);
+    font-size: 16px; /* iOS zooms a focused field under 16px */
+  }
+  .chip {
+    height: 36px;
   }
 }

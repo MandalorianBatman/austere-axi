@@ -1,34 +1,55 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="description" content="Sample of the bundled shadcn pack: a session store cutover status page with progress, avatars, a calendar, a timeline and a keyboard shortcut.">
-<title>Session store cutover: shadcn pack sample</title>
+<meta name="description" content="A cutover status page built with the bundled shadcn pack: breadcrumb, progress bars, avatars, hover card, tooltip, calendar, timeline, skeleton and key caps.">
+<title>Session store cutover: status</title>
 <script src="https://cdn.jsdelivr.net/npm/austere-axi@0/dist/austere.js"></script>
 </head>
 <body>
 <script type="text/openui">
-root = Stack([title, progressCard, teamCard, scheduleCard, historyCard, rollbackCard], "column", "l")
-title = MarkDownRenderer("# Session store cutover: status\n\nShadcn pack sample · Redis to Postgres · cutover on 12 Nov")
-progressCard = Card([CardHeader("Backfill", "Copying live sessions into Postgres before the flag flips"), backfill, backfillNote])
-backfill = Progress(64, "Rows migrated")
-backfillNote = TextContent("1.2M of 1.9M rows. The job is **idempotent**, so a restart is safe.", "small")
-teamCard = Card([CardHeader("Who is on it"), team, owners])
-team = AvatarGroup([ada, grace, linus], 2)
-ada = Avatar("Ada Lovelace")
-grace = Avatar("Grace Hopper")
-linus = Avatar("Linus Torvalds")
-owners = TextContent("Ask in the channel before touching the **sessions_pg** flag.", "small")
-scheduleCard = Card([CardHeader("Dates", "4 Nov code freeze, 12 Nov cutover"), cal])
-cal = Calendar("2026-11", ["2026-11-04 Code freeze", "2026-11-12 Cutover"])
-historyCard = Card([CardHeader("What got us here"), history])
-history = Timeline([found, fixed, rollout])
-found = TimelineItem("Failover logged out 38k users", "Oct 28", "Sessions lived only in Redis.")
-fixed = TimelineItem("Dual-write merged", "Oct 29", "Postgres receives every write.", "done")
-rollout = TimelineItem("Cutover", "Nov 12", "Reads switch to Postgres.", "upcoming")
-rollbackCard = Card([CardHeader("If it goes wrong"), rollbackText, rollbackKeys])
-rollbackText = TextContent("Turn the flag off. Reads fall back to Redis within one minute. Open the flag panel with:")
-rollbackKeys = Kbd("Ctrl+Shift+P")
+root = Stack([trail, title, datesCard, progressCard, peopleCard, reportCard, rollbackCard, decideCard], "column", "l")
+trail = Breadcrumb([crumbTeam, crumbProject, crumbPage])
+crumbTeam = BreadcrumbItem("Platform")
+crumbProject = BreadcrumbItem("Sessions to Postgres")
+crumbPage = BreadcrumbItem("Cutover status")
+title = MarkDownRenderer("# Session store cutover\n\nStatus on Mon 9 Nov · reads move from Redis to Postgres on Thu 12 Nov")
+progressCard = Card([CardHeader("Where it stands"), backfill, canary, lagRow, progressNote])
+backfill = Progress(64, "Backfill: live sessions copied")
+canary = Progress(5, "Reads served by Postgres (canary)")
+lagRow = Stack([lagLabel, lagValue], "row", "xs", "baseline")
+lagLabel = TextContent("Replica lag while copying:")
+lagValue = Tooltip("0.4 s", "p99 over the last hour. The copy pauses itself above 1 s.")
+progressNote = MarkDownRenderer("1.22M of 1.9M sessions copied at 25k rows an hour: done Tuesday afternoon. The copy upserts on session id, so a restart is safe. Canary reads that miss in Postgres fall back to Redis.")
+datesCard = Card([CardHeader("Dates"), datesRow])
+datesRow = Stack([cal, history], "row", "xl", "start", "start", true)
+cal = Calendar("2026-11", ["2026-11-04 Code freeze", "2026-11-09 Today", "2026-11-12 Cutover", "2026-11-19 Redis writes off"])
+history = Timeline([failover, dualWrite, freeze, copy, cutover, redisOff])
+failover = TimelineItem("Second failover in a month", "Oct 28", "38,214 users logged out in October.")
+dualWrite = TimelineItem("Dual-write on", "Nov 2", "Every session write goes to both stores.")
+freeze = TimelineItem("Code freeze", "Nov 4")
+copy = TimelineItem("Backfill", "Nov 7", "64% copied.", "current")
+cutover = TimelineItem("Cutover", "Nov 12", null, "upcoming")
+redisOff = TimelineItem("Redis writes off", "Nov 19", "After a clean week of reads.", "upcoming")
+peopleCard = Card([CardHeader("People"), onCallRow, signOffRow])
+onCallRow = Stack([priyaFace, onCall], "row", "s", "center")
+priyaFace = Avatar("Priya Raman")
+onCall = HoverCard("Priya Raman, on call", "Priya Raman", "Platform on-call 9 to 13 Nov. Owns the sessions_pg flag: page her before you touch it.")
+signOffRow = Stack([signOffLabel, signOff], "row", "s", "center")
+signOffLabel = TextContent("Signs off Thursday:")
+signOff = AvatarGroup([ana, ben, sam], 3)
+ana = Avatar("Ana Ruiz")
+ben = Avatar("Ben Okafor")
+sam = Avatar("Sam Lee")
+reportCard = Card([CardHeader("Cutover report", "Written on 13 Nov, after a day of reads on Postgres"), reportPending])
+reportPending = Skeleton(3)
+rollbackCard = Card([CardHeader("If it goes wrong"), rollbackText, keysRow])
+rollbackText = MarkDownRenderer("Turn `sessions_pg` off. Reads fall back to Redis within a minute, and dual-write has kept Redis current.")
+keysRow = Stack([keysLabel, rollbackKeys], "row", "s", "center")
+keysLabel = TextContent("Ops console search:")
+rollbackKeys = Kbd("Ctrl+K")
+decideCard = Card([CardHeader("Your call"), goNoGo])
+goNoGo = Buttons([Button("Go for Thursday", @ToAssistant("Go for the 12 Nov cutover"), "primary"), Button("Hold a week", @ToAssistant("Hold the cutover a week"), "secondary")])
 </script>
 </body>
 </html>

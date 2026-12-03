@@ -2,27 +2,36 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="description" content="Benchmark report: 36 paired runs of austere-axi against lavish-axi on six review pages. Output tokens, time and cost, and where austere-axi lost.">
-<title>Benchmark report: austere-axi vs lavish-axi</title>
+<meta name="description" content="Research report on this repo's benchmark: 36 paired runs of austere-axi against lavish-axi on six review pages. Output tokens, time and cost by task and model, and where austere-axi lost.">
+<title>Research report: austere-axi vs lavish-axi</title>
 <script src="../dist/austere.js"></script>
 </head>
 <body>
 <script type="text/openui">
-root = Stack([title, finding, kpiCard, flowCard, taskCard, tableCard, caveat], "column", "l")
-title = MarkDownRenderer("# Benchmark: austere-axi vs lavish-axi\n\nResearch report · 36 paired runs, 6 review pages, 2 models · run 2026-11-06 · austere-axi 0.4.1")
-finding = Callout("info", "Same page, 3.2x fewer output tokens", "Each model wrote the same six review pages with each tool. Across all pairs, the lavish-axi page took a median 3.2x the output tokens, 2.4x the time and 2.5x the cost.")
-kpiCard = Card([CardHeader("Median lavish-axi ÷ austere-axi, all 36 pairs"), kpiBlock])
-kpiBlock = OverviewCardBlock([kpiTokens, kpiTime, kpiCost])
-kpiTokens = OverviewCardItem("tokens", Text("text", "Output tokens"), MetricIndicatorInline("3.2x", "page, fix turn included"))
+root = Stack([title, finding, ratioCard, taskCard, pageCard, validityCard, caveats, nextSteps], "column", "l")
+title = MarkDownRenderer("# Benchmark: austere‑axi vs lavish‑axi\n\nResearch report · 72 trials: 6 review pages, 2 models, 3 repetitions · run 2026-11-06 · austere-axi 0.4.1, lavish-axi 0.1.96")
+finding = Callout("info", "The same page for a third of the output tokens", "Each model wrote the same six review pages with each tool, then answered one reviewer note. In all 36 pairs, the lavish-axi page used more output tokens than its austere-axi pair.")
+ratioCard = Card([CardHeader("lavish-axi ÷ austere-axi", "Median of the 36 paired ratios; above 1x means lavish-axi used more"), ratioKpis])
+ratioKpis = OverviewCardBlock([kpiTokens, kpiTime, kpiCost, kpiRevision])
+kpiTokens = OverviewCardItem("tokens", Text("text", "Output tokens"), MetricIndicatorInline("3.2x", "per page, fix turn included"))
 kpiTime = OverviewCardItem("time", Text("text", "Time"), MetricIndicatorInline("2.4x", "wall clock per page"))
 kpiCost = OverviewCardItem("cost", Text("text", "Cost"), MetricIndicatorInline("2.5x", "per page"))
-flowCard = Card([CardHeader("What happened to the 36 austere-axi pages", "Validator result on the first answer, then on the fix turn"), pageSankey])
-pageSankey = Sankey(["Pages", "Pages", "Needed a fix turn", "Needed a fix turn"], ["Valid first try", "Needed a fix turn", "Fixed", "Still invalid"], [25, 11, 9, 2], "pages", "Needed a fix turn")
-taskCard = Card([CardHeader("Output tokens, lavish-axi ÷ austere-axi, by task", "Above 1 means lavish-axi used more. Median output tokens per page, fix turn included."), taskBar])
-taskBar = BarChart(["Migration plan", "Code review", "Architecture", "Comparison", "Dashboard", "Triage"], [Series("claude-sonnet", [4.0, 1.8, 2.5, 2.5, 2.1, 2.3]), Series("minimax-m3", [4.9, 2.7, 5.9, 4.9, 3.6, 5.1])], "grouped", "Task", "Ratio")
-tableCard = Card([CardHeader("Medians per page"), pageTable])
-pageTable = Table([Col("Model and tool", ["sonnet, austere-axi", "sonnet, lavish-axi", "minimax-m3, austere-axi", "minimax-m3, lavish-axi"]), Col("Tokens", ["2,391", "5,687", "1,108", "4,890"], "number"), Col("Time", ["16.9 s", "35.0 s", "8.2 s", "23.9 s"], "number"), Col("Cost", ["$0.025", "$0.059", "$0.0023", "$0.0067"], "number")])
-caveat = Callout("warning", "Where austere-axi lost", "minimax-m3 passed austere-axi's validator on the first try in 7 of 18 pages (39%), against 16 of 18 (89%) for lavish-axi. 9 of its 11 fix turns worked. claude-sonnet passed 18 of 18.")
+kpiRevision = OverviewCardItem("revision", Text("text", "Revision tokens"), MetricIndicatorInline("2.7x", "answering one note"))
+taskCard = Card([CardHeader("By task: tokens and time", "lavish-axi ÷ austere-axi, medians per page, fix turn included. Sonnet is claude-sonnet, M3 is minimax-m3."), taskHeatmap])
+taskHeatmap = Heatmap(["Sonnet tokens", "M3 tokens", "Sonnet time", "M3 time"], [taskMigration, taskReview, taskDecision, taskComparison, taskDashboard, taskTriage], "x")
+taskMigration = HeatRow("Migration plan", [4.0, 4.9, 3.0, 5.5])
+taskReview = HeatRow("Code review", [1.8, 2.7, 1.6, 1.0])
+taskDecision = HeatRow("Decision (ADR)", [2.5, 5.9, 2.4, 3.1])
+taskComparison = HeatRow("Vector DBs", [2.5, 4.9, 2.4, 1.8])
+taskDashboard = HeatRow("Dashboard", [2.1, 3.6, 2.0, 4.8])
+taskTriage = HeatRow("Release triage", [2.3, 5.1, 1.9, 3.9])
+pageCard = Card([CardHeader("Medians per page", "Cost is the mean per page"), pageTable])
+pageTable = Table([Col("Model and tool", ["claude-sonnet, austere-axi", "claude-sonnet, lavish-axi", "minimax-m3, austere-axi", "minimax-m3, lavish-axi"]), Col("Output tokens", ["2,391", "5,687", "1,108", "4,890"], "number"), Col("Time", ["16.9 s", "35.0 s", "8.2 s", "23.9 s"], "number"), Col("Cost", ["$0.025", "$0.059", "$0.0023", "$0.0067"], "number")])
+validityCard = Card([CardHeader("Where austere-axi lost: first-try validity", "Pages that passed the tool's own check on the model's first answer, of 18"), validityChart, validityText])
+validityChart = BarChart(["claude-sonnet", "minimax-m3"], [Series("austere-axi", [18, 7]), Series("lavish-axi", [17, 16])], "grouped", null, "Valid first try", 220)
+validityText = MarkDownRenderer("First try: claude-sonnet passed 18 of 18 with austere-axi and 17 of 18 with lavish-axi; minimax-m3 passed 7 of 18 with austere-axi and 16 of 18 with lavish-axi.\n\nminimax-m3 put props in the wrong position or type: 46 of its 71 check errors were type mismatches. One fix turn of about 180 tokens repaired 9 of the 11 pages; the 2 left invalid were both the Vector DBs page, stuck on its CheckBoxGroup. Fix turn included, lavish-axi still used 4.9x the output tokens on minimax-m3 (median of the 18 paired ratios; the medians in the table above give 4.4x).")
+caveats = Callout("warning", "Read with care", "Six tasks, two models, three repetitions; no tools and one call per turn. The two first-try gates differ: austere-axi check type-checks every prop, lavish-axi's audit looks only at layout. austere-axi's maintainers wrote the benchmark; every prompt, result and page is committed under bench/results.")
+nextSteps = Buttons([Button("Rerun with 5 repetitions", @ToAssistant("Rerun the benchmark with --reps 5 and update this report"), "primary"), Button("Open the raw pages", @OpenUrl("https://github.com/MandalorianBatman/austere-axi/tree/main/bench/results/pages"), "secondary")])
 </script>
 </body>
 </html>

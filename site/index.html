@@ -4,58 +4,100 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>austere-axi: review pages for coding agents</title>
-<meta name="description" content="The agent writes a short OpenUI Lang program instead of HTML. You click any part of the page, write a note, and the agent edits only the statements you pointed at.">
+<meta name="description" content="Your coding agent writes a short OpenUI Lang program instead of HTML. You click any part of the page, write a note or change the text, and the agent edits only the statements you pointed at.">
 <meta property="og:title" content="austere-axi: review pages for coding agents">
-<meta property="og:description" content="The agent writes a short OpenUI Lang program instead of HTML. You click any part of the page and write a note.">
+<meta property="og:description" content="Your coding agent writes a short OpenUI Lang program instead of HTML. You click any part of the page and write a note; the agent edits only that part.">
 <meta property="og:image" content="https://mandalorianbatman.github.io/austere-axi/assets/{{ogImage}}">
-<link rel="stylesheet" href="{{root}}site.css">
-<link rel="icon" href="{{root}}favicon.svg" type="image/svg+xml">
+<meta name="twitter:card" content="summary_large_image">
+{{head}}
 </head>
 <body>
-<header class="site-header">
-  <div class="wrap">
-    <a class="brand" href="{{root}}">austere-axi</a>
-    {{nav}}
-  </div>
-</header>
+<a class="skip" href="#main">Skip to content</a>
+{{header}}
 
-<main>
+<main id="main">
   <section class="hero">
     <div class="wrap">
+      <a class="release" href="https://github.com/MandalorianBatman/austere-axi/blob/main/CHANGELOG.md"><span>v{{version}}</span>What's new</a>
       <h1>Review pages for coding agents.</h1>
-      <p class="lede">The agent writes a short <a href="https://github.com/thesysdev/openui">OpenUI Lang</a> program, <strong>not HTML</strong>. You open it in the browser, click any part, and write a note. The agent gets each note with the name of the statement it points at, edits only those statements, and the page updates in place.</p>
+      <p class="lede">Your agent writes a short <a href="https://github.com/thesysdev/openui">OpenUI Lang</a> program, <strong>not HTML</strong>, and austere-axi draws it as a page in your browser. Click any part, write a note or change the text, and press Send. The agent gets each note with the name of the statement you pointed at, edits only those statements, and the page updates in place.</p>
       <div class="cta">
         <a class="btn primary" href="{{root}}play/">Try it in your browser</a>
         <a class="btn" href="{{root}}gallery/">See the gallery</a>
         <a class="btn" href="{{root}}docs/">Read the docs</a>
-        <a class="btn" href="https://github.com/MandalorianBatman/austere-axi">GitHub</a>
-        <a class="btn" href="https://www.npmjs.com/package/austere-axi">npm</a>
       </div>
-      <div class="cmd"><code>npx -y austere-axi --help</code><button type="button" data-copy="npx -y austere-axi --help">Copy</button></div>
+      <div class="cmd"><code>npm install -g austere-axi</code><button type="button" data-copy="npm install -g austere-axi">Copy</button></div>
 
-      <!-- Hero slot: the build fills it with a screenshot of gallery/session-migration.
-           Add docs/demo.gif and the build uses the GIF instead. -->
+      <!-- Hero slot: the build fills it with docs/demo.gif when it exists, else a screenshot of gallery/session-migration. -->
       {{hero}}
     </div>
   </section>
 
-  <section class="block" id="how">
+  <section class="block" id="how" aria-labelledby="how-h">
     <div class="wrap">
-      <h2>How it works</h2>
-      <p>The loop is the one you would run with HTML, minus the HTML. The agent never writes markup, CSS or layout.</p>
+      <div class="block-head">
+        <h2 id="how-h">How it works</h2>
+        <p>The loop you would run with an HTML page, without the HTML. The agent never writes markup, CSS or layout.</p>
+      </div>
       <ol class="steps">
-        <li><h3>The agent writes a page</h3><p>One statement per line, about 1,000 tokens for a full plan with a diagram, a table, a chart and a diff. <code>austere-axi check</code> validates it in Node, no browser.</p></li>
-        <li><h3>You review it</h3><p>Click any section, table cell, diff line or diagram node and write a note. Pick options, fill the form, press Send. It also works on your phone.</p></li>
-        <li><h3>The agent edits statements</h3><p>Each note arrives with the statement name and line. The agent patches only those, and the page updates in place and flashes what changed.</p></li>
+        <li><h3>The agent writes a page</h3><p>One statement per line. A plan with a diagram, a table, a chart and a diff is about 1,000 tokens, and <code>austere-axi check</code> validates it without a browser.</p></li>
+        <li><h3>You review it</h3><p>Click a section, a table cell, a diagram box or a diff line and write a note, or change the text itself. Pick options, fill in the form, press Send.</p></li>
+        <li><h3>The agent edits statements</h3><p>Each note arrives with the statement's name, line and source. The agent patches only those statements; the page updates in place and highlights what changed.</p></li>
       </ol>
     </div>
   </section>
 
-  <section class="block" id="source">
+  <section class="block" id="review" aria-labelledby="review-h">
     <div class="wrap">
-      <h2>What the agent writes</h2>
-      <p>Statements, not markup. Names are what you click and what the feedback points back to.</p>
-<pre class="code"><code>root = Stack([intro, flow, options, decide], "column", "l")
+      <div class="block-head">
+        <h2 id="review-h">On the review page</h2>
+        <p>Pages open in your browser from a small server on your computer, in a dark or light theme. Your projects are on the left, the page in the middle, and its details and your notes on the right.</p>
+      </div>
+      <dl class="features">
+        <div>
+          <dt><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/></svg>Annotate</dt>
+          <dd>Click a section, a table cell, a diagram box, a diff line or selected text, and say what should change. Parts with a note get a dotted outline; hover one to read it.</dd>
+        </div>
+        <div>
+          <dt><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>Edit</dt>
+          <dd>Change a heading, a paragraph, a list item or a table cell right on the page. The agent gets the old and the new text, with your comment if you add one.</dd>
+        </div>
+        <div>
+          <dt><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/></svg>Pointer</dt>
+          <dd>Use the page as it is: tabs, forms and links. <span class="keys"><kbd>⌘/Ctrl</kbd> <kbd>I</kbd></span> switches between Pointer and Annotate.</dd>
+        </div>
+        <div>
+          <dt><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M11 18H8a2 2 0 0 1-2-2V9"/></svg>Changes</dt>
+          <dd>Changes outlines on the page what the agent's last version changed. History keeps every version before it.</dd>
+        </div>
+        <div>
+          <dt><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>Agent</dt>
+          <dd>Attach Claude Code, Codex, OpenCode, Copilot CLI or omp from the panel's Agent row: each note you send then starts a run that patches the page and replies, with Stop and Retry at hand. Off until you turn it on.</dd>
+        </div>
+        <div>
+          <dt><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>Projects</dt>
+          <dd>The sidebar holds your inbox, your pinned pages and every project. Drag a page onto a project to move it; <span class="keys"><kbd>⌘/Ctrl</kbd> <kbd>K</kbd></span> jumps to any page or part.</dd>
+        </div>
+        <div>
+          <dt><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></svg>Share</dt>
+          <dd>Copy a link for your local network or Tailscale, or publish a hosted copy with one invite per reviewer, from the panel's Share section.</dd>
+        </div>
+        <div>
+          <dt><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></svg>Phone</dt>
+          <dd>Review from your phone over Tailscale or your local network. The details and notes open as a sheet over the page.</dd>
+        </div>
+      </dl>
+      <p class="note">It all runs on your computer and needs no account. Pages reach other people only through a link you share or a copy you publish; cloud features are off until you turn them on. <a href="{{root}}docs/security.html">Security guide</a>.</p>
+    </div>
+  </section>
+
+  <section class="block" id="source" aria-labelledby="source-h">
+    <div class="wrap">
+      <div class="block-head">
+        <h2 id="source-h">What the agent writes</h2>
+        <p>Statements, not markup. A name is what you click, and what your note points back to.</p>
+      </div>
+<pre class="code openui" tabindex="0"><code>root = Stack([intro, flow, options, decide], "column", "l")
 intro = Card([CardHeader("Session storage migration", "Redis → Postgres"), introText])
 introText = MarkDownRenderer("Sessions are lost on failover. **Goal:** durable sessions, no forced logout.")
 flow = Card([CardHeader("Request path"), flowDiagram])
@@ -69,55 +111,54 @@ options = Card([CardHeader("Rollout options"), optionTable])
 optionTable = Table([Col("Option", ["Big bang", "Dual-write"]), Col("Risk", [Tag("high", null, "sm", "danger"), Tag("low", null, "sm", "success")])])
 decide = Form("rollout", Buttons([Button("Send decision", @ToAssistant("Decision: rollout"), "primary")]), [strategyField])
 strategyField = FormControl("Rollout", RadioGroup("strategy", [RadioItem("Big bang", "", "bigbang"), RadioItem("Dual-write", "", "dualwrite")]))</code></pre>
-      <p class="note">The <a href="{{root}}gallery/">gallery</a> shows full pages next to their source and token count. In the <a href="{{root}}play/">playground</a> you edit one and watch it render.</p>
+      <p class="note">The <a href="{{root}}gallery/">gallery</a> shows whole pages next to their source and token count. In the <a href="{{root}}play/">playground</a> you edit one and watch it render.</p>
     </div>
   </section>
 
-  <section class="block" id="install">
+  <section class="block" id="install" aria-labelledby="install-h">
     <div class="wrap">
-      <h2>Install</h2>
-      <p>You need Node.js 22.18 or later.</p>
+      <div class="block-head">
+        <h2 id="install-h">Install</h2>
+        <p>You need Node.js 22.18 or later and a coding agent, such as Claude Code, Codex or Cursor.</p>
+      </div>
       <div class="installs">
         <div class="install">
-          <h3>Install</h3>
-          <p>Install the CLI and the skills, then ask your agent to “set up austere-axi”.</p>
-          <div class="cmd"><code>npm install -g austere-axi</code><button type="button" data-copy="npm install -g austere-axi">Copy</button></div>
-          <div class="cmd"><code>npx skills add MandalorianBatman/austere-axi --skill austere --skill austere-setup</code><button type="button" data-copy="npx skills add MandalorianBatman/austere-axi --skill austere --skill austere-setup">Copy</button></div>
+          <div class="install-text">
+            <h3>npm and the skills</h3>
+            <p>Install the CLI and the two skills, then ask your agent to “set up austere-axi”. It checks the install, offers phone review and an always-on server, and opens a test page.</p>
+          </div>
+          <div class="install-cmds">
+            <div class="cmd"><code>npm install -g austere-axi</code><button type="button" data-copy="npm install -g austere-axi">Copy</button></div>
+            <div class="cmd"><code>npx skills add MandalorianBatman/austere-axi --skill austere --skill austere-setup</code><button type="button" data-copy="npx skills add MandalorianBatman/austere-axi --skill austere --skill austere-setup">Copy</button></div>
+          </div>
         </div>
         <div class="install">
-          <h3>Without a global install</h3>
-          <p>Point your agent at the CLI through npx. The skills need the installed command.</p>
-          <div class="cmd"><code>npx -y austere-axi --help</code><button type="button" data-copy="npx -y austere-axi --help">Copy</button></div>
+          <div class="install-text">
+            <h3>Claude Code plugin</h3>
+            <p>The plugin bundles both skills and the MCP server.</p>
+          </div>
+          <div class="install-cmds">
+            <div class="cmd"><code>claude plugin marketplace add MandalorianBatman/austere-axi</code><button type="button" data-copy="claude plugin marketplace add MandalorianBatman/austere-axi">Copy</button></div>
+            <div class="cmd"><code>claude plugin install austere@austere-axi</code><button type="button" data-copy="claude plugin install austere@austere-axi">Copy</button></div>
+          </div>
         </div>
-        <div class="install wide">
-          <h3>Claude Code plugin or any MCP client</h3>
-          <p>The plugin bundles both skills and the MCP server. Other clients (Claude Desktop, Cursor, Codex) run the same server: <code>npx -y austere-axi mcp</code>.</p>
-          <div class="cmd"><code>claude plugin marketplace add MandalorianBatman/austere-axi</code><button type="button" data-copy="claude plugin marketplace add MandalorianBatman/austere-axi">Copy</button></div>
-          <div class="cmd"><code>claude plugin install austere@austere-axi</code><button type="button" data-copy="claude plugin install austere@austere-axi">Copy</button></div>
+        <div class="install">
+          <div class="install-text">
+            <h3>Any MCP client, or no install</h3>
+            <p>Claude Desktop, Cursor and Codex run the same MCP server. Or point your agent at the CLI through npx; the skills need the installed command.</p>
+          </div>
+          <div class="install-cmds">
+            <div class="cmd"><code>npx -y austere-axi mcp</code><button type="button" data-copy="npx -y austere-axi mcp">Copy</button></div>
+            <div class="cmd"><code>npx -y austere-axi --help</code><button type="button" data-copy="npx -y austere-axi --help">Copy</button></div>
+          </div>
         </div>
       </div>
-      <p class="note">Then: <code>austere-axi spec</code> prints the component reference, <code>austere-axi plan.html</code> validates and opens the page, <code>austere-axi poll plan.html</code> waits until you press Send. MCP client setup is in the <a href="{{root}}docs/install.html#mcp">install guide</a>; the output-token comparison with lavish-axi is in the <a href="{{root}}docs/benchmark.html">benchmark</a>.</p>
-    </div>
-  </section>
-
-  <section class="block" id="links">
-    <div class="wrap">
-      <h2>Find it</h2>
-      <div class="links">
-        <a class="link-card" href="https://www.npmjs.com/package/austere-axi"><strong>npm</strong><span>austere-axi, v{{version}}</span></a>
-        <a class="link-card" href="https://github.com/MandalorianBatman/austere-axi"><strong>GitHub</strong><span>Source, issues, README</span></a>
-        <a class="link-card" href="https://skills.sh/mandalorianbatman/austere-axi"><strong>skills.sh</strong><span>The austere and austere-setup skills</span></a>
-      </div>
+      <p class="note">Then <code>austere-axi spec</code> prints the component reference, <code>austere-axi plan.html</code> checks a page and opens it, and <code>austere-axi poll</code> waits until you press Send. Setup for each MCP client is in the <a href="{{root}}docs/install.html#mcp">install guide</a>; the cost comparison with hand-written HTML is in the <a href="{{root}}docs/benchmark.html">benchmark</a>.</p>
     </div>
   </section>
 </main>
 
-<footer class="site-footer">
-  <div class="wrap">
-    <span>austere-axi v{{version}} · MIT license</span>
-    <span><a href="https://github.com/MandalorianBatman/austere-axi">Source on GitHub</a></span>
-  </div>
-</footer>
+{{footer}}
 <script src="{{root}}copy.js"></script>
 </body>
 </html>

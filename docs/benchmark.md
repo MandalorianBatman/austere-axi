@@ -73,8 +73,9 @@ Requires Node 22.18+, Chrome (or `CHROME_PATH`), network access (pages load CSS 
 | `minimax-m3` (default) | MiniMax-M3 over its Anthropic-compatible API | `MINIMAX_API_KEY` |
 | `claude-sonnet` (default) | Claude Sonnet through the `claude` CLI in print mode, no tools | a Claude Code login, or `ANTHROPIC_API_KEY` |
 | `claude-sonnet-api` | Claude Sonnet 5.5 over the Anthropic API | `ANTHROPIC_API_KEY` |
+| `claude-haiku` | Claude Haiku through the `claude` CLI in print mode, no tools | a Claude Code login, or `ANTHROPIC_API_KEY` |
 
-- Options: `npm run bench -- --models claude-sonnet-api --tasks code-review,dashboard --reps 3 --concurrency 3`.
+- Options: `npm run bench -- --models claude-sonnet-api --tasks code-review,dashboard --tools austere,lavish --reps 3 --concurrency 3`.
 - Runs resume: trials already in `bench/results/results.json` are skipped, so an interrupted run or an added model runs only what is missing. `--fresh` starts over.
 - `npm run bench:report` rebuilds the tables, the chart and the headline in [How it works](how-it-works.md) from `results.json` without calling a model.
 - Every model output is committed under `bench/results/pages/<model>/<task>/`: first page (`austere-1.html`, `lavish-1.html`), fix reply if any, revision reply and revised page. Open any in a browser.
@@ -118,7 +119,7 @@ User prompt, same for both: the task, then "write the page to this file; reply w
 
 - **Output tokens:** as the provider bills them, thinking included.
 - **Time:** wall-clock time of the model call, measured by the harness. With the `claude` CLI it includes starting the CLI.
-- **Cost:** for API models, tokens × the published price in `bench/models.json` (input, output, cache reads). For `claude-sonnet`, the `total_cost_usd` the CLI reports.
+- **Cost:** for API models, tokens × the published price in `bench/models.json` (input, output, cache reads and writes). For the `claude` CLI models (`claude-sonnet`, `claude-haiku`), the `total_cost_usd` the CLI reports.
 - **Valid first try:** the tool's own validator passed on the model's first answer. austere-axi: `austere-axi check` (syntax, component names, prop types, references). lavish-axi: no open-time warning, and no error from lavish-axi's own layout audit, read from the real review page in headless Chrome at 1440 × 900 and 390 × 844.
 - **Clean render (both tools):** no page error and no sideways scrolling at 1440 and 390 px wide, in headless Chrome.
 - **Facts kept:** how many of the task's key facts (numbers, names, IDs) appear on the page. A cheap guard against a short page that is short because it left things out.
@@ -149,7 +150,7 @@ Notes on the committed run in `bench/results/` (austere-axi 0.4.1, lavish-axi 0.
   - lavish-axi checks only layout, leniently: two MiniMax-M3 pages scrolled sideways at 390 px unflagged; three others were flagged for clipped text, and those findings wait for the reviewer, not the agent.
 - **Revision success tied: 34/36 each.**
   - lavish-axi: two SEARCH blocks that did not match the file, twice in a row.
-  - austere-axi: one partial edit on a still-invalid page, and one silent drop: the model added a statement for BUG-330 without referencing it from the table; `austere-axi patch` dropped it, still reported `status: patched` and `check: ok`, and did not tell the agent. That is an austere-axi bug: `patch` should keep the statement or warn that nothing references it.
+  - austere-axi: one partial edit on a still-invalid page, and one silent drop: the model added a statement for BUG-330 without referencing it from the table; `austere-axi patch` dropped it, still reported `status: patched` and `check: ok`, and did not tell the agent. `patch` now names such a statement under `dropped:`, with a warning to reference it from a parent.
 - **Both tools kept every fact** (all 72 pages). austere-axi pages are shorter because the agent writes no markup, CSS or layout, not because content is missing. Trade-off: every austere-axi page shares one fixed design; each lavish-axi page has its own, which some of its extra tokens pay for.
 
 ## Threats to validity

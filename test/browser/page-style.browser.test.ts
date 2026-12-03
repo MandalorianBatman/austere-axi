@@ -16,7 +16,7 @@ let browser: Browser;
 let skipReason: string | undefined;
 
 const PROGRAM = `root = Stack([intro, first, second, pair, outer], "column", "l")
-intro = MarkDownRenderer("A paragraph of body text.")
+intro = MarkDownRenderer("A paragraph of **body** text with [a link](https://example.com).")
 first = Card([CardHeader("First"), MarkDownRenderer("One")])
 second = Card([CardHeader("Second"), MarkDownRenderer("Two")])
 pair = Stack([left, right], "row", "l")
@@ -162,6 +162,17 @@ test("the reading column is at most 830px and body text is 14px / 24px", async (
       return { size: s.fontSize, line: s.lineHeight };
     });
     assert.deepEqual(text, { size: "14px", line: "24px" });
+    // Bold text and links keep the size of the text around them (OpenUI sets them at 16px).
+    const inline = await page.evaluate(() =>
+      ["strong", "a"].map((tag) => {
+        const s = getComputedStyle(document.querySelector(`[data-oui-id="intro"] p ${tag}`)!);
+        return { tag, size: s.fontSize, line: s.lineHeight };
+      }),
+    );
+    assert.deepEqual(inline, [
+      { tag: "strong", size: "14px", line: "24px" },
+      { tag: "a", size: "14px", line: "24px" },
+    ]);
   } finally {
     await page.close();
   }
