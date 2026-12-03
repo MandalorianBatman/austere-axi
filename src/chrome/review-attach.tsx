@@ -449,13 +449,23 @@ function agentWord(presence: string, wake: WakeInfo | null): string {
   return wake ? "Idle" : "Nobody";
 }
 
+/** The agent in a few words, as the Agent row reads: "Listening · claude-code", the harness when one is known. */
+export function useAgentLabel(): string {
+  const word = useReview((s) => agentWord(s.presence, s.wake));
+  const harness = useReview((s) =>
+    isOn(s.attachInfo) ? s.attachInfo?.target.harness : s.wake?.harness,
+  );
+  return harness ? `${word} · ${harness}` : word;
+}
+
 /** The panel's Agent row: its value opens the popover, and the run's state sits beside it. */
 export function AgentRow(): ReactElement {
   const narrow = useNarrow();
   const info = useReview((s) => s.attachInfo);
   const run = useReview((s) => s.run);
   const open = useReview((s) => s.panel === "agent");
-  const word = useReview((s) => agentWord(s.presence, s.wake));
+  const presence = useReview((s) => s.presence);
+  const label = useAgentLabel();
   const on = isOn(info);
   const detail =
     on && info
@@ -472,6 +482,7 @@ export function AgentRow(): ReactElement {
             variant="ghost"
             className={`attach-pill${on ? " on" : ""}`}
             data-run={showRun ? run.status : ""}
+            data-presence={presence}
             title={
               on
                 ? `Agent attached: ${detail}. A note you send starts it.`
@@ -479,8 +490,7 @@ export function AgentRow(): ReactElement {
             }
           >
             <span className="attach-dot" />
-            <span className="attach-label">{word}</span>
-            <Icon name="chevronDown" size={12} width={2} cls="attach-caret" />
+            <span className="attach-label">{label}</span>
           </Button>
         </PopoverTrigger>
         <PopoverContent

@@ -20,7 +20,10 @@ import { BOOT, HOSTED, LS, SID, SS, VIEWER } from "./review-env.ts";
 /** The top part of the panel is never shorter than SPLIT_MIN (a row and a half) nor taller than SPLIT_MAX. */
 export const SPLIT_MIN = 88;
 export const SPLIT_MAX = 480;
-const SPLIT_DEFAULT = 208;
+const storedSplit = LS.get<unknown>("austere:panel-split", null);
+
+/** A section of the panel's top part that a phone folds to one row. */
+export type Fold = "props" | "share";
 
 export interface ReviewState {
   /** The page's title: the shell's, then the frame's or (hosted) the asset-token answer's. */
@@ -83,8 +86,10 @@ export interface ReviewState {
   sheetOpen: boolean;
   /** The side panel is open (wide screens); kept for the browser. */
   panelOpen: boolean;
-  /** The height of the panel's top part, in px; the divider moves it. Kept for the browser. */
-  split: number;
+  /** The height of the panel's top part, in px, once the divider has moved it (kept for the browser); null: as tall as its rows. */
+  split: number | null;
+  /** The phone's unfolded sections of the top part: none when the sheet opens. */
+  folds: Fold[];
   connected: boolean;
   links: { remote?: string } | null;
   /** The Agent pill's setting (GET /attach); null until the first answer. */
@@ -173,7 +178,8 @@ const initial: ReviewState = {
   highlight: false,
   sheetOpen: SS.get(`austere:sheet:${SID}`) === true,
   panelOpen: LS.get("austere:panel-open", true),
-  split: LS.get("austere:panel-split", SPLIT_DEFAULT),
+  split: typeof storedSplit === "number" ? storedSplit : null,
+  folds: [],
   connected: false,
   links: null,
   attachInfo: null,
@@ -210,7 +216,8 @@ export const isNarrow = (): boolean => window.matchMedia("(width <= 860px)").mat
 
 /** The notes sheet on a narrow screen: open or closed, kept for the tab. */
 export function setSheet(open: boolean): void {
-  set({ sheetOpen: open });
+  // Everything but the notes starts folded each time the sheet opens.
+  set(open && !S().sheetOpen ? { sheetOpen: open, folds: [] } : { sheetOpen: open });
   SS.set(`austere:sheet:${SID}`, open);
 }
 
@@ -225,6 +232,12 @@ export function setSplit(px: number): void {
   const split = Math.round(Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, px)));
   set({ split });
   LS.set("austere:panel-split", split);
+}
+
+/** A phone's folded section of the top part: unfold it, or fold it again. */
+export function toggleFold(fold: Fold, open = !S().folds.includes(fold)): void {
+  const rest = S().folds.filter((f) => f !== fold);
+  set({ folds: open ? [...rest, fold] : rest });
 }
 
 /** The queue changed: keep a copy in this browser, so a reload does not lose it. */

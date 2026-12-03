@@ -30,8 +30,9 @@ List rows (inbox, sidebar) use one shape:
 
 ### Panels
 
-- The right panel is a stack of label-and-value rows.
-- Label: `--fs-sm`, `--faint`. Value: `--fs`, `--text`. One pair per row.
+- The right panel is a stack of label-and-value rows, 30px apart.
+- Label: `--fs`, `--muted`, in an 84px column. Value: `--fs`, `--text-2`. One pair per row.
+- On a phone the panel's sections fold to one 40px row each (chevron, name, a muted summary at the right).
 
 ### Density
 

@@ -227,11 +227,16 @@ test("two patches while the tab is hidden: '2 revisions since you last looked', 
     const rows = page.locator(".hist-pick");
     await rows.first().waitFor();
     assert.equal(await rows.count(), 3);
-    assert.match(await rows.nth(0).innerText(), /^Now · Revision 3 .*patched\s+more/s);
-    assert.match(await rows.nth(1).innerText(), /Revision 2 .*patched\s+intro/s);
+    // Each row: its version, what it was (the current one, the parts it changed), when and how; Open on the current one.
+    assert.match(
+      await rows.nth(0).innerText(),
+      /^v3\s+Current version\s+.*1 part changed · patched\s+Open\s*$/s,
+    );
+    assert.match((await rows.nth(0).getAttribute("title")) ?? "", /: more$/);
+    assert.match(await rows.nth(1).innerText(), /^v2\s+intro\s+.*1 part changed · patched\s*$/s);
     assert.match(
       await rows.nth(2).innerText(),
-      /Revision 1 .*3 statements? at the start|statements at the start/s,
+      /^v1\s+First version\s+.*statements? at the start/s,
     );
     await shot(page, "history-1280");
     await rows.nth(1).click();

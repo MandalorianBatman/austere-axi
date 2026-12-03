@@ -2192,7 +2192,7 @@ test("move a page: drag a row onto a project (it lights up, the page moves, Undo
   }
 });
 
-test("review panel: the owner's rows and actions above the notes, a divider and a collapse that are remembered, Versions and its back arrow, Move, Pin and Archive", async (t) => {
+test("review panel: the owner's rows above the notes, a divider and a collapse that are remembered, Versions and its back arrow, Move and the archived rows; a phone folds them", async (t) => {
   if (skipReason) return t.skip(skipReason);
   // Its own page, and a second project to move it to.
   const PANEL = path.join(WORK, "panelproj");
@@ -2262,9 +2262,11 @@ test("review panel: the owner's rows and actions above the notes, a divider and 
     assert.equal(await rows.locator(".attach-pill").innerText(), "Nobody");
     assert.match(await rows.locator("time").innerText(), /^(just now|\d+ min ago|\d+ h ago)$/);
     assert.ok(await rows.locator("time").getAttribute("title"), "the exact time on hover");
-    assert.match(await value("Versions"), /^\d+$/);
-    assert.equal(await rows.locator('[data-prop="pin"]').innerText(), "Pin");
-    assert.equal(await rows.locator('[data-prop="archive"]').innerText(), "Archive");
+    assert.match(await value("Versions"), /^\d+ · History$/);
+    // Pin and Archive are the ⋯ menu's, not the rows'.
+    assert.equal(await rows.locator('[data-prop="pin"], [data-prop="archive"]').count(), 0);
+    // The divider has a grip; until it is dragged the rows take the height they need.
+    assert.equal(await page.evaluate(() => localStorage.getItem("austere:panel-split")), null);
     // The notes sit below the rows.
     const top = (await rows.boundingBox())!;
     const log = (await page.locator(".panel-bottom").boundingBox())!;
@@ -2323,24 +2325,20 @@ test("review panel: the owner's rows and actions above the notes, a divider and 
     );
     assert.equal(await projectOf(id), otherId);
 
-    // Pin and Unpin: the action names itself by the state.
-    await rows.locator('[data-prop="pin"]').click();
-    await banner("Pinned Panel page.").waitFor();
-    await rows.locator('[data-prop="unpin"]').waitFor();
-    await rows.locator('[data-prop="unpin"]').click();
-    await banner("Unpinned Panel page.").waitFor();
-    await rows.locator('[data-prop="pin"]').waitFor();
-
-    // Archive: the rows show Archived and Unarchive; the notes are locked; Unarchive brings it back.
-    await rows.locator('[data-prop="archive"]').click();
+    // Archive (from the ⋯ menu): the rows show the status and Unarchive; the lock note takes the composer's place.
+    await page.click(".menu-btn");
+    await page.locator(`${OPEN} [data-cmd="archive"]`).click();
     await page.click('[data-archive="this"]');
     await rows.locator('[data-prop="unarchive"]').waitFor();
-    assert.equal(await value("Archived"), "Unarchive");
-    assert.equal(await rows.locator('[data-prop="pin"], [data-prop="archive"]').count(), 0);
+    assert.equal(await value("Status"), "Archived");
+    assert.deepEqual(await rows.locator(".prop-label").allInnerTexts(), ["Status", "Project"]);
+    assert.equal(await page.locator("#panel-share").count(), 0);
     assert.equal(await page.locator(".composer textarea").isDisabled(), true);
+    assert.equal(await page.locator(".composer").isVisible(), false);
+    await page.locator(".locknote").waitFor();
     await rows.locator('[data-prop="unarchive"]').click();
-    await rows.locator('[data-prop="archive"]').waitFor();
-    assert.equal(await page.locator(".composer textarea").isDisabled(), false);
+    await page.locator(".composer textarea:not([disabled])").waitFor();
+    assert.equal(await page.locator(".locknote").count(), 0);
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -2368,7 +2366,15 @@ test("review panel: the owner's rows and actions above the notes, a divider and 
       ];
     });
     assert.ok(a.y + a.height <= b.y + 1, "the rows are above the notes");
+    // Properties and Share start folded, each one row with a summary; a tap unfolds one.
+    const props = phone.page.locator('.fold-row[aria-controls="fold-props"]');
+    assert.equal(await props.getAttribute("aria-expanded"), "false");
+    assert.match(await props.innerText(), /Properties\s+panelproj · Nobody · v\d+/);
+    assert.equal(await phone.page.locator(".panel .attach-pill").count(), 0);
     await shot(phone.page, "review-panel-390");
+    await props.click();
+    await phone.page.locator(".panel .attach-pill").waitFor();
+    assert.equal(await props.getAttribute("aria-expanded"), "true");
     assert.equal(await phone.page.locator(".panel-toggle").isVisible(), false);
     assert.deepEqual(phone.problems, []);
   } finally {
@@ -2474,7 +2480,7 @@ test("Share section: named links with Copy and Revoke, Publish locked while Host
     const unlocked = page.locator('#panel-share [data-prop="publish"]:not([data-locked])');
     await unlocked.waitFor();
     await unlocked.click();
-    const dialog = page.getByRole("dialog", { name: "Publish this page" });
+    const dialog = page.getByRole("dialog", { name: "Publish a hosted link" });
     await dialog.waitFor();
     await dialog.getByLabel("Invite people").fill("Ben");
     await dialog.getByLabel("Invites last").selectOption("7d");
@@ -2521,7 +2527,7 @@ test("review ⋯ → Share… brings the Share section into view (panel closed, 
     // On: the form opens, and the fragment is gone.
     assert.equal((await hosted(true)).status, 200);
     await page.goto(`http://127.0.0.1:${port}/s/${id}#publish`);
-    await page.getByRole("dialog", { name: "Publish this page" }).waitFor();
+    await page.getByRole("dialog", { name: "Publish a hosted link" }).waitFor();
     assert.equal(new URL(page.url()).hash, "");
 
     // A phone: Share… opens the sheet with the section focused.
@@ -2551,9 +2557,9 @@ test("Publish form: auto-release is off and explained while attach is on for the
     const on = await call("POST", `/s/${id}/attach`, { state: "on" }, asOwner());
     assert.equal(on.status, 200, JSON.stringify(on.data));
     await page.goto(`http://127.0.0.1:${port}/s/${id}#publish`);
-    const dialog = page.getByRole("dialog", { name: "Publish this page" });
+    const dialog = page.getByRole("dialog", { name: "Publish a hosted link" });
     await dialog.waitFor();
-    const auto = dialog.getByRole("switch", { name: "Auto-release" });
+    const auto = dialog.getByRole("checkbox", { name: "Send their notes straight to the agent" });
     await auto.waitFor();
     assert.equal(await auto.isDisabled(), true);
     assert.match(await dialog.innerText(), /Attach is on for this page/);
@@ -2587,7 +2593,7 @@ test("Publish form: 409 published_attach_on is a success with the link; 409 atta
         { times: 1 },
       );
       await page.goto(`http://127.0.0.1:${port}/s/${id}#publish`);
-      const dialog = page.getByRole("dialog", { name: "Publish this page" });
+      const dialog = page.getByRole("dialog", { name: "Publish a hosted link" });
       await dialog.waitFor();
       await dialog.getByRole("button", { name: "Publish", exact: true }).click();
     };
@@ -2606,7 +2612,7 @@ test("Publish form: 409 published_attach_on is a success with the link; 409 atta
     await page.keyboard.press("Escape");
 
     await publishWith({ error: "Attach is on.", code: "attach_on" });
-    const refused = page.getByRole("dialog", { name: "Publish this page" });
+    const refused = page.getByRole("dialog", { name: "Publish a hosted link" });
     await refused.getByRole("alert").waitFor();
     assert.equal(await refused.getByRole("button", { name: "Copy hosted link" }).count(), 0);
   } finally {

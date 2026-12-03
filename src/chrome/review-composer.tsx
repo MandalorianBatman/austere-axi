@@ -5,8 +5,7 @@ import { useForm } from "react-hook-form";
 import * as z from "zod/mini";
 import { useShallow } from "zustand/react/shallow";
 import type { ReactElement } from "react";
-import { LoaderCircle } from "lucide-react";
-import { Icon } from "./icon.tsx";
+import { LoaderCircle, Lock, Send as SendIcon } from "lucide-react";
 import { HOSTED, LS, NAME_MAX, OWNER, VIEWER } from "./review-env.ts";
 import { copyAgentPrompt, loadAgentPrompt } from "./review-clipboard.ts";
 import { useNow } from "./review-hooks.ts";
@@ -96,12 +95,31 @@ function RetryBadge({ until }: { until: number }): ReactElement {
   );
 }
 
-function hint(viewerName: string, hostedOwner: boolean): string {
-  if (OWNER) return "Enter sends · Shift+Enter newline";
-  if (hostedOwner) return "Enter sends to the agent · Shift+Enter newline";
-  const base =
-    HOSTED || VIEWER.auto ? "Enter sends" : "the owner sends your notes on · Enter sends";
-  return viewerName ? `Posting as ${viewerName} · ${base}` : base;
+/** Beside Send: the key that sends, and for a reviewer who they post as and where the notes go. */
+function Hint({
+  viewerName,
+  hostedOwner,
+}: {
+  viewerName: string;
+  hostedOwner: boolean;
+}): ReactElement {
+  const before =
+    OWNER || hostedOwner
+      ? ""
+      : [
+          viewerName ? `Posting as ${viewerName}` : "",
+          HOSTED || VIEWER.auto ? "" : "the owner sends your notes on",
+        ]
+          .filter(Boolean)
+          .map((s) => `${s} · `)
+          .join("");
+  return (
+    <span className="composer-hint" title="Enter sends · Shift+Enter starts a new line">
+      {before}
+      <kbd>Enter</kbd>
+      {hostedOwner ? " sends to the agent" : " to send"}
+    </span>
+  );
 }
 
 export function Composer({ inert }: { inert?: boolean }): ReactElement {
@@ -150,53 +168,118 @@ export function Composer({ inert }: { inert?: boolean }): ReactElement {
   return (
     <>
       <NameAsk />
+      {s.archived ? (
+        <p className="archived-note locknote">
+          <Lock aria-hidden="true" />
+          {OWNER
+            ? "This page is archived, so its notes are locked."
+            : "The owner archived this page. Ask them to reopen it if you have more notes."}
+        </p>
+      ) : null}
       <Form {...form}>
         <form
           className="composer"
           aria-label="Send notes"
           aria-busy={s.sending}
           inert={inert}
+          // Archived, the lock note takes its place; the form stays, disabled, for what reads it.
+          hidden={s.archived}
           onSubmit={(e) => void send(e)}
         >
-          <FormField
-            control={form.control}
-            name="note"
-            render={({ field }) => (
-              <FormItem>
-                <FormControl>
-                  <Textarea
-                    {...field}
-                    ref={(el) => {
-                      field.ref(el);
-                      composerInput.current = el;
-                    }}
-                    rows={2}
-                    aria-label="A note about the whole page"
-                    placeholder={s.archived ? "Page archived" : "Add a note about the whole page"}
-                    className="composer-input min-h-[60px] max-h-40 resize-y bg-[var(--bg-3)] text-[length:var(--fs)] md:text-[length:var(--fs)] max-xs:text-[16px]"
-                    disabled={locked}
-                    readOnly={s.sending}
-                    aria-disabled={s.sending || undefined}
-                    onChange={(e) => {
-                      field.onChange(e);
-                      set({ draft: e.target.value });
-                    }}
-                    onFocus={() => getRoster()?.setWriting("composer", true)}
-                    onBlur={() => {
-                      field.onBlur();
-                      getRoster()?.setWriting("composer", false);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        void send();
+          <div className="composer-box">
+            <FormField
+              control={form.control}
+              name="note"
+              render={({ field }) => (
+                <FormItem>
+                  <FormControl>
+                    <Textarea
+                      {...field}
+                      ref={(el) => {
+                        field.ref(el);
+                        composerInput.current = el;
+                      }}
+                      rows={2}
+                      aria-label="A note about the whole page"
+                      placeholder={
+                        s.archived
+                          ? "Page archived"
+                          : OWNER || s.hostedOwner
+                            ? "Write a note for the agent…"
+                            : "Write a note…"
                       }
-                    }}
-                  />
-                </FormControl>
-              </FormItem>
-            )}
-          />
+                      className="composer-input min-h-[38px] max-h-40 resize-none border-0 bg-transparent p-0 shadow-none focus-visible:ring-0 dark:bg-transparent text-[length:var(--fs)] md:text-[length:var(--fs)] max-xs:text-[16px]"
+                      disabled={locked}
+                      readOnly={s.sending}
+                      aria-disabled={s.sending || undefined}
+                      onChange={(e) => {
+                        field.onChange(e);
+                        set({ draft: e.target.value });
+                      }}
+                      onFocus={() => getRoster()?.setWriting("composer", true)}
+                      onBlur={() => {
+                        field.onBlur();
+                        getRoster()?.setWriting("composer", false);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          void send();
+                        }
+                      }}
+                    />
+                  </FormControl>
+                </FormItem>
+              )}
+            />
+            <div className="composer-row">
+              <Hint viewerName={s.viewerName} hostedOwner={s.hostedOwner} />
+              {OWNER ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="send-end"
+                  disabled={s.archived || alreadyDone}
+                  aria-disabled={s.sending || undefined}
+                  title={
+                    alreadyDone
+                      ? "You already told the agent you have no more notes"
+                      : empty
+                        ? "Tell the agent you have no more notes"
+                        : "Send these notes and tell the agent it can stop listening. You can still add notes later."
+                  }
+                  onClick={() => {
+                    if (!s.sending) void sendAll(true);
+                  }}
+                >
+                  {empty ? "Done" : "Send & finish"}
+                </Button>
+              ) : null}
+              <Button
+                type="submit"
+                size="xs"
+                className="send"
+                disabled={locked || (!!HOSTED && s.inviteName === undefined)}
+                aria-disabled={s.sending || undefined}
+                onClick={(e) => {
+                  if (s.sending) e.preventDefault();
+                }}
+              >
+                {s.sending ? (
+                  <>
+                    <LoaderCircle className="animate-spin" aria-hidden="true" />
+                    Sending…
+                  </>
+                ) : (
+                  <>
+                    <SendIcon aria-hidden="true" />
+                    {n ? `Send ${n} note${n === 1 ? "" : "s"}` : "Send"}
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
           {/* A refused send is the form's, not the note's: the text is fine, the service was not. */}
           {error ? (
             <Alert variant="destructive" className="composer-error">
@@ -215,51 +298,6 @@ export function Composer({ inert }: { inert?: boolean }): ReactElement {
               </div>
             </Alert>
           ) : null}
-          <div className="composer-row">
-            {OWNER ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="send-end"
-                disabled={s.archived || alreadyDone}
-                aria-disabled={s.sending || undefined}
-                title={
-                  alreadyDone
-                    ? "You already told the agent you have no more notes"
-                    : empty
-                      ? "Tell the agent you have no more notes"
-                      : "Send these notes and tell the agent it can stop listening. You can still add notes later."
-                }
-                onClick={() => {
-                  if (!s.sending) void sendAll(true);
-                }}
-              >
-                {empty ? "Done" : "Send & finish"}
-              </Button>
-            ) : null}
-            <Button
-              type="submit"
-              className="send"
-              disabled={locked || (!!HOSTED && s.inviteName === undefined)}
-              aria-disabled={s.sending || undefined}
-              onClick={(e) => {
-                if (s.sending) e.preventDefault();
-              }}
-            >
-              {s.sending ? (
-                <>
-                  <LoaderCircle className="animate-spin" aria-hidden="true" />
-                  Sending…
-                </>
-              ) : (
-                <>
-                  {n ? `Send ${n} note${n === 1 ? "" : "s"}` : "Send"}
-                  <Icon name="arrowRight" size={14} width={2.1} />
-                </>
-              )}
-            </Button>
-          </div>
-          <span className="composer-hint">{hint(s.viewerName, s.hostedOwner)}</span>
           {s.rateLimit ? <RetryBadge until={s.rateLimit} /> : null}
           {/* Said once, when the wait starts; the countdown in the Badge is not announced every second. */}
           <p className="sr-only" role="status">

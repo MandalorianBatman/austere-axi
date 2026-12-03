@@ -70,31 +70,47 @@ function Revisions(): ReactElement {
         <div className="hist-since">{`${plural(sinceCount, "revision")} since you last looked`}</div>
       ) : null}
       {hist.revisions.map((r) => {
-        const names = r.created
-          ? [`${plural(r.created, "statement")} at the start`]
-          : [...r.changed, ...r.removed.map((n) => `${n} (deleted)`)];
+        const head = r.rev === hist.head;
+        const names = [...r.changed, ...r.removed.map((n) => `${n} (deleted)`)];
+        const listed =
+          names.length > 6
+            ? `${names.slice(0, 6).join(", ")} +${names.length - 6}`
+            : names.join(", ");
+        // What it was: the current one, the first, the note that asked for it, or the parts it changed.
+        const summary = head
+          ? "Current version"
+          : r.created
+            ? "First version"
+            : r.cause.length
+              ? noteLine(r.cause[0]).slice(0, 140)
+              : listed;
+        const meta = [
+          isoTime(r.at),
+          r.created
+            ? `${plural(r.created, "statement")} at the start`
+            : `${plural(names.length, "part")} changed`,
+          `${SOURCES[r.source] || r.source}${r.by ? ` by ${r.by}` : ""}`,
+          r.cause.length ? `answered ${plural(r.cause.length, "note")}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
         return (
           <div className="hist-row" key={r.rev}>
             <Button
               type="button"
               variant="ghost"
-              className="hist-pick h-auto justify-start whitespace-normal"
+              // The one the page shows, until another is picked to outline.
+              className={`hist-pick h-auto justify-start whitespace-normal${(picked ?? hist.head) === r.rev ? " shown" : ""}`}
               aria-pressed={picked === r.rev}
+              title={listed ? `Outline what it changed: ${listed}` : undefined}
               onClick={() => pick(r)}
             >
-              <span className="hist-meta">
-                {`${r.rev === hist.head ? "Now · " : ""}Revision ${r.rev} · ${isoTime(r.at)} · ${SOURCES[r.source] || r.source}${r.by ? ` by ${r.by}` : ""}`}
+              <span className="hist-v">{`v${r.rev}`}</span>
+              <span className="hist-main">
+                <span className="hist-sum">{summary}</span>
+                <span className="hist-meta">{meta}</span>
               </span>
-              <span className="hist-names">
-                {names.length > 6
-                  ? `${names.slice(0, 6).join(", ")} +${names.length - 6}`
-                  : names.join(", ")}
-              </span>
-              {r.cause.length ? (
-                <span className="hist-cause">
-                  {`${noteLine(r.cause[0]).slice(0, 140)}${r.cause.length > 1 ? ` (+${r.cause.length - 1} more)` : ""}`}
-                </span>
-              ) : null}
+              {head ? <span className="chip">Open</span> : null}
             </Button>
           </div>
         );
@@ -115,9 +131,10 @@ function Versions({ name }: { name: string }): ReactElement {
   return (
     <>
       {versions.map((v, i) => (
-        <div className="hist-row" key={v.rev}>
+        <div className="hist-row hist-version" key={v.rev}>
           <span className="hist-meta">
-            {`${i === 0 ? "Now · " : ""}Revision ${v.rev} · ${isoTime(v.at)} · ${SOURCES[v.source] || v.source}`}
+            <span className="hist-v">{`v${v.rev}`}</span>
+            {`${i === 0 ? "Now · " : ""}${isoTime(v.at)} · ${SOURCES[v.source] || v.source}`}
           </span>
           <pre className="hist-text">
             {v.text === null ? "(deleted)" : v.text.slice(0, 1500) || "(no text)"}
@@ -154,6 +171,7 @@ export function HistoryPanel(): ReactElement {
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
   const statement = useReview((s) => s.historyFor);
+  const count = useReview((s) => s.hist?.revisions.length ?? 0);
   const title = useRef<HTMLSpanElement>(null);
   // Opening History puts the keyboard in it, on its title; Tab then reaches Close and the revisions.
   useEffect(() => {
@@ -175,6 +193,9 @@ export function HistoryPanel(): ReactElement {
         <span className="hist-title" id="hist-title" tabIndex={-1} ref={title}>
           {statement ? `History · ${statement}` : "History"}
         </span>
+        {!statement && count ? (
+          <span className="hist-count">{plural(count, "version")}</span>
+        ) : null}
       </div>
       {open ? (
         <ScrollArea className="hist-body">

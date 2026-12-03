@@ -26,8 +26,8 @@ function IconAction({
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
-          className={`text-[var(--faint)] ${className}`}
+          size="icon-xs"
+          className={`q-action ${className}`}
           aria-label={label}
           onClick={onClick}
         >
@@ -51,9 +51,8 @@ export function Queue({ inert }: { inert?: boolean }): ReactElement {
   }, [n]);
   return (
     <section className="queue" aria-label="Ready to send" hidden={!n} inert={inert}>
-      <div className="queue-head">
+      <div className="queue-head" title="Sent together, in this order">
         <span className="queue-title">Ready to send · {n}</span>
-        <span className="queue-sub">Sent together, in this order</span>
       </div>
       <ol className="queue-list" ref={list}>
         {queue.map((item, i) => (

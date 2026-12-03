@@ -567,9 +567,11 @@ test("with no agent listening the reviewer can still send; Send & finish and Don
     await page.fill(".composer textarea", "one more thing");
     await page.click(".composer .send");
     await page.waitForSelector(".presence:has-text('1 not answered yet')");
+    // The note's chip says Sent; its title, that it waits for the agent.
+    assert.equal(await page.locator(".receipt").textContent(), "Sent");
     assert.equal(
-      await page.locator(".receipt em").textContent(),
-      "waiting for the agent (1 not answered yet)",
+      await page.locator(".receipt").getAttribute("title"),
+      "Waiting for the agent (1 not answered yet)",
     );
     const res = await api("/api/poll", { file, timeoutMs: 5000 });
     assert.equal(res.status, "feedback");
