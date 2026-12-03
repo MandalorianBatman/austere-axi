@@ -313,9 +313,16 @@ test("the inbox: needs you, waiting on agent, quiet; archive and undo; the ⋯ m
     await group(page, "Quiet").locator(".row-title", { hasText: "Quiet page" }).waitFor();
 
     // Keyboard: a link of the sidebar takes focus, Enter opens its view, focus is visible.
+    // Toasts still fading out hold or drop focus (the Undo button leaves with its toast): let them go first.
+    await page.locator("[data-sonner-toast]").first().waitFor({ state: "detached" });
     await page.locator(".all-pages a").focus();
     // A key press makes the focus ring a keyboard one.
     await page.keyboard.press("Tab");
+    assert.notEqual(
+      await page.evaluate(() => (document.activeElement as HTMLElement).dataset.view),
+      "pages",
+      "Tab moves focus off the link",
+    );
     await page.keyboard.press("Shift+Tab");
     assert.equal(
       await page.evaluate(() => (document.activeElement as HTMLElement).dataset.view),
