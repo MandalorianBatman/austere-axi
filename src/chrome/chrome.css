@@ -4,8 +4,8 @@
 
 :root {
   --panel-w: 384px;
-  --bar-h: 52px;
-  --sub-h: 45px; /* the bar above the page and the panel's tabs, side by side */
+  --bar-h: 44px;
+  --sub-h: 45px; /* the sheet's header on a phone */
   --dock-h: 52px;
   --amber-ink: #241a05; /* text on an amber fill (the pressed "Outline them") */
 }
@@ -48,6 +48,29 @@ code {
   flex-direction: column;
   height: 100dvh;
 }
+/* A wide screen: the bar, the page and the panel are one card, inset 8px from the window and flush with the
+   projects sidebar's column (which has its own 8px). A phone's page is full-bleed. */
+@media (width > 860px) {
+  html,
+  body {
+    background: var(--bg-2);
+  }
+  .app {
+    height: calc(100dvh - 16px);
+    margin: 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .review-shell:has(> [data-slot="sidebar"][data-state="expanded"]) > .app {
+    margin-left: 0;
+  }
+  /* The card's own edge separates it from the sidebar. */
+  .review-shell [data-slot="sidebar-container"] {
+    border-right-color: transparent;
+  }
+}
 
 /* ── top bar ── */
 .bar {
@@ -55,48 +78,56 @@ code {
   height: var(--bar-h);
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 12px 0 10px;
+  gap: 6px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--line);
-  background: var(--bg-2);
+  background: var(--bg);
 }
 /* Takes what the right side leaves: a long title is cut short, never the agent pill or the presence. */
 .bar-start {
   flex: 1 1 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
-.bar-home .logo-box {
-  fill: var(--surface);
-  stroke: var(--line-3);
-  stroke-width: 1;
+/* A reviewer's bar starts with the mark (the owner's sidebar carries the name). */
+.bar-mark {
+  display: inline-flex;
+  margin-left: 4px;
 }
-.bar-home .logo-a {
-  stroke: var(--accent);
-  stroke-width: 2.2;
+.bar-mark .logo-box {
+  fill: var(--text-2);
+  stroke: none;
+}
+.bar-mark .logo-a {
+  stroke: var(--accent-ink);
+  stroke-width: 2.4;
 }
 .bar-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
+}
+.side-toggle + .bar-title {
+  margin-left: 4px;
 }
 .title {
   margin: 0;
   min-width: 0;
-  font-size: var(--fs-md);
-  font-weight: 600;
+  font-size: var(--fs);
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Who a reviewer is ("reviewing as Ana"). */
 .file {
   flex-shrink: 2;
   min-width: 0;
   color: var(--faint);
-  font: var(--fs-xs) var(--font-mono);
+  font-size: var(--fs-sm);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -106,12 +137,12 @@ code {
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   margin-left: auto;
 }
 
-/* "3 changed": outlines what changed, until switched off. */
+/* Changes "v3 → v4": outlines what changed, until switched off. */
 .changes[hidden] {
   display: none;
 }
@@ -120,21 +151,32 @@ code {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: var(--control-h);
-  padding: 0 10px;
+  height: 24px;
+  padding: 0 8px;
   border: 1px solid var(--line-3);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-2);
   font-size: var(--fs-sm);
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
 }
-.changes .icon {
-  color: var(--amber);
+.changes svg {
+  width: 14px;
+  height: 14px;
+}
+.changes .count {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
 }
 .changes:hover {
+  background: var(--surface-2);
   color: var(--text);
 }
 .changes[aria-pressed="true"] {
@@ -142,17 +184,20 @@ code {
   background: var(--amber-soft);
   color: var(--amber);
 }
+.changes[aria-pressed="true"] .count {
+  color: inherit;
+}
 /* Who listens, as a pill. The longest label ("Took your notes 14 min ago, no reply yet") gives way first on a narrow desktop, before the Agent pill. */
 .presence {
   flex-shrink: 100;
   min-width: 0;
-  height: var(--control-h);
-  padding: 0 12px 0 10px;
+  height: 24px;
+  padding: 0 10px 0 8px;
   border: 1px solid var(--line-2);
   border-radius: var(--pill);
-  font-size: var(--fs);
+  font-size: var(--fs-sm);
   font-weight: 500;
-  line-height: 30px;
+  line-height: 22px;
   color: var(--text-3);
   white-space: nowrap;
   overflow: hidden;
@@ -161,10 +206,10 @@ code {
 .presence::before {
   content: "";
   display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 8px;
-  vertical-align: 0;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  vertical-align: 1px;
   border-radius: 50%;
   background: var(--faint);
 }
@@ -203,25 +248,26 @@ code {
     opacity: 0.35;
   }
 }
-/* Presence: your own chip first (ringed), then one per other viewer, in their colour. Away is faded; writing gets a dot. */
+/* Presence: overlapping faces, your own first, then one per other viewer, in their colour. Away is faded; writing gets a dot. */
 .viewers {
   display: inline-flex;
   align-items: center;
-  padding-right: 4px;
+  padding: 0 4px 0 6px;
 }
 .viewers[hidden] {
   display: none;
 }
 .viewer {
   position: relative;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   margin-left: -6px;
-  border: 2px solid var(--bg-2);
+  border: 0;
+  box-shadow: 0 0 0 2px var(--bg);
   border-radius: 50%;
   background: var(--viewer);
   color: var(--text);
-  font: 600 11px/22px var(--font-sans);
+  font: 600 10px/24px var(--font-sans);
   text-align: center;
   padding: 0;
   cursor: pointer;
@@ -234,8 +280,6 @@ code {
 }
 .viewer.self {
   cursor: default;
-  box-shadow: 0 0 0 1px var(--text);
-  margin-right: 6px;
 }
 .viewer.away {
   opacity: 0.45;
@@ -247,7 +291,7 @@ code {
   bottom: -3px;
   width: 9px;
   height: 9px;
-  border: 2px solid var(--bg-2);
+  border: 2px solid var(--bg);
   border-radius: 50%;
   background: var(--amber);
   animation: blink 1.2s infinite;
@@ -271,6 +315,26 @@ code {
 .icon-btn:hover {
   background: var(--surface);
   color: var(--text);
+}
+/* The bar's ⋯ and panel toggle: 28px, the toggle filled while the panel is open. */
+.bar .icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.bar .icon-btn:hover {
+  background: var(--surface-2);
+}
+.bar .panel-toggle[aria-expanded="true"] {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.bar .icon-btn svg {
+  width: 16px;
+  height: 16px;
 }
 
 /* ── the Agent pill and its panel (owner only) ── */
@@ -781,14 +845,6 @@ code {
 .subbar {
   display: none;
 }
-.rev {
-  color: var(--muted);
-  font: var(--fs-xs) var(--font-mono);
-  white-space: nowrap;
-}
-.rev[hidden] {
-  display: none;
-}
 .frame {
   display: block;
   flex: 1 1 auto;
@@ -816,6 +872,98 @@ code {
 .skip-link:focus {
   transform: none;
 }
+/* The mode switch on a wide screen: icons in a toolbar floating at the foot of the page, the current mode on an
+   accent wash. Pointer and Edit, a rule, then Annotate. */
+.modebar {
+  position: absolute;
+  z-index: 14;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--line-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+.modebar .mb {
+  position: relative;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0;
+  overflow: visible;
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.modebar .mb svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.8;
+}
+.modebar .mb[data-state="on"] {
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+.modebar .mb:active:not(:disabled) {
+  transform: scale(0.95);
+}
+@media (hover: hover) and (pointer: fine) {
+  .modebar .mb[data-state="off"]:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+}
+.modebar .mbsep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--line-3);
+}
+/* Each icon's name, above it on hover or keyboard focus. */
+.modebar .mb::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  padding: 5px 9px;
+  border: 1px solid var(--line-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font: 400 var(--fs-sm) / 16px var(--font-sans);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.modebar .mb:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+.modebar .mb:hover:not([data-tip-off])::after {
+  opacity: 1;
+  transition-delay: 300ms;
+}
+.modebar .mb:focus-visible::after {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .modebar .mb:active {
+    transform: none;
+  }
+}
 /* Collapsed: the page has the full width. */
 html.panel-closed .main {
   grid-template-columns: minmax(0, 1fr);
@@ -832,28 +980,13 @@ html.panel-closed .panel {
   border-left: 1px solid var(--line);
   background: var(--bg-2);
 }
-/* The mode control and, for the owner, the revision: the top of the panel (a phone has the control in the sheet's header). */
-.panel-mode {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--sub-h);
-  padding: 0 12px;
-  border-bottom: 1px solid var(--line);
-}
-.panel-mode .rev {
-  margin-left: auto;
-}
-/* The sheet's grip and close button: a phone only. */
+/* The sheet's grip (a button that closes it) and the mode control under it: a phone only. */
 .panel-head {
   flex: none;
   display: none;
-  align-items: center;
-  gap: 2px;
-  min-height: var(--sub-h);
-  padding: 0 8px;
-  border-bottom: 1px solid var(--line);
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0 16px 10px;
 }
 /* The owner's rows: its height is the divider's; it never leaves the notes less than 140px. */
 .panel-top {
@@ -1471,7 +1604,7 @@ span.anchor {
     gap: 8px;
     padding: 0 6px 0 8px;
   }
-  .bar-home,
+  .bar-mark,
   .bar-title .file,
   .presence {
     display: none;
@@ -1502,37 +1635,84 @@ span.anchor {
   /* The notes sheet is a shadcn Sheet (side="bottom"); its content carries the panel class. */
   .panel {
     gap: 0;
-    height: min(78dvh, 640px);
+    height: min(80dvh, 680px);
     border-left: 0;
     border-top: 1px solid var(--line-3);
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border-radius: 16px 16px 0 0;
     box-shadow: var(--shadow-pop);
     padding-bottom: env(safe-area-inset-bottom);
   }
-  /* The sheet's grip, above its tabs. */
+  /* The sheet's grip, a button that closes it, above the mode control. */
   .panel-head {
     display: flex;
-    position: relative;
-    gap: 4px;
-    padding: 12px 8px 8px;
   }
-  .panel-head::before {
+  .sheet-close {
+    position: relative;
+    display: block;
+    align-self: center;
+    width: 96px;
+    height: 24px;
+    margin: 0 0 6px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    cursor: pointer;
+  }
+  .sheet-close::before {
     content: "";
     position: absolute;
-    top: 6px;
+    top: 8px;
     left: 50%;
     width: 36px;
-    height: 4px;
+    height: 5px;
     margin-left: -18px;
     border-radius: var(--pill);
-    background: var(--line-3);
+    background: var(--surface-3);
+  }
+  .sheet-close:focus-visible {
+    outline: 2px solid var(--accent-line);
+    outline-offset: -2px;
+  }
+  /* Pointer, Annotate and Edit, named, across the sheet. */
+  .seg {
+    display: flex;
+    width: 100%;
+    gap: 0;
+    padding: 2px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--bg-page);
+  }
+  .seg .seg-i {
+    flex: 1;
+    height: 28px;
+    gap: 6px;
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
+    font-size: var(--fs);
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .seg .seg-i svg {
+    width: 14px;
+    height: 14px;
+  }
+  .seg .seg-i[data-state="on"] {
+    background: var(--surface-2);
+    color: var(--text);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  }
+  .seg .seg-i[data-state="off"]:hover {
+    background: transparent;
+    color: var(--text-2);
+  }
+  .seg .seg-i:focus-visible {
+    outline: 2px solid var(--accent-line);
+    outline-offset: -2px;
   }
   .panel-toggle {
     display: none;
-  }
-  .sheet-close {
-    display: inline-flex;
-    margin-left: auto;
   }
   .composer-hint {
     display: none;
@@ -1666,21 +1846,25 @@ span.anchor {
   margin-right: auto;
 }
 
-/* A phone (Phone-Review, Phone-Annotate, Phone-Notes). The title keeps its room; the crumbs are a 44 px
-   back chevron to the hub (Crumbs in review-nav.tsx). The mode switch, the notes and Send sit in one bar at the bottom,
-   and every control is a 44 px target. */
+/* A phone (PhoneReview). The title keeps its room; the crumbs are a 44 px back chevron to the hub (Crumbs in
+   review-nav.tsx). The notes and the agent's state sit in one bar at the bottom, which opens the sheet (the mode
+   switch is at its top), and every control is a 44 px target. */
 @media (max-width: 480px) {
   :root {
-    --bar-h: 56px;
+    --bar-h: 52px;
     --dock-h: 72px;
   }
   .bar {
     gap: 2px;
-    padding: 0 6px;
+    padding: 0 4px;
   }
   .bar-title .title {
     min-width: 0;
     font-size: var(--fs-md);
+  }
+  .bar .icon-btn,
+  .bar .side-toggle {
+    color: var(--text-2);
   }
   .attach-pill {
     height: var(--touch);
@@ -1789,8 +1973,8 @@ span.anchor {
   .composer-row > button {
     height: var(--touch);
   }
-  .sheet-close {
-    width: var(--touch);
-    height: var(--touch);
+  /* The mode control is a thumb's target: 44px, like every control on a phone. */
+  .seg .seg-i {
+    height: calc(var(--touch) - 6px);
   }
 }

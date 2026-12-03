@@ -213,7 +213,10 @@ test("two patches while the tab is hidden: '2 revisions since you last looked', 
       (await page.locator(".since-text").innerText()).trim(),
       "2 revisions since you last looked",
     );
-    assert.equal((await page.locator(".changes").innerText()).trim(), "2 changed");
+    assert.equal(
+      (await page.locator(".changes").innerText()).replace(/\s+/g, " ").trim(),
+      "Changes v1 → v3",
+    );
     await shot(page, "since");
     await page.locator('.since [data-since="show"]').click();
     await page.waitForFunction(

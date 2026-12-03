@@ -8,7 +8,7 @@ import { ACCOUNT, NAV, OWNER, shortcut } from "./review-env.ts";
 import { useAttachFeed } from "./review-attach.ts";
 import { useBanner } from "./review-banner.ts";
 import { PanelBoundary } from "./review-boundary.tsx";
-import { ChangesButton, PresencePill, Revision, SinceBar } from "./review-bar.tsx";
+import { ChangesButton, PresencePill, SinceBar } from "./review-bar.tsx";
 import { useHighlightSync } from "./review-changes.ts";
 import { useNotesSync } from "./review-note-marks.ts";
 import { Composer } from "./review-composer.tsx";
@@ -27,6 +27,7 @@ import { setSheet, useReview } from "./review-store.ts";
 import {
   Frame,
   HostedFoot,
+  ModeBar,
   ModeSwitch,
   MoreMenu,
   Notice,
@@ -112,14 +113,6 @@ function App(): ReactElement {
       <PanelBoundary name="The sheet's grip">
         <PanelHead>{narrow ? <ModeSwitch /> : null}</PanelHead>
       </PanelBoundary>
-      {narrow ? null : (
-        <PanelBoundary name="The mode switch">
-          <div className="panel-mode">
-            <ModeSwitch />
-            {OWNER ? <Revision /> : null}
-          </div>
-        </PanelBoundary>
-      )}
       {OWNER ? (
         <PanelBoundary name="The page properties">
           <PanelTop />
@@ -163,19 +156,12 @@ function App(): ReactElement {
                 <TooltipContent>{`Toggle the projects sidebar (${shortcut("B")})`}</TooltipContent>
               </Tooltip>
             ) : null}
-            {NAV ? (
-              <Button
-                asChild
-                variant="ghost"
-                size="icon-sm"
-                className="bar-home flex-none [&_svg]:size-6"
-                title="Back to the hub"
-              >
-                <a href="/" aria-label="Back to the hub">
-                  <ShapeIcon shapes={LOGO} size={24} />
-                </a>
-              </Button>
-            ) : null}
+            {/* The owner's sidebar carries the name; a reviewer's page, which has none, starts with the mark. */}
+            {NAV ? null : (
+              <span className="bar-mark flex-none" aria-hidden="true">
+                <ShapeIcon shapes={LOGO} size={18} />
+              </span>
+            )}
             <PanelBoundary name="The page title">
               <TitleBlock />
             </PanelBoundary>
@@ -232,6 +218,11 @@ function App(): ReactElement {
             <PanelBoundary name="The page">
               <Frame />
             </PanelBoundary>
+            {narrow ? null : (
+              <PanelBoundary name="The mode switch">
+                <ModeBar />
+              </PanelBoundary>
+            )}
           </main>
           {narrow ? (
             // A phone: the notes are a bottom sheet. Closed, it is not in the page at all; open, it holds focus.

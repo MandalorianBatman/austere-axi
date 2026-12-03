@@ -923,7 +923,9 @@ test("Pointer keeps the panel open and the panel toggle alone gives the page the
           assert.ok(box && box.x >= 0 && box.x + box.width <= viewport.width, `${m} fits`);
         }
       }
-      assert.equal(await page.locator(".panel-mode").count(), wide ? 1 : 0);
+      // A wide screen has the switch floating over the page, not in the panel.
+      assert.equal(await page.locator(".modebar").count(), wide ? 1 : 0);
+      assert.equal(await page.locator(".panel [data-mode]").count(), wide ? 0 : 3);
       await mode("annotate").click();
       const annotateWidth = await frameWidth();
 
@@ -935,15 +937,13 @@ test("Pointer keeps the panel open and the panel toggle alone gives the page the
           await page.locator('[data-mode="pointer"]').getAttribute("aria-checked"),
           "true",
         );
-        // Only the panel toggle hides the panel; the page takes all the width the projects sidebar leaves.
+        // Only the panel toggle hides the panel; the page takes all the width of its card.
         await page.click(".panel-toggle");
         assert.equal(await page.locator(".panel").isVisible(), false, "panel hidden by the toggle");
-        const sidebar = page.locator('[data-slot="sidebar-gap"]');
-        const column = (await sidebar.count())
-          ? await sidebar.evaluate((el) => el.getBoundingClientRect().width)
-          : 0;
-        assert.equal(await frameWidth(), viewport.width - column, "page takes the full width");
-        // The control is in the panel: ⌘/Ctrl+I still switches modes while it is hidden.
+        const card = await page.locator(".app").evaluate((el) => el.clientWidth);
+        assert.equal(await frameWidth(), card, "page takes the full width");
+        // The switch floats over the page and stays; ⌘/Ctrl+I still switches modes.
+        assert.equal(await page.locator(".modebar").isVisible(), true);
         await page.keyboard.press("ControlOrMeta+i");
         await page.click(".panel-toggle");
         assert.equal(await mode("annotate").getAttribute("aria-checked"), "true");
@@ -1006,7 +1006,7 @@ test("the queue numbers its notes and brings a new one into view; History takes 
   const list = page.locator(".queue-list");
   const numbers = () => list.locator(".q-num").allInnerTexts();
   try {
-    assert.deepEqual(await pressed(), ["annotate:true", "edit:false", "pointer:false"]);
+    assert.deepEqual(await pressed(), ["pointer:false", "edit:false", "annotate:true"]);
     for (let i = 1; i <= 6; i++) {
       await frame.locator('[data-oui-id="intro"]').click();
       await frame.fill(".austere-pop textarea", `note ${i}\n${"line\n".repeat(3)}`);
@@ -1059,7 +1059,7 @@ test("the queue numbers its notes and brings a new one into view; History takes 
     assert.deepEqual(await inert(), [false, false, false]);
 
     await page.keyboard.press("ControlOrMeta+i");
-    assert.deepEqual(await pressed(), ["annotate:false", "edit:false", "pointer:true"]);
+    assert.deepEqual(await pressed(), ["pointer:true", "edit:false", "annotate:false"]);
     assert.deepEqual(problems, [], "browser errors");
   } finally {
     await context.close();
