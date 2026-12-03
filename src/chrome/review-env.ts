@@ -1,23 +1,77 @@
-// What the page knows from the start: the boot object the server (or, hosted, the shell's JSON) hands it, who is
-// looking, and the browser storage helpers. Nothing here changes while the page runs.
+// What the page knows: the boot object the server (or, hosted, the shell's JSON) hands it, who is looking, and the
+// browser storage helpers. Who is looking never changes. Which page is shown (BOOT, SID, BASE) changes only in the
+// owner's app (shell.tsx), which opens another page in the same document through enterPage.
 //
 // The local server inlines the boot object as window.__AUSTERE__. The hosted service's CSP forbids inline
 // scripts, so it ships the same object as JSON in <script type="application/json" id="austere-boot">.
 import { LIMITS } from "../shared/sync.ts";
 import type { Boot } from "./review-types.ts";
 
-export const BOOT: Boot =
+/** The document's own boot: the page it was served for (none for the owner's app opened at the hub). */
+const DOC: Boot =
   (window as Window & { __AUSTERE__?: Boot }).__AUSTERE__ ??
   JSON.parse(document.getElementById("austere-boot")?.textContent || "{}");
-export const SID = BOOT.id;
+/** The page shown. Read it when it is needed: after an await it may be another page's (see thisPage). */
+export let BOOT: Boot = DOC;
+export let SID = BOOT.id;
 // Hosted mode (austere-cloud, docs/sync-protocol.md): a reviewer page that syncs over the
 // page's WebSocket instead of the local event stream and has no owner controls.
-export const HOSTED = BOOT.hosted || null;
-export const BASE = BOOT.hosted?.base ?? `/s/${SID}`;
-export const VIEWER = BOOT.viewer || { role: "owner", name: "" };
+export const HOSTED = DOC.hosted || null;
+export let BASE = BOOT.hosted?.base ?? `/s/${SID}`;
+
+/** One visit of a page: where its requests go, and whether it is still the page shown. */
+export interface PageVisit {
+  readonly id: string;
+  readonly base: string;
+  /** Aborted when the page is left: pass it to a request started for this page. */
+  readonly signal: AbortSignal;
+  /** Still the page shown: check it after an await, before writing anything the page shows. */
+  live(): boolean;
+}
+let visitCtl = new AbortController();
+let visit = visitOf(visitCtl);
+function visitOf(ctl: AbortController): PageVisit {
+  return { id: SID, base: BASE, signal: ctl.signal, live: () => !ctl.signal.aborted };
+}
+/** The visit of the page shown now. Take it before an await; after it, use its `base` and check `live()`. */
+export const thisPage = (): PageVisit => visit;
+
+const entered: (() => void)[] = [];
+const left: (() => void)[] = [];
+/** Run `fn` each time another page is opened in this document, after BOOT, SID and BASE moved to it. */
+export const onPageEnter = (fn: () => void): void => void entered.push(fn);
+/** Run `fn` when the page shown is left: stop its timers, forget what it cached. */
+export const onPageLeave = (fn: () => void): void => void left.push(fn);
+
+/** The page shown is left (the owner's app moved to another page or to the hub): its requests abort, its state goes. */
+export function leavePage(): void {
+  if (visitCtl.signal.aborted) return;
+  visitCtl.abort();
+  for (const fn of left) fn();
+}
+
+/** Show `boot`'s page in this document (the owner's app): the page before it is left first. */
+export function enterPage(boot: Boot): void {
+  leavePage();
+  BOOT = boot;
+  SID = boot.id;
+  BASE = boot.hosted?.base ?? `/s/${SID}`;
+  visitCtl = new AbortController();
+  visit = visitOf(visitCtl);
+  for (const fn of entered) fn();
+}
+
+/** Open another page or the hub: a full load in a page's own document; the owner's app routes it (setOpen). */
+let open = (href: string): void => location.assign(href);
+export const openHref = (href: string): void => open(href);
+export function setOpen(fn: (href: string) => void): void {
+  open = fn;
+}
+
+export const VIEWER = DOC.viewer || { role: "owner", name: "" };
 export const OWNER = !HOSTED && VIEWER.role === "owner";
 /** The signed-in account behind a hosted page, when the viewer has one and access. */
-export const ACCOUNT = HOSTED ? (BOOT.account ?? null) : null;
+export const ACCOUNT = HOSTED ? (DOC.account ?? null) : null;
 /** The projects sidebar, the Go to page switcher and the link home: the local owner's, and a hosted viewer signed in to an account. */
 export const NAV = OWNER || !!ACCOUNT;
 export const NAME_MAX = LIMITS.nameChars;

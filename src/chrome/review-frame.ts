@@ -1,7 +1,18 @@
 // The artifact frame: loading it, and what comes back over the bridge. The page inside is untrusted, so each message
 // is checked where it is read (strings only, the owner's own messages only for the owner).
 import { useEffect } from "react";
-import { BASE, BOOT, HOSTED, NAV, OWNER, SID, SS, str } from "./review-env.ts";
+import {
+  BASE,
+  BOOT,
+  HOSTED,
+  NAV,
+  OWNER,
+  SID,
+  SS,
+  onPageLeave,
+  str,
+  thisPage,
+} from "./review-env.ts";
 import { post, getFrame } from "./review-bridge.ts";
 import { postHighlight } from "./review-changes.ts";
 import { openHistory, sendHistoryCounts } from "./review-history.ts";
@@ -28,25 +39,31 @@ export function loadFrame(): void {
 // at the page to learn it is broken. Each report carries the revision its errors came from; the
 // server drops repeats and reports for an older revision. If the post fails, "Queue fix" stays.
 let renderReportTimer: ReturnType<typeof setTimeout> | undefined;
+// A report still waiting belongs to the page left: the next page's render reports its own.
+onPageLeave(() => clearTimeout(renderReportTimer));
 export function reportRenderErrors(): void {
   // Third-party pack code runs in the frame and could forge errors: the owner queues those by hand.
   if (!OWNER || S().archived || S().thirdParty) return;
   clearTimeout(renderReportTimer);
   renderReportTimer = setTimeout(async () => {
+    const page = thisPage();
     const s = S();
     const errors = [...s.parserErrors, ...s.runtimeErrors].map((e) => ({
       statement: str(e.statementId),
       message: str(e.message),
     }));
     if (!errors.length) return;
-    const reply = await fetch(`${BASE}/render-errors`, {
+    const reply = await fetch(`${page.base}/render-errors`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ revision: s.errorsRevision, errors }),
+      signal: page.signal,
     }).then(
-      async (r) => (r.ok ? ((await r.json()) as { stale?: boolean }) : null),
+      async (r) =>
+        r.ok ? ((await r.json().catch(() => null)) as { stale?: boolean } | null) : null,
       () => null,
     );
+    if (!page.live()) return;
     // A stale report (an older revision) reached no one; the new render reports its own errors.
     set({ renderReport: reply && !reply.stale ? "sent" : reply ? null : "failed" });
   }, 500);

@@ -1,6 +1,7 @@
 /* The hub shell (shell.tsx), after the redesign's Hub artboards: the sidebar on the page background, the view a card
    beside it (8px in, a 1px line, 12px corners) with a 44px header; Inbox · Pages · Notes · Runs; the phone's top bar and
-   tab bar. Tokens in tokens.css. */
+   tab bar. Tokens in tokens.css. review.css shares the document (shell.css): a rule here that would reach the review
+   page's markup starts with :where(html:not(.route-page)), which adds no specificity. */
 :root {
   --content-w: 980px; /* a view's list column */
   --tabbar-h: calc(
@@ -11,29 +12,29 @@
 * {
   box-sizing: border-box;
 }
-html,
-body {
+html:where(:not(.route-page)),
+:where(html:not(.route-page)) body {
   margin: 0;
   background: var(--bg-page);
   color: var(--text);
 }
 /* `font` goes on <body> only: the shorthand on <html> would make rem 13px (tailwind.css keeps rem at 16px). */
-body {
+:where(html:not(.route-page)) body {
   font: var(--fs)/1.45 var(--font-sans);
   -webkit-font-smoothing: antialiased;
   font-feature-settings: "cv11";
 }
 /* In the base layer, so a utility (a shadcn Button or Sidebar link's text color) wins over the plain link color. */
 @layer base {
-  a {
+  :where(html:not(.route-page)) a {
     color: var(--accent);
     text-decoration: none;
   }
-  a:hover {
+  :where(html:not(.route-page)) a:hover {
     color: var(--accent-hover);
   }
 }
-em {
+:where(html:not(.route-page)) em {
   font-style: normal;
 }
 em.live {
@@ -45,7 +46,7 @@ em.gone {
 .icon {
   flex: none;
 }
-code {
+:where(html:not(.route-page)) code {
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   overflow-wrap: anywhere;
@@ -53,24 +54,24 @@ code {
 
 /* ── the frame ── */
 /* The sidebar sits on the page background with no rule beside it; the drawer (a phone) is 300px with an edge. */
-[data-slot="sidebar-inner"],
-[data-sidebar="sidebar"][data-mobile="true"] {
+:where(html:not(.route-page)) [data-slot="sidebar-inner"],
+:where(html:not(.route-page)) [data-sidebar="sidebar"][data-mobile="true"] {
   background: var(--bg-page);
 }
-[data-sidebar="sidebar"][data-mobile="true"] {
+:where(html:not(.route-page)) [data-sidebar="sidebar"][data-mobile="true"] {
   width: 300px;
   max-width: calc(100vw - 48px);
   border-right: 1px solid var(--line-3);
   box-shadow: var(--shadow-pop);
   animation-timing-function: var(--ease-drawer);
 }
-[data-sidebar="sidebar"][data-mobile="true"][data-state="open"] {
+:where(html:not(.route-page)) [data-sidebar="sidebar"][data-mobile="true"][data-state="open"] {
   animation-duration: 300ms;
 }
-[data-slot="sheet-overlay"] {
+:where(html:not(.route-page)) [data-slot="sheet-overlay"] {
   background: rgb(0 0 0 / 0.55);
 }
-.main {
+:where(html:not(.route-page)) .main {
   min-width: 0;
 }
 .content {
@@ -81,7 +82,7 @@ code {
 }
 @media (width >= 768px) {
   /* The view: a card 8px in from the window, its lists scrolling under a header that stays. */
-  .main {
+  :where(html:not(.route-page)) .main {
     height: calc(100svh - var(--spacing) * 4);
     margin: calc(var(--spacing) * 2) calc(var(--spacing) * 2) calc(var(--spacing) * 2) 0;
     overflow: hidden;
@@ -89,7 +90,7 @@ code {
     border-radius: var(--radius-lg);
     background: var(--bg);
   }
-  .peer[data-state="collapsed"] ~ .main {
+  :where(html:not(.route-page)) .peer[data-state="collapsed"] ~ .main {
     margin-left: calc(var(--spacing) * 2);
   }
   .content {
@@ -99,8 +100,8 @@ code {
   }
 }
 @media (width < 768px) {
-  html,
-  body {
+  html:where(:not(.route-page)),
+  :where(html:not(.route-page)) body {
     background: var(--bg);
   }
 }
@@ -143,7 +144,7 @@ code {
   background: var(--text-2);
   color: var(--accent-ink);
 }
-.icon-btn {
+:where(html:not(.route-page)) .icon-btn {
   display: inline-grid;
   flex: none;
   place-items: center;
@@ -161,11 +162,11 @@ code {
     opacity var(--dur-hover) ease,
     transform var(--dur-press) var(--ease-out);
 }
-.icon-btn.sm {
+:where(html:not(.route-page)) .icon-btn.sm {
   width: calc(var(--spacing) * 6);
   height: calc(var(--spacing) * 6);
 }
-.icon-btn svg {
+:where(html:not(.route-page)) .icon-btn svg {
   width: 16px;
   height: 16px;
 }
@@ -202,7 +203,7 @@ code {
     background: var(--text);
     color: var(--accent-ink);
   }
-  .icon-btn:hover {
+  :where(html:not(.route-page)) .icon-btn:hover {
     background: var(--surface-2);
     color: var(--text);
   }
@@ -213,13 +214,13 @@ code {
   }
 }
 .btn:active,
-.icon-btn:active,
+:where(html:not(.route-page)) .icon-btn:active,
 .filter:active {
   transform: scale(0.97);
   transition-duration: 80ms;
 }
 .btn:focus-visible,
-.icon-btn:focus-visible,
+:where(html:not(.route-page)) .icon-btn:focus-visible,
 .filter:focus-visible {
   outline: 2px solid var(--accent-line);
   outline-offset: 1px;
@@ -335,7 +336,7 @@ h1 q {
   margin: 0;
   padding: 0;
 }
-.empty {
+:where(html:not(.route-page)) .empty {
   margin: calc(var(--spacing) * 1) 0 calc(var(--spacing) * 2);
   padding: 0 calc(var(--spacing) * 2);
   color: var(--muted);
@@ -881,7 +882,7 @@ p.same code {
   .grp-h .hint {
     display: none;
   }
-  .empty,
+  :where(html:not(.route-page)) .empty,
   .foot {
     padding: 0 calc(var(--spacing) * 4);
   }
@@ -1171,7 +1172,7 @@ p.same code {
 .run.failed .run-why {
   color: var(--red);
 }
-.agent {
+:where(html:not(.route-page)) .agent {
   min-width: 0;
   color: var(--muted);
   font-family: var(--font-mono);
@@ -1234,7 +1235,7 @@ p.same code {
 .content > .card {
   margin-top: calc(var(--spacing) * 4);
 }
-.note {
+:where(html:not(.route-page)) .note {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -1322,7 +1323,7 @@ p.same code {
 }
 
 /* The first tab stop: hidden until it has focus, then over the bar. */
-.skip-link {
+:where(html:not(.route-page)) .skip-link {
   position: absolute;
   top: calc(var(--spacing) * 2);
   left: calc(var(--spacing) * 2);
@@ -1334,6 +1335,6 @@ p.same code {
   font-weight: 600;
   transform: translateY(-200%);
 }
-.skip-link:focus {
+:where(html:not(.route-page)) .skip-link:focus {
   transform: none;
 }

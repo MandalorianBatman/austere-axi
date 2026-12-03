@@ -17,25 +17,27 @@ import { setHostedPages } from "./hosted-state.ts";
 import { UNREACHABLE } from "./hub-http.ts";
 import { copyText } from "./review-clipboard.ts";
 import { flash, showBanner } from "./review-banner.ts";
-import { SID } from "./review-env.ts";
+import { SID, onPageLeave, thisPage } from "./review-env.ts";
 import { set, setPanelOpen, setSheet, toggleFold } from "./review-store.ts";
 
 type Answer<T> =
   | { ok: true; data: T }
   | { ok: false; status: number; error: string; code?: string; url?: string };
 
-/** One call to /hub/api: the answer, or the server's reason (and its code) for a refusal. */
+/** One call to /hub/api: the answer, or the server's reason (and its code) for a refusal. Leaving the page stops it. */
 async function call<T>(route: string, body?: object): Promise<Answer<T>> {
+  const { signal } = thisPage();
   let r: Response;
   try {
     r = await fetch(
       route,
       body === undefined
-        ? { headers: { accept: "application/json" } }
+        ? { headers: { accept: "application/json" }, signal }
         : {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify(body),
+            signal,
           },
     );
   } catch {
@@ -77,10 +79,14 @@ export const useShare = create<ShareState>()(() => ({
   hostedError: "",
   loaded: false,
 }));
+// The hosted link is the page's; the named links and the addresses are the server's, for every page.
+onPageLeave(() => useShare.setState({ hosted: null, hostedError: "", loaded: false }));
 
 /** The hosted link and its invites, and the two facts the lock reads. */
 export async function loadHosted(): Promise<HostedResponse | null> {
-  const r = await call<HostedResponse>(`/hub/api/page/${SID}/hosted`);
+  const page = thisPage();
+  const r = await call<HostedResponse>(`/hub/api/page/${page.id}/hosted`);
+  if (!page.live()) return null;
   if (r.ok) {
     setHostedPages(r.data.hosted_pages);
     useShare.setState({ hosted: r.data, hostedError: "" });
@@ -92,11 +98,13 @@ export async function loadHosted(): Promise<HostedResponse | null> {
 
 /** Reads the section's three sources again. A source that fails leaves the others showing. */
 export async function loadShare(): Promise<void> {
+  const page = thisPage();
   const [people, settings] = await Promise.all([
     call<ShareListResponse>("/hub/api/people"),
     call<SettingsResponse>("/hub/api/settings"),
     loadHosted(),
   ]);
+  if (!page.live()) return;
   if (settings.ok) setHostedPages(settings.data.cloud.hosted_pages);
   useShare.setState({
     links: people.ok ? people.data.links : useShare.getState().links,
@@ -122,7 +130,9 @@ export function reachesHere(l: AccessSummary, here: ShellPage | undefined): bool
 
 /** Stops a named link (an unclaimed one) at once. */
 export async function revokeLink(l: AccessSummary): Promise<void> {
+  const page = thisPage();
   const r = await call<RevokeResponse>(`/hub/api/people/${l.id}/revoke`, {});
+  if (!page.live()) return;
   if (!r.ok) return showBanner(`Could not revoke the link for ${l.name}: ${r.error}`);
   flash(`The link for ${l.name} no longer works.`);
   await loadShare();
@@ -130,7 +140,11 @@ export async function revokeLink(l: AccessSummary): Promise<void> {
 
 /** Stops a hosted invite's link at once. */
 export async function revokeInvite(i: HostedInvite): Promise<void> {
-  const r = await call<RevokeInviteResult>(`/hub/api/page/${SID}/hosted/revoke`, { name: i.name });
+  const page = thisPage();
+  const r = await call<RevokeInviteResult>(`/hub/api/page/${page.id}/hosted/revoke`, {
+    name: i.name,
+  });
+  if (!page.live()) return;
   if (!r.ok) return showBanner(`Could not revoke the invite for ${i.name}: ${r.error}`);
   flash(`The invite for ${i.name} no longer works.`);
   await loadHosted();
@@ -152,7 +166,10 @@ export function showShare(): void {
   let frames = 30;
   sharing = true;
   setTimeout(() => (sharing = false), 1000);
+  // Another page's section is not the one asked for.
+  const page = thisPage();
   const focus = (): void => {
+    if (!page.live()) return;
     const el = document.getElementById("panel-share");
     if (!el) return void (frames-- > 0 && requestAnimationFrame(focus));
     el.scrollIntoView({ block: "nearest" });
@@ -185,12 +202,13 @@ export type Published =
  * The lists are read again either way.
  */
 export async function publish(body: PublishRequest): Promise<Published> {
-  const r = await call<PublishResult>(`/hub/api/page/${SID}/publish`, body);
+  const page = thisPage();
+  const r = await call<PublishResult>(`/hub/api/page/${page.id}/publish`, body);
   if (r.ok) {
-    await loadShare();
+    if (page.live()) await loadShare();
     return { kind: "made", result: r.data };
   }
-  if (r.code === "attach_on" || r.code === "published_attach_on") void loadShare();
+  if (page.live() && (r.code === "attach_on" || r.code === "published_attach_on")) void loadShare();
   if (r.status === 409 && r.code === "published_attach_on" && r.url)
     return { kind: "made_attach_on", url: r.url, note: r.error };
   return { kind: "failed", error: r.error, code: r.code };

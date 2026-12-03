@@ -2,6 +2,20 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Changed
+
+- The owner's review pages are part of the hub's app: `/s/<id>` serves the owner the hub's document opened at that page, and moving between pages, or between a page and the hub, swaps only the page. No reload: the sidebar stays as it was (its lists, folds and scroll), the old page stays on screen until the new page's frame has drawn, then the two crossfade (Chrome, Edge, Safari 18+; elsewhere the swap is immediate). A pointer resting on a page's link reads its start ahead. A reviewer's `/s/<id>` and hosted pages are unchanged. New owner-only `GET /s/<id>/boot` (`?preload=1` changes nothing).
+- On a review page, the sidebar's messages (a row's Archive and Undo, the theme switch) are the hub's toasts; the page's own ⋯ menu and panel still speak in the page's banner.
+- The sidebar is 240px wide on review pages too.
+
+### Fixed
+
+- No white flash in dark theme while a page's frame loads: a frame whose page has not named its colour scheme yet is transparent over the page, not an opaque white canvas.
+- The Agent pill's read (`GET /s/<id>/attach`) no longer blocks the server for 100–300 ms looking for each harness on PATH (one stat per directory now), which held up the frame's runtime on every page opened.
+- The Publish form offers "Send their notes straight to the agent" only once it knows attach is off for the page.
+
 ## 0.31.0 (2026-12-02)
 
 ### Added

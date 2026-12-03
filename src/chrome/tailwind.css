@@ -1,6 +1,6 @@
-/* Tailwind v4 base shared by the hub (tailwind-hub.css) and the review page (tailwind-review.css): theme, preflight,
-   and shadcn's color names mapped to tokens.css. Each entry adds its own `@source`, so a page gets only the utilities
-   its own markup uses. Layers sit below unlayered CSS, so hub.css, settings.css and chrome.css still win where they
+/* Tailwind v4 base shared by the owner's app, hub and review page (tailwind-hub.css), and the standalone review page
+   (tailwind-review.css): theme, preflight, and shadcn's color names mapped to tokens.css. Each entry adds its own
+   `@source`, so a document gets only the utilities its own markup uses. Layers sit below unlayered CSS, so hub.css, settings.css and review.css still win where they
    style the same element. */
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
@@ -72,7 +72,7 @@
   ::after {
     border-color: var(--color-border);
   }
-  /* The shadcn parts' rem is 16px on every surface (hub.css and chrome.css set `font` on <html>, which would shrink it). */
+  /* The shadcn parts' rem is 16px on every surface (review.css sets `font` on <html>, which would shrink it). */
   html {
     font-size: 16px;
   }

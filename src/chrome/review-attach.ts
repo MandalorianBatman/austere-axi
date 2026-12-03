@@ -2,7 +2,7 @@
 // the run of the attached agent, and what changing either does. The setting is read in an effect that aborts when a
 // newer read starts; a run event beats an answer that was asked before it.
 import { useEffect } from "react";
-import { BASE } from "./review-env.ts";
+import { thisPage } from "./review-env.ts";
 import { flash } from "./review-banner.ts";
 import { clock } from "./review-format.ts";
 import { S, set, useReview } from "./review-store.ts";
@@ -95,10 +95,12 @@ export function addRunMarks(run: RunSummary, message?: string): void {
 
 /** The page's recent runs as Conversation entries, once per connection. */
 export async function loadRunMarks(): Promise<void> {
+  const page = thisPage();
   try {
-    const r = await fetch(`${BASE}/runs?limit=20`);
+    const r = await fetch(`${page.base}/runs?limit=20`, { signal: page.signal });
     if (!r.ok) return;
-    for (const run of ((await r.json()) as { runs: RunSummary[] }).runs) addRunMarks(run);
+    const { runs } = (await r.json()) as { runs: RunSummary[] };
+    if (page.live()) for (const run of runs) addRunMarks(run);
   } catch {
     // the Conversation shows the runs it has
   }
@@ -125,12 +127,14 @@ export function useAttachFeed(): void {
   useEffect(() => {
     // Nothing asked yet: the first ask is the server's snapshot, when the events connect.
     if (tick === 0) return;
+    // A page left keeps this effect until its tree goes: its answer must not land on the next page.
+    const page = thisPage();
     const ctl = new AbortController();
     const eventsBefore = S().runEvents;
-    fetch(`${BASE}/attach`, { signal: ctl.signal })
+    fetch(`${page.base}/attach`, { signal: ctl.signal })
       .then((r) => (r.ok ? (r.json() as Promise<AttachInfo>) : null))
       .then((info) => {
-        if (ctl.signal.aborted || !info) return;
+        if (ctl.signal.aborted || !page.live() || !info) return;
         set({ attachInfo: info });
         // A `run` event that came while this was on its way is newer than the run it saw.
         if (S().runEvents === eventsBefore) set({ run: info.run });
@@ -159,30 +163,40 @@ export async function saveAttach(change: AttachChange): Promise<void> {
         remote: e.remote,
         ...change,
       };
+  const page = thisPage();
   set({ attachBusy: true, attachError: "" });
   try {
-    const r = await fetch(`${BASE}/attach`, {
+    const r = await fetch(`${page.base}/attach`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
+      signal: page.signal,
     });
     const d = (await r.json().catch(() => ({}))) as AttachInfo & { error?: string };
+    // Another page shown has its own setting: nothing of this answer is its.
+    if (!page.live()) return;
     if (r.ok) {
       set({ attachInfo: d });
       // Any read that was on its way asked before this change: a new read replaces it.
       reloadAttach();
     } else set({ attachError: d.error || `Could not change it (${r.status}).` });
   } catch {
+    if (!page.live()) return;
     set({ attachError: "Could not reach austere-axi. Check that it is still running." });
   }
   set({ attachBusy: false });
 }
 
 export async function runAction(kind: "stop" | "retry"): Promise<void> {
-  const r = await fetch(`${BASE}/run/${kind}`, { method: "POST" }).catch(() => null);
+  const page = thisPage();
+  const r = await fetch(`${page.base}/run/${kind}`, { method: "POST", signal: page.signal }).catch(
+    () => null,
+  );
+  if (!page.live()) return;
   if (!r) return flash("Could not reach austere-axi. Check that it is still running.");
   if (!r.ok) {
     const d = (await r.json().catch(() => ({}))) as { error?: string };
+    if (!page.live()) return;
     flash(
       d.error
         ? `${kind === "stop" ? "Stop" : "Retry"}: ${d.error}`
@@ -205,16 +219,17 @@ export function closeAttach(): void {
 export async function openLog(): Promise<void> {
   const run = S().run;
   if (!run) return;
+  const page = thisPage();
   openAttach();
   let log: string[];
   try {
-    const r = await fetch(`${BASE}/run/${run.id}/log`);
+    const r = await fetch(`${page.base}/run/${run.id}/log`, { signal: page.signal });
     log = r.ok
       ? ((await r.json()) as { tail: string[] }).tail
       : [`Could not read the log (${r.status}).`];
   } catch {
     log = ["Could not reach austere-axi."];
   }
-  // A retry may have started another run meanwhile: this log is not its.
-  if (S().run?.id === run.id) set({ runLog: log });
+  // Another page may be shown, or a retry may have started another run meanwhile: this log is not its.
+  if (page.live() && S().run?.id === run.id) set({ runLog: log });
 }

@@ -115,7 +115,7 @@ const MODE_ICON: Record<Mode, ReactElement> = {
 };
 
 /** The mode switch on a wide screen: a toolbar of icons floating at the foot of the page, each named in its tooltip
- * (drawn by chrome.css from data-tip: a Radix tooltip would put its own data-state on the item). */
+ * (drawn by review.css from data-tip: a Radix tooltip would put its own data-state on the item). */
 export function ModeBar(): ReactElement {
   const { shown, archived, modes } = useModes();
   // A pressed button's tooltip stays down until the pointer comes back to it: moving from the bar straight into the

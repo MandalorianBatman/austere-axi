@@ -35,6 +35,39 @@ function isExecutable(file: string, windows: boolean): boolean {
 }
 
 /**
+ * The names in a PATH directory, in lower case, or null when it cannot be read. A lookup is otherwise a stat for every
+ * directory and every PATHEXT, for each harness on each Agent pill read: hundreds of blocking calls on the server's one
+ * thread. The names only rule a directory out (a stat still decides a hit), so lower case is safe on any file system.
+ * One stat of the directory says whether it is still the one read, unchanged.
+ */
+const listings = new Map<string, { id: string; read: number; names: Set<string> | null }>();
+function namesIn(dir: string): Set<string> | null {
+  let id = "";
+  let changed = Infinity;
+  try {
+    const st = fs.statSync(dir);
+    // A symlinked PATH entry (Nix and Guix profiles) can turn into another directory with the same mtime: device and
+    // inode say which directory it is, ctime (which nothing can set back) that it is unchanged.
+    id = `${st.dev}:${st.ino}:${st.mtimeMs}:${st.ctimeMs}`;
+    changed = Math.max(st.mtimeMs, st.ctimeMs);
+  } catch {
+    // gone or unreadable: no names
+  }
+  const kept = listings.get(dir);
+  // File times are coarse (about 15 ms on Windows): a listing read within 2 s of the directory's last change may have
+  // missed a second change stamped with the same time, so it is read again.
+  if (kept && kept.id === id && kept.read - changed > 2000) return kept.names;
+  let names: Set<string> | null = null;
+  try {
+    names = new Set(fs.readdirSync(dir).map((n) => n.toLowerCase()));
+  } catch {
+    // unreadable: every name is checked as before
+  }
+  listings.set(dir, { id, read: Date.now(), names });
+  return names;
+}
+
+/**
  * Where `bin` would run from, as an absolute path: a path with a separator is taken as is
  * (relative to `cwd`), a bare name is looked up in `PATH`, whose relative entries are relative to
  * `cwd` too (a run spawns in another directory, so the hit must not depend on its own). On Windows
@@ -58,14 +91,17 @@ export function findOnPath(
     // A name that already has one (`omp.cmd`) is taken as written.
     exts = pathext.some((e) => bin.toLowerCase().endsWith(e.toLowerCase())) ? [""] : pathext;
   }
-  const bases =
-    bin.includes("/") || (windows && bin.includes("\\"))
-      ? [p.resolve(cwd, bin)]
-      : (get("PATH") || "")
-          .split(windows ? ";" : ":")
-          .filter(Boolean)
-          .map((dir) => p.resolve(cwd, dir, bin));
+  const written = bin.includes("/") || (windows && bin.includes("\\"));
+  const bases = written
+    ? [p.resolve(cwd, bin)]
+    : (get("PATH") || "")
+        .split(windows ? ";" : ":")
+        .filter(Boolean)
+        .map((dir) => p.resolve(cwd, dir, bin));
   for (const base of bases) {
+    // A PATH directory that holds none of the names is skipped without a stat per name.
+    const names = written ? null : namesIn(p.dirname(base));
+    if (names && !exts.some((e) => names.has((p.basename(base) + e).toLowerCase()))) continue;
     const hit = exts.map((e) => base + e).find((f) => isExecutable(f, windows));
     if (hit) return hit;
   }

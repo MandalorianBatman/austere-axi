@@ -1,5 +1,5 @@
 // Send: the queue and the note in the box go to the agent (local) or into the outbox (hosted).
-import { BASE, OWNER, HOSTED } from "./review-env.ts";
+import { LS, OWNER, HOSTED, thisPage } from "./review-env.ts";
 import { sendHosted, sendOwnerAction } from "./review-outbox.ts";
 import { S, set, setQueue } from "./review-store.ts";
 import type { Entry, QueueItem } from "./review-types.ts";
@@ -18,14 +18,25 @@ export async function sendAll(end = false): Promise<void> {
   if (end && !OWNER) return;
   if (!items.length && !end) return void composerInput.current?.focus();
   if (HOSTED) return sendHosted(items);
+  const page = thisPage();
   set({ sending: true, composerError: "", composerRetry: false });
   try {
-    const r = await fetch(`${BASE}/send`, {
+    // Not aborted on leaving: notes on their way are filed all the same, and must then leave this page's kept queue.
+    const r = await fetch(`${page.base}/send`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ items, end }),
     });
     const data: { error?: string; entry?: Entry } = await r.json().catch(() => ({}));
+    if (!page.live()) {
+      const key = `austere:queue:${page.id}`;
+      if (r.ok)
+        LS.set(
+          key,
+          LS.get<QueueItem[]>(key, []).filter((q) => !sentQids.has(q.qid)),
+        );
+      return;
+    }
     if (!r.ok)
       throw new Error(data.error || `The agent service answered ${r.status}`, { cause: "http" });
     setQueue(S().queue.filter((q) => !sentQids.has(q.qid)));
@@ -34,6 +45,7 @@ export async function sendAll(end = false): Promise<void> {
     if (entry && !S().transcript.some((e) => e.id === entry.id))
       set({ transcript: [...S().transcript, entry] });
   } catch (err) {
+    if (!page.live()) return;
     set({
       composerError:
         err instanceof Error && err.cause === "http"
@@ -42,7 +54,8 @@ export async function sendAll(end = false): Promise<void> {
       composerRetry: true,
     });
   } finally {
-    set({ sending: false });
+    // The page opened since has a Send of its own, which this one must not free.
+    if (page.live()) set({ sending: false });
   }
 }
 
@@ -57,13 +70,15 @@ export async function heldAction(kind: "release" | "discard", ids?: string[]): P
       sendOwnerAction(kind === "release" ? "releaseNote" : "discardNote", id.replace(/^note:/, ""));
     return;
   }
+  const page = thisPage();
   try {
-    await fetch(`${BASE}/${kind}`, {
+    await fetch(`${page.base}/${kind}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(ids ? { ids } : { all: true }),
+      signal: page.signal,
     });
   } catch {
-    set({ composerError: "Could not reach the server. Try again." });
+    if (page.live()) set({ composerError: "Could not reach the server. Try again." });
   }
 }
