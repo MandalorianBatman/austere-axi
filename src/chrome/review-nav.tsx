@@ -2,7 +2,7 @@
 // quick switcher (Ctrl/Cmd+K, and Go to page… in the ⋯ menu).
 import { useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { ChevronLeft, FileText } from "lucide-react";
+import { ChevronLeft, FileText, Folder } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/chrome/ui/button";
 import { SID } from "./review-env.ts";
@@ -49,8 +49,14 @@ export function Crumbs(): ReactElement {
   const name = project?.name ?? "Hub";
   return (
     <Breadcrumb aria-label="Breadcrumb" className="flex-none">
-      <BreadcrumbList className="flex-nowrap gap-2 text-[length:var(--fs)] sm:gap-2">
+      <BreadcrumbList className="flex-nowrap gap-1.5 text-[length:var(--fs)] sm:gap-1.5">
         <BreadcrumbItem>
+          {project ? (
+            <Folder
+              aria-hidden="true"
+              className="size-3.5 flex-none text-muted-foreground max-xs:hidden"
+            />
+          ) : null}
           <BreadcrumbLink
             href={project ? `/?project=${encodeURIComponent(project.id)}` : "/"}
             title={project ? `${name} in the hub` : undefined}
@@ -60,7 +66,9 @@ export function Crumbs(): ReactElement {
             <span className="truncate max-xs:sr-only">{name}</span>
           </BreadcrumbLink>
         </BreadcrumbItem>
-        <BreadcrumbSeparator className={project ? "max-xs:hidden" : "hidden"}>
+        <BreadcrumbSeparator
+          className={project ? "text-[color:var(--faint)] max-xs:hidden" : "hidden"}
+        >
           ›
         </BreadcrumbSeparator>
       </BreadcrumbList>

@@ -1,8 +1,8 @@
-// What frames the artifact: the title, the mode switch, the ⋯ menu, the notice about third-party packs, the iframe
-// itself, and a hosted page's footer with its report box.
+// What frames the artifact: the title, the mode switch (a toolbar over the page; on a phone, in the sheet), the ⋯ menu,
+// the notice about third-party packs, the iframe itself, and a hosted page's footer with its report box.
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { Icon } from "./icon.tsx";
+import { MessageCircle, MessageSquarePlus, MousePointer2, Type } from "lucide-react";
 import { ShapeIcon } from "./icon.tsx";
 import type { Shape } from "./icons.ts";
 import { BOOT, HOSTED, NAV, OWNER, shortcut } from "./review-env.ts";
@@ -58,7 +58,7 @@ export function TitleBlock(): ReactElement {
   );
 }
 
-/** The mode the frame is in, and what its key does. An archived page takes no notes, so it is in Pointer. Mounted once: the switch may be in the panel or, on a phone, in the sheet's header. */
+/** The mode the frame is in, and what its key does. An archived page takes no notes, so it is in Pointer. Mounted once: the switch floats over the page or, on a phone, sits in the sheet's header. */
 export function useModeEffects(): void {
   const mode = useReview((s) => s.mode);
   const archived = useReview((s) => s.archived);
@@ -85,14 +85,61 @@ export function useModeEffects(): void {
   }, []);
 }
 
-/** Annotate, Edit (local pages, or hosted ones on a service that knows edits) or Pointer: the segmented control at the top of the panel. */
-export function ModeSwitch(): ReactElement {
+/** The modes this page offers, the one in force, and what each does. An archived page takes no notes, so it is in Pointer. */
+function useModes(): { shown: Mode; archived: boolean; modes: Mode[] } {
   const mode = useReview((s) => s.mode);
   const hostedEdit = useReview((s) => s.hostedEdit);
   const archived = useReview((s) => s.archived);
-  const shown: Mode = archived ? "pointer" : mode;
-  const item =
-    "h-6 gap-1.5 !rounded-md px-2.5 text-xs font-medium text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-secondary data-[state=on]:font-semibold data-[state=on]:text-foreground data-[state=on]:[&_svg]:text-primary max-xs:h-[var(--touch)] max-xs:px-3 max-xs:[&_svg]:size-5";
+  // Edit: local pages, or hosted ones on a service that knows edits.
+  const modes: Mode[] =
+    HOSTED && !hostedEdit ? ["pointer", "annotate"] : ["pointer", "annotate", "edit"];
+  return { shown: archived ? "pointer" : mode, archived, modes };
+}
+
+const MODE_NAME: Record<Mode, string> = { pointer: "Pointer", annotate: "Annotate", edit: "Edit" };
+
+const modeHint = (m: Mode, archived: boolean): string =>
+  m === "pointer"
+    ? `Use the page normally: tabs, forms, links (${shortcut("I")})`
+    : archived
+      ? `The page is archived: it takes no ${m === "edit" ? "edits" : "notes"}`
+      : m === "annotate"
+        ? `Click anything to comment on it (${shortcut("I")})`
+        : `Click text to change it; the agent gets each change with your notes (${shortcut("I")} switches to Annotate)`;
+
+const MODE_ICON: Record<Mode, ReactElement> = {
+  pointer: <MousePointer2 aria-hidden="true" />,
+  edit: <Type aria-hidden="true" />,
+  annotate: <MessageCircle aria-hidden="true" />,
+};
+
+/** The mode switch on a wide screen: a toolbar of icons floating at the foot of the page, each named in its tooltip
+ * (drawn by chrome.css from data-tip: a Radix tooltip would put its own data-state on the item). */
+export function ModeBar(): ReactElement {
+  const { shown, archived, modes } = useModes();
+  // A pressed button's tooltip stays down until the pointer comes back to it: moving from the bar straight into the
+  // page's frame does not always end the bar's :hover.
+  const [pressed, setPressed] = useState<Mode | null>(null);
+  const item = (m: Mode): ReactElement => {
+    const name = m === "edit" ? "Edit text" : MODE_NAME[m];
+    return (
+      <ToggleGroupItem
+        key={m}
+        value={m}
+        data-mode={m}
+        disabled={archived && m !== "pointer"}
+        aria-label={name}
+        aria-description={modeHint(m, archived)}
+        data-tip={m === "annotate" ? `${name} (${shortcut("I")})` : name}
+        data-tip-off={pressed === m ? "" : undefined}
+        onPointerDown={() => setPressed(m)}
+        onPointerEnter={() => setPressed((p) => (p === m ? null : p))}
+        className="mb"
+      >
+        {MODE_ICON[m]}
+      </ToggleGroupItem>
+    );
+  };
   return (
     <ToggleGroup
       type="single"
@@ -100,47 +147,39 @@ export function ModeSwitch(): ReactElement {
       value={shown}
       // Clicking the chosen item again would clear it: a mode is always on.
       onValueChange={(next) => next && setMode(next as Mode)}
-      className="gap-0.5 rounded-lg border bg-card p-0.5 max-xs:flex-none max-xs:bg-muted max-xs:p-0.5"
+      className="modebar"
     >
-      <ToggleGroupItem
-        value="annotate"
-        data-mode="annotate"
-        disabled={archived}
-        title={
-          archived
-            ? "The page is archived: it takes no notes"
-            : `Click anything to comment on it (${shortcut("I")})`
-        }
-        className={item}
-      >
-        <Icon name="annotate" size={14} width={1.9} />
-        Annotate
-      </ToggleGroupItem>
-      {HOSTED && !hostedEdit ? null : (
+      {modes.filter((m) => m !== "annotate").map(item)}
+      <span className="mbsep" aria-hidden="true" />
+      {item("annotate")}
+    </ToggleGroup>
+  );
+}
+
+/** The mode switch on a phone: Pointer, Annotate and Edit, named, across the top of the notes sheet. */
+export function ModeSwitch(): ReactElement {
+  const { shown, archived, modes } = useModes();
+  return (
+    <ToggleGroup
+      type="single"
+      aria-label="Mode"
+      value={shown}
+      onValueChange={(next) => next && setMode(next as Mode)}
+      className="seg"
+    >
+      {modes.map((m) => (
         <ToggleGroupItem
-          value="edit"
-          data-mode="edit"
-          disabled={archived}
-          title={
-            archived
-              ? "The page is archived: it takes no edits"
-              : `Click text to change it; the agent gets each change with your notes (${shortcut("I")} switches to Annotate)`
-          }
-          className={item}
+          key={m}
+          value={m}
+          data-mode={m}
+          disabled={archived && m !== "pointer"}
+          title={modeHint(m, archived)}
+          className="seg-i"
         >
-          <Icon name="pencil" size={14} width={1.9} />
-          Edit
+          {m === "annotate" ? <MessageSquarePlus aria-hidden="true" /> : MODE_ICON[m]}
+          {MODE_NAME[m]}
         </ToggleGroupItem>
-      )}
-      <ToggleGroupItem
-        value="pointer"
-        data-mode="pointer"
-        title={`Use the page normally: tabs, forms, links (${shortcut("I")})`}
-        className={item}
-      >
-        <Icon name="pointer" size={14} width={1.9} />
-        Pointer
-      </ToggleGroupItem>
+      ))}
     </ToggleGroup>
   );
 }
