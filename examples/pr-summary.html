@@ -2,71 +2,72 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="description" content="Summary of a rate-limiter pull request: where it sits, the core diff, test results and files touched.">
-<title>PR #482: rate limiter for the public API</title>
+<meta name="description" content="Summary of a rate-limiter pull request: where it sits, a burst test against the old limiter, the core diff with a review note, tests and files touched.">
+<title>PR #482: token-bucket rate limiter</title>
 <script src="../dist/austere.js"></script>
 </head>
 <body>
 <script type="text/openui">
-root = Stack([title, summary, flow, request, change, tests, files, followUps], "column", "l")
-title = MarkDownRenderer("# PR #482: token-bucket rate limiter\n\nPull request summary · 5 files, +96 -12")
+root = Stack([title, summary, flow, burst, change, tests, files, decide], "column", "l")
+title = MarkDownRenderer("# PR #482: token-bucket rate limiter\n\nPull request summary · dana wants to merge into main · 6 files, +118 −11")
 summary = Card([facts, why])
-facts = EntityList([{left: "Author", right: "dana"}, {left: "Tests", right: "212 passed, 6 new"}, {left: "Risk", right: "Medium: sits on every request"}, {left: "Flag", right: "RATE_LIMIT_V2, off by default"}])
-why = MarkDownRenderer("The fixed-window limiter let a client burst **2x** the limit across a window boundary. This swaps it for a token bucket per API key, kept in Redis, and returns `Retry-After` on 429.")
-flow = Card([CardHeader("Where it sits"), flowDiagram])
+facts = EntityList([{left: "Tests", right: "214 pass, 4 new, 1 flaky"}, {left: "Risk", right: "Medium: every request"}, {left: "Flag", right: "RATE_LIMIT_V2, off"}])
+why = MarkDownRenderer("The fixed-window limiter allows 600 requests a minute per API key, but a client can send 600 at 0:59 and 600 more at 1:00: **1,200 in two seconds**. This PR swaps it for a token bucket per key, kept in Redis: bursts of up to 100, refilled at 10 a second, so still 600 a minute. Every 429 now carries `Retry-After`.")
+flow = Card([CardHeader("Where it sits", "One Redis call per request, before any handler runs"), flowDiagram])
 flowDiagram = Architecture([client, gateway, limiter, redis, api], [toGateway, toLimiter, toRedis, toApi])
-client = Node("Client", "external")
+client = Node("Client", "external", "API key")
 gateway = Node("Gateway", "cloud", "auth + routing")
-limiter = Node("Rate limiter", "security", "middleware", "new")
-redis = Node("Redis", "database", "bucket per key")
-api = Node("API", "backend")
+limiter = Node("Rate limiter", "security", "token bucket", "new")
+redis = Node("Redis", "database", "rl:{apiKey}")
+api = Node("API", "backend", "handlers")
 toGateway = Edge(client, gateway, "HTTPS", "emphasis")
-toLimiter = Edge(gateway, limiter)
-toRedis = Edge(limiter, redis, "EVALSHA", "dashed")
+toLimiter = Edge(gateway, limiter, null, "emphasis")
+toRedis = Edge(limiter, redis, "EVALSHA")
 toApi = Edge(limiter, api, "allowed", "solid", "success")
-request = Card([CardHeader("One request, call by call", "The 429 path costs one Redis round trip"), requestSeq])
-requestSeq = Sequence([rqClient, rqLimiter, rqRedis], [rqSend, rqTake, rqLeft, rqDenied])
-rqClient = Actor("Client", "external")
-rqLimiter = Actor("Rate limiter")
-rqRedis = Actor("Redis", "database")
-rqSend = Message(rqClient, rqLimiter, "GET /v2/invoices")
-rqTake = Message(rqLimiter, rqRedis, "take 1 token (Lua)")
-rqLeft = Message(rqRedis, rqLimiter, "0 left", "return")
-rqDenied = Message(rqLimiter, rqClient, "429 + Retry-After", "return", "emphasis")
-change = Card([CardHeader("Core change"), limiterPatch])
+burst = Card([CardHeader("Burst test", "One key sends 1,000 requests a second for 10 s from 0:59: requests let through so far"), burstChart])
+burstChart = LineChart(["0:59", "1:00", "1:01", "1:02", "1:03", "1:04", "1:05", "1:06", "1:07", "1:08"], [Series("Fixed window (main)", [600, 1200, 1200, 1200, 1200, 1200, 1200, 1200, 1200, 1200]), Series("Token bucket (this PR)", [100, 110, 120, 130, 140, 150, 160, 170, 180, 190])], "step", "Clock", "Allowed", 200)
+change = Card([CardHeader("Core change"), limiterPatch, clockNote])
 limiterPatch = Diff("diff --git a/src/middleware/rate-limit.ts b/src/middleware/rate-limit.ts
 --- a/src/middleware/rate-limit.ts
 +++ b/src/middleware/rate-limit.ts
-@@ -1,18 +1,31 @@
+@@ -1,9 +1,11 @@
 -export async function rateLimit(req, res, next) {
--  const key = `rl:${req.apiKey}:${Math.floor(Date.now() / 60000)}`;
+-  const window = Math.floor(Date.now() / 60_000);
+-  const key = `rl:${req.apiKey}:${window}`;
 -  const n = await redis.incr(key);
 -  if (n === 1) await redis.expire(key, 60);
--  if (n > LIMIT) return res.status(429).end();
+-  if (n > config.limit) return res.status(429).end();
 -  next();
 -}
-+const BUCKET = { capacity: 100, refillPerSec: 10 };
-+
 +export async function rateLimit(req, res, next) {
-+  const key = `rl:${req.apiKey}`;
-+  const [allowed, retryMs] = await redis.evalsha(TAKE_TOKEN, 1, key, BUCKET.capacity, BUCKET.refillPerSec, Date.now());
++  const { capacity, refillPerSec } = config.bucket;
++  const [allowed, waitMs] = await takeToken(req.apiKey, capacity, refillPerSec)
++    .catch(() => (config.failOpen ? [1, 0] : [0, 1000]));
 +  if (!allowed) {
-+    res.set('Retry-After', String(Math.ceil(retryMs / 1000)));
++    res.set('Retry-After', String(Math.ceil(waitMs / 1000)));
 +    return res.status(429).json({ error: 'rate_limited' });
 +  }
 +  next();
 +}
-@@ -40,3 +53,4 @@ export const config = {
-   limit: 100,
-+  failOpen: true,
- };", "rate-limit.ts")
+diff --git a/src/middleware/take-token.ts b/src/middleware/take-token.ts
+new file mode 100644
+--- /dev/null
++++ b/src/middleware/take-token.ts
+@@ -0,0 +1,7 @@
++import { redis, scriptSha } from '../redis';
++
++// [allowed: 0 or 1, ms until the next token]
++export function takeToken(apiKey: string, capacity: number, perSec: number) {
++  const now = Date.now(); // this pod's clock
++  return redis.evalsha(scriptSha('take-token'), 1, `rl:${apiKey}`, capacity, perSec, now);
++}")
+clockNote = Callout("warning", "Review note: whose clock?", "take-token.ts sends each pod's own time, and pods drift up to 40 ms apart, so two pods can refill the same bucket twice. That is the likely cause of the flaky test below. Reading Redis TIME inside the Lua script fixes it.")
 tests = Card([CardHeader("Tests"), testTable])
-testTable = Table([Col("Case", ["Burst across a window boundary", "Refill after idle", "Redis unavailable", "Concurrent requests, one key"]), Col("Result", [ok, ok, ok, warn]), Col("Note", ["Now capped at capacity", "Matches refillPerSec", "Fails open, logs once a minute", "Passes, but 3 of 50 runs flaked locally"])])
-ok = Tag("pass", null, "sm", "success")
-warn = Tag("flaky", null, "sm", "warning")
+testTable = Table([Col("Case", ["Burst across a minute boundary", "Refill after idle", "Redis unreachable", "150 concurrent requests, one key"]), Col("Result", ["pass", "pass", "pass", "flaky"]), Col("Note", ["At most 120 in any 2 s, was 1,200", "Bucket full again after 10 s", "Fails open when config.failOpen is set", "3 of 50 runs let 101 through; cap is 100"])])
 files = Card([CardHeader("Files touched"), changedFiles])
-changedFiles = FileTree(["M src/middleware/rate-limit.ts # token bucket", "A src/middleware/take-token.lua", "M src/config.ts # failOpen", "A test/rate-limit.test.ts", "M docs/api/errors.md # Retry-After"])
-followUps = Buttons([Button("Approve", @ToAssistant("Approve PR #482"), "primary"), Button("Fix the flaky test first", @ToAssistant("Fix the flaky concurrent-request test before merging"), "secondary"), Button("Should it fail open?", null, "tertiary")])
+changedFiles = FileTree(["M src/middleware/rate-limit.ts # token bucket", "A src/middleware/take-token.ts # EVALSHA wrapper", "A src/middleware/take-token.lua", "M src/config.ts # bucket, failOpen", "A test/rate-limit.test.ts", "M docs/api/errors.md # Retry-After"])
+decide = Card([CardHeader("Your call"), followUps])
+followUps = Buttons([Button("Use Redis TIME, then merge", @ToAssistant("Switch take-token to Redis TIME, rerun the concurrency test, then merge PR #482"), "primary"), Button("Merge as is", @ToAssistant("Approve PR #482 as is"), "secondary"), Button("Should it fail open?", null, "tertiary")])
 </script>
 </body>
 </html>

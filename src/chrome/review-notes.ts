@@ -107,8 +107,13 @@ export function flatForm(obj: object | null | undefined, prefix = ""): string[] 
 
 export function itemQuote(item: QueueItem): unknown {
   if (item.selection) return item.selection;
-  if (item.detail?.part)
-    return item.excerpt ? `${item.detail.part}  ${item.excerpt}` : item.detail.part;
+  if (item.detail?.part) {
+    const part = item.detail.part;
+    // A diagram node's text starts with its own name ("Postgres sessions table"): say it once.
+    if (!item.excerpt) return part;
+    if (typeof part === "string" && item.excerpt.startsWith(part)) return item.excerpt;
+    return `${part}  ${item.excerpt}`;
+  }
   if (item.detail?.column) {
     const where = [item.detail.row && `row ${item.detail.row}`, `column ${item.detail.column}`]
       .filter(Boolean)

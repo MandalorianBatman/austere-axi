@@ -1,13 +1,13 @@
 # Components and packs
 
-`spec` covers the common components (~5.7k tokens). Rare ones (area and scatter charts, sliders, switches, editable tables, …) are in the library but not in `spec`. Find them with `components`:
+`spec` covers the common components (~5.9k tokens). Rare ones (area and scatter charts, sliders, switches, editable tables, …) are in the library but not in `spec`. Find them with `components`:
 
 ```sh
 austere-axi components                  # every component, by group (names only)
 austere-axi components list Diagrams    # a group's chooser: each component and recipe with what it is for
 austere-axi components search scatter   # search by name, keywords, group, description; also packs on npm
 austere-axi components search lanes --group Diagrams   # only that group's entries
-austere-axi components show AreaChart   # signature, its parts' signatures, where it sits, usage guide, two examples
+austere-axi components show Sequence    # signature, its parts' signatures, where it sits, usage guide, two examples
 austere-axi components show Milestones --pack austere-pack-orbit   # one pack's, when several share the name
 ```
 
@@ -15,13 +15,24 @@ austere-axi components show Milestones --pack austere-pack-orbit   # one pack's,
 - **Recipe**: a diagram type an existing component draws well, e.g. `Swimlane` (`Architecture` with lanes). No component of its own; `show` prints the components to write, and `check` answers a page that calls it with the same. [Diagrams](diagrams.md) lists every type and its status.
 - A list prop longer than a component's declared limit is a `check` warning (`limit`), with the statement and line.
 
+## Laying out a page
+
+A page reads like a document: one column 830 px wide, 14 px body text. `spec` gives the agent the structure in short.
+
+- **Sections:** `root = Stack([...], "column", "l")` holding one `Card` per section. A card draws no box: a thin line runs between cards stacked in a column, and down between cards side by side. Open each card with a titled `CardHeader`; the reader can fold the card to that title.
+- **Inside a card:** label each block with `InlineHeader`. A card nested in a card adds spacing only, no line or frame.
+- **Side by side:** `Stack([a, b], "row", "m", "stretch", "start", true)` shares the column: two cards get under 400 px each. Keep rows for short things (facts, option cards); a chart, table or diagram reads better full width, one per row, or one per tab in `Tabs`.
+- **Blocks:** code blocks, tables, diffs and file trees sit on a faint fill. At 480 px and under a table shows each row as label/value lines, so keep column labels short.
+- **Diagrams:** one wider than the column shrinks to a legible size, then scrolls sideways, with **Expand** for full size. A lanes `Architecture` too wide for the column widens the page, up to 1360 px.
+- **Images:** as wide as the column, never taller than 80% of the screen.
+
 ## Packs
 
 A pack is an npm package that adds components: `dist/pack.js` (the components, a few KB) and `dist/catalog.json` (signatures, examples, schema).
 
 ```sh
-austere-axi components add austere-pack-gantt --trust   # npm name, folder, or .tgz
-austere-axi check --fix plan.html                       # adds the pack tag to the page
+austere-axi components add <pack> --trust   # npm name, folder, or .tgz
+austere-axi check --fix plan.html           # adds the pack tag to the page
 ```
 
 ### Packs on npm
@@ -29,7 +40,7 @@ austere-axi check --fix plan.html                       # adds the pack tag to t
 `components search` and `show` also cover uninstalled npm packages with the keyword `austere-axi-pack`.
 
 - Search lists up to 8 core and installed components under `results`, then up to 3 from npm packs under `npm`; an npm pack never pushes out a core component.
-- An npm result names its pack, says `not installed`, and says first-party, `trusted` (on your trust list) or third-party. `show` cuts such a component's description, example and notes short.
+- An npm result names its pack, says `not installed`, and says first-party, `trusted` (on your trust list) or third-party. `show` cuts such a component's text short and gives one example.
 - `show <Name>` returns the first component by that name, core and installed packs first. `--pack <pack>` looks only in that pack; search names it for an npm result whose name another result or local component shares.
 - The CLI reads the pack's catalog from its tarball, checked against the registry's integrity hash, and runs none of its code.
 - Caching, under `~/.austere-axi/npm-packs/`:
@@ -61,6 +72,7 @@ Need no tag; load only when used.
   ```
 - `diagrams` (read-only): the diagram types that need no graph layout, each with its parts (see [Diagrams](diagrams.md)): `Sequence`, `Nested`, `LayerStack`, `Kanban`, `StoryMap`, `UserJourney`, `ServiceBlueprint`, `EventModel`, `Heatmap`, `PermissionMatrix`, `UnitGrid`, `Traceability`, `Gantt`, `GitGraph`, `ScheduleNetwork`, `Quadrant`, `Venn`, `Pyramid`, `Loop`, `Fishbone`, `WardleyMap`, `Radar`, `PolarChart`, `Waterfall`, `Treemap`, `Sankey`.
 - Types that need graph layout (`Architecture`, `Flowchart`, `StateMachine`, `Tree`, `OrgChart`, `ERDiagram`, `ClassDiagram`) are in core. Recipes draw the rest with `Architecture`, `ERDiagram` and the stock charts.
+- Both bundled packs draw in the light theme too ([Settings › Appearance](hub.md#settings)). A third-party pack does only if its styles use the page's colours ([Writing a pack](writing-a-pack.md#3-render)).
 
 ## Trust
 
@@ -68,8 +80,8 @@ Pack code runs inside your review pages, where notes and button presses also com
 
 - Packs under `@austere-axi/` on npm install directly.
 - Other npm packs and any `.tgz` need `--trust`: read them first.
-- A local folder counts as your own.
-- A page with third-party packs shows a warning, and `poll` tells the agent.
+- A local folder counts as your own: no `--trust`.
+- A page that uses any pack but a first-party one from npm (a folder or a trusted pack too) shows reviewers a warning, `poll` tells the agent, and the page does not send its render errors to the agent on its own (the pack could forge them).
 
 Your trust list, `~/.austere-axi/trusted.json`, names npm packs your agent may install without `--trust`:
 
@@ -118,4 +130,4 @@ cd austere-pack-milestones && npm install && npm run build
 austere-axi components add .
 ```
 
-Each component uses `austereComponent` from `austere-axi/pack`: a PascalCase name, zod props in positional order (append-only after you publish), a one-line description and an example. The build loads the pack in Node, so build only code you trust.
+Each component uses `austereComponent` from `austere-axi/pack`: a PascalCase name core does not have (a core name wins, and the pack's component is ignored), zod props in positional order (append-only after you publish), a one-line description and an example. The build loads the pack in Node, so build only code you trust.

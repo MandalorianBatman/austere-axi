@@ -5,6 +5,10 @@ document.addEventListener("click", (e) => {
   if (!btn || !navigator.clipboard) return;
   navigator.clipboard.writeText(btn.dataset.copy ?? "").then(() => {
     btn.textContent = "Copied";
-    setTimeout(() => (btn.textContent = "Copy"), 1500);
+    btn.classList.add("copied");
+    setTimeout(() => {
+      btn.textContent = "Copy";
+      btn.classList.remove("copied");
+    }, 1500);
   });
 });

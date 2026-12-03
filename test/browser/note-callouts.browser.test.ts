@@ -262,3 +262,47 @@ plan = Table([Col("Binding", ["PAGES", "DB", "PAGE"]), Col("Kind", ["R2", "D1", 
     await context.close();
   }
 });
+
+test("a note on a diagram node quotes the node's name once", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const file = path.join(WORK, "node-quote.html");
+  const program = `root = Stack([flow])
+flow = Architecture([api, pg], [toPg])
+api = Node("API", "backend")
+pg = Node("Postgres", "database", "sessions table")
+toPg = Edge(api, pg, "SQL")`;
+  fs.writeFileSync(file, htmlPage("Node quote", program, CDN_RUNTIME_URL));
+  const { session } = await api("/api/open", { file });
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    colorScheme: "dark",
+  });
+  const problems: string[] = [];
+  try {
+    const page = await context.newPage();
+    page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+    const { code } = await api("/api/login", {});
+    await page.goto(`http://127.0.0.1:${port}/s/${session.id}?login=${code}`);
+    const frame = (await (await page.waitForSelector("iframe.frame")).contentFrame()) as Frame;
+    const node = frame.locator('[data-oui-id="pg"]').first();
+    await node.waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(400);
+    await node.click();
+    await frame.fill(".austere-pop textarea", "add a replica");
+    await frame.click('.austere-pop [data-act="queue"]');
+    await page.waitForFunction(() => document.querySelectorAll(".queue-list .q-item").length === 1);
+
+    // The node's text starts with its name, which is also the part: the quote says it once.
+    const queued = (await page.locator(".queue-list .q-item .item-quote").innerText()).trim();
+    assert.equal(queued.match(/Postgres/g)?.length, 1, `queued quote: ${queued}`);
+    assert.match(queued, /sessions table/);
+    await node.hover();
+    const callout = frame.locator(".austere-callout-quote").first();
+    await callout.waitFor({ state: "visible" });
+    const hovered = (await callout.innerText()).trim();
+    assert.equal(hovered.match(/Postgres/g)?.length, 1, `callout quote: ${hovered}`);
+    assert.deepEqual(problems, [], "browser errors");
+  } finally {
+    await context.close();
+  }
+});

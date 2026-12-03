@@ -11,6 +11,8 @@ build = GanttTask("Build", "2026-11-09", "2026-12-04", 45, "Grace")
 launch = GanttTask("Launch", "2026-12-14")
 ```
 
+austere-axi draws `Gantt` and `GanttTask` itself (the bundled `diagrams` pack, same names and props), and a core name always wins: building or adding the Gantt pack warns that `Gantt` is a core component, and pages draw the core one. Read the Gantt pack for how a pack is laid out, built, tested and published, and give your own components names core does not have (`austere-axi components show <Name>` says whether one exists).
+
 ## 1. Scaffold
 
 ```sh
@@ -19,7 +21,7 @@ cd austere-pack-gantt && npm install && npm run build
 austere-axi components add .
 ```
 
-`new` writes a working one-component pack (`Milestones`), a `package.json` with `austere-axi` and `esbuild` as dev dependencies, and a README. Delete the sample component and keep the layout:
+`new` writes a working one-component pack (`Milestones`), a `package.json` with `austere-axi` (the version that made it) and `esbuild` as dev dependencies, a README and a `.gitignore`. Delete the sample component and keep the layout:
 
 | File | Role |
 |---|---|
@@ -76,15 +78,16 @@ build = GanttTask("Build", "2026-11-09", "2026-12-04", 45, "Grace")`,
 
 What each field does:
 
-- **`name`**: PascalCase, the word the agent writes. It must not collide with a core component; the build warns if it does, and pages get the core one.
+- **`name`**: PascalCase, the word the agent writes. It must not collide with a core component, the bundled packs' included (`austere-axi components` lists them all); `components build` and `components add` warn if it does, and pages get the core one.
 - **`props`**: a zod object. **Props are positional**: the order in `z.object` is the order in the call. Once you publish, append only, and make new props optional. Reordering breaks every page that uses the pack.
-- **`description`**: one line the agent reads in `components show`. Say what the props mean, including formats (`"YYYY-MM-DD"`).
+- **`description`**: one line the agent reads in `components show` and after the signature in `spec <pack>`. Say what the props mean, including formats (`"YYYY-MM-DD"`).
 - **`group`**: a core group (`Layout`, `Content`, `Data`, `Charts`, `Diagrams`, `Forms`, `Buttons`) or a short capitalized category of your own.
-- **`example`**: statements whose first one calls this component. Required except for value-only parts (`slots: null`), whose parent's example shows them. It lands in `catalog.json`, so an agent that runs `components show Gantt` gets something to copy. Every example should pass `austere-axi check`.
+- **`example`**: statements whose first one calls this component. Required except for value-only parts (`slots: null`), whose parent's example shows them. It lands in `catalog.json`, so an agent that runs `components show <Name>` gets something to copy. Every example should pass `austere-axi check`.
 - **`stress`** (optional): the same with hostile input: a bad date, a very long name. It never reaches the prompt. Render it yourself at phone width.
 - **`slots`**: where it may be placed besides a `Stack`. The default is `Card.children`, `TabItem.content` and `AccordionItem.content`. `null` for value-only parts; `"Parent.prop"` names (the parent must be in your pack or core) to fill another component's slot.
-- **`tier: "extended"`**: keeps it out of `spec`, still findable with `components search`. Use it for rare components.
+- **`tier: "extended"`**: keeps a core component out of `spec`. A pack's tier does not: `spec` names every component of an installed pack and `spec <pack>` prints every signature; `extended` only ranks it a little lower in `components search`.
 - **`tagged`**: wraps the output with its statement name, which is what annotations address. Default `true`.
+- **`notes`** (optional): extra lines, each starting with `- `, that `spec <pack>` prints after the signatures. `components show` prints the ones that name the component.
 
 To nest components, put `Child.definition.ref` in the parent's props, as `Gantt` does with `GanttTask`. The parent's renderer receives each child as an `ElementValue` (`{ type: "element", typeName, props, partial }`) whose `props` are typed from the child's schema; in TypeScript, `AustereComponent<Props>` and `ElementValue<Props>` come from `austere-axi/pack`.
 
@@ -107,7 +110,9 @@ Rules the Gantt pack follows, and any pack should:
 - **Be lenient.** Props come from an agent. Treat every one as possibly missing or wrong. In the Gantt pack a bad date keeps its row, shows `start "next tuesday" is not YYYY-MM-DD` and draws no bar, so one typo never hides the chart. Keep that logic in a plain module (`src/dates.js`) with its own `node --test` tests; it needs no browser.
 - **Render text as React text.** Never `dangerouslySetInnerHTML` with agent input. A title of `<img src=x onerror=alert(1)>` shows as text.
 - **Mark click targets.** Put `data-austere-part="Design"` on an element and a reviewer can annotate just that piece. The note returns to the agent with `part: Design`.
-- **Use the theme.** The page defines these CSS variables: `--austere-accent`, `--austere-accent-bg`, `--austere-surface`, `--austere-surface-2`, `--austere-line`, `--austere-text`, `--austere-muted`, `--austere-queued` (green), `--austere-changed` (amber) and `--austere-del-strong` (red). They follow the page's theme: dark, or light when the review page is light (`<html data-austere-theme="light">`). Use them instead of fixed colors; a fixed color you need anyway can take a light value under `:root[data-austere-theme="light"]`. Prefix every class with your pack's name (`pack-gantt-…`) so nothing collides.
+- **Know what Edit can change.** In Edit mode a reviewer can [change text in place](how-it-works.md): the text of a heading, paragraph, list item, table cell, label, button, `dt`, `dd` or `figcaption` inside your statement, which reaches the agent as old and new text. Nothing inside a `data-austere-part` element, `svg`, `canvas`, `pre` or `code` can be edited.
+- **Use the theme.** The page defines these CSS variables: `--austere-accent`, `--austere-accent-bg`, `--austere-surface`, `--austere-surface-2`, `--austere-line`, `--austere-text`, `--austere-muted`, `--austere-queued` (green), `--austere-changed` (amber) and `--austere-del-strong` (red). They follow the page's theme: dark, or light when the review page is light (the owner's [Settings › Appearance](hub.md#settings), or a reviewer's light system setting), which the frame marks with `<html data-austere-theme="light">`. A page opened on its own or exported is always dark. Use the variables instead of fixed colors; a fixed color you need anyway can take a light value under `:root[data-austere-theme="light"]`. Prefix every class with your pack's name (`pack-gantt-…`) so nothing collides.
+- **Match the page.** It is one reading column, 830 px wide with its padding (about 730 px of content), with no box around a section. Put a block of data on `--austere-fill` with `border-radius: var(--austere-radius)` and no outline, as code blocks and tables are; `--austere-bg` is the page itself. A drawing wider than the column goes in `DiagramFrame` (below).
 - **Work at 390 px wide.** The label column in the Gantt pack is `clamp(88px, 28%, 200px)` and the bars use percentages.
 - **Touch no `window` or `document` at module level.** `components build` also loads the pack in Node to read its component definitions. Use them inside renderers and effects.
 
@@ -134,10 +139,10 @@ The frame gives you:
 
 - **Room.** It measures the box the page gives the diagram and calls your function with `room` (px). Lay out for that width; the frame calls again if the box changes by more than 40 px.
 - **Sideways scroll.** Return the natural `width` (the diagram at scale 1.0). The drawing shrinks with the box down to `legibleScale` (default 0.85) of that width, then scrolls. A fade on each cut edge and a text cue show only while part of the diagram is hidden. The scroll box is a focusable `role="region"`, named after the Card title (else `name`, default "Diagram"), so the arrow keys scroll it.
-- **Expand.** A button opens the same React subtree in a modal `<dialog>`, not a clone, so `data-oui-id` values stay unique and Annotate works inside it. The function is called with `full: true`: draw at natural size, at `room` as wide as you like. Esc or Close returns focus to the button. It uses no Fullscreen API and has no custom zoom.
+- **Expand.** A button opens the same React subtree in a modal `<dialog>`, not a clone, so `data-oui-id` values stay unique and Annotate works inside it. The function is called with `full: true`: draw at natural size (`room` is still the inline box's width); the dialog scrolls what does not fit. Esc or Close returns focus to the button. It uses no Fullscreen API and has no custom zoom.
 - **Print.** No fades, no cue, no button; the full diagram.
 
-Return `null` to draw nothing, or `{ error: <node> }` to show a message instead of the drawing (no Expand button). `caption` is shown under the scroll box and does not scroll (a legend). `wide: true` asks the page for the wide column, and `className` adds a class to the `<figure>`. Keep the function pure: it runs on every render of the frame, so memoise an expensive layout by its width.
+Return `null` to draw nothing, or `{ error: <node> }` to show a message instead of the drawing (no Expand button). The returned object may also hold `caption`, shown under the scroll box and not scrolled (a legend). Besides `name` and `legibleScale`, the frame takes `wide` (ask the page for the wide column, up to 1360 px) and `className` (a class on the `<figure>`). Keep the function pure: it runs on every render of the frame, so memoise an expensive layout by its width.
 
 ## 4. Build
 
@@ -148,7 +153,7 @@ npm run build        # austere-axi components build .
 The build:
 
 1. bundles `src/index.js` into `dist/pack.js`, an IIFE that calls `registerPack({ name, version, api, components, css })` when the page loads it;
-2. loads the same module in Node and writes `dist/catalog.json`: each component's signature, group, examples and slots, the JSON schema `check` merges into the core one, the pack's `size` and a `sha384` `integrity` hash.
+2. loads the same module in Node and writes `dist/catalog.json`: each component's signature, group, tier, examples, slots and read-path fields, the JSON schema `check` merges into the core one, the pack's `size` and a `sha384` `integrity` hash.
 
 The Gantt pack is about 8 KB. The build runs the pack's own code, so build only packs you trust. Bundling uses the pack's own `esbuild`; austere-axi ships none.
 
@@ -156,26 +161,26 @@ The Gantt pack is about 8 KB. The build runs the pack's own code, so build only 
 
 ```sh
 austere-axi components add .          # a folder counts as your own: no --trust
-austere-axi components show Gantt     # the signature and example an agent sees
+austere-axi components show <Name>    # the signature and example an agent sees
 austere-axi check --fix plan.html     # declares the pack in the page head
 austere-axi plan.html                 # review it
 ```
 
-`check --fix` writes `<meta name="austere-packs" content="austere-pack-gantt@0.1.0 sha384-…">` into the page. The hash pins the exact build, so after you rebuild and run `components add` again, `check` warns `pack-integrity` and `check --fix` updates it.
+`check --fix` writes `<meta name="austere-packs" content="<pack>@0.1.0 sha384-…">` into a page that calls one of the pack's components. A core name needs no tag, so a page that draws `Gantt` gets none. The hash pins the exact build, so after you rebuild and run `components add` again, `check` warns `pack-integrity` and `check --fix` updates it.
 
 Before you publish, try the install your users will do. Pack the folder and install the `.tgz`:
 
 ```sh
 npm pack
 austere-axi components add ./austere-pack-gantt-0.1.0.tgz --trust
-austere-axi check --fix examples/rollout.html
+austere-axi check --fix plan.html
 ```
 
 `AUSTERE_AXI_STATE_DIR=$(mktemp -d)` keeps that off your real `~/.austere-axi`. The Gantt repo does exactly this in `scripts/check-example.mjs`.
 
 ## 6. CI
 
-The Gantt pack's [`ci.yml`](https://github.com/MandalorianBatman/austere-pack-gantt/blob/main/.github/workflows/ci.yml) runs on every push and pull request:
+The Gantt pack's [`ci.yml`](https://github.com/MandalorianBatman/austere-pack-gantt/blob/main/.github/workflows/ci.yml) runs on every push to `main` and every pull request:
 
 1. `npm ci` and `npm run build`.
 2. `git diff --exit-code -- dist`: `dist/` is committed so the repo works as a folder pack, and CI fails when it is stale.
@@ -186,7 +191,7 @@ The example page does not declare the pack on purpose. That keeps the committed 
 
 ## 7. Publish
 
-Pin `austere-axi` as a dev dependency (`^0.4.1`) and publish only `dist`, `README.md` and `LICENSE`:
+Keep `austere-axi` as a dev dependency (`components new` writes the version that made the pack; the Gantt pack pins `^0.4.1`, from before austere-axi drew its own `Gantt`, which is why its CI still sees `missing-pack`) and publish only `dist`, `README.md` and `LICENSE`:
 
 ```json
 {
@@ -206,7 +211,7 @@ npm publish
 The `austere-axi-pack` keyword makes the pack discoverable:
 
 - `components search` finds components of every published pack with that keyword, listing up to three apart from installed ones; `components show` prints their signatures and examples before install.
-- Both read `dist/catalog.json` from the published tarball, so write descriptions and examples that sell the component. For an uninstalled pack, `show` cuts the description to 140 characters, the example to 600, and group notes to three of 140 each.
+- Both read `dist/catalog.json` from the published tarball, so write descriptions and examples that sell the component. For an uninstalled pack, `show` cuts the description to 140 characters, the signature and each part (up to five) to 300, the guide to 600, and group notes to three of 140 each, and prints one example, cut to 600.
 - A pack whose catalog fails the install checks (format, pack API, a component without name, signature or group, a `dist/pack.js` changed after the build) is left out of search.
 
 Users install it with `austere-axi components add austere-pack-gantt --trust`. (The Gantt pack is not on npm yet; use `austere-axi components add <path-to-clone> --trust` or the `.tgz` from step 5.) `--trust` is required for any pack outside `@austere-axi/` unless the user trusts it (`austere-axi trust add`). Its code runs inside the review page, so tell users what it does and keep it small enough to read; the Gantt pack's README is a template.

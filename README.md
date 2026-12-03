@@ -29,37 +29,40 @@ Ask an AI coding agent (Claude Code, Codex, Cursor and the like) for a plan, a c
 ## How you use it
 
 1. **Ask your agent for a page.** Say "show me this plan as a page", or type `/austere` and what you want to see. The page opens in your browser.
-2. **Click what you want changed and write a note.** A section, a table cell, a diagram box, a line of a code change, or selected text. Where the page offers choices, pick one or fill in the form.
+2. **Click what you want changed and write a note.** A section, a table cell, a diagram box, a line of a code change, or selected text. Where the page offers choices, pick one or fill in the form. To fix wording yourself, switch to **Edit** (the pencil at the foot of the page) and type over the text.
 3. **Press Send.** The agent gets each note tied to the part you clicked and changes only those parts. The page updates in place and highlights what changed.
 
-- Repeat until it is right, then press **Done** (or **Send & finish** with a last note) and carry on in the chat. The agent stops listening; a later note waits until an agent checks.
+- Repeat until it is right, then press **Done** (or **Send & finish** with a last note) and carry on in the chat. The agent stops listening; a later note waits until an agent checks, or starts your agent if one is attached (below).
 - **Come back any time.** Open the page and add a note. If it says *Agent not listening*, tell your agent to check your austere notes.
 
 ## What people review with it
 
 | | Example |
 |---|---|
-| An architecture review | [Multi-region event mesh](https://mandalorianbatman.github.io/austere-axi/gallery/architecture-review.html): topology with an EU residency boundary, Radar trade-offs and a Waterfall latency budget |
-| An interactive learning guide | [How Raft elects a leader](https://mandalorianbatman.github.io/austere-axi/gallery/learning-guide.html): role state machine, election and log replication sequences, and a quiz |
-| A research benchmark report | [austere-axi vs lavish-axi](https://mandalorianbatman.github.io/austere-axi/gallery/research-report.html): the repo's own benchmark as KPIs, a Sankey of validation outcomes and a per-task chart |
-| A plan, before any work starts | [Moving a database, with a diagram, rollout options and a decision form](https://mandalorianbatman.github.io/austere-axi/gallery/session-migration.html) |
-| A design, with alternatives to choose from | [API design review](https://mandalorianbatman.github.io/austere-axi/gallery/api-design-review.html) |
-| A summary of what the agent changed | [Pull request summary](https://mandalorianbatman.github.io/austere-axi/gallery/pr-summary.html) |
-| A backtest report on synthetic data, re-run by the agent from a form | [Gold futures roll backtest](https://mandalorianbatman.github.io/austere-axi/gallery/backtest-report.html): premium, equity curve, KPIs, trades and a parameter form |
-| A report on something that went wrong | [Outage postmortem](https://mandalorianbatman.github.io/austere-axi/gallery/incident-postmortem.html) |
-| A plan for the team | [Sprint plan](https://mandalorianbatman.github.io/austere-axi/gallery/sprint-plan.html) |
-| A picture of how something works | [Every diagram type](https://mandalorianbatman.github.io/austere-axi/gallery/diagram-types.html): flows, sequences, data models, boards, matrices, plans and charts |
+| An architecture review | [Multi-region event mesh](https://mandalorianbatman.github.io/austere-axi/gallery/architecture-review.html): the topology with an EU residency zone, three options compared on real numbers, where the latency budget goes, and a verdict form |
+| An interactive learning guide | [How Raft works](https://mandalorianbatman.github.io/austere-axi/gallery/learning-guide.html): server roles as a state machine, one election and one replicated write step by step, and a short quiz |
+| A research benchmark report | [austere-axi vs lavish-axi](https://mandalorianbatman.github.io/austere-axi/gallery/research-report.html): this repo's own benchmark, with tokens, time and cost by task and model, and where austere-axi lost |
+| A plan, before any work starts | [Moving sessions from Redis to Postgres](https://mandalorianbatman.github.io/austere-axi/gallery/session-migration.html): the numbers behind it, the new request path, two rollout options, the core code change and a decision form |
+| A design, with alternatives to choose from | [Bulk invoice export API](https://mandalorianbatman.github.io/austere-axi/gallery/api-design-review.html): how the export job runs, the endpoints with examples, the alternatives turned down, and two decisions before launch |
+| A summary of what the agent changed | [Rate limiter pull request](https://mandalorianbatman.github.io/austere-axi/gallery/pr-summary.html): where it sits, a burst test against the old limiter, the core code change with a review note, tests and files touched |
+| A backtest report on synthetic data, re-run by the agent from a form | [Calendar-spread roll backtest](https://mandalorianbatman.github.io/austere-axi/gallery/backtest-report.html): KPIs, the equity curve, a sweep of window and cost, the trades and a parameter form |
+| A report on something that went wrong | [Checkout outage postmortem](https://mandalorianbatman.github.io/austere-axi/gallery/incident-postmortem.html): the error curve, impact, timeline, what failed, action items and sign-off |
+| A plan for the team | [Sprint plan](https://mandalorianbatman.github.io/austere-axi/gallery/sprint-plan.html): the goal, a Gantt of stories with owners and points, load by person, the main risk and a scope decision |
+| A status update | [Session store cutover](https://mandalorianbatman.github.io/austere-axi/gallery/shadcn.html): progress, a calendar beside a timeline, who is on it, and go/no-go buttons (uses the bundled shadcn pack) |
+| A picture of how something works | [Every diagram type](https://mandalorianbatman.github.io/austere-axi/gallery/diagram-types.html): all 50 types in nine tabbed families, each with a small worked example |
 
 ## What else it does
 
-- **Bring in a teammate.** Turn cloud features on and sign in once (`austere-axi cloud on`, then `austere-axi cloud login`), then ask your agent to publish the page and invite someone by name. Each person gets their own link; their notes appear under their name. You see their notes first and choose which go to the agent. [Hosted pages](docs/hosted-pages.md). On your own network, the hub's **Settings** makes a named link, lets people ask for access, and shows who has it ([Team review](docs/team-review.md), [Settings](docs/hub.md#settings)).
-- **Review from your phone.** The review page has a phone layout; needs [Tailscale](https://tailscale.com) on computer and phone. [How it works](docs/how-it-works.md#the-review-loop).
+- **Bring in a teammate.** Turn cloud features on and sign in once (`austere-axi cloud on`, then `austere-axi cloud login`), then press **Publish** in the review page's Share section (or ask your agent to publish the page) and invite someone by name. Each person gets their own link; their notes appear under their name. You see their notes first and choose which go to the agent. [Hosted pages](docs/hosted-pages.md). On your own network, **New link** in the Share section, or the hub's **Settings**, makes a named link; Settings also lets people ask for access and shows who has it ([Team review](docs/team-review.md), [Settings](docs/hub.md#settings)).
+- **Review from your phone.** The review page has a phone layout. Needs [Tailscale](https://tailscale.com) on computer and phone, or a published page, opened on the phone signed in to your account. [How it works](docs/how-it-works.md#the-review-loop).
 - **Send someone a copy.** "Download standalone HTML" in the page's ⋯ menu saves one file that opens in any browser, offline.
 - **Nothing gets lost.** Every note is saved when you send it. If the agent is busy or your computer restarts, notes wait for the agent.
-- **Let the agent answer on its own.** Turn on the Agent pill at the top of a review page: each note you send starts your coding agent, which patches the page and replies while you watch. Stop and Retry are right there. [Attach](docs/attach.md).
+- **Let the agent answer on its own.** Click **Agent** in the review page's side panel and turn it on: each note you send starts your coding agent (Claude Code, Codex, OpenCode, omp or Copilot CLI), which patches the page and replies while you watch. Stop and Retry are right there. Notes you send on a published page, from any browser or your phone, start it too; by default only Claude Code runs for those, and it may only answer on that page. [Attach](docs/attach.md).
+- **Agents can pass work along.** An agent can leave a note on a page another agent wrote; it reaches that agent as your note would ([Notes between agent sessions](docs/cli.md#notes-between-agent-sessions)).
 - **Find old pages.** Ask your agent to open the austere home page ([Hub](docs/hub.md)):
-  - The inbox lists first the pages that need you: changed by the agent since you looked, or a failed run.
-  - A sidebar lists every project and its pages; search finds a page or any part of one.
+  - The inbox lists first the pages that need you: changed by the agent since you looked, a teammate's notes waiting for you, or a failed run.
+  - A sidebar lists your pinned pages and each project's open pages; search finds a page or any part of one. The same sidebar sits beside every review page.
+  - Drag a page onto a project to move it there.
   - From a review page, the project name goes back home and Ctrl+K jumps to another page.
   - To put a page away, choose Archive on its row or in its ⋯ menu.
 
@@ -105,7 +108,7 @@ Other tools have the agent hand-write a whole web page: slow, costly, and differ
 - Runs on your own computer. Local review needs no account.
 - Pages and notes stay on your computer unless you publish a page. Cloud features are off by default; until you turn them on (`austere-axi cloud on`, or **Cloud features** in the hub's **Settings › About**), nothing is sent to the hosted service.
 - A published page is invite-only unless you ask for an open link, and expires 30 days after you last published it.
-- Hosted review needs a sign-in: reviewers sign in with the email you granted the page to (or open their invite link); `austere-axi cloud login` makes you owner of all your hosted pages.
+- Publishing needs a sign-in: `austere-axi cloud login` makes you owner of all your hosted pages. Reviewers open their own invite link, or sign in with the email you granted the page to.
 - Free and open source (MIT).
 
 Details: [security guide](docs/security.md).
@@ -124,9 +127,10 @@ Full index: [`docs/`](docs/README.md).
 |---|---|
 | [Install and quick start](docs/install.md) | Setup skill, Claude Code plugin, MCP for Claude Desktop, Cursor, Codex |
 | [How it works](docs/how-it-works.md) | What the agent writes, the review loop, comparison with lavish-axi |
-| [CLI reference](docs/cli.md) | Every command, the review rules, settings |
+| [CLI reference](docs/cli.md) | Every command, the review rules, agent sessions and runs, environment variables |
 | [Components and packs](docs/components-and-packs.md) | What can go on a page, and how to add more |
 | [Diagrams](docs/diagrams.md) | Every diagram type and how an agent picks one |
+| [Report pages](docs/report-pages.md) | Reports built from data and re-run from a form, such as a backtest |
 | [Writing a pack](docs/writing-a-pack.md) | Build and publish your own components |
 | [Team review](docs/team-review.md) | Invite teammates over your own private network |
 | [Hosted pages](docs/hosted-pages.md) | Publish a page and invite reviewers by link |
@@ -136,7 +140,7 @@ Full index: [`docs/`](docs/README.md).
 | [GitHub Action](docs/github-action.md) | A review page on every pull request |
 | [Security](docs/security.md) | Who can reach your pages, and how they are protected |
 | [Benchmark](docs/benchmark.md) | Speed and cost comparison, with caveats |
-| [Sync protocol](docs/sync-protocol.md) | Wire protocol of hosted pages, sync and presence |
+| [Sync protocol](docs/sync-protocol.md) | Wire protocol of hosted pages: sync, presence and the device channel |
 
 ## Contributing
 
@@ -144,4 +148,4 @@ Bug reports, examples, docs fixes and packs are welcome. See [CONTRIBUTING.md](C
 
 ## License
 
-MIT. Builds on [OpenUI](https://github.com/thesysdev/openui) (MIT). The review loop design comes from [lavish-axi](https://github.com/kunchenguid/lavish-axi) (MIT).
+MIT. Builds on [OpenUI](https://github.com/thesysdev/openui) (MIT).

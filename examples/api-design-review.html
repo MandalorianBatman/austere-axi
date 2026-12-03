@@ -2,80 +2,74 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="description" content="Design review for a bulk invoice export API: endpoints, request shapes, alternatives and a format decision.">
+<meta name="description" content="Design review for a bulk invoice export API: the job flow as a sequence diagram, endpoints, request and response shapes, rejected alternatives and two launch decisions.">
 <title>API design review: bulk invoice export</title>
 <script src="../dist/austere.js"></script>
 </head>
 <body>
 <script type="text/openui">
-root = Stack([title, overview, flow, endpoints, shapes, pagination, risks, decide], "column", "l")
-title = MarkDownRenderer("# Bulk invoice export\n\nAPI design review · proposal for /v2/invoices/exports")
+root = Stack([title, overview, flow, endpoints, shapes, alternatives, securityNote, decide], "column", "l")
+title = MarkDownRenderer("# Bulk invoice export\n\nAPI design review · proposal for /v2/invoices/exports · sign-off by 20 Nov")
 overview = Card([overviewText, breakingNote])
-flow = Card([CardHeader("One export, end to end", "Create, poll, download. The client never holds a connection open."), flowSeq])
-flowSeq = Sequence([fClient, fApi, fWorker, fStore], [fCreate, fQueue, fAccepted, fWrite, fPoll, fDone, fDownload])
-fClient = Actor("Client", "external")
-fApi = Actor("API", "service")
-fWorker = Actor("Export worker", "service")
-fStore = Actor("File storage", "database")
-fCreate = Message(fClient, fApi, "POST /v2/invoices/exports")
-fQueue = Message(fApi, fWorker, "enqueue job", "async")
-fAccepted = Message(fApi, fClient, "202 + job id", "return")
-fWrite = Message(fWorker, fStore, "write CSV", "async")
-fPoll = Message(fClient, fApi, "GET .../exports/{id}")
-fDone = Message(fApi, fClient, "200 status: done", "return")
-fDownload = Message(fClient, fStore, "GET signed URL (302)", "call", "emphasis")
-overviewText = MarkDownRenderer("Finance needs every invoice for a quarter as CSV. Today they page through `GET /v1/invoices` for about 40 minutes and hit the rate limit twice.
+overviewText = MarkDownRenderer("Finance exports every invoice for a quarter as CSV. Today a script pages through `GET /v1/invoices`: 3,113 pages of 100 at 80 requests a minute, about 40 minutes when nothing fails.
 
 **Proposal:** an asynchronous export job. Create it, poll it, download one file.
 
 - Same auth scopes as `/v1/invoices`
-- Results are a snapshot taken when the job starts
+- The file is a snapshot taken when the job starts
 - Files expire after 24 hours")
 breakingNote = Callout("info", "Not a breaking change", "`/v1/invoices` is untouched. The export lives under `/v2` only because the job model is new.")
-endpoints = Card([CardHeader("Endpoints"), endpointTable])
-endpointTable = Table([Col("Method", ["POST", "GET", "GET", "DELETE"]), Col("Path", ["/v2/invoices/exports", "/v2/invoices/exports/{id}", "/v2/invoices/exports/{id}/file", "/v2/invoices/exports/{id}"]), Col("Purpose", ["Start a job", "Status and progress", "Download when ready (302 to a signed URL)", "Cancel or delete early"]), Col("Success", ["202", "200", "302", "204"])])
+flow = Card([CardHeader("One export, end to end", "The client never holds a connection open"), flowSeq])
+flowSeq = Sequence([fClient, fApi, fWorker, fStore], [fCreate, fQueue, fAccepted, fWrite, fPolling, fFile, fRedirect, fDownload])
+fClient = Actor("Client", "external")
+fApi = Actor("API")
+fWorker = Actor("Export worker")
+fStore = Actor("File storage", "database")
+fCreate = Message(fClient, fApi, "POST /exports")
+fQueue = Message(fApi, fWorker, "enqueue job", "async")
+fAccepted = Message(fApi, fClient, "202 + job id", "return")
+fWrite = Message(fWorker, fStore, "write 311,250 rows", "async")
+fPolling = Branch("loop", "until status is done", [fPoll, fStatus])
+fPoll = Message(fClient, fApi, "GET /exports/{id}")
+fStatus = Message(fApi, fClient, "200 status, progress", "return")
+fFile = Message(fClient, fApi, "GET /exports/{id}/file")
+fRedirect = Message(fApi, fClient, "302 signed URL", "return")
+fDownload = Message(fClient, fStore, "GET signed URL (58 MB)", "call", "emphasis")
+endpoints = Card([CardHeader("Endpoints", "All under /v2/invoices"), endpointTable])
+endpointTable = Table([Col("Request", ["POST /exports", "GET /exports/{id}", "GET /exports/{id}/file", "DELETE /exports/{id}"]), Col("Does", ["Starts a job; Idempotency-Key required", "Status and progress", "Redirects to a 10-minute signed URL", "Cancels a job or deletes its file early"]), Col("Returns", ["202", "200", "302, or 409 if not done", "204"])])
 shapes = Card([CardHeader("Request and response"), shapeTabs])
-shapeTabs = Tabs([TabItem("create", "Create", [createReq, createRes]), TabItem("status", "Poll", [statusRes]), TabItem("error", "Errors", [errorRes])])
-createReq = CodeBlock("http", "POST /v2/invoices/exports
+shapeTabs = Tabs([TabItem("create", "Create", [createExample]), TabItem("poll", "Poll", [pollExample]), TabItem("error", "Error", [errorExample])])
+createExample = CodeBlock("http", "POST /v2/invoices/exports
 Idempotency-Key: 7c1e0f3a-2b0d-4a51-9a40-6f1d1e9c2b11
 
-{
-  \"from\": \"2026-07-01\",
-  \"to\": \"2026-09-30\",
-  \"format\": \"csv\",
-  \"status\": [\"paid\", \"open\"]
-}")
-createRes = CodeBlock("json", "{
-  \"id\": \"exp_01J9ZK3Q\",
-  \"status\": \"queued\",
-  \"links\": { \"self\": \"/v2/invoices/exports/exp_01J9ZK3Q\" }
-}")
-statusRes = CodeBlock("json", "{
+{ \"from\": \"2026-07-01\", \"to\": \"2026-09-30\", \"format\": \"csv\", \"status\": [\"paid\", \"open\"] }
+
+HTTP/1.1 202 Accepted
+Location: /v2/invoices/exports/exp_01J9ZK3Q
+
+{ \"id\": \"exp_01J9ZK3Q\", \"status\": \"queued\" }")
+pollExample = CodeBlock("json", "{
   \"id\": \"exp_01J9ZK3Q\",
   \"status\": \"running\",
   \"rows_written\": 182400,
   \"rows_total\": 311250,
   \"retry_after\": 5
 }")
-errorRes = CodeBlock("json", "{
+errorExample = CodeBlock("json", "{
   \"error\": {
     \"code\": \"range_too_large\",
     \"message\": \"A range may cover at most 366 days.\",
     \"param\": \"to\"
   }
 }")
-pagination = Card([CardHeader("Why a job, not a bigger page"), alternatives])
-alternatives = Table([Col("Option", ["Raise page size to 10,000", "Streaming NDJSON response", "Async export job"]), Col("Client effort", ["Low", "Medium", "Medium"]), Col("Timeouts", ["Likely above 30 s", "Connection can drop mid-file", "None, polled"]), Col("Verdict", [vNo, vNo, vYes])])
-vNo = Tag("rejected", null, "sm", "danger")
-vYes = Tag("proposed", null, "sm", "success")
-risks = Card([CardHeader("Open questions"), riskList])
-riskList = Accordion([AccordionItem("limits", "Limits", [limitsText]), AccordionItem("privacy", "Customer data in files", [privacyText])])
-limitsText = MarkDownRenderer("One running job per account, at most 20 per day. A tenth of accounts have more than 1M invoices; do we split by month for them?")
-privacyText = MarkDownRenderer("Signed URLs last 10 minutes and are bound to the caller's IP. Files are encrypted at rest with the account's key. **Needs a security review before launch.**")
+alternatives = Card([CardHeader("Why a job, not a bigger page"), altTable])
+altTable = Table([Col("Option", ["Raise the page size to 10,000", "Stream NDJSON in one response", "Async export job"]), Col("What breaks", ["Pages over 30 s hit the gateway timeout", "A dropped connection restarts the whole file", "Nothing for the client; one more worker to run"]), Col("Verdict", ["Rejected", "Rejected", "Proposed"])])
+securityNote = Callout("warning", "Security has not signed off", "Signed URLs last 10 minutes and are bound to the caller's IP, and files are encrypted at rest with the account's key. The review is booked for 18 Nov.")
 decide = Card([CardHeader("Your call"), decideForm])
-decideForm = Form("format", decideButtons, [formatField])
-formatField = FormControl("Output formats at launch", CheckBoxGroup("formats", [CheckBoxItem("CSV", "Required by finance", "csv"), CheckBoxItem("NDJSON", "For the data team", "ndjson"), CheckBoxItem("Parquet", "Not yet requested", "parquet")]))
-decideButtons = Buttons([Button("Send decision", @ToAssistant("Decision: export formats"), "primary"), Button("Split large accounts by month", null, "secondary")])
+decideForm = Form("exportLaunch", decideButtons, [formatField, largeField])
+formatField = FormControl("Formats at launch", CheckBoxGroup("formats", [CheckBoxItem("CSV", "Required by finance", "csv", true), CheckBoxItem("NDJSON", "Asked for by the data team", "ndjson"), CheckBoxItem("Parquet", "Nobody has asked yet", "parquet")]))
+largeField = FormControl("Ranges over 1M invoices (about 40 accounts a quarter)", RadioGroup("large", [RadioItem("Split by month", "One job, three files: /file?part=1..3", "split"), RadioItem("Reject the range", "422 too_many_invoices; the client asks for a shorter range", "reject")], "split"))
+decideButtons = Buttons([Button("Send decision", @ToAssistant("Decision: export launch scope"), "primary")])
 </script>
 </body>
 </html>
