@@ -313,10 +313,10 @@ test("the inbox: needs you, waiting on agent, quiet; archive and undo; the ⋯ m
     await group(page, "Quiet").locator(".row-title", { hasText: "Quiet page" }).waitFor();
 
     // Keyboard: a link of the sidebar takes focus, Enter opens its view, focus is visible.
-    await page.locator(".all-pages a").focus();
-    // A key press makes the focus ring a keyboard one.
+    // A key press makes the focus ring a keyboard one. Focus after it, not before: a view
+    // refresh that lands between the focus and the Tab drops focus, and Shift+Tab then wraps to Settings.
     await page.keyboard.press("Tab");
-    await page.keyboard.press("Shift+Tab");
+    await page.locator(".all-pages a").focus();
     assert.equal(
       await page.evaluate(() => (document.activeElement as HTMLElement).dataset.view),
       "pages",
