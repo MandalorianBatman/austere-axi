@@ -396,9 +396,12 @@ test("settings at phone width: one column, no sideways scroll", async (t) => {
     assert.ok(overflow <= 0, `no sideways scroll (${overflow}px): ${wide}`);
     await shot(page, "settings-390");
     await page.locator(".set-nav a", { hasText: "Network" }).click();
-    await page.waitForFunction(
-      () => Math.abs(document.getElementById("set-network")!.getBoundingClientRect().top) < 40,
-    );
+    // The card lands just under the top bar, which stays at the top.
+    await page.waitForFunction(() => {
+      const top = document.getElementById("set-network")!.getBoundingClientRect().top;
+      const bar = document.querySelector(".view-h")!.getBoundingClientRect().bottom;
+      return top >= bar && top - bar < 40;
+    });
     assert.match(page.url(), /view=settings$/, "the jump leaves the address as it is");
     assert.deepEqual(problems, []);
   } finally {

@@ -1,7 +1,11 @@
-/* The hub shell (shell.tsx): sidebar, Inbox · Pages · Notes · Runs, the phone tab bar. Tokens in tokens.css. */
+/* The hub shell (shell.tsx), after the redesign's Hub artboards: the sidebar on the page background, the view a card
+   beside it (8px in, a 1px line, 12px corners) with a 44px header; Inbox · Pages · Notes · Runs; the phone's top bar and
+   tab bar. Tokens in tokens.css. */
 :root {
-  --content-w: 1040px; /* the main column, padding included */
-  --tabbar-h: calc(var(--spacing) * 16.5); /* the phone tab bar (shell.tsx), padding included */
+  --content-w: 980px; /* a view's list column */
+  --tabbar-h: calc(
+    var(--spacing) * 18
+  ); /* the phone tab bar (projects-sidebar.tsx TabBar), padding included */
 }
 
 * {
@@ -10,13 +14,14 @@
 html,
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--bg-page);
   color: var(--text);
 }
 /* `font` goes on <body> only: the shorthand on <html> would make rem 13px (tailwind.css keeps rem at 16px). */
 body {
   font: var(--fs)/1.45 var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11";
 }
 /* In the base layer, so a utility (a shadcn Button or Sidebar link's text color) wins over the plain link color. */
 @layer base {
@@ -40,107 +45,305 @@ em.gone {
 .icon {
   flex: none;
 }
+code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
 
-/* ── main column ── */
+/* ── the frame ── */
+/* The sidebar sits on the page background with no rule beside it; the drawer (a phone) is 300px with an edge. */
+[data-slot="sidebar-inner"],
+[data-sidebar="sidebar"][data-mobile="true"] {
+  background: var(--bg-page);
+}
+[data-sidebar="sidebar"][data-mobile="true"] {
+  width: 300px;
+  max-width: calc(100vw - 48px);
+  border-right: 1px solid var(--line-3);
+  box-shadow: var(--shadow-pop);
+  animation-timing-function: var(--ease-drawer);
+}
+[data-sidebar="sidebar"][data-mobile="true"][data-state="open"] {
+  animation-duration: 300ms;
+}
+[data-slot="sheet-overlay"] {
+  background: rgb(0 0 0 / 0.55);
+}
 .main {
   min-width: 0;
 }
-.proj-row {
+.content {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: calc(var(--spacing) * 1) calc(var(--spacing) * 2);
-  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
-  background: var(--surface);
+  flex-direction: column;
+  min-width: 0;
+  outline: none;
 }
-.proj-row h2 {
-  margin: 0;
+@media (width >= 768px) {
+  /* The view: a card 8px in from the window, its lists scrolling under a header that stays. */
+  .main {
+    height: calc(100svh - var(--spacing) * 4);
+    margin: calc(var(--spacing) * 2) calc(var(--spacing) * 2) calc(var(--spacing) * 2) 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--bg);
+  }
+  .peer[data-state="collapsed"] ~ .main {
+    margin-left: calc(var(--spacing) * 2);
+  }
+  .content {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
 }
-/* .content's own utilities are on its element (shell.tsx); a flex item of the inset needs min-width 0 there. */
+@media (width < 768px) {
+  html,
+  body {
+    background: var(--bg);
+  }
+}
+@media (width <= 480px) {
+  .content {
+    padding-bottom: var(--tabbar-h);
+  }
+}
+
+/* ── controls (the artboards' btn, icon-btn, filter) ── */
+.btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: calc(var(--spacing) * 1.5);
+  height: calc(var(--spacing) * 7);
+  padding: 0 calc(var(--spacing) * 2.5);
+  border: 1px solid var(--line-3);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-hover) ease,
+    color var(--dur-hover) ease,
+    border-color var(--dur-hover) ease,
+    transform var(--dur-press) var(--ease-out);
+}
+.btn.sm {
+  height: calc(var(--spacing) * 6);
+  padding: 0 calc(var(--spacing) * 2);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+}
+.btn.ink {
+  border-color: transparent;
+  background: var(--text-2);
+  color: var(--accent-ink);
+}
+.icon-btn {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: calc(var(--spacing) * 7);
+  height: calc(var(--spacing) * 7);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-hover) ease,
+    color var(--dur-hover) ease,
+    opacity var(--dur-hover) ease,
+    transform var(--dur-press) var(--ease-out);
+}
+.icon-btn.sm {
+  width: calc(var(--spacing) * 6);
+  height: calc(var(--spacing) * 6);
+}
+.icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+.filter {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: calc(var(--spacing) * 1.5);
+  max-width: 220px;
+  height: calc(var(--spacing) * 7);
+  padding: 0 calc(var(--spacing) * 2) 0 calc(var(--spacing) * 2.5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-hover) ease,
+    border-color var(--dur-hover) ease,
+    transform var(--dur-press) var(--ease-out);
+}
+.filter svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn:not(.ink):hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .btn.ink:hover {
+    background: var(--text);
+    color: var(--accent-ink);
+  }
+  .icon-btn:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .filter:hover,
+  .filter[data-state="open"] {
+    border-color: var(--line-3);
+    background: var(--bg-2);
+  }
+}
+.btn:active,
+.icon-btn:active,
+.filter:active {
+  transform: scale(0.97);
+  transition-duration: 80ms;
+}
+.btn:focus-visible,
+.icon-btn:focus-visible,
+.filter:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+
+/* ── a view's header: 44px, the title, its summary or tabs, the project filter ── */
 .view-h {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   display: flex;
-  flex-direction: column;
-  gap: calc(var(--spacing) * 1);
+  flex: none;
+  align-items: center;
+  gap: calc(var(--spacing) * 2.5);
+  min-width: 0;
+  height: 44px;
+  padding: 0 calc(var(--spacing) * 3) 0 calc(var(--spacing) * 5);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
 }
-.view-h.split {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: calc(var(--spacing) * 4);
+.view-h .side-toggle {
+  margin-left: calc(var(--spacing) * -2);
 }
-.view-h.split > .view-h-text {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--spacing) * 1);
-}
-h1 {
+.view-h h1 {
+  flex: none;
+  max-width: 50%;
   margin: 0;
+  overflow: hidden;
   font-size: var(--fs-title);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1.25;
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 h1 q {
   color: var(--muted);
   font-weight: 400;
 }
-.summary,
-.notes-filter {
-  margin: 0 0 calc(var(--spacing) * 2);
-  color: var(--muted);
-}
-.view-h .summary {
+.sum {
+  min-width: 0;
   margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.summary .need {
-  color: var(--amber);
+.sum .need {
+  color: var(--accent-hover);
   font-weight: 500;
 }
-.view-h + .notes-filter {
-  margin-top: calc(var(--spacing) * 3);
+.sum-phone {
+  display: none;
 }
-section {
-  margin-top: calc(var(--spacing) * 6);
+.view-h .grow {
+  flex: 1;
 }
-.content h2 {
-  display: flex;
-  flex-wrap: wrap;
-  gap: calc(var(--spacing) * 2);
-  align-items: baseline;
-  margin: 0 0 calc(var(--spacing) * 2);
-  font-size: var(--fs);
-  font-weight: 600;
+.view-alert {
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4) 0;
 }
-.content h2 .n {
+
+/* Tabs in the header (Pages): no tray; the chosen one on --surface-2. */
+.view-h [data-slot="tabs-list"] {
+  gap: 2px;
+  height: auto;
+  padding: 0;
+  background: none;
+}
+.view-h [data-slot="tabs-trigger"] {
+  flex: none;
+  height: calc(var(--spacing) * 7);
+  padding: 0 calc(var(--spacing) * 2.5);
+  border: 0;
+  border-radius: var(--radius-sm);
+  box-shadow: none;
   color: var(--muted);
-  font-weight: 600;
+  font-size: var(--fs);
+  font-weight: 500;
+  transition:
+    background-color var(--dur-hover) ease,
+    color var(--dur-hover) ease;
 }
-.content h2 a {
+.view-h [data-slot="tabs-trigger"][data-state="active"] {
+  background: var(--surface-2);
   color: var(--text);
 }
-.content h2 small {
-  color: var(--faint);
-  font-weight: 400;
-  font-size: var(--fs-sm);
-  overflow-wrap: anywhere;
+.view-h [data-slot="tabs-trigger"] .n {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
 }
-.sec-h {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: calc(var(--spacing) * 2);
-  margin-bottom: calc(var(--spacing) * 2);
+@media (hover: hover) and (pointer: fine) {
+  .view-h [data-slot="tabs-trigger"]:not([data-state="active"]):hover {
+    background: var(--bg-2);
+    color: var(--text-2);
+  }
 }
-.sec-h h2 {
+
+/* ── a view's body: the list column ── */
+.list {
+  padding: calc(var(--spacing) * 1) calc(var(--spacing) * 4) calc(var(--spacing) * 6);
+}
+.list-in {
+  max-width: var(--content-w);
+  margin: 0 auto;
+}
+.rows,
+.notes,
+.runs,
+.parts,
+.previews {
+  list-style: none;
   margin: 0;
+  padding: 0;
 }
-.inbox-group.needs h2 .n {
-  color: var(--amber);
+.empty {
+  margin: calc(var(--spacing) * 1) 0 calc(var(--spacing) * 2);
+  padding: 0 calc(var(--spacing) * 2);
+  color: var(--muted);
 }
-.sec-h .hint {
-  margin: 0;
-  color: var(--faint);
+.foot {
+  margin: calc(var(--spacing) * 3) 0 0;
+  padding: 0 calc(var(--spacing) * 2);
+  color: var(--muted);
   font-size: var(--fs-sm);
 }
 p.same {
@@ -151,53 +354,6 @@ p.same {
 }
 p.same code {
   color: var(--text);
-}
-.empty {
-  margin: calc(var(--spacing) * 2) 0;
-  color: var(--faint);
-}
-b.open {
-  color: var(--amber);
-  font-weight: 600;
-}
-.foot {
-  margin: calc(var(--spacing) * 3) 0 0;
-  color: var(--faint);
-  font-size: var(--fs-sm);
-}
-code {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  overflow-wrap: anywhere;
-}
-
-/* ── lists: a bordered card of rows ── */
-.rows,
-.notes,
-.runs,
-.parts,
-.why,
-.previews {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.card {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--bg-2);
-  overflow: hidden;
-}
-.pages-list {
-  margin-top: calc(var(--spacing) * 6);
-}
-.card > li + li,
-.table li {
-  border-top: 1px solid var(--line);
-}
-.row-title {
-  font-weight: 600;
-  overflow-wrap: anywhere;
 }
 .meta {
   color: var(--muted);
@@ -211,78 +367,602 @@ code {
   overflow-wrap: anywhere;
 }
 .when {
-  color: var(--faint);
+  color: var(--muted);
   font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .row-actions {
   display: flex;
 }
-
-/* inbox and search rows: the row's own layout is on its element (hub-parts.tsx PageRow) */
-.page-row .row-title {
-  color: var(--text);
+.row-title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }
-.page-row .row-title:hover {
+/* A card of rows: Notes, Runs, Search's parts and the cloud's tables. */
+.card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
+  overflow: hidden;
+}
+.card > li + li,
+.table li {
+  border-top: 1px solid var(--line);
+}
+
+/* A group of the Inbox (Needs you, Waiting on agent, Quiet), and Search's sections: a 32px line over its rows. */
+.inbox-group,
+.grp {
+  margin-top: calc(var(--spacing) * 4);
+}
+.grp-h,
+.grp > h2 {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  padding: 0 calc(var(--spacing) * 2);
+}
+.grp-h h2,
+.grp > h2 {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs);
+  font-weight: 500;
+}
+.grp-h .n,
+.grp > h2 .n {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.grp-h .hint {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── an Inbox row: two lines. Status icon · title, unseen dot, project · next step, Archive, time; the line under. ── */
+.irow {
+  position: relative;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1px calc(var(--spacing) * 2.5);
+  padding: 7px calc(var(--spacing) * 2);
+  border-radius: var(--radius-md);
+  transition: background-color var(--dur-hover) ease;
+}
+.irow .status {
+  grid-column: 1;
+  grid-row: 1;
+}
+.irow .l1 {
+  display: flex;
+  grid-column: 2;
+  grid-row: 1;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  min-width: 0;
+}
+.irow .row-title,
+.prow .row-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--fs-title);
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.irow .row-project {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.irow .meta {
+  flex: none;
+  white-space: nowrap;
+}
+.unseen {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--pill);
+  background: var(--accent);
+}
+/* 20px tall like the time, so a one-line row stays 35px: the 24px step and Archive overhang it by 2px. */
+.irow .acts {
+  display: flex;
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  align-items: center;
+  gap: calc(var(--spacing) * 1.5);
+  height: 20px;
+}
+.irow .when {
+  width: 32px;
+  text-align: right;
+}
+.irow .pv {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs);
+  /* A 30px line, as the Main and PhoneInbox artboards draw it: a two-line row is 65px (77px on a phone). */
+  line-height: 30px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv b {
+  color: var(--text-2);
+  font-weight: 500;
+}
+.pv .fail {
+  color: var(--red);
+}
+.pv .working {
   color: var(--accent-hover);
 }
-.row-project,
-.row-project a {
+.pv .held {
+  color: var(--amber);
+}
+/* The step that ends a phone row's line (PhoneInbox: Turn agent on). */
+.pv .pv-step {
+  color: var(--accent-hover);
+  font-weight: 400;
+}
+/* Archive joins the row on hover or focus where there is hover (Main): it takes a slot, so the step moves left beside
+   it. Elsewhere, and on a phone-wide window even with a mouse, the ⋯ menu has it. */
+.irow .archive {
+  display: none;
+}
+@media (width > 480px) and (hover: hover) and (pointer: fine) {
+  .irow:is(:hover, :focus-within) .archive {
+    display: inline-grid;
+  }
+}
+/* A Pages row's ⋯ takes the time's place on hover (the same swap as a sidebar row). */
+.irow .row-menu-btn,
+.prow .row-menu-btn {
+  right: calc(var(--spacing) * 2);
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  color: var(--text);
+}
+@media (width >= 768px) {
+  /* Over the Updated column, 14px in from the row's edge (HubPages). */
+  .prow .row-menu-btn {
+    right: calc(var(--spacing) * 3.5);
+  }
+  .irow:is(:hover, :focus-within, :has([data-state="open"])) .when,
+  .prow:is(:hover, :focus-within, :has([data-state="open"])) .when {
+    visibility: hidden;
+  }
+}
+/* An Inbox row on a wide screen with a mouse: hover shows the step and Archive and keeps the time (Main). Its ⋯ menu
+   opens on right-click or Shift+F10; the ⋯ shows only while the keyboard is on it or its menu is open, where the
+   menu hangs from it. */
+@media (width >= 768px) and (hover: hover) and (pointer: fine) {
+  .irow .row-menu-btn:not(:focus-visible, [data-state="open"]) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .irow:is(:hover, :focus-within, :has([data-state="open"])) .when {
+    visibility: visible;
+  }
+  .irow:has(.row-menu-btn:is(:focus-visible, [data-state="open"])) .when {
+    visibility: hidden;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .irow:hover,
+  .prow:hover {
+    background: var(--surface-2);
+    transition-duration: 0ms;
+  }
+}
+.irow:has([data-state="open"]),
+.prow:has([data-state="open"]) {
+  background: var(--surface-2);
+}
+/* The row being dragged onto a project. */
+.page-row[data-lifted] {
+  background: var(--surface-2);
+  opacity: 0.4;
+  outline: 1px dashed var(--line-3);
+  outline-offset: -1px;
+}
+/* It keeps its time and shows no hover controls (HubMove), though the browser keeps it hovered during the drag. */
+.page-row[data-lifted][data-lifted] .archive {
+  display: none;
+}
+.page-row[data-lifted][data-lifted] .row-menu-btn {
+  opacity: 0;
+}
+.page-row[data-lifted][data-lifted] .when {
+  visibility: visible;
+}
+
+/* ── a Pages row: one 36px line. Status icon · title, unseen dot, unanswered notes · project · time (⋯ on hover). ── */
+.colh,
+.prow {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 2.5);
+  padding: 0 calc(var(--spacing) * 2);
+}
+.colh {
+  height: 30px;
+  margin-bottom: calc(var(--spacing) * 1);
+  border-bottom: 1px solid var(--line);
   color: var(--muted);
   font-size: var(--fs-sm);
 }
-.row-project a:hover {
-  color: var(--text);
+.colh .c-st {
+  flex: none;
+  width: 16px;
 }
-.page-row.quiet .row-title {
+.colh .c-tm {
+  flex: none;
+  width: 36px;
+  text-align: right;
+}
+.colh .grow,
+.prow .grow {
+  flex: 1;
+}
+.prow {
+  position: relative;
+  min-height: 36px;
+  border-radius: var(--radius-sm);
+  transition: background-color var(--dur-hover) ease;
+}
+.prow .t-count {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: calc(var(--spacing) * 1);
+  color: var(--accent-hover);
+  font-size: var(--fs-sm);
   font-weight: 500;
 }
-.why {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--spacing) * 1);
-  margin-top: calc(var(--spacing) * 1);
+.prow .t-count svg {
+  width: 12px;
+  height: 12px;
 }
-.why li {
+.pj-cell {
+  flex: none;
+  width: 150px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prow .pj-cell {
   color: var(--muted);
+  font-size: var(--fs);
 }
-.why li.need {
-  color: var(--amber);
+/* Plain muted text like the time (HubPages `.pj`); it lifts to --text-2 on hover. */
+.prow .row-project a {
+  color: inherit;
+  text-decoration: none;
+  transition: color var(--dur-hover) ease;
 }
-.why li.fail {
-  color: var(--red);
+.prow .row-project a:hover {
+  color: var(--text-2);
+  transition-duration: 0ms;
 }
-.why li.wait .lead {
+.prow .when {
+  flex: none;
+  width: 36px;
+  text-align: right;
+}
+@media (width <= 480px) {
+  .colh {
+    display: none;
+  }
+  .prow {
+    flex-wrap: wrap;
+    gap: calc(var(--spacing) * 1) calc(var(--spacing) * 2.5);
+    padding-block: calc(var(--spacing) * 2);
+  }
+  /* Two lines: the title (it has the row) and its count; then the project and the time. The ⋯ keeps the right edge. */
+  .prow .row-title {
+    flex: 1 1 calc(100% - 80px);
+  }
+  .prow .grow {
+    display: none;
+  }
+  .prow .pj-cell {
+    width: auto;
+    max-width: 60%;
+    margin-left: calc(var(--spacing) * 6.5);
+  }
+  .prow .when {
+    width: auto;
+    margin-left: auto;
+  }
+  .prow .row-menu-btn {
+    right: calc(var(--spacing) * 2);
+    background: none;
+    color: var(--muted);
+  }
+}
+
+/* ── the ⋯ menu and the project filter: a 12px popover of 30px items ── */
+.hub-menu,
+[data-slot="dropdown-menu-content"].page-menu,
+[data-slot="dropdown-menu-sub-content"].page-menu {
+  min-width: 208px;
+  padding: calc(var(--spacing) * 1.5);
+  border: 1px solid var(--line-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+.hub-mi {
+  gap: calc(var(--spacing) * 2.5);
+  height: 30px;
+  padding: 0 calc(var(--spacing) * 2);
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: var(--fs);
+}
+.hub-mi[data-highlighted] {
+  background: var(--surface-2);
   color: var(--text);
 }
-.why li.wait.listening .lead,
-.why li.wait.active .lead {
-  color: var(--green);
+.hub-mi .chk {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  color: var(--text-2);
 }
-.previews {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--spacing) * 2);
-  margin-top: calc(var(--spacing) * 2);
+.hub-msep {
+  margin: calc(var(--spacing) * 1.5) calc(var(--spacing) * -1.5);
+  background: var(--line);
 }
-.previews li {
-  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
-  border-radius: var(--radius-md);
+
+/* ── the toast: 40px, bottom centre, Undo as a quiet button ── */
+/* The toast: 40px on --surface, its words at 13px regular. The toaster's own sheet comes later, so these name the
+   toaster too. */
+[data-sonner-toaster] [data-sonner-toast].hub-toast {
+  min-height: 40px;
+  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 1.5) calc(var(--spacing) * 2)
+    calc(var(--spacing) * 3.5);
+  border: 1px solid var(--line-3);
+  border-radius: 10px;
   background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font-size: var(--fs);
+  font-family: var(--font-sans);
+  gap: calc(var(--spacing) * 3);
+}
+[data-sonner-toaster] [data-sonner-toast].hub-toast [data-title] {
+  font-weight: 400;
+  line-height: 20px;
+}
+/* Wider than a phone: as wide as its words, up to 560px, and centred. */
+@media (width > 600px) {
+  [data-sonner-toaster] {
+    --width: 560px !important;
+  }
+  [data-sonner-toaster] [data-sonner-toast].hub-toast {
+    right: 0;
+    left: 0;
+    width: fit-content;
+    max-width: 100%;
+    margin-inline: auto;
+  }
+}
+/* Centred on the view card, not the window, while the sidebar is open beside it (Main): half the sidebar, less the
+   card's 8px right margin. No wider than the card, less 8px a side, so a narrow window keeps it on screen. */
+@media (width >= 768px) {
+  .hub:has([data-slot="sidebar"][data-state="expanded"])
+    [data-sonner-toaster][data-x-position="center"] {
+    --width: min(560px, calc(100vw - var(--sidebar-width) - 24px)) !important;
+    left: calc(50% + (var(--sidebar-width) - 8px) / 2);
+  }
+}
+[data-sonner-toast].hub-toast [data-button].hub-toast-undo {
+  height: calc(var(--spacing) * 6);
+  padding: 0 calc(var(--spacing) * 2);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent-hover);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+[data-sonner-toast].hub-toast [data-button].hub-toast-undo:hover {
+  background: var(--surface-2);
+}
+
+/* ── phone: the header is the top bar (52px), rows are full width with a line under each ── */
+@media (width < 768px) {
+  .view-h {
+    gap: calc(var(--spacing) * 1);
+    padding: 0 calc(var(--spacing) * 2) 0 calc(var(--spacing) * 3);
+  }
+  /* The ⋯ stays in view without a wide screen's hover: the row's step and time keep clear of it. */
+  .irow .acts,
+  .prow .when {
+    margin-right: 28px;
+  }
+  .view-h .side-toggle {
+    margin-left: calc(var(--spacing) * -1);
+  }
+}
+@media (width <= 480px) {
+  .view-h {
+    flex-wrap: wrap;
+    gap: 2px;
+    height: auto;
+    min-height: 52px;
+    padding: 0 calc(var(--spacing) * 1);
+  }
+  .view-h .side-toggle,
+  .view-h .phone-search {
+    width: var(--touch);
+    height: var(--touch);
+    margin: calc(var(--spacing) * 1) 0;
+    border-radius: 10px;
+    color: var(--text-2);
+  }
+  .view-h .side-toggle svg,
+  .view-h .phone-search svg {
+    width: 20px;
+    height: 20px;
+  }
+  .view-h .side-toggle {
+    order: 0;
+  }
+  .view-h h1 {
+    flex: 1;
+    order: 1;
+    max-width: none;
+    padding-left: 2px;
+    font-size: var(--fs-md);
+  }
+  .view-h .phone-search {
+    order: 2;
+  }
+  .view-h .sum,
+  .view-h .grow,
+  .view-h .filter {
+    display: none;
+  }
+  .view-h [data-slot="tabs-list"] {
+    flex-basis: 100%;
+    order: 3;
+    justify-content: flex-start;
+    padding: 0 calc(var(--spacing) * 2) calc(var(--spacing) * 2);
+  }
+  .sum-phone {
+    display: block;
+    padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4) calc(var(--spacing) * 1);
+    white-space: normal;
+  }
+  .list {
+    padding: 0 0 calc(var(--spacing) * 6);
+  }
+  .inbox-group,
+  .grp {
+    margin-top: calc(var(--spacing) * 2);
+  }
+  .inbox-group + .inbox-group {
+    margin-top: calc(var(--spacing) * 3);
+  }
+  .grp-h,
+  .grp > h2 {
+    padding: 0 calc(var(--spacing) * 4);
+  }
+  .grp-h .hint {
+    display: none;
+  }
+  .empty,
+  .foot {
+    padding: 0 calc(var(--spacing) * 4);
+  }
+  .irow {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: 2px calc(var(--spacing) * 3);
+    padding: 11px calc(var(--spacing) * 4);
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+  }
+  .irow .row-title {
+    font-size: var(--fs-md);
+    line-height: 22px;
+  }
+  .irow .row-project,
+  .irow .meta,
+  .irow .unseen {
+    display: none;
+  }
+  .irow .acts {
+    display: contents;
+  }
+  /* No hover on a phone: Archive is in the row's ⋯ menu. */
+  .irow .archive {
+    display: none;
+  }
+  .irow .when {
+    grid-column: 3;
+    grid-row: 1;
+    width: auto;
+    margin-right: calc(var(--spacing) * 7);
+  }
+  .irow .pv {
+    grid-column: 2 / span 2;
+    white-space: nowrap;
+  }
+  .irow .next {
+    grid-column: 2 / span 2;
+    grid-row: 3;
+    justify-self: start;
+    height: 36px;
+    margin-top: calc(var(--spacing) * 1.5);
+    padding: 0 calc(var(--spacing) * 3);
+    border-radius: var(--radius-md);
+    font-size: var(--fs);
+  }
+  /* PhoneInbox: only an ink step (Review changes, Open held notes) is a button under the line. Turn agent on ends the
+     line instead (RowLine), except after a failed run, where the line could cut it off (`.keep`); Open run is left to
+     the title, which opens the page. */
+  .irow .next:not(.ink, .keep) {
+    display: none;
+  }
+  .irow .row-menu-btn {
+    top: 22px;
+    right: calc(var(--spacing) * 2);
+    background: none;
+    color: var(--muted);
+  }
+  .prow {
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    padding-inline: calc(var(--spacing) * 4) calc(var(--spacing) * 10);
+  }
+  /* The row's right padding already keeps the time clear of the ⋯. */
+  .prow .when {
+    margin-right: 0;
+  }
+}
+
+/* Notes' device line, and the cloud's project line under its header. */
+.notes-filter {
+  margin: calc(var(--spacing) * 3) 0 0;
+  padding: 0 calc(var(--spacing) * 2);
+  color: var(--muted);
 }
 .quote {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.previews .quote {
-  color: var(--text);
-}
-.previews .by {
-  color: var(--faint);
-  font-size: var(--fs-sm);
-}
-code.target {
-  color: var(--muted);
+.pv .quote {
+  white-space: nowrap;
 }
 
 /* ── tables: Pages and Runs ── */

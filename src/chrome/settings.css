@@ -2,27 +2,23 @@
    Generic hub classes (code, .meta, .summary, .empty) are restyled here only under .set-page.
    Controls (button, input, select, label) are the shadcn components: no native-element rules here.
    Spacing is Tailwind's 4px step (`--spacing`): layout gaps 1 2 3 4 6 8 12, inside a control also 0.5 1.5 2.5. */
+/* One 760px column under the view header (HubSettings): cards 16px apart. */
 .set-page {
   display: flex;
   flex-direction: column;
-  gap: calc(var(--spacing) * 6);
+  gap: calc(var(--spacing) * 4);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
   min-width: 0;
+  margin: 0 auto;
+  padding: calc(var(--spacing) * 6) calc(var(--spacing) * 6) calc(var(--spacing) * 10);
 }
 .set-page section {
   margin: 0;
 }
 .set-page p {
   margin: 0;
-}
-.set-top {
-  display: grid;
-  gap: calc(var(--spacing) * 1);
-}
-.set-top h1 {
-  margin: 0;
-  font-size: var(--fs-title);
-  font-weight: 600;
-  letter-spacing: -0.01em;
 }
 .set-page .summary {
   margin: 0;
@@ -32,6 +28,7 @@
 .set-page .meta {
   color: var(--muted);
   font-size: var(--fs-sm);
+  line-height: 16px;
   overflow-wrap: anywhere;
 }
 .set-page .empty {
@@ -44,7 +41,8 @@
   overflow-wrap: anywhere;
 }
 .set-page .row-title {
-  font-weight: 600;
+  color: var(--text);
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 .set-page a.row-title {
@@ -65,7 +63,7 @@
 .set-label {
   color: var(--muted);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: 500;
 }
 .set-req {
   color: var(--muted);
@@ -91,23 +89,34 @@
   display: inline-flex;
   align-items: center;
   gap: calc(var(--spacing) * 1.5);
-  height: var(--control-h);
-  padding: 0 calc(var(--spacing) * 3);
+  height: calc(var(--spacing) * 7);
+  padding: 0 calc(var(--spacing) * 2.5);
   border: 1px solid var(--line);
   border-radius: var(--pill);
-  color: var(--text-3);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
   font-weight: 500;
+  transition:
+    background-color var(--dur-hover) ease,
+    border-color var(--dur-hover) ease,
+    color var(--dur-hover) ease;
 }
 .set-nav a:hover,
 .set-nav a.waiting {
   border-color: var(--line-3);
-  background: var(--surface-2);
+  background: var(--bg-2);
   color: var(--text);
   text-decoration: none;
 }
+/* The count: the sidebar's pill. */
 .set-nav .n {
-  color: var(--amber);
-  font-weight: 600;
+  padding: 0 calc(var(--spacing) * 1.5);
+  border-radius: var(--pill);
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  font-size: var(--fs-xs);
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── cards and their parts ── */
@@ -118,7 +127,8 @@ section.set {
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--bg-2);
-  scroll-margin-top: calc(var(--spacing) * 3);
+  /* Clear of the sticky 44px view header. */
+  scroll-margin-top: calc(44px + var(--spacing) * 3);
 }
 /* A section jumped to from the menu takes focus (tabindex -1) so the next Tab goes into it; the card needs no ring. */
 section.set:focus-visible {
@@ -127,51 +137,48 @@ section.set:focus-visible {
 .set-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: calc(var(--spacing) * 3);
-  padding: calc(var(--spacing) * 4);
+  padding: 14px calc(var(--spacing) * 4);
 }
 .set-head-text {
   flex: 1 1 260px;
   display: grid;
-  gap: calc(var(--spacing) * 1);
+  gap: calc(var(--spacing) * 0.5);
   min-width: 0;
 }
 .set-head h2 {
   margin: 0;
-  font-size: var(--fs-md);
-  font-weight: 600;
+  color: var(--text);
+  font-size: var(--fs-title);
+  font-weight: 500;
 }
+.set-head h2:focus-visible {
+  outline: none;
+}
+/* A card's rows: 12px 16px, 13px in --text-2, a line between. */
 .set-part,
 .set-block {
   display: flex;
   flex-direction: column;
   gap: calc(var(--spacing) * 2);
   min-width: 0;
-  padding: calc(var(--spacing) * 4);
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
   border-top: 1px solid var(--line);
+  color: var(--text-2);
 }
 .set-part > h3 {
   margin: 0;
   color: var(--muted);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: 500;
+}
+.set-part > h3:focus-visible {
+  outline: none;
 }
 .set-part.waiting > h3 {
-  color: var(--amber);
-}
-.set-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
-  gap: calc(var(--spacing) * 6);
-  align-items: start;
-}
-.set-col {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--spacing) * 6);
-  min-width: 0;
+  color: var(--accent-hover);
 }
 .set-foot {
   display: flex;
@@ -182,6 +189,91 @@ section.set:focus-visible {
   padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
   border-top: 1px solid var(--line);
   color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+/* The card's buttons: the artboards' btn. Default is ink (Approve, Create link), outline the plain btn, ghost has no edge. */
+.set-page [data-slot="button"] {
+  border-radius: var(--radius-md);
+  box-shadow: none;
+  font-size: var(--fs);
+  font-weight: 500;
+  transition:
+    background-color var(--dur-hover) ease,
+    color var(--dur-hover) ease,
+    border-color var(--dur-hover) ease,
+    transform var(--dur-press) var(--ease-out);
+}
+.set-page [data-slot="button"][data-size="sm"] {
+  height: calc(var(--spacing) * 7);
+  padding: 0 calc(var(--spacing) * 2.5);
+}
+.set-page [data-slot="button"][data-variant="default"] {
+  border: 1px solid transparent;
+  background: var(--text-2);
+  color: var(--accent-ink);
+}
+.set-page [data-slot="button"][data-variant="outline"] {
+  border: 1px solid var(--line-3);
+  background: transparent;
+  color: var(--text-2);
+}
+.set-page [data-slot="button"][data-variant="ghost"] {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+}
+@media (hover: hover) and (pointer: fine) {
+  .set-page [data-slot="button"][data-variant="default"]:hover {
+    background: var(--text);
+  }
+  .set-page [data-slot="button"]:is([data-variant="outline"], [data-variant="ghost"]):hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+}
+.set-page [data-slot="button"]:active {
+  transform: scale(0.97);
+}
+
+/* The switch: 32 by 18 on --surface-3, its 12px thumb slides 14px onto --accent. */
+.set-page [data-slot="switch"] {
+  box-sizing: border-box;
+  width: 32px;
+  height: 18px;
+  padding: 0 2px;
+  border: 1px solid var(--line-3);
+  background: var(--surface-3);
+  box-shadow: none;
+  transition:
+    background-color var(--dur-state) ease,
+    border-color var(--dur-state) ease;
+}
+.set-page [data-slot="switch"][data-state="checked"] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.set-page [data-slot="switch-thumb"] {
+  width: 12px;
+  height: 12px;
+  background: var(--text-2);
+  translate: 0 0;
+  transition:
+    translate var(--dur-state) var(--ease-out),
+    background-color var(--dur-state) ease;
+}
+.set-page [data-slot="switch"][data-state="checked"] [data-slot="switch-thumb"] {
+  background: var(--text);
+  translate: 14px 0;
+}
+.set-page [data-slot="switch"]:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .set-page [data-slot="switch-thumb"] {
+    transition-property: background-color;
+  }
 }
 
 /* ── controls ── */
@@ -256,17 +348,21 @@ ul.plain {
   padding: 0;
   list-style: none;
 }
-ul.set-asks {
-  gap: calc(var(--spacing) * 3);
-}
 .set-ask {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: calc(var(--spacing) * 3);
-  padding: calc(var(--spacing) * 3);
-  border-radius: var(--radius-md);
-  background: var(--surface);
+  padding: calc(var(--spacing) * 3) 0;
+}
+.set-ask:first-child {
+  padding-top: calc(var(--spacing) * 1);
+}
+.set-ask:last-child {
+  padding-bottom: 0;
+}
+.set-ask + .set-ask {
+  border-top: 1px solid var(--line);
 }
 .set-ask > [data-slot="alert"] {
   flex: 1 0 100%;
@@ -276,11 +372,12 @@ ul.set-asks {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: var(--control-h);
-  height: var(--control-h);
+  width: 22px;
+  height: 22px;
   border-radius: var(--pill);
-  background: var(--line-2);
-  color: var(--text);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 10px;
   font-weight: 600;
 }
 .set-avatar .icon {
@@ -291,7 +388,7 @@ ul.set-asks {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: calc(var(--spacing) * 1);
+  gap: calc(var(--spacing) * 0.5);
 }
 .set-line {
   display: flex;
@@ -419,12 +516,13 @@ ul.plain {
   font-size: var(--fs-sm);
 }
 .set-pill {
-  padding: calc(var(--spacing) * 0.5) calc(var(--spacing) * 2);
+  padding: 0 calc(var(--spacing) * 1.5);
   border-radius: var(--pill);
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-hover);
   font-size: var(--fs-xs);
-  font-weight: 600;
+  line-height: 16px;
+  font-weight: 500;
 }
 .set-block.setting {
   gap: calc(var(--spacing) * 2);
@@ -457,7 +555,7 @@ fieldset.modes {
   gap: calc(var(--spacing) * 3);
   min-width: 0;
   margin: 0;
-  padding: calc(var(--spacing) * 4);
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
   border: 0;
   border-top: 1px solid var(--line);
 }
@@ -467,7 +565,7 @@ fieldset.modes legend {
   padding: 0;
   color: var(--muted);
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: 500;
 }
 .set-opt {
   display: grid;
@@ -503,7 +601,7 @@ dl.facts {
   grid-template-columns: 110px minmax(0, 1fr);
   gap: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
   margin: 0;
-  padding: calc(var(--spacing) * 4);
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
   border-top: 1px solid var(--line);
 }
 dl.facts dt {
@@ -548,7 +646,7 @@ ul.folders code {
 /* ── narrow screens ── */
 @media (width < 768px) {
   .set-page {
-    gap: calc(var(--spacing) * 4);
+    padding: calc(var(--spacing) * 4) calc(var(--spacing) * 4) calc(var(--spacing) * 8);
   }
   .new-link,
   .login-form {
@@ -568,6 +666,10 @@ ul.folders code {
 
 /* Phones: cards 12px, and every control a 44px touch target (shadcn buttons, fields, triggers). */
 @media (width <= 480px) {
+  .set-page {
+    gap: calc(var(--spacing) * 3);
+    padding: calc(var(--spacing) * 3) calc(var(--spacing) * 3) calc(var(--spacing) * 6);
+  }
   .set-head,
   .set-part,
   .set-block,
