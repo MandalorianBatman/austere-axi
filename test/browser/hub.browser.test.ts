@@ -598,7 +598,8 @@ test("review page: ⋯ menu has the page's items in order; a sidebar row there h
     assert.ok(header.indexOf("goto") > header.indexOf("archive"), "this page's commands follow");
     await page.keyboard.press("Escape");
 
-    // The sidebar, open on a wide screen, has a row for another page: the same menu; Undo is in the banner above the page.
+    // The sidebar, open on a wide screen, has a row for another page: the same menu. The sidebar is the app's, on the
+    // hub and on a page alike: its Undo is in the app's toast (the page's own menu speaks in the page's banner).
     const quiet = page.locator('[data-slot="sidebar"] .inbox-side .inbox-row', {
       hasText: "Quiet page",
     });
@@ -614,12 +615,11 @@ test("review page: ⋯ menu has the page's items in order; a sidebar row there h
       "archive",
     ]);
     await page.locator(`${OPEN} [data-cmd="archive"]`).click();
-    const banner = page.locator(".banner", { hasText: "Archived “Quiet page”" });
-    await banner.waitFor();
+    const toast = page.locator("[data-sonner-toast]", { hasText: "Archived “Quiet page”" });
+    await toast.waitFor();
     await quiet.waitFor({ state: "detached" });
-    await banner.getByRole("button", { name: "Undo" }).click();
+    await toast.getByRole("button", { name: "Undo" }).click();
     await quiet.waitFor();
-    await page.locator(".banner").waitFor({ state: "hidden" });
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -1250,7 +1250,7 @@ test("phone width: the sidebar is a drawer; the review header leaves the breadcr
     const drawer2 = page.locator('[data-sidebar="sidebar"][data-mobile="true"]');
     await drawer2.waitFor();
     assert.ok(
-      await drawer2.locator('a[href^="/?project="]').count(),
+      await drawer2.locator('a[href^="/?"][href*="project="]').count(),
       "the drawer leads to the hub",
     );
     await page.keyboard.press("Escape");
@@ -2757,8 +2757,10 @@ test("Publish form: auto-release is off and explained while attach is on for the
     await dialog.waitFor();
     const auto = dialog.getByRole("checkbox", { name: "Send their notes straight to the agent" });
     await auto.waitFor();
+    // Off from the start (the page's attach state may not be known yet), and explained once it is.
     assert.equal(await auto.isDisabled(), true);
-    assert.match(await dialog.innerText(), /Attach is on for this page/);
+    await dialog.getByText(/Attach is on for this page/).waitFor();
+    assert.equal(await auto.isDisabled(), true);
   } finally {
     await call("POST", `/s/${id}/attach`, { state: "off" }, asOwner());
     await hosted(false);

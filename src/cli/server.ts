@@ -3296,7 +3296,14 @@ export async function runServer({
     const base = path.basename(s.file);
     if (rest === base || rest === "") {
       const html = readFileSafe(s.file);
-      if (html == null) return send(res, 404, "artifact file is missing");
+      // The frame's own document: it paints its own canvas, readable in either theme (.frame is color-scheme: light).
+      if (html == null)
+        return send(
+          res,
+          404,
+          `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark"><style>html{background:Canvas;color:CanvasText;font:14px/1.5 system-ui,sans-serif}body{margin:24px}</style><p>The artifact file is missing.</p>`,
+          { "content-type": "text/html; charset=utf-8", "content-security-policy": ARTIFACT_CSP },
+        );
       const out = rewriteRuntime(
         html,
         `<script src="/__austere/austere.js?v=${VERSION}"></script>`,
@@ -3323,8 +3330,9 @@ export async function runServer({
     });
   }
 
-  function chromePage(s: Session, viewer: Viewer): string {
-    const boot = {
+  /** What a review page boots with (window.__AUSTERE__, and /s/<id>/boot): its file path and frame token are this viewer's. */
+  function pageBoot(s: Session, viewer: Viewer) {
+    return {
       id: s.id,
       title: s.title,
       file: viewer.role === "owner" ? s.file : "",
@@ -3339,6 +3347,10 @@ export async function runServer({
       // The owner's choice (Settings → Appearance); a reviewer's browser follows its own OS setting.
       theme: viewer.role === "owner" ? requests.theme() : ("system" as ThemeChoice),
     };
+  }
+
+  function chromePage(s: Session, viewer: Viewer): string {
+    const boot = pageBoot(s, viewer);
     return `<!doctype html>
 <html lang="en" ${themeAttributes(boot.theme)}>
 <head>
@@ -3376,18 +3388,26 @@ export async function runServer({
     return p.ref ? { id: p.id === "\0none" ? "" : p.id, name: p.name, ref: p.ref } : null;
   }
 
-  /** The hub: a client app over /hub/api, built like the review chrome (src/chrome/shell.tsx). */
-  function hubShell(): string {
+  /**
+   * The owner's app: the hub and the owner's review pages, a client app over /hub/api and /s/<id> (src/chrome/shell.tsx).
+   * Served at / for the hub, and at /s/<id> with that page's boot (`page`) so it opens without a round trip.
+   */
+  function hubShell(page?: ReturnType<typeof pageBoot>): string {
     const boot = { version: VERSION, home: os.homedir(), sep: path.sep, theme: requests.theme() };
+    // The route's class is there from the first paint: shell.css keeps each route's rules to it (review.css, hub.css).
     return `<!doctype html>
-<html lang="en" ${themeAttributes(boot.theme)}>
+<html lang="en" class="${page ? "route-page" : "route-hub"}" ${themeAttributes(boot.theme)}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="${colorSchemeMeta(boot.theme)}">
-<title>austere-axi hub</title>
+<title>${page ? `${escapeHtml(page.title)} · austere` : "austere-axi hub"}</title>
 <link rel="stylesheet" href="/__austere/chrome/shell.css?v=${VERSION}">
-<script>window.__AUSTERE_HUB__=${JSON.stringify(boot).replace(/</g, "\\u003c")}</script>
+<script>window.__AUSTERE_HUB__=${JSON.stringify(boot).replace(/</g, "\\u003c")}</script>${
+      page
+        ? `\n<script>window.__AUSTERE__=${JSON.stringify(page).replace(/</g, "\\u003c")}</script>`
+        : ""
+    }
 <script src="/__austere/chrome/shell.js?v=${VERSION}" defer></script>
 </head>
 <body><noscript>The hub needs JavaScript. <code>austere-axi hub list</code> and <code>austere-axi hub notes</code> show the same pages and notes.</noscript></body>
@@ -4254,8 +4274,25 @@ export async function runServer({
 
     const m = /^\/s\/([a-f0-9]{12})(\/.*)?$/.exec(url.pathname);
     if (!m) return send(res, 404, "not found");
+    const sub = m[2] || "";
+    // The owner's app asks for a page's boot when it opens the page without a reload; `?preload=1` (a pointer over a
+    // link) changes nothing. The boot holds the file path and the frame's token: never for another site, GET included.
+    const boot = sub === "/boot" && req.method === "GET";
+    const preload = boot && url.searchParams.get("preload") === "1";
+    if (boot && !checkOrigin(req)) return send(res, 403, { error: "cross-origin request refused" });
+    // The owner's only, as identify decides it (a reviewer cookie makes the browser a reviewer), and decided before
+    // identify, which records a reviewer device's visit: a pointer over a link must not.
+    if (boot && !(isOwner(req) && reviewerCookies(req.headers.cookie).length === 0))
+      return send(res, 403, { error: "owner only" });
+    // A copy whose file is gone, held by a review or not, opens as /hub/open opens it: its missing page (a preload asks
+    // too; it only reads the disk). A copy the hub knows but no review holds yet is opened, never by a preload.
+    const held = boot ? store.get(m[1]) : null;
+    const known = boot ? (held ?? hub.artifact(m[1])) : null;
+    if (known && !fs.existsSync(known.file)) return send(res, 410, { missing: true });
+    if (known && !held && !preload) store.touch(store.ensure(known.file));
     const s = store.get(m[1]);
     if (!s) {
+      if (boot) return send(res, 404, { error: "no such page" });
       if (!opensAsPage(req)) return send(res, 404, "no such page");
       return send(
         res,
@@ -4268,7 +4305,6 @@ export async function runServer({
         REQUEST_PAGE_HEADERS,
       );
     }
-    const sub = m[2] || "";
     activity();
 
     // A share link: ask before trading the link for a device, so a cross-site navigation cannot
@@ -4404,6 +4440,12 @@ export async function runServer({
         },
       );
     }
+    // A reviewer cookie makes the owner's browser a reviewer here too (identify): it never gets the owner's boot.
+    if (boot) {
+      if (who.role !== "owner") return send(res, 403, { error: "owner only" });
+      if (!preload) watch(s);
+      return send(res, 200, { boot: pageBoot(s, who) });
+    }
     // Reviewers read the page and the conversation and add notes. Everything else is the owner's.
     const reviewer = who.role === "reviewer";
     if (
@@ -4422,7 +4464,9 @@ export async function runServer({
 
     if (sub === "" || sub === "/") {
       watch(s);
-      return send(res, 200, chromePage(s, who), { "content-type": "text/html; charset=utf-8" });
+      // The owner gets the owner's app opened at this page; a reviewer, the review page alone.
+      const html = who.role === "owner" ? hubShell(pageBoot(s, who)) : chromePage(s, who);
+      return send(res, 200, html, { "content-type": "text/html; charset=utf-8" });
     }
     if (sub.startsWith("/a/")) return serveArtifact(req, res, s, sub.slice(3));
 

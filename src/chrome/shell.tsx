@@ -1,12 +1,29 @@
-// The hub shell: the owner's home page, a small client app over /hub/api (src/cli/hub-api.ts).
-// A sidebar of projects and their pages; the views Inbox (default) · Pages · Notes · Runs · Settings (settings.tsx);
-// search over pages and parts. React over one store (hub-store.ts), shadcn's Sidebar for the frame, toasts
-// for what a change says. The server answers only the owner (the cookie); this page holds no secret of its own.
+// The owner's app: the hub and, locally, the review pages, in one document (the server serves it at / and at
+// /s/<id> to the owner). A sidebar of projects and their pages stays drawn while the router swaps what is beside it:
+// the hub's views Inbox (default) · Pages · Notes · Runs · Settings (settings.tsx) and search over /hub/api
+// (src/cli/hub-api.ts), or a review page (review-app.tsx's ReviewPage, with its own data from /s/<id>/boot).
+// React over one store (hub-store.ts), shadcn's Sidebar for the frame, toasts for what a change says. The server
+// answers only the owner (the cookie); this page holds no secret of its own.
 import "./zod-jitless.ts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactElement } from "react";
 import { createRoot } from "react-dom/client";
+import {
+  Outlet,
+  RouterProvider,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  redirect,
+  useRouterState,
+} from "@tanstack/react-router";
 import { BOOT, CLOUD } from "./hub-env.ts";
+import { ReviewPage, SHEET_BELOW } from "./review-app.tsx";
+import { SID, setOpen } from "./review-env.ts";
+import { S, useReview } from "./review-store.ts";
+import { useSide } from "./review-side.ts";
+import { REVIEW_IO } from "./review-sidebar.tsx";
+import type { Boot } from "./review-types.ts";
 import { InboxView, NotesView, PagesView, RunsView, SearchView } from "./hub-views.tsx";
 import type { SidebarRow } from "../shared/hub-api.ts";
 import type { PageMenuItems } from "./page-menu.tsx";
@@ -16,15 +33,19 @@ import {
   hubPageMenu,
   hubReorderPins,
   askSearchFocus,
+  focusView,
   takeSearchFocus,
 } from "./hub-parts.tsx";
 import { AppSidebar, SearchField, TabBar } from "./projects-sidebar.tsx";
 import { SettingsView } from "./settings.tsx";
 import { useSidebarOpen } from "./side-state.ts";
 import {
+  followUrl,
   go,
   loadMoreProject,
   loadSide,
+  reload,
+  setNavigate,
   start,
   toUrl,
   toggleProject,
@@ -57,7 +78,9 @@ function useCounts(): { needsYou: number; waiting: number } {
 
 /** The sidebar's search: a pause in typing searches; emptying the box goes back to the view before it. Ctrl+K (⌘K) focuses it. */
 function SearchBox(): ReactElement {
-  const searching = useHub((s) => s.state.view === "search");
+  // Searching is the hub's search view on screen: on a review page the box starts empty and a search opens the view.
+  const onHub = useRouterState({ select: (s) => s.location.pathname === "/" });
+  const searching = useHub((s) => s.state.view === "search") && onHub;
   const q = useHub((s) => s.state.q);
   const shown = searching ? q : "";
   const [text, setText] = useState(shown);
@@ -74,6 +97,8 @@ function SearchBox(): ReactElement {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key.toLowerCase() !== "k" || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey)
         return;
+      // A review page has its own Ctrl/Cmd+K: the switcher (review-nav.tsx).
+      if (location.pathname !== "/") return;
       e.preventDefault();
       const box = document.querySelector<HTMLInputElement>("#side .search input");
       if (box) return box.select();
@@ -106,13 +131,15 @@ function SearchBox(): ReactElement {
           setText(e.target.value);
           const asked = e.target.value.trim();
           clearTimeout(timer.current);
-          // A move to another view (a click, Back) before the pause is over cancels this search.
+          // A move to another view or page (a click, Back) before the pause is over cancels this search.
           const typedAt = useHub.getState().state;
+          const typedOn = location.href;
           timer.current = window.setTimeout(() => {
             const { state, previous } = useHub.getState();
-            if (state !== typedAt) return;
-            if (asked) go(null, { view: "search", q: asked }, state.view !== "search");
-            else if (state.view === "search") go(null, { view: previous, q: "" });
+            if (state !== typedAt || location.href !== typedOn) return;
+            const onSearch = location.pathname === "/" && state.view === "search";
+            if (asked) go(null, { view: "search", q: asked }, !onSearch);
+            else if (onSearch) go(null, { view: previous, q: "" });
           }, 200);
         }}
       />
@@ -140,20 +167,22 @@ function Content(): ReactElement | null {
   }
 }
 
-/** The drawer follows navigation: it closes when the view or filter changes. (Focus goes back to the toggle: ui/sidebar.tsx.) */
+/** The drawer closes on every move the router starts, a tap on the address already shown too. (Focus goes back to the toggle: ui/sidebar.tsx.) */
 function DrawerWatch(): null {
   const { setOpenMobile } = useSidebar();
-  const state = useHub((s) => s.state);
-  const seen = useRef(state);
-  useEffect(() => {
-    if (state === seen.current) return;
-    seen.current = state;
-    setOpenMobile(false);
-  }, [state, setOpenMobile]);
+  useEffect(
+    () => router.subscribe("onBeforeNavigate", () => setOpenMobile(false)),
+    [setOpenMobile],
+  );
   return null;
 }
 
-function Hub(): ReactElement {
+function Shell(): ReactElement {
+  // The review page drawn, or null on the hub: what the router shows, not an address still loading.
+  const pageId = useRouterState({
+    select: (s) =>
+      (s.matches.find((m) => m.routeId === pageRoute.id)?.params as { id?: string })?.id ?? null,
+  });
   const state = useHub((s) => s.state);
   const projects = useHub((s) => s.projects);
   const sidePages = useHub((s) => s.sidePages);
@@ -168,26 +197,54 @@ function Hub(): ReactElement {
     hubPageMenu(sidePages.find((p) => p.id === row.id) ?? row, hubPageHref, pinned.has(row.id));
   const counts = useCounts();
   const side = useSidebarOpen(true);
+  // On a review page no view is current; its row is: the page whose copies hold the one open.
+  const view = pageId ? "" : state.view;
+  const selected = pageId ? "" : state.project;
+  const currentId = pageId
+    ? (sidePages.find(
+        (p) => p.id === pageId || p.open_id === pageId || p.copies.some((c) => c.id === pageId),
+      )?.id ?? pageId)
+    : undefined;
 
+  const pageTitle = useRouterState({
+    select: (s) =>
+      (s.matches.find((m) => m.routeId === pageRoute.id)?.loaderData as Boot | undefined)?.title ??
+      "",
+  });
+  // A move inside the app is no page load: a screen reader hears what is now shown (not on the first load).
+  const said = useRef<HTMLParagraphElement>(null);
+  const first = useRef(true);
   useEffect(() => {
     const label =
       state.view === "search" ? "Search" : SHELL_VIEWS.find((v) => v.id === state.view)?.label;
-    document.title = `${label} · ${CLOUD ? "austere cloud" : "austere-axi hub"}`;
-  }, [state.view]);
+    // A review page names itself (review-viewer.tsx).
+    if (!pageId) document.title = `${label} · ${CLOUD ? "austere cloud" : "austere-axi hub"}`;
+    if (first.current) first.current = false;
+    else if (said.current) said.current.textContent = (pageId ? pageTitle : label) ?? "";
+  }, [state.view, pageId, pageTitle]);
+
+  // The stylesheet keeps each route's rules to its own markup (review.css, hub.css): set before the first paint.
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle("route-page", !!pageId);
+    document.documentElement.classList.toggle("route-hub", !pageId);
+  }, [pageId]);
 
   return (
     <SidebarProvider
-      className="hub"
+      className={pageId ? "review-shell min-h-0" : "hub"}
       style={{ "--sidebar-width": "240px" } as CSSProperties}
+      // The review header needs about 900 px of its own: under SHEET_BELOW its sidebar is a sheet over the page.
+      breakpoint={pageId ? SHEET_BELOW : undefined}
       {...side}
     >
       <a className="skip-link" href="#content">
-        Skip to content
+        {pageId ? "Skip to the page" : "Skip to content"}
       </a>
+      <p ref={said} role="status" aria-live="polite" aria-atomic="true" className="sr-only" />
       <AppSidebar
         themeSwitch={serviceKeepsTheme() ? { onFail: (text) => void fail(text) } : undefined}
         version={BOOT.version}
-        view={state.view}
+        view={view}
         viewHref={(v) => toUrl({ ...state, view: v })}
         onView={(e, v) => go(e, { view: v })}
         counts={{ inbox: counts.needsYou, settings: counts.waiting }}
@@ -212,6 +269,7 @@ function Hub(): ReactElement {
                 // austere cloud's pages are not the owner's to archive from here.
                 pageMenu: CLOUD ? undefined : rowMenu,
                 movable: !CLOUD,
+                currentId,
                 collapsed: closedSections.includes("inbox"),
                 onToggle: () => toggleSection("inbox"),
               }
@@ -233,6 +291,7 @@ function Hub(): ReactElement {
                   onToggle: () => toggleSection("pinned"),
                   onReorder: hubReorderPins,
                   movable: true,
+                  currentId,
                 },
                 settings: {
                   href: toUrl({ ...state, view: "settings" }),
@@ -246,7 +305,7 @@ function Hub(): ReactElement {
                   onToggle: () => toggleSection("projects"),
                   closed: closedProjects,
                   onToggleProject: toggleProject,
-                  selected: state.project,
+                  selected,
                   projectHref: (id) => toUrl({ ...state, project: id }),
                   onSelect: (e, id) => go(e, { project: id }),
                   allHref: toUrl({ ...state, view: "pages", pagesView: "open", project: "" }),
@@ -254,13 +313,15 @@ function Hub(): ReactElement {
                   onMore: loadMoreProject,
                   pageMenu: rowMenu,
                   onDropPage: hubMovePage,
+                  currentId,
                 },
               }
         }
         projects={{
           projects,
           pages: sidePages,
-          selected: state.project,
+          selected,
+          currentId,
           collapsed: closedProjects,
           projectHref: (id) => toUrl({ ...state, project: id }),
           allHref: toUrl({ ...state, project: "" }),
@@ -283,18 +344,23 @@ function Hub(): ReactElement {
         }}
       />
       <DrawerWatch />
-      <SidebarInset className="main">
-        <div className="content" id="content" tabIndex={-1}>
-          <Content />
-        </div>
-        <TabBar
-          view={state.view}
-          viewHref={(v) => toUrl({ ...state, view: v })}
-          onView={(e, v) => go(e, { view: v })}
-          counts={{ inbox: counts.needsYou, settings: counts.waiting }}
-          views={CLOUD ? CLOUD_VIEWS : TAB_VIEWS}
-        />
-      </SidebarInset>
+      {/* A review page lays itself out beside the sidebar (review-app.tsx); the hub's views sit in the inset. */}
+      {pageId ? (
+        <Outlet />
+      ) : (
+        <SidebarInset className="main">
+          <div className="content" id="content" tabIndex={-1}>
+            <Outlet />
+          </div>
+          <TabBar
+            view={state.view}
+            viewHref={(v) => toUrl({ ...state, view: v })}
+            onView={(e, v) => go(e, { view: v })}
+            counts={{ inbox: counts.needsYou, settings: counts.waiting }}
+            views={CLOUD ? CLOUD_VIEWS : TAB_VIEWS}
+          />
+        </SidebarInset>
+      )}
       <Toaster
         position="bottom-center"
         offset={{ bottom: 28 }}
@@ -307,9 +373,208 @@ function Hub(): ReactElement {
   );
 }
 
+/** Boots read ahead while a pointer rests on a link to a page (`?preload=1`: the server does nothing else for them). */
+const warm = new Map<string, { at: number; boot: Promise<Boot | null> }>();
+function warmBoot(id: string): void {
+  if (warm.has(id)) return;
+  const boot = fetch(`/s/${id}/boot?preload=1`).then(
+    async (r) => (r.ok ? ((await r.json()) as { boot: Boot }).boot : null),
+    () => null,
+  );
+  warm.set(id, { at: Date.now(), boot });
+}
+
+/**
+ * A review page's boot: the one the server inlined for the page this document was opened at (its frame token does not
+ * expire), one read ahead, else the server's for this owner.
+ */
+async function loadBoot(id: string, signal: AbortSignal): Promise<Boot> {
+  const inline = (window as Window & { __AUSTERE__?: Boot }).__AUSTERE__;
+  if (inline?.id === id) return inline;
+  const ahead = warm.get(id);
+  warm.delete(id);
+  // A read ahead that failed (a copy not opened yet, a file gone) is asked again, for real.
+  const read = ahead && Date.now() - ahead.at < 30_000 ? await ahead.boot : null;
+  if (read) return read;
+  const r = await fetch(`/s/${id}/boot`, { signal });
+  if (r.ok) return ((await r.json()) as { boot: Boot }).boot;
+  // Not the owner's here, a file that is gone, a page the server does not know: its full answer for the address says
+  // so, in place of the app's entry for it (Back goes where it came from).
+  location.replace(r.status === 410 ? `/hub/open/${id}` : `/s/${id}`);
+  throw new Error(`Could not open the page (${r.status}).`);
+}
+
+function PageRoute(): ReactElement {
+  const boot = pageRoute.useLoaderData();
+  return <ReviewPage key={boot.id} boot={boot} />;
+}
+
+function PageError(): ReactElement {
+  return (
+    <main className="stage" id="content" tabIndex={-1}>
+      <p className="p-6 text-[var(--muted)]">
+        Could not reach austere-axi to open this page. Check that it is still running, then{" "}
+        <a href={location.href} onClick={() => location.reload()}>
+          try again
+        </a>
+        .
+      </p>
+    </main>
+  );
+}
+
+const rootRoute = createRootRoute({ component: Shell });
+const hubRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: Content });
+const pageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/s/$id",
+  loader: ({ params, abortController }) => loadBoot(params.id, abortController.signal),
+  // A page's boot does not change while the server runs: a page opened again needs no new one.
+  staleTime: Infinity,
+  component: PageRoute,
+  errorComponent: PageError,
+});
+// The hub's links open a copy through the server (/hub/open/<id>, as copied links still do): in the app, a copy's id
+// is its page's id, and `?part=` and `?attach=1` become the fragment the page reads (review-nav.ts). The link's own
+// fragment (#share, #publish from a row's menu) goes along, as a browser keeps it through the server's redirect.
+const openRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/hub/open/$id",
+  beforeLoad: ({ params, location: at }) => {
+    const asked = new URLSearchParams(at.searchStr);
+    const fragment = new URLSearchParams(at.hash.replace(/^#/, ""));
+    const part = asked.get("part") || "";
+    if (/^[A-Za-z_][\w$-]{0,199}$/.test(part)) fragment.set("part", part);
+    if (asked.get("attach") === "1") fragment.set("attach", "1");
+    throw redirect({
+      href: `/s/${params.id}${fragment.size ? `#${fragment}` : ""}`,
+      replace: true,
+    });
+  },
+});
+// austere cloud's pages are documents of their own (/p/<id>): its app is the hub only. The hub owns its query's format
+// (hub-store.ts toUrl, fromUrl): plain strings, never the router's JSON (a search for 0.30 must stay "0.30").
+const router = createRouter({
+  routeTree: rootRoute.addChildren(CLOUD ? [hubRoute] : [hubRoute, pageRoute, openRoute]),
+  parseSearch: (s) => Object.fromEntries(new URLSearchParams(s)),
+  stringifySearch: (o) => {
+    const query = new URLSearchParams(o as Record<string, string>).toString();
+    return query ? `?${query}` : "";
+  },
+});
+
+/** The addresses the app draws itself; any other link is the browser's (a download, the server's own pages). */
+const APP_PATH = CLOUD ? /^\/$/ : /^\/(?:s\/[a-f0-9]{12}\/?|hub\/open\/[a-f0-9]{12})?$/;
+
+/** A plain left click on a link to one of the app's addresses opens it in the app; null for anything else. */
+function appHref(e: MouseEvent): string | null {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+    return null;
+  const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
+  if (
+    !(a instanceof HTMLAnchorElement) ||
+    (a.target && a.target !== "_self") ||
+    a.hasAttribute("download")
+  )
+    return null;
+  const url = new URL(a.href);
+  if (url.origin !== location.origin || !APP_PATH.test(url.pathname)) return null;
+  // Only the fragment moves: the browser's own jump, whose hashchange the page reads (#share, #part=...).
+  if (url.pathname === location.pathname && url.search === location.search && url.hash) return null;
+  return url.pathname + url.search + url.hash;
+}
+
+/** The review page an address of the app opens, or null for the hub. */
+const pageIn = (href: string): string | null =>
+  /^\/(?:s|hub\/open)\/([a-f0-9]{12})/.exec(href)?.[1] ?? null;
+
+/** Resolves once page `id` is shown and its frame has drawn (it said "ready"), or after `ms`. */
+function frameDrawn(id: string, ms: number): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const drawn = (): boolean => SID === id && S().frameReady;
+  const finish = (): void => {
+    clearTimeout(timer);
+    stop();
+    resolve();
+  };
+  const timer = setTimeout(finish, ms);
+  const stop = useReview.subscribe(() => drawn() && finish());
+  if (drawn()) finish();
+  return promise;
+}
+
+/**
+ * Open an address in the app. To a review page, the page on screen stays there until the new page's frame has drawn
+ * (a second at most), then the two crossfade (shell.css): no blank stage, no half-drawn page, no flash.
+ */
+function openInApp(href: string, replace = false): void {
+  const id = pageIn(href);
+  const move = (): Promise<void> => router.navigate({ href, replace });
+  if (!id || typeof document.startViewTransition !== "function") return void move();
+  // A transition skipped (a second click, a hidden tab) still moves: only its animation is dropped.
+  document
+    .startViewTransition(async () => {
+      await move();
+      await frameDrawn(id, 1000);
+    })
+    .ready.catch(() => {});
+}
+
+/** The review page reads the sidebar's lists from review-side.ts (its ⋯ menu, Move, the crumb): here they are the hub's. */
+function shareSide(s: ReturnType<typeof useHub.getState>): void {
+  useSide.setState({
+    projects: s.projects,
+    pages: s.sidePages,
+    inbox: s.sideInbox,
+    sideProjects: s.sideProjects,
+    pins: s.sidePins,
+    waiting: s.waitingPeople,
+    status: s.sideStatus,
+  });
+}
+
 startTheme(BOOT.theme);
+// The local server writes the route's class on <html>; austere cloud's hub document comes without one.
+if (CLOUD) document.documentElement.classList.add("route-hub");
+// Before the router reads the address: the hub's own address is put in its full form first.
+start();
+setNavigate((href, replace) => void router.navigate({ href, replace }));
+setOpen((href) => openInApp(href));
+router.subscribe("onResolved", (e) => {
+  followUrl();
+  // The router moves the address with pushState: a fragment it gives the page already open (#share from its row's
+  // menu, #part from a switcher hit on it) fires no hashchange of its own, so the page is told.
+  if (!e.pathChanged && e.hashChanged && pageIn(e.toLocation.pathname))
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+});
+// A move that took away what had focus (a row of the view replaced, the switcher, Back) gives it to the view drawn.
+// Not the first render: the document's own load leaves focus where the browser puts it (the skip link first).
+router.subscribe("onRendered", (e) => {
+  if (!e.fromLocation || !e.hrefChanged) return;
+  const had = document.activeElement;
+  if (!had || had === document.body || !had.isConnected) focusView();
+});
+if (!CLOUD) {
+  shareSide(useHub.getState());
+  useHub.subscribe(shareSide);
+  // A change made from the review page's ⋯ menu reads the one sidebar again.
+  REVIEW_IO.reload = reload;
+}
+// The rows, crumbs, switcher and banners are plain links: every one opens in the app, none reloads the document.
+document.addEventListener("click", (e) => {
+  const href = appHref(e);
+  if (!href) return;
+  e.preventDefault();
+  openInApp(href);
+});
+// A pointer that rests on a link to a page reads that page's boot ahead (the server does nothing else for it).
+let intent = 0;
+document.addEventListener("mouseover", (e) => {
+  clearTimeout(intent);
+  const id = pageIn(appHref(e) ?? "");
+  if (id) intent = window.setTimeout(() => warmBoot(id), 50);
+});
 const container = document.createElement("div");
 container.style.display = "contents";
 document.body.append(container);
-start();
-createRoot(container).render(<Hub />);
+createRoot(container).render(<RouterProvider router={router} />);

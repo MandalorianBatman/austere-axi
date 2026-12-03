@@ -9,7 +9,7 @@ import { hostedLocked, loadHostedPages } from "./hosted-state.ts";
 import { openPublish, showShare } from "./review-share.ts";
 import { openAttach } from "./review-attach.ts";
 import { post } from "./review-bridge.ts";
-import { HOSTED, SID, onPageLeave, thisPage } from "./review-env.ts";
+import { HOSTED, SID, onPageLeave, openHref, thisPage } from "./review-env.ts";
 
 interface NavState {
   /** This page and its copies in other worktrees; null until the hub answers. */
@@ -268,5 +268,5 @@ export async function nextUnanswered(): Promise<void> {
       here < 0 ? "No page has unanswered notes." : "No other page has unanswered notes.",
     );
   // The copy with the notes: chips come with unanswered copies first.
-  location.href = openUrl(next.copies.find((c) => c.unanswered > 0)?.id ?? next.open_id);
+  openHref(openUrl(next.copies.find((c) => c.unanswered > 0)?.id ?? next.open_id));
 }

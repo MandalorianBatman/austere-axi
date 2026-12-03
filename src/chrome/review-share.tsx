@@ -531,9 +531,12 @@ export function PublishDialog({ opener }: { opener: HTMLElement | null }): React
     );
     setBusy(false);
   };
-  const attachOn = isOn(useReview((s) => s.attachInfo));
-  // An attached agent rules auto out (the server refuses it): not offered, so that refusal cannot be hit.
-  const autoOn = auto && !attachOn;
+  const attachInfo = useReview((s) => s.attachInfo);
+  const attachOn = isOn(attachInfo);
+  // An attached agent rules auto out (the server refuses it): not offered, so that refusal cannot be hit. Nor before
+  // the page's attach state is known (a #publish link can open the form first).
+  const autoOff = attachOn || !attachInfo;
+  const autoOn = auto && !autoOff;
   const finished = done && done.kind !== "failed";
   const title = finished ? "Published" : "Publish a hosted link";
   const description = finished
@@ -603,7 +606,7 @@ export function PublishDialog({ opener }: { opener: HTMLElement | null }): React
             type="checkbox"
             id="pub-auto"
             checked={autoOn}
-            disabled={attachOn}
+            disabled={autoOff}
             describedBy="pub-auto-note"
             label="Send their notes straight to the agent"
             note={

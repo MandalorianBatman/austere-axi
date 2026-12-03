@@ -1,6 +1,7 @@
 // First: component packs read React, zod and the pack API from the host it installs.
 import "./host.ts";
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Renderer } from "@openuidev/react-lang";
 import type { ActionEvent, Library, OpenUIError } from "@openuidev/react-lang";
@@ -405,18 +406,23 @@ function boot() {
 
   // Packs load while the chrome handshakes; rendering waits for them.
   const ready = prepare(program);
+  // The first render commits before this resolves: "ready" then means the page is drawn (the owner's app shows it
+  // only then), and App's listeners are on before the chrome's first updates.
   const render = (initialState: Record<string, unknown> | undefined) =>
-    (started ||= ready.then((library) =>
-      createRoot(mount).render(
-        <App
-          programRef={live}
-          initialLibrary={library}
-          bridge={bridge}
-          annotator={annotator}
-          initialState={initialState}
-        />,
-      ),
-    ));
+    (started ||= ready.then((library) => {
+      const root = createRoot(mount);
+      flushSync(() =>
+        root.render(
+          <App
+            programRef={live}
+            initialLibrary={library}
+            bridge={bridge}
+            annotator={annotator}
+            initialState={initialState}
+          />,
+        ),
+      );
+    }));
 
   if (!bridge.framed) {
     render(undefined);

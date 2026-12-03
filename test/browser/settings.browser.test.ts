@@ -225,8 +225,11 @@ test("settings: every section loads; a request is approved; a link is made; the 
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();
   try {
-    for (const id of ["people", "network", "review", "cloud", "projects", "about"])
+    // The sections draw once the settings are read: wait for them, not only for the heading.
+    for (const id of ["people", "network", "review", "cloud", "projects", "about"]) {
+      await part(page, id).waitFor();
       assert.ok(await part(page, id).isVisible(), id);
+    }
     assert.equal(
       (
         await page.locator(".settings-foot").locator('.count [aria-hidden="true"]').innerText()
@@ -399,6 +402,8 @@ test("settings: every section loads; a request is approved; a link is made; the 
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(STATE, "settings.json"), "utf8")), {
       cloud: true,
     });
+    // The toast comes as the save lands, a moment before the switch takes clicks again (it ignores them while busy).
+    await page.waitForFunction(() => !document.querySelector("#set-cloud-on[aria-busy]"));
     await part(page, "about").locator('[data-slot="cloud"]').getByRole("switch").uncheck();
     await page.locator("[data-sonner-toast]", { hasText: "Cloud features are off" }).waitFor();
     assert.equal((await call<{ on: boolean }>("GET", "/api/settings/cloud")).data.on, false);
