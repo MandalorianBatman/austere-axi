@@ -1856,6 +1856,141 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
   }
 });
 
+test("the owner's /s/<id> is the owner's app at that page, a reviewer's the review page; /s/<id>/boot is the owner's only, opens a copy the hub knows, and a preload changes nothing", async () => {
+  const port = await freePort();
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-boot-"));
+  // A share link needs an address to name: loopback, as for a test.
+  const env = {
+    ...ENV,
+    AUSTERE_AXI_STATE_DIR: state,
+    AUSTERE_AXI_PORT: String(port),
+    AUSTERE_AXI_LINK_HOST: "127.0.0.1",
+  };
+  const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-boot-work-")));
+  fs.mkdirSync(path.join(work, ".git"));
+  // plan is under review; later, gone and quiet are only checked: the hub knows them, no review holds them.
+  const [file, later, gone, quiet] = ["plan", "later", "gone", "quiet"].map((n) => {
+    const f = path.join(work, `${n}.html`);
+    fs.copyFileSync(FILE, f);
+    return f;
+  });
+  const [id, laterId, goneId, quietId] = [file, later, gone, quiet].map(sessionId);
+  const call = (route: string, extra: Record<string, string> = {}) =>
+    req("GET", route, undefined, port, state, extra);
+  const site = { origin: `http://127.0.0.1:${port}` };
+  type Boot = {
+    id: string;
+    title: string;
+    file: string;
+    viewer: { role: string };
+    artifactUrl: string;
+  };
+  const inlined = (html: string): Boot =>
+    JSON.parse(/window\.__AUSTERE__=(\{.*?\})<\/script>/.exec(html)![1]) as Boot;
+  const boot = async (route: string, extra: Record<string, string> = site): Promise<Boot> => {
+    const r = await call(route, extra);
+    assert.equal(r.status, 200, `${route}: ${r.data}`);
+    assert.equal(r.headers["cache-control"], "no-store");
+    return (JSON.parse(r.data) as { boot: Boot }).boot;
+  };
+  try {
+    for (const f of [later, gone, quiet]) assert.equal((await cliWith(env, "check", f)).code, 0);
+    assert.equal((await cliWith(env, file)).code, 0);
+
+    // The owner's page is the owner's app (the hub's document) with this page's boot inlined.
+    const page = await call(`/s/${id}`);
+    assert.equal(page.status, 200);
+    assert.match(page.data, /<title>Checkout plan · austere<\/title>/);
+    assert.match(page.data, /\/__austere\/chrome\/shell\.js/);
+    assert.match(page.data, /window\.__AUSTERE_HUB__=/);
+    assert.doesNotMatch(page.data, /chrome\/chrome\.js/);
+    const first = inlined(page.data);
+    assert.deepEqual([first.id, first.file, first.viewer.role], [id, file, "owner"]);
+    assert.doesNotMatch((await call("/")).data, /window\.__AUSTERE__=/, "the hub opens no page");
+
+    // /boot: the same boot, whose frame opens without a cookie.
+    const owned = await boot(`/s/${id}/boot`);
+    assert.deepEqual(owned, first);
+    assert.ok(owned.artifactUrl.startsWith(`/s/${id}/a/`));
+    assert.equal((await call(owned.artifactUrl, { cookie: "" })).status, 200);
+    assert.equal(
+      (await call(`/s/${id}/boot`, { origin: "https://evil.example" })).status,
+      403,
+      "never for another site, GET included",
+    );
+    const nobody = { cookie: "", "x-austere-key": "" };
+    assert.equal((await call(`/s/${id}/boot`, nobody)).status, 403, "loopback is not the owner");
+
+    // A reviewer keeps the review page alone, and never gets the owner's boot: not with the owner cookie too.
+    const shared = JSON.parse(
+      (await req("POST", "/api/share", { file, name: "Ana" }, port, state)).data,
+    ) as { link: string };
+    const ana = await claimLink(port, shared.link);
+    const theirs = await call(`/s/${id}`, { cookie: ana });
+    assert.equal(theirs.status, 200);
+    assert.match(theirs.data, /\/__austere\/chrome\/chrome\.js/);
+    assert.doesNotMatch(theirs.data, /shell\.js|__AUSTERE_HUB__/);
+    assert.deepEqual(
+      [inlined(theirs.data).viewer.role, inlined(theirs.data).file],
+      ["reviewer", ""],
+    );
+    for (const cookie of [ana, `${ownerHeaders(state).cookie}; ${ana}`]) {
+      const r = await call(`/s/${id}/boot`, { ...site, cookie });
+      assert.equal(r.status, 403, cookie);
+      assert.deepEqual(JSON.parse(r.data), { error: "owner only" });
+    }
+
+    // A copy the hub knows but no review holds: a preload or a reviewer makes nothing; the owner's boot opens it.
+    assert.equal((await call(`/s/${laterId}`)).status, 404);
+    const preloaded = await call(`/s/${laterId}/boot?preload=1`, site);
+    assert.equal(preloaded.status, 404);
+    assert.deepEqual(JSON.parse(preloaded.data), { error: "no such page" });
+    // A reviewer is refused before anything is looked up or recorded.
+    for (const route of [`/s/${laterId}/boot?preload=1`, `/s/${laterId}/boot`]) {
+      const r = await call(route, { ...site, cookie: ana });
+      assert.equal(r.status, 403, route);
+      assert.deepEqual(JSON.parse(r.data), { error: "owner only" });
+    }
+    assert.equal((await call(`/s/${laterId}`)).status, 404, "still not held");
+    const opened = await boot(`/s/${laterId}/boot`);
+    assert.deepEqual([opened.id, opened.file], [laterId, later]);
+    assert.equal((await call(`/s/${laterId}`)).status, 200, "held now");
+    assert.ok((await hubPages(port, state)).some((p) => p.open_id === laterId));
+
+    // Its file gone: 410, as /hub/open answers.
+    fs.rmSync(gone);
+    const missing = await call(`/s/${goneId}/boot`, site);
+    assert.equal(missing.status, 410);
+    assert.deepEqual(JSON.parse(missing.data), { missing: true });
+    // A copy a review holds whose file then goes: 410 too, a preload included (it only reads the disk), and the
+    // frame's own answer is a page that paints its own canvas.
+    const frameUrl = opened.artifactUrl;
+    fs.rmSync(later);
+    for (const route of [`/s/${laterId}/boot`, `/s/${laterId}/boot?preload=1`]) {
+      const r = await call(route, site);
+      assert.equal(r.status, 410, route);
+      assert.deepEqual(JSON.parse(r.data), { missing: true });
+    }
+    const frame = await call(frameUrl);
+    assert.equal(frame.status, 404);
+    assert.match(String(frame.headers["content-type"]), /^text\/html/);
+    assert.match(frame.data, /<meta name="color-scheme" content="light dark">/);
+
+    // A preload reads no file: a copy held but not watched keeps its stored title until a boot watches it.
+    assert.equal((await call(`/hub/open/${quietId}`)).status, 302, "held, not watched");
+    fs.writeFileSync(
+      quiet,
+      fs.readFileSync(quiet, "utf8").replace("<title>Checkout plan", "<title>Shipping plan"),
+    );
+    assert.equal((await boot(`/s/${quietId}/boot?preload=1`)).title, "Checkout plan");
+    assert.equal((await boot(`/s/${quietId}/boot`)).title, "Shipping plan");
+  } finally {
+    await cliWith(env, "stop");
+    fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
 test("a 0.10.4 hub.db opens: a repo and its worktree become one project with two roots", async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-migrate-")));
   const { main, wt } = shopWithWorktree(dir);
@@ -2711,7 +2846,9 @@ test("/hub/api/settings: the owner's only; network, defaults, about; the default
       assert.equal(r.status, 200, route);
       const boot = /window\.__AUSTERE(?:_HUB)?__=(\{.*?\})<\/script>/.exec(r.data)?.[1];
       return {
-        attr: /<html lang="en" data-theme="([a-z]+)">/.exec(r.data)?.[1],
+        attr: /<html lang="en"(?: class="route-(?:hub|page)")? data-theme="([a-z]+)">/.exec(
+          r.data,
+        )?.[1],
         scheme: /<meta name="color-scheme" content="([a-z ]+)">/.exec(r.data)?.[1],
         boot: boot && (JSON.parse(boot) as { theme?: string }).theme,
       };

@@ -39,7 +39,7 @@ Every view and filter is in the address (`/?view=pages&project=shop`), so back a
 
 ### From a review page
 
-Owner only; a reviewer's page and a hosted page have none of this.
+Owner only; a reviewer's page and a hosted page have none of this. Your review pages are part of the hub's app: `/s/<id>` opens the app at that page, and opening another page (from the hub, the sidebar or the quick switcher) swaps only the page, without a reload. A reviewer opening the same address gets the review page alone.
 
 - **Breadcrumb** (**project /** title): back to the hub, filtered to that project. On a page with copies in several worktrees, a list opens the same page in another copy. On a phone: a back arrow, no list (use the hub's chips or the quick switcher).
 - **Quick switcher:** **Ctrl+K** (**⌘K**; anywhere, including the composer and the page) or **Go to page…** in `⋯`. Recent pages first, then type to find pages and parts.
@@ -65,6 +65,8 @@ Routes: reads `/hub/api/settings`, `/hub/api/people`; changes via `POST /hub/api
 ### What the hub sends
 
 The hub is an app over `/hub/api/` (`projects`, `pages`, `inbox`, `sidebar`, `sidebar/project/<id>?after=`, `search`, `page/<copy id>`, `notes`, `runs`, `page/<copy id>/archive|unarchive`, `page/<copy id>/pin|unpin`, `page/<copy id>/move`, `pins/order`). Every hub route needs the owner's cookie from the same site: loopback alone, a reviewer's device, another site's page, or a host not on the allowlist get 403.
+
+A page opened inside the app gets what it starts with from `GET /s/<copy id>/boot`: `{boot}` with the copy's id, title, file path and the address of its frame. `?preload=1` (a pointer resting on a link) changes nothing. It answers the owner only, from the same site: a browser holding a reviewer's device cookie is that reviewer there, even beside the owner's cookie, and gets 403 `owner only`. A copy the hub knows but no review holds yet opens as **Open** opens it; one whose file is gone answers 410 `{missing: true}`.
 
 ## Projects and copies
 

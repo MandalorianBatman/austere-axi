@@ -5,7 +5,7 @@ import type { ReactElement, ReactNode } from "react";
 import { FileText, Folder } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/chrome/ui/button";
-import { SID } from "./review-env.ts";
+import { SID, openHref } from "./review-env.ts";
 import { SHARED, useSide } from "./review-side.ts";
 import {
   Breadcrumb,
@@ -111,7 +111,11 @@ function Row({ item, words }: { item: Item; words: string[] }): ReactElement {
   return (
     <CommandItem
       value={`${item.kind}:${item.href}`}
-      onSelect={() => (location.href = item.href)}
+      onSelect={() => {
+        // In the owner's app the next page opens in this document: the switcher must not stay over it.
+        closeSwitcher();
+        openHref(item.href);
+      }}
       className="group min-h-12 gap-3 px-2.5 py-1"
     >
       {item.kind === "part" ? (

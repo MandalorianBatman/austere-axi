@@ -202,7 +202,7 @@ test("theme: Light from Settings shows at once, is kept, and the hub and the rev
 
     // The server writes the choice on <html>: light before any script runs.
     const html = await page.evaluate(() => fetch("/").then((r) => r.text()));
-    assert.match(html, /<html lang="en" data-theme="light">/);
+    assert.match(html, /<html lang="en" class="route-hub" data-theme="light">/);
     assert.match(html, /<meta name="color-scheme" content="light">/);
     await page.reload();
     await page.locator("#set-appearance").waitFor();
@@ -373,7 +373,7 @@ const setTheme = (page: Page, theme: string) =>
     theme,
   );
 
-test("theme: on the review page, a save the server refuses puts the theme back and the banner says why", async (t) => {
+test("theme: on the review page, a save the server refuses puts the theme back and the toast says why", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab(`/s/${pageId}`, "light");
   try {
@@ -384,7 +384,8 @@ test("theme: on the review page, a save the server refuses puts the theme back a
       .getByRole("button", { name: "Switch to the light theme" });
     await toLight.waitFor();
     assert.equal((await colours(page)).theme, "dark");
-    // The server stops taking it: the click shows light, the refusal brings dark back and says so where the page speaks.
+    // The server stops taking it: the click shows light, the refusal brings dark back and says so where the sidebar
+    // speaks (the app's toast: the sidebar is the same on the hub and on a page).
     await page.route("**/hub/api/settings/appearance", (route) =>
       route.fulfill({
         status: 500,
@@ -393,7 +394,7 @@ test("theme: on the review page, a save the server refuses puts the theme back a
       }),
     );
     await toLight.click();
-    await page.locator(".banner", { hasText: "Could not keep the theme." }).waitFor();
+    await page.locator("[data-sonner-toast]", { hasText: "Could not keep the theme." }).waitFor();
     assert.equal((await colours(page)).theme, "dark", "the kept theme comes back");
     await page.unroute("**/hub/api/settings/appearance");
     assert.deepEqual(problems, []);
@@ -445,7 +446,8 @@ test("theme: a boot theme that is no choice falls back to the page's data-theme"
         const res = await route.fetch();
         const body = await res.text();
         rewritten =
-          body.includes('<html lang="en" data-theme="light">') && body.includes('"theme":"light"');
+          body.includes('<html lang="en" class="route-page" data-theme="light">') &&
+          body.includes('"theme":"light"');
         await route.fulfill({
           response: res,
           body: body.replace('"theme":"light"', '"theme":"auto"'),

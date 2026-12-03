@@ -1,4 +1,4 @@
-/* Shared design tokens for the review page (chrome.css) and the hub shell (shell.css).
+/* Shared design tokens for the standalone review page (chrome.css) and the owner's app (shell.css).
    Fonts are inlined at build time (scripts/lib/plugins.ts, chromeFontsPlugin): nothing is fetched from the network.
    Two themes: dark (:root) and light (:root[data-theme="light"], colours only). <html data-theme> is "dark", "light" or
    "system"; the build copies the light block under @media (prefers-color-scheme: light) for "system" (chromeThemePlugin),
@@ -55,7 +55,7 @@
   --fs: 13px; /* body, nav, buttons, inputs, dialog body */
   --fs-md: 15px; /* dialog title, phone view title, phone row title */
   --fs-title: 14px; /* view h1 in its 44px header, list row titles, Settings card h2 */
-  /* Exception: text fields are 16px at max-xs (iOS zooms a focused field under 16px): ui/input, ui/textarea, chrome.css. */
+  /* Exception: text fields are 16px at max-xs (iOS zooms a focused field under 16px): ui/input, ui/textarea, review.css. */
 
   --line-input: #6b6b75; /* edge of a field, switch or radio: 3.1–3.7:1 on --bg … --surface-2 */
   --red-ink: #240b0b; /* text on a --red fill: 7.7:1 */

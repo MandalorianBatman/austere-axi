@@ -61,6 +61,13 @@ export function enterPage(boot: Boot): void {
   for (const fn of entered) fn();
 }
 
+/** Open another page or the hub: a full load in a page's own document; the owner's app routes it (setOpen). */
+let open = (href: string): void => location.assign(href);
+export const openHref = (href: string): void => open(href);
+export function setOpen(fn: (href: string) => void): void {
+  open = fn;
+}
+
 export const VIEWER = DOC.viewer || { role: "owner", name: "" };
 export const OWNER = !HOSTED && VIEWER.role === "owner";
 /** The signed-in account behind a hosted page, when the viewer has one and access. */
