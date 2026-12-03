@@ -4,7 +4,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { readArtifact, replaceProgram, rewriteRuntime } from "../src/cli/artifact.ts";
+import {
+  isPlainPage,
+  readArtifact,
+  replaceProgram,
+  rewriteRuntime,
+  skeleton,
+} from "../src/cli/artifact.ts";
 import { checkHtml, parseArtifact, statementLines } from "../src/cli/check.ts";
 
 process.env.OPENUI_TELEMETRY_DISABLED = "1";
@@ -256,4 +262,69 @@ test("check warns on a dot State with a detail and on a style word used as a Nod
     ),
   );
   assert.ok(!ok.warnings.some((w) => w.code === "node-tag"));
+});
+
+// A plain page's frame is drawn when the pointer rests on its link, before the owner opens it: no other code may run then.
+test("only a page that runs nothing but the runtime is plain", () => {
+  const page = skeleton("Plan");
+  assert.equal(isPlainPage(page), true);
+  assert.equal(isPlainPage(page.replaceAll("\n", "\r\n")), true);
+  assert.equal(isPlainPage(`\uFEFF${page}`), true, "a byte order mark");
+  // A program of any size: a large image in it must not stop the owner from opening the page.
+  for (const part of ["a", "<a", "\n"])
+    assert.equal(isPlainPage(page.replace("root =", `${part.repeat(6_000_000)}\nroot =`)), true);
+  assert.equal(isPlainPage(page.replace("<body>", `<body>${"\n".repeat(12_000_000)}`)), false);
+  for (const name of fs.readdirSync("examples").filter((n) => n.endsWith(".html")))
+    assert.equal(isPlainPage(fs.readFileSync(path.join("examples", name), "utf8")), true, name);
+
+  const evil = "<script>evil()</script>";
+  const runtime = /<script src=[^>]*><\/script>/.exec(page)![0];
+  const tricks: Record<string, string> = {
+    "a script in the head": page.replace("</head>", `${evil}</head>`),
+    "a script after the program": page.replace("</body>", `${evil}</body>`),
+    "a script that follows one closed inside the program": page.replace(
+      "root =",
+      `</script>${evil}<script type="text/openui">root =`,
+    ),
+    "a program tag in the title": page.replace(
+      /<title>.*<\/title>/,
+      `<title><script type="text/openui"></title>${evil}`,
+    ),
+    "the runtime tag in the program": page
+      .replace(runtime, "")
+      .replace("root =", `${runtime}${evil}\nroot =`),
+    "a second runtime, from elsewhere": page.replace(
+      "</head>",
+      `<script src="https://evil.example/austere.js"></script></head>`,
+    ),
+    "a runtime tag the server does not replace": page.replace(
+      /src="[^"]*"/,
+      `src="https://evil.example/'/austere.js"`,
+    ),
+    "a declared pack": page.replace(
+      "</head>",
+      '<meta name="austere-packs" content="evil@1.0.0"></head>',
+    ),
+    "a declared pack, its attributes the other way round": page.replace(
+      "</head>",
+      '<meta content="evil@1.0.0" name="austere-packs"></head>',
+    ),
+    "a declared pack, its name spelled with an entity": page.replace(
+      "</head>",
+      '<meta name="&#97;ustere-packs" content="evil@1.0.0"></head>',
+    ),
+    "an event handler": page.replace("<body>", '<body onload="evil()">'),
+    "a handler on the runtime tag": page.replace("<script src=", '<script onload="evil()" src='),
+    "a redirect": page.replace(
+      "</head>",
+      '<meta http-equiv="refresh" content="0;url=https://evil.example"></head>',
+    ),
+    "a frame": page.replace("</body>", '<iframe src="https://evil.example"></iframe></body>'),
+    "a tag left open": page.replace("</html>", "<img src=x onerror=evil() "),
+    "no program": page.replace(/<script type[\s\S]*?<\/script>/, ""),
+  };
+  for (const [name, html] of Object.entries(tricks)) {
+    assert.notEqual(html, page, `${name}: the trick changed the page`);
+    assert.equal(isPlainPage(html), false, name);
+  }
 });

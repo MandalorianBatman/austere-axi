@@ -6,7 +6,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ### Changed
 
-- The owner's review pages are part of the hub's app: `/s/<id>` serves the owner the hub's document opened at that page, and moving between pages, or between a page and the hub, swaps only the page. No reload: the sidebar stays as it was (its lists, folds and scroll), the old page stays on screen until the new page's frame has drawn, then the two crossfade (Chrome, Edge, Safari 18+; elsewhere the swap is immediate). A pointer resting on a page's link reads its start ahead. A reviewer's `/s/<id>` and hosted pages are unchanged. New owner-only `GET /s/<id>/boot` (`?preload=1` changes nothing).
+- The owner's review pages are part of the hub's app: `/s/<id>` serves the owner the hub's document opened at that page, and moving between pages, or between a page and the hub, swaps only the page. No reload: the sidebar stays as it was (its lists, folds and scroll), the old page stays on screen until the new page's frame has drawn, then the two crossfade (in browsers with view transitions; elsewhere the swap is immediate). A pointer resting on a page's link draws that page's frame out of sight, and a click shows that same frame (in browsers with `moveBefore`: Chrome 133+, Firefox 144+). Only a page with no scripts or declared packs of its own is drawn before it is opened. A reviewer's `/s/<id>` and hosted pages are unchanged. New owner-only `GET /s/<id>/boot` (`?preload=1` changes nothing).
 - On a review page, the sidebar's messages (a row's Archive and Undo, the theme switch) are the hub's toasts; the page's own ⋯ menu and panel still speak in the page's banner.
 - The sidebar is 240px wide on review pages too.
 

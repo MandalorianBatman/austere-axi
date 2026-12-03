@@ -20,6 +20,7 @@ import {
 import { BOOT, CLOUD } from "./hub-env.ts";
 import { ReviewPage, SHEET_BELOW } from "./review-app.tsx";
 import { SID, setOpen } from "./review-env.ts";
+import { drawAhead } from "./review-frame-ahead.ts";
 import { S, useReview } from "./review-store.ts";
 import { useSide } from "./review-side.ts";
 import { REVIEW_IO } from "./review-sidebar.tsx";
@@ -373,29 +374,14 @@ function Shell(): ReactElement {
   );
 }
 
-/** Boots read ahead while a pointer rests on a link to a page (`?preload=1`: the server does nothing else for them). */
-const warm = new Map<string, { at: number; boot: Promise<Boot | null> }>();
-function warmBoot(id: string): void {
-  if (warm.has(id)) return;
-  const boot = fetch(`/s/${id}/boot?preload=1`).then(
-    async (r) => (r.ok ? ((await r.json()) as { boot: Boot }).boot : null),
-    () => null,
-  );
-  warm.set(id, { at: Date.now(), boot });
-}
+/** The boot the server inlined, for the page this document was opened at: good for that first showing only. */
+let inline = (window as Window & { __AUSTERE__?: Boot }).__AUSTERE__;
 
-/**
- * A review page's boot: the one the server inlined for the page this document was opened at (its frame token does not
- * expire), one read ahead, else the server's for this owner.
- */
+/** A review page's boot, as the server has it now (a frame drawn ahead is shown only if the file is still the same). */
 async function loadBoot(id: string, signal: AbortSignal): Promise<Boot> {
-  const inline = (window as Window & { __AUSTERE__?: Boot }).__AUSTERE__;
-  if (inline?.id === id) return inline;
-  const ahead = warm.get(id);
-  warm.delete(id);
-  // A read ahead that failed (a copy not opened yet, a file gone) is asked again, for real.
-  const read = ahead && Date.now() - ahead.at < 30_000 ? await ahead.boot : null;
-  if (read) return read;
+  const first = inline;
+  inline = undefined;
+  if (first?.id === id) return first;
   const r = await fetch(`/s/${id}/boot`, { signal });
   if (r.ok) return ((await r.json()) as { boot: Boot }).boot;
   // Not the owner's here, a file that is gone, a page the server does not know: its full answer for the address says
@@ -429,8 +415,9 @@ const pageRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/s/$id",
   loader: ({ params, abortController }) => loadBoot(params.id, abortController.signal),
-  // A page's boot does not change while the server runs: a page opened again needs no new one.
+  // Read once each time the page is opened, and never again while it is shown.
   staleTime: Infinity,
+  gcTime: 0,
   component: PageRoute,
   errorComponent: PageError,
 });
@@ -565,14 +552,23 @@ document.addEventListener("click", (e) => {
   const href = appHref(e);
   if (!href) return;
   e.preventDefault();
+  // The page opens now: a frame not begun yet is begun by the page itself.
+  clearTimeout(intent);
+  intent = 0;
   openInApp(href);
 });
-// A pointer that rests on a link to a page reads that page's boot ahead (the server does nothing else for it).
+// A pointer that rests on a link to a page has that page's frame drawn out of sight: the frame's start is most of what
+// opening a page takes, and the click comes a moment later. The server does nothing else for it (`?preload=1`).
 let intent = 0;
 document.addEventListener("mouseover", (e) => {
   clearTimeout(intent);
   const id = pageIn(appHref(e) ?? "");
-  if (id) intent = window.setTimeout(() => warmBoot(id), 50);
+  if (!id || id === pageIn(location.pathname)) return;
+  const mine = window.setTimeout(async () => {
+    const r = await fetch(`/s/${id}/boot?preload=1`).catch(() => null);
+    if (r?.ok && intent === mine) drawAhead(((await r.json()) as { boot: Boot }).boot);
+  }, 50);
+  intent = mine;
 });
 const container = document.createElement("div");
 container.style.display = "contents";
