@@ -445,7 +445,7 @@ test("a page using an installed pack renders it, warns about third-party code, a
     await frame.locator(".austere-pop textarea").fill("move GA");
     await frame.locator(".austere-pop textarea").press("Enter");
     await page
-      .locator(".dock")
+      .locator(".panel-toggle")
       .click()
       .catch(() => {});
     await page.locator(".composer .send").click();
@@ -567,9 +567,11 @@ test("with no agent listening the reviewer can still send; Send & finish and Don
     await page.fill(".composer textarea", "one more thing");
     await page.click(".composer .send");
     await page.waitForSelector(".presence:has-text('1 not answered yet')");
+    // The note's chip says Sent; its title, that it waits for the agent.
+    assert.equal(await page.locator(".receipt").textContent(), "Sent");
     assert.equal(
-      await page.locator(".receipt em").textContent(),
-      "waiting for the agent (1 not answered yet)",
+      await page.locator(".receipt").getAttribute("title"),
+      "Waiting for the agent (1 not answered yet)",
     );
     const res = await api("/api/poll", { file, timeoutMs: 5000 });
     assert.equal(res.status, "feedback");
@@ -708,7 +710,7 @@ test("a page with two copies: the dialog names this copy, its unanswered notes a
       const locked = async (on: boolean) => {
         // Narrow, the composer is in the notes sheet: open it to look, then close it.
         const sheet = viewport.width <= 860;
-        if (sheet) await page.locator(".dock").click();
+        if (sheet) await page.locator(".panel-toggle").click();
         await page.waitForFunction(
           (on) =>
             document.querySelector<HTMLTextAreaElement>(".composer textarea")?.disabled === on,
@@ -810,7 +812,7 @@ test("a page with two copies: the dialog names this copy, its unanswered notes a
   }
 });
 
-test("on a phone the dock says what the agent does; with nobody listening the composer says what Send does and the owner can copy the agent prompt", async (t) => {
+test("on a phone the panel toggle says what the agent does; with nobody listening the composer says what Send does and the owner can copy the agent prompt", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const file = path.join(WORK, "presence-phone.html");
   fs.writeFileSync(
@@ -819,9 +821,16 @@ test("on a phone the dock says what the agent does; with nobody listening the co
   );
   const { context, page, problems } = await openReview(file, VIEWPORTS[1]);
   try {
-    const dock = page.locator(".dock .dock-presence");
-    await page.waitForSelector(".dock .dock-presence:has-text('Agent not listening')");
-    await page.locator(".dock").click();
+    // The bar has no room for the presence on a phone: the toggle that opens the notes describes it.
+    const told = (text: string, timeout?: number) =>
+      page.waitForSelector(`.bar .panel-toggle[aria-description*="${text}"]`, { timeout });
+    await told("Agent not listening");
+    assert.equal(await page.locator(".bar .presence").isVisible(), false);
+    await page.locator(".panel-toggle").click();
+    // Open, the sheet's first line shows it, to anyone who cannot hover the toggle.
+    const status = page.locator(".sheet-status .presence");
+    await page.waitForSelector(".sheet-status .presence:has-text('Agent not listening')");
+    assert.equal(await status.isVisible(), true);
     const line = page.locator(".composer-presence");
     await line.waitFor({ state: "visible" });
     assert.equal(
@@ -839,23 +848,29 @@ test("on a phone the dock says what the agent does; with nobody listening the co
 
     await page.fill(".composer textarea", "tighten the intro");
     await page.click(".composer .send");
-    await page.waitForSelector(".dock .dock-presence:has-text('1 not answered yet')");
+    await told("1 not answered yet");
     const res = await api("/api/poll", { file, timeoutMs: 5000 });
     assert.equal(res.status, "feedback");
     // The poll that took the notes is gone and never replies: working, then stale.
-    await page.waitForSelector(".dock .dock-presence:has-text('Agent working')");
+    await told("Agent working");
     assert.equal(await line.isVisible(), false, "an agent has the notes: no not-listening line");
-    await page.waitForSelector(".dock .dock-presence:has-text('Took your notes, no reply yet')", {
-      timeout: 15_000,
-    });
+    await told("Took your notes, no reply yet", 15_000);
+    // In the sheet, its first line says it in full, and the folded Properties row in a word.
+    if (!(await page.locator('.fold-row[aria-controls="fold-props"]').count()))
+      await page.locator(".panel-toggle").click();
+    assert.match(
+      await page.locator('.fold-row[aria-controls="fold-props"]').innerText(),
+      /Working/,
+    );
+    await page.waitForSelector(".sheet-status .presence:has-text('Took your notes, no reply yet')");
     assert.equal(
-      await dock.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      await status.evaluate((el) => el.scrollWidth <= el.clientWidth),
       true,
-      "the stale label fits the dock at 390 px",
+      "the stale label fits the sheet at 390 px",
     );
 
     await api("/api/reply", { file, text: "done", cursor: res.cursor });
-    await page.waitForSelector(".dock .dock-presence:has-text('Agent not listening')");
+    await told("Agent not listening");
     assert.deepEqual(problems, [], "browser errors");
   } finally {
     await context.close();
@@ -915,7 +930,7 @@ test("Pointer keeps the panel open and the panel toggle alone gives the page the
     try {
       if (!wide) {
         // A phone: the mode control is in the sheet's header, so open the sheet to reach it.
-        await page.locator(".dock").click();
+        await page.locator(".panel-toggle").click();
         assert.equal(await page.locator('.panel-head [data-mode="annotate"]').isVisible(), true);
         // All three buttons fit the sheet's header, inside the screen.
         for (const m of ["annotate", "edit", "pointer"]) {
@@ -923,7 +938,9 @@ test("Pointer keeps the panel open and the panel toggle alone gives the page the
           assert.ok(box && box.x >= 0 && box.x + box.width <= viewport.width, `${m} fits`);
         }
       }
-      assert.equal(await page.locator(".panel-mode").count(), wide ? 1 : 0);
+      // A wide screen has the switch floating over the page, not in the panel.
+      assert.equal(await page.locator(".modebar").count(), wide ? 1 : 0);
+      assert.equal(await page.locator(".panel [data-mode]").count(), wide ? 0 : 3);
       await mode("annotate").click();
       const annotateWidth = await frameWidth();
 
@@ -935,15 +952,13 @@ test("Pointer keeps the panel open and the panel toggle alone gives the page the
           await page.locator('[data-mode="pointer"]').getAttribute("aria-checked"),
           "true",
         );
-        // Only the panel toggle hides the panel; the page takes all the width the projects sidebar leaves.
+        // Only the panel toggle hides the panel; the page takes all the width of its card.
         await page.click(".panel-toggle");
         assert.equal(await page.locator(".panel").isVisible(), false, "panel hidden by the toggle");
-        const sidebar = page.locator('[data-slot="sidebar-gap"]');
-        const column = (await sidebar.count())
-          ? await sidebar.evaluate((el) => el.getBoundingClientRect().width)
-          : 0;
-        assert.equal(await frameWidth(), viewport.width - column, "page takes the full width");
-        // The control is in the panel: ⌘/Ctrl+I still switches modes while it is hidden.
+        const card = await page.locator(".app").evaluate((el) => el.clientWidth);
+        assert.equal(await frameWidth(), card, "page takes the full width");
+        // The switch floats over the page and stays; ⌘/Ctrl+I still switches modes.
+        assert.equal(await page.locator(".modebar").isVisible(), true);
         await page.keyboard.press("ControlOrMeta+i");
         await page.click(".panel-toggle");
         assert.equal(await mode("annotate").getAttribute("aria-checked"), "true");
@@ -952,7 +967,11 @@ test("Pointer keeps the panel open and the panel toggle alone gives the page the
         assert.equal(await mode("pointer").getAttribute("aria-checked"), "true");
       } else {
         await page.keyboard.press("Escape");
-        assert.equal(await page.locator(".dock").isVisible(), true, "dock stays in Pointer");
+        assert.equal(
+          await page.locator(".panel-toggle").isVisible(),
+          true,
+          "the panel toggle stays in Pointer",
+        );
       }
       assert.deepEqual(problems, [], "browser errors");
     } finally {
@@ -1006,7 +1025,7 @@ test("the queue numbers its notes and brings a new one into view; History takes 
   const list = page.locator(".queue-list");
   const numbers = () => list.locator(".q-num").allInnerTexts();
   try {
-    assert.deepEqual(await pressed(), ["annotate:true", "edit:false", "pointer:false"]);
+    assert.deepEqual(await pressed(), ["pointer:false", "edit:false", "annotate:true"]);
     for (let i = 1; i <= 6; i++) {
       await frame.locator('[data-oui-id="intro"]').click();
       await frame.fill(".austere-pop textarea", `note ${i}\n${"line\n".repeat(3)}`);
@@ -1059,7 +1078,7 @@ test("the queue numbers its notes and brings a new one into view; History takes 
     assert.deepEqual(await inert(), [false, false, false]);
 
     await page.keyboard.press("ControlOrMeta+i");
-    assert.deepEqual(await pressed(), ["annotate:false", "edit:false", "pointer:true"]);
+    assert.deepEqual(await pressed(), ["pointer:true", "edit:false", "annotate:false"]);
     assert.deepEqual(problems, [], "browser errors");
   } finally {
     await context.close();

@@ -56,6 +56,34 @@ function Anchor({ item }: { item: QueueItem }): ReactElement | null {
   );
 }
 
+/** An annotation's quoted part, with a bar at its left: a click shows the part in the page. */
+function Quote({
+  item,
+  text,
+  full,
+  mono,
+}: {
+  item: QueueItem;
+  text: string;
+  full?: boolean;
+  mono?: boolean;
+}): ReactElement | null {
+  if (!text) return null;
+  return (
+    <button
+      type="button"
+      className={`item-quote${full ? " full" : ""}${mono ? " mono" : ""}`}
+      title="Show in the page"
+      onClick={() => {
+        post({ type: "reveal", id: item.target || item.statement });
+        if (isNarrow()) setSheet(false);
+      }}
+    >
+      {text}
+    </button>
+  );
+}
+
 /** The note's text, edited in place: Enter saves, Escape drops the change, leaving the box saves. */
 function Edit({ item, text }: { item: QueueItem; text: string }): ReactElement {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -114,15 +142,29 @@ function ItemView({
       : [];
   const quote = str(itemQuote(item));
   const text = (item.kind === "message" ? item.text : item.note) ?? "";
+  const a = anchorLabel(item);
+  const part = [a.text, a.sub].filter(Boolean).join(" · ");
+  // A held note shows what the agent receives on release: the whole quote.
+  const shown = held || quote.length <= 260 ? quote : `${quote.slice(0, 259)}…`;
   return (
     <div className={`item kind-${item.kind}${queued ? " q" : ""}`} data-note={noteId}>
-      <Anchor item={item} />
+      {item.kind === "edit" ? (
+        <div className="item-head">
+          <span className="chip edit">Edit</span>
+          {part ? <span className="item-part">{part}</span> : null}
+        </div>
+      ) : item.kind === "annotation" ? (
+        // The quoted part is what the note points at; it shows the part in the page. Without a quote, the part's name.
+        <Quote item={item} text={shown || part} full={held} mono={!shown} />
+      ) : (
+        <Anchor item={item} />
+      )}
       {within.length ? <div className="anchor-sub">{`within ${within.join(" > ")}`}</div> : null}
       {held && item.kind === "annotation" && item.detail && typeof item.detail === "object" ? (
         <div className="anchor-sub">{flatForm(item.detail).join(" · ")}</div>
       ) : null}
-      {quote ? (
-        <blockquote>{held || quote.length <= 260 ? quote : `${quote.slice(0, 259)}…`}</blockquote>
+      {quote && item.kind !== "annotation" && item.kind !== "edit" ? (
+        <blockquote className="item-quote full">{shown}</blockquote>
       ) : null}
       {item.kind === "edit" ? (
         <div className="edit-diff">

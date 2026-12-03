@@ -17,7 +17,7 @@ import { joinText, plural } from "./format.ts";
 import { BOOT } from "./hub-env.ts";
 import { get, query, send } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
-import { Empty, ProjectFilter, ViewLink } from "./hub-parts.tsx";
+import { Empty, ProjectFilter, ViewBody, ViewHeader, ViewLink } from "./hub-parts.tsx";
 import { Loaded } from "./hub-views.tsx";
 import { reload, useHub } from "./hub-store.ts";
 import { Button } from "@/chrome/ui/button";
@@ -423,27 +423,29 @@ export function CloudPagesView(): ReactElement {
         const notes = data.pages.reduce((n, p) => n + (p.cloud?.notes ?? 0), 0);
         return (
           <>
-            <header className="view-h">
-              <h1>Pages</h1>
+            <ViewHeader
+              title="Pages"
+              summary={
+                data.pages.length
+                  ? joinText([
+                      `${plural(data.pages.length, "page")} in ${plural(groups, "project")}`,
+                      notes ? plural(notes, "note") : null,
+                    ])
+                  : null
+              }
+            />
+            <ViewBody>
+              <ProjectFilter asked={a.project} project={data.project} />
               {data.pages.length ? (
-                <p className="summary">
-                  {joinText([
-                    `${plural(data.pages.length, "page")} in ${plural(groups, "project")}`,
-                    notes ? plural(notes, "note") : null,
-                  ])}
-                </p>
-              ) : null}
-            </header>
-            <ProjectFilter asked={a.project} project={data.project} />
-            {data.pages.length ? (
-              <PageRows pages={data.pages} />
-            ) : a.project ? (
-              <Empty>
-                No pages in this project. <ViewLink next={{ project: "" }}>All projects</ViewLink>
-              </Empty>
-            ) : (
-              <NoPages />
-            )}
+                <PageRows pages={data.pages} />
+              ) : a.project ? (
+                <Empty>
+                  No pages in this project. <ViewLink next={{ project: "" }}>All projects</ViewLink>
+                </Empty>
+              ) : (
+                <NoPages />
+              )}
+            </ViewBody>
           </>
         );
       }}
@@ -459,47 +461,46 @@ export function SharedView(): ReactElement {
     <Loaded result={result} title="Shared with you">
       {(_, data) => (
         <>
-          <header className="view-h">
-            <h1>Shared with you</h1>
-            <p className="summary">{plural(data.pages.length, "page")}</p>
-          </header>
-          {data.pages.length ? (
-            <div
-              className="table card pages-table shared-table"
-              role="table"
-              aria-label="Shared with you"
-            >
-              <div className="thead" role="row">
-                {["Page", "Owner", "Expires"].map((t) => (
-                  <span key={t} role="columnheader">
-                    {t}
-                  </span>
-                ))}
-              </div>
-              <ul className="rows" role="rowgroup">
-                {data.pages.map((p) => (
-                  <li key={p.id} className="row page-row trow" data-page={p.id} role="row">
-                    <div className="t-page" role="cell">
-                      <a className="row-title" href={pageHref({ open_id: p.id })}>
-                        {title(p)}
-                      </a>
-                    </div>
-                    <div className="t-people" role="cell">
-                      {p.owner}
-                    </div>
-                    <span className="when" role="cell">
-                      <Expiry ms={p.expires_at} />
+          <ViewHeader title="Shared with you" summary={plural(data.pages.length, "page")} />
+          <ViewBody>
+            {data.pages.length ? (
+              <div
+                className="table card pages-table shared-table"
+                role="table"
+                aria-label="Shared with you"
+              >
+                <div className="thead" role="row">
+                  {["Page", "Owner", "Expires"].map((t) => (
+                    <span key={t} role="columnheader">
+                      {t}
                     </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : (
-            <Empty>
-              Nothing shared with you yet. When an owner grants {BOOT.account?.email ?? "you"}, the
-              page shows up here.
-            </Empty>
-          )}
+                  ))}
+                </div>
+                <ul className="rows" role="rowgroup">
+                  {data.pages.map((p) => (
+                    <li key={p.id} className="row page-row trow" data-page={p.id} role="row">
+                      <div className="t-page" role="cell">
+                        <a className="row-title" href={pageHref({ open_id: p.id })}>
+                          {title(p)}
+                        </a>
+                      </div>
+                      <div className="t-people" role="cell">
+                        {p.owner}
+                      </div>
+                      <span className="when" role="cell">
+                        <Expiry ms={p.expires_at} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <Empty>
+                Nothing shared with you yet. When an owner grants {BOOT.account?.email ?? "you"},
+                the page shows up here.
+              </Empty>
+            )}
+          </ViewBody>
         </>
       )}
     </Loaded>
@@ -524,16 +525,20 @@ export function CloudSearchView(): ReactElement {
       <Loaded result={result} title="Search">
         {(_, data) => (
           <>
-            <header className="view-h">
-              <h1>
-                Search: <q>{data.q}</q>
-              </h1>
-            </header>
-            {data.pages.length ? (
-              <PageRows pages={data.pages} />
-            ) : (
-              <Empty>No page title, path or project matches.</Empty>
-            )}
+            <ViewHeader
+              title={
+                <>
+                  Search: <q>{data.q}</q>
+                </>
+              }
+            />
+            <ViewBody>
+              {data.pages.length ? (
+                <PageRows pages={data.pages} />
+              ) : (
+                <Empty>No page title, path or project matches.</Empty>
+              )}
+            </ViewBody>
           </>
         )}
       </Loaded>

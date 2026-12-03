@@ -118,7 +118,7 @@ async function ownerTab(
   return { page, context, problems };
 }
 
-/** The breadcrumb's link to the hub, by the name it shows (on a phone, a back arrow whose text is that name). */
+/** The breadcrumb's link to the hub, by the name it shows (a phone shows no breadcrumb: the hub is in the drawer). */
 const crumbLink = (page: Page, name: string) =>
   page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name });
 const group = (page: Page, name: string) =>
@@ -779,11 +779,7 @@ test("review header: breadcrumb to the hub, copy switcher keeps the path, Ctrl+K
     await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
     const crumb = crumbLink(page, "shop");
     await crumb.waitFor();
-    assert.equal(
-      await crumb.locator("svg").isVisible(),
-      false,
-      "the back arrow is the phone's breadcrumb",
-    );
+    assert.equal(await crumb.innerText(), "shop", "the breadcrumb names the project");
     // The ⋯ menu lists the other worktree's copy; the open one is not offered.
     await page.click(".menu-btn");
     await page.click('[data-cmd="open-copy"]');
@@ -918,9 +914,11 @@ test("review page: the projects sidebar starts open, marks this page, collapses,
     await page.goto(`http://127.0.0.1:${port}/s/${ids.plan}`);
     await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
     const side = page.locator('[data-slot="sidebar"]');
+    // The bar's toggle is there while the sidebar is folded; open, the sidebar's own header folds it.
     const trigger = page.getByRole("button", {
       name: /Toggle the projects sidebar/,
     });
+    const collapse = side.getByRole("button", { name: "Collapse sidebar" });
     // With no saved choice a wide screen starts with the sidebar open, as the hub does.
     await side.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
     assert.equal(await side.getAttribute("data-state"), "expanded");
@@ -957,10 +955,19 @@ test("review page: the projects sidebar starts open, marks this page, collapses,
     const width = (): Promise<number> =>
       page.locator(".frame").evaluate((f) => f.getBoundingClientRect().width);
     const open = await width();
-    await trigger.click();
+    assert.equal(await trigger.count(), 0, "one toggle while the sidebar is open: its own");
+    await collapse.click();
     await page
       .locator('[data-slot="sidebar"][data-state="collapsed"]')
       .waitFor({ state: "attached" });
+    // Focus follows the fold to the bar's toggle, where the page starts.
+    await page.waitForFunction(() => document.activeElement?.matches(".bar .side-toggle"));
+    const pad = await page.evaluate(
+      () =>
+        document.querySelector(".bar .side-toggle")!.getBoundingClientRect().left -
+        document.querySelector(".app")!.getBoundingClientRect().left,
+    );
+    assert.ok(pad > 0 && pad <= 9, `the toggle sits 8px into the card (${pad})`);
     await page.waitForFunction(
       (w) => document.querySelector<HTMLElement>(".frame")!.getBoundingClientRect().width > w + 200,
       open,
@@ -1006,6 +1013,34 @@ test("review page: the projects sidebar starts open, marks this page, collapses,
     await page
       .locator('[data-slot="sidebar"][data-state="expanded"]')
       .waitFor({ state: "attached" });
+    // The bar's toggle goes as the sidebar opens: the focus it had goes to the sidebar's fold button, and back.
+    await page.waitForFunction(() =>
+      document.activeElement?.matches('[data-slot="sidebar-container"] .side-collapse'),
+    );
+    await page.keyboard.press("Enter");
+    await page
+      .locator('[data-slot="sidebar"][data-state="collapsed"]')
+      .waitFor({ state: "attached" });
+    await page.waitForFunction(() => document.activeElement?.matches(".bar .side-toggle"));
+    await page.keyboard.press("Control+b");
+    await page
+      .locator('[data-slot="sidebar"][data-state="expanded"]')
+      .waitFor({ state: "attached" });
+    await page.waitForFunction(() =>
+      document.activeElement?.matches('[data-slot="sidebar-container"] .side-collapse'),
+    );
+    await page.keyboard.press("Enter");
+    await page
+      .locator('[data-slot="sidebar"][data-state="collapsed"]')
+      .waitFor({ state: "attached" });
+    await page.waitForFunction(() => document.activeElement?.matches(".bar .side-toggle"));
+    await trigger.press("Enter");
+    await page
+      .locator('[data-slot="sidebar"][data-state="expanded"]')
+      .waitFor({ state: "attached" });
+    await page.waitForFunction(() =>
+      document.activeElement?.matches('[data-slot="sidebar-container"] .side-collapse'),
+    );
     assert.equal(
       await page.evaluate(() => document.cookie.includes("sidebar_state")),
       false,
@@ -1133,7 +1168,7 @@ test("a reviewer's page shows none of it, and the hub refuses the reviewer", asy
   }
 });
 
-test("phone width: the sidebar is a drawer; the review header keeps the breadcrumb", async (t) => {
+test("phone width: the sidebar is a drawer; the review header leaves the breadcrumb to it", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab(390);
   try {
@@ -1153,12 +1188,36 @@ test("phone width: the sidebar is a drawer; the review header keeps the breadcru
 
     await page.goto(`http://127.0.0.1:${port}/s/${ids.plan}`);
     await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
-    await crumbLink(page, "shop").waitFor({ state: "attached" });
-    assert.ok(await page.getByRole("navigation", { name: "Breadcrumb" }).isVisible());
-    assert.ok(
-      await crumbLink(page, "shop").locator("svg").isVisible(),
-      "a back arrow stands for the project's name",
+    // PhoneReview: the menu button, the title, ⋯ and the panel toggle; the hub is in the drawer.
+    await page.locator('.bar nav[aria-label="Breadcrumb"] a[href^="/?project="]').waitFor({
+      state: "attached",
+    });
+    assert.equal(
+      await page.locator('.bar nav[aria-label="Breadcrumb"]').isVisible(),
+      false,
+      "no breadcrumb on a phone",
     );
+    const bar = await page.evaluate(() =>
+      [".bar .side-toggle", ".bar .title", ".bar .menu-btn", ".bar .panel-toggle"].map((s) => {
+        const r = document.querySelector(s)!.getBoundingClientRect();
+        return { s, x: Math.round(r.x), w: Math.round(r.width) };
+      }),
+    );
+    assert.deepEqual(
+      bar.map((b) => b.s),
+      [...bar].sort((a, b) => a.x - b.x).map((b) => b.s),
+      `in that order: ${JSON.stringify(bar)}`,
+    );
+    for (const b of [bar[0], bar[2], bar[3]]) assert.equal(b.w, 44, `${b.s} is a 44px target`);
+    await page.click(".bar .side-toggle");
+    const drawer2 = page.locator('[data-sidebar="sidebar"][data-mobile="true"]');
+    await drawer2.waitFor();
+    assert.ok(
+      await drawer2.locator('a[href^="/?project="]').count(),
+      "the drawer leads to the hub",
+    );
+    await page.keyboard.press("Escape");
+    await drawer2.waitFor({ state: "detached" });
     await shot(page, "review-header-390");
     assert.deepEqual(problems, []);
   } finally {
@@ -1340,7 +1399,7 @@ test("the review page under the hosted chrome's CSP: ⋯ menu, Share dialog, sid
         const side = page.locator('[data-slot="sidebar"]');
         const toggle = page.getByRole("button", { name: /Toggle the projects sidebar/ });
         await side.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
-        await toggle.click();
+        await side.getByRole("button", { name: "Collapse sidebar" }).click();
         await page
           .locator('[data-slot="sidebar"][data-state="collapsed"]')
           .waitFor({ state: "attached" });
@@ -1380,7 +1439,7 @@ test("phone: every text field is at least 16 px, so iOS does not zoom on focus",
     for (const url of ["/?view=notes", "/?view=settings", `/s/${ids.waiting}`]) {
       await page.goto(`http://127.0.0.1:${port}${url}`);
       await page.waitForTimeout(1200);
-      if (url.startsWith("/s/")) await page.click(".dock");
+      if (url.startsWith("/s/")) await page.click(".panel-toggle");
       await page.locator("input:visible, textarea:visible").first().waitFor();
       const fields = await page.evaluate(() =>
         [...document.querySelectorAll<HTMLElement>("input:not([type=hidden]), textarea")]
@@ -1569,12 +1628,11 @@ test("a page outside git has no project: inbox and Pages show it bare, the sideb
     const mine = hub.data.pages.find((p) => p.open_id === id);
     assert.deepEqual([mine?.project_id, mine?.project], [null, null]);
 
-    // Inbox: the row has no project prefix (not "null /", not the folder name).
+    // Inbox: the row has no project label (not "null", not the folder name).
     const row = page.locator(".row", { hasText: "Loose scratch" });
     await row.waitFor();
-    const where = (await row.locator(".path").innerText()).trim();
-    assert.ok(!/null|undefined|loose/i.test(where.replace(/scratch\.html$/, "")), where);
-    assert.ok(!where.includes(" / "), `no project label: ${where}`);
+    assert.equal(await row.locator(".row-project").count(), 0, "no project label");
+    assert.ok(!/null|undefined/.test(await row.innerText()), await row.innerText());
 
     // The sidebar lists only the git project.
     assert.deepEqual(
@@ -1582,16 +1640,16 @@ test("a page outside git has no project: inbox and Pages show it bare, the sideb
       ["shop"],
     );
 
-    // Pages: one list, no "No project" group and no project label on the row; the summary counts one project.
+    // Pages: one list, no "No project" group and no project label on the row.
     await page.locator(".all-pages a").click();
     await page.locator("h1", { hasText: "Pages" }).waitFor();
     const loose = pageRows(page).filter({ hasText: "Loose scratch" });
     await loose.waitFor();
     assert.equal(await loose.locator(".row-project").count(), 0);
     assert.equal(await page.getByRole("heading", { name: "No project" }).count(), 0);
-    assert.match(await page.locator(".summary").first().innerText(), /in 1 project\b/);
 
-    // The project filter: a row's project narrows the list to it (the page with none drops out); "all projects" undoes it.
+    // The project filter: a row's project narrows the list to it (the page with none drops out); the header's picker
+    // ("All projects") undoes it.
     await pageRows(page)
       .filter({ hasText: "Waiting page" })
       .getByRole("link", { name: "shop" })
@@ -1602,7 +1660,8 @@ test("a page outside git has no project: inbox and Pages show it bare, the sideb
       (await pageRows(page).locator(".row-title").allInnerTexts()).map((s) => s.trim()).sort(),
       ["Changed page", "Checkout plan", "Quiet page", "Waiting page"],
     );
-    await page.getByRole("link", { name: "all projects" }).click();
+    await page.locator(".view-h .filter").click();
+    await page.getByRole("menuitemradio", { name: "All projects" }).click();
     await loose.waitFor();
 
     // Review: no project crumb on desktop.
@@ -2080,11 +2139,11 @@ test("move a page: drag a row onto a project (it lights up, the page moves, Undo
     );
     await projectIs(dockId);
     // The page is in dock now: the Inbox row says so.
-    await row.locator(".path", { hasText: "dock / " }).waitFor();
+    await row.locator(".row-project", { hasText: "dock" }).waitFor();
 
     // Undo puts it back where the folder rules had it.
     await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
-    await row.locator(".path", { hasText: "shop / " }).waitFor();
+    await row.locator(".row-project", { hasText: "shop" }).waitFor();
     await projectIs(shopId);
 
     // Dropped on the project it is already in: no highlight, no request, no toast.
@@ -2184,7 +2243,7 @@ test("move a page: drag a row onto a project (it lights up, the page moves, Undo
   }
 });
 
-test("review panel: the owner's rows and actions above the notes, a divider and a collapse that are remembered, Versions and its back arrow, Move, Pin and Archive", async (t) => {
+test("review panel: the owner's rows above the notes, a divider and a collapse that are remembered, Versions and its back arrow, Move and the archived rows; a phone folds them", async (t) => {
   if (skipReason) return t.skip(skipReason);
   // Its own page, and a second project to move it to.
   const PANEL = path.join(WORK, "panelproj");
@@ -2254,9 +2313,11 @@ test("review panel: the owner's rows and actions above the notes, a divider and 
     assert.equal(await rows.locator(".attach-pill").innerText(), "Nobody");
     assert.match(await rows.locator("time").innerText(), /^(just now|\d+ min ago|\d+ h ago)$/);
     assert.ok(await rows.locator("time").getAttribute("title"), "the exact time on hover");
-    assert.match(await value("Versions"), /^\d+$/);
-    assert.equal(await rows.locator('[data-prop="pin"]').innerText(), "Pin");
-    assert.equal(await rows.locator('[data-prop="archive"]').innerText(), "Archive");
+    assert.match(await value("Versions"), /^\d+ · History$/);
+    // Pin and Archive are the ⋯ menu's, not the rows'.
+    assert.equal(await rows.locator('[data-prop="pin"], [data-prop="archive"]').count(), 0);
+    // The divider has a grip; until it is dragged the rows take the height they need.
+    assert.equal(await page.evaluate(() => localStorage.getItem("austere:panel-split")), null);
     // The notes sit below the rows.
     const top = (await rows.boundingBox())!;
     const log = (await page.locator(".panel-bottom").boundingBox())!;
@@ -2315,24 +2376,20 @@ test("review panel: the owner's rows and actions above the notes, a divider and 
     );
     assert.equal(await projectOf(id), otherId);
 
-    // Pin and Unpin: the action names itself by the state.
-    await rows.locator('[data-prop="pin"]').click();
-    await banner("Pinned Panel page.").waitFor();
-    await rows.locator('[data-prop="unpin"]').waitFor();
-    await rows.locator('[data-prop="unpin"]').click();
-    await banner("Unpinned Panel page.").waitFor();
-    await rows.locator('[data-prop="pin"]').waitFor();
-
-    // Archive: the rows show Archived and Unarchive; the notes are locked; Unarchive brings it back.
-    await rows.locator('[data-prop="archive"]').click();
+    // Archive (from the ⋯ menu): the rows show the status and Unarchive; the lock note takes the composer's place.
+    await page.click(".menu-btn");
+    await page.locator(`${OPEN} [data-cmd="archive"]`).click();
     await page.click('[data-archive="this"]');
     await rows.locator('[data-prop="unarchive"]').waitFor();
-    assert.equal(await value("Archived"), "Unarchive");
-    assert.equal(await rows.locator('[data-prop="pin"], [data-prop="archive"]').count(), 0);
+    assert.equal(await value("Status"), "Archived");
+    assert.deepEqual(await rows.locator(".prop-label").allInnerTexts(), ["Status", "Project"]);
+    assert.equal(await page.locator("#panel-share").count(), 0);
     assert.equal(await page.locator(".composer textarea").isDisabled(), true);
+    assert.equal(await page.locator(".composer").isVisible(), false);
+    await page.locator(".locknote").waitFor();
     await rows.locator('[data-prop="unarchive"]').click();
-    await rows.locator('[data-prop="archive"]').waitFor();
-    assert.equal(await page.locator(".composer textarea").isDisabled(), false);
+    await page.locator(".composer textarea:not([disabled])").waitFor();
+    assert.equal(await page.locator(".locknote").count(), 0);
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -2343,7 +2400,7 @@ test("review panel: the owner's rows and actions above the notes, a divider and 
   try {
     await phone.page.goto(`http://127.0.0.1:${port}/s/${id}`);
     await phone.page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
-    await phone.page.locator(".dock").click();
+    await phone.page.locator(".panel-toggle").click();
     await phone.page.locator(".panel .panel-top").waitFor();
     await phone.page.waitForFunction(
       () =>
@@ -2360,8 +2417,20 @@ test("review panel: the owner's rows and actions above the notes, a divider and 
       ];
     });
     assert.ok(a.y + a.height <= b.y + 1, "the rows are above the notes");
+    // Properties and Share start folded, each one row with a summary; a tap unfolds one.
+    const props = phone.page.locator('.fold-row[aria-controls="fold-props"]');
+    assert.equal(await props.getAttribute("aria-expanded"), "false");
+    assert.match(await props.innerText(), /Properties\s+panelproj · Nobody · v\d+/);
+    assert.equal(await phone.page.locator(".panel .attach-pill").count(), 0);
     await shot(phone.page, "review-panel-390");
-    assert.equal(await phone.page.locator(".panel-toggle").isVisible(), false);
+    await props.click();
+    await phone.page.locator(".panel .attach-pill").waitFor();
+    assert.equal(await props.getAttribute("aria-expanded"), "true");
+    // The bar's panel toggle opened the sheet, and shows it open.
+    assert.equal(
+      await phone.page.locator(".bar .panel-toggle").getAttribute("aria-expanded"),
+      "true",
+    );
     assert.deepEqual(phone.problems, []);
   } finally {
     await phone.context.close();
@@ -2466,7 +2535,7 @@ test("Share section: named links with Copy and Revoke, Publish locked while Host
     const unlocked = page.locator('#panel-share [data-prop="publish"]:not([data-locked])');
     await unlocked.waitFor();
     await unlocked.click();
-    const dialog = page.getByRole("dialog", { name: "Publish this page" });
+    const dialog = page.getByRole("dialog", { name: "Publish a hosted link" });
     await dialog.waitFor();
     await dialog.getByLabel("Invite people").fill("Ben");
     await dialog.getByLabel("Invites last").selectOption("7d");
@@ -2513,7 +2582,7 @@ test("review ⋯ → Share… brings the Share section into view (panel closed, 
     // On: the form opens, and the fragment is gone.
     assert.equal((await hosted(true)).status, 200);
     await page.goto(`http://127.0.0.1:${port}/s/${id}#publish`);
-    await page.getByRole("dialog", { name: "Publish this page" }).waitFor();
+    await page.getByRole("dialog", { name: "Publish a hosted link" }).waitFor();
     assert.equal(new URL(page.url()).hash, "");
 
     // A phone: Share… opens the sheet with the section focused.
@@ -2543,9 +2612,9 @@ test("Publish form: auto-release is off and explained while attach is on for the
     const on = await call("POST", `/s/${id}/attach`, { state: "on" }, asOwner());
     assert.equal(on.status, 200, JSON.stringify(on.data));
     await page.goto(`http://127.0.0.1:${port}/s/${id}#publish`);
-    const dialog = page.getByRole("dialog", { name: "Publish this page" });
+    const dialog = page.getByRole("dialog", { name: "Publish a hosted link" });
     await dialog.waitFor();
-    const auto = dialog.getByRole("switch", { name: "Auto-release" });
+    const auto = dialog.getByRole("checkbox", { name: "Send their notes straight to the agent" });
     await auto.waitFor();
     assert.equal(await auto.isDisabled(), true);
     assert.match(await dialog.innerText(), /Attach is on for this page/);
@@ -2579,7 +2648,7 @@ test("Publish form: 409 published_attach_on is a success with the link; 409 atta
         { times: 1 },
       );
       await page.goto(`http://127.0.0.1:${port}/s/${id}#publish`);
-      const dialog = page.getByRole("dialog", { name: "Publish this page" });
+      const dialog = page.getByRole("dialog", { name: "Publish a hosted link" });
       await dialog.waitFor();
       await dialog.getByRole("button", { name: "Publish", exact: true }).click();
     };
@@ -2598,7 +2667,7 @@ test("Publish form: 409 published_attach_on is a success with the link; 409 atta
     await page.keyboard.press("Escape");
 
     await publishWith({ error: "Attach is on.", code: "attach_on" });
-    const refused = page.getByRole("dialog", { name: "Publish this page" });
+    const refused = page.getByRole("dialog", { name: "Publish a hosted link" });
     await refused.getByRole("alert").waitFor();
     assert.equal(await refused.getByRole("button", { name: "Copy hosted link" }).count(), 0);
   } finally {

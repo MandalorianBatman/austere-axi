@@ -1,5 +1,6 @@
 // The bar above the page and the page's header: who is on the page and what the agent does.
 import type { ReactElement } from "react";
+import { GitCompare } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { plural } from "./format.ts";
 import { Icon } from "./icon.tsx";
@@ -10,7 +11,7 @@ import { presenceView } from "./review-presence.ts";
 import { set, useReview } from "./review-store.ts";
 import { Button } from "@/chrome/ui/button";
 
-/** The agent's state in words, counting up ("Agent working (2 min)"): one label, the same one the Agent tab and the dock show. */
+/** The agent's state in words, counting up ("Agent working (2 min)"): one label, the same one the Agent tab and, on a narrow screen, the panel toggle's description give. Narrow, it leaves the bar for the notes sheet's first line. */
 export function PresencePill(): ReactElement {
   const s = useReview(
     useShallow((r) => ({
@@ -33,16 +34,21 @@ export function PresencePill(): ReactElement {
   );
 }
 
-/** "N changed": outlines on the page what the last turn (and, for the owner, everything since they looked) changed. */
+/** Changes "v3 → v4": outlines on the page what the last turn (and, for the owner, everything since they looked) changed.
+ * The count is the versions it spans when the owner's history knows them, else how many parts changed. */
 export function ChangesButton(): ReactElement {
   const s = useReview(
     useShallow((r) => ({
       changes: r.changes,
       sinceChanges: r.sinceChanges,
       highlight: r.highlight,
+      head: r.hist?.head ?? 0,
+      since: r.sinceCount,
     })),
   );
   const shown = shownChanges(s);
+  const from = s.head - (s.sinceChanges.length && s.since ? s.since : 1);
+  const count = s.head > 1 && from >= 1 ? `v${from} → v${s.head}` : String(shown.length);
   return (
     <Button
       type="button"
@@ -59,19 +65,10 @@ export function ChangesButton(): ReactElement {
       }
       onClick={toggleHighlight}
     >
-      <Icon name="check" size={13} width={2.2} />
-      {shown.length} changed
+      <GitCompare aria-hidden="true" />
+      Changes
+      <span className="count">{count}</span>
     </Button>
-  );
-}
-
-/** The newest revision the history knows. */
-export function Revision(): ReactElement {
-  const head = useReview((s) => s.hist?.head ?? 0);
-  return (
-    <span className="rev" hidden={!head}>
-      {head ? `Revision ${head}` : ""}
-    </span>
   );
 }
 
