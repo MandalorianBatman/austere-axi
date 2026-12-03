@@ -3515,7 +3515,7 @@ function attachStatusOf(hub: Hub, abs: string, cfg: AdaptersConfig): Printed {
     next:
       e.state === "on"
         ? `A note the owner sends or releases on the page starts a run. ${BIN} run list ${quote(abs)} shows them.`
-        : `Only the user turns attach on: at a terminal (\`${BIN} attach on ${quote(abs)}\`) or from the Agent pill on the review page.`,
+        : `Only the user turns attach on: at a terminal (\`${BIN} attach on ${quote(abs)}\`) or from the Agent row in the review page's side panel.`,
   };
 }
 
@@ -3638,7 +3638,7 @@ async function cmdAttach(sub: string | undefined, args: string[], flags: Flags):
       ...given.flatMap((k) => [`--${k}`, String(flags[k])]),
     ];
     return usage(
-      `attach ${verb} needs the user at a terminal and changes nothing here. Ask the user to run \`${BIN} ${commandLine(words)}\` themselves, or to use the Agent pill on the page's review tab.`,
+      `attach ${verb} needs the user at a terminal and changes nothing here. Ask the user to run \`${BIN} ${commandLine(words)}\` themselves${file !== undefined ? ", or to use the Agent row in the page's review side panel" : ""}.`,
       "attach",
     );
   }

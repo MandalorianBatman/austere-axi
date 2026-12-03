@@ -3,8 +3,8 @@
 // Renders an artifact headlessly with the freshly built runtime (requests for
 // austere.js / bundled packs, including the CDN tag, are served from dist/,
 // and installed packs from AUSTERE_AXI_STATE_DIR)
-// and saves a screenshot. --figure crops to the first card that holds a diagram or chart (the page's
-// top when it has none); --scale sets the device pixel ratio. Prints page errors, render errors, and with --parts
+// and saves a screenshot. --figure crops to the first card that holds a diagram or chart (the first card
+// when it has none); --scale sets the device pixel ratio. Prints page errors, render errors, and with --parts
 // every data-austere-part a reviewer could click, grouped by statement.
 //
 // Browser: CHROME_PATH if set, otherwise an installed Chrome (channel "chrome").
@@ -97,23 +97,20 @@ const info = await page.evaluate(() => {
 });
 fs.mkdirSync(path.dirname(out), { recursive: true });
 // The first card around a drawing at least 300 x 150 px: the picture a gallery thumbnail shows.
+// Cards have no border since the page restyle, so they are found by class. A drawing is a diagram
+// frame (an HTML one such as Heatmap too) or a chart's svg; a diagram outside any card crops to its frame.
 const figure = flag("figure", false)
   ? await page.evaluateHandle(() => {
-      for (const svg of document.querySelectorAll("svg")) {
-        const r = svg.getBoundingClientRect();
+      const CARD = ".openui-card-card, .openui-card-sunk, .openui-card-clear";
+      for (const el of document.querySelectorAll("figure.austere-diagram, svg")) {
+        const r = el.getBoundingClientRect();
         if (r.width < 300 || r.height < 150) continue;
-        for (let el = svg.parentElement; el; el = el.parentElement)
-          if (parseFloat(getComputedStyle(el).borderTopWidth) > 0) return el;
+        return el.closest(CARD) || el.closest("figure.austere-diagram") || el;
       }
       // No drawing (a form or a list): the first card, the section that opens the page.
-      for (const el of document.querySelectorAll("main *, body *")) {
+      for (const el of document.querySelectorAll(CARD)) {
         const r = el.getBoundingClientRect();
-        if (
-          r.width >= 300 &&
-          r.height >= 100 &&
-          parseFloat(getComputedStyle(el).borderTopWidth) > 0
-        )
-          return el;
+        if (r.width >= 300 && r.height >= 100) return el;
       }
       return null;
     })

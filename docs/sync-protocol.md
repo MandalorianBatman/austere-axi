@@ -1,6 +1,6 @@
 # Sync protocol
 
-The wire protocol between a hosted page and its clients: the CLI (`publish` and the local server's sync peer) and the review chrome. The server is [austere-cloud](https://github.com/MandalorianBatman/austere-cloud).
+The wire protocol between a hosted page and its clients: the CLI (`publish` and the local server's sync peer) and the review chrome; and, from v4, the [device channel](#device-channel) between a machine and the owner's account. The server is [austere-cloud](https://github.com/MandalorianBatman/austere-cloud).
 
 - The server keeps a private op log per page. Clients send **mutations** and pull **changed rows after a cursor** over a WebSocket.
 - hub.db holds the current rows and one cursor per published page. It is a cache: it can be dropped and re-pulled. Any machine signed in to the same account is a peer.
@@ -35,7 +35,7 @@ import type { Mutation, Row } from "austere-axi/sync";
 - Unknown server frame `t`: skipped (parses to `null`).
 - Unknown mutation or client frame type: server answers `invalid`. The service deploys before a CLI that sends something new.
 - Changes are **additive only**, each with a `SYNC_VERSION` bump: new optional fields, mutations, row types, frame types. Never remove, rename or retype a field. Never add a value to an existing string set (status, note state, error code, note item `kind`); add a field instead.
-- `MIN_CLI_VERSION` is service configuration. The owner socket sends `?cli=<version>`; the reviewer chrome's version is the page's `cliVersion`. Missing, malformed or too old → 426 `upgrade_required`.
+- `MIN_CLI_VERSION` is service configuration. The owner socket and the device channel send `?cli=<version>`; the reviewer chrome's version is the page's `cliVersion`. Missing, malformed or too old → 426 `upgrade_required`.
 - Compatibility window: the last 3 published austere-axi versions and `MIN_CLI_VERSION`.
 - When hub.db was filled under a different `SYNC_VERSION`, the CLI drops the cached rows and pulls from 0.
 - Local page states (`archive` etc.) are not on the wire. A hosted page has no archive state; its viewers' notes reach a local archived page held for the owner.
@@ -44,13 +44,13 @@ import type { Mutation, Row } from "austere-axi/sync";
 
 One socket per machine to the owner's account, beside the page sockets (v4, `DEVICE_SYNC_VERSION`). The service rings a doorbell when notes change on one of the account's pages; the machine pulls that page over its page socket. Without it, a page an agent takes notes for unattended (attach on) keeps its own socket open; with it, only the channel stays open.
 
-- **Endpoint:** `GET /api/devices/sync?cli=<version>`, subprotocol `austere-device.1` (`DEVICE_SUBPROTOCOL`), credential the account's access token in `Authorization: Bearer`. An anonymous owner token is refused. Handshake refusals are as on the page sockets; a service without the channel answers 404, and the CLI then keeps per-page sockets.
+- **Endpoint:** `GET /api/devices/sync?cli=<version>`, subprotocol `austere-device.1` (`DEVICE_SUBPROTOCOL`), credential the account's access token in `Authorization: Bearer`. An anonymous owner token is refused. Handshake refusals are as on the page sockets. The CLI takes 404 or 426 as a service without the channel: it keeps per-page sockets and looks for the channel again every hour.
 - **Client frames** (`parseDeviceClientFrame`):
   - `hello` first, within 10 s: `device` (16-64 base64url characters, random, kept in the machine's state dir as `device.json`), `name` (a label, at most `LIMITS.nameChars`; default the host name), `pages` (the hosted page ids whose notes this machine takes unattended; at most `DEVICE_LIMITS.pages`).
   - `pages`: the list changed.
   - A second `hello` from the same `device` replaces the older socket.
 - **Server frames** (`parseDeviceServerFrame`): `doorbell` (`page`, `seq`: the page's row cursor after the change), `error`. An unknown `t` is skipped.
-- **When it rings:** a note row of the page is added or changes state (held, released, discarded), on a page whose owner is an account. Every connected device of the account hears it; a machine that never published the page ignores it, and one already at `seq` does not pull.
+- **When it rings:** a note row of the page is added or changes state (held, released, discarded), on a page whose owner is an account. Every connected device of the account hears it; a machine with no local file for the page (never published or cloned there) ignores it, and one already at `seq` does not pull.
 - **What it carries:** a machine id, its label and page ids. Never a session id, a file, a command or note text. A doorbell can only make the machine pull one of the owner's pages; what an agent then does is decided on the machine (attach, [Runs from hosted notes](attach.md#runs-from-hosted-notes)).
 - **Liveness:** the machine pings every 30 s. Once the service has answered a ping on a socket, the machine reopens it after 90 s of silence; a socket whose pings are never answered (a proxy in between) gets no silence check. On reopening it pulls every attached page once.
 
@@ -70,7 +70,7 @@ The `publish` mutation then names the page HTML and its packs by SHA-256. Each m
 | `GET /api/pages/:id/sync?cli=<version>` | Owner peer: the local server, and `publish` | Account access token (Authorization header) |
 | `GET /p/:id/sync` | Reviewer chrome (same origin; foreign `Origin` rejected) | Owner cookie, else invite token; none on an unlisted page |
 
-- Credentials ride in `Sec-WebSocket-Protocol` (browsers can't set WebSocket headers; query strings get logged). Client offers `austere-sync.1` plus `austere-owner.<token>` or `austere-invite.<token>` (`syncProtocols`). Server reads them with `readProtocols` and answers `austere-sync.1`, never echoing a credential.
+- Browsers can't set WebSocket headers, and query strings get logged, so the chrome's invite rides in `Sec-WebSocket-Protocol`: it offers `austere-sync.1` plus `austere-invite.<token>` (`syncProtocols`, which also builds `austere-owner.<token>`); an owner cookie rides as usual. The owner peer offers `austere-sync.1` alone and sends its access token in `Authorization`. Server reads the offer with `readProtocols` and answers `austere-sync.1`, never echoing a credential.
 - A failed handshake is plain HTTP with `{ "error": { "code", "message" } }`:
 
 | Status | Cause |
@@ -110,11 +110,11 @@ The machines that take the page's notes unattended: each device whose [device ch
 A reviewer session, start to first note:
 
 ```
-→ { "v":1, "t":"pull", "after":0 }
-← { "v":1, "t":"changes", "rows":[{ "v":1, "type":"page", "id":"…", "seq":1, … }], "cursor":1 }
-→ { "v":1, "t":"mutation", "clientId":"q3V…", "n":1, "name":"addNote", "args":{ "items":[{ "kind":"annotation", "target":"intro", "note":"Why now?" }] } }
-← { "v":1, "t":"ack", "clientId":"q3V…", "n":1 }
-← { "v":1, "t":"changes", "rows":[{ "v":1, "type":"note", "id":"n7", "seq":2, "author":"Ana", "items":[…], "at":1763164800000, "state":"held" }], "cursor":2 }
+→ { "v":4, "t":"pull", "after":0 }
+← { "v":4, "t":"changes", "rows":[{ "v":4, "type":"page", "id":"…", "seq":1, … }], "cursor":1 }
+→ { "v":4, "t":"mutation", "clientId":"q3V…", "n":1, "name":"addNote", "args":{ "items":[{ "kind":"annotation", "target":"intro", "note":"Why now?" }] } }
+← { "v":4, "t":"ack", "clientId":"q3V…", "n":1 }
+← { "v":4, "t":"changes", "rows":[{ "v":4, "type":"note", "id":"n7", "seq":2, "author":"Ana", "items":[…], "at":1763164800000, "state":"held" }], "cursor":2 }
 ```
 
 ## Mutations
@@ -133,15 +133,15 @@ A reviewer session, start to first note:
 - `project` / `relPath` (v2, optional): the local hub's project name for the file and its path in that project. The owner's cloud hub groups pages by `project`; without it the page is listed as Ungrouped. Not in the `page` row reviewers receive. A `publish` with neither keeps the stored values. When hub.db can't be written, neither is sent.
 - Wrong role (`MUTATION_ROLE`) → `forbidden`. Unknown `note` or `name` → `invalid`.
 - Field rules (validators in `austere-axi/sync`): hashes are lowercase hex SHA-256; `tokenHash` is base64url SHA-256 (43 chars); invite names 1–40 chars; `addNote` needs ≥ 1 item; times are epoch ms.
-- `items` = the shape the chrome posts locally: `{ kind: "message", text }` or `{ kind: "annotation", target?, component?, path?, selection?, excerpt?, note?, detail? }`. The local server rebuilds every remote item with `reviewerItem` (`src/cli/items.ts`) before it reaches the owner or agent.
-- `edit` (v3) on an `annotation` makes it a text edit: `excerpt` is the old text, `edit.new` the new text, `edit.note` the reviewer's comment, and `note` the same change in words for clients before v3. It needs `target` and `excerpt`, and `edit.new` must be non-blank and differ from `excerpt` (else `invalid`). On a row, a malformed `edit` is dropped, not the frame. The chrome offers Edit only when the service's frames carry `v` ≥ 3.
+- `items` = the shape the chrome posts locally: `{ kind: "message", text }` or `{ kind: "annotation", target?, component?, path?, selection?, excerpt?, note?, detail?, edit? }`. The local server rebuilds every remote item with `reviewerItem` (`src/cli/items.ts`) before it reaches the owner or agent.
+- `edit` (v3) on an `annotation` makes it a text edit: `excerpt` is the old text, `edit.new` the new text, `edit.note` the reviewer's comment, and `note` the same change in words for clients before v3. It needs `target` and `excerpt`, and `edit.new` must be non-blank and differ from `excerpt` (else `invalid`). On a row, a malformed `edit` is dropped, not the frame. The chrome offers Edit only when the service's `changes` frames carry `v` ≥ 3. The local server turns a well-formed edit into an `edit` item for `poll` ([Feedback items](cli.md#review-rules)); one it refuses stays an annotation, whose `note` says the change.
 - The `ack` only says applied or rejected. The effect arrives, to the sender too, as rows in the change feed.
 
 ## Idempotency
 
 - Key = `(clientId, n)`. `clientId` is 16 random bytes, base64url, owned by exactly one outgoing queue, never shared.
   - Local server: one queue in hub.db with its own `clientId`, created and dropped with hub.db.
-  - One-shot commands (`publish`, `publish rm`): fresh `clientId` per run.
+  - One-shot commands (`publish`, `publish revoke`, `publish rm`, and Publish and Revoke from the browser, which run the same code): fresh `clientId` per run.
   - Chrome: one per page load, in memory, numbering from 1 (a reload or duplicated tab never reuses a key). Unacked notes are saved with their `(clientId, n)` in sessionStorage and re-sent under it after a reload, only while the page is the same reviewer (invite name or open link). If the save fails, the composer warns that a reload before the ack would lose the note.
 - `n` starts at 1, +1 per new mutation, stored with the queue so a restart continues.
 - The server stores its answer to each key for the life of the page (except `rate_limited`). A repeated key gets the same `ack` and changes nothing.

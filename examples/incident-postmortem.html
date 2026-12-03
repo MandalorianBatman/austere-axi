@@ -2,53 +2,53 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="description" content="Postmortem of a 47-minute checkout outage: impact, timeline, failure path and action items.">
+<meta name="description" content="Postmortem of a checkout outage caused by a mistyped timeout (47 minutes from push to rollback): impact, checkout success curve, timeline, failure path, action items and sign-off.">
 <title>Postmortem: checkout outage, 14 Oct</title>
 <script src="../dist/austere.js"></script>
 </head>
 <body>
 <script type="text/openui">
 root = Stack([title, summary, impact, timeline, cause, actions, decide], "column", "l")
-title = MarkDownRenderer("# Checkout outage, 14 Oct\n\nPostmortem · SEV-1 · 47 minutes · resolved")
+title = MarkDownRenderer("# Checkout outage, 14 Oct\n\nPostmortem · SEV-1 · 47 minutes from config push to rollback · resolved")
 summary = Card([summaryText, resolvedNote])
-summaryText = MarkDownRenderer("A config push changed the payments client timeout from **8 s** to **800 ms**: one zero dropped. Every card payment that needed a 3-D Secure round trip timed out, and the retry loop turned each failure into three requests.
+summaryText = MarkDownRenderer("A config push cut the payments client timeout from **8 s** to **800 ms**: one zero dropped. A card payment that needs 3-D Secure takes about 2 s, so those payments all timed out, and checkout retried each one three times.
 
 **Root cause:** nothing rejected a timeout shorter than the processor's normal 3-D Secure latency.")
-resolvedNote = Callout("success", "Resolved", "Rolled back at 15:09 UTC. Error rate back under 0.5% by 15:14.")
-impact = Card([CardHeader("Impact", "Config push at 14:22, rollback at 15:09"), impactKpis, errorChart])
-impactKpis = OverviewCardBlock([kpiOrders, kpiRevenue, kpiTickets])
-kpiOrders = OverviewCardItem("orders", Text("text", "Failed orders"), MetricIndicatorInline("2,340", "of 6,100 attempts"))
-kpiRevenue = OverviewCardItem("revenue", Text("text", "Revenue deferred"), MetricIndicatorInline("$118k", "~71% recovered by retry email"))
-kpiTickets = OverviewCardItem("tickets", Text("text", "Support tickets"), MetricIndicatorInline("412", "peak 9/min", {direction: "up", value: 340}, "down"))
-errorChart = LineChart(["14:15", "14:25", "14:35", "14:45", "14:55", "15:05", "15:15"], [Series("Checkout error rate %", [0.4, 61, 74, 72, 70, 66, 0.5])], "linear", "UTC", "%")
-timeline = Card([CardHeader("Timeline", "all times UTC"), timelineList])
-timelineList = Timeline([tPush, tAlert, tPage, tWrong, tRollback, tRecover])
-tPush = TimelineItem("Config push", "14:22", "payments-client timeout: 8000 → 800 ms (dropped zero).")
-tAlert = TimelineItem("First alert", "14:25", "Checkout error rate above 5% for 3 minutes.")
-tPage = TimelineItem("Incident declared", "14:31", "On-call pages payments; SEV-1 opened.")
-tWrong = TimelineItem("Wrong hypothesis", "14:38", "Blamed the card processor; status page showed green. 24 minutes lost.")
-tRollback = TimelineItem("Rollback", "15:09", "Config reverted by hand.")
-tRecover = TimelineItem("Recovered", "15:14", "Error rate under 0.5%.", "done")
-cause = Card([CardHeader("What failed"), causeDiagram])
+resolvedNote = Callout("success", "Resolved", "Rolled back by hand at 15:09 UTC. Failed checkouts back under 0.5% by 15:14.")
+impact = Card([CardHeader("Impact", "Successful checkouts, 14:15 to 15:20 UTC"), checkoutChart, impactKpis])
+checkoutChart = AreaChart(["14:15", "14:20", "14:25", "14:30", "14:35", "14:40", "14:45", "14:50", "14:55", "15:00", "15:05", "15:10", "15:15", "15:20"], [Series("Checkouts succeeding", [99.6, 99.5, 42, 29, 26, 27, 28, 30, 29, 31, 30, 69, 99.6, 99.6])], "linear", "UTC", "%", 220)
+impactKpis = OverviewCardBlock([kpiFailed, kpiBlocked, kpiLost, kpiTickets])
+kpiFailed = OverviewCardItem("failed", Text("text", "Failed checkouts"), MetricIndicatorInline("4,180", "of 6,100 attempts"))
+kpiBlocked = OverviewCardItem("blocked", Text("text", "Revenue blocked"), MetricIndicatorInline("$226k", "average order $54"))
+kpiLost = OverviewCardItem("lost", Text("text", "Revenue lost"), MetricIndicatorInline("$65k", "71% won back by retry email"))
+kpiTickets = OverviewCardItem("tickets", Text("text", "Support tickets"), MetricIndicatorInline("412", "peak 9 a minute"))
+timeline = Card([CardHeader("Timeline", "All times UTC"), timelineList])
+timelineList = Timeline([tPush, tAlert, tDeclared, tWrongLead, tFound, tRollback, tRecovered])
+tPush = TimelineItem("Config push", "14:22", "payments-client timeout: 8000 → 800 ms.")
+tAlert = TimelineItem("First alert", "14:25", "Checkout errors above 5% for 3 minutes.")
+tDeclared = TimelineItem("SEV-1 declared", "14:31", "On-call pages the payments team.")
+tWrongLead = TimelineItem("Wrong lead", "14:38", "The card processor is blamed; its status page is green.")
+tFound = TimelineItem("Config diff found", "15:02", "The deploy log shows the 14:22 push. 24 minutes went to the wrong lead.")
+tRollback = TimelineItem("Rolled back", "15:09", "Timeout reverted to 8000 ms by hand.")
+tRecovered = TimelineItem("Recovered", "15:14", "Failed checkouts under 0.5%.")
+cause = Card([CardHeader("What failed", "Every 3-D Secure payment outlived the new timeout, on all three tries"), causeDiagram])
 causeDiagram = Architecture([shopper, checkout, payments, processor, config], [toCheckout, toPayments, toProcessor, fromConfig], [platform])
-shopper = Node("Shopper", "external", "browser / app")
+shopper = Node("Shopper", "external", "web and app")
 checkout = Node("Checkout API", "backend", "retries x3")
-payments = Node("payments-client", "backend", "timeout 800 ms", null, "danger")
+payments = Node("payments-client", "backend", "timeout 800 ms", "bad value", "danger")
 processor = Node("Card processor", "external", "3-D Secure ~2 s")
-config = Node("Config service", "cloud", "push at 14:22", "changed")
+config = Node("Config service", "cloud", "push at 14:22")
 toCheckout = Edge(shopper, checkout, "HTTPS", "emphasis")
-toPayments = Edge(checkout, payments, "x3 on error", "dashed", "danger")
-toProcessor = Edge(payments, processor, "times out", "solid", "danger")
-fromConfig = Edge(config, payments, "bad value", "security", "danger")
-platform = Group("Platform", [checkout, payments, config])
+toPayments = Edge(checkout, payments, "x3 on error", "solid", "danger")
+toProcessor = Edge(payments, processor, "gives up at 800 ms", "solid", "danger")
+fromConfig = Edge(config, payments, "8000 → 800", "dashed", "danger")
+platform = Group("Payments", [checkout, payments, config])
 actions = Card([CardHeader("Action items"), actionTable])
-actionTable = Table([Col("Action", ["Reject sub-second timeouts for the processor client", "Canary config pushes to 5% of pods for 10 minutes", "Alert on timeout-rate, not only on error rate", "Runbook: check config changes before blaming a vendor"]), Col("Owner", ["Priya", "Platform", "Sam", "Incident lead"]), Col("Due", ["21 Oct", "4 Nov", "28 Oct", "21 Oct"]), Col("Priority", [pHigh, pHigh, pMed, pMed])])
-pHigh = Tag("P1", null, "sm", "danger")
-pMed = Tag("P2", null, "sm", "warning")
-decide = Card([CardHeader("Review"), decideForm])
-decideForm = Form("signoff", decideButtons, [followField])
-followField = FormControl("Missing from the action items?", TextArea("missing", "Anything we should add or change", 3))
-decideButtons = Buttons([Button("Approve postmortem", @ToAssistant("Postmortem approved"), "primary"), Button("Request changes")])
+actionTable = Table([Col("Action", ["Reject a processor timeout under 3 s at config load", "Canary config pushes to 5% of pods for 10 minutes", "Alert on client timeouts, not only on error rate", "Runbook: check recent config pushes before blaming a vendor"]), Col("Owner", ["Priya", "Platform", "Sam", "Incident leads"]), Col("Due", ["21 Oct", "4 Nov", "28 Oct", "21 Oct"]), Col("Priority", ["P1", "P1", "P2", "P2"])])
+decide = Card([CardHeader("Sign-off"), decideForm])
+decideForm = Form("signoff", decideButtons, [interimField])
+interimField = FormControl("Guard payments config pushes until canaries ship (4 Nov)", RadioGroup("interim", [RadioItem("Second approver", "Every payments config push needs a second reviewer", "review"), RadioItem("Freeze", "No payments config pushes; changes go out with a deploy", "freeze")], "review"))
+decideButtons = Buttons([Button("Approve postmortem", @ToAssistant("Postmortem approved"), "primary"), Button("Request changes", @ToAssistant("Postmortem: request changes"), "secondary")])
 </script>
 </body>
 </html>

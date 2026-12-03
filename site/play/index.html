@@ -7,17 +7,14 @@
 <meta name="description" content="Write OpenUI Lang on the left and see the page on the right. Click a part of the page to see what your agent would receive. No install.">
 <meta property="og:title" content="austere-axi playground">
 <meta property="og:description" content="Write OpenUI Lang, see the page, click a part to see the note your agent would get. No install.">
-<link rel="stylesheet" href="{{root}}site.css">
+<meta property="og:image" content="https://mandalorianbatman.github.io/austere-axi/assets/{{ogImage}}">
+<meta name="twitter:card" content="summary_large_image">
+{{head}}
 <link rel="stylesheet" href="play.css">
-<link rel="icon" href="{{root}}favicon.svg" type="image/svg+xml">
 </head>
 <body class="play">
-<header class="site-header">
-  <div class="wrap wide">
-    <a class="brand" href="{{root}}">austere-axi</a>
-    {{nav}}
-  </div>
-</header>
+<a class="skip" href="#app">Skip to the playground</a>
+{{header}}
 
 <main class="wrap wide" id="app" data-view="source">
   <div class="toolbar" role="toolbar" aria-label="Playground">
@@ -83,12 +80,8 @@
 </main>
 
 <noscript><p class="wrap">The playground needs JavaScript.</p></noscript>
-<footer class="site-footer">
-  <div class="wrap wide">
-    <span>austere-axi v{{version}} · MIT license · your page stays in this browser tab and in the link you copy</span>
-    <span><a href="https://github.com/MandalorianBatman/austere-axi">Source on GitHub</a></span>
-  </div>
-</footer>
+<p class="wrap wide foot-note">Your page stays in this browser tab and in the link you copy.</p>
+{{footer}}
 <script type="module" src="play.js"></script>
 </body>
 </html>

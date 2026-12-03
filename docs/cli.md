@@ -11,9 +11,9 @@
 ```
 # Review
 austere-axi                      pages + command list
-austere-axi <file>               validate + register + open a review   [--no-open]
-austere-axi poll [file]          long-poll for feedback; no file: every page of this checkout   [--project p: every checkout] [--cursor n] [--agent-reply "..."] [--after n]
-austere-axi reply <file>         post a reply without polling   [--cursor n]
+austere-axi <file>               validate + register + open a review (`open <file>` is the same)   [--no-open]
+austere-axi poll [file]          long-poll for feedback; no file: every page of this checkout   [--project p: every checkout] [--cursor n] [--agent-reply "..." | --agent-reply-file path|-] [--after n] [--timeout-ms n]
+austere-axi reply <file>         post a reply without polling   --agent-reply "..." | --agent-reply-file path|-   [--cursor n]
 austere-axi note <file> "text"  send a note on a page as this agent session (wakes or runs the page's agent)   [--note-file path|-]
 austere-axi feedback [file]      feedback no agent has answered yet; no file: every page of this checkout   [--project p: every checkout] [--all] [--peek]
 austere-axi login [file]         single-use link that signs a browser in as you (SSH, --no-open)
@@ -21,25 +21,25 @@ austere-axi login [file]         single-use link that signs a browser in as you 
 # Pages
 austere-axi check <file>         validate the program (no browser)    [--fix] [--render: headless Chrome, text report]
 austere-axi patch <file>         merge statements from stdin (reports dropped unreferenced ones)   [--from <src>#<a>[,<b>…] [--rev n]]: copy parts from another page first
-austere-axi find <words>         search statement text of every page: title, file, copy, statement, snippet, age   [--project p] [--component c] [--limit n] [--all]
+austere-axi find <words>         search statement text (default: this folder's project, 8 hits): title, file, copy, statement, component, snippet, age   [--project p] [--component c] [--limit n] [--all]
 austere-axi outline <file>       the page as a tree from root: name, component, first words, child count
 austere-axi show <file> [statement…]   source (default) or plain text of parts   [--text|--source] [--deps] [--rev n]
-austere-axi history <file>       every version, newest first, with the notes that caused each   [--statement name] [--since rev]
+austere-axi history <file>       every version, newest first, with the notes that caused each   [--statement name] [--since rev] [--limit n]
 austere-axi restore <file> --rev n [statement…]   put the page or named statements back (a patch, kept as a new revision)
 austere-axi changes [file]       what changed since a cursor: statements before/after, causes, replies   [--project p] [--since cursor] [--limit n]
 austere-axi decisions [file]     forms submitted, buttons pressed, batches sent with Send & finish   [--project p] [--since cursor] [--limit n]
-austere-axi export <file>        one self-contained HTML file, works offline (~1.1 MB)
+austere-axi export <file>        one self-contained HTML file, works offline, dark theme (~1.2 MB)   [--out path]
 austere-axi archive <file>       remove a page from the hub's lists; it stops taking notes   [--every-copy]; unarchive <file> brings it back
 austere-axi archive --missing    archive every copy whose file is gone   [--project p]
 
 # Components
-austere-axi spec [group|pack...] component reference (~5.7k tokens; groups narrow it)
-austere-axi components ...       list [group] | search <words> [--group G] | show <Name…> | add | remove | new | build; `list Diagrams` is the diagram chooser
+austere-axi spec [group|pack...] component reference (~5.9k tokens; groups narrow it)
+austere-axi components ...       list [group] | search <words> [--group G] | show <Name…> [--pack p] | add [--trust] | remove | new [--name n] | build; `list Diagrams` is the diagram chooser
 austere-axi trust list|add|remove      packs your agent may add without --trust
 austere-axi registry list|add|remove   private npm registries for scopes
 
 # Agents
-austere-axi sessions list [file]   sessions that opened, patched or listened to a page; no file: the project   [--project p]   (any command: --session <harness>:<id>)
+austere-axi sessions list [file]   sessions that opened, patched or listened to a page; no file: the project   [--project p]   (open, patch, restore, poll, reply, note, feedback take --session <harness>:<id>)
 austere-axi attach status [file] whether an agent is attached and what would stop it; no file: the project   [--project p]
 austere-axi attach on|off [file] attach an agent to a page or project (user, at a terminal)   [--mode m] [--session s] [--harness h] [--model x] [--remote page|full]; attach inherit <file>
 austere-axi run list [file]      runs of the attached agent; no file: the project   [--project p]; run log <id>; run stop <file> | --project p
@@ -47,20 +47,21 @@ austere-axi adapter list|command|set   how a run starts an agent: binaries, capa
 austere-axi trigger list|add|remove    run a command once a project is quiet (user, at a terminal)   add --project p --on quiet:2h [--max-time 30m] -- <bin> [args…]
 
 # Hub and projects
-austere-axi hub [list|notes|open|reindex]   inbox, pages by project, notes, runs, search; reindex rebuilds the text index   [--project p] [--archived] [--all] [--unanswered]
-austere-axi project list|add|merge|rename|forget-root   projects: a name and its root folders
+austere-axi hub [list|notes|open|reindex] [words]   inbox, pages by project, notes, runs, search; reindex rebuilds the text index   [--project p] [--archived] [--all] [--unanswered] [--limit n]
+austere-axi project list|add|merge|rename|forget-root   projects: a name and its root folders (git repositories, folders added with add)   list [--roots]; add <dir> [--name n] [--yes]; forget-root <dir> [--drop]
 
 # Sharing (tailnet)
 austere-axi share <file> --as "<name>"   link for one teammate's device, claimed once   [--project <p> | --all] [--auto | --hold] [--expires <dur>]
-austere-axi share list|revoke           unopened links and devices; cut one off
+austere-axi share list|revoke           unopened links and devices; cut one off   list [--links]
 austere-axi share requests [on|off]     access requests from a page's address (off by default)   [--project <p>]
-austere-axi share approve|deny|block <id>   let a browser in, refuse it, or stop it asking   approve: [--project <p> | --all] [--auto | --hold]
-austere-axi share default [hold|auto]   where a new reviewer's notes go when unspecified (hold unless changed; also hub Settings)
+austere-axi share approve|deny|block <id>   let a browser in, refuse it, or stop it asking   approve: [--project <p> | --all] [--auto | --hold] [--as "<name>"]
+austere-axi share tailscale <login> [<file>]   let a Tailscale login in on any of its devices, no link   [--project <p> | --all] [--as "<name>"] [--auto | --hold]
+austere-axi share default [hold|auto]   where a new reviewer's notes go when unspecified (hold unless changed; also Settings › Review defaults)
 
 # Hosted pages (cloud)
 austere-axi cloud on|off|status         cloud features: publish, clone, cloud login, hosted-page sync (off by default; also hub Settings › About)
-austere-axi cloud login|logout|whoami   your hosted-service account, owner of your hosted pages; publish and clone fail with login_required until signed in, and help hides them
-austere-axi publish <file>       hosted copy on austere.blundertech.com   [--invite <name>]... [--expires <dur>] [--unlisted] [--auto] [--no-presence] [--new]
+austere-axi cloud login|logout|whoami   your hosted-service account, owner of your hosted pages; publish and clone fail with cloud_off while cloud features are off, login_required until signed in, and help hides them
+austere-axi publish <file>       hosted copy on austere.blundertech.com   [--invite <name>]... [--expires <dur>] [--unlisted] [--auto] [--no-presence] [--new]; also from the browser (the review page's Share section, a page's ⋯ Publish) while Settings › Hosted pages › Publish from the browser is on
 austere-axi publish invites|revoke <file> [name]   list a page's invites, cut one off
 austere-axi publish login <file>   single-use link that signs your browser in to your hosted page
 austere-axi publish list|rm <file|id>   your hosted pages; delete one now
@@ -69,8 +70,11 @@ austere-axi clone [<id> [<file>]]   your hosted pages from any machine; one as a
 # Server
 austere-axi stop                 stop the background server
 austere-axi server --persist     run in the foreground, never idle out
+austere-axi server [--port n] [--also-listen addr]... [--verbose]   options of a foreground server
 austere-axi server install|uninstall|status|restart   always-on per-user service (systemd, launchd, Task Scheduler)   [--port n] [--link-url u] [--adopt] [--force]
+austere-axi server lan [<address>|off]   also listen on one local-network address, for reviewers only; no address: list them (also Settings › Network)
 austere-axi mcp                  MCP server on stdio
+austere-axi help [command|all]   the workflow, one command's help, or every command
 ```
 
 See also: Trust and private registries in [Components and packs](components-and-packs.md); MCP in [Install](install.md#mcp); hub, projects and the always-on server in [Hub](hub.md); hosted pages in [Hosted pages](hosted-pages.md).
@@ -92,12 +96,22 @@ See also: Trust and private registries in [Components and packs](components-and-
   - A newer poll replaces only an older poll of the same scope, so agents in two worktrees never take each other's notes.
 - **Coverage:** `poll`/`feedback` with no file print `scope:` and `pages: n` (open pages; archived excluded; copies counted once).
   - None: `poll` returns at once with `no page of this checkout is open` (`… of this project …` with `--project`); so does `feedback` when no page there was ever opened.
-  - Opening a page prints its `project:` and a `next:` poll: bare `poll` if the current folder is in the page's checkout, else `poll --project <name>`.
-  - Without `.git` and outside a root assigned with `project add`, a page has no project: it is listed in the hub's inbox and Pages, not under Projects (see [Hub](hub.md)). The current folder and the page's own folder are never a project.
-  - A poll whose pages moved to another project or root ends with `status: moved`; poll that one instead.
+  - Opening a page prints its `project:` and a `next:` poll: bare `poll` if the current folder is in the page's checkout, else `poll --project <name>`; a page with no project gets `poll <file>`.
+  - Without `.git` and outside a root assigned with `project add`, a page has no project: it is listed in the hub's inbox and Pages, not under Projects (see [Hub](hub.md)). The current folder and the page's own folder are never a project. Outside every project, a file-less `poll` or `feedback` fails (`no project holds this folder`); poll the page by file.
+  - A poll whose project or root is gone (merged into another project, or the root forgotten) ends with `status: moved`; poll the project that holds the pages now.
+
+**Feedback items**
+- `poll` and `feedback` print each item by kind. An item from a reviewer, from another agent's `note` (`Agent (<harness> <short id>)`), or from the page's render check, starts with `from: <name>` (and `remote: true` from a hosted page); `feedback` adds `sent:`.
+  - `annotation: <statement> (<Component>)`: `line`, `source` (first line of the statement), `within` (enclosing statements), `selection` or `excerpt`, `detail` (`part`, `row`, `column`, `rowIndex`), `note`.
+  - `edit: <statement> (<Component>)`: text the reviewer changed on the page. `instruction` (put the new text in the source exactly as written), `line`, `source`, `within`, `detail`, `old`, `new`, `comment` (optional), `revision` (the page revision it was made on).
+  - `action: <message>`: an `@ToAssistant` button, with `form` (each field the reviewer touched or the page pre-selected, by form name) and `context`.
+  - `message: <text>`: the composer.
+  - `render_error: <statement>`: `line`, `source`, `error`, `note`; sent by the owner's open review page (see Render failures below).
+- Edits come from Edit, the review page's third mode beside Annotate and Pointer ([How it works](how-it-works.md#the-review-loop)): headings, paragraphs, list items, table cells, labels and button text inside a named statement. Code blocks, diffs, file trees, charts and diagrams are not editable. Refused on the page: a change that empties the block or changes nothing, over 20,000 characters, or a block whose text another block of the same statement and part also has.
+- A reviewer's edit waits for the owner like any of their notes (unless `--auto`). One with no valid target or an empty new text is dropped. A hosted page offers Edit only when the service speaks sync v3 ([Sync protocol](sync-protocol.md#versioning-and-compatibility)); there it arrives as an `annotation` with `edit`, and reaches `poll` as an `edit` item.
 
 **Cursor and acknowledgement**
-- Every note is written to `~/.austere-axi/hub.db` before the page is told it was sent: it survives a crash or restart. Notes sent while no agent listens wait for the next poll.
+- Every note is written to `hub.db` in the state dir (`~/.austere-axi` by default) before the page is told it was sent: it survives a crash or restart. Notes sent while no agent listens wait for the next poll.
 - `poll` prints a `cursor`. Note seqs are one database-wide counter; a project poll's cursor is the highest seq it returned.
 - `--cursor n` (on `poll` or `reply`), or any reply, acknowledges every note up to `n` that a poll handed over. A reply without a cursor acknowledges what the last poll handed over, also after a server restart.
 - Never acknowledges an undelivered note: one skipped by `--after k` comes back (at-least-once). Without acknowledgement, `poll` returns the same feedback again. `--after n` replays from any point.
@@ -111,15 +125,15 @@ See also: Trust and private registries in [Components and packs](components-and-
 
 **Hand the page to an agent**
 - **Copy agent prompt** (owner only) in the `⋯` menu, and under the composer while no agent listens ("Saved. The agent gets them the next time it checks."), copies a prompt: the file, the published address if any, and the loop: `poll --project <name>`, `patch`, `reply`.
-- If an agent already polls the project or this checkout, the prompt uses `poll <file>` instead.
+- A page with no project, or whose project or checkout an agent already polls, gets `poll <file>` instead.
 - Holds no owner key, token or invite link. Works on another machine with the file at the same path and your `cloud.json`.
-- Hidden when an agent is attached (**Agent** pill): a note starts a run.
+- The composer's button is hidden while an agent is attached (the panel's **Agent** row): a note starts a run.
 
 **Archive**
 - `archive <file>` (or **Archive page** in `⋯`): leaves the hub's lists and stops taking notes (`/send` answers 409). `unarchive <file>` / **Unarchive page** restores both.
-- Applied by the running server, so open pages update at once. `open` leaves an archived page archived and prints `status: archived`. While archived, the frame stays in Pointer; Annotate is off.
+- Applied by the running server, so open pages update at once. `open` leaves an archived page archived and prints `status: archived`. While archived, the frame stays in Pointer; Annotate and Edit are off.
 - One copy per worktree; `archive <file>` archives that copy only. Prints `copy:`, `unanswered:` (kept, excluded from hub counts) and `still_open:` (each with unanswered notes). The hub row stays and opens a remaining copy.
-- `--every-copy` archives every copy. The `⋯` menu offers **Archive this copy** / **Archive every copy**, listing copies that stay open. Failures show on the page.
+- `--every-copy` archives every copy. On the page, **Archive page** asks first; with other copies open it offers **Archive this copy** or **Archive every copy** and lists the copies that stay open. Failures show on the page.
 - `poll <file>` on an archived page still returns notes queued before archiving; then answers at once with `status: archived` and a `next:` to stop (unarchive only if the user asks). A waiting poll gets the same when the page is archived.
 
 **Missing files**
@@ -131,7 +145,7 @@ See also: Trust and private registries in [Components and packs](components-and-
 - Only regular files in the page's own folder; never dotfiles or links leaving it. `export` skips images over 10 MB; unreadable files stay as written and are named in `notices`.
 
 **Render failures**
-- Unknown or throwing components: the owner's open review page sends them as a "Render check" note, once per revision; `poll` returns `render_error` items. No open review tab, nothing sent.
+- Unknown or throwing components: the owner's open review page sends them as a "Render check" note, once per revision; `poll` returns `render_error` items. No open review tab, nothing sent. On a page with third-party packs nothing is sent on its own: the owner queues the error with **Queue fix**.
 - `check --render <file>`: headless Chrome (installed Chrome, Chromium, Edge, or `CHROME_PATH`) at 1280 and 390 px, each tab in turn; prints render errors and statements causing horizontal scroll, as text. Agents run it only when the user asks.
 
 ## History and reuse
@@ -155,13 +169,13 @@ hub.db keeps every version of every page, whole, and every statement as plain te
   - Pack components print the `check --fix` hint. A copy, not an include.
   - Origins kept (`statement_origins`): `outline` marks `← page#statement`, `history` lists it.
 - **`similar:`:** the first `open` of a page lists up to 3 non-archived pages of its project with similar title or card heading (two meaningful words shared, or all of the shorter's), with file and age. Never blocks. `--help` says to run `find` first.
-- **Review page (owner):** returning to a page changed while hidden shows "2 revisions since you last looked", with an outline of changes. **History…** in `⋯` lists revisions (time, how, agent, note); picking one outlines it. A part's annotate popover has **History (n)** and **Restore this version**.
+- **Review page (owner):** returning to a page changed while hidden shows "2 revisions since you last looked", with an outline of changes. **History…** in `⋯`, or the panel's **Versions** row, lists revisions (time, how, agent, note); picking one outlines it. A part's annotate popover has **History (n)**: that statement's versions, each earlier one with **Restore this version**.
 - `/s/:id/history`, `/s/:id/viewed`, `/s/:id/restore` are owner-only: reviewers get 403; a foreign `Origin` is refused.
 - MCP tools map 1:1: `find`, `outline`, `show` (`plain_text` = `--text`), `history`, `restore`, `changes`, `decisions`, `patch` (`from`, `rev`).
 
 ## Agent sessions
 
-- **Detection:** `open`, `patch`, `poll`, `reply`, `feedback` read the session from the environment only:
+- **Detection:** `open`, `patch`, `restore`, `poll`, `reply`, `note`, `feedback` read the session from the environment only:
 
 | Harness | Variable |
 |---|---|
@@ -169,11 +183,13 @@ hub.db keeps every version of every page, whole, and every statement as plain te
 | Copilot CLI | `COPILOT_AGENT_SESSION_ID` |
 | OpenCode | `OPENCODE_SESSION_ID` (set by the austere-axi OpenCode plugin) |
 | dsh | `DSH_SESSION_ID` |
+| Claude Code | `CLAUDE_CODE_SESSION_ID` |
 
-- `--session <harness>:<id>` names it otherwise (`omp`, `copilot`, `opencode`, `dsh`; malformed exits 2). Nothing searches for sessions.
+- Codex sets none: a Codex session is known from the runs that start it, or from `--session codex:<id>`.
+- `--session <harness>:<id>` names it otherwise (`omp`, `copilot`, `opencode`, `dsh`, `claude`, `codex`; malformed exits 2). Nothing searches for sessions.
 - **Output line:** `session: omp 1a2b3c registered` (last six characters of the id) or `session: "not detected (attach: new only)"`.
-- **Roles:** first session to `open`/`patch` a copy is `author`; later different sessions are `editor`. `poll`, `reply`, `feedback` make a `listener` (every project page for project-wide calls). Repeats only update the time.
-- **Liveness:** registering records the harness's parent pid and start time (`/proc` on Linux, `ps` on macOS). `sessions list` shows `alive`, `exited`, or `unknown` (none found; always on Windows).
+- **Roles:** first session to `open`/`patch` a copy is `author`; later different sessions are `editor`. `poll`, `reply`, `feedback` make a `listener` (every project page for project-wide calls). Repeats only update the time. A run's own commands take no role.
+- **Liveness:** registering records the pid and start time of the harness process among the command's parents (`/proc` on Linux, `ps` on macOS and the BSDs). `sessions list` shows `alive`, `exited`, or `unknown` (none found; always on Windows).
 - **`sessions list [file]`:** harness, short id, role, last seen, liveness; no file: the current folder's project or `--project`. Reads hub.db; no server needed.
 - **Privacy:** session ids stay in `hub.db` and run logs (`<state>/runs/<id>.log`, which may name full ids, e.g. in `session_unknown`). Never in `publish`, `export`, hosted sync or printed links. Check run logs before sharing them.
 
@@ -214,14 +230,14 @@ austere-axi note ../api/plan.html --note-file -      the note on stdin
 
 - The note goes where the owner's would: a poll on the page, else the page's idle session (woken), else its attached run.
 - It is released as it is sent, like the owner's, and signed `Agent (<harness> <short id>)`. It needs the sending session (detected, or `--session <harness>:<id>`), and is refused without one. A run started for another page cannot send one here. Which session sent it is kept apart in `hub.db`, never shown. Reviewers cannot take a name starting with `Agent (`, and a hosted note signed like one is shown quoted.
-- The session that sent it is never handed it: not woken by it, not given it by its own poll (a poll of its session does not hold a page while that note is unread), and not resumed by a run for it. Nor does its `feedback` show it, or its reply close it, and a run that resumes or forks that session leaves it too. So a note on its own page waits for another agent, and while it is unread that session's polls and `feedback` of the page give it none of the notes after it either.
-- Words and `--note-file` together are refused.
+- The session that sent it is never handed it: not woken by it, not given it by its own poll (a poll of its session does not hold a page while that note is unread), and not resumed by a run for it. Nor does its `feedback` show it, or its reply close it, and a run that resumes or forks that session leaves it too. So a note on its own page waits for another agent, and while it is unread that session's polls and `feedback` of the page give it none of the notes after it either (`feedback` then reports `status: waiting`).
+- Words and `--note-file` together are refused, as are a note over 20,000 characters and a note on an archived page.
 - An attached run it starts uses your grant, as a run from your own note does: the sending agent already runs as you on this machine.
 - Runs per page per hour (`runsPerHour`) bound two agents that keep noting each other's pages.
 
 ## Adapters
 
-An adapter turns a run (an owner's note on an attached page) into one harness command. `adapter list` works anywhere, read-only; `adapter set` needs a terminal.
+An adapter turns a run (notes on an attached page) into one harness command. `adapter list` works anywhere, read-only; `adapter set` needs a terminal.
 
 ```
 austere-axi adapter list                                   per harness: bin, found (path or false), same/fork/new, model, max_cost, extra_args, write_grant
@@ -245,12 +261,13 @@ austere-axi adapter set <name> --command "<bin> <args…>"          command adap
 - Prompt always on stdin from a 0600 file, never argv. No wall-clock flag; the run timeout applies.
 - **No write permission by default:** without a grant, the harnesses deny `austere-axi patch` and still exit 0. Grant once at a terminal: `adapter set omp --extra-args "--approval-mode yolo"`, `adapter set copilot --extra-args "--allow-all"` (or `--allow-tool 'shell(austere-axi:*)'`), `adapter set claude --extra-args "--allowedTools Bash(austere-axi:*)"` (or `Bash`, `--permission-mode bypassPermissions`), `adapter set codex --extra-args "-c sandbox_mode=danger-full-access"` (or `--dangerously-bypass-approvals-and-sandbox`), `adapter set opencode --extra-args "--auto"`. Cursor has no adapter: its CLI's arguments are not verified here; set one up as a command adapter (`adapter set cursor --command "…"`, new sessions only). `write_grant` shows it; command adapters always count as granted.
 - **Terminal only:** `adapter set` without a terminal exits 2, changes nothing, prints the command to run. `--extra-args`/`--command` are split like a shell line (quotes, backslashes), without variable or glob expansion.
+- **Names:** a command adapter cannot take a harness's name. One set as `claude`, `codex` or `opencode` before those were harnesses keeps running as set until `adapter set <name> --command ""` removes it; the harness then takes over.
 - **Settings:** `<state>/adapters.json` (0600) only; same-named files elsewhere are ignored.
 - **Missing binary:** not an error; capabilities read `no: <bin> not found on PATH`.
 
 ## Runs
 
-With attach on (see [Attach](#attach)), an owner's note, or a held note the owner releases, starts the page's harness headless; it uses `feedback`, `patch`, `reply`. A reviewer's note starts nothing until released. If an agent polls the page (directly or via project), the note goes to the poll; an arriving poll cancels an unstarted run.
+With attach on (see [Attach](#attach)), an owner's note, an agent's `note`, or a held note the owner releases, starts the page's harness headless; it uses `feedback`, `patch`, `reply`. A reviewer's note starts nothing until released. If an agent polls the page (directly or via project), the note goes to the poll; an arriving poll cancels an unstarted run. A hosted note reaches an attached, published page with no review page open: the service rings this machine over its [device channel](sync-protocol.md#device-channel) (a service without the channel: the page keeps its own socket open).
 
 ```
 austere-axi run list [file] [--project p]   status, reason, harness, mode, note seqs, duration; no file: the project
@@ -267,8 +284,8 @@ austere-axi run stop --project p            end the project's trigger runs
   - Claude Code: a session that may be open (its process runs, or liveness `unknown`) is forked (`--resume <id> --fork-session`) instead of waited for: `claude -p --resume` of an open session would write into it. Only this server's own run on it is waited for. The fork is recorded as the session's continuation, so `author` follows to it (and forks it in turn, its liveness being `unknown`); a session chosen by id stays the next run's target, forked again only while it may be open.
 - **Statuses:** `queued`, `waiting_for_session`, `running`, `done`, `failed`, `stopped`, `interrupted`. `done` only when every note was replied to.
 - **Reasons:** `no_reply` (exit 0 without reply, e.g. no write grant), `exit`, `timeout`, `cost_cap` (omp exit 3, Claude Code budget), `session_in_use` (Copilot), `stopped`, `session_unknown`, `unsupported` (Copilot or Codex fork), `unavailable` (no adapter or binary), `rate_limit`, `auto_conflict`, `config` (malformed `attach.json`/`adapters.json`); `profile` (hosted notes, `page` profile, a harness that cannot be limited to austere-axi's commands), `cloud_off` (cloud features are off: hosted notes wait for them, and a run takes only the notes before the first); ended before start: `listener`, `answered`, `attach_off`.
-- Failed runs leave notes unanswered and are not retried. The review page sees each run change, with the last 20 log lines on failure.
-- **Reads:** a run's `feedback` and `reply` name the run (`AUSTERE_AXI_RUN_ID`), and the server keeps them to the notes it was started for: a note that arrives during the run waits for the next run, which chooses its own profile.
+- Failed runs leave notes unanswered and are not retried. The review page sees each run change, with the last 20 log lines on failure; a run refused before it started, or held by `cloud off`, reads "Agent run did not start".
+- **Reads:** a run's `feedback` and `reply` name the run (`AUSTERE_AXI_RUN_ID`), and the server keeps them to the notes it was started for: a note that arrives during the run waits for the next run, which chooses its own profile. A run does not poll (refused) and works on its own page only: `feedback`, `reply`, `note`, `patch` and `restore` of another page are refused.
 - **Environment:** 0600 prompt file on stdin (path, three commands, seq to acknowledge; no note text; deleted after). Working directory: page's root (else its folder). Server env plus `AUSTERE_AXI_RUN_ID`, `AUSTERE_AXI_RUN_PAGE` (the page; `patch` and `restore` refuse another), `AUSTERE_AXI_RUN_ISOLATED` (a fresh-session run: its commands name no session), `AUSTERE_AXI_STATE_DIR`, `AUSTERE_AXI_PORT`, and on Windows `MSYS=noglob`; `<state>/runs/bin` first on `PATH` (this server's CLI). Never the owner key.
 - **Logs:** `<state>/runs/<id>.log`, 0600, stdout+stderr, 1 MB cap, deleted after 30 days.
 - **Time limit:** after `maxMinutes` the process tree is killed (SIGTERM, SIGKILL 5 s later; `taskkill /T /F` on Windows). `run stop` and the review page's stop do so at once.
@@ -317,15 +334,15 @@ austere-axi attach off [file]                            turn off for the page (
 austere-axi attach inherit <file>                        page reverts to project default
 ```
 
-- **`attach status`:** read-only, no server needed; agents may run it (MCP `attach_status`). `warnings`: harness without write grant (with the granting `adapter set` command), binary not on `PATH`, unsupported mode, `same` session with unknown process, page published or shared with `--auto`.
-- **User only:** `on`/`off`/`inherit` without a terminal exit 2, change nothing, print the command. Also via the review page's Agent pill. No MCP tool. With a server, changes show in open review tabs at once.
+- **`attach status`:** read-only, no server needed; agents may run it (MCP `attach_status`). `warnings`: harness without write grant (with the granting `adapter set` command), binary not on `PATH`, unsupported mode, `same` session with unknown process, a Claude Code `same` run that will fork a session that may be open, hosted notes on a published page whose harness the `page` profile cannot limit (they fail `profile`), page published or shared with `--auto`.
+- **User only:** `on`/`off`/`inherit` without a terminal exit 2, change nothing, print the command. Also from the review page: the panel's **Agent** row. No MCP tool. With a server, changes show in open review tabs at once.
 - **Fields** (omitted fields keep their value):
   - `--mode same|fork|new` (default `same`)
   - `--session author|<id>` (default `author`; or short/full id from `sessions list`)
-  - `--harness omp|copilot|<command adapter>` (default the project's, else omp)
+  - `--harness omp|copilot|claude|codex|opencode|<command adapter>` (default the project's, else omp)
   - `--model` (default the harness's own; `""` clears)
   - `--remote`: what a run that hosted notes started may do: `page` (default; only `austere-axi feedback|patch|reply` on the page, Claude Code only) or `full` (the harness's write grant). See [Runs from hosted notes](attach.md#runs-from-hosted-notes)
-- **Refused** (nothing written): leaving a page published or shared with `--auto` attached (`attach on`, `inherit` onto an on default, `attach on --project` while it inherits), or a mode the harness cannot run (Copilot fork).
+- **Refused** (nothing written): leaving a page published or shared with `--auto` attached (`attach on`, `inherit` onto an on default, `attach on --project` while it inherits), or a mode the harness cannot run (Copilot or Codex fork).
 
 ## Environment
 
@@ -334,8 +351,8 @@ austere-axi attach inherit <file>                        page reverts to project
 | `AUSTERE_AXI_PORT` | port in the state dir's `server.lock` while running, else the installed service's, else `4388` | server port |
 | `AUSTERE_AXI_STATE_DIR` | `~/.austere-axi` | pages and notes (`hub.db`), owner key, server log (mode 0700 on macOS and Linux) |
 | `AUSTERE_AXI_NO_OPEN` | | `1` = never open a browser |
-| `AUSTERE_AXI_HOST` | | extra bind address (never `0.0.0.0`) |
-| `AUSTERE_AXI_NO_TAILSCALE` | | `1` = loopback only |
+| `AUSTERE_AXI_HOST` | | extra bind address, in place of the Tailscale one (`0.0.0.0`, `::` and `*` are ignored) |
+| `AUSTERE_AXI_NO_TAILSCALE` | | `1` = ignore Tailscale (no tailnet listener, no `tailscale whois`) |
 | `AUSTERE_AXI_FORMAT` | | `json` = one JSON line per command instead of YAML (same fields) |
 | `AUSTERE_AXI_TAILNET_CHECK_MS` | `60000` | how often to re-ask Tailscale for the address; `0` disables |
 | `AUSTERE_AXI_LINK_HOST` | | host in the printed remote link (`http://<host>:<port>`) |
@@ -347,8 +364,8 @@ austere-axi attach inherit <file>                        page reverts to project
 | `AUSTERE_AXI_PAGE_HOLD_MS` | `600000` | how long a page poll's unacknowledged batch keeps the page out of the project `poll`; `0` disables |
 | `AUSTERE_AXI_STALE_WORKING_MS` | `600000` | quiet time before a page with taken notes reads `stale`; `0` disables |
 | `AUSTERE_AXI_NPM_REGISTRY` | `npm_config_registry`, else npmjs | registry for `components add`/`search`, except scopes mapped with `registry add` |
-| `AUSTERE_AXI_CLOUD_URL` | `https://austere.blundertech.com` | service `publish` uses once `cloud on` (self-hosting, tests) |
-| `AUSTERE_AXI_SYNC_RETRY_MS` | `1000` | first reconnect wait to a hosted page; doubles up to 60 s |
+| `AUSTERE_AXI_CLOUD_URL` | `https://austere.blundertech.com` | hosted service that `publish`, `clone`, `cloud login` and sync use once `cloud on` (self-hosting, tests) |
+| `AUSTERE_AXI_SYNC_RETRY_MS` | `1000` | first reconnect wait to a hosted page (doubles up to 60 s) and to the device channel (up to 5 min) |
 | `CHROME_PATH` | installed Chrome, Chromium or Edge | browser for `check --render` |
 
 - **Dev checkout:** running from an austere-axi checkout (`node src/cli/main.ts`, or `dist/cli.mjs` in a git checkout) with `AUSTERE_AXI_STATE_DIR` unset uses `<checkout>/.dev/state` and a port in 4400–4899 derived from the path, and says so on stderr. Setting `AUSTERE_AXI_STATE_DIR` restores the `4388` default port.
