@@ -9,21 +9,18 @@ import { presenceView } from "./review-presence.ts";
 import { set, setSheet, useReview } from "./review-store.ts";
 import { Button } from "@/chrome/ui/button";
 
-/** On a phone, the sheet's grip, the mode control and the way to close it (a swipe down does too); a wide screen draws nothing of it. */
+/** On a phone, the sheet's grip (a button that closes it; a swipe down does too) and, under it, the mode control; a wide screen draws nothing of it. */
 export function PanelHead({ children }: { children?: ReactNode }): ReactElement {
   return (
     <div className="panel-head" {...swipe((dy) => dy > 60 && setSheet(false))}>
-      {children}
-      <Button
+      <button
         type="button"
-        variant="ghost"
-        size="icon-sm"
         className="sheet-close"
         aria-label="Close the notes"
+        title="Close the notes"
         onClick={() => setSheet(false)}
-      >
-        <Icon name="chevronDown" size={20} width={2} />
-      </Button>
+      />
+      {children}
     </div>
   );
 }

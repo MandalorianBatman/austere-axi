@@ -13,7 +13,7 @@
 /* One token source: shadcn's color names are Tailwind theme colors that point at tokens.css. No shadcn
    variable is defined under a name tokens.css already uses (`--muted`, `--accent` mean other things there). */
 @theme inline {
-  /* The type scale is tokens.css's five steps; Tailwind's names point at them (no 14px anywhere). */
+  /* The type scale is tokens.css's five steps; Tailwind's names point at them (`text-sm` and `text-base` are 13px; 14px is `text-title`). */
   --text-2xs: var(--fs-xs);
   --text-2xs--line-height: 1.4;
   --text-xs: var(--fs-sm);

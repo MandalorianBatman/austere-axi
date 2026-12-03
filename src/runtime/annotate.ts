@@ -1316,7 +1316,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     const key = JSON.stringify(entry.notes);
     if (key !== calloutKey || callout.hidden)
       callout.replaceChildren(
-        ...entry.notes.map((n) => {
+        ...entry.notes.map((n, i) => {
           const item = document.createElement("section");
           item.className = "austere-callout-note";
           item.dataset.noteId = n.id;
@@ -1332,15 +1332,25 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
             add("del", "austere-callout-old", clip(n.edit.old, 300));
             add("div", "austere-callout-new", clip(n.edit.new, 300));
           } else {
+            // The part's text once, above its notes: a note on the same text as the one before it does not repeat it.
             const quote = clip(n.quote, 160);
-            if (quote) add("blockquote", "austere-callout-quote", quote);
+            const before = entry.notes[i - 1];
+            if (quote && (!before || before.edit || clip(before.quote, 160) !== quote))
+              add("blockquote", "austere-callout-quote", quote);
           }
           if (n.note) add("div", "austere-callout-text", n.note);
-          add(
-            "div",
-            "austere-callout-meta",
-            [n.author, STATUS_LABEL[n.status]].filter(Boolean).join(" · "),
-          );
+          // Who wrote it (another reviewer) and where it is, as a chip.
+          const meta = add("div", "austere-callout-meta", "");
+          if (n.author) {
+            const who = document.createElement("b");
+            who.className = "austere-callout-who";
+            who.textContent = n.author;
+            meta.append(who, " ");
+          }
+          const chip = document.createElement("span");
+          chip.className = `austere-callout-chip is-${n.status}`;
+          chip.textContent = STATUS_LABEL[n.status];
+          meta.append(chip);
           const actions = document.createElement("div");
           actions.className = "austere-callout-actions";
           const acts: [NoteAction, string][] = [
@@ -1366,12 +1376,14 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       );
     calloutKey = key;
     callout.hidden = false;
-    // Under the outline with a 4px gap, or above it when there is no room. The pointer can cross the gap: the callout hides only 250ms after the pointer leaves the part and itself.
+    // Under the outline with a 4px gap, or above it when there is no room, its right edge on the part's (the start of
+    // the part's text stays in view). The pointer can cross the gap: the callout hides only 250ms after the pointer
+    // leaves the part and itself.
     const w = callout.offsetWidth;
     const h = callout.offsetHeight;
-    const { left, top, height } = entry.box;
+    const { left, top, width, height } = entry.box;
     const below = top + height + 4;
-    callout.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, left))}px`;
+    callout.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, left + width - w))}px`;
     callout.style.top = `${below + h > window.innerHeight - 8 && top - 4 - h >= 8 ? top - 4 - h : below}px`;
   }
 

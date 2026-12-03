@@ -165,7 +165,7 @@ export class Presence {
     );
   }
 
-  /** The chip of this viewer: first, ringed, no status, nothing to scroll to. */
+  /** The chip of this viewer: first, no status, nothing to scroll to. */
   private selfChip(me: Present): HTMLElement {
     const chip = document.createElement("span");
     chip.dataset.viewer = me.viewer.id;

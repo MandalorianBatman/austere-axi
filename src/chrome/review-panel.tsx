@@ -1,20 +1,29 @@
-// The review page's side panel: the toggle in the top bar, and the panel's top part, the owner's rows and actions,
-// with the divider that sets its height. The notes (or History) fill the bottom part (review-app.tsx).
-import { useRef } from "react";
+// The review page's side panel: the toggle in the top bar, and the panel's top part, the owner's rows and the Share
+// section, with the divider that sets its height. The notes (or History) fill the bottom part (review-app.tsx).
+// On a phone the top part is two folded rows, Properties and Share, each with a one-line summary.
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { PanelRight } from "lucide-react";
+import { Archive, ChevronRight, Folder, PanelRight } from "lucide-react";
 import type { ShellPage } from "../shared/hub-api.ts";
-import { moveItem, pinItem } from "./page-actions.ts";
-import { AgentRow } from "./review-attach.tsx";
+import { moveItem } from "./page-actions.ts";
+import { AgentRow, useAgentLabel } from "./review-attach.tsx";
 import { OWNER, SID } from "./review-env.ts";
 import { ago } from "./review-format.ts";
 import { openHistory } from "./review-history.ts";
-import { useNow } from "./review-hooks.ts";
-import { archivePage, unarchivePage } from "./review-page.ts";
-import { ShareSection } from "./review-share.tsx";
+import { useNarrow, useNow } from "./review-hooks.ts";
+import { unarchivePage } from "./review-page.ts";
+import { ShareSection, useShareData, useShareSummary } from "./review-share.tsx";
 import { REVIEW_IO } from "./review-sidebar.tsx";
 import { useSide } from "./review-side.ts";
-import { SPLIT_MAX, SPLIT_MIN, setPanelOpen, setSplit, useReview } from "./review-store.ts";
+import {
+  SPLIT_MAX,
+  SPLIT_MIN,
+  setPanelOpen,
+  setSplit,
+  toggleFold,
+  useReview,
+} from "./review-store.ts";
+import type { Fold } from "./review-store.ts";
 import { Button } from "@/chrome/ui/button";
 import {
   DropdownMenu,
@@ -60,22 +69,21 @@ function Row({ label, children }: { label: string; children: ReactNode }): React
   );
 }
 
-/** Drag, or use the arrow keys, to set how tall the top part is. */
-function Divider(): ReactElement {
-  const split = useReview((s) => s.split);
+/** Drag, or use the arrow keys, to set how tall the top part is. Until then the top part is as tall as its rows. */
+function Divider({ height }: { height: number }): ReactElement {
   const drag = useRef<{ y: number; height: number } | null>(null);
   return (
     <div
       role="separator"
       aria-orientation="horizontal"
       aria-label="Resize the page properties"
-      aria-valuenow={split}
+      aria-valuenow={height}
       aria-valuemin={SPLIT_MIN}
       aria-valuemax={SPLIT_MAX}
       tabIndex={0}
       className="panel-divider"
       onPointerDown={(e) => {
-        drag.current = { y: e.clientY, height: split };
+        drag.current = { y: e.clientY, height };
         e.currentTarget.setPointerCapture(e.pointerId);
       }}
       onPointerMove={(e) => {
@@ -87,9 +95,9 @@ function Divider(): ReactElement {
         const step = e.shiftKey ? 64 : 16;
         const to =
           e.key === "ArrowUp"
-            ? split - step
+            ? height - step
             : e.key === "ArrowDown"
-              ? split + step
+              ? height + step
               : e.key === "Home"
                 ? SPLIT_MIN
                 : e.key === "End"
@@ -103,127 +111,200 @@ function Divider(): ReactElement {
   );
 }
 
-/** The owner's top part: the page's properties and actions, and under them the divider. The actions are the ⋯ menu's. */
+/** Project, with Move to file the page in another one. */
+function ProjectRow({ here }: { here: ShellPage | undefined }): ReactElement {
+  const projects = useSide((s) => s.projects);
+  const moves = here ? moveItem(here, REVIEW_IO, projects).choices : undefined;
+  return (
+    <Row label="Project">
+      <Folder className="prop-icon" aria-hidden="true" />
+      <span className="prop-text">{here ? (here.project ?? "No project") : "…"}</span>
+      {moves ? (
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              className="prop-move"
+              title="File this page in another project"
+            >
+              Move
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
+            {moves.map((c) => (
+              <DropdownMenuItem
+                key={c.project}
+                data-project={c.project}
+                disabled={c.current}
+                aria-current={c.current ? "true" : undefined}
+                onSelect={c.onSelect}
+              >
+                {c.label}
+                {c.current ? <span className="sr-only"> (current)</span> : null}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+    </Row>
+  );
+}
+
+/** The page's properties: Project, Agent, Updated and Versions; an archived page shows its status and Unarchive instead. */
+function Props({ here }: { here: ShellPage | undefined }): ReactElement {
+  const archived = useReview((s) => s.archived);
+  const versions = useReview((s) => s.hist?.revisions.length);
+  useNow();
+  if (archived)
+    return (
+      <div className="props">
+        <Row label="Status">
+          <Archive className="prop-icon" aria-hidden="true" />
+          <span className="prop-text">Archived</span>
+        </Row>
+        <ProjectRow here={here} />
+        <Button
+          type="button"
+          variant="outline"
+          className="prop-unarchive"
+          data-prop="unarchive"
+          onClick={() => void unarchivePage()}
+        >
+          Unarchive
+        </Button>
+      </div>
+    );
+  return (
+    <div className="props">
+      <ProjectRow here={here} />
+      <AgentRow />
+      <Row label="Updated">
+        {here ? (
+          <time
+            dateTime={new Date(here.updated_at).toISOString()}
+            title={new Date(here.updated_at).toLocaleString()}
+          >
+            {ago(here.updated_at)}
+          </time>
+        ) : (
+          "…"
+        )}
+      </Row>
+      <Row label="Versions">
+        <Button
+          type="button"
+          variant="ghost"
+          className="prop-versions"
+          title="Every version of this page, and what changed since you last looked"
+          onClick={() => openHistory()}
+        >
+          <span>
+            {versions ?? "…"}
+            <span className="prop-muted"> · History</span>
+          </span>
+          <ChevronRight className="prop-chevron" aria-hidden="true" />
+        </Button>
+      </Row>
+    </div>
+  );
+}
+
+/** A phone's folded section: one row with its name and a summary; a tap unfolds what it holds. */
+function FoldRow({
+  id,
+  label,
+  summary,
+  children,
+}: {
+  id: Fold;
+  label: string;
+  summary: string;
+  children: ReactNode;
+}): ReactElement {
+  const open = useReview((s) => s.folds.includes(id));
+  return (
+    <div className={`fold${open ? " open" : ""}`} data-fold={id}>
+      <button
+        type="button"
+        className="fold-row"
+        aria-expanded={open}
+        aria-controls={`fold-${id}`}
+        onClick={() => toggleFold(id)}
+      >
+        <ChevronRight className="fold-chevron" aria-hidden="true" />
+        <span className="fold-label">{label}</span>
+        <span className="fold-summary">{summary}</span>
+      </button>
+      {open ? (
+        <div className="fold-body" id={`fold-${id}`}>
+          {children}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Properties folded: "austere-axi · Listening · v4", leaving out what is not known. */
+function usePropsSummary(here: ShellPage | undefined): string {
+  const archived = useReview((s) => s.archived);
+  const revision = useReview((s) => s.hist?.head ?? s.revision);
+  const agent = useAgentLabel();
+  const project = here ? (here.project ?? "No project") : "";
+  return (archived ? ["Archived", project] : [project, agent, revision > 0 ? `v${revision}` : ""])
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** The owner's top part: the page's properties and the Share section, and under them the divider. */
 export function PanelTop(): ReactElement {
   const here = useHere();
   const archived = useReview((s) => s.archived);
   const split = useReview((s) => s.split);
-  const versions = useReview((s) => s.hist?.revisions.length);
-  const pins = useSide((s) => s.pins);
-  const projects = useSide((s) => s.projects);
-  useNow();
-  const moves = here ? moveItem(here, REVIEW_IO, projects).choices : undefined;
-  // An archived page is not pinned (the server refuses it).
-  const pin =
-    here && !archived
-      ? pinItem(
-          here,
-          pins.some((r) => r.id === here.id),
-          REVIEW_IO,
-        )
-      : undefined;
-  return (
-    <>
-      <section className="panel-top" aria-label="Page properties" style={{ height: split }}>
-        <Row label="Project">
-          <span className="prop-text">{here ? (here.project ?? "No project") : "…"}</span>
-          {moves ? (
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  className="prop-move"
-                  title="File this page in another project"
-                >
-                  Move
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
-                {moves.map((c) => (
-                  <DropdownMenuItem
-                    key={c.project}
-                    data-project={c.project}
-                    disabled={c.current}
-                    aria-current={c.current ? "true" : undefined}
-                    onSelect={c.onSelect}
-                  >
-                    {c.label}
-                    {c.current ? <span className="sr-only"> (current)</span> : null}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-        </Row>
-        <AgentRow />
-        <Row label="Updated">
-          {here ? (
-            <time
-              dateTime={new Date(here.updated_at).toISOString()}
-              title={new Date(here.updated_at).toLocaleString()}
-            >
-              {ago(here.updated_at)}
-            </time>
-          ) : (
-            "…"
-          )}
-        </Row>
-        <Row label="Versions">
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            className="prop-versions"
-            title="Every version of this page, and what changed since you last looked"
-            onClick={() => openHistory()}
-          >
-            {versions ?? "…"}
-          </Button>
-        </Row>
-        {archived ? (
-          <Row label="Archived">
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              data-prop="unarchive"
-              onClick={() => void unarchivePage()}
-            >
-              Unarchive
-            </Button>
-          </Row>
-        ) : null}
-        <div className="prop prop-actions">
-          {pin ? (
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              data-prop={pin.cmd}
-              title={pin.title}
-              onClick={pin.onSelect}
-            >
-              {pin.label}
-            </Button>
-          ) : null}
+  const narrow = useNarrow();
+  const propsSummary = usePropsSummary(here);
+  useShareData();
+  const shareSummary = useShareSummary(here);
+  const top = useRef<HTMLElement>(null);
+  // As tall as its rows until the divider moves it: the divider starts from the height it has.
+  const [natural, setNatural] = useState(0);
+  useLayoutEffect(() => {
+    const el = top.current;
+    if (!el) return;
+    const measure = (): void => setNatural(Math.round(el.getBoundingClientRect().height));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [narrow]);
+  if (narrow)
+    return (
+      <section className="panel-top folds" aria-label="Page properties">
+        <div className="fold-list">
+          <FoldRow id="props" label="Properties" summary={propsSummary}>
+            <Props here={here} />
+          </FoldRow>
           {archived ? null : (
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              data-prop="archive"
-              title="Put this page away; its notes are kept"
-              onClick={() => void archivePage()}
-            >
-              Archive
-            </Button>
+            <FoldRow id="share" label="Share" summary={shareSummary}>
+              <ShareSection here={here} />
+            </FoldRow>
           )}
         </div>
-        <ShareSection here={here} />
       </section>
-      <Divider />
+    );
+  return (
+    <>
+      <section
+        className="panel-top"
+        aria-label="Page properties"
+        ref={top}
+        style={split === null ? undefined : { height: split }}
+      >
+        <Props here={here} />
+        {archived ? null : <ShareSection here={here} />}
+      </section>
+      <Divider height={split ?? natural} />
     </>
   );
 }

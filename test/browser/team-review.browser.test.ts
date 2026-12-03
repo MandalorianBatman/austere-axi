@@ -161,7 +161,7 @@ test("a teammate's note is held, then the owner sends it on", async (t) => {
     await guest.click(".composer .send");
     await guest.waitForSelector(".msg.user.held");
     assert.match(await guest.locator(".msg.user .who").first().innerText(), /^You/);
-    assert.match(await guest.locator(".receipt.held").innerText(), /Waiting for the owner/);
+    assert.equal(await guest.locator(".receipt.held").innerText(), "Held for the owner");
 
     // The owner sees it held, with the author, and the agent sees nothing.
     await owner.waitForSelector(".held-bar");
@@ -170,7 +170,7 @@ test("a teammate's note is held, then the owner sends it on", async (t) => {
     assert.equal(none.status, "timeout");
 
     const polled = api("/api/poll", { file: FILE }, 15_000);
-    await owner.click(".held-bar >> text=Send all");
+    await owner.click(".held-bar >> text=Release all");
     const got = await polled;
     assert.equal(got.status, "feedback");
     assert.equal(got.items[0].text, "tighten the intro");
