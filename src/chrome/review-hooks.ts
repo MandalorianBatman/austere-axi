@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { TouchEvent } from "react";
 
 /** The time now, again every `every` ms: for a label that counts up ("4 min", "sending again in 2 s"). */
@@ -13,8 +13,11 @@ export function useNow(every = 30_000): number {
 
 /** A class on <html> while `on` holds: the page's CSS reads state from it (`is-archived`, `panel-closed`). */
 export function useRootClass(name: string, on: boolean): void {
-  useEffect(() => {
+  // Before the paint: the next page in the owner's app never shows a frame with the last page's class.
+  useLayoutEffect(() => {
     document.documentElement.classList.toggle(name, on);
+    // Gone with the page that set it: the hub, or the next page, starts without it.
+    return () => document.documentElement.classList.remove(name);
   }, [name, on]);
 }
 

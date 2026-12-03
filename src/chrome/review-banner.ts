@@ -1,5 +1,6 @@
 // The line above the page: a notice with an optional button or link, and short confirmations that go away by themselves.
 import { create } from "zustand";
+import { onPageLeave } from "./review-env.ts";
 
 export interface BannerAction {
   label: string;
@@ -19,6 +20,9 @@ export const useBanner = create<BannerState>()(() => ({ text: "", actions: [] })
 export function showBanner(text: string, actions: BannerAction[] = []): void {
   useBanner.setState({ text, actions: text ? actions : [] });
 }
+
+// A page's notice (its error, its Reload) is not the next page's.
+onPageLeave(() => showBanner(""));
 
 /** The banner's current text, for the code that must take back only its own message. */
 export const bannerText = (): string => useBanner.getState().text;

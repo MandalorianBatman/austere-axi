@@ -1,5 +1,31 @@
-/* The hub shell's stylesheet, in cascade order. Each part is owned by the module named in it. */
+/* The owner's app (the hub and the review page in one document), in cascade order. Each part is owned by the module
+   named in it. The router puts route-hub or route-page on <html>: hub.css and review.css guard their colliding rules
+   with it. */
 @import "./tokens.css";
 @import "./tailwind-hub.css";
 @import "./hub.css";
 @import "./settings.css";
+@import "./review.css";
+
+/* Moving to a review page (shell.tsx, openInApp): the old page holds until the new frame has drawn, then the two
+   crossfade, quickly. The sidebar is the same on both sides: it is not faded, it is simply the new one. */
+[data-slot="sidebar-container"] {
+  view-transition-name: austere-side;
+}
+::view-transition-old(austere-side) {
+  display: none;
+}
+::view-transition-group(austere-side),
+::view-transition-new(austere-side) {
+  animation: none;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 120ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+}

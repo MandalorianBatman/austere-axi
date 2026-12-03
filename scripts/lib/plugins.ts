@@ -265,7 +265,7 @@ export const chromeTokensPlugin: Plugin = {
 export const chromeThemePlugin: Plugin = {
   name: "austere-chrome-theme",
   setup(build) {
-    build.onLoad({ filter: /src[\\/]chrome[\\/](tokens|chrome|hub|settings)\.css$/ }, (args) => {
+    build.onLoad({ filter: /src[\\/]chrome[\\/](tokens|review|hub|settings)\.css$/ }, (args) => {
       const src = fs.readFileSync(args.path, "utf8").replace(/\r\n/g, "\n");
       const body = ruleBody(src, ':root[data-theme="light"]');
       const contents = body

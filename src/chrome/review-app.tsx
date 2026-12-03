@@ -1,10 +1,12 @@
 // The review page: the artifact frame and, beside it, the side panel (the page's properties and the notes). Panels read the store (review-store.ts).
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { ReactElement } from "react";
 import { Menu, PanelLeft } from "lucide-react";
-import { NAV, OWNER, shortcut } from "./review-env.ts";
+import { NAV, OWNER, enterPage, leavePage, shortcut } from "./review-env.ts";
+import { startPage } from "./review-start.ts";
+import type { Boot } from "./review-types.ts";
 import { useAttachFeed } from "./review-attach.ts";
 import { useBanner } from "./review-banner.ts";
 import { PanelBoundary } from "./review-boundary.tsx";
@@ -122,7 +124,7 @@ function SideToggle(): ReactElement | null {
 }
 
 /** The review header needs about 900 px of its own: under this width the sidebar is a sheet over the page, not a column. */
-const SHEET_BELOW = 1100;
+export const SHEET_BELOW = 1100;
 
 /** The page of the owner, or of a viewer signed in to the cloud, sits beside the projects sidebar (wide: it pushes the page; narrow: a sheet over it). */
 function WithSidebar({ children }: { children: ReactElement }): ReactElement {
@@ -139,7 +141,7 @@ function WithSidebar({ children }: { children: ReactElement }): ReactElement {
   );
 }
 
-function App(): ReactElement {
+function App({ inApp }: { inApp: boolean }): ReactElement {
   useRootClass(
     "is-archived",
     useReview((s) => s.archived),
@@ -291,6 +293,8 @@ function App(): ReactElement {
       </div>
     </>
   );
+  // In the owner's app the shell draws the sidebar and the skip link.
+  if (inApp) return <TooltipProvider>{page}</TooltipProvider>;
   return (
     <TooltipProvider>
       {/* First in the document, so it is the first Tab stop whatever the sidebar holds. */}
@@ -309,8 +313,34 @@ export function mountApp(): void {
   flushSync(() =>
     root.render(
       <PanelBoundary name="The review page">
-        <App />
+        <App inApp={false} />
       </PanelBoundary>,
     ),
   );
+}
+
+/**
+ * One page in the owner's app (shell.tsx), keyed by its id there: it enters the page before anything of it draws,
+ * starts it once the frame is in the page, and leaves it in the same commit that draws the next one.
+ */
+export function ReviewPage({ boot }: { boot: Boot }): ReactElement | null {
+  const [shown, setShown] = useState<Boot | null>(null);
+  useLayoutEffect(() => {
+    enterPage(boot);
+    // The page's modules (review-env.ts) move to it first; then it draws, before the browser paints.
+    // oxlint-disable-next-line react/set-state-in-effect
+    setShown(boot);
+    return leavePage;
+  }, [boot]);
+  return shown === boot ? (
+    <PanelBoundary name="The review page">
+      <Started />
+    </PanelBoundary>
+  ) : null;
+}
+
+/** A layout effect runs after the children's refs: the frame is there for startPage to load. */
+function Started(): ReactElement {
+  useLayoutEffect(() => startPage(), []);
+  return <App inApp />;
 }

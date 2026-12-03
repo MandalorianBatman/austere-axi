@@ -58,7 +58,7 @@ Every view and filter is in the address (`/?view=pages&project=shop`), so back a
 
 ### From a review page
 
-Owner only; a reviewer's page and a hosted page have none of this (a hosted page opened with an account has its own sidebar: [Hosted pages](hosted-pages.md#accounts)).
+Owner only; a reviewer's page and a hosted page have none of this (a hosted page opened with an account has its own sidebar: [Hosted pages](hosted-pages.md#accounts)). Your review pages are part of the hub's app: `/s/<id>` opens the app at that page, and opening another page (from the hub, the sidebar or the quick switcher) swaps only the page, without a reload. A reviewer opening the same address gets the review page alone.
 
 - **Breadcrumb** (**project ›** title): back to the hub, filtered to that project. A page with no project shows only its title, and so does a phone. A page's other copies are in `⋯` → **Open a copy**.
 - **Quick switcher:** **Ctrl+K** (**⌘K**; anywhere, including the composer and the page) or **Go to page…** in `⋯`. Recent pages first, then type to find pages and parts; **Open the hub** at its foot.
@@ -84,6 +84,8 @@ Routes: reads `/hub/api/settings`, `/hub/api/people`, `/hub/api/people/requests`
 ### What the hub sends
 
 The hub is an app over `/hub/api/` (`projects`, `pages`, `inbox`, `sidebar`, `sidebar/project/<id>?after=`, `search`, `page/<copy id>`, `notes`, `runs`, `page/<copy id>/archive|unarchive`, `page/<copy id>/pin|unpin`, `page/<copy id>/move`, `pins/order`, `page/<copy id>/hosted`, `page/<copy id>/publish`, `page/<copy id>/hosted/revoke`). Every hub route needs the owner's cookie from the same site: loopback alone, a reviewer's device, another site's page, or a host not on the allowlist get 403.
+
+A page opened inside the app gets what it starts with from `GET /s/<copy id>/boot`: `{boot}` with the copy's id, title, file path and the address of its frame. `?preload=1` (a pointer resting on a link) changes nothing. It answers the owner only, from the same site: a browser holding a reviewer's device cookie is that reviewer there, even beside the owner's cookie, and gets 403 `owner only`. A copy the hub knows but no review holds yet opens as **Open** opens it; one whose file is gone answers 410 `{missing: true}`.
 
 ## Projects and copies
 

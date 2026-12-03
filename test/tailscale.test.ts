@@ -460,6 +460,7 @@ describe(
         [`/hub/api/page/${id}/move`, "Move to a project", { cookie: ownerCookie }],
         ["/hub/api/pins/order", "Reorder pins", { cookie: ownerCookie }],
         [`/s/${id}`, "the page with the owner cookie", { cookie: ownerCookie }],
+        [`/s/${id}/boot`, "a page's boot with the owner cookie", { cookie: ownerCookie }],
         [`/s/${id}?key=${srv.owner["x-austere-key"]}`, "the owner's key link", {}],
         [`/s/${id}?login=abc`, "a sign-in code", {}],
         [
@@ -517,6 +518,10 @@ describe(
         assert.equal(r.status, 403, `a joined reviewer's ${route}: ${r.status}`);
         assert.match(r.data, reason, route);
       }
+      // The page's boot (its file path, the owner's frame token) is the owner's only.
+      const boot = await call(srv.port, lan, "GET", `/s/${id}/boot`, { headers: { cookie } });
+      assert.equal(boot.status, 403, `a joined reviewer's boot: ${boot.status}`);
+      assert.match(String(boot.data), /owner only/);
       const note = await call(srv.port, lan, "POST", `/s/${id}/send`, {
         headers: {
           cookie,

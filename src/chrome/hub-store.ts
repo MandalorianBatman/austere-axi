@@ -132,6 +132,13 @@ type ClickLike = {
   preventDefault(): void;
 };
 
+/** How the hub moves the address: the owner's app (shell.tsx) hands its router here, so every move is one it sees. */
+let navigate = (href: string, replace: boolean): void =>
+  replace ? history.replaceState(null, "", href) : history.pushState(null, "", href);
+export function setNavigate(fn: (href: string, replace: boolean) => void): void {
+  navigate = fn;
+}
+
 /** Move to another view or filter; `e`: the click that asked, whose default this replaces. */
 export function go(e: ClickLike | null, next: Partial<State>, push = true): void {
   if (e && (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) return;
@@ -141,8 +148,7 @@ export function go(e: ClickLike | null, next: Partial<State>, push = true): void
   if (next.view && next.view !== "notes" && next.view !== "search")
     state = { ...state, q: "", status: "", author: "", device: "" };
   if (state.view !== "search") store(LAST_VIEW, state.view);
-  if (push) history.pushState(null, "", toUrl(state));
-  else history.replaceState(null, "", toUrl(state));
+  navigate(toUrl(state), !push);
   set({
     state,
     previous: now.state.view === "search" ? now.previous : now.state.view,
@@ -223,20 +229,25 @@ export function reload(): void {
   void loadSide();
 }
 
+/** The router moved the address (Back, a link): on the hub's own address, the view follows it. */
+export function followUrl(): void {
+  if (location.pathname !== "/") return;
+  const next = fromUrl();
+  if (toUrl(next) !== toUrl(read().state)) set({ state: next });
+}
+
 /** Start syncing with the URL and the tab. Returns what undoes it. */
 export function start(): () => void {
-  history.replaceState(null, "", toUrl(read().state));
+  // The hub's own address names its view in full; a review page's address is left as it is.
+  if (location.pathname === "/") navigate(toUrl(read().state), true);
   if (read().state.view !== "search") store(LAST_VIEW, read().state.view);
-  const onPop = (): void => set({ state: fromUrl() });
   const onVisible = (): void => {
     // Pages change while the tab sits in the background.
     if (document.visibilityState === "visible") reload();
   };
-  window.addEventListener("popstate", onPop);
   document.addEventListener("visibilitychange", onVisible);
   void loadSide();
   return () => {
-    window.removeEventListener("popstate", onPop);
     document.removeEventListener("visibilitychange", onVisible);
     sideLoad?.abort();
   };
