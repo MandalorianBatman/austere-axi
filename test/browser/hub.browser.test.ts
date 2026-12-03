@@ -1577,12 +1577,11 @@ test("a page outside git has no project: inbox and Pages show it bare, the sideb
     const mine = hub.data.pages.find((p) => p.open_id === id);
     assert.deepEqual([mine?.project_id, mine?.project], [null, null]);
 
-    // Inbox: the row has no project prefix (not "null /", not the folder name).
+    // Inbox: the row has no project label (not "null", not the folder name).
     const row = page.locator(".row", { hasText: "Loose scratch" });
     await row.waitFor();
-    const where = (await row.locator(".path").innerText()).trim();
-    assert.ok(!/null|undefined|loose/i.test(where.replace(/scratch\.html$/, "")), where);
-    assert.ok(!where.includes(" / "), `no project label: ${where}`);
+    assert.equal(await row.locator(".row-project").count(), 0, "no project label");
+    assert.ok(!/null|undefined/.test(await row.innerText()), await row.innerText());
 
     // The sidebar lists only the git project.
     assert.deepEqual(
@@ -1590,16 +1589,16 @@ test("a page outside git has no project: inbox and Pages show it bare, the sideb
       ["shop"],
     );
 
-    // Pages: one list, no "No project" group and no project label on the row; the summary counts one project.
+    // Pages: one list, no "No project" group and no project label on the row.
     await page.locator(".all-pages a").click();
     await page.locator("h1", { hasText: "Pages" }).waitFor();
     const loose = pageRows(page).filter({ hasText: "Loose scratch" });
     await loose.waitFor();
     assert.equal(await loose.locator(".row-project").count(), 0);
     assert.equal(await page.getByRole("heading", { name: "No project" }).count(), 0);
-    assert.match(await page.locator(".summary").first().innerText(), /in 1 project\b/);
 
-    // The project filter: a row's project narrows the list to it (the page with none drops out); "all projects" undoes it.
+    // The project filter: a row's project narrows the list to it (the page with none drops out); the header's picker
+    // ("All projects") undoes it.
     await pageRows(page)
       .filter({ hasText: "Waiting page" })
       .getByRole("link", { name: "shop" })
@@ -1610,7 +1609,8 @@ test("a page outside git has no project: inbox and Pages show it bare, the sideb
       (await pageRows(page).locator(".row-title").allInnerTexts()).map((s) => s.trim()).sort(),
       ["Changed page", "Checkout plan", "Quiet page", "Waiting page"],
     );
-    await page.getByRole("link", { name: "all projects" }).click();
+    await page.locator(".view-h .filter").click();
+    await page.getByRole("menuitemradio", { name: "All projects" }).click();
     await loose.waitFor();
 
     // Review: no project crumb on desktop.
@@ -2088,11 +2088,11 @@ test("move a page: drag a row onto a project (it lights up, the page moves, Undo
     );
     await projectIs(dockId);
     // The page is in dock now: the Inbox row says so.
-    await row.locator(".path", { hasText: "dock / " }).waitFor();
+    await row.locator(".row-project", { hasText: "dock" }).waitFor();
 
     // Undo puts it back where the folder rules had it.
     await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
-    await row.locator(".path", { hasText: "shop / " }).waitFor();
+    await row.locator(".row-project", { hasText: "shop" }).waitFor();
     await projectIs(shopId);
 
     // Dropped on the project it is already in: no highlight, no request, no toast.

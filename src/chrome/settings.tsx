@@ -32,7 +32,7 @@ import { setHostedPages } from "./hosted-state.ts";
 import { tilde } from "./hub-env.ts";
 import { get, send } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
-import { Empty, ViewLink, ViewSkeleton } from "./hub-parts.tsx";
+import { Empty, ViewHeader, ViewLink, ViewSkeleton } from "./hub-parts.tsx";
 import { reload } from "./hub-store.ts";
 import { fail, say } from "./hub-toast.ts";
 import { confirmDialog, promptDialog } from "./hub-dialog.tsx";
@@ -51,8 +51,8 @@ import { Switch } from "@/chrome/ui/switch";
 const PARTS = [
   { id: "people", label: "People and access" },
   { id: "network", label: "Network" },
-  { id: "review", label: "Review defaults" },
   { id: "cloud", label: "Cloud" },
+  { id: "review", label: "Review defaults" },
   { id: "projects", label: "Projects" },
   { id: "about", label: "About" },
 ];
@@ -1266,7 +1266,7 @@ async function loadSettings(_: null, signal: AbortSignal): Promise<Loaded> {
 
 export function SettingsView(): ReactElement {
   const { loaded, error } = useLoad(null, loadSettings);
-  if (!loaded && !error) return <ViewSkeleton />;
+  if (!loaded && !error) return <ViewSkeleton title="Settings" />;
   return <SettingsPage data={loaded?.data ?? null} error={error} />;
 }
 
@@ -1289,12 +1289,10 @@ function SettingsPage({
   ) : null;
   if (!data)
     return (
-      <div className="set-page">
-        <div className="set-top">
-          <h1>Settings</h1>
-        </div>
-        {alert}
-      </div>
+      <>
+        <ViewHeader title="Settings" />
+        <div className="set-page">{alert}</div>
+      </>
     );
   return <SettingsBody {...data} alert={alert} />;
 }
@@ -1328,151 +1326,149 @@ function SettingsBody({
   };
 
   return (
-    <div className="set-page">
-      <div className="set-top">
-        <h1>Settings</h1>
-        <p className="summary">
+    <>
+      <ViewHeader title="Settings" />
+      <div className="set-page">
+        <p className="summary set-intro">
           This server only: who can review, where it is reachable, and how. Hosted pages keep their
           own invites.
         </p>
-      </div>
-      {alert}
-      <nav className="set-nav" aria-label="Settings sections">
-        {/* In-page jumps without a fragment: a fragment change is a popstate, and the shell would read the view again. */}
-        {PARTS.map((p) => {
-          const n = p.id === "people" ? waiting : 0;
-          return (
-            <a
-              key={p.id}
-              href={`#set-${p.id}`}
-              className={n ? "waiting" : ""}
-              aria-label={n ? `${p.label}, ${n} waiting` : undefined}
-              onClick={(e) => {
-                e.preventDefault();
-                // The section takes focus too, so the next Tab goes into it, not on to the next pill.
-                const section = document.getElementById(`set-${p.id}`);
-                if (!section) return;
-                section.tabIndex = -1;
-                section.scrollIntoView({ block: "start" });
-                section.focus({ preventScroll: true });
-              }}
-            >
-              {p.label}
-              {n ? <span className="n">{n}</span> : null}
-            </a>
-          );
-        })}
-      </nav>
+        {alert}
+        <nav className="set-nav" aria-label="Settings sections">
+          {/* In-page jumps without a fragment: a fragment change is a popstate, and the shell would read the view again. */}
+          {PARTS.map((p) => {
+            const n = p.id === "people" ? waiting : 0;
+            return (
+              <a
+                key={p.id}
+                href={`#set-${p.id}`}
+                className={n ? "waiting" : ""}
+                aria-label={n ? `${p.label}, ${n} waiting` : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  // The section takes focus too, so the next Tab goes into it, not on to the next pill.
+                  const section = document.getElementById(`set-${p.id}`);
+                  if (!section) return;
+                  section.tabIndex = -1;
+                  section.scrollIntoView({ block: "start" });
+                  section.focus({ preventScroll: true });
+                }}
+              >
+                {p.label}
+                {n ? <span className="n">{n}</span> : null}
+              </a>
+            );
+          })}
+        </nav>
 
-      <section id="set-people" className="set" aria-labelledby="set-people-h">
-        <CardHead
-          id="people"
-          title="People and access"
-          about={
-            <Words text="Who may open your pages from another device, and what they reach. A link works for one browser: the first one that opens it. At a terminal: `austere-axi share`." />
-          }
-          action={
-            <UiButton type="button" variant="outline" size="sm" onClick={toNewLink}>
-              <ShapeIcon shapes={PLUS} size={14} width={2} />
-              New link
-            </UiButton>
-          }
-        />
-        <Part
-          id="waiting"
-          title="Waiting for access"
-          count={waiting}
-          cls={waiting ? "waiting" : ""}
-        >
-          {waiting ? (
-            <ul className="set-asks">
-              {asks.waiting.map((q) => (
-                <RequestRow key={q.id} q={q} projects={projects} defaultMode={defaultMode} />
-              ))}
-            </ul>
-          ) : (
-            <Empty>Nobody is asking.</Empty>
-          )}
-        </Part>
-        <Part id="links" title="Links nobody has opened yet" count={access.links.length}>
-          {access.links.length ? (
-            <ul className="set-lines">
-              {access.links.map((l) => (
-                <LinkRow key={l.id} l={l} />
-              ))}
-            </ul>
-          ) : (
-            <Empty>None yet. Make one under New link.</Empty>
-          )}
-        </Part>
-        <Part id="devices" title="Devices with access" count={access.devices.length}>
-          {access.devices.length ? (
-            <div className="set-devices">
-              <div className="set-dev-head" aria-hidden="true">
-                {["Device", "Got in by", "Reaches", "Notes go", "Last seen", ""].map((t, i) => (
-                  <span key={i}>{t}</span>
-                ))}
-              </div>
-              <ul className="set-dev-list">
-                {access.devices.map((d) => (
-                  <DeviceRow key={d.id} d={d} projects={projects} />
+        <section id="set-people" className="set" aria-labelledby="set-people-h">
+          <CardHead
+            id="people"
+            title="People and access"
+            about={
+              <Words text="Who may open your pages from another device, and what they reach. A link works for one browser: the first one that opens it. At a terminal: `austere-axi share`." />
+            }
+            action={
+              <UiButton type="button" variant="outline" size="sm" onClick={toNewLink}>
+                <ShapeIcon shapes={PLUS} size={14} width={2} />
+                New link
+              </UiButton>
+            }
+          />
+          <Part
+            id="waiting"
+            title="Waiting for access"
+            count={waiting}
+            cls={waiting ? "waiting" : ""}
+          >
+            {waiting ? (
+              <ul className="set-asks">
+                {asks.waiting.map((q) => (
+                  <RequestRow key={q.id} q={q} projects={projects} defaultMode={defaultMode} />
                 ))}
               </ul>
-            </div>
-          ) : (
-            <Empty>
-              No device has access yet. Approve a request above, or make a link under New link.
-            </Empty>
-          )}
-        </Part>
-        <Part id="new-link" title="New link" count={null}>
-          <NewLinkForm
-            pages={pages}
-            projects={projects}
-            defaultMode={defaultMode}
-            reachable={net.share != null}
-          />
-        </Part>
-        {asks.blocked.length ? (
-          <Part id="blocked" title="Blocked" count={asks.blocked.length}>
-            <ul className="set-lines">
-              {asks.blocked.map((q) => (
-                <li key={q.id} className="set-line">
-                  <div className="set-who">
-                    <span className="row-title">{q.name}</span>
-                    <span className="meta">
-                      {[q.addr, q.host, q.browser, when(q.decidedAt)].filter(Boolean).join(" · ")}
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            ) : (
+              <Empty>Nobody is asking.</Empty>
+            )}
           </Part>
-        ) : null}
-        <Part
-          id="ask"
-          title="Browsers without a link may ask for access"
-          count={null}
-          cls="set-asking"
-        >
-          <div className="switches">
-            <SwitchBox label="Every page" on={asks.switch.all} project={null} />
-            {projects.length ? (
-              <p className="meta">A project's own choice wins over every page's:</p>
-            ) : null}
-            {projects.map((p) => (
-              <SwitchBox
-                key={p.id}
-                label={p.name}
-                on={ownSwitch.get(p.id) ?? asks.switch.all}
-                project={p.id}
-              />
-            ))}
-          </div>
-        </Part>
-      </section>
+          <Part id="links" title="Links nobody has opened yet" count={access.links.length}>
+            {access.links.length ? (
+              <ul className="set-lines">
+                {access.links.map((l) => (
+                  <LinkRow key={l.id} l={l} />
+                ))}
+              </ul>
+            ) : (
+              <Empty>None yet. Make one under New link.</Empty>
+            )}
+          </Part>
+          <Part id="devices" title="Devices with access" count={access.devices.length}>
+            {access.devices.length ? (
+              <div className="set-devices">
+                <div className="set-dev-head" aria-hidden="true">
+                  {["Device", "Got in by", "Reaches", "Notes go", "Last seen", ""].map((t, i) => (
+                    <span key={i}>{t}</span>
+                  ))}
+                </div>
+                <ul className="set-dev-list">
+                  {access.devices.map((d) => (
+                    <DeviceRow key={d.id} d={d} projects={projects} />
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <Empty>
+                No device has access yet. Approve a request above, or make a link under New link.
+              </Empty>
+            )}
+          </Part>
+          <Part id="new-link" title="New link" count={null}>
+            <NewLinkForm
+              pages={pages}
+              projects={projects}
+              defaultMode={defaultMode}
+              reachable={net.share != null}
+            />
+          </Part>
+          {asks.blocked.length ? (
+            <Part id="blocked" title="Blocked" count={asks.blocked.length}>
+              <ul className="set-lines">
+                {asks.blocked.map((q) => (
+                  <li key={q.id} className="set-line">
+                    <div className="set-who">
+                      <span className="row-title">{q.name}</span>
+                      <span className="meta">
+                        {[q.addr, q.host, q.browser, when(q.decidedAt)].filter(Boolean).join(" · ")}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Part>
+          ) : null}
+          <Part
+            id="ask"
+            title="Browsers without a link may ask for access"
+            count={null}
+            cls="set-asking"
+          >
+            <div className="switches">
+              <SwitchBox label="Every page" on={asks.switch.all} project={null} />
+              {projects.length ? (
+                <p className="meta">A project's own choice wins over every page's:</p>
+              ) : null}
+              {projects.map((p) => (
+                <SwitchBox
+                  key={p.id}
+                  label={p.name}
+                  on={ownSwitch.get(p.id) ?? asks.switch.all}
+                  project={p.id}
+                />
+              ))}
+            </div>
+          </Part>
+        </section>
 
-      <div className="set-grid">
         <section id="set-network" className="set" aria-labelledby="set-network-h">
           <CardHead
             id="network"
@@ -1549,205 +1545,203 @@ function SettingsBody({
           </div>
         </section>
 
-        <div className="set-col">
-          <section id="set-review" className="set" aria-labelledby="set-review-h">
-            <CardHead
-              id="review"
-              title="Review defaults"
-              about={
-                <Words text="For reviewers you let in from now on, unless you say otherwise when you share or approve. Those already in keep their own. At a terminal: `austere-axi share default hold|auto`." />
-              }
-            />
-            <DefaultMode value={defaultMode}>
-              <fieldset className="modes">
-                <legend>A new reviewer's notes</legend>
-                <ModeOption
-                  value="hold"
-                  text="Hold notes for me"
-                  about="You read each note and decide which ones the agent gets"
-                />
-                <ModeOption
-                  value="auto"
-                  text="Send notes straight to the agent"
-                  about="Not available on pages an agent is attached to"
-                />
-              </fieldset>
-            </DefaultMode>
-            <Part id="viewing" title="On pages now" count={viewing.length}>
-              {viewing.length ? (
-                <ul className="set-viewing">
-                  {viewing.map((v) => (
-                    <li key={v.id}>
-                      <a className="row-title" href={`/hub/open/${v.id}`} title={v.file}>
-                        {v.title}
-                      </a>
-                      <span className="meta">
-                        {v.viewers.map((x) => (x.role === "owner" ? "you" : x.name)).join(", ")}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <Empty>Nobody has a page open.</Empty>
-              )}
-            </Part>
-          </section>
-
-          <section id="set-cloud" className="set" aria-labelledby="set-cloud-h">
-            <CardHead
-              id="cloud"
-              title="Cloud"
-              about={
-                <Words text="Hosted share links: `publish`, `clone`, `cloud login` and the sync of hosted pages. Off by default; off, only local features work and nothing reaches the hosted service. At a terminal: `austere-axi cloud on|off`." />
-              }
-            />
-            <div className="set-block setting" data-slot="cloud">
-              <div className="switch">
-                <div className="set-switch-text">
-                  <Label htmlFor="set-cloud-on" className="set-title leading-normal">
-                    Cloud features
-                  </Label>
-                  <span className="meta" id="set-cloud-state">
-                    {c.on ? `On: talks to ${c.service}.` : "Off: only local features work."}
-                  </span>
-                </div>
-                <Toggle
-                  id="set-cloud-on"
-                  on={c.on}
-                  describedBy="set-cloud-state"
-                  onChange={async (checked, undo) => {
-                    if (
-                      !checked &&
-                      c.published &&
-                      !(await confirmDialog(
-                        `Pages published from this machine (${c.published}) stay up on the service, but their notes stop reaching you here until you turn cloud back on.`,
-                        true,
-                        { title: "Turn cloud features off?", action: "Turn off" },
-                      ))
-                    )
-                      return undo();
-                    return act<ProjectActionResult>(
-                      "/hub/api/settings/cloud",
-                      { on: checked },
-                      (d) => d.message,
-                    );
-                  }}
-                />
-              </div>
-              {c.account ? <span className="meta">{`Signed in as ${c.account}.`}</span> : null}
-              {c.published ? (
-                <span className="meta">
-                  {`${plural(c.published, "page")} published from this machine${c.on ? "." : ": still up on the service, not synced while cloud is off."}`}
+        <section id="set-cloud" className="set" aria-labelledby="set-cloud-h">
+          <CardHead
+            id="cloud"
+            title="Cloud"
+            about={
+              <Words text="Hosted share links: `publish`, `clone`, `cloud login` and the sync of hosted pages. Off by default; off, only local features work and nothing reaches the hosted service. At a terminal: `austere-axi cloud on|off`." />
+            }
+          />
+          <div className="set-block setting" data-slot="cloud">
+            <div className="switch">
+              <div className="set-switch-text">
+                <Label htmlFor="set-cloud-on" className="set-title leading-normal">
+                  Cloud features
+                </Label>
+                <span className="meta" id="set-cloud-state">
+                  {c.on ? `On: talks to ${c.service}.` : "Off: only local features work."}
                 </span>
-              ) : null}
-            </div>
-            <div className="set-block setting" data-slot="hosted-pages">
-              <div className="switch">
-                <div className="set-switch-text">
-                  <Label htmlFor="set-hosted-pages" className="set-title leading-normal">
-                    Hosted pages
-                  </Label>
-                  <span className="meta" id="set-hosted-pages-state">
-                    {c.hosted_pages
-                      ? "On: Publish is available in the panel and the ⋯ menu."
-                      : "Off: Publish is locked in the panel and every menu. The CLI's `publish` is not affected."}
-                  </span>
-                </div>
-                <Toggle
-                  id="set-hosted-pages"
-                  on={c.hosted_pages}
-                  describedBy="set-hosted-pages-state"
-                  onChange={async (checked) => {
-                    const ok = await act<ProjectActionResult>(
-                      "/hub/api/settings/hosted-pages",
-                      { on: checked },
-                      (d) => d.message,
-                    );
-                    if (ok) setHostedPages(checked);
-                    return ok;
-                  }}
-                />
               </div>
-            </div>
-          </section>
-
-          <section id="set-about" className="set" aria-labelledby="set-about-h">
-            <div className="set-head">
-              <h2 id="set-about-h">About</h2>
-            </div>
-            <dl className="facts">
-              <dt>Version</dt>
-              <dd>{settings.about.version}</dd>
-              <dt>State folder</dt>
-              <dd>
-                <code title={settings.about.state_dir}>{tilde(settings.about.state_dir)}</code>
-              </dd>
-              <dt>Port</dt>
-              <dd>{String(net.port)}</dd>
-            </dl>
-            <div className="set-block">
-              {settings.about.newer_cli ? (
-                <p className="warn note-older">
-                  <Words
-                    text={`This server runs ${settings.about.version}, older than the austere-axi ${settings.about.newer_cli} you use at the terminal. Restart it to update: \`austere-axi server restart\`.`}
-                  />
-                </p>
-              ) : null}
-              <p className="meta">
-                <Words text="Stays at a terminal: anything that runs a command, such as `server install`, `adapter set` and `trigger add`." />
-              </p>
-            </div>
-          </section>
-        </div>
-      </div>
-
-      <section id="set-projects" className="set" aria-labelledby="set-projects-h">
-        <CardHead
-          id="projects"
-          title="Projects"
-          about={
-            <Words text="A project is a name and the folders its pages live in. Worktrees of one repository share a project. At a terminal: `austere-axi project`." />
-          }
-        />
-        {projects.length ? (
-          <ul className="set-lines set-flush">
-            {projects.map((p) => (
-              <ProjectRow key={p.id} p={p} gone={gone} />
-            ))}
-          </ul>
-        ) : (
-          <div className="set-block">
-            <Empty>
-              <Words text="No projects yet. Open a page with `austere-axi open <file>` and its project appears here." />
-            </Empty>
-          </div>
-        )}
-        <div className="missing set-foot">
-          {settings.missing ? (
-            <Fragment>
-              <span>
-                {`${plural(settings.missing, "page")} opened for review ${settings.missing === 1 ? "has" : "have"} a file that is gone. Archiving keeps ${settings.missing === 1 ? "its" : "their"} notes.`}
-              </span>
-              <UiButton
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  act<ProjectActionResult>(
-                    "/hub/api/projects/archive-missing",
-                    {},
-                    (d) => d.message,
+              <Toggle
+                id="set-cloud-on"
+                on={c.on}
+                describedBy="set-cloud-state"
+                onChange={async (checked, undo) => {
+                  if (
+                    !checked &&
+                    c.published &&
+                    !(await confirmDialog(
+                      `Pages published from this machine (${c.published}) stay up on the service, but their notes stop reaching you here until you turn cloud back on.`,
+                      true,
+                      { title: "Turn cloud features off?", action: "Turn off" },
+                    ))
                   )
-                }
-              >
-                Archive missing pages
-              </UiButton>
-            </Fragment>
+                    return undo();
+                  return act<ProjectActionResult>(
+                    "/hub/api/settings/cloud",
+                    { on: checked },
+                    (d) => d.message,
+                  );
+                }}
+              />
+            </div>
+            {c.account ? <span className="meta">{`Signed in as ${c.account}.`}</span> : null}
+            {c.published ? (
+              <span className="meta">
+                {`${plural(c.published, "page")} published from this machine${c.on ? "." : ": still up on the service, not synced while cloud is off."}`}
+              </span>
+            ) : null}
+          </div>
+          <div className="set-block setting" data-slot="hosted-pages">
+            <div className="switch">
+              <div className="set-switch-text">
+                <Label htmlFor="set-hosted-pages" className="set-title leading-normal">
+                  Hosted pages
+                </Label>
+                <span className="meta" id="set-hosted-pages-state">
+                  {c.hosted_pages
+                    ? "On: Publish is available in the panel and the ⋯ menu."
+                    : "Off: Publish is locked in the panel and every menu. The CLI's `publish` is not affected."}
+                </span>
+              </div>
+              <Toggle
+                id="set-hosted-pages"
+                on={c.hosted_pages}
+                describedBy="set-hosted-pages-state"
+                onChange={async (checked) => {
+                  const ok = await act<ProjectActionResult>(
+                    "/hub/api/settings/hosted-pages",
+                    { on: checked },
+                    (d) => d.message,
+                  );
+                  if (ok) setHostedPages(checked);
+                  return ok;
+                }}
+              />
+            </div>
+          </div>
+        </section>
+
+        <section id="set-review" className="set" aria-labelledby="set-review-h">
+          <CardHead
+            id="review"
+            title="Review defaults"
+            about={
+              <Words text="For reviewers you let in from now on, unless you say otherwise when you share or approve. Those already in keep their own. At a terminal: `austere-axi share default hold|auto`." />
+            }
+          />
+          <DefaultMode value={defaultMode}>
+            <fieldset className="modes">
+              <legend>A new reviewer's notes</legend>
+              <ModeOption
+                value="hold"
+                text="Hold notes for me"
+                about="You read each note and decide which ones the agent gets"
+              />
+              <ModeOption
+                value="auto"
+                text="Send notes straight to the agent"
+                about="Not available on pages an agent is attached to"
+              />
+            </fieldset>
+          </DefaultMode>
+          <Part id="viewing" title="On pages now" count={viewing.length}>
+            {viewing.length ? (
+              <ul className="set-viewing">
+                {viewing.map((v) => (
+                  <li key={v.id}>
+                    <a className="row-title" href={`/hub/open/${v.id}`} title={v.file}>
+                      {v.title}
+                    </a>
+                    <span className="meta">
+                      {v.viewers.map((x) => (x.role === "owner" ? "you" : x.name)).join(", ")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Empty>Nobody has a page open.</Empty>
+            )}
+          </Part>
+        </section>
+
+        <section id="set-projects" className="set" aria-labelledby="set-projects-h">
+          <CardHead
+            id="projects"
+            title="Projects"
+            about={
+              <Words text="A project is a name and the folders its pages live in. Worktrees of one repository share a project. At a terminal: `austere-axi project`." />
+            }
+          />
+          {projects.length ? (
+            <ul className="set-lines set-flush">
+              {projects.map((p) => (
+                <ProjectRow key={p.id} p={p} gone={gone} />
+              ))}
+            </ul>
           ) : (
-            <span>No page opened for review has a missing file.</span>
+            <div className="set-block">
+              <Empty>
+                <Words text="No projects yet. Open a page with `austere-axi open <file>` and its project appears here." />
+              </Empty>
+            </div>
           )}
-        </div>
-      </section>
-    </div>
+          <div className="missing set-foot">
+            {settings.missing ? (
+              <Fragment>
+                <span>
+                  {`${plural(settings.missing, "page")} opened for review ${settings.missing === 1 ? "has" : "have"} a file that is gone. Archiving keeps ${settings.missing === 1 ? "its" : "their"} notes.`}
+                </span>
+                <UiButton
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    act<ProjectActionResult>(
+                      "/hub/api/projects/archive-missing",
+                      {},
+                      (d) => d.message,
+                    )
+                  }
+                >
+                  Archive missing pages
+                </UiButton>
+              </Fragment>
+            ) : (
+              <span>No page opened for review has a missing file.</span>
+            )}
+          </div>
+        </section>
+
+        <section id="set-about" className="set" aria-labelledby="set-about-h">
+          <div className="set-head">
+            <h2 id="set-about-h">About</h2>
+          </div>
+          <dl className="facts">
+            <dt>Version</dt>
+            <dd>{settings.about.version}</dd>
+            <dt>State folder</dt>
+            <dd>
+              <code title={settings.about.state_dir}>{tilde(settings.about.state_dir)}</code>
+            </dd>
+            <dt>Port</dt>
+            <dd>{String(net.port)}</dd>
+          </dl>
+          <div className="set-block">
+            {settings.about.newer_cli ? (
+              <p className="warn note-older">
+                <Words
+                  text={`This server runs ${settings.about.version}, older than the austere-axi ${settings.about.newer_cli} you use at the terminal. Restart it to update: \`austere-axi server restart\`.`}
+                />
+              </p>
+            ) : null}
+            <p className="meta">
+              <Words text="Stays at a terminal: anything that runs a command, such as `server install`, `adapter set` and `trigger add`." />
+            </p>
+          </div>
+        </section>
+      </div>
+    </>
   );
 }

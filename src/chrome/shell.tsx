@@ -4,14 +4,20 @@
 // for what a change says. The server answers only the owner (the cookie); this page holds no secret of its own.
 import "./zod-jitless.ts";
 import { useEffect, useRef, useState } from "react";
-import type { ReactElement, RefObject } from "react";
+import type { CSSProperties, ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { BOOT, CLOUD } from "./hub-env.ts";
 import { InboxView, NotesView, PagesView, RunsView, SearchView } from "./hub-views.tsx";
 import type { SidebarRow } from "../shared/hub-api.ts";
 import type { PageMenuItems } from "./page-menu.tsx";
-import { hubMovePage, hubPageHref, hubPageMenu, hubReorderPins } from "./hub-parts.tsx";
-import { Icon } from "./icon.tsx";
+import {
+  hubMovePage,
+  hubPageHref,
+  hubPageMenu,
+  hubReorderPins,
+  askSearchFocus,
+  takeSearchFocus,
+} from "./hub-parts.tsx";
 import { AppSidebar, SearchField, TabBar } from "./projects-sidebar.tsx";
 import { SettingsView } from "./settings.tsx";
 import { useSidebarOpen } from "./side-state.ts";
@@ -35,10 +41,8 @@ import {
   pageHref,
 } from "./cloud-views.tsx";
 import { Toaster } from "@/chrome/ui/sonner";
-import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from "@/chrome/ui/sidebar";
+import { SidebarInset, SidebarProvider, useSidebar } from "@/chrome/ui/sidebar";
 import { HubDialogs } from "./hub-dialog.tsx";
-import { Button } from "@/chrome/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/chrome/ui/tooltip";
 
 /** The views listed: the local hub's, or on austere-cloud the ones D1 can fill. */
 const SHELL_VIEWS = CLOUD ? CLOUD_VIEWS : VIEWS;
@@ -49,10 +53,7 @@ function useCounts(): { needsYou: number; waiting: number } {
   return { needsYou, waiting };
 }
 
-/** Set by the top bar's search button: the search box takes focus once the drawer has drawn it. */
-let focusSearchNext = false;
-
-/** The sidebar's search: a pause in typing searches; emptying the box goes back to the view before it. */
+/** The sidebar's search: a pause in typing searches; emptying the box goes back to the view before it. Ctrl+K (⌘K) focuses it. */
 function SearchBox(): ReactElement {
   const searching = useHub((s) => s.state.view === "search");
   const q = useHub((s) => s.state.q);
@@ -66,6 +67,23 @@ function SearchBox(): ReactElement {
     setText(shown);
   }
   useEffect(() => () => clearTimeout(timer.current), []);
+  const { isMobile, setOpenMobile } = useSidebar();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key.toLowerCase() !== "k" || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey)
+        return;
+      e.preventDefault();
+      const box = document.querySelector<HTMLInputElement>("#side .search input");
+      if (box) return box.select();
+      // On a narrow screen the box is in the drawer: open it, and the box takes focus once drawn.
+      if (isMobile) {
+        askSearchFocus();
+        setOpenMobile(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isMobile, setOpenMobile]);
   return (
     <form
       className="search"
@@ -79,10 +97,7 @@ function SearchBox(): ReactElement {
     >
       <SearchField
         ref={(el: HTMLInputElement | null) => {
-          if (el && focusSearchNext) {
-            focusSearchNext = false;
-            el.focus();
-          }
+          if (el && takeSearchFocus()) el.focus();
         }}
         value={text}
         onChange={(e) => {
@@ -136,47 +151,6 @@ function DrawerWatch(): null {
   return null;
 }
 
-/** Apple platforms say ⌘ for the sidebar's shortcut; the others Ctrl. */
-const SIDEBAR_KEYS =
-  typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform)
-    ? "⌘B"
-    : "Ctrl+B";
-
-/** The top bar: the sidebar's toggle (Ctrl+B too), and on a narrow screen a way to its search. */
-function TopBar(): ReactElement {
-  const { isMobile, setOpenMobile, openMobile } = useSidebar();
-  return (
-    <header className="top sticky top-0 z-5 flex items-center justify-between gap-2 border-b bg-background px-3 py-1.5 md:border-b-0">
-      {/* No tooltip on a phone: the trigger is the drawer's toggle and the tooltip layer swallows the first Esc. */}
-      <Tooltip open={isMobile ? false : undefined}>
-        <TooltipTrigger asChild>
-          <SidebarTrigger
-            className="side-toggle"
-            aria-controls="side"
-            aria-label="Toggle the sidebar"
-          />
-        </TooltipTrigger>
-        <TooltipContent>{`Toggle sidebar (${SIDEBAR_KEYS})`}</TooltipContent>
-      </Tooltip>
-      {isMobile ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="hover:bg-[var(--surface)]"
-          aria-label="Search pages and parts"
-          onClick={() => {
-            focusSearchNext = !openMobile;
-            setOpenMobile(true);
-          }}
-        >
-          <Icon name="search" size={16} width={1.8} />
-        </Button>
-      ) : null}
-    </header>
-  );
-}
-
 function Hub(): ReactElement {
   const state = useHub((s) => s.state);
   const projects = useHub((s) => s.projects);
@@ -200,7 +174,11 @@ function Hub(): ReactElement {
   }, [state.view]);
 
   return (
-    <SidebarProvider className="hub" {...side}>
+    <SidebarProvider
+      className="hub"
+      style={{ "--sidebar-width": "240px" } as CSSProperties}
+      {...side}
+    >
       <a className="skip-link" href="#content">
         Skip to content
       </a>
@@ -302,13 +280,8 @@ function Hub(): ReactElement {
         }}
       />
       <DrawerWatch />
-      <SidebarInset className="main min-w-0">
-        <TopBar />
-        <div
-          className="content mx-auto w-full max-w-(--content-w) min-w-0 px-8 pt-8 pb-12 focus:outline-none max-md:px-4 max-md:pt-4 max-md:pb-12 max-xs:px-3 max-xs:pt-1 max-xs:pb-[calc(var(--tabbar-h)+var(--spacing)*6)]"
-          id="content"
-          tabIndex={-1}
-        >
+      <SidebarInset className="main">
+        <div className="content" id="content" tabIndex={-1}>
           <Content />
         </div>
         <TabBar
@@ -321,8 +294,10 @@ function Hub(): ReactElement {
       </SidebarInset>
       <Toaster
         theme="dark"
-        position="bottom-right"
-        mobileOffset={{ bottom: "calc(var(--tabbar-h) + var(--spacing) * 2)" }}
+        position="bottom-center"
+        offset={{ bottom: 28 }}
+        mobileOffset={{ bottom: "calc(var(--tabbar-h) + var(--spacing) * 3)" }}
+        toastOptions={{ classNames: { toast: "hub-toast", actionButton: "hub-toast-undo" } }}
       />
       <HubDialogs />
       {CLOUD ? <PeopleDialog /> : null}
