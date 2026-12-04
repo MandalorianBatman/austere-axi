@@ -15,6 +15,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 - No white flash in dark theme while a page's frame loads: a frame whose page has not named its colour scheme yet is transparent over the page, not an opaque white canvas.
 - The Agent pill's read (`GET /s/<id>/attach`) no longer blocks the server for 100–300 ms looking for each harness on PATH (one stat per directory now), which held up the frame's runtime on every page opened.
 - The Publish form offers "Send their notes straight to the agent" only once it knows attach is off for the page.
+- Playground: a note on a part clicked just after an edit shows its statement's line at once. Until the check ran (up to 120 ms), it could show none.
 
 ## 0.31.0 (2026-12-02)
 
