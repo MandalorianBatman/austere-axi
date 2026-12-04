@@ -59,7 +59,9 @@ One socket per machine to the owner's account, beside the page sockets (v4, `DEV
 | Route | Caller | Behavior |
 |---|---|---|
 | `POST /api/pages` | owner | Creates an empty page; returns `{ id, url }`. Used by `publish --new` and a first publish; a republish reuses the id from `cloud.json`. Before its first `publish` the page answers reviewers 404; an unpublished page is deleted after 24 h. |
-| `PUT /api/objects/:sha256` | owner | Uploads page HTML (`text/html`) or pack JS (`text/javascript`), optionally `Content-Encoding: gzip`. SHA-256 of decoded bytes must match (else 400). 204 on success; re-upload is a no-op. Max 1 MB per request (413). |
+| `PUT /api/objects/:sha256` | owner | Uploads page HTML (`text/html`), pack JS (`text/javascript`) or a public page's preview (`image/png`, `image/jpeg`), optionally `Content-Encoding: gzip`. SHA-256 of decoded bytes must match (else 400). 204 on success; re-upload is a no-op. Max 1 MB per request (413). |
+| `PUT /api/pages/:id/visibility` | owner | `{ visibility: "invite" \| "link" \| "public", byline?, preview? }` for a published page; returns `{ visibility, url }`. `publish --public` sends it after the `publish` mutation (`unlisted: true`, `auto: false`, `presence: false`). A service without public pages answers 404. |
+| `GET /api/pages` | owner | The account's published pages; each has `public`. |
 
 The `publish` mutation then names the page HTML and its packs by SHA-256. Each must be uploaded (else `invalid`).
 
@@ -243,6 +245,7 @@ Invite-only by default; an unlisted open link is opt-in.
 
 The review page (`/p/:id`) and the cloud hub load the chrome from austere-axi's build. The page hands it a boot object: the review page as JSON in `<script type="application/json" id="austere-boot">` (or `window.__AUSTERE__`), the hub as `window.__AUSTERE_HUB__` (`HubBoot` in `austere-axi/hub-api`). Besides the fields the chrome already reads (`title`, `hosted`, `account`; `mode`, `account` for the hub):
 
+- **`hosted.public`**, **`hosted.byline`**: a public page (`/read/:id`), and the name its author put on it. Its `<title>` is the page's own, and its body holds the page's text in `<article id="page-text">` for search engines and readers without JavaScript; the chrome keeps that article in the document, out of sight.
 - **`theme`**: `"dark"`, `"light"` or `"system"` (`ThemeChoice` in `austere-axi/hub-api`). Absent or anything else: the chrome uses the page's `<html data-theme>`, and failing that `"system"`, which follows the visitor's OS (`prefers-color-scheme`) and switches with it. austere-cloud passes the visitor's `austere_theme` cookie here.
 - **`<html data-theme>`**: write the same value (`dark`, `light` or `system`). The chrome's stylesheets read it before any script runs (`system` is a media query), so the first paint has the right colours; the chrome then sets the resolved `dark` or `light` there. A page that writes `dark` and no `theme` stays dark.
 - **`<meta name="color-scheme">`**: `dark`, `light`, or `dark light` for `system`.

@@ -26,12 +26,13 @@ austere-axi cloud status
 
 ```sh
 austere-axi publish plan.html --invite Ana --invite Ben   # prints https://austere.blundertech.com/p/<id>#i=<token> for each
-austere-axi publish plan.html                    # again: same page, new version; links keep working. Repeat --unlisted, --auto or --no-presence, or they reset.
+austere-axi publish plan.html                    # again: same page, new version; links keep working. Repeat --unlisted, --public, --by, --auto or --no-presence, or they reset.
 austere-axi publish plan.html --invite Cy --expires 7d   # one more reviewer, for a week
 austere-axi publish invites plan.html            # who is invited (live, expired, revoked), with links
 austere-axi publish revoke plan.html Ben         # Ben's link stops; his open page disconnects
 austere-axi publish login plan.html              # single-use link signing your own browser in
 austere-axi publish plan.html --unlisted         # opt-in open link: anyone with the plain URL may review
+austere-axi publish plan.html --public --by "Ana"   # anyone can find it in search; --by is the name shown on the page
 austere-axi publish plan.html --new              # a fresh page
 austere-axi publish list                         # your pages, expiry, note counts
 austere-axi publish rm plan.html                 # or the page id; every link stops at once
@@ -44,14 +45,24 @@ austere-axi publish rm plan.html                 # or the page id; every link st
 - **Hosted page `⋯` menu:** "Download standalone HTML" saves the page with runtime and packs inlined (same as `export`). On `--unlisted` pages, "Copy page link" copies the open link; on invite-only pages the menu explains how the owner invites someone.
 - **Light or dark:** each viewer's own: their system setting, or, signed in to an account, the sun or moon switch in the sidebar (where the service keeps the choice). The page inside follows too (one last published with austere-axi before 0.30 stays dark).
 - **Presence:** everyone sees who is there, as round initials in the top bar: yours first, then one per viewer (viewing, away, writing; hover for the name, click to go to the part they last clicked), and the part each last clicked in Annotate mode, outlined with their name. While your local review page is open you are present too: hosted viewers show as initials there, your clicks as outlines for them. Nothing is stored. `--no-presence` turns it off for that page.
-- **Expiry:** 30 days after the last publish.
+- **Expiry:** 30 days after the last publish. A public page does not expire.
 - **Sign-in required:** `publish`, `publish list|invites|revoke|login|rm` and `clone` need `cloud login` on this machine; otherwise they fail with `code: login_required` and `next: austere-axi cloud login` before any request. `--help` and `help all` then omit `publish` and `clone` (`publish --help` still prints its flags, with a note). The local server does not sync until you sign in. The CLI never signs in by itself. There is no anonymous owner token; the service accepts only an account.
+
+## Public pages
+
+`publish --public` makes a page anyone can find in search and read without an account. It prints the link to share, `https://austere.blundertech.com/read/<id>`.
+
+- **It stays up until you take it down:** `publish rm <file>` deletes it. `publish <file>` makes it invite-only again and `publish <file> --unlisted` leaves it open to people with the link; the output says the page was public. `publish --new` makes a new page and leaves the public one up (`publish list` shows both).
+- **Name:** none, unless you give one with `--by` (up to 80 characters). Your account's name and email are not shown.
+- **Notes:** anyone can leave one, without an account. You see it first; other readers see it only after you release it. `--auto` is refused with `--public`, and readers do not see each other.
+- **Preview:** with Chrome, Chromium or Edge installed, the top of the page is uploaded as the image shown when the link is shared. Without one, or if drawing it takes more than 5 s, the page has no preview.
+- If the service refuses to make the page public, the page is published as unlisted. The command then fails and says so, with the reason.
 
 ## Publish from the browser
 
 On your own review page, the panel's **Share** section shows the page's hosted link once it is published, with **Copy**, its live invites (**Copy**, **Revoke**) and **Invite** to publish again with more people. Before that it shows **Publish**; **Share…** and **Publish** are also in the ⋯ menu of the review page and of the hub's page rows.
 
-- **Publish** opens a form: **Invite only** (default) or **Unlisted**, the names to invite and how long their links last, and whether their notes go straight to the agent (greyed out while an agent is [attached](attach.md#attach-and---auto)). It runs the same code as `publish` and shows the hosted link and each invite's link.
+- **Publish** opens a form: **Invite only** (default), **Unlisted** or **Public**, the names to invite and how long their links last (for a public page, the name shown on it instead), and whether their notes go straight to the agent (greyed out for a public page, and while an agent is [attached](attach.md#attach-and---auto)). It runs the same code as `publish` and shows the hosted link and each invite's link.
 - As with `publish`, each publish sets these afresh: the form starts at Invite only with notes held, and presence is always on (the form has no `--no-presence`).
 - It needs cloud features on and `cloud login`, like the CLI.
 - **Settings › Hosted pages › Publish from the browser** switches it. Off, Publish is grey with a lock in the panel and in every menu, and Invite is hidden; the CLI's `publish` works either way. The first time it is read, it starts on if this machine is signed in (`cloud login`), else off.
@@ -83,6 +94,7 @@ austere-axi cloud logout     # this machine forgets the account
 - **`--expires <dur>`** sets new invites' lifetime (`30m`, `12h`, `7d`, `2w`); default: the page's (30 days after last publish). Re-publishing without `--expires` keeps existing expiries.
 - **`publish revoke <file> <name>`** stops one link at once and disconnects pages open with it; `publish rm <file>` stops every link.
 - **`--unlisted`:** anyone with the plain URL may read and post, naming themselves.
+- **`--public`:** anyone, also from search. See [Public pages](#public-pages).
 - **Owner access:** `publish login <file>` prints a single-use link (valid 60 s) that signs that browser in to this page for 30 days, no invite. Your notes there are named Owner and go straight to the agent, with `remote: true`. Do not forward it; an expired or used link answers 403.
 
 Protocol: [sync-protocol.md](sync-protocol.md).

@@ -31,7 +31,7 @@ A project's chevron folds it, and the Inbox, Pinned and Projects headers fold th
 **Page menu (⋯):** every page has one menu, the same on a sidebar row, a list row and in the review page's top bar. On a row, hovering swaps the time for ⋯ (on a narrow screen it is always there); a right-click (or the Menu key) opens it too. It lists only what applies, in this order:
 
 - **Open**, **Open a copy** (the page has copies in other worktrees), **Copy link**.
-- **Share…**: opens the review page at its Share section. **Publish**: opens the review page with the Publish form; grey with a lock while [Hosted pages](#settings) is off.
+- **Share…**: opens the review page at its Share section. **Publish**: opens the review page with the Publish form (invite only, unlisted or public); grey with a lock while [Hosted pages](#settings) is off.
 - **Move to project…**: a submenu of every project and "No project"; the page's own project is checked. **Pin** or **Unpin**. **Copy file path**.
 - **Archive**: a toast (or the review page's banner) offers Undo. In Pages → Archived it is **Unarchive**, and Pin, Share… and Publish are left out.
 

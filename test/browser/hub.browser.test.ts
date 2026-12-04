@@ -2768,6 +2768,74 @@ test("Publish form: auto-release is off and explained while attach is on for the
   }
 });
 
+test("Publish form: Public takes a name instead of invites, and their notes always wait", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const id = await open(
+    writePage(path.join(MAIN, "docs", "public-pub.html"), "Public pub", "published, public"),
+  );
+  const hosted = (on: boolean) => call("POST", "/hub/api/settings/hosted-pages", { on }, asOwner());
+  const { page, context } = await ownerTab();
+  const url = "https://pages.example/read/one";
+  try {
+    assert.equal((await hosted(true)).status, 200);
+    let sent: unknown;
+    await page.route("**/hub/api/page/*/publish", (route) => {
+      sent = route.request().postDataJSON();
+      return route.fulfill({
+        json: { ok: true, url, public: true, public_error: null, unlisted: true, invites: [] },
+      });
+    });
+    // Published and public: the panel's mode line and link say so.
+    await page.route("**/hub/api/page/*/hosted", (route) =>
+      route.fulfill({
+        json: {
+          hosted: {
+            id: "one",
+            url,
+            public: true,
+            unlisted: true,
+            auto: false,
+            presence: false,
+            invites: [],
+          },
+          hosted_pages: true,
+          signed_in: true,
+        },
+      }),
+    );
+    await page.goto(`http://127.0.0.1:${port}/s/${id}#publish`);
+    const dialog = page.getByRole("dialog", { name: "Publish a hosted link" });
+    await dialog.waitFor();
+    await dialog.getByText("It stops being public if you publish it this way.").waitFor();
+    const auto = dialog.getByRole("checkbox", { name: "Send their notes straight to the agent" });
+    await page.waitForFunction(
+      () => !document.querySelector<HTMLInputElement>("#pub-auto")!.disabled,
+    );
+    await auto.check();
+    await dialog.getByLabel("Invite people").fill("Ben");
+    await dialog.getByRole("radio", { name: "Public" }).check();
+    assert.equal(await auto.isChecked(), false);
+    assert.equal(await auto.isDisabled(), true);
+    assert.equal(await dialog.getByLabel("Invite people").count(), 0);
+    assert.equal(await dialog.getByText("It stops being public").count(), 0);
+    await dialog.getByLabel("Name shown on the page").fill("Ana");
+    await dialog.getByRole("button", { name: "Publish", exact: true }).click();
+    const done = page.getByRole("dialog", { name: "Published" });
+    assert.equal(await done.getByLabel("Hosted link").inputValue(), url);
+    assert.deepEqual(sent, { public: true, byline: "Ana" });
+    await done.getByRole("button", { name: "Done" }).click();
+    const share = page.locator("#panel-share");
+    assert.match(await share.locator('[data-share-row="mode"]').innerText(), /^Public · /);
+    assert.match(
+      await share.locator('[data-share-row="hosted"]').innerText(),
+      /pages\.example\/read\/one/,
+    );
+  } finally {
+    await hosted(false);
+    await context.close();
+  }
+});
+
 test("Publish form: 409 published_attach_on is a success with the link; 409 attach_on stays an error", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const id = await open(

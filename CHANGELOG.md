@@ -2,6 +2,14 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Added
+
+- Public pages: `publish <file> --public` makes a hosted page anyone can find in search and read at its `/read/<id>` link, without an account. It does not expire; `--by <name>` puts a name on it (none by default), and the top of the page is its link preview when Chrome is installed. Readers' notes wait for the owner, and other readers see only the released ones. The next `publish` without `--public` takes it back, and says so. See [Public pages](docs/hosted-pages.md#public-pages).
+- The Publish form has a third choice, **Public**, and the Share section shows a public page as Public, with its link (`public`, `byline` and `public_error` in `austere-axi/hub-api`).
+- The hosted review page reads `hosted.public` and `hosted.byline` from the boot object: it shows the name, says that the author sees a note first, and keeps the service's `<article id="page-text">` in the document for search engines.
+
 ## 0.32.0 (2026-12-04)
 
 ### Changed

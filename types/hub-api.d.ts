@@ -505,6 +505,8 @@ export interface HostedPage {
   id: string;
   /** The page's hosted link. With `unlisted` false it admits only a signed-in owner; reviewers use their invite's link. */
   url: string;
+  /** Anyone can find the page in search. `unlisted` is true too. */
+  public: boolean;
   unlisted: boolean;
   auto: boolean;
   presence: boolean;
@@ -531,6 +533,10 @@ export interface HostedResponse {
 export interface PublishRequest {
   /** Anyone with the page URL may review. Default false: invite-only. */
   unlisted?: boolean;
+  /** Anyone can find the page in search, and it does not expire. Not with `unlisted` or `auto`. Default false. */
+  public?: boolean;
+  /** With `public`: the name shown on the page, up to 80 characters. Default: none. */
+  byline?: string;
   /** Reviewers' notes go straight to the agent. Default false: held for the owner. Refused while an agent is attached. */
   auto?: boolean;
   /** Default true: viewers see each other. */
@@ -549,6 +555,9 @@ export interface PublishResult {
   updated: boolean;
   /** The hosted link; the same value as `hosted.url` of GET .../hosted. */
   url: string;
+  public: boolean;
+  /** `public` was asked for and the service refused it: how the page is published now, and why. Else null. */
+  public_error: string | null;
   unlisted: boolean;
   auto: boolean;
   presence: boolean;

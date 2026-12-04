@@ -288,7 +288,7 @@ export function ShareSection({ here }: { here: ShellPage | undefined }): ReactEl
             ))}
             <li className="share-row sub share-mode" data-share-row="mode">
               <span>
-                {`${page.unlisted ? "Unlisted" : "Invite only"} · ${page.auto ? "their notes go to the agent" : "their notes wait for you"}`}
+                {`${page.public ? "Public" : page.unlisted ? "Unlisted" : "Invite only"} · ${page.auto ? "their notes go to the agent" : "their notes wait for you"}`}
               </span>
               {hostedPages === false ? null : (
                 <Button
@@ -362,6 +362,11 @@ function Result({ done }: { done: Published }): ReactElement {
         {done.kind === "made_attach_on" ? (
           <p className="text-sm" role="status">
             {done.note}
+          </p>
+        ) : null}
+        {done.kind === "made" && done.result.public_error ? (
+          <p className="share-error text-sm" role="alert">
+            {done.result.public_error}
           </p>
         ) : null}
         {(done.kind === "made" ? done.result.invites : []).map((i) => (
@@ -508,9 +513,12 @@ function InviteField({
   );
 }
 
-/** The Publish form: invite only or unlisted, who to invite, whether their notes go straight on; then the hosted link. */
+/** The Publish form: invite only, unlisted or public, who to invite, whether their notes go straight on; then the hosted link. */
 export function PublishDialog({ opener }: { opener: HTMLElement | null }): ReactElement {
-  const [unlisted, setUnlisted] = useState(false);
+  const [access, setAccess] = useState<"invite" | "unlisted" | "public">("invite");
+  const isPublic = access === "public";
+  const wasPublic = useShare((s) => !!s.hosted?.hosted?.public);
+  const [byline, setByline] = useState("");
   const [auto, setAuto] = useState(false);
   const [names, setNames] = useState<string[]>([]);
   const [pending, setPending] = useState("");
@@ -523,11 +531,15 @@ export function PublishDialog({ opener }: { opener: HTMLElement | null }): React
     if (busy) return;
     setBusy(true);
     setDone(
-      await publish({
-        unlisted,
-        auto: autoOn,
-        ...(invite.length ? { invite, ...(expires ? { expires } : {}) } : {}),
-      }),
+      await publish(
+        isPublic
+          ? { public: true, ...(byline.trim() ? { byline } : {}) }
+          : {
+              unlisted: access === "unlisted",
+              auto: autoOn,
+              ...(invite.length ? { invite, ...(expires ? { expires } : {}) } : {}),
+            },
+      ),
     );
     setBusy(false);
   };
@@ -535,12 +547,14 @@ export function PublishDialog({ opener }: { opener: HTMLElement | null }): React
   const attachOn = isOn(attachInfo);
   // An attached agent rules auto out (the server refuses it): not offered, so that refusal cannot be hit. Nor before
   // the page's attach state is known (a #publish link can open the form first).
-  const autoOff = attachOn || !attachInfo;
+  const autoOff = isPublic || attachOn || !attachInfo;
   const autoOn = auto && !autoOff;
   const finished = done && done.kind !== "failed";
   const title = finished ? "Published" : "Publish a hosted link";
   const description = finished
-    ? "Send reviewers their own invite link, not the page's."
+    ? isPublic
+      ? "Anyone with this link can read the page and leave notes."
+      : "Send reviewers their own invite link, not the page's."
     : "Uploads this page so people off your network can review it. Publishing again updates the same link.";
   const giveBack = (e: Event): void => {
     e.preventDefault();
@@ -565,25 +579,62 @@ export function PublishDialog({ opener }: { opener: HTMLElement | null }): React
               type="radio"
               id="pub-invite-only"
               name="pub-visibility"
-              checked={!unlisted}
+              checked={access === "invite"}
               describedBy="pub-invite-only-note"
               label="Invite only"
               note="Each invite is a link for one named reviewer."
-              onChange={(on) => on && setUnlisted(false)}
+              onChange={(on) => on && setAccess("invite")}
             />
             <Choice
               type="radio"
               id="pub-unlisted"
               name="pub-visibility"
-              checked={unlisted}
+              checked={access === "unlisted"}
               describedBy="pub-unlisted-note"
               label="Unlisted"
               note="Anyone with the link can open it and leave notes."
-              onChange={(on) => on && setUnlisted(true)}
+              onChange={(on) => on && setAccess("unlisted")}
+            />
+            <Choice
+              type="radio"
+              id="pub-public"
+              name="pub-visibility"
+              checked={isPublic}
+              describedBy="pub-public-note"
+              label="Public"
+              note="Anyone can find it in search. It stays up until you take it down."
+              onChange={(on) => on && setAccess("public")}
             />
           </fieldset>
-          <InviteField names={names} pending={pending} onNames={setNames} onPending={setPending} />
-          {invite.length ? (
+          {wasPublic && !isPublic ? (
+            <p className="pub-opt-note" role="status">
+              This page is public now. It stops being public if you publish it this way.
+            </p>
+          ) : null}
+          {isPublic ? (
+            <div className="grid gap-1.5">
+              <Label htmlFor="pub-byline" className="font-medium">
+                Name shown on the page
+              </Label>
+              <Input
+                id="pub-byline"
+                type="text"
+                maxLength={80}
+                placeholder="Leave empty to show none"
+                autoComplete="off"
+                value={byline}
+                onChange={(e) => setByline(e.currentTarget.value)}
+              />
+            </div>
+          ) : (
+            <InviteField
+              names={names}
+              pending={pending}
+              onNames={setNames}
+              onPending={setPending}
+            />
+          )}
+          {invite.length && !isPublic ? (
             <div className="grid gap-1.5">
               <Label htmlFor="pub-expires" className="font-medium">
                 Invites last
@@ -610,9 +661,11 @@ export function PublishDialog({ opener }: { opener: HTMLElement | null }): React
             describedBy="pub-auto-note"
             label="Send their notes straight to the agent"
             note={
-              attachOn
-                ? "Attach is on for this page, so this is not available. Turn attach off to use it."
-                : "Off: their notes wait for you to release them."
+              isPublic
+                ? "Not available for a public page: notes wait for you to release them."
+                : attachOn
+                  ? "Attach is on for this page, so this is not available. Turn attach off to use it."
+                  : "Off: their notes wait for you to release them."
             }
             onChange={setAuto}
           />

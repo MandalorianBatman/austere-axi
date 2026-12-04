@@ -351,6 +351,11 @@ export function Composer({ inert }: { inert?: boolean }): ReactElement {
           </p>
           {/* A listening agent needs no line here: the Agent row (or the presence pill) says so. */}
           {HOSTED && s.hostedOwner ? <HostedAgents /> : null}
+          {HOSTED?.public && !s.hostedOwner ? (
+            <p className="composer-public">
+              The author sees your note first. Other readers see it only if the author releases it.
+            </p>
+          ) : null}
           <div className="composer-presence" hidden={!showSaved}>
             <span>Saved. The agent gets them the next time it checks.</span>
             {OWNER ? (

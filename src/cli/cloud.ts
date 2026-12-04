@@ -7,7 +7,7 @@
 // schema module (src/shared/sync.ts); nothing here redefines them.
 //
 // State: <state>/cloud.json (mode 0600)
-//   { url, owner, account, pages: { "<absolute path>": { id, auto, unlisted, presence, invites: { "<name>": { token, expiresAt } } } } }
+//   { url, owner, account, pages: { "<absolute path>": { id, auto, unlisted, presence, byline?, invites: { "<name>": { token, expiresAt } } } } }
 // Invite tokens are kept so a republish or `publish invites` can print the same links; the service
 // only ever sees their SHA-256. `account` is the signed-in WorkOS account (`cloud login`): its access
 // token is the only owner credential, so every owner command needs it. `owner` is the account (user
@@ -21,6 +21,7 @@ import zlib from "node:zlib";
 import WebSocket from "ws";
 import { CDN_RUNTIME_URL, readArtifact, rewriteRuntime } from "./artifact.ts";
 import { inlineImages } from "./export.ts";
+import { previewImage } from "./render-check.ts";
 import { agentSignature } from "./invites.ts";
 import { VERSION, msEnv, stateDir } from "./paths.ts";
 import { bundledPacks, implicitPacks, pagePacks } from "./packs.ts";
@@ -70,6 +71,8 @@ export interface PageEntry {
   auto: boolean;
   unlisted: boolean;
   presence: boolean;
+  /** The name on a public page, so a suggested re-publish keeps it. Whether a page is public, only the service says. */
+  byline?: string;
   invites: Record<string, InviteEntry>;
 }
 
@@ -163,6 +166,7 @@ export function readCloud(): CloudState {
       auto: "auto" in e && e.auto === true,
       unlisted: "unlisted" in e && e.unlisted === true,
       presence: !("presence" in e && e.presence === false),
+      byline: str(e, "byline") ?? undefined,
       invites,
     };
   }
@@ -315,8 +319,8 @@ export interface Bundle {
   images: number;
 }
 
-export function sha256Hex(text: string): string {
-  return crypto.createHash("sha256").update(text, "utf8").digest("hex");
+export function sha256Hex(data: string | Buffer): string {
+  return crypto.createHash("sha256").update(data).digest("hex");
 }
 
 /**
@@ -419,7 +423,7 @@ interface CallOptions {
   token?: string;
   json?: unknown;
   /** A raw body (an object upload), with its content type. */
-  body?: { type: string; data: string };
+  body?: { type: string; data: string | Buffer };
   /** The answer is text (page HTML), not JSON. */
   text?: boolean;
 }
@@ -440,7 +444,7 @@ async function call<T>(
     payload = JSON.stringify(opts.json);
     headers["content-type"] = "application/json";
   } else if (opts.body) {
-    payload = zlib.gzipSync(Buffer.from(opts.body.data, "utf8"));
+    payload = zlib.gzipSync(opts.body.data);
     headers["content-type"] = opts.body.type;
     headers["content-encoding"] = "gzip";
   }
@@ -919,14 +923,60 @@ function liveAcl(r: AclRow, now: number): boolean {
   return !r.revoked && (r.expiresAt === null || r.expiresAt > now);
 }
 
+// ── public pages (austere-cloud's docs/public-pages.md) ──
+
+/** A page's link: a public page's is the one search engines know. */
+const pageLink = (base: string, id: string, isPublic: boolean): string =>
+  `${base}/${isPublic ? "read" : "p"}/${id}`;
+
+/** Whether the owner's page is public now. Asked each time: another machine may have changed it. */
+async function pageIsPublic(base: string, token: string, id: string): Promise<boolean> {
+  const data = await call<{ pages?: ListedPage[] }>(base, "GET", "/api/pages", { token });
+  return !!data?.pages?.some((p) => p.id === id && p.public === true);
+}
+
+async function setVisibility(
+  base: string,
+  token: string,
+  id: string,
+  to: { visibility: "link" } | { visibility: "public"; byline?: string; preview?: string },
+): Promise<void> {
+  await call(base, "PUT", `/api/pages/${encodeURIComponent(id)}/visibility`, { token, json: to });
+}
+
+/** Uploads a public page's preview image and returns its object; undefined when there is none or the service refused it. */
+async function uploadPreview(
+  base: string,
+  token: string,
+  image: Buffer | null,
+): Promise<string | undefined> {
+  if (!image) return undefined;
+  const sha256 = sha256Hex(image);
+  try {
+    await call(base, "PUT", `/api/objects/${sha256}`, {
+      token,
+      body: { type: "image/jpeg", data: image },
+    });
+    return sha256;
+  } catch {
+    return undefined;
+  }
+}
+
 // ── commands ──
 
 export interface Published {
   updated: boolean;
   id: string;
   url: string;
+  /** Null when unknown, and for a public page, which does not expire. */
   expiresAt: number | null;
   auto: boolean;
+  /** Anyone can find the page in search; `unlisted` is true too. */
+  public: boolean;
+  wasPublic: boolean;
+  /** The service did not do what `public` asked: how the page is published now, and why. */
+  publicError: string | null;
   unlisted: boolean;
   presence: boolean;
   /** The invites this publish granted, with their links. */
@@ -943,6 +993,10 @@ export interface PublishOptions {
   fresh?: boolean;
   /** The open link: anyone with the URL may review. */
   unlisted?: boolean;
+  /** Anyone may find the page in search. Not with `auto`; presence is off. */
+  public?: boolean;
+  /** The name shown on a public page. */
+  byline?: string;
   /** Viewers see each other on the page (Q17); false is `--no-presence`. */
   presence?: boolean;
   /** Names to invite (or re-send, with the same link). */
@@ -959,15 +1013,21 @@ export interface PublishOptions {
  * @param abs canonical absolute path
  */
 export async function publish(abs: string, opts: PublishOptions = {}): Promise<Published> {
-  const { auto = false, fresh = false, unlisted = false, presence = true } = opts;
+  const { auto = false, fresh = false, byline } = opts;
+  // A public page is published with an open link first; the visibility route then makes it public.
+  const unlisted = !!opts.public || !!opts.unlisted;
+  const presence = !opts.public && opts.presence !== false;
   const names = [...new Set((opts.invite ?? []).map(inviteName))];
   if (opts.expiresAt !== undefined && !names.length)
     throw new CloudError("--expires applies to the invites of this publish: add --invite <name>");
   const base = cloudUrl();
   const state = ownerState(base);
   // Everything that can fail locally fails before the first request.
-  const bundle = bundlePage(abs, fs.readFileSync(abs, "utf8"));
+  const html = fs.readFileSync(abs, "utf8");
+  const bundle = bundlePage(abs, html);
   const token = await credential(state);
+  // Drawn while the page uploads, so the publish hardly waits for it.
+  const preview = opts.public ? previewImage(html, path.dirname(abs)) : null;
 
   await call(base, "PUT", `/api/objects/${bundle.sha256}`, {
     token,
@@ -991,6 +1051,10 @@ export async function publish(abs: string, opts: PublishOptions = {}): Promise<P
     id = created.id;
     url = typeof created.url === "string" ? created.url : `${base}/p/${id}`;
   }
+  const wasPublic = !!prev && (await pageIsPublic(base, token, prev.id));
+  // An unlisted publish keeps a public page public: take it back first, so the new version never is.
+  if (wasPublic && unlisted && !opts.public)
+    await setVisibility(base, token, id, { visibility: "link" });
 
   const args: MutationArgs["publish"] = {
     title: bundle.title,
@@ -1010,6 +1074,7 @@ export async function publish(abs: string, opts: PublishOptions = {}): Promise<P
     auto,
     unlisted,
     presence,
+    byline,
     invites: Object.assign(Object.create(null), prev?.invites),
   };
   const sends = [{ name: "publish", args } as Send, ...grants(entry, names, opts.expiresAt)];
@@ -1034,14 +1099,34 @@ export async function publish(abs: string, opts: PublishOptions = {}): Promise<P
   const acl = latestRows.filter((r): r is AclRow => r.type === "acl");
   state.pages[abs] = entry;
   writeCloud(state);
+  let isPublic = false;
+  let publicError: string | null = null;
+  if (opts.public) {
+    const image = await uploadPreview(base, token, await preview);
+    try {
+      await setVisibility(base, token, id, { visibility: "public", byline, preview: image });
+      isPublic = true;
+    } catch (caught) {
+      const err = caught as CloudError;
+      const why = err.status === 404 ? `${base} does not support public pages yet` : err.message;
+      // A page that was public stays so, and an answer can be lost on the way: the service knows.
+      isPublic = await pageIsPublic(base, token, id).catch(() => wasPublic);
+      publicError = isPublic
+        ? `the page is published and public, but its name and preview may not be the new ones: ${why}`
+        : `the page is published as unlisted, not public: ${why}`;
+    }
+  }
   const row = latestRows.find((r): r is PageRow => r.type === "page" && r.id === id);
   const now = Date.now();
   return {
     updated: !!prev,
     id,
-    url,
-    expiresAt: row ? row.expiresAt : null,
+    url: isPublic ? pageLink(base, id, true) : url,
+    expiresAt: row && !isPublic ? row.expiresAt : null,
     auto,
+    public: isPublic,
+    wasPublic,
+    publicError,
     unlisted,
     presence,
     invites: names.map((name) => ({
@@ -1082,6 +1167,9 @@ function entryOf(state: CloudState, abs: string): PageEntry {
 /** The page's invites, as the service has them (`acl` rows), with this machine's links. */
 export async function listInvites(abs: string): Promise<{
   id: string;
+  url: string;
+  public: boolean;
+  byline?: string;
   unlisted: boolean;
   auto: boolean;
   presence: boolean;
@@ -1090,10 +1178,11 @@ export async function listInvites(abs: string): Promise<{
   const base = cloudUrl();
   const state = ownerState(base);
   const entry = entryOf(state, abs);
-  const rows = latest(
-    (await ownerSession(base, await credential(state), entry.id, [], { pull: true })).rows,
-  );
+  const token = await credential(state);
+  const rows = latest((await ownerSession(base, token, entry.id, [], { pull: true })).rows);
   const page = rows.find((r): r is PageRow => r.type === "page");
+  const unlisted = page?.unlisted ?? entry.unlisted;
+  const isPublic = unlisted && (await pageIsPublic(base, token, entry.id));
   const now = Date.now();
   const invites = rows
     .filter((r): r is AclRow => r.type === "acl")
@@ -1118,7 +1207,10 @@ export async function listInvites(abs: string): Promise<{
   // `auto`, `unlisted` and `presence` as the page has them now, so a suggested re-publish keeps them.
   return {
     id: entry.id,
-    unlisted: page?.unlisted ?? entry.unlisted,
+    url: pageLink(base, entry.id, isPublic),
+    public: isPublic,
+    byline: entry.byline,
+    unlisted,
     auto: page?.auto ?? entry.auto,
     presence: page?.presence ?? entry.presence,
     invites,
@@ -1171,8 +1263,11 @@ export interface ListedPage {
   id: string;
   title: string;
   url: string;
+  /** Not a public page's: it does not expire. */
   expiresAt: number;
   notes: number;
+  /** Absent from a service without public pages. */
+  public?: boolean;
   file?: string;
 }
 
@@ -1184,7 +1279,11 @@ export async function listPages(): Promise<ListedPage[]> {
     token: await credential(state),
   });
   const fileOf = new Map(Object.entries(state.pages).map(([file, e]) => [e.id, file]));
-  return (data?.pages || []).map((p) => ({ ...p, file: fileOf.get(p.id) }));
+  return (data?.pages || []).map((p) => ({
+    ...p,
+    url: p.public ? pageLink(base, p.id, true) : p.url,
+    file: fileOf.get(p.id),
+  }));
 }
 
 /**

@@ -91,6 +91,8 @@ const svc = {
   signIn: null as string | null,
   /** The shell's boot `account`, as austere-cloud sets it for a signed-in viewer with access; null: none. */
   account: null as { email: string; name: string } | null,
+  /** A public page: `/read/:id` serves its real title, its text for search engines and the byline. */
+  public: null as { byline?: string } | null,
 };
 let stub: http.Server | undefined;
 let origin: string;
@@ -159,6 +161,7 @@ function shell() {
     report: `${BASE}/report`,
     publishedAt: 1_000,
     ...(svc.signIn ? { signIn: svc.signIn } : {}),
+    ...(svc.public ? { public: true, ...svc.public } : {}),
   };
   const boot = {
     id: ID,
@@ -171,11 +174,11 @@ function shell() {
     hosted,
   };
   return `<!doctype html>
-<html lang="en" data-theme="dark"><head><meta charset="utf-8"><title>Shared page · austere</title>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><title>${svc.public ? "Plan" : "Shared page · austere"}</title>
 <link rel="stylesheet" href="/rt/chrome/chrome.css">
 <script type="application/json" id="austere-boot">${JSON.stringify(boot).replace(/</g, "\\u003c")}</script>
 <script src="/rt/chrome/chrome.js" defer></script>
-</head><body></body></html>`;
+</head><body>${svc.public ? '<style>#page-text{padding:2rem;width:40rem}</style><article id="page-text"><h1>Plan</h1><p>Words for search engines. <a href="#x">A link</a></p></article>' : ""}</body></html>`;
 }
 
 const ARTIFACT = `<!doctype html><html><head><title>Plan</title><script src="/rt/austere.js"></script></head>
@@ -209,7 +212,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     });
     return res.end();
   }
-  if (url.pathname === BASE) {
+  if (url.pathname === BASE || (svc.public && url.pathname === `/read/${ID}`)) {
     res.writeHead(200, {
       "content-type": "text/html; charset=utf-8",
       "content-security-policy": svc.account ? ACCOUNT_CSP : SHELL_CSP,
@@ -477,6 +480,7 @@ beforeEach(() => {
     ownerSession: null,
     signIn: null,
     account: null,
+    public: null,
   });
   svc.invites = new Map([[ANA, "Ana"]]);
   put(pageRow(1_000));
@@ -1595,6 +1599,63 @@ test("hosted chrome: invite-only without an invite, then unlisted with the name 
     assert.equal(svc.upgrades, upgrades);
     assert.deepEqual(errors, []);
   } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a public page keeps its text in the document and its title, names its author, and says who sees a note first", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  svc.public = { byline: "Ana Lopez" };
+  put(pageRow(1_000));
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    const errors = watchErrors(page);
+    // The tab's title is the page's before the service has answered anything.
+    svc.stallAssetToken = true;
+    await page.goto(`${origin}/read/${ID}`);
+    await page.waitForSelector(".app");
+    assert.equal(await page.title(), "Plan");
+    svc.stallAssetToken = false;
+    await page.reload();
+    await page.frameLocator(".frame").locator("text=hello").waitFor();
+    assert.equal(await page.title(), "Plan · austere");
+    assert.equal(await page.locator(".byline").innerText(), "by Ana Lopez");
+
+    const text = page.locator("body > article#page-text");
+    assert.match((await text.textContent()) ?? "", /Words for search engines/);
+    assert.equal(await text.getAttribute("aria-hidden"), "true");
+    // Out of sight, out of the layout, and not a match for find-in-page.
+    const seen = await page.evaluate(() => {
+      const el = document.getElementById("page-text")!;
+      const root = document.documentElement;
+      return {
+        clip: getComputedStyle(el).clipPath,
+        position: getComputedStyle(el).position,
+        scrolls: root.scrollHeight > root.clientHeight || root.scrollWidth > root.clientWidth,
+        found: (window as Window & { find?: (text: string) => boolean }).find?.("search engines"),
+      };
+    });
+    assert.deepEqual(seen, {
+      clip: "inset(50%)",
+      position: "fixed",
+      scrolls: false,
+      found: false,
+    });
+    await page.locator("#page-text a").evaluate((a) => a.focus());
+    assert.equal(await page.evaluate(() => !!document.activeElement?.closest("#page-text")), false);
+
+    // Without an account: a name, and the note goes to the author first.
+    assert.match(await page.locator(".composer").innerText(), /The author sees your note first\./);
+    await page.fill(".composer textarea", "one typo");
+    await page.click(".composer .send");
+    await page.fill(".name-ask input", "Cy");
+    await page.press(".name-ask input", "Enter");
+    await page.waitForSelector(".msg.user >> text=one typo");
+    assert.deepEqual(errors, []);
+  } finally {
+    svc.stallAssetToken = false;
     await ctx.close();
   }
 });

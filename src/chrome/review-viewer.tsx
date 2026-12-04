@@ -49,12 +49,17 @@ export function TitleBlock(): ReactElement {
   const title = useReview((s) => s.title);
   const name = useReview((s) => s.viewerName);
   useEffect(() => {
+    // A public page arrives with its real title in the tab; the boot's may be the placeholder of other hosted pages.
+    if (HOSTED?.public && title === BOOT.title) return;
     document.title = `${title} · austere`;
   }, [title]);
   return (
     <div className="bar-title">
       {NAV ? <Crumbs /> : null}
       <h1 className="title">{title}</h1>
+      {HOSTED?.byline ? (
+        <span className="byline" title={HOSTED.byline}>{`by ${HOSTED.byline}`}</span>
+      ) : null}
       {OWNER || !name ? null : <span className="sr-only">{`reviewing as ${name}`}</span>}
     </div>
   );
