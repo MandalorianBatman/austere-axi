@@ -68,8 +68,9 @@ export type ChromeToFrame =
       state?: Record<string, unknown> | null;
       scrollY: number;
       quickSwitch?: unknown;
+      readOnly?: unknown;
     }
-  | { type: "mode"; mode: unknown }
+  | { type: "mode"; mode: unknown; readOnly?: unknown }
   | { type: "theme"; theme: unknown };
 
 /** What the frame posts to the chrome, sent as { austere: 1, ...message }. */
@@ -90,6 +91,8 @@ type ChromeMessageOf<T extends ChromeToFrame["type"]> = Extract<ChromeToFrame, {
 interface Bridge {
   framed: boolean;
   connected: boolean;
+  /** The viewer cannot write notes: a press of a page button goes nowhere. */
+  readOnly: boolean;
   send(msg: FrameToChrome): void;
   on<T extends ChromeToFrame["type"]>(type: T, fn: (msg: ChromeMessageOf<T>) => void): () => void;
 }
@@ -172,6 +175,7 @@ function createBridge(): Bridge {
   return {
     framed,
     connected: false,
+    readOnly: false,
     send,
     on<T extends ChromeToFrame["type"]>(type: T, fn: (msg: ChromeMessageOf<T>) => void) {
       // Dispatch is keyed by type, so a handler only ever sees its own kind of message.
@@ -339,7 +343,8 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
       const form = plainForm(event.formState);
       if (form) item.form = form;
       if (event.params?.context !== undefined) item.context = event.params.context;
-      if (bridge.connected) {
+      if (bridge.readOnly) toast("Nothing was sent: this page is read-only for you");
+      else if (bridge.connected) {
         bridge.send({ type: "action", item });
         toast("Queued for the agent — press Send when ready");
       } else {
@@ -549,6 +554,7 @@ function boot() {
   onRuntimeError((err) => bridge.send({ type: "runtime-error", error: err }));
   bridge.on("init", async (d) => {
     bridge.connected = true;
+    bridge.readOnly = d.readOnly === true;
     ann.setMode(d.mode);
     ann.setQuickSwitch(d.quickSwitch === true);
     // "ready" only once rendering has started: the chrome sends live updates after it.
@@ -564,7 +570,10 @@ function boot() {
     }
     bridge.send({ type: "ready", title: document.title, version: VERSION });
   });
-  bridge.on("mode", (d) => ann.setMode(d.mode));
+  bridge.on("mode", (d) => {
+    bridge.readOnly = d.readOnly === true;
+    ann.setMode(d.mode, bridge.readOnly);
+  });
   window.addEventListener("scroll", () => bridge.send({ type: "scroll", y: window.scrollY }), {
     passive: true,
   });

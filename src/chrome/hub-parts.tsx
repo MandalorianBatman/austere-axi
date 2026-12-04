@@ -470,7 +470,7 @@ export function ArchiveButton({ p }: { p: ShellPage }): ReactElement {
 }
 
 /** How the hub speaks, copies and reads again, for a page's actions (page-actions.ts). */
-const HUB_IO: PageIO = {
+export const HUB_IO: PageIO = {
   say: (text, undo) => say(text, undo && { action: undo }),
   fail: (text, undo) => fail(text, undo && { action: undo }),
   clear: clearSay,

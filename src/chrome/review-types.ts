@@ -15,7 +15,15 @@ export interface Boot {
   /** Local owner's only: the file as this was read, when its frame may be drawn before the page is opened (review-frame-ahead.ts). */
   stamp?: string;
   artifactUrl?: string;
-  hosted?: { base?: string; report?: string; publishedAt?: number; signIn?: string } | null;
+  hosted?: {
+    base?: string;
+    report?: string;
+    publishedAt?: number;
+    signIn?: string;
+    /** Anyone may read the page without an account, and its author may have put a name on it. */
+    public?: boolean;
+    byline?: string;
+  } | null;
   viewer?: { role: string; name: string; auto?: boolean };
   /** Hosted only: the signed-in account that may open this page (austere-cloud writes it for a viewer with access). */
   account?: CloudAccount;
@@ -96,9 +104,16 @@ export type FrameMessage = { austere: 1 } & (
 
 /** Messages the chrome posts to the frame. */
 export type ChromeMessage =
-  | { type: "init"; mode: Mode; state: unknown; scrollY: number; quickSwitch: boolean }
+  | {
+      type: "init";
+      mode: Mode;
+      state: unknown;
+      scrollY: number;
+      quickSwitch: boolean;
+      readOnly?: boolean;
+    }
   | { type: "reveal"; id: string | undefined }
-  | { type: "mode"; mode: Mode }
+  | { type: "mode"; mode: Mode; readOnly?: boolean }
   | { type: "theme"; theme: "dark" | "light" }
   | { type: "highlight"; ids: string[]; scroll: boolean }
   | { type: "presence"; marks: { statement: string; name: string; colour: string }[] }

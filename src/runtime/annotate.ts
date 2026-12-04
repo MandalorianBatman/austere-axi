@@ -170,7 +170,8 @@ export interface AnnotatorOptions {
 }
 
 export interface Annotator {
-  setMode(next: unknown): void;
+  /** `readOnly`: the viewer can no longer write, so a note being typed joins the queue instead of going away. */
+  setMode(next: unknown, readOnly?: boolean): void;
   /** Whether Ctrl/Cmd+K and Ctrl/Cmd+B in the frame go to the chrome (the owner's quick switcher and sidebar) instead of the browser. */
   setQuickSwitch(on: boolean): void;
   /** How many revisions changed each statement (the owner's history); a statement with earlier versions gets a History button in its popover. */
@@ -1566,8 +1567,9 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       historyCounts = counts;
       if (draft) renderHistory();
     },
-    setMode(next: unknown) {
+    setMode(next: unknown, readOnly = false) {
       endEdit(true);
+      if (readOnly && popText.value.trim()) queue();
       mode = next === "annotate" || next === "edit" ? next : "pointer";
       const html = document.documentElement.classList;
       html.toggle("austere-annotating", mode === "annotate");
