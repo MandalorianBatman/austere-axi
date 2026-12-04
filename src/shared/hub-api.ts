@@ -532,7 +532,7 @@ export interface HostedResponse {
 export interface PublishRequest {
   /** Anyone with the page URL may review. Default false: invite-only. */
   unlisted?: boolean;
-  /** Anyone can find the page in search, and it does not expire. Not with `unlisted` or `auto`. Default false. */
+  /** Anyone can find the page in search and read it, and it does not expire. Not with `unlisted`, `auto` or `invite`. Default false. */
   public?: boolean;
   /** With `public`: the name shown on the page, up to 80 characters. Default: none. */
   byline?: string;
@@ -554,8 +554,9 @@ export interface PublishResult {
   updated: boolean;
   /** The hosted link; the same value as `hosted.url` of GET .../hosted. */
   url: string;
-  public: boolean;
-  /** `public` was asked for and the service refused it: how the page is published now, and why. Else null. */
+  /** Null when the service did not say: `public_error` tells what to do. */
+  public: boolean | null;
+  /** `public` was asked for and the service did not confirm it: how the page is published now, and why. Else null. */
   public_error: string | null;
   unlisted: boolean;
   auto: boolean;

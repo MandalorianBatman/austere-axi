@@ -156,11 +156,12 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
   const closed = useReview((s) => !s.panelOpen);
   useRootClass("panel-closed", closed && !narrow);
   const sheetOpen = useReview((s) => s.sheetOpen);
+  const canWrite = useReview((s) => s.canWrite);
   useModeEffects();
   const panel = (
     <>
       <PanelBoundary name="The sheet's grip">
-        <PanelHead>{narrow ? <ModeSwitch /> : null}</PanelHead>
+        <PanelHead>{narrow && canWrite ? <ModeSwitch /> : null}</PanelHead>
       </PanelBoundary>
       {/* Narrow, the bar has no room for the agent's state: the sheet says what the owner's Details fold cannot. */}
       {narrow ? (
@@ -260,7 +261,7 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
             <PanelBoundary name="The page">
               <Frame />
             </PanelBoundary>
-            {narrow ? null : (
+            {narrow || !canWrite ? null : (
               <PanelBoundary name="The mode switch">
                 <ModeBar />
               </PanelBoundary>

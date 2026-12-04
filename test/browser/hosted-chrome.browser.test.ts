@@ -52,6 +52,8 @@ interface Socket {
   invite: string | undefined;
   /** Let in on the owner's sign-in cookie. */
   owner?: boolean;
+  /** Opened by a reader who was not signed in: it takes no notes, whoever signs in later. */
+  readOnly?: boolean;
 }
 
 // What the stub service has seen and holds.
@@ -93,6 +95,10 @@ const svc = {
   account: null as { email: string; name: string } | null,
   /** A public page: `/read/:id` serves its real title, its text for search engines and the byline. */
   public: null as { byline?: string } | null,
+  /** The asset-token answer's `canWrite` (undefined: a service without it); false also refuses addNote, with `forbidden`. */
+  canWrite: undefined as boolean | undefined,
+  /** The account name a signed-in reader of a public page writes under. */
+  reader: null as string | null,
 };
 let stub: http.Server | undefined;
 let origin: string;
@@ -186,6 +192,11 @@ const ARTIFACT = `<!doctype html><html><head><title>Plan</title><script src="/rt
 root = Stack([intro])
 intro = TextContent("hello")
 </script></body></html>`;
+/** A public page's, with a button. */
+const PUBLIC_ARTIFACT = ARTIFACT.replace(
+  "[intro])",
+  '[intro, ask])\nask = Buttons([Button("Ask", @ToAssistant("Ask"), "primary")])',
+);
 
 /** The request carries the live owner session cookie. */
 const isOwner = (req: IncomingMessage) =>
@@ -276,7 +287,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       "content-type": "text/html; charset=utf-8",
       "content-security-policy": FRAME_CSP,
     });
-    return res.end(ARTIFACT);
+    return res.end(svc.public ? PUBLIC_ARTIFACT : ARTIFACT);
   }
   const asset = (
     {
@@ -293,7 +304,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (svc.stallAssetToken) return; // never answered
     svc.inviteHeaders.push(invite);
     const owner = isOwner(req);
-    const name = owner ? "Owner" : svc.invites.get(invite);
+    const name = owner ? "Owner" : (svc.invites.get(invite) ?? svc.reader);
     if (!name && !svc.unlisted)
       return json(res, 403, { error: { code: "forbidden", message: "invite required" } });
     const token = `at${svc.assetTokens.size}x${Math.random().toString(36).slice(2)}`;
@@ -304,6 +315,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       name: name ?? null,
       title: "Plan",
       owner,
+      canWrite: svc.canWrite,
     });
   }
   if (url.pathname === `${BASE}/report` && req.method === "POST") {
@@ -362,12 +374,20 @@ function reviewerSocket(s: Socket) {
           error: { code: "rate_limited", message: "slow down", retryAfter: svc.retryAfter },
         });
       }
+      if (svc.canWrite === false || s.readOnly)
+        return send(s.ws, {
+          v: SYNC_VERSION,
+          t: "ack",
+          clientId: frame.clientId,
+          n: frame.n,
+          error: { code: "forbidden", message: "sign in to write notes" },
+        });
       const key = `${frame.clientId}:${frame.n}`;
       if (!svc.applied.has(key)) {
         svc.applied.add(key);
         const author = s.owner
           ? "Owner"
-          : (s.invite && svc.invites.get(s.invite)) || frame.args.name || "Reviewer";
+          : (s.invite && svc.invites.get(s.invite)) || svc.reader || frame.args.name || "Reviewer";
         put({
           v: 1,
           type: "note",
@@ -445,7 +465,7 @@ before(async () => {
     if (!owner && (creds.invite ? !svc.invites.has(creds.invite) : !svc.unlisted))
       return refuse(socket, 403, "forbidden");
     wss.handleUpgrade(req, socket, head, (ws) =>
-      reviewerSocket({ ws, invite: creds.invite, owner }),
+      reviewerSocket({ ws, invite: creds.invite, owner, readOnly: svc.canWrite === false }),
     );
   });
   stub = server;
@@ -481,6 +501,8 @@ beforeEach(() => {
     signIn: null,
     account: null,
     public: null,
+    canWrite: undefined,
+    reader: null,
   });
   svc.invites = new Map([[ANA, "Ana"]]);
   put(pageRow(1_000));
@@ -1603,10 +1625,12 @@ test("hosted chrome: invite-only without an invite, then unlisted with the name 
   }
 });
 
-test("hosted chrome: a public page keeps its text in the document and its title, names its author, and says who sees a note first", async (t) => {
+test("hosted chrome: a public page keeps its text in the document and its title, names its author, and says who a note is from and who sees it first", async (t) => {
   if (skipReason) return t.skip(skipReason);
   svc.unlisted = true;
   svc.public = { byline: "Ana Lopez" };
+  svc.canWrite = true;
+  svc.reader = "Cy";
   put(pageRow(1_000));
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   try {
@@ -1646,16 +1670,234 @@ test("hosted chrome: a public page keeps its text in the document and its title,
     await page.locator("#page-text a").evaluate((a) => a.focus());
     assert.equal(await page.evaluate(() => !!document.activeElement?.closest("#page-text")), false);
 
-    // Without an account: a name, and the note goes to the author first.
-    assert.match(await page.locator(".composer").innerText(), /The author sees your note first\./);
+    // Signed in: the note carries the account's name, and goes to the author first. No name is asked.
+    assert.match(
+      await page.locator(".composer").innerText(),
+      /You write as Cy\. The author sees your note first\./,
+    );
     await page.fill(".composer textarea", "one typo");
     await page.click(".composer .send");
-    await page.fill(".name-ask input", "Cy");
-    await page.press(".name-ask input", "Enter");
     await page.waitForSelector(".msg.user >> text=one typo");
+    assert.deepEqual(
+      svc.mutations.map((m) => m.args),
+      [{ items: [{ kind: "message", text: "one typo" }] }],
+    );
     assert.deepEqual(errors, []);
   } finally {
     svc.stallAssetToken = false;
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a public page's reader who is not signed in reads it and its released notes, and writes nothing", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  svc.public = { byline: "Ana Lopez de la Vega and the platform team" };
+  svc.canWrite = false;
+  svc.signIn = `/auth/login?return_to=${encodeURIComponent(`/read/${ID}`)}`;
+  put({
+    v: 1,
+    type: "note",
+    id: "n-bo",
+    seq: 0,
+    author: "Bo",
+    items: [{ kind: "message", text: "from Bo" }],
+    at: Date.now(),
+    state: "released",
+  } satisfies NoteRow);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    // A mode kept from another page (the frame has no storage).
+    await ctx.addInitScript(() => {
+      if (window === top) localStorage.setItem("austere:mode", '"edit"');
+    });
+    const page = await ctx.newPage();
+    const errors = watchErrors(page);
+    await page.goto(`${origin}/read/${ID}`);
+    await page.waitForSelector("text=from Bo");
+    const link = page.getByRole("link", { name: "Sign in to write a note" });
+    assert.equal(await link.getAttribute("href"), svc.signIn);
+    assert.equal(await page.locator(".composer, .name-ask, .modebar").count(), 0);
+
+    const frame = page.frameLocator(".frame");
+    const para = frame.locator('[data-oui-id="intro"] p');
+    const opensNothing = async (how: string) => {
+      await para.click();
+      await page.waitForTimeout(200);
+      assert.equal(await frame.locator(".austere-pop:visible").count(), 0, how);
+      assert.equal(await frame.locator("[contenteditable]").count(), 0, how);
+    };
+    await opensNothing("a click");
+    // The mode's key, pressed in the frame and then beside it.
+    await page.keyboard.press("Control+i");
+    await opensNothing("Ctrl+I in the page");
+    await page.locator("h1.title").click();
+    await page.keyboard.press("Control+i");
+    await opensNothing("Ctrl+I beside the page");
+    // A button of the page sends nothing, and says so.
+    await frame.getByRole("button", { name: "Ask" }).click();
+    await frame.getByText("Nothing was sent: this page is read-only for you").waitFor();
+    assert.equal(await page.locator(".queue-list .q-item").count(), 0);
+
+    await page.setViewportSize({ width: 390, height: 800 });
+    // A long name gives way to the title.
+    const cut = (sel: string) =>
+      page.locator(sel).evaluate((el) => el.scrollWidth > el.clientWidth);
+    assert.deepEqual([await cut("h1.title"), await cut(".byline")], [false, true]);
+    await opensNothing("a tap on a phone");
+    await page.click(".panel-toggle");
+    const sheet = page.locator("#notes-sheet");
+    await sheet.getByText("from Bo").waitFor();
+    assert.equal(await sheet.locator(".composer, .seg").count(), 0);
+    const size = await sheet.getByRole("link", { name: "Sign in to write a note" }).boundingBox();
+    assert.ok(size && size.height >= 44, `a touch target: ${size?.height}`);
+    assert.equal(svc.mutations.length, 0);
+
+    // A service without accounts has no way to sign in.
+    svc.signIn = null;
+    await page.reload();
+    await sheet.getByText("This page is read-only.").waitFor();
+    assert.equal(await page.getByText("Sign in to write a note").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a reader who signs in from another tab writes after Reload page", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  svc.public = {};
+  svc.canWrite = false;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    const errors = watchErrors(page);
+    await page.goto(`${origin}/read/${ID}`);
+    await page.waitForSelector("text=No notes yet");
+    const reloadPage = async () => {
+      const traded = page.waitForResponse(`**${BASE}/asset-token`);
+      await page.click(".menu-btn");
+      await page.getByRole("menuitem", { name: "Reload page" }).click();
+      await traded;
+    };
+    await reloadPage();
+
+    svc.canWrite = true;
+    svc.reader = "Cy";
+    // Their own held note from an earlier visit, which the service keeps from everyone else.
+    svc.rows.push({
+      v: 1,
+      type: "note",
+      id: "n-cy",
+      seq: svc.seq,
+      author: "Cy",
+      items: [{ kind: "message", text: "from last week" }],
+      at: Date.now() - 1000,
+      state: "held",
+    });
+    await reloadPage();
+    await page.fill(".composer textarea", "one typo");
+    await page.click(".composer .send");
+    const sent = page.locator(".msg.user", { has: page.locator('.receipt:text-is("Sent")') });
+    await sent.getByText("one typo").waitFor();
+    await sent.getByText("from last week").waitFor();
+    assert.equal(await page.locator(".composer-error").count(), 0);
+    // Once for each reader: the first Reload page kept the connection.
+    assert.equal(svc.upgrades, 2);
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a public page on a service that does not say who can write takes notes", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  svc.public = {};
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}/read/${ID}`);
+    await page.waitForSelector(".composer textarea");
+    await page.locator('[data-mode="annotate"][data-state="on"]').waitFor();
+    await page.frameLocator(".frame").locator('[data-oui-id="intro"] p').click();
+    await page.frameLocator(".frame").locator(".austere-pop textarea").waitFor();
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: an invite kept from before the page was public works again when it is invite-only", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    svc.public = {};
+    svc.canWrite = false;
+    svc.invites.delete(ANA);
+    await page.goto(`${origin}/read/${ID}#i=${ANA}`);
+    await page.waitForSelector("text=This page is read-only.");
+    svc.public = null;
+    svc.unlisted = false;
+    svc.canWrite = true;
+    svc.invites.set(ANA, "Ana");
+    await page.goto(`${origin}${BASE}`);
+    await page.waitForSelector(".composer textarea");
+    assert.equal(svc.inviteHeaders.at(-1), ANA);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a note refused because the session ended is kept, and the reader can sign in", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  svc.public = {};
+  svc.canWrite = true;
+  svc.reader = "Cy";
+  svc.signIn = `/auth/login?return_to=${encodeURIComponent(`/read/${ID}`)}`;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    const errors = watchErrors(page);
+    await page.goto(`${origin}/read/${ID}`);
+    const frame = page.frameLocator(".frame");
+    const para = frame.locator('[data-oui-id="intro"] p');
+    await para.waitFor();
+    await page.locator('[data-mode="edit"]').click();
+    await para.click();
+    await frame.locator("[contenteditable]").waitFor();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type("hello, edited");
+    await page.keyboard.press("Enter");
+    const queue = page.locator(".queue-list .q-item");
+    await queue.waitFor();
+    await page.fill(".composer textarea", "one typo");
+    svc.canWrite = false;
+    await page.click(".composer .send");
+    const error = page.locator(".composer-error");
+    await error.waitFor();
+    assert.match(await error.innerText(), /^Not sent: sign in to write notes on this page\./);
+    assert.equal(await error.getByRole("button", { name: "Try again" }).count(), 0);
+    assert.equal(await queue.count(), 2);
+    assert.equal(await queue.locator(".edit-diff ins").innerText(), "hello, edited");
+
+    // What is in the note box goes along, and all of it is there after signing in.
+    await page.fill(".composer textarea", "and a second thought");
+    await error.getByRole("link", { name: "Sign in" }).click();
+    await page.waitForURL(/\/auth\/login\?return_to=/);
+    svc.canWrite = true;
+    await page.goto(`${origin}/read/${ID}`);
+    await queue.getByText("and a second thought").waitFor();
+    assert.equal(await queue.count(), 3);
+    await page.click(".composer .send");
+    await page.waitForSelector(".msg.user >> text=one typo");
+    assert.equal(await queue.count(), 0);
+    assert.equal(await error.count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
     await ctx.close();
   }
 });

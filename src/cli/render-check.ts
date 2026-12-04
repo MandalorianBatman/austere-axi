@@ -370,11 +370,14 @@ async function inChrome<T>(
   fn: (conn: Cdp, sessionId: string) => Promise<T>,
 ): Promise<T> {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "austere-render-"));
-  const site = await serve(page);
-  const { child, endpoint, exited } = launch(bin, profile);
+  let site: Awaited<ReturnType<typeof serve>> | undefined;
+  let chrome: ReturnType<typeof launch> | undefined;
   let cdp: Cdp | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    const { url } = (site = await serve(page));
+    // Throws when the system refuses to start the program (a blocked one, a .cmd on Windows).
+    const { endpoint } = (chrome = launch(bin, profile));
     const run = (async (): Promise<T> => {
       const conn = connect(await endpoint);
       await conn.opened;
@@ -392,7 +395,7 @@ async function inChrome<T>(
           (m) => m.method === "Page.loadEventFired" && m.sessionId === sessionId && resolve(),
         ),
       );
-      await conn.send("Page.navigate", { url: site.url }, sessionId);
+      await conn.send("Page.navigate", { url }, sessionId);
       await loaded;
       return fn(conn, sessionId);
     })();
@@ -411,14 +414,17 @@ async function inChrome<T>(
       // Chrome exits before it answers, so wait for the exit.
       conn.send("Browser.close").catch(() => {});
       let grace: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([exited, new Promise<void>((r) => (grace = setTimeout(r, 3000)))]);
+      await Promise.race([chrome?.exited, new Promise<void>((r) => (grace = setTimeout(r, 3000)))]);
       clearTimeout(grace);
       conn.close();
     }
-    if (child.exitCode == null && child.pid != null) child.kill();
-    site.close();
+    if (chrome?.child.exitCode == null && chrome?.child.pid != null) chrome.child.kill();
+    site?.close();
     let killGrace: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([exited, new Promise<void>((r) => (killGrace = setTimeout(r, 3000)))]);
+    await Promise.race([
+      chrome?.exited,
+      new Promise<void>((r) => (killGrace = setTimeout(r, 3000))),
+    ]);
     clearTimeout(killGrace);
     try {
       fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });

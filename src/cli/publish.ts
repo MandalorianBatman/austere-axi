@@ -28,11 +28,15 @@ export function flagConflict({
   unlisted,
   public: isPublic,
   by,
+  invite,
+  expires,
 }: PublishFlags): string | null {
   if (isPublic && auto)
     return "--public and --auto do not go together: notes on a public page wait for you. Drop --auto, or use --unlisted --auto.";
   if (isPublic && unlisted)
     return "--public and --unlisted do not go together: use --public for a page anyone can find in search, --unlisted for one only people with the link can open.";
+  if (isPublic && (invite?.length || expires !== undefined))
+    return "--public does not take --invite or --expires: anyone can read a public page, and people sign in to write notes on it. Drop them, or drop --public to keep the page invite-only.";
   if (by !== undefined && !isPublic)
     return "--by is the name shown on a public page: add --public, or drop --by.";
   if (by !== undefined && by.trim().length > MAX_BYLINE)

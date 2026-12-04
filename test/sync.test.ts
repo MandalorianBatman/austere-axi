@@ -428,8 +428,27 @@ const editItem: NoteAnnotation = {
   edit: { new: "Ships in Q4.", note: "date moved" },
 };
 
-test("v4: SYNC_VERSION is 4 (the device channel)", () => {
-  assert.equal(SYNC_VERSION, 4);
+test("v5: SYNC_VERSION is 5 (the notes a reply answers)", () => {
+  assert.equal(SYNC_VERSION, 5);
+});
+
+test("a reply's answers round-trip through addReply and a reply row; a reply without them stays valid", () => {
+  const frame = mutation("addReply", { text: "Done.", answers: ["n1", "n2"] }, key);
+  assert.deepEqual(value(parseClientFrame(JSON.stringify(frame))), frame);
+  const row = { ...rows.reply, answers: ["n1", "n2"] };
+  const got = value(parseServerFrame({ v: 5, t: "changes", rows: [row, rows.reply], cursor: 2 }));
+  assert.ok(got && got.t === "changes");
+  assert.deepEqual(got.rows, [row, rows.reply]);
+  for (const answers of [[""], "n1", Array(LIMITS.answers + 1).fill("n")]) {
+    const e = error(
+      parseClientFrame({
+        ...mutation("addReply", { text: "Done." }, key),
+        args: { text: "Done.", answers },
+      }),
+    );
+    assert.equal(e.code, "invalid");
+    assert.match(e.message, /^addReply\.args\.answers/);
+  }
 });
 
 test("an edit item round-trips through addNote and a note row", () => {

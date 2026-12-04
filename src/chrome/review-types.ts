@@ -104,7 +104,14 @@ export type FrameMessage = { austere: 1 } & (
 
 /** Messages the chrome posts to the frame. */
 export type ChromeMessage =
-  | { type: "init"; mode: Mode; state: unknown; scrollY: number; quickSwitch: boolean }
+  | {
+      type: "init";
+      mode: Mode;
+      state: unknown;
+      scrollY: number;
+      quickSwitch: boolean;
+      readOnly?: boolean;
+    }
   | { type: "reveal"; id: string | undefined }
   | { type: "mode"; mode: Mode }
   | { type: "theme"; theme: "dark" | "light" }

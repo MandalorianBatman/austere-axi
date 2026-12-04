@@ -6,9 +6,15 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ### Added
 
-- Public pages: `publish <file> --public` makes a hosted page anyone can find in search and read at its `/read/<id>` link, without an account. It does not expire; `--by <name>` puts a name on it (none by default), and the top of the page is its link preview when Chrome is installed. Readers' notes wait for the owner, and other readers see only the released ones. The next `publish` without `--public` takes it back, and says so. See [Public pages](docs/hosted-pages.md#public-pages).
+- Public pages: `publish <file> --public` makes a hosted page anyone can find in search and read at its `/read/<id>` link, without an account. It does not expire; `--by <name>` puts a name on it (none by default), and the top of the page is its link preview when Chrome is installed. People sign in to write notes; the notes wait for the owner, and other readers see only the released ones. `--public` does not go with `--invite`. The next `publish` without `--public` takes it back, and says so. See [Public pages](docs/hosted-pages.md#public-pages).
 - The Publish form has a third choice, **Public**, and the Share section shows a public page as Public, with its link (`public`, `byline` and `public_error` in `austere-axi/hub-api`).
-- The hosted review page reads `hosted.public` and `hosted.byline` from the boot object: it shows the name, says that the author sees a note first, and keeps the service's `<article id="page-text">` in the document for search engines.
+- The hosted review page reads `hosted.public` and `hosted.byline` from the boot object: it shows the name, says which name a note carries and that the author sees it first, and keeps the service's `<article id="page-text">` in the document for search engines.
+- The hosted review page is read-only for a reader the service lets in without writing (`canWrite: false` in the asset-token answer): the page and the released notes, with "Sign in to write a note" in place of the note box. A note refused because the sign-in ended is kept, with a link to sign in again.
+- `austere-axi/sync` is at `SYNC_VERSION` 5: `addReply` and the `reply` row have an optional `answers`, the hosted notes an agent's reply closes. `reply` and `poll --agent-reply` send it when all of those notes came from that hosted page and no other note of the file waits for a reply, so readers of a public page can get the replies to notes they can see.
+
+### Fixed
+
+- `check --render` exits when the system refuses to start Chrome. It reported that, but then never ended.
 
 ## 0.32.0 (2026-12-04)
 

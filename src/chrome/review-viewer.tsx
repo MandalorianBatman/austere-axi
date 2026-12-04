@@ -23,7 +23,7 @@ import { openHistory } from "./review-history.ts";
 import { Crumbs } from "./review-nav.tsx";
 import { useHere } from "./review-panel.tsx";
 import { nextUnanswered, openSwitcher, openUrl, useNav } from "./review-nav.ts";
-import { S, set, setMode, useReview } from "./review-store.ts";
+import { S, readOnly, set, setMode, useReview } from "./review-store.ts";
 import type { Mode } from "./review-types.ts";
 import { Button } from "@/chrome/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/chrome/ui/toggle-group";
@@ -65,11 +65,9 @@ export function TitleBlock(): ReactElement {
   );
 }
 
-/** The mode the frame is in, and what its key does. An archived page takes no notes, so it is in Pointer. Mounted once: the switch floats over the page or, on a phone, sits in the sheet's header. */
+/** The mode the frame is in, and what its key does. A page that takes no notes is in Pointer. Mounted once: the switch floats over the page or, on a phone, sits in the sheet's header. */
 export function useModeEffects(): void {
-  const mode = useReview((s) => s.mode);
-  const archived = useReview((s) => s.archived);
-  const shown: Mode = archived ? "pointer" : mode;
+  const shown = useReview((s): Mode => (readOnly(s) ? "pointer" : s.mode));
   useEffect(() => {
     post({ type: "mode", mode: shown });
   }, [shown]);

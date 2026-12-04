@@ -1,5 +1,5 @@
 // The notes waiting to be sent ("Ready to send"), and what a note says about the part it points at.
-import { S, set, setQueue } from "./review-store.ts";
+import { S, readOnly, set, setQueue } from "./review-store.ts";
 import { HOSTED, str } from "./review-env.ts";
 import type { QueueItem } from "./review-types.ts";
 
@@ -30,6 +30,13 @@ export function addToQueue(raw: unknown): void {
   setQueue([...S().queue, item]);
 }
 
+/** The note box's text joins the queue, which this browser keeps: the page is about to be left. */
+export function queueDraft(): void {
+  const text = S().draft.trim();
+  if (text) addToQueue({ kind: "message", text });
+  set({ draft: "" });
+}
+
 export function removeFromQueue(qid: string | undefined): void {
   setQueue(S().queue.filter((q) => q.qid !== qid));
 }
@@ -58,7 +65,7 @@ export function addEditToQueue(raw: unknown): void {
   const [old, text] = [str(f.old), str(f.new)];
   if (
     (HOSTED && !S().hostedEdit) ||
-    S().archived ||
+    readOnly(S()) ||
     !target ||
     !old ||
     !text.trim() ||

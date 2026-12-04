@@ -972,9 +972,11 @@ export interface Published {
   /** Null when unknown, and for a public page, which does not expire. */
   expiresAt: number | null;
   auto: boolean;
-  /** Anyone can find the page in search; `unlisted` is true too. */
-  public: boolean;
+  /** Anyone can find the page in search; `unlisted` is true too. Null: the service did not say (`publicError`). */
+  public: boolean | null;
   wasPublic: boolean;
+  /** The file's earlier page, which `fresh` leaves public. */
+  leftPublic: { id: string; url: string } | null;
   /** The service did not do what `public` asked: how the page is published now, and why. */
   publicError: string | null;
   unlisted: boolean;
@@ -1039,7 +1041,10 @@ export async function publish(abs: string, opts: PublishOptions = {}): Promise<P
       body: { type: "text/javascript; charset=utf-8", data: p.code },
     });
 
-  const prev = fresh ? undefined : state.pages[abs];
+  const last = state.pages[abs];
+  const prev = fresh ? undefined : last;
+  const lastPublic = !!last && (await pageIsPublic(base, token, last.id));
+  const wasPublic = !fresh && lastPublic;
   let id = prev?.id;
   let url = id ? `${base}/p/${id}` : "";
   if (!id) {
@@ -1051,7 +1056,6 @@ export async function publish(abs: string, opts: PublishOptions = {}): Promise<P
     id = created.id;
     url = typeof created.url === "string" ? created.url : `${base}/p/${id}`;
   }
-  const wasPublic = !!prev && (await pageIsPublic(base, token, prev.id));
   // An unlisted publish keeps a public page public: take it back first, so the new version never is.
   if (wasPublic && unlisted && !opts.public)
     await setVisibility(base, token, id, { visibility: "link" });
@@ -1099,7 +1103,7 @@ export async function publish(abs: string, opts: PublishOptions = {}): Promise<P
   const acl = latestRows.filter((r): r is AclRow => r.type === "acl");
   state.pages[abs] = entry;
   writeCloud(state);
-  let isPublic = false;
+  let isPublic: boolean | null = false;
   let publicError: string | null = null;
   if (opts.public) {
     const image = await uploadPreview(base, token, await preview);
@@ -1109,11 +1113,14 @@ export async function publish(abs: string, opts: PublishOptions = {}): Promise<P
     } catch (caught) {
       const err = caught as CloudError;
       const why = err.status === 404 ? `${base} does not support public pages yet` : err.message;
-      // A page that was public stays so, and an answer can be lost on the way: the service knows.
-      isPublic = await pageIsPublic(base, token, id).catch(() => wasPublic);
-      publicError = isPublic
-        ? `the page is published and public, but its name and preview may not be the new ones: ${why}`
-        : `the page is published as unlisted, not public: ${why}`;
+      // A page that was public stays so, and an answer can be lost on the way: only the service knows.
+      isPublic = await pageIsPublic(base, token, id).catch(() => null);
+      publicError =
+        isPublic === null
+          ? `the page is published and may be public: the service did not say (${why}). \`austere-axi publish list\` shows whether it is. Publish it again as invite-only to make it private.`
+          : isPublic
+            ? `the page is published and public, but its name and preview may not be the new ones: ${why}`
+            : `the page is published as unlisted, not public: ${why}`;
     }
   }
   const row = latestRows.find((r): r is PageRow => r.type === "page" && r.id === id);
@@ -1122,10 +1129,11 @@ export async function publish(abs: string, opts: PublishOptions = {}): Promise<P
     updated: !!prev,
     id,
     url: isPublic ? pageLink(base, id, true) : url,
-    expiresAt: row && !isPublic ? row.expiresAt : null,
+    expiresAt: row && isPublic === false ? row.expiresAt : null,
     auto,
     public: isPublic,
     wasPublic,
+    leftPublic: fresh && lastPublic ? { id: last.id, url: pageLink(base, last.id, true) } : null,
     publicError,
     unlisted,
     presence,

@@ -8,7 +8,7 @@
 // union of string literals (add a field instead). Bump SYNC_VERSION with each addition.
 
 /** Protocol version this module speaks. Every frame, mutation and row carries it as `v`. */
-export declare const SYNC_VERSION: 4;
+export declare const SYNC_VERSION: 5;
 /** The contract version that added `annotation.edit`. */
 export declare const EDIT_SYNC_VERSION: 3;
 /** The contract version that added the device channel (`DEVICE_SUBPROTOCOL`). */
@@ -25,6 +25,8 @@ export declare const LIMITS: {
   readonly noteItemsBytes: 4096;
   /** Longest reviewer or invite name, in characters. */
   readonly nameChars: 40;
+  /** Most note ids in an `addReply`'s `answers` (`invalid`). */
+  readonly answers: 500;
 };
 
 export type Role = "owner" | "reviewer";
@@ -125,6 +127,8 @@ export interface NoteRefArgs {
 
 export interface AddReplyArgs {
   text: string;
+  /** v5. Note row ids: the notes this reply closes. Sent only when all of them came from this page. */
+  answers?: string[];
 }
 
 export interface GrantArgs {
@@ -224,6 +228,8 @@ export interface ReplyRow {
   seq: number;
   text: string;
   at: number;
+  /** v5. `addReply`'s `answers`. */
+  answers?: string[];
 }
 
 /** One invite. Owner peers only. */

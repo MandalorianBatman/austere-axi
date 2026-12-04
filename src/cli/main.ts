@@ -678,7 +678,7 @@ const COMMANDS: Record<string, CommandSpec> = {
       unlisted:
         "anyone with the plain page URL may review, naming themselves (applies to this publish)",
       public:
-        "anyone can find the page in search, and it stays up until you take it down; only when the user asks for a public page (applies to this publish)",
+        "anyone can find the page in search and read it, and people sign in to write notes; it stays up until you take it down. Not with --invite; only when the user asks for a public page (applies to this publish)",
       by: "with --public: the name shown on the page (default: none)",
       auto: "reviewers' notes go straight to the agent instead of held (applies to this publish)",
       "no-presence":
@@ -4162,7 +4162,7 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
       return print({
         id: r.id,
         access: r.public
-          ? "public (anyone can find it in search) and invites"
+          ? "public: anyone can find it in search and read it; people sign in to write notes"
           : r.unlisted
             ? "unlisted (anyone with the page URL) and invites"
             : "invite-only",
@@ -4173,11 +4173,11 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
               link: i.link,
               expires: i.expiresAt === null ? undefined : shortDate(i.expiresAt),
               note: i.replaced
-                ? `granted again from another machine, which has the link; ${again} --invite ${quote(i.name)} makes this machine's link the live one again (the other machine's stops)`
+                ? `granted again from another machine, which has the link${r.public ? "" : `; ${again} --invite ${quote(i.name)} makes this machine's link the live one again (the other machine's stops)`}`
                 : undefined,
             }))
           : "none",
-        next: `${again} --invite <name> adds one; ${BIN} publish revoke ${quote(file)} <name> revokes one.`,
+        next: `${r.public ? `${again} updates the page; ${BIN} publish ${quote(file)} --invite <name> makes it invite-only and adds one` : `${again} --invite <name> adds one`}; ${BIN} publish revoke ${quote(file)} <name> revokes one.`,
       });
     }
     const abs = needFile(sub, "publish");
@@ -4241,13 +4241,25 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
     // Unknown (the rows did not arrive) is not "nobody": warn only when the service showed no live invite.
     const nobody = !r.unlisted && !r.invites.length && r.otherInvites === 0;
     const again = `${BIN} publish ${quote(sub)}${publishFlags({ ...r, public: !!asked.public, byline: asked.by?.trim() })}`;
+    const warning = r.leftPublic
+      ? `this file's earlier page is still public: ${r.leftPublic.url}. ${BIN} publish rm ${r.leftPublic.id} deletes it.`
+      : undefined;
+    // The service did not say whether the page is public: neither does this.
+    if (r.public === null && r.publicError)
+      return fail(r.publicError, {
+        file: abs,
+        id: r.id,
+        url: r.url,
+        warning,
+        next: `${BIN} publish list shows whether the page is public; ${BIN} publish ${quote(sub)} makes it invite-only.`,
+      });
     const notes = `Reviewers' notes reach poll and feedback marked remote: true${r.auto ? "" : ", held until the owner sends them on in the review page"}.`;
     const out: Printed = {
       file: abs,
       id: r.id,
       url: r.unlisted ? r.url : undefined,
       access: r.public
-        ? "public: anyone can find it in search, read it and leave notes"
+        ? "public: anyone can find it in search and read it; people sign in to write notes"
         : r.unlisted
           ? "unlisted: anyone with the url may review"
           : "invite-only",
@@ -4263,6 +4275,7 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
       expires: r.expiresAt === null ? undefined : shortDate(r.expiresAt),
       packs: r.packs || undefined,
       images: r.images || undefined,
+      warning,
       note: r.public
         ? `${notes} The page stays up until you take it down.`
         : `${r.wasPublic ? `This page was public; it is now ${r.unlisted ? "unlisted" : "invite-only"}. ` : ""}${nobody ? "Nobody can open this page yet: add --invite <name>, or --unlisted for an open link. " : ""}Send each reviewer only their own link. ${notes} The page expires 30 days after the last publish.`,

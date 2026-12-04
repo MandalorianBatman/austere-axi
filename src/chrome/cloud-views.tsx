@@ -55,6 +55,8 @@ export function expiryText(ms: number, now = Date.now()): { text: string; soon: 
 }
 
 function Expiry({ ms }: { ms: number }): ReactElement {
+  // A public page stays up: its date is in the year 9999.
+  if (ms >= Date.UTC(9999, 0, 1)) return <>Does not expire</>;
   const { text, soon } = expiryText(ms);
   return (
     <time className={soon ? "soon" : undefined} dateTime={new Date(ms).toISOString()}>

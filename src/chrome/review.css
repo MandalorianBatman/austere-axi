@@ -103,10 +103,10 @@ html {
   gap: 6px;
   min-width: 0;
 }
-/* A public page's author; a long name gives way to the title. */
+/* A public page's author; a long name gives way to the title: it takes all of the shrinking first. */
 .byline {
   min-width: 0;
-  flex-shrink: 3;
+  flex-shrink: 99999;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -2159,6 +2159,11 @@ button.item-quote:hover {
   flex: none;
   width: 14px;
   height: 14px;
+}
+/* A public page's reader who is not signed in: the way in, in the composer's place. */
+.sign-in {
+  flex: none;
+  margin: 10px 12px 12px;
 }
 .composer-error {
   padding: 8px 12px;

@@ -553,7 +553,7 @@ export function PublishDialog({ opener }: { opener: HTMLElement | null }): React
   const title = finished ? "Published" : "Publish a hosted link";
   const description = finished
     ? isPublic
-      ? "Anyone with this link can read the page and leave notes."
+      ? "Anyone with this link can read the page."
       : "Send reviewers their own invite link, not the page's."
     : "Uploads this page so people off your network can review it. Publishing again updates the same link.";
   const giveBack = (e: Event): void => {
@@ -602,7 +602,7 @@ export function PublishDialog({ opener }: { opener: HTMLElement | null }): React
               checked={isPublic}
               describedBy="pub-public-note"
               label="Public"
-              note="Anyone can find it in search. It stays up until you take it down."
+              note="Anyone can find it in search and read it. People sign in to write notes. It stays up until you take it down."
               onChange={(on) => on && setAccess("public")}
             />
           </fieldset>

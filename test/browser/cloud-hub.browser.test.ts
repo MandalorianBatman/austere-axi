@@ -85,6 +85,11 @@ function seed(): void {
     shellPage("aaaa11112222", "Checkout plan", "shop", "docs/plan.html", 29, 4),
     shellPage("bbbb22223333", "Pricing review", "shop", "docs/pricing.html", 2, 0),
     shellPage("cccc33334444", null, "", "", 0.5, 1),
+    // A public page, with the date the service gives it.
+    {
+      ...shellPage("eeee55556666", "Public guide", "shop", "docs/guide.html", 0, 0),
+      cloud: { expires_at: Date.UTC(9999, 0, 1), notes: 0, people: 0 },
+    },
   ];
   shared = {
     pages: [
@@ -316,6 +321,8 @@ test("pages by project with an Ungrouped group; Pages and Shared only; links go 
       await page.locator(".trow", { hasText: "Checkout plan" }).innerText(),
       /Expires .* · in 29 days/,
     );
+    const publicRow = page.locator(".trow", { hasText: "Public guide" });
+    assert.equal(await publicRow.locator(".when").innerText(), "Does not expire");
     // Account footer: who, and Sign out as a form POST.
     const foot = side.locator(".account");
     assert.match(await foot.innerText(), /Olga Ruiz\s+olga@example\.com/);

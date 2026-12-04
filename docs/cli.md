@@ -61,7 +61,7 @@ austere-axi share default [hold|auto]   where a new reviewer's notes go when uns
 # Hosted pages (cloud)
 austere-axi cloud on|off|status         cloud features: publish, clone, cloud login, hosted-page sync (off by default; also hub Settings › About)
 austere-axi cloud login|logout|whoami   your hosted-service account, owner of your hosted pages; publish and clone fail with cloud_off while cloud features are off, login_required until signed in, and help hides them
-austere-axi publish <file>       hosted copy on austere.blundertech.com   [--invite <name>]... [--expires <dur>] [--unlisted | --public [--by <name>]] [--auto] [--no-presence] [--new]; also from the browser (the review page's Share section, a page's ⋯ Publish) while Settings › Hosted pages › Publish from the browser is on
+austere-axi publish <file>       hosted copy on austere.blundertech.com   [--invite <name>]... [--expires <dur>] [--unlisted | --public [--by <name>]] [--auto] [--no-presence] [--new] (no --invite with --public); also from the browser (the review page's Share section, a page's ⋯ Publish) while Settings › Hosted pages › Publish from the browser is on
 austere-axi publish invites|revoke <file> [name]   list a page's invites, cut one off
 austere-axi publish login <file>   single-use link that signs your browser in to your hosted page
 austere-axi publish list|rm <file|id>   your hosted pages; delete one now

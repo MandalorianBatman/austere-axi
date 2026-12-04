@@ -2995,20 +2995,14 @@ export async function runServer({
       const acked = acknowledge(s, body, true, ownKeys(caller, body));
       // The reply and its addReply for a published file's hosted page commit together; when the page cannot take it yet, the reply stands here and the agent is told.
       let pushed: Promise<string | undefined> = Promise.resolve(undefined);
-      const entry = store.tx(() => {
+      const { entry, closed } = store.tx(() => {
         // A run closes only the notes it was started for, whatever else was acknowledged meanwhile.
-        const e = store.addAgentReply(s, text, runCap(s, body) ?? Infinity, ownKeys(caller, body));
-        pushed = peer.reply(s, text, { wait: true });
-        return e;
+        const r = store.addAgentReply(s, text, runCap(s, body) ?? Infinity, ownKeys(caller, body));
+        pushed = peer.reply(s, text, r.closed, { wait: true });
+        return r;
       });
       s.workingSince = null;
-      broadcastTranscript(s, [
-        ...acked,
-        entry,
-        ...s.transcript.filter(
-          (e) => e.role === "user" && e.doneAt === entry.at && !acked.includes(e),
-        ),
-      ]);
+      broadcastTranscript(s, [...acked, entry, ...closed.filter((e) => !acked.includes(e))]);
       broadcastPresence(s);
       const warning = await pushed;
       return send(res, 200, { ok: true, warning });
@@ -3038,23 +3032,17 @@ export async function runServer({
       const after = seqParam(body.after);
       const acked = acknowledge(s, body, !!body.agentReply, ownKeys(caller, body));
       if (body.agentReply) {
-        const entry = store.tx(() => {
-          const e = store.addAgentReply(
+        const { entry, closed } = store.tx(() => {
+          const r = store.addAgentReply(
             s,
             String(body.agentReply).trim(),
             Infinity,
             ownKeys(caller, body),
           );
-          void peer.reply(s, e.text);
-          return e;
+          void peer.reply(s, r.entry.text, r.closed);
+          return r;
         });
-        broadcastTranscript(s, [
-          ...acked,
-          entry,
-          ...s.transcript.filter(
-            (e) => e.role === "user" && e.doneAt === entry.at && !acked.includes(e),
-          ),
-        ]);
+        broadcastTranscript(s, [...acked, entry, ...closed.filter((e) => !acked.includes(e))]);
       } else if (acked.length) broadcastTranscript(s, acked);
       s.workingSince = null;
       // The newest listener wins: the older poll is told to stop.

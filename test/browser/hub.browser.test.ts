@@ -2813,6 +2813,7 @@ test("Publish form: Public takes a name instead of invites, and their notes alwa
     );
     await auto.check();
     await dialog.getByLabel("Invite people").fill("Ben");
+    await dialog.getByText(/and read it\. People sign in to write notes\./).waitFor();
     await dialog.getByRole("radio", { name: "Public" }).check();
     assert.equal(await auto.isChecked(), false);
     assert.equal(await auto.isDisabled(), true);
