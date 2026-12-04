@@ -85,6 +85,11 @@ function seed(): void {
     shellPage("aaaa11112222", "Checkout plan", "shop", "docs/plan.html", 29, 4),
     shellPage("bbbb22223333", "Pricing review", "shop", "docs/pricing.html", 2, 0),
     shellPage("cccc33334444", null, "", "", 0.5, 1),
+    // A public page, with the date the service gives it.
+    {
+      ...shellPage("eeee55556666", "Public guide", "shop", "docs/guide.html", 0, 0),
+      cloud: { expires_at: Date.UTC(9999, 0, 1), notes: 0, people: 0, public: true },
+    },
   ];
   shared = {
     pages: [
@@ -316,6 +321,24 @@ test("pages by project with an Ungrouped group; Pages and Shared only; links go 
       await page.locator(".trow", { hasText: "Checkout plan" }).innerText(),
       /Expires .* · in 29 days/,
     );
+    const publicRow = page.locator(".trow", { hasText: "Public guide" });
+    assert.equal(await publicRow.locator(".when").innerText(), "Does not expire");
+    // A public page is marked, and its address is the one to share: a click copies it.
+    await publicRow.getByText("Public", { exact: true }).waitFor();
+    assert.equal(await page.getByText("Public", { exact: true }).count(), 1);
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await publicRow
+      .getByRole("button", { name: `Copy link 127.0.0.1:${port}/read/eeee55556666` })
+      .click();
+    await page.getByText("Link is copied.").waitFor();
+    assert.equal(
+      await page.evaluate(() => navigator.clipboard.readText()),
+      `http://127.0.0.1:${port}/read/eeee55556666`,
+    );
+    // A project's heading lines up with its pages.
+    const left = async (sel: string): Promise<number> =>
+      (await page.locator(sel).first().boundingBox())?.x ?? -1;
+    assert.equal(await left(".proj-row a"), await left(".trow .row-title"));
     // Account footer: who, and Sign out as a form POST.
     const foot = side.locator(".account");
     assert.match(await foot.innerText(), /Olga Ruiz\s+olga@example\.com/);
@@ -404,6 +427,38 @@ test("People: grant, an existing email, a bad email, revoke; the table's count f
         timeout: 5000,
       },
     );
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("People of a public page: anyone can open it, and the accounts are for when it is invite-only", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await tab();
+  try {
+    await page
+      .locator(".trow", { hasText: "Public guide" })
+      .getByRole("button", { name: "People who can open Public guide when it is invite-only: 0" })
+      .click();
+    const dialog = page.getByRole("dialog", { name: "People" });
+    await dialog.getByText("No accounts granted.").waitFor();
+    assert.match(
+      await dialog.innerText(),
+      /Public guide is public: anyone can open it. When it is invite-only, these accounts can./,
+    );
+    await dialog.getByLabel("Grant access by email").fill("bo@example.com");
+    await dialog.getByRole("button", { name: "Grant" }).click();
+    await dialog
+      .getByRole("status")
+      .filter({ hasText: /^Access granted\.$/ })
+      .waitFor();
+    await dialog.getByRole("button", { name: "Revoke access for bo@example.com" }).click();
+    await dialog
+      .getByRole("status")
+      .filter({ hasText: /^Access revoked\.$/ })
+      .waitFor();
+    await shot(page, "cloud-people-public-1280", false);
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -514,6 +569,7 @@ test("below 640px every control the cloud mode adds is at least 44px high", asyn
       for (const h of boxes) assert.ok(h >= 43.5, `${name} is ${h}px`);
     };
     await high(".cloud-table .t-people button", "People button");
+    await high(".public-link", "A public page's link");
     await page.getByRole("button", { name: "Toggle the sidebar" }).click();
     await high(".account-out", "Sign out");
     await page.keyboard.press("Escape");

@@ -3,7 +3,8 @@
 import { LIMITS, mutation } from "../shared/sync.ts";
 import type { AckFrame, AddNoteArgs, NoteAnnotation, NoteItem } from "../shared/sync.ts";
 import type { SyncSocket } from "./sync-socket.ts";
-import { HOSTED, SID, SS, str } from "./review-env.ts";
+import { HOSTED, SID, SIGN_IN, SS, str } from "./review-env.ts";
+import { editOfAnnotation } from "./review-note-marks.ts";
 import { addToQueue, flatForm } from "./review-notes.ts";
 import { S, set, setQueue } from "./review-store.ts";
 import type { OutboxEntry, QueueItem } from "./review-types.ts";
@@ -134,8 +135,8 @@ function toNoteItem(item: QueueItem): NoteItem {
 
 /** Hosted: queues the batch as one `addNote` and sends it if the socket is open; the ack settles it. */
 export function sendHosted(queued: QueueItem[]): void {
-  const { lockout, inviteName, viewerName } = S();
-  if (lockout || inviteName === undefined) return;
+  const { lockout, canWrite, inviteName, viewerName } = S();
+  if (lockout || !canWrite || inviteName === undefined) return;
   // Only an unlisted page without an invite takes a self-declared name; an invite names its reviewer.
   if (inviteName === null && !viewerName) return void set({ askName: true });
   const items = queued.map(toNoteItem);
@@ -152,7 +153,7 @@ export function sendHosted(queued: QueueItem[]): void {
   outboxUnsaved = !SS.set(OUTBOX_KEY, outbox);
   sync?.send(m);
   setQueue([]);
-  set({ draft: "" });
+  set({ draft: "", composerError: "", composerRetry: false, composerSignIn: false });
   showOutboxNotice();
   refreshPending();
 }
@@ -192,10 +193,16 @@ export function settle(ack: AckFrame): void {
   if (!outbox.some((o) => o.retryAt)) rateLimit = null;
   showOutboxNotice();
   if (ack.error) {
-    for (const item of done.m.args.items) addToQueue({ ...item });
+    // An edit comes back as an edit, not as the annotation it was sent as.
+    for (const item of done.m.args.items)
+      addToQueue({ ...editOfAnnotation(item as QueueItem, S().revision) });
+    const signedOut = ack.error.code === "forbidden" && !!SIGN_IN;
     set({
-      composerError: `Couldn't send: ${ack.error.message}. Your notes are back in the queue.`,
-      composerRetry: true,
+      composerError: signedOut
+        ? "Not sent: sign in to write notes on this page. Your notes are kept."
+        : `Couldn't send: ${ack.error.message}. Your notes are back in the queue.`,
+      composerRetry: !signedOut,
+      composerSignIn: signedOut,
     });
   }
   refreshPending();

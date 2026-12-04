@@ -33,6 +33,8 @@ export interface ReviewState {
   packs: string[];
   /** Hosted: whether the page is unlisted (anyone with the plain link may open it); null until the service says. */
   unlisted: boolean | null;
+  /** Hosted: anyone can find and read the page. The boot object's word until the page's row comes. */
+  isPublic: boolean;
   /** Hosted: the service let this browser in as the page's owner (`publish login`); its notes go straight to the agent. */
   hostedOwner: boolean;
   /** Hosted, the owner only: the machines that take this page's notes unattended; null until the service says (or never, for an older one). */
@@ -52,6 +54,8 @@ export interface ReviewState {
   composerError: string;
   /** The error is a refused send: the composer offers Try again. */
   composerRetry: boolean;
+  /** Hosted: the send was refused because the reader is signed out: the composer offers Sign in. */
+  composerSignIn: boolean;
   /** Hosted: the notes still waiting for their ack, for the reviewer this page is now. */
   pending: OutboxEntry[];
   /** Hosted: when a note refused with `rate_limited` is sent again, epoch ms. */
@@ -69,6 +73,8 @@ export interface ReviewState {
   /** An agent session a note would wake; null when none would. */
   wake: WakeInfo | null;
   archived: boolean;
+  /** Hosted: false for a reader of a public page who is not signed in (and, on a public page, until the service says). */
+  canWrite: boolean;
   unread: number;
   more: boolean;
   program: string | null;
@@ -133,9 +139,9 @@ export interface ReviewState {
   lockout: string | null;
   /** A hosted page: the service speaks a sync version that carries edits (set by its first `changes` frame). */
   hostedEdit: boolean;
-  /** Hosted: the invite's name; null on an unlisted page without a valid invite; undefined until the service answers. */
+  /** Hosted: the invite's name, or on a public page the account's; null for a reader with neither; undefined until the service answers. */
   inviteName: string | null | undefined;
-  /** Who the notes are from: the invite's name, a name typed once, or (local) the viewer's. */
+  /** Who the notes are from: the invite's or the account's name, a name typed once, or (local) the viewer's. */
   viewerName: string;
   /** Hosted: the reviewer is asked for a name before the first send. */
   askName: boolean;
@@ -146,6 +152,7 @@ const initial = (): ReviewState => ({
   title: BOOT.title,
   packs: [],
   unlisted: null,
+  isPublic: !!HOSTED?.public,
   hostedOwner: false,
   hostedAgents: null,
   exporting: false,
@@ -157,6 +164,7 @@ const initial = (): ReviewState => ({
   sending: false,
   composerError: "",
   composerRetry: false,
+  composerSignIn: false,
   pending: [],
   rateLimit: null,
   outboxUnsaved: false,
@@ -167,6 +175,7 @@ const initial = (): ReviewState => ({
   since: null,
   wake: null,
   archived: false,
+  canWrite: !HOSTED?.public,
   unread: 0,
   more: false,
   program: null,
@@ -219,6 +228,9 @@ export const set = useReview.setState;
 // Another page opened in the owner's app starts from nothing too.
 onPageEnter(() => useReview.setState(initial(), true));
 
+/** The page takes no notes from this viewer: its frame stays in Pointer. */
+export const readOnly = (s: ReviewState): boolean => s.archived || !s.canWrite;
+
 export const isNarrow = (): boolean => window.matchMedia("(width <= 860px)").matches;
 
 /** The notes sheet on a narrow screen: open or closed, kept for the tab. */
@@ -255,6 +267,7 @@ export function setQueue(queue: QueueItem[]): void {
 
 /** Annotate (click a part to comment on it), Edit (change its text; hosted pages when the service knows edits) or Pointer (use the page normally); kept for the browser. */
 export function setMode(mode: string | undefined): void {
+  if (!S().canWrite) return;
   const next = modeOf(mode, !HOSTED || S().hostedEdit);
   set({ mode: next });
   LS.set("austere:mode", next);

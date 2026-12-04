@@ -2,7 +2,7 @@
 // rendering shows: render errors (unknown components, components that throw), uncaught
 // exceptions and statements that make the page scroll sideways.
 // No screenshot. Opt-in: the reviewer judges how a page looks; this is for when the
-// user asks for a check.
+// user asks for a check. `publish --public` draws its link preview here too (previewImage).
 //
 // The page is exported (runtime and packs inlined, so no network) and framed, sandboxed
 // with an opaque origin as in the review page, by a small harness that speaks the review
@@ -20,6 +20,8 @@ import { exportHtml } from "./export.ts";
 const WIDTHS = [1280, 390];
 const LAUNCH_TIMEOUT_MS = 15_000;
 const RENDER_TIMEOUT_MS = 30_000;
+/** The most a publish waits for its preview. */
+const PREVIEW_TIMEOUT_MS = 5_000;
 const FRAME_SANDBOX = "allow-scripts";
 
 export interface RenderError {
@@ -181,8 +183,19 @@ const measure = () => new Promise((resolve) => {
   answers.set(id, resolve);
   f.contentWindow.postMessage({ austereMeasure: 1, id }, "*");
 });
-window.__austereReport = async (widths) => {
+const rendered = async () => {
   for (let i = 0; i < 150 && !ready; i++) await sleep(100);
+  return ready;
+};
+window.__austereFill = async () => {
+  f.style.width = f.style.height = "100%";
+  f.style.position = "fixed";
+  const ok = await rendered();
+  await sleep(300);
+  return ok;
+};
+window.__austereReport = async (widths) => {
+  await rendered();
   const overflow = [];
   let last = null;
   for (const w of widths) {
@@ -349,26 +362,26 @@ interface HarnessReport {
   overflow: Overflow[];
 }
 
-/** Render the page headlessly and report what only rendering shows. */
-export async function renderCheck(html: string, dir: string): Promise<RenderReport> {
-  const bin = findChrome();
-  if (!bin) {
-    const reason = process.env.CHROME_PATH
-      ? `CHROME_PATH does not exist: ${process.env.CHROME_PATH}`
-      : "no Chrome, Chromium or Edge found; install one or set CHROME_PATH";
-    return { status: "unavailable", reason };
-  }
-  const { html: page, notices } = exportHtml(html, dir);
+/** Opens the harness with `page` in headless Chrome, runs `fn` on it, and closes Chrome. */
+async function inChrome<T>(
+  bin: string,
+  page: string,
+  timeoutMs: number,
+  fn: (conn: Cdp, sessionId: string) => Promise<T>,
+): Promise<T> {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "austere-render-"));
-  const site = await serve(withMeasure(page));
-  const { child, endpoint, exited } = launch(bin, profile);
+  let site: Awaited<ReturnType<typeof serve>> | undefined;
+  let chrome: ReturnType<typeof launch> | undefined;
   let cdp: Cdp | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const run = (async (): Promise<RenderReport> => {
+    const { url } = (site = await serve(page));
+    // Throws when the system refuses to start the program (a blocked one, a .cmd on Windows).
+    const { endpoint } = (chrome = launch(bin, profile));
+    const run = (async (): Promise<T> => {
       const conn = connect(await endpoint);
-      cdp = conn;
       await conn.opened;
+      cdp = conn;
       const { targetId } = await conn.send<{ targetId: string }>("Target.createTarget", {
         url: "about:blank",
       });
@@ -382,8 +395,57 @@ export async function renderCheck(html: string, dir: string): Promise<RenderRepo
           (m) => m.method === "Page.loadEventFired" && m.sessionId === sessionId && resolve(),
         ),
       );
-      await conn.send("Page.navigate", { url: site.url }, sessionId);
+      await conn.send("Page.navigate", { url }, sessionId);
       await loaded;
+      return fn(conn, sessionId);
+    })();
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`rendering took longer than ${timeoutMs / 1000} s`)),
+        timeoutMs,
+      );
+    });
+    return await Promise.race([run, timeout]);
+  } finally {
+    clearTimeout(timer);
+    const conn = cdp as Cdp | null;
+    if (conn) {
+      // Browser.close lets Chrome stop its helper processes, which keep writing to the profile after a kill.
+      // Chrome exits before it answers, so wait for the exit.
+      conn.send("Browser.close").catch(() => {});
+      let grace: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([chrome?.exited, new Promise<void>((r) => (grace = setTimeout(r, 3000)))]);
+      clearTimeout(grace);
+      conn.close();
+    }
+    if (chrome?.child.exitCode == null && chrome?.child.pid != null) chrome.child.kill();
+    site?.close();
+    let killGrace: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      chrome?.exited,
+      new Promise<void>((r) => (killGrace = setTimeout(r, 3000))),
+    ]);
+    clearTimeout(killGrace);
+    try {
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    } catch {
+      // A helper may still hold a file in it; the OS cleans its temp dir.
+    }
+  }
+}
+
+/** Render the page headlessly and report what only rendering shows. */
+export async function renderCheck(html: string, dir: string): Promise<RenderReport> {
+  const bin = findChrome();
+  if (!bin) {
+    const reason = process.env.CHROME_PATH
+      ? `CHROME_PATH does not exist: ${process.env.CHROME_PATH}`
+      : "no Chrome, Chromium or Edge found; install one or set CHROME_PATH";
+    return { status: "unavailable", reason };
+  }
+  const { html: page, notices } = exportHtml(html, dir);
+  try {
+    return await inChrome(bin, withMeasure(page), RENDER_TIMEOUT_MS, async (conn, sessionId) => {
       const r = await conn.send<{
         result: { value: HarnessReport };
         exceptionDetails?: { text: string };
@@ -401,41 +463,51 @@ export async function renderCheck(html: string, dir: string): Promise<RenderRepo
       if (!report.rendered && !report.errors.length)
         report.errors.push({ statement: "", error: "the page did not finish rendering" });
       return {
-        status: "ok",
+        status: "ok" as const,
         statements: report.statements,
         errors: report.errors,
         overflow: report.overflow,
         notices,
       };
-    })();
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error(`rendering took longer than ${RENDER_TIMEOUT_MS / 1000} s`)),
-        RENDER_TIMEOUT_MS,
-      );
     });
-    return await Promise.race([run, timeout]);
   } catch (err) {
     return { status: "unavailable", reason: err instanceof Error ? err.message : String(err) };
-  } finally {
-    clearTimeout(timer);
-    const conn = cdp as Cdp | null;
-    // Browser.close lets Chrome stop its helper processes, which keep writing to the profile after a kill.
-    // Chrome exits before it answers, so wait for the exit.
-    conn?.send("Browser.close").catch(() => {});
-    let grace: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([exited, new Promise<void>((r) => (grace = setTimeout(r, 3000)))]);
-    clearTimeout(grace);
-    conn?.close();
-    if (child.exitCode == null && child.pid != null) child.kill();
-    site.close();
-    let killGrace: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([exited, new Promise<void>((r) => (killGrace = setTimeout(r, 3000)))]);
-    clearTimeout(killGrace);
-    try {
-      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-    } catch {
-      // A helper may still hold a file in it; the OS cleans its temp dir.
-    }
+  }
+}
+
+/**
+ * The top of the page as a 1200x630 JPEG, for link previews. Null without Chrome, or when drawing it fails or takes
+ * too long: a page is published with or without a preview.
+ */
+export async function previewImage(
+  html: string,
+  dir: string,
+  timeoutMs = PREVIEW_TIMEOUT_MS,
+): Promise<Buffer | null> {
+  const bin = findChrome();
+  if (!bin) return null;
+  try {
+    const page = exportHtml(html, dir).html + "<style>html{scrollbar-width:none}</style>";
+    return await inChrome(bin, page, timeoutMs, async (conn, sessionId) => {
+      await conn.send(
+        "Emulation.setDeviceMetricsOverride",
+        { width: 1200, height: 630, deviceScaleFactor: 1, mobile: false },
+        sessionId,
+      );
+      const r = await conn.send<{ result: { value?: boolean } }>(
+        "Runtime.evaluate",
+        { expression: "window.__austereFill()", awaitPromise: true, returnByValue: true },
+        sessionId,
+      );
+      if (!r.result.value) return null;
+      const shot = await conn.send<{ data: string }>(
+        "Page.captureScreenshot",
+        { format: "jpeg", quality: 90 },
+        sessionId,
+      );
+      return Buffer.from(shot.data, "base64");
+    });
+  } catch {
+    return null;
   }
 }
