@@ -23,7 +23,8 @@ import {
   takeServerNote,
 } from "./client.ts";
 import { Hub, hubDbFile, openHubDirect, registerWithHub, unanswered } from "./hub.ts";
-import { publishFile } from "./publish.ts";
+import { flagConflict, publishFile } from "./publish.ts";
+import type { PublishFlags } from "./publish.ts";
 import type { ArchiveCopy, ArchivePlan, HubCounts, HubNoteRow, HubPage } from "./hub.ts";
 import { planCopy, parseSource, recordOrigins, originsOf } from "./copy.ts";
 import type { CopyPlan } from "./copy.ts";
@@ -666,7 +667,7 @@ const COMMANDS: Record<string, CommandSpec> = {
   },
   publish: {
     usage:
-      "publish <file> [--invite <name>]... [--expires <dur>] [--unlisted] [--auto] [--no-presence] [--new] | publish invites <file> | publish revoke <file> <name> | publish login <file> | publish list | publish rm <file|id>",
+      "publish <file> [--invite <name>]... [--expires <dur>] [--unlisted | --public [--by <name>]] [--auto] [--no-presence] [--new] | publish invites <file> | publish revoke <file> <name> | publish login <file> | publish list | publish rm <file|id>",
     summary:
       "hosted share link on austere.blundertech.com: uploads the page, its installed packs and the images beside it; again on the same file updates the same link. Pages are invite-only: each --invite prints that reviewer's own link, revocable with publish revoke; publish login prints a single-use link that signs your own browser in to the hosted page. The only command that publishes a page; run it only when the user asks to share a page. Afterwards the local server syncs the page: its notes reach poll and feedback marked remote: true, held for the owner unless --auto, and replies and the owner's Send/Discard go to the hosted page",
     flags: {
@@ -676,6 +677,9 @@ const COMMANDS: Record<string, CommandSpec> = {
         "the invites of this publish stop working after this long: 30m, 12h, 7d, 2w (default: with the page)",
       unlisted:
         "anyone with the plain page URL may review, naming themselves (applies to this publish)",
+      public:
+        "anyone can find the page in search and read it, and people sign in to write notes; it stays up until you take it down. Not with --invite; only when the user asks for a public page (applies to this publish)",
+      by: "with --public: the name shown on the page (default: none)",
       auto: "reviewers' notes go straight to the agent instead of held (applies to this publish)",
       "no-presence":
         "viewers do not see who else is on the page or what they clicked (applies to this publish)",
@@ -753,6 +757,7 @@ const VALUE_FLAGS = new Set([
   "token-env",
   "invite",
   "expires",
+  "by",
   "link-url",
   "limit",
   "session",
@@ -4068,6 +4073,14 @@ function cloudFail(caught: unknown): void {
   });
 }
 
+/** The flags that publish a page again as it is published now: each publish sets them all. */
+function publishFlags(
+  p: Pick<cloud.Published, "auto" | "public" | "unlisted" | "presence" | "byline">,
+): string {
+  if (p.public) return ` --public${p.byline ? ` --by ${quote(p.byline)}` : ""}`;
+  return `${p.auto ? " --auto" : ""}${p.unlisted ? " --unlisted" : ""}${p.presence ? "" : " --no-presence"}`;
+}
+
 /** `publish`: the one command that talks to the hosted service. */
 async function cmdPublish(args: string[], flags: Flags): Promise<void> {
   const [sub, ...more] = args;
@@ -4081,7 +4094,8 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
           title: p.title,
           file: p.file,
           url: p.url,
-          expires: shortDate(p.expiresAt),
+          public: p.public || undefined,
+          expires: p.public ? undefined : shortDate(p.expiresAt),
           notes: p.notes,
         })),
         next: `${BIN} publish rm <file|id> deletes one now.`,
@@ -4144,10 +4158,14 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
       }
       const r = await cloud.listInvites(abs);
       // A publish sets auto, unlisted and presence every time: the suggested commands repeat the page's current ones.
-      const again = `${BIN} publish ${quote(file)}${r.auto ? " --auto" : ""}${r.unlisted ? " --unlisted" : ""}${r.presence ? "" : " --no-presence"}`;
+      const again = `${BIN} publish ${quote(file)}${publishFlags(r)}`;
       return print({
         id: r.id,
-        access: r.unlisted ? "unlisted (anyone with the page URL) and invites" : "invite-only",
+        access: r.public
+          ? "public: anyone can find it in search and read it; people sign in to write notes"
+          : r.unlisted
+            ? "unlisted (anyone with the page URL) and invites"
+            : "invite-only",
         invites: r.invites.length
           ? r.invites.map((i) => ({
               name: i.name,
@@ -4155,15 +4173,27 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
               link: i.link,
               expires: i.expiresAt === null ? undefined : shortDate(i.expiresAt),
               note: i.replaced
-                ? `granted again from another machine, which has the link; ${again} --invite ${quote(i.name)} makes this machine's link the live one again (the other machine's stops)`
+                ? `granted again from another machine, which has the link${r.public ? "" : `; ${again} --invite ${quote(i.name)} makes this machine's link the live one again (the other machine's stops)`}`
                 : undefined,
             }))
           : "none",
-        next: `${again} --invite <name> adds one; ${BIN} publish revoke ${quote(file)} <name> revokes one.`,
+        next: `${r.public ? `${again} updates the page; ${BIN} publish ${quote(file)} --invite <name> makes it invite-only and adds one` : `${again} --invite <name> adds one`}; ${BIN} publish revoke ${quote(file)} <name> revokes one.`,
       });
     }
     const abs = needFile(sub, "publish");
     if (!abs || !sub) return;
+    const asked: PublishFlags = {
+      auto: !!flags.auto,
+      fresh: !!flags.new,
+      unlisted: !!flags.unlisted,
+      public: !!flags.public,
+      by: typeof flags.by === "string" ? flags.by : undefined,
+      presence: !flags["no-presence"],
+      invite: flags.invite,
+      expires: typeof flags.expires === "string" ? flags.expires : undefined,
+    };
+    const conflict = flagConflict(asked);
+    if (conflict) return usage(conflict, "publish");
     // --auto gives reviewers' notes to the agent without the owner: never while an agent is attached (Q3).
     const attachOn = async (): Promise<boolean | null> => {
       // Read only, and not at all when a server of another version owns the schema: no migration before publishing.
@@ -4197,14 +4227,7 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
             `attach is on for ${abs}: --auto would let reviewers' notes start the attached agent without you. Run \`${BIN} attach off ${quote(sub)}\` first, or publish without --auto.`,
           );
       }
-      r = await publishFile(abs, {
-        auto: !!flags.auto,
-        fresh: !!flags.new,
-        unlisted: !!flags.unlisted,
-        presence: !flags["no-presence"],
-        invite: flags.invite,
-        expires: typeof flags.expires === "string" ? flags.expires : undefined,
-      });
+      r = await publishFile(abs, asked);
     } finally {
       release?.();
     }
@@ -4217,13 +4240,29 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
     }
     // Unknown (the rows did not arrive) is not "nobody": warn only when the service showed no live invite.
     const nobody = !r.unlisted && !r.invites.length && r.otherInvites === 0;
-    const again = `${BIN} publish ${quote(sub)}${r.auto ? " --auto" : ""}${r.unlisted ? " --unlisted" : ""}${r.presence ? "" : " --no-presence"}`;
-    print({
-      status: r.updated ? "updated" : "published",
+    const again = `${BIN} publish ${quote(sub)}${publishFlags({ ...r, public: !!asked.public })}`;
+    const warning = r.leftPublic
+      ? `this file's earlier page is still public: ${r.leftPublic.url}. ${BIN} publish rm ${r.leftPublic.id} deletes it.`
+      : undefined;
+    // The service did not say whether the page is public: neither does this.
+    if (r.public === null && r.publicError)
+      return fail(r.publicError, {
+        file: abs,
+        id: r.id,
+        url: r.url,
+        warning,
+        next: `${BIN} publish list shows whether the page is public; ${BIN} publish ${quote(sub)} makes it invite-only.`,
+      });
+    const notes = `Reviewers' notes reach poll and feedback marked remote: true${r.auto ? "" : ", held until the owner sends them on in the review page"}.`;
+    const out: Printed = {
       file: abs,
       id: r.id,
       url: r.unlisted ? r.url : undefined,
-      access: r.unlisted ? "unlisted: anyone with the url may review" : "invite-only",
+      access: r.public
+        ? "public: anyone can find it in search and read it; people sign in to write notes"
+        : r.unlisted
+          ? "unlisted: anyone with the url may review"
+          : "invite-only",
       invites: r.invites.length
         ? r.invites.map((i) => ({
             name: i.name,
@@ -4236,9 +4275,16 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
       expires: r.expiresAt === null ? undefined : shortDate(r.expiresAt),
       packs: r.packs || undefined,
       images: r.images || undefined,
-      note: `${nobody ? "Nobody can open this page yet: add --invite <name>, or --unlisted for an open link. " : ""}Send each reviewer only their own link. Reviewers' notes reach poll and feedback marked remote: true${r.auto ? "" : ", held until the owner sends them on in the review page"}. The page expires 30 days after the last publish.`,
-      next: `${again} again updates this link (earlier invites keep working); ${BIN} publish invites ${quote(sub)} lists invites; ${BIN} publish revoke ${quote(sub)} <name> revokes one; ${BIN} publish rm ${quote(sub)} deletes the page.`,
-    });
+      warning,
+      note: r.public
+        ? `${notes} The page stays up until you take it down.`
+        : `${r.wasPublic ? `This page was public; it is now ${r.unlisted ? "unlisted" : "invite-only"}. ` : ""}${nobody ? "Nobody can open this page yet: add --invite <name>, or --unlisted for an open link. " : ""}Send each reviewer only their own link. ${notes} The page expires 30 days after the last publish.`,
+      next: r.public
+        ? `${again} again updates this link; ${BIN} publish ${quote(sub)} makes the page invite-only; ${BIN} publish rm ${quote(sub)} deletes it.`
+        : `${again} again updates this link (earlier invites keep working); ${BIN} publish invites ${quote(sub)} lists invites; ${BIN} publish revoke ${quote(sub)} <name> revokes one; ${BIN} publish rm ${quote(sub)} deletes the page.`,
+    };
+    if (r.publicError) return fail(r.publicError, out);
+    print({ status: r.updated ? "updated" : "published", ...out });
   } catch (caught) {
     cloudFail(caught);
   }
@@ -4360,7 +4406,8 @@ async function cmdClone(args: string[]): Promise<void> {
           title: p.title,
           file: p.file,
           url: p.url,
-          expires: shortDate(p.expiresAt),
+          public: p.public || undefined,
+          expires: p.public ? undefined : shortDate(p.expiresAt),
           notes: p.notes,
         })),
         next: `${BIN} clone <id> [<file>] brings a page without a file here down to this machine.`,

@@ -177,3 +177,49 @@ test("the reading column is at most 830px and body text is 14px / 24px", async (
     await page.close();
   }
 });
+
+test("a thinned x-axis shows whole labels, its first one included", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const times = (n: number) =>
+    Array.from(
+      { length: n },
+      (_, i) => `${10 + Math.floor(i / 12)}:${String((i % 12) * 5 + 100).slice(1)}`,
+    );
+  // As many points as put the last label at the plot's edge for one of them.
+  const sizes = [60, 61, 62, 63, 64, 65, 66, 67, 68];
+  const program = [
+    `root = Stack([${sizes.map((n) => `c${n}`).join(", ")}], "column", "l")`,
+    ...sizes.map(
+      (n) =>
+        `c${n} = AreaChart(${JSON.stringify(times(n))}, [Series("A", [${times(n).map((_, i) => i)}])])`,
+    ),
+  ].join("\n");
+  const file = path.join(WORK, "axis.html");
+  fs.writeFileSync(file, htmlPage("Axis", program, `file://${path.join(ROOT, "dist/austere.js")}`));
+  const page = await browser.newPage({ viewport: { width: 390, height: 900 } });
+  try {
+    await page.goto(`file://${file}`);
+    await page.waitForSelector(`[data-oui-id="c68"] text[class*="-x-tick"]`);
+    for (const n of sizes) {
+      const axis = await page.locator(`[data-oui-id="c${n}"]`).evaluate((el) => ({
+        svg: (el.querySelector("svg:has(text[class*='-x-tick'])") as Element)
+          .getBoundingClientRect()
+          .toJSON(),
+        labels: [...el.querySelectorAll("text[class*='-x-tick']")].map((x) => {
+          const r = x.getBoundingClientRect();
+          return { text: x.textContent, left: r.left, right: r.right };
+        }),
+      }));
+      const where = `${n} points: ${JSON.stringify(axis)}`;
+      assert.equal(axis.labels[0].text, "10:00", where);
+      assert.ok(axis.labels.length < n, where);
+      axis.labels.forEach((l, i) => {
+        assert.match(l.text ?? "", /^\d\d:\d\d$/, where);
+        assert.ok(l.left >= axis.svg.left && l.right <= axis.svg.right + 0.5, where);
+        if (i) assert.ok(l.left - axis.labels[i - 1].right >= 4, where);
+      });
+    }
+  } finally {
+    await page.close();
+  }
+});
