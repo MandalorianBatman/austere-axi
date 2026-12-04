@@ -6,7 +6,7 @@ import type { NoteItem, PageRow, ReceivedChanges, ReceivedFrame } from "../share
 import { LOADER_TAG, packedTag } from "../shared/standalone.ts";
 import { openSyncSocket } from "./sync-socket.ts";
 import type { SyncClose } from "./sync-socket.ts";
-import { BASE, BOOT, HOSTED, LS, NAME_MAX, SID } from "./review-env.ts";
+import { BASE, BOOT, HOSTED, LS, NAME_MAX, SID, SIGN_IN } from "./review-env.ts";
 import { reload, showBanner } from "./review-banner.ts";
 import type { BannerAction } from "./review-banner.ts";
 import { getFrame } from "./review-bridge.ts";
@@ -59,22 +59,15 @@ function lock(label: string, message: string, actions: BannerAction[] = []): voi
   showBanner(message, actions);
 }
 
-/** Locks on an answer that means this reviewer cannot get in (403) or the page is gone (404, 410). */
+/** Locks on an answer that means this reviewer cannot get in (403) or the page is gone (404) or taken down (410). */
 function refused(status: number): boolean {
   if (status === 403) {
-    // The service's account sign-in (same origin, a plain navigation); it brings the viewer back to this page.
-    const signIn =
-      typeof HOSTED?.signIn === "string" &&
-      HOSTED.signIn.startsWith("/") &&
-      !HOSTED.signIn.startsWith("//")
-        ? HOSTED.signIn
-        : null;
-    const actions: BannerAction[] = signIn ? [{ label: "Sign in", href: signIn }] : [];
-    const orSignIn = signIn ? " Or sign in with the account the owner shared it with." : "";
+    const actions: BannerAction[] = SIGN_IN ? [{ label: "Sign in", href: SIGN_IN }] : [];
+    const orSignIn = SIGN_IN ? " Or sign in with the account the owner shared it with." : "";
     if (ownerView)
       lock(
         "Signed out",
-        `Your owner sign-in has expired. ${signIn ? "Sign in again, or run" : "Run"} \`austere-axi publish login <file>\` for a new link.`,
+        `Your owner sign-in has expired. ${SIGN_IN ? "Sign in again, or run" : "Run"} \`austere-axi publish login <file>\` for a new link.`,
         actions,
       );
     else if (invite)
@@ -89,23 +82,26 @@ function refused(status: number): boolean {
         `This page is invite-only. Open it from the link the page owner sent you.${orSignIn}`,
         actions,
       );
-  } else if (status === 404 || status === 410)
-    lock("Page removed", "This page is no longer available.");
+  } else if (status === 410) lock("Page removed", "This page was taken down.");
+  else if (status === 404) lock("Page removed", "This page is no longer available.");
   else return false;
   return true;
 }
 
-/**
- * POST {base}/asset-token: trades the invite (none on an unlisted page) or the owner's sign-in
- * cookie for a 10-minute frame token, the page title and who the viewer is.
- */
-async function requestAssetToken(signal?: AbortSignal): Promise<{
+interface AssetToken {
   status: number;
   token?: string;
   name?: string | null;
   title?: string;
   owner?: boolean;
-}> {
+  canWrite?: boolean;
+}
+
+/**
+ * POST {base}/asset-token: trades the invite (none on an unlisted page) or the owner's sign-in
+ * cookie for a 10-minute frame token, the page title, who the viewer is and whether they can write notes.
+ */
+async function requestAssetToken(signal?: AbortSignal): Promise<AssetToken> {
   const r = await fetch(`${BASE}/asset-token`, {
     method: "POST",
     headers: invite ? { "X-Austere-Invite": invite } : {},
@@ -117,6 +113,7 @@ async function requestAssetToken(signal?: AbortSignal): Promise<{
     name?: unknown;
     title?: unknown;
     owner?: unknown;
+    canWrite?: unknown;
   } | null;
   const token =
     typeof d?.token === "string" && /^[A-Za-z0-9_-]+$/.test(d.token) ? d.token : undefined;
@@ -126,6 +123,7 @@ async function requestAssetToken(signal?: AbortSignal): Promise<{
     name: typeof d?.name === "string" && d.name ? d.name.slice(0, NAME_MAX) : null,
     title: typeof d?.title === "string" && d.title ? d.title : undefined,
     owner: d?.owner === true,
+    canWrite: d?.canWrite !== false,
   };
 }
 
@@ -140,26 +138,58 @@ export async function loadHostedFrame(): Promise<boolean> {
     return false;
   }
   if (typeof answer.title === "string" && answer.title.trim()) set({ title: answer.title.trim() });
-  ownerView = !!answer.owner;
-  set({ hostedOwner: ownerView });
-  const inviteName = answer.name ?? null;
-  if (inviteName) set({ inviteName, viewerName: inviteName });
-  else {
-    // An unlisted page answered without a name: the stored invite is not valid here, so stop sending it.
-    if (invite) {
-      invite = null;
-      LS.remove(INVITE_KEY);
-    }
-    set({
-      inviteName,
-      viewerName: String(LS.get("austere:name", "") || "").slice(0, NAME_MAX),
-    });
-  }
-  // The notes waiting for an ack are the ones of the reviewer this page now is.
-  refreshPending();
+  takeViewer(answer);
   const frame = getFrame();
   if (frame) frame.src = `${BOOT.artifactUrl ?? `${BASE}/a/`}${answer.token}/${frameTheme()}`;
   return true;
+}
+
+/** Who the viewer is and whether they can write notes, as the service just said. */
+function takeViewer(answer: AssetToken): void {
+  ownerView = !!answer.owner;
+  const canWrite = answer.canWrite !== false;
+  const inviteName = answer.name ?? null;
+  const before = S();
+  set({ hostedOwner: ownerView, canWrite });
+  if (inviteName) set({ inviteName, viewerName: inviteName });
+  else {
+    // An unlisted page answered without a name: the stored invite is not valid here, so stop sending it.
+    // A public page may go back to invite-only: the reviewer's invite is kept for then.
+    if (invite) {
+      invite = null;
+      if (canWrite) LS.remove(INVITE_KEY);
+    }
+    set({
+      inviteName,
+      viewerName: canWrite ? String(LS.get("austere:name", "") || "").slice(0, NAME_MAX) : "",
+    });
+  }
+  // Signed in or out since the socket opened: it still writes, and gets the notes, as who the viewer was then.
+  const socket = getSync();
+  if (
+    socket &&
+    !before.lockout &&
+    (before.canWrite !== canWrite || before.inviteName !== inviteName)
+  ) {
+    cursor = 0;
+    set({ transcript: [], loaded: false });
+    socket.reconnect();
+  }
+  // The notes waiting for an ack are the ones of the reviewer this page now is.
+  refreshPending();
+}
+
+let asks = 0;
+/** The page became public, or stopped being it, in an open tab: asks who this viewer is now, until the service says. */
+async function askViewer(): Promise<void> {
+  const ask = ++asks;
+  for (;;) {
+    const answer = await requestAssetToken(AbortSignal.timeout(RETRY_CHECK_MS)).catch(() => null);
+    // A later change asks for itself.
+    if (ask !== asks || S().lockout || (answer && refused(answer.status))) return;
+    if (answer?.token) return takeViewer(answer);
+    await new Promise((resolve) => setTimeout(resolve, RETRY_CHECK_MS));
+  }
 }
 
 /** Base64 of `bytes`, in chunks (spreading a whole runtime into fromCharCode overflows the stack). */
@@ -275,10 +305,14 @@ function applyPage(row: PageRow): void {
   if (row.deleted) return lock("Page removed", "The owner removed this page.");
   publishedAt ??= row.publishedAt;
   if (row.publishedAt !== publishedAt) showBanner("New version, reload", [reload()]);
+  const isPublic = !!row.public;
+  // Changed while this tab is open (it has had a row). On a public page only people who are signed in write, under their
+  // account's name.
+  if (S().unlisted !== null && isPublic !== S().isPublic) void askViewer();
   // Sharing follows the page, not the viewer: on an unlisted page the plain URL lets anyone in, so every
   // viewer (invited or not) may copy it; on an invite-only page each link names one reviewer, so the menu
   // says how the owner invites someone instead.
-  set({ packs: row.packs.map((p) => p.name), unlisted: row.unlisted });
+  set({ packs: row.packs.map((p) => p.name), unlisted: row.unlisted, isPublic });
 }
 
 function onSyncFrame(frame: ReceivedFrame): void {
@@ -290,6 +324,9 @@ function onSyncFrame(frame: ReceivedFrame): void {
     set({ composerError: frame.message });
 }
 
+/** What the service says before it closes the socket of a page that was taken down. */
+const TAKEN_DOWN = "this page was taken down";
+
 function onSyncClose(close: SyncClose, retrying: boolean): void {
   set({ connected: false });
   if (!retrying && !S().lockout) {
@@ -297,6 +334,7 @@ function onSyncClose(close: SyncClose, retrying: boolean): void {
       lock("Update needed", "This page needs a newer review page. Reload to get it.", [reload()]);
     } else if (close.code === 1000 && !close.error)
       lock("Page removed", "This page is no longer available.");
+    else if (close.error?.message === TAKEN_DOWN) refused(410);
     // `forbidden` and close 1008: the invite was revoked or expired, or the page is no longer unlisted.
     else refused(403);
   }

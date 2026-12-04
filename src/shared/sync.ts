@@ -65,7 +65,7 @@ export type {
   ViewerStatus,
 } from "austere-axi/sync";
 
-export const SYNC_VERSION = 4;
+export const SYNC_VERSION = 5;
 /** The contract version that added `annotation.edit`: a service below it cannot take a hosted edit. */
 export const EDIT_SYNC_VERSION = 3;
 export const MIN_SYNC_VERSION = 1;
@@ -74,7 +74,12 @@ export const DEVICE_SYNC_VERSION = 4;
 export const DEVICE_SUBPROTOCOL = "austere-device.1";
 export const DEVICE_LIMITS = { pages: 1000 } as const;
 export const SUBPROTOCOL = "austere-sync.1";
-export const LIMITS = { frameBytes: 65536, noteItemsBytes: 4096, nameChars: 40 } as const;
+export const LIMITS = {
+  frameBytes: 65536,
+  noteItemsBytes: 4096,
+  nameChars: 40,
+  answers: 500,
+} as const;
 export const ERROR_CODES = [
   "upgrade_required",
   "forbidden",
@@ -181,6 +186,8 @@ const packRef = z.looseObject({
   version: z.string().min(1),
 }) satisfies z.ZodType<api.PackRef>;
 
+const answers = z.array(z.string().min(1));
+
 const ARGS: { [N in api.MutationName]: z.ZodType<api.MutationArgs[N]> } = {
   publish: z.looseObject({
     title: z.string(),
@@ -192,11 +199,15 @@ const ARGS: { [N in api.MutationName]: z.ZodType<api.MutationArgs[N]> } = {
     presence: z.boolean(),
     project: z.string().max(200).optional(),
     relPath: z.string().max(1000).optional(),
+    public: z.boolean().optional(),
   }),
   addNote: z.looseObject({ items: z.array(newItem).min(1), name: z.string().optional() }),
   releaseNote: z.looseObject({ note: z.string().min(1) }),
   discardNote: z.looseObject({ note: z.string().min(1) }),
-  addReply: z.looseObject({ text: z.string().min(1) }),
+  addReply: z.looseObject({
+    text: z.string().min(1),
+    answers: answers.max(LIMITS.answers).optional(),
+  }),
   grant: z.looseObject({
     name,
     tokenHash: z.string().regex(SHA256_B64URL),
@@ -231,6 +242,7 @@ const ROWS: { [T in api.RowType]: z.ZodType<Extract<api.Row, { type: T }>> } = {
     publishedAt: ms,
     expiresAt: ms,
     deleted: z.boolean(),
+    public: z.boolean().optional(),
   }),
   note: z.looseObject({
     ...rowBase,
@@ -240,7 +252,13 @@ const ROWS: { [T in api.RowType]: z.ZodType<Extract<api.Row, { type: T }>> } = {
     at: ms,
     state: z.enum(["held", "released", "discarded"]),
   }),
-  reply: z.looseObject({ ...rowBase, type: z.literal("reply"), text: z.string(), at: ms }),
+  reply: z.looseObject({
+    ...rowBase,
+    type: z.literal("reply"),
+    text: z.string(),
+    at: ms,
+    answers: answers.optional(),
+  }),
   acl: z.looseObject({
     ...rowBase,
     type: z.literal("acl"),

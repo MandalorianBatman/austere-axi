@@ -2995,20 +2995,14 @@ export async function runServer({
       const acked = acknowledge(s, body, true, ownKeys(caller, body));
       // The reply and its addReply for a published file's hosted page commit together; when the page cannot take it yet, the reply stands here and the agent is told.
       let pushed: Promise<string | undefined> = Promise.resolve(undefined);
-      const entry = store.tx(() => {
+      const { entry, closed } = store.tx(() => {
         // A run closes only the notes it was started for, whatever else was acknowledged meanwhile.
-        const e = store.addAgentReply(s, text, runCap(s, body) ?? Infinity, ownKeys(caller, body));
-        pushed = peer.reply(s, text, { wait: true });
-        return e;
+        const r = store.addAgentReply(s, text, runCap(s, body) ?? Infinity, ownKeys(caller, body));
+        pushed = peer.reply(s, text, r.closed, { wait: true });
+        return r;
       });
       s.workingSince = null;
-      broadcastTranscript(s, [
-        ...acked,
-        entry,
-        ...s.transcript.filter(
-          (e) => e.role === "user" && e.doneAt === entry.at && !acked.includes(e),
-        ),
-      ]);
+      broadcastTranscript(s, [...acked, entry, ...closed.filter((e) => !acked.includes(e))]);
       broadcastPresence(s);
       const warning = await pushed;
       return send(res, 200, { ok: true, warning });
@@ -3038,23 +3032,17 @@ export async function runServer({
       const after = seqParam(body.after);
       const acked = acknowledge(s, body, !!body.agentReply, ownKeys(caller, body));
       if (body.agentReply) {
-        const entry = store.tx(() => {
-          const e = store.addAgentReply(
+        const { entry, closed } = store.tx(() => {
+          const r = store.addAgentReply(
             s,
             String(body.agentReply).trim(),
             Infinity,
             ownKeys(caller, body),
           );
-          void peer.reply(s, e.text);
-          return e;
+          void peer.reply(s, r.entry.text, r.closed);
+          return r;
         });
-        broadcastTranscript(s, [
-          ...acked,
-          entry,
-          ...s.transcript.filter(
-            (e) => e.role === "user" && e.doneAt === entry.at && !acked.includes(e),
-          ),
-        ]);
+        broadcastTranscript(s, [...acked, entry, ...closed.filter((e) => !acked.includes(e))]);
       } else if (acked.length) broadcastTranscript(s, acked);
       s.workingSince = null;
       // The newest listener wins: the older poll is told to stop.
@@ -3672,7 +3660,8 @@ export async function runServer({
         const hosted: HostedResponse["hosted"] = entry
           ? await listInvites(file).then((r) => ({
               id: r.id,
-              url: `${state.url || cloudUrl()}/p/${r.id}`,
+              url: r.url,
+              public: r.public,
               unlisted: r.unlisted,
               auto: r.auto,
               presence: r.presence,
@@ -3718,7 +3707,7 @@ export async function runServer({
             "Hosted pages are off: turn on Publish from the browser in Settings › Hosted pages.",
           code: "hosted_pages_off",
         });
-      for (const k of ["unlisted", "auto", "presence", "fresh"])
+      for (const k of ["unlisted", "public", "auto", "presence", "fresh"])
         if (body[k] !== undefined && typeof body[k] !== "boolean")
           return send(res, 400, { error: `${k} must be true or false` });
       if (
@@ -3728,6 +3717,8 @@ export async function runServer({
         return send(res, 400, { error: "invite must be a list of names" });
       if (body.expires !== undefined && typeof body.expires !== "string")
         return send(res, 400, { error: "expires must be a duration like 30m, 12h, 7d or 2w" });
+      if (body.byline !== undefined && typeof body.byline !== "string")
+        return send(res, 400, { error: "byline must be a name" });
       // --auto gives reviewers' notes to the agent without the owner: never while an agent is attached (Q3).
       if (body.auto === true && effectiveAttach(store.db, id).state === "on")
         return send(res, 409, {
@@ -3739,6 +3730,8 @@ export async function runServer({
         auto: body.auto === true,
         fresh: body.fresh === true,
         unlisted: body.unlisted === true,
+        public: body.public === true,
+        by: body.byline as string | undefined,
         presence: body.presence !== false,
         invite: body.invite as string[] | undefined,
         expires: body.expires as string | undefined,
@@ -3761,6 +3754,8 @@ export async function runServer({
         ok: true,
         updated: r.updated,
         url: r.url,
+        public: r.public,
+        public_error: r.publicError,
         unlisted: r.unlisted,
         auto: r.auto,
         presence: r.presence,
