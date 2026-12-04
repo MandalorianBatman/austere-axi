@@ -12,6 +12,8 @@ export interface Boot {
   name: string;
   file: string;
   version?: string;
+  /** Local owner's only: the file as this was read, when its frame may be drawn before the page is opened (review-frame-ahead.ts). */
+  stamp?: string;
   artifactUrl?: string;
   hosted?: { base?: string; report?: string; publishedAt?: number; signIn?: string } | null;
   viewer?: { role: string; name: string; auto?: boolean };

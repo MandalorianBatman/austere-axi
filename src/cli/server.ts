@@ -12,7 +12,13 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { readArtifact, replaceProgram, rewriteRuntime, escapeHtml } from "./artifact.ts";
+import {
+  readArtifact,
+  replaceProgram,
+  rewriteRuntime,
+  escapeHtml,
+  isPlainPage,
+} from "./artifact.ts";
 import { doorPage, paragraphs } from "./door-page.ts";
 import { agentPrompt } from "./agent-prompt.ts";
 import {
@@ -3330,6 +3336,13 @@ export async function runServer({
     });
   }
 
+  /** The file as it is now, for a page whose frame may be drawn before it is opened: nothing in it runs but the runtime. */
+  function aheadStamp(file: string): string | undefined {
+    const html = readFileSafe(file);
+    if (html == null || !isPlainPage(html)) return undefined;
+    return crypto.createHash("sha256").update(html).digest("base64url");
+  }
+
   /** What a review page boots with (window.__AUSTERE__, and /s/<id>/boot): its file path and frame token are this viewer's. */
   function pageBoot(s: Session, viewer: Viewer) {
     return {
@@ -3344,6 +3357,7 @@ export async function runServer({
       name: path.basename(s.file),
       artifactUrl: `/s/${s.id}/a/${assetToken(s, viewer)}/${encodeURIComponent(path.basename(s.file))}`,
       version: VERSION,
+      stamp: viewer.role === "owner" ? aheadStamp(s.file) : undefined,
       // The owner's choice (Settings → Appearance); a reviewer's browser follows its own OS setting.
       theme: viewer.role === "owner" ? requests.theme() : ("system" as ThemeChoice),
     };

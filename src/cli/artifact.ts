@@ -15,6 +15,30 @@ const INLINE_RUNTIME_RE = new RegExp(
   `<script\\b[^>]*\\b${INLINE_ATTR}\\b|window\\.__austere\\s*=\\s*\\{`,
 );
 
+// What a page with no code of its own holds around its program: the tags austere-axi's pages use and one runtime tag, matched
+// from end to end (a tag the pattern does not name, or one hidden in another, is no match). A page that declares packs is
+// none: theirs is code too. The runtime tag must be one that RUNTIME_RE finds, so that the server puts its own in its place.
+const PLAIN_TAGS = String.raw`(?:\s|</?(?:html|head|body)(?: lang="[\w-]*")?>|<meta (?:charset="[\w-]*"|name="(?!austere-packs")[\w:.-]+" content="[^"<>]*") ?/?>|<title>[^<]*</title>)*`;
+const PLAIN_START = new RegExp(
+  String.raw`^\uFEFF?(?:<!doctype html>)?${PLAIN_TAGS}<script src="[^"'<>]*/austere(?:\.min)?\.js(?:\?[^"'<>]*)?"></script>${PLAIN_TAGS}$`,
+  "i",
+);
+const PLAIN_END = new RegExp(String.raw`^</script>${PLAIN_TAGS}$`, "i");
+const PROGRAM_TAG = '<script type="text/openui">';
+
+/** The page runs nothing but the runtime: its frame may be drawn before the owner opens it. */
+export function isPlainPage(html: string): boolean {
+  const at = html.indexOf(PROGRAM_TAG);
+  if (at < 0) return false;
+  const before = html.slice(0, at);
+  // The browser ends the program at the first closing tag, whatever follows it.
+  const program = html.slice(at);
+  const after = program.slice(program.search(/<\/script/i));
+  // The program may be of any size; what is around it is short, so no pattern meets a long text.
+  if (before.length > 10_000 || after.length > 10_000) return false;
+  return PLAIN_START.test(before) && PLAIN_END.test(after);
+}
+
 export function skeleton(title = "Artifact"): string {
   return `<!doctype html>
 <html lang="en">
