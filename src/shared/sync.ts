@@ -199,6 +199,7 @@ const ARGS: { [N in api.MutationName]: z.ZodType<api.MutationArgs[N]> } = {
     presence: z.boolean(),
     project: z.string().max(200).optional(),
     relPath: z.string().max(1000).optional(),
+    public: z.boolean().optional(),
   }),
   addNote: z.looseObject({ items: z.array(newItem).min(1), name: z.string().optional() }),
   releaseNote: z.looseObject({ note: z.string().min(1) }),

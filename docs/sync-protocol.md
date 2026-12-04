@@ -28,7 +28,7 @@ import type { Mutation, Row } from "austere-axi/sync";
 
 ## Versioning and compatibility
 
-- `v` = integer protocol version (`SYNC_VERSION`, now 5; `EDIT_SYNC_VERSION` is the version that added `edit`, below which a hosted page hides Edit; v2 added optional `project` and `relPath` to `publish`; v3 added optional `edit` to `annotation` note items; v4 added the [device channel](#device-channel), `DEVICE_SYNC_VERSION`, and the [`agents`](#agents) server frame on page sockets; v5 added optional `answers` to `addReply` and the `reply` row, and optional `public` to the `page` row). Every frame, mutation and row carries it.
+- `v` = integer protocol version (`SYNC_VERSION`, now 5; `EDIT_SYNC_VERSION` is the version that added `edit`, below which a hosted page hides Edit; v2 added optional `project` and `relPath` to `publish`; v3 added optional `edit` to `annotation` note items; v4 added the [device channel](#device-channel), `DEVICE_SYNC_VERSION`, and the [`agents`](#agents) server frame on page sockets; v5 added optional `answers` to `addReply` and the `reply` row, and optional `public` to `publish` and the `page` row). Every frame, mutation and row carries it.
 - `v` below `MIN_SYNC_VERSION` → `upgrade_required`. A higher `v` is read as far as this version knows it.
 - Unknown fields: kept on the parsed value, ignored.
 - Unknown row `type`: kept (`skipped` on the parsed `changes` frame), not applied; its `seq` still counts toward the cursor.
@@ -60,7 +60,7 @@ One socket per machine to the owner's account, beside the page sockets (v4, `DEV
 |---|---|---|
 | `POST /api/pages` | owner | Creates an empty page; returns `{ id, url }`. Used by `publish --new` and a first publish; a republish reuses the id from `cloud.json`. Before its first `publish` the page answers reviewers 404; an unpublished page is deleted after 24 h. |
 | `PUT /api/objects/:sha256` | owner | Uploads page HTML (`text/html`), pack JS (`text/javascript`) or a public page's preview (`image/png`, `image/jpeg`), optionally `Content-Encoding: gzip`. SHA-256 of decoded bytes must match (else 400). 204 on success; re-upload is a no-op. Max 1 MB per request (413). |
-| `PUT /api/pages/:id/visibility` | owner | `{ visibility: "invite" \| "link" \| "public", byline?, preview?, html? }` for a published page; returns `{ visibility, url }`. `publish --public` sends it after the `publish` mutation (`unlisted: true`, `auto: false`, `presence: false`), with the `html` it just published: 409 when the page has a newer version. A service without public pages answers 404. |
+| `PUT /api/pages/:id/visibility` | owner | `{ visibility: "invite" \| "link" \| "public", byline?, preview?, html? }` for a published page; returns `{ visibility, url }`. `publish --public` sends it after the `publish` mutation (`public: true`, `unlisted: false`, `auto: false`, `presence: false`), with the `html` it just published: 409 when the page has a newer version, or its last publish had no `public: true`. `publish` without `--public` sends `invite` (`link` with `--unlisted`) before the mutation when the page is public. The CLI sends the call once more after a 5xx or a lost connection. A service without public pages answers 404. |
 | `GET /api/pages` | owner | The account's published pages; each has `public`. |
 
 The `publish` mutation then names the page HTML and its packs by SHA-256. Each must be uploaded (else `invalid`).
@@ -123,7 +123,7 @@ A reviewer session, start to first note:
 
 | Mutation | Sent by | `args` | Effect |
 |---|---|---|---|
-| `publish` | owner | `{ title, cliVersion, html, packs: [{ sha256, name, version }], auto, unlisted, presence, project?, relPath? }` | Points the page at a new version. `publishedAt` = now, `expiresAt` = now + 30 days. Counts toward publish limits. `page` row. |
+| `publish` | owner | `{ title, cliVersion, html, packs: [{ sha256, name, version }], auto, unlisted, presence, project?, relPath?, public? }` | Points the page at a new version. `publishedAt` = now, `expiresAt` = now + 30 days. Counts toward publish limits. `page` row. |
 | `addNote` | reviewer | `{ items, name? }` | New note. `author` = invite name; on an unlisted page `name` (max 40 chars, `Reviewer` when empty); on a public page the signed-in account's name, and from anyone else `forbidden`. `state` = `released` on an `auto` page, else `held`. `note` row. |
 | `releaseNote` | owner | `{ note }` | `held` → `released`; otherwise no change. `note` row. |
 | `discardNote` | owner | `{ note }` | `held` → `discarded`; otherwise no change. `note` row. |
@@ -133,6 +133,7 @@ A reviewer session, start to first note:
 | `delete` | owner | `{}` | Sends the `page` row with `deleted: true` (other fields as last published) to every socket, closes them (1000), deletes the page's storage and object references. Later handshakes get 404. Deleted before first `publish`: sockets just close. |
 
 - `project` / `relPath` (v2, optional): the local hub's project name for the file and its path in that project. The owner's cloud hub groups pages by `project`; without it the page is listed as Ungrouped. Not in the `page` row reviewers receive. A `publish` with neither keeps the stored values. When hub.db can't be written, neither is sent.
+- `public` (v5, optional), with `auto: false`: a public page stays public, and any other page keeps who can open it until the visibility route makes it public. Without it, `unlisted` says who can open the page, and a public page stops being public. A service without public pages makes the page invite-only.
 - `answers` (v5, optional): the ids of the hosted notes the reply answers, at most `LIMITS.answers` (500). The CLI sends it only when every note the reply closes came from this hosted page, so never when the reply also closes a note that stayed on the owner's machine, and not when it closes none. Nor does it send `answers` while such a note waits for a reply, as the agent may have read it and answered it in the same text. The exception is a note the owner wrote on the hosted page: the CLI always names it, closed or waiting, so that the service keeps the reply from readers who do not get that note, also after the page stops being public. Readers of a public page get a reply only when it has `answers` and each of those notes is their own or another reader's released one.
 - Wrong role (`MUTATION_ROLE`) → `forbidden`. Unknown `note` or `name` → `invalid`.
 - Field rules (validators in `austere-axi/sync`): hashes are lowercase hex SHA-256; `tokenHash` is base64url SHA-256 (43 chars); invite names 1–40 chars; `addNote` needs ≥ 1 item; times are epoch ms.

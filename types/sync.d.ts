@@ -112,6 +112,8 @@ export interface PublishArgs {
   project?: string;
   /** The page's path inside its project, `/`-separated (sync v2). */
   relPath?: string;
+  /** v5. A public page stays public; any other page keeps who can open it, whatever `unlisted` says. */
+  public?: boolean;
 }
 
 export interface AddNoteArgs {

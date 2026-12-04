@@ -940,10 +940,16 @@ async function setVisibility(
   token: string,
   id: string,
   to:
-    | { visibility: "link" }
+    | { visibility: "invite" | "link" }
     | { visibility: "public"; byline?: string; preview?: string; html: string },
 ): Promise<void> {
-  await call(base, "PUT", `/api/pages/${encodeURIComponent(id)}/visibility`, { token, json: to });
+  const send = () =>
+    call(base, "PUT", `/api/pages/${encodeURIComponent(id)}/visibility`, { token, json: to });
+  await send().catch((err: CloudError) => {
+    // No status: the connection was lost.
+    if ((err.status ?? 500) < 500) throw err;
+    return send();
+  });
 }
 
 /** Uploads a public page's preview image and returns its object; undefined when there is none or the service refused it. */
@@ -1020,8 +1026,7 @@ export interface PublishOptions {
  */
 export async function publish(abs: string, opts: PublishOptions = {}): Promise<Published> {
   const { auto = false, fresh = false, byline } = opts;
-  // A public page is published with an open link first; the visibility route then makes it public.
-  const unlisted = !!opts.public || !!opts.unlisted;
+  const unlisted = !!opts.unlisted;
   const presence = !opts.public && opts.presence !== false;
   const names = [...new Set((opts.invite ?? []).map(inviteName))];
   if (opts.expiresAt !== undefined && !names.length)
@@ -1035,20 +1040,35 @@ export async function publish(abs: string, opts: PublishOptions = {}): Promise<P
   // Drawn while the page uploads, so the publish hardly waits for it.
   const preview = opts.public ? previewImage(html, path.dirname(abs)) : null;
 
-  await call(base, "PUT", `/api/objects/${bundle.sha256}`, {
-    token,
-    body: { type: "text/html; charset=utf-8", data: bundle.html },
-  });
-  for (const p of bundle.packs)
-    await call(base, "PUT", `/api/objects/${p.sha256}`, {
-      token,
-      body: { type: "text/javascript; charset=utf-8", data: p.code },
-    });
-
   const last = state.pages[abs];
   const prev = fresh ? undefined : last;
   const lastPublic = !!last && (await pageIsPublic(base, token, last.id));
   const wasPublic = !fresh && lastPublic;
+  // Taken back first: the service may refuse the publish.
+  const takenBack = wasPublic && !opts.public;
+  if (takenBack)
+    await setVisibility(base, token, last.id, {
+      visibility: unlisted ? "link" : "invite",
+    }).catch((err: CloudError) => {
+      err.message += ". The page may still be public.";
+      throw err;
+    });
+  const failed = (err: Error): never => {
+    if (takenBack)
+      err.message += `. The page is no longer public: its earlier version is now ${unlisted ? "open to anyone with the link" : "invite-only"}.`;
+    throw err;
+  };
+
+  await call(base, "PUT", `/api/objects/${bundle.sha256}`, {
+    token,
+    body: { type: "text/html; charset=utf-8", data: bundle.html },
+  }).catch(failed);
+  for (const p of bundle.packs)
+    await call(base, "PUT", `/api/objects/${p.sha256}`, {
+      token,
+      body: { type: "text/javascript; charset=utf-8", data: p.code },
+    }).catch(failed);
+
   let id = prev?.id;
   let url = id ? `${base}/p/${id}` : "";
   if (!id) {
@@ -1060,9 +1080,6 @@ export async function publish(abs: string, opts: PublishOptions = {}): Promise<P
     id = created.id;
     url = typeof created.url === "string" ? created.url : `${base}/p/${id}`;
   }
-  // An unlisted publish keeps a public page public: take it back first, so the new version never is.
-  if (wasPublic && unlisted && !opts.public)
-    await setVisibility(base, token, id, { visibility: "link" });
 
   const args: MutationArgs["publish"] = {
     title: bundle.title,
@@ -1076,6 +1093,7 @@ export async function publish(abs: string, opts: PublishOptions = {}): Promise<P
     ...(opts.project !== undefined && opts.relPath !== undefined
       ? { project: opts.project.slice(0, 200), relPath: opts.relPath.slice(-1000) }
       : {}),
+    public: opts.public || undefined,
   };
   const entry: PageEntry = {
     id,
@@ -1100,11 +1118,15 @@ export async function publish(abs: string, opts: PublishOptions = {}): Promise<P
     if (err instanceof CloudError && err.applied > 0) {
       state.pages[abs] = entry;
       writeCloud(state);
+      throw err;
     }
-    throw err;
+    return failed(err as Error);
   }
   const latestRows = latest(session.rows);
   const acl = latestRows.filter((r): r is AclRow => r.type === "acl");
+  const row = latestRows.find((r): r is PageRow => r.type === "page" && r.id === id);
+  // Until it is public, the page keeps who can open it.
+  if (opts.public) entry.unlisted = !!(row ?? prev)?.unlisted;
   state.pages[abs] = entry;
   writeCloud(state);
   let isPublic: boolean | null = false;
@@ -1142,10 +1164,9 @@ export async function publish(abs: string, opts: PublishOptions = {}): Promise<P
           ? `the page is published and may be public: the service did not say (${why}). \`austere-axi publish list\` shows whether it is. Publish it again as invite-only to make it private.`
           : isPublic
             ? `the page is published and public, but its name and preview may not be the new ones: ${why}`
-            : `the page is published as unlisted, not public: ${why}`;
+            : `the page is published but not public: ${why}. It is now ${entry.unlisted ? "open to anyone with the link" : "invite-only"}.`;
     }
   }
-  const row = latestRows.find((r): r is PageRow => r.type === "page" && r.id === id);
   const now = Date.now();
   return {
     updated: !!prev,
@@ -1158,7 +1179,7 @@ export async function publish(abs: string, opts: PublishOptions = {}): Promise<P
     leftPublic: fresh && lastPublic ? { id: last.id, url: pageLink(base, last.id, true) } : null,
     publicError,
     byline: entry.byline,
-    unlisted,
+    unlisted: !!isPublic || entry.unlisted,
     presence,
     invites: names.map((name) => ({
       name,
@@ -1213,7 +1234,7 @@ export async function listInvites(abs: string): Promise<{
   const rows = latest((await ownerSession(base, token, entry.id, [], { pull: true })).rows);
   const page = rows.find((r): r is PageRow => r.type === "page");
   const unlisted = page?.unlisted ?? entry.unlisted;
-  const isPublic = unlisted && (await pageIsPublic(base, token, entry.id));
+  const isPublic = await pageIsPublic(base, token, entry.id);
   const now = Date.now();
   const invites = rows
     .filter((r): r is AclRow => r.type === "acl")

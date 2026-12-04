@@ -11,7 +11,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 - The hosted review page reads `hosted.public` and `hosted.byline` from the boot object: it shows the name, says which name a note carries and that the author sees it first, and keeps the service's `<article id="page-text">` in the document for search engines.
 - The hosted review page is read-only for a reader the service lets in without writing (`canWrite: false` in the asset-token answer): the page and the released notes, with "Sign in to write a note" in place of the note box. A note refused because the sign-in ended is kept, with a link to sign in again.
 - `austere-axi/sync` is at `SYNC_VERSION` 5: `addReply` and the `reply` row have an optional `answers`, the hosted notes an agent's reply answers. By it the service gives readers of a public page the replies to notes they can see, and keeps the replies to your own notes from them.
-- The `page` row of `austere-axi/sync` has an optional `public`. The hosted review page takes from it whether the page is public, so what it says about who sees a note is right at `/p/<id>` too, and in a tab that was open when the page changed.
+- The `publish` mutation and the `page` row of `austere-axi/sync` have an optional `public`. The hosted review page takes from the row whether the page is public, so what it says about who sees a note is right at `/p/<id>` too, and in a tab that was open when the page changed.
 - `publish --public` and the Publish form name the version they make public (`html`). If a newer one was published meanwhile, they say so and make nothing public.
 - The cloud hub marks public pages and shows their `/read/<id>` link, with a button that copies it (`public` in `CloudPageFacts`, `austere-axi/hub-api`).
 

@@ -552,7 +552,7 @@ export function PublishDialog({ opener }: { opener: HTMLElement | null }): React
   const finished = done && done.kind !== "failed";
   const title = finished ? "Published" : "Publish a hosted link";
   const description = finished
-    ? isPublic
+    ? done.kind === "made" && done.result.public
       ? "Anyone with this link can read the page."
       : "Send reviewers their own invite link, not the page's."
     : "Uploads this page so people off your network can review it. Publishing again updates the same link.";

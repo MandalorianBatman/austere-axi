@@ -2779,11 +2779,10 @@ test("Publish form: Public takes a name instead of invites, and their notes alwa
   try {
     assert.equal((await hosted(true)).status, 200);
     let sent: unknown;
+    let answer: object = { public: true, public_error: null, unlisted: true };
     await page.route("**/hub/api/page/*/publish", (route) => {
       sent = route.request().postDataJSON();
-      return route.fulfill({
-        json: { ok: true, url, public: true, public_error: null, unlisted: true, invites: [] },
-      });
+      return route.fulfill({ json: { ok: true, url, invites: [], ...answer } });
     });
     // Published and public: the panel's mode line and link say so.
     await page.route("**/hub/api/page/*/hosted", (route) =>
@@ -2824,6 +2823,7 @@ test("Publish form: Public takes a name instead of invites, and their notes alwa
     const done = page.getByRole("dialog", { name: "Published" });
     assert.equal(await done.getByLabel("Hosted link").inputValue(), url);
     assert.deepEqual(sent, { public: true, byline: "Ana" });
+    await done.getByText("Anyone with this link can read the page.").waitFor();
     await done.getByRole("button", { name: "Done" }).click();
     const share = page.locator("#panel-share");
     assert.match(await share.locator('[data-share-row="mode"]').innerText(), /^Public · /);
@@ -2831,6 +2831,13 @@ test("Publish form: Public takes a name instead of invites, and their notes alwa
       await share.locator('[data-share-row="hosted"]').innerText(),
       /pages\.example\/read\/one/,
     );
+    // Not made public: the form says so, and not that anyone can read the page.
+    answer = { public: false, public_error: "published but not public", unlisted: false };
+    await share.getByRole("button", { name: "Invite" }).click();
+    await dialog.getByRole("radio", { name: "Public" }).check();
+    await dialog.getByRole("button", { name: "Publish", exact: true }).click();
+    await done.getByText("published but not public").waitFor();
+    assert.equal(await done.getByText("Anyone with this link").count(), 0);
   } finally {
     await hosted(false);
     await context.close();
