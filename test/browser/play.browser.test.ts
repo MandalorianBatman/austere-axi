@@ -16,6 +16,7 @@ import type { Browser, BrowserContext, Frame, Page } from "playwright-core";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { ROOT } from "../../scripts/lib/plugins.ts";
 import { readArtifact } from "../../src/cli/artifact.ts";
+import type { FeedbackItem } from "../../src/shared/feedback.ts";
 
 const SITE = path.join(ROOT, "_site");
 const TYPES: Record<string, string | undefined> = {
@@ -271,6 +272,47 @@ describe("playground", () => {
           ),
         /^steps = /,
       );
+    } finally {
+      await s.ctx.close();
+    }
+  });
+
+  test("a note that comes before the edit is checked has its line", async (t) => {
+    const s = await open(t);
+    if (!s) return;
+    try {
+      // The frame can show an edit before the page checks it (the answer to "ready" pushes the source after 80 ms, the
+      // check waits 120 ms). No timer runs inside one evaluate: make the edit, hand the page the frame's note and read
+      // the result there, before the check writes the note again.
+      const item: FeedbackItem = {
+        kind: "annotation",
+        target: "steps",
+        component: "MarkDownRenderer",
+        path: ["root", "plan", "steps"],
+        note: "Mention the date",
+      };
+      const seen = await s.page.evaluate(
+        ({ program, note }) => {
+          const source = document.querySelector("#source") as HTMLTextAreaElement;
+          source.value = program;
+          source.dispatchEvent(new Event("input"));
+          const frame = document.querySelector("#frame") as HTMLIFrameElement;
+          window.dispatchEvent(
+            new MessageEvent("message", {
+              data: { austere: 1, type: "annotate", item: note },
+              source: frame.contentWindow,
+            }),
+          );
+          return {
+            text: (document.querySelector("#fb-text") as HTMLElement).textContent as string,
+            jump: !(document.querySelector("#fb-jump .chip") as HTMLButtonElement).disabled,
+          };
+        },
+        { program: PROGRAM, note: item },
+      );
+      assert.match(seen.text, /annotation: steps \(MarkDownRenderer\)/);
+      assert.match(seen.text, /line: 4/);
+      assert.equal(seen.jump, true, "the chip that shows steps in the source is disabled");
     } finally {
       await s.ctx.close();
     }

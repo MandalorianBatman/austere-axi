@@ -128,7 +128,16 @@ const editor = createEditor({
     change(text);
   },
 });
-let statementIndex = new Map<string, Statement>();
+let indexed = { program: "", byId: new Map<string, Statement>() };
+/** The statements of the program as it is now. The frame may show an edit before the check runs, and a note from it needs its line. */
+function statementIndex(): Map<string, Statement> {
+  if (indexed.program !== state.program)
+    indexed = {
+      program: state.program,
+      byId: new Map(splitStatements(state.program).map((s) => [s.id, s])),
+    };
+  return indexed.byId;
+}
 
 /** Pending work after an edit. */
 const timers: { check?: Timer; push?: Timer; hash?: Timer } = {};
@@ -147,9 +156,9 @@ function change(program: string, { reload = false } = {}) {
 
 function runCheck() {
   const program = state.program;
-  statementIndex = new Map(splitStatements(program).map((s) => [s.id, s]));
+  const statements = statementIndex();
   const lineOf = (id: string | undefined) =>
-    id === undefined ? undefined : statementIndex.get(id)?.line;
+    id === undefined ? undefined : statements.get(id)?.line;
   const limits = Object.fromEntries(
     data.catalog.components.filter((c) => c.limits?.length).map((c) => [c.name, c.limits ?? []]),
   );
@@ -183,8 +192,8 @@ function runCheck() {
 function problemLine(p: Problem): number {
   return (
     p.line ||
-    (p.statement && statementIndex.get(p.statement)?.line) ||
-    (p.statements && statementIndex.get(p.statements[0])?.line) ||
+    (p.statement && statementIndex().get(p.statement)?.line) ||
+    (p.statements && statementIndex().get(p.statements[0])?.line) ||
     0
   );
 }
@@ -214,8 +223,8 @@ function renderProblems() {
         button.addEventListener("click", () => {
           showView("source");
           const s =
-            (p.statement && statementIndex.get(p.statement)) ||
-            [...statementIndex.values()].find((x) => x.line === line);
+            (p.statement && statementIndex().get(p.statement)) ||
+            [...statementIndex().values()].find((x) => x.line === line);
           editor.reveal(line, s ? s.endLine : line);
           editor.focus();
         });
@@ -319,7 +328,7 @@ function renderFeedback() {
   $("#fb-body").hidden = items.length === 0;
   $("#fb-count").textContent = items.length ? `(${items.length})` : "";
   if (!items.length) return;
-  const at = locator(statementIndex);
+  const at = locator(statementIndex());
   $("#fb-text").textContent = format({
     status: "feedback",
     file: "page.html",
@@ -334,9 +343,9 @@ function renderFeedback() {
       button.className = "chip";
       button.textContent = id ?? null;
       button.title = "Show this statement in the source";
-      button.disabled = id === undefined || !statementIndex.has(id);
+      button.disabled = id === undefined || !statementIndex().has(id);
       button.addEventListener("click", () => {
-        const s = id === undefined ? undefined : statementIndex.get(id);
+        const s = id === undefined ? undefined : statementIndex().get(id);
         if (!s) return;
         showView("source");
         editor.reveal(s.line, s.endLine);
