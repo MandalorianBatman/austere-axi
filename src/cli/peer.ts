@@ -284,14 +284,19 @@ export class Peer {
     if (!link) return undefined;
     if (link.stopped) return `the hosted page did not get the reply: ${link.stopped}`;
     // Readers of a public page see a reply by the notes it answers. None are named when it closes a note that is not the
-    // page's, or one still waits: the agent may have read that one too (a later poll, a wake, `feedback --peek`).
+    // page's, or one still waits: the agent may have read that one too (a later poll, a wake, `feedback --peek`). A note
+    // the owner wrote on the page is always named, closed or waiting: the service then keeps the reply from whoever may not
+    // see that note, also once the page is no longer public.
     const prefix = remoteKey(link.page, "");
+    const onPage = (e: UserEntry): boolean => !!e.remoteId?.startsWith(prefix);
+    const owners = (e: UserEntry): boolean => onPage(e) && e.author === "Owner";
     const unanswered = this.host.store.after(s, 0).filter((e) => !e.doneAt);
+    const named = [...closed, ...unanswered.filter(owners)];
     const answers =
-      closed.length &&
-      closed.length <= LIMITS.answers &&
-      [...closed, ...unanswered].every((e) => e.remoteId?.startsWith(prefix))
-        ? closed.map((e) => (e.remoteId ?? "").slice(prefix.length))
+      named.length &&
+      named.length <= LIMITS.answers &&
+      (named.some(owners) || [...closed, ...unanswered].every(onPage))
+        ? named.filter(onPage).map((e) => (e.remoteId ?? "").slice(prefix.length))
         : undefined;
     let q: QueueRow;
     try {

@@ -28,7 +28,7 @@ import type { Mutation, Row } from "austere-axi/sync";
 
 ## Versioning and compatibility
 
-- `v` = integer protocol version (`SYNC_VERSION`, now 5; `EDIT_SYNC_VERSION` is the version that added `edit`, below which a hosted page hides Edit; v2 added optional `project` and `relPath` to `publish`; v3 added optional `edit` to `annotation` note items; v4 added the [device channel](#device-channel), `DEVICE_SYNC_VERSION`, and the [`agents`](#agents) server frame on page sockets; v5 added optional `answers` to `addReply` and the `reply` row). Every frame, mutation and row carries it.
+- `v` = integer protocol version (`SYNC_VERSION`, now 5; `EDIT_SYNC_VERSION` is the version that added `edit`, below which a hosted page hides Edit; v2 added optional `project` and `relPath` to `publish`; v3 added optional `edit` to `annotation` note items; v4 added the [device channel](#device-channel), `DEVICE_SYNC_VERSION`, and the [`agents`](#agents) server frame on page sockets; v5 added optional `answers` to `addReply` and the `reply` row, and optional `public` to the `page` row). Every frame, mutation and row carries it.
 - `v` below `MIN_SYNC_VERSION` → `upgrade_required`. A higher `v` is read as far as this version knows it.
 - Unknown fields: kept on the parsed value, ignored.
 - Unknown row `type`: kept (`skipped` on the parsed `changes` frame), not applied; its `seq` still counts toward the cursor.
@@ -60,7 +60,7 @@ One socket per machine to the owner's account, beside the page sockets (v4, `DEV
 |---|---|---|
 | `POST /api/pages` | owner | Creates an empty page; returns `{ id, url }`. Used by `publish --new` and a first publish; a republish reuses the id from `cloud.json`. Before its first `publish` the page answers reviewers 404; an unpublished page is deleted after 24 h. |
 | `PUT /api/objects/:sha256` | owner | Uploads page HTML (`text/html`), pack JS (`text/javascript`) or a public page's preview (`image/png`, `image/jpeg`), optionally `Content-Encoding: gzip`. SHA-256 of decoded bytes must match (else 400). 204 on success; re-upload is a no-op. Max 1 MB per request (413). |
-| `PUT /api/pages/:id/visibility` | owner | `{ visibility: "invite" \| "link" \| "public", byline?, preview? }` for a published page; returns `{ visibility, url }`. `publish --public` sends it after the `publish` mutation (`unlisted: true`, `auto: false`, `presence: false`). A service without public pages answers 404. |
+| `PUT /api/pages/:id/visibility` | owner | `{ visibility: "invite" \| "link" \| "public", byline?, preview?, html? }` for a published page; returns `{ visibility, url }`. `publish --public` sends it after the `publish` mutation (`unlisted: true`, `auto: false`, `presence: false`), with the `html` it just published: 409 when the page has a newer version. A service without public pages answers 404. |
 | `GET /api/pages` | owner | The account's published pages; each has `public`. |
 
 The `publish` mutation then names the page HTML and its packs by SHA-256. Each must be uploaded (else `invalid`).
@@ -133,7 +133,7 @@ A reviewer session, start to first note:
 | `delete` | owner | `{}` | Sends the `page` row with `deleted: true` (other fields as last published) to every socket, closes them (1000), deletes the page's storage and object references. Later handshakes get 404. Deleted before first `publish`: sockets just close. |
 
 - `project` / `relPath` (v2, optional): the local hub's project name for the file and its path in that project. The owner's cloud hub groups pages by `project`; without it the page is listed as Ungrouped. Not in the `page` row reviewers receive. A `publish` with neither keeps the stored values. When hub.db can't be written, neither is sent.
-- `answers` (v5, optional): the ids of the hosted notes the reply closes, at most `LIMITS.answers` (500). The CLI sends it only when every note the reply closes came from this hosted page, so never when the reply also closes a private note of the owner, and not when it closes none. Nor does it send `answers` while such a note waits for a reply, as the agent may have read it and answered it in the same text. Readers of a public page get a reply only when it has `answers` and each of those notes is released or their own.
+- `answers` (v5, optional): the ids of the hosted notes the reply answers, at most `LIMITS.answers` (500). The CLI sends it only when every note the reply closes came from this hosted page, so never when the reply also closes a note that stayed on the owner's machine, and not when it closes none. Nor does it send `answers` while such a note waits for a reply, as the agent may have read it and answered it in the same text. The exception is a note the owner wrote on the hosted page: the CLI always names it, closed or waiting, so that the service keeps the reply from readers who do not get that note, also after the page stops being public. Readers of a public page get a reply only when it has `answers` and each of those notes is their own or another reader's released one.
 - Wrong role (`MUTATION_ROLE`) → `forbidden`. Unknown `note` or `name` → `invalid`.
 - Field rules (validators in `austere-axi/sync`): hashes are lowercase hex SHA-256; `tokenHash` is base64url SHA-256 (43 chars); invite names 1–40 chars; `addNote` needs ≥ 1 item; times are epoch ms.
 - `items` = the shape the chrome posts locally: `{ kind: "message", text }` or `{ kind: "annotation", target?, component?, path?, selection?, excerpt?, note?, detail?, edit? }`. The local server rebuilds every remote item with `reviewerItem` (`src/cli/items.ts`) before it reaches the owner or agent.
@@ -157,7 +157,7 @@ A reviewer session, start to first note:
 
 | Row | Fields (plus `v`, `type`, `id`, `seq`) | Owner | Reviewer |
 |---|---|---|---|
-| `page` | `title`, `cliVersion`, `html`, `packs`, `auto`, `unlisted`, `presence`, `publishedAt`, `expiresAt`, `deleted`; `id` = page id | yes | yes |
+| `page` | `title`, `cliVersion`, `html`, `packs`, `auto`, `unlisted`, `presence`, `publishedAt`, `expiresAt`, `deleted`, `public?`; `id` = page id | yes | yes |
 | `note` | `author`, `items`, `at`, `state` (`held` / `released` / `discarded`) | yes | yes |
 | `reply` | `text`, `at`, `answers?` | yes | yes |
 | `acl` | `name`, `grantedAt`, `expiresAt`, `revoked`, `grant`; `id` = invite name | yes | no |
@@ -169,8 +169,8 @@ A reviewer session, start to first note:
 - `cursor` = highest `seq` the frame covers. On the last pull frame and live frames it is the page counter (including rows the socket can't see).
 - Clients upsert rows by `(type, id)`, then store `cursor`. Re-applying is harmless.
 - `after` ahead of the counter (storage reset): first frame has `reset: true` and starts from 0; the client drops its cached rows for the page.
-- Reviewers receive notes in every state; the chrome hides discarded ones. Readers of a public page receive only released notes and their own.
-- A `page` row always carries every field; a deleted page's row keeps its last publish's fields.
+- Reviewers receive notes in every state; the chrome hides discarded ones. Readers of a public page receive only their own notes and other readers' released ones, never the owner's.
+- A `page` row always carries every field except `public`, which is there (`true`) only while the page is public; a deleted page's row keeps its last publish's fields.
 
 ## Errors
 
@@ -189,7 +189,7 @@ The server closes a socket only in these cases:
 | `v` below `MIN_SYNC_VERSION` | `error` `upgrade_required` | 1008 |
 | Invite revoked or expired | `error` `forbidden` | 1008 |
 | `publish` clears `unlisted` (sockets without an invite) | `error` `forbidden` | 1008 |
-| Takedown | `error` `forbidden` | 1008 |
+| Takedown | `error` `forbidden`, `message` `this page was taken down` (the chrome says so) | 1008 |
 | `delete` | `changes` with the deleted `page` row | 1000 |
 
 - After 1008: no automatic reconnect.
@@ -248,7 +248,7 @@ Invite-only by default; an unlisted open link is opt-in.
 The review page (`/p/:id`) and the cloud hub load the chrome from austere-axi's build. The page hands it a boot object: the review page as JSON in `<script type="application/json" id="austere-boot">` (or `window.__AUSTERE__`), the hub as `window.__AUSTERE_HUB__` (`HubBoot` in `austere-axi/hub-api`). Besides the fields the chrome already reads (`title`, `hosted`, `account`; `mode`, `account` for the hub):
 
 - **`hosted.signIn`**: the path of the service's account sign-in, which brings the viewer back to this page. The chrome links to it when the page needs an invite, when the reader cannot write (`canWrite`), and when a note is refused with `forbidden`.
-- **`hosted.public`**, **`hosted.byline`**: a public page (`/read/:id`), and the name its author put on it. Its `<title>` is the page's own, and its body holds the page's text in `<article id="page-text">` for search engines and readers without JavaScript; the chrome keeps that article in the document, out of sight.
+- **`hosted.public`**, **`hosted.byline`**: a public page (`/read/:id`), and the name its author put on it. Once the chrome has the `page` row, whether the page is public comes from there. Its `<title>` is the page's own, and its body holds the page's text in `<article id="page-text">` for search engines and readers without JavaScript; the chrome keeps that article in the document, out of sight.
 - **`theme`**: `"dark"`, `"light"` or `"system"` (`ThemeChoice` in `austere-axi/hub-api`). Absent or anything else: the chrome uses the page's `<html data-theme>`, and failing that `"system"`, which follows the visitor's OS (`prefers-color-scheme`) and switches with it. austere-cloud passes the visitor's `austere_theme` cookie here.
 - **`<html data-theme>`**: write the same value (`dark`, `light` or `system`). The chrome's stylesheets read it before any script runs (`system` is a media query), so the first paint has the right colours; the chrome then sets the resolved `dark` or `light` there. A page that writes `dark` and no `theme` stays dark.
 - **`<meta name="color-scheme">`**: `dark`, `light`, or `dark light` for `system`.

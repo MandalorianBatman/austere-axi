@@ -79,6 +79,10 @@ const svc = {
   /** Refuse every socket handshake (403), and leave asset-token requests unanswered. */
   refuseUpgrades: false,
   stallAssetToken: false,
+  /** Answer this many coming asset-token requests with 503. */
+  failAssetToken: 0,
+  /** The page was taken down: 410 for asset-token requests and socket handshakes. */
+  takenDown: false,
   /** Answer this many coming addNotes with `rate_limited` (`retryAfter` seconds), unapplied and unstored. */
   rateLimit: 0,
   retryAfter: 1,
@@ -128,12 +132,16 @@ function pageRow(publishedAt: number, deleted = false): PageRow {
   };
 }
 
+/** The row as the service sends it: a public page's says so. */
+const sent = (row: Row): Row =>
+  svc.public && row.type === "page" ? { ...row, public: true } : row;
+
 /** Gives the row the next seq and sends it to every open socket. */
 function put(row: Row) {
   row.seq = ++svc.seq;
   svc.rows = [...svc.rows.filter((r) => !(r.type === row.type && r.id === row.id)), row];
   for (const s of svc.sockets)
-    send(s.ws, { v: svc.version, t: "changes", rows: [row], cursor: svc.seq });
+    send(s.ws, { v: svc.version, t: "changes", rows: [sent(row)], cursor: svc.seq });
 }
 
 function send(ws: WebSocket, frame: ServerFrame) {
@@ -160,14 +168,14 @@ function refuse(socket: Duplex, status: number, code: string) {
   );
 }
 
-function shell() {
-  // As austere-cloud: the shell names no page; the title comes with the asset-token answer.
+/** As austere-cloud: the shell names no page (the title comes with the asset-token answer), except at `/read/:id`. */
+function shell(read: typeof svc.public) {
   const hosted = {
     base: BASE,
     report: `${BASE}/report`,
     publishedAt: 1_000,
     ...(svc.signIn ? { signIn: svc.signIn } : {}),
-    ...(svc.public ? { public: true, ...svc.public } : {}),
+    ...(read ? { public: true, ...read } : {}),
   };
   const boot = {
     id: ID,
@@ -180,11 +188,11 @@ function shell() {
     hosted,
   };
   return `<!doctype html>
-<html lang="en" data-theme="dark"><head><meta charset="utf-8"><title>${svc.public ? "Plan" : "Shared page · austere"}</title>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><title>${read ? "Plan" : "Shared page · austere"}</title>
 <link rel="stylesheet" href="/rt/chrome/chrome.css">
 <script type="application/json" id="austere-boot">${JSON.stringify(boot).replace(/</g, "\\u003c")}</script>
 <script src="/rt/chrome/chrome.js" defer></script>
-</head><body>${svc.public ? '<style>#page-text{padding:2rem;width:40rem}</style><article id="page-text"><h1>Plan</h1><p>Words for search engines. <a href="#x">A link</a></p></article>' : ""}</body></html>`;
+</head><body>${read ? '<style>#page-text{padding:2rem;width:40rem}</style><article id="page-text"><h1>Plan</h1><p>Words for search engines. <a href="#x">A link</a></p></article>' : ""}</body></html>`;
 }
 
 const ARTIFACT = `<!doctype html><html><head><title>Plan</title><script src="/rt/austere.js"></script></head>
@@ -228,7 +236,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       "content-type": "text/html; charset=utf-8",
       "content-security-policy": svc.account ? ACCOUNT_CSP : SHELL_CSP,
     });
-    return res.end(shell());
+    return res.end(shell(url.pathname === BASE ? null : svc.public));
   }
   if (svc.account && url.pathname.startsWith("/hub/api/")) {
     // The hub's JSON API for the signed-in account: its own pages, and pages shared with it.
@@ -302,6 +310,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   if (url.pathname === `${BASE}/asset-token` && req.method === "POST") {
     if (svc.stallAssetToken) return; // never answered
+    if (svc.takenDown) return json(res, 410, { error: { code: "forbidden", message: "gone" } });
+    if (svc.failAssetToken > 0) {
+      svc.failAssetToken--;
+      return json(res, 503, { error: { code: "unavailable", message: "try again" } });
+    }
     svc.inviteHeaders.push(invite);
     const owner = isOwner(req);
     const name = owner ? "Owner" : (svc.invites.get(invite) ?? svc.reader);
@@ -338,7 +351,7 @@ function reviewerSocket(s: Socket) {
       send(s.ws, {
         v: svc.version,
         t: "changes",
-        rows: svc.rows.filter((r) => r.seq > frame.after),
+        rows: svc.rows.filter((r) => r.seq > frame.after).map(sent),
         cursor: svc.seq,
       });
     } else if (
@@ -460,6 +473,7 @@ before(async () => {
     if (url.pathname !== `${BASE}/sync`) return refuse(socket, 404, "invalid");
     if (!creds.sync) return refuse(socket, 426, "upgrade_required");
     if (svc.refuseUpgrades) return refuse(socket, 403, "forbidden");
+    if (svc.takenDown) return refuse(socket, 410, "forbidden");
     if (req.headers.origin !== origin) return refuse(socket, 403, "forbidden");
     const owner = isOwner(req);
     if (!owner && (creds.invite ? !svc.invites.has(creds.invite) : !svc.unlisted))
@@ -491,6 +505,8 @@ beforeEach(() => {
     holdAcks: false,
     upgrades: 0,
     reports: [],
+    failAssetToken: 0,
+    takenDown: false,
     unlisted: false,
     rateLimit: 0,
     retryAfter: 1,
@@ -1682,9 +1698,133 @@ test("hosted chrome: a public page keeps its text in the document and its title,
       svc.mutations.map((m) => m.args),
       [{ items: [{ kind: "message", text: "one typo" }] }],
     );
+
+    // Invite-only now, and the socket closes before the new page row: a locked note box says nothing about who sees a note.
+    for (const { ws } of svc.sockets) {
+      const message = "this page is no longer unlisted";
+      send(ws, { v: SYNC_VERSION, t: "error", code: "forbidden", message });
+      ws.close(1008, "forbidden");
+    }
+    await page.waitForSelector(".presence.ended");
+    assert.match(await page.locator(".presence").innerText(), /Invite required/);
+    assert.equal(await page.locator(".composer-public").count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     svc.stallAssetToken = false;
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a tab at /p/<id> follows the page as it becomes public and stops being public", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    const errors = watchErrors(page);
+    await page.goto(`${origin}${BASE}`);
+    await page.waitForSelector(".presence.hosted");
+    const line = page.locator(".composer-public");
+    assert.equal(await line.count(), 0);
+
+    svc.public = {};
+    svc.canWrite = true;
+    svc.reader = "Cy";
+    // The service fails when first asked who the reader is now: the tab asks again.
+    svc.failAssetToken = 1;
+    put(pageRow(1_000));
+    await line.getByText("You write as Cy. The author sees your note first.").waitFor();
+    // The same for a tab opened there now.
+    await page.reload();
+    await line.getByText("You write as Cy. The author sees your note first.").waitFor();
+
+    svc.public = null;
+    svc.reader = null;
+    put(pageRow(1_000));
+    await line.waitFor({ state: "detached" });
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: the page's buttons follow as a reader gets or loses the right to write, and what they were typing is kept", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  svc.public = {};
+  svc.canWrite = false;
+  svc.signIn = `/auth/login?return_to=${encodeURIComponent(`/read/${ID}`)}`;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    const errors = watchErrors(page);
+    await page.goto(`${origin}/read/${ID}`);
+    const frame = page.frameLocator(".frame");
+    const signIn = page.getByRole("link", { name: "Sign in to write a note" });
+    const queue = page.locator(".queue-list .q-item");
+    const becomes = (open: boolean) => {
+      svc.public = open ? {} : null;
+      svc.canWrite = !open;
+      put(pageRow(1_000));
+    };
+    await signIn.waitFor();
+
+    becomes(false);
+    await page.waitForSelector(".composer textarea");
+    await frame.getByRole("button", { name: "Ask" }).click();
+    await frame.getByText("Queued for the agent").waitFor();
+    assert.equal(await queue.count(), 1);
+
+    // Public again while a note is half written on the page: it waits for the reader to sign in.
+    await frame.locator('[data-oui-id="intro"] p').click();
+    await frame.locator(".austere-pop textarea").fill("half a note");
+    becomes(true);
+    await signIn.waitFor();
+    await queue.getByText("half a note").waitFor();
+    await frame.getByRole("button", { name: "Ask" }).click();
+    await frame.getByText("Nothing was sent: this page is read-only for you").waitFor();
+    assert.equal(await queue.count(), 2);
+
+    // The same for a text being changed.
+    becomes(false);
+    await page.locator('[data-mode="edit"]').click();
+    await frame.locator('[data-oui-id="intro"] p').click();
+    await frame.locator("[contenteditable]").waitFor();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type("hello, edited");
+    becomes(true);
+    await signIn.waitFor();
+    await queue.getByText("hello, edited").waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a page that was taken down says so", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}${BASE}`);
+    await page.waitForSelector(".presence.hosted");
+    for (const { ws } of svc.sockets) {
+      const message = "this page was taken down";
+      send(ws, { v: SYNC_VERSION, t: "error", code: "forbidden", message });
+      ws.close(1008, "forbidden");
+    }
+    await page.getByText("This page was taken down.").waitFor();
+    assert.match(await page.locator(".presence").innerText(), /Page removed/);
+
+    // Taken down while the tab had no connection: it hears it when it connects again.
+    await page.reload();
+    await page.waitForSelector(".presence.hosted");
+    svc.takenDown = true;
+    for (const { ws } of svc.sockets) ws.terminate();
+    await page.getByText("This page was taken down.").waitFor();
+    assert.match(await page.locator(".presence").innerText(), /Page removed/);
+  } finally {
     await ctx.close();
   }
 });

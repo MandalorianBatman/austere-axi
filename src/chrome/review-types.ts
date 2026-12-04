@@ -113,7 +113,7 @@ export type ChromeMessage =
       readOnly?: boolean;
     }
   | { type: "reveal"; id: string | undefined }
-  | { type: "mode"; mode: Mode }
+  | { type: "mode"; mode: Mode; readOnly?: boolean }
   | { type: "theme"; theme: "dark" | "light" }
   | { type: "highlight"; ids: string[]; scroll: boolean }
   | { type: "presence"; marks: { statement: string; name: string; colour: string }[] }

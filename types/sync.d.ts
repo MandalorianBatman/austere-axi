@@ -207,6 +207,8 @@ export interface PageRow {
   expiresAt: number;
   /** The page was deleted: drop everything cached for it. */
   deleted: boolean;
+  /** v5. True while the page is public, else absent. */
+  public?: boolean;
 }
 
 export interface NoteRow {

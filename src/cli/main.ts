@@ -4075,7 +4075,7 @@ function cloudFail(caught: unknown): void {
 
 /** The flags that publish a page again as it is published now: each publish sets them all. */
 function publishFlags(
-  p: Pick<cloud.Published, "auto" | "public" | "unlisted" | "presence"> & { byline?: string },
+  p: Pick<cloud.Published, "auto" | "public" | "unlisted" | "presence" | "byline">,
 ): string {
   if (p.public) return ` --public${p.byline ? ` --by ${quote(p.byline)}` : ""}`;
   return `${p.auto ? " --auto" : ""}${p.unlisted ? " --unlisted" : ""}${p.presence ? "" : " --no-presence"}`;
@@ -4240,7 +4240,7 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
     }
     // Unknown (the rows did not arrive) is not "nobody": warn only when the service showed no live invite.
     const nobody = !r.unlisted && !r.invites.length && r.otherInvites === 0;
-    const again = `${BIN} publish ${quote(sub)}${publishFlags({ ...r, public: !!asked.public, byline: asked.by?.trim() })}`;
+    const again = `${BIN} publish ${quote(sub)}${publishFlags({ ...r, public: !!asked.public })}`;
     const warning = r.leftPublic
       ? `this file's earlier page is still public: ${r.leftPublic.url}. ${BIN} publish rm ${r.leftPublic.id} deletes it.`
       : undefined;

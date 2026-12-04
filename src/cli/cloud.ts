@@ -939,7 +939,9 @@ async function setVisibility(
   base: string,
   token: string,
   id: string,
-  to: { visibility: "link" } | { visibility: "public"; byline?: string; preview?: string },
+  to:
+    | { visibility: "link" }
+    | { visibility: "public"; byline?: string; preview?: string; html: string },
 ): Promise<void> {
   await call(base, "PUT", `/api/pages/${encodeURIComponent(id)}/visibility`, { token, json: to });
 }
@@ -979,6 +981,8 @@ export interface Published {
   leftPublic: { id: string; url: string } | null;
   /** The service did not do what `public` asked: how the page is published now, and why. */
   publicError: string | null;
+  /** The name to publish a public page with again: never one the service refused. */
+  byline?: string;
   unlisted: boolean;
   presence: boolean;
   /** The invites this publish granted, with their links. */
@@ -1108,10 +1112,28 @@ export async function publish(abs: string, opts: PublishOptions = {}): Promise<P
   if (opts.public) {
     const image = await uploadPreview(base, token, await preview);
     try {
-      await setVisibility(base, token, id, { visibility: "public", byline, preview: image });
+      await setVisibility(base, token, id, {
+        visibility: "public",
+        byline,
+        preview: image,
+        html: bundle.sha256,
+      });
       isPublic = true;
     } catch (caught) {
       const err = caught as CloudError;
+      // The page was just published the way the service asks for, so only a later publish can be in the way.
+      if (err.status === 409)
+        throw new CloudError(
+          "a newer version of this page was published meanwhile, so this one was not made public. `austere-axi publish list` shows whether the page is public now.",
+          409,
+        );
+      // The only part of the request that it refuses is the name: the page keeps the one it had.
+      if (err.status === 400) {
+        entry.byline = prev?.byline;
+        const saved = readCloud();
+        saved.pages[abs] = entry;
+        writeCloud(saved);
+      }
       const why = err.status === 404 ? `${base} does not support public pages yet` : err.message;
       // A page that was public stays so, and an answer can be lost on the way: only the service knows.
       isPublic = await pageIsPublic(base, token, id).catch(() => null);
@@ -1135,6 +1157,7 @@ export async function publish(abs: string, opts: PublishOptions = {}): Promise<P
     wasPublic,
     leftPublic: fresh && lastPublic ? { id: last.id, url: pageLink(base, last.id, true) } : null,
     publicError,
+    byline: entry.byline,
     unlisted,
     presence,
     invites: names.map((name) => ({

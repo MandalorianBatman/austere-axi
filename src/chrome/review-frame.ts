@@ -120,7 +120,8 @@ function receive(d: FrameMessage): void {
       frameReady();
       break;
     case "annotate":
-      if (s.canWrite) addToQueue(d.item);
+      // Also when this viewer cannot write: the note was being typed when that changed, and waits here until they sign in.
+      addToQueue(d.item);
       break;
     case "focus":
       // The statement this viewer clicked is its focus for the others.

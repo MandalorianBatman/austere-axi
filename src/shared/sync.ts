@@ -241,6 +241,7 @@ const ROWS: { [T in api.RowType]: z.ZodType<Extract<api.Row, { type: T }>> } = {
     publishedAt: ms,
     expiresAt: ms,
     deleted: z.boolean(),
+    public: z.boolean().optional(),
   }),
   note: z.looseObject({
     ...rowBase,

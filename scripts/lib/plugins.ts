@@ -341,6 +341,42 @@ export const slimHighlighterPlugin: Plugin = {
 };
 
 /**
+ * The x-axis of a chart that fits its width cuts labels to the plot's edges, so the first one of a thinned axis reads
+ * "17…" beside the free space under the y-axis. With these lines it uses as much of that space as it needs, and a last
+ * label that only the edge would cut is left out, as the ones between are. OpenUI ships the library as one file, so its
+ * lines are replaced as text.
+ */
+const CHART_LABEL_LINES = [
+  [
+    "const left = Math.max(0, cx - labelWidth / 2);",
+    "const left = Math.max(-yAxisWidth, cx - labelWidth / 2);",
+  ],
+  [
+    "const right = Math.min(chartWidth, cx + labelWidth / 2);",
+    "const right = Math.min(chartWidth, cx + labelWidth / 2); const full = ctx.measureText(label).width; if (full > right - left && full <= labelWidth) return null;",
+  ],
+  [
+    "const x = Math.min(Math.max(cx, left + half), right - half);",
+    "const x = Math.min(Math.max(cx, half), right - half);",
+  ],
+];
+
+export const chartLabelsPlugin: Plugin = {
+  name: "austere-chart-labels",
+  setup(build) {
+    build.onLoad({ filter: /react-ui[\\/]dist[\\/]genui-lib[\\/]index\.mjs$/ }, (args) => {
+      let contents = fs.readFileSync(args.path, "utf8");
+      for (const [from, to] of CHART_LABEL_LINES) {
+        if (contents.split(from).length !== 2)
+          throw new Error(`${args.path} has changed (chartLabelsPlugin): no single "${from}"`);
+        contents = contents.replace(from, to);
+      }
+      return { contents, loader: "js" };
+    });
+  },
+};
+
+/**
  * zod exports every locale (about 250 KB minified) through `z.locales`, and esbuild keeps them all
  * because the namespace is reachable. Nothing here switches locale: keep English only.
  */

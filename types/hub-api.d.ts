@@ -631,6 +631,8 @@ export interface CloudPageFacts {
   notes: number;
   /** Accounts granted besides the owner. */
   people: number;
+  /** Anyone can find and read the page, at `/read/<id>`. Absent from a service without public pages. */
+  public?: boolean;
 }
 
 /** A page another account granted this one. */

@@ -68,9 +68,10 @@ export function TitleBlock(): ReactElement {
 /** The mode the frame is in, and what its key does. A page that takes no notes is in Pointer. Mounted once: the switch floats over the page or, on a phone, sits in the sheet's header. */
 export function useModeEffects(): void {
   const shown = useReview((s): Mode => (readOnly(s) ? "pointer" : s.mode));
+  const canWrite = useReview((s) => s.canWrite);
   useEffect(() => {
-    post({ type: "mode", mode: shown });
-  }, [shown]);
+    post({ type: "mode", mode: shown, readOnly: !canWrite });
+  }, [shown, canWrite]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if ((e.metaKey || e.ctrlKey) && (e.key === "i" || e.key === "I")) {

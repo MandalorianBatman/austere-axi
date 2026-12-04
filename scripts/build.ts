@@ -20,6 +20,7 @@ import {
   ROOT,
   bundledPackSources,
   bundledPacksPlugin,
+  chartLabelsPlugin,
   chromeFontsPlugin,
   chromeThemePlugin,
   estimateTokens,
@@ -64,6 +65,7 @@ async function buildRuntime() {
       fontPlugin,
       registryPlugin,
       slimHighlighterPlugin,
+      chartLabelsPlugin,
       zodLocalesPlugin,
       bundledPacksPlugin(DIST),
       // Usage guides are catalog text (`components show`); the page never reads them.

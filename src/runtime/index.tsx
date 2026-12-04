@@ -70,7 +70,7 @@ export type ChromeToFrame =
       quickSwitch?: unknown;
       readOnly?: unknown;
     }
-  | { type: "mode"; mode: unknown }
+  | { type: "mode"; mode: unknown; readOnly?: unknown }
   | { type: "theme"; theme: unknown };
 
 /** What the frame posts to the chrome, sent as { austere: 1, ...message }. */
@@ -570,7 +570,10 @@ function boot() {
     }
     bridge.send({ type: "ready", title: document.title, version: VERSION });
   });
-  bridge.on("mode", (d) => ann.setMode(d.mode));
+  bridge.on("mode", (d) => {
+    bridge.readOnly = d.readOnly === true;
+    ann.setMode(d.mode, bridge.readOnly);
+  });
   window.addEventListener("scroll", () => bridge.send({ type: "scroll", y: window.scrollY }), {
     passive: true,
   });

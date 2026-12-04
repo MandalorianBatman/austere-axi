@@ -10,11 +10,17 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 - The Publish form has a third choice, **Public**, and the Share section shows a public page as Public, with its link (`public`, `byline` and `public_error` in `austere-axi/hub-api`).
 - The hosted review page reads `hosted.public` and `hosted.byline` from the boot object: it shows the name, says which name a note carries and that the author sees it first, and keeps the service's `<article id="page-text">` in the document for search engines.
 - The hosted review page is read-only for a reader the service lets in without writing (`canWrite: false` in the asset-token answer): the page and the released notes, with "Sign in to write a note" in place of the note box. A note refused because the sign-in ended is kept, with a link to sign in again.
-- `austere-axi/sync` is at `SYNC_VERSION` 5: `addReply` and the `reply` row have an optional `answers`, the hosted notes an agent's reply closes. `reply` and `poll --agent-reply` send it when all of those notes came from that hosted page and no other note of the file waits for a reply, so readers of a public page can get the replies to notes they can see.
+- `austere-axi/sync` is at `SYNC_VERSION` 5: `addReply` and the `reply` row have an optional `answers`, the hosted notes an agent's reply answers. By it the service gives readers of a public page the replies to notes they can see, and keeps the replies to your own notes from them.
+- The `page` row of `austere-axi/sync` has an optional `public`. The hosted review page takes from it whether the page is public, so what it says about who sees a note is right at `/p/<id>` too, and in a tab that was open when the page changed.
+- `publish --public` and the Publish form name the version they make public (`html`). If a newer one was published meanwhile, they say so and make nothing public.
+- The cloud hub marks public pages and shows their `/read/<id>` link, with a button that copies it (`public` in `CloudPageFacts`, `austere-axi/hub-api`).
 
 ### Fixed
 
 - `check --render` exits when the system refuses to start Chrome. It reported that, but then never ended.
+- The project names in the cloud hub's page list line up with the pages. They sat against the table's edge.
+- A hosted page that was taken down says so in the tabs that have it open. They said that an invite was required.
+- A chart with many points shows the first label of its x-axis in full ("17:50", not "17…").
 
 ## 0.32.0 (2026-12-04)
 

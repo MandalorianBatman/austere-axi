@@ -59,7 +59,7 @@ function lock(label: string, message: string, actions: BannerAction[] = []): voi
   showBanner(message, actions);
 }
 
-/** Locks on an answer that means this reviewer cannot get in (403) or the page is gone (404, 410). */
+/** Locks on an answer that means this reviewer cannot get in (403) or the page is gone (404) or taken down (410). */
 function refused(status: number): boolean {
   if (status === 403) {
     const actions: BannerAction[] = SIGN_IN ? [{ label: "Sign in", href: SIGN_IN }] : [];
@@ -82,24 +82,26 @@ function refused(status: number): boolean {
         `This page is invite-only. Open it from the link the page owner sent you.${orSignIn}`,
         actions,
       );
-  } else if (status === 404 || status === 410)
-    lock("Page removed", "This page is no longer available.");
+  } else if (status === 410) lock("Page removed", "This page was taken down.");
+  else if (status === 404) lock("Page removed", "This page is no longer available.");
   else return false;
   return true;
 }
 
-/**
- * POST {base}/asset-token: trades the invite (none on an unlisted page) or the owner's sign-in
- * cookie for a 10-minute frame token, the page title, who the viewer is and whether they can write notes.
- */
-async function requestAssetToken(signal?: AbortSignal): Promise<{
+interface AssetToken {
   status: number;
   token?: string;
   name?: string | null;
   title?: string;
   owner?: boolean;
   canWrite?: boolean;
-}> {
+}
+
+/**
+ * POST {base}/asset-token: trades the invite (none on an unlisted page) or the owner's sign-in
+ * cookie for a 10-minute frame token, the page title, who the viewer is and whether they can write notes.
+ */
+async function requestAssetToken(signal?: AbortSignal): Promise<AssetToken> {
   const r = await fetch(`${BASE}/asset-token`, {
     method: "POST",
     headers: invite ? { "X-Austere-Invite": invite } : {},
@@ -136,6 +138,14 @@ export async function loadHostedFrame(): Promise<boolean> {
     return false;
   }
   if (typeof answer.title === "string" && answer.title.trim()) set({ title: answer.title.trim() });
+  takeViewer(answer);
+  const frame = getFrame();
+  if (frame) frame.src = `${BOOT.artifactUrl ?? `${BASE}/a/`}${answer.token}/${frameTheme()}`;
+  return true;
+}
+
+/** Who the viewer is and whether they can write notes, as the service just said. */
+function takeViewer(answer: AssetToken): void {
   ownerView = !!answer.owner;
   const canWrite = answer.canWrite !== false;
   const inviteName = answer.name ?? null;
@@ -167,9 +177,19 @@ export async function loadHostedFrame(): Promise<boolean> {
   }
   // The notes waiting for an ack are the ones of the reviewer this page now is.
   refreshPending();
-  const frame = getFrame();
-  if (frame) frame.src = `${BOOT.artifactUrl ?? `${BASE}/a/`}${answer.token}/${frameTheme()}`;
-  return true;
+}
+
+let asks = 0;
+/** The page became public, or stopped being it, in an open tab: asks who this viewer is now, until the service says. */
+async function askViewer(): Promise<void> {
+  const ask = ++asks;
+  for (;;) {
+    const answer = await requestAssetToken(AbortSignal.timeout(RETRY_CHECK_MS)).catch(() => null);
+    // A later change asks for itself.
+    if (ask !== asks || S().lockout || (answer && refused(answer.status))) return;
+    if (answer?.token) return takeViewer(answer);
+    await new Promise((resolve) => setTimeout(resolve, RETRY_CHECK_MS));
+  }
 }
 
 /** Base64 of `bytes`, in chunks (spreading a whole runtime into fromCharCode overflows the stack). */
@@ -285,10 +305,14 @@ function applyPage(row: PageRow): void {
   if (row.deleted) return lock("Page removed", "The owner removed this page.");
   publishedAt ??= row.publishedAt;
   if (row.publishedAt !== publishedAt) showBanner("New version, reload", [reload()]);
+  const isPublic = !!row.public;
+  // Changed while this tab is open (it has had a row). On a public page only people who are signed in write, under their
+  // account's name.
+  if (S().unlisted !== null && isPublic !== S().isPublic) void askViewer();
   // Sharing follows the page, not the viewer: on an unlisted page the plain URL lets anyone in, so every
   // viewer (invited or not) may copy it; on an invite-only page each link names one reviewer, so the menu
   // says how the owner invites someone instead.
-  set({ packs: row.packs.map((p) => p.name), unlisted: row.unlisted });
+  set({ packs: row.packs.map((p) => p.name), unlisted: row.unlisted, isPublic });
 }
 
 function onSyncFrame(frame: ReceivedFrame): void {
@@ -300,6 +324,9 @@ function onSyncFrame(frame: ReceivedFrame): void {
     set({ composerError: frame.message });
 }
 
+/** What the service says before it closes the socket of a page that was taken down. */
+const TAKEN_DOWN = "this page was taken down";
+
 function onSyncClose(close: SyncClose, retrying: boolean): void {
   set({ connected: false });
   if (!retrying && !S().lockout) {
@@ -307,6 +334,7 @@ function onSyncClose(close: SyncClose, retrying: boolean): void {
       lock("Update needed", "This page needs a newer review page. Reload to get it.", [reload()]);
     } else if (close.code === 1000 && !close.error)
       lock("Page removed", "This page is no longer available.");
+    else if (close.error?.message === TAKEN_DOWN) refused(410);
     // `forbidden` and close 1008: the invite was revoked or expired, or the page is no longer unlisted.
     else refused(403);
   }

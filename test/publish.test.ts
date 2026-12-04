@@ -89,7 +89,7 @@ const stub = {
   pages: new Map<string, StubPage>(),
   publishes: [] as MutationArgs["publish"][],
   /** The body of each `PUT /api/pages/:id/visibility` it took. */
-  visibility: [] as { visibility: string; byline?: string; preview?: string }[],
+  visibility: [] as { visibility: string; byline?: string; preview?: string; html?: string }[],
   /** The visibility route answers this instead. */
   visibilityFails: null as { status: number; error: string } | null,
   /** With `visibilityFails`: the pages list fails from then on too, so nothing says whether the page is public. */
@@ -828,7 +828,10 @@ test("--public publishes an open link with notes held, then makes the page publi
   ]);
   const sent = stub.publishes.at(-1);
   assert.deepEqual([sent?.unlisted, sent?.auto, sent?.presence], [true, false, false]);
-  assert.deepEqual(stub.visibility, [{ visibility: "public", byline: "Ana" }]);
+  // Public is the version just published, never one published since.
+  const html = sent?.html;
+  assert.ok(html);
+  assert.deepEqual(stub.visibility, [{ visibility: "public", byline: "Ana", html }]);
   assert.equal(field(r.out, "status"), "published");
   assert.equal(field(r.out, "url"), `${CLOUD}/read/${id}`);
   assert.match(field(r.out, "access") ?? "", /^public/);
@@ -858,7 +861,7 @@ test("--public publishes an open link with notes held, then makes the page publi
   r = await cli(["publish", file, "--public"]);
   assert.equal(r.code, 0, r.out);
   assert.equal(field(r.out, "status"), "updated");
-  assert.deepEqual(stub.visibility.at(-1), { visibility: "public" });
+  assert.deepEqual(stub.visibility.at(-1), { visibility: "public", html });
   assert.equal(cloudState().pages[abs].byline, undefined);
 
   // To unlisted: the page leaves search before the new version is published.
@@ -898,7 +901,7 @@ test("--new on a public page says the earlier page is still public, and how to d
   assert.doesNotMatch(field(r.out, "note") ?? "", /This page was public/);
   assert.deepEqual(
     stub.visibility,
-    [{ visibility: "public" }],
+    [{ visibility: "public", html: stub.publishes[0].html }],
     "the earlier page is left as it is",
   );
 
@@ -952,6 +955,9 @@ test("--public that the service does not take: the page is reported as unlisted,
     field(r.out, "error") ?? "",
     /published as unlisted, not public: .* answered 400: this byline is reserved$/,
   );
+  // The next command leaves that name out, as does the next time one is suggested.
+  assert.match(field(r.out, "next") ?? "", /--public again updates this link/);
+  assert.equal(cloudState().pages[abs].byline, undefined);
 
   // A page that is public already stays so.
   stub.visibilityFails = null;
@@ -961,6 +967,19 @@ test("--public that the service does not take: the page is reported as unlisted,
   assert.equal(r.code, 1, r.out);
   assert.match(field(r.out, "error") ?? "", /^the page is published and public, but its name/);
   assert.equal(field(r.out, "url"), `${CLOUD}/read/${id}`);
+});
+
+test("--public when a newer version was published meanwhile: it says so, and not how that one is published", async () => {
+  const file = path.join(WORK, "overtaken.html");
+  fs.writeFileSync(file, page('root = TextContent("x")'));
+  stub.visibilityFails = { status: 409, error: "this page has a newer version" };
+  const r = await cli(["publish", file, "--public"]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(
+    field(r.out, "error") ?? "",
+    /^a newer version of this page was published meanwhile, so this one was not made public\./,
+  );
+  assert.equal(field(r.out, "access"), undefined);
 });
 
 test("--public without a word on whether it worked: the page may be public, and how to check and undo it", async () => {
@@ -1675,9 +1694,16 @@ test("hub publish: Hosted pages defaults from the account at first read, gates t
     const opened = JSON.parse(open.data);
     assert.deepEqual([opened.public, opened.public_error], [true, null]);
     assert.equal(opened.url, `${CLOUD}/read/${entry.id}`);
-    assert.deepEqual(stub.visibility.at(-1), { visibility: "public", byline: "Ana" });
+    assert.deepEqual(stub.visibility.at(-1), {
+      visibility: "public",
+      byline: "Ana",
+      html: stub.publishes.at(-1)?.html,
+    });
     hosted = JSON.parse((await call("GET", `/hub/api/page/${id}/hosted`)).data).hosted;
     assert.deepEqual([hosted.public, hosted.url], [true, opened.url]);
+    stub.visibilityFails = { status: 409, error: "this page has a newer version" };
+    const overtaken = await call("POST", publishRoute, { public: true });
+    assert.match(JSON.parse(overtaken.data).error, /^a newer version of this page was published/);
     stub.visibilityFails = { status: 404, error: "not found" };
     assert.equal((await call("POST", publishRoute, {})).status, 200);
     const refusedPublic = JSON.parse((await call("POST", publishRoute, { public: true })).data);

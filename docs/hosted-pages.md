@@ -43,22 +43,23 @@ austere-axi publish rm plan.html                 # or the page id; every link st
 - **Agent runs:** a note you send or release on the hosted page, from any browser or your phone, starts the page's agent on each machine where it is [attached](attach.md), even with its review page closed. By default such a run may only read the notes, patch that page and reply: [Runs from hosted notes](attach.md#runs-from-hosted-notes). Signed in as owner, the hosted page says under the note box which of your machines take its notes and whether one is online.
 - **Replies:** `reply` (and `poll --agent-reply`) on a published file also post to the hosted page. If unreachable, `reply` warns and sends later. On a public page, readers get only the replies to notes they can see.
 - **Hosted page `⋯` menu:** "Download standalone HTML" saves the page with runtime and packs inlined (same as `export`). On `--unlisted` pages, "Copy page link" copies the open link; on invite-only pages the menu explains how the owner invites someone.
-- **Light or dark:** each viewer's own: their system setting, or, signed in to an account, the sun or moon switch in the sidebar (where the service keeps the choice). The page inside follows too (one last published with austere-axi before 0.30 stays dark).
+- **Light or dark:** dark, unless the viewer chose light: on the service's own pages or, signed in to an account, with the sun or moon in the sidebar. The page inside follows too (one last published with austere-axi before 0.30 stays dark).
 - **Presence:** everyone sees who is there, as round initials in the top bar: yours first, then one per viewer (viewing, away, writing; hover for the name, click to go to the part they last clicked), and the part each last clicked in Annotate mode, outlined with their name. While your local review page is open you are present too: hosted viewers show as initials there, your clicks as outlines for them. Nothing is stored. `--no-presence` turns it off for that page.
 - **Expiry:** 30 days after the last publish. A public page does not expire.
 - **Sign-in required:** `publish`, `publish list|invites|revoke|login|rm` and `clone` need `cloud login` on this machine; otherwise they fail with `code: login_required` and `next: austere-axi cloud login` before any request. `--help` and `help all` then omit `publish` and `clone` (`publish --help` still prints its flags, with a note). The local server does not sync until you sign in. The CLI never signs in by itself. There is no anonymous owner token; the service accepts only an account.
 
 ## Public pages
 
-`publish --public` makes a page anyone can find in search and read without an account. It prints the link to share, `https://austere.blundertech.com/read/<id>`.
+`publish --public` makes a page anyone can find in search and read without an account. It prints the link to share, `https://austere.blundertech.com/read/<id>`. Your list of pages on the service marks the page Public and has the same link to copy.
 
 - **It stays up until you take it down:** `publish rm <file>` deletes it. `publish <file>` makes it invite-only again and `publish <file> --unlisted` leaves it open to people with the link; the output says the page was public. `publish --new` makes a new page and leaves the public one up; the output says so, with the command that deletes it.
 - **Name:** none, unless you give one with `--by` (up to 80 characters). Your account's name and email are not shown.
 - **Notes:** people sign in to write one, with any account. A note carries the account's name, never its email. You see it first; other readers see it only after you release it. `--auto` is refused with `--public`, and readers do not see each other.
-- **Replies:** readers get an agent's reply only when every note it answers is released or their own. Replies to your own private notes stay with you, and so does every reply sent while one of those notes has no reply yet.
+- **Your own notes** on the hosted page are private: they go to the agent, and readers see neither them nor the agent's answers to them. (On an `--unlisted` page every reader sees them.)
+- **Replies:** readers get an agent's reply only when every note it answers is their own or a reader's note you released. Replies to your own notes stay with you, and so does every reply sent while one of your notes has no reply yet.
 - **Invites:** `--invite` is refused with `--public`, as anyone can read the page. Invite links from before still open it, to read until the person signs in. They let people write again once the page is invite-only.
 - **Preview:** with Chrome, Chromium or Edge installed, the top of the page is uploaded as the image shown when the link is shared. Without one, or if drawing it takes more than 5 s, the page has no preview.
-- If the service refuses to make the page public, the page is published as unlisted. The command then fails and says so, with the reason. If the service does not say whether the page is public, the command says that it may be: `publish list` shows whether it is, and `publish <file>` makes it invite-only.
+- If the service refuses to make the page public, the page is published as unlisted. The command then fails and says so, with the reason. If a newer version was published meanwhile, from another machine for example, that one stays as it was published, and the command says so. If the service does not say whether the page is public, the command says that it may be: `publish list` shows whether it is, and `publish <file>` makes it invite-only.
 
 ## Publish from the browser
 

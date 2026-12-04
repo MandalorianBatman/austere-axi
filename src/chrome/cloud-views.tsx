@@ -17,11 +17,12 @@ import { joinText, plural } from "./format.ts";
 import { BOOT } from "./hub-env.ts";
 import { get, query, send } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
-import { Empty, ProjectFilter, ViewBody, ViewHeader, ViewLink } from "./hub-parts.tsx";
+import { Empty, HUB_IO, ProjectFilter, ViewBody, ViewHeader, ViewLink } from "./hub-parts.tsx";
 import { Loaded } from "./hub-views.tsx";
 import { reload, useHub } from "./hub-store.ts";
+import { Badge } from "@/chrome/ui/badge";
 import { Button } from "@/chrome/ui/button";
-import { XIcon } from "lucide-react";
+import { Copy, XIcon } from "lucide-react";
 import {
   Dialog,
   DialogClose,
@@ -72,14 +73,25 @@ const title = (p: { title: string | null }): string => p.title?.trim() || "Untit
 
 // ── People dialog ──
 
-const useWho = create<{ page: { id: string; title: string } | null; opener: Element | null }>(
-  () => ({ page: null, opener: null }),
-);
+interface PeoplePage {
+  id: string;
+  title: string;
+  public?: boolean;
+}
+
+const useWho = create<{ page: PeoplePage | null; opener: Element | null }>(() => ({
+  page: null,
+  opener: null,
+}));
 
 /** Open the People dialog for a page; focus goes back to `opener` (the button) when it closes. */
-export function openPeople(page: { id: string; title: string }): void {
+export function openPeople(page: PeoplePage): void {
   useWho.setState({ page, opener: document.activeElement });
 }
+
+/** Whom the People list names: on a public page, only who can open it once it is invite-only. */
+const whoOpens = (name: string, isPublic?: boolean): string =>
+  `People who can open ${name}${isPublic ? " when it is invite-only" : ""}`;
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 
@@ -92,7 +104,7 @@ const SAID = {
 
 type Line = { role: "status" | "alert"; text: string } | null;
 
-function People({ page, opener }: { page: { id: string; title: string }; opener: Element | null }) {
+function People({ page, opener }: { page: PeoplePage; opener: Element | null }) {
   const [data, setData] = useState<GrantsResponse | null>(null);
   const [line, setLine] = useState<Line>(null);
   const [email, setEmail] = useState("");
@@ -124,13 +136,19 @@ function People({ page, opener }: { page: { id: string; title: string }; opener:
       return null;
     }
     setData(r.data);
-    setLine({ role: "status", text: SAID[r.data.status] });
+    const said = SAID[r.data.status];
+    // What follows the first sentence is about who can open the page: a public one, anyone.
+    setLine({
+      role: "status",
+      text: page.public ? said.slice(0, said.indexOf(".") + 1) : said,
+    });
     // The table's People count reads again.
     reload();
     return r.data;
   }
 
   const invalid = line?.role === "alert" && line.text === SAID.email;
+  const name = page.title || "Untitled page";
   return (
     <Dialog open onOpenChange={(open) => open || close()}>
       <DialogContent
@@ -149,12 +167,14 @@ function People({ page, opener }: { page: { id: string; title: string }; opener:
         <DialogHeader>
           <DialogTitle>People</DialogTitle>
           <DialogDescription className="break-words">
-            Who can open {page.title || "Untitled page"}.
+            {page.public
+              ? `${name} is public: anyone can open it. When it is invite-only, these accounts can.`
+              : `Who can open ${name}.`}
           </DialogDescription>
         </DialogHeader>
         {data ? (
           <table className="people w-full text-sm">
-            <caption className="sr-only">Who can open {page.title || "Untitled page"}</caption>
+            <caption className="sr-only">{whoOpens(name, page.public)}</caption>
             <thead className="max-xs:hidden text-left text-xs tracking-wider text-muted-foreground uppercase">
               <tr>
                 <th scope="col" className="py-1 font-semibold">
@@ -258,7 +278,8 @@ function People({ page, opener }: { page: { id: string; title: string }; opener:
             </Button>
           </div>
           <p id="grant-help" className="text-xs text-muted-foreground">
-            They sign in with this email (email code, Google, GitHub or a passkey) to open the page.
+            {page.public ? "When the page is invite-only, they" : "They"} sign in with this email
+            (email code, Google, GitHub or a passkey) to open the page.
           </p>
         </form>
         {line ? (
@@ -374,6 +395,26 @@ function PageRows({ pages }: { pages: ShellPage[] }): ReactElement {
   );
 }
 
+/** A public page's mark and the link to share: the one search engines know. */
+function PublicLink({ id }: { id: string }): ReactElement {
+  const path = `/read/${id}`;
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <Badge variant="secondary">Public</Badge>
+      <button
+        type="button"
+        className="public-link path flex min-w-0 items-center gap-1.5 hover:text-foreground"
+        title="Copy link"
+        onClick={() => HUB_IO.copy(location.origin + path, "Link")}
+      >
+        <span className="sr-only">Copy link</span>
+        <span className="truncate">{location.host + path}</span>
+        <Copy className="size-3 flex-none" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 function PageRow({ p }: { p: ShellPage }): ReactElement {
   const facts = p.cloud;
   return (
@@ -383,7 +424,11 @@ function PageRow({ p }: { p: ShellPage }): ReactElement {
           <a className="row-title" href={pageHref(p)} title={p.rel_path}>
             {title(p)}
           </a>
-          <span className="path">{`${location.host}/p/${p.id}`}</span>
+          {facts?.public ? (
+            <PublicLink id={p.id} />
+          ) : (
+            <span className="path">{`${location.host}/p/${p.id}`}</span>
+          )}
         </div>
       </div>
       <div className="t-people" role="cell">
@@ -392,8 +437,10 @@ function PageRow({ p }: { p: ShellPage }): ReactElement {
             type="button"
             variant="outline"
             size="sm"
-            aria-label={`People who can open ${title(p)}: ${facts.people}`}
-            onClick={() => openPeople({ id: p.id, title: p.title?.trim() ?? "" })}
+            aria-label={`${whoOpens(title(p), facts.public)}: ${facts.people}`}
+            onClick={() =>
+              openPeople({ id: p.id, title: p.title?.trim() ?? "", public: facts.public })
+            }
           >
             People <span className="n">{facts.people}</span>
           </Button>

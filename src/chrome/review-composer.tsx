@@ -209,6 +209,7 @@ export function Composer({ inert }: { inert?: boolean }): ReactElement | null {
       unread: r.unread,
       attachInfo: r.attachInfo,
       hostedOwner: r.hostedOwner,
+      isPublic: r.isPublic,
     })),
   );
   const now = useNow();
@@ -381,7 +382,7 @@ export function Composer({ inert }: { inert?: boolean }): ReactElement | null {
           </p>
           {/* A listening agent needs no line here: the Agent row (or the presence pill) says so. */}
           {HOSTED && s.hostedOwner ? <HostedAgents /> : null}
-          {HOSTED?.public && !s.hostedOwner ? (
+          {s.isPublic && !s.hostedOwner && !s.lockout ? (
             <p className="composer-public">
               {s.viewerName ? `You write as ${s.viewerName}. ` : ""}
               The author sees your note first. Other readers see it only if the author releases it.

@@ -754,6 +754,21 @@ test("a reply names the notes it answers only when all of them came from the hos
     await poll("sixth");
     assert.deepEqual(await reply("To a reader."), { text: "To a reader.", answers: [sixth] });
 
+    // A note the owner wrote on the hosted page is named also while it waits, and beside a note that is not the page's:
+    // the service then keeps the reply from readers, as it keeps the note.
+    const ownNote = (text: string) => addNote(id, "Owner", [{ kind: "message", text }], "released");
+    const seventh = note("seventh");
+    const upTo = await poll("seventh");
+    const own = ownNote("my own");
+    await poll("seventh", "my own");
+    const all = { text: "Both done.", answers: [seventh, own] };
+    assert.deepEqual(await reply("Both done.", "--cursor", upTo), all);
+    assert.deepEqual(await reply("To my own."), { text: "To my own.", answers: [own] });
+    const second = ownNote("my second");
+    await m.api("POST", `/s/${sid}/send`, { items: [{ kind: "message", text: "said here" }] });
+    await poll("my second", "said here");
+    assert.deepEqual(await reply("Both of mine."), { text: "Both of mine.", answers: [second] });
+
     // Nor with a note of another hosted page of the same file (publish --new).
     const before = newPage();
     const cloud = path.join(m.state, "cloud.json");

@@ -33,6 +33,8 @@ export interface ReviewState {
   packs: string[];
   /** Hosted: whether the page is unlisted (anyone with the plain link may open it); null until the service says. */
   unlisted: boolean | null;
+  /** Hosted: anyone can find and read the page. The boot object's word until the page's row comes. */
+  isPublic: boolean;
   /** Hosted: the service let this browser in as the page's owner (`publish login`); its notes go straight to the agent. */
   hostedOwner: boolean;
   /** Hosted, the owner only: the machines that take this page's notes unattended; null until the service says (or never, for an older one). */
@@ -150,6 +152,7 @@ const initial = (): ReviewState => ({
   title: BOOT.title,
   packs: [],
   unlisted: null,
+  isPublic: !!HOSTED?.public,
   hostedOwner: false,
   hostedAgents: null,
   exporting: false,

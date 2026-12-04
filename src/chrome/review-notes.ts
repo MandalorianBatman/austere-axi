@@ -1,5 +1,5 @@
 // The notes waiting to be sent ("Ready to send"), and what a note says about the part it points at.
-import { S, readOnly, set, setQueue } from "./review-store.ts";
+import { S, set, setQueue } from "./review-store.ts";
 import { HOSTED, str } from "./review-env.ts";
 import type { QueueItem } from "./review-types.ts";
 
@@ -65,7 +65,7 @@ export function addEditToQueue(raw: unknown): void {
   const [old, text] = [str(f.old), str(f.new)];
   if (
     (HOSTED && !S().hostedEdit) ||
-    readOnly(S()) ||
+    S().archived ||
     !target ||
     !old ||
     !text.trim() ||

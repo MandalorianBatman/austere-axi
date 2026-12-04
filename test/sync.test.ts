@@ -451,6 +451,13 @@ test("a reply's answers round-trip through addReply and a reply row; a reply wit
   }
 });
 
+test("a page row says whether the page is public, and is valid without it", () => {
+  const row = { ...rows.page, public: true };
+  const got = value(parseServerFrame({ v: 5, t: "changes", rows: [row, rows.page], cursor: 2 }));
+  assert.ok(got && got.t === "changes");
+  assert.deepEqual(got.rows, [row, rows.page]);
+});
+
 test("an edit item round-trips through addNote and a note row", () => {
   const frame = mutation("addNote", { items: [editItem] }, key);
   assert.deepEqual(value(parseClientFrame(JSON.stringify(frame))), frame);
