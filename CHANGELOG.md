@@ -2,6 +2,12 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Fixed
+
+- Settings: the last choice of "A new reviewer's notes" is the one saved and shown. Changed back soon after a save, or changed just before moving to another view, it could be lost: "Hold notes for me" chosen last, and new reviewers' notes still went straight to the agent.
+
 ## 0.32.0 (2026-12-04)
 
 ### Changed

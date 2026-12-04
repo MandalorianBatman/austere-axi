@@ -693,6 +693,134 @@ test("settings: a switch the server refused goes back, with an error toast; unto
   }
 });
 
+/**
+ * Settings with the notes default on hold and the page's clock stopped, so a choice is saved when the test says.
+ * Every settings read is answered by the server at once and reaches the page at `land()`.
+ */
+async function notesDefault() {
+  assert.equal((await call("POST", "/api/share/default", { auto: false })).status, 200);
+  const tab = await ownerTab();
+  const { page } = tab;
+  // The new-link form, not touched, follows the settings last read: it says when a read has landed.
+  await part(page, "people").getByRole("button", { name: "New link" }).click();
+  const form = page.locator(".new-link").getByRole("combobox", { name: "Their notes" });
+  await form.filter({ hasText: "Hold notes" }).waitFor();
+  let gate = Promise.withResolvers<void>();
+  await page.route("**/hub/api/settings", async (route) => {
+    const { promise } = gate;
+    const response = await route.fetch();
+    await promise;
+    await route.fulfill({ response });
+  });
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 60_000);
+  const pause = () => page.clock.runFor(400);
+  return {
+    ...tab,
+    hold: part(page, "review").getByLabel("Hold notes for me"),
+    auto: part(page, "review").getByLabel("Send notes straight to the agent"),
+    stored: async () =>
+      (await call<{ auto: boolean }>("GET", "/api/share/default")).data.auto ? "auto" : "hold",
+    pause,
+    /** The pause ends and the server takes the choice: the page reads the settings again. */
+    saved: async () => {
+      const read = page.waitForRequest("**/hub/api/settings");
+      await pause();
+      await read;
+    },
+    land: async (says: string) => {
+      gate.resolve();
+      gate = Promise.withResolvers<void>();
+      await form.filter({ hasText: says }).waitFor();
+    },
+    /** The server's answer to a save of this choice. */
+    answered: (choice: "auto" | "hold") =>
+      page.waitForResponse(
+        (r) =>
+          r.url().endsWith("/hub/api/settings/review") &&
+          r.request().postDataJSON().auto === (choice === "auto"),
+      ),
+  };
+}
+
+test("settings: the notes default chosen last is the one shown and saved, though a read from before it is late", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems, hold, auto, stored, saved, land } = await notesDefault();
+  try {
+    // The read after the first save lands while the second choice waits for its own.
+    await auto.check();
+    await saved();
+    await hold.check();
+    await land("Send notes straight");
+    assert.ok(await hold.isChecked(), "the read does not change the choice");
+    await saved();
+    assert.equal(await stored(), "hold");
+    await land("Hold notes");
+    assert.ok(await hold.isChecked());
+    // It is not here at all when the second choice is saved.
+    await auto.check();
+    await saved();
+    await hold.check();
+    await saved();
+    assert.equal(await stored(), "hold", "the second choice is sent too");
+    assert.ok(await hold.isChecked());
+    assert.deepEqual(problems, []);
+  } finally {
+    // A settings read may still be held, or on its way to the server.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await context.close();
+  }
+});
+
+test("settings: the notes default chosen while a save runs, or just before leaving, is saved; a refused one goes back", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems, hold, auto, stored, pause, saved, answered } =
+    await notesDefault();
+  try {
+    const save = Promise.withResolvers<void>();
+    await page.route(
+      "**/hub/api/settings/review",
+      async (route) => {
+        await save.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await auto.check();
+    await pause();
+    await hold.check();
+    await pause();
+    const second = answered("hold");
+    save.resolve();
+    await second;
+    assert.equal(await stored(), "hold", "the choice made during the save follows it");
+    assert.ok(await hold.isChecked());
+
+    await page.route("**/hub/api/settings/review", (route) => route.abort(), { times: 1 });
+    await auto.check();
+    await pause();
+    await page.waitForFunction(
+      () => document.querySelector("#set-mode-hold")?.getAttribute("aria-checked") === "true",
+    );
+    // The browser logs the request it was told to fail: expected.
+    problems.splice(0, problems.length, ...problems.filter((p) => !p.includes("Failed to load")));
+    await auto.check();
+    await saved();
+    assert.equal(await stored(), "auto", "it can be chosen again");
+
+    const left = answered("hold");
+    await hold.check();
+    await page.locator("[data-slot=sidebar] a[data-view=pages]").click();
+    await left;
+    assert.equal(await stored(), "hold", "leaving inside the pause saves the choice");
+    assert.deepEqual(problems, []);
+  } finally {
+    // A settings read may still be held, or on its way to the server.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await context.close();
+  }
+});
+
 test("settings: always on under Windows' Task Scheduler says so, and offers no install command", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();
