@@ -214,7 +214,8 @@ function Toggle({
   const [pending, setPending] = useState(false);
   if (seen !== on) {
     setSeen(on);
-    setShown(on);
+    // While a save runs, a read can be from before it (the one after the last save): the owner's choice stands.
+    if (!pending) setShown(on);
   }
   return (
     <Switch

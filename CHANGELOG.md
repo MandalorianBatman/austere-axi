@@ -2,6 +2,12 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Fixed
+
+- Settings: a switch turned back quickly (on, then off) stays where the owner put it. The read after the first save could land during the second one and show the old state until that save was done.
+
 ## 0.32.0 (2026-12-04)
 
 ### Changed
