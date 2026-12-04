@@ -209,6 +209,10 @@ function renderProblems() {
       const li = document.createElement("li");
       li.className = p.severity;
       const line = problemLine(p);
+      // Read with `line`, so a click after a later edit reveals one statement's lines, not a mix of two programs.
+      const s =
+        (p.statement && statementIndex().get(p.statement)) ||
+        [...statementIndex().values()].find((x) => x.line === line);
       const where = [
         line ? `line ${line}` : "",
         p.statement || (p.statements && p.statements.join(", ")) || "",
@@ -222,9 +226,6 @@ function renderProblems() {
       if (line) {
         button.addEventListener("click", () => {
           showView("source");
-          const s =
-            (p.statement && statementIndex().get(p.statement)) ||
-            [...statementIndex().values()].find((x) => x.line === line);
           editor.reveal(line, s ? s.endLine : line);
           editor.focus();
         });
