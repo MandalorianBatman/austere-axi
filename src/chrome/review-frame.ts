@@ -1,6 +1,6 @@
 // The artifact frame: loading it, and what comes back over the bridge. The page inside is untrusted, so each message
 // is checked where it is read (strings only, the owner's own messages only for the owner).
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import {
   BASE,
   BOOT,
@@ -15,6 +15,7 @@ import {
 } from "./review-env.ts";
 import { post, getFrame } from "./review-bridge.ts";
 import { postHighlight } from "./review-changes.ts";
+import { takeSaid } from "./review-frame-ahead.ts";
 import { openHistory, sendHistoryCounts } from "./review-history.ts";
 import { loadHostedFrame } from "./review-hosted.ts";
 import { frameReady, toggleSwitcher } from "./review-nav.ts";
@@ -27,6 +28,9 @@ import type { FrameMessage } from "./review-types.ts";
 
 export function loadFrame(): void {
   set({ frameReady: false });
+  // Drawn ahead: it has loaded, and what it said then is read now.
+  const said = takeSaid();
+  if (said) return said.forEach(receive);
   // Hosted: the frame's URL carries a short-lived asset token, traded again on every load.
   if (HOSTED) void loadHostedFrame();
   else {
@@ -85,7 +89,10 @@ function openExternal(url: unknown): void {
 function onMessage(e: MessageEvent): void {
   if (e.source !== getFrame()?.contentWindow) return;
   const d = e.data as FrameMessage | null | undefined;
-  if (!d || d.austere !== 1) return;
+  if (d?.austere === 1) receive(d);
+}
+
+function receive(d: FrameMessage): void {
   const s = S();
   switch (d.type) {
     case "hello":
@@ -188,9 +195,9 @@ function onMessage(e: MessageEvent): void {
   }
 }
 
-/** The frame's messages, for as long as the page is open. */
+/** The frame's messages, for as long as the page is open: from the commit that mounts it, as one drawn ahead already talks. */
 export function useFrameMessages(): void {
-  useEffect(() => {
+  useLayoutEffect(() => {
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, []);

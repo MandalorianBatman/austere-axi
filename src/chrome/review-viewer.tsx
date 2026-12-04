@@ -15,8 +15,9 @@ import { archivePage, unarchivePage } from "./review-page.ts";
 import { HOSTED_OFF_HINT, useHostedPages } from "./hosted-state.ts";
 import { openPublish, shareFocusing, showShare } from "./review-share.ts";
 import { copyAgentPrompt, copyText, loadAgentPrompt } from "./review-clipboard.ts";
-import { post, setFrame } from "./review-bridge.ts";
+import { post } from "./review-bridge.ts";
 import { loadFrame } from "./review-frame.ts";
+import { mountFrame } from "./review-frame-ahead.ts";
 import { downloadStandalone, getInvite } from "./review-hosted.ts";
 import { openHistory } from "./review-history.ts";
 import { Crumbs } from "./review-nav.tsx";
@@ -197,16 +198,9 @@ export function Notice(): ReactElement {
   );
 }
 
-/** The artifact, in a sandboxed frame (the bridge talks to it, review-frame.ts). */
+/** The artifact, in a sandboxed frame (the bridge talks to it, review-frame.ts). Not React's own: it may be one drawn ahead. */
 export function Frame(): ReactElement {
-  return (
-    <iframe
-      className="frame"
-      title="Artifact"
-      ref={setFrame}
-      sandbox="allow-scripts allow-popups allow-forms"
-    />
-  );
+  return <div className="contents" ref={mountFrame} />;
 }
 
 const ITEM = "max-xs:min-h-[var(--touch)]";
