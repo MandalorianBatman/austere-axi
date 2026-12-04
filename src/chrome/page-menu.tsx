@@ -1,6 +1,6 @@
 // The one ⋯ menu of a page, on a sidebar row and on the review page. `PAGE_MENU` is the full order; a surface hands over
 // only the items that apply to it now, so a later feature adds an item to its slot and nothing here changes.
-import { Fragment, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import type { ComponentType, DragEvent, MouseEvent, ReactElement, ReactNode } from "react";
 import type { PageDrag } from "./page-drag.ts";
 import {
@@ -289,6 +289,8 @@ export function MenuRow({
   className,
   drag,
   menuOffset,
+  edge,
+  note,
   children,
   "data-page": dataPage,
 }: {
@@ -309,10 +311,16 @@ export function MenuRow({
   drag?: PageDrag;
   /** Where the menu hangs from the ⋯ button (Radix `sideOffset`, `alignOffset`); 4px under it, its edge level, when absent. */
   menuOffset?: { side: number; align: number };
+  /** How far the menu keeps from the window's edges (Radix `collisionPadding`); flush when absent. */
+  edge?: number;
+  /** A muted line under the items, below a rule, that describes the menu: what the row hides while the ⋯ takes its
+   * place (the cloud's expiry date). */
+  note?: string;
   children: ReactNode;
   "data-page"?: string;
 }): ReactElement {
   const [open, setOpen] = useState(false);
+  const noteId = useId();
   if (!items)
     return (
       <Item className={className} data-page={dataPage} {...drag}>
@@ -346,9 +354,22 @@ export function MenuRow({
           align="end"
           sideOffset={menuOffset?.side ?? 4}
           alignOffset={menuOffset?.align ?? 0}
+          collisionPadding={edge}
+          aria-describedby={note ? noteId : undefined}
           className={cn(MENU, "w-59")}
         >
           <PageMenuList items={items} />
+          {note ? (
+            <>
+              <DropdownMenuSeparator className={SEP} />
+              <DropdownMenuLabel
+                id={noteId}
+                className="menu-note flex h-[26px] items-center px-2 py-0 text-2xs font-normal text-[var(--muted)]"
+              >
+                {note}
+              </DropdownMenuLabel>
+            </>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
     </Item>

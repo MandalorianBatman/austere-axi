@@ -1,6 +1,6 @@
 // Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH): the hub shell in cloud mode
-// (boot `mode: "cloud"`), against a stub of austere-cloud's `/hub/api` typed by src/shared/hub-api.ts. Pages grouped by
-// project with an Ungrouped group; the Pages and Shared views only (nothing a machine holds is asked for); the People
+// (boot `mode: "cloud"`), against a stub of austere-cloud's `/hub/api` typed by src/shared/hub-api.ts. The hub's Pages rows
+// with People, Notes and Expires, and its sidebar; the Pages and Shared views only (nothing a machine holds is asked for); the People
 // dialog (grant, revoke, refusals); the account footer with Sign out; the empty states; a phone. Set CLOUD_HUB_SHOTS
 // to a folder to keep screenshots.
 import assert from "node:assert/strict";
@@ -25,6 +25,12 @@ import { freePort } from "../port.ts";
 
 const DAY = 86_400_000;
 const NOW = Date.now();
+/** When a page expires, by the calendar the rows count in (the browser's zone is this process's): noon `n` days from
+ * today, or for 0 halfway from now to midnight. */
+const expiresIn = (n: number): number =>
+  n === 0
+    ? NOW + (new Date(NOW).setHours(24, 0, 0, 0) - NOW) / 2
+    : new Date(NOW).setHours(24 * n + 12, 0, 0, 0);
 const UNGROUPED: CloudUngrouped = "~ungrouped";
 const ME = { email: "olga@example.com", name: "Olga Ruiz" };
 let port: number;
@@ -71,7 +77,7 @@ function shellPage(
     taker: null,
     run_active: false,
     group: "quiet",
-    cloud: { expires_at: NOW + days * DAY, notes, people: grants.get(id)?.length ?? 0 },
+    cloud: { expires_at: expiresIn(days), notes, people: grants.get(id)?.length ?? 0 },
   };
 }
 
@@ -84,7 +90,7 @@ function seed(): void {
   owned = [
     shellPage("aaaa11112222", "Checkout plan", "shop", "docs/plan.html", 29, 4),
     shellPage("bbbb22223333", "Pricing review", "shop", "docs/pricing.html", 2, 0),
-    shellPage("cccc33334444", null, "", "", 0.5, 1),
+    shellPage("cccc33334444", null, "", "", 0, 1),
   ];
   shared = {
     pages: [
@@ -92,7 +98,7 @@ function seed(): void {
         id: "dddd44445555",
         title: "Q3 rollout plan",
         owner: "Ana Ruiz",
-        expires_at: NOW + 12 * DAY,
+        expires_at: expiresIn(12),
       },
     ],
   };
@@ -237,12 +243,16 @@ after(async () => {
 async function tab(
   width = 1280,
   setup?: () => void,
+  touch = false,
 ): Promise<{ page: Page; context: BrowserContext; problems: string[] }> {
   seed();
   setup?.();
   asked.length = 0;
   const context = await browser.newContext({
     viewport: { width, height: width > 500 ? 900 : 844 },
+    // The rows count expiry days in the browser's zone; the stub's dates are in this process's (expiresIn).
+    timezoneId: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    ...(touch ? { hasTouch: true, isMobile: true } : {}),
   });
   const page = await context.newPage();
   const problems: string[] = [];
@@ -276,7 +286,7 @@ async function shot(page: Page, name: string, fullPage = true): Promise<void> {
 const noHScroll = (page: Page): Promise<number> =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-test("pages by project with an Ungrouped group; Pages and Shared only; links go to /p/<id>; nothing a machine holds is asked for", async (t) => {
+test("the hub's rows and sidebar, with People, Notes and Expires; Pages and Shared only; links go to /p/<id>; nothing a machine holds is asked for", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await tab();
   try {
@@ -292,29 +302,80 @@ test("pages by project with an Ungrouped group; Pages and Shared only; links go 
       ["Pages", "Shared"],
       "no Inbox, Notes, Runs or Settings",
     );
-    // No ⋯ menu (so no Move to project…) and nothing to drag onto a project.
-    assert.equal(await page.locator(".row-menu-btn").count(), 0);
+    // The sidebar as the hub draws it: each project's page count, each page with its status icon and time, and
+    // "All projects" under them. No ⋯ there, and nothing to drag onto a project.
+    assert.deepEqual(await side.locator(".proj-count [aria-hidden]").allInnerTexts(), ["2", "1"]);
+    const sideRow = side.getByRole("link", { name: /Pricing review/ });
+    assert.equal(await sideRow.getAttribute("href"), "/p/bbbb22223333");
+    assert.equal(await sideRow.locator("time").innerText(), "now");
+    assert.equal(await sideRow.getByRole("img", { name: "Nothing for you to do" }).count(), 1);
+    assert.equal(await side.getByRole("link", { name: /Untitled page/ }).count(), 1);
+    assert.equal(
+      await side.getByRole("link", { name: "All projects" }).getAttribute("href"),
+      "/?view=pages",
+    );
+    assert.equal(await side.locator(".row-menu-btn").count(), 0);
     assert.equal(await page.locator('[draggable="true"]').count(), 0);
     assert.equal(
-      await side.getByRole("link", { name: "Pricing review" }).getAttribute("href"),
+      await page
+        .locator(".cloud-row")
+        .getByRole("link", { name: "Checkout plan" })
+        .getAttribute("href"),
+      "/p/aaaa11112222",
+    );
+    // The hub's Pages rows, under its column header: Project, then People, Notes and Expires where the hub has
+    // Updated. Expires is short, the date on hover, amber from 3 days out.
+    assert.match(
+      await page.locator(".colh").innerText(),
+      /^Page\s+Project\s+People\s+Notes\s+Expires$/,
+    );
+    const row = page.locator(".cloud-row", { hasText: "Pricing review" });
+    assert.equal(await row.locator(".pj-cell").innerText(), "shop");
+    assert.equal(
+      await row.getByRole("button", { name: "People who can open Pricing review: 0" }).count(),
+      1,
+    );
+    assert.equal(await row.locator(".c-notes").textContent(), "–No notes");
+    assert.equal(await row.locator(".when").textContent(), "Expires in 2 days");
+    assert.match((await row.locator(".when").getAttribute("class")) ?? "", /\bsoon\b/);
+    const untitled = page.locator(".cloud-row", { hasText: "Untitled page" });
+    assert.equal(await untitled.locator(".when").textContent(), "Expires today");
+    assert.equal(await untitled.locator(".pj-cell").innerText(), "", "Ungrouped: no Project cell");
+    const checkout = page.locator(".cloud-row", { hasText: "Checkout plan" });
+    assert.equal(await checkout.locator(".c-notes").textContent(), "4 notes");
+    assert.equal(await checkout.locator(".when").textContent(), "Expires in 29 days");
+    assert.match(
+      (await checkout.locator(".when").getAttribute("title")) ?? "",
+      /^Expires \d{1,2} [A-Z][a-z]{2} \d{4}$/,
+    );
+    assert.doesNotMatch((await checkout.locator(".when").getAttribute("class")) ?? "", /\bsoon\b/);
+    // A row's ⋯: Open and Copy link only (no Move to project…, nothing a machine holds), then the expiry date, which
+    // the ⋯ hides on hover.
+    await row.hover();
+    await row.getByRole("button", { name: "More actions for Pricing review" }).click();
+    const menu = page.getByRole("menu");
+    assert.deepEqual(
+      (await menu.getByRole("menuitem").allInnerTexts()).map((x) => x.split("\n")[0].trim()),
+      ["Open", "Copy link"],
+    );
+    assert.equal(
+      await menu.getByRole("menuitem", { name: /Open/ }).getAttribute("href"),
       "/p/bbbb22223333",
     );
     assert.equal(
-      await page.getByRole("link", { name: "Checkout plan" }).first().getAttribute("href"),
-      "/p/aaaa11112222",
+      await menu.locator(".menu-note").innerText(),
+      await row.locator(".when").getAttribute("title"),
     );
-    // The row table: People count, notes, expiry in words.
-    const row = page.locator(".trow", { hasText: "Pricing review" });
-    assert.match(await row.innerText(), /No notes yet/);
-    assert.match(await row.innerText(), /Expires in 2 days/);
-    assert.match(
-      await page.locator(".trow", { hasText: "Untitled page" }).innerText(),
-      /Expires today/,
-    );
-    assert.match(await page.locator(".trow", { hasText: "Checkout plan" }).innerText(), /4 notes/);
-    assert.match(
-      await page.locator(".trow", { hasText: "Checkout plan" }).innerText(),
-      /Expires .* · in 29 days/,
+    // Copy link copies the page's address on this origin, and a toast says so.
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+      origin: `http://127.0.0.1:${port}`,
+    });
+    await menu.getByRole("menuitem", { name: /Copy link/ }).click();
+    await menu.waitFor({ state: "detached" });
+    await page.locator("[data-sonner-toast]", { hasText: "Link is copied." }).waitFor();
+    assert.equal(
+      await page.evaluate(() => navigator.clipboard.readText()),
+      `http://127.0.0.1:${port}/p/bbbb22223333`,
     );
     // Account footer: who, and Sign out as a form POST.
     const foot = side.locator(".account");
@@ -341,11 +402,81 @@ test("a project link narrows to its pages; search reads titles", async (t) => {
       .getByRole("complementary", { name: "Sidebar" })
       .locator(".proj-link", { hasText: "Ungrouped" })
       .click();
-    await page.getByText("1 page in 1 project").waitFor();
-    assert.equal(await page.locator(".trow").count(), 1);
+    await page.getByText("1 page in Ungrouped").waitFor();
+    assert.equal(await page.locator(".cloud-row").count(), 1);
+    // The header's project picker names it; it lists every project and All projects.
+    const picker = page.locator(".view-h .filter");
+    assert.equal((await picker.innerText()).trim(), "Ungrouped");
+    await picker.click();
+    assert.deepEqual(
+      (await page.getByRole("menuitemradio").allInnerTexts()).map((x) => x.trim()),
+      ["All projects", "shop", "Ungrouped"],
+    );
+    await page.getByRole("menuitemradio", { name: "All projects" }).click();
+    await page.getByText("3 pages in 2 projects").waitFor();
     await page.getByRole("searchbox").fill("pricing");
     await page.locator("h1", { hasText: "Search" }).waitFor();
     assert.deepEqual(await page.locator(".row-title").allInnerTexts(), ["Pricing review"]);
+    assert.equal(await page.locator(".view-h .summary").innerText(), "1 page");
+    // Pages is the one view by project: a result's project opens it, narrowed.
+    await page.locator(".cloud-row .pj-cell").getByRole("link", { name: "shop" }).click();
+    await page.locator("h1", { hasText: "Pages" }).waitFor();
+    await page.getByText("2 pages in shop").waitFor();
+    // From Shared, the sidebar's All projects and a project open Pages too.
+    const side = page.getByRole("complementary", { name: "Sidebar" });
+    await side.getByRole("link", { name: "Shared" }).click();
+    await page.locator("h1", { hasText: "Shared with you" }).waitFor();
+    // Shared is not by project: the project Pages was narrowed to is not the current one there.
+    assert.equal(await side.locator(".proj-link[aria-current]").count(), 0);
+    await side.getByRole("link", { name: "All projects" }).click();
+    await page.getByText("3 pages in 2 projects").waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("project") ?? "", "");
+    await side.getByRole("link", { name: "Shared" }).click();
+    await page.locator("h1", { hasText: "Shared with you" }).waitFor();
+    await side.locator(".proj-link", { hasText: "shop" }).click();
+    await page.getByText("2 pages in shop").waitFor();
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("the sidebar lists a project's first 5 pages, then Show N more, which opens Pages by that project", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await tab();
+  try {
+    for (let i = 0; i < 6; i++)
+      owned.push(shellPage(`ffff0000000${i}`, `Extra page ${i}`, "shop", `docs/x${i}.html`, 9, 0));
+    await page.reload();
+    const side = page.getByRole("complementary", { name: "Sidebar" });
+    const shop = side.locator(".proj", { has: page.locator(".proj-link", { hasText: "shop" }) });
+    await shop.locator(".more-pages").waitFor();
+    assert.equal(await shop.locator(".proj-count [aria-hidden]").innerText(), "8");
+    assert.equal(await shop.locator(".inbox-row").count(), 5);
+    const more = shop.getByRole("link", { name: "Show 3 more" });
+    assert.equal(await more.getAttribute("href"), "/?view=pages&project=shop");
+    await more.click();
+    await page.getByText("8 pages in shop").waitFor();
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a page titled only with spaces is named by its file, in the list and the sidebar alike", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await tab(1280, () => {
+    owned.push(shellPage("gggg77778888", "   ", "shop", "docs/blank.html", 9, 0));
+  });
+  try {
+    const row = page.locator('.cloud-row[data-page="gggg77778888"]');
+    assert.equal(await row.locator(".row-title").innerText(), "blank.html");
+    const side = page.getByRole("complementary", { name: "Sidebar" });
+    assert.equal(
+      await side.locator(".inbox-row", { hasText: "blank.html" }).count(),
+      1,
+      "the sidebar's row has the same name",
+    );
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -356,7 +487,7 @@ test("People: grant, an existing email, a bad email, revoke; the table's count f
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await tab();
   try {
-    const row = page.locator(".trow", { hasText: "Pricing review" });
+    const row = page.locator(".cloud-row", { hasText: "Pricing review" });
     await row.getByRole("button", { name: /People who can open Pricing review/ }).click();
     const dialog = page.getByRole("dialog", { name: "People" });
     await dialog.getByText("No accounts granted.").waitFor();
@@ -398,7 +529,10 @@ test("People: grant, an existing email, a bad email, revoke; the table's count f
     await dialog.waitFor({ state: "detached" });
     // Focus goes back to the People button.
     await page.waitForFunction(
-      () => document.activeElement?.textContent?.startsWith("People"),
+      () =>
+        document.activeElement
+          ?.getAttribute("aria-label")
+          ?.startsWith("People who can open Pricing review"),
       null,
       {
         timeout: 5000,
@@ -425,7 +559,7 @@ test("a page at the grant limit says so", async (t) => {
       return r.continue();
     });
     await page
-      .locator(".trow", { hasText: "Pricing review" })
+      .locator(".cloud-row", { hasText: "Pricing review" })
       .getByRole("button", { name: /People/ })
       .click();
     const dialog = page.getByRole("dialog", { name: "People" });
@@ -450,13 +584,34 @@ test("Shared with you: title, owner, expiry; its empty text names the account", 
       .getByRole("link", { name: "Shared" })
       .click();
     await page.locator("h1", { hasText: "Shared with you" }).waitFor();
-    const row = page.locator(".trow", { hasText: "Q3 rollout plan" });
-    assert.match(await row.innerText(), /Ana Ruiz/);
-    assert.match(await row.innerText(), /Expires .* · in 12 days/);
+    assert.match(await page.locator(".colh").innerText(), /^Page\s+Owner\s+Expires$/);
+    const row = page.locator(".cloud-row", { hasText: "Q3 rollout plan" });
+    assert.equal(await row.locator(".pj-cell").textContent(), "Owner Ana Ruiz");
+    assert.equal(await row.locator(".when").textContent(), "Expires in 12 days");
     assert.equal(
       await row.getByRole("link", { name: "Q3 rollout plan" }).getAttribute("href"),
       "/p/dddd44445555",
     );
+    // Tomorrow by the calendar, whatever the hour; an owner the service does not know leaves the cell empty, and on
+    // two lines that row is as tall as one with an owner.
+    shared.pages.push({
+      id: "ffff77778888",
+      title: "Launch checklist",
+      owner: null,
+      expires_at: expiresIn(1),
+    });
+    await page.reload();
+    const next = page.locator(".cloud-row", { hasText: "Launch checklist" });
+    assert.equal(await next.locator(".when").textContent(), "Expires tomorrow");
+    assert.match((await next.locator(".when").getAttribute("class")) ?? "", /\bsoon\b/);
+    assert.equal(await next.locator(".pj-cell").textContent(), "");
+    await page.setViewportSize({ width: 520, height: 800 });
+    await page.waitForTimeout(100);
+    const heights = await page
+      .locator(".cloud-row")
+      .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+    assert.ok(heights[0] > 44, "two lines at 520px");
+    assert.deepEqual(new Set(heights).size, 1, `Shared rows of different heights: ${heights}`);
     shared.pages = [];
     await page.reload();
     await page
@@ -498,9 +653,128 @@ test("no pages: the empty state shows the login and publish commands and the ins
   }
 });
 
-test("below 640px every control the cloud mode adds is at least 44px high", async (t) => {
+test("a row keeps its title readable at every width: one line where it fits, else two", async (t) => {
   if (skipReason) return t.skip(skipReason);
-  const { page, context } = await tab(390);
+  const { page, context, problems } = await tab();
+  try {
+    owned.push(
+      shellPage(
+        "eeee55556666",
+        "A page title long enough to need most of a row on any window",
+        "shop",
+        "docs/long.html",
+        5,
+        12,
+      ),
+    );
+    await page.reload();
+    await page.locator(".cloud-row").first().waitFor();
+    const long = page.locator('.cloud-row[data-page="eeee55556666"]');
+    // 768 to 1000: the sidebar is open beside the list; 481 to 767: a drawer, but not yet a phone.
+    for (const width of [481, 520, 600, 631, 640, 700, 711, 712, 768, 800, 900, 961, 962, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(100);
+      // The long row hovered: below 768px its ⋯ shows anyway; from 768px hover brings it in the expiry's place.
+      await long.locator(".row-title").hover();
+      const m = await page.evaluate(() => {
+        const rows = [...document.querySelectorAll<HTMLElement>(".cloud-row")];
+        const list = document
+          .querySelector<HTMLElement>(".cloud-list")!
+          .getBoundingClientRect().width;
+        const box = (sel: string): DOMRect =>
+          document
+            .querySelector(`.cloud-row[data-page="eeee55556666"] ${sel}`)!
+            .getBoundingClientRect();
+        const dots = box(".row-menu-btn");
+        const glyph = box(".row-menu-btn svg");
+        const when = box(".when");
+        const title = box(".row-title");
+        return {
+          list,
+          // The long row's title and expiry against its ⋯: how far each ends left of the ⋯'s box (a negative number
+          // runs under it), and how far the ⋯'s glyph is from the expiry's middle, and below the title's line.
+          clear: [Math.round(dots.left - title.right), Math.round(dots.left - when.right)],
+          offExpiry: Math.round((glyph.top + glyph.bottom) / 2 - (when.top + when.bottom) / 2),
+          belowTitle: Math.round(dots.top - title.bottom),
+          // The narrowest title the row cut short (one shown whole is as wide as it needs).
+          narrowest: Math.min(
+            ...rows.map((r) => {
+              const t = r.querySelector<HTMLElement>(".row-title")!;
+              return t.scrollWidth > t.clientWidth + 1 ? t.getBoundingClientRect().width : Infinity;
+            }),
+          ),
+          twoLines: rows.every((r) => r.getBoundingClientRect().height > 44),
+          oneLine: rows.every((r) => r.getBoundingClientRect().height < 44),
+          over: rows.filter((r) => r.scrollWidth > r.clientWidth + 1).length,
+          head: getComputedStyle(document.querySelector(".cloud-colh")!).display !== "none",
+          // Two lines: how far each second line starts from its title (an Ungrouped page's too).
+          under: rows.map(
+            (r) =>
+              r.querySelector(".l2")!.getBoundingClientRect().left -
+              r.querySelector(".row-title")!.getBoundingClientRect().left,
+          ),
+          // One line: how far each column header is from its column, at its right edge.
+          heads: ["pj-cell", "c-people", "c-notes", "c-exp"].map((c) => {
+            const head = document.querySelector(`.cloud-colh .${c}`)!.getBoundingClientRect();
+            const cell = document
+              .querySelector(`.cloud-row .${c === "c-exp" ? "when" : c}`)!
+              .getBoundingClientRect();
+            return Math.round(head.right - cell.right);
+          }),
+        };
+      });
+      const at = `${width}px (list ${m.list}px)`;
+      assert.equal(m.over, 0, `${at}: a row overflows`);
+      assert.ok(m.narrowest >= 200, `${at}: a title is cut to ${m.narrowest}px`);
+      if (m.list < 680) {
+        assert.ok(m.twoLines, `${at}: rows should take two lines`);
+        assert.equal(m.head, false, `${at}: no column header over two-line rows`);
+        for (const d of m.under)
+          assert.ok(Math.abs(d) <= 1, `${at}: a second line is ${d}px off its title`);
+        if (width < 768) {
+          // The ⋯ is always there: both lines end before it.
+          for (const c of m.clear) assert.ok(c >= 0, `${at}: title, expiry ${m.clear} under the ⋯`);
+        } else {
+          // Hovered, the ⋯ is on the second line where the expiry was, the title's line left whole.
+          assert.ok(
+            m.belowTitle >= 0,
+            `${at}: the ⋯ is ${m.belowTitle}px up into the title's line`,
+          );
+          assert.ok(Math.abs(m.offExpiry) <= 1, `${at}: the ⋯ is ${m.offExpiry}px off the expiry`);
+        }
+      } else {
+        assert.ok(m.oneLine, `${at}: rows should take one line`);
+        assert.equal(m.head, true, `${at}: the column header`);
+        assert.deepEqual(m.heads, [0, 0, 0, 0], `${at}: header columns off their cells`);
+        assert.ok(Math.abs(m.offExpiry) <= 1, `${at}: the ⋯ is ${m.offExpiry}px off the expiry`);
+      }
+    }
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("below 640px a row opens its page wherever it is touched, and every control the cloud mode adds is 44px to touch", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context } = await tab(390, undefined, true);
+  // While <html data-taps> is set, a click is noted on it (the row it fell in) and goes no further.
+  await context.addInitScript(() => {
+    document.addEventListener(
+      "click",
+      (ev) => {
+        const root = document.documentElement;
+        if (root.dataset.taps === undefined) return;
+        const row = (ev.target as Element).closest("li");
+        root.dataset.taps += `${row?.getAttribute("data-page") ?? "none"} `;
+        ev.preventDefault();
+        ev.stopPropagation();
+      },
+      true,
+    );
+  });
+  await page.reload();
+  await page.locator(".cloud-row").first().waitFor();
   try {
     const high = async (sel: string, name: string) => {
       const boxes = await page
@@ -513,12 +787,113 @@ test("below 640px every control the cloud mode adds is at least 44px high", asyn
       assert.ok(boxes.length, `${name}: none found`);
       for (const h of boxes) assert.ok(h >= 43.5, `${name} is ${h}px`);
     };
-    await high(".cloud-table .t-people button", "People button");
+    // A row is under 80px, and every point of it (1px in from its edges, where a neighbour's fractional edge meets it)
+    // is one of its own controls: the title, whose link is the whole row, or the project, People or the ⋯ above it;
+    // never another row's. The ⋯ is 44px square, its glyph centred 22px in from the row's right edge (the hub's is
+    // 20px); the project and People take 44px through their middle.
+    const rowTargets = async (view: string, width: number) => {
+      const at = `${view} at ${width}px`;
+      await high(".cloud-row .row-menu-btn", `${at}: ⋯`);
+      const rows = await page.locator(".cloud-row").evaluateAll((els) =>
+        els.map((e) => {
+          const row = e.getBoundingClientRect();
+          const dots = e.querySelector(".row-menu-btn")!.getBoundingClientRect();
+          const hit = (x: number, y: number) => document.elementFromPoint(x, y);
+          const CONTROL = ".row-title, .row-project a, .people-btn, .row-menu-btn";
+          const off: string[] = [];
+          for (let y = row.top + 1; y <= row.bottom - 1; y += 2)
+            for (let x = row.left + 1; x <= row.right - 1; x += 6) {
+              const h = hit(x, y);
+              // Off screen, under the tab bar, or a rounded corner of the row (the list's): no row's to take.
+              if (!h?.closest("li")) continue;
+              if (h.closest("li") !== e || !h.closest(CONTROL))
+                off.push(`${Math.round(x)},${Math.round(y)} ${h.className}`);
+            }
+          // Through a control's middle, 21px each way: still that control.
+          const reach = (sel: string, across: boolean): string => {
+            const c = e.querySelector(sel);
+            if (!c) return "";
+            const b = c.getBoundingClientRect();
+            const [cx, cy] = [(b.left + b.right) / 2, (b.top + b.bottom) / 2];
+            const points = [-21, 21].flatMap((d) => [
+              [cx, cy + d],
+              ...(across ? [[cx + d, cy]] : []),
+            ]);
+            return points
+              .filter(([x, y]) => hit(x, y)?.closest(sel) !== c)
+              .map(([x, y]) => `${sel} ${Math.round(x)},${Math.round(y)}`)
+              .join("; ");
+          };
+          return {
+            id: e.getAttribute("data-page") ?? "",
+            top: row.top,
+            bottom: row.bottom,
+            left: row.left,
+            right: row.right,
+            h: row.height,
+            w: dots.width,
+            fromRight: row.right - (dots.left + dots.right) / 2,
+            off: off.slice(0, 4).join(" | "),
+            reach: [reach(".row-project a", false), reach(".people-btn", true)]
+              .filter(Boolean)
+              .join("; "),
+          };
+        }),
+      );
+      for (const r of rows) {
+        assert.ok(r.h < 80, `${at}: a row is ${r.h}px`);
+        assert.ok(r.w >= 43.5, `${at}: the ⋯ is ${r.w}px wide`);
+        assert.ok(Math.abs(r.fromRight - 22) <= 1, `${at}: the ⋯ is ${r.fromRight}px in`);
+        assert.equal(r.off, "", `${at}: points of row ${r.id} that are not its controls'`);
+        assert.equal(r.reach, "", `${at}: a 44px reach of row ${r.id} is not its control's`);
+      }
+      // Real taps, which the browser moves onto the nearest link when they land on none: near each of the first two
+      // rows' top and bottom edges, at its start, middle and end, the tapped row's control takes them.
+      await page.evaluate(() => (document.documentElement.dataset.taps = ""));
+      for (const r of rows.slice(0, 2))
+        for (const x of [r.left + 30, (r.left + r.right) / 2, r.right - 60])
+          for (const y of [r.top + 2, r.bottom - 2, r.bottom - 5, r.bottom - 8]) {
+            await page.evaluate(() => (document.documentElement.dataset.taps = ""));
+            await page.touchscreen.tap(x, y);
+            const got = await page.evaluate(() => document.documentElement.dataset.taps?.trim());
+            assert.equal(
+              got,
+              r.id,
+              `${at}: a tap at ${Math.round(x)},${Math.round(y)} in row ${r.id}`,
+            );
+          }
+      await page.evaluate(() => delete document.documentElement.dataset.taps);
+    };
+    for (const width of [390, 600]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(100);
+      await rowTargets("Pages", width);
+      await page.goto(new URL("/?view=shared", page.url()).href);
+      await page.locator(".cloud-row", { hasText: "Q3 rollout plan" }).waitFor();
+      await rowTargets("Shared", width);
+      await page.goto(new URL("/?view=pages", page.url()).href);
+      await page.locator(".cloud-row", { hasText: "Checkout plan" }).waitFor();
+      // The header's project picker, drawn at 28px, reaches 44px (a phone's header has none).
+      if (width > 480) {
+        const reach = await page.locator(".view-h .filter").evaluate((f) => {
+          const b = f.getBoundingClientRect();
+          const x = (b.left + b.right) / 2;
+          return [b.top - 7.5, b.bottom + 7.5]
+            .map((y) => [y, document.elementFromPoint(x, y)] as const)
+            .filter(([, h]) => h?.closest(".filter") !== f)
+            .map(([y, h]) => `${y} is ${h?.tagName}.${h?.className} (filter ${b.top}-${b.bottom})`)
+            .join("; ");
+        });
+        assert.equal(reach, "", `the project picker's reach at ${width}px`);
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.waitForTimeout(100);
     await page.getByRole("button", { name: "Toggle the sidebar" }).click();
     await high(".account-out", "Sign out");
     await page.keyboard.press("Escape");
     await page
-      .locator(".trow", { hasText: "Checkout plan" })
+      .locator(".cloud-row", { hasText: "Checkout plan" })
       .getByRole("button", { name: /People/ })
       .click();
     const dialog = page.getByRole("dialog", { name: "People" });
@@ -530,9 +905,6 @@ test("below 640px every control the cloud mode adds is at least 44px high", asyn
     await high("[role=dialog] button[type=submit]", "Grant");
     await high("[role=dialog] td button", "Revoke");
     await page.keyboard.press("Escape");
-    await page.getByRole("link", { name: "Shared" }).last().click();
-    await page.locator(".shared-table .row-title").first().waitFor();
-    await high(".shared-table .row-title", "Shared title link");
     shared.pages = [];
     owned = [];
     await page.goto(page.url().replace("view=shared", "view=pages"));
@@ -552,6 +924,18 @@ test("a phone: a two-tab bar, the account in the drawer, no sideways scroll", as
       (await bar.getByRole("link").allInnerTexts()).map((x) => x.trim()),
       ["Pages", "Shared"],
     );
+    // Shared's tab has the person the sidebar's Shared link has, not the Pages icon. (The drawer
+    // hides its Views list on a phone, so the link is found by its view, not its role.)
+    const sharedTab = await bar.locator('[data-view="shared"] svg').innerHTML();
+    const pagesTab = await bar.locator('[data-view="pages"] svg').innerHTML();
+    await page.getByRole("button", { name: "Toggle the sidebar" }).click();
+    const sideShared = await page
+      .getByRole("dialog", { name: "Sidebar" })
+      .locator('a[data-view="shared"] svg')
+      .innerHTML();
+    await page.keyboard.press("Escape");
+    assert.equal(sharedTab, sideShared);
+    assert.notEqual(sharedTab, pagesTab);
     assert.equal(await noHScroll(page), 0);
     await shot(page, "cloud-pages-390");
     await page.getByRole("button", { name: "Toggle the sidebar" }).click();
@@ -559,7 +943,7 @@ test("a phone: a two-tab bar, the account in the drawer, no sideways scroll", as
     await shot(page, "cloud-drawer-390");
     await page.keyboard.press("Escape");
     await page
-      .locator(".trow", { hasText: "Checkout plan" })
+      .locator(".cloud-row", { hasText: "Checkout plan" })
       .getByRole("button", { name: /People/ })
       .click();
     const dialog = page.getByRole("dialog", { name: "People" });

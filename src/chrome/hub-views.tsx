@@ -226,7 +226,7 @@ const PAGE_VIEWS: { id: PagesView; label: string; count: "open" | "everything" |
 ];
 
 /** On a wide screen the Pages row's menu opens 4px under the 36px row (its ⋯ is 6px above the row's foot), its edge 6px past the ⋯ (HubPages). */
-const PAGES_MENU_OFFSET = { side: 10, align: -6 };
+export const PAGES_MENU_OFFSET = { side: 10, align: -6 };
 
 /** A row of the Pages list: status icon, title, the unseen dot, unanswered notes, project, time; ⋯ on hover. */
 function PagesRow({

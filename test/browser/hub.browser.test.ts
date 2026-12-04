@@ -1595,6 +1595,28 @@ test("Pages: the three filter tabs sit on one line, at desktop and tablet width"
   }
 });
 
+test("Pages: the column header sits over its columns, also from 481 to 767px where each row's ⋯ is always shown", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  for (const width of [600, 700, 1280]) {
+    const { page, context, problems } = await ownerTab(width);
+    try {
+      await page.goto(`http://127.0.0.1:${port}/?view=pages`);
+      await page.locator(".pages-list .prow .when").first().waitFor();
+      const off = await page.evaluate(() => {
+        const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+        return [
+          Math.round(box(".colh .pj-cell").left - box(".pages-list .prow .pj-cell").left),
+          Math.round(box(".colh .c-tm").right - box(".pages-list .prow .when").right),
+        ];
+      });
+      assert.deepEqual(off, [0, 0], `${width}px: Project and Updated off their columns`);
+      assert.deepEqual(problems, []);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 test("stale reads: choosing the shown tab again wins; a search typed before a click does not replace the view; one Undo keeps another's", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();

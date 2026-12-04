@@ -248,7 +248,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
             name: "plans",
             roots: [],
             same_as: null,
-            pages: 1,
+            pages: 2,
             unanswered: 0,
             needs_you: 0,
           },
@@ -257,8 +257,9 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       "/hub/api/pages": {
         view: "open",
         project: null,
-        pages: [own],
-        counts: { open: 1, everything: 1, archived: 0, checked: 0 },
+        // Its own pages, this one among them (so the breadcrumb names its project).
+        pages: [own, { ...own, id: ID, open_id: ID, rel_path: "t.html", title: "Shared page" }],
+        counts: { open: 2, everything: 2, archived: 0, checked: 0 },
       },
       "/hub/api/shared": {
         pages: [{ id: "pg_shared", title: "Shared plan", owner: "Olga", expires_at: 9e12 }],
@@ -508,6 +509,17 @@ test("hosted chrome: a signed-in viewer gets the projects sidebar and Go to page
       await side.locator("a[href='/?view=shared']").count(),
       2,
       "view link and group header",
+    );
+    // A project, "All projects" and the breadcrumb's project name Pages: without a view the cloud hub opens the last
+    // one used.
+    assert.equal(await side.locator("a[href='/?view=pages&project=plans']").count(), 1);
+    assert.equal(await side.locator("a.all-projects").getAttribute("href"), "/?view=pages");
+    assert.equal(
+      await page
+        .getByRole("navigation", { name: "Breadcrumb" })
+        .getByRole("link")
+        .getAttribute("href"),
+      "/?view=pages&project=plans",
     );
     assert.match(await side.innerText(), /ana@example\.com/);
     assert.equal(await side.locator("form[action='/auth/logout']").count(), 1);

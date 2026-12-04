@@ -35,7 +35,7 @@ A project's chevron folds it, and the Inbox, Pinned and Projects headers fold th
 - **Move to project…**: a submenu of every project and "No project"; the page's own project is checked. **Pin** or **Unpin**. **Copy file path**.
 - **Archive**: a toast (or the review page's banner) offers Undo. In Pages → Archived it is **Unarchive**, and Pin, Share… and Publish are left out.
 
-All of these are the local owner's; austere cloud's lists have no ⋯ menu. The review page's ⋯ has the same items without Open (Copy link reads **Copy review link**, Archive **Archive page**; an archived page has **Unarchive page** and no Pin), then that page's own commands: Go to page…, Next page with unanswered notes, Copy agent prompt, History…, Reload page and Download standalone HTML. A reviewer's ⋯ has only what they can use: Reload page; on a hosted page also Download standalone HTML, **Copy page link** when it is `--unlisted`, and Go to page… when signed in to an account.
+All of these are the local owner's. austere cloud's list rows have only **Open** and **Copy link**, then the page's expiry date; who can open a page is its People button. The review page's ⋯ has the same items without Open (Copy link reads **Copy review link**, Archive **Archive page**; an archived page has **Unarchive page** and no Pin), then that page's own commands: Go to page…, Next page with unanswered notes, Copy agent prompt, History…, Reload page and Download standalone HTML. A reviewer's ⋯ has only what they can use: Reload page; on a hosted page also Download standalone HTML, **Copy page link** when it is `--unlisted`, and Go to page… when signed in to an account.
 
 **The views:**
 

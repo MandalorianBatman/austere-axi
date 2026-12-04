@@ -2,6 +2,19 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Changed
+
+- The cloud hub's Pages, Search and Shared with you list pages the way the hub's Pages view does: one 36px row per page under a column header, with no boxed table, no project heading rows and no URL line under the title. Pages and Search show Page · Project · People · Notes · Expires. People is a small button with the count that opens the People dialog. Notes is a count, or – for none. Expires is short and counts your calendar days ("in 26 days", "tomorrow", "today"), amber from 3 days out; its date is at the foot of the row's ⋯ menu. Shared with you shows Page · Owner · Expires. A page with no title is named by its file, as in the sidebar. Each row has the hub's ⋯ (Open, Copy link) in place of its expiry on hover, and the Pages header has the hub's project picker; narrowed to a project, its summary names it ("3 pages in shop"). Search's header counts the pages that match, and the People dialog's column names are no longer in capitals. Where the list is too narrow for a row on one line (a phone, or beside the sidebar in a small window), each row takes two, the title then its cells, instead of stacking each page into a card; the ⋯ keeps clear of the title there. Below 640px the whole row opens its page, and its project, People and ⋯ are 44px to touch.
+- The cloud hub's sidebar, and a signed-in viewer's on a hosted page, draws projects as the hub does: a page count on each project, a status icon on each page and a time on each of your own, the first 5 pages then "Show N more", and "All projects" under the list. A project, "Show N more" and "All projects" open the cloud hub's Pages, from its Shared and Search views and from a hosted page too (its breadcrumb's project as well), as does a row's project in Search.
+
+### Fixed
+
+- Hub: between 481 and 767px wide, the Pages view's column header sat 28px right of its columns.
+- Cloud hub: on a phone, the Shared tab showed the Pages icon; it shows the person the sidebar's Shared link has.
+- Cloud hub, and a hosted page's sidebar: a page whose title is only spaces showed a blank row; it shows the file name, or "Untitled page".
+
 ## 0.32.0 (2026-12-04)
 
 ### Changed

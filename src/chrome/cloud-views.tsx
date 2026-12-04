@@ -1,11 +1,14 @@
 // The hub shell on austere-cloud (`HubBoot.mode` "cloud"): the views the Worker can fill from D1 (Pages, Shared,
 // search over titles), the People dialog (grant and revoke by email) and the account footer. The frame, sidebar,
-// type and colours are the local hub's; only what a machine holds (inbox, notes, runs, settings, copies) is missing.
-import { Fragment, useEffect, useState } from "react";
+// type, colours and rows are the local hub's: a Pages row, with People, Notes and Expires where the hub has Updated.
+// Only what a machine holds (inbox, notes, runs, settings, copies) is missing.
+import { useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
+import { cn } from "cn";
 import { create } from "zustand";
 import type {
   CloudAccount,
+  CloudUngrouped,
   GrantResult,
   GrantsResponse,
   PagesResponse,
@@ -13,15 +16,28 @@ import type {
   SharedResponse,
   ShellPage,
 } from "../shared/hub-api.ts";
-import { joinText, plural } from "./format.ts";
+import { joinText, plural, titleOf } from "./format.ts";
 import { BOOT } from "./hub-env.ts";
 import { get, query, send } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
-import { Empty, ProjectFilter, ViewBody, ViewHeader, ViewLink } from "./hub-parts.tsx";
-import { Loaded } from "./hub-views.tsx";
+import {
+  Empty,
+  HUB_IO,
+  Li,
+  PageStatus,
+  ProjectPicker,
+  ViewBody,
+  ViewHeader,
+  ViewLink,
+} from "./hub-parts.tsx";
+import { Loaded, PAGES_MENU_OFFSET } from "./hub-views.tsx";
+import { useIsMobile } from "@/chrome/hooks/use-mobile";
 import { reload, useHub } from "./hub-store.ts";
+import { MenuRow } from "./page-menu.tsx";
+import type { PageMenuItems } from "./page-menu.tsx";
+import { StatusIcon } from "./projects-sidebar.tsx";
 import { Button } from "@/chrome/ui/button";
-import { XIcon } from "lucide-react";
+import { MessageSquare, Users, XIcon } from "lucide-react";
 import {
   Dialog,
   DialogClose,
@@ -39,25 +55,36 @@ export const INSTALL_GUIDE =
 const DAY = 86_400_000;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** "23 Dec 2026", in UTC. */
+/** "23 Dec 2026", in the viewer's time zone. */
 export function dateOf(ms: number): string {
   const d = new Date(ms);
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
 
-/** When a page expires, in words: from 3 days out it says "in 2 days" or "today", and `soon` is set (never colour alone). */
+/** The viewer's midnight that starts the day of `ms`. */
+const dayStart = (ms: number): number => new Date(ms).setHours(0, 0, 0, 0);
+
+/**
+ * When a page expires, short, by the viewer's calendar: "today", "tomorrow", "in 2 days"; `soon` from 3 days out
+ * (amber, and the days say it too). Rounded, as a day with a clock change is 23 or 25 hours.
+ */
 export function expiryText(ms: number, now = Date.now()): { text: string; soon: boolean } {
-  const left = ms - now;
-  if (left < DAY) return { text: "Expires today", soon: true };
-  const days = Math.ceil(left / DAY);
-  if (days <= 3) return { text: `Expires in ${days} days`, soon: true };
-  return { text: `Expires ${dateOf(ms)} · in ${days} days`, soon: false };
+  const days = Math.round((dayStart(ms) - dayStart(now)) / DAY);
+  if (days <= 0) return { text: "today", soon: true };
+  if (days === 1) return { text: "tomorrow", soon: true };
+  return { text: `in ${plural(days, "day")}`, soon: days <= 3 };
 }
 
+/** The Expires cell, where the hub's rows have Updated: the date on hover, and in the row's ⋯ menu. */
 function Expiry({ ms }: { ms: number }): ReactElement {
   const { text, soon } = expiryText(ms);
   return (
-    <time className={soon ? "soon" : undefined} dateTime={new Date(ms).toISOString()}>
+    <time
+      className={cn("when c-exp", soon && "soon")}
+      dateTime={new Date(ms).toISOString()}
+      title={`Expires ${dateOf(ms)}`}
+    >
+      <span className="sr-only">Expires </span>
       {text}
     </time>
   );
@@ -67,6 +94,85 @@ function Expiry({ ms }: { ms: number }): ReactElement {
 export const pageHref = (p: { open_id: string }): string => `/p/${p.open_id}`;
 
 const title = (p: { title: string | null }): string => p.title?.trim() || "Untitled page";
+
+/** A cloud row's ⋯ menu: open the page, copy its link. Who can open it is the row's People button. */
+const cloudMenu = (id: string): PageMenuItems => {
+  const href = pageHref({ open_id: id });
+  return {
+    open: { label: "Open", href },
+    "copy-link": {
+      label: "Copy link",
+      onSelect: () => HUB_IO.copy(location.origin + href, "Link"),
+    },
+  };
+};
+
+/** A row of the cloud's lists: the hub's Pages row (one 36px line, ⋯ on hover over the last column). `narrow`: the
+ * phone layout, where the ⋯ menu hangs from its button as everywhere else. The menu ends with the expiry date, which
+ * the ⋯ hides on hover. */
+function CloudRow({
+  id,
+  name,
+  expires,
+  narrow,
+  className,
+  children,
+}: {
+  id: string;
+  name: string;
+  expires: number | undefined;
+  narrow: boolean;
+  className?: string;
+  children: ReactNode;
+}): ReactElement {
+  return (
+    <MenuRow
+      as={Li}
+      data-page={id}
+      name={name}
+      items={cloudMenu(id)}
+      note={expires === undefined ? undefined : `Expires ${dateOf(expires)}`}
+      menuOffset={narrow ? undefined : PAGES_MENU_OFFSET}
+      // A phone's 44px ⋯ ends at the screen's edge: its menu keeps 8px in.
+      edge={8}
+      className={cn("row page-row prow cloud-row", className)}
+    >
+      {children}
+    </MenuRow>
+  );
+}
+
+/**
+ * A cloud list: the hub's column header (hidden from screen readers: each cell says what it is), then the rows. Its
+ * box is a size container: where it is too narrow for a row on one line, each row takes two (hub.css, `.cloud-list`),
+ * the cells after the title (a row's `.l2`) forming the second, under the title.
+ */
+function CloudList({
+  label,
+  cols,
+  children,
+}: {
+  label: string;
+  cols: [string, string][];
+  children: ReactNode;
+}): ReactElement {
+  return (
+    <div className="cloud-list">
+      <div className="colh cloud-colh" aria-hidden="true">
+        <span className="c-st" />
+        <span className="grow">Page</span>
+        {cols.map(([cls, text]) => (
+          <span key={text} className={cls}>
+            {text}
+          </span>
+        ))}
+      </div>
+      <ul className="rows pages-list" aria-label={label}>
+        {children}
+      </ul>
+    </div>
+  );
+}
 
 // ── People dialog ──
 
@@ -153,12 +259,12 @@ function People({ page, opener }: { page: { id: string; title: string }; opener:
         {data ? (
           <table className="people w-full text-sm">
             <caption className="sr-only">Who can open {page.title || "Untitled page"}</caption>
-            <thead className="max-xs:hidden text-left text-xs tracking-wider text-muted-foreground uppercase">
+            <thead className="max-xs:hidden text-left text-xs text-muted-foreground">
               <tr>
-                <th scope="col" className="py-1 font-semibold">
+                <th scope="col" className="py-1 font-normal">
                   Account
                 </th>
-                <th scope="col" className="py-1 font-semibold">
+                <th scope="col" className="py-1 font-normal">
                   Access
                 </th>
                 <th scope="col" className="py-1">
@@ -332,82 +438,83 @@ function NoPages(): ReactElement {
   );
 }
 
-function PageRows({ pages }: { pages: ShellPage[] }): ReactElement {
-  const byProject = new Map<string, ShellPage[]>();
-  for (const p of pages) {
-    let list = byProject.get(p.project_id ?? "");
-    if (!list) byProject.set(p.project_id ?? "", (list = []));
-    list.push(p);
-  }
+/** The Worker's project for pages published outside one: no Project cell. */
+const UNGROUPED: CloudUngrouped = "~ungrouped";
+
+/** Pages and Search: Page · Project · People · Notes · Expires, newest first as the Worker sends them. */
+function PageRows({ pages, label }: { pages: ShellPage[]; label: string }): ReactElement {
+  const narrow = useIsMobile();
   return (
-    <div className="table card pages-table cloud-table" role="table" aria-label="Pages">
-      <div className="thead" role="row">
-        {["Page", "People", "Notes", "Expires"].map((t) => (
-          <span key={t} role="columnheader">
-            {t}
-          </span>
-        ))}
-      </div>
-      <ul className="rows" role="rowgroup">
-        {[...byProject].map(([id, list]) => (
-          <Fragment key={id}>
-            <li className="proj-row" role="row">
-              <div className="contents" role="cell">
-                <h2>
-                  {id ? (
-                    <ViewLink next={{ project: id }}>{list[0].project}</ViewLink>
-                  ) : (
-                    "No project"
-                  )}
-                </h2>
-              </div>
-            </li>
-            {list.map((p) => (
-              <PageRow key={p.id} p={p} />
-            ))}
-          </Fragment>
-        ))}
-      </ul>
-    </div>
+    <CloudList
+      label={label}
+      cols={[
+        ["pj-cell", "Project"],
+        ["c-people", "People"],
+        ["c-notes", "Notes"],
+        ["c-exp", "Expires"],
+      ]}
+    >
+      {pages.map((p) => (
+        <PageRow key={p.id} p={p} narrow={narrow} />
+      ))}
+    </CloudList>
   );
 }
 
-function PageRow({ p }: { p: ShellPage }): ReactElement {
+function PageRow({ p, narrow }: { p: ShellPage; narrow: boolean }): ReactElement {
   const facts = p.cloud;
+  // The hub's name for a page, as its sidebar row has it: the title, else the file's name.
+  const name = titleOf(p);
   return (
-    <li className="row page-row trow" data-page={p.id} role="row">
-      <div className="t-page" role="cell">
-        <div className="row-main flex min-w-0 flex-[1_1_15rem] flex-col gap-1">
-          <a className="row-title" href={pageHref(p)} title={p.rel_path}>
-            {title(p)}
-          </a>
-          <span className="path">{`${location.host}/p/${p.id}`}</span>
-        </div>
-      </div>
-      <div className="t-people" role="cell">
+    <CloudRow id={p.id} name={name} expires={facts?.expires_at} narrow={narrow}>
+      <PageStatus p={p} />
+      <a className="row-title" href={pageHref(p)} title={p.rel_path || undefined}>
+        {name}
+      </a>
+      <span className="grow" aria-hidden="true" />
+      <span className="l2">
+        <span className="pj-cell">
+          {p.project_id && p.project_id !== UNGROUPED ? (
+            <span className="row-project">
+              <ViewLink next={{ view: "pages", project: p.project_id }}>{p.project}</ViewLink>
+            </span>
+          ) : null}
+        </span>
         {facts ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-label={`People who can open ${title(p)}: ${facts.people}`}
-            onClick={() => openPeople({ id: p.id, title: p.title?.trim() ?? "" })}
-          >
-            People <span className="n">{facts.people}</span>
-          </Button>
+          <>
+            <span className="c-people">
+              <button
+                type="button"
+                className="people-btn"
+                aria-label={`People who can open ${name}: ${facts.people}`}
+                onClick={() => openPeople({ id: p.id, title: name })}
+              >
+                <Users aria-hidden="true" />
+                {facts.people}
+              </button>
+            </span>
+            <span
+              className={cn("c-notes", !facts.notes && "none")}
+              title={plural(facts.notes, "note")}
+            >
+              {facts.notes ? (
+                <>
+                  <MessageSquare aria-hidden="true" />
+                  {facts.notes}
+                  <span className="sr-only"> {facts.notes === 1 ? "note" : "notes"}</span>
+                </>
+              ) : (
+                <>
+                  <span aria-hidden="true">–</span>
+                  <span className="sr-only">No notes</span>
+                </>
+              )}
+            </span>
+            <Expiry ms={facts.expires_at} />
+          </>
         ) : null}
-      </div>
-      <div className="t-notes" role="cell">
-        {facts ? (
-          <span className="t-count">
-            {facts.notes === 0 ? "No notes yet" : plural(facts.notes, "note")}
-          </span>
-        ) : null}
-      </div>
-      <span className="when" role="cell">
-        {facts ? <Expiry ms={facts.expires_at} /> : null}
       </span>
-    </li>
+    </CloudRow>
   );
 }
 
@@ -428,16 +535,17 @@ export function CloudPagesView(): ReactElement {
               summary={
                 data.pages.length
                   ? joinText([
-                      `${plural(data.pages.length, "page")} in ${plural(groups, "project")}`,
+                      // A picked project by name: a phone's header has no picker to say it.
+                      `${plural(data.pages.length, "page")} in ${data.project?.name || plural(groups, "project")}`,
                       notes ? plural(notes, "note") : null,
                     ])
                   : null
               }
+              filter={<ProjectPicker asked={a.project} project={data.project} />}
             />
             <ViewBody>
-              <ProjectFilter asked={a.project} project={data.project} />
               {data.pages.length ? (
-                <PageRows pages={data.pages} />
+                <PageRows pages={data.pages} label="Pages" />
               ) : a.project ? (
                 <Empty>
                   No pages in this project. <ViewLink next={{ project: "" }}>All projects</ViewLink>
@@ -456,6 +564,7 @@ export function CloudPagesView(): ReactElement {
 // ── Shared with you ──
 
 export function SharedView(): ReactElement {
+  const narrow = useIsMobile();
   const result = useLoad({}, (_, signal) => get<SharedResponse>("/hub/api/shared", signal));
   return (
     <Loaded result={result} title="Shared with you">
@@ -464,36 +573,46 @@ export function SharedView(): ReactElement {
           <ViewHeader title="Shared with you" summary={plural(data.pages.length, "page")} />
           <ViewBody>
             {data.pages.length ? (
-              <div
-                className="table card pages-table shared-table"
-                role="table"
-                aria-label="Shared with you"
+              <CloudList
+                label="Shared with you"
+                cols={[
+                  ["pj-cell owner", "Owner"],
+                  ["c-exp", "Expires"],
+                ]}
               >
-                <div className="thead" role="row">
-                  {["Page", "Owner", "Expires"].map((t) => (
-                    <span key={t} role="columnheader">
-                      {t}
+                {data.pages.map((p) => (
+                  <CloudRow
+                    key={p.id}
+                    id={p.id}
+                    name={title(p)}
+                    expires={p.expires_at}
+                    narrow={narrow}
+                    className="shared-row"
+                  >
+                    <span className="status flex shrink-0 items-center">
+                      <StatusIcon
+                        row={{
+                          group: "quiet",
+                          failed: false,
+                          run_active: false,
+                          reason: "quiet",
+                        }}
+                      />
                     </span>
-                  ))}
-                </div>
-                <ul className="rows" role="rowgroup">
-                  {data.pages.map((p) => (
-                    <li key={p.id} className="row page-row trow" data-page={p.id} role="row">
-                      <div className="t-page" role="cell">
-                        <a className="row-title" href={pageHref({ open_id: p.id })}>
-                          {title(p)}
-                        </a>
-                      </div>
-                      <div className="t-people" role="cell">
+                    <a className="row-title" href={pageHref({ open_id: p.id })}>
+                      {title(p)}
+                    </a>
+                    <span className="grow" aria-hidden="true" />
+                    <span className="l2">
+                      <span className="pj-cell owner" title={p.owner ?? undefined}>
+                        {p.owner ? <span className="sr-only">Owner </span> : null}
                         {p.owner}
-                      </div>
-                      <span className="when" role="cell">
-                        <Expiry ms={p.expires_at} />
                       </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+                      <Expiry ms={p.expires_at} />
+                    </span>
+                  </CloudRow>
+                ))}
+              </CloudList>
             ) : (
               <Empty>
                 Nothing shared with you yet. When an owner grants {BOOT.account?.email ?? "you"},
@@ -531,10 +650,11 @@ export function CloudSearchView(): ReactElement {
                   Search: <q>{data.q}</q>
                 </>
               }
+              summary={plural(data.pages.length, "page")}
             />
             <ViewBody>
               {data.pages.length ? (
-                <PageRows pages={data.pages} />
+                <PageRows pages={data.pages} label="Pages that match" />
               ) : (
                 <Empty>No page title, path or project matches.</Empty>
               )}

@@ -25,13 +25,15 @@ import {
   Settings,
 } from "lucide-react";
 import { cn } from "cn";
-import { middle, plural, since, titleOf } from "./format.ts";
+import { sidebarReason } from "../shared/hub-reason.ts";
+import { plural, since, titleOf } from "./format.ts";
 import { Icon } from "./icon.tsx";
 import { MenuRow } from "./page-menu.tsx";
 import { ThemeSwitch } from "./theme-switch.tsx";
 import type { PageMenuItems } from "./page-menu.tsx";
 import { VIEWS } from "./views.ts";
 import type { NavView, SideStatus, View } from "./views.ts";
+import type { IconName } from "./icons.ts";
 import { Alert, AlertDescription, AlertTitle } from "@/chrome/ui/alert";
 import { Button } from "@/chrome/ui/button";
 import {
@@ -65,7 +67,7 @@ export interface ProjectsSidebarProps {
   collapsed: readonly string[];
   /** Where a project's link goes (a real URL: it still works with a modifier key held). */
   projectHref(id: string): string;
-  /** Where "All" goes. */
+  /** Where "All projects" goes. */
   allHref: string;
   /** The owner chose a project (`id`) or all of them (""). */
   onSelect(e: MouseEvent, id: string): void;
@@ -85,14 +87,6 @@ export interface ProjectsSidebarProps {
   /** The items of a page's ⋯ menu; none, no menu on its rows. */
   pageMenu?(page: ShellPage): PageMenuItems;
 }
-
-const NeedsDot = (): ReactElement => (
-  <span
-    className="size-2 shrink-0 rounded-full bg-[var(--amber)]"
-    role="img"
-    aria-label="Needs you"
-  />
-);
 
 /** What the row's icon says on hover. A reason a newer server adds shows as it is. */
 const REASONS: Record<string, string> = {
@@ -305,13 +299,18 @@ function PageRow({
               aria-label="A version you have not opened"
             />
           ) : null}
-          <time
-            dateTime={new Date(row.activity).toISOString()}
-            title={new Date(row.activity).toLocaleString()}
-            className="ml-auto shrink-0 text-2xs text-[var(--muted)] tabular-nums md:group-focus-within/row:invisible md:group-hover/row:invisible md:group-has-[[data-state=open]]/row:invisible max-md:mr-6"
-          >
-            {since(row.activity)}
-          </time>
+          {row.activity ? (
+            <time
+              dateTime={new Date(row.activity).toISOString()}
+              title={new Date(row.activity).toLocaleString()}
+              className={cn(
+                "ml-auto shrink-0 text-2xs text-[var(--muted)] tabular-nums md:group-focus-within/row:invisible md:group-hover/row:invisible md:group-has-[[data-state=open]]/row:invisible",
+                menu && "max-md:mr-6",
+              )}
+            >
+              {since(row.activity)}
+            </time>
+          ) : null}
         </a>
       </Button>
     </MenuRow>
@@ -780,6 +779,30 @@ const isCurrent = (p: ShellPage, id: string | undefined): boolean =>
 
 const hubOpen = (p: { open_id: string }): string => `/hub/open/${p.open_id}`;
 
+/** A project's pages in the sidebar: the first 5, as the hub lists them, and the page open now if it is further down. */
+const SIDE_PAGES = 5;
+const firstPages = (list: readonly ShellPage[], currentId: string | undefined): ShellPage[] => {
+  const head = list.slice(0, SIDE_PAGES);
+  const here = list.slice(SIDE_PAGES).find((pg) => isCurrent(pg, currentId));
+  return here ? [...head, here] : head;
+};
+
+/** A list page as a sidebar row (`PageRow`): the cloud's sidebar draws its pages as the hub's. */
+const sideRow = (p: ShellPage): SidebarRow => ({
+  id: p.id,
+  open_id: p.open_id,
+  title: titleOf(p),
+  rel_path: p.rel_path,
+  project_id: p.project_id,
+  project: p.project,
+  activity: p.activity,
+  group: p.group,
+  reason: sidebarReason(p),
+  failed: p.failed > 0,
+  run_active: p.run_active,
+  unseen_version: p.changed > 0,
+});
+
 export function ProjectsSidebar({
   projects,
   pages,
@@ -806,122 +829,86 @@ export function ProjectsSidebar({
   const shown = projects.filter((p) => p.pages > 0 || selected === p.id || selected === p.name);
   return (
     <SidebarGroup className={GROUP}>
-      <SidebarGroupLabel className={cn(HEAD, "justify-between")}>
+      <SidebarGroupLabel className={HEAD}>
         <span>Projects</span>
-        <a
-          className="all-projects text-[var(--accent-hover)]"
-          href={allHref}
-          hidden={!selected}
-          onClick={(e) => onSelect(e, "")}
-        >
-          All
-        </a>
       </SidebarGroupLabel>
       <SidebarGroupContent>
-        <SidebarMenu className="projects">
+        <SidebarMenu className="projects gap-0">
           {shown.length ? (
-            shown.map((p) => {
-              const isSelected = selected === p.id || selected === p.name;
-              const expanded = !collapsed.includes(p.id);
-              const list = byProject.get(p.id) ?? [];
-              const holdsCurrent = !expanded && list.some((pg) => isCurrent(pg, currentId));
-              return (
-                <SidebarMenuItem key={p.id} className="proj">
-                  <SidebarMenuButton
-                    asChild
-                    isActive={isSelected || holdsCurrent}
-                    className={PROJ_ROW}
-                  >
-                    <a
-                      className="proj-link"
-                      href={projectHref(p.id)}
-                      title={p.roots.join("\n")}
-                      aria-current={isSelected ? "true" : undefined}
-                      onClick={(e) => onSelect(e, p.id)}
+            <>
+              {shown.map((p) => {
+                const isSelected = selected === p.id || selected === p.name;
+                const expanded = !collapsed.includes(p.id);
+                const list = byProject.get(p.id) ?? [];
+                const rows = firstPages(list, currentId);
+                const holdsCurrent = !expanded && list.some((pg) => isCurrent(pg, currentId));
+                return (
+                  <SidebarMenuItem key={p.id} className="proj">
+                    <SidebarMenuButton
+                      asChild
+                      isActive={isSelected || holdsCurrent}
+                      className={PROJ_ROW}
                     >
-                      <Folder className="text-[var(--muted)]" aria-hidden="true" />
-                      <span className="truncate">{p.name}</span>
-                    </a>
-                  </SidebarMenuButton>
-                  <SidebarMenuAction
-                    className={PROJ_TOGGLE}
-                    aria-expanded={expanded}
-                    aria-label={`${expanded ? "Hide" : "Show"} the pages of ${p.name}`}
-                    onClick={() => onToggle(p.id)}
-                  >
-                    <ChevronDown className={chevron(!expanded)} aria-hidden="true" />
-                  </SidebarMenuAction>
-                  {p.unanswered ? (
-                    <SidebarMenuBadge className={p.needs_you ? "text-[var(--amber)]" : undefined}>
-                      <span aria-hidden="true">{p.unanswered}</span>
-                      <span className="sr-only">{plural(p.unanswered, "unanswered note")}</span>
+                      <a
+                        className="proj-link"
+                        href={projectHref(p.id)}
+                        title={p.roots.join("\n")}
+                        aria-current={isSelected ? "true" : undefined}
+                        onClick={(e) => onSelect(e, p.id)}
+                      >
+                        <Folder className="text-[var(--muted)]" aria-hidden="true" />
+                        <span className="truncate">{p.name}</span>
+                      </a>
+                    </SidebarMenuButton>
+                    <SidebarMenuAction
+                      className={PROJ_TOGGLE}
+                      aria-expanded={expanded}
+                      aria-label={`${expanded ? "Hide" : "Show"} the pages of ${p.name}`}
+                      onClick={() => onToggle(p.id)}
+                    >
+                      <ChevronDown className={chevron(!expanded)} aria-hidden="true" />
+                    </SidebarMenuAction>
+                    <SidebarMenuBadge className={cn("proj-count", COUNT)}>
+                      <span aria-hidden="true">{p.pages}</span>
+                      <span className="sr-only">{plural(p.pages, "page")}</span>
                     </SidebarMenuBadge>
-                  ) : p.needs_you ? (
-                    <SidebarMenuBadge>
-                      <NeedsDot />
-                    </SidebarMenuBadge>
-                  ) : null}
-                  {expanded && list.length ? (
-                    <SidebarMenuSub className={SUB}>
-                      {list.map((pg) => {
-                        const here = isCurrent(pg, currentId);
-                        return (
-                          <MenuRow
+                    {expanded && rows.length ? (
+                      <SidebarMenuSub className={SUB}>
+                        {rows.map((pg) => (
+                          <PageRow
                             key={pg.id}
-                            as={SidebarMenuSubItem}
-                            name={titleOf(pg)}
-                            items={pageMenu?.(pg)}
-                          >
+                            sub
+                            row={sideRow(pg)}
+                            href={pageHref(pg)}
+                            currentId={currentId}
+                            menu={pageMenu?.(pg)}
+                          />
+                        ))}
+                        {list.length > rows.length ? (
+                          <SidebarMenuSubItem>
                             <SidebarMenuSubButton
                               asChild
-                              isActive={here}
-                              className={cn(
-                                ROW,
-                                "translate-x-0 pl-7",
-                                pg.needs_you && "need text-[var(--text)]",
-                                pageMenu && "pr-7",
-                              )}
+                              className={cn("more-pages", MORE, "translate-x-0 pl-[52px]")}
                             >
-                              <a
-                                href={pageHref(pg)}
-                                title={pg.rel_path}
-                                aria-current={here ? "page" : undefined}
-                              >
-                                <span className="pg-title truncate">{titleOf(pg)}</span>
-                                {pg.needs_you ? (
-                                  <NeedsDot />
-                                ) : pg.unanswered ? (
-                                  <span className="ml-auto text-2xs text-muted-foreground">
-                                    <span aria-hidden="true">{pg.unanswered}</span>
-                                    <span className="sr-only">
-                                      {plural(pg.unanswered, "unanswered note")}
-                                    </span>
-                                  </span>
-                                ) : null}
+                              <a href={projectHref(p.id)} onClick={(e) => onSelect(e, p.id)}>
+                                Show {list.length - rows.length} more
                               </a>
                             </SidebarMenuSubButton>
-                            {pg.copies.length > 1 ? (
-                              <div className="mini-chips flex flex-wrap gap-1.5 py-0.5">
-                                {pg.copies.map((c) => (
-                                  <a
-                                    key={c.id}
-                                    className={`mini-chip inline-flex min-h-6 items-center rounded-sm border px-2 font-mono text-2xs ${c.unanswered ? "waiting border-[var(--amber-pill)] text-[var(--amber)]" : "text-muted-foreground"}`}
-                                    href={pageHref({ open_id: c.id })}
-                                    title={`${c.label} · ${c.file}`}
-                                  >
-                                    {middle(c.label, 18)}
-                                  </a>
-                                ))}
-                              </div>
-                            ) : null}
-                          </MenuRow>
-                        );
-                      })}
-                    </SidebarMenuSub>
-                  ) : null}
-                </SidebarMenuItem>
-              );
-            })
+                          </SidebarMenuSubItem>
+                        ) : null}
+                      </SidebarMenuSub>
+                    ) : null}
+                  </SidebarMenuItem>
+                );
+              })}
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild className={cn("all-projects", MORE, "pl-2")}>
+                  <a href={allHref} onClick={(e) => onSelect(e, "")}>
+                    All projects
+                  </a>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </>
           ) : status === "loading" ? (
             <li role="status" aria-busy="true" className="flex flex-col gap-1">
               <span className="sr-only">Loading projects</span>
@@ -1215,7 +1202,7 @@ export function TabBar({
             onClick={onView && ((e) => onView(e, v.id))}
             className="group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] text-2xs text-[var(--muted)] transition-colors duration-(--dur-hover) aria-[current=page]:text-[var(--text)]"
           >
-            <TabIcon view={v.id} />
+            <TabIcon view={v.id} icon={v.icon} />
             <span className="label">{v.label}</span>
             {n ? (
               <span className={cn("count need absolute top-0.5 left-[calc(50%+6px)]", PILL)}>
@@ -1232,11 +1219,11 @@ export function TabBar({
   );
 }
 
-/** The tab bar's icons, 20px: the inbox tray, the stacked pages, the gear. */
-function TabIcon({ view }: { view: NavView }): ReactElement {
+/** The tab bar's icons, 20px: the inbox tray, the stacked pages, the gear; another view's own (the cloud's Shared). */
+function TabIcon({ view, icon }: { view: NavView; icon: IconName }): ReactElement {
   const cls = "size-5";
   if (view === "pages") return <Files className={cls} aria-hidden="true" />;
   if (view === "settings") return <Settings className={cls} aria-hidden="true" />;
   if (view === "inbox") return <Inbox className={cls} aria-hidden="true" />;
-  return <Icon name={VIEWS.find((x) => x.id === view)?.icon ?? "file"} size={20} width={1.8} />;
+  return <Icon name={icon} size={20} width={1.8} />;
 }
