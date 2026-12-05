@@ -2,6 +2,18 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Added
+
+- MCP: publish over MCP. `publish` (with `invite`, `expires`, `unlisted`, `public`, `by`, `auto`, `no_presence` and `new`), `publish_invites`, `publish_revoke`, `publish_login`, `publish_list` and `publish_rm` run `austere-axi publish` and its subcommands, with the same rules: only when the user asks to share a page, `public` without `invite`, `expires`, `unlisted` or `auto`. `cloud on` and `cloud login` stay at a terminal.
+- MCP: `poll` takes `after` (`--after`) and `history` takes `limit` (`--limit`).
+
+### Fixed
+
+- MCP: `sessions_list`, `run_list` and `attach_status` with neither `file` nor `project` use the project of the server's working folder, as the commands do. They refused the call.
+- MCP: an integer argument below its minimum (`limit: 0`) is refused by the tool, before the command runs.
+
 ## 0.33.2 (2026-12-05)
 
 ### Fixed

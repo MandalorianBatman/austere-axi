@@ -50,16 +50,17 @@ claude plugin install austere@austere-axi
 
 ### MCP
 
-`austere-axi mcp` is an MCP server on stdio. Tools: `spec`, `check`, `open`, `poll`, `reply`, `patch`, `find`, `outline`, `show`, `history`, `restore`, `changes`, `decisions`, `components`, `sessions_list`, `run_list`, `run_log`, `attach_status`. Each runs the CLI command of the same name (`sessions_list` = `sessions list`, `run_list` = `run list`, `run_log` = `run log`, `attach_status` = `attach status`; `spec` with no `groups` also returns `--help`), so the loop matches the command line.
+`austere-axi mcp` is an MCP server on stdio. Tools: `spec`, `check`, `open`, `poll`, `reply`, `patch`, `find`, `outline`, `show`, `history`, `restore`, `changes`, `decisions`, `components`, `sessions_list`, `run_list`, `run_log`, `attach_status`, `publish`, `publish_invites`, `publish_revoke`, `publish_login`, `publish_list`, `publish_rm`. Each runs the CLI command of the same name (`sessions_list` = `sessions list`, `run_list` = `run list`, `run_log` = `run log`, `attach_status` = `attach status`, `publish_invites` = `publish invites` and so on; `spec` with no `groups` also returns `--help`), so the loop matches the command line.
 
 - **`poll`** with no arguments waits on every page of the checkout of the server's working folder; each batch names its file. `project` (name, id or folder) waits on every checkout of that project; `file` waits on that page only.
   - `agent_reply` belongs to file polls; reply to each page of a project poll with `reply`.
   - Returns `status: timeout` after 50 s by default, because many clients cancel longer calls. The agent polls again; nothing is lost. `timeout_ms: 0` waits until feedback arrives.
-- `poll` and `reply` take the `cursor` a poll returned, like `--cursor`.
+- `poll` and `reply` take the `cursor` a poll returned, like `--cursor`. `poll` takes `after` (`--after`) to hand over feedback after a cursor again.
 - `open`, `poll`, `reply`, `patch` and `restore` take `session` (`<harness>:<id>`), like `--session`, for clients whose harness does not name its session in the environment.
-- `sessions_list`, `run_list` and `attach_status` take a `file`, or a `project` with no file. `run_log` takes the run's `id`.
+- `sessions_list`, `run_list` and `attach_status` take a `file`, or a `project`; with neither, the project of the server's working folder. `run_log` takes the run's `id`. `history` takes `limit` (`--limit`).
 - No tool for `run stop`, `attach on|off` or `adapter set`: those are the user's.
 - `find`, `outline`, `show`, `history`, `restore`, `changes` and `decisions` read and restore parts of pages ([History and reuse](cli.md#history-and-reuse)). `show` takes `plain_text` (`--text`); `patch` takes `from` (and `rev`) to copy parts from another page (`--from`, `--rev`).
+- `publish` takes `file` and `invite` (a list of names), `expires`, `unlisted`, `public`, `by`, `auto`, `no_presence` and `new`, the flags of `publish` with the same rules (`public` takes no `invite`, `expires`, `unlisted` or `auto`; `by` needs `public`). `publish_invites`, `publish_login` take `file`; `publish_revoke` takes `file` and the invite's `name`; `publish_rm` takes `file` or a page `id`; `publish_list` takes nothing. Like the command, they are for when the user asks to share a page, and they need cloud features on and the machine signed in: `cloud on` and `cloud login` have no tool and are run by the user at a terminal ([Hosted pages](hosted-pages.md)).
 - `components` takes `command` (`search`, `show`, `list` or `add`) and `args`; `search` also takes `group` (`--group`), `show` takes `pack` (`--pack`). `add` takes only an npm package name (no folder or `.tgz`) and has no `trust`: an untrusted third-party pack is refused, and the agent asks the user to install it.
 - Pass absolute file paths. Relative paths resolve against the server's working directory, which depends on the client.
 - No screen? Set `AUSTERE_AXI_NO_OPEN=1` in the server's `env` so `open` prints the link. Other [environment variables](cli.md#environment) work the same way.

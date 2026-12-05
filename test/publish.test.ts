@@ -9,6 +9,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import readline from "node:readline";
 import zlib from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, beforeEach, test } from "node:test";
@@ -1981,5 +1982,115 @@ test("hub publish: a service that cannot be reached is a 502 with code unreachab
   } finally {
     await run("stop");
     fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("over MCP: the publish tools run publish, invites, login, revoke, list and rm; bad combinations are refused before any request", async () => {
+  const file = path.join(WORK, "mcp.html");
+  fs.writeFileSync(file, page('root = TextContent("x")'));
+  const abs = fs.realpathSync(file);
+  const server = spawn(process.execPath, [path.resolve("src/cli/main.ts"), "mcp"], {
+    env: { ...BASE_ENV, AUSTERE_AXI_STATE_DIR: STATE, AUSTERE_AXI_CLOUD_URL: CLOUD },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const waiting = new Map<number, (r: { isError: boolean; content: { text: string }[] }) => void>();
+  readline.createInterface({ input: server.stdout }).on("line", (line) => {
+    const msg = JSON.parse(line) as {
+      id: number;
+      result: { isError: boolean; content: { text: string }[] };
+    };
+    waiting.get(msg.id)?.(msg.result);
+  });
+  let nextId = 1;
+  const call = (name: string, args: Record<string, unknown>) => {
+    const id = nextId++;
+    server.stdin.write(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name, arguments: args },
+      }) + "\n",
+    );
+    return new Promise<{ isError: boolean; out: string }>((resolve) =>
+      waiting.set(id, (r) => resolve({ isError: r.isError, out: r.content[0].text })),
+    );
+  };
+  try {
+    for (const [args, message] of [
+      [{ file, public: true, invite: ["Ana"] }, /--public does not take --invite/],
+      [{ file, public: true, auto: true }, /--public and --auto do not go together/],
+      [{ file, by: "Ana" }, /--by is the name shown on a public page/],
+      [{ file, invite: "Ana" }, /invite must be an array of strings/],
+      [{ invite: ["Ana"] }, /file is required/],
+    ] as const) {
+      const r = await call("publish", args);
+      assert.equal(r.isError, true, r.out);
+      assert.match(r.out, message);
+    }
+    assert.match((await call("publish_revoke", { file })).out, /name is required/);
+    assert.match((await call("publish_rm", {})).out, /pass the published file, or a page id/);
+    assert.match((await call("publish_rm", { file, id: "x" })).out, /a file or an id, not both/);
+    assert.match((await call("publish_list", { file })).out, /unknown argument: file/);
+    assert.deepEqual(stub.requests, [], "refused before any request");
+
+    let r = await call("publish", {
+      file,
+      invite: ["Ana", "Ben"],
+      expires: "7d",
+      no_presence: true,
+    });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(field(r.out, "status"), "published");
+    assert.equal(field(r.out, "presence"), "off");
+    const id = cloudState().pages[abs].id;
+    assert.deepEqual(Object.keys(links(r.out)), ["Ana", "Ben"]);
+    assert.equal(stub.publishes.at(-1)?.presence, false);
+
+    r = await call("publish", { file, unlisted: true, auto: true });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(field(r.out, "status"), "updated");
+    assert.equal(field(r.out, "mode"), "auto");
+    assert.equal(field(r.out, "url"), `${CLOUD}/p/${id}`);
+
+    r = await call("publish_invites", { file });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(r.out.match(/status: live/g)?.length, 2);
+
+    r = await call("publish_login", { file });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(field(r.out, "url"), `${CLOUD}/p/${id}?login=${"c0de_".padEnd(43, "x")}`);
+
+    r = await call("publish_revoke", { file, name: "Ben" });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(field(r.out, "status"), "revoked");
+    assert.equal(stub.pages.get(id)!.acl.get("Ben")!.row.revoked, true);
+
+    r = await call("publish_list", {});
+    assert.equal(r.isError, false, r.out);
+    assert.ok(r.out.includes(`id: ${id}`), r.out);
+
+    r = await call("publish", { file, new: true });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(field(r.out, "status"), "published");
+    const fresh = cloudState().pages[abs].id;
+    assert.notEqual(fresh, id, "new makes another link");
+
+    // The earlier page by its id, the current one by its file.
+    r = await call("publish_rm", { id });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(field(r.out, "status"), "removed");
+    assert.equal(stub.pages.has(id), false);
+    r = await call("publish_rm", { file });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(field(r.out, "id"), fresh);
+    assert.equal(cloudState().pages[abs], undefined);
+    r = await call("publish_rm", { id: "not-a-page-id" });
+    assert.equal(r.isError, true, r.out);
+    assert.match(r.out, /is not a published file or a page id/);
+  } finally {
+    const exited = new Promise((done) => server.once("exit", done));
+    server.stdin.end();
+    await exited;
   }
 });

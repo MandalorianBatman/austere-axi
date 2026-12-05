@@ -7,6 +7,7 @@ import readline from "node:readline";
 import { splitSpec, isValidPackName } from "../shared/packs-meta.ts";
 import { looksLikePath } from "./install.ts";
 import { CLI_ENTRY, VERSION } from "./paths.ts";
+import { flagConflict } from "./publish.ts";
 
 /** One CLI run: its arguments and what to pipe to its stdin. */
 interface Run {
@@ -53,13 +54,23 @@ type ToolArgs = {
   plain_text?: boolean;
   deps?: boolean;
   from?: string[];
+  after?: number;
+  name: string;
+  invite?: string[];
+  expires?: string;
+  unlisted?: boolean;
+  public?: boolean;
+  by?: string;
+  auto?: boolean;
+  no_presence?: boolean;
+  new?: boolean;
 };
 
 interface Tool {
   title: string;
   description: string;
   readOnly?: boolean;
-  /** Reaches the npm registry. */
+  /** Reaches the npm registry or the hosted service. */
   openWorld?: boolean;
   properties: Record<string, ArgSchema>;
   required?: string[];
@@ -85,7 +96,7 @@ const PROTOCOLS = ["2025-11-25", "2025-06-18", "2024-11-05"];
 /** Many MCP clients give up on a tool call after about a minute, so poll returns `timeout` before that. */
 const POLL_TIMEOUT_MS = 50_000;
 
-const INSTRUCTIONS = `austere-axi turns plans, comparisons, decisions, code reviews and reports into review pages the user annotates in the browser. Call \`spec\` once per session for the workflow, the file skeleton and the component reference. Results are the CLI's output: where a \`next:\` hint names an \`austere-axi <command>\`, call the tool of that name instead. A command with no tool here (feedback, archive, unarchive) is not yours to run: poll returns unanswered feedback, and archive or unarchive only when the user asks, at a terminal. A run austere-axi started for a page's notes (its prompt says so) does not poll: it runs the commands its prompt names. Pass absolute file paths. The reviewer judges how a page looks: do not open, screenshot or inspect it yourself unless the user asks. Revise a page only with the \`patch\` tool: send the changed statements (every statement that shows a changed value), never the whole file.`;
+const INSTRUCTIONS = `austere-axi turns plans, comparisons, decisions, code reviews and reports into review pages the user annotates in the browser. Call \`spec\` once per session for the workflow, the file skeleton and the component reference. Results are the CLI's output: where a \`next:\` hint names an \`austere-axi <command>\`, call the tool of that name instead. A command with no tool here (feedback, archive, unarchive) is not yours to run: poll returns unanswered feedback, and archive or unarchive only when the user asks, at a terminal. A run austere-axi started for a page's notes (its prompt says so) does not poll: it runs the commands its prompt names. Pass absolute file paths. The reviewer judges how a page looks: do not open, screenshot or inspect it yourself unless the user asks. Revise a page only with the \`patch\` tool: send the changed statements (every statement that shows a changed value), never the whole file. \`publish\` puts a page on the hosted service: call it only when the user asks to share a page, and make a page public only when the user asks for that. When it says to run \`cloud on\` or \`cloud login\`, ask the user to run it at a terminal.`;
 
 const file: ArgSchema = {
   type: "string",
@@ -101,6 +112,33 @@ const session: ArgSchema = {
 };
 const withSession = (a: ToolArgs): string[] =>
   typeof a.session === "string" ? ["--session", a.session] : [];
+
+/** A file, or the project of `--project` or of the server's working folder: sessions_list, run_list, attach_status. */
+const fileOrProject = (what: string): Record<string, ArgSchema> => ({
+  file: {
+    type: "string",
+    description: `Path of the .html page. Leave out to ${what} a project. Use an absolute path.`,
+  },
+  project: {
+    type: "string",
+    description:
+      "Without file: the project, as a name, an id, or a folder inside one of its roots (default: the project of the server's working folder).",
+  },
+});
+const notBoth = (a: ToolArgs): string | null =>
+  typeof a.file === "string" && typeof a.project === "string"
+    ? "pass a file or a project, not both"
+    : null;
+const fileOrProjectArgs = (a: ToolArgs): string[] =>
+  typeof a.file === "string"
+    ? ["--", a.file]
+    : typeof a.project === "string"
+      ? ["--project", a.project]
+      : [];
+
+/** The publish tools' shared rule, from the CLI's own help. */
+const SHARE_RULE =
+  "Only when the user asks to share a page. Needs cloud features on and this machine signed in to the service: when the result says to run `cloud on` or `cloud login`, ask the user to run it at a terminal.";
 
 const TOOLS: Record<string, Tool> = {
   spec: {
@@ -192,6 +230,12 @@ const TOOLS: Record<string, Tool> = {
         description:
           "The cursor the last poll returned: acknowledges that feedback, so it is not returned again. A reply acknowledges it too. On a project poll it acknowledges every page in the answer.",
       },
+      after: {
+        type: "integer",
+        minimum: 0,
+        description:
+          "Return everything after this cursor again, acknowledged feedback too (0: from the start).",
+      },
       timeout_ms: {
         type: "integer",
         minimum: 0,
@@ -214,6 +258,7 @@ const TOOLS: Record<string, Tool> = {
         ...withSession(a),
       ];
       if (Number.isInteger(a.cursor)) args.push("--cursor", String(a.cursor));
+      if (Number.isInteger(a.after)) args.push("--after", String(a.after));
       // No file: the CLI resolves the project from --project, else from its working folder (this server's).
       if (typeof a.file !== "string")
         return [
@@ -227,7 +272,7 @@ const TOOLS: Record<string, Tool> = {
   reply: {
     title: "Reply without polling",
     description:
-      "Post a short reply to the reviewer without waiting for feedback; marks earlier feedback answered.",
+      "Post a short reply to the reviewer without waiting for feedback; marks earlier feedback answered. On a published page the reply also goes to the hosted page (a warning says when it is queued).",
     properties: {
       file,
       text: { type: "string", description: "A line or two; a small Markdown subset renders." },
@@ -377,6 +422,11 @@ const TOOLS: Record<string, Tool> = {
       file,
       statement: { type: "string", description: "Only revisions that changed this statement." },
       since: { type: "integer", minimum: 0, description: "Only revisions after this one." },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        description: "The newest this many revisions (default 20).",
+      },
     },
     required: ["file"],
     run: (a) => [
@@ -385,6 +435,7 @@ const TOOLS: Record<string, Tool> = {
           "history",
           ...(a.statement ? ["--statement", a.statement] : []),
           ...(a.since !== undefined ? ["--since", String(a.since)] : []),
+          ...(a.limit !== undefined ? ["--limit", String(a.limit)] : []),
           "--",
           a.file,
         ],
@@ -565,66 +616,20 @@ const TOOLS: Record<string, Tool> = {
   sessions_list: {
     title: "Agent sessions of a page",
     description:
-      "The agent sessions that opened, patched, polled, replied to or read the feedback of a page: harness, short id, role (author, editor, listener), last seen, and whether the harness process still runs (alive, exited, unknown). Pass a file for one page, or a project (a name, an id or a folder) for every page of it.",
+      "The agent sessions that opened, patched, polled, replied to or read the feedback of a page: harness, short id, role (author: opened or patched it first; editor: opened or patched it later; listener), last seen, and whether the harness process still runs (alive, exited, unknown). Pass a file for one page; without one, every page of the project (project, else the server's working folder's).",
     readOnly: true,
-    properties: {
-      file: {
-        type: "string",
-        description: "Path of the .html page. Leave out to list a project. Use an absolute path.",
-      },
-      project: {
-        type: "string",
-        description:
-          "The project to list when no file is given: a name, an id, or a folder inside one of its roots.",
-      },
-    },
-    reject: (a) => {
-      if (typeof a.file === "string" && typeof a.project === "string")
-        return "pass a file or a project, not both";
-      if (typeof a.file !== "string" && typeof a.project !== "string")
-        return "pass a file, or a project to list all of its pages";
-      return null;
-    },
-    run: (a) => [
-      {
-        args:
-          typeof a.project === "string"
-            ? ["sessions", "list", "--project", a.project]
-            : ["sessions", "list", "--", a.file],
-      },
-    ],
+    properties: fileOrProject("list"),
+    reject: notBoth,
+    run: (a) => [{ args: ["sessions", "list", ...fileOrProjectArgs(a)] }],
   },
   run_list: {
     title: "Runs of the attached agent",
     description:
-      "The runs the owner's attach setting started on a page (a note the owner sent or released starts the attached harness headless): status (queued, waiting_for_session, running, done, failed, stopped, interrupted), why it failed, harness and mode, the notes it was for. Pass a file for one page, or a project (a name, an id or a folder) for every page of it.",
+      "The runs the owner's attach setting started on a page (a note the owner sent or released starts the attached harness headless): status (queued, waiting_for_session, running, done, failed, stopped, interrupted), why it failed, harness and mode, the notes it was for. Pass a file for one page; without one, every page of the project (project, else the server's working folder's).",
     readOnly: true,
-    properties: {
-      file: {
-        type: "string",
-        description: "Path of the .html page. Leave out to list a project. Use an absolute path.",
-      },
-      project: {
-        type: "string",
-        description:
-          "The project to list when no file is given: a name, an id, or a folder inside one of its roots.",
-      },
-    },
-    reject: (a) => {
-      if (typeof a.file === "string" && typeof a.project === "string")
-        return "pass a file or a project, not both";
-      if (typeof a.file !== "string" && typeof a.project !== "string")
-        return "pass a file, or a project to list all of its pages";
-      return null;
-    },
-    run: (a) => [
-      {
-        args:
-          typeof a.project === "string"
-            ? ["run", "list", "--project", a.project]
-            : ["run", "list", "--", a.file],
-      },
-    ],
+    properties: fileOrProject("list"),
+    reject: notBoth,
+    run: (a) => [{ args: ["run", "list", ...fileOrProjectArgs(a)] }],
   },
   run_log: {
     title: "Log of one run",
@@ -638,35 +643,141 @@ const TOOLS: Record<string, Tool> = {
   attach_status: {
     title: "Attach setting of a page",
     description:
-      "Whether an agent is attached to a page (a note the owner sends or releases starts the page's harness headless) and what would stop a run: the setting that applies (the page's, else its project's, else off) and where it comes from, the mode, the session a run resumes, the harness, the model, the last run, and warnings such as a harness without the write grant. Read-only: only the user turns attach on or off, at a terminal or from the review page. Pass a file for one page, or a project (a name, an id or a folder) for its default.",
+      "Whether an agent is attached to a page (a note the owner sends or releases starts the page's harness headless) and what would stop a run: the setting that applies (the page's, else its project's, else off) and where it comes from, the mode, the session a run resumes, the harness, the model, the last run, and warnings such as a harness without the write grant. Read-only: only the user turns attach on or off, at a terminal or from the review page. Pass a file for one page; without one, the project's default (project, else the server's working folder's).",
     readOnly: true,
+    properties: fileOrProject("show"),
+    reject: notBoth,
+    run: (a) => [{ args: ["attach", "status", ...fileOrProjectArgs(a)] }],
+  },
+  publish: {
+    title: "Publish a page to a hosted share link",
+    description: `Upload the page, its installed packs and the images beside it to the hosted service (austere.blundertech.com) and return its share links; again on the same file updates the same link. Invite-only by default: each invite returns that reviewer's own link. Afterwards the local server syncs the page: reviewers' notes reach poll marked remote: true, held for the owner unless auto. ${SHARE_RULE}`,
+    openWorld: true,
+    properties: {
+      file,
+      invite: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Reviewers to invite by name; each gets their own link, revocable with publish_revoke. The same name again keeps its link.",
+      },
+      expires: {
+        type: "string",
+        description:
+          "The invites of this publish stop working after this long: 30m, 12h, 7d, 2w (default: with the page).",
+      },
+      unlisted: {
+        type: "boolean",
+        description: "Anyone with the plain page URL may review, naming themselves.",
+      },
+      public: {
+        type: "boolean",
+        description:
+          "Anyone can find the page in search and read it, and people sign in to write notes; it stays up until taken down. Not with invite, expires, unlisted or auto. Only when the user asks for a public page.",
+      },
+      by: {
+        type: "string",
+        description: "With public: the name shown on the page (default: none).",
+      },
+      auto: {
+        type: "boolean",
+        description:
+          "Reviewers' notes go straight to the agent instead of being held for the owner. Refused while an agent is attached to the page.",
+      },
+      no_presence: {
+        type: "boolean",
+        description: "Viewers do not see who else is on the page or what they clicked.",
+      },
+      new: { type: "boolean", description: "A fresh link instead of updating this file's." },
+    },
+    required: ["file"],
+    reject: (a) =>
+      flagConflict({
+        auto: a.auto,
+        unlisted: a.unlisted,
+        public: a.public,
+        by: a.by,
+        invite: a.invite,
+        expires: a.expires,
+      }),
+    run: (a) => [
+      {
+        args: [
+          "publish",
+          ...(a.invite ?? []).flatMap((n) => ["--invite", n]),
+          ...(a.expires !== undefined ? ["--expires", a.expires] : []),
+          ...(a.unlisted ? ["--unlisted"] : []),
+          ...(a.public ? ["--public"] : []),
+          ...(a.by !== undefined ? ["--by", a.by] : []),
+          ...(a.auto ? ["--auto"] : []),
+          ...(a.no_presence ? ["--no-presence"] : []),
+          ...(a.new ? ["--new"] : []),
+          "--",
+          a.file,
+        ],
+      },
+    ],
+  },
+  publish_invites: {
+    title: "Invites of a published page",
+    description:
+      "Who can open a published page: its access (invite-only, unlisted or public) and each invite's name, status, link and expiry.",
+    readOnly: true,
+    openWorld: true,
+    properties: { file },
+    required: ["file"],
+    run: (a) => [{ args: ["publish", "invites", "--", a.file] }],
+  },
+  publish_revoke: {
+    title: "Revoke an invite",
+    description:
+      "Revoke one reviewer's invite to a published page: that link stops working now, and a page open with it is disconnected. Only when the user asks.",
+    openWorld: true,
+    properties: {
+      file,
+      name: { type: "string", description: "The invite's name, as publish_invites lists it." },
+    },
+    required: ["file", "name"],
+    run: (a) => [{ args: ["publish", "revoke", "--", a.file, a.name] }],
+  },
+  publish_login: {
+    title: "Owner sign-in link for a hosted page",
+    description:
+      "A single-use link that signs the user's own browser in as the published page's owner; the plain page URL then works there for 30 days. Give it to the user only; it is not for reviewers. Only when the user asks.",
+    openWorld: true,
+    properties: { file },
+    required: ["file"],
+    run: (a) => [{ args: ["publish", "login", "--", a.file] }],
+  },
+  publish_list: {
+    title: "Your hosted pages",
+    description:
+      "The account's published pages, from any machine: id, title, local file, URL, whether public, expiry and note count.",
+    readOnly: true,
+    openWorld: true,
+    properties: {},
+    run: () => [{ args: ["publish", "list"] }],
+  },
+  publish_rm: {
+    title: "Delete a hosted page",
+    description:
+      "Delete a published page from the service now: every link to it stops working. Pass the published file, or a page id from publish_list. Only when the user asks.",
+    openWorld: true,
     properties: {
       file: {
         type: "string",
-        description:
-          "Path of the .html page. Leave out to show a project's default. Use an absolute path.",
+        description: "The published .html page. Use an absolute path.",
       },
-      project: {
-        type: "string",
-        description:
-          "The project to show when no file is given: a name, an id, or a folder inside one of its roots.",
-      },
+      id: { type: "string", description: "A page id, as publish_list shows it." },
     },
     reject: (a) => {
-      if (typeof a.file === "string" && typeof a.project === "string")
-        return "pass a file or a project, not both";
-      if (typeof a.file !== "string" && typeof a.project !== "string")
-        return "pass a file, or a project to show its default";
+      if (typeof a.file === "string" && typeof a.id === "string")
+        return "pass a file or an id, not both";
+      if (typeof a.file !== "string" && typeof a.id !== "string")
+        return "pass the published file, or a page id from publish_list";
       return null;
     },
-    run: (a) => [
-      {
-        args:
-          typeof a.project === "string"
-            ? ["attach", "status", "--project", a.project]
-            : ["attach", "status", "--", a.file],
-      },
-    ],
+    run: (a) => [{ args: ["publish", "rm", "--", typeof a.id === "string" ? a.id : a.file] }],
   },
 };
 
@@ -709,10 +820,10 @@ function validate(tool: Tool, a: Record<string, unknown>): string | null {
       p.type === "array"
         ? Array.isArray(v) && v.every((x) => typeof x === "string")
         : p.type === "integer"
-          ? typeof v === "number" && Number.isInteger(v) && v >= 0
+          ? typeof v === "number" && Number.isInteger(v) && v >= (p.minimum ?? 0)
           : typeof v === p.type;
     if (!ok)
-      return `${key} must be ${p.type === "integer" ? "a non-negative integer" : `a ${p.type}`}`;
+      return `${key} must be ${p.type === "integer" ? (p.minimum ? `an integer of at least ${p.minimum}` : "a non-negative integer") : p.type === "array" ? "an array of strings" : `a ${p.type}`}`;
     if (p.enum && !p.enum.includes(v as string))
       return `${key} must be one of: ${p.enum.join(", ")}`;
   }

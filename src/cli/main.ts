@@ -724,7 +724,7 @@ const COMMANDS: Record<string, CommandSpec> = {
   mcp: {
     usage: "mcp",
     summary:
-      "MCP server on stdio: spec check open poll reply patch find outline show history restore changes decisions components sessions_list run_list run_log attach_status as tools",
+      "MCP server on stdio: spec check open poll reply patch find outline show history restore changes decisions components sessions_list run_list run_log attach_status publish publish_invites publish_revoke publish_login publish_list publish_rm as tools",
     flags: {},
     example: "mcp",
   },
