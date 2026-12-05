@@ -2,6 +2,12 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Fixed
+
+- Settings › Appearance and the sidebar's theme switch: the theme picked last is the one kept. Picked again while a slow save was on its way (a phone over Tailscale), clicked twice in quick succession, or switched in the sidebar just after a pick in Settings, the screen could show one theme while the server kept another, and the next load opened in that one. Saves now go one at a time, the last with the theme on screen.
+
 ## 0.33.1 (2026-12-05)
 
 ### Changed
