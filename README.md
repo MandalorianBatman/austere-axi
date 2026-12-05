@@ -107,7 +107,7 @@ Other tools have the agent hand-write a whole web page: slow, costly, and differ
 
 - Runs on your own computer. Local review needs no account.
 - Pages and notes stay on your computer unless you publish a page. Cloud features are off by default; until you turn them on (`austere-axi cloud on`, or **Cloud features** in the hub's **Settings › About**), nothing is sent to the hosted service.
-- A published page is invite-only unless you ask for an open link, and expires 30 days after you last published it.
+- A published page is invite-only unless you ask for an open link or make it public, so anyone can find it in search and read it. It expires 30 days after you last published it; a public page stays up until you take it down.
 - Publishing needs a sign-in: `austere-axi cloud login` makes you owner of all your hosted pages. Reviewers open their own invite link, or sign in with the email you granted the page to.
 - Free and open source (MIT).
 

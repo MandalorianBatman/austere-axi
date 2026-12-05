@@ -259,7 +259,7 @@ function PagesRow({
       <span className="grow" aria-hidden="true" />
       <span className="pj-cell">
         {p.project_id ? (
-          <span className="row-project">
+          <span className="row-project" title={p.project ?? undefined}>
             <ViewLink next={{ project: p.project_id }}>{p.project}</ViewLink>
           </span>
         ) : null}

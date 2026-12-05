@@ -6,7 +6,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ### Changed
 
-- The cloud hub's Pages, Search and Shared with you list pages the way the hub's Pages view does: one 36px row per page under a column header, with no boxed table, no project heading rows and no URL line under the title. Pages and Search show Page · Project · People · Notes · Expires. People is a small button with the count that opens the People dialog. Notes is a count, or – for none. Expires is short and counts your calendar days ("in 26 days", "tomorrow", "today"), amber from 3 days out; its date is at the foot of the row's ⋯ menu. Shared with you shows Page · Owner · Expires. A page with no title is named by its file, as in the sidebar. Each row has the hub's ⋯ (Open, Copy link) in place of its expiry on hover, and the Pages header has the hub's project picker; narrowed to a project, its summary names it ("3 pages in shop"). Search's header counts the pages that match, and the People dialog's column names are no longer in capitals. Where the list is too narrow for a row on one line (a phone, or beside the sidebar in a small window), each row takes two, the title then its cells, instead of stacking each page into a card; the ⋯ keeps clear of the title there. Below 640px the whole row opens its page, and its project, People and ⋯ are 44px to touch.
+- The cloud hub's Pages, Search and Shared with you list pages the way the hub's Pages view does: one 36px row per page under a column header, with no boxed table, no project heading rows and no URL line under the title. Pages and Search show Page · Project · People · Notes · Expires. People is a small button with the count that opens the People dialog. Notes is a count, or – for none. Expires is short and counts your calendar days ("in 26 days", "tomorrow", "today"), amber from 3 days out; its date is at the foot of the row's ⋯ menu. Shared with you shows Page · Owner · Expires. A page with no title is named by its file, as in the sidebar. Each row has the hub's ⋯ (Open, Copy link, and People… on your own pages) in place of its expiry on hover, and the Pages header has the hub's project picker; narrowed to a project, its summary names it ("3 pages in shop"). Search's header counts the pages that match, and the People dialog's column names are no longer in capitals. A public page's People reads Public: its dialog shows the `/read/<id>` link with Copy, above the accounts that can open the page once it is invite-only, and its ⋯ has Copy public link (that link) in place of Copy link. 0.33.0's Public badge and the link under the title go with the line they were on. A page that does not expire says "never" where the expiry goes, in Shared with you too, and "Does not expire" at the foot of its ⋯. Where the list is too narrow for a row on one line (a phone, or beside the sidebar in a small window), each row takes two, the title then its cells, instead of stacking each page into a card; the ⋯ keeps clear of the title there. Below 640px the whole row opens its page, and its project, People and ⋯ are 44px to touch.
 - The cloud hub's sidebar, and a signed-in viewer's on a hosted page, draws projects as the hub does: a page count on each project, a status icon on each page and a time on each of your own, the first 5 pages then "Show N more", and "All projects" under the list. A project, "Show N more" and "All projects" open the cloud hub's Pages, from its Shared and Search views and from a hosted page too (its breadcrumb's project as well), as does a row's project in Search.
 
 ### Fixed
@@ -14,6 +14,26 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 - Hub: between 481 and 767px wide, the Pages view's column header sat 28px right of its columns.
 - Cloud hub: on a phone, the Shared tab showed the Pages icon; it shows the person the sidebar's Shared link has.
 - Cloud hub, and a hosted page's sidebar: a page whose title is only spaces showed a blank row; it shows the file name, or "Untitled page".
+
+## 0.33.0 (2026-12-05)
+
+### Added
+
+- Public pages: `publish <file> --public` makes a hosted page anyone can find in search and read at its `/read/<id>` link, without an account. It does not expire; `--by <name>` puts a name on it (none by default), and the top of the page is its link preview when Chrome is installed. People sign in to write notes; the notes wait for the owner, and other readers see only the released ones. `--public` does not go with `--invite`. The next `publish` without `--public` takes it back, and says so. See [Public pages](docs/hosted-pages.md#public-pages).
+- The Publish form has a third choice, **Public**, and the Share section shows a public page as Public, with its link (`public`, `byline` and `public_error` in `austere-axi/hub-api`).
+- The hosted review page reads `hosted.public` and `hosted.byline` from the boot object: it shows the name, says which name a note carries and that the author sees it first, and keeps the service's `<article id="page-text">` in the document for search engines.
+- The hosted review page is read-only for a reader the service lets in without writing (`canWrite: false` in the asset-token answer): the page and the released notes, with "Sign in to write a note" in place of the note box. A note refused because the sign-in ended is kept, with a link to sign in again.
+- `austere-axi/sync` is at `SYNC_VERSION` 5: `addReply` and the `reply` row have an optional `answers`, the hosted notes an agent's reply answers. By it the service gives readers of a public page the replies to notes they can see, and keeps the replies to your own notes from them.
+- The `publish` mutation and the `page` row of `austere-axi/sync` have an optional `public`. The hosted review page takes from the row whether the page is public, so what it says about who sees a note is right at `/p/<id>` too, and in a tab that was open when the page changed.
+- `publish --public` and the Publish form name the version they make public (`html`). If a newer one was published meanwhile, they say so and make nothing public.
+- The cloud hub marks public pages and shows their `/read/<id>` link, with a button that copies it (`public` in `CloudPageFacts`, `austere-axi/hub-api`).
+
+### Fixed
+
+- `check --render` exits when the system refuses to start Chrome. It reported that, but then never ended.
+- The project names in the cloud hub's page list line up with the pages. They sat against the table's edge.
+- A hosted page that was taken down says so in the tabs that have it open. They said that an invite was required.
+- A chart with many points shows the first label of its x-axis in full ("17:50", not "17…").
 
 ## 0.32.0 (2026-12-04)
 

@@ -37,7 +37,7 @@ import { MenuRow } from "./page-menu.tsx";
 import type { PageMenuItems } from "./page-menu.tsx";
 import { StatusIcon } from "./projects-sidebar.tsx";
 import { Button } from "@/chrome/ui/button";
-import { MessageSquare, Users, XIcon } from "lucide-react";
+import { Copy, Globe, MessageSquare, Users, XIcon } from "lucide-react";
 import {
   Dialog,
   DialogClose,
@@ -75,14 +75,28 @@ export function expiryText(ms: number, now = Date.now()): { text: string; soon: 
   return { text: `in ${plural(days, "day")}`, soon: days <= 3 };
 }
 
+/** The date the service gives a page that does not expire (a public one): the year 9999, which is no count of days. */
+const NEVER = Date.UTC(9999, 0, 1);
+
+/** A row's expiry in words: the Expires cell's title, and the foot of the row's ⋯ menu. */
+const expiryNote = (ms: number): string =>
+  ms >= NEVER ? "Does not expire" : `Expires ${dateOf(ms)}`;
+
 /** The Expires cell, where the hub's rows have Updated: the date on hover, and in the row's ⋯ menu. */
 function Expiry({ ms }: { ms: number }): ReactElement {
+  if (ms >= NEVER)
+    return (
+      <span className="when c-exp" title={expiryNote(ms)}>
+        <span className="sr-only">Does not expire</span>
+        <span aria-hidden="true">never</span>
+      </span>
+    );
   const { text, soon } = expiryText(ms);
   return (
     <time
       className={cn("when c-exp", soon && "soon")}
       dateTime={new Date(ms).toISOString()}
-      title={`Expires ${dateOf(ms)}`}
+      title={expiryNote(ms)}
     >
       <span className="sr-only">Expires </span>
       {text}
@@ -93,17 +107,30 @@ function Expiry({ ms }: { ms: number }): ReactElement {
 /** Where a page opens on the cloud. */
 export const pageHref = (p: { open_id: string }): string => `/p/${p.open_id}`;
 
+/** A public page's link to share: anyone can read it there, and search engines know it. */
+export const readHref = (id: string): string => `/read/${id}`;
+
 const title = (p: { title: string | null }): string => p.title?.trim() || "Untitled page";
 
-/** A cloud row's ⋯ menu: open the page, copy its link. Who can open it is the row's People button. */
-const cloudMenu = (id: string): PageMenuItems => {
+/** A cloud row's ⋯ menu: open the page, copy its link (a public page's, the one to share; its review page is Open),
+ * and on your own pages People…, the row's People button again (on a phone that button is a bare count). */
+const cloudMenu = (id: string, people?: PeoplePage): PageMenuItems => {
   const href = pageHref({ open_id: id });
   return {
     open: { label: "Open", href },
-    "copy-link": {
-      label: "Copy link",
-      onSelect: () => HUB_IO.copy(location.origin + href, "Link"),
-    },
+    "copy-link": people?.public
+      ? {
+          label: "Copy public link",
+          cmd: "copy-public-link",
+          onSelect: () => HUB_IO.copy(location.origin + readHref(id), "Public link"),
+        }
+      : {
+          label: "Copy link",
+          onSelect: () => HUB_IO.copy(location.origin + href, "Link"),
+        },
+    ...(people
+      ? { share: { label: "People…", cmd: "people", onSelect: () => openPeople(people) } }
+      : {}),
   };
 };
 
@@ -114,6 +141,7 @@ function CloudRow({
   id,
   name,
   expires,
+  people,
   narrow,
   className,
   children,
@@ -121,6 +149,8 @@ function CloudRow({
   id: string;
   name: string;
   expires: number | undefined;
+  /** Your own page: its menu has People…. */
+  people?: PeoplePage;
   narrow: boolean;
   className?: string;
   children: ReactNode;
@@ -130,8 +160,8 @@ function CloudRow({
       as={Li}
       data-page={id}
       name={name}
-      items={cloudMenu(id)}
-      note={expires === undefined ? undefined : `Expires ${dateOf(expires)}`}
+      items={cloudMenu(id, people)}
+      note={expires === undefined ? undefined : expiryNote(expires)}
       menuOffset={narrow ? undefined : PAGES_MENU_OFFSET}
       // A phone's 44px ⋯ ends at the screen's edge: its menu keeps 8px in.
       edge={8}
@@ -176,14 +206,25 @@ function CloudList({
 
 // ── People dialog ──
 
-const useWho = create<{ page: { id: string; title: string } | null; opener: Element | null }>(
-  () => ({ page: null, opener: null }),
-);
+interface PeoplePage {
+  id: string;
+  title: string;
+  public?: boolean;
+}
+
+const useWho = create<{ page: PeoplePage | null; opener: Element | null }>(() => ({
+  page: null,
+  opener: null,
+}));
 
 /** Open the People dialog for a page; focus goes back to `opener` (the button) when it closes. */
-export function openPeople(page: { id: string; title: string }): void {
+export function openPeople(page: PeoplePage): void {
   useWho.setState({ page, opener: document.activeElement });
 }
+
+/** Whom the People list names: on a public page, only who can open it once it is invite-only. */
+const whoOpens = (name: string, isPublic?: boolean): string =>
+  `People who can open ${name}${isPublic ? " when it is invite-only" : ""}`;
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 
@@ -196,7 +237,7 @@ const SAID = {
 
 type Line = { role: "status" | "alert"; text: string } | null;
 
-function People({ page, opener }: { page: { id: string; title: string }; opener: Element | null }) {
+function People({ page, opener }: { page: PeoplePage; opener: Element | null }) {
   const [data, setData] = useState<GrantsResponse | null>(null);
   const [line, setLine] = useState<Line>(null);
   const [email, setEmail] = useState("");
@@ -228,13 +269,19 @@ function People({ page, opener }: { page: { id: string; title: string }; opener:
       return null;
     }
     setData(r.data);
-    setLine({ role: "status", text: SAID[r.data.status] });
+    const said = SAID[r.data.status];
+    // What follows the first sentence is about who can open the page: a public one, anyone.
+    setLine({
+      role: "status",
+      text: page.public ? said.slice(0, said.indexOf(".") + 1) : said,
+    });
     // The table's People count reads again.
     reload();
     return r.data;
   }
 
   const invalid = line?.role === "alert" && line.text === SAID.email;
+  const name = page.title || "Untitled page";
   return (
     <Dialog open onOpenChange={(open) => open || close()}>
       <DialogContent
@@ -242,8 +289,13 @@ function People({ page, opener }: { page: { id: string; title: string }; opener:
         className="max-h-[90vh] overflow-y-auto"
         onCloseAutoFocus={(e) => {
           e.preventDefault();
-          if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-          else document.getElementById("content")?.focus();
+          // The People button; opened from the ⋯ menu, whose item has gone, the row's ⋯.
+          const back = [
+            opener,
+            document.querySelector(`.cloud-row[data-page="${CSS.escape(page.id)}"] .row-menu-btn`),
+            document.getElementById("content"),
+          ].find((el) => el instanceof HTMLElement && el.isConnected);
+          if (back instanceof HTMLElement) back.focus();
         }}
       >
         <DialogClose className="people-close absolute top-2 right-2 inline-flex size-11 items-center justify-center rounded-md opacity-70 hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden sm:top-3 sm:right-3 sm:size-9">
@@ -253,12 +305,22 @@ function People({ page, opener }: { page: { id: string; title: string }; opener:
         <DialogHeader>
           <DialogTitle>People</DialogTitle>
           <DialogDescription className="break-words">
-            Who can open {page.title || "Untitled page"}.
+            {page.public
+              ? `${name} is public: anyone can find it and read it at this link.`
+              : `Who can open ${name}.`}
           </DialogDescription>
         </DialogHeader>
+        {page.public ? (
+          <>
+            <PublicLink id={page.id} say={setLine} />
+            <p className="text-sm text-muted-foreground">
+              When it is invite-only, these accounts can open it:
+            </p>
+          </>
+        ) : null}
         {data ? (
           <table className="people w-full text-sm">
-            <caption className="sr-only">Who can open {page.title || "Untitled page"}</caption>
+            <caption className="sr-only">{whoOpens(name, page.public)}</caption>
             <thead className="max-xs:hidden text-left text-xs text-muted-foreground">
               <tr>
                 <th scope="col" className="py-1 font-normal">
@@ -362,7 +424,8 @@ function People({ page, opener }: { page: { id: string; title: string }; opener:
             </Button>
           </div>
           <p id="grant-help" className="text-xs text-muted-foreground">
-            They sign in with this email (email code, Google, GitHub or a passkey) to open the page.
+            {page.public ? "When the page is invite-only, they" : "They"} sign in with this email
+            (email code, Google, GitHub or a passkey) to open the page.
           </p>
         </form>
         {line ? (
@@ -375,6 +438,44 @@ function People({ page, opener }: { page: { id: string; title: string }; opener:
         ) : null}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * A public page's link in its People dialog, whole, with Copy. It says it copied in the dialog's status line: the
+ * modal hides the page's toasts from screen readers.
+ */
+function PublicLink({ id, say }: { id: string; say(line: Line): void }): ReactElement {
+  const url = location.origin + readHref(id);
+  return (
+    // The link wraps anywhere rather than cut its page id: the dialog is a grid, whose one column would grow to a
+    // one-line link's length, past a phone's edge (min-w-0 keeps it from that too). It is as tall as Copy.
+    <div className="flex min-w-0 items-stretch gap-2">
+      <code
+        className="public-url flex min-w-0 flex-1 items-center rounded-md border border-[var(--line-3)] bg-[var(--bg-2)] px-2 py-1 font-mono text-xs break-all text-[var(--text-2)]"
+        title={url}
+      >
+        {location.host + readHref(id)}
+      </code>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="max-xs:h-11"
+        aria-label="Copy public link"
+        onClick={() => {
+          // No Clipboard API over plain HTTP on a network address: show the link instead of doing nothing.
+          const byHand = (): void => say({ role: "status", text: `Copy it by hand: ${url}` });
+          if (!navigator.clipboard) return byHand();
+          navigator.clipboard
+            .writeText(url)
+            .then(() => say({ role: "status", text: "Public link is copied." }), byHand);
+        }}
+      >
+        <Copy aria-hidden="true" />
+        Copy
+      </Button>
+    </div>
   );
 }
 
@@ -465,8 +566,11 @@ function PageRow({ p, narrow }: { p: ShellPage; narrow: boolean }): ReactElement
   const facts = p.cloud;
   // The hub's name for a page, as its sidebar row has it: the title, else the file's name.
   const name = titleOf(p);
+  const people: PeoplePage | undefined = facts
+    ? { id: p.id, title: name, public: facts.public }
+    : undefined;
   return (
-    <CloudRow id={p.id} name={name} expires={facts?.expires_at} narrow={narrow}>
+    <CloudRow id={p.id} name={name} expires={facts?.expires_at} people={people} narrow={narrow}>
       <PageStatus p={p} />
       <a className="row-title" href={pageHref(p)} title={p.rel_path || undefined}>
         {name}
@@ -475,7 +579,7 @@ function PageRow({ p, narrow }: { p: ShellPage; narrow: boolean }): ReactElement
       <span className="l2">
         <span className="pj-cell">
           {p.project_id && p.project_id !== UNGROUPED ? (
-            <span className="row-project">
+            <span className="row-project" title={p.project ?? undefined}>
               <ViewLink next={{ view: "pages", project: p.project_id }}>{p.project}</ViewLink>
             </span>
           ) : null}
@@ -483,14 +587,25 @@ function PageRow({ p, narrow }: { p: ShellPage; narrow: boolean }): ReactElement
         {facts ? (
           <>
             <span className="c-people">
+              {/* Who can open the page: on a public one, anyone. Its accounts, for when it is invite-only, are in
+                  the dialog, with the link to share. */}
               <button
                 type="button"
                 className="people-btn"
-                aria-label={`People who can open ${name}: ${facts.people}`}
-                onClick={() => openPeople({ id: p.id, title: name })}
+                aria-label={`${facts.public ? "Public. " : ""}${whoOpens(name, facts.public)}: ${facts.people}`}
+                onClick={() => people && openPeople(people)}
               >
-                <Users aria-hidden="true" />
-                {facts.people}
+                {facts.public ? (
+                  <>
+                    <Globe aria-hidden="true" />
+                    Public
+                  </>
+                ) : (
+                  <>
+                    <Users aria-hidden="true" />
+                    {facts.people}
+                  </>
+                )}
               </button>
             </span>
             <span
@@ -589,7 +704,8 @@ export function SharedView(): ReactElement {
                     narrow={narrow}
                     className="shared-row"
                   >
-                    <span className="status flex shrink-0 items-center">
+                    {/* The hub's ring, for the row's shape: it has nothing to say of someone else's page. */}
+                    <span className="status flex shrink-0 items-center" aria-hidden="true">
                       <StatusIcon
                         row={{
                           group: "quiet",
@@ -605,8 +721,17 @@ export function SharedView(): ReactElement {
                     <span className="grow" aria-hidden="true" />
                     <span className="l2">
                       <span className="pj-cell owner" title={p.owner ?? undefined}>
-                        {p.owner ? <span className="sr-only">Owner </span> : null}
-                        {p.owner}
+                        {p.owner ? (
+                          <>
+                            <span className="sr-only">Owner </span>
+                            {p.owner}
+                          </>
+                        ) : (
+                          <>
+                            <span aria-hidden="true">–</span>
+                            <span className="sr-only">Owner unknown</span>
+                          </>
+                        )}
                       </span>
                       <Expiry ms={p.expires_at} />
                     </span>

@@ -692,6 +692,106 @@ test("offline: local review works, a reply is queued with a warning and replayed
   }
 });
 
+test("a reply names the notes it answers only when all of them came from the hosted page it goes to", async () => {
+  const f = file("answers.html");
+  const id = newPage();
+  const m = await machine({ [f]: { id, auto: true } });
+  const note = (text: string, page = id) =>
+    addNote(page, "Ana", [{ kind: "message", text }], "released");
+  /** The agent gets its notes until it has each of `texts`. */
+  const poll = async (...texts: string[]) => {
+    let out = "";
+    await until(`the notes ${texts.join(", ")}`, async () => {
+      out += (await m.run("feedback", f, "--peek")).out;
+      return texts.every((t) => out.includes(t));
+    });
+    const r = await m.run("poll", f, "--timeout-ms", "5000");
+    for (const t of texts) assert.ok(r.out.includes(t), r.out);
+    return field(r.out, "cursor") ?? "";
+  };
+  const sent = (text: string) =>
+    until(`addReply "${text}"`, () =>
+      stub.applied
+        .filter((a) => a.page === id && a.name === "addReply")
+        .map((a) => a.args as MutationArgs["addReply"])
+        .find((a) => a.text === text),
+    );
+  const reply = async (text: string, ...flags: string[]) => {
+    const r = await m.run("reply", f, ...flags, "--agent-reply", text);
+    assert.equal(field(r.out, "warning"), undefined, r.out);
+    return sent(text);
+  };
+  try {
+    const sid = await open(m, f);
+    const both = [note("first"), note("second")];
+    await poll("first", "second");
+    assert.deepEqual(await reply("To both."), { text: "To both.", answers: both });
+    assert.deepEqual(await reply("To nobody."), { text: "To nobody." });
+
+    // With a private note of the owner among them, none.
+    note("third");
+    await m.api("POST", `/s/${sid}/send`, { items: [{ kind: "message", text: "private" }] });
+    await poll("third", "private");
+    assert.deepEqual(await reply("To the owner too."), { text: "To the owner too." });
+
+    // poll --agent-reply takes the same path.
+    const fourth = note("fourth");
+    await poll("fourth");
+    await m.run("poll", f, "--agent-reply", "From poll.", "--timeout-ms", "200");
+    assert.deepEqual(await sent("From poll."), { text: "From poll.", answers: [fourth] });
+
+    // Nor while a private note the reply does not close waits: the agent has read both.
+    note("fifth");
+    const cursor = await poll("fifth");
+    await m.api("POST", `/s/${sid}/send`, {
+      items: [{ kind: "message", text: "raise the price" }],
+    });
+    await poll("fifth", "raise the price");
+    const mixed = "Fixed, and the price is up.";
+    assert.deepEqual(await reply(mixed, "--cursor", cursor), { text: mixed });
+    assert.deepEqual(await reply("To the owner."), { text: "To the owner." });
+    const sixth = note("sixth");
+    await poll("sixth");
+    assert.deepEqual(await reply("To a reader."), { text: "To a reader.", answers: [sixth] });
+
+    // A note the owner wrote on the hosted page is named also while it waits, and beside a note that is not the page's:
+    // the service then keeps the reply from readers, as it keeps the note.
+    const ownNote = (text: string) => addNote(id, "Owner", [{ kind: "message", text }], "released");
+    const seventh = note("seventh");
+    const upTo = await poll("seventh");
+    const own = ownNote("my own");
+    await poll("seventh", "my own");
+    const all = { text: "Both done.", answers: [seventh, own] };
+    assert.deepEqual(await reply("Both done.", "--cursor", upTo), all);
+    assert.deepEqual(await reply("To my own."), { text: "To my own.", answers: [own] });
+    const second = ownNote("my second");
+    await m.api("POST", `/s/${sid}/send`, { items: [{ kind: "message", text: "said here" }] });
+    await poll("my second", "said here");
+    assert.deepEqual(await reply("Both of mine."), { text: "Both of mine.", answers: [second] });
+
+    // Nor with a note of another hosted page of the same file (publish --new).
+    const before = newPage();
+    const cloud = path.join(m.state, "cloud.json");
+    const state = JSON.parse(fs.readFileSync(cloud, "utf8"));
+    const publishedAs = (page: string) =>
+      fs.writeFileSync(
+        cloud,
+        JSON.stringify({ ...state, pages: { [f]: { id: page, auto: true } } }),
+      );
+    publishedAs(before);
+    note("old link", before);
+    await until("the old link's note", async () =>
+      (await m.run("feedback", f, "--peek")).out.includes("old link"),
+    );
+    publishedAs(id);
+    note("new link");
+    await poll("old link", "new link");
+    assert.deepEqual(await reply("To both links."), { text: "To both links." });
+  } finally {
+    await cleanup(m);
+  }
+});
+
 test("Discard goes out as discardNote, a row discarded upstream never reaches the agent, and a page gone from the service stops its sync", async () => {
   const f = file("discard.html");
   const id = newPage();

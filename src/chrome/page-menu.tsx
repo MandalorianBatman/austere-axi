@@ -14,11 +14,13 @@ import {
   FileText,
   Folder,
   FolderInput,
+  Globe,
   Link,
   Lock,
   Pin,
   PinOff,
   Share2,
+  Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "cn";
@@ -72,7 +74,11 @@ const ICONS: Record<string, LucideIcon> = {
   open: ExternalLink,
   "open-copy": Copy,
   "copy-link": Link,
+  // A public page's link, on the cloud hub's rows: the one anyone can read.
+  "copy-public-link": Globe,
   share: Share2,
+  // The share slot on the cloud hub's rows: who can open the page.
+  people: Users,
   publish: Cloud,
   move: FolderInput,
   pin: Pin,

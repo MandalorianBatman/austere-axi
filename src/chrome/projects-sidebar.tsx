@@ -852,7 +852,8 @@ export function ProjectsSidebar({
                       <a
                         className="proj-link"
                         href={projectHref(p.id)}
-                        title={p.roots.join("\n")}
+                        // Its folders; the cloud's projects have none: the whole name, which the row may cut.
+                        title={p.roots.join("\n") || p.name}
                         aria-current={isSelected ? "true" : undefined}
                         onClick={(e) => onSelect(e, p.id)}
                       >
@@ -880,7 +881,8 @@ export function ProjectsSidebar({
                             sub
                             row={sideRow(pg)}
                             href={pageHref(pg)}
-                            currentId={currentId}
+                            // The row of the page open now, or of the page it is a copy of (as `holdsCurrent`).
+                            currentId={isCurrent(pg, currentId) ? pg.id : undefined}
                             menu={pageMenu?.(pg)}
                           />
                         ))}

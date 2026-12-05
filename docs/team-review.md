@@ -95,7 +95,7 @@ austere-axi share revoke ana@example.com                       # by name (defaul
 | Tailscale | You (phone link), devices you let in, logins you let in (`share tailscale`). Others: 403, or the request form where requests are on. |
 | Local network | Nobody until switched on; then devices you let in, over plain HTTP. Never you. |
 | HTTPS (`AUSTERE_AXI_LINK_URL` behind your reverse proxy) | As Tailscale, but nobody is named by Tailscale. |
-| Hosted page (`publish`) | People with their own invite link, accounts you grant the page to (they sign in), and anyone with the link of an `--unlisted` page; see [Hosted pages](hosted-pages.md). |
+| Hosted page (`publish`) | People with their own invite link, accounts you grant the page to (they sign in), anyone with the link of an `--unlisted` page, and anyone at all for a `--public` one (to read; they sign in to write notes); see [Hosted pages](hosted-pages.md). |
 
 ## Trust model
 

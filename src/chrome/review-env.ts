@@ -17,6 +17,13 @@ export let SID = BOOT.id;
 // Hosted mode (austere-cloud, docs/sync-protocol.md): a reviewer page that syncs over the
 // page's WebSocket instead of the local event stream and has no owner controls.
 export const HOSTED = DOC.hosted || null;
+/** The service's account sign-in (same origin, a plain navigation), when it has one; it brings the viewer back to this page. */
+export const SIGN_IN =
+  typeof HOSTED?.signIn === "string" &&
+  HOSTED.signIn.startsWith("/") &&
+  !HOSTED.signIn.startsWith("//")
+    ? HOSTED.signIn
+    : null;
 export let BASE = BOOT.hosted?.base ?? `/s/${SID}`;
 
 /** One visit of a page: where its requests go, and whether it is still the page shown. */

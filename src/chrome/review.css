@@ -103,6 +103,15 @@ html {
   gap: 6px;
   min-width: 0;
 }
+/* A public page's author; a long name gives way to the title: it takes all of the shrinking first. */
+.byline {
+  min-width: 0;
+  flex-shrink: 99999;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* The sidebar's toggle, there while the sidebar is folded or a sheet: its icon where the hub's sits. */
 .bar .side-toggle {
   margin-left: -8px;
@@ -2151,6 +2160,11 @@ button.item-quote:hover {
   width: 14px;
   height: 14px;
 }
+/* A public page's reader who is not signed in: the way in, in the composer's place. */
+.sign-in {
+  flex: none;
+  margin: 10px 12px 12px;
+}
 .composer-error {
   padding: 8px 12px;
   font-size: var(--fs-sm);
@@ -2166,6 +2180,11 @@ button.item-quote:hover {
 }
 .composer-presence[hidden] {
   display: none;
+}
+.composer-public {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
 }
 /* Hosted, the owner: the machines that take the page's notes on their own. */
 .composer-agents {
