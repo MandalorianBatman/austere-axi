@@ -413,6 +413,41 @@ test("settings: every section loads; a request is approved; a link is made; the 
   }
 });
 
+test("settings: a read from before a switch's save does not put the switch back", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab();
+  try {
+    const cloud = page.getByRole("switch", { name: "Cloud features" });
+    const state = page.locator("#set-cloud-state");
+    await cloud.waitFor();
+    // The read that follows the first save is answered by the server at once, and reaches the page when the test says.
+    const read = Promise.withResolvers<void>();
+    await page.route("**/hub/api/settings", async (route) => {
+      const response = await route.fetch();
+      await read.promise;
+      await route.fulfill({ response });
+    });
+    await cloud.check();
+    await page.waitForFunction(() => !document.querySelector("#set-cloud-on[aria-busy]"));
+    // Off again before that read is here; this save waits too, so the read (cloud on) lands while it runs.
+    const save = Promise.withResolvers<void>();
+    await page.route("**/hub/api/settings/cloud", async (route) => {
+      await save.promise;
+      await route.continue();
+    });
+    await cloud.uncheck();
+    read.resolve();
+    await state.filter({ hasText: "On: talks to" }).waitFor();
+    assert.equal(await cloud.isChecked(), false, "the switch keeps what the owner chose last");
+    save.resolve();
+    await state.filter({ hasText: "Off: only local features" }).waitFor();
+    assert.equal(await cloud.isChecked(), false, "and the server has it");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("settings: revoke a device, rename a project; a reviewer gets 403; another site's POST is refused", async (t) => {
   if (skipReason) return t.skip(skipReason);
   // One more device (Kim) and one unopened link (Jo) of this test's own, so the focus checks below hold whatever the
