@@ -741,10 +741,10 @@ async function notesDefault() {
   const form = page.locator(".new-link").getByRole("combobox", { name: "Their notes" });
   await form.filter({ hasText: "Hold notes" }).waitFor();
   let gate = Promise.withResolvers<void>();
+  let open = false;
   await page.route("**/hub/api/settings", async (route) => {
-    const { promise } = gate;
     const response = await route.fetch();
-    await promise;
+    if (!open) await gate.promise;
     await route.fulfill({ response });
   });
   await page.clock.install();
@@ -763,10 +763,16 @@ async function notesDefault() {
       await pause();
       await read;
     },
+    /**
+     * Let the reads through until the page shows the one that says `says`. A save starts the sidebar's read at once
+     * and the view's after a render, so that one can come to the route later, under load after this is called.
+     */
     land: async (says: string) => {
+      open = true;
       gate.resolve();
-      gate = Promise.withResolvers<void>();
       await form.filter({ hasText: says }).waitFor();
+      open = false;
+      gate = Promise.withResolvers<void>();
     },
     /** The server's answer to a save of this choice. */
     answered: (choice: "auto" | "hold") =>
