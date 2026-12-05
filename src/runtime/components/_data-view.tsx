@@ -4,7 +4,7 @@
 import React from "react";
 import type { ReactNode, SVGProps } from "react";
 import type { EndMark } from "./_data-parse.ts";
-import { ROW_H, cut, rowTop } from "./_data-parse.ts";
+import { END_TEXT_MAX, END_TEXT_SIZE, ROW_H, cut, rowTop } from "./_data-parse.ts";
 import type { Point } from "./_architecture-model.ts";
 import type { FlowLaidOutNode } from "./_flow-model.ts";
 
@@ -126,25 +126,24 @@ const MARKS: Record<EndMark, ReactNode> = {
   open: <path d="M10,-5L0,0L10,5" />,
 };
 
-/** `mark` at `at`, turned toward `toward` (the next point of the line); `text` (a multiplicity) beside it. */
+/** `mark` at `at`, turned toward `toward` (the next point of the line); `text` (a multiplicity) centred on `textAt`, where the layout put it. */
 export function EndMarkView({
   mark,
   at,
   toward,
   text,
+  textAt,
 }: {
   mark: EndMark | "";
   at: Point;
   toward: Point;
   text: string;
+  textAt: Point | undefined;
 }) {
   const dx = toward.x - at.x;
   const dy = toward.y - at.y;
-  const len = Math.hypot(dx, dy);
-  if (!len || (!mark && !text)) return null;
+  if (!Math.hypot(dx, dy) || (!mark && !text)) return null;
   const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
-  const ux = dx / len;
-  const uy = dy / len;
   return (
     <>
       {mark ? (
@@ -155,14 +154,9 @@ export function EndMarkView({
           {MARKS[mark]}
         </g>
       ) : null}
-      {text ? (
-        <T
-          className="austere-data-mult"
-          x={at.x + ux * 24 - uy * 12}
-          y={at.y + uy * 24 + ux * 12 + 3.5}
-          textAnchor="middle"
-        >
-          {cut(text, 10, 44)}
+      {text && textAt ? (
+        <T className="austere-data-mult" x={textAt.x} y={textAt.y + 3.5} textAnchor="middle">
+          {cut(text, END_TEXT_SIZE, END_TEXT_MAX)}
         </T>
       ) : null}
     </>

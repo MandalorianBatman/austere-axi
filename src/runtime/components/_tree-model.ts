@@ -152,6 +152,9 @@ function build(spec: HierarchySpec) {
     const edge = (id: string, from: string, to: string, style: FlowEdge["style"]) =>
       edges.push({ id, named: false, from, to, label: "", style });
     // dagre places siblings in reverse edge order: add the links last child first so they draw in list order.
+    // The model says so (inListOrder), and runLayout then skips its mirror. The mirror flips a whole layout and
+    // counts cousins as well as siblings, so a tree whose subtrees are listed in another order than their parents
+    // would come out with every family reversed.
     for (const id of [...nodes.keys()].reverse()) {
       const parent = parentOf.get(id);
       if (parent) edge(`#parent:${id}`, parent, id, "solid");
@@ -162,7 +165,7 @@ function build(spec: HierarchySpec) {
 
     const wanted = props?.direction;
     const direction = oneOf(FLOW_DIRECTIONS, wanted) ? wanted : spec.defaultDirection;
-    return { nodes: [...nodes.values()], edges, direction, problems };
+    return { nodes: [...nodes.values()], edges, direction, problems, inListOrder: true };
   };
 }
 

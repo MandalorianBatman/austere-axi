@@ -1639,6 +1639,19 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
   line-height: 1.15;
 }
 
+/* ── Chart axis titles ── */
+/* HorizontalBarChart and ScatterChart: the legend draws their titles after the plot (chartLabelsPlugin). The y title sits
+   above the plot at its left, as BarChart's, LineChart's and AreaChart's does. */
+[class*="-chart-container"] > .openui-cartesian-y-axis-label {
+  order: -1;
+  align-self: stretch;
+}
+/* The horizontal chart's value axis is a 40px band with its numbers at the top: its title sits 13px under them, as on
+   AreaChart and LineChart (21px without this). */
+.openui-horizontal-bar-chart-container > .openui-cartesian-x-axis-label {
+  margin-top: -8px;
+}
+
 /* ── Table on a phone ── */
 @media (max-width: 480px) {
   .austere-table .openui-table-container {

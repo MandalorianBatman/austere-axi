@@ -25,6 +25,7 @@ function usePresenceView(): PresenceView {
       unread: r.unread,
       attachInfo: r.attachInfo,
       hostedOwner: r.hostedOwner,
+      isPublic: r.isPublic,
     })),
   );
   return presenceView(s, useNow());

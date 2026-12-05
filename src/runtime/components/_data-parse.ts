@@ -177,6 +177,16 @@ export function cut(text: string, size: number, maxWidth: number, mono = false):
   return `${out.trimEnd()}…`;
 }
 
+/** The text beside an end of a relation (a multiplicity): its size, and the width past which it is cut. */
+export const END_TEXT_SIZE = 10;
+export const END_TEXT_MAX = 44;
+
+/** What the text beside an end covers, halo included, when centred on `x`, `y`. */
+export function endTextBox(text: string, x: number, y: number) {
+  const half = textWidth(cut(text, END_TEXT_SIZE, END_TEXT_MAX), END_TEXT_SIZE) / 2 + 2;
+  return { x0: x - half, y0: y - 6, x1: x + half, y1: y + 6 };
+}
+
 const STEREOTYPE: Record<string, string> = {
   interface: "«interface»",
   abstract: "«abstract»",
