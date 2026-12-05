@@ -26,16 +26,9 @@ export function since(ms: number, now = Date.now()): string {
   return days < 14 ? `${days}d` : `${Math.floor(days / 7)}w`;
 }
 
-/** A long path or label, shortened in the middle: the start and the end stay (`agent/agy-gemi…/c07769ee1529`). */
-export function middle(text: string, max: number): string {
-  if (text.length <= max) return text;
-  const tail = Math.floor((max - 1) / 2);
-  return `${text.slice(0, max - 1 - tail)}…${text.slice(text.length - tail)}`;
-}
-
 export const basename = (p: string): string => p.split(/[\\/]/).pop() || p;
 export const titleOf = (p: Pick<ShellPage, "title" | "rel_path">): string =>
-  p.title || basename(p.rel_path) || "Untitled page";
+  p.title?.trim() || basename(p.rel_path) || "Untitled page";
 
 /** The non-empty parts, joined with a middle dot. */
 export const joinText = (parts: (string | null | undefined | false)[]): string =>

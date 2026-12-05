@@ -361,12 +361,6 @@ p.same code {
   font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
-.path {
-  color: var(--faint);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  overflow-wrap: anywhere;
-}
 .when {
   color: var(--muted);
   font-size: var(--fs-sm);
@@ -711,6 +705,211 @@ p.same code {
   }
 }
 
+/* ── austere-cloud: the Pages row with People, Notes and Expires where the hub has Updated; Shared has Owner ── */
+.cloud-colh .c-people,
+.cloud-colh .c-notes,
+.cloud-row .c-people,
+.cloud-row .c-notes {
+  flex: none;
+  width: 56px;
+}
+.cloud-colh .c-exp,
+.cloud-row .when {
+  flex: none;
+  width: 76px;
+  text-align: right;
+}
+/* An owner is often an email: wider than a project's name. */
+.cloud-colh .owner,
+.cloud-row .owner {
+  width: 240px;
+}
+.cloud-row .when.soon {
+  color: var(--amber);
+  font-weight: 600;
+}
+.cloud-row .c-notes {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 1);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+/* The cells after the title: part of the row's one line here, its second line where the list is narrow (below). */
+.cloud-row .l2 {
+  display: contents;
+}
+/* The project link cuts a long name itself, not its cell, so its focus ring shows whole (and below 640px its reach is
+   not cut either). */
+.cloud-row .pj-cell:has(.row-project) {
+  overflow: visible;
+}
+.cloud-row .row-project {
+  display: inline-flex;
+  max-width: 100%;
+  vertical-align: top;
+}
+.cloud-row .row-project a {
+  min-width: 0;
+  overflow: hidden;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cloud-row .c-people {
+  display: flex;
+  align-items: center;
+}
+/* People: a quiet button, the count beside its icon; it opens the People dialog. */
+.cloud-row .people-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 1);
+  height: 24px;
+  margin-left: -6px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color var(--dur-hover) ease,
+    color var(--dur-hover) ease;
+}
+.cloud-row .people-btn:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+/* On the hovered row's --surface-2, as the ⋯ beside it lights. */
+@media (hover: hover) and (pointer: fine) {
+  .cloud-row .people-btn:hover {
+    background: var(--line-3);
+    color: var(--text);
+    transition-duration: 0ms;
+  }
+}
+.cloud-row :is(.c-people, .c-notes) svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+/* Below 640px the whole row opens its page: a tap that lands on no link would otherwise go to the nearest one, which
+   can be the next row's title. The project, People and the ⋯ sit above it, each 44px to touch: the project and People
+   reach past their line (inside the row's padding, below), and the ⋯ fills the row's last 44px (its glyph 2px left of
+   the hub's). */
+@media (max-width: 639px) {
+  .cloud-row .row-title::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .cloud-row .people-btn,
+  .cloud-row .row-project {
+    position: relative;
+  }
+  .cloud-row .people-btn::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: 44px;
+    translate: -50% -50%;
+  }
+  .cloud-row .row-project a::before {
+    content: "";
+    position: absolute;
+    inset: -12px 0;
+  }
+  .cloud-row .row-menu-btn {
+    right: 0;
+    width: 44px;
+    height: 44px;
+    background: none;
+    color: var(--muted);
+  }
+  /* Its ring inside its box, which ends at the screen's edge. */
+  .cloud-row .row-menu-btn:focus-visible {
+    outline-offset: -2px;
+  }
+}
+/* Where the list is too narrow for a row on one line (a phone, or beside the sidebar in a small window), each row
+   takes two, as the hub's do on a phone: the title; then, under it, the project (or owner), People, Notes when there
+   are any, and the expiry at the right. On one line the title keeps at least about 230px. */
+.cloud-list {
+  container-type: inline-size;
+}
+@container (width < 680px) {
+  .cloud-colh {
+    display: none;
+  }
+  .cloud-row {
+    flex-wrap: wrap;
+    gap: calc(var(--spacing) * 1) calc(var(--spacing) * 2.5);
+    padding-block: calc(var(--spacing) * 2);
+  }
+  .cloud-row .row-title {
+    flex: 1 1 calc(100% - 80px);
+  }
+  .cloud-row .grow {
+    display: none;
+  }
+  /* As tall as People's line, so a row without People (Shared) is as tall as one with it. */
+  .cloud-row .l2 {
+    display: flex;
+    flex: 1 1 100%;
+    align-items: center;
+    gap: calc(var(--spacing) * 2.5);
+    min-width: 0;
+    min-height: 24px;
+    margin-left: calc(var(--spacing) * 6.5);
+  }
+  .cloud-row .l2 .pj-cell {
+    flex: 0 1 auto;
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    margin-left: 0;
+  }
+  .cloud-row .l2 .pj-cell:empty,
+  .cloud-row .c-notes.none {
+    display: none;
+  }
+  .cloud-row .c-people,
+  .cloud-row .c-notes,
+  .cloud-row .when {
+    width: auto;
+  }
+  .cloud-row .when {
+    margin-left: auto;
+  }
+  /* Below 768px the ⋯ is always shown: both lines keep clear of it, which has a column of its own (the hub's phone
+     rows). */
+  @media (width < 768px) {
+    .prow.cloud-row {
+      padding-right: calc(var(--spacing) * 9);
+    }
+    .prow.cloud-row .when {
+      margin-right: 0;
+    }
+  }
+  /* Below 640px the 44px reaches of the second line fit inside the row: 10px under it, and above it its gap and 6px of
+     the title's line, which the row opens anyway. */
+  @media (max-width: 639px) {
+    .prow.cloud-row {
+      padding-block: calc(var(--spacing) * 2.5);
+      padding-right: calc(var(--spacing) * 11);
+    }
+  }
+  /* Beside the sidebar the ⋯ shows on hover in the expiry's place, on the second line, as on one. */
+  @media (width >= 768px) {
+    .cloud-row .row-menu-btn {
+      top: calc(100% - 20px);
+    }
+  }
+}
+
 /* ── the ⋯ menu and the project filter: a 12px popover of 30px items ── */
 .hub-menu,
 [data-slot="dropdown-menu-content"].page-menu,
@@ -806,13 +1005,27 @@ p.same code {
     gap: calc(var(--spacing) * 1);
     padding: 0 calc(var(--spacing) * 2) 0 calc(var(--spacing) * 3);
   }
-  /* The ⋯ stays in view without a wide screen's hover: the row's step and time keep clear of it. */
+  /* The ⋯ stays in view without a wide screen's hover: the row's step and time keep clear of it, and a column header's
+     last column stays over them. */
   .irow .acts,
-  .prow .when {
+  .prow .when,
+  .colh > :last-child {
     margin-right: 28px;
   }
   .view-h .side-toggle {
     margin-left: calc(var(--spacing) * -1);
+  }
+}
+/* A touch screen's header filter (the project picker): 44px to touch, drawn at 28px (its reach is from inside its
+   1px edge). */
+@media (max-width: 639px) {
+  .view-h .filter {
+    position: relative;
+  }
+  .view-h .filter::before {
+    content: "";
+    position: absolute;
+    inset: -9px 0;
   }
 }
 @media (width <= 480px) {
@@ -952,7 +1165,7 @@ p.same code {
   }
 }
 
-/* Notes' device line, and the cloud's project line under its header. */
+/* Notes' device line under its header. */
 .notes-filter {
   margin: calc(var(--spacing) * 3) 0 0;
   padding: 0 calc(var(--spacing) * 2);
@@ -986,39 +1199,16 @@ p.same code {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-/* The columns' least widths, their gaps and the row's padding add up to no more than the width below
-   which a row stacks (the @container rule at the end of the tables): a row is never cut. */
-.pages-table {
-  --cols: minmax(200px, 2.4fr) minmax(160px, 1.5fr) minmax(150px, 1.2fr) 110px 36px;
-}
-/* austere-cloud, below 640px: every control this mode adds is at least 44px high. */
+/* austere-cloud, below 640px: every control this mode adds is at least 44px high (a row's are with the cloud rows). */
 @media (max-width: 639px) {
-  .cloud-table .t-people button,
-  .public-link,
   .account-out {
     min-height: 44px;
   }
-  .shared-table .row-title,
   .cloud-empty a {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
   }
-}
-/* austere-cloud: Page · People · Notes · Expires, and Page · Owner · Expires. */
-.pages-table.cloud-table {
-  --cols: minmax(200px, 2.4fr) 110px minmax(110px, 0.8fr) minmax(190px, 1.4fr);
-}
-.pages-table.shared-table {
-  --cols: minmax(200px, 2.4fr) minmax(160px, 1.5fr) minmax(190px, 1.4fr);
-}
-.when .soon {
-  color: var(--amber);
-  font-weight: 600;
-}
-.t-people {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 .cloud-empty {
   display: flex;
@@ -1050,60 +1240,6 @@ p.same code {
   color: var(--faint);
   user-select: none;
 }
-.pages-table .thead,
-.trow {
-  display: grid;
-  grid-template-columns: var(--cols);
-  gap: calc(var(--spacing) * 4);
-  align-items: center;
-}
-.trow,
-.proj-row {
-  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
-}
-.t-page {
-  display: flex;
-  align-items: flex-start;
-  gap: calc(var(--spacing) * 2);
-  min-width: 0;
-}
-.t-page .dot {
-  width: 8px;
-  height: 8px;
-  margin-top: calc(var(--spacing) * 1.5);
-}
-.trow .row-title {
-  display: block;
-  color: var(--text);
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.trow .row-title:hover {
-  color: var(--accent-hover);
-}
-.trow .path {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.t-notes {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--spacing) * 1);
-  min-width: 0;
-}
-.t-count {
-  color: var(--muted);
-}
-.trow .when {
-  color: var(--muted);
-}
-.trow .row-actions {
-  justify-content: flex-end;
-}
-
 .runs-table {
   --cols: 150px minmax(190px, 2fr) minmax(150px, 1.3fr) 110px 72px;
 }
@@ -1195,30 +1331,15 @@ p.same code {
   .table .thead {
     display: none;
   }
-  .trow,
   .run {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
   }
-  .t-page,
   .run-main {
     flex: 1 1 100%;
   }
-  .t-people,
-  .t-notes {
-    flex: 1 1 100%;
-    padding-left: calc(var(--spacing) * 4);
-  }
-  .trow > .when {
-    padding-left: calc(var(--spacing) * 4);
-  }
-  .trow .row-actions {
-    margin-left: auto;
-  }
-  .trow .row-title,
-  .trow .path,
   .run-main > :first-child {
     white-space: normal;
     overflow-wrap: anywhere;
