@@ -51,6 +51,7 @@ export function SheetToggle(): ReactElement {
       unread: r.unread,
       attachInfo: r.attachInfo,
       hostedOwner: r.hostedOwner,
+      isPublic: r.isPublic,
     })),
   );
   const now = useNow();

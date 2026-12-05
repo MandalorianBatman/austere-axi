@@ -248,12 +248,14 @@ function drawing(layout: FlowLayout, uid: string, kind: FlowKind): DiagramConten
                   at={e.points[0]}
                   toward={e.points[1]}
                   text={e.ends.fromText}
+                  textAt={e.fromTextAt}
                 />
                 <EndMarkView
                   mark={e.ends.toMark}
                   at={e.points[e.points.length - 1]}
                   toward={e.points[e.points.length - 2]}
                   text={e.ends.toText}
+                  textAt={e.toTextAt}
                 />
               </>
             ) : null}

@@ -31,6 +31,7 @@ type Slice = Pick<
   | "unread"
   | "attachInfo"
   | "hostedOwner"
+  | "isPublic"
 >;
 
 export function presenceView(s: Slice, now: number): PresenceView {
@@ -40,9 +41,11 @@ export function presenceView(s: Slice, now: number): PresenceView {
   if (s.archived) [label, cls] = ["Page archived", "ended"];
   else if (s.lockout) [label, cls] = [s.lockout, "ended"];
   else if (!s.connected) [label, cls] = ["Reconnecting…", "off"];
-  // The page socket carries no agent presence (only the other viewers'), so the owner gets a neutral label.
-  else if (HOSTED && s.hostedOwner) [label, cls] = ["Your shared page", "hosted"];
-  else if (HOSTED) [label, cls] = ["Shared page", "hosted"];
+  // The page socket carries no agent presence (only the other viewers'), so the owner gets a neutral label. A public
+  // page says so: the boot's word until its row comes, then the row's, as it changes in an open tab.
+  else if (HOSTED && s.hostedOwner)
+    [label, cls] = [s.isPublic ? "Your public page" : "Your shared page", "hosted"];
+  else if (HOSTED) [label, cls] = [s.isPublic ? "Public page" : "Shared page", "hosted"];
   else if (s.presence === "listening") [label, cls] = ["Agent listening", "listening"];
   else if (s.presence === "working")
     [label, cls] = [took ? `Agent working (${took})` : "Agent working", "working"];
@@ -66,9 +69,13 @@ export function presenceView(s: Slice, now: number): PresenceView {
         : cls === "stale"
           ? "The agent took your last notes. It has not replied or changed the page for a while."
           : cls === "hosted"
-            ? s.hostedOwner
-              ? "Notes go straight to the agent. Replies show up here as they are posted."
-              : "Notes go to the page owner. Replies show up here as they are posted."
+            ? s.isPublic
+              ? s.hostedOwner
+                ? "Anyone can find this page and read it. Your notes go straight to the agent. Readers do not see them."
+                : "Anyone can find this page and read it. Notes go to the author first."
+              : s.hostedOwner
+                ? "Notes go straight to the agent. Replies show up here as they are posted."
+                : "Notes go to the page owner. Replies show up here as they are posted."
             : cls === "busy"
               ? "The agent session that worked on this page is in a turn. Your notes start its next turn when this one ends."
               : s.wake

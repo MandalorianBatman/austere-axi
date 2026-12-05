@@ -457,11 +457,50 @@ export function sizeEdgeLabel(label: string): EdgeLabelSize | null {
   return { lines, width, height: 6 + lines.length * 13 };
 }
 
-/** Dagre layout of a model. `size` sizes a node's box (Architecture's boxes by default; Flowchart and StateMachine pass their shapes'). */
+/** What `keepListedOrder` reads of dagre's layering graph (dagre's own types do not resolve under NodeNext). */
+interface Layering {
+  nodes(): string[];
+  node(v: string): { rank?: number; order?: number };
+}
+
+/**
+ * dagre breaks a tie between two nodes of a rank (no crossing either way) by
+ * putting the one added later first, so steps that fan in or out of one step
+ * come out in reverse of the order they were written. Reversing every rank
+ * keeps every crossing (two edges cross exactly when their ends swap sides),
+ * so after dagre orders the ranks, flip them all when that puts more pairs of
+ * nodes in the order of `listed`.
+ */
+function keepListedOrder(listed: Map<string, number>) {
+  return (g: Layering, order: (g: Layering) => void): void => {
+    order(g);
+    const ranks: string[][] = [];
+    for (const v of g.nodes()) {
+      const { rank, order: at } = g.node(v);
+      if (rank !== undefined && at !== undefined) (ranks[rank] ??= [])[at] = v;
+    }
+    let inOrder = 0;
+    for (const rank of ranks) {
+      const at = (rank ?? []).flatMap((v) => listed.get(v) ?? []);
+      for (let i = 0; i < at.length; i++)
+        for (let j = i + 1; j < at.length; j++) inOrder += at[i] < at[j] ? 1 : -1;
+    }
+    if (inOrder >= 0) return;
+    for (const rank of ranks) rank?.forEach((v, i) => (g.node(v).order = rank.length - 1 - i));
+  };
+}
+
+/**
+ * Dagre layout of a model. `size` sizes a node's box (Architecture's boxes by
+ * default; Flowchart and StateMachine pass their shapes'). `mirror` lets
+ * `keepListedOrder` flip the ranks; Tree and OrgChart turn it off, as their
+ * links already put each family in list order.
+ */
 export function runLayout(
   model: Model,
   rankdir: "LR" | "TB",
   size: (node: ModelNode) => NodeSize = sizeNode,
+  mirror = true,
 ): Layout {
   const g = new dagre.graphlib.Graph({ compound: true, multigraph: true });
   g.setGraph({
@@ -489,7 +528,9 @@ export function runLayout(
     const lb = labels.get(e.id);
     g.setEdge(e.from, e.to, lb ? { width: lb.width, height: lb.height, labelpos: "c" } : {}, e.id);
   }
-  dagre.layout(g);
+  // A graph with groups keeps dagre's order: border nodes must stay outside their members.
+  const listed = new Map(model.nodes.map((n, i) => [n.id, i]));
+  dagre.layout(g, mirror && !model.groups.length ? { customOrder: keepListedOrder(listed) } : {});
 
   const nodes: LaidOutNode[] = model.nodes.map((n) => {
     const p = g.node(n.id);

@@ -21,7 +21,7 @@ import {
 } from "../src/runtime/components/_flow-model.ts";
 import type { FlowLaidOutNode } from "../src/runtime/components/_flow-model.ts";
 import { ORG_CHART, TREE } from "../src/runtime/components/_tree-model.ts";
-import { parseCardinality, parseField } from "../src/runtime/components/_data-parse.ts";
+import { endTextBox, parseCardinality, parseField } from "../src/runtime/components/_data-parse.ts";
 import { CLASS_DIAGRAM, ER_DIAGRAM } from "../src/runtime/components/_data-model.ts";
 import {
   buildBlueprint,
@@ -330,67 +330,82 @@ test("Architecture layout: nodes never overlap, groups contain their members, se
     E("h", api, api, "retry"),
     E("h2", api, api, "backoff"),
   ];
-  for (const direction of ["right", "down", "auto"]) {
-    const l = laid(
-      buildModel({
-        nodes,
-        edges,
-        groups: [G("vpc", "VPC", [lb, api, cache, db]), G("sg", "SG", [lb, api], "security")],
-        direction,
-      }),
-    );
-    for (let i = 0; i < l.nodes.length; i++)
-      for (let j = i + 1; j < l.nodes.length; j++) {
-        assert.ok(
-          !overlaps(l.nodes[i], l.nodes[j]),
-          `${direction}: ${l.nodes[i].id} overlaps ${l.nodes[j].id}`,
-        );
-      }
-    for (const g of l.groups)
-      for (const m of g.members) {
-        assert.ok(
-          inside(l.nodes.find((n) => n.id === m) ?? assert.fail(m), g),
-          `${direction}: ${m} escapes group ${g.id}`,
-        );
-      }
-    const node = l.nodes.find((n) => n.id === "api") ?? assert.fail("api");
-    const chips: Box[] = [];
-    for (const loop of l.edges.filter((e) => e.from === e.to)) {
-      for (const p of loop.points)
-        assert.ok(
-          p.x >= node.x && p.y >= node.y - 12,
-          `${direction}: self-loop point ${JSON.stringify(p)} strays`,
-        );
-      if (!loop.labelBox) assert.fail(`${direction}: ${loop.id} has no label box`);
-      const chip = {
-        x: loop.labelBox.cx - loop.labelBox.width / 2,
-        y: loop.labelBox.cy - loop.labelBox.height / 2,
-        width: loop.labelBox.width,
-        height: loop.labelBox.height,
-      };
-      assert.ok(
-        chip.x + chip.width <= l.width && chip.y + chip.height <= l.height,
-        `${direction}: self-loop label is outside the diagram`,
+  for (const groups of [
+    [G("vpc", "VPC", [lb, api, cache, db]), G("sg", "SG", [lb, api], "security")],
+    [],
+  ])
+    for (const direction of ["right", "down", "auto"]) {
+      const l = laid(
+        buildModel({
+          nodes,
+          edges,
+          groups,
+          direction,
+        }),
       );
-      for (const n of l.nodes)
-        assert.ok(!overlaps(chip, n), `${direction}: ${loop.id} label covers ${n.id}`);
-      for (const other of chips)
-        assert.ok(!overlaps(chip, other), `${direction}: two self-loop labels on one node overlap`);
-      chips.push(chip);
-      // Across, edges leave from the right side, so loops hang below the node.
-      if (l.rankdir === "LR")
+      for (let i = 0; i < l.nodes.length; i++)
+        for (let j = i + 1; j < l.nodes.length; j++) {
+          assert.ok(
+            !overlaps(l.nodes[i], l.nodes[j]),
+            `${direction}: ${l.nodes[i].id} overlaps ${l.nodes[j].id}`,
+          );
+        }
+      for (const g of l.groups)
+        for (const m of g.members) {
+          assert.ok(
+            inside(l.nodes.find((n) => n.id === m) ?? assert.fail(m), g),
+            `${direction}: ${m} escapes group ${g.id}`,
+          );
+        }
+      const node = l.nodes.find((n) => n.id === "api") ?? assert.fail("api");
+      const chips: Box[] = [];
+      for (const loop of l.edges.filter((e) => e.from === e.to)) {
+        for (const p of loop.points)
+          assert.ok(
+            p.x >= node.x && p.y >= node.y - 12,
+            `${direction}: self-loop point ${JSON.stringify(p)} strays`,
+          );
+        if (!loop.labelBox) assert.fail(`${direction}: ${loop.id} has no label box`);
+        const chip = {
+          x: loop.labelBox.cx - loop.labelBox.width / 2,
+          y: loop.labelBox.cy - loop.labelBox.height / 2,
+          width: loop.labelBox.width,
+          height: loop.labelBox.height,
+        };
         assert.ok(
-          loop.points.every((p) => p.y >= node.y + node.height - 1),
-          `${direction}: loop is not under its node`,
+          chip.x + chip.width <= l.width && chip.y + chip.height <= l.height,
+          `${direction}: self-loop label is outside the diagram`,
         );
-      else
+        for (const n of l.nodes)
+          assert.ok(!overlaps(chip, n), `${direction}: ${loop.id} label covers ${n.id}`);
+        for (const other of chips)
+          assert.ok(
+            !overlaps(chip, other),
+            `${direction}: two self-loop labels on one node overlap`,
+          );
+        chips.push(chip);
+        // Across, edges leave from the right side, so loops hang below the node.
+        if (l.rankdir === "LR")
+          assert.ok(
+            loop.points.every((p) => p.y >= node.y + node.height - 1),
+            `${direction}: loop is not under its node`,
+          );
+        else
+          assert.ok(
+            loop.points.every((p) => p.x >= node.x + node.width - 1),
+            `${direction}: loop is not right of its node`,
+          );
+      }
+      assert.equal(chips.length, 2);
+      if (!groups.length) {
+        const ax = l.rankdir === "LR" ? "y" : "x";
+        const at = (id: string) => (l.nodes.find((n) => n.id === id) ?? assert.fail(id))[ax];
         assert.ok(
-          loop.points.every((p) => p.x >= node.x + node.width - 1),
-          `${direction}: loop is not right of its node`,
+          at("cache") < at("db") && at("db") < at("queue"),
+          `${direction}: cache, db, queue in list order`,
         );
+      }
     }
-    assert.equal(chips.length, 2);
-  }
 });
 
 test("Architecture layout: auto runs across with room and down on a phone", () => {
@@ -1022,6 +1037,89 @@ test("Flowchart: the id of an unnamed step cannot collide with a named one", () 
   assert.equal(buildFlow({ steps: [a, b], links }, FLOWCHART).edges.length, 2);
 });
 
+test("Flowchart: steps that fan into one step keep their list order, down and across; a loop back does not change it", () => {
+  const step = (id: string) => ({ props: { label: id }, statementId: id });
+  const link = (from: object, to: object, label?: string, style?: string) => ({
+    props: { from, to, label, style },
+  });
+  const [bug, maint, failover, peak, stop, moves, all] = [
+    "bug",
+    "maint",
+    "failover",
+    "peak",
+    "stop",
+    "moves",
+    "all",
+  ].map(step);
+  const fanIn = [bug, maint, failover, peak].map((s) => link(s, stop));
+  const loop = link(moves, stop, "more load", "dashed");
+  for (const links of [
+    [...fanIn, link(stop, moves, undefined, "emphasis"), loop, link(moves, all)],
+    [...fanIn, link(stop, moves), link(moves, all)],
+  ])
+    for (const [direction, axis] of [
+      ["down", "x"],
+      ["right", "y"],
+    ] as const) {
+      const steps = [bug, maint, failover, peak, stop, moves, all];
+      const layout = layoutFlow(buildFlow({ steps, links, direction }, FLOWCHART));
+      assert.ok(layout);
+      const at = (id: string) => layout.nodes.find((n) => n.id === id)?.[axis] ?? NaN;
+      const row = ["bug", "maint", "failover", "peak"];
+      assert.deepEqual(
+        [...row].sort((p, q) => at(p) - at(q)),
+        row,
+        `${direction}, ${links.length} links`,
+      );
+    }
+});
+
+test("Flowchart: a fork that joins again, written in reading order, draws every rank in list order", () => {
+  let seed = 7;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let t = 0; t < 20; t++) {
+    const steps: { props: { label: string }; statementId: string }[] = [];
+    const links: { props: Record<string, unknown> }[] = [];
+    const add = () => {
+      const s = { props: { label: `n${steps.length}` }, statementId: `n${steps.length}` };
+      steps.push(s);
+      return s;
+    };
+    const join = (from: object, to: object) =>
+      links.push({ props: { from, to, label: rnd() < 0.3 ? "yes" : undefined } });
+    const block = (from: object, depth: number): object => {
+      if (depth > 2 || rnd() < 0.4) {
+        const s = add();
+        join(from, s);
+        return s;
+      }
+      const ends = Array.from({ length: 2 + Math.floor(rnd() * 3) }, () => block(from, depth + 1));
+      const s = add();
+      for (const e of ends) join(e, s);
+      return s;
+    };
+    block(block(add(), 0), 0);
+    for (const [direction, along, across] of [
+      ["down", "y", "x"],
+      ["right", "x", "y"],
+    ] as const) {
+      const layout = layoutFlow(buildFlow({ steps, links, direction }, FLOWCHART));
+      assert.ok(layout);
+      const ranks = Map.groupBy(layout.nodes, (n) =>
+        Math.round(n[along] + (along === "y" ? n.height : n.width) / 2),
+      );
+      for (const row of ranks.values()) {
+        const drawn = row.sort((p, q) => p[across] - q[across]).map((n) => Number(n.id.slice(1)));
+        assert.deepEqual(
+          drawn,
+          [...drawn].sort((p, q) => p - q),
+          `seed run ${t}, ${direction}`,
+        );
+      }
+    }
+  }
+});
+
 test("Tree: a node names its parent; a missing parent is added, a loop is cut, check flags a second root, depth and breadth", () => {
   const node = (label: string, statementId: string, parent?: object) => ({
     props: { label, parent },
@@ -1176,6 +1274,49 @@ test("Tree and OrgChart: siblings draw in list order, left to right going down a
   assert.ok(x("a") < x("b") && x("b") < x("c"));
 });
 
+test("Tree and OrgChart: each family keeps list order when the subtrees are listed in another order than their parents", () => {
+  // sales comes before eng, but eng's people are listed first.
+  const family = [
+    ["ceo", ""],
+    ["sales", "ceo"],
+    ["eng", "ceo"],
+    ["e1", "eng"],
+    ["e2", "eng"],
+    ["s1", "sales"],
+    ["s2", "sales"],
+  ];
+  const listOf = (nameProp: string, parentProp: string) => {
+    const made = new Map<string, { props: Record<string, unknown>; statementId: string }>();
+    for (const [name, parent] of family)
+      made.set(name, {
+        props: { [nameProp]: name, [parentProp]: made.get(parent) },
+        statementId: name,
+      });
+    return [...made.values()];
+  };
+  for (const [kind, props] of [
+    [TREE, { nodes: listOf("label", "parent") }],
+    [ORG_CHART, { people: listOf("name", "reportsTo") }],
+  ] as const)
+    for (const [direction, axis] of [
+      ["down", "x"],
+      ["right", "y"],
+    ] as const) {
+      const layout = layoutFlow(buildFlow({ ...props, direction }, kind));
+      assert.ok(layout);
+      const at = (id: string) => layout.nodes.find((n) => n.id === id)?.[axis] ?? NaN;
+      for (const [first, second] of [
+        ["sales", "eng"],
+        ["s1", "s2"],
+        ["e1", "e2"],
+      ])
+        assert.ok(
+          at(first) < at(second),
+          `${kind.component} ${direction}: ${first} before ${second}`,
+        );
+    }
+});
+
 test("ER fields: the lines agents write parse to name, type and marks", () => {
   const cases: [string, ReturnType<typeof parseField>][] = [
     ["id uuid pk", { name: "id", type: "uuid", marks: ["PK"] }],
@@ -1298,6 +1439,120 @@ test("ClassDiagram: inheritance runs parent-first so the parent sits above; mult
       ["+area(): float", true],
     ],
   );
+  // With nothing in the way, a multiplicity sits 24 along its line and 12 to the side.
+  const laid = layout?.edges[0];
+  assert.ok(laid?.fromTextAt);
+  const [start, next] = laid.points;
+  const len = Math.hypot(next.x - start.x, next.y - start.y);
+  const [ux, uy] = [(next.x - start.x) / len, (next.y - start.y) / len];
+  const { x, y: ty } = laid.fromTextAt;
+  assert.deepEqual(
+    [(x - start.x) * ux + (ty - start.y) * uy, (ty - start.y) * ux - (x - start.x) * uy].map(
+      Math.round,
+    ),
+    [24, 12],
+  );
+});
+
+test("ClassDiagram: a multiplicity stays clear of every link label, box and other multiplicity, inside the diagram", () => {
+  const box = (name: string, members: string[] = [], kind?: string) => ({
+    props: { name, members, kind },
+    statementId: name,
+  });
+  const link = (
+    from: object,
+    to: object,
+    kind?: string,
+    label?: string,
+    fm?: string,
+    tm?: string,
+  ) => ({ props: { from, to, kind, label, fromMultiplicity: fm, toMultiplicity: tm } });
+  // The gallery's stressClasses: the long label sits right under the base class's "1".
+  const base = box(
+    "BASE_CLASS_WITH_A_VERY_LONG_UNBROKEN_NAME_THAT_MUST_BE_CUT_AT_THE_BOX_EDGE",
+    [
+      "-a_very_long_unbroken_attribute_name_that_must_be_cut_at_the_edge_of_the_box: SomeVeryLongTypeName<WithGenerics, AndMore>",
+      "+anOperationWithManyParameters(first: int, second: string, third: Map<string, List<int>>, fourth: bool): Result<Receipt, Error>",
+      "",
+      "+支払い(): void",
+      "+getName(): string",
+      "+setName(name): void",
+    ],
+    "abstract",
+  );
+  const a = box("A", [
+    ...Array.from({ length: 7 }, (_, i) => `-a${i + 1}: int`),
+    ...Array.from({ length: 6 }, (_, i) => `+m${i + 1}(): void`),
+  ]);
+  const b = box("Order management with a long human readable name", ["#protectedField: int"]);
+  const status = box("Status", ["PENDING", "PAID", "SHIPPED"], "enum");
+  const marker = box("Marker", [], "interface");
+  const empty = box("Empty");
+  const ghost = box("Unlisted", ["+run(): void"]);
+  const classes = [base, a, b, status, marker, empty, ghost];
+  const links = [
+    link(a, base, "inheritance"),
+    link(
+      b,
+      base,
+      "inheritance",
+      "a label that is very long and keeps going so that it needs more than one line",
+      "0..*",
+      "1",
+    ),
+    link(a, status, "association", "status", "1", "1"),
+    link(b, b, "composition", "children", "1", "0..*"),
+    link(empty, marker, "realization"),
+    link(empty, a),
+    link(b, ghost, "dependency", "points at a class that is not listed"),
+  ];
+  type Rect = { x0: number; y0: number; x1: number; y1: number };
+  const meet = (p: Rect, q: Rect) => p.x0 < q.x1 && q.x0 < p.x1 && p.y0 < q.y1 && q.y0 < p.y1;
+  for (const direction of ["down", "right", "auto"])
+    for (const width of [900, 375]) {
+      const layout = layoutFlow(buildFlow({ classes, links, direction }, CLASS_DIAGRAM), width);
+      assert.ok(layout);
+      const taken: [string, Rect][] = [
+        ...layout.nodes.map((n): [string, Rect] => [
+          n.id,
+          { x0: n.x, y0: n.y, x1: n.x + n.width, y1: n.y + n.height },
+        ]),
+        ...layout.edges.flatMap(({ id, labelBox: l }): [string, Rect][] =>
+          l
+            ? [
+                [
+                  `the label of ${id}`,
+                  {
+                    x0: l.cx - l.width / 2,
+                    y0: l.cy - l.height / 2,
+                    x1: l.cx + l.width / 2,
+                    y1: l.cy + l.height / 2,
+                  },
+                ],
+              ]
+            : [],
+        ),
+      ];
+      let texts = 0;
+      for (const e of layout.edges)
+        for (const [text, at] of [
+          [e.ends?.fromText, e.fromTextAt],
+          [e.ends?.toText, e.toTextAt],
+        ] as const) {
+          if (!text) continue;
+          const where = `${direction} at ${width}: "${text}" of ${e.id}`;
+          assert.ok(at, `${where} is placed`);
+          const r = endTextBox(text, at.x, at.y);
+          assert.ok(
+            r.x0 >= 0 && r.y0 >= 0 && r.x1 <= layout.width && r.y1 <= layout.height,
+            `${where} is inside the diagram`,
+          );
+          for (const [what, q] of taken) assert.ok(!meet(r, q), `${where} meets ${what}`);
+          taken.push([`"${text}" of ${e.id}`, r]);
+          texts++;
+        }
+      assert.equal(texts, 6);
+    }
 });
 
 test("ClassDiagram notes: members over 5, accessors, bare associations, and a class diagram that is a data model", () => {

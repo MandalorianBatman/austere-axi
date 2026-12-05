@@ -105,6 +105,8 @@ const svc = {
   reader: null as string | null,
   /** The account's pages list this page only as a copy of its own plan. */
   copyOfOwn: false,
+  /** The page's title: in the asset-token answer and the artifact's <title>. */
+  title: "Plan",
 };
 let stub: http.Server | undefined;
 let origin: string;
@@ -300,7 +302,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       "content-type": "text/html; charset=utf-8",
       "content-security-policy": FRAME_CSP,
     });
-    return res.end(svc.public ? PUBLIC_ARTIFACT : ARTIFACT);
+    return res.end(
+      (svc.public ? PUBLIC_ARTIFACT : ARTIFACT).replace(
+        "<title>Plan</title>",
+        `<title>${svc.title}</title>`,
+      ),
+    );
   }
   const asset = (
     {
@@ -331,7 +338,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       token,
       expiresAt: Date.now() + 600_000,
       name: name ?? null,
-      title: "Plan",
+      title: svc.title,
       owner,
       canWrite: svc.canWrite,
     });
@@ -525,6 +532,7 @@ beforeEach(() => {
     canWrite: undefined,
     reader: null,
     copyOfOwn: false,
+    title: "Plan",
   });
   svc.invites = new Map([[ANA, "Ana"]]);
   put(pageRow(1_000));
@@ -1058,6 +1066,17 @@ test("hosted chrome: the shell names no page until access is granted; the owner 
       (await page.locator(".presence").getAttribute("title")) ?? "",
       /straight to the agent/,
     );
+    // Made public while the owner has it open, then invite-only again: the label and its title follow.
+    svc.public = {};
+    put(pageRow(1_000));
+    await page.locator(".bar .presence", { hasText: /^Your public page$/ }).waitFor();
+    assert.match(
+      (await page.locator(".presence").getAttribute("title")) ?? "",
+      /^Anyone can find this page and read it\. Your notes go straight to the agent\. Readers do not see them\.$/,
+    );
+    svc.public = null;
+    put(pageRow(1_000));
+    await page.locator(".bar .presence", { hasText: /^Your shared page$/ }).waitFor();
     await page.fill(".composer textarea", "owner note");
     await page.click(".composer .send");
     await mutationsReceived(1);
@@ -1706,6 +1725,13 @@ test("hosted chrome: a public page keeps its text in the document and its title,
     await page.frameLocator(".frame").locator("text=hello").waitFor();
     assert.equal(await page.title(), "Plan · austere");
     assert.equal(await page.locator(".byline").innerText(), "by Ana Lopez");
+    // The header says the page is public, not shared, and its title what that means for a note.
+    await page.waitForSelector(".bar .presence.hosted");
+    assert.equal(await page.locator(".bar .presence").innerText(), "Public page");
+    assert.equal(
+      await page.locator(".bar .presence").getAttribute("title"),
+      "Anyone can find this page and read it. Notes go to the author first.",
+    );
 
     const text = page.locator("body > article#page-text");
     assert.match((await text.textContent()) ?? "", /Words for search engines/);
@@ -1768,6 +1794,13 @@ test("hosted chrome: a tab at /p/<id> follows the page as it becomes public and 
     const errors = watchErrors(page);
     await page.goto(`${origin}${BASE}`);
     await page.waitForSelector(".presence.hosted");
+    // The header's badge and its title. Asking who the reader is now reconnects the socket: it says Reconnecting…
+    // meanwhile, with no title.
+    const says = (label: string, title: string) =>
+      page
+        .locator(`.bar .presence[title^="${title}"]`, { hasText: new RegExp(`^${label}$`) })
+        .waitFor();
+    await says("Shared page", "Notes go to the page owner.");
     const line = page.locator(".composer-public");
     assert.equal(await line.count(), 0);
 
@@ -1778,14 +1811,17 @@ test("hosted chrome: a tab at /p/<id> follows the page as it becomes public and 
     svc.failAssetToken = 1;
     put(pageRow(1_000));
     await line.getByText("You write as Cy. The author sees your note first.").waitFor();
-    // The same for a tab opened there now.
+    await says("Public page", "Anyone can find this page and read it.");
+    // The same for a tab opened there now: its boot does not say public, the page's row does.
     await page.reload();
     await line.getByText("You write as Cy. The author sees your note first.").waitFor();
+    await says("Public page", "Anyone can find this page and read it.");
 
     svc.public = null;
     svc.reader = null;
     put(pageRow(1_000));
     await line.waitFor({ state: "detached" });
+    await says("Shared page", "Notes go to the page owner.");
     assert.deepEqual(errors, []);
   } finally {
     await ctx.close();
@@ -1924,14 +1960,28 @@ test("hosted chrome: a public page's reader who is not signed in reads it and it
     assert.equal(await page.locator(".queue-list .q-item").count(), 0);
 
     await page.setViewportSize({ width: 390, height: 800 });
-    // A long name gives way to the title.
+    // On a phone the name goes under the title, on a line of its own: both whole at 390.
     const cut = (sel: string) =>
       page.locator(sel).evaluate((el) => el.scrollWidth > el.clientWidth);
-    assert.deepEqual([await cut("h1.title"), await cut(".byline")], [false, true]);
+    assert.deepEqual([await cut("h1.title"), await cut(".byline")], [false, false]);
+    const [h1, by] = await Promise.all([
+      page.locator("h1.title").boundingBox(),
+      page.locator(".byline").boundingBox(),
+    ]);
+    assert.ok(
+      h1 && by && by.y >= h1.y + h1.height - 1 && Math.abs(by.x - h1.x) < 1,
+      JSON.stringify({ h1, by }),
+    );
     await opensNothing("a tap on a phone");
+    // The bar has no room for the badge: the panel toggle and the sheet's first line say the page is public.
+    assert.equal(
+      await page.locator(".panel-toggle").getAttribute("aria-description"),
+      "Public page",
+    );
     await page.click(".panel-toggle");
     const sheet = page.locator("#notes-sheet");
     await sheet.getByText("from Bo").waitFor();
+    assert.equal(await sheet.locator(".sheet-status .presence").innerText(), "Public page");
     assert.equal(await sheet.locator(".composer, .seg").count(), 0);
     const size = await sheet.getByRole("link", { name: "Sign in to write a note" }).boundingBox();
     assert.ok(size && size.height >= 44, `a touch target: ${size?.height}`);
@@ -2112,6 +2162,90 @@ test("hosted chrome: a refused viewer gets Sign in when the service has accounts
     );
     await link.click();
     await page.waitForURL(/\/auth\/login\?return_to=/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a public page's byline stays in the bar beside a long title, and under it on a phone", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  // Longer than the bar at every width.
+  svc.title =
+    "Why Microsoft 365 took 23 hours 50 minutes to recover: the status page, the rollback that did not roll back, and the change every region took in the same hour, one after another";
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    const errors = watchErrors(page);
+    const measure = () =>
+      page.evaluate(() => {
+        const box = (sel: string) => {
+          const el = document.querySelector(sel);
+          if (!el) return null;
+          const { left, right, top, bottom, width } = el.getBoundingClientRect();
+          const r = document.createRange();
+          r.selectNodeContents(el);
+          return {
+            left,
+            right,
+            top,
+            bottom,
+            width,
+            cut: el.scrollWidth > el.clientWidth,
+            text: r.getBoundingClientRect().width,
+          };
+        };
+        return {
+          bar: box(".bar")!,
+          right: box(".bar-right")!,
+          title: box("h1.title")!,
+          by: box(".byline"),
+        };
+      });
+    // The service's longest byline (80 characters), and a short one.
+    const long = "Ana Lopez de la Vega and the platform reliability team of the London office 2026";
+    assert.equal(long.length, 80);
+    for (const byline of [long, "austere"]) {
+      svc.public = { byline };
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto(`${origin}/read/${ID}`);
+      await page.locator("h1.title", { hasText: "Why Microsoft 365" }).waitFor();
+      for (const width of [320, 360, 390, 481, 768, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        const { bar, right, title, by } = await measure();
+        const at = `${width}px, ${byline.length} characters: ${JSON.stringify({ title, by })}`;
+        assert.ok(by, at);
+        // Both in the bar, clear of its buttons; neither is squeezed out by the other.
+        assert.ok(by.width > 0 && by.right <= right.left && by.bottom <= bar.bottom, at);
+        assert.ok(title.width >= 150 && title.right <= right.left, at);
+        assert.ok(title.cut, at);
+        if (byline === "austere") assert.equal(by.cut, false, at);
+        if (width <= 480) {
+          // A phone: the name on a line of its own under the title, as wide as the title's.
+          assert.ok(by.top >= title.bottom - 1 && by.left === title.left, at);
+          assert.ok(Math.abs(by.width - title.width) < 1, at);
+        } else {
+          // Wider: beside the title. A long name keeps 8em of the bar however long the title; a short one takes its
+          // own width and no more, so a title that fits beside it is not cut for blank space.
+          assert.ok(by.left > title.right && by.top === title.top, at);
+          if (byline === "austere") assert.ok(Math.abs(by.width - by.text) < 1, at);
+          else assert.ok(by.width >= 103, at);
+        }
+      }
+    }
+
+    // /p/<id> names no author: one line, as before.
+    await page.goto(`${origin}${BASE}`);
+    await page.locator("h1.title", { hasText: "Why Microsoft 365" }).waitFor();
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.equal(await page.locator(".byline").count(), 0);
+      assert.equal(
+        await page.locator(".bar-title").evaluate((el) => getComputedStyle(el).flexDirection),
+        "row",
+      );
+    }
     assert.deepEqual(errors, []);
   } finally {
     await ctx.close();
