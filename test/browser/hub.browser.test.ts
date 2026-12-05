@@ -2593,6 +2593,35 @@ test("review panel: the owner's rows above the notes, a divider and a collapse t
   }
 });
 
+test("a menu that closed takes no focus back from what was opened since: ⋯ pressed just as the panel's Move menu goes stays open", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const id = await open(
+    writePage(path.join(MAIN, "docs", "menus.html"), "Menus page", "two menus in a row"),
+  );
+  const { page, context, problems } = await ownerTab();
+  try {
+    await page.goto(`http://127.0.0.1:${port}/s/${id}`);
+    await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
+    await page.click(".prop-move");
+    // A busy page: a closed menu gives its focus back in a zero-delay timer, so a press can come before it.
+    await page.evaluate(() => {
+      const real = window.setTimeout;
+      window.setTimeout = ((run: () => void, ms?: number) =>
+        real(run, ms || 1000)) as typeof setTimeout;
+    });
+    await page.locator('[role="menu"] [data-project=""]').click();
+    await page.locator('[role="menu"]').waitFor({ state: "detached" });
+    await page.click(".menu-btn");
+    await page.locator(`${OPEN} [data-cmd="archive"]`).waitFor();
+    // Timers run in order: after this one, the closed menu's has run.
+    await page.evaluate(() => new Promise<void>((done) => setTimeout(done, 0)));
+    assert.equal(await page.locator(`${OPEN} [data-cmd="archive"]`).count(), 1, "⋯ is still open");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("Share section: named links with Copy and Revoke, Publish locked while Hosted pages is off, Share… and Publish in the menus, the Settings switch", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const id = await open(

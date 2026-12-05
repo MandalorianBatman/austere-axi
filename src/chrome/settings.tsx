@@ -6,7 +6,7 @@
 // Drawn from the Hub-Settings artboard: each part is a card of rows (a title over one meta line, the control at the
 // right). What the artboard leaves out stays one step away: New link opens its form, Approve asks what the reviewer
 // reaches, Block sits in the request's ⋯ menu, and the local-network address is chosen as the switch goes on.
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { Ellipsis, Folder, Info } from "lucide-react";
 import { useForm, useWatch } from "react-hook-form";
@@ -214,7 +214,8 @@ function Toggle({
   const [pending, setPending] = useState(false);
   if (seen !== on) {
     setSeen(on);
-    setShown(on);
+    // While a save runs, a read can be from before it (the one after the last save): the owner's choice stands.
+    if (!pending) setShown(on);
   }
   return (
     <Switch
@@ -1270,35 +1271,62 @@ function LocalNetworkBlock({ lan }: { lan: LocalNetwork }) {
   );
 }
 
-/** The radio group of the notes default: it shows the choice at once, and the server's answer settles it. */
-function DefaultMode({ value, children }: { value: string; children: ReactNode }) {
-  const [shown, setShown] = useState(value);
-  const [seen, setSeen] = useState(value);
-  const saved = useRef(value);
+/**
+ * The radio group of the notes default. The owner's choice shows at once and stands until the server has answered for
+ * it: a read that lands sooner can be from before it. Otherwise this shows what the server has.
+ */
+function DefaultMode({
+  review,
+  children,
+}: {
+  /** From the last read: each read is a new object, also when it says the same. */
+  review: SettingsResponse["review"];
+  children: ReactNode;
+}) {
+  const [shown, setShown] = useState(review.auto);
+  // What the server has: the last read, or the save it took since.
+  const kept = useRef(review.auto);
+  // The owner's choice, until the server has answered for it. `picks` counts the choices made, so a save can tell
+  // whether another came after the one it sent.
+  const choice = useRef<boolean | null>(null);
+  const picks = useRef(0);
   const timer = useRef<number | undefined>(undefined);
-  saved.current = value;
-  if (seen !== value) {
-    setSeen(value);
-    setShown(value);
-  }
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  // One save at a time, so the last choice is also the last to reach the server.
+  const saves = useRef(Promise.resolve());
+  useEffect(() => {
+    kept.current = review.auto;
+    if (choice.current === null) setShown(review.auto);
+  }, [review]);
+  const save = useCallback(() => {
+    window.clearTimeout(timer.current);
+    saves.current = saves.current.then(async () => {
+      const auto = choice.current;
+      const pick = picks.current;
+      if (auto === null) return;
+      const ok =
+        auto === kept.current ||
+        (await act<ProjectActionResult>("/hub/api/settings/review", { auto }, (d) => d.message));
+      if (ok) kept.current = auto;
+      // Chosen again meanwhile, even the same: that choice has its own save.
+      if (picks.current !== pick) return;
+      choice.current = null;
+      // Not taken: the saved choice comes back, and the other can be chosen again.
+      setShown(kept.current);
+    });
+  }, []);
+  // Leaving Settings inside the pause saves the choice now.
+  useEffect(() => save, [save]);
   return (
     <RadioGroup
       asChild
-      value={shown}
+      value={shown ? "auto" : "hold"}
       onValueChange={(v) => {
-        setShown(v);
+        choice.current = v === "auto";
+        picks.current++;
+        setShown(choice.current);
         // Arrow keys move the choice one option at a time: save where the owner stops, not on every key.
         window.clearTimeout(timer.current);
-        timer.current = window.setTimeout(() => {
-          if (v === saved.current) return;
-          // The server did not take it: the saved choice stays selected, and the other can be chosen again.
-          void act<ProjectActionResult>(
-            "/hub/api/settings/review",
-            { auto: v === "auto" },
-            (d) => d.message,
-          ).then((ok) => ok || setShown(saved.current));
-        }, 400);
+        timer.current = window.setTimeout(save, 400);
       }}
     >
       {children}
@@ -1859,7 +1887,7 @@ function SettingsBody({
               <Words text="For reviewers you let in from now on, unless you say otherwise when you share or approve. Those already in keep their own. At a terminal: `austere-axi share default hold|auto`." />
             }
           />
-          <DefaultMode value={defaultMode}>
+          <DefaultMode review={settings.review}>
             <fieldset className="modes">
               <legend>A new reviewer's notes</legend>
               <ModeOption
