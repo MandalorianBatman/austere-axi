@@ -2,6 +2,12 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Fixed
+
+- Review page: a menu opened just as another one was closing (⋯ right after a choice in the panel's Move menu) stays open. The closing menu took the focus back, which closed the new one.
+
 ## 0.33.0 (2026-12-05)
 
 ### Added
