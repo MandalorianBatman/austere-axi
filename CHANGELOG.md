@@ -7,6 +7,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 ### Fixed
 
 - Review page: a menu opened just as another one was closing (⋯ right after a choice in the panel's Move menu) stays open. The closing menu took the focus back, which closed the new one.
+- Settings: a switch turned back quickly (on, then off) stays where the owner put it. The read after the first save could land during the second one and show the old state until that save was done.
 
 ## 0.33.0 (2026-12-05)
 
