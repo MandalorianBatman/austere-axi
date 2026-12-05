@@ -6,7 +6,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ### Added
 
-- MCP: publish over MCP. `publish` (with `invite`, `expires`, `unlisted`, `public`, `by`, `auto`, `no_presence` and `new`), `publish_invites`, `publish_revoke`, `publish_login`, `publish_list` and `publish_rm` run `austere-axi publish` and its subcommands, with the same rules: only when the user asks to share a page, `public` without `invite`, `expires`, `unlisted` or `auto`. `cloud on` and `cloud login` stay at a terminal.
+- MCP: publish over MCP. `publish` (with `invite`, `expires`, `unlisted`, `public`, `by`, `auto`, `no_presence` and `new`), `publish_invites`, `publish_revoke`, `publish_login`, `publish_list` and `publish_rm` run `austere-axi publish` and its subcommands, with the same rules: only when the user asks to share a page, `public` without `invite`, `expires`, `unlisted` or `auto`. Like `publish` in `--help`, they are listed only while cloud features are on and the machine is signed in. `cloud on` and `cloud login` stay at a terminal; reconnect the MCP server after them.
 - MCP: `poll` takes `after` (`--after`) and `history` takes `limit` (`--limit`).
 
 ### Fixed

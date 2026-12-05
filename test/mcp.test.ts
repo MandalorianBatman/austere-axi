@@ -165,52 +165,17 @@ test("initializes and lists the review tools", async () => {
       "run_list",
       "run_log",
       "attach_status",
-      "publish",
-      "publish_invites",
-      "publish_revoke",
-      "publish_login",
-      "publish_list",
-      "publish_rm",
     ],
   );
+  // Cloud features are off here (the default): the publish tools are not listed (publish.test.ts lists them).
   const tool = (name: string) => list.result.tools.find((t) => t.name === name)!;
-  // Tools that change something are not read-only; components and the publish tools reach other hosts.
-  const readOnly = (name: string) => tool(name).annotations.readOnlyHint;
+  // Tools that change something are not read-only; components reaches the npm registry.
   for (const name of ["check", "open", "poll", "reply", "patch", "restore", "components"])
-    assert.equal(readOnly(name), false, name);
-  for (const name of ["publish", "publish_revoke", "publish_login", "publish_rm"])
-    assert.equal(readOnly(name), false, name);
-  for (const name of ["publish_invites", "publish_list"]) assert.equal(readOnly(name), true, name);
+    assert.equal(tool(name).annotations.readOnlyHint, false, name);
   assert.deepEqual(
     list.result.tools.filter((t) => t.annotations.openWorldHint).map((t) => t.name),
-    [
-      "components",
-      "publish",
-      "publish_invites",
-      "publish_revoke",
-      "publish_login",
-      "publish_list",
-      "publish_rm",
-    ],
+    ["components"],
   );
-  const publish = tool("publish");
-  assert.deepEqual(
-    Object.fromEntries(Object.entries(publish.inputSchema.properties).map(([k, v]) => [k, v.type])),
-    {
-      file: "string",
-      invite: "array",
-      expires: "string",
-      unlisted: "boolean",
-      public: "boolean",
-      by: "string",
-      auto: "boolean",
-      no_presence: "boolean",
-      new: "boolean",
-    },
-  );
-  assert.deepEqual(publish.inputSchema.required, ["file"]);
-  assert.deepEqual(tool("publish_revoke").inputSchema.required, ["file", "name"]);
-  assert.deepEqual(Object.keys(tool("publish_rm").inputSchema.properties), ["file", "id"]);
   assert.deepEqual(Object.keys(tool("poll").inputSchema.properties), [
     "file",
     "project",
@@ -395,7 +360,7 @@ test("sessions_list, run_list and attach_status take a file, a project, or neith
   assert.match((await call("run_log", {})).content[0].text, /id is required/);
 });
 
-test("publish tools: with cloud off they refuse before reaching the service", async () => {
+test("publish tools: with cloud off they are not listed, and a call refuses before reaching the service", async () => {
   for (const [name, args] of [
     ["publish", { file: GOOD, invite: ["Ana"] }],
     ["publish_invites", { file: GOOD }],

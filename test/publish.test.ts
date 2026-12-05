@@ -1985,38 +1985,128 @@ test("hub publish: a service that cannot be reached is a 502 with code unreachab
   }
 });
 
+const PUBLISH_TOOLS = [
+  "publish",
+  "publish_invites",
+  "publish_revoke",
+  "publish_login",
+  "publish_list",
+  "publish_rm",
+];
+
+interface McpTool {
+  name: string;
+  inputSchema: { properties: Record<string, { type: string }>; required?: string[] };
+  annotations: { readOnlyHint: boolean; openWorldHint: boolean };
+}
+
+/** `austere-axi mcp` on a state dir, against the stub: tools/list and tools/call over stdio. */
+function mcpServer(state: string) {
+  const server = spawn(process.execPath, [path.resolve("src/cli/main.ts"), "mcp"], {
+    env: { ...BASE_ENV, AUSTERE_AXI_STATE_DIR: state, AUSTERE_AXI_CLOUD_URL: CLOUD },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const waiting = new Map<number, (result: unknown) => void>();
+  readline.createInterface({ input: server.stdout }).on("line", (line) => {
+    const msg = JSON.parse(line) as { id: number; result: unknown };
+    waiting.get(msg.id)?.(msg.result);
+  });
+  let nextId = 1;
+  const rpc = (method: string, params: Record<string, unknown>) => {
+    const id = nextId++;
+    server.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+    return new Promise<unknown>((resolve) => waiting.set(id, resolve));
+  };
+  return {
+    list: async () => ((await rpc("tools/list", {})) as { tools: McpTool[] }).tools,
+    call: async (name: string, args: Record<string, unknown>) => {
+      const r = (await rpc("tools/call", { name, arguments: args })) as {
+        isError: boolean;
+        content: { text: string }[];
+      };
+      return { isError: r.isError, out: r.content[0].text };
+    },
+    close: async () => {
+      const exited = new Promise((done) => server.once("exit", done));
+      server.stdin.end();
+      await exited;
+    },
+  };
+}
+
+test("over MCP: the publish tools are listed only with cloud on and signed in, as help lists publish", async () => {
+  const off = tmp("austere-publish-mcp-off-");
+  const signedOut = tmp("austere-publish-mcp-out-");
+  cloudOn(signedOut);
+  const offSignedIn = tmp("austere-publish-mcp-off-in-");
+  signIn(offSignedIn);
+  try {
+    for (const state of [off, signedOut, offSignedIn]) {
+      const server = mcpServer(state);
+      try {
+        const names = (await server.list()).map((x) => x.name);
+        assert.ok(names.includes("patch"), state);
+        assert.deepEqual(
+          names.filter((n) => n.startsWith("publish")),
+          [],
+          state,
+        );
+        // Not listed, still not a way round the switch: the command refuses before any request.
+        const r = await server.call("publish_list", {});
+        assert.equal(r.isError, true, r.out);
+        assert.match(r.out, state === signedOut ? /cloud login/ : /cloud features are off/);
+      } finally {
+        await server.close();
+      }
+    }
+    assert.deepEqual(stub.requests, []);
+  } finally {
+    for (const dir of [off, signedOut, offSignedIn])
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
 test("over MCP: the publish tools run publish, invites, login, revoke, list and rm; bad combinations are refused before any request", async () => {
   const file = path.join(WORK, "mcp.html");
   fs.writeFileSync(file, page('root = TextContent("x")'));
   const abs = fs.realpathSync(file);
-  const server = spawn(process.execPath, [path.resolve("src/cli/main.ts"), "mcp"], {
-    env: { ...BASE_ENV, AUSTERE_AXI_STATE_DIR: STATE, AUSTERE_AXI_CLOUD_URL: CLOUD },
-    stdio: ["pipe", "pipe", "inherit"],
-  });
-  const waiting = new Map<number, (r: { isError: boolean; content: { text: string }[] }) => void>();
-  readline.createInterface({ input: server.stdout }).on("line", (line) => {
-    const msg = JSON.parse(line) as {
-      id: number;
-      result: { isError: boolean; content: { text: string }[] };
-    };
-    waiting.get(msg.id)?.(msg.result);
-  });
-  let nextId = 1;
-  const call = (name: string, args: Record<string, unknown>) => {
-    const id = nextId++;
-    server.stdin.write(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id,
-        method: "tools/call",
-        params: { name, arguments: args },
-      }) + "\n",
-    );
-    return new Promise<{ isError: boolean; out: string }>((resolve) =>
-      waiting.set(id, (r) => resolve({ isError: r.isError, out: r.content[0].text })),
-    );
-  };
+  const { list, call, close } = mcpServer(STATE);
   try {
+    // Signed in with cloud on: the publish tools are listed, read-only only where they change nothing.
+    const tools = await list();
+    const tool = (name: string) => tools.find((x) => x.name === name)!;
+    assert.deepEqual(
+      tools.map((x) => x.name).filter((n) => n.startsWith("publish")),
+      PUBLISH_TOOLS,
+    );
+    for (const name of PUBLISH_TOOLS) {
+      assert.equal(tool(name).annotations.openWorldHint, true, name);
+      assert.equal(
+        tool(name).annotations.readOnlyHint,
+        name === "publish_invites" || name === "publish_list",
+        name,
+      );
+    }
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.entries(tool("publish").inputSchema.properties).map(([k, v]) => [k, v.type]),
+      ),
+      {
+        file: "string",
+        invite: "array",
+        expires: "string",
+        unlisted: "boolean",
+        public: "boolean",
+        by: "string",
+        auto: "boolean",
+        no_presence: "boolean",
+        new: "boolean",
+      },
+    );
+    assert.deepEqual(tool("publish").inputSchema.required, ["file"]);
+    assert.deepEqual(tool("publish_revoke").inputSchema.required, ["file", "name"]);
+    assert.deepEqual(Object.keys(tool("publish_rm").inputSchema.properties), ["file", "id"]);
+
     for (const [args, message] of [
       [{ file, public: true, invite: ["Ana"] }, /--public does not take --invite/],
       [{ file, public: true, auto: true }, /--public and --auto do not go together/],
@@ -2089,8 +2179,6 @@ test("over MCP: the publish tools run publish, invites, login, revoke, list and 
     assert.equal(r.isError, true, r.out);
     assert.match(r.out, /is not a published file or a page id/);
   } finally {
-    const exited = new Promise((done) => server.once("exit", done));
-    server.stdin.end();
-    await exited;
+    await close();
   }
 });

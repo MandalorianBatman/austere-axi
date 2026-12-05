@@ -6,6 +6,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { splitSpec, isValidPackName } from "../shared/packs-meta.ts";
 import { looksLikePath } from "./install.ts";
+import { cloudEnabled, readCloud, signedIn } from "./cloud.ts";
 import { CLI_ENTRY, VERSION } from "./paths.ts";
 import { flagConflict } from "./publish.ts";
 
@@ -72,6 +73,8 @@ interface Tool {
   readOnly?: boolean;
   /** Reaches the npm registry or the hosted service. */
   openWorld?: boolean;
+  /** Needs the hosted service's account: listed only once this machine can share, as help lists publish. */
+  account?: boolean;
   properties: Record<string, ArgSchema>;
   required?: string[];
   /** Why these arguments are refused before the CLI runs, or null. */
@@ -96,7 +99,7 @@ const PROTOCOLS = ["2025-11-25", "2025-06-18", "2024-11-05"];
 /** Many MCP clients give up on a tool call after about a minute, so poll returns `timeout` before that. */
 const POLL_TIMEOUT_MS = 50_000;
 
-const INSTRUCTIONS = `austere-axi turns plans, comparisons, decisions, code reviews and reports into review pages the user annotates in the browser. Call \`spec\` once per session for the workflow, the file skeleton and the component reference. Results are the CLI's output: where a \`next:\` hint names an \`austere-axi <command>\`, call the tool of that name instead. A command with no tool here (feedback, archive, unarchive) is not yours to run: poll returns unanswered feedback, and archive or unarchive only when the user asks, at a terminal. A run austere-axi started for a page's notes (its prompt says so) does not poll: it runs the commands its prompt names. Pass absolute file paths. The reviewer judges how a page looks: do not open, screenshot or inspect it yourself unless the user asks. Revise a page only with the \`patch\` tool: send the changed statements (every statement that shows a changed value), never the whole file. \`publish\` puts a page on the hosted service: call it only when the user asks to share a page, and make a page public only when the user asks for that. When it says to run \`cloud on\` or \`cloud login\`, ask the user to run it at a terminal.`;
+const INSTRUCTIONS = `austere-axi turns plans, comparisons, decisions, code reviews and reports into review pages the user annotates in the browser. Call \`spec\` once per session for the workflow, the file skeleton and the component reference. Results are the CLI's output: where a \`next:\` hint names an \`austere-axi <command>\`, call the tool of that name instead. A command with no tool here (feedback, archive, unarchive) is not yours to run: poll returns unanswered feedback, and archive or unarchive only when the user asks, at a terminal. A run austere-axi started for a page's notes (its prompt says so) does not poll: it runs the commands its prompt names. Pass absolute file paths. The reviewer judges how a page looks: do not open, screenshot or inspect it yourself unless the user asks. Revise a page only with the \`patch\` tool: send the changed statements (every statement that shows a changed value), never the whole file. \`publish\` puts a page on the hosted service: call it only when the user asks to share a page, and make a page public only when the user asks for that. The publish tools are listed only while cloud features are on and this machine is signed in: if the user asks to share a page and they are missing, or a result says to run \`cloud on\` or \`cloud login\`, ask the user to run \`austere-axi cloud on\` and \`austere-axi cloud login\` at a terminal, then reconnect this server.`;
 
 const file: ArgSchema = {
   type: "string",
@@ -653,6 +656,7 @@ const TOOLS: Record<string, Tool> = {
     title: "Publish a page to a hosted share link",
     description: `Upload the page, its installed packs and the images beside it to the hosted service (austere.blundertech.com) and return its share links; again on the same file updates the same link. Invite-only by default: each invite returns that reviewer's own link. Afterwards the local server syncs the page: reviewers' notes reach poll marked remote: true, held for the owner unless auto. ${SHARE_RULE}`,
     openWorld: true,
+    account: true,
     properties: {
       file,
       invite: {
@@ -724,6 +728,7 @@ const TOOLS: Record<string, Tool> = {
       "Who can open a published page: its access (invite-only, unlisted or public) and each invite's name, status, link and expiry.",
     readOnly: true,
     openWorld: true,
+    account: true,
     properties: { file },
     required: ["file"],
     run: (a) => [{ args: ["publish", "invites", "--", a.file] }],
@@ -733,6 +738,7 @@ const TOOLS: Record<string, Tool> = {
     description:
       "Revoke one reviewer's invite to a published page: that link stops working now, and a page open with it is disconnected. Only when the user asks.",
     openWorld: true,
+    account: true,
     properties: {
       file,
       name: { type: "string", description: "The invite's name, as publish_invites lists it." },
@@ -745,6 +751,7 @@ const TOOLS: Record<string, Tool> = {
     description:
       "A single-use link that signs the user's own browser in as the published page's owner; the plain page URL then works there for 30 days. Give it to the user only; it is not for reviewers. Only when the user asks.",
     openWorld: true,
+    account: true,
     properties: { file },
     required: ["file"],
     run: (a) => [{ args: ["publish", "login", "--", a.file] }],
@@ -755,6 +762,7 @@ const TOOLS: Record<string, Tool> = {
       "The account's published pages, from any machine: id, title, local file, URL, whether public, expiry and note count.",
     readOnly: true,
     openWorld: true,
+    account: true,
     properties: {},
     run: () => [{ args: ["publish", "list"] }],
   },
@@ -763,6 +771,7 @@ const TOOLS: Record<string, Tool> = {
     description:
       "Delete a published page from the service now: every link to it stops working. Pass the published file, or a page id from publish_list. Only when the user asks.",
     openWorld: true,
+    account: true,
     properties: {
       file: {
         type: "string",
@@ -855,19 +864,28 @@ async function callTool(
   return { content: [{ type: "text", text: text.trimEnd() }], isError };
 }
 
+/** Whether this machine can publish: cloud features on and signed in, the check help makes for publish and clone. */
+function canShare(): boolean {
+  return cloudEnabled() && signedIn(readCloud());
+}
+
+/** The tools, without the publish tools until this machine can share. A client reads the list when it connects. */
 function listTools() {
-  return Object.entries(TOOLS).map(([name, t]) => ({
-    name,
-    title: t.title,
-    description: t.description,
-    inputSchema: {
-      type: "object",
-      properties: t.properties,
-      required: t.required,
-      additionalProperties: false,
-    },
-    annotations: { title: t.title, readOnlyHint: !!t.readOnly, openWorldHint: !!t.openWorld },
-  }));
+  const share = canShare();
+  return Object.entries(TOOLS)
+    .filter(([, t]) => share || !t.account)
+    .map(([name, t]) => ({
+      name,
+      title: t.title,
+      description: t.description,
+      inputSchema: {
+        type: "object",
+        properties: t.properties,
+        required: t.required,
+        additionalProperties: false,
+      },
+      annotations: { title: t.title, readOnlyHint: !!t.readOnly, openWorldHint: !!t.openWorld },
+    }));
 }
 
 export function runMcp(): Promise<void> {
