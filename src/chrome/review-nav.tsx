@@ -56,7 +56,13 @@ export function Crumbs(): ReactElement {
             <Folder aria-hidden="true" className="size-3.5 flex-none text-muted-foreground" />
           ) : null}
           <BreadcrumbLink
-            href={project ? `/?project=${encodeURIComponent(project.id)}` : "/"}
+            // A hosted page's (from the account's list) names Pages: the cloud hub, given no view, opens the last
+            // one used, maybe Shared, which is not by project.
+            href={
+              project
+                ? `/?${local ? "" : "view=pages&"}project=${encodeURIComponent(project.id)}`
+                : "/"
+            }
             title={project ? `${name} in the hub` : undefined}
             className={`${project ? "inline-flex" : "hidden"} max-w-[180px] min-w-0 items-center rounded-sm max-[860px]:max-w-[22vw]`}
           >

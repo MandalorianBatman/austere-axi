@@ -50,7 +50,7 @@ austere-axi publish rm plan.html                 # or the page id; every link st
 
 ## Public pages
 
-`publish --public` makes a page anyone can find in search and read without an account. It prints the link to share, `https://austere.blundertech.com/read/<id>`. Your list of pages on the service marks the page Public and has the same link to copy.
+`publish --public` makes a page anyone can find in search and read without an account. It prints the link to share, `https://austere.blundertech.com/read/<id>`. Your list of pages on the service says **Public** in the page's People column; People shows the same link, with **Copy**, and the page's ⋯ menu has **Copy public link**.
 
 - **It stays up until you take it down:** `publish rm <file>` deletes it. `publish <file>` makes it invite-only again and `publish <file> --unlisted` leaves it open to people with the link; the output says the page was public. The page stops being public even if the service then refuses the new version, at the daily limit for example. The error says so, and who can open the earlier version. `publish --new` makes a new page and leaves the public one up; the output says so, with the command that deletes it.
 - **Name:** none, unless you give one with `--by` (up to 80 characters). Your account's name and email are not shown.

@@ -169,10 +169,11 @@ export function ReviewSidebar(): ReactElement {
         pages,
         selected: "",
         collapsed: closed,
-        // The shared group is the cloud's Shared view, not a project of the hub.
+        // The shared group is the cloud's Shared view, not a project of the hub. The rest name Pages: without a view
+        // the cloud hub opens the last one used, which may be Shared.
         projectHref: (id) =>
-          id === SHARED ? "/?view=shared" : `/?project=${encodeURIComponent(id)}`,
-        allHref: "/",
+          id === SHARED ? "/?view=shared" : `/?view=pages&project=${encodeURIComponent(id)}`,
+        allHref: "/?view=pages",
         onSelect: () => {},
         onToggle: toggleClosed,
         pageHref: (p) => openUrl(p.open_id),
