@@ -6,6 +6,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ### Fixed
 
+- Settings: the last choice of "A new reviewer's notes" is the one saved and shown. Changed back soon after a save, or changed just before moving to another view, it could be lost: "Hold notes for me" chosen last, and new reviewers' notes still went straight to the agent.
 - Review page: a menu opened just as another one was closing (⋯ right after a choice in the panel's Move menu) stays open. The closing menu took the focus back, which closed the new one.
 - Settings: a switch turned back quickly (on, then off) stays where the owner put it. The read after the first save could land during the second one and show the old state until that save was done.
 
