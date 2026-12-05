@@ -2,6 +2,12 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Fixed
+
+- Settings › Appearance and the sidebar's theme switch: the theme picked last is the one kept. Picked again while a slow save was on its way (a phone over Tailscale), clicked twice in quick succession, or switched in the sidebar just after a pick in Settings, the screen could show one theme while the server kept another, and the next load opened in that one. Saves now go one at a time, the last with the theme on screen.
+
 ## 0.33.1 (2026-12-05)
 
 ### Changed
@@ -17,7 +23,6 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 - Settings: the last choice of "A new reviewer's notes" is the one saved and shown. Changed back soon after a save, or changed just before moving to another view, it could be lost: "Hold notes for me" chosen last, and new reviewers' notes still went straight to the agent.
 - Review page: a menu opened just as another one was closing (⋯ right after a choice in the panel's Move menu) stays open. The closing menu took the focus back, which closed the new one.
 - Settings: a switch turned back quickly (on, then off) stays where the owner put it. The read after the first save could land during the second one and show the old state until that save was done.
-- Settings › Appearance and the sidebar's theme switch: the theme picked last is the one kept. Picked again while a slow save was on its way (a phone over Tailscale), clicked twice in quick succession, or switched in the sidebar just after a pick in Settings, the screen could show one theme while the server kept another, and the next load opened in that one. Saves now go one at a time, the last with the theme on screen.
 
 ## 0.33.0 (2026-12-05)
 
