@@ -32,6 +32,8 @@ export interface SyncSocket {
   onFrame(fn: (frame: ReceivedFrame) => void): void;
   /** After every close; `retrying` says whether a reconnect is scheduled. */
   onClose(fn: (close: SyncClose, retrying: boolean) => void): void;
+  /** Connects again, as after a drop: the service reads who the viewer is at the handshake. */
+  reconnect(): void;
   /** Closes the socket for good. */
   stop(): void;
 }
@@ -104,6 +106,8 @@ export function openSyncSocket(options: SyncSocketOptions): SyncSocket {
     onOpen: (fn) => void openListeners.push(fn),
     onFrame: (fn) => void frameListeners.push(fn),
     onClose: (fn) => void closeListeners.push(fn),
+    // Any code that is not final; without a connection, the next one is due already.
+    reconnect: () => ws?.close(4000),
     stop() {
       stopped = true;
       clearTimeout(timer);

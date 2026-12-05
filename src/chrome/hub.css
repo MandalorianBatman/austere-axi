@@ -994,6 +994,7 @@ p.same code {
 /* austere-cloud, below 640px: every control this mode adds is at least 44px high. */
 @media (max-width: 639px) {
   .cloud-table .t-people button,
+  .public-link,
   .account-out {
     min-height: 44px;
   }
@@ -1056,7 +1057,8 @@ p.same code {
   gap: calc(var(--spacing) * 4);
   align-items: center;
 }
-.trow {
+.trow,
+.proj-row {
   padding: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
 }
 .t-page {

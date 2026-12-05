@@ -22,7 +22,7 @@ import { frameReady, toggleSwitcher } from "./review-nav.ts";
 import { addEditToQueue, addToQueue } from "./review-notes.ts";
 import { onNoteAction, postNotes } from "./review-note-marks.ts";
 import { getRoster } from "./review-presence.ts";
-import { S, set, setMode } from "./review-store.ts";
+import { S, readOnly, set, setMode } from "./review-store.ts";
 import { frameTheme } from "./theme.ts";
 import type { FrameMessage } from "./review-types.ts";
 
@@ -98,11 +98,12 @@ function receive(d: FrameMessage): void {
     case "hello":
       post({
         type: "init",
-        mode: s.archived ? "pointer" : s.mode,
+        mode: readOnly(s) ? "pointer" : s.mode,
         state: SS.get(`austere:form:${SID}`),
         scrollY: s.scrollY,
         // The owner's quick switcher: the frame hands Ctrl/Cmd+K over instead of letting the browser take it.
         quickSwitch: NAV,
+        readOnly: !s.canWrite,
       });
       break;
     case "ready":
@@ -119,6 +120,7 @@ function receive(d: FrameMessage): void {
       frameReady();
       break;
     case "annotate":
+      // Also when this viewer cannot write: the note was being typed when that changed, and waits here until they sign in.
       addToQueue(d.item);
       break;
     case "focus":
@@ -129,6 +131,7 @@ function receive(d: FrameMessage): void {
       getRoster()?.setWriting("note", d.on === true);
       break;
     case "action":
+      if (!s.canWrite) break;
       addToQueue(d.item);
       set({ dockPulse: s.dockPulse + 1 });
       break;

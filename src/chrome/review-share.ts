@@ -208,7 +208,7 @@ export async function publish(body: PublishRequest): Promise<Published> {
     if (page.live()) await loadShare();
     return { kind: "made", result: r.data };
   }
-  if (page.live() && (r.code === "attach_on" || r.code === "published_attach_on")) void loadShare();
+  if (page.live()) void loadShare();
   if (r.status === 409 && r.code === "published_attach_on" && r.url)
     return { kind: "made_attach_on", url: r.url, note: r.error };
   return { kind: "failed", error: r.error, code: r.code };

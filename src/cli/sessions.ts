@@ -557,13 +557,13 @@ export class SessionStore {
     return out;
   }
 
-  /** The agent replied: every note it has acknowledged and not answered counts as addressed. */
+  /** The agent replied: every note it has acknowledged and not answered counts as addressed (`closed`). */
   addAgentReply(
     s: Session,
     text: string,
     upTo = Infinity,
     own: readonly string[] = [],
-  ): AgentEntry {
+  ): { entry: AgentEntry; closed: QueuedEntry[] } {
     const now = Date.now();
     const entry: AgentEntry = { id: newId("a"), role: "agent", at: now, text };
     // Never the replying session's own notes (`own`: its sender keys): those are for another.
@@ -581,7 +581,7 @@ export class SessionStore {
       },
     );
     s.transcript.push(entry);
-    return entry;
+    return { entry, closed: done };
   }
 
   /** Notes after `from` (a seq) that can go to the agent, oldest first. */
