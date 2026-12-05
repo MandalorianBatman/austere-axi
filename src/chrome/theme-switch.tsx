@@ -5,23 +5,20 @@ import type { ReactElement } from "react";
 import { Moon, Sun } from "lucide-react";
 import { cn } from "cn";
 import { send } from "./hub-http.ts";
-import {
-  getThemeChoice,
-  keepThemeChoice,
-  keptThemeChoice,
-  setThemeChoice,
-  useTheme,
-} from "./theme.ts";
+import { saveThemeChoice, setThemeChoice, useTheme } from "./theme.ts";
 import type { Theme } from "./theme.ts";
 
-/** Shows `next` at once and saves it; refused, the saved choice comes back and `onFail` says why. */
+/**
+ * Shows `next` at once and saves it, after any save still on its way; refused, the saved choice comes back and
+ * `onFail` says why.
+ */
 async function switchTheme(next: Theme, onFail: (text: string) => void): Promise<void> {
   setThemeChoice(next);
-  const res = await send<unknown>("/hub/api/settings/appearance", { theme: next });
-  if (res.ok) return keepThemeChoice(next);
-  if (getThemeChoice() !== next) return;
-  setThemeChoice(keptThemeChoice());
-  onFail(`Could not keep the theme. ${res.error}`);
+  const error = await saveThemeChoice(async (theme) => {
+    const res = await send<unknown>("/hub/api/settings/appearance", { theme });
+    return res.ok ? null : res.error;
+  });
+  if (error !== null) onFail(`Could not keep the theme. ${error}`);
 }
 
 /** Sun on a dark screen, moon on a light one: the icon is where a click goes. */

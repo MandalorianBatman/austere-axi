@@ -39,14 +39,7 @@ import { Empty, ViewHeader, ViewLink, ViewSkeleton } from "./hub-parts.tsx";
 import { reload } from "./hub-store.ts";
 import { fail, say } from "./hub-toast.ts";
 import { confirmDialog, promptDialog } from "./hub-dialog.tsx";
-import {
-  getThemeChoice,
-  keepThemeChoice,
-  keptThemeChoice,
-  setThemeChoice,
-  themeChoice,
-  useThemeChoice,
-} from "./theme.ts";
+import { saveThemeChoice, setThemeChoice, themeChoice, useThemeChoice } from "./theme.ts";
 import { Icon, ShapeIcon } from "./icon.tsx";
 import type { Shape } from "./icons.ts";
 import { Alert, AlertDescription } from "@/chrome/ui/alert";
@@ -1334,6 +1327,15 @@ function DefaultMode({
   );
 }
 
+/** Saves the theme on screen, in turn with the sidebar's switch (theme.ts); refused, the toast says why. */
+function saveTheme(): void {
+  void saveThemeChoice((theme) =>
+    run<ProjectActionResult>("/hub/api/settings/appearance", { theme }, (d) => d.message),
+  ).then((error) => {
+    if (error !== null) fail(error);
+  });
+}
+
 /**
  * Settings → Appearance: the theme shows the moment it is picked; the server's answer keeps it (the hub and the
  * owner's review pages start in it). Not taken: the saved one comes back. The sidebar's switch picks too, and this
@@ -1342,34 +1344,19 @@ function DefaultMode({
 function ThemeMode() {
   const shown = useThemeChoice();
   const timer = useRef<number | undefined>(undefined);
-  const pending = useRef<(() => void) | null>(null);
   // Leaving Settings inside the pause sends the pick now: the theme on screen is the one kept.
   useEffect(
     () => () => {
       window.clearTimeout(timer.current);
-      pending.current?.();
+      saveTheme();
     },
     [],
   );
   const pick = (v: string) => {
-    const next = themeChoice(v);
-    setThemeChoice(next);
+    setThemeChoice(themeChoice(v));
     // Arrow keys move the choice one option at a time: save where the owner stops.
     window.clearTimeout(timer.current);
-    const save = (): void => {
-      pending.current = null;
-      if (next === keptThemeChoice()) return;
-      void act<ProjectActionResult>(
-        "/hub/api/settings/appearance",
-        { theme: next },
-        (d) => d.message,
-      ).then((ok) => {
-        if (ok) return keepThemeChoice(next);
-        if (getThemeChoice() === next) setThemeChoice(keptThemeChoice());
-      });
-    };
-    pending.current = save;
-    timer.current = window.setTimeout(save, 400);
+    timer.current = window.setTimeout(saveTheme, 400);
   };
   return (
     <RadioGroup asChild value={shown} onValueChange={pick}>
