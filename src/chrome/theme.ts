@@ -21,6 +21,8 @@ const LIGHT_QUERY = "(prefers-color-scheme: light)";
 let choice: ThemeChoice = "system";
 // The choice the server holds, as far as this page knows: the boot's, then each save it took.
 let kept: ThemeChoice = "system";
+// The last save (saveThemeChoice): the next one waits for it.
+let saves: Promise<unknown> = Promise.resolve();
 let resolved: Theme = "dark";
 const listeners = new Set<(theme: Theme) => void>();
 const choiceListeners = new Set<() => void>();
@@ -70,7 +72,6 @@ export function startTheme(fromBoot: unknown): void {
   apply();
 }
 
-/** The owner picked another theme (Settings → Appearance, the sidebar's switch): it shows now, before the server answers. */
 /**
  * Whether the page's service keeps the viewer's theme: its boot named one (the local server always does; austere-cloud
  * once it keeps the visitor's choice). Only then does the sidebar show the switch, which saves to that service.
@@ -79,6 +80,7 @@ export function serviceKeepsTheme(): boolean {
   return named;
 }
 
+/** The owner picked another theme (Settings → Appearance, the sidebar's switch): it shows now, before the server answers. */
 export function setThemeChoice(next: ThemeChoice): void {
   choice = next;
   apply();
@@ -89,14 +91,27 @@ export function getThemeChoice(): ThemeChoice {
   return choice;
 }
 
-/** The choice the server holds, as far as this page knows: put back when a save is refused. */
-export function keptThemeChoice(): ThemeChoice {
-  return kept;
-}
-
-/** The server took `saved`. */
-export function keepThemeChoice(saved: ThemeChoice): void {
-  kept = saved;
+/**
+ * Saves the choice on screen once the saves before it are done, whether Settings or the sidebar's switch picked it, so
+ * the choice picked last is the last the server takes. `post` sends it: null when the server took it, else its error. A
+ * choice the server holds already is not sent. Resolves to the error when the server refused the choice still on
+ * screen, and the kept one is back on screen.
+ */
+export function saveThemeChoice(
+  post: (next: ThemeChoice) => Promise<string | null>,
+): Promise<string | null> {
+  const saved = saves.then(async () => {
+    const next = choice;
+    if (next === kept) return null;
+    const error = await post(next);
+    if (error === null) kept = next;
+    // Taken; or refused, but picked again meanwhile, and that choice has a save of its own.
+    if (error === null || choice !== next) return null;
+    setThemeChoice(kept);
+    return error;
+  });
+  saves = saved.catch(() => null);
+  return saved;
 }
 
 function onChoice(fn: () => void): () => void {
