@@ -1285,8 +1285,10 @@ function DefaultMode({
   const [shown, setShown] = useState(review.auto);
   // What the server has: the last read, or the save it took since.
   const kept = useRef(review.auto);
-  // The owner's choice, until the server has answered for it.
+  // The owner's choice, until the server has answered for it. `picks` counts the choices made, so a save can tell
+  // whether another came after the one it sent.
   const choice = useRef<boolean | null>(null);
+  const picks = useRef(0);
   const timer = useRef<number | undefined>(undefined);
   // One save at a time, so the last choice is also the last to reach the server.
   const saves = useRef(Promise.resolve());
@@ -1298,13 +1300,14 @@ function DefaultMode({
     window.clearTimeout(timer.current);
     saves.current = saves.current.then(async () => {
       const auto = choice.current;
+      const pick = picks.current;
       if (auto === null) return;
       const ok =
         auto === kept.current ||
         (await act<ProjectActionResult>("/hub/api/settings/review", { auto }, (d) => d.message));
       if (ok) kept.current = auto;
-      // Chosen again meanwhile: that choice has its own save.
-      if (choice.current !== auto) return;
+      // Chosen again meanwhile, even the same: that choice has its own save.
+      if (picks.current !== pick) return;
       choice.current = null;
       // Not taken: the saved choice comes back, and the other can be chosen again.
       setShown(kept.current);
@@ -1318,6 +1321,7 @@ function DefaultMode({
       value={shown ? "auto" : "hold"}
       onValueChange={(v) => {
         choice.current = v === "auto";
+        picks.current++;
         setShown(choice.current);
         // Arrow keys move the choice one option at a time: save where the owner stops, not on every key.
         window.clearTimeout(timer.current);

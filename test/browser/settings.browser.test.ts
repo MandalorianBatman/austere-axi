@@ -802,17 +802,39 @@ test("settings: the notes default chosen while a save runs, or just before leavi
     await page.waitForFunction(
       () => document.querySelector("#set-mode-hold")?.getAttribute("aria-checked") === "true",
     );
-    // The browser logs the request it was told to fail: expected.
-    problems.splice(0, problems.length, ...problems.filter((p) => !p.includes("Failed to load")));
     await auto.check();
     await saved();
     assert.equal(await stored(), "auto", "it can be chosen again");
 
-    const left = answered("hold");
+    // A save that fails while later choices wait: the last one is sent, though it is the choice that failed.
+    const failing = Promise.withResolvers<void>();
+    await page.route(
+      "**/hub/api/settings/review",
+      async (route) => {
+        await failing.promise;
+        await route.abort();
+      },
+      { times: 1 },
+    );
     await hold.check();
+    await pause();
+    await auto.check();
+    await pause();
+    await hold.check();
+    await pause();
+    const retried = answered("hold");
+    failing.resolve();
+    await retried;
+    assert.equal(await stored(), "hold", "the last choice is sent after the failed one");
+    assert.ok(await hold.isChecked());
+    // The browser logs the requests it was told to fail: expected.
+    problems.splice(0, problems.length, ...problems.filter((p) => !p.includes("Failed to load")));
+
+    const left = answered("auto");
+    await auto.check();
     await page.locator("[data-slot=sidebar] a[data-view=pages]").click();
     await left;
-    assert.equal(await stored(), "hold", "leaving inside the pause saves the choice");
+    assert.equal(await stored(), "auto", "leaving inside the pause saves the choice");
     assert.deepEqual(problems, []);
   } finally {
     // A settings read may still be held, or on its way to the server.
