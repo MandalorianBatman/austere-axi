@@ -321,12 +321,15 @@ function Shell(): ReactElement {
         projects={{
           projects,
           pages: sidePages,
-          selected,
+          // Only Pages is by project here: on Shared or Search no project is the current one.
+          selected: state.view === "pages" ? selected : "",
           currentId,
           collapsed: closedProjects,
-          projectHref: (id) => toUrl({ ...state, project: id }),
-          allHref: toUrl({ ...state, project: "" }),
-          onSelect: (e, id) => go(e, { project: id }),
+          // Drawn only in cloud mode (the local hub's are `local.projects`), where Pages is the one view by project:
+          // a project, or All projects, opens it from Shared or Search too.
+          projectHref: (id) => toUrl({ ...state, view: "pages", project: id }),
+          allHref: toUrl({ ...state, view: "pages", project: "" }),
+          onSelect: (e, id) => go(e, { view: "pages", project: id }),
           onToggle: toggleProject,
           status: sideStatus,
           onRetry: () => void loadSide(),

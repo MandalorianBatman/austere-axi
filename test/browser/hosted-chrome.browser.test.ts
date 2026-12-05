@@ -103,6 +103,8 @@ const svc = {
   canWrite: undefined as boolean | undefined,
   /** The account name a signed-in reader of a public page writes under. */
   reader: null as string | null,
+  /** The account's pages list this page only as a copy of its own plan. */
+  copyOfOwn: false,
 };
 let stub: http.Server | undefined;
 let origin: string;
@@ -270,7 +272,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
             name: "plans",
             roots: [],
             same_as: null,
-            pages: 1,
+            pages: 2,
             unanswered: 0,
             needs_you: 0,
           },
@@ -279,8 +281,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       "/hub/api/pages": {
         view: "open",
         project: null,
-        pages: [own],
-        counts: { open: 1, everything: 1, archived: 0, checked: 0 },
+        // Its own pages, this one among them (so the breadcrumb names its project), or as a copy of its plan.
+        pages: svc.copyOfOwn
+          ? [{ ...own, copies: [{ id: ID, label: "t.html", missing: false, archived: false }] }]
+          : [own, { ...own, id: ID, open_id: ID, rel_path: "t.html", title: "Shared page" }],
+        counts: { open: 2, everything: 2, archived: 0, checked: 0 },
       },
       "/hub/api/shared": {
         pages: [{ id: "pg_shared", title: "Shared plan", owner: "Olga", expires_at: 9e12 }],
@@ -519,6 +524,7 @@ beforeEach(() => {
     public: null,
     canWrite: undefined,
     reader: null,
+    copyOfOwn: false,
   });
   svc.invites = new Map([[ANA, "Ana"]]);
   put(pageRow(1_000));
@@ -550,6 +556,17 @@ test("hosted chrome: a signed-in viewer gets the projects sidebar and Go to page
       await side.locator("a[href='/?view=shared']").count(),
       2,
       "view link and group header",
+    );
+    // A project, "All projects" and the breadcrumb's project name Pages: without a view the cloud hub opens the last
+    // one used.
+    assert.equal(await side.locator("a[href='/?view=pages&project=plans']").count(), 1);
+    assert.equal(await side.locator("a.all-projects").getAttribute("href"), "/?view=pages");
+    assert.equal(
+      await page
+        .getByRole("navigation", { name: "Breadcrumb" })
+        .getByRole("link")
+        .getAttribute("href"),
+      "/?view=pages&project=plans",
     );
     assert.match(await side.innerText(), /ana@example\.com/);
     assert.equal(await side.locator("form[action='/auth/logout']").count(), 1);
@@ -610,6 +627,33 @@ test("hosted chrome: a signed-in viewer gets the projects sidebar and Go to page
       "Pages",
       "Shared",
     ]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: the sidebar marks the page this one is a copy of, open or folded", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  svc.account = { email: "ana@example.com", name: "Ana Lopez" };
+  svc.copyOfOwn = true;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    const errors = watchErrors(page);
+    await page.goto(`${origin}${BASE}`);
+    const side = page.locator('[data-slot="sidebar"][data-state="expanded"]');
+    const row = side.getByRole("link", { name: /Own plan/ });
+    await row.waitFor();
+    assert.equal(await row.getAttribute("aria-current"), "page", "the expanded project marks it");
+    await side.getByRole("button", { name: "Hide the pages of plans" }).click();
+    await row.waitFor({ state: "detached" });
+    assert.equal(
+      await side.locator(".proj-link", { hasText: "plans" }).getAttribute("data-active"),
+      "true",
+      "a folded project holds it",
+    );
+    assert.deepEqual(errors, []);
   } finally {
     await ctx.close();
   }
