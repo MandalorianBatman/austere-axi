@@ -474,6 +474,11 @@ export function signedIn(state: CloudState): boolean {
   return state.account !== null;
 }
 
+/** Whether `publish` and `clone` can work here: cloud features on and this machine signed in. Reads files only; help and the MCP tool list show them only then. */
+export function canShare(): boolean {
+  return cloudEnabled() && signedIn(readCloud());
+}
+
 // ── account (WorkOS CLI Auth: RFC 8628 device flow; docs/team-review.md) ──
 
 /** Refresh this long before the access token expires. */
