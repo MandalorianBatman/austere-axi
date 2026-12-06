@@ -251,7 +251,8 @@ const OUTLINE_GAP = 2;
 
 /**
  * Each outline stands OUTLINE_PAD out from its part, except where a neighbour is closer than two pads: there the
- * two share the gap, keeping OUTLINE_GAP clear, so neighbouring outlines never overlap. A part inside another
+ * two share the gap, keeping OUTLINE_GAP clear (pulling in past the part's edge where parts touch), so neighbouring
+ * outlines never overlap or share a line. A part inside another
  * (a cell in its table) is not a neighbour; its outline nests.
  */
 export function outlinePads(boxes: Box[]): Pads[] {
@@ -261,10 +262,14 @@ export function outlinePads(boxes: Box[]): Pads[] {
     boxes.forEach((b, j) => {
       if (i === j) return;
       const [bR, bB] = [b.left + b.width, b.top + b.height];
-      const overlapX = a.left < bR + 2 * OUTLINE_PAD && b.left < aR + 2 * OUTLINE_PAD;
-      const overlapY = a.top < bB + 2 * OUTLINE_PAD && b.top < aB + 2 * OUTLINE_PAD;
+      // Within reach: two full pads plus the clear gap.
+      const reach = 2 * OUTLINE_PAD + OUTLINE_GAP;
+      const overlapX = a.left < bR + reach && b.left < aR + reach;
+      const overlapY = a.top < bB + reach && b.top < aB + reach;
       if (!overlapX || !overlapY) return;
-      const share = (gap: number) => Math.max(0, Math.min(OUTLINE_PAD, (gap - OUTLINE_GAP) / 2));
+      // Parts that touch get outlines pulled just inside them, so two lines never share a pixel.
+      const share = (gap: number) =>
+        Math.max(-OUTLINE_GAP, Math.min(OUTLINE_PAD, (gap - OUTLINE_GAP) / 2));
       // b beside a (they share rows): pull in the facing side.
       if (a.top < bB && b.top < aB) {
         if (b.left >= aR) pad.right = Math.min(pad.right, share(b.left - aR));
@@ -1330,7 +1335,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       list.push(el);
       boxes.push(box);
     }
-    marks.replaceChildren(...boxes.map((box) => overlay(box, "austere-mark")));
+    const pads = outlinePads(boxes);
+    marks.replaceChildren(...boxes.map((box, i) => overlay(box, "austere-mark", pads[i])));
     return list;
   }
 
