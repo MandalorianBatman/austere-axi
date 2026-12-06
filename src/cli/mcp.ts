@@ -6,7 +6,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { splitSpec, isValidPackName } from "../shared/packs-meta.ts";
 import { looksLikePath } from "./install.ts";
-import { cloudEnabled, readCloud, signedIn } from "./cloud.ts";
+import { canShare } from "./cloud.ts";
 import { CLI_ENTRY, VERSION } from "./paths.ts";
 import { flagConflict } from "./publish.ts";
 
@@ -817,6 +817,13 @@ function runCli(
   });
 }
 
+/** What a value of this schema is, for the error when an argument is not one. */
+function expected(p: ArgSchema): string {
+  if (p.type === "integer")
+    return p.minimum ? `an integer of at least ${p.minimum}` : "a non-negative integer";
+  return p.type === "array" ? "an array of strings" : `a ${p.type}`;
+}
+
 function validate(tool: Tool, a: Record<string, unknown>): string | null {
   for (const key of tool.required || []) {
     const v = a[key];
@@ -831,8 +838,7 @@ function validate(tool: Tool, a: Record<string, unknown>): string | null {
         : p.type === "integer"
           ? typeof v === "number" && Number.isInteger(v) && v >= (p.minimum ?? 0)
           : typeof v === p.type;
-    if (!ok)
-      return `${key} must be ${p.type === "integer" ? (p.minimum ? `an integer of at least ${p.minimum}` : "a non-negative integer") : p.type === "array" ? "an array of strings" : `a ${p.type}`}`;
+    if (!ok) return `${key} must be ${expected(p)}`;
     if (p.enum && !p.enum.includes(v as string))
       return `${key} must be one of: ${p.enum.join(", ")}`;
   }
@@ -862,11 +868,6 @@ async function callTool(
     }
   }
   return { content: [{ type: "text", text: text.trimEnd() }], isError };
-}
-
-/** Whether this machine can publish: cloud features on and signed in, the check help makes for publish and clone. */
-function canShare(): boolean {
-  return cloudEnabled() && signedIn(readCloud());
 }
 
 /** The tools, without the publish tools until this machine can share. A client reads the list when it connects. */

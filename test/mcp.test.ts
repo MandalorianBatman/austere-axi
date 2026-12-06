@@ -295,6 +295,21 @@ test("open, poll for feedback, reply through the poll", async () => {
   assert.match(replied.content[0].text, /^status: timeout/m);
 });
 
+test("open, outline and show refuse missing or mistyped arguments before the CLI runs", async () => {
+  for (const [name, args, message] of [
+    ["open", {}, /file is required/],
+    ["open", { file: GOOD, no_open: "yes" }, /no_open must be a boolean/],
+    ["open", { file: GOOD, frobnicate: true }, /unknown argument: frobnicate/],
+    ["outline", { file: "  " }, /file is required/],
+    ["show", { file: GOOD, names: "intro" }, /names must be an array of strings/],
+    ["show", { file: GOOD, rev: 0 }, /rev must be an integer of at least 1/],
+  ] as const) {
+    const r = await call(name, args);
+    assert.equal(r.isError, true, name);
+    assert.match(r.content[0].text, message, name);
+  }
+});
+
 test("spec returns the help and the reference, or only the groups asked for", async () => {
   const full = await call("spec", {});
   assert.equal(full.isError, false, full.content[0].text);
@@ -361,6 +376,11 @@ test("sessions_list, run_list and attach_status take a file, a project, or neith
 });
 
 test("publish tools: with cloud off they are not listed, and a call refuses before reaching the service", async () => {
+  const names = (await rpc("tools/list", {})).result.tools.map((t) => t.name);
+  assert.deepEqual(
+    names.filter((n) => n.startsWith("publish")),
+    [],
+  );
   for (const [name, args] of [
     ["publish", { file: GOOD, invite: ["Ana"] }],
     ["publish_invites", { file: GOOD }],

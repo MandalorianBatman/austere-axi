@@ -2119,6 +2119,8 @@ test("over MCP: the publish tools run publish, invites, login, revoke, list and 
       assert.match(r.out, message);
     }
     assert.match((await call("publish_revoke", { file })).out, /name is required/);
+    assert.match((await call("publish_invites", {})).out, /file is required/);
+    assert.match((await call("publish_login", { file: 1 })).out, /file is required/);
     assert.match((await call("publish_rm", {})).out, /pass the published file, or a page id/);
     assert.match((await call("publish_rm", { file, id: "x" })).out, /a file or an id, not both/);
     assert.match((await call("publish_list", { file })).out, /unknown argument: file/);
@@ -2159,6 +2161,13 @@ test("over MCP: the publish tools run publish, invites, login, revoke, list and 
     r = await call("publish_list", {});
     assert.equal(r.isError, false, r.out);
     assert.ok(r.out.includes(`id: ${id}`), r.out);
+
+    r = await call("publish", { file, public: true, by: "Ana" });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(field(r.out, "status"), "updated");
+    assert.match(field(r.out, "access") ?? "", /^public/);
+    assert.equal(stub.visibility.at(-1)?.visibility, "public");
+    assert.equal(stub.visibility.at(-1)?.byline, "Ana");
 
     r = await call("publish", { file, new: true });
     assert.equal(r.isError, false, r.out);
