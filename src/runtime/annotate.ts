@@ -231,6 +231,55 @@ interface Box {
   height: number;
 }
 
+/** How far an outline stands out from its part on each side. */
+interface Pads {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+const OUTLINE_PAD = 4;
+const FULL_PAD: Pads = {
+  left: OUTLINE_PAD,
+  top: OUTLINE_PAD,
+  right: OUTLINE_PAD,
+  bottom: OUTLINE_PAD,
+};
+/** The clear space kept between two neighbouring outlines. */
+const OUTLINE_GAP = 2;
+
+/**
+ * Each outline stands OUTLINE_PAD out from its part, except where a neighbour is closer than two pads: there the
+ * two share the gap, keeping OUTLINE_GAP clear, so neighbouring outlines never overlap. A part inside another
+ * (a cell in its table) is not a neighbour; its outline nests.
+ */
+export function outlinePads(boxes: Box[]): Pads[] {
+  return boxes.map((a, i) => {
+    const pad = { ...FULL_PAD };
+    const [aR, aB] = [a.left + a.width, a.top + a.height];
+    boxes.forEach((b, j) => {
+      if (i === j) return;
+      const [bR, bB] = [b.left + b.width, b.top + b.height];
+      const overlapX = a.left < bR + 2 * OUTLINE_PAD && b.left < aR + 2 * OUTLINE_PAD;
+      const overlapY = a.top < bB + 2 * OUTLINE_PAD && b.top < aB + 2 * OUTLINE_PAD;
+      if (!overlapX || !overlapY) return;
+      const share = (gap: number) => Math.max(0, Math.min(OUTLINE_PAD, (gap - OUTLINE_GAP) / 2));
+      // b beside a (they share rows): pull in the facing side.
+      if (a.top < bB && b.top < aB) {
+        if (b.left >= aR) pad.right = Math.min(pad.right, share(b.left - aR));
+        else if (bR <= a.left) pad.left = Math.min(pad.left, share(a.left - bR));
+      }
+      // b above or below a (they share columns).
+      if (a.left < bR && b.left < aR) {
+        if (b.top >= aB) pad.bottom = Math.min(pad.bottom, share(b.top - aB));
+        else if (bB <= a.top) pad.top = Math.min(pad.top, share(a.top - bB));
+      }
+    });
+    return pad;
+  });
+}
+
 const INTERACTIVE = [
   "a[href]",
   "button",
@@ -700,7 +749,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     selBtn.hidden = false;
     const w = selBtn.offsetWidth || 140;
     selBtn.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, rect.left + rect.width / 2 - w / 2))}px`;
-    selBtn.style.top = `${Math.max(8, Math.min(window.innerHeight - 40, rect.bottom + 8))}px`;
+    selBtn.style.top = `${Math.max(8, Math.min(window.innerHeight - (selBtn.offsetHeight || 32) - 8, rect.bottom + 8))}px`;
   }
 
   let selTimer = 0;
@@ -818,7 +867,9 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     let left = point.x + 12;
     let top = point.y + 12;
     if (left + w > window.innerWidth - 8) left = Math.max(8, point.x - w - 12);
-    if (top + h > window.innerHeight - 8) top = Math.max(8, point.y - h - 12);
+    if (top + h > window.innerHeight - 8) top = point.y - h - 12;
+    // Neither side fits: pin it inside the window (its max-height keeps it from running off the bottom).
+    top = Math.max(8, Math.min(top, window.innerHeight - h - 8));
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;
   }
@@ -1118,14 +1169,14 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     return Array.from(els).filter((el) => !Array.from(els).some((o) => o !== el && o.contains(el)));
   }
 
-  function overlay(rect: Box, className: string): HTMLDivElement {
+  function overlay(rect: Box, className: string, pad: Pads = FULL_PAD): HTMLDivElement {
     const f = document.createElement("div");
     f.setAttribute(UI_ATTR, "");
     f.className = className;
-    f.style.left = `${rect.left + window.scrollX - 4}px`;
-    f.style.top = `${rect.top + window.scrollY - 4}px`;
-    f.style.width = `${rect.width + 8}px`;
-    f.style.height = `${rect.height + 8}px`;
+    f.style.left = `${rect.left + window.scrollX - pad.left}px`;
+    f.style.top = `${rect.top + window.scrollY - pad.top}px`;
+    f.style.width = `${rect.width + pad.left + pad.right}px`;
+    f.style.height = `${rect.height + pad.top + pad.bottom}px`;
     return f;
   }
 
@@ -1381,7 +1432,10 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       const box = visibleBox(el);
       if (box) noted.push({ el, box, notes: list });
     }
-    noteLayer.replaceChildren(...noted.map((n) => overlay(n.box, "austere-note-outline")));
+    const pads = outlinePads(noted.map((n) => n.box));
+    noteLayer.replaceChildren(
+      ...noted.map((n, i) => overlay(n.box, "austere-note-outline", pads[i])),
+    );
     // An open callout follows its part, and goes when the part has no note left.
     const open = noted.find((n) => n.el === calloutEl);
     if (open) renderCallout(open);
@@ -1467,7 +1521,9 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     const below = top + height + 4;
     const x = left - 4 + w <= window.innerWidth - 8 ? left - 4 : left + width + 4 - w;
     callout.style.left = `${Math.max(8, x)}px`;
-    callout.style.top = `${below + h > window.innerHeight - 8 && top - 4 - h >= 8 ? top - 4 - h : below}px`;
+    const y = below + h > window.innerHeight - 8 && top - 4 - h >= 8 ? top - 4 - h : below;
+    // Room on neither side (a tall part): keep it inside the window rather than running off the bottom.
+    callout.style.top = `${Math.max(8, Math.min(y, window.innerHeight - h - 8))}px`;
     // Its label leaves the spot the callout now takes.
     placeHover();
   }
