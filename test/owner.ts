@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { COOKIE, OWNER_COOKIE, ownerCookie, ownerKey } from "../src/cli/invites.ts";
+import { COOKIE, ownerCookie, ownerCookieName, ownerKey } from "../src/cli/invites.ts";
 
 /** Turn cloud features on in a state dir, as `cloud on` does (they are off by default). */
 export function cloudOn(stateDir: string): void {
@@ -13,7 +13,7 @@ export function cloudOn(stateDir: string): void {
 
 export function ownerHeaders(stateDir: string): { "x-austere-key": string; cookie: string } {
   const key = ownerKey(stateDir);
-  return { "x-austere-key": key, cookie: `${OWNER_COOKIE}=${ownerCookie(key)}` };
+  return { "x-austere-key": key, cookie: `${ownerCookieName(key)}=${ownerCookie(key)}` };
 }
 
 /**
