@@ -996,7 +996,7 @@ html {
   left: 50%;
   transform: translateX(-50%);
   width: max-content;
-  padding: 5px 9px;
+  padding: 6px 9px;
   border: 1px solid var(--line-3);
   border-radius: var(--radius-md);
   background: var(--surface-3);
@@ -1771,7 +1771,7 @@ button.item-quote:hover {
 }
 .item-quote + .note,
 .item-quote + .anchor-sub {
-  margin-top: 5px;
+  margin-top: 4px;
 }
 :where(html:not(.route-hub)) .note {
   margin-top: 4px;
