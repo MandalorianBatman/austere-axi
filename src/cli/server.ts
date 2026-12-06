@@ -134,9 +134,10 @@ import type { ProjectRow } from "./projects.ts";
 import {
   COOKIE,
   LoginCodes,
-  OWNER_COOKIE,
   cleanName,
   ownerCookie,
+  ownerCookieName,
+  ownerCookieNames,
   ownerKey,
   reviewerCookies,
   safeEqual,
@@ -584,6 +585,8 @@ export function persistEnv() {
   return /^(1|true|yes)$/i.test(process.env.AUSTERE_AXI_PERSIST || "");
 }
 
+/** How long the owner cookie lasts after the browser last opened a page: 30 days. */
+const OWNER_COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
 /** How long a login code from `austere-axi login` (or the CLI opening a browser) works. */
 const LOGIN_TTL_MS = 60_000;
 // A device's cookie lasts as long as browsers allow (400 days); the owner ends it by revoking the device.
@@ -695,6 +698,10 @@ export async function runServer({
   const requests = new RequestStore(store.db);
   const ownerToken = ownerKey(stateDir());
   const ownerCookieValue = ownerCookie(ownerToken);
+  // Named per key, so this server's sign-in and another's on the same host (cookies ignore the
+  // port) never replace each other.
+  const ownerCookieKey = ownerCookieName(ownerToken);
+  const ownerSetCookie = `${ownerCookieKey}=${ownerCookieValue}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${OWNER_COOKIE_MAX_AGE}`;
   const logins = new LoginCodes(LOGIN_TTL_MS);
   const clients = new Map<string, Set<SseClient>>(); // id -> Set<{res, viewer}>
   const polls = new Map<string, Poll>(); // page id -> its poll
@@ -1493,7 +1500,7 @@ export async function runServer({
    */
   function isOwner(req: http.IncomingMessage): boolean {
     if (via(req) === "lan") return false;
-    const value = tokenFromCookie(req.headers.cookie, OWNER_COOKIE);
+    const value = tokenFromCookie(req.headers.cookie, ownerCookieKey);
     return value != null && safeEqual(value, ownerCookieValue);
   }
 
@@ -1512,7 +1519,7 @@ export async function runServer({
     url.searchParams.delete(param);
     res.writeHead(302, {
       location: url.pathname + url.search,
-      "set-cookie": `${OWNER_COOKIE}=${ownerCookieValue}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`,
+      "set-cookie": ownerSetCookie,
       "cache-control": "no-store",
     });
     res.end();
@@ -4192,7 +4199,8 @@ export async function runServer({
     // The local-network listener serves reviewers only (P7): no control route, no hub, and no owner
     // sign-in, link or cookie. An owner cookie sent there is refused and cleared.
     if (via(req) === "lan") {
-      const ownerCookieSent = tokenFromCookie(req.headers.cookie, OWNER_COOKIE) != null;
+      const ownerCookiesSent = ownerCookieNames(req.headers.cookie);
+      const ownerCookieSent = ownerCookiesSent.length > 0;
       const ownerPath =
         url.pathname.startsWith("/api/") ||
         url.pathname === "/" ||
@@ -4211,7 +4219,11 @@ export async function runServer({
           "Not over the local network",
           LAN_NO_OWNER,
           ownerCookieSent
-            ? { "set-cookie": `${OWNER_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0` }
+            ? {
+                "set-cookie": ownerCookiesSent.map(
+                  (name) => `${name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+                ),
+              }
             : {},
         );
       }
@@ -4246,6 +4258,9 @@ export async function runServer({
     const ownerOnly =
       url.pathname === "/" || url.pathname === "/notes" || url.pathname.startsWith("/hub/");
     if (ownerOnly && !isOwner(req)) return refuse(req, res, 403, "Owner only", notOwner(req));
+    // An owner who keeps using a browser stays signed in: each page they open renews the cookie.
+    if (req.method === "GET" && opensAsPage(req) && isOwner(req))
+      res.appendHeader("set-cookie", ownerSetCookie);
     // The hub shows pages and opens reviews by link. It takes a POST for the Archive button of a missing copy, for People (/hub/api/people), and for the shell's archive (/hub/api/page/<id>/archive).
     const archiveId =
       req.method === "POST" && ownerOnly && url.pathname.startsWith("/hub/archive/")
