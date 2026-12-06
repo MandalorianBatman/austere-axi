@@ -1186,7 +1186,7 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
   cursor: text;
 }
 .austere-hover.edit {
-  border-style: dotted;
+  border-style: dashed;
   background: none;
   opacity: 0.6;
 }
@@ -1221,8 +1221,9 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
   position: fixed;
   z-index: 2147483000;
   pointer-events: none;
-  border: 1.5px solid var(--austere-accent);
-  background: var(--austere-accent-bg);
+  border: 1.5px solid color-mix(in srgb, var(--austere-accent) 70%, transparent);
+  /* A faint wash, not the accent's soft fill: the box follows the pointer, and a bright fill flashes as it moves. */
+  background: color-mix(in srgb, var(--austere-accent) 6%, transparent);
   border-radius: 8px;
   transition:
     left 60ms ease-out,
@@ -1280,8 +1281,11 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
   z-index: 2147483002;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   width: min(392px, calc(100vw - 16px));
+  /* Never taller than the window: annotate.ts clamps its corner 8px in, so a tall pop scrolls instead of clipping. */
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
   box-sizing: border-box;
   padding: 12px;
   border-radius: 12px;
@@ -1304,14 +1308,16 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
   border-radius: 14px 14px 0 0;
   padding-bottom: max(12px, env(safe-area-inset-bottom));
 }
-/* Notes on the page (Annotate): a dotted outline per part with a note, and a callout on hover. */
+/* Notes on the page (Annotate): a dashed outline per part with a note, and a callout on hover.
+   annotate.ts pulls a side in where two outlines would meet, so neighbours never overlap. */
 .austere-note-outline {
   position: absolute;
   z-index: 2147482996;
   pointer-events: none;
+  box-sizing: border-box;
   border-radius: 8px;
-  border: 1.5px dotted var(--austere-accent);
-  opacity: 0.55;
+  border: 1.5px dashed var(--austere-accent);
+  opacity: 0.6;
 }
 /* A callout: one section per note (the part's text, or the edit's old and new; the note; where it is; its buttons). */
 .austere-callout-old {
@@ -1361,7 +1367,7 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
 .austere-callout-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 .austere-callout-actions button {
   height: 26px;
@@ -1428,7 +1434,7 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
   max-height: calc(3 * 1.45em + 12px);
   padding: 6px 10px 0;
   border-bottom: 6px solid var(--austere-ground-2);
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--austere-ground-2);
   color: var(--austere-muted);
   font-size: 12.5px;
@@ -1502,6 +1508,16 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
   }
   .austere-pop-actions button {
     height: 44px;
+  }
+}
+/* Touch: the selection button, the callout's buttons and the path chips reach a 44px target. */
+@media (pointer: coarse) {
+  .austere-selbtn,
+  .austere-callout-actions button {
+    min-height: 44px;
+  }
+  .austere-chip {
+    height: 32px;
   }
 }
 
