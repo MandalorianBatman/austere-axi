@@ -114,6 +114,7 @@ Every custom property in `src/chrome/tokens.css`, in file order. Group rules fro
 | `--control-h-lg` | `36px` | | default buttons | |
 | `--touch` | `44px` | | minimum touch target on phones | |
 | `--dialog-w` | `480px` | | Share, Archive, hub confirm/prompt | |
+| `--dialog-w-people` | `520px` | | the cloud hub's People: a public page's `/read` link on one line beside Copy | |
 | `--ease-out` | `cubic-bezier(0.23, 1, 0.32, 1)` | | | |
 | `--ease-drawer` | `cubic-bezier(0.32, 0.72, 0, 1)` | | the phone drawer and sheet | |
 | `--dur-hover` | `120ms` | | a row or link fades off its hover | |

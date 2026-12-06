@@ -286,7 +286,8 @@ function People({ page, opener }: { page: PeoplePage; opener: Element | null }) 
     <Dialog open onOpenChange={(open) => open || close()}>
       <DialogContent
         showCloseButton={false}
-        className="max-h-[90vh] overflow-y-auto"
+        // Wider than the hub's other dialogs, for a public page's link: see PublicLink.
+        className="max-h-[90vh] overflow-y-auto sm:max-w-(--dialog-w-people)"
         onCloseAutoFocus={(e) => {
           e.preventDefault();
           // The People button; opened from the ⋯ menu, whose item has gone, the row's ⋯.
@@ -448,8 +449,11 @@ function People({ page, opener }: { page: PeoplePage; opener: Element | null }) 
 function PublicLink({ id, say }: { id: string; say(line: Line): void }): ReactElement {
   const url = location.origin + readHref(id);
   return (
-    // The link wraps anywhere rather than cut its page id: the dialog is a grid, whose one column would grow to a
-    // one-line link's length, past a phone's edge (min-w-0 keeps it from that too). It is as tall as Copy.
+    // The dialog is wide enough at desktop (--dialog-w-people) for the service's link on one line beside Copy. Where
+    // it is not (a phone, a longer host), the link wraps anywhere rather than cut its page id: the dialog is a grid,
+    // whose one column would grow to a one-line link's length, past a phone's edge (min-w-0 keeps it from that too).
+    // The link and Copy are as tall as each other: Copy is h-auto (the sm button's h-8 would hold it at 32px), at
+    // least 32px, 44px on a phone, and grows with a wrapped link.
     <div className="flex min-w-0 items-stretch gap-2">
       <code
         className="public-url flex min-w-0 flex-1 items-center rounded-md border border-[var(--line-3)] bg-[var(--bg-2)] px-2 py-1 font-mono text-xs break-all text-[var(--text-2)]"
@@ -461,7 +465,7 @@ function PublicLink({ id, say }: { id: string; say(line: Line): void }): ReactEl
         type="button"
         variant="outline"
         size="sm"
-        className="max-xs:h-11"
+        className="h-auto min-h-8 max-xs:min-h-11"
         aria-label="Copy public link"
         onClick={() => {
           // No Clipboard API over plain HTTP on a network address: show the link instead of doing nothing.

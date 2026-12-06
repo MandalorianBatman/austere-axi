@@ -2,6 +2,12 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Fixed
+
+- Cloud hub: a public page's People dialog shows its link whole, on one line beside Copy, at desktop width. The service's link was two characters too long for the 480px dialog: its last two sat alone on a second line, in a box taller than Copy. The People dialog is now 520px wide (the hub's other dialogs stay 480px). Where the link still wraps (a phone, a longer host), Copy grows to the link's height.
+
 ## 0.34.0 (2026-12-07)
 
 ### Added
