@@ -263,21 +263,16 @@ ${shareLine()}
 /** Commands that need the hosted service's account: help leaves them out until this machine can share. */
 const ACCOUNT_COMMANDS: Record<string, true> = { publish: true, clone: true };
 
-/** Whether `publish` and `clone` can work here: cloud features on and this machine signed in. Reads files only. */
-function canShare(): boolean {
-  return cloud.cloudEnabled() && cloud.signedIn(cloud.readCloud());
-}
-
 /** The main help's line for hosted share links: `publish` once signed in, else how to sign in (with cloud off, `cloud login` says to run `cloud on`). */
 function shareLine(): string {
-  if (canShare())
+  if (cloud.canShare())
     return `  ${BIN} publish <file>          hosted share link, only when the user asks`;
   return `  ${BIN} cloud login             sign in to share pages, only when the user asks`;
 }
 
 /** COMMANDS as help lists them: without the account's commands until this machine can share. */
 function shownCommands(): [string, CommandSpec][] {
-  const share = canShare();
+  const share = cloud.canShare();
   return Object.entries(COMMANDS).filter(
     ([name]) => share || !Object.hasOwn(ACCOUNT_COMMANDS, name),
   );
@@ -724,7 +719,7 @@ const COMMANDS: Record<string, CommandSpec> = {
   mcp: {
     usage: "mcp",
     summary:
-      "MCP server on stdio: spec check open poll reply patch find outline show history restore changes decisions components sessions_list run_list run_log attach_status as tools",
+      "MCP server on stdio: spec check open poll reply patch find outline show history restore changes decisions components sessions_list run_list run_log attach_status as tools, and publish publish_invites publish_revoke publish_login publish_list publish_rm once cloud is on and this machine is signed in",
     flags: {},
     example: "mcp",
   },
@@ -872,7 +867,7 @@ function commandHelp(cmd: string): void {
     for (const [k, text] of flags)
       lines.push(`  ${(`--${k}` + (VALUE_FLAGS.has(k) ? " <val>" : "")).padEnd(width + 4)}${text}`);
   }
-  if (Object.hasOwn(ACCOUNT_COMMANDS, cmd) && !canShare()) {
+  if (Object.hasOwn(ACCOUNT_COMMANDS, cmd) && !cloud.canShare()) {
     lines.push(
       "",
       "NOT SIGNED IN",

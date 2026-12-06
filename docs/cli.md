@@ -171,7 +171,7 @@ hub.db keeps every version of every page, whole, and every statement as plain te
 - **`similar:`:** the first `open` of a page lists up to 3 non-archived pages of its project with similar title or card heading (two meaningful words shared, or all of the shorter's), with file and age. Never blocks. `--help` says to run `find` first.
 - **Review page (owner):** returning to a page changed while hidden shows "2 revisions since you last looked", with an outline of changes. **History…** in `⋯`, or the panel's **Versions** row, lists revisions (time, how, agent, note); picking one outlines it. A part's annotate popover has **History (n)**: that statement's versions, each earlier one with **Restore this version**.
 - `/s/:id/history`, `/s/:id/viewed`, `/s/:id/restore` are owner-only: reviewers get 403; a foreign `Origin` is refused.
-- MCP tools map 1:1: `find`, `outline`, `show` (`plain_text` = `--text`), `history`, `restore`, `changes`, `decisions`, `patch` (`from`, `rev`).
+- MCP tools map 1:1: `find`, `outline`, `show` (`plain_text` = `--text`), `history` (`limit`), `restore`, `changes`, `decisions`, `patch` (`from`, `rev`).
 
 ## Agent sessions
 
