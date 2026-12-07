@@ -2,7 +2,7 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
-## Unreleased
+## 0.34.0 (2026-12-07)
 
 ### Added
 
@@ -13,6 +13,8 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 - MCP: `sessions_list`, `run_list` and `attach_status` with neither `file` nor `project` use the project of the server's working folder, as the commands do. They refused the call.
 - MCP: an integer argument below its minimum (`limit: 0`) is refused by the tool, before the command runs.
+- Hub sign-in: the owner cookie is named per server (`austere_owner_<tag>`, the tag derived from the owner key). Browsers keep `127.0.0.1` cookies by host, not port, so the installed server and a checkout's dev server overwrote one shared cookie and signed each other out. Opening a page as the owner now renews the cookie's 30 days. The local-network listener clears every owner cookie, the old name included; you sign in once more after updating.
+- Annotations: note outlines are dashed, not dotted, as is the edit hover box, and the hover box is a faint wash instead of the soft fill, so it no longer flashes. Outlines of neighbouring parts, including parts a stack's 8px gap apart, keep 2px clear instead of meeting; the green changes marks use the same spacing. The pop stays inside the window and scrolls when taller; on touch screens the selection and callout buttons reach 44px.
 
 ## 0.33.2 (2026-12-05)
 
