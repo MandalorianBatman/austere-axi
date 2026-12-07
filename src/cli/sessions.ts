@@ -206,6 +206,12 @@ export class SessionStore {
    * off the entries, which go to viewers: a session id never leaves the machine.
    */
   private senders = new Map<string, string>();
+  /**
+   * The agent session (sender key) each note was last handed to, by note id: by its poll, its
+   * wake or its `feedback`; null for a poll or read that named no session. In memory only: after
+   * a restart every note counts as handed to no known session.
+   */
+  private handed = new Map<string, string | null>();
 
   /** Open the store in a state dir: hub.db, after importing any session files from before it. */
   static async open(dir: string): Promise<SessionStore> {
@@ -388,6 +394,34 @@ export class SessionStore {
     return !!k && keys.includes(k);
   }
 
+  /**
+   * The seq of the first note on `s` one of `keys` sent (`note`) that is still unread, else
+   * Infinity. That note, and every note after it, is another session's to read first.
+   */
+  firstUnreadOwn(s: Session, keys: readonly string[]): number {
+    if (!keys.length) return Infinity;
+    return Math.min(
+      ...this.after(s, s.ackedSeq)
+        .filter((e) => this.sentBy(e, keys))
+        .map((e) => e.seq),
+    );
+  }
+
+  /** These notes went to the agent session `to` (a sender key), or to none known (null). */
+  handOver(entries: readonly UserEntry[], to: string | null | undefined): void {
+    for (const e of entries) this.handed.set(e.id, to ?? null);
+  }
+
+  /**
+   * Whether `e` was last handed to a known session other than `key`: it is that session's to
+   * acknowledge and answer. A replier that names no session (`key` null) is not told apart.
+   */
+  handedToOther(e: UserEntry, key: string | null | undefined): boolean {
+    if (!key) return false;
+    const to = this.handed.get(e.id);
+    return !!to && to !== key;
+  }
+
   /** Index each item of a note for the hub, with where the note stands. */
   indexNote(s: Session, e: UserEntry): void {
     const status = noteStatus(e, s.ackedSeq);
@@ -557,19 +591,27 @@ export class SessionStore {
     return out;
   }
 
-  /** The agent replied: every note it has acknowledged and not answered counts as addressed (`closed`). */
+  /**
+   * The agent replied: every note it has acknowledged and not answered counts as addressed
+   * (`closed`), except the replier's own (`own`: its sender keys) and, when it names its session
+   * (`replier`), notes last handed to another known session, which that session answers.
+   */
   addAgentReply(
     s: Session,
     text: string,
     upTo = Infinity,
     own: readonly string[] = [],
+    replier: string | null = null,
   ): { entry: AgentEntry; closed: QueuedEntry[] } {
     const now = Date.now();
     const entry: AgentEntry = { id: newId("a"), role: "agent", at: now, text };
-    // Never the replying session's own notes (`own`: its sender keys): those are for another.
     const done = s.transcript.filter(
       (e): e is QueuedEntry =>
-        deliverable(e) && e.seq <= Math.min(s.ackedSeq, upTo) && !e.doneAt && !this.sentBy(e, own),
+        deliverable(e) &&
+        e.seq <= Math.min(s.ackedSeq, upTo) &&
+        !e.doneAt &&
+        !this.sentBy(e, own) &&
+        !this.handedToOther(e, replier),
     );
     this.updateNotes(
       s,
@@ -596,9 +638,13 @@ export class SessionStore {
     return this.after(s, s.ackedSeq).filter((e) => (e.items || []).length > 0);
   }
 
-  /** A poll answer with these notes went out, or a wake handed them to a session of harness `by`. They stay unread until the agent acknowledges them. */
-  markDelivered(s: Session, entries: UserEntry[], by?: string): void {
+  /**
+   * A poll answer with these notes went out, or a wake handed them to a session of harness `by`;
+   * `to` is that session's sender key, when known. They stay unread until the agent acknowledges them.
+   */
+  markDelivered(s: Session, entries: UserEntry[], by?: string, to?: string | null): void {
     const now = Date.now();
+    this.handOver(entries, to);
     this.updateNotes(
       s,
       entries
@@ -643,12 +689,19 @@ export class SessionStore {
   /**
    * A cursor from the agent (`poll`, `reply`, or a project poll): acknowledge up to `cursor`, but only the run of notes a poll already handed over (`seenAt`).
    * A note skipped by `--after`, or a page registered, merged or written to after the batch was made, keeps its unseen notes unread.
+   * With `replier` (a reply with no cursor, from that session) it also stops at a note last handed to another known session.
    */
-  ackDelivered(s: Session, cursor: number, own: readonly string[] = []): QueuedEntry[] {
+  ackDelivered(
+    s: Session,
+    cursor: number,
+    own: readonly string[] = [],
+    replier: string | null = null,
+  ): QueuedEntry[] {
     let target = 0;
     for (const e of this.after(s, s.ackedSeq)) {
       // Not past a note the acknowledging session sent itself: that one is another's to read.
-      if (e.seq > cursor || !e.seenAt || this.sentBy(e, own)) break;
+      if (e.seq > cursor || !e.seenAt || this.sentBy(e, own) || this.handedToOther(e, replier))
+        break;
       target = e.seq;
     }
     return target ? this.ack(s, target) : [];
@@ -659,7 +712,8 @@ export class SessionStore {
    * plus acknowledged ones with no agent reply since; `all` adds the addressed ones.
    * Unless `peek`, reading acknowledges them, so a later poll does not deliver them again.
    * `upTo` leaves out every note after that seq (a dispatched run's range); `own` the reader's
-   * own notes, and every note after the first of them still unread.
+   * own notes, and every note after the first of them still unread. `reader` is the reading
+   * session's sender key, when known: the notes read count as handed to it.
    */
   feedback(
     s: Session,
@@ -668,16 +722,19 @@ export class SessionStore {
       peek = false,
       upTo = Infinity,
       own = [],
-    }: { all?: boolean; peek?: boolean; upTo?: number; own?: readonly string[] } = {},
+      reader = null,
+    }: {
+      all?: boolean;
+      peek?: boolean;
+      upTo?: number;
+      own?: readonly string[];
+      reader?: string | null;
+    } = {},
   ): { entries: FeedbackEntry[]; fresh: QueuedEntry[]; ownUnread: boolean } {
     // The reader's own notes (`own`: its sender keys) are for another session: left out, and the
     // read stops before the first of them not yet acknowledged, so the cursor never passes it.
     const mine = (e: QueuedEntry): boolean => this.sentBy(e, own);
-    const firstOwn = Math.min(
-      ...s.transcript
-        .filter((e): e is QueuedEntry => deliverable(e) && e.seq > s.ackedSeq && mine(e))
-        .map((e) => e.seq),
-    );
+    const firstOwn = this.firstUnreadOwn(s, own);
     const limit = Math.min(upTo, firstOwn - 1);
     const picked = s.transcript
       .filter(
@@ -700,6 +757,7 @@ export class SessionStore {
       end: e.end || undefined,
     }));
     const fresh = picked.filter((e) => e.seq > s.ackedSeq);
+    if (!peek) this.handOver(picked, reader);
     if (fresh.length && !peek) this.ack(s, Math.max(...fresh.map((e) => e.seq)));
     return { entries, fresh: peek ? [] : fresh, ownUnread: Number.isFinite(firstOwn) };
   }

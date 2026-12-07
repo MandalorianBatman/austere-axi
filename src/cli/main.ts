@@ -141,7 +141,7 @@ import {
 } from "./adapters/config.ts";
 import type { AdaptersConfig } from "./adapters/config.ts";
 import type { Capability } from "./adapters/types.ts";
-import { LOOKS_RULE } from "./agent-prompt.ts";
+import { LOOKS_RULE, shellWord } from "./agent-prompt.ts";
 import {
   adapterWarnings,
   attachReport,
@@ -980,8 +980,9 @@ function callerOf(flags: Flags): CallerReport | null {
 /** The `session:` line: the harness and the last six characters of the id, never the whole id. */
 function sessionLine(caller: CallerReport | null, registered = true): string {
   if (!caller) return "not detected (attach: new only)";
+  // An attached run's session is recorded by the server that started it; a trigger's by nothing.
   if (process.env.AUSTERE_AXI_RUN_ID)
-    return `${caller.harness} ${shortId(caller.sessionId)} (a run: the server records its session)`;
+    return `${caller.harness} ${shortId(caller.sessionId)} ${process.env.AUSTERE_AXI_RUN_PAGE ? "(a run: the server records its session)" : "(a trigger run: its session takes no role)"}`;
   return `${caller.harness} ${shortId(caller.sessionId)} ${registered ? "registered" : "not registered (hub.db could not be written)"}`;
 }
 
@@ -1460,6 +1461,9 @@ function fixPacks(abs: string, html: string): { html: string; changes: string[] 
 async function cmdCheck(file: string | undefined, flags: Flags = {}): Promise<void> {
   const abs = needFile(file, "check");
   if (!abs || file === undefined) return; // needFile reported a missing file
+  // --fix rewrites the file: a dispatched run changes only its own page.
+  const other = flags.fix ? otherRunPage(abs) : null;
+  if (other) return fail(other);
   let html = fs.readFileSync(abs, "utf8");
   let fixed: string[] = [];
   if (flags.fix) ({ html, changes: fixed } = fixPacks(abs, html));
@@ -2460,7 +2464,9 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
       session,
     });
   }
-  const f = quote(file);
+  // A run's page guard admits the page only as its prompt spells it (shellWord): forward slashes
+  // on Windows, single quotes around anything the shell reads specially.
+  const f = run ? shellWord(abs) : quote(file);
   const final = endsWithFinal(entries);
   print({
     status: "feedback",
