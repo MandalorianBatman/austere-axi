@@ -2,7 +2,7 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
-## Unreleased
+## 0.34.1 (2026-12-08)
 
 ### Fixed
 
