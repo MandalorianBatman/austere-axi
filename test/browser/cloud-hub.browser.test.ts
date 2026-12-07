@@ -291,6 +291,38 @@ async function shot(page: Page, name: string, fullPage = true): Promise<void> {
 const noHScroll = (page: Page): Promise<number> =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+// As long as the service's public link: its host, /read/ and a 22-character page id. The stub's host is shorter.
+const SERVICE_LINK = "austere.blundertech.com/read/Xq7Rk2mWp0LfT9vB3nHs1A";
+// A host long enough that the link wraps in the dialog at any width.
+const LONG_LINK =
+  "pages.reviews.a-much-longer-company-name.example.com/read/Xq7Rk2mWp0LfT9vB3nHs1A";
+
+/**
+ * The open People dialog's public link and its Copy: the dialog's width, the lines the link takes, both heights, and
+ * how far the dialog scrolls sideways. `text` stands in for the link (the box's text only; Copy still copies the real
+ * one).
+ */
+function publicLinkFit(
+  page: Page,
+  text?: string,
+): Promise<{ dialog: number; lines: number; link: number; copy: number; over: number }> {
+  return page.evaluate((text) => {
+    const d = document.querySelector<HTMLElement>("[role=dialog]")!;
+    const code = d.querySelector<HTMLElement>(".public-url")!;
+    if (text !== undefined) code.textContent = text;
+    const copy = d.querySelector<HTMLElement>("button[aria-label='Copy public link']")!;
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    return {
+      dialog: d.getBoundingClientRect().width,
+      lines: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size,
+      link: code.getBoundingClientRect().height,
+      copy: copy.getBoundingClientRect().height,
+      over: d.scrollWidth - d.clientWidth,
+    };
+  }, text);
+}
+
 test("the hub's rows and sidebar, with People, Notes and Expires; Pages and Shared only; links go to /p/<id>; nothing a machine holds is asked for", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await tab();
@@ -647,6 +679,22 @@ test("People of a public page: anyone can open it, its link to copy, and the acc
       .filter({ hasText: /^Access revoked\.$/ })
       .waitFor();
     await shot(page, "cloud-people-public-1280", false);
+    // At desktop the dialog is wider than the hub's others (--dialog-w-people), for the service's link on one line
+    // beside Copy, the two 32px tall. A longer link wraps, and Copy grows with it.
+    for (const [text, lines] of [
+      [undefined, 1],
+      [SERVICE_LINK, 1],
+      [LONG_LINK, 2],
+    ] as const) {
+      const fit = await publicLinkFit(page, text);
+      const at = text ?? "the stub's link";
+      assert.equal(fit.dialog, 520, at);
+      assert.equal(fit.lines, lines, `${at}: lines`);
+      assert.equal(fit.over, 0, `${at}: the dialog scrolls sideways`);
+      assert.ok(Math.abs(fit.link - fit.copy) < 1, `${at}: link ${fit.link}px, Copy ${fit.copy}px`);
+      if (lines === 1) assert.equal(Math.round(fit.copy), 32, at);
+      else assert.ok(fit.copy > 32, `${at}: Copy ${fit.copy}px beside a wrapped link`);
+    }
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -1079,6 +1127,14 @@ test("below 640px a row opens its page wherever it is touched, and every control
       `a control ends at ${fit.right}, past ${fit.dialogRight}`,
     );
     assert.ok(Math.abs(fit.heights[0] - fit.heights[1]) < 1, `link and Copy: ${fit.heights}`);
+    // The service's link, and a longer one: they wrap, with Copy as tall as the link and never under 44px.
+    for (const text of [SERVICE_LINK, LONG_LINK]) {
+      const f = await publicLinkFit(page, text);
+      assert.ok(f.lines >= 2, `${text}: ${f.lines} line(s) at 390px`);
+      assert.equal(f.over, 0, `${text}: the dialog scrolls sideways`);
+      assert.ok(Math.abs(f.link - f.copy) < 1, `${text}: link ${f.link}px, Copy ${f.copy}px`);
+      assert.ok(f.copy >= 44, `${text}: Copy ${f.copy}px`);
+    }
     await page.keyboard.press("Escape");
     shared.pages = [];
     owned = [];
