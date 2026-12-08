@@ -72,7 +72,8 @@ export function detectUnit(
 ): ServerUnit | null {
   // Windows: asking Task Scheduler takes PowerShell a second or so (up to its 30 s timeout),
   // which a server pays before it listens. Only a machine with the launcher `server install`
-  // writes has a task to ask about, and only a server started with --persist can be the task's:
+  // writes has a task to ask about, and only a server that persists (--persist, or
+  // AUSTERE_AXI_PERSIST=1, which equals it) can be the task's:
   // the launcher runs it so (every version of it), and so did the task older versions told the
   // owner to create by hand. A server a CLI starts for a command does not pay.
   if (platform === "win32") {

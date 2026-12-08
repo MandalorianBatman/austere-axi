@@ -685,7 +685,9 @@ export async function runServer({
   // Who runs this server: a systemd or launchd unit or a Task Scheduler task, when one does. A supervised server is the
   // unit's, so a CLI never replaces it.
   const runBy: ServerUnit | null =
-    unit === undefined ? detectUnit(process.env, process.platform, { persist }) : unit;
+    unit === undefined
+      ? detectUnit(process.env, process.platform, { persist: persist || persistEnv() })
+      : unit;
   const supervisorName: Supervisor | null = runBy?.supervisor ?? null;
   const releaseLock = await lockStateDir(stateDir(), { port, wait: 3000, unit: runBy });
   process.on("exit", releaseLock);
