@@ -879,6 +879,119 @@ test("note: the sender's poll never gets its own note, and its reply acknowledge
   }
 });
 
+test("note: two sessions that noted one page for each other are each woken for the notes before their own", async () => {
+  const file = page("mutual.html");
+  const id = await openAs(file, "mut-a");
+  await openAs(file, "mut-b");
+  const a = { harness: "omp", sessionId: "mut-a" };
+  const b = { harness: "omp", sessionId: "mut-b" };
+  await req("/api/note", { file, text: "MUT-A-FOR-B", session: a });
+  await req("/api/note", { file, text: "MUT-B-FOR-A", session: b });
+  await send(id, "MUT-OWNER");
+  // A's note comes first: nothing is before it, so A is not woken. B gets A's note only: its own
+  // note, and the owner's after it, wait for A.
+  assert.notEqual((await wakePoll("mut-a", "client-muta", 500)).status, "wake");
+  const wb = await wakePoll("mut-b", "client-mutb", 5_000);
+  assert.equal(wb.status, "wake", JSON.stringify(wb));
+  assert.equal(wb.pages?.[0].notes, 1, "A's note only");
+  await wakeAck("mut-b", "client-mutb", wb.claim ?? "", "delivered");
+  const read = JSON.stringify(await req("/api/feedback", { file, session: b }));
+  assert.match(read, /MUT-A-FOR-B/, read);
+  assert.doesNotMatch(read, /MUT-B-FOR-A|MUT-OWNER/, read);
+  // B read A's note: A is woken for B's note and the owner's.
+  const wa = await wakePoll("mut-a", "client-muta", 5_000);
+  assert.equal(wa.status, "wake", JSON.stringify(wa));
+  assert.equal(wa.pages?.[0].notes, 2, "B's note and the owner's");
+});
+
+test("note: the sender's wake and poll take the notes before its own unread note, and leave the rest", async () => {
+  const file = page("before-own.html");
+  const id = await openAs(file, "bo-a");
+  await openAs(file, "bo-b");
+  const a = { harness: "omp", sessionId: "bo-a" };
+  await send(id, "BO-OWNER-1");
+  await req("/api/note", { file, text: "BO-HANDOFF", session: a });
+  await send(id, "BO-OWNER-3");
+  const wa = await wakePoll("bo-a", "client-boa", 5_000);
+  assert.equal(wa.status, "wake", JSON.stringify(wa));
+  assert.equal(wa.pages?.[0].notes, 1, "the owner's first note only");
+  await wakeAck("bo-a", "client-boa", wa.claim ?? "", "delivered");
+  // The rest is B's, in order: A's note, then the owner's after it.
+  const wb = await wakePoll("bo-b", "client-bob", 5_000);
+  assert.equal(wb.status, "wake", JSON.stringify(wb));
+  assert.equal(wb.pages?.[0].notes, 2, "A's note and the owner's after it");
+  // A's page poll gets the same: the note before its own, at once.
+  const polled = JSON.stringify(await req("/api/poll", { file, session: a, timeoutMs: 2_000 }));
+  assert.match(polled, /BO-OWNER-1/, polled);
+  assert.doesNotMatch(polled, /BO-HANDOFF|BO-OWNER-3/, polled);
+});
+
+test("reply without a cursor: a note last handed to another session is neither acknowledged nor closed", async () => {
+  const file = page("handed.html");
+  const id = await openAs(file, "hd-a");
+  await openAs(file, "hd-b");
+  const a = { harness: "omp", sessionId: "hd-a" };
+  const b = { harness: "omp", sessionId: "hd-b" };
+  const db = new DatabaseSync(path.join(STATE, "hub.db"));
+  const open = () =>
+    (
+      db
+        .prepare(
+          "SELECT seq FROM notes WHERE artifact_id = ? AND seq IS NOT NULL AND done_at IS NULL ORDER BY seq",
+        )
+        .all(id) as { seq: number }[]
+    ).map((r) => Number(r.seq));
+  const acked = () =>
+    Number(
+      (db.prepare("SELECT acked_seq AS n FROM artifacts WHERE id = ?").get(id) as { n: number }).n,
+    );
+  try {
+    await send(id, "HD-OWNER-1");
+    const [first] = open();
+    assert.match(JSON.stringify(await req("/api/feedback", { file, session: a })), /HD-OWNER-1/);
+    // The owner's next note goes to B, woken while A is busy.
+    await send(id, "HD-OWNER-2");
+    const wb = await wakePoll("hd-b", "client-hdb", 5_000);
+    assert.equal(wb.status, "wake", JSON.stringify(wb));
+    await wakeAck("hd-b", "client-hdb", wb.claim ?? "", "delivered");
+    const second = open()[1];
+    // A answers what it read, with no cursor: the note handed to B stays B's.
+    await req("/api/reply", { file, text: "done with HD-OWNER-1", session: a });
+    assert.deepEqual(open(), [second], "A closed its own read only");
+    assert.equal(acked(), first, "A acknowledged nothing past what it read");
+    await req("/api/reply", { file, text: "done with HD-OWNER-2", session: b });
+    assert.deepEqual(open(), []);
+    assert.equal(acked(), second);
+  } finally {
+    db.close();
+  }
+});
+
+test("note: a session that came from the sender (a run's fork resumed by hand) is not handed its note either", async () => {
+  const file = page("lineage-own.html");
+  const id = await openAs(file, "lin-a");
+  const a = { harness: "omp", sessionId: "lin-a" };
+  await send(id, "LIN-OWNER-1");
+  await req("/api/note", { file, text: "LIN-HANDOFF", session: a });
+  await send(id, "LIN-OWNER-3");
+  const db = new DatabaseSync(path.join(STATE, "hub.db"));
+  try {
+    const row = db
+      .prepare("SELECT id FROM agent_sessions WHERE harness = 'omp' AND session_id = 'lin-a'")
+      .get() as { id: string };
+    db.prepare(
+      "INSERT INTO agent_sessions (id, harness, session_id, parent_id, first_seen, last_seen) VALUES ('lin-f1-row', 'omp', 'lin-f1', ?, 1, 1)",
+    ).run(row.id);
+  } finally {
+    db.close();
+  }
+  const read = JSON.stringify(
+    await req("/api/feedback", { file, session: { harness: "omp", sessionId: "lin-f1" } }),
+  );
+  assert.match(read, /LIN-OWNER-1/, read);
+  assert.doesNotMatch(read, /LIN-HANDOFF|LIN-OWNER-3/, read);
+});
+
 test("cloud features back on: a page whose notes waited (cloud_off) gets its run queued", async () => {
   const file = page("cloud-back.html");
   const id = await openAs(file, "cloud-back");

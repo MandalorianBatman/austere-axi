@@ -2,6 +2,20 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Fixed
+
+- Notes between agent sessions (`note`): a session with an unread note of its own on a page is woken, and its poll is answered, with the notes before that note, as its `feedback` already read them; only that note and the notes after it wait for another session. Two sessions that noted one page for each other each waited for the other, and the owner's note on that page waited with them.
+- A session that came from a note's sender (a run's fork or continuation you resume yourself) is not handed that note either, as a run that resumes it is not.
+- Inside a trigger run, the `session:` line says the session takes no role, instead of saying the server records it.
+- A reply without a cursor from a known session no longer acknowledges or closes a note last handed to another session (its poll, its wake or its `feedback`): that session answers it. Before, it closed every note up to the last one any session was handed, so the owner's note could be marked answered with no agent having read it. A reply that names no session works as before.
+- Runs from hosted notes (the `page` profile): on Windows the page guard refuses a page that starts with `/` or `\` but no drive (Git Bash hands such a path to node under its own folder, `C:/Program Files/Git/...`, not the file the guard checked); a drive (`C:/...`) or `//server/share` path still passes. After `<<` (no dash) a tab-indented `EOF` no longer ends the here-document for the guard, as it does not for bash. Its refusal names these rules, and [Attach](docs/attach.md#runs-from-hosted-notes) lists them.
+- In a run, `feedback`'s next step names the page as the run's prompt does (forward slashes on Windows, single quotes around anything a shell reads), so the page guard no longer refuses the CLI's own hint when the run typed a backslash path or the path holds `$`.
+- In a run, `check --fix` of another page is refused, as `patch` and `restore` of another page are.
+- The server reads which session a run resumed from the run's record, not from memory, so a run that a server restart could not confirm ended is still not handed that session's own notes (nor those of the sessions it came from). Such a run's commands are treated as an isolated run's: they name no session.
+- [Security](docs/security.md#hosted-notes-and-agent-runs) says the device channel also sends this machine's name (the host name by default) and the CLI's version.
+
 ## 0.34.1 (2026-12-08)
 
 ### Fixed

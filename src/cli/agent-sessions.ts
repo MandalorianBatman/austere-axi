@@ -123,6 +123,23 @@ export function sessionLineage(
   return keys;
 }
 
+/**
+ * The lineage (`sessionLineage`) of the session sender key `key` names: a session resumed from
+ * a recorded fork or continuation is not handed the notes of the sessions it came from either.
+ * Just `key` when hub.db does not know the session.
+ */
+export function keyLineage(db: sqlite.DatabaseSync, key: string): string[] {
+  const at = key.indexOf(":");
+  const row = db
+    .prepare(
+      "SELECT id, harness, session_id, parent_id FROM agent_sessions WHERE harness = ? AND session_id = ?",
+    )
+    .get(key.slice(0, at), key.slice(at + 1)) as
+    | Pick<AgentSessionRow, "id" | "harness" | "session_id" | "parent_id">
+    | undefined;
+  return row ? sessionLineage(db, row) : [key];
+}
+
 /** Link a session to a page in a role; the same link again only moves its time. */
 export function linkPage(
   db: sqlite.DatabaseSync,

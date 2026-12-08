@@ -876,16 +876,37 @@ export class Dispatcher {
   }
 
   /**
-   * The sender key of the session a running run resumed or forked (`<harness>:<sessionId>`), or
-   * none: that session's own notes are not the run's to read or answer.
+   * The sender keys (`<harness>:<sessionId>`) of the session a running run resumed or forked and
+   * of the sessions it came from, or none: their own notes are not the run's to read or answer.
+   * Read from the run's row (`agent_session_id` is that session while it runs), so a run a restart
+   * could not confirm ended, which is in no dispatcher's `running`, gets them too.
    */
   resumedSender(runId: unknown): string[] {
-    return (typeof runId === "string" && this.running.get(runId)?.ownKeys) || [];
+    const row = this.runningRow(runId);
+    const from = row?.agent_session_id ? sessionRow(this.db, row.agent_session_id) : null;
+    return from ? sessionLineage(this.db, from) : [];
   }
 
-  /** Whether `runId` is a running isolated run: its session takes no role on any page. */
+  /**
+   * Whether `runId` is a running isolated run: its session takes no role on any page. A `running`
+   * row this dispatcher does not own (a restart could not confirm its process ended) counts as
+   * one: no finish here records its session, so nothing a later run resumes ever names it.
+   */
   isolated(runId: unknown): boolean {
-    return typeof runId === "string" && !!this.running.get(runId)?.isolated;
+    if (!this.runningRow(runId)) return false;
+    const r = this.running.get(runId as string);
+    return r ? r.isolated : true;
+  }
+
+  /** The row of note run `runId` while it is `running`, else null (trigger runs are not this dispatcher's). */
+  private runningRow(runId: unknown): Pick<RunRow, "agent_session_id"> | null {
+    if (typeof runId !== "string" || !runId) return null;
+    const row = this.db
+      .prepare(
+        "SELECT agent_session_id FROM runs WHERE id = ? AND kind = 'note' AND status = 'running'",
+      )
+      .get(runId) as Pick<RunRow, "agent_session_id"> | undefined;
+    return row ?? null;
   }
 
   /** A poll arrived for `s`, or a woken agent session took its notes: a run that has not started is not needed. */

@@ -222,6 +222,37 @@ b = TextContent("b")
   fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
+test("check --fix in a dispatched run refuses another page, as patch does", () => {
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-check-run-"));
+  const file = path.join(state, "page.html");
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Fix</title><script src="https://cdn.jsdelivr.net/npm/austere-axi@0/dist/austere.js"></script></head><body><script type="text/openui">
+root = Stack([a])
+a = TextContent("a")
+</script></body></html>`;
+  fs.writeFileSync(file, html);
+  const check = (runPage: string, ...args: string[]) =>
+    spawnSync(process.execPath, ["src/cli/main.ts", "check", ...args, file], {
+      env: {
+        ...process.env,
+        AUSTERE_AXI_STATE_DIR: state,
+        AUSTERE_AXI_NO_TAILSCALE: "1",
+        AUSTERE_AXI_NO_OPEN: "1",
+        OPENUI_TELEMETRY_DISABLED: "1",
+        AUSTERE_AXI_RUN_PAGE: runPage,
+      },
+      encoding: "utf8",
+    });
+  const refused = check(path.join(state, "other.html"), "--fix");
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  assert.match(refused.stdout + refused.stderr, /it changes only that page/);
+  assert.equal(fs.readFileSync(file, "utf8"), html);
+  // A plain check only reads, and --fix on the run's own page runs.
+  assert.equal(check(path.join(state, "other.html")).status, 0);
+  const own = check(file, "--fix");
+  assert.equal(own.status, 0, own.stdout + own.stderr);
+  fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+});
+
 test("an exported copy is flagged: review the source page instead", () => {
   const html = page('root = Stack([a])\na = TextContent("x")').replace(
     /<script src="[^"]*"><\/script>/,

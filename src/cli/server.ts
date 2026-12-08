@@ -60,6 +60,7 @@ import type {
 } from "./sessions.ts";
 import { lockStateDir } from "./lock.ts";
 import {
+  keyLineage,
   listSessions,
   liveness,
   noteAuthor,
@@ -316,6 +317,8 @@ export interface ProjectFeedbackResponse {
     missing?: boolean;
     entries: FeedbackEntry[];
   }[];
+  /** Pages where the caller's own unread note holds back the rest: they go to another session. */
+  waiting?: string[];
 }
 
 /** /api/archive with `missing`: the copies put away, with the notes no agent had answered on each. */
@@ -781,9 +784,12 @@ export async function runServer({
     log,
     listening: (s) => Boolean(listener(s)),
     autoConflict: (s) => autoConflict(store.db, s.file, s.id, liveAuto),
-    delivered: (s, entries, harness) => {
-      store.markDelivered(s, entries, harness);
-      dispatcher.pollArrived(s, "An agent session was woken with the notes: they go to it.");
+    delivered: (s, entries, harness, key) => {
+      store.markDelivered(s, entries, harness, key);
+      // A session with an unread note of its own on the page got only the notes before it: the
+      // rest go to another session or to the queued run, which stays.
+      if (store.firstUnreadOwn(s, keyLineage(store.db, key)) === Infinity)
+        dispatcher.pollArrived(s, "An agent session was woken with the notes: they go to it.");
       s.workingSince = Date.now();
       agentActive(s);
       broadcastTranscript(s, entries);
@@ -1696,11 +1702,12 @@ export async function runServer({
 
   /**
    * A poll does not hold a page while the page has an unread note its own session sent (`note`):
-   * that note is for another session or run, which the poll would keep from it.
+   * that note is for another session or run, which the poll would keep from it. The poll still
+   * takes the notes before that note (`forPoll`), as the session's `feedback` would.
    */
   function sentHere(s: Session, poll: Poll): boolean {
     const key = poll.session;
-    return Boolean(key) && store.unread(s).some((e) => store.senderOf(e) === key);
+    return Boolean(key) && store.firstUnreadOwn(s, keyLineage(store.db, key as string)) < Infinity;
   }
 
   /** The shared poll a page without a poll of its own falls to: its root's (this checkout), else its project's, unless an unacknowledged batch holds it (`held`). */
@@ -2202,11 +2209,15 @@ export async function runServer({
   /** Answer `poll` with every note after its read point. The notes stay unread until the agent acknowledges them. */
   /**
    * The notes on `s` after `from` that `poll` may take: never one its own session sent (`note`),
-   * even once another reader has acknowledged it.
+   * even once another reader has acknowledged it, and none from the first of those still unread
+   * on: that one, and the notes after it, are another session's to read first.
    */
   function forPoll(s: Session, poll: Poll, from: number): QueuedEntry[] {
     const key = poll.session;
-    return store.after(s, from).filter((e) => !key || store.senderOf(e) !== key);
+    if (!key) return store.after(s, from);
+    const own = keyLineage(store.db, key);
+    const stop = store.firstUnreadOwn(s, own);
+    return store.after(s, from).filter((e) => e.seq < stop && !store.sentBy(e, own));
   }
 
   function deliver(s: Session, poll: Poll): void {
@@ -2221,7 +2232,7 @@ export async function runServer({
       final: final || undefined,
     };
     finishPoll(s, poll, body, () => {
-      store.markDelivered(s, entries);
+      store.markDelivered(s, entries, undefined, poll.session);
       s.workingSince = Date.now();
       agentActive(s);
       const cursor = body.cursor as number;
@@ -2255,11 +2266,12 @@ export async function runServer({
    * The pages a shared poll listens for, by precedence page, then root, then project: a root poll gets its
    * checkout's pages without a poll of their own; a project poll gets the project's pages that neither a page
    * poll nor their checkout's poll holds, nor an unacknowledged batch of either (`held`). Read each time, so a page registered later counts.
+   * A page with an unread note of the poll's own session is not held (`sentHere`); with `reach` it counts, for the notes before that note.
    */
-  function covered(poll: Poll): Session[] {
+  function covered(poll: Poll, reach = false): Session[] {
     const pages = poll.root ? store.inRoot(poll.root) : store.inProject(poll.project as string);
     return pages.filter((s) => {
-      if (pagePoll(s) || held(s, poll) || sentHere(s, poll)) return false;
+      if (pagePoll(s) || held(s, poll) || (!reach && sentHere(s, poll))) return false;
       if (poll.root) return true;
       const root = store.rootOf(s);
       return !rootHolds(root ? rootPolls.get(root) : undefined, s);
@@ -2273,7 +2285,7 @@ export async function runServer({
 
   /** What a shared poll would hand over now: each covered page's notes after its own cursor (or after `--after`), the page with the oldest note first, so the agent reads them in the order they were sent. */
   function projectBatches(poll: Poll): { s: Session; entries: QueuedEntry[] }[] {
-    return covered(poll)
+    return covered(poll, true)
       .map((s) => ({ s, entries: forPoll(s, poll, poll.after ?? s.ackedSeq) }))
       .filter((b) => b.entries.length)
       .sort((a, b) => a.entries[0].seq - b.entries[0].seq);
@@ -2293,7 +2305,7 @@ export async function runServer({
     };
     finishProjectPoll(poll, body, () => {
       for (const { s, entries } of batches) {
-        store.markDelivered(s, entries);
+        store.markDelivered(s, entries, undefined, poll.session);
         s.workingSince = Date.now();
         // A checkout's batch keeps its page from the project poll until acknowledged, as a page poll's does.
         if (poll.root && (!s.pageHold || s.pageHold.seq <= (body.cursor as number)))
@@ -2383,6 +2395,7 @@ export async function runServer({
   /**
    * The agent acknowledges what it got: up to `cursor`, or, when it replies without one, up to the last note a poll handed it.
    * Either way it stops at a note no poll handed over (an `--after` replay skips some), so that note comes back.
+   * Without a cursor it also stops at a note last handed to another known session (`replier` is its own sender key, when known).
    * A bare poll acknowledges nothing, so an agent that lost an answer gets it again.
    */
   function acknowledge(
@@ -2390,11 +2403,12 @@ export async function runServer({
     body: RequestBody,
     replying: boolean,
     own: readonly string[],
+    replier: string | null,
   ): UserEntry[] {
     const cap = runCap(s, body) ?? Infinity;
     const cursor = seqParam(body.cursor);
     if (cursor != null) return store.ackDelivered(s, Math.min(cursor, cap), own);
-    return replying ? store.ackDelivered(s, Math.min(s.deliveredSeq, cap), own) : [];
+    return replying ? store.ackDelivered(s, Math.min(s.deliveredSeq, cap), own, replier) : [];
   }
 
   /** Whether the request names a run this server dispatched (`AUSTERE_AXI_RUN_ID`). */
@@ -2423,11 +2437,15 @@ export async function runServer({
   }
 
   /**
-   * The sender keys whose notes the request's session must not read or answer: its own, and for
-   * a run, those of the session it resumed or forked (a note is never handed to its sender).
+   * The sender keys whose notes the request's session must not read or answer: its own and those
+   * of the sessions it came from (a resumed run fork, say), and for a run, those of the session it
+   * resumed or forked (a note is never handed to its sender).
    */
   function ownKeys(caller: CallerReport | null, body: RequestBody): string[] {
-    return [...(caller ? [sessionKey(caller)] : []), ...dispatcher.resumedSender(body.run)];
+    return [
+      ...(caller ? keyLineage(store.db, sessionKey(caller)) : []),
+      ...dispatcher.resumedSender(body.run),
+    ];
   }
 
   /** Whether the request names a run started for a page other than `s`. */
@@ -2574,16 +2592,19 @@ export async function runServer({
 
     if (route === "feedback") {
       const batches: ProjectFeedbackResponse["batches"] = [];
+      const waiting: string[] = [];
       const pages = root ? store.inRoot(root) : store.inProject(project.id);
       await Promise.all(pages.map((s) => peer.pull(s.file))); // together, so slow hosted pages wait once, not each
       for (const s of pages) {
         // A dispatched run reads only its own page's notes, up to its range (runCap).
-        const { entries, fresh } = store.feedback(s, {
+        const { entries, fresh, ownUnread } = store.feedback(s, {
           all: !!body.all,
           peek: !!body.peek,
           upTo: runCap(s, body) ?? Infinity,
           own: ownKeys(caller, body),
+          reader: caller ? sessionKey(caller) : null,
         });
+        if (ownUnread) waiting.push(s.file);
         if (fresh.length) {
           broadcastTranscript(s, fresh);
           broadcastPresence(s);
@@ -2597,7 +2618,11 @@ export async function runServer({
             entries,
           });
       }
-      return send(res, 200, { project: project.name, batches } satisfies ProjectFeedbackResponse);
+      return send(res, 200, {
+        project: project.name,
+        batches,
+        waiting: waiting.length ? waiting : undefined,
+      } satisfies ProjectFeedbackResponse);
     }
 
     if (body.agentReply)
@@ -2623,8 +2648,12 @@ export async function runServer({
     const cursor = seqParam(body.cursor);
     const mine = covered(poll);
     if (cursor != null) {
-      for (const s of mine) {
-        const acked = store.ackDelivered(s, cursor, poll.session ? [poll.session] : []);
+      for (const s of covered(poll, true)) {
+        const acked = store.ackDelivered(
+          s,
+          cursor,
+          poll.session ? keyLineage(store.db, poll.session) : [],
+        );
         if (acked.length) broadcastTranscript(s, acked);
       }
     }
@@ -2999,12 +3028,20 @@ export async function runServer({
     if (route === "reply") {
       const text = String(body.text || "").trim();
       if (!text) return send(res, 400, { error: "reply text is empty" });
-      const acked = acknowledge(s, body, true, ownKeys(caller, body));
+      const replier = caller ? sessionKey(caller) : null;
+      const acked = acknowledge(s, body, true, ownKeys(caller, body), replier);
       // The reply and its addReply for a published file's hosted page commit together; when the page cannot take it yet, the reply stands here and the agent is told.
       let pushed: Promise<string | undefined> = Promise.resolve(undefined);
       const { entry, closed } = store.tx(() => {
         // A run closes only the notes it was started for, whatever else was acknowledged meanwhile.
-        const r = store.addAgentReply(s, text, runCap(s, body) ?? Infinity, ownKeys(caller, body));
+        // A reply with a cursor says what it answered; one without leaves another session's notes.
+        const r = store.addAgentReply(
+          s,
+          text,
+          runCap(s, body) ?? Infinity,
+          ownKeys(caller, body),
+          seqParam(body.cursor) == null ? replier : null,
+        );
         pushed = peer.reply(s, text, r.closed, { wait: true });
         return r;
       });
@@ -3023,6 +3060,7 @@ export async function runServer({
         peek: !!body.peek,
         upTo: runCap(s, body) ?? Infinity,
         own: ownKeys(caller, body),
+        reader: caller ? sessionKey(caller) : null,
       });
       if (fresh.length) {
         broadcastTranscript(s, fresh);
@@ -3037,7 +3075,8 @@ export async function runServer({
 
     if (route === "poll") {
       const after = seqParam(body.after);
-      const acked = acknowledge(s, body, !!body.agentReply, ownKeys(caller, body));
+      const replier = caller ? sessionKey(caller) : null;
+      const acked = acknowledge(s, body, !!body.agentReply, ownKeys(caller, body), replier);
       if (body.agentReply) {
         const { entry, closed } = store.tx(() => {
           const r = store.addAgentReply(
@@ -3045,6 +3084,7 @@ export async function runServer({
             String(body.agentReply).trim(),
             Infinity,
             ownKeys(caller, body),
+            seqParam(body.cursor) == null ? replier : null,
           );
           void peer.reply(s, r.entry.text, r.closed);
           return r;
@@ -3063,10 +3103,11 @@ export async function runServer({
         session: caller ? sessionKey(caller) : undefined,
       };
       // Only a poll that holds the page takes its notes from a queued run: not one whose own
-      // session sent the page's unread note (that note is for another session or the run).
+      // session sent the page's unread note (that note is for another session or the run). Such a
+      // poll still takes the notes before that note now, and does not wait on the page for more.
       const holds = !sentHere(s, poll);
       if (holds) dispatcher.pollArrived(s);
-      if (holds && forPoll(s, poll, poll.from).length) return deliver(s, poll);
+      if (forPoll(s, poll, poll.from).length) return deliver(s, poll);
       // Nothing waits and the page takes no notes: say so now rather than wait for nothing.
       if (s.archivedAt) return send(res, 200, { status: "archived" } satisfies PollResponse);
       polls.set(s.id, poll);
