@@ -317,6 +317,8 @@ export interface ProjectFeedbackResponse {
     missing?: boolean;
     entries: FeedbackEntry[];
   }[];
+  /** Pages where the caller's own unread note holds back the rest: they go to another session. */
+  waiting?: string[];
 }
 
 /** /api/archive with `missing`: the copies put away, with the notes no agent had answered on each. */
@@ -2590,17 +2592,19 @@ export async function runServer({
 
     if (route === "feedback") {
       const batches: ProjectFeedbackResponse["batches"] = [];
+      const waiting: string[] = [];
       const pages = root ? store.inRoot(root) : store.inProject(project.id);
       await Promise.all(pages.map((s) => peer.pull(s.file))); // together, so slow hosted pages wait once, not each
       for (const s of pages) {
         // A dispatched run reads only its own page's notes, up to its range (runCap).
-        const { entries, fresh } = store.feedback(s, {
+        const { entries, fresh, ownUnread } = store.feedback(s, {
           all: !!body.all,
           peek: !!body.peek,
           upTo: runCap(s, body) ?? Infinity,
           own: ownKeys(caller, body),
           reader: caller ? sessionKey(caller) : null,
         });
+        if (ownUnread) waiting.push(s.file);
         if (fresh.length) {
           broadcastTranscript(s, fresh);
           broadcastPresence(s);
@@ -2614,7 +2618,11 @@ export async function runServer({
             entries,
           });
       }
-      return send(res, 200, { project: project.name, batches } satisfies ProjectFeedbackResponse);
+      return send(res, 200, {
+        project: project.name,
+        batches,
+        waiting: waiting.length ? waiting : undefined,
+      } satisfies ProjectFeedbackResponse);
     }
 
     if (body.agentReply)
@@ -3032,7 +3040,7 @@ export async function runServer({
           text,
           runCap(s, body) ?? Infinity,
           ownKeys(caller, body),
-          body.cursor == null ? replier : null,
+          seqParam(body.cursor) == null ? replier : null,
         );
         pushed = peer.reply(s, text, r.closed, { wait: true });
         return r;
@@ -3076,7 +3084,7 @@ export async function runServer({
             String(body.agentReply).trim(),
             Infinity,
             ownKeys(caller, body),
-            body.cursor == null ? replier : null,
+            seqParam(body.cursor) == null ? replier : null,
           );
           void peer.reply(s, r.entry.text, r.closed);
           return r;

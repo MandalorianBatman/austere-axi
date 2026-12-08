@@ -2498,6 +2498,8 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
   const caller = callerOf(flags);
   let registered = true;
   let batches: ProjectFeedbackResponse["batches"] = [];
+  // Pages where the caller's own unread note holds back the rest, for another session.
+  let waiting: string[] = [];
   // Hosted notes come in through the server: start it when a page of the project is published. A
   // dispatched run reads through the server too, which keeps it to its own page's notes.
   const published = cloud.readCloud().pages;
@@ -2518,6 +2520,7 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
     );
     if (r.status !== 200) return fail(r.data?.error || `feedback failed (${r.status})`);
     batches = r.data.batches;
+    waiting = r.data.waiting ?? [];
   } else {
     const release = await lockStateDir(stateDir(), { wait: 5000 });
     try {
@@ -2531,10 +2534,11 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
           pages.map((s) => s.id),
         );
         for (const s of pages) {
-          const { entries } = store.feedback(s, {
+          const { entries, ownUnread } = store.feedback(s, {
             ...opts,
             own: caller ? keyLineage(store.db, sessionKey(caller)) : [],
           });
+          if (ownUnread) waiting.push(s.file);
           const root = roots.artifact(s.id)?.root;
           if (entries.length)
             batches.push({
@@ -2553,13 +2557,19 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
     }
   }
   const session = sessionLine(caller, registered);
+  const held = waiting.length
+    ? `Your own note is unread on ${waiting.length === 1 ? "the page in waiting" : "the pages in waiting"}: it, and the notes after it, go to another agent session (a session is never handed its own note).`
+    : undefined;
   if (!batches.length)
     return print({
-      status: "none",
+      status: waiting.length ? "waiting" : "none",
       project: project.name,
       scope: project.covers,
       pages: project.pages,
-      note: `Every piece of feedback in ${project.root ? "this checkout" : "this project"} has been answered.`,
+      waiting: waiting.length ? waiting : undefined,
+      note:
+        held ??
+        `Every piece of feedback in ${project.root ? "this checkout" : "this project"} has been answered.`,
       session,
     });
   const final = batches.every((b) => endsWithFinal(b.entries));
@@ -2577,6 +2587,8 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
       final: endsWithFinal(b.entries) || undefined,
       items: feedbackItems(b.file, b.entries, opts.all),
     })),
+    waiting: waiting.length ? waiting : undefined,
+    note: held,
     session,
     next:
       `For each page above: apply what still applies with \`${BIN} patch <file>\` (changed statements only), then \`${BIN} reply <file> --agent-reply "<what changed>"\`, which marks it addressed. ` +

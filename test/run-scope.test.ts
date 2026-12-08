@@ -399,9 +399,13 @@ test("note: the sender's project feedback, through the server, leaves its own no
   const mine = await req("/api/feedback", { project: projectId, session: a, peek: true });
   assert.equal(mine.status, 200, JSON.stringify(mine.data));
   assert.doesNotMatch(texts(mine.data), /PF-A-NOTE/);
+  // Its note comes first, so the owner's after it waits too: said so, not "answered".
+  assert.deepEqual((mine.data as { waiting?: string[] }).waiting, [file]);
   const viaCli = cli(["feedback", "--peek", "--session", "omp:pf-sender"], {}, repo);
   assert.equal(viaCli.status, 0, viaCli.out);
   assert.doesNotMatch(viaCli.out, /PF-A-NOTE/);
+  assert.match(viaCli.out, /status: waiting/, viaCli.out);
+  assert.doesNotMatch(viaCli.out, /has been answered/, viaCli.out);
   // Anyone else gets it.
   const theirs = await req("/api/feedback", { project: projectId, peek: true });
   assert.match(texts(theirs.data), /PF-A-NOTE/);
@@ -434,6 +438,7 @@ test("note: with no server, the sender's feedback (a page's and its checkout's) 
       const mine = run(...args, "--session", "omp:direct-sender");
       assert.equal(mine.status, 0, mine.out);
       assert.doesNotMatch(mine.out, /DIRECT-A-NOTE/, `feedback ${args.join(" ")}: ${mine.out}`);
+      assert.match(mine.out, /status: waiting/, `feedback ${args.join(" ")}: ${mine.out}`);
       const theirs = run(...args);
       assert.match(theirs.out, /DIRECT-A-NOTE/, `feedback ${args.join(" ")}: ${theirs.out}`);
     }
