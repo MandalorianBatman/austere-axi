@@ -1279,7 +1279,7 @@ test(
     assert.equal(r.status, 302);
     assert.equal(r.headers.location, `/s/${id}`, "the key is gone from the URL");
     const set = ([] as (string | undefined)[]).concat(r.headers["set-cookie"])[0] ?? "";
-    assert.match(set, /^austere_owner=.*HttpOnly; SameSite=Lax/);
+    assert.match(set, /^austere_owner_[0-9a-f]{12}=.*HttpOnly; SameSite=Lax/);
     const owner = { cookie: set.split(";")[0] };
     assert.equal(
       (await request(srv.port, "GET", `/s/${id}`, { remote: true, headers: owner })).status,

@@ -465,7 +465,7 @@ describe(
         assert.match(r.data, reason, what);
         assert.doesNotMatch(
           String(r.headers["set-cookie"] ?? ""),
-          new RegExp(`${OWNER_COOKIE}=[^;]`),
+          new RegExp(`${OWNER_COOKIE}(_[0-9a-f]+)?=[^;]`),
           `${what}: no owner cookie is set`,
         );
       }
@@ -474,7 +474,7 @@ describe(
       });
       assert.match(
         String(cleared.headers["set-cookie"]),
-        new RegExp(`^${OWNER_COOKIE}=; Path=/;.*Max-Age=0`),
+        new RegExp(`^${OWNER_COOKIE}_[0-9a-f]+=; Path=/;.*Max-Age=0`),
         "an owner cookie sent there is cleared",
       );
       const page = await call(srv.port, lan, "GET", `/s/${id}`);

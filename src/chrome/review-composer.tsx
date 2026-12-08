@@ -6,9 +6,10 @@ import * as z from "zod/mini";
 import { useShallow } from "zustand/react/shallow";
 import type { ReactElement } from "react";
 import { LoaderCircle, Lock, Send as SendIcon } from "lucide-react";
-import { HOSTED, LS, NAME_MAX, OWNER, VIEWER } from "./review-env.ts";
+import { HOSTED, LS, NAME_MAX, OWNER, SIGN_IN, VIEWER } from "./review-env.ts";
 import { copyAgentPrompt, loadAgentPrompt } from "./review-clipboard.ts";
 import { useNow } from "./review-hooks.ts";
+import { queueDraft } from "./review-notes.ts";
 import { sendAll, composerInput } from "./review-send.ts";
 import { notesGoToAgent, presenceView, getRoster } from "./review-presence.ts";
 import { set, useReview } from "./review-store.ts";
@@ -166,12 +167,31 @@ export function HostedAgents(): ReactElement | null {
   );
 }
 
-export function Composer({ inert }: { inert?: boolean }): ReactElement {
+/** In the note box's place, for a reader of a public page who is not signed in. */
+function ReadOnly(): ReactElement {
+  if (!SIGN_IN)
+    return (
+      <p className="locknote">
+        <Lock aria-hidden="true" />
+        This page is read-only.
+      </p>
+    );
+  return (
+    <Button asChild variant="outline" className="sign-in max-xs:min-h-[var(--touch)]">
+      <a href={SIGN_IN} onClick={queueDraft}>
+        Sign in to write a note
+      </a>
+    </Button>
+  );
+}
+
+export function Composer({ inert }: { inert?: boolean }): ReactElement | null {
   const s = useReview(
     useShallow((r) => ({
       queued: r.queue.length,
       draft: r.draft,
       archived: r.archived,
+      canWrite: r.canWrite,
       lockout: r.lockout,
       sending: r.sending,
       lastNote: r.transcript.findLast((e) => e.role === "user" && !e.held),
@@ -179,6 +199,7 @@ export function Composer({ inert }: { inert?: boolean }): ReactElement {
       viewerName: r.viewerName,
       composerError: r.composerError,
       composerRetry: r.composerRetry,
+      composerSignIn: r.composerSignIn,
       outboxUnsaved: r.outboxUnsaved,
       rateLimit: r.rateLimit,
       connected: r.connected,
@@ -188,6 +209,7 @@ export function Composer({ inert }: { inert?: boolean }): ReactElement {
       unread: r.unread,
       attachInfo: r.attachInfo,
       hostedOwner: r.hostedOwner,
+      isPublic: r.isPublic,
     })),
   );
   const now = useNow();
@@ -209,6 +231,8 @@ export function Composer({ inert }: { inert?: boolean }): ReactElement {
     if (showSaved && OWNER) void loadAgentPrompt();
   }, [showSaved]);
   const error = [s.composerError, s.outboxUnsaved ? UNSAVED_WARNING : ""].filter(Boolean).join(" ");
+  // Nothing until the service has said who the reader is.
+  if (!s.canWrite) return s.lockout || s.inviteName === undefined ? null : <ReadOnly />;
   return (
     <>
       <NameAsk />
@@ -341,6 +365,13 @@ export function Composer({ inert }: { inert?: boolean }): ReactElement {
                     Try again
                   </Button>
                 ) : null}
+                {s.composerSignIn && SIGN_IN ? (
+                  <Button asChild size="xs" variant="outline">
+                    <a href={SIGN_IN} onClick={queueDraft}>
+                      Sign in
+                    </a>
+                  </Button>
+                ) : null}
               </div>
             </Alert>
           ) : null}
@@ -351,6 +382,12 @@ export function Composer({ inert }: { inert?: boolean }): ReactElement {
           </p>
           {/* A listening agent needs no line here: the Agent row (or the presence pill) says so. */}
           {HOSTED && s.hostedOwner ? <HostedAgents /> : null}
+          {s.isPublic && !s.hostedOwner && !s.lockout ? (
+            <p className="composer-public">
+              {s.viewerName ? `You write as ${s.viewerName}. ` : ""}
+              The author sees your note first. Other readers see it only if the author releases it.
+            </p>
+          ) : null}
           <div className="composer-presence" hidden={!showSaved}>
             <span>Saved. The agent gets them the next time it checks.</span>
             {OWNER ? (

@@ -9,7 +9,7 @@
 // The prompt names files and commands only, never note text (teammates' notes are untrusted).
 import crypto from "node:crypto";
 import type sqlite from "node:sqlite";
-import { liveness, sessionKey } from "./agent-sessions.ts";
+import { keyLineage, liveness, sessionKey } from "./agent-sessions.ts";
 import type { Caller, CallerHarness } from "./caller.ts";
 import { wakePrompt } from "./agent-prompt.ts";
 import type { QueuedEntry, Session, SessionStore } from "./sessions.ts";
@@ -91,8 +91,11 @@ export interface WakeOptions {
   listening: (s: Session) => boolean;
   /** Why the page takes notes no owner sent (Q3, A17), or null. Such a page wakes nobody, as it starts no run. */
   autoConflict: (s: Session) => string | null;
-  /** A woken session of `harness` got these notes: mark them delivered, tell the page, cancel a queued run. */
-  delivered: (s: Session, entries: QueuedEntry[], harness: CallerHarness) => void;
+  /**
+   * A woken session of `harness` (sender key `key`) got these notes: mark them delivered, tell
+   * the page, cancel a queued run.
+   */
+  delivered: (s: Session, entries: QueuedEntry[], harness: CallerHarness, key: string) => void;
   /** What `status` says about these pages may have changed: tell their open pages. */
   changed: (pageIds: Iterable<string>) => void;
   log: (...a: unknown[]) => void;
@@ -172,13 +175,13 @@ export class Wake {
         .get(s.id)
     )
       return [];
-    // A session is not woken for a page while the page has an unread note it sent itself (`note`),
-    // as a poll of its session does not hold such a page: the page goes to another session, which
+    // A session is woken only for the notes before its first unread note on the page (`note`), as
+    // its `feedback` reads them: that note, and every note after it, goes to another session, which
     // gets the notes in order. Waking the sender for a later note would move the delivery cursor
     // past its own note, and no other session would be woken for it.
     const { store } = this.o;
-    if (store.unread(s).some((e) => store.senderOf(e) === key)) return [];
-    return store.after(s, s.deliveredSeq).filter((e) => (e.items || []).length > 0);
+    const stop = store.firstUnreadOwn(s, keyLineage(this.o.db, key));
+    return store.after(s, s.deliveredSeq).filter((e) => e.seq < stop && (e.items || []).length > 0);
   }
 
   /** Claim what waits on `pages` for this client, or null when nothing does. */
@@ -314,7 +317,7 @@ export class Wake {
             e.seq <= cursor && (e.items || []).length > 0 && this.o.store.senderOf(e) !== claim.key,
         );
       if (!entries.length) continue;
-      this.o.delivered(s, entries, harness);
+      this.o.delivered(s, entries, harness, claim.key);
       delivered++;
     }
     this.o.log("wake-delivered", claim.key, delivered);

@@ -4,9 +4,90 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ## Unreleased
 
+### Fixed
+
+- Notes between agent sessions (`note`): a session with an unread note of its own on a page is woken, and its poll is answered, with the notes before that note, as its `feedback` already read them; only that note and the notes after it wait for another session. Two sessions that noted one page for each other each waited for the other, and the owner's note on that page waited with them.
+- A session that came from a note's sender (a run's fork or continuation you resume yourself) is not handed that note either, as a run that resumes it is not.
+- Inside a trigger run, the `session:` line says the session takes no role, instead of saying the server records it.
+- A reply without a cursor from a known session no longer acknowledges or closes a note last handed to another session (its poll, its wake or its `feedback`): that session answers it. Before, it closed every note up to the last one any session was handed, so the owner's note could be marked answered with no agent having read it. A reply that names no session works as before.
+- Runs from hosted notes (the `page` profile): on Windows the page guard refuses a page that starts with `/` or `\` but no drive (Git Bash hands such a path to node under its own folder, `C:/Program Files/Git/...`, not the file the guard checked); a drive (`C:/...`) or `//server/share` path still passes. After `<<` (no dash) a tab-indented `EOF` no longer ends the here-document for the guard, as it does not for bash. Its refusal names these rules, and [Attach](docs/attach.md#runs-from-hosted-notes) lists them.
+- In a run, `feedback`'s next step names the page as the run's prompt does (forward slashes on Windows, single quotes around anything a shell reads), so the page guard no longer refuses the CLI's own hint when the run typed a backslash path or the path holds `$`.
+- In a run, `check --fix` of another page is refused, as `patch` and `restore` of another page are.
+- The server reads which session a run resumed from the run's record, not from memory, so a run that a server restart could not confirm ended is still not handed that session's own notes (nor those of the sessions it came from). Such a run's commands are treated as an isolated run's: they name no session.
+- [Security](docs/security.md#hosted-notes-and-agent-runs) says the device channel also sends this machine's name (the host name by default) and the CLI's version.
+
+## 0.34.1 (2026-12-08)
+
+### Fixed
+
+- Cloud hub: a public page's People dialog shows its link whole, on one line beside Copy, at desktop width. The service's link was two characters too long for the 480px dialog: its last two sat alone on a second line, in a box taller than Copy. The People dialog is now 520px wide (the hub's other dialogs stay 480px). Where the link still wraps (a phone, a longer host), Copy grows to the link's height.
+
+## 0.34.0 (2026-12-07)
+
+### Added
+
+- MCP: publish over MCP. `publish` (with `invite`, `expires`, `unlisted`, `public`, `by`, `auto`, `no_presence` and `new`), `publish_invites`, `publish_revoke`, `publish_login`, `publish_list` and `publish_rm` run `austere-axi publish` and its subcommands, with the same rules: only when the user asks to share a page, `public` without `invite`, `expires`, `unlisted` or `auto`. Like `publish` in `--help`, they are listed only while cloud features are on and the machine is signed in. `cloud on` and `cloud login` stay at a terminal; reconnect the MCP server after them.
+- MCP: `poll` takes `after` (`--after`) and `history` takes `limit` (`--limit`).
+
+### Fixed
+
+- MCP: `sessions_list`, `run_list` and `attach_status` with neither `file` nor `project` use the project of the server's working folder, as the commands do. They refused the call.
+- MCP: an integer argument below its minimum (`limit: 0`) is refused by the tool, before the command runs.
+- Hub sign-in: the owner cookie is named per server (`austere_owner_<tag>`, the tag derived from the owner key). Browsers keep `127.0.0.1` cookies by host, not port, so the installed server and a checkout's dev server overwrote one shared cookie and signed each other out. Opening a page as the owner now renews the cookie's 30 days. The local-network listener clears every owner cookie, the old name included; you sign in once more after updating.
+- Annotations: note outlines are dashed, not dotted, as is the edit hover box, and the hover box is a faint wash instead of the soft fill, so it no longer flashes. Outlines of neighbouring parts, including parts a stack's 8px gap apart, keep 2px clear instead of meeting; the green changes marks use the same spacing. The pop stays inside the window and scrolls when taller; on touch screens the selection and callout buttons reach 44px.
+
+## 0.33.2 (2026-12-05)
+
+### Fixed
+
+- Settings › Appearance and the sidebar's theme switch: the theme picked last is the one kept. Picked again while a slow save was on its way (a phone over Tailscale), clicked twice in quick succession, or switched in the sidebar just after a pick in Settings, the screen could show one theme while the server kept another, and the next load opened in that one. Saves now go one at a time, the last with the theme on screen.
+- Hosted public page: the author's name ("by …") stays in the bar. A title too long for the bar pushed it out: on a phone almost every title did, and on a wide screen any title longer than the bar. On a phone the name now sits under the title, each line cut on its own. Wider, it keeps its own width, up to 8em, beside the title. This comes with the chrome, which austere cloud loads, so the page need not be published again.
+- Hosted page: the header of a public page said "Shared page" (the owner's "Your shared page"). It says "Public page" ("Your public page"), and its tooltip says anyone can find and read the page and who sees a note first. It follows the page in an open tab as it becomes public or stops being public, at `/p/<id>` too. Like the byline, this comes with the chrome austere cloud loads.
+- `Flowchart`, `StateMachine`, `ERDiagram`, `ClassDiagram` and `Architecture` without groups draw boxes side by side in the order they are written. Boxes that tie (several leading into one box, or out of it) came out in reverse: right to left going down, bottom to top going across. A diagram that comes out mostly reversed is now drawn mirrored, with the same crossings. `Tree`, `OrgChart` and an `Architecture` with groups do not change. A hosted page keeps the runtime of the CLI that published it, so it shows this once it is published again.
+- `ClassDiagram`: a multiplicity ("1", "0..*") is no longer hidden under its link's label. It sat a fixed distance along the line from its end, where a label often starts. When that spot meets a label, a box, another multiplicity or the edge of the diagram, it now moves nearer the end or further out, clear of the line and the mark. A hosted page keeps the runtime of the CLI that published it, so it shows this once it is published again.
+- `HorizontalBarChart` and `ScatterChart` show their axis titles as the other charts do: the x title centred under the axis and above the legend, the y title above the plot at its left. They were in the legend, after "X-Axis:" and "Y-Axis:". A hosted page keeps the runtime of the CLI that published it, so it shows this once it is published again.
+
+## 0.33.1 (2026-12-05)
+
 ### Changed
 
-- The owner's review pages are part of the hub's app: `/s/<id>` serves the owner the hub's document opened at that page, and moving between pages, or between a page and the hub, swaps only the page. No reload: the sidebar stays as it was (its lists, folds and scroll), the old page stays on screen until the new page's frame has drawn, then the two crossfade (Chrome, Edge, Safari 18+; elsewhere the swap is immediate). A pointer resting on a page's link reads its start ahead. A reviewer's `/s/<id>` and hosted pages are unchanged. New owner-only `GET /s/<id>/boot` (`?preload=1` changes nothing).
+- The cloud hub's Pages, Search and Shared with you list pages the way the hub's Pages view does: one 36px row per page under a column header, with no boxed table, no project heading rows and no URL line under the title. Pages and Search show Page · Project · People · Notes · Expires. People is a small button with the count that opens the People dialog. Notes is a count, or – for none. Expires is short and counts your calendar days ("in 26 days", "tomorrow", "today"), amber from 3 days out; its date is at the foot of the row's ⋯ menu. Shared with you shows Page · Owner · Expires. A page with no title is named by its file, as in the sidebar. Each row has the hub's ⋯ (Open, Copy link, and People… on your own pages) in place of its expiry on hover, and the Pages header has the hub's project picker; narrowed to a project, its summary names it ("3 pages in shop"). Search's header counts the pages that match, and the People dialog's column names are no longer in capitals. A public page's People reads Public: its dialog shows the `/read/<id>` link with Copy, above the accounts that can open the page once it is invite-only, and its ⋯ has Copy public link (that link) in place of Copy link. 0.33.0's Public badge and the link under the title go with the line they were on. A page that does not expire says "never" where the expiry goes, in Shared with you too, and "Does not expire" at the foot of its ⋯. Where the list is too narrow for a row on one line (a phone, or beside the sidebar in a small window), each row takes two, the title then its cells, instead of stacking each page into a card; the ⋯ keeps clear of the title there. Below 640px the whole row opens its page, and its project, People and ⋯ are 44px to touch.
+- The cloud hub's sidebar, and a signed-in viewer's on a hosted page, draws projects as the hub does: a page count on each project, a status icon on each page and a time on each of your own, the first 5 pages then "Show N more", and "All projects" under the list. A project, "Show N more" and "All projects" open the cloud hub's Pages, from its Shared and Search views and from a hosted page too (its breadcrumb's project as well), as does a row's project in Search.
+
+### Fixed
+
+- Hub: between 481 and 767px wide, the Pages view's column header sat 28px right of its columns.
+- Cloud hub: on a phone, the Shared tab showed the Pages icon; it shows the person the sidebar's Shared link has.
+- Cloud hub, and a hosted page's sidebar: a page whose title is only spaces showed a blank row; it shows the file name, or "Untitled page".
+- Settings: the last choice of "A new reviewer's notes" is the one saved and shown. Changed back soon after a save, or changed just before moving to another view, it could be lost: "Hold notes for me" chosen last, and new reviewers' notes still went straight to the agent.
+- Review page: a menu opened just as another one was closing (⋯ right after a choice in the panel's Move menu) stays open. The closing menu took the focus back, which closed the new one.
+- Settings: a switch turned back quickly (on, then off) stays where the owner put it. The read after the first save could land during the second one and show the old state until that save was done.
+
+## 0.33.0 (2026-12-05)
+
+### Added
+
+- Public pages: `publish <file> --public` makes a hosted page anyone can find in search and read at its `/read/<id>` link, without an account. It does not expire; `--by <name>` puts a name on it (none by default), and the top of the page is its link preview when Chrome is installed. People sign in to write notes; the notes wait for the owner, and other readers see only the released ones. `--public` does not go with `--invite`. The next `publish` without `--public` takes it back, and says so. See [Public pages](docs/hosted-pages.md#public-pages).
+- The Publish form has a third choice, **Public**, and the Share section shows a public page as Public, with its link (`public`, `byline` and `public_error` in `austere-axi/hub-api`).
+- The hosted review page reads `hosted.public` and `hosted.byline` from the boot object: it shows the name, says which name a note carries and that the author sees it first, and keeps the service's `<article id="page-text">` in the document for search engines.
+- The hosted review page is read-only for a reader the service lets in without writing (`canWrite: false` in the asset-token answer): the page and the released notes, with "Sign in to write a note" in place of the note box. A note refused because the sign-in ended is kept, with a link to sign in again.
+- `austere-axi/sync` is at `SYNC_VERSION` 5: `addReply` and the `reply` row have an optional `answers`, the hosted notes an agent's reply answers. By it the service gives readers of a public page the replies to notes they can see, and keeps the replies to your own notes from them.
+- The `publish` mutation and the `page` row of `austere-axi/sync` have an optional `public`. The hosted review page takes from the row whether the page is public, so what it says about who sees a note is right at `/p/<id>` too, and in a tab that was open when the page changed.
+- `publish --public` and the Publish form name the version they make public (`html`). If a newer one was published meanwhile, they say so and make nothing public.
+- The cloud hub marks public pages and shows their `/read/<id>` link, with a button that copies it (`public` in `CloudPageFacts`, `austere-axi/hub-api`).
+
+### Fixed
+
+- `check --render` exits when the system refuses to start Chrome. It reported that, but then never ended.
+- The project names in the cloud hub's page list line up with the pages. They sat against the table's edge.
+- A hosted page that was taken down says so in the tabs that have it open. They said that an invite was required.
+- A chart with many points shows the first label of its x-axis in full ("17:50", not "17…").
+
+## 0.32.0 (2026-12-04)
+
+### Changed
+
+- The owner's review pages are part of the hub's app: `/s/<id>` serves the owner the hub's document opened at that page, and moving between pages, or between a page and the hub, swaps only the page. No reload: the sidebar stays as it was (its lists, folds and scroll), the old page stays on screen until the new page's frame has drawn, then the two crossfade (in browsers with view transitions; elsewhere the swap is immediate). A pointer resting on a page's link draws that page's frame out of sight, and a click shows that same frame (in browsers with `moveBefore`: Chrome 133+, Firefox 144+). Only a page with no scripts or declared packs of its own is drawn before it is opened. A reviewer's `/s/<id>` and hosted pages are unchanged. New owner-only `GET /s/<id>/boot` (`?preload=1` changes nothing).
 - On a review page, the sidebar's messages (a row's Archive and Undo, the theme switch) are the hub's toasts; the page's own ⋯ menu and panel still speak in the page's banner.
 - The sidebar is 240px wide on review pages too.
 
@@ -15,6 +96,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 - No white flash in dark theme while a page's frame loads: a frame whose page has not named its colour scheme yet is transparent over the page, not an opaque white canvas.
 - The Agent pill's read (`GET /s/<id>/attach`) no longer blocks the server for 100–300 ms looking for each harness on PATH (one stat per directory now), which held up the frame's runtime on every page opened.
 - The Publish form offers "Send their notes straight to the agent" only once it knows attach is off for the page.
+- Playground: a note on a part clicked just after an edit shows its statement's line at once. Until the check ran (up to 120 ms), it could show none.
 
 ## 0.31.0 (2026-12-02)
 

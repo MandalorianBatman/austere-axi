@@ -100,23 +100,6 @@ export function Section({
   );
 }
 
-/** `asked`: the project the answer was read for, not the one the URL names now (a newer read may be on its way). */
-export function ProjectFilter({
-  asked,
-  project,
-}: {
-  asked: string;
-  project: { name: string; id: string } | null;
-}) {
-  if (!asked) return null;
-  return (
-    <p className="notes-filter">
-      Project {project?.name ? tilde(project.name) : asked} ·{" "}
-      <ViewLink next={{ project: "" }}>all projects</ViewLink>
-    </p>
-  );
-}
-
 /** Set by the header's search button on a narrow screen: the sidebar's search takes focus once the drawer has drawn it. */
 let focusSearchNext = false;
 
@@ -469,8 +452,8 @@ export function ArchiveButton({ p }: { p: ShellPage }): ReactElement {
   );
 }
 
-/** How the hub speaks, copies and reads again, for a page's actions (page-actions.ts). */
-const HUB_IO: PageIO = {
+/** How the hub speaks, copies and reads again, for a page's actions (page-actions.ts) and the cloud's rows. */
+export const HUB_IO: PageIO = {
   say: (text, undo) => say(text, undo && { action: undo }),
   fail: (text, undo) => fail(text, undo && { action: undo }),
   clear: clearSay,
@@ -523,7 +506,8 @@ export function hubReorderPins(ids: string[]): void {
 /** A page was dropped on a project of the sidebar. */
 export const hubMovePage = (p: MenuPage, to: MoveTarget): void => void movePage(p, to, HUB_IO);
 
-const Li = (props: ComponentProps<"li">): ReactElement => <li {...props} />;
+/** A plain `li` for `MenuRow`. */
+export const Li = (props: ComponentProps<"li">): ReactElement => <li {...props} />;
 
 /** A row of the hub's lists (Inbox, Pages, Search): its `li` with the ⋯ button in the right padding, and the right-click menu. */
 export function ListRow({

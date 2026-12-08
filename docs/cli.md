@@ -61,7 +61,7 @@ austere-axi share default [hold|auto]   where a new reviewer's notes go when uns
 # Hosted pages (cloud)
 austere-axi cloud on|off|status         cloud features: publish, clone, cloud login, hosted-page sync (off by default; also hub Settings › About)
 austere-axi cloud login|logout|whoami   your hosted-service account, owner of your hosted pages; publish and clone fail with cloud_off while cloud features are off, login_required until signed in, and help hides them
-austere-axi publish <file>       hosted copy on austere.blundertech.com   [--invite <name>]... [--expires <dur>] [--unlisted] [--auto] [--no-presence] [--new]; also from the browser (the review page's Share section, a page's ⋯ Publish) while Settings › Hosted pages › Publish from the browser is on
+austere-axi publish <file>       hosted copy on austere.blundertech.com   [--invite <name>]... [--expires <dur>] [--unlisted | --public [--by <name>]] [--auto] [--no-presence] [--new] (no --invite with --public); also from the browser (the review page's Share section, a page's ⋯ Publish) while Settings › Hosted pages › Publish from the browser is on
 austere-axi publish invites|revoke <file> [name]   list a page's invites, cut one off
 austere-axi publish login <file>   single-use link that signs your browser in to your hosted page
 austere-axi publish list|rm <file|id>   your hosted pages; delete one now
@@ -113,7 +113,7 @@ See also: Trust and private registries in [Components and packs](components-and-
 **Cursor and acknowledgement**
 - Every note is written to `hub.db` in the state dir (`~/.austere-axi` by default) before the page is told it was sent: it survives a crash or restart. Notes sent while no agent listens wait for the next poll.
 - `poll` prints a `cursor`. Note seqs are one database-wide counter; a project poll's cursor is the highest seq it returned.
-- `--cursor n` (on `poll` or `reply`), or any reply, acknowledges every note up to `n` that a poll handed over. A reply without a cursor acknowledges what the last poll handed over, also after a server restart.
+- `--cursor n` (on `poll` or `reply`), or any reply, acknowledges every note up to `n` that a poll handed over. A reply without a cursor acknowledges what the last poll handed over, also after a server restart. When the replying session is known (detected, or `--session`), a reply without a cursor neither acknowledges nor closes a note last handed to another session (its poll, its wake or its `feedback`): that session answers it. The server keeps who was handed what in memory: after a restart, such a reply acknowledges and closes as before.
 - Never acknowledges an undelivered note: one skipped by `--after k` comes back (at-least-once). Without acknowledgement, `poll` returns the same feedback again. `--after n` replays from any point.
 - Replies are per page: `reply <file> --cursor n` or `--agent-reply` after patching each file, then `poll --cursor n`. `--agent-reply` on a project poll is a usage error.
 - `feedback <file>` returns unanswered notes from any day; reading acknowledges them, `reply` marks them answered. With no file it reads every page of the checkout (or `--project`). `--peek` acknowledges nothing.
@@ -171,7 +171,7 @@ hub.db keeps every version of every page, whole, and every statement as plain te
 - **`similar:`:** the first `open` of a page lists up to 3 non-archived pages of its project with similar title or card heading (two meaningful words shared, or all of the shorter's), with file and age. Never blocks. `--help` says to run `find` first.
 - **Review page (owner):** returning to a page changed while hidden shows "2 revisions since you last looked", with an outline of changes. **History…** in `⋯`, or the panel's **Versions** row, lists revisions (time, how, agent, note); picking one outlines it. A part's annotate popover has **History (n)**: that statement's versions, each earlier one with **Restore this version**.
 - `/s/:id/history`, `/s/:id/viewed`, `/s/:id/restore` are owner-only: reviewers get 403; a foreign `Origin` is refused.
-- MCP tools map 1:1: `find`, `outline`, `show` (`plain_text` = `--text`), `history`, `restore`, `changes`, `decisions`, `patch` (`from`, `rev`).
+- MCP tools map 1:1: `find`, `outline`, `show` (`plain_text` = `--text`), `history` (`limit`), `restore`, `changes`, `decisions`, `patch` (`from`, `rev`).
 
 ## Agent sessions
 
@@ -230,7 +230,7 @@ austere-axi note ../api/plan.html --note-file -      the note on stdin
 
 - The note goes where the owner's would: a poll on the page, else the page's idle session (woken), else its attached run.
 - It is released as it is sent, like the owner's, and signed `Agent (<harness> <short id>)`. It needs the sending session (detected, or `--session <harness>:<id>`), and is refused without one. A run started for another page cannot send one here. Which session sent it is kept apart in `hub.db`, never shown. Reviewers cannot take a name starting with `Agent (`, and a hosted note signed like one is shown quoted.
-- The session that sent it is never handed it: not woken by it, not given it by its own poll (a poll of its session does not hold a page while that note is unread), and not resumed by a run for it. Nor does its `feedback` show it, or its reply close it, and a run that resumes or forks that session leaves it too. So a note on its own page waits for another agent, and while it is unread that session's polls and `feedback` of the page give it none of the notes after it either (`feedback` then reports `status: waiting`).
+- The session that sent it is never handed it: not woken by it, not given it by its own poll (a poll of its session does not hold a page while that note is unread), and not resumed by a run for it. Nor does its `feedback` show it, or its reply close it, and a run that resumes or forks that session leaves it too, as does any session that came from it (a run's fork you resume yourself, say). So a note on its own page waits for another agent. While it is unread, that session's wakes, polls and `feedback` of the page give it the notes before it, and none of the notes after it (`feedback` then reports `status: waiting`).
 - Words and `--note-file` together are refused, as are a note over 20,000 characters and a note on an archived page.
 - An attached run it starts uses your grant, as a run from your own note does: the sending agent already runs as you on this machine.
 - Runs per page per hour (`runsPerHour`) bound two agents that keep noting each other's pages.
@@ -318,7 +318,7 @@ austere-axi trigger remove <id>
 ```
 
 - **Terminal only:** `add`/`remove` without a terminal exit 2, change nothing, print the command. `<state>/triggers.json` (0600) is read only from the state dir; never from projects, pages or notes. Agents may `trigger list` and read runs.
-- **When:** once `<duration>` (`quiet:90s`, `quiet:30m`, `quiet:2h`, `quiet:1d`) passes after the project's last revision or note, the command runs once: no shell, in the project's first folder, server env plus `AUSTERE_AXI_RUN_ID`, `AUSTERE_AXI_PROJECT`, `AUSTERE_AXI_CHANGES_CURSOR` (prior cursor, for `changes --since`); `austere-axi` on `PATH` is this server's CLI. Never the owner key. Because it names a run, the command's own `poll` is refused, as a page run's is: it reads with `feedback` or `changes`.
+- **When:** once `<duration>` (`quiet:90s`, `quiet:30m`, `quiet:2h`, `quiet:1d`) passes after the project's last revision or note, the command runs once: no shell, in the project's first folder, server env plus `AUSTERE_AXI_RUN_ID`, `AUSTERE_AXI_PROJECT`, `AUSTERE_AXI_CHANGES_CURSOR` (prior cursor, for `changes --since`); `austere-axi` on `PATH` is this server's CLI. Never the owner key. Because it names a run, the command's own `poll` is refused, as a page run's is: it reads with `feedback` or `changes`. Its commands give its agent session no role on the pages they touch (`session:` says so).
 - **Activity:** counted from when the trigger was added. Activity during a run makes exactly one more run once quiet again. A restart-interrupted run returns its cursor, so it reruns.
 - **Runs:** listed in `run list --project p` (`trigger: <id>`, cursor range); `run log <id>`; `run stop --project p`. Same log rules (1 MB, 0600, 30 days), `maxTime` (else `maxMinutes`), `runsPerHour` (per trigger), `maxConcurrent`. Statuses: `done`, `failed` (`exit`, `timeout`, `rate_limit`, `unavailable`), `stopped`, `interrupted`.
 - **Needs a server:** a server with triggers never idles out; with no server nothing runs (`server install` keeps one).
@@ -366,7 +366,7 @@ austere-axi attach inherit <file>                        page reverts to project
 | `AUSTERE_AXI_NPM_REGISTRY` | `npm_config_registry`, else npmjs | registry for `components add`/`search`, except scopes mapped with `registry add` |
 | `AUSTERE_AXI_CLOUD_URL` | `https://austere.blundertech.com` | hosted service that `publish`, `clone`, `cloud login` and sync use once `cloud on` (self-hosting, tests) |
 | `AUSTERE_AXI_SYNC_RETRY_MS` | `1000` | first reconnect wait to a hosted page (doubles up to 60 s) and to the device channel (up to 5 min) |
-| `CHROME_PATH` | installed Chrome, Chromium or Edge | browser for `check --render` |
+| `CHROME_PATH` | installed Chrome, Chromium or Edge | browser for `check --render` and the preview image of `publish --public` |
 
 - **Dev checkout:** running from an austere-axi checkout (`node src/cli/main.ts`, or `dist/cli.mjs` in a git checkout) with `AUSTERE_AXI_STATE_DIR` unset uses `<checkout>/.dev/state` and a port in 4400–4899 derived from the path, and says so on stderr. Setting `AUSTERE_AXI_STATE_DIR` restores the `4388` default port.
 - **Schema version:** hub.db records it. Commands that open it without the server (`hub list`, `hub notes`, `project …`, `archive`, file-less `poll`/`feedback`, and the index updates of `check`/`patch`) leave it alone while another version holds the state dir: readers open read-only or refuse if the schema is older than theirs; writers refuse. The error names the holder's version, pid and port.

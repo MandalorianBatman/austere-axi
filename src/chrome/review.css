@@ -103,6 +103,18 @@ html {
   gap: 6px;
   min-width: 0;
 }
+/* A public page's author. It gives way to the title first, but only down to its own width or 8em, whichever is less:
+   a title too long for the bar cannot push it out, and a short name takes no blank space from the title. On a phone it
+   goes under the title (max-width: 480px). */
+.byline {
+  min-width: 8em; /* without calc-size(): a short name leaves the rest of its 8em blank */
+  min-width: calc-size(max-content, min(size, 8em));
+  flex-shrink: 99999;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* The sidebar's toggle, there while the sidebar is folded or a sheet: its icon where the hub's sits. */
 .bar .side-toggle {
   margin-left: -8px;
@@ -984,7 +996,7 @@ html {
   left: 50%;
   transform: translateX(-50%);
   width: max-content;
-  padding: 5px 9px;
+  padding: 6px 9px;
   border: 1px solid var(--line-3);
   border-radius: var(--radius-md);
   background: var(--surface-3);
@@ -1759,7 +1771,7 @@ button.item-quote:hover {
 }
 .item-quote + .note,
 .item-quote + .anchor-sub {
-  margin-top: 5px;
+  margin-top: 4px;
 }
 :where(html:not(.route-hub)) .note {
   margin-top: 4px;
@@ -2151,6 +2163,11 @@ button.item-quote:hover {
   width: 14px;
   height: 14px;
 }
+/* A public page's reader who is not signed in: the way in, in the composer's place. */
+.sign-in {
+  flex: none;
+  margin: 10px 12px 12px;
+}
 .composer-error {
   padding: 8px 12px;
   font-size: var(--fs-sm);
@@ -2166,6 +2183,11 @@ button.item-quote:hover {
 }
 .composer-presence[hidden] {
   display: none;
+}
+.composer-public {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
 }
 /* Hosted, the owner: the machines that take the page's notes on their own. */
 .composer-agents {
@@ -2505,9 +2527,10 @@ button.item-quote:hover {
   }
 }
 
-/* A phone (PhoneReview): the bar is the sidebar's menu button, the title, ⋯ and the panel toggle, which opens the
-   notes sheet (the mode switch is at its top). The breadcrumb leaves the bar (the hub is in the drawer), as the
-   presence did at 860 px (the sheet's first line says it). Every control is a 44 px target. */
+/* A phone (PhoneReview): the bar is the sidebar's menu button, the title (a public page's byline under the title), ⋯
+   and the panel toggle, which opens the notes sheet (the mode switch is at its top). The breadcrumb leaves the bar
+   (the hub is in the drawer), as the presence did at 860 px (the sheet's first line says it). Every control is a
+   44 px target. */
 @media (max-width: 480px) {
   :root {
     --bar-h: 52px;
@@ -2520,6 +2543,22 @@ button.item-quote:hover {
     min-width: 0;
     padding-left: 2px;
     font-size: var(--fs-md);
+  }
+  /* A public page's byline goes under the title, on a line as wide as the title's: a long title and an 80-character
+     name are each cut on their own line, and neither pushes the other out. The two lines (20 + 16px) fit the 52px bar. */
+  .bar-title:has(> .byline) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+  .bar-title:has(> .byline) > .title {
+    line-height: 20px;
+  }
+  .bar-title:has(> .byline) > .byline {
+    min-width: 0;
+    padding-left: 2px;
+    font-size: var(--fs-sm);
+    line-height: 16px;
   }
   .bar-start:not(:has(.side-toggle)) {
     padding-left: 10px;

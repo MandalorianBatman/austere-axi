@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import crypto from "node:crypto";
-import { LoginCodes, OWNER_COOKIE } from "../src/cli/invites.ts";
+import { LoginCodes, ownerCookieName } from "../src/cli/invites.ts";
 import { VERSION } from "../src/cli/paths.ts";
 import { ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
@@ -660,7 +660,7 @@ test(
       assert.equal(signIn.headers.location, u.pathname, "the code leaves the address bar");
       assert.equal(
         String(signIn.headers["set-cookie"]),
-        `${OWNER_COOKIE}=${/austere_owner=([^;]+)/.exec(OWNER.cookie)?.[1]}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`,
+        `${OWNER.cookie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`,
       );
     } finally {
       fs.rmSync(bin, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
@@ -732,7 +732,7 @@ test("a login code expires", () => {
 test("the owner cookie is not the owner key, and neither stands in for the other", async () => {
   const id = (await req("POST", "/api/open", { file: FILE })).data.session.id;
   const key = OWNER["x-austere-key"];
-  const value = /austere_owner=([^;]+)/.exec(OWNER.cookie)?.[1] ?? "";
+  const [name, value = ""] = OWNER.cookie.split("=");
   assert.notEqual(value, key);
   const host = { host: `127.0.0.1:${PORT}` };
   // The owner's remote link sets the derived value too.
@@ -740,8 +740,7 @@ test("the owner cookie is not the owner key, and neither stands in for the other
   assert.equal(swapped.status, 302);
   assert.ok(!String(swapped.headers["set-cookie"]).includes(key), "the key is never a cookie");
   assert.equal(
-    (await bare("GET", `/s/${id}`, undefined, { ...host, cookie: `${OWNER_COOKIE}=${key}` }))
-      .status,
+    (await bare("GET", `/s/${id}`, undefined, { ...host, cookie: `${name}=${key}` })).status,
     403,
     "a cookie holding the raw key is refused",
   );
@@ -749,6 +748,42 @@ test("the owner cookie is not the owner key, and neither stands in for the other
   assert.equal(
     (await bare("GET", "/api/sessions", undefined, { "x-austere-key": value })).status,
     403,
+  );
+});
+
+test("each server's owner cookie has its own name, so servers on one host never sign each other out", async () => {
+  const [name] = OWNER.cookie.split("=");
+  assert.match(name, /^austere_owner_[0-9a-f]{12}$/);
+  assert.equal(ownerCookieName(OWNER["x-austere-key"]), name, "the same key, the same name");
+  assert.notEqual(ownerCookieName("another server's key"), name);
+  // Another server's cookie next to this one's leaves this browser the owner; the old shared name
+  // alone does not.
+  const host = { host: `127.0.0.1:${PORT}` };
+  const both = `austere_owner_0123456789ab=other; austere_owner=old; ${OWNER.cookie}`;
+  assert.equal((await bare("GET", "/", undefined, { ...host, cookie: both })).status, 200);
+  const legacy = `austere_owner=${OWNER.cookie.split("=")[1]}`;
+  assert.equal((await bare("GET", "/", undefined, { ...host, cookie: legacy })).status, 403);
+});
+
+test("opening a page renews the owner cookie; other requests and strangers get none", async () => {
+  const host = { host: `127.0.0.1:${PORT}` };
+  const page = { ...host, accept: "text/html", cookie: OWNER.cookie };
+  const opened = await bare("GET", "/", undefined, page);
+  assert.equal(opened.status, 200);
+  assert.ok(
+    ([] as string[])
+      .concat(opened.headers["set-cookie"] ?? [])
+      .includes(`${OWNER.cookie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`),
+    "the hub renews the cookie it was opened with",
+  );
+  const json = await bare("GET", "/", undefined, { ...host, cookie: OWNER.cookie });
+  assert.equal(json.headers["set-cookie"], undefined, "not for a non-page request");
+  const stranger = await bare("GET", "/", undefined, { ...host, accept: "text/html" });
+  assert.equal(stranger.status, 403);
+  assert.equal(
+    stranger.headers["set-cookie"],
+    undefined,
+    "never for a browser that is not the owner",
   );
 });
 

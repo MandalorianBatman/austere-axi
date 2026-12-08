@@ -29,6 +29,8 @@ A full page (KPIs, diagram, table, chart, diff, decision form) is about 1,000 to
 
 **See it without installing:** the [gallery](https://mandalorianbatman.github.io/austere-axi/gallery/) shows example pages next to their source and token counts. The [playground](https://mandalorianbatman.github.io/austere-axi/play/) lets you edit OpenUI Lang and see the page live.
 
+**The internals, with diagrams:** [How austere-axi works](https://mandalorianbatman.github.io/austere-axi/how-austere-axi-works.html), a page that austere-axi itself draws: the parts, how the agent learns the components, how a program becomes a page, one review turn, and who answers a note.
+
 ## The review loop
 
 ```

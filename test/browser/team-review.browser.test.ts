@@ -362,7 +362,7 @@ test("a login code from the CLI signs the browser in as the owner, once", async 
     await page.goto(`http://127.0.0.1:${port}/s/${session.id}?login=${code}`);
     await page.waitForURL(`http://127.0.0.1:${port}/s/${session.id}`);
     await page.waitForSelector(".composer textarea");
-    const cookie = (await ctx.cookies()).find((c) => c.name === "austere_owner");
+    const cookie = (await ctx.cookies()).find((c) => c.name.startsWith("austere_owner_"));
     assert.ok(
       cookie && cookie.value !== KEY,
       "the browser holds a cookie derived from the key, not the key",

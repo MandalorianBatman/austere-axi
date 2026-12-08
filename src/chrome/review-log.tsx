@@ -11,7 +11,7 @@ import { editOfAnnotation, sentNoteId } from "./review-note-marks.ts";
 import { addToQueue } from "./review-notes.ts";
 import { heldAction } from "./review-send.ts";
 import { loadEarlier } from "./review-transcript.ts";
-import { useReview } from "./review-store.ts";
+import { readOnly, useReview } from "./review-store.ts";
 import type { Entry, QueueItem, RunMark } from "./review-types.ts";
 import { Button } from "@/chrome/ui/button";
 import { ScrollArea } from "@/chrome/ui/scroll-area";
@@ -106,7 +106,7 @@ function Issues(): ReactElement | null {
   const parser = useReview((s) => s.parserErrors);
   const runtime = useReview((s) => s.runtimeErrors);
   const sent = useReview((s) => OWNER && s.renderReport === "sent");
-  const archived = useReview((s) => s.archived);
+  const locked = useReview(readOnly);
   const issues = [...parser, ...runtime];
   if (!issues.length) return null;
   return (
@@ -120,7 +120,7 @@ function Issues(): ReactElement | null {
             {err.statementId ? <code>{err.statementId}</code> : null} {err.message}
           </div>
           {/* Once the owner's page has sent it to the agent (reportRenderErrors), there is nothing to queue. */}
-          {archived || sent ? null : (
+          {locked || sent ? null : (
             <Button
               type="button"
               size="xs"
@@ -323,9 +323,11 @@ export function Log({ inert }: { inert?: boolean }): ReactElement {
           ) : null}
           {s.loaded && !entries.length ? (
             <div className="empty">
-              <strong>Nothing sent yet</strong>
+              <strong>{s.canWrite ? "Nothing sent yet" : "No notes yet"}</strong>
               <p>
-                {`Click a card, a table cell, a box in a diagram or a line of a diff, or select some text, and say what should change. Notes wait below until you send them together, ${HOSTED ? "and the page owner gets them." : "and the agent changes only the parts you pointed at."}`}
+                {!s.canWrite
+                  ? "Notes the author releases show up here."
+                  : `Click a card, a table cell, a box in a diagram or a line of a diff, or select some text, and say what should change. Notes wait below until you send them together, ${HOSTED ? "and the page owner gets them." : "and the agent changes only the parts you pointed at."}`}
               </p>
             </div>
           ) : null}

@@ -16,6 +16,7 @@ import {
   childEnv,
   defaultUnit,
   detectUnit,
+  endProcessesScript,
   installedServiceFor,
   installService,
   isAncestor,
@@ -1493,6 +1494,38 @@ test("uninstall keeps the launcher while a task it did not write still runs it",
   assert.ok(fs.existsSync(m.launcher), "the launcher stays");
   assert.ok(m.machine.task, "and so does the task");
   assert.deepEqual(m.calls, ["powershell task-info"]);
+});
+
+test("uninstall keeps the launcher while a task it did not write runs it in a later action", async () => {
+  const m = windowsMachine();
+  await installService({}, m.ctx);
+  // The owner edited the task: the marker is gone, and a setup command now runs before the launcher.
+  const xml = (m.machine.task as FakeTask).xml
+    .replace(/<Description>[\s\S]*?<\/Description>/, "")
+    .replace(
+      "<Exec>",
+      "<Exec><Command>cmd.exe</Command><Arguments>/c echo setup</Arguments></Exec><Exec>",
+    );
+  assert.equal(taskRunsLauncher(xml, m.launcher), false, "its first action is not the launcher");
+  m.machine.task = { ...(m.machine.task as FakeTask), xml };
+  m.calls.length = 0;
+  assert.throws(
+    () => uninstallService(m.ctx),
+    /runs .*austere-axi-service\.cjs, but `austere-axi server install` did not write it; nothing was removed/,
+  );
+  assert.ok(fs.existsSync(m.launcher), "the launcher stays");
+  assert.ok(m.machine.task, "and so does the task");
+});
+
+test("the stop script counts a process still there 5 seconds after Kill() as one it could not end", () => {
+  // Kill() returns before the process has exited: the script waits on the same handle. (Text only:
+  // no process here outlives Kill(), so the branch is read, not run.)
+  const script = endProcessesScript([{ pid: 7001, name: "node.exe", started: 1234 }]);
+  const after = script.slice(script.indexOf("$h.Kill()"));
+  assert.match(
+    after,
+    /^\$h\.Kill\(\)\r?\n(?:\s*#.*\r?\n)*\s*if \(-not \$h\.WaitForExit\(5000\)\) \{ \$failed \+= \[ordered\]@\{ pid = \$t\.pid;[^}]*error = 'it did not exit within 5 seconds of being ended' \} \}/,
+  );
 });
 
 test("install acts on the machine as it is once the owner said yes, not as it was when they were asked", async () => {

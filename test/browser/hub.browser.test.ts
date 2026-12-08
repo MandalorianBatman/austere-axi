@@ -1587,6 +1587,28 @@ test("Pages: the three filter tabs sit on one line, at desktop and tablet width"
   }
 });
 
+test("Pages: the column header sits over its columns, also from 481 to 767px where each row's ⋯ is always shown", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  for (const width of [600, 700, 1280]) {
+    const { page, context, problems } = await ownerTab(width);
+    try {
+      await page.goto(`http://127.0.0.1:${port}/?view=pages`);
+      await page.locator(".pages-list .prow .when").first().waitFor();
+      const off = await page.evaluate(() => {
+        const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+        return [
+          Math.round(box(".colh .pj-cell").left - box(".pages-list .prow .pj-cell").left),
+          Math.round(box(".colh .c-tm").right - box(".pages-list .prow .when").right),
+        ];
+      });
+      assert.deepEqual(off, [0, 0], `${width}px: Project and Updated off their columns`);
+      assert.deepEqual(problems, []);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 test("stale reads: choosing the shown tab again wins; a search typed before a click does not replace the view; one Undo keeps another's", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();
@@ -2563,6 +2585,35 @@ test("review panel: the owner's rows above the notes, a divider and a collapse t
   }
 });
 
+test("a menu that closed takes no focus back from what was opened since: ⋯ pressed just as the panel's Move menu goes stays open", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const id = await open(
+    writePage(path.join(MAIN, "docs", "menus.html"), "Menus page", "two menus in a row"),
+  );
+  const { page, context, problems } = await ownerTab();
+  try {
+    await page.goto(`http://127.0.0.1:${port}/s/${id}`);
+    await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
+    await page.click(".prop-move");
+    // A busy page: a closed menu gives its focus back in a zero-delay timer, so a press can come before it.
+    await page.evaluate(() => {
+      const real = window.setTimeout;
+      window.setTimeout = ((run: () => void, ms?: number) =>
+        real(run, ms || 1000)) as typeof setTimeout;
+    });
+    await page.locator('[role="menu"] [data-project=""]').click();
+    await page.locator('[role="menu"]').waitFor({ state: "detached" });
+    await page.click(".menu-btn");
+    await page.locator(`${OPEN} [data-cmd="archive"]`).waitFor();
+    // Timers run in order: after this one, the closed menu's has run.
+    await page.evaluate(() => new Promise<void>((done) => setTimeout(done, 0)));
+    assert.equal(await page.locator(`${OPEN} [data-cmd="archive"]`).count(), 1, "⋯ is still open");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("Share section: named links with Copy and Revoke, Publish locked while Hosted pages is off, Share… and Publish in the menus, the Settings switch", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const id = await open(
@@ -2755,6 +2806,82 @@ test("Publish form: auto-release is off and explained while attach is on for the
     assert.equal(await auto.isDisabled(), true);
   } finally {
     await call("POST", `/s/${id}/attach`, { state: "off" }, asOwner());
+    await hosted(false);
+    await context.close();
+  }
+});
+
+test("Publish form: Public takes a name instead of invites, and their notes always wait", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const id = await open(
+    writePage(path.join(MAIN, "docs", "public-pub.html"), "Public pub", "published, public"),
+  );
+  const hosted = (on: boolean) => call("POST", "/hub/api/settings/hosted-pages", { on }, asOwner());
+  const { page, context } = await ownerTab();
+  const url = "https://pages.example/read/one";
+  try {
+    assert.equal((await hosted(true)).status, 200);
+    let sent: unknown;
+    let answer: object = { public: true, public_error: null, unlisted: true };
+    await page.route("**/hub/api/page/*/publish", (route) => {
+      sent = route.request().postDataJSON();
+      return route.fulfill({ json: { ok: true, url, invites: [], ...answer } });
+    });
+    // Published and public: the panel's mode line and link say so.
+    await page.route("**/hub/api/page/*/hosted", (route) =>
+      route.fulfill({
+        json: {
+          hosted: {
+            id: "one",
+            url,
+            public: true,
+            unlisted: true,
+            auto: false,
+            presence: false,
+            invites: [],
+          },
+          hosted_pages: true,
+          signed_in: true,
+        },
+      }),
+    );
+    await page.goto(`http://127.0.0.1:${port}/s/${id}#publish`);
+    const dialog = page.getByRole("dialog", { name: "Publish a hosted link" });
+    await dialog.waitFor();
+    await dialog.getByText("It stops being public if you publish it this way.").waitFor();
+    const auto = dialog.getByRole("checkbox", { name: "Send their notes straight to the agent" });
+    await page.waitForFunction(
+      () => !document.querySelector<HTMLInputElement>("#pub-auto")!.disabled,
+    );
+    await auto.check();
+    await dialog.getByLabel("Invite people").fill("Ben");
+    await dialog.getByText(/and read it\. People sign in to write notes\./).waitFor();
+    await dialog.getByRole("radio", { name: "Public" }).check();
+    assert.equal(await auto.isChecked(), false);
+    assert.equal(await auto.isDisabled(), true);
+    assert.equal(await dialog.getByLabel("Invite people").count(), 0);
+    assert.equal(await dialog.getByText("It stops being public").count(), 0);
+    await dialog.getByLabel("Name shown on the page").fill("Ana");
+    await dialog.getByRole("button", { name: "Publish", exact: true }).click();
+    const done = page.getByRole("dialog", { name: "Published" });
+    assert.equal(await done.getByLabel("Hosted link").inputValue(), url);
+    assert.deepEqual(sent, { public: true, byline: "Ana" });
+    await done.getByText("Anyone with this link can read the page.").waitFor();
+    await done.getByRole("button", { name: "Done" }).click();
+    const share = page.locator("#panel-share");
+    assert.match(await share.locator('[data-share-row="mode"]').innerText(), /^Public · /);
+    assert.match(
+      await share.locator('[data-share-row="hosted"]').innerText(),
+      /pages\.example\/read\/one/,
+    );
+    // Not made public: the form says so, and not that anyone can read the page.
+    answer = { public: false, public_error: "published but not public", unlisted: false };
+    await share.getByRole("button", { name: "Invite" }).click();
+    await dialog.getByRole("radio", { name: "Public" }).check();
+    await dialog.getByRole("button", { name: "Publish", exact: true }).click();
+    await done.getByText("published but not public").waitFor();
+    assert.equal(await done.getByText("Anyone with this link").count(), 0);
+  } finally {
     await hosted(false);
     await context.close();
   }

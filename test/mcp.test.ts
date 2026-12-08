@@ -27,6 +27,8 @@ const ENV = {
   OPENUI_TELEMETRY_DISABLED: "1",
   // Nothing listens here: components search and show stay local, and no test reaches npmjs.
   AUSTERE_AXI_NPM_REGISTRY: `http://127.0.0.1:${await freePort()}/`,
+  // Nor the hosted service: with cloud off publish refuses before any request, and nothing listens here.
+  AUSTERE_AXI_CLOUD_URL: `http://127.0.0.1:${await freePort()}`,
 };
 const page = (
   program: string,
@@ -47,7 +49,12 @@ interface RpcMessage {
     capabilities: { tools?: unknown };
     tools: {
       name: string;
-      inputSchema: { type: string; properties: Record<string, { enum?: string[] }> };
+      inputSchema: {
+        type: string;
+        properties: Record<string, { type: string; enum?: string[] }>;
+        required?: string[];
+      };
+      annotations: { readOnlyHint: boolean; openWorldHint: boolean };
     }[];
   } & ToolResult;
   error: { code: number; message: string };
@@ -160,6 +167,25 @@ test("initializes and lists the review tools", async () => {
       "attach_status",
     ],
   );
+  // Cloud features are off here (the default): the publish tools are not listed (publish.test.ts lists them).
+  const tool = (name: string) => list.result.tools.find((t) => t.name === name)!;
+  // Tools that change something are not read-only; components reaches the npm registry.
+  for (const name of ["check", "open", "poll", "reply", "patch", "restore", "components"])
+    assert.equal(tool(name).annotations.readOnlyHint, false, name);
+  assert.deepEqual(
+    list.result.tools.filter((t) => t.annotations.openWorldHint).map((t) => t.name),
+    ["components"],
+  );
+  assert.deepEqual(Object.keys(tool("poll").inputSchema.properties), [
+    "file",
+    "project",
+    "agent_reply",
+    "cursor",
+    "after",
+    "timeout_ms",
+    "session",
+  ]);
+  assert.ok(tool("history").inputSchema.properties.limit, "history takes limit, like --limit");
   for (const t of list.result.tools) assert.equal(t.inputSchema.type, "object");
   const components = list.result.tools.find((t) => t.name === "components")!;
   assert.deepEqual(Object.keys(components.inputSchema.properties), [
@@ -267,6 +293,106 @@ test("open, poll for feedback, reply through the poll", async () => {
     timeout_ms: 200,
   });
   assert.match(replied.content[0].text, /^status: timeout/m);
+});
+
+test("open, outline and show refuse missing or mistyped arguments before the CLI runs", async () => {
+  for (const [name, args, message] of [
+    ["open", {}, /file is required/],
+    ["open", { file: GOOD, no_open: "yes" }, /no_open must be a boolean/],
+    ["open", { file: GOOD, frobnicate: true }, /unknown argument: frobnicate/],
+    ["outline", { file: "  " }, /file is required/],
+    ["show", { file: GOOD, names: "intro" }, /names must be an array of strings/],
+    ["show", { file: GOOD, rev: 0 }, /rev must be an integer of at least 1/],
+  ] as const) {
+    const r = await call(name, args);
+    assert.equal(r.isError, true, name);
+    assert.match(r.content[0].text, message, name);
+  }
+});
+
+test("spec returns the help and the reference, or only the groups asked for", async () => {
+  const full = await call("spec", {});
+  assert.equal(full.isError, false, full.content[0].text);
+  assert.match(full.content[0].text, /austere-axi poll/, "the help comes first");
+  assert.match(full.content[0].text, /BarChart\(/);
+  const charts = await call("spec", { groups: ["Charts"] });
+  assert.equal(charts.isError, false, charts.content[0].text);
+  assert.match(charts.content[0].text, /BarChart\(/);
+  assert.ok(charts.content[0].text.length < full.content[0].text.length);
+  const bad = await call("spec", { groups: "Charts" });
+  assert.equal(bad.isError, true);
+  assert.match(bad.content[0].text, /groups must be an array of strings/);
+});
+
+test("reply posts without polling; poll after returns acknowledged feedback again; history takes limit", async () => {
+  const replied = await call("reply", { file: GOOD, text: "Noted." });
+  assert.equal(replied.isError, false, replied.content[0].text);
+  assert.match(replied.content[0].text, /^status: replied/m);
+  assert.match((await call("reply", { file: GOOD })).content[0].text, /text is required/);
+  assert.match(
+    (await call("reply", { file: GOOD, text: "x", cursor: -1 })).content[0].text,
+    /cursor must be a non-negative integer/,
+  );
+
+  // The open and poll test's note was acknowledged by its reply: after: 0 hands it over again.
+  const again = await call("poll", { file: GOOD, after: 0, timeout_ms: 200 });
+  assert.equal(again.isError, false, again.content[0].text);
+  assert.match(again.content[0].text, /^status: feedback/m);
+  assert.match(again.content[0].text, /note: louder/);
+
+  const revs = (text: string) => text.match(/^\s*- rev: /gm)?.length ?? 0;
+  const all = await call("history", { file: GOOD });
+  assert.ok(revs(all.content[0].text) >= 2, all.content[0].text);
+  const newest = await call("history", { file: GOOD, limit: 1 });
+  assert.equal(newest.isError, false, newest.content[0].text);
+  assert.equal(revs(newest.content[0].text), 1, newest.content[0].text);
+  const zero = await call("history", { file: GOOD, limit: 0 });
+  assert.equal(zero.isError, true);
+  assert.match(zero.content[0].text, /limit must be an integer of at least 1/);
+});
+
+test("sessions_list, run_list and attach_status take a file, a project, or neither (the server's folder); run_log takes an id", async () => {
+  for (const tool of ["sessions_list", "run_list", "attach_status"]) {
+    for (const args of [{ file: GOOD }, { project: WORK }, {}]) {
+      const r = await call(tool, args);
+      assert.equal(r.isError, false, `${tool} ${JSON.stringify(args)}: ${r.content[0].text}`);
+    }
+    const both = await call(tool, { file: GOOD, project: WORK });
+    assert.equal(both.isError, true, tool);
+    assert.match(both.content[0].text, /not both/, tool);
+  }
+  assert.match(
+    (await call("sessions_list", {})).content[0].text,
+    new RegExp(`^project: ${path.basename(WORK)}$`, "m"),
+  );
+  assert.ok(
+    (await call("sessions_list", { file: GOOD })).content[0].text.includes(format({ file: GOOD })),
+  );
+
+  const noRun = await call("run_log", { id: "r000000000000" });
+  assert.equal(noRun.isError, true, noRun.content[0].text);
+  assert.match(noRun.content[0].text, /^status: error/m);
+  assert.match((await call("run_log", {})).content[0].text, /id is required/);
+});
+
+test("publish tools: with cloud off they are not listed, and a call refuses before reaching the service", async () => {
+  const names = (await rpc("tools/list", {})).result.tools.map((t) => t.name);
+  assert.deepEqual(
+    names.filter((n) => n.startsWith("publish")),
+    [],
+  );
+  for (const [name, args] of [
+    ["publish", { file: GOOD, invite: ["Ana"] }],
+    ["publish_invites", { file: GOOD }],
+    ["publish_list", {}],
+  ] as const) {
+    const r = await call(name, args);
+    assert.equal(r.isError, true, name);
+    assert.match(r.content[0].text, /cloud features are off/, name);
+  }
+  const conflict = await call("publish", { file: GOOD, public: true, invite: ["Ana"] });
+  assert.equal(conflict.isError, true);
+  assert.match(conflict.content[0].text, /--public does not take --invite/);
 });
 
 test("find, outline, show, history, restore, changes, decisions and patch's from map to the CLI commands", async () => {

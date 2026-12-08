@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { CDN_RUNTIME_URL } from "../../src/cli/artifact.ts";
-import { findChrome, renderCheck } from "../../src/cli/render-check.ts";
+import { findChrome, previewImage, renderCheck } from "../../src/cli/render-check.ts";
 import { ROOT, htmlPage } from "../../scripts/lib/plugins.ts";
 
 const CLI = path.join(ROOT, "src/cli/main.ts");
@@ -82,6 +82,24 @@ test(
     );
   },
 );
+
+test("a public page's preview is the top of the page, a 1200x630 JPEG", { skip }, async () => {
+  const long = Array.from({ length: 40 }, (_, i) => `t${i}`);
+  const program = [
+    `root = Stack([${long.join(", ")}])`,
+    ...long.map((t) => `${t} = TextContent("line ${t}")`),
+  ].join("\n");
+  const image = await previewImage(
+    htmlPage("Preview", program, CDN_RUNTIME_URL),
+    os.tmpdir(),
+    30_000,
+  );
+  assert.ok(image);
+  assert.equal(image.subarray(0, 3).toString("hex"), "ffd8ff");
+  // The frame header (SOF0): height, then width.
+  const sof = image.indexOf(Buffer.from([0xff, 0xc0]));
+  assert.deepEqual([image.readUInt16BE(sof + 7), image.readUInt16BE(sof + 5)], [1200, 630]);
+});
 
 test(
   "a row too wide for a phone is found even in an inner tab of a tab not open by default",

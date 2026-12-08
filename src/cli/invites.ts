@@ -73,7 +73,33 @@ export function reviewerCookies(header: string | undefined): { name: string; val
   return out;
 }
 
+/** The owner cookie's name prefix; the name itself is per key (ownerCookieName). */
 export const OWNER_COOKIE = "austere_owner";
+
+/**
+ * The owner cookie's name: `austere_owner_<tag>`, with a tag derived from the key. Browsers keep
+ * 127.0.0.1 cookies by host, not by port, so two servers with different keys (the installed one
+ * and a checkout's dev server) would overwrite one shared name and sign each other out.
+ * @param key the owner key
+ */
+export function ownerCookieName(key: string): string {
+  const tag = crypto
+    .createHmac("sha256", key)
+    .update("austere-axi owner cookie name")
+    .digest("hex")
+    .slice(0, 12);
+  return `${OWNER_COOKIE}_${tag}`;
+}
+
+/** Every owner cookie in a Cookie header, whichever server set it, the old shared name included. */
+export function ownerCookieNames(header: string | undefined): string[] {
+  const out: string[] = [];
+  for (const part of String(header || "").split(";")) {
+    const name = part.slice(0, Math.max(0, part.indexOf("="))).trim();
+    if (name === OWNER_COOKIE || name.startsWith(`${OWNER_COOKIE}_`)) out.push(name);
+  }
+  return out;
+}
 
 /**
  * The owner cookie's value: derived from the key, never the key itself. Browsers share 127.0.0.1

@@ -15,14 +15,15 @@ import { archivePage, unarchivePage } from "./review-page.ts";
 import { HOSTED_OFF_HINT, useHostedPages } from "./hosted-state.ts";
 import { openPublish, shareFocusing, showShare } from "./review-share.ts";
 import { copyAgentPrompt, copyText, loadAgentPrompt } from "./review-clipboard.ts";
-import { post, setFrame } from "./review-bridge.ts";
+import { post } from "./review-bridge.ts";
 import { loadFrame } from "./review-frame.ts";
+import { mountFrame } from "./review-frame-ahead.ts";
 import { downloadStandalone, getInvite } from "./review-hosted.ts";
 import { openHistory } from "./review-history.ts";
 import { Crumbs } from "./review-nav.tsx";
 import { useHere } from "./review-panel.tsx";
 import { nextUnanswered, openSwitcher, openUrl, useNav } from "./review-nav.ts";
-import { S, set, setMode, useReview } from "./review-store.ts";
+import { S, readOnly, set, setMode, useReview } from "./review-store.ts";
 import type { Mode } from "./review-types.ts";
 import { Button } from "@/chrome/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/chrome/ui/toggle-group";
@@ -48,25 +49,29 @@ export function TitleBlock(): ReactElement {
   const title = useReview((s) => s.title);
   const name = useReview((s) => s.viewerName);
   useEffect(() => {
+    // A public page arrives with its real title in the tab; the boot's may be the placeholder of other hosted pages.
+    if (HOSTED?.public && title === BOOT.title) return;
     document.title = `${title} · austere`;
   }, [title]);
   return (
     <div className="bar-title">
       {NAV ? <Crumbs /> : null}
       <h1 className="title">{title}</h1>
+      {HOSTED?.byline ? (
+        <span className="byline" title={HOSTED.byline}>{`by ${HOSTED.byline}`}</span>
+      ) : null}
       {OWNER || !name ? null : <span className="sr-only">{`reviewing as ${name}`}</span>}
     </div>
   );
 }
 
-/** The mode the frame is in, and what its key does. An archived page takes no notes, so it is in Pointer. Mounted once: the switch floats over the page or, on a phone, sits in the sheet's header. */
+/** The mode the frame is in, and what its key does. A page that takes no notes is in Pointer. Mounted once: the switch floats over the page or, on a phone, sits in the sheet's header. */
 export function useModeEffects(): void {
-  const mode = useReview((s) => s.mode);
-  const archived = useReview((s) => s.archived);
-  const shown: Mode = archived ? "pointer" : mode;
+  const shown = useReview((s): Mode => (readOnly(s) ? "pointer" : s.mode));
+  const canWrite = useReview((s) => s.canWrite);
   useEffect(() => {
-    post({ type: "mode", mode: shown });
-  }, [shown]);
+    post({ type: "mode", mode: shown, readOnly: !canWrite });
+  }, [shown, canWrite]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if ((e.metaKey || e.ctrlKey) && (e.key === "i" || e.key === "I")) {
@@ -197,16 +202,9 @@ export function Notice(): ReactElement {
   );
 }
 
-/** The artifact, in a sandboxed frame (the bridge talks to it, review-frame.ts). */
+/** The artifact, in a sandboxed frame (the bridge talks to it, review-frame.ts). Not React's own: it may be one drawn ahead. */
 export function Frame(): ReactElement {
-  return (
-    <iframe
-      className="frame"
-      title="Artifact"
-      ref={setFrame}
-      sandbox="allow-scripts allow-popups allow-forms"
-    />
-  );
+  return <div className="contents" ref={mountFrame} />;
 }
 
 const ITEM = "max-xs:min-h-[var(--touch)]";

@@ -52,9 +52,12 @@ function writePage(name: string): string {
     file,
     `<!doctype html><html><head><title>Page ${name}</title><script src="https://cdn.jsdelivr.net/npm/austere-axi@0/dist/austere.js"></script></head>
 <body><script type="text/openui">
-root = Stack([intro, more])
+root = Stack([intro, more, form])
 intro = TextContent("This is page ${name}")
 more = TextContent("Something else on ${name}")
+form = Form("f", buttons, [days])
+days = FormControl("Days", Input("days", "7"))
+buttons = Buttons([Button("Run", @ToAssistant("Run it"))])
 </script></body></html>`,
   );
   return file;
@@ -173,6 +176,85 @@ test("review pages switch in one document: the sidebar stays, the frame shows th
       (await page.locator("iframe.frame").getAttribute("src")) ?? "",
       new RegExp(`/s/${ids.B}/a/`),
     );
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("a page whose link the pointer rests on is drawn ahead, and the click shows that same frame, its form as it was left", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const page = await openApp("B");
+  const link = (name: string) => page.locator(`#side a[href$="/${ids[name]}"]`).first();
+  const ahead = page.frameLocator("iframe:not(.frame)");
+  let loads = 0;
+  page.on("request", (r) => {
+    if (r.resourceType() === "document" && r.url().includes(`/s/${ids.B}/a/`)) loads++;
+  });
+  try {
+    await page.frameLocator(".frame").getByPlaceholder("7").fill("42");
+    await page.waitForFunction(
+      (key) => sessionStorage.getItem(key)?.includes("42"),
+      `austere:form:${ids.B}`,
+    );
+    await link("A").click();
+    await shows(page, "A");
+    await link("B").hover();
+    await ahead.getByText("This is page B").waitFor({ state: "attached", timeout: 15_000 });
+    assert.equal(new URL(page.url()).pathname, `/s/${ids.A}`, "a hover opens nothing");
+    await link("B").click();
+    await shows(page, "B");
+    assert.equal(loads, 1, "the frame drawn ahead is the one shown: nothing loads again");
+    assert.equal(await page.frameLocator(".frame").getByPlaceholder("7").inputValue(), "42");
+    assert.equal(await page.locator("iframe").count(), 1);
+    // It takes notes as any page's frame does.
+    await page.frameLocator(".frame").getByText("Something else on B").click();
+    await page.frameLocator(".frame").getByRole("textbox").last().waitFor();
+    await sameDocument(page);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("a page that changes after it was drawn ahead opens as it is now", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const page = await openApp("A");
+  const file = path.join(WORK, "C.html");
+  const was = fs.readFileSync(file, "utf8");
+  try {
+    const link = page.locator(`#side a[href$="/${ids.C}"]`).first();
+    await link.hover();
+    await page
+      .frameLocator("iframe:not(.frame)")
+      .getByText("This is page C")
+      .waitFor({ state: "attached", timeout: 15_000 });
+    fs.writeFileSync(file, was.replace("Something else on C", "A newer line on C"));
+    await page.waitForTimeout(500);
+    await link.click();
+    await page.frameLocator(".frame").getByText("A newer line on C").waitFor({ timeout: 10_000 });
+  } finally {
+    fs.writeFileSync(file, was);
+    await page.context().close();
+  }
+});
+
+test("a page with code of its own is not drawn ahead: a hover runs none of it", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const file = writePage("Own");
+  fs.writeFileSync(
+    file,
+    fs.readFileSync(file, "utf8").replace("</head>", "<script>window.own = 1</script></head>"),
+  );
+  const { session } = await api<{ session: { id: string } }>("/api/open", { file });
+  const page = await openApp("A");
+  try {
+    const link = page.locator(`#side a[href$="/${session.id}"]`).first();
+    const read = page.waitForResponse((r) => r.url().includes(`/s/${session.id}/boot?preload=1`));
+    await link.hover();
+    await read;
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator("iframe").count(), 1);
+    await link.click();
+    await shows(page, "Own");
   } finally {
     await page.context().close();
   }

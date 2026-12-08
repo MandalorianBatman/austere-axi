@@ -52,6 +52,8 @@ interface Socket {
   invite: string | undefined;
   /** Let in on the owner's sign-in cookie. */
   owner?: boolean;
+  /** Opened by a reader who was not signed in: it takes no notes, whoever signs in later. */
+  readOnly?: boolean;
 }
 
 // What the stub service has seen and holds.
@@ -77,6 +79,10 @@ const svc = {
   /** Refuse every socket handshake (403), and leave asset-token requests unanswered. */
   refuseUpgrades: false,
   stallAssetToken: false,
+  /** Answer this many coming asset-token requests with 503. */
+  failAssetToken: 0,
+  /** The page was taken down: 410 for asset-token requests and socket handshakes. */
+  takenDown: false,
   /** Answer this many coming addNotes with `rate_limited` (`retryAfter` seconds), unapplied and unstored. */
   rateLimit: 0,
   retryAfter: 1,
@@ -91,6 +97,16 @@ const svc = {
   signIn: null as string | null,
   /** The shell's boot `account`, as austere-cloud sets it for a signed-in viewer with access; null: none. */
   account: null as { email: string; name: string } | null,
+  /** A public page: `/read/:id` serves its real title, its text for search engines and the byline. */
+  public: null as { byline?: string } | null,
+  /** The asset-token answer's `canWrite` (undefined: a service without it); false also refuses addNote, with `forbidden`. */
+  canWrite: undefined as boolean | undefined,
+  /** The account name a signed-in reader of a public page writes under. */
+  reader: null as string | null,
+  /** The account's pages list this page only as a copy of its own plan. */
+  copyOfOwn: false,
+  /** The page's title: in the asset-token answer and the artifact's <title>. */
+  title: "Plan",
 };
 let stub: http.Server | undefined;
 let origin: string;
@@ -120,12 +136,16 @@ function pageRow(publishedAt: number, deleted = false): PageRow {
   };
 }
 
+/** The row as the service sends it: a public page's says so. */
+const sent = (row: Row): Row =>
+  svc.public && row.type === "page" ? { ...row, public: true } : row;
+
 /** Gives the row the next seq and sends it to every open socket. */
 function put(row: Row) {
   row.seq = ++svc.seq;
   svc.rows = [...svc.rows.filter((r) => !(r.type === row.type && r.id === row.id)), row];
   for (const s of svc.sockets)
-    send(s.ws, { v: svc.version, t: "changes", rows: [row], cursor: svc.seq });
+    send(s.ws, { v: svc.version, t: "changes", rows: [sent(row)], cursor: svc.seq });
 }
 
 function send(ws: WebSocket, frame: ServerFrame) {
@@ -152,13 +172,14 @@ function refuse(socket: Duplex, status: number, code: string) {
   );
 }
 
-function shell() {
-  // As austere-cloud: the shell names no page; the title comes with the asset-token answer.
+/** As austere-cloud: the shell names no page (the title comes with the asset-token answer), except at `/read/:id`. */
+function shell(read: typeof svc.public) {
   const hosted = {
     base: BASE,
     report: `${BASE}/report`,
     publishedAt: 1_000,
     ...(svc.signIn ? { signIn: svc.signIn } : {}),
+    ...(read ? { public: true, ...read } : {}),
   };
   const boot = {
     id: ID,
@@ -171,11 +192,11 @@ function shell() {
     hosted,
   };
   return `<!doctype html>
-<html lang="en" data-theme="dark"><head><meta charset="utf-8"><title>Shared page · austere</title>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><title>${read ? "Plan" : "Shared page · austere"}</title>
 <link rel="stylesheet" href="/rt/chrome/chrome.css">
 <script type="application/json" id="austere-boot">${JSON.stringify(boot).replace(/</g, "\\u003c")}</script>
 <script src="/rt/chrome/chrome.js" defer></script>
-</head><body></body></html>`;
+</head><body>${read ? '<style>#page-text{padding:2rem;width:40rem}</style><article id="page-text"><h1>Plan</h1><p>Words for search engines. <a href="#x">A link</a></p></article>' : ""}</body></html>`;
 }
 
 const ARTIFACT = `<!doctype html><html><head><title>Plan</title><script src="/rt/austere.js"></script></head>
@@ -183,6 +204,11 @@ const ARTIFACT = `<!doctype html><html><head><title>Plan</title><script src="/rt
 root = Stack([intro])
 intro = TextContent("hello")
 </script></body></html>`;
+/** A public page's, with a button. */
+const PUBLIC_ARTIFACT = ARTIFACT.replace(
+  "[intro])",
+  '[intro, ask])\nask = Buttons([Button("Ask", @ToAssistant("Ask"), "primary")])',
+);
 
 /** The request carries the live owner session cookie. */
 const isOwner = (req: IncomingMessage) =>
@@ -209,12 +235,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     });
     return res.end();
   }
-  if (url.pathname === BASE) {
+  if (url.pathname === BASE || (svc.public && url.pathname === `/read/${ID}`)) {
     res.writeHead(200, {
       "content-type": "text/html; charset=utf-8",
       "content-security-policy": svc.account ? ACCOUNT_CSP : SHELL_CSP,
     });
-    return res.end(shell());
+    return res.end(shell(url.pathname === BASE ? null : svc.public));
   }
   if (svc.account && url.pathname.startsWith("/hub/api/")) {
     // The hub's JSON API for the signed-in account: its own pages, and pages shared with it.
@@ -248,7 +274,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
             name: "plans",
             roots: [],
             same_as: null,
-            pages: 1,
+            pages: 2,
             unanswered: 0,
             needs_you: 0,
           },
@@ -257,8 +283,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       "/hub/api/pages": {
         view: "open",
         project: null,
-        pages: [own],
-        counts: { open: 1, everything: 1, archived: 0, checked: 0 },
+        // Its own pages, this one among them (so the breadcrumb names its project), or as a copy of its plan.
+        pages: svc.copyOfOwn
+          ? [{ ...own, copies: [{ id: ID, label: "t.html", missing: false, archived: false }] }]
+          : [own, { ...own, id: ID, open_id: ID, rel_path: "t.html", title: "Shared page" }],
+        counts: { open: 2, everything: 2, archived: 0, checked: 0 },
       },
       "/hub/api/shared": {
         pages: [{ id: "pg_shared", title: "Shared plan", owner: "Olga", expires_at: 9e12 }],
@@ -273,7 +302,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       "content-type": "text/html; charset=utf-8",
       "content-security-policy": FRAME_CSP,
     });
-    return res.end(ARTIFACT);
+    return res.end(
+      (svc.public ? PUBLIC_ARTIFACT : ARTIFACT).replace(
+        "<title>Plan</title>",
+        `<title>${svc.title}</title>`,
+      ),
+    );
   }
   const asset = (
     {
@@ -288,9 +322,14 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   }
   if (url.pathname === `${BASE}/asset-token` && req.method === "POST") {
     if (svc.stallAssetToken) return; // never answered
+    if (svc.takenDown) return json(res, 410, { error: { code: "forbidden", message: "gone" } });
+    if (svc.failAssetToken > 0) {
+      svc.failAssetToken--;
+      return json(res, 503, { error: { code: "unavailable", message: "try again" } });
+    }
     svc.inviteHeaders.push(invite);
     const owner = isOwner(req);
-    const name = owner ? "Owner" : svc.invites.get(invite);
+    const name = owner ? "Owner" : (svc.invites.get(invite) ?? svc.reader);
     if (!name && !svc.unlisted)
       return json(res, 403, { error: { code: "forbidden", message: "invite required" } });
     const token = `at${svc.assetTokens.size}x${Math.random().toString(36).slice(2)}`;
@@ -299,8 +338,9 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       token,
       expiresAt: Date.now() + 600_000,
       name: name ?? null,
-      title: "Plan",
+      title: svc.title,
       owner,
+      canWrite: svc.canWrite,
     });
   }
   if (url.pathname === `${BASE}/report` && req.method === "POST") {
@@ -323,7 +363,7 @@ function reviewerSocket(s: Socket) {
       send(s.ws, {
         v: svc.version,
         t: "changes",
-        rows: svc.rows.filter((r) => r.seq > frame.after),
+        rows: svc.rows.filter((r) => r.seq > frame.after).map(sent),
         cursor: svc.seq,
       });
     } else if (
@@ -359,12 +399,20 @@ function reviewerSocket(s: Socket) {
           error: { code: "rate_limited", message: "slow down", retryAfter: svc.retryAfter },
         });
       }
+      if (svc.canWrite === false || s.readOnly)
+        return send(s.ws, {
+          v: SYNC_VERSION,
+          t: "ack",
+          clientId: frame.clientId,
+          n: frame.n,
+          error: { code: "forbidden", message: "sign in to write notes" },
+        });
       const key = `${frame.clientId}:${frame.n}`;
       if (!svc.applied.has(key)) {
         svc.applied.add(key);
         const author = s.owner
           ? "Owner"
-          : (s.invite && svc.invites.get(s.invite)) || frame.args.name || "Reviewer";
+          : (s.invite && svc.invites.get(s.invite)) || svc.reader || frame.args.name || "Reviewer";
         put({
           v: 1,
           type: "note",
@@ -437,12 +485,13 @@ before(async () => {
     if (url.pathname !== `${BASE}/sync`) return refuse(socket, 404, "invalid");
     if (!creds.sync) return refuse(socket, 426, "upgrade_required");
     if (svc.refuseUpgrades) return refuse(socket, 403, "forbidden");
+    if (svc.takenDown) return refuse(socket, 410, "forbidden");
     if (req.headers.origin !== origin) return refuse(socket, 403, "forbidden");
     const owner = isOwner(req);
     if (!owner && (creds.invite ? !svc.invites.has(creds.invite) : !svc.unlisted))
       return refuse(socket, 403, "forbidden");
     wss.handleUpgrade(req, socket, head, (ws) =>
-      reviewerSocket({ ws, invite: creds.invite, owner }),
+      reviewerSocket({ ws, invite: creds.invite, owner, readOnly: svc.canWrite === false }),
     );
   });
   stub = server;
@@ -468,6 +517,8 @@ beforeEach(() => {
     holdAcks: false,
     upgrades: 0,
     reports: [],
+    failAssetToken: 0,
+    takenDown: false,
     unlisted: false,
     rateLimit: 0,
     retryAfter: 1,
@@ -477,6 +528,11 @@ beforeEach(() => {
     ownerSession: null,
     signIn: null,
     account: null,
+    public: null,
+    canWrite: undefined,
+    reader: null,
+    copyOfOwn: false,
+    title: "Plan",
   });
   svc.invites = new Map([[ANA, "Ana"]]);
   put(pageRow(1_000));
@@ -508,6 +564,17 @@ test("hosted chrome: a signed-in viewer gets the projects sidebar and Go to page
       await side.locator("a[href='/?view=shared']").count(),
       2,
       "view link and group header",
+    );
+    // A project, "All projects" and the breadcrumb's project name Pages: without a view the cloud hub opens the last
+    // one used.
+    assert.equal(await side.locator("a[href='/?view=pages&project=plans']").count(), 1);
+    assert.equal(await side.locator("a.all-projects").getAttribute("href"), "/?view=pages");
+    assert.equal(
+      await page
+        .getByRole("navigation", { name: "Breadcrumb" })
+        .getByRole("link")
+        .getAttribute("href"),
+      "/?view=pages&project=plans",
     );
     assert.match(await side.innerText(), /ana@example\.com/);
     assert.equal(await side.locator("form[action='/auth/logout']").count(), 1);
@@ -568,6 +635,33 @@ test("hosted chrome: a signed-in viewer gets the projects sidebar and Go to page
       "Pages",
       "Shared",
     ]);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: the sidebar marks the page this one is a copy of, open or folded", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  svc.account = { email: "ana@example.com", name: "Ana Lopez" };
+  svc.copyOfOwn = true;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    const errors = watchErrors(page);
+    await page.goto(`${origin}${BASE}`);
+    const side = page.locator('[data-slot="sidebar"][data-state="expanded"]');
+    const row = side.getByRole("link", { name: /Own plan/ });
+    await row.waitFor();
+    assert.equal(await row.getAttribute("aria-current"), "page", "the expanded project marks it");
+    await side.getByRole("button", { name: "Hide the pages of plans" }).click();
+    await row.waitFor({ state: "detached" });
+    assert.equal(
+      await side.locator(".proj-link", { hasText: "plans" }).getAttribute("data-active"),
+      "true",
+      "a folded project holds it",
+    );
+    assert.deepEqual(errors, []);
   } finally {
     await ctx.close();
   }
@@ -972,6 +1066,17 @@ test("hosted chrome: the shell names no page until access is granted; the owner 
       (await page.locator(".presence").getAttribute("title")) ?? "",
       /straight to the agent/,
     );
+    // Made public while the owner has it open, then invite-only again: the label and its title follow.
+    svc.public = {};
+    put(pageRow(1_000));
+    await page.locator(".bar .presence", { hasText: /^Your public page$/ }).waitFor();
+    assert.match(
+      (await page.locator(".presence").getAttribute("title")) ?? "",
+      /^Anyone can find this page and read it\. Your notes go straight to the agent\. Readers do not see them\.$/,
+    );
+    svc.public = null;
+    put(pageRow(1_000));
+    await page.locator(".bar .presence", { hasText: /^Your shared page$/ }).waitFor();
     await page.fill(".composer textarea", "owner note");
     await page.click(".composer .send");
     await mutationsReceived(1);
@@ -1599,6 +1704,438 @@ test("hosted chrome: invite-only without an invite, then unlisted with the name 
   }
 });
 
+test("hosted chrome: a public page keeps its text in the document and its title, names its author, and says who a note is from and who sees it first", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  svc.public = { byline: "Ana Lopez" };
+  svc.canWrite = true;
+  svc.reader = "Cy";
+  put(pageRow(1_000));
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    const errors = watchErrors(page);
+    // The tab's title is the page's before the service has answered anything.
+    svc.stallAssetToken = true;
+    await page.goto(`${origin}/read/${ID}`);
+    await page.waitForSelector(".app");
+    assert.equal(await page.title(), "Plan");
+    svc.stallAssetToken = false;
+    await page.reload();
+    await page.frameLocator(".frame").locator("text=hello").waitFor();
+    assert.equal(await page.title(), "Plan · austere");
+    assert.equal(await page.locator(".byline").innerText(), "by Ana Lopez");
+    // The header says the page is public, not shared, and its title what that means for a note.
+    await page.waitForSelector(".bar .presence.hosted");
+    assert.equal(await page.locator(".bar .presence").innerText(), "Public page");
+    assert.equal(
+      await page.locator(".bar .presence").getAttribute("title"),
+      "Anyone can find this page and read it. Notes go to the author first.",
+    );
+
+    const text = page.locator("body > article#page-text");
+    assert.match((await text.textContent()) ?? "", /Words for search engines/);
+    assert.equal(await text.getAttribute("aria-hidden"), "true");
+    // Out of sight, out of the layout, and not a match for find-in-page.
+    const seen = await page.evaluate(() => {
+      const el = document.getElementById("page-text")!;
+      const root = document.documentElement;
+      return {
+        clip: getComputedStyle(el).clipPath,
+        position: getComputedStyle(el).position,
+        scrolls: root.scrollHeight > root.clientHeight || root.scrollWidth > root.clientWidth,
+        found: (window as Window & { find?: (text: string) => boolean }).find?.("search engines"),
+      };
+    });
+    assert.deepEqual(seen, {
+      clip: "inset(50%)",
+      position: "fixed",
+      scrolls: false,
+      found: false,
+    });
+    await page.locator("#page-text a").evaluate((a) => a.focus());
+    assert.equal(await page.evaluate(() => !!document.activeElement?.closest("#page-text")), false);
+
+    // Signed in: the note carries the account's name, and goes to the author first. No name is asked.
+    assert.match(
+      await page.locator(".composer").innerText(),
+      /You write as Cy\. The author sees your note first\./,
+    );
+    await page.fill(".composer textarea", "one typo");
+    await page.click(".composer .send");
+    await page.waitForSelector(".msg.user >> text=one typo");
+    assert.deepEqual(
+      svc.mutations.map((m) => m.args),
+      [{ items: [{ kind: "message", text: "one typo" }] }],
+    );
+
+    // Invite-only now, and the socket closes before the new page row: a locked note box says nothing about who sees a note.
+    for (const { ws } of svc.sockets) {
+      const message = "this page is no longer unlisted";
+      send(ws, { v: SYNC_VERSION, t: "error", code: "forbidden", message });
+      ws.close(1008, "forbidden");
+    }
+    await page.waitForSelector(".presence.ended");
+    assert.match(await page.locator(".presence").innerText(), /Invite required/);
+    assert.equal(await page.locator(".composer-public").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    svc.stallAssetToken = false;
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a tab at /p/<id> follows the page as it becomes public and stops being public", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    const errors = watchErrors(page);
+    await page.goto(`${origin}${BASE}`);
+    await page.waitForSelector(".presence.hosted");
+    // The header's badge and its title. Asking who the reader is now reconnects the socket: it says Reconnecting…
+    // meanwhile, with no title.
+    const says = (label: string, title: string) =>
+      page
+        .locator(`.bar .presence[title^="${title}"]`, { hasText: new RegExp(`^${label}$`) })
+        .waitFor();
+    await says("Shared page", "Notes go to the page owner.");
+    const line = page.locator(".composer-public");
+    assert.equal(await line.count(), 0);
+
+    svc.public = {};
+    svc.canWrite = true;
+    svc.reader = "Cy";
+    // The service fails when first asked who the reader is now: the tab asks again.
+    svc.failAssetToken = 1;
+    put(pageRow(1_000));
+    await line.getByText("You write as Cy. The author sees your note first.").waitFor();
+    await says("Public page", "Anyone can find this page and read it.");
+    // The same for a tab opened there now: its boot does not say public, the page's row does.
+    await page.reload();
+    await line.getByText("You write as Cy. The author sees your note first.").waitFor();
+    await says("Public page", "Anyone can find this page and read it.");
+
+    svc.public = null;
+    svc.reader = null;
+    put(pageRow(1_000));
+    await line.waitFor({ state: "detached" });
+    await says("Shared page", "Notes go to the page owner.");
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: the page's buttons follow as a reader gets or loses the right to write, and what they were typing is kept", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  svc.public = {};
+  svc.canWrite = false;
+  svc.signIn = `/auth/login?return_to=${encodeURIComponent(`/read/${ID}`)}`;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    const errors = watchErrors(page);
+    await page.goto(`${origin}/read/${ID}`);
+    const frame = page.frameLocator(".frame");
+    const signIn = page.getByRole("link", { name: "Sign in to write a note" });
+    const queue = page.locator(".queue-list .q-item");
+    const becomes = (open: boolean) => {
+      svc.public = open ? {} : null;
+      svc.canWrite = !open;
+      put(pageRow(1_000));
+    };
+    await signIn.waitFor();
+
+    becomes(false);
+    await page.waitForSelector(".composer textarea");
+    await frame.getByRole("button", { name: "Ask" }).click();
+    await frame.getByText("Queued for the agent").waitFor();
+    assert.equal(await queue.count(), 1);
+
+    // Public again while a note is half written on the page: it waits for the reader to sign in.
+    await frame.locator('[data-oui-id="intro"] p').click();
+    await frame.locator(".austere-pop textarea").fill("half a note");
+    becomes(true);
+    await signIn.waitFor();
+    await queue.getByText("half a note").waitFor();
+    await frame.getByRole("button", { name: "Ask" }).click();
+    await frame.getByText("Nothing was sent: this page is read-only for you").waitFor();
+    assert.equal(await queue.count(), 2);
+
+    // The same for a text being changed.
+    becomes(false);
+    await page.locator('[data-mode="edit"]').click();
+    await frame.locator('[data-oui-id="intro"] p').click();
+    await frame.locator("[contenteditable]").waitFor();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type("hello, edited");
+    becomes(true);
+    await signIn.waitFor();
+    await queue.getByText("hello, edited").waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a page that was taken down says so", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}${BASE}`);
+    await page.waitForSelector(".presence.hosted");
+    for (const { ws } of svc.sockets) {
+      const message = "this page was taken down";
+      send(ws, { v: SYNC_VERSION, t: "error", code: "forbidden", message });
+      ws.close(1008, "forbidden");
+    }
+    await page.getByText("This page was taken down.").waitFor();
+    assert.match(await page.locator(".presence").innerText(), /Page removed/);
+
+    // Taken down while the tab had no connection: it hears it when it connects again.
+    await page.reload();
+    await page.waitForSelector(".presence.hosted");
+    svc.takenDown = true;
+    for (const { ws } of svc.sockets) ws.terminate();
+    await page.getByText("This page was taken down.").waitFor();
+    assert.match(await page.locator(".presence").innerText(), /Page removed/);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a public page's reader who is not signed in reads it and its released notes, and writes nothing", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  svc.public = { byline: "Ana Lopez de la Vega and the platform team" };
+  svc.canWrite = false;
+  svc.signIn = `/auth/login?return_to=${encodeURIComponent(`/read/${ID}`)}`;
+  put({
+    v: 1,
+    type: "note",
+    id: "n-bo",
+    seq: 0,
+    author: "Bo",
+    items: [{ kind: "message", text: "from Bo" }],
+    at: Date.now(),
+    state: "released",
+  } satisfies NoteRow);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    // A mode kept from another page (the frame has no storage).
+    await ctx.addInitScript(() => {
+      if (window === top) localStorage.setItem("austere:mode", '"edit"');
+    });
+    const page = await ctx.newPage();
+    const errors = watchErrors(page);
+    await page.goto(`${origin}/read/${ID}`);
+    await page.waitForSelector("text=from Bo");
+    const link = page.getByRole("link", { name: "Sign in to write a note" });
+    assert.equal(await link.getAttribute("href"), svc.signIn);
+    assert.equal(await page.locator(".composer, .name-ask, .modebar").count(), 0);
+
+    const frame = page.frameLocator(".frame");
+    const para = frame.locator('[data-oui-id="intro"] p');
+    const opensNothing = async (how: string) => {
+      await para.click();
+      await page.waitForTimeout(200);
+      assert.equal(await frame.locator(".austere-pop:visible").count(), 0, how);
+      assert.equal(await frame.locator("[contenteditable]").count(), 0, how);
+    };
+    await opensNothing("a click");
+    // The mode's key, pressed in the frame and then beside it.
+    await page.keyboard.press("Control+i");
+    await opensNothing("Ctrl+I in the page");
+    await page.locator("h1.title").click();
+    await page.keyboard.press("Control+i");
+    await opensNothing("Ctrl+I beside the page");
+    // A button of the page sends nothing, and says so.
+    await frame.getByRole("button", { name: "Ask" }).click();
+    await frame.getByText("Nothing was sent: this page is read-only for you").waitFor();
+    assert.equal(await page.locator(".queue-list .q-item").count(), 0);
+
+    await page.setViewportSize({ width: 390, height: 800 });
+    // On a phone the name goes under the title, on a line of its own: both whole at 390.
+    const cut = (sel: string) =>
+      page.locator(sel).evaluate((el) => el.scrollWidth > el.clientWidth);
+    assert.deepEqual([await cut("h1.title"), await cut(".byline")], [false, false]);
+    const [h1, by] = await Promise.all([
+      page.locator("h1.title").boundingBox(),
+      page.locator(".byline").boundingBox(),
+    ]);
+    assert.ok(
+      h1 && by && by.y >= h1.y + h1.height - 1 && Math.abs(by.x - h1.x) < 1,
+      JSON.stringify({ h1, by }),
+    );
+    await opensNothing("a tap on a phone");
+    // The bar has no room for the badge: the panel toggle and the sheet's first line say the page is public.
+    assert.equal(
+      await page.locator(".panel-toggle").getAttribute("aria-description"),
+      "Public page",
+    );
+    await page.click(".panel-toggle");
+    const sheet = page.locator("#notes-sheet");
+    await sheet.getByText("from Bo").waitFor();
+    assert.equal(await sheet.locator(".sheet-status .presence").innerText(), "Public page");
+    assert.equal(await sheet.locator(".composer, .seg").count(), 0);
+    const size = await sheet.getByRole("link", { name: "Sign in to write a note" }).boundingBox();
+    assert.ok(size && size.height >= 44, `a touch target: ${size?.height}`);
+    assert.equal(svc.mutations.length, 0);
+
+    // A service without accounts has no way to sign in.
+    svc.signIn = null;
+    await page.reload();
+    await sheet.getByText("This page is read-only.").waitFor();
+    assert.equal(await page.getByText("Sign in to write a note").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a reader who signs in from another tab writes after Reload page", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  svc.public = {};
+  svc.canWrite = false;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    const errors = watchErrors(page);
+    await page.goto(`${origin}/read/${ID}`);
+    await page.waitForSelector("text=No notes yet");
+    const reloadPage = async () => {
+      const traded = page.waitForResponse(`**${BASE}/asset-token`);
+      await page.click(".menu-btn");
+      await page.getByRole("menuitem", { name: "Reload page" }).click();
+      await traded;
+    };
+    await reloadPage();
+
+    svc.canWrite = true;
+    svc.reader = "Cy";
+    // Their own held note from an earlier visit, which the service keeps from everyone else.
+    svc.rows.push({
+      v: 1,
+      type: "note",
+      id: "n-cy",
+      seq: svc.seq,
+      author: "Cy",
+      items: [{ kind: "message", text: "from last week" }],
+      at: Date.now() - 1000,
+      state: "held",
+    });
+    await reloadPage();
+    await page.fill(".composer textarea", "one typo");
+    await page.click(".composer .send");
+    const sent = page.locator(".msg.user", { has: page.locator('.receipt:text-is("Sent")') });
+    await sent.getByText("one typo").waitFor();
+    await sent.getByText("from last week").waitFor();
+    assert.equal(await page.locator(".composer-error").count(), 0);
+    // Once for each reader: the first Reload page kept the connection.
+    assert.equal(svc.upgrades, 2);
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a public page on a service that does not say who can write takes notes", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  svc.public = {};
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}/read/${ID}`);
+    await page.waitForSelector(".composer textarea");
+    await page.locator('[data-mode="annotate"][data-state="on"]').waitFor();
+    await page.frameLocator(".frame").locator('[data-oui-id="intro"] p').click();
+    await page.frameLocator(".frame").locator(".austere-pop textarea").waitFor();
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: an invite kept from before the page was public works again when it is invite-only", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    svc.public = {};
+    svc.canWrite = false;
+    svc.invites.delete(ANA);
+    await page.goto(`${origin}/read/${ID}#i=${ANA}`);
+    await page.waitForSelector("text=This page is read-only.");
+    svc.public = null;
+    svc.unlisted = false;
+    svc.canWrite = true;
+    svc.invites.set(ANA, "Ana");
+    await page.goto(`${origin}${BASE}`);
+    await page.waitForSelector(".composer textarea");
+    assert.equal(svc.inviteHeaders.at(-1), ANA);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a note refused because the session ended is kept, and the reader can sign in", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  svc.public = {};
+  svc.canWrite = true;
+  svc.reader = "Cy";
+  svc.signIn = `/auth/login?return_to=${encodeURIComponent(`/read/${ID}`)}`;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    const errors = watchErrors(page);
+    await page.goto(`${origin}/read/${ID}`);
+    const frame = page.frameLocator(".frame");
+    const para = frame.locator('[data-oui-id="intro"] p');
+    await para.waitFor();
+    await page.locator('[data-mode="edit"]').click();
+    await para.click();
+    await frame.locator("[contenteditable]").waitFor();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type("hello, edited");
+    await page.keyboard.press("Enter");
+    const queue = page.locator(".queue-list .q-item");
+    await queue.waitFor();
+    await page.fill(".composer textarea", "one typo");
+    svc.canWrite = false;
+    await page.click(".composer .send");
+    const error = page.locator(".composer-error");
+    await error.waitFor();
+    assert.match(await error.innerText(), /^Not sent: sign in to write notes on this page\./);
+    assert.equal(await error.getByRole("button", { name: "Try again" }).count(), 0);
+    assert.equal(await queue.count(), 2);
+    assert.equal(await queue.locator(".edit-diff ins").innerText(), "hello, edited");
+
+    // What is in the note box goes along, and all of it is there after signing in.
+    await page.fill(".composer textarea", "and a second thought");
+    await error.getByRole("link", { name: "Sign in" }).click();
+    await page.waitForURL(/\/auth\/login\?return_to=/);
+    svc.canWrite = true;
+    await page.goto(`${origin}/read/${ID}`);
+    await queue.getByText("and a second thought").waitFor();
+    assert.equal(await queue.count(), 3);
+    await page.click(".composer .send");
+    await page.waitForSelector(".msg.user >> text=one typo");
+    assert.equal(await queue.count(), 0);
+    assert.equal(await error.count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test("hosted chrome: a refused viewer gets Sign in when the service has accounts, and none without", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -1625,6 +2162,90 @@ test("hosted chrome: a refused viewer gets Sign in when the service has accounts
     );
     await link.click();
     await page.waitForURL(/\/auth\/login\?return_to=/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a public page's byline stays in the bar beside a long title, and under it on a phone", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.unlisted = true;
+  // Longer than the bar at every width.
+  svc.title =
+    "Why Microsoft 365 took 23 hours 50 minutes to recover: the status page, the rollback that did not roll back, and the change every region took in the same hour, one after another";
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    const errors = watchErrors(page);
+    const measure = () =>
+      page.evaluate(() => {
+        const box = (sel: string) => {
+          const el = document.querySelector(sel);
+          if (!el) return null;
+          const { left, right, top, bottom, width } = el.getBoundingClientRect();
+          const r = document.createRange();
+          r.selectNodeContents(el);
+          return {
+            left,
+            right,
+            top,
+            bottom,
+            width,
+            cut: el.scrollWidth > el.clientWidth,
+            text: r.getBoundingClientRect().width,
+          };
+        };
+        return {
+          bar: box(".bar")!,
+          right: box(".bar-right")!,
+          title: box("h1.title")!,
+          by: box(".byline"),
+        };
+      });
+    // The service's longest byline (80 characters), and a short one.
+    const long = "Ana Lopez de la Vega and the platform reliability team of the London office 2026";
+    assert.equal(long.length, 80);
+    for (const byline of [long, "austere"]) {
+      svc.public = { byline };
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.goto(`${origin}/read/${ID}`);
+      await page.locator("h1.title", { hasText: "Why Microsoft 365" }).waitFor();
+      for (const width of [320, 360, 390, 481, 768, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        const { bar, right, title, by } = await measure();
+        const at = `${width}px, ${byline.length} characters: ${JSON.stringify({ title, by })}`;
+        assert.ok(by, at);
+        // Both in the bar, clear of its buttons; neither is squeezed out by the other.
+        assert.ok(by.width > 0 && by.right <= right.left && by.bottom <= bar.bottom, at);
+        assert.ok(title.width >= 150 && title.right <= right.left, at);
+        assert.ok(title.cut, at);
+        if (byline === "austere") assert.equal(by.cut, false, at);
+        if (width <= 480) {
+          // A phone: the name on a line of its own under the title, as wide as the title's.
+          assert.ok(by.top >= title.bottom - 1 && by.left === title.left, at);
+          assert.ok(Math.abs(by.width - title.width) < 1, at);
+        } else {
+          // Wider: beside the title. A long name keeps 8em of the bar however long the title; a short one takes its
+          // own width and no more, so a title that fits beside it is not cut for blank space.
+          assert.ok(by.left > title.right && by.top === title.top, at);
+          if (byline === "austere") assert.ok(Math.abs(by.width - by.text) < 1, at);
+          else assert.ok(by.width >= 103, at);
+        }
+      }
+    }
+
+    // /p/<id> names no author: one line, as before.
+    await page.goto(`${origin}${BASE}`);
+    await page.locator("h1.title", { hasText: "Why Microsoft 365" }).waitFor();
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.equal(await page.locator(".byline").count(), 0);
+      assert.equal(
+        await page.locator(".bar-title").evaluate((el) => getComputedStyle(el).flexDirection),
+        "row",
+      );
+    }
     assert.deepEqual(errors, []);
   } finally {
     await ctx.close();
