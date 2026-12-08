@@ -64,13 +64,9 @@ function loadOutbox(): void {
       : [];
     outboxUnsaved = false;
   }
-  // A note still waiting out a rate limit, and storage that refused the outbox, are said again: the page's store started
-  // from nothing.
-  const now = Date.now();
-  rateLimit = outbox.reduce<number | null>(
-    (latest, o) => (o.retryAt && o.retryAt > now && o.retryAt > (latest ?? 0) ? o.retryAt : latest),
-    null,
-  );
+  // Storage that refused the outbox is said again (the page's store started from nothing). A note still waiting out a
+  // rate limit is said by refreshPending, once it knows which reviewer this page is.
+  rateLimit = null;
   showOutboxNotice();
 }
 loadOutbox();
@@ -248,5 +244,12 @@ export function settle(ack: AckFrame): void {
 
 /** The Conversation shows the notes still waiting for their ack; call this after the outbox or the reviewer changes. */
 export function refreshPending(): void {
-  set({ pending: mine() });
+  const pending = mine();
+  // The countdown is this reviewer's: a note of theirs still waiting out a rate limit (another reviewer's is not).
+  const now = Date.now();
+  rateLimit = pending.reduce<number | null>(
+    (latest, o) => (o.retryAt && o.retryAt > now && o.retryAt > (latest ?? 0) ? o.retryAt : latest),
+    null,
+  );
+  set({ pending, rateLimit, outboxUnsaved });
 }

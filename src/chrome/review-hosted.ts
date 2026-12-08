@@ -41,12 +41,13 @@ if (HOSTED) {
     fromLinks.set(SID, fromLink);
     LS.set(inviteKey(SID), fromLink);
   }
-  // Another invite link opened in this tab changes only the fragment, so the page does not load
-  // again by itself: reload, keeping the fragment, so the intake above takes it (and strips it).
-  window.addEventListener("hashchange", () => {
-    if (new URLSearchParams(location.hash.slice(1)).has("i")) location.reload();
-  });
 }
+// Another invite link opened in this tab changes only the fragment, so the page does not load again by itself: reload,
+// keeping the fragment, so the intake above takes it (and strips it). Asked of the page shown when it happens: in the
+// owner's app that started at the hub, a hosted page opened later takes its invite links too.
+window.addEventListener("hashchange", () => {
+  if (HOSTED && new URLSearchParams(location.hash.slice(1)).has("i")) location.reload();
+});
 
 /** The invite this browser has for page `id`, if any: the link's, else the one it kept. */
 function storedInvite(id: string): string | null {

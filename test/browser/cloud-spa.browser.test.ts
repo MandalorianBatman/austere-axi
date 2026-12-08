@@ -690,3 +690,46 @@ test("notes that storage refused are still waiting, and still said, when the app
   assert.deepEqual([svc.notes[1].page, svc.notes[1].m.n], [PAGES.A.id, svc.notes[0].m.n]);
   await page.context().close();
 });
+
+test("Back to a page whose boot is still being read, then another move: the page neither opens nor leaves the app", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const page = await openApp("/");
+  await openFromSidebar(page, PAGES.A);
+  await shows(page, PAGES.A);
+  await page.click('#side a[href="/"]');
+  await page.waitForFunction(() => location.pathname === "/" && !document.querySelector(".frame"));
+  // A's boot is now slow and then refused; the pointer rests on A's row, so a read of it is on its way.
+  svc.bootAs.set(PAGES.A.id, { delayMs: 1500, status: 403 });
+  const reads = () => svc.requests.filter((r) => r.startsWith(`GET /p/${PAGES.A.id}/boot `)).length;
+  const before = reads();
+  await page.hover(`#side a[href="/p/${PAGES.A.id}"]`);
+  await until(() => reads() === before + 1, "the read ahead");
+  // Back to A takes that read; before it is in, the owner opens the Shared view.
+  await page.goBack();
+  await page
+    .getByRole("complementary", { name: "Sidebar" })
+    .getByRole("link", { name: "Shared", exact: true })
+    .click();
+  await page.locator("h1", { hasText: "Shared with you" }).waitFor();
+  await new Promise((r) => setTimeout(r, 2000));
+  assert.equal(new URL(page.url()).searchParams.get("view"), "shared");
+  await sameDocument(page);
+  assert.deepEqual(documentLoads(), ["/"]);
+  await page.context().close();
+});
+
+test("an invite link opened on a hosted page in the app is taken, though the app started at the hub", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const page = await openApp("/");
+  await openFromSidebar(page, PAGES.A);
+  await shows(page, PAGES.A);
+  // The fragment changes only: the page loads again to take the invite, which leaves the address bar.
+  await page.evaluate(() => (location.hash = "#i=invite-token-0123456789abcdef"));
+  await until(() => documentLoads().includes(`/p/${PAGES.A.id}`), "the page loaded again");
+  await page.waitForFunction(() => location.hash === "");
+  assert.equal(
+    await page.evaluate((id) => localStorage.getItem(`austere:invite:${id}`), PAGES.A.id),
+    JSON.stringify("invite-token-0123456789abcdef"),
+  );
+  await page.context().close();
+});

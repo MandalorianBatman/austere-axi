@@ -444,17 +444,23 @@ const freshAhead = (id: string) =>
  */
 async function loadCloudBoot(id: string, signal: AbortSignal): Promise<Boot> {
   const base = `/p/${id}`;
+  // This load's move (onBeforeNavigate counted it before the loader ran): a later one supersedes it.
+  const move = opening;
+  const superseded = (): boolean => signal.aborted || opening !== move;
   askTokenEarly(base, id);
   const ahead = freshAhead(id);
   bootAhead = null;
   const early = ahead ? await ahead.answer : null;
   // A read ahead that failed (no answer, a 5xx) is tried again now; an abort (the owner moved on) ends here.
-  const got = answered(early)
-    ? early
-    : await bootAnswer(`${base}/boot`, signal).catch((e: unknown) => {
-        if (signal.aborted) throw e;
-        return null;
-      });
+  const got =
+    answered(early) || superseded()
+      ? early
+      : await bootAnswer(`${base}/boot`, signal).catch((e: unknown) => {
+          if (signal.aborted) throw e;
+          return null;
+        });
+  // The owner moved on while it waited (Back, then a view): this load neither shows the page nor leaves the app for it.
+  if (superseded()) throw new DOMException("A later move took over.", "AbortError");
   if (got?.boot && !newerRelease(got.boot.version, BOOT.version)) return got.boot;
   // A 5xx or no answer: the app says it could not reach the service (PageError), and a retry may work.
   if (!got || (got.status >= 500 && !got.boot)) throw new Error("Could not reach austere cloud.");
