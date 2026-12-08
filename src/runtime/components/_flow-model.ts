@@ -22,7 +22,7 @@ import type {
   NodeTone,
   Point,
 } from "./_architecture-model.ts";
-import { sizeData } from "./_data-parse.ts";
+import { endTextBox, sizeData } from "./_data-parse.ts";
 import type { DataBox, DataShape, EdgeEnds } from "./_data-parse.ts";
 
 export { NODE_TONES };
@@ -70,6 +70,13 @@ export interface FlowModel {
   edges: FlowEdge[];
   direction: FlowDirection;
   problems: string[];
+  /**
+   * Set by Tree and OrgChart, whose links are added so that dagre draws each
+   * family in list order. The layout then keeps dagre's order: flipping every
+   * rank would reverse each family whenever the subtrees are listed in another
+   * order than their parents.
+   */
+  inListOrder?: boolean;
 }
 
 /** What differs between the diagram types. */
@@ -310,6 +317,9 @@ export interface FlowLaidOutNode extends LaidOutNode {
 
 export interface FlowLaidOutEdge extends LaidOutEdge {
   ends?: EdgeEnds;
+  /** The centre of the text beside each end (a multiplicity), when there is one. */
+  fromTextAt?: Point;
+  toTextAt?: Point;
 }
 
 export interface FlowLayout {
@@ -334,6 +344,88 @@ function clip(n: FlowLaidOutNode, end: Point, toward: Point): Point {
   else if (n.shape === "final") t = RING_R / Math.hypot(dx, dy);
   else return end;
   return { x: cx + dx * t, y: cy + dy * t };
+}
+
+type Rect = ReturnType<typeof endTextBox>;
+const meets = (p: Rect, q: Rect) =>
+  p.x0 < q.x1 + 1 && q.x0 < p.x1 + 1 && p.y0 < q.y1 + 1 && q.y0 < p.y1 + 1;
+/** How far the longest end mark reaches along its line, and to each side of it. */
+const MARK_REACH = 24;
+const MARK_SIDE = 7;
+/** Spots for the text beside an end: how far along the line from the end, and out to its side (negative: the other side), best first. */
+const SPOTS = [24, 20, 16, 12, 8]
+  .flatMap((along) =>
+    [12, 16, 20, 24, 28, 32, 40, 48].flatMap((aside) => {
+      const cost = (24 - along) / 2 + aside - 12;
+      return [
+        { along, aside, cost },
+        { along, aside: -aside, cost: cost + 4 },
+      ];
+    }),
+  )
+  .sort((p, q) => p.cost - q.cost);
+
+/**
+ * The text beside each end (a ClassDiagram multiplicity) goes 24 along the
+ * line and 12 to its side, unless there it runs into a box, a link's label,
+ * the text of an end placed before it or the edge of the diagram. Then it
+ * takes the nearest clear spot, nearer the end or further out, clear of the
+ * line and the mark. With no clear spot it keeps the first.
+ */
+function placeEndTexts(layout: FlowLayout): FlowLaidOutEdge[] {
+  const taken: Rect[] = [
+    ...layout.nodes.map((n) => ({ x0: n.x, y0: n.y, x1: n.x + n.width, y1: n.y + n.height })),
+    ...layout.edges.flatMap(({ labelBox: b }) =>
+      b
+        ? [
+            {
+              x0: b.cx - b.width / 2,
+              y0: b.cy - b.height / 2,
+              x1: b.cx + b.width / 2,
+              y1: b.cy + b.height / 2,
+            },
+          ]
+        : [],
+    ),
+  ];
+  const inside = (b: Rect) =>
+    b.x0 >= 0 && b.y0 >= 0 && b.x1 <= layout.width && b.y1 <= layout.height;
+  const place = (text: string, mark: string, at: Point, toward: Point): Point | null => {
+    const len = Math.hypot(toward.x - at.x, toward.y - at.y);
+    if (!text || !len) return null;
+    const ux = (toward.x - at.x) / len;
+    const uy = (toward.y - at.y) / len;
+    const spot = (along: number, aside: number) => {
+      const c = { x: at.x + ux * along - uy * aside, y: at.y + uy * along + ux * aside };
+      return { c, box: endTextBox(text, c.x, c.y) };
+    };
+    const first = spot(SPOTS[0].along, SPOTS[0].aside);
+    let chosen = first;
+    for (const s of SPOTS) {
+      const { c, box } = s === SPOTS[0] ? first : spot(s.along, s.aside);
+      if (!inside(box) || taken.some((r) => meets(box, r))) continue;
+      if (s !== SPOTS[0]) {
+        // How far the box reaches along the line and out from it, turned with the line.
+        const w = box.x1 - box.x0;
+        const h = box.y1 - box.y0;
+        const halfAlong = (Math.abs(ux) * w + Math.abs(uy) * h) / 2;
+        const halfAside = (Math.abs(uy) * w + Math.abs(ux) * h) / 2;
+        const besideMark = !!mark && s.along - halfAlong < MARK_REACH + 2;
+        if (Math.abs(s.aside) - halfAside < (besideMark ? MARK_SIDE + 2 : 3)) continue;
+      }
+      chosen = { c, box };
+      break;
+    }
+    taken.push(chosen.box);
+    return chosen.c;
+  };
+  return layout.edges.map((e) => {
+    const n = e.points.length;
+    if (!e.ends || n < 2) return e;
+    const from = place(e.ends.fromText, e.ends.fromMark, e.points[0], e.points[1]);
+    const to = place(e.ends.toText, e.ends.toMark, e.points[n - 1], e.points[n - 2]);
+    return { ...e, ...(from && { fromTextAt: from }), ...(to && { toTextAt: to }) };
+  });
 }
 
 function runFlow(model: FlowModel, rankdir: "LR" | "TB"): FlowLayout {
@@ -363,11 +455,12 @@ function runFlow(model: FlowModel, rankdir: "LR" | "TB"): FlowLayout {
     problems: [],
   };
   const boxes = new Map<string, ShapeBox>();
-  const layout = runLayout(asModel, rankdir, (n) => {
+  const size = (n: ModelNode) => {
     const box = sizeShape(shapes.get(n.id) as FlowNode);
     boxes.set(n.id, box);
     return box;
-  });
+  };
+  const layout = runLayout(asModel, rankdir, size, !model.inListOrder);
   const nodes: FlowLaidOutNode[] = layout.nodes.map((n) => ({
     ...n,
     shape: (shapes.get(n.id) as FlowNode).shape,
@@ -387,7 +480,8 @@ function runFlow(model: FlowModel, rankdir: "LR" | "TB"): FlowLayout {
     );
     return { ...e, style, ends, points };
   });
-  return { rankdir, nodes, edges, width: layout.width, height: layout.height };
+  const laidOut = { rankdir, nodes, edges, width: layout.width, height: layout.height };
+  return { ...laidOut, edges: placeEndTexts(laidOut) };
 }
 
 /**

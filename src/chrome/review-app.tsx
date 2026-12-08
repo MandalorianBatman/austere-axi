@@ -156,11 +156,12 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
   const closed = useReview((s) => !s.panelOpen);
   useRootClass("panel-closed", closed && !narrow);
   const sheetOpen = useReview((s) => s.sheetOpen);
+  const canWrite = useReview((s) => s.canWrite);
   useModeEffects();
   const panel = (
     <>
       <PanelBoundary name="The sheet's grip">
-        <PanelHead>{narrow ? <ModeSwitch /> : null}</PanelHead>
+        <PanelHead>{narrow && canWrite ? <ModeSwitch /> : null}</PanelHead>
       </PanelBoundary>
       {/* Narrow, the bar has no room for the agent's state: the sheet says what the owner's Details fold cannot. */}
       {narrow ? (
@@ -260,7 +261,7 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
             <PanelBoundary name="The page">
               <Frame />
             </PanelBoundary>
-            {narrow ? null : (
+            {narrow || !canWrite ? null : (
               <PanelBoundary name="The mode switch">
                 <ModeBar />
               </PanelBoundary>
@@ -308,6 +309,8 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
 
 /** Draws the page into the body, at once: the code that boots after this finds the markup there. */
 export function mountApp(): void {
+  // A public page's text, written by the service for search engines: the first render clears the body.
+  const text = document.getElementById("page-text");
   const root = createRoot(document.body);
   // The panels have their own boundaries; this one is for what is left (the hooks of App, the tooltip provider).
   flushSync(() =>
@@ -317,6 +320,14 @@ export function mountApp(): void {
       </PanelBoundary>,
     ),
   );
+  if (!text) return;
+  text.setAttribute("aria-hidden", "true");
+  // Also keeps it out of the tab order, text selection and find-in-page (the frame shows the same words).
+  text.inert = true;
+  // Inline: the service styles the article by its id for readers without JavaScript.
+  text.style.cssText =
+    "position:fixed;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)";
+  document.body.append(text);
 }
 
 /**

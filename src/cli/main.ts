@@ -23,7 +23,8 @@ import {
   takeServerNote,
 } from "./client.ts";
 import { Hub, hubDbFile, openHubDirect, registerWithHub, unanswered } from "./hub.ts";
-import { publishFile } from "./publish.ts";
+import { flagConflict, publishFile } from "./publish.ts";
+import type { PublishFlags } from "./publish.ts";
 import type { ArchiveCopy, ArchivePlan, HubCounts, HubNoteRow, HubPage } from "./hub.ts";
 import { planCopy, parseSource, recordOrigins, originsOf } from "./copy.ts";
 import type { CopyPlan } from "./copy.ts";
@@ -113,6 +114,7 @@ import type { PackRef } from "../shared/packs-meta.ts";
 import { callerProcess, detectCaller, parseSessionOverride } from "./caller.ts";
 import {
   callerReport,
+  keyLineage,
   listSessions,
   liveness,
   noteAuthor,
@@ -140,7 +142,7 @@ import {
 } from "./adapters/config.ts";
 import type { AdaptersConfig } from "./adapters/config.ts";
 import type { Capability } from "./adapters/types.ts";
-import { LOOKS_RULE } from "./agent-prompt.ts";
+import { LOOKS_RULE, shellWord } from "./agent-prompt.ts";
 import {
   adapterWarnings,
   attachReport,
@@ -262,21 +264,16 @@ ${shareLine()}
 /** Commands that need the hosted service's account: help leaves them out until this machine can share. */
 const ACCOUNT_COMMANDS: Record<string, true> = { publish: true, clone: true };
 
-/** Whether `publish` and `clone` can work here: cloud features on and this machine signed in. Reads files only. */
-function canShare(): boolean {
-  return cloud.cloudEnabled() && cloud.signedIn(cloud.readCloud());
-}
-
 /** The main help's line for hosted share links: `publish` once signed in, else how to sign in (with cloud off, `cloud login` says to run `cloud on`). */
 function shareLine(): string {
-  if (canShare())
+  if (cloud.canShare())
     return `  ${BIN} publish <file>          hosted share link, only when the user asks`;
   return `  ${BIN} cloud login             sign in to share pages, only when the user asks`;
 }
 
 /** COMMANDS as help lists them: without the account's commands until this machine can share. */
 function shownCommands(): [string, CommandSpec][] {
-  const share = canShare();
+  const share = cloud.canShare();
   return Object.entries(COMMANDS).filter(
     ([name]) => share || !Object.hasOwn(ACCOUNT_COMMANDS, name),
   );
@@ -666,7 +663,7 @@ const COMMANDS: Record<string, CommandSpec> = {
   },
   publish: {
     usage:
-      "publish <file> [--invite <name>]... [--expires <dur>] [--unlisted] [--auto] [--no-presence] [--new] | publish invites <file> | publish revoke <file> <name> | publish login <file> | publish list | publish rm <file|id>",
+      "publish <file> [--invite <name>]... [--expires <dur>] [--unlisted | --public [--by <name>]] [--auto] [--no-presence] [--new] | publish invites <file> | publish revoke <file> <name> | publish login <file> | publish list | publish rm <file|id>",
     summary:
       "hosted share link on austere.blundertech.com: uploads the page, its installed packs and the images beside it; again on the same file updates the same link. Pages are invite-only: each --invite prints that reviewer's own link, revocable with publish revoke; publish login prints a single-use link that signs your own browser in to the hosted page. The only command that publishes a page; run it only when the user asks to share a page. Afterwards the local server syncs the page: its notes reach poll and feedback marked remote: true, held for the owner unless --auto, and replies and the owner's Send/Discard go to the hosted page",
     flags: {
@@ -676,6 +673,9 @@ const COMMANDS: Record<string, CommandSpec> = {
         "the invites of this publish stop working after this long: 30m, 12h, 7d, 2w (default: with the page)",
       unlisted:
         "anyone with the plain page URL may review, naming themselves (applies to this publish)",
+      public:
+        "anyone can find the page in search and read it, and people sign in to write notes; it stays up until you take it down. Not with --invite; only when the user asks for a public page (applies to this publish)",
+      by: "with --public: the name shown on the page (default: none)",
       auto: "reviewers' notes go straight to the agent instead of held (applies to this publish)",
       "no-presence":
         "viewers do not see who else is on the page or what they clicked (applies to this publish)",
@@ -720,7 +720,7 @@ const COMMANDS: Record<string, CommandSpec> = {
   mcp: {
     usage: "mcp",
     summary:
-      "MCP server on stdio: spec check open poll reply patch find outline show history restore changes decisions components sessions_list run_list run_log attach_status as tools",
+      "MCP server on stdio: spec check open poll reply patch find outline show history restore changes decisions components sessions_list run_list run_log attach_status as tools, and publish publish_invites publish_revoke publish_login publish_list publish_rm once cloud is on and this machine is signed in",
     flags: {},
     example: "mcp",
   },
@@ -753,6 +753,7 @@ const VALUE_FLAGS = new Set([
   "token-env",
   "invite",
   "expires",
+  "by",
   "link-url",
   "limit",
   "session",
@@ -867,7 +868,7 @@ function commandHelp(cmd: string): void {
     for (const [k, text] of flags)
       lines.push(`  ${(`--${k}` + (VALUE_FLAGS.has(k) ? " <val>" : "")).padEnd(width + 4)}${text}`);
   }
-  if (Object.hasOwn(ACCOUNT_COMMANDS, cmd) && !canShare()) {
+  if (Object.hasOwn(ACCOUNT_COMMANDS, cmd) && !cloud.canShare()) {
     lines.push(
       "",
       "NOT SIGNED IN",
@@ -980,8 +981,9 @@ function callerOf(flags: Flags): CallerReport | null {
 /** The `session:` line: the harness and the last six characters of the id, never the whole id. */
 function sessionLine(caller: CallerReport | null, registered = true): string {
   if (!caller) return "not detected (attach: new only)";
+  // An attached run's session is recorded by the server that started it; a trigger's by nothing.
   if (process.env.AUSTERE_AXI_RUN_ID)
-    return `${caller.harness} ${shortId(caller.sessionId)} (a run: the server records its session)`;
+    return `${caller.harness} ${shortId(caller.sessionId)} ${process.env.AUSTERE_AXI_RUN_PAGE ? "(a run: the server records its session)" : "(a trigger run: its session takes no role)"}`;
   return `${caller.harness} ${shortId(caller.sessionId)} ${registered ? "registered" : "not registered (hub.db could not be written)"}`;
 }
 
@@ -1460,6 +1462,9 @@ function fixPacks(abs: string, html: string): { html: string; changes: string[] 
 async function cmdCheck(file: string | undefined, flags: Flags = {}): Promise<void> {
   const abs = needFile(file, "check");
   if (!abs || file === undefined) return; // needFile reported a missing file
+  // --fix rewrites the file: a dispatched run changes only its own page.
+  const other = flags.fix ? otherRunPage(abs) : null;
+  if (other) return fail(other);
   let html = fs.readFileSync(abs, "utf8");
   let fixed: string[] = [];
   if (flags.fix) ({ html, changes: fixed } = fixPacks(abs, html));
@@ -2432,7 +2437,7 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
         if (s) {
           ({ entries, ownUnread } = store.feedback(s, {
             ...opts,
-            own: caller ? [sessionKey(caller)] : [],
+            own: caller ? keyLineage(store.db, sessionKey(caller)) : [],
           }));
           archived = Boolean(s.archivedAt);
         }
@@ -2460,7 +2465,9 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
       session,
     });
   }
-  const f = quote(file);
+  // A run's page guard admits the page only as its prompt spells it (shellWord): forward slashes
+  // on Windows, single quotes around anything the shell reads specially.
+  const f = run ? shellWord(abs) : quote(file);
   const final = endsWithFinal(entries);
   print({
     status: "feedback",
@@ -2491,6 +2498,8 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
   const caller = callerOf(flags);
   let registered = true;
   let batches: ProjectFeedbackResponse["batches"] = [];
+  // Pages where the caller's own unread note holds back the rest, for another session.
+  let waiting: string[] = [];
   // Hosted notes come in through the server: start it when a page of the project is published. A
   // dispatched run reads through the server too, which keeps it to its own page's notes.
   const published = cloud.readCloud().pages;
@@ -2511,6 +2520,7 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
     );
     if (r.status !== 200) return fail(r.data?.error || `feedback failed (${r.status})`);
     batches = r.data.batches;
+    waiting = r.data.waiting ?? [];
   } else {
     const release = await lockStateDir(stateDir(), { wait: 5000 });
     try {
@@ -2524,10 +2534,11 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
           pages.map((s) => s.id),
         );
         for (const s of pages) {
-          const { entries } = store.feedback(s, {
+          const { entries, ownUnread } = store.feedback(s, {
             ...opts,
-            own: caller ? [sessionKey(caller)] : [],
+            own: caller ? keyLineage(store.db, sessionKey(caller)) : [],
           });
+          if (ownUnread) waiting.push(s.file);
           const root = roots.artifact(s.id)?.root;
           if (entries.length)
             batches.push({
@@ -2546,13 +2557,19 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
     }
   }
   const session = sessionLine(caller, registered);
+  const held = waiting.length
+    ? `Your own note is unread on ${waiting.length === 1 ? "the page in waiting" : "the pages in waiting"}: it, and the notes after it, go to another agent session (a session is never handed its own note).`
+    : undefined;
   if (!batches.length)
     return print({
-      status: "none",
+      status: waiting.length ? "waiting" : "none",
       project: project.name,
       scope: project.covers,
       pages: project.pages,
-      note: `Every piece of feedback in ${project.root ? "this checkout" : "this project"} has been answered.`,
+      waiting: waiting.length ? waiting : undefined,
+      note:
+        held ??
+        `Every piece of feedback in ${project.root ? "this checkout" : "this project"} has been answered.`,
       session,
     });
   const final = batches.every((b) => endsWithFinal(b.entries));
@@ -2570,6 +2587,8 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
       final: endsWithFinal(b.entries) || undefined,
       items: feedbackItems(b.file, b.entries, opts.all),
     })),
+    waiting: waiting.length ? waiting : undefined,
+    note: held,
     session,
     next:
       `For each page above: apply what still applies with \`${BIN} patch <file>\` (changed statements only), then \`${BIN} reply <file> --agent-reply "<what changed>"\`, which marks it addressed. ` +
@@ -4068,6 +4087,14 @@ function cloudFail(caught: unknown): void {
   });
 }
 
+/** The flags that publish a page again as it is published now: each publish sets them all. */
+function publishFlags(
+  p: Pick<cloud.Published, "auto" | "public" | "unlisted" | "presence" | "byline">,
+): string {
+  if (p.public) return ` --public${p.byline ? ` --by ${quote(p.byline)}` : ""}`;
+  return `${p.auto ? " --auto" : ""}${p.unlisted ? " --unlisted" : ""}${p.presence ? "" : " --no-presence"}`;
+}
+
 /** `publish`: the one command that talks to the hosted service. */
 async function cmdPublish(args: string[], flags: Flags): Promise<void> {
   const [sub, ...more] = args;
@@ -4081,7 +4108,8 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
           title: p.title,
           file: p.file,
           url: p.url,
-          expires: shortDate(p.expiresAt),
+          public: p.public || undefined,
+          expires: p.public ? undefined : shortDate(p.expiresAt),
           notes: p.notes,
         })),
         next: `${BIN} publish rm <file|id> deletes one now.`,
@@ -4144,10 +4172,14 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
       }
       const r = await cloud.listInvites(abs);
       // A publish sets auto, unlisted and presence every time: the suggested commands repeat the page's current ones.
-      const again = `${BIN} publish ${quote(file)}${r.auto ? " --auto" : ""}${r.unlisted ? " --unlisted" : ""}${r.presence ? "" : " --no-presence"}`;
+      const again = `${BIN} publish ${quote(file)}${publishFlags(r)}`;
       return print({
         id: r.id,
-        access: r.unlisted ? "unlisted (anyone with the page URL) and invites" : "invite-only",
+        access: r.public
+          ? "public: anyone can find it in search and read it; people sign in to write notes"
+          : r.unlisted
+            ? "unlisted (anyone with the page URL) and invites"
+            : "invite-only",
         invites: r.invites.length
           ? r.invites.map((i) => ({
               name: i.name,
@@ -4155,15 +4187,27 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
               link: i.link,
               expires: i.expiresAt === null ? undefined : shortDate(i.expiresAt),
               note: i.replaced
-                ? `granted again from another machine, which has the link; ${again} --invite ${quote(i.name)} makes this machine's link the live one again (the other machine's stops)`
+                ? `granted again from another machine, which has the link${r.public ? "" : `; ${again} --invite ${quote(i.name)} makes this machine's link the live one again (the other machine's stops)`}`
                 : undefined,
             }))
           : "none",
-        next: `${again} --invite <name> adds one; ${BIN} publish revoke ${quote(file)} <name> revokes one.`,
+        next: `${r.public ? `${again} updates the page; ${BIN} publish ${quote(file)} --invite <name> makes it invite-only and adds one` : `${again} --invite <name> adds one`}; ${BIN} publish revoke ${quote(file)} <name> revokes one.`,
       });
     }
     const abs = needFile(sub, "publish");
     if (!abs || !sub) return;
+    const asked: PublishFlags = {
+      auto: !!flags.auto,
+      fresh: !!flags.new,
+      unlisted: !!flags.unlisted,
+      public: !!flags.public,
+      by: typeof flags.by === "string" ? flags.by : undefined,
+      presence: !flags["no-presence"],
+      invite: flags.invite,
+      expires: typeof flags.expires === "string" ? flags.expires : undefined,
+    };
+    const conflict = flagConflict(asked);
+    if (conflict) return usage(conflict, "publish");
     // --auto gives reviewers' notes to the agent without the owner: never while an agent is attached (Q3).
     const attachOn = async (): Promise<boolean | null> => {
       // Read only, and not at all when a server of another version owns the schema: no migration before publishing.
@@ -4197,14 +4241,7 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
             `attach is on for ${abs}: --auto would let reviewers' notes start the attached agent without you. Run \`${BIN} attach off ${quote(sub)}\` first, or publish without --auto.`,
           );
       }
-      r = await publishFile(abs, {
-        auto: !!flags.auto,
-        fresh: !!flags.new,
-        unlisted: !!flags.unlisted,
-        presence: !flags["no-presence"],
-        invite: flags.invite,
-        expires: typeof flags.expires === "string" ? flags.expires : undefined,
-      });
+      r = await publishFile(abs, asked);
     } finally {
       release?.();
     }
@@ -4217,13 +4254,29 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
     }
     // Unknown (the rows did not arrive) is not "nobody": warn only when the service showed no live invite.
     const nobody = !r.unlisted && !r.invites.length && r.otherInvites === 0;
-    const again = `${BIN} publish ${quote(sub)}${r.auto ? " --auto" : ""}${r.unlisted ? " --unlisted" : ""}${r.presence ? "" : " --no-presence"}`;
-    print({
-      status: r.updated ? "updated" : "published",
+    const again = `${BIN} publish ${quote(sub)}${publishFlags({ ...r, public: !!asked.public })}`;
+    const warning = r.leftPublic
+      ? `this file's earlier page is still public: ${r.leftPublic.url}. ${BIN} publish rm ${r.leftPublic.id} deletes it.`
+      : undefined;
+    // The service did not say whether the page is public: neither does this.
+    if (r.public === null && r.publicError)
+      return fail(r.publicError, {
+        file: abs,
+        id: r.id,
+        url: r.url,
+        warning,
+        next: `${BIN} publish list shows whether the page is public; ${BIN} publish ${quote(sub)} makes it invite-only.`,
+      });
+    const notes = `Reviewers' notes reach poll and feedback marked remote: true${r.auto ? "" : ", held until the owner sends them on in the review page"}.`;
+    const out: Printed = {
       file: abs,
       id: r.id,
       url: r.unlisted ? r.url : undefined,
-      access: r.unlisted ? "unlisted: anyone with the url may review" : "invite-only",
+      access: r.public
+        ? "public: anyone can find it in search and read it; people sign in to write notes"
+        : r.unlisted
+          ? "unlisted: anyone with the url may review"
+          : "invite-only",
       invites: r.invites.length
         ? r.invites.map((i) => ({
             name: i.name,
@@ -4236,9 +4289,16 @@ async function cmdPublish(args: string[], flags: Flags): Promise<void> {
       expires: r.expiresAt === null ? undefined : shortDate(r.expiresAt),
       packs: r.packs || undefined,
       images: r.images || undefined,
-      note: `${nobody ? "Nobody can open this page yet: add --invite <name>, or --unlisted for an open link. " : ""}Send each reviewer only their own link. Reviewers' notes reach poll and feedback marked remote: true${r.auto ? "" : ", held until the owner sends them on in the review page"}. The page expires 30 days after the last publish.`,
-      next: `${again} again updates this link (earlier invites keep working); ${BIN} publish invites ${quote(sub)} lists invites; ${BIN} publish revoke ${quote(sub)} <name> revokes one; ${BIN} publish rm ${quote(sub)} deletes the page.`,
-    });
+      warning,
+      note: r.public
+        ? `${notes} The page stays up until you take it down.`
+        : `${r.wasPublic ? `This page was public; it is now ${r.unlisted ? "unlisted" : "invite-only"}. ` : ""}${nobody ? "Nobody can open this page yet: add --invite <name>, or --unlisted for an open link. " : ""}Send each reviewer only their own link. ${notes} The page expires 30 days after the last publish.`,
+      next: r.public
+        ? `${again} again updates this link; ${BIN} publish ${quote(sub)} makes the page invite-only; ${BIN} publish rm ${quote(sub)} deletes it.`
+        : `${again} again updates this link (earlier invites keep working); ${BIN} publish invites ${quote(sub)} lists invites; ${BIN} publish revoke ${quote(sub)} <name> revokes one; ${BIN} publish rm ${quote(sub)} deletes the page.`,
+    };
+    if (r.publicError) return fail(r.publicError, out);
+    print({ status: r.updated ? "updated" : "published", ...out });
   } catch (caught) {
     cloudFail(caught);
   }
@@ -4360,7 +4420,8 @@ async function cmdClone(args: string[]): Promise<void> {
           title: p.title,
           file: p.file,
           url: p.url,
-          expires: shortDate(p.expiresAt),
+          public: p.public || undefined,
+          expires: p.public ? undefined : shortDate(p.expiresAt),
           notes: p.notes,
         })),
         next: `${BIN} clone <id> [<file>] brings a page without a file here down to this machine.`,

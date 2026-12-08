@@ -30,6 +30,13 @@ export function addToQueue(raw: unknown): void {
   setQueue([...S().queue, item]);
 }
 
+/** The note box's text joins the queue, which this browser keeps: the page is about to be left. */
+export function queueDraft(): void {
+  const text = S().draft.trim();
+  if (text) addToQueue({ kind: "message", text });
+  set({ draft: "" });
+}
+
 export function removeFromQueue(qid: string | undefined): void {
   setQueue(S().queue.filter((q) => q.qid !== qid));
 }

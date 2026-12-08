@@ -177,3 +177,172 @@ test("the reading column is at most 830px and body text is 14px / 24px", async (
     await page.close();
   }
 });
+
+test("a thinned x-axis shows whole labels, its first one included", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const times = (n: number) =>
+    Array.from(
+      { length: n },
+      (_, i) => `${10 + Math.floor(i / 12)}:${String((i % 12) * 5 + 100).slice(1)}`,
+    );
+  // As many points as put the last label at the plot's edge for one of them.
+  const sizes = [60, 61, 62, 63, 64, 65, 66, 67, 68];
+  const program = [
+    `root = Stack([${sizes.map((n) => `c${n}`).join(", ")}], "column", "l")`,
+    ...sizes.map(
+      (n) =>
+        `c${n} = AreaChart(${JSON.stringify(times(n))}, [Series("A", [${times(n).map((_, i) => i)}])])`,
+    ),
+  ].join("\n");
+  const file = path.join(WORK, "axis.html");
+  fs.writeFileSync(file, htmlPage("Axis", program, `file://${path.join(ROOT, "dist/austere.js")}`));
+  const page = await browser.newPage({ viewport: { width: 390, height: 900 } });
+  try {
+    await page.goto(`file://${file}`);
+    await page.waitForSelector(`[data-oui-id="c68"] text[class*="-x-tick"]`);
+    for (const n of sizes) {
+      const axis = await page.locator(`[data-oui-id="c${n}"]`).evaluate((el) => ({
+        svg: (el.querySelector("svg:has(text[class*='-x-tick'])") as Element)
+          .getBoundingClientRect()
+          .toJSON(),
+        labels: [...el.querySelectorAll("text[class*='-x-tick']")].map((x) => {
+          const r = x.getBoundingClientRect();
+          return { text: x.textContent, left: r.left, right: r.right };
+        }),
+      }));
+      const where = `${n} points: ${JSON.stringify(axis)}`;
+      assert.equal(axis.labels[0].text, "10:00", where);
+      assert.ok(axis.labels.length < n, where);
+      axis.labels.forEach((l, i) => {
+        assert.match(l.text ?? "", /^\d\d:\d\d$/, where);
+        assert.ok(l.left >= axis.svg.left && l.right <= axis.svg.right + 0.5, where);
+        if (i) assert.ok(l.left - axis.labels[i - 1].right >= 4, where);
+      });
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test("axis titles read the same on every chart: no X-Axis:/Y-Axis:, the y title above the plot, the x title under it", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const charts: Record<string, [string, { x?: string; y?: string }]> = {
+    hbar: [
+      `HorizontalBarChart(["Finding the cause", "Getting a fix that held", "Rolling it out"], [Series("Hours", [8.2, 6.8, 8.8])], "grouped", "Hours")`,
+      { x: "Hours" },
+    ],
+    hbarBoth: [
+      `HorizontalBarChart(["BigQuery", "Apigee X"], [Series("Hours", [5.2, 7.3]), Series("Minutes late", [2, 4])], "grouped", "Hours", "Service")`,
+      { x: "Hours", y: "Service" },
+    ],
+    scatter: [
+      `ScatterChart([ScatterSeries("Ideas", [Point(1, 4), Point(3, 5), Point(9, 9)])], "Effort (days)", "Impact (1-10)")`,
+      { x: "Effort (days)", y: "Impact (1-10)" },
+    ],
+    bar: [
+      `BarChart(["2 Feb", "7 Feb"], [Series("Hours", [6.5, 20.4])], "grouped", "Day", "Hours")`,
+      { x: "Day", y: "Hours" },
+    ],
+    area: [
+      `AreaChart(["17:50", "17:55", "18:00"], [Series("Routes missing", [1, 2, 6])], "step", "Time (UTC)", "Routes missing")`,
+      { x: "Time (UTC)", y: "Routes missing" },
+    ],
+  };
+  const program = [
+    `root = Stack([${Object.keys(charts).join(", ")}], "column", "l")`,
+    ...Object.entries(charts).map(([id, [call]]) => `${id} = ${call}`),
+  ].join("\n");
+  const file = path.join(WORK, "titles.html");
+  fs.writeFileSync(
+    file,
+    htmlPage("Titles", program, `file://${path.join(ROOT, "dist/austere.js")}`),
+  );
+  const page = await browser.newPage({ viewport: { width: 900, height: 900 } });
+  try {
+    await page.goto(`file://${file}`);
+    await page.waitForSelector('[data-oui-id="area"] .openui-chart-legend-item');
+    assert.doesNotMatch(await page.locator("body").innerText(), /[XY]-Axis:/);
+    for (const [id, [, want]] of Object.entries(charts)) {
+      const got = await page.locator(`[data-oui-id="${id}"]`).evaluate((el) => {
+        const box = (e: Element | null) => e && e.getBoundingClientRect().toJSON();
+        const y = el.querySelector(".openui-cartesian-y-axis-label");
+        const x = el.querySelector(".openui-cartesian-x-axis-label");
+        const svgs = [...el.querySelectorAll("svg")].map((s) => s.getBoundingClientRect());
+        const ticks = [...el.querySelectorAll('text[class*="-x-tick"]')].map((t) =>
+          t.getBoundingClientRect(),
+        );
+        return {
+          y: y?.textContent ?? undefined,
+          x: x?.textContent ?? undefined,
+          yBox: box(y),
+          xBox: box(x),
+          plotTop: Math.min(...svgs.map((r) => r.top)),
+          ticksBottom: Math.max(...ticks.map((r) => r.bottom)),
+          legendTop: box(el.querySelector(".openui-chart-legend"))?.top,
+          container: box(el.querySelector('[class*="-chart-container"]')),
+        };
+      });
+      const where = `${id}: ${JSON.stringify(got)}`;
+      assert.equal(got.y, want.y, where);
+      assert.equal(got.x, want.x, where);
+      if (got.yBox) {
+        assert.ok(got.yBox.bottom <= got.plotTop + 0.5, where); // above the plot
+        assert.ok(Math.abs(got.yBox.left - got.container.left) < 1, where); // at its left
+      }
+      if (got.xBox) {
+        // Under the axis's numbers and above the legend. The horizontal chart's title sits in the empty foot of its
+        // axis band (austere.css), so the numbers are the line to be under, not the plot's box.
+        assert.ok(
+          got.xBox.top >= got.ticksBottom - 0.5 && got.xBox.bottom <= got.legendTop + 0.5,
+          where,
+        );
+        const mid = (r: { left: number; right: number }) => (r.left + r.right) / 2;
+        assert.ok(Math.abs(mid(got.xBox) - mid(got.container)) < 2, where); // centred
+      }
+    }
+
+    // The legend wrapper still passes its props and ref on: a click on a key hides that series (of two: the library
+    // keeps a chart's last series).
+    const hbar = page.locator('[data-oui-id="hbarBoth"]');
+    const marks = () => hbar.locator("svg path").count();
+    const shown = await marks();
+    await hbar.locator(".openui-chart-legend-item").first().click();
+    await page.waitForFunction(
+      () =>
+        getComputedStyle(
+          document.querySelector('[data-oui-id="hbarBoth"] .openui-chart-legend-item')!,
+        ).opacity === "0.3",
+    );
+    assert.ok((await marks()) < shown);
+
+    // The scatter still gets its titles: its tooltip names both axes (so library.tsx must keep passing xLabel/yLabel).
+    const dot = page.locator('[data-oui-id="scatter"] circle').first();
+    await dot.scrollIntoViewIfNeeded();
+    const at = await dot.boundingBox();
+    assert.ok(at);
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.waitForFunction(() =>
+      /Effort \(days\).*Impact \(1-10\)/s.test(
+        [...document.querySelectorAll('[class*="tooltip"]')].map((e) => e.textContent).join(" "),
+      ),
+    );
+
+    // The horizontal chart's x title sits as far under its numbers as AreaChart's does.
+    const gap = (id: string) =>
+      page
+        .locator(`[data-oui-id="${id}"]`)
+        .evaluate(
+          (el) =>
+            el.querySelector(".openui-cartesian-x-axis-label")!.getBoundingClientRect().top -
+            Math.max(
+              ...[...el.querySelectorAll('text[class*="x-tick"]')].map(
+                (tick) => tick.getBoundingClientRect().bottom,
+              ),
+            ),
+        );
+    const [hbarGap, areaGap] = [await gap("hbar"), await gap("area")];
+    assert.ok(Math.abs(hbarGap - areaGap) < 1.5, `hbar ${hbarGap}, area ${areaGap}`);
+  } finally {
+    await page.close();
+  }
+});

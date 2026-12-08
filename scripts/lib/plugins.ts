@@ -341,6 +341,55 @@ export const slimHighlighterPlugin: Plugin = {
 };
 
 /**
+ * The x-axis of a chart that fits its width cuts labels to the plot's edges, so the first one of a thinned axis reads
+ * "17…" beside the free space under the y-axis. With these lines it uses as much of that space as it needs, and a last
+ * label that only the edge would cut is left out, as the ones between are. OpenUI ships the library as one file, so its
+ * lines are replaced as text.
+ */
+const CHART_LABEL_LINES = [
+  [
+    "const left = Math.max(0, cx - labelWidth / 2);",
+    "const left = Math.max(-yAxisWidth, cx - labelWidth / 2);",
+  ],
+  [
+    "const right = Math.min(chartWidth, cx + labelWidth / 2);",
+    "const right = Math.min(chartWidth, cx + labelWidth / 2); const full = ctx.measureText(label).width; if (full > right - left && full <= labelWidth) return null;",
+  ],
+  [
+    "const x = Math.min(Math.max(cx, left + half), right - half);",
+    "const x = Math.min(Math.max(cx, half), right - half);",
+  ],
+];
+
+/**
+ * HorizontalBarChart and ScatterChart hand their axis titles to the legend, which prints them under the plot as
+ * "X-Axis: Hours" / "Y-Axis: …". The legend draws them as the other charts do (CartesianChartLayout's fit mode):
+ * the x title in .openui-cartesian-x-axis-label between the plot and the legend, the y title in
+ * .openui-cartesian-y-axis-label, which austere.css puts above the plot. No "$" in the new text: String#replace reads "$1".
+ */
+const AXIS_TITLE_LINES = [
+  [
+    "const DefaultLegend = memo(React.forwardRef((",
+    'const DefaultLegend = React.forwardRef(({ xAxisLabel, yAxisLabel, ...legend }, ref) => jsxs(React.Fragment, { children: [yAxisLabel && jsx("div", { className: "openui-cartesian-y-axis-label", children: yAxisLabel }), xAxisLabel && jsx("div", { className: "openui-cartesian-x-axis-label", children: xAxisLabel }), jsx(SeriesLegend, { ...legend, ref })] })); const SeriesLegend = memo(React.forwardRef((',
+  ],
+];
+
+export const chartLabelsPlugin: Plugin = {
+  name: "austere-chart-labels",
+  setup(build) {
+    build.onLoad({ filter: /react-ui[\\/]dist[\\/]genui-lib[\\/]index\.mjs$/ }, (args) => {
+      let contents = fs.readFileSync(args.path, "utf8");
+      for (const [from, to] of [...CHART_LABEL_LINES, ...AXIS_TITLE_LINES]) {
+        if (contents.split(from).length !== 2)
+          throw new Error(`${args.path} has changed (chartLabelsPlugin): no single "${from}"`);
+        contents = contents.replace(from, to);
+      }
+      return { contents, loader: "js" };
+    });
+  },
+};
+
+/**
  * zod exports every locale (about 250 KB minified) through `z.locales`, and esbuild keeps them all
  * because the namespace is reachable. Nothing here switches locale: keep English only.
  */

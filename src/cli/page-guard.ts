@@ -50,7 +50,9 @@ const REASON =
   " (feedback may add --peek; reply takes --cursor and --agent-reply); patch reads its statements " +
   "from a here-document with a quoted delimiter (<<'EOF'). Quote any text. No ;, |, &, redirects, " +
   "$ or backtick expansion, #, globs, ~, or other files. Name the page as given here: no .. or >. " +
-  (process.platform === "win32" ? "No two backslashes in a row anywhere (write / in paths). " : "") +
+  (process.platform === "win32"
+    ? "No two backslashes in a row anywhere (write / in paths); a full path starts with its drive (C:/...) or //. "
+    : "") +
   "No CR anywhere.";
 // One command line into words, as the shell splits it; null when it holds anything else.
 function words(s) {
@@ -104,10 +106,12 @@ function allowed(event) {
   // Not trim(): the shell reads other whitespace (\v, NBSP, ...) as part of a word.
   let line = command.replace(/^[ \t\n]+|[ \t\n]+$/g, "");
   let heredoc = false;
-  const doc = /^([^\n]*?)[ \t]*<<-?[ \t]*(['"])([A-Za-z_][A-Za-z0-9_]*)\2[ \t]*\n([\s\S]*)$/.exec(line);
+  const doc = /^([^\n]*?)[ \t]*<<(-?)[ \t]*(['"])([A-Za-z_][A-Za-z0-9_]*)\3[ \t]*\n([\s\S]*)$/.exec(line);
   if (doc) {
-    const body = doc[4].split("\n");
-    const end = body.findIndex((l) => l.replace(/^\t+/, "") === doc[3]);
+    const body = doc[5].split("\n");
+    // The shell strips leading tabs from the delimiter line after <<- only: after <<, a
+    // tab-indented EOF is a line of the body.
+    const end = body.findIndex((l) => (doc[2] ? l.replace(/^\t+/, "") : l) === doc[4]);
     if (end < 0 || body.slice(end + 1).some((l) => !/^[ \t]*$/.test(l))) return false;
     line = doc[1];
     heredoc = true;
@@ -129,6 +133,10 @@ function allowed(event) {
     // The page as it is spelled: no line break, no > (Claude Code rewrites >nul in the command
     // after this hook), and no .. segment, so nothing that rewrites the word can climb out of it.
     else if (++file > 1 || /[\n\r>]/.test(a) || /(^|[\\/])\.\.([\\/]|$)/.test(a)) return false;
+    // On Windows, a page rooted at / or \ with no drive: the guard would read it on the current
+    // drive, but Git Bash hands node its own root (C:/Program Files/Git/...). A drive (C:/...)
+    // or a //server/share path names the same file to both.
+    else if (process.platform === "win32" && /^[\\/]/.test(a) && !a.startsWith("//")) return false;
     else if (!onPage(a, event.cwd)) return false;
   }
   return file === 1;

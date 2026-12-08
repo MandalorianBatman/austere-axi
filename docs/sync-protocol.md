@@ -28,7 +28,7 @@ import type { Mutation, Row } from "austere-axi/sync";
 
 ## Versioning and compatibility
 
-- `v` = integer protocol version (`SYNC_VERSION`, now 4; `EDIT_SYNC_VERSION` is the version that added `edit`, below which a hosted page hides Edit; v2 added optional `project` and `relPath` to `publish`; v3 added optional `edit` to `annotation` note items; v4 added the [device channel](#device-channel), `DEVICE_SYNC_VERSION`, and the [`agents`](#agents) server frame on page sockets). Every frame, mutation and row carries it.
+- `v` = integer protocol version (`SYNC_VERSION`, now 5; `EDIT_SYNC_VERSION` is the version that added `edit`, below which a hosted page hides Edit; v2 added optional `project` and `relPath` to `publish`; v3 added optional `edit` to `annotation` note items; v4 added the [device channel](#device-channel), `DEVICE_SYNC_VERSION`, and the [`agents`](#agents) server frame on page sockets; v5 added optional `answers` to `addReply` and the `reply` row, and optional `public` to `publish` and the `page` row). Every frame, mutation and row carries it.
 - `v` below `MIN_SYNC_VERSION` → `upgrade_required`. A higher `v` is read as far as this version knows it.
 - Unknown fields: kept on the parsed value, ignored.
 - Unknown row `type`: kept (`skipped` on the parsed `changes` frame), not applied; its `seq` still counts toward the cursor.
@@ -59,7 +59,9 @@ One socket per machine to the owner's account, beside the page sockets (v4, `DEV
 | Route | Caller | Behavior |
 |---|---|---|
 | `POST /api/pages` | owner | Creates an empty page; returns `{ id, url }`. Used by `publish --new` and a first publish; a republish reuses the id from `cloud.json`. Before its first `publish` the page answers reviewers 404; an unpublished page is deleted after 24 h. |
-| `PUT /api/objects/:sha256` | owner | Uploads page HTML (`text/html`) or pack JS (`text/javascript`), optionally `Content-Encoding: gzip`. SHA-256 of decoded bytes must match (else 400). 204 on success; re-upload is a no-op. Max 1 MB per request (413). |
+| `PUT /api/objects/:sha256` | owner | Uploads page HTML (`text/html`), pack JS (`text/javascript`) or a public page's preview (`image/png`, `image/jpeg`), optionally `Content-Encoding: gzip`. SHA-256 of decoded bytes must match (else 400). 204 on success; re-upload is a no-op. Max 1 MB per request (413). |
+| `PUT /api/pages/:id/visibility` | owner | `{ visibility: "invite" \| "link" \| "public", byline?, preview?, html? }` for a published page; returns `{ visibility, url }`. `publish --public` sends it after the `publish` mutation (`public: true`, `unlisted: false`, `auto: false`, `presence: false`), with the `html` it just published: 409 when the page has a newer version, or its last publish had no `public: true`. `publish` without `--public` sends `invite` (`link` with `--unlisted`) before the mutation when the page is public. The CLI sends the call once more after a 5xx or a lost connection. A service without public pages answers 404. |
+| `GET /api/pages` | owner | The account's published pages; each has `public`. |
 
 The `publish` mutation then names the page HTML and its packs by SHA-256. Each must be uploaded (else `invalid`).
 
@@ -110,27 +112,29 @@ The machines that take the page's notes unattended: each device whose [device ch
 A reviewer session, start to first note:
 
 ```
-→ { "v":4, "t":"pull", "after":0 }
-← { "v":4, "t":"changes", "rows":[{ "v":4, "type":"page", "id":"…", "seq":1, … }], "cursor":1 }
-→ { "v":4, "t":"mutation", "clientId":"q3V…", "n":1, "name":"addNote", "args":{ "items":[{ "kind":"annotation", "target":"intro", "note":"Why now?" }] } }
-← { "v":4, "t":"ack", "clientId":"q3V…", "n":1 }
-← { "v":4, "t":"changes", "rows":[{ "v":4, "type":"note", "id":"n7", "seq":2, "author":"Ana", "items":[…], "at":1763164800000, "state":"held" }], "cursor":2 }
+→ { "v":5, "t":"pull", "after":0 }
+← { "v":5, "t":"changes", "rows":[{ "v":5, "type":"page", "id":"…", "seq":1, … }], "cursor":1 }
+→ { "v":5, "t":"mutation", "clientId":"q3V…", "n":1, "name":"addNote", "args":{ "items":[{ "kind":"annotation", "target":"intro", "note":"Why now?" }] } }
+← { "v":5, "t":"ack", "clientId":"q3V…", "n":1 }
+← { "v":5, "t":"changes", "rows":[{ "v":5, "type":"note", "id":"n7", "seq":2, "author":"Ana", "items":[…], "at":1763164800000, "state":"held" }], "cursor":2 }
 ```
 
 ## Mutations
 
 | Mutation | Sent by | `args` | Effect |
 |---|---|---|---|
-| `publish` | owner | `{ title, cliVersion, html, packs: [{ sha256, name, version }], auto, unlisted, presence, project?, relPath? }` | Points the page at a new version. `publishedAt` = now, `expiresAt` = now + 30 days. Counts toward publish limits. `page` row. |
-| `addNote` | reviewer | `{ items, name? }` | New note. `author` = invite name; on an unlisted page `name` (max 40 chars, `Reviewer` when empty). `state` = `released` on an `auto` page, else `held`. `note` row. |
+| `publish` | owner | `{ title, cliVersion, html, packs: [{ sha256, name, version }], auto, unlisted, presence, project?, relPath?, public? }` | Points the page at a new version. `publishedAt` = now, `expiresAt` = now + 30 days. Counts toward publish limits. `page` row. |
+| `addNote` | reviewer | `{ items, name? }` | New note. `author` = invite name; on an unlisted page `name` (max 40 chars, `Reviewer` when empty); on a public page the signed-in account's name, and from anyone else `forbidden`. `state` = `released` on an `auto` page, else `held`. `note` row. |
 | `releaseNote` | owner | `{ note }` | `held` → `released`; otherwise no change. `note` row. |
 | `discardNote` | owner | `{ note }` | `held` → `discarded`; otherwise no change. `note` row. |
-| `addReply` | owner | `{ text }` | Agent reply shown in the hosted conversation. `reply` row. |
+| `addReply` | owner | `{ text, answers? }` | Agent reply shown in the hosted conversation. `reply` row. |
 | `grant` | owner | `{ name, tokenHash, expiresAt }` | Creates invite `name`, or gives it a new token (old link stops working). `acl` row. |
 | `revoke` | owner | `{ name }` | Revokes invite `name`; its sockets get `error` `forbidden` and close. `acl` row. |
 | `delete` | owner | `{}` | Sends the `page` row with `deleted: true` (other fields as last published) to every socket, closes them (1000), deletes the page's storage and object references. Later handshakes get 404. Deleted before first `publish`: sockets just close. |
 
 - `project` / `relPath` (v2, optional): the local hub's project name for the file and its path in that project. The owner's cloud hub groups pages by `project`; without it the page is listed as Ungrouped. Not in the `page` row reviewers receive. A `publish` with neither keeps the stored values. When hub.db can't be written, neither is sent.
+- `public` (v5, optional), with `auto: false`: a public page stays public, and any other page keeps who can open it until the visibility route makes it public. Without it, `unlisted` says who can open the page, and a public page stops being public. A service without public pages makes the page invite-only.
+- `answers` (v5, optional): the ids of the hosted notes the reply answers, at most `LIMITS.answers` (500). The CLI sends it only when every note the reply closes came from this hosted page, so never when the reply also closes a note that stayed on the owner's machine, and not when it closes none. Nor does it send `answers` while such a note waits for a reply, as the agent may have read it and answered it in the same text. The exception is a note the owner wrote on the hosted page: the CLI always names it, closed or waiting, so that the service keeps the reply from readers who do not get that note, also after the page stops being public. Readers of a public page get a reply only when it has `answers` and each of those notes is their own or another reader's released one.
 - Wrong role (`MUTATION_ROLE`) → `forbidden`. Unknown `note` or `name` → `invalid`.
 - Field rules (validators in `austere-axi/sync`): hashes are lowercase hex SHA-256; `tokenHash` is base64url SHA-256 (43 chars); invite names 1–40 chars; `addNote` needs ≥ 1 item; times are epoch ms.
 - `items` = the shape the chrome posts locally: `{ kind: "message", text }` or `{ kind: "annotation", target?, component?, path?, selection?, excerpt?, note?, detail?, edit? }`. The local server rebuilds every remote item with `reviewerItem` (`src/cli/items.ts`) before it reaches the owner or agent.
@@ -154,9 +158,9 @@ A reviewer session, start to first note:
 
 | Row | Fields (plus `v`, `type`, `id`, `seq`) | Owner | Reviewer |
 |---|---|---|---|
-| `page` | `title`, `cliVersion`, `html`, `packs`, `auto`, `unlisted`, `presence`, `publishedAt`, `expiresAt`, `deleted`; `id` = page id | yes | yes |
+| `page` | `title`, `cliVersion`, `html`, `packs`, `auto`, `unlisted`, `presence`, `publishedAt`, `expiresAt`, `deleted`, `public?`; `id` = page id | yes | yes |
 | `note` | `author`, `items`, `at`, `state` (`held` / `released` / `discarded`) | yes | yes |
-| `reply` | `text`, `at` | yes | yes |
+| `reply` | `text`, `at`, `answers?` | yes | yes |
 | `acl` | `name`, `grantedAt`, `expiresAt`, `revoked`, `grant`; `id` = invite name | yes | no |
 
 - `grant` = `grantId(tokenHash)`: first 16 chars of the base64url SHA-256. Tells an owner peer whether its own link is the live one; reveals nothing usable. Optional for readers. The full hash and token never leave the server.
@@ -166,8 +170,8 @@ A reviewer session, start to first note:
 - `cursor` = highest `seq` the frame covers. On the last pull frame and live frames it is the page counter (including rows the socket can't see).
 - Clients upsert rows by `(type, id)`, then store `cursor`. Re-applying is harmless.
 - `after` ahead of the counter (storage reset): first frame has `reset: true` and starts from 0; the client drops its cached rows for the page.
-- Reviewers receive notes in every state; the chrome hides discarded ones.
-- A `page` row always carries every field; a deleted page's row keeps its last publish's fields.
+- Reviewers receive notes in every state; the chrome hides discarded ones. Readers of a public page receive only their own notes and other readers' released ones, never the owner's.
+- A `page` row always carries every field except `public`, which is there (`true`) only while the page is public; a deleted page's row keeps its last publish's fields.
 
 ## Errors
 
@@ -186,7 +190,7 @@ The server closes a socket only in these cases:
 | `v` below `MIN_SYNC_VERSION` | `error` `upgrade_required` | 1008 |
 | Invite revoked or expired | `error` `forbidden` | 1008 |
 | `publish` clears `unlisted` (sockets without an invite) | `error` `forbidden` | 1008 |
-| Takedown | `error` `forbidden` | 1008 |
+| Takedown | `error` `forbidden`, `message` `this page was taken down` (the chrome says so) | 1008 |
 | `delete` | `changes` with the deleted `page` row | 1000 |
 
 - After 1008: no automatic reconnect.
@@ -202,8 +206,9 @@ Invite-only by default; an unlisted open link is opt-in.
 - A reviewer's name is their invite name. One name has one live token; granting the name again replaces it.
 - `grant` with the name's current token only moves expiry (keeps `grantedAt`). A new token sets `grantedAt` to now and closes sockets using the old one (`error` `forbidden`, 1008). Past `expiresAt`, or a `tokenHash` another name holds → `invalid`. Expired invites' sockets are closed on expiry.
 - **Shell** `GET /p/:id`: no content, no invite needed, names no page (`<title>` `Shared page · austere`, boot `title` `Shared page`). The artifact, row feed and `addNote` need a live invite, the owner's sign-in cookie, or an unlisted page. The owner's access token is not accepted on reviewer routes.
-- **Asset token**: the sandboxed frame can't carry a header or cookie. The chrome calls `POST /p/:id/asset-token` → `{ token, expiresAt, name, title, owner }` (10 min, this page only) and loads the frame from `/p/:id/a/<assetToken>/`.
-  - `name`: invite name, `Owner` for owner sign-in, or `null` on the open link (chrome shows the name prompt).
+- **Asset token**: the sandboxed frame can't carry a header or cookie. The chrome calls `POST /p/:id/asset-token` → `{ token, expiresAt, name, title, owner, canWrite }` (10 min, this page only) and loads the frame from `/p/:id/a/<assetToken>/`.
+  - `name`: invite name, `Owner` for owner sign-in, the account's name for a signed-in reader of a public page, or `null` on the open link (chrome shows the name prompt).
+  - `canWrite`: false for a reader of a public page who is not signed in. The chrome then shows the page and its notes with a sign-in link in place of the note box. Absent: the reader can write.
   - `title`: page title, shown by the chrome from then on. `owner`: true for owner sign-in.
   - No live invite or sign-in on a non-unlisted page → 403 `forbidden`.
   - Stops working on expiry, when its invite is revoked, replaced or expires, when its sign-in expires, or (open link) when a publish clears `unlisted`; the artifact then answers 403.
@@ -243,8 +248,10 @@ Invite-only by default; an unlisted open link is opt-in.
 
 The review page (`/p/:id`) and the cloud hub load the chrome from austere-axi's build. The page hands it a boot object: the review page as JSON in `<script type="application/json" id="austere-boot">` (or `window.__AUSTERE__`), the hub as `window.__AUSTERE_HUB__` (`HubBoot` in `austere-axi/hub-api`). Besides the fields the chrome already reads (`title`, `hosted`, `account`; `mode`, `account` for the hub):
 
+- **`hosted.signIn`**: the path of the service's account sign-in, which brings the viewer back to this page. The chrome links to it when the page needs an invite, when the reader cannot write (`canWrite`), and when a note is refused with `forbidden`.
+- **`hosted.public`**, **`hosted.byline`**: a public page (`/read/:id`), and the name its author put on it. Once the chrome has the `page` row, whether the page is public comes from there. Its `<title>` is the page's own, and its body holds the page's text in `<article id="page-text">` for search engines and readers without JavaScript; the chrome keeps that article in the document, out of sight.
 - **`theme`**: `"dark"`, `"light"` or `"system"` (`ThemeChoice` in `austere-axi/hub-api`). Absent or anything else: the chrome uses the page's `<html data-theme>`, and failing that `"system"`, which follows the visitor's OS (`prefers-color-scheme`) and switches with it. austere-cloud passes the visitor's `austere_theme` cookie here.
 - **`<html data-theme>`**: write the same value (`dark`, `light` or `system`). The chrome's stylesheets read it before any script runs (`system` is a media query), so the first paint has the right colours; the chrome then sets the resolved `dark` or `light` there. A page that writes `dark` and no `theme` stays dark.
 - **`<meta name="color-scheme">`**: `dark`, `light`, or `dark light` for `system`.
-- **The theme switch**: where the boot names `theme`, the sidebar (the cloud hub, and a signed-in viewer's hosted page) has a sun or moon beside its fold button. A click shows the other theme at once and sends `POST /hub/api/settings/appearance` with `{"theme": "dark" | "light"}` (same origin, with the viewer's cookie). A 2xx answer keeps it: store it so the next boot names it (austere-cloud sets `austere_theme`). Any other answer puts the theme back and shows the answer's `error` text. A boot with no `theme` gets no switch, so a service that does not keep the choice never offers one.
+- **The theme switch**: where the boot names `theme`, the sidebar (the cloud hub, and a signed-in viewer's hosted page) has a sun or moon beside its fold button. A click shows the other theme at once and sends `POST /hub/api/settings/appearance` with `{"theme": "dark" | "light"}` (same origin, with the viewer's cookie). A 2xx answer keeps it: store it so the next boot names it (austere-cloud sets `austere_theme`). Any other answer puts the theme back and shows the answer's `error` text. The page sends one at a time: a click while one is on its way is sent after its answer, with the theme then on screen, and not at all when that is the theme the service just kept. A boot with no `theme` gets no switch, so a service that does not keep the choice never offers one.
 - The artifact frame follows: the chrome adds `#austere-theme=dark|light` to the frame's URL (a fragment never reaches the service) and posts the bridge message `theme` when it changes. A page published with an older runtime stays dark.

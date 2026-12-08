@@ -70,6 +70,7 @@
   --control-h-lg: 36px; /* default buttons */
   --touch: 44px; /* minimum touch target on phones */
   --dialog-w: 480px; /* Share, Archive, hub confirm/prompt */
+  --dialog-w-people: 520px; /* the cloud hub's People: a public page's /read link on one line beside Copy */
 
   /* motion: colours change fast; only pressed controls, the switch thumb and a chevron move */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);

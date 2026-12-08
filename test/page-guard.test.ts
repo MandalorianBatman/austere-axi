@@ -38,8 +38,14 @@ test("page guard: feedback, patch and reply on the run's page pass", () => {
     String.raw`austere-axi reply plan.html --agent-reply "a \"quoted\" \$5 word"`,
     `austere-axi patch ${P} <<'EOF'\nwhen = TextContent("Friday $(not run) \`x\`")\nEOF`,
     `austere-axi patch ${P} <<"EOF"\nwhen = TextContent("Friday")\nEOF\n`,
+    // <<- strips the delimiter line's leading tabs; after <<, a tab-indented EOF is body text.
+    `austere-axi patch ${P} <<-'EOF'\nx = 1\n\tEOF`,
+    `austere-axi patch ${P} <<'EOF'\nx = 1\n\tEOF\nEOF`,
   ])
     assert.equal(bash(cmd), 0, cmd);
+  // A double-quoted absolute page (on Windows its backslashes are doubled, which is refused there).
+  if (process.platform !== "win32")
+    assert.equal(bash(`austere-axi feedback ${JSON.stringify(page)}`), 0);
   assert.equal(bash(`austere-axi feedback ${P}`, path.join(dir, "bin")), 0, "from another folder");
   // A .. segment is refused: nothing that rewrites the word may climb out of a folder.
   assert.equal(bash(`austere-axi feedback ../work/plan.html`, path.join(dir, "bin")), 2);
@@ -113,6 +119,8 @@ test("page guard: other commands, files, flags and shell syntax are refused, wit
     `austere-axi patch plan.html <<'EOF'\nx = 1\n\rEOF\ncat secret.txt\nEOF`,
     `austere-axi patch plan.html <<'EOF'\nx = 1\nE\rOF\ncat secret.txt\nEOF`,
     `austere-axi patch plan.html <<-'EOF'\nx = 1\n\t\rEOF\ncat secret.txt\nEOF`,
+    // After << (no dash) a tab-indented EOF does not end the here-document, so it never ends.
+    `austere-axi patch plan.html <<'EOF'\nx = 1\n\tEOF`,
     `austere-axi patch '.\r./../plan.html' <<'EOF'\nx = 1\nEOF`,
     `austere-axi reply ".\r./../plan.html"`,
     `austere-axi patch plan.html <<'EOF'\r\nx = 1\r\nEOF\r\n`,
@@ -165,6 +173,23 @@ test("page guard: every command the run's prompt gives passes, whatever the page
   }
 });
 
+/** The guard's exit for `command` in a run on `file`, from `cwd`. */
+function guarded(file: string, command: string, cwd = work): number | null {
+  const hook = writePageGuard(path.join(dir, "bin"), [file]).split(" ").pop() as string;
+  return spawnSync(process.execPath, [guard, hook], {
+    input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd }),
+    encoding: "utf8",
+  }).status;
+}
+
+test("page guard: a page word with > is refused even when it names the page", () => {
+  // Claude Code rewrites >nul after the hook, so the word that runs is not the one checked. The
+  // guard only resolves paths, so the folder need not exist (Windows forbids > in a name).
+  const file = path.join(dir, "x>nul", "plan.html");
+  assert.equal(guarded(file, "austere-axi feedback 'x>nul/plan.html'", dir), 2);
+  assert.equal(guarded(file, `austere-axi feedback ${shellWord(file)}`, dir), 2);
+});
+
 test("page guard: the refusal names the page as the prompt quotes it", () => {
   const file = path.join(dir, "C#", "plan.html");
   const hook = writePageGuard(path.join(dir, "bin"), [file]).split(" ").pop() as string;
@@ -192,5 +217,21 @@ test(
       assert.equal(bash(cmd), 2, cmd);
     // One backslash is fine: the shell and the guard read it alike.
     assert.equal(bash(`austere-axi feedback '${page}'`), 0);
+  },
+);
+
+test(
+  "page guard on Windows: a page rooted at / or \\ needs its drive, or // for a share",
+  {
+    skip: process.platform !== "win32" && "Git Bash maps a drive-less root on Windows only",
+  },
+  () => {
+    // The guard would resolve these on the current drive; Git Bash hands node C:/Program Files/Git/...
+    const rooted = page.slice(2);
+    for (const word of [rooted.replace(/\\/g, "/"), `'${rooted}'`])
+      assert.equal(bash(`austere-axi feedback ${word}`), 2, word);
+    // A share's page as the prompt spells it passes.
+    const unc = String.raw`\\localhost\share$\work\plan.html`;
+    assert.equal(guarded(unc, `austere-axi feedback ${shellWord(unc)}`), 0, shellWord(unc));
   },
 );

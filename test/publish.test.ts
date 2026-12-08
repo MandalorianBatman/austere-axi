@@ -9,6 +9,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import readline from "node:readline";
 import zlib from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, beforeEach, test } from "node:test";
@@ -43,6 +44,8 @@ const BASE_ENV = {
   AUSTERE_AXI_NO_TAILSCALE: "1",
   AUSTERE_AXI_NO_OPEN: "1",
   OPENUI_TELEMETRY_DISABLED: "1",
+  // Not a browser: `publish --public` goes on without a preview.
+  CHROME_PATH: process.execPath,
 };
 const RUNTIME_TAG =
   '<script src="https://cdn.jsdelivr.net/npm/austere-axi@0/dist/austere.js"></script>';
@@ -72,6 +75,7 @@ const signIn = (state: string, extra: Record<string, unknown> = {}) =>
 interface StubPage {
   owner: string;
   row: PageRow | null;
+  public: boolean;
   notes: number;
   /** Invites by name: the acl row and the token hash the grant sent. */
   acl: Map<string, { row: AclRow; tokenHash: string }>;
@@ -85,6 +89,14 @@ const stub = {
   objects: new Map<string, { type: string; data: Buffer }>(),
   pages: new Map<string, StubPage>(),
   publishes: [] as MutationArgs["publish"][],
+  /** The body of each `PUT /api/pages/:id/visibility` it took. */
+  visibility: [] as { visibility: string; byline?: string; preview?: string; html?: string }[],
+  /** The visibility route answers this instead (status 0: the connection is lost), with `once` only the next time. */
+  visibilityFails: null as { status: number; error: string; once?: boolean } | null,
+  /** A service from before public pages. */
+  noPublicPages: false,
+  /** With `visibilityFails`: the pages list fails from then on too, so nothing says whether the page is public. */
+  thenListFails: false,
   /** The next `POST /api/pages` gets this id instead of a random one. */
   nextPageId: null as string | null,
   /** The next HTTP request gets this answer. */
@@ -219,13 +231,17 @@ function ownerSocket(ws: WebSocket, id: string) {
           });
       }
       stub.publishes.push(args);
+      const { public: keep, ...rest } = args;
+      const keeps = keep && !args.auto && !stub.noPublicPages;
+      if (!keeps) p.public = false;
       const now = Date.now();
       p.row = {
         v: SYNC_VERSION,
         type: "page",
         id,
         seq: ++stub.seq,
-        ...args,
+        ...rest,
+        unlisted: keeps ? !!p.row?.unlisted : args.unlisted,
         publishedAt: now,
         expiresAt: now + 30 * 86400000,
         deleted: false,
@@ -276,10 +292,12 @@ before(async () => {
       if (req.method === "POST" && url === "/api/pages") {
         const id = stub.nextPageId ?? crypto.randomBytes(16).toString("base64url");
         stub.nextPageId = null;
-        stub.pages.set(id, { owner: auth, row: null, notes: 0, acl: new Map() });
+        stub.pages.set(id, { owner: auth, row: null, public: false, notes: 0, acl: new Map() });
         return json(res, 201, { id, url: `${CLOUD}/p/${id}` });
       }
       if (req.method === "GET" && url === "/api/pages") {
+        if (stub.thenListFails && stub.requests.some((r) => r.endsWith("/visibility")))
+          return json(res, 503, { error: "down" });
         const pages = [...stub.pages]
           .filter(([, p]) => p.owner === auth && p.row)
           .map(([id, p]) => ({
@@ -288,8 +306,29 @@ before(async () => {
             url: `${CLOUD}/p/${id}`,
             expiresAt: p.row?.expiresAt,
             notes: p.notes,
+            public: p.public,
           }));
         return json(res, 200, { pages });
+      }
+      const visibility = /^\/api\/pages\/([^/]+)\/visibility$/.exec(url);
+      if (req.method === "PUT" && visibility) {
+        const p = stub.pages.get(visibility[1]);
+        if (stub.noPublicPages) return json(res, 404, { error: "not found" });
+        if (stub.visibilityFails) {
+          const { status, error, once } = stub.visibilityFails;
+          if (once) stub.visibilityFails = null;
+          return status ? json(res, status, { error }) : void req.socket.destroy();
+        }
+        if (!p || p.owner !== auth || !p.row) return json(res, 404, { error: "page not found" });
+        if (p.row.auto) return json(res, 409, { error: "published with auto" });
+        const body = JSON.parse(raw.toString("utf8"));
+        stub.visibility.push(body);
+        p.public = body.visibility === "public";
+        p.row.unlisted = body.visibility !== "invite";
+        return json(res, 200, {
+          visibility: body.visibility,
+          url: `${CLOUD}/${p.public ? "read" : "p"}/${visibility[1]}`,
+        });
       }
       const login = /^\/api\/pages\/([^/]+)\/login$/.exec(url);
       if (req.method === "POST" && login) {
@@ -339,6 +378,10 @@ after(() => {
 beforeEach(() => {
   stub.requests.length = 0;
   stub.publishes.length = 0;
+  stub.visibility.length = 0;
+  stub.visibilityFails = null;
+  stub.noPublicPages = false;
+  stub.thenListFails = false;
   stub.wire.length = 0;
   stub.fail = null;
   stub.ackError = null;
@@ -376,6 +419,7 @@ interface CloudJson {
       auto: boolean;
       unlisted: boolean;
       presence: boolean;
+      byline?: string;
       invites: Record<string, { token: string; expiresAt: number | null }>;
     }
   >;
@@ -777,6 +821,256 @@ test("--unlisted publishes the open link and prints the page URL", async () => {
   assert.equal(field(r.out, "url"), `${CLOUD}/p/${id}`);
   assert.match(field(r.out, "access") ?? "", /^"?unlisted/);
   assert.match(field(r.out, "next") ?? "", /--unlisted again/);
+});
+
+test("--public publishes with notes held, then makes the page public; the next publish without it takes that back first", async () => {
+  const file = path.join(WORK, "public.html");
+  fs.writeFileSync(file, page('root = TextContent("x")'));
+  const abs = fs.realpathSync(file);
+  let r = await cli(["publish", file, "--public", "--by", " Ana "]);
+  assert.equal(r.code, 0, r.out);
+  const entry = cloudState().pages[abs];
+  const id = entry.id;
+  assert.deepEqual(stub.requests.slice(1), [
+    "POST /api/pages",
+    `WS /api/pages/${id}/sync`,
+    "ws publish",
+    "ws pull 0",
+    `PUT /api/pages/${id}/visibility`,
+  ]);
+  const sent = stub.publishes.at(-1);
+  assert.deepEqual(
+    [sent?.public, sent?.unlisted, sent?.auto, sent?.presence],
+    [true, false, false, false],
+  );
+  // Public is the version just published, never one published since.
+  const html = sent?.html;
+  assert.ok(html);
+  assert.deepEqual(stub.visibility, [{ visibility: "public", byline: "Ana", html }]);
+  assert.equal(field(r.out, "status"), "published");
+  assert.equal(field(r.out, "url"), `${CLOUD}/read/${id}`);
+  assert.match(field(r.out, "access") ?? "", /^public/);
+  assert.equal(field(r.out, "expires"), undefined, "a public page does not expire");
+  assert.match(field(r.out, "next") ?? "", /--public --by Ana again updates this link/);
+  // The page's own row says who can open it now.
+  assert.deepEqual(entry, {
+    id,
+    auto: false,
+    unlisted: false,
+    presence: false,
+    byline: "Ana",
+    invites: {},
+  });
+
+  r = await cli(["publish", "list"]);
+  assert.ok(r.out.includes(`${CLOUD}/read/${id}`), r.out);
+  assert.match(r.out, /^\s+public: true$/m);
+  r = await cli(["publish", "invites", file]);
+  assert.match(field(r.out, "access") ?? "", /^public/);
+  assert.match(
+    field(r.out, "next") ?? "",
+    /--public --by Ana updates the page; .* publish \S+ --invite <name> makes it invite-only/,
+  );
+
+  // Again, without a name: the name goes.
+  r = await cli(["publish", file, "--public"]);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(field(r.out, "status"), "updated");
+  assert.deepEqual(stub.visibility.at(-1), { visibility: "public", html });
+  assert.equal(cloudState().pages[abs].byline, undefined);
+
+  // To unlisted: the page leaves search before the new version is uploaded.
+  stub.requests.length = 0;
+  r = await cli(["publish", file, "--unlisted"]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(stub.visibility.at(-1), { visibility: "link" });
+  assert.ok(
+    stub.requests.indexOf(`PUT /api/pages/${id}/visibility`) <
+      stub.requests.findIndex((q) => q.startsWith("PUT /api/objects/")),
+    stub.requests.join("\n"),
+  );
+  assert.equal(field(r.out, "url"), `${CLOUD}/p/${id}`);
+  assert.match(field(r.out, "note") ?? "", /^This page was public; it is now unlisted\./);
+
+  // To invite-only.
+  assert.equal((await cli(["publish", file, "--public"])).code, 0);
+  r = await cli(["publish", file]);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(stub.visibility.at(-1), { visibility: "invite" });
+  assert.equal(field(r.out, "access"), "invite-only");
+  assert.match(field(r.out, "note") ?? "", /^This page was public; it is now invite-only\./);
+});
+
+test("a public page stops being public when the new version is refused, and the error says who can open the earlier one", async () => {
+  const file = path.join(WORK, "public-limit.html");
+  fs.writeFileSync(file, page('root = TextContent("x")'));
+  for (const [flags, visibility, access] of [
+    [[], "invite", "invite-only"],
+    [["--unlisted"], "link", "open to anyone with the link"],
+  ] as const) {
+    assert.equal((await cli(["publish", file, "--public"])).code, 0);
+    stub.ackError = { code: "rate_limited", message: "20 publishes a day" };
+    const r = await cli(["publish", file, ...flags]);
+    assert.equal(r.code, 1, r.out);
+    assert.deepEqual(stub.visibility.at(-1), { visibility });
+    assert.equal(
+      field(r.out, "error"),
+      `${CLOUD} rejected publish: rate_limited: 20 publishes a day. The page is no longer public: its earlier version is now ${access}.`,
+    );
+    const { id } = cloudState().pages[fs.realpathSync(file)];
+    assert.equal(stub.pages.get(id)?.public, false);
+  }
+});
+
+test("--new on a public page says the earlier page is still public, and how to delete it", async () => {
+  const file = path.join(WORK, "public-new.html");
+  fs.writeFileSync(file, page('root = TextContent("x")'));
+  const abs = fs.realpathSync(file);
+  assert.equal((await cli(["publish", file, "--public"])).code, 0);
+  const first = cloudState().pages[abs].id;
+  let r = await cli(["publish", file, "--new", "--invite", "Sam"]);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(
+    field(r.out, "warning"),
+    `this file's earlier page is still public: ${CLOUD}/read/${first}. austere-axi publish rm ${first} deletes it.`,
+  );
+  assert.doesNotMatch(field(r.out, "note") ?? "", /This page was public/);
+  assert.deepEqual(
+    stub.visibility,
+    [{ visibility: "public", html: stub.publishes[0].html }],
+    "the earlier page is left as it is",
+  );
+
+  // An earlier page that is not public needs no word.
+  r = await cli(["publish", file, "--new", "--public"]);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(field(r.out, "warning"), undefined);
+});
+
+test("--public with --auto, --unlisted or --invite, and --by without it, are usage errors before any request", async () => {
+  const file = path.join(WORK, "public-flags.html");
+  fs.writeFileSync(file, page('root = TextContent("x")'));
+  for (const [args, msg] of [
+    [["--public", "--auto"], /Drop --auto/],
+    [["--public", "--unlisted"], /use --public for .*, --unlisted for/],
+    [["--public", "--invite", "Ben"], /does not take --invite .* people sign in to write notes/],
+    [["--public", "--expires", "7d"], /does not take --invite or --expires/],
+    [["--by", "Ana"], /add --public, or drop --by/],
+    [["--public", "--by", "N".repeat(81)], /up to 80 characters/],
+  ] as const) {
+    const r = await cli(["publish", file, ...args]);
+    assert.equal(r.code, 2, r.out);
+    assert.equal(field(r.out, "code"), "USAGE");
+    assert.match(r.out, msg);
+  }
+  assert.deepEqual(stub.requests, []);
+});
+
+test("--public that the service does not take: the page is reported as not public, with why and who can open it", async () => {
+  const file = path.join(WORK, "not-public.html");
+  fs.writeFileSync(file, page('root = TextContent("x")'));
+  const abs = fs.realpathSync(file);
+  // A service from before public pages makes the page invite-only, also one that was open by link.
+  assert.equal((await cli(["publish", file, "--unlisted"])).code, 0);
+  stub.noPublicPages = true;
+  let r = await cli(["publish", file, "--public"]);
+  assert.equal(r.code, 1, r.out);
+  const { id, unlisted } = cloudState().pages[abs];
+  assert.deepEqual([unlisted, stub.pages.get(id)?.row?.unlisted], [false, false]);
+  assert.equal(
+    field(r.out, "error"),
+    `the page is published but not public: ${CLOUD} does not support public pages yet. It is now invite-only.`,
+  );
+  assert.equal(field(r.out, "url"), undefined);
+  assert.equal(field(r.out, "access"), "invite-only");
+
+  stub.noPublicPages = false;
+  stub.visibilityFails = { status: 400, error: "this byline is reserved" };
+  r = await cli(["publish", file, "--public", "--by", "austere"]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(
+    field(r.out, "error") ?? "",
+    /published but not public: .* answered 400: this byline is reserved\. It is now invite-only\.$/,
+  );
+  // The next command leaves that name out, as does the next time one is suggested.
+  assert.match(field(r.out, "next") ?? "", /--public again updates this link/);
+  assert.equal(cloudState().pages[abs].byline, undefined);
+
+  // A page that is open by link stays so.
+  assert.equal((await cli(["publish", file, "--unlisted"])).code, 0);
+  r = await cli(["publish", file, "--public"]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(field(r.out, "error") ?? "", /It is now open to anyone with the link\.$/);
+  assert.equal(field(r.out, "url"), `${CLOUD}/p/${id}`);
+  assert.match(field(r.out, "access") ?? "", /^unlisted/);
+
+  // A page that is public already stays so.
+  stub.visibilityFails = null;
+  assert.equal((await cli(["publish", file, "--public"])).code, 0);
+  stub.visibilityFails = { status: 429, error: "too many changes" };
+  r = await cli(["publish", file, "--public", "--by", "Ana"]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(field(r.out, "error") ?? "", /^the page is published and public, but its name/);
+  assert.equal(field(r.out, "url"), `${CLOUD}/read/${id}`);
+});
+
+test("--public sends the visibility call once more after a 5xx or a lost connection", async () => {
+  const file = path.join(WORK, "public-again.html");
+  fs.writeFileSync(file, page('root = TextContent("x")'));
+  const down = { status: 503, error: "down" };
+  for (const [fails, calls, error] of [
+    [down, 2, /published but not public: .* answered 503: down\. It is now invite-only\.$/],
+    [{ status: 429, error: "too many changes" }, 1, /not public: .* answered 429/],
+    [{ ...down, once: true }, 2, null],
+    [{ status: 0, error: "", once: true }, 2, null],
+  ] as const) {
+    stub.requests.length = 0;
+    stub.visibilityFails = fails;
+    const r = await cli(["publish", file, "--public"]);
+    assert.equal(r.code, error ? 1 : 0, r.out);
+    if (error) assert.match(field(r.out, "error") ?? "", error);
+    assert.equal(stub.requests.filter((q) => q.endsWith("/visibility")).length, calls);
+  }
+});
+
+test("--public when a newer version was published meanwhile: it says so, and not how that one is published", async () => {
+  const file = path.join(WORK, "overtaken.html");
+  fs.writeFileSync(file, page('root = TextContent("x")'));
+  stub.visibilityFails = { status: 409, error: "this page has a newer version" };
+  const r = await cli(["publish", file, "--public"]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(
+    field(r.out, "error") ?? "",
+    /^a newer version of this page was published meanwhile, so this one was not made public\./,
+  );
+  assert.equal(field(r.out, "access"), undefined);
+});
+
+test("--public without a word on whether it worked: the page may be public, and how to check and undo it", async () => {
+  const file = path.join(WORK, "maybe-public.html");
+  fs.writeFileSync(file, page('root = TextContent("x")'));
+  stub.visibilityFails = { status: 503, error: "down" };
+  stub.thenListFails = true;
+  const unknown = async () => {
+    const r = await cli(["publish", file, "--public"]);
+    assert.equal(r.code, 1, r.out);
+    const { id } = cloudState().pages[fs.realpathSync(file)];
+    const error = field(r.out, "error") ?? "";
+    assert.match(error, /^the page is published and may be public: the service did not say/);
+    assert.match(error, /`austere-axi publish list` shows whether it is/);
+    assert.match(error, /Publish it again as invite-only to make it private/);
+    assert.equal(field(r.out, "url"), `${CLOUD}/p/${id}`);
+    for (const guess of ["access", "expires"]) assert.equal(field(r.out, guess), undefined);
+  };
+  await unknown();
+  // The same for a page that was public before.
+  stub.visibilityFails = null;
+  stub.thenListFails = false;
+  assert.equal((await cli(["publish", file, "--public"])).code, 0);
+  stub.requests.length = 0;
+  stub.visibilityFails = { status: 503, error: "down" };
+  stub.thenListFails = true;
+  await unknown();
 });
 
 test("publish login prints the page's single-use owner sign-in link; an unpublished file or extra argument is an error", async () => {
@@ -1451,6 +1745,43 @@ test("hub publish: Hosted pages defaults from the account at first read, gates t
     assert.equal((await call("POST", `/hub/api/page/${id}/hosted/revoke`, {})).status, 400);
     assert.ok(!JSON.stringify(stub.wire).includes(ownerKey(state)), "the owner key never leaves");
 
+    // Public: the form's third choice. The answers hold the /read link.
+    for (const bad of [
+      { public: true, auto: true },
+      { public: true, invite: ["Ben"] },
+      { byline: "Ana" },
+      { public: "yes" },
+    ])
+      assert.equal((await call("POST", publishRoute, bad)).status, 400, JSON.stringify(bad));
+    const open = await call("POST", publishRoute, { public: true, byline: "Ana" });
+    assert.equal(open.status, 200, open.data);
+    const opened = JSON.parse(open.data);
+    assert.deepEqual([opened.public, opened.public_error], [true, null]);
+    assert.equal(opened.url, `${CLOUD}/read/${entry.id}`);
+    assert.deepEqual(stub.visibility.at(-1), {
+      visibility: "public",
+      byline: "Ana",
+      html: stub.publishes.at(-1)?.html,
+    });
+    hosted = JSON.parse((await call("GET", `/hub/api/page/${id}/hosted`)).data).hosted;
+    assert.deepEqual([hosted.public, hosted.url], [true, opened.url]);
+    stub.visibilityFails = { status: 409, error: "this page has a newer version" };
+    const overtaken = await call("POST", publishRoute, { public: true });
+    assert.match(JSON.parse(overtaken.data).error, /^a newer version of this page was published/);
+    stub.visibilityFails = null;
+    assert.equal((await call("POST", publishRoute, {})).status, 200);
+    stub.noPublicPages = true;
+    const refusedPublic = JSON.parse((await call("POST", publishRoute, { public: true })).data);
+    assert.deepEqual([refusedPublic.public, refusedPublic.unlisted], [false, false]);
+    assert.match(refusedPublic.public_error, /published but not public: .* It is now invite-only/);
+    assert.equal(refusedPublic.url, `${CLOUD}/p/${entry.id}`);
+    stub.requests.length = 0;
+    stub.thenListFails = true;
+    const maybePublic = JSON.parse((await call("POST", publishRoute, { public: true })).data);
+    assert.deepEqual([maybePublic.public, maybePublic.expires_at], [null, null]);
+    assert.match(maybePublic.public_error, /may be public/);
+    stub.thenListFails = false;
+
     // `auto` while an agent is attached: refused before any request, and the answer holds no key.
     assert.equal(
       (await call("POST", publishRoute, {})).status,
@@ -1651,5 +1982,212 @@ test("hub publish: a service that cannot be reached is a 502 with code unreachab
   } finally {
     await run("stop");
     fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+const PUBLISH_TOOLS = [
+  "publish",
+  "publish_invites",
+  "publish_revoke",
+  "publish_login",
+  "publish_list",
+  "publish_rm",
+];
+
+interface McpTool {
+  name: string;
+  inputSchema: { properties: Record<string, { type: string }>; required?: string[] };
+  annotations: { readOnlyHint: boolean; openWorldHint: boolean };
+}
+
+/** `austere-axi mcp` on a state dir, against the stub: tools/list and tools/call over stdio. */
+function mcpServer(state: string) {
+  const server = spawn(process.execPath, [path.resolve("src/cli/main.ts"), "mcp"], {
+    env: { ...BASE_ENV, AUSTERE_AXI_STATE_DIR: state, AUSTERE_AXI_CLOUD_URL: CLOUD },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const waiting = new Map<number, (result: unknown) => void>();
+  readline.createInterface({ input: server.stdout }).on("line", (line) => {
+    const msg = JSON.parse(line) as { id: number; result: unknown };
+    waiting.get(msg.id)?.(msg.result);
+  });
+  let nextId = 1;
+  const rpc = (method: string, params: Record<string, unknown>) => {
+    const id = nextId++;
+    server.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+    return new Promise<unknown>((resolve) => waiting.set(id, resolve));
+  };
+  return {
+    list: async () => ((await rpc("tools/list", {})) as { tools: McpTool[] }).tools,
+    call: async (name: string, args: Record<string, unknown>) => {
+      const r = (await rpc("tools/call", { name, arguments: args })) as {
+        isError: boolean;
+        content: { text: string }[];
+      };
+      return { isError: r.isError, out: r.content[0].text };
+    },
+    close: async () => {
+      const exited = new Promise((done) => server.once("exit", done));
+      server.stdin.end();
+      await exited;
+    },
+  };
+}
+
+test("over MCP: the publish tools are listed only with cloud on and signed in, as help lists publish", async () => {
+  const off = tmp("austere-publish-mcp-off-");
+  const signedOut = tmp("austere-publish-mcp-out-");
+  cloudOn(signedOut);
+  const offSignedIn = tmp("austere-publish-mcp-off-in-");
+  signIn(offSignedIn);
+  try {
+    for (const state of [off, signedOut, offSignedIn]) {
+      const server = mcpServer(state);
+      try {
+        const names = (await server.list()).map((x) => x.name);
+        assert.ok(names.includes("patch"), state);
+        assert.deepEqual(
+          names.filter((n) => n.startsWith("publish")),
+          [],
+          state,
+        );
+        // Not listed, still not a way round the switch: the command refuses before any request.
+        const r = await server.call("publish_list", {});
+        assert.equal(r.isError, true, r.out);
+        assert.match(r.out, state === signedOut ? /cloud login/ : /cloud features are off/);
+      } finally {
+        await server.close();
+      }
+    }
+    assert.deepEqual(stub.requests, []);
+  } finally {
+    for (const dir of [off, signedOut, offSignedIn])
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("over MCP: the publish tools run publish, invites, login, revoke, list and rm; bad combinations are refused before any request", async () => {
+  const file = path.join(WORK, "mcp.html");
+  fs.writeFileSync(file, page('root = TextContent("x")'));
+  const abs = fs.realpathSync(file);
+  const { list, call, close } = mcpServer(STATE);
+  try {
+    // Signed in with cloud on: the publish tools are listed, read-only only where they change nothing.
+    const tools = await list();
+    const tool = (name: string) => tools.find((x) => x.name === name)!;
+    assert.deepEqual(
+      tools.map((x) => x.name).filter((n) => n.startsWith("publish")),
+      PUBLISH_TOOLS,
+    );
+    for (const name of PUBLISH_TOOLS) {
+      assert.equal(tool(name).annotations.openWorldHint, true, name);
+      assert.equal(
+        tool(name).annotations.readOnlyHint,
+        name === "publish_invites" || name === "publish_list",
+        name,
+      );
+    }
+    assert.deepEqual(
+      Object.fromEntries(
+        Object.entries(tool("publish").inputSchema.properties).map(([k, v]) => [k, v.type]),
+      ),
+      {
+        file: "string",
+        invite: "array",
+        expires: "string",
+        unlisted: "boolean",
+        public: "boolean",
+        by: "string",
+        auto: "boolean",
+        no_presence: "boolean",
+        new: "boolean",
+      },
+    );
+    assert.deepEqual(tool("publish").inputSchema.required, ["file"]);
+    assert.deepEqual(tool("publish_revoke").inputSchema.required, ["file", "name"]);
+    assert.deepEqual(Object.keys(tool("publish_rm").inputSchema.properties), ["file", "id"]);
+
+    for (const [args, message] of [
+      [{ file, public: true, invite: ["Ana"] }, /--public does not take --invite/],
+      [{ file, public: true, auto: true }, /--public and --auto do not go together/],
+      [{ file, by: "Ana" }, /--by is the name shown on a public page/],
+      [{ file, invite: "Ana" }, /invite must be an array of strings/],
+      [{ invite: ["Ana"] }, /file is required/],
+    ] as const) {
+      const r = await call("publish", args);
+      assert.equal(r.isError, true, r.out);
+      assert.match(r.out, message);
+    }
+    assert.match((await call("publish_revoke", { file })).out, /name is required/);
+    assert.match((await call("publish_invites", {})).out, /file is required/);
+    assert.match((await call("publish_login", { file: 1 })).out, /file is required/);
+    assert.match((await call("publish_rm", {})).out, /pass the published file, or a page id/);
+    assert.match((await call("publish_rm", { file, id: "x" })).out, /a file or an id, not both/);
+    assert.match((await call("publish_list", { file })).out, /unknown argument: file/);
+    assert.deepEqual(stub.requests, [], "refused before any request");
+
+    let r = await call("publish", {
+      file,
+      invite: ["Ana", "Ben"],
+      expires: "7d",
+      no_presence: true,
+    });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(field(r.out, "status"), "published");
+    assert.equal(field(r.out, "presence"), "off");
+    const id = cloudState().pages[abs].id;
+    assert.deepEqual(Object.keys(links(r.out)), ["Ana", "Ben"]);
+    assert.equal(stub.publishes.at(-1)?.presence, false);
+
+    r = await call("publish", { file, unlisted: true, auto: true });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(field(r.out, "status"), "updated");
+    assert.equal(field(r.out, "mode"), "auto");
+    assert.equal(field(r.out, "url"), `${CLOUD}/p/${id}`);
+
+    r = await call("publish_invites", { file });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(r.out.match(/status: live/g)?.length, 2);
+
+    r = await call("publish_login", { file });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(field(r.out, "url"), `${CLOUD}/p/${id}?login=${"c0de_".padEnd(43, "x")}`);
+
+    r = await call("publish_revoke", { file, name: "Ben" });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(field(r.out, "status"), "revoked");
+    assert.equal(stub.pages.get(id)!.acl.get("Ben")!.row.revoked, true);
+
+    r = await call("publish_list", {});
+    assert.equal(r.isError, false, r.out);
+    assert.ok(r.out.includes(`id: ${id}`), r.out);
+
+    r = await call("publish", { file, public: true, by: "Ana" });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(field(r.out, "status"), "updated");
+    assert.match(field(r.out, "access") ?? "", /^public/);
+    assert.equal(stub.visibility.at(-1)?.visibility, "public");
+    assert.equal(stub.visibility.at(-1)?.byline, "Ana");
+
+    r = await call("publish", { file, new: true });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(field(r.out, "status"), "published");
+    const fresh = cloudState().pages[abs].id;
+    assert.notEqual(fresh, id, "new makes another link");
+
+    // The earlier page by its id, the current one by its file.
+    r = await call("publish_rm", { id });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(field(r.out, "status"), "removed");
+    assert.equal(stub.pages.has(id), false);
+    r = await call("publish_rm", { file });
+    assert.equal(r.isError, false, r.out);
+    assert.equal(field(r.out, "id"), fresh);
+    assert.equal(cloudState().pages[abs], undefined);
+    r = await call("publish_rm", { id: "not-a-page-id" });
+    assert.equal(r.isError, true, r.out);
+    assert.match(r.out, /is not a published file or a page id/);
+  } finally {
+    await close();
   }
 });
