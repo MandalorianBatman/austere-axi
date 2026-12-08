@@ -1861,8 +1861,23 @@ test("on Windows a server is the task's when a running task's process is among i
     [info?.path, info?.pids, info?.tree, info?.legacy?.found],
     ["\\austere-axi-S-1", [7000], [{ pid: 7000, name: "conhost.exe", started: 12 }], false],
   );
-  // A Windows server asks Task Scheduler only when the launcher is there: every other start pays nothing.
-  assert.equal(detectUnit({ LOCALAPPDATA: home }, "win32"), null);
+  // A Windows server asks Task Scheduler only when the launcher is there and it runs with
+  // --persist, as the launcher and a hand-written task run it: every other start pays nothing.
+  calls.length = 0;
+  const local = fs.mkdtempSync(path.join(os.tmpdir(), "austere-local-"));
+  HOMES.push(local);
+  const asked = view([process.pid, 7001, 7000], [{ path: OWN, pid: 7000, xml: ours }]);
+  assert.equal(detectUnit({ LOCALAPPDATA: local }, "win32", { persist: true, view: asked }), null);
+  fs.mkdirSync(path.join(local, "austere-axi"));
+  fs.copyFileSync(launcher, path.join(local, "austere-axi", "austere-axi-service.cjs"));
+  assert.equal(detectUnit({ LOCALAPPDATA: local }, "win32", { view: asked }), null);
+  assert.equal(detectUnit({ LOCALAPPDATA: local }, "win32", { persist: false, view: asked }), null);
+  assert.deepEqual(calls, [], "a server a CLI starts does not ask");
+  assert.deepEqual(detectUnit({ LOCALAPPDATA: local }, "win32", { persist: true, view: asked }), {
+    supervisor: "schtasks",
+    unit: OWN,
+  });
+  assert.deepEqual(calls, ["powershell process-tasks"]);
 });
 
 test("uninstall disables the unit and removes it", async () => {
