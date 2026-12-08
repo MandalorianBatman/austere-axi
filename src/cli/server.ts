@@ -3026,12 +3026,13 @@ export async function runServer({
       let pushed: Promise<string | undefined> = Promise.resolve(undefined);
       const { entry, closed } = store.tx(() => {
         // A run closes only the notes it was started for, whatever else was acknowledged meanwhile.
+        // A reply with a cursor says what it answered; one without leaves another session's notes.
         const r = store.addAgentReply(
           s,
           text,
           runCap(s, body) ?? Infinity,
           ownKeys(caller, body),
-          replier,
+          body.cursor == null ? replier : null,
         );
         pushed = peer.reply(s, text, r.closed, { wait: true });
         return r;
@@ -3075,7 +3076,7 @@ export async function runServer({
             String(body.agentReply).trim(),
             Infinity,
             ownKeys(caller, body),
-            replier,
+            body.cursor == null ? replier : null,
           );
           void peer.reply(s, r.entry.text, r.closed);
           return r;

@@ -52,7 +52,9 @@ const ctl = process.env.FAKE_CTL;
 const flag = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
 const sid = args.includes("--fork-session") ? crypto.randomUUID() : (flag("--session-id") ?? flag("--resume") ?? crypto.randomUUID());
 const file = /^Page file: (.+)$/m.exec(prompt)[1];
-fs.writeFileSync(path.join(ctl, run + ".json"), JSON.stringify({ args, sid, isolated: process.env.AUSTERE_AXI_RUN_ISOLATED ?? null }));
+// Written whole, then renamed: the test never reads a half-written record.
+fs.writeFileSync(path.join(ctl, run + ".tmp"), JSON.stringify({ args, sid, isolated: process.env.AUSTERE_AXI_RUN_ISOLATED ?? null }));
+fs.renameSync(path.join(ctl, run + ".tmp"), path.join(ctl, run + ".json"));
 if (fs.existsSync(path.join(ctl, path.basename(file) + ".hold"))) {
   const go = path.join(ctl, run + ".go");
   for (const end = Date.now() + 60000; !fs.existsSync(go) && Date.now() < end; )
@@ -373,8 +375,13 @@ for (const how of ["reply with a cursor", "reply without a cursor", "poll --agen
         true,
         "the sender's reply does not close its own note",
       );
-      // Acknowledged by a reader no session names: the reply closes it (so the filter above decided).
-      if (!named) assert.equal(after.get("OWNER-1")?.open, false, "the owner's note is closed");
+      // Acknowledged by a reader no session names, or answered with a cursor: the reply closes it
+      // (so the filter above decided). Without a cursor, a note another named session read stays its.
+      assert.equal(
+        after.get("OWNER-1")?.open,
+        named && how !== "reply with a cursor",
+        "the owner's note is closed unless another session read it and the reply named no cursor",
+      );
     });
 
 test("note: the sender's project feedback, through the server, leaves its own note out", async () => {

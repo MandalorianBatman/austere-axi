@@ -114,6 +114,7 @@ import type { PackRef } from "../shared/packs-meta.ts";
 import { callerProcess, detectCaller, parseSessionOverride } from "./caller.ts";
 import {
   callerReport,
+  keyLineage,
   listSessions,
   liveness,
   noteAuthor,
@@ -2436,7 +2437,7 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
         if (s) {
           ({ entries, ownUnread } = store.feedback(s, {
             ...opts,
-            own: caller ? [sessionKey(caller)] : [],
+            own: caller ? keyLineage(store.db, sessionKey(caller)) : [],
           }));
           archived = Boolean(s.archivedAt);
         }
@@ -2532,7 +2533,7 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
         for (const s of pages) {
           const { entries } = store.feedback(s, {
             ...opts,
-            own: caller ? [sessionKey(caller)] : [],
+            own: caller ? keyLineage(store.db, sessionKey(caller)) : [],
           });
           const root = roots.artifact(s.id)?.root;
           if (entries.length)

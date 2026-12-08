@@ -56,7 +56,8 @@ const r = spawnSync(process.execPath, [process.env.FAKE_CLI, "patch", file], {
   encoding: "utf8",
   env: { ...process.env, CLAUDE_CODE_SESSION_ID: sid },
 });
-fs.writeFileSync(path.join(ctl, run + ".json"), JSON.stringify({
+// Written whole, then renamed: the test never reads a half-written record.
+fs.writeFileSync(path.join(ctl, run + ".tmp"), JSON.stringify({
   args,
   sid,
   isolated: process.env.AUSTERE_AXI_RUN_ISOLATED ?? null,
@@ -64,6 +65,7 @@ fs.writeFileSync(path.join(ctl, run + ".json"), JSON.stringify({
   patch: String(r.stdout) + String(r.stderr),
   patched: r.status,
 }));
+fs.renameSync(path.join(ctl, run + ".tmp"), path.join(ctl, run + ".json"));
 const go = path.join(ctl, run + ".go");
 for (const end = Date.now() + 60000; !fs.existsSync(go) && Date.now() < end; )
   await new Promise((res) => setTimeout(res, 25));
