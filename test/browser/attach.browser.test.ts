@@ -13,6 +13,7 @@ import type { Browser, Page } from "playwright-core";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { ownerKey } from "../../src/cli/invites.ts";
 import { freePort } from "../port.ts";
+import { waitForHealth } from "../health.ts";
 
 const STATE = fs.realpathSync(
   fs.mkdtempSync(path.join(os.tmpdir(), "austere-attach-browser-state-")),
@@ -214,15 +215,9 @@ before(async () => {
     delete env[name];
   server = spawn(process.execPath, [CLI, "server", "--port", String(port)], {
     env,
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   });
-  for (let i = 0; i < 100; i++) {
-    try {
-      if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  throw new Error("server did not start");
+  await waitForHealth(port, server);
 });
 
 after(async () => {

@@ -17,6 +17,7 @@ import { opencodeWake } from "../src/harness/opencode.ts";
 import { quote } from "../src/cli/paths.ts";
 import { ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
+import { waitForHealth } from "./health.ts";
 
 const PORT = await freePort();
 const STATE = fs.mkdtempSync(path.join(os.tmpdir(), "austere-wake-state-"));
@@ -105,15 +106,9 @@ before(async () => {
       AUSTERE_AXI_NO_TAILSCALE: "1",
       OPENUI_TELEMETRY_DISABLED: "1",
     },
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   });
-  for (let i = 0; i < 200; i++) {
-    try {
-      if ((await req("/api/health", {})).name === "austere-axi") return;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  throw new Error("server did not start");
+  await waitForHealth(PORT, server);
 });
 
 after(async () => {

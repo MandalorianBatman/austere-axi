@@ -12,6 +12,7 @@ import { LoginCodes, OWNER_COOKIE } from "../src/cli/invites.ts";
 import { VERSION } from "../src/cli/paths.ts";
 import { ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
+import { waitForHealth } from "./health.ts";
 
 const PORT = await freePort();
 const STATE = fs.mkdtempSync(path.join(os.tmpdir(), "austere-test-"));
@@ -98,16 +99,9 @@ intro = TextContent("hello")
       AUSTERE_AXI_NO_TAILSCALE: "1",
       OPENUI_TELEMETRY_DISABLED: "1",
     },
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   });
-  for (let i = 0; i < 100; i++) {
-    try {
-      const r = await req("GET", "/api/health");
-      if (r.status === 200) return;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  throw new Error("server did not start");
+  await waitForHealth(PORT, server);
 });
 
 after(async () => {

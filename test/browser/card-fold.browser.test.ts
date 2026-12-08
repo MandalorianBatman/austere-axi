@@ -15,6 +15,7 @@ import { CDN_RUNTIME_URL } from "../../src/cli/artifact.ts";
 import { htmlPage } from "../../scripts/lib/plugins.ts";
 import { ownerHeaders } from "../owner.ts";
 import { freePort } from "../port.ts";
+import { waitForHealth } from "../health.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const STATE = fs.mkdtempSync(path.join(os.tmpdir(), "austere-fold-state-"));
@@ -79,24 +80,10 @@ before(async () => {
         AUSTERE_AXI_NO_TAILSCALE: "1",
         OPENUI_TELEMETRY_DISABLED: "1",
       },
-      stdio: "ignore",
+      stdio: ["ignore", "ignore", "pipe"],
     },
   );
-  for (let i = 0; i < 100; i++) {
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const r = http.get({ host: "127.0.0.1", port, path: "/api/health" }, (res) => {
-          res.resume();
-          res.statusCode === 200 ? resolve() : reject(new Error(String(res.statusCode)));
-        });
-        r.on("error", reject);
-      });
-      return;
-    } catch {
-      await new Promise((r) => setTimeout(r, 50));
-    }
-  }
-  throw new Error("server did not start");
+  await waitForHealth(port, server);
 });
 
 after(async () => {

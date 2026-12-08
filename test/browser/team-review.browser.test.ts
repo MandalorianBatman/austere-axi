@@ -12,6 +12,7 @@ import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { ownerKey } from "../../src/cli/invites.ts";
+import { waitForHealth } from "../health.ts";
 
 const STATE = fs.mkdtempSync(path.join(os.tmpdir(), "austere-team-browser-state-"));
 const WORK = fs.mkdtempSync(path.join(os.tmpdir(), "austere-team-browser-work-"));
@@ -113,16 +114,9 @@ intro = TextContent("hello")
       AUSTERE_AXI_LINK_HOST: "127.0.0.1",
       OPENUI_TELEMETRY_DISABLED: "1",
     },
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   });
-  for (let i = 0; i < 100; i++) {
-    try {
-      const r = await fetch(`http://127.0.0.1:${port}/api/health`);
-      if (r.ok) return;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  throw new Error("server did not start");
+  await waitForHealth(port, server);
 });
 
 after(async () => {

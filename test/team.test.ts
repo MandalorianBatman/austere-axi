@@ -17,6 +17,7 @@ import { Hub } from "../src/cli/hub.ts";
 import type { RevokeResponse, ShareListResponse, ShareResponse } from "../src/cli/server.ts";
 import { claimLink, ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
+import { waitForHealth } from "./health.ts";
 
 const tmp = (p: string) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -266,7 +267,7 @@ async function startServer(extraEnv: Record<string, string>): Promise<Server> {
       OPENUI_TELEMETRY_DISABLED: "1",
       ...extraEnv,
     },
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   });
   return { port, state, child, owner };
 }
@@ -372,16 +373,6 @@ const until = async (fn: () => boolean | Promise<boolean>, ms = 3000) => {
   return false;
 };
 
-async function up(port: number) {
-  for (let i = 0; i < 100; i++) {
-    try {
-      if ((await request(port, "GET", "/api/health")).status === 200) return;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  throw new Error("server did not start");
-}
-
 async function stop(s: Server) {
   if (s.child.exitCode === null) {
     const exited = new Promise((r) => s.child.once("exit", r));
@@ -406,7 +397,7 @@ intro = TextContent("hello")
 </script></body></html>`,
   );
   srv = await startServer({ AUSTERE_AXI_LINK_HOST: "127.0.0.1" });
-  await up(srv.port);
+  await waitForHealth(srv.port, srv.child);
   id = (await request(srv.port, "POST", "/api/open", { body: { file: FILE } })).data.session.id;
 });
 
@@ -513,7 +504,7 @@ test("sharing fails clearly when no tailnet address is up", async () => {
   const file = path.join(WORK, "other.html");
   fs.writeFileSync(file, fs.readFileSync(FILE));
   try {
-    await up(other.port);
+    await waitForHealth(other.port, other.child);
     const r = await request(other.port, "POST", "/api/share", { body: { file, name: "Ana" } });
     assert.equal(r.status, 409);
     assert.match(r.data.error, /Tailscale/);
@@ -528,7 +519,7 @@ test("AUSTERE_AXI_LINK_URL sets every printed link and the host the server accep
   const file = path.join(WORK, "linkurl.html");
   fs.writeFileSync(file, fs.readFileSync(FILE));
   try {
-    await up(other.port);
+    await waitForHealth(other.port, other.child);
     const opened = (await request(other.port, "POST", "/api/open", { body: { file } })).data;
     const url = new URL(opened.links.remote);
     assert.equal(

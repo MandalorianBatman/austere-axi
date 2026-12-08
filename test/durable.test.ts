@@ -15,6 +15,7 @@ import { SessionStore, sessionId } from "../src/cli/sessions.ts";
 import type { Session } from "../src/cli/sessions.ts";
 import { Hub } from "../src/cli/hub.ts";
 import { freePort } from "./port.ts";
+import { waitForHealth } from "./health.ts";
 import { ownerKey } from "../src/cli/invites.ts";
 import { ownerHeaders } from "./owner.ts";
 import { format } from "../src/cli/output.ts";
@@ -145,16 +146,6 @@ function startServer(
   return proc;
 }
 
-async function up(port: number) {
-  for (let i = 0; i < 200; i++) {
-    try {
-      if ((await request(port, "GET", "/api/health")).status === 200) return;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  throw new Error("server did not start");
-}
-
 async function kill(proc: ServerProc, signal: NodeJS.Signals = "SIGTERM") {
   if (proc.child.exitCode === null && proc.child.signalCode === null) {
     proc.child.kill(signal);
@@ -236,7 +227,7 @@ async function withServer(fn: (ctx: Ctx) => Promise<void>, extraEnv?: Record<str
   const state = tmp("austere-durable-state-");
   const proc = startServer(port, state, extraEnv);
   try {
-    await up(port);
+    await waitForHealth(port, proc.child);
     const id = (await request(port, "POST", "/api/open", { file: FILE })).data.session.id;
     await fn({ port, state, id, proc });
   } finally {
@@ -332,7 +323,7 @@ test("a note survives the server being killed between send and poll", async () =
   const state = tmp("austere-durable-crash-");
   let proc = startServer(port, state);
   try {
-    await up(port);
+    await waitForHealth(port, proc.child);
     const id = (await request(port, "POST", "/api/open", { file: FILE })).data.session.id;
     assert.equal(
       (await request(port, "POST", `/s/${id}/send`, message("do not lose me"), page(port))).status,
@@ -340,7 +331,7 @@ test("a note survives the server being killed between send and poll", async () =
     );
     await kill(proc, "SIGKILL"); // no shutdown handler runs
     proc = startServer(port, state); // the dead server's lock is stale
-    await up(port);
+    await waitForHealth(port, proc.child);
     const poll = await request(port, "POST", "/api/poll", { file: FILE });
     assert.equal(poll.data.status, "feedback");
     assert.equal(poll.data.items[0].text, "do not lose me");
@@ -581,7 +572,7 @@ test("a page archived while no server runs is still archived when the next serve
     const archived = await cli(port, state, "archive", FILE);
     assert.match(archived.out, /status: archived/);
     proc = startServer(port, state);
-    await up(port);
+    await waitForHealth(port, proc.child);
     const open = await request(port, "POST", "/api/open", { file: FILE });
     assert.equal(open.data.session.archived, true);
     assert.equal(
@@ -868,7 +859,7 @@ test("after a server restart, reply without a cursor still acknowledges what the
     await kill(proc);
     const restarted = startServer(port, state);
     try {
-      await up(port);
+      await waitForHealth(port, restarted.child);
       assert.equal(
         (await request(port, "POST", "/api/reply", { file: FILE, text: "done" })).status,
         200,
@@ -1332,7 +1323,7 @@ test("a lock left by a dead server does not block a start when its pid now belon
   );
   const proc = startServer(port, state);
   try {
-    await up(port);
+    await waitForHealth(port, proc.child);
     const lock = JSON.parse(fs.readFileSync(path.join(state, "server.lock"), "utf8"));
     assert.deepEqual(
       [lock.pid, lock.port],

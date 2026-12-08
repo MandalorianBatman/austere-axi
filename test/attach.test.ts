@@ -16,6 +16,7 @@ import type { AdaptersConfig } from "../src/cli/adapters/config.ts";
 import { openDatabase } from "../src/cli/hub.ts";
 import { claimLink, cloudOn, ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
+import { waitForHealth } from "./health.ts";
 
 const STATE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-attach-state-")));
 cloudOn(STATE);
@@ -401,15 +402,10 @@ function req(
 test("the owner's attach routes: reviewers and a foreign Origin get 403; the owner reads and sets the page's row", async () => {
   server = spawn(process.execPath, [MAIN, "server", "--port", String(PORT)], {
     env: { ...ENV, AUSTERE_AXI_LINK_HOST: "127.0.0.1" },
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   });
   const owner = ownerHeaders(STATE);
-  for (let i = 0; ; i++) {
-    const up = await req("GET", "/api/health", {}).catch(() => null);
-    if (up?.status === 200) break;
-    if (i > 100) throw new Error("server did not start");
-    await new Promise((r) => setTimeout(r, 50));
-  }
+  await waitForHealth(PORT, server);
   const file = page("routes");
   const opened = await req("POST", "/api/open", owner, { file });
   assert.equal(opened.status, 200, opened.data);

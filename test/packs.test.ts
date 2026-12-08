@@ -24,6 +24,7 @@ import { packedScripts } from "../src/cli/export.ts";
 import { looksLikePath, pickVersion, untar } from "../src/cli/install.ts";
 import { ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
+import { waitForHealth } from "./health.ts";
 import type { PackCatalog } from "../types/catalog.d.ts";
 
 const STATE = fs.mkdtempSync(path.join(os.tmpdir(), "austere-packs-state-"));
@@ -1705,7 +1706,7 @@ test("the server serves an installed pack only at its locked version and hash", 
   const port = await freePort();
   const server = spawn(process.execPath, ["src/cli/main.ts", "server", "--port", String(port)], {
     env: ENV,
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   });
   const get = (p: string, headers: Record<string, string> = {}) =>
     new Promise<{ status: number | undefined; body: string }>((resolve, reject) => {
@@ -1718,12 +1719,7 @@ test("the server serves an installed pack only at its locked version and hash", 
         .on("error", reject);
     });
   try {
-    for (let i = 0; i < 100; i++) {
-      try {
-        if ((await get("/api/health")).status === 200) break;
-      } catch {}
-      await new Promise((r) => setTimeout(r, 50));
-    }
+    await waitForHealth(port, server);
     const lock = (JSON.parse(fs.readFileSync(path.join(STATE, "packs.json"), "utf8")) as PacksLock)
       .packs["austere-pack-steps"];
     const route = `/__austere/installed-packs/${encodeURIComponent("austere-pack-steps@1.1.0")}/pack.js`;

@@ -15,6 +15,7 @@ import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { ownerKey } from "../../src/cli/invites.ts";
 import { claimLink, ownerHeaders } from "../owner.ts";
 import { freePort } from "../port.ts";
+import { waitForHealth } from "../health.ts";
 
 const STATE = fs.realpathSync(
   fs.mkdtempSync(path.join(os.tmpdir(), "austere-settings-browser-state-")),
@@ -157,18 +158,9 @@ before(async () => {
     delete env[name];
   server = spawn(process.execPath, [CLI, "server", "--port", String(port)], {
     env,
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   });
-  for (
-    let i = 0;
-    i < 100 &&
-    !(await fetch(`http://127.0.0.1:${port}/api/health`).then(
-      (r) => r.ok,
-      () => false,
-    ));
-    i++
-  )
-    await new Promise((r) => setTimeout(r, 50));
+  await waitForHealth(port, server);
 
   fs.mkdirSync(path.join(SHOP, ".git"), { recursive: true });
   for (const [key, name] of [

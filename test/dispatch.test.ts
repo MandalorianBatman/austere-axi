@@ -32,6 +32,7 @@ import type { QueuedEntry, Session } from "../src/cli/sessions.ts";
 import { ownerKey } from "../src/cli/invites.ts";
 import { claimLink, cloudOn, ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
+import { waitForHealth } from "./health.ts";
 import { VERSION } from "../src/cli/paths.ts";
 
 const skip =
@@ -338,16 +339,9 @@ async function startServer(): Promise<void> {
       FAKE_CLI: CLI,
       AUSTERE_AXI_HOST: "127.0.0.1",
     },
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   });
-  for (let i = 0; i < 100; i++) {
-    try {
-      const r = await owner("/api/health");
-      if (r.status === 405 || r.status === 200) return;
-    } catch {}
-    await sleep(50);
-  }
-  throw new Error("server did not start");
+  await waitForHealth(PORT, server);
 }
 
 before(async () => {
