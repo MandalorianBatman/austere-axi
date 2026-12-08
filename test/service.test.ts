@@ -64,6 +64,7 @@ import {
   windowsWords,
 } from "../src/cli/unit-file.ts";
 import { freePort } from "./port.ts";
+import { waitForHealth } from "./health.ts";
 
 const STATE = fs.mkdtempSync(path.join(os.tmpdir(), "austere-service-"));
 process.env.AUSTERE_AXI_STATE_DIR = STATE;
@@ -2474,14 +2475,11 @@ async function startServer(
       OPENUI_TELEMETRY_DISABLED: "1",
       ...env,
     },
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   });
   CHILDREN.push(child);
-  for (let i = 0; i < 200; i++) {
-    if (await health(port)) return { child, port };
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  throw new Error("server did not start");
+  await waitForHealth(port, child);
+  return { child, port };
 }
 
 async function stop(child: ChildProcess): Promise<void> {
@@ -2520,16 +2518,11 @@ test("a relative state dir is resolved, so the lock still names the running serv
   const port = await freePort();
   const child = spawn(process.execPath, ["src/cli/main.ts", "server", "--port", String(port)], {
     env: { ...process.env, AUSTERE_AXI_STATE_DIR: relative, AUSTERE_AXI_NO_TAILSCALE: "1" },
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   });
   CHILDREN.push(child);
   try {
-    let up = false;
-    for (let i = 0; i < 200 && !up; i++) {
-      up = Boolean(await health(port));
-      if (!up) await new Promise((r) => setTimeout(r, 50));
-    }
-    assert.ok(up, "the server did not start");
+    await waitForHealth(port, child);
     // A lock older than a minute is only stale when the server does not answer for it; age
     // it, so the check has to prove the running server holds this state dir.
     const lockFile = path.join(STATE, "server.lock");
@@ -2564,16 +2557,11 @@ test("a supervised server says so in server.lock and /api/health, never idles ou
       AUSTERE_AXI_NO_TAILSCALE: "1",
       TEST_PORT: String(port),
     },
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   });
   CHILDREN.push(child);
   try {
-    let up = false;
-    for (let i = 0; i < 200 && !up; i++) {
-      up = Boolean(await health(port));
-      if (!up) await new Promise((r) => setTimeout(r, 50));
-    }
-    assert.ok(up, "the server did not start");
+    await waitForHealth(port, child);
     const h = await health(port);
     assert.ok(h && !h.foreign);
     assert.equal(h.supervised, "systemd");

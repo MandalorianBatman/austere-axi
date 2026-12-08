@@ -17,6 +17,7 @@ import { DatabaseSync } from "node:sqlite";
 import { SessionStore } from "../src/cli/sessions.ts";
 import { ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
+import { waitForHealth } from "./health.ts";
 
 const PORT = await freePort();
 const STATE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-scope-state-")));
@@ -252,15 +253,10 @@ before(async () => {
       AUSTERE_AXI_CLOUD_URL: "http://127.0.0.1:9",
       FAKE_CTL: CTL,
     },
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   });
-  for (let i = 0; i < 300; i++) {
-    try {
-      OWNER = ownerHeaders(STATE);
-      if ((await req("/api/health", {})).data.name === "austere-axi") break;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 50));
-  }
+  await waitForHealth(PORT, server);
+  OWNER = ownerHeaders(STATE);
   db = new DatabaseSync(path.join(STATE, "hub.db"));
 });
 

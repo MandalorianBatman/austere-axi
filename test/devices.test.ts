@@ -12,6 +12,7 @@ import { openDatabase } from "../src/cli/hub.ts";
 import { sessionId } from "../src/cli/sessions.ts";
 import { claimLink, ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
+import { waitForHealth } from "./health.ts";
 
 const tmp = (p: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const PAGE = "aaaaaaaaaaaa";
@@ -276,7 +277,7 @@ async function withLegacyServer(
       AUSTERE_AXI_LINK_HOST: "127.0.0.1",
       OPENUI_TELEMETRY_DISABLED: "1",
     },
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   });
   const owner = ownerHeaders(state);
   const api = async (method: string, route: string, body?: unknown) => {
@@ -291,15 +292,7 @@ async function withLegacyServer(
     return (await r.json()) as Record<string, unknown>;
   };
   try {
-    for (let i = 0; ; i++) {
-      const ok = await fetch(`http://127.0.0.1:${port}/api/health`).then(
-        (r) => r.ok,
-        () => false,
-      );
-      if (ok) break;
-      if (i > 100) throw new Error("server did not start");
-      await new Promise((r) => setTimeout(r, 50));
-    }
+    await waitForHealth(port, child);
     await api("POST", "/api/open", { file });
     const otherId = (
       (await api("POST", "/api/open", { file: other })) as { session: { id: string } }

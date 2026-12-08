@@ -25,6 +25,7 @@ import type {
 } from "../src/cli/server.ts";
 import { ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
+import { waitForHealth } from "./health.ts";
 
 const PAGE = "aaaaaaaaaaaa";
 
@@ -342,19 +343,9 @@ before(async () => {
       AUSTERE_AXI_LINK_HOST: "127.0.0.1",
       OPENUI_TELEMETRY_DISABLED: "1",
     },
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   });
-  for (let i = 0; ; i++) {
-    if (
-      await fetch(`http://127.0.0.1:${port}/api/health`).then(
-        (r) => r.ok,
-        () => false,
-      )
-    )
-      break;
-    if (i > 100) throw new Error("server did not start");
-    await new Promise((r) => setTimeout(r, 50));
-  }
+  await waitForHealth(port, child);
   id = (
     await api<{ session: { id: string } }>("POST", "/api/open", {
       file: path.join(WORK, "plan.html"),

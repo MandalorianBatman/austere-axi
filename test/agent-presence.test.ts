@@ -14,6 +14,7 @@ import { after, before, test } from "node:test";
 import { STALE_WORKING_MS } from "../src/cli/server.ts";
 import { ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
+import { waitForHealth } from "./health.ts";
 
 const STATE = fs.mkdtempSync(path.join(os.tmpdir(), "austere-presence-state-"));
 const WORK = fs.mkdtempSync(path.join(os.tmpdir(), "austere-presence-work-"));
@@ -154,16 +155,10 @@ await runServer({ port: Number(process.env.TEST_PORT), unit: null });
       AUSTERE_AXI_NO_TAILSCALE: "1",
       OPENUI_TELEMETRY_DISABLED: "1",
     },
-    stdio: ["ignore", "ignore", "inherit", "ipc"],
+    stdio: ["ignore", "ignore", "pipe", "ipc"],
   });
   try {
-    await until("the server", async () => {
-      try {
-        return Boolean(await request("GET", "/api/health"));
-      } catch {
-        return false;
-      }
-    });
+    await waitForHealth(port, child);
   } catch (e) {
     // A failed hook must not leave the child running: it would hold the test process open.
     await kill(child);
@@ -252,13 +247,7 @@ test("a threshold past setTimeout's 32-bit limit is armed in steps: no overflow 
   server.stderr.setEncoding("utf8");
   server.stderr.on("data", (c: string) => (stderr += c));
   try {
-    await until("the server", async () => {
-      try {
-        return Boolean(await request("GET", "/api/health", undefined, at));
-      } catch {
-        return false;
-      }
-    });
+    await waitForHealth(at.port, server);
     const { id } = (await request("POST", "/api/open", { file: FILE }, at)).session;
     await request(
       "POST",

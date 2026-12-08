@@ -23,6 +23,7 @@ import type {
 import type { LocalNetwork } from "../src/shared/hub-api.ts";
 import { ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
+import { waitForHealth } from "./health.ts";
 
 const tmp = (p: string) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const PAGE_HTML = `<!doctype html><html><head><title>Plan</title></head><body><script type="text/openui">
@@ -121,20 +122,9 @@ async function startServer(env: Record<string, string>): Promise<Server> {
       OPENUI_TELEMETRY_DISABLED: "1",
       ...env,
     },
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   });
-  for (let i = 0; ; i++) {
-    if (
-      await fetch(`http://127.0.0.1:${port}/api/health`).then(
-        (r) => r.ok,
-        () => false,
-      )
-    )
-      break;
-    if (i > 100) throw new Error("server did not start");
-    // The server is another process with no ready signal but its health route: poll that.
-    await new Promise((r) => setTimeout(r, 50));
-  }
+  await waitForHealth(port, child);
   return { port, state, child, owner: ownerHeaders(state) };
 }
 
