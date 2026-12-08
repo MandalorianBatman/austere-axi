@@ -68,12 +68,20 @@ const BIN = "austere-axi";
 export function detectUnit(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
+  { persist = false, view }: { persist?: boolean; view?: ProcessView } = {},
 ): ServerUnit | null {
-  // Windows: asking Task Scheduler takes PowerShell a second or so, which every server start
-  // would pay. Only a machine with the launcher `server install` writes has a task to ask about.
+  // Windows: asking Task Scheduler takes PowerShell a second or so (up to its 30 s timeout),
+  // which a server pays before it listens. Only a machine with the launcher `server install`
+  // writes has a task to ask about, and only a server that persists (--persist, or
+  // AUSTERE_AXI_PERSIST=1, which equals it) can be the task's:
+  // the launcher runs it so (every version of it), and so did the task older versions told the
+  // owner to create by hand. A server a CLI starts for a command does not pay.
   if (platform === "win32") {
+    if (!persist) return null;
     const launcher = unitFile({ platform, home: os.homedir(), env })?.file;
-    return launcher && fs.existsSync(launcher) ? serverUnit(process.pid, thisMachine()) : null;
+    return launcher && fs.existsSync(launcher)
+      ? serverUnit(process.pid, view ?? thisMachine())
+      : null;
   }
   const job =
     platform === "linux"
