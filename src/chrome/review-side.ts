@@ -87,7 +87,7 @@ export async function loadMoreProject(id: string): Promise<void> {
 /** The group of pages other accounts granted this one: a project in the sidebar, as the cloud's Shared view lists them. */
 export const SHARED = "~shared";
 
-function sharedPage(p: SharedPage): ShellPage {
+export function sharedPage(p: SharedPage): ShellPage {
   return {
     id: p.id,
     project_id: SHARED,
@@ -110,6 +110,23 @@ function sharedPage(p: SharedPage): ShellPage {
     run_active: false,
     group: "quiet",
   };
+}
+
+/** The sidebar's "Shared with you" group for `pages` shared pages: none when there are none. */
+export function sharedGroup(pages: number): ProjectSummary[] {
+  return pages
+    ? [
+        {
+          id: SHARED,
+          name: "Shared with you",
+          roots: [],
+          same_as: null,
+          pages,
+          unanswered: 0,
+          needs_you: 0,
+        },
+      ]
+    : [];
 }
 
 /** The pages shared with the signed-in account. A failure shows none: the account's own pages still list. */
@@ -135,19 +152,7 @@ export async function loadSide(signal: AbortSignal): Promise<void> {
       // The Publish item's lock in every menu; never rejects.
       ACCOUNT ? null : loadHostedPages(signal),
     ]);
-    const group: ProjectSummary[] = shared.length
-      ? [
-          {
-            id: SHARED,
-            name: "Shared with you",
-            roots: [],
-            same_as: null,
-            pages: shared.length,
-            unanswered: 0,
-            needs_you: 0,
-          },
-        ]
-      : [];
+    const group = sharedGroup(shared.length);
     if (!signal.aborted)
       useSide.setState({
         projects: [...p.projects, ...group],

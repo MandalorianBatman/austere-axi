@@ -620,6 +620,12 @@ export interface HubBoot {
   account?: CloudAccount;
   /** The theme; absent (or anything else) is "system". The page's `<html data-theme>` should say the same. */
   theme?: ThemeChoice;
+  /**
+   * Cloud mode: the service opens its pages inside this app. It answers `GET /p/<id>/boot` (`{ boot }`, the page's boot
+   * object) for an account with access, its CSP lets the hub frame `/p/<id>/a/…`, and it serves `/p/<id>` as this app.
+   * Without it, `/p/<id>` links load the page's own document, as before.
+   */
+  pageApp?: boolean;
 }
 
 /** What `ShellPage.cloud` carries. */

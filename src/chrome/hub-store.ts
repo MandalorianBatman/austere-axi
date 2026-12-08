@@ -8,6 +8,7 @@ import type {
   PagesView,
   ProjectSummary,
   ProjectsResponse,
+  SharedResponse,
   ShellPage,
   SidebarInbox,
   SidebarProjects,
@@ -19,6 +20,7 @@ import type { SideStatus, View } from "./views.ts";
 import { CLOUD } from "./hub-env.ts";
 import { loadHostedPages } from "./hosted-state.ts";
 import { get } from "./hub-http.ts";
+import { sharedPage } from "./review-side.ts";
 import { pinMark, pinsAfterRead } from "./page-actions.ts";
 import { CLOSED_PROJECTS, CLOSED_SECTIONS, flip, store, stored } from "./side-state.ts";
 import { keepMore, sameRun, withMore } from "./side-more.ts";
@@ -86,6 +88,8 @@ interface Hub {
   previous: View;
   projects: ProjectSummary[];
   sidePages: ShellPage[];
+  /** austere cloud: the pages other accounts shared with this one, the sidebar's "Shared with you" group (empty locally). */
+  sharedPages: ShellPage[];
   /** The sidebar's Inbox section; null on austere cloud, which has no such route. */
   sideInbox: SidebarInbox | null;
   /** The sidebar's Pinned section, in the owner's order; empty hides it (and on austere cloud). */
@@ -111,6 +115,7 @@ export const useHub = create<Hub>(() => ({
   previous: initial.view === "search" ? HOME : initial.view,
   projects: [],
   sidePages: [],
+  sharedPages: [],
   sideInbox: null,
   sideProjects: null,
   sidePins: [],
@@ -195,7 +200,7 @@ export async function loadSide(): Promise<void> {
   const mine = (sideLoad = new AbortController());
   const mark = pinMark();
   try {
-    const [p, pages, asks, side] = await Promise.all([
+    const [p, pages, asks, side, , shared] = await Promise.all([
       get<ProjectsResponse>("/hub/api/projects", mine.signal),
       // The sidebar's rows come from /hub/api/sidebar; the pages are read for the cloud's tree and for a row's ⋯ menu (its copies).
       get<PagesResponse>("/hub/api/pages", mine.signal),
@@ -206,11 +211,14 @@ export async function loadSide(): Promise<void> {
       CLOUD ? null : get<SidebarResponse>("/hub/api/sidebar", mine.signal),
       // The Publish item's lock in every menu; never rejects.
       CLOUD ? null : loadHostedPages(mine.signal),
+      // The cloud's pages shared with this account, as a page's own sidebar lists them. A failure lists none.
+      CLOUD ? get<SharedResponse>("/hub/api/shared", mine.signal).catch(() => null) : null,
     ]);
     if (mine.signal.aborted) return;
     set({
       projects: p.projects,
       sidePages: pages.pages,
+      sharedPages: shared ? shared.pages.map(sharedPage) : read().sharedPages,
       sideInbox: side?.inbox ?? null,
       sideProjects: keepMore(read().sideProjects, side?.projects ?? null),
       // A save of the pin order on its way, or landed since this read began: the owner's order stands.

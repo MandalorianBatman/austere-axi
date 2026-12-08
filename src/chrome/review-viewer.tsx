@@ -5,7 +5,7 @@ import type { ReactElement } from "react";
 import { MessageCircle, MessageSquarePlus, MousePointer2, Pencil } from "lucide-react";
 import { ShapeIcon } from "./icon.tsx";
 import type { Shape } from "./icons.ts";
-import { BOOT, HOSTED, NAV, OWNER, shortcut } from "./review-env.ts";
+import { BOOT, HOSTED, NAV, OWNER, shortcut, tabAsServed } from "./review-env.ts";
 import { PageMenuList } from "./page-menu.tsx";
 import type { PageMenuItems } from "./page-menu.tsx";
 import { moveItem, pinItem } from "./page-actions.ts";
@@ -50,7 +50,8 @@ export function TitleBlock(): ReactElement {
   const name = useReview((s) => s.viewerName);
   useEffect(() => {
     // A public page arrives with its real title in the tab; the boot's may be the placeholder of other hosted pages.
-    if (HOSTED?.public && title === BOOT.title) return;
+    // Opened inside the app (not the page this document was served for), the tab has another page's title.
+    if (HOSTED?.public && title === BOOT.title && tabAsServed()) return;
     document.title = `${title} · austere`;
   }, [title]);
   return (

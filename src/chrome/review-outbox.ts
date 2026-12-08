@@ -1,43 +1,28 @@
 // Hosted: notes go out as `addNote` mutations over the page's socket. A note stays in the outbox (sessionStorage)
-// until its ack and is re-sent after a reconnect or a reload, under its own key.
+// until its ack and is re-sent after a reconnect or a reload, under its own key. Each page has its own outbox: in the
+// owner's app on austere-cloud, the page left keeps its waiting notes for its next visit, and none goes to another page.
 import { LIMITS, mutation } from "../shared/sync.ts";
 import type { AckFrame, AddNoteArgs, NoteAnnotation, NoteItem } from "../shared/sync.ts";
 import type { SyncSocket } from "./sync-socket.ts";
-import { HOSTED, SID, SIGN_IN, SS, str } from "./review-env.ts";
+import { SID, SIGN_IN, SS, onPageEnter, onPageLeave, str } from "./review-env.ts";
 import { editOfAnnotation } from "./review-note-marks.ts";
 import { addToQueue, flatForm } from "./review-notes.ts";
 import { S, set, setQueue } from "./review-store.ts";
 import type { OutboxEntry, QueueItem } from "./review-types.ts";
 
-// New notes are numbered under a clientId made for this page load and kept only in memory, with a
-// counter from 1. Nothing about it is read back from storage, so a duplicated tab (which copies
-// sessionStorage) or a failed write can never number two different notes with the same (clientId, n).
-let CLIENT = "";
-if (HOSTED) {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  CLIENT = btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-}
-const OUTBOX_KEY = `austere:outbox:${SID}`;
-const savedOutbox = SS.get<unknown>(OUTBOX_KEY);
-// Saved notes keep the (clientId, n) they were numbered with by an earlier load: re-sent under their
-// own key, they are applied once (also when a duplicated tab re-sends the same ones). They are kept
-// for every reviewer this tab has been, but sent and shown only for the current one (`mine`).
-const outbox: OutboxEntry[] = Array.isArray(savedOutbox)
-  ? (savedOutbox as OutboxEntry[]).filter(
-      (o) =>
-        o?.m?.name === "addNote" &&
-        typeof o.as === "string" &&
-        typeof o.m.clientId === "string" &&
-        /^[A-Za-z0-9_-]{8,64}$/.test(o.m.clientId) &&
-        Number.isInteger(o.m.n) &&
-        o.m.n > 0 &&
-        (o.retryAt === undefined || typeof o.retryAt === "number"),
-    )
-  : [];
+// New notes are numbered under a clientId made for this document and kept only in memory, with a counter from 1.
+// Nothing about it is read back from storage, so a duplicated tab (which copies sessionStorage) or a failed write can
+// never number two different notes with the same (clientId, n). The service keys them by page, so one clientId serves
+// every page the owner's app opens.
+const CLIENT = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))))
+  .replace(/\+/g, "-")
+  .replace(/\//g, "_")
+  .replace(/=+$/, "");
 let clientN = 0;
+
+let outboxKey = "";
+/** The page shown's outbox. */
+let outbox: OutboxEntry[] = [];
 // The outbox could not be saved: a reload before the acks would lose those notes, so the composer says so.
 let outboxUnsaved = false;
 // A note is waiting out a `rate_limited` answer: the composer says when it goes again.
@@ -45,6 +30,59 @@ let rateLimit: number | null = null;
 /** The one pending timed re-send per waiting note. */
 const retryTimers = new Map<OutboxEntry, number>();
 let sync: SyncSocket | null = null;
+
+/**
+ * Each page's outbox this document has held, with whether storage refused it: the page left keeps its notes here for
+ * its next visit even when storage could not keep them, and this tab's sessionStorage has no other writer.
+ */
+const held = new Map<string, { outbox: OutboxEntry[]; unsaved: boolean }>();
+
+/**
+ * Takes the shown page's outbox: the one held since an earlier visit, else the one saved for it. Saved notes keep the
+ * (clientId, n) they were numbered with by an earlier load: re-sent under their own key, they are applied once (also
+ * when a duplicated tab re-sends the same ones). They are kept for every reviewer this tab has been, but sent and shown
+ * only for the current one (`mine`).
+ */
+function loadOutbox(): void {
+  outboxKey = `austere:outbox:${SID}`;
+  const kept = held.get(outboxKey);
+  if (kept) {
+    ({ outbox, unsaved: outboxUnsaved } = kept);
+  } else {
+    const saved = SS.get<unknown>(outboxKey);
+    outbox = Array.isArray(saved)
+      ? (saved as OutboxEntry[]).filter(
+          (o) =>
+            o?.m?.name === "addNote" &&
+            typeof o.as === "string" &&
+            typeof o.m.clientId === "string" &&
+            /^[A-Za-z0-9_-]{8,64}$/.test(o.m.clientId) &&
+            Number.isInteger(o.m.n) &&
+            o.m.n > 0 &&
+            (o.retryAt === undefined || typeof o.retryAt === "number"),
+        )
+      : [];
+    outboxUnsaved = false;
+  }
+  // A note still waiting out a rate limit, and storage that refused the outbox, are said again: the page's store started
+  // from nothing.
+  const now = Date.now();
+  rateLimit = outbox.reduce<number | null>(
+    (latest, o) => (o.retryAt && o.retryAt > now && o.retryAt > (latest ?? 0) ? o.retryAt : latest),
+    null,
+  );
+  showOutboxNotice();
+}
+loadOutbox();
+onPageEnter(loadOutbox);
+// The page left keeps its notes for its next visit (held here, and in storage where it took them); nothing of it is
+// sent from here on.
+onPageLeave(() => {
+  held.set(outboxKey, { outbox, unsaved: outboxUnsaved });
+  for (const timer of retryTimers.values()) clearTimeout(timer);
+  retryTimers.clear();
+  sync = null;
+});
 
 export const getSync = (): SyncSocket | null => sync;
 export const setSync = (socket: SyncSocket | null): void => {
@@ -150,7 +188,7 @@ export function sendHosted(queued: QueueItem[]): void {
   const args: AddNoteArgs = inviteName === null ? { items, name: viewerName } : { items };
   const m = mutation("addNote", args, { clientId: CLIENT, n: ++clientN });
   outbox.push({ m, at: Date.now(), as: sender() });
-  outboxUnsaved = !SS.set(OUTBOX_KEY, outbox);
+  outboxUnsaved = !SS.set(outboxKey, outbox);
   sync?.send(m);
   setQueue([]);
   set({ draft: "", composerError: "", composerRetry: false, composerSignIn: false });
@@ -180,7 +218,7 @@ export function settle(ack: AckFrame): void {
     const wait = Math.max(1, ack.error.retryAfter ?? 5);
     // The deadline is saved with the note, so a reconnect or a reload waits it out too.
     entry.retryAt = Date.now() + wait * 1000;
-    outboxUnsaved = !SS.set(OUTBOX_KEY, outbox);
+    outboxUnsaved = !SS.set(outboxKey, outbox);
     rateLimit = entry.retryAt;
     showOutboxNotice();
     sendWhenDue(entry);
@@ -188,7 +226,7 @@ export function settle(ack: AckFrame): void {
   }
   const [done] = outbox.splice(i, 1);
   // Saved again, or every note acked: nothing is left to lose on a reload.
-  const saved = SS.set(OUTBOX_KEY, outbox);
+  const saved = SS.set(outboxKey, outbox);
   if (outboxUnsaved && (saved || !outbox.length)) outboxUnsaved = false;
   if (!outbox.some((o) => o.retryAt)) rateLimit = null;
   showOutboxNotice();

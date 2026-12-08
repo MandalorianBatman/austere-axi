@@ -328,9 +328,15 @@ test("the hub's rows and sidebar, with People, Notes and Expires; Pages and Shar
   const { page, context, problems } = await tab();
   try {
     const side = page.getByRole("complementary", { name: "Sidebar" });
+    // The account's projects, then the pages shared with it, as a page's own sidebar lists them; that group opens Shared.
+    await side.locator(".proj-link", { hasText: "Shared with you" }).waitFor();
     assert.deepEqual(
       (await side.locator(".proj-link").allInnerTexts()).map((x) => x.trim()),
-      ["shop", "Ungrouped"],
+      ["shop", "Ungrouped", "Shared with you"],
+    );
+    assert.equal(
+      await side.locator(".proj-link", { hasText: "Shared with you" }).getAttribute("href"),
+      "/?view=shared",
     );
     assert.deepEqual(
       (await side.getByRole("list", { name: "Views" }).getByRole("link").allInnerTexts()).map((x) =>
@@ -341,7 +347,15 @@ test("the hub's rows and sidebar, with People, Notes and Expires; Pages and Shar
     );
     // The sidebar as the hub draws it: each project's page count, each page with its status icon and time, and
     // "All projects" under them. No ⋯ there, and nothing to drag onto a project.
-    assert.deepEqual(await side.locator(".proj-count [aria-hidden]").allInnerTexts(), ["3", "1"]);
+    assert.deepEqual(await side.locator(".proj-count [aria-hidden]").allInnerTexts(), [
+      "3",
+      "1",
+      "1",
+    ]);
+    assert.equal(
+      await side.getByRole("link", { name: /Q3 rollout plan/ }).getAttribute("href"),
+      "/p/dddd44445555",
+    );
     const sideRow = side.getByRole("link", { name: /Pricing review/ });
     assert.equal(await sideRow.getAttribute("href"), "/p/bbbb22223333");
     assert.equal(await sideRow.locator("time").innerText(), "now");
@@ -494,14 +508,14 @@ test("a project link narrows to its pages; search reads titles", async (t) => {
     await page.getByText("3 pages in shop").waitFor();
     // From Shared, the sidebar's All projects and a project open Pages too.
     const side = page.getByRole("complementary", { name: "Sidebar" });
-    await side.getByRole("link", { name: "Shared" }).click();
+    await side.getByRole("link", { name: "Shared", exact: true }).click();
     await page.locator("h1", { hasText: "Shared with you" }).waitFor();
     // Shared is not by project: the project Pages was narrowed to is not the current one there.
     assert.equal(await side.locator(".proj-link[aria-current]").count(), 0);
     await side.getByRole("link", { name: "All projects" }).click();
     await page.getByText("4 pages in 2 projects").waitFor();
     assert.equal(new URL(page.url()).searchParams.get("project") ?? "", "");
-    await side.getByRole("link", { name: "Shared" }).click();
+    await side.getByRole("link", { name: "Shared", exact: true }).click();
     await page.locator("h1", { hasText: "Shared with you" }).waitFor();
     await side.locator(".proj-link", { hasText: "shop" }).click();
     await page.getByText("3 pages in shop").waitFor();
@@ -738,7 +752,7 @@ test("Shared with you: title, owner, expiry; its empty text names the account", 
   try {
     await page
       .getByRole("complementary", { name: "Sidebar" })
-      .getByRole("link", { name: "Shared" })
+      .getByRole("link", { name: "Shared", exact: true })
       .click();
     await page.locator("h1", { hasText: "Shared with you" }).waitFor();
     assert.match(await page.locator(".colh").innerText(), /^Page\s+Owner\s+Expires$/);

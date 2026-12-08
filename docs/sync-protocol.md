@@ -143,10 +143,10 @@ A reviewer session, start to first note:
 
 ## Idempotency
 
-- Key = `(clientId, n)`. `clientId` is 16 random bytes, base64url, owned by exactly one outgoing queue, never shared.
+- Key = `(clientId, n)`. `clientId` is 16 random bytes, base64url, owned by exactly one client (a queue, or a chrome document), never shared with another.
   - Local server: one queue in hub.db with its own `clientId`, created and dropped with hub.db.
   - One-shot commands (`publish`, `publish revoke`, `publish rm`, and Publish and Revoke from the browser, which run the same code): fresh `clientId` per run.
-  - Chrome: one per page load, in memory, numbering from 1 (a reload or duplicated tab never reuses a key). Unacked notes are saved with their `(clientId, n)` in sessionStorage and re-sent under it after a reload, only while the page is the same reviewer (invite name or open link). If the save fails, the composer warns that a reload before the ack would lose the note.
+  - Chrome: one per document load, in memory, numbering from 1 (a reload or duplicated tab never reuses a key). In the hub's app (`pageApp`) every page the document opens shares it, and `n` counts across them, so a page may see gaps in `n`; each page keeps its own unacked notes. Unacked notes are saved with their `(clientId, n)` in sessionStorage, per page, and re-sent under it after a reload or on the page's next visit, only while the page is the same reviewer (invite name or open link). If the save fails, the composer warns that a reload before the ack would lose the note.
 - `n` starts at 1, +1 per new mutation, stored with the queue so a restart continues.
 - The server stores its answer to each key for the life of the page (except `rate_limited`). A repeated key gets the same `ack` and changes nothing.
 - Clients keep each mutation until acked and re-send unacked ones in order after reconnect.
@@ -255,3 +255,14 @@ The review page (`/p/:id`) and the cloud hub load the chrome from austere-axi's 
 - **`<meta name="color-scheme">`**: `dark`, `light`, or `dark light` for `system`.
 - **The theme switch**: where the boot names `theme`, the sidebar (the cloud hub, and a signed-in viewer's hosted page) has a sun or moon beside its fold button. A click shows the other theme at once and sends `POST /hub/api/settings/appearance` with `{"theme": "dark" | "light"}` (same origin, with the viewer's cookie). A 2xx answer keeps it: store it so the next boot names it (austere-cloud sets `austere_theme`). Any other answer puts the theme back and shows the answer's `error` text. The page sends one at a time: a click while one is on its way is sent after its answer, with the theme then on screen, and not at all when that is the theme the service just kept. A boot with no `theme` gets no switch, so a service that does not keep the choice never offers one.
 - The artifact frame follows: the chrome adds `#austere-theme=dark|light` to the frame's URL (a fragment never reaches the service) and posts the bridge message `theme` when it changes. A page published with an older runtime stays dark.
+
+### Pages in the hub's app (`pageApp`)
+
+With `pageApp: true` in the hub's boot, the cloud hub opens a page inside its own document, as the local hub does: no reload between the hub and a page, or between pages, and the sidebar stays. The service then:
+
+- **Answers `GET /p/:id/boot`** → `{ "boot": <the page's boot object> }`, as the page's shell writes it, for an account with access (owner or grant) only; anyone else gets the status the shell's visitor would (403, 404, 410). `no-store`, `Vary: Cookie`. For an account with access the boot may carry the page's real `title`. The app reads it when a page is opened (and while the pointer rests on its link: it must have no side effect) and asks for the frame's asset token at the same time.
+- **Lets the hub frame its pages:** the hub document's CSP has `frame-src 'self'`.
+- **Serves `/p/:id` as the app** to an account with access: the hub document (`shell.css`, `shell.js`, `window.__AUSTERE_HUB__` with `pageApp`) with the page's boot as `window.__AUSTERE__`, both scripts allowed by hash, so a reload or a pasted link opens in the app too. Anyone else gets the page's own document, as before.
+- **Keeps a newer page in its own document:** a page whose boot `version` is a later release than the hub boot's `version` (a CLI newer than the app published it) opens as its own document, with the review page of its release. The app checks the boots it reads from `/boot`; the service must serve such a page's own document at `/p/:id` (the app takes a boot written into its document as it is).
+
+A 4xx from `/boot` opens the page's own document, which says why. A 5xx or no answer shows "Could not reach austere cloud" with a retry. Without `pageApp` the app routes only `/`, and `/p/:id` links load the page's own document.
