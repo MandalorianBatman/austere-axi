@@ -21,6 +21,7 @@ Sidebar rows use one shape:
 - Title: one line, `--fs`, `--text`. A long title is cut short with an ellipsis. It never wraps.
 - Time at the right: `--fs-xs`, `--muted`.
 - Rows sit 29px apart: 29px from the top of one row to the top of the next.
+- A page that is only on austere cloud (the local hub's On austere cloud section and group) has a 16px cloud in `--muted` where the status icon goes, since the service tells no state, and a 12px `--faint` out-link mark: it opens in a new tab. It has no time and no ⋯; in Pages its last cell is the expiry (amber from 3 days out), which stays on hover, under an "Expires" label in the group's header. On a phone, where no header shows, the cell says it: "Expires in 6 days".
 
 Inbox rows (the hub's Inbox and Search) have two lines: the same icon, a `--fs-title` 500 title with the project and the time, then one `--fs` line in `--muted` on why the page is there. Pages rows are one 36px line under a column header.
 
@@ -53,6 +54,7 @@ On hover a Pages or sidebar row swaps its time for ⋯. An Inbox row keeps its t
 
 - The sidebar shows up to 10 inbox rows.
 - Each project in the sidebar shows up to 5 pages.
+- The sidebar's On austere cloud section shows up to 5 pages, then the rest on request.
 
 ## Tokens
 

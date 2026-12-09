@@ -365,6 +365,8 @@ austere-axi attach inherit <file>                        page reverts to project
 | `AUSTERE_AXI_STALE_WORKING_MS` | `600000` | quiet time before a page with taken notes reads `stale`; `0` disables |
 | `AUSTERE_AXI_NPM_REGISTRY` | `npm_config_registry`, else npmjs | registry for `components add`/`search`, except scopes mapped with `registry add` |
 | `AUSTERE_AXI_CLOUD_URL` | `https://austere.blundertech.com` | hosted service that `publish`, `clone`, `cloud login` and sync use once `cloud on` (self-hosting, tests) |
+| `AUSTERE_AXI_CLOUD_PAGES_KEEP_MS` | `30000` | how long the server keeps the service's list of your account's pages for the hub ([Pages on austere cloud](hub.md#pages-on-austere-cloud)); a failure is kept a third as long; `0` asks on every read |
+| `AUSTERE_AXI_CLOUD_PAGES_WAIT_MS` | `4000` | how long the hub waits for that list, and the service has to answer it |
 | `AUSTERE_AXI_SYNC_RETRY_MS` | `1000` | first reconnect wait to a hosted page (doubles up to 60 s) and to the device channel (up to 5 min) |
 | `CHROME_PATH` | installed Chrome, Chromium or Edge | browser for `check --render` and the preview image of `publish --public` |
 

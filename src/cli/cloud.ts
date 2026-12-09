@@ -426,6 +426,8 @@ interface CallOptions {
   body?: { type: string; data: string | Buffer };
   /** The answer is text (page HTML), not JSON. */
   text?: boolean;
+  /** Give up after this long, as if the service could not be reached: for a read nobody should wait on. */
+  timeoutMs?: number;
 }
 
 async function call<T>(
@@ -450,8 +452,17 @@ async function call<T>(
   }
   requireCloud();
   let res: Response;
+  let text: string;
   try {
-    res = await fetch(base + route, { method, headers, body: payload, redirect: "error" });
+    res = await fetch(base + route, {
+      method,
+      headers,
+      body: payload,
+      redirect: "error",
+      signal: opts.timeoutMs ? AbortSignal.timeout(opts.timeoutMs) : undefined,
+    });
+    // The body too: an answer cut off, or one the timeout ends, is the service not reached.
+    text = await res.text();
   } catch (caught) {
     const err = caught as { message?: string; cause?: { message?: string } };
     throw new CloudError(
@@ -460,7 +471,6 @@ async function call<T>(
       UNREACHABLE,
     );
   }
-  const text = await res.text();
   if (!res.ok) {
     const e = errorOf(text, res.statusText);
     throw new CloudError(`${base} answered ${res.status}: ${e.message}`, res.status, e.code);
@@ -1328,19 +1338,24 @@ export interface ListedPage {
   file?: string;
 }
 
-/** The owner's live pages, with the local file each came from. */
-export async function listPages(): Promise<ListedPage[]> {
+/** The owner's live pages, with the local file each came from. `timeoutMs`: how long the service has to answer the list (a token refresh before it is not cut short). */
+export async function listPages({ timeoutMs }: { timeoutMs?: number } = {}): Promise<ListedPage[]> {
   const base = cloudUrl();
   const state = ownerState(base);
   const data = await call<{ pages?: ListedPage[] }>(base, "GET", "/api/pages", {
     token: await credential(state),
+    timeoutMs,
   });
   const fileOf = new Map(Object.entries(state.pages).map(([file, e]) => [e.id, file]));
-  return (data?.pages || []).map((p) => ({
-    ...p,
-    url: p.public ? pageLink(base, p.id, true) : p.url,
-    file: fileOf.get(p.id),
-  }));
+  // The answer is the service's: a row that is no object is left out, and does not take the others with it.
+  const rows = Array.isArray(data?.pages) ? data.pages : [];
+  return rows
+    .filter((p) => p && typeof p === "object")
+    .map((p) => ({
+      ...p,
+      url: p.public ? pageLink(base, p.id, true) : p.url,
+      file: fileOf.get(p.id),
+    }));
 }
 
 /**

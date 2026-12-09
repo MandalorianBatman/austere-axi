@@ -200,7 +200,7 @@ const onPhoneChange = (done: () => void): (() => void) => {
   mq.addEventListener("change", done);
   return () => mq.removeEventListener("change", done);
 };
-const usePhone = (): boolean =>
+export const usePhone = (): boolean =>
   useSyncExternalStore(onPhoneChange, () => window.matchMedia(PHONE).matches);
 
 export function ViewHeader({

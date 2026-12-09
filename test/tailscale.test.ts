@@ -439,6 +439,7 @@ describe(
         ["/hub/api/projects", "the sidebar's projects", { cookie: ownerCookie }],
         ["/hub/api/pages", "the sidebar's pages", { cookie: ownerCookie }],
         ["/hub/api/shared", "the sidebar's shared pages", { cookie: ownerCookie }],
+        ["/hub/api/cloud/pages", "the account's pages on austere cloud", { cookie: ownerCookie }],
         ["/hub/api/sidebar", "the sidebar data", { cookie: ownerCookie }],
         [
           "/hub/api/sidebar/project/proj0?after=1.a",
