@@ -377,23 +377,59 @@ export async function openBrowser(url: string): Promise<boolean> {
   return openUrl(target);
 }
 
-/** Open any `target` URL in the default browser; false when no browser could be started. */
-export function openUrl(target: string): boolean {
-  const platform = process.platform;
-  let cmd: string;
-  let args: string[];
-  if (platform === "darwin") {
-    cmd = "open";
-    args = [target];
-  } else if (platform === "win32") {
-    cmd = "cmd";
-    args = ["/c", "start", "", target];
-  } else {
-    cmd = "xdg-open";
-    args = [target];
-  }
+/** The program `openUrl` starts, and its arguments. */
+export interface BrowserCommand {
+  cmd: string;
+  args: string[];
+}
+
+/**
+ * What opens `target` in the default browser on `platform`, or null for anything but an http(s)
+ * URL: a `file:` link, another app's scheme, a path or an option such as `-a` would start a
+ * program, not a browser. `target` can come from another machine (`cloud login` opens the link the
+ * sign-in service answers with), so no shell reads it. `cmd /c start` took `&`, `|`, `>` and
+ * `%VAR%` in a link as its own syntax: it opened the link cut short and ran the rest as a command.
+ * rundll32 hands its whole argument to the URL handler, and is named by its full path because Node
+ * looks for a bare name in the working directory first.
+ */
+export function browserCommand(
+  target: string,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): BrowserCommand | null {
+  let href: string;
   try {
-    const child = spawn(cmd, args, { detached: true, stdio: "ignore", windowsHide: true });
+    const u = new URL(target);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    href = u.href;
+  } catch {
+    return null;
+  }
+  // The parser encodes spaces and quotes everywhere but in the host (`http://a"b/` parses). Node
+  // quotes an argument that holds either, and rundll32 would hand the quoted text on as the link.
+  if (/[\s"]/.test(href)) return null;
+  if (platform === "darwin") return { cmd: "open", args: [href] };
+  if (platform === "win32") {
+    const root = env.SystemRoot || env.windir || "C:\\Windows";
+    return {
+      cmd: path.win32.join(root, "System32", "rundll32.exe"),
+      args: ["url.dll,FileProtocolHandler", href],
+    };
+  }
+  return { cmd: "xdg-open", args: [href] };
+}
+
+/**
+ * Open the http(s) URL `target` in the default browser; false when it is not one, or when no
+ * browser could be started.
+ */
+export function openUrl(target: string): boolean {
+  const run = browserCommand(target);
+  if (!run) return false;
+  try {
+    // No `windowsHide`: rundll32 shows no window of its own, and the flag is the show state it
+    // hands to the handler it calls.
+    const child = spawn(run.cmd, run.args, { detached: true, stdio: "ignore" });
     child.on("error", () => {});
     child.unref();
     return true;

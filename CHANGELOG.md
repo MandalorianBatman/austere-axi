@@ -2,6 +2,13 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Fixed
+
+- Windows: a link is no longer opened through `cmd`. A link holding `&`, `|`, `>` or `%VAR%` opened cut at that character, and the rest ran as a command. `cloud login` opens the sign-in link the service answers with, so that answer could run a command on a Windows machine; links the CLI builds itself (`open`, `hub open`) hold none of these. The link now goes to the system's link handler whole, as one argument.
+- On every platform the CLI starts a browser only for `http(s)` links. Anything else (a `file:` link, a path, another app's scheme) is not opened; the link is still printed. See [Security](docs/security.md#owner), "Opening a link".
+
 ## 0.35.0 (2026-12-09)
 
 ### Added
