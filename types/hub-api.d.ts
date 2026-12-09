@@ -579,6 +579,44 @@ export interface RevokeInviteResult {
 }
 
 /**
+ * A page the signed-in account has on austere cloud that this hub does not list: published from another machine, or
+ * from a file this hub has never seen. What the service's list says of it, and nothing about notes: the service keeps
+ * no count of unread or unanswered ones.
+ */
+export interface CloudPage {
+  /** The hosted page id. */
+  id: string;
+  /** Null when the service has none. */
+  title: string | null;
+  /** Its review page on the service (`<service>/p/<id>`): another origin, so a link to open and never a frame. */
+  url: string;
+  /** Epoch ms; null for a public page, which does not expire. */
+  expires_at: number | null;
+  /** Anyone can find and read the page. */
+  public: boolean;
+}
+
+/**
+ * GET /hub/api/cloud/pages: the account's pages on austere cloud, for one list on this machine. The local server asks
+ * the service with the account's token, which never reaches the browser; it waits a few seconds at most and keeps an
+ * answer for half a minute. A page that a file here is published as is left out when the hub knows that file: it is
+ * listed once, as the local page. Pages other accounts shared with this one are not listed.
+ *
+ * `state`: "off" (cloud features are off; the service is not asked), "signed_out" (this machine holds no account for
+ * the service; not asked either), "unreachable" (it did not answer in time, or refused), "ok". `pages` is empty
+ * unless "ok". A client treats a state it does not know as "unreachable".
+ */
+export interface CloudPagesResponse {
+  state: "off" | "signed_out" | "unreachable" | "ok";
+  /** The service that is asked, or would be: `AUSTERE_AXI_CLOUD_URL`, else the default. */
+  service: string;
+  /** The account's email; null when off or signed out. */
+  account: string | null;
+  /** As the service orders them. */
+  pages: CloudPage[];
+}
+
+/**
  * POST /hub/api/settings/review {auto}; POST /hub/api/projects/<id>/rename {name}, /merge {from} (`from`'s roots and
  * pages move into <id>), /forget-root {root, drop?}; POST /hub/api/projects/archive-missing {project?}.
  * `message`: what changed, in words, for the page's status line.

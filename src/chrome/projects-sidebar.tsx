@@ -8,6 +8,8 @@ import type { DragEvent, KeyboardEvent } from "react";
 import type { MenuPage, MoveTarget } from "./page-actions.ts";
 import { carriesPage, draggedFrom, droppedPage, pageDrag } from "./page-drag.ts";
 import type {
+  CloudPage,
+  CloudPagesResponse,
   ProjectSummary,
   ShellPage,
   SidebarInbox,
@@ -17,6 +19,8 @@ import type {
 import {
   Archive,
   ChevronDown,
+  Cloud,
+  ExternalLink,
   Files,
   Folder,
   Inbox,
@@ -26,6 +30,7 @@ import {
 } from "lucide-react";
 import { cn } from "cn";
 import { sidebarReason } from "../shared/hub-reason.ts";
+import { expiryNote } from "./expiry.tsx";
 import { plural, since, titleOf } from "./format.ts";
 import { Icon } from "./icon.tsx";
 import { MenuRow } from "./page-menu.tsx";
@@ -765,6 +770,126 @@ export function ProjectsSection({
   );
 }
 
+/** The name of the group of pages on austere cloud, in the sidebar and in Pages. */
+export const CLOUD_GROUP = "On austere cloud";
+
+/** A cloud page's name in a row. */
+export const cloudTitle = (p: Pick<CloudPage, "title">): string =>
+  p.title?.trim() || "Untitled page";
+
+/** What a cloud page's link says of itself to a screen reader, after its title: it leaves the hub. */
+export const CLOUD_OPENS = "opens on austere cloud, in a new tab";
+
+/**
+ * Whether the group is drawn. Not while cloud features are off or this machine is signed out, and not when the account
+ * has no page besides the ones here. A state this build does not know is drawn as the service not reached.
+ */
+export const cloudShown = (c: CloudPagesResponse | null): c is CloudPagesResponse =>
+  !!c && c.state !== "off" && c.state !== "signed_out" && (c.state !== "ok" || c.pages.length > 0);
+
+/** The group's one plain line when the service did not answer. */
+export const CLOUD_UNREACHABLE = "Could not reach austere cloud.";
+
+export interface CloudSectionProps {
+  /** The server's answer (GET /hub/api/cloud/pages); null until there is one. */
+  cloud: CloudPagesResponse | null;
+  collapsed?: boolean;
+  onToggle?(): void;
+}
+
+/**
+ * A cloud page's row: the sidebar's 29px row, a cloud where a local page has its status, and no time (the service has
+ * none). Its tooltip is the expiry, which Pages shows in the row.
+ */
+function CloudPageRow({ p }: { p: CloudPage }): ReactElement {
+  const expires = p.public
+    ? "Public: does not expire"
+    : p.expires_at != null
+      ? expiryNote(p.expires_at)
+      : undefined;
+  return (
+    <SidebarMenuItem className="cloud-page">
+      <SidebarMenuButton asChild className={ROW}>
+        {/* Another origin, which refuses a frame: a link out, as the hub's other outside links are. */}
+        <a href={p.url} target="_blank" rel="noopener noreferrer" title={expires}>
+          <Cloud className="text-[var(--muted)]" aria-hidden="true" />
+          <span className="truncate">{cloudTitle(p)}</span>
+          <span className="ml-auto grid shrink-0 text-[var(--faint)]" aria-hidden="true">
+            <ExternalLink className="size-3" />
+          </span>
+          <span className="sr-only"> ({CLOUD_OPENS})</span>
+        </a>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
+
+/**
+ * The account's pages on austere cloud that are not pages of this hub, under the local lists: 5, then the rest on
+ * request. The service tells nothing of unread notes, so a row has no status and the section no count.
+ */
+export function CloudSection({
+  cloud,
+  collapsed = false,
+  onToggle,
+}: CloudSectionProps): ReactElement | null {
+  const [all, setAll] = useState(false);
+  if (!cloudShown(cloud)) return null;
+  const ok = cloud.state === "ok";
+  const rows = all ? cloud.pages : cloud.pages.slice(0, SIDE_PAGES);
+  const more = cloud.pages.length - rows.length;
+  return (
+    <SidebarGroup className={cn("cloud-side", GROUP)} role="group" aria-label={CLOUD_GROUP}>
+      <SidebarGroupLabel
+        className={HEAD}
+        title={
+          cloud.account
+            ? `Pages of ${cloud.account} on austere cloud that are not on this computer`
+            : undefined
+        }
+      >
+        <SectionToggle label={CLOUD_GROUP} collapsed={collapsed} onToggle={onToggle}>
+          {CLOUD_GROUP}
+        </SectionToggle>
+      </SidebarGroupLabel>
+      {collapsed ? null : (
+        <SidebarGroupContent>
+          {ok ? (
+            <SidebarMenu className="gap-0">
+              {rows.map((p) => (
+                <CloudPageRow key={p.id} p={p} />
+              ))}
+              {more > 0 ? (
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild className={cn("show-more", MORE)}>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        // The button goes with the click: the first row it brought takes the keyboard.
+                        const menu = e.currentTarget.closest("ul");
+                        setAll(true);
+                        requestAnimationFrame(() =>
+                          menu?.querySelectorAll<HTMLElement>(".cloud-page a")[SIDE_PAGES]?.focus(),
+                        );
+                      }}
+                    >
+                      Show {more} more
+                    </button>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ) : null}
+            </SidebarMenu>
+          ) : (
+            <p className="cloud-note px-2 py-1 text-sm text-muted-foreground">
+              {CLOUD_UNREACHABLE}
+            </p>
+          )}
+        </SidebarGroupContent>
+      )}
+    </SidebarGroup>
+  );
+}
+
 export interface LocalSideProps {
   allPages: AllPagesRowProps;
   /** The Pinned section, between the All pages row and the projects. */
@@ -772,6 +897,8 @@ export interface LocalSideProps {
   /** Settings in the footer; its count is `counts.settings`. */
   settings: { href: string; onClick?(e: MouseEvent): void };
   projects: ProjectsSectionProps;
+  /** The pages on austere cloud, under the local lists; none where the page has not read them. */
+  cloud?: CloudSectionProps;
 }
 
 const isCurrent = (p: ShellPage, id: string | undefined): boolean =>
@@ -1104,6 +1231,7 @@ export function AppSidebar({
               {...local.allPages}
               active={view === "pages" && !local.projects.selected}
             />
+            {local.cloud ? <CloudSection {...local.cloud} /> : null}
           </>
         ) : (
           <>

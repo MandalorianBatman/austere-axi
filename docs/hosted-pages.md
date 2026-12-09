@@ -20,6 +20,7 @@ austere-axi cloud status
   - The local server opens no socket, queues no reply, Release or Discard for hosted pages, starts no run from hosted notes ([Runs from hosted notes](attach.md#runs-from-hosted-notes)), and treats published files as local.
   - `cloud logout` still works (it only edits `cloud.json`).
   - Published pages stay up until they expire; to remove them first, `publish rm` while cloud is on.
+- On and signed in, the local hub also lists your account's pages on the service ([Pages on austere cloud](hub.md#pages-on-austere-cloud)): while the hub is open, the local server asks the service for that list, at most every 30 s (every 10 s while the service does not answer).
 - Turning cloud on again pulls every published page and starts a run for hosted notes that waited on an attached page; nothing done while off is sent.
 
 ## Publish

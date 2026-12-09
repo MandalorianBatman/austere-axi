@@ -15,6 +15,7 @@ import type {
   ShellPage,
 } from "../shared/hub-api.ts";
 import { MessageSquare } from "lucide-react";
+import { CloudGroup } from "./cloud-group.tsx";
 import { basename, joinText, plural, since, titleOf, when } from "./format.ts";
 import { get, openLink, query } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
@@ -309,7 +310,11 @@ export function PagesView(): ReactElement {
           >
             {head}
             <TabsContent value={pagesView}>
-              <ViewBody>{body}</ViewBody>
+              <ViewBody>
+                {body}
+                {/* Under every project's pages, open or all of them: the account's pages that are only on austere cloud. */}
+                {a.project || a.pagesView === "archived" ? null : <CloudGroup />}
+              </ViewBody>
             </TabsContent>
           </Tabs>
         );

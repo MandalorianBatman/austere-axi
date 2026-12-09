@@ -13,6 +13,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import type { Browser, BrowserContext, Page } from "playwright-core";
+import type { CloudPage, CloudPagesResponse } from "../../src/shared/hub-api.ts";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { ownerKey } from "../../src/cli/invites.ts";
 import { claimLink, ownerHeaders } from "../owner.ts";
@@ -2934,6 +2935,262 @@ test("Publish form: 409 published_attach_on is a success with the link; 409 atta
     assert.equal(await refused.getByRole("button", { name: "Copy hosted link" }).count(), 0);
   } finally {
     await hosted(false);
+    await context.close();
+  }
+});
+
+// ── the account's pages on austere cloud, in the local hub's lists ──
+
+test("On austere cloud: the account's cloud pages under the sidebar's lists and under Pages; a row opens the service in a new tab; quiet when cloud is off, signed out or not reached", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab();
+  const CLOUD = "https://cloud.example";
+  const DAY = 86_400_000;
+  const cloudPage = (n: number, more: Partial<CloudPage> = {}): CloudPage => ({
+    id: String(n).repeat(22),
+    title: `Cloud page ${n}`,
+    url: `${CLOUD}/p/${String(n).repeat(22)}`,
+    expires_at: Date.now() + (n + 9) * DAY,
+    public: false,
+    ...more,
+  });
+  const answer = (
+    state: CloudPagesResponse["state"],
+    pages: CloudPage[] = [],
+  ): CloudPagesResponse => ({
+    state,
+    service: CLOUD,
+    account: state === "ok" || state === "unreachable" ? "ana@example.com" : null,
+    pages,
+  });
+  let now = answer("off");
+  /** "23 Dec 2026" for the day `days` from now, as the browser (in this process's time zone) writes it. */
+  const expiryDate = (days: number): string => {
+    const d = new Date(Date.now() + days * DAY);
+    const month = d.toLocaleString("en", { month: "short" });
+    return `${d.getDate()} ${month} ${d.getFullYear()}`;
+  };
+  const side = page.locator("#side");
+  const section = side.getByRole("group", { name: "On austere cloud" });
+  const list = page.locator(".cloud-group");
+  /** The hub reads its lists again, as it does when the owner comes back to the tab. */
+  const readAgain = async (): Promise<void> => {
+    const read = page.waitForResponse("**/hub/api/cloud/pages");
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await read;
+  };
+  try {
+    // This server has cloud features off (the default): its own answer draws no group.
+    const own = await call<CloudPagesResponse>("GET", "/hub/api/cloud/pages", undefined, asOwner());
+    assert.equal(own.data.state, "off");
+    await page.goto(`http://127.0.0.1:${port}/?view=pages`);
+    await pageRows(page).first().waitFor();
+    await readAgain();
+    assert.equal(await section.count(), 0);
+    assert.equal(await list.count(), 0);
+
+    // From here the route's answer is this test's; the service itself is a blank page.
+    await page.route("**/hub/api/cloud/pages", (r) => r.fulfill({ json: now }));
+    await context.route(`${CLOUD}/**`, (r) =>
+      r.fulfill({ contentType: "text/html", body: "<title>austere cloud</title>" }),
+    );
+    const localRows = await pageRows(page).count();
+    now = answer("ok", [
+      cloudPage(1, { expires_at: Date.now() + 2 * DAY }),
+      cloudPage(2, { public: true, expires_at: null }),
+      cloudPage(3, { title: null }),
+      ...[4, 5, 6].map((n) => cloudPage(n)),
+      // Longer than any row.
+      cloudPage(7, { title: "A plan with a very long title ".repeat(5).trim() }),
+    ]);
+    await readAgain();
+
+    // The sidebar: its own section under All pages, 5 rows of 29px, then the rest on request.
+    await section.waitFor();
+    const rows = section.locator(".cloud-page a");
+    assert.equal(await rows.count(), 5);
+    assert.deepEqual(
+      (await rows.locator(".truncate").allInnerTexts()).map((s) => s.trim()),
+      ["Cloud page 1", "Cloud page 2", "Untitled page", "Cloud page 4", "Cloud page 5"],
+    );
+    assert.equal(Math.round((await rows.first().boundingBox())!.height), 29);
+    const below = await page.evaluate(() => {
+      const top = (sel: string): number => document.querySelector(sel)!.getBoundingClientRect().top;
+      return top("#side .cloud-side") > top("#side .all-pages");
+    });
+    assert.ok(below, "under the local lists");
+    // A link out, never a frame: a new tab, with no way back to this one.
+    for (const a of await rows.all()) {
+      assert.equal(await a.getAttribute("target"), "_blank");
+      assert.match((await a.getAttribute("rel")) ?? "", /noopener/);
+      assert.match((await a.getAttribute("href")) ?? "", /^https:\/\/cloud\.example\/p\/\d{22}$/);
+    }
+    assert.match(await rows.first().innerText(), /opens on austere cloud, in a new tab/);
+    // No status and no count: the service tells nothing of unread notes.
+    assert.equal(await section.locator('[role="img"]').count(), 0);
+    assert.equal(await section.locator(".unseen").count(), 0);
+    assert.equal(await rows.nth(0).getAttribute("title"), `Expires ${expiryDate(2)}`);
+    assert.equal(await rows.nth(1).getAttribute("title"), "Public: does not expire");
+    // The rest on request, from the keyboard: the button goes, and the first row it brought has the focus.
+    await section.getByRole("button", { name: "Show 2 more" }).focus();
+    await page.keyboard.press("Enter");
+    await rows.nth(6).waitFor();
+    assert.equal(await rows.count(), 7);
+    await page.waitForFunction(
+      () => document.activeElement?.textContent?.startsWith("Cloud page 6") === true,
+    );
+    assert.equal(await section.getByRole("button", { name: /^Show \d/ }).count(), 0);
+    await shot(page, "hub-cloud-pages-1280");
+
+    // Pages: the group ends the list, with each page's expiry; the local rows are as they were.
+    await list.waitFor();
+    assert.equal(
+      (await list.locator("h2").innerText()).replace(/\s+/g, " ").trim(),
+      "On austere cloud 7",
+    );
+    assert.match(await list.locator(".hint").innerText(), /Not on this computer.*ana@example\.com/);
+    const cloudRows = list.locator("li.cloud-only");
+    assert.equal(await cloudRows.count(), 7);
+    assert.equal(await pageRows(page).count(), localRows, "the local list has no cloud row");
+    assert.match(await cloudRows.nth(0).locator(".when").innerText(), /in 2 days/);
+    assert.ok(
+      await cloudRows
+        .nth(0)
+        .locator(".when")
+        .evaluate((el) => el.classList.contains("soon")),
+      "an expiry within 3 days is marked",
+    );
+    assert.match(await cloudRows.nth(1).innerText(), /Public/);
+    assert.match(await cloudRows.nth(1).locator(".when").innerText(), /never/);
+    assert.match(await cloudRows.nth(3).locator(".when").innerText(), /in 13 days/);
+    // The header names the last cell, over it: an expiry is not an Updated time.
+    const label = list.locator(".grp-h .c-exp");
+    assert.equal((await label.innerText()).trim(), "Expires");
+    const rightOf = async (l: typeof label): Promise<number> => {
+      const box = (await l.boundingBox())!;
+      return Math.round(box.x + box.width);
+    };
+    assert.ok(
+      Math.abs((await rightOf(label)) - (await rightOf(cloudRows.nth(3).locator(".when")))) <= 1,
+      "the label ends where the cells end",
+    );
+    // A title longer than its row is cut, in both places, and nothing scrolls sideways.
+    const fits = (p: Page): Promise<boolean> =>
+      p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    assert.ok(await fits(page), "no sideways scroll");
+    for (const title of [cloudRows.nth(6).locator(".row-title"), rows.nth(6).locator(".truncate")])
+      assert.ok(
+        await title.evaluate((el) => el.scrollWidth > el.clientWidth),
+        "the long title is cut with an ellipsis",
+      );
+    // A phone has no headers: each cell says what its date is, and the long title still fits the screen.
+    const phone = await ownerTab(390);
+    try {
+      await phone.page.route("**/hub/api/cloud/pages", (r) => r.fulfill({ json: now }));
+      await phone.page.goto(`http://127.0.0.1:${port}/?view=pages`);
+      const phoneRows = phone.page.locator(".cloud-group li.cloud-only");
+      await phoneRows.nth(6).waitFor();
+      assert.ok(await fits(phone.page), "no sideways scroll on a phone");
+      assert.equal(
+        (await phoneRows.nth(3).locator(".when").innerText()).replace(/\s+/g, " ").trim(),
+        "Expires in 13 days",
+      );
+      assert.equal((await phoneRows.nth(1).locator(".when").innerText()).trim(), "Does not expire");
+      assert.equal(await phone.page.locator(".cloud-group .grp-h .c-exp").isVisible(), false);
+      assert.deepEqual(phone.problems, []);
+    } finally {
+      await phone.context.close();
+    }
+    // Hover keeps the expiry: the row has no ⋯ to take its place.
+    await cloudRows.nth(3).hover();
+    assert.ok(await cloudRows.nth(3).locator(".when").isVisible());
+    assert.equal(await cloudRows.nth(3).locator(".row-menu-btn").count(), 0);
+    assert.ok(
+      await page.evaluate(
+        () =>
+          document.querySelector(".cloud-group")!.getBoundingClientRect().top >=
+          document.querySelector('ul[aria-label="Pages"]')!.getBoundingClientRect().bottom,
+      ),
+      "under the local pages",
+    );
+
+    // A click opens the service in a new tab; the hub stays where it is and frames nothing of it.
+    const hubUrl = page.url();
+    const [tab] = await Promise.all([
+      context.waitForEvent("page"),
+      cloudRows.nth(3).locator(".row-title").click(),
+    ]);
+    await tab.waitForLoadState();
+    assert.equal(tab.url(), `${CLOUD}/p/${"4".repeat(22)}`);
+    assert.equal(await tab.evaluate(() => window.opener), null);
+    await tab.close();
+    assert.equal(page.url(), hubUrl);
+    assert.equal(await page.locator(`iframe[src^="${CLOUD}"]`).count(), 0);
+    const [sideTab] = await Promise.all([context.waitForEvent("page"), rows.nth(4).click()]);
+    await sideTab.waitForLoadState();
+    assert.equal(sideTab.url(), `${CLOUD}/p/${"5".repeat(22)}`);
+    await sideTab.close();
+    assert.equal(page.url(), hubUrl);
+
+    // The archived pages, and one project's, are local lists: no cloud group under them.
+    await page.getByRole("tab", { name: /Archived/ }).click();
+    await list.waitFor({ state: "detached" });
+    await page.getByRole("tab", { name: /Open/ }).click();
+    await list.waitFor();
+    await proj(page, "shop").locator(".proj-link").click();
+    await page.waitForURL(/project=/);
+    await list.waitFor({ state: "detached" });
+    await section.waitFor();
+    await page.locator(".all-pages a").click();
+    await list.waitFor();
+
+    // The section folds, and stays folded.
+    await page.getByRole("button", { name: "Hide On austere cloud" }).click();
+    assert.equal(await rows.count(), 0);
+    assert.deepEqual(await local(page, SECTIONS), ["cloud"]);
+    await page.reload();
+    await page.getByRole("button", { name: "Show On austere cloud" }).waitFor();
+    assert.equal(await rows.count(), 0);
+    await page.getByRole("button", { name: "Show On austere cloud" }).click();
+    await rows.first().waitFor();
+
+    // The service did not answer: one plain line in each place, and no row.
+    now = answer("unreachable");
+    await readAgain();
+    await section.getByText("Could not reach austere cloud.").waitFor();
+    assert.equal(await rows.count(), 0);
+    await list.getByText("Could not reach austere cloud.").waitFor();
+    assert.equal(await cloudRows.count(), 0);
+    assert.equal(await list.locator("h2 .n").count(), 0, "no count of what is not known");
+    assert.equal(await pageRows(page).count(), localRows, "the local list is as it was");
+
+    // Signed out, or switched off: no group at all. Signed in with nothing but local pages: none either.
+    for (const state of ["signed_out", "off", "ok"] as const) {
+      now = answer(state);
+      await readAgain();
+      await section.waitFor({ state: "detached" });
+      assert.equal(await list.count(), 0, state);
+      now = answer("ok", [cloudPage(1)]);
+      await readAgain();
+      await section.waitFor();
+    }
+
+    // The hub's own lists do not wait for the answer.
+    await page.unroute("**/hub/api/cloud/pages");
+    let release = (): void => {};
+    const held = new Promise<void>((r) => (release = r));
+    await page.route("**/hub/api/cloud/pages", async (r) => {
+      await held;
+      await r.fulfill({ json: answer("ok", [cloudPage(8)]) });
+    });
+    await page.reload();
+    await page.locator(".proj").first().waitFor();
+    await pageRows(page).first().waitFor();
+    assert.equal(await section.count(), 0, "not drawn yet");
+    release();
+    await section.getByText("Cloud page 8").waitFor();
+    assert.deepEqual(problems, []);
+  } finally {
     await context.close();
   }
 });

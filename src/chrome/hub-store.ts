@@ -4,6 +4,7 @@
 import { create } from "zustand";
 import type { AccessRequestsResponse } from "../cli/server.ts";
 import type {
+  CloudPagesResponse,
   PagesResponse,
   PagesView,
   ProjectSummary,
@@ -94,6 +95,11 @@ interface Hub {
   sideInbox: SidebarInbox | null;
   /** The sidebar's Pinned section, in the owner's order; empty hides it (and on austere cloud). */
   sidePins: SidebarRow[];
+  /**
+   * The local hub: the account's pages on austere cloud that are not pages here, for the "On austere cloud" group of the
+   * sidebar and of Pages. Null until the server has answered (and on austere cloud itself, whose own lists these are).
+   */
+  cloudPages: CloudPagesResponse | null;
   /** Whether the sidebar's lists have been read, are on their way, or could not be. */
   sideStatus: SideStatus;
   /** Access requests waiting for the owner: a count on Settings. */
@@ -119,6 +125,7 @@ export const useHub = create<Hub>(() => ({
   sideInbox: null,
   sideProjects: null,
   sidePins: [],
+  cloudPages: null,
   sideStatus: "loading",
   waitingPeople: 0,
   closedProjects: stored<string[]>(CLOSED_PROJECTS, []),
@@ -192,6 +199,25 @@ export async function loadMoreProject(id: string): Promise<void> {
   );
 }
 
+let cloudLoad: AbortController | null = null;
+
+/**
+ * The account's pages on austere cloud. Read apart from the sidebar's lists: the server waits a few seconds on the
+ * service, and nothing else waits with it. A read that fails (the local server is gone, or is an older one with no
+ * such route) keeps what is shown.
+ */
+async function loadCloudPages(): Promise<void> {
+  if (CLOUD) return;
+  cloudLoad?.abort();
+  const mine = (cloudLoad = new AbortController());
+  try {
+    const cloudPages = await get<CloudPagesResponse>("/hub/api/cloud/pages", mine.signal);
+    if (!mine.signal.aborted) set({ cloudPages });
+  } catch {
+    // keep the last answer
+  }
+}
+
 let sideLoad: AbortController | null = null;
 
 /** The sidebar's data. A newer read drops an older one that is still on its way. */
@@ -199,6 +225,7 @@ export async function loadSide(): Promise<void> {
   sideLoad?.abort();
   const mine = (sideLoad = new AbortController());
   const mark = pinMark();
+  void loadCloudPages();
   try {
     const [p, pages, asks, side, , shared] = await Promise.all([
       get<ProjectsResponse>("/hub/api/projects", mine.signal),
@@ -258,5 +285,6 @@ export function start(): () => void {
   return () => {
     document.removeEventListener("visibilitychange", onVisible);
     sideLoad?.abort();
+    cloudLoad?.abort();
   };
 }
