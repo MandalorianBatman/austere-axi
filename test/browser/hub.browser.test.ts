@@ -14,6 +14,7 @@ import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
+import { openDatabase } from "../../src/cli/hub.ts";
 import { ownerKey } from "../../src/cli/invites.ts";
 import { claimLink, ownerHeaders } from "../owner.ts";
 import { freePort } from "../port.ts";
@@ -105,10 +106,13 @@ async function shot(page: Page, name: string) {
 /** A signed-in owner tab at `width`, collecting page errors. */
 async function ownerTab(
   width = 1280,
+  /** Runs before the tab's first document loads (an init script, a route). */
+  prepare?: (context: BrowserContext) => Promise<unknown>,
 ): Promise<{ page: Page; context: BrowserContext; problems: string[] }> {
   const context = await browser.newContext({
     viewport: { width, height: width > 500 ? 900 : 844 },
   });
+  await prepare?.(context);
   const page = await context.newPage();
   const problems: string[] = [];
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
@@ -1957,7 +1961,15 @@ test("Notes and Runs have no link in the sidebar or the phone's tab bar, but the
     );
     for (const view of ["notes", "runs"]) {
       await page.goto(`http://127.0.0.1:${port}/?view=${view}`);
-      await page.waitForFunction((v) => document.title.toLowerCase().startsWith(v), view);
+      // The title may start with the count of pages that need the owner: "(2) Notes · austere-axi hub".
+      await page.waitForFunction(
+        (v) =>
+          document.title
+            .replace(/^\(\d+\) /, "")
+            .toLowerCase()
+            .startsWith(v),
+        view,
+      );
       assert.equal(
         await page.locator("h1").first().innerText(),
         view === "notes" ? "Notes" : "Runs",
@@ -2935,5 +2947,442 @@ test("Publish form: 409 published_attach_on is a success with the link; 409 atta
   } finally {
     await hosted(false);
     await context.close();
+  }
+});
+
+/** What the fake `Notification` of the watch tests records (see `watching`). */
+interface Raised {
+  title: string;
+  tag: string;
+  body: string;
+}
+type WatchWindow = Window & {
+  __raised: (Raised & { onclick: (() => void) | null })[];
+  /** How often the page asked the browser for its permission. */
+  __asked: number;
+  /** What the page put on the app's icon: a count, or 0 when it cleared it. */
+  __badges: number[];
+  __sameDocument?: boolean;
+};
+
+/**
+ * Before a tab's first document: the pulse every 150 ms instead of every 5 s, and a browser whose notifications and
+ * app badge are recorded instead of shown. `permission` is what the browser starts with, `answer` what it says when
+ * asked, `on` whether the owner had switched notifications on in this browser.
+ */
+function watching(
+  context: BrowserContext,
+  opts: { permission: string; answer: string; on: boolean },
+): Promise<unknown> {
+  return context.addInitScript(({ permission, answer, on }) => {
+    // The server writes the boot object: this keeps all of it but the interval.
+    let boot: object | undefined;
+    Object.defineProperty(window, "__AUSTERE_HUB__", {
+      configurable: true,
+      get: () => boot,
+      set: (v: object) => {
+        boot = { ...v, pulse: 150 };
+      },
+    });
+    const w = window as unknown as WatchWindow;
+    w.__raised = [];
+    w.__asked = 0;
+    w.__badges = [];
+    class FakeNotification {
+      static permission = permission;
+      static requestPermission(): Promise<string> {
+        w.__asked++;
+        FakeNotification.permission = answer;
+        return Promise.resolve(answer);
+      }
+      title: string;
+      tag: string;
+      body: string;
+      onclick: (() => void) | null = null;
+      onclose: (() => void) | null = null;
+      constructor(title: string, options: { tag?: string; body?: string } = {}) {
+        this.title = title;
+        this.tag = options.tag ?? "";
+        this.body = options.body ?? "";
+        w.__raised.push(this);
+      }
+      close(): void {}
+    }
+    Object.defineProperty(window, "Notification", { configurable: true, value: FakeNotification });
+    Object.defineProperty(Navigator.prototype, "setAppBadge", {
+      configurable: true,
+      value: (n?: number): Promise<void> => {
+        w.__badges.push(n ?? -1);
+        return Promise.resolve();
+      },
+    });
+    Object.defineProperty(Navigator.prototype, "clearAppBadge", {
+      configurable: true,
+      value: (): Promise<void> => {
+        w.__badges.push(0);
+        return Promise.resolve();
+      },
+    });
+    try {
+      if (on) localStorage.setItem("austere:hub:notify", "true");
+    } catch {
+      // a document without storage (about:blank, the sandboxed frame)
+    }
+  }, opts);
+}
+
+/** Pages of their own for a watch test, each with a teammate whose notes wait for the owner: a note makes its page need them. */
+async function watched(
+  names: string[],
+): Promise<{ ids: Record<string, string>; heldNote(name: string, text: string): Promise<void> }> {
+  const made: Record<string, { id: string; cookie: string }> = {};
+  for (const name of names) {
+    const file = writePage(
+      path.join(MAIN, "docs", `watch-${name}.html`),
+      `Watch ${name.toUpperCase()}`,
+      "watched",
+    );
+    const id = await open(file);
+    const link = await call<{ link: string }>("POST", "/api/share", {
+      file,
+      name: "Wren",
+      auto: false,
+    });
+    assert.equal(link.status, 200, JSON.stringify(link.data));
+    made[name] = { id, cookie: await claimLink(port, link.data.link) };
+  }
+  return {
+    ids: Object.fromEntries(Object.entries(made).map(([name, m]) => [name, m.id])),
+    heldNote: async (name, text) => {
+      const r = await call(
+        "POST",
+        `/s/${made[name].id}/send`,
+        { items: [{ kind: "message", text }] },
+        { cookie: made[name].cookie, origin: `http://127.0.0.1:${port}` },
+      );
+      assert.equal(r.status, 200, JSON.stringify(r.data));
+    },
+  };
+}
+
+const raisedIn = (page: Page): Promise<Raised[]> =>
+  page.evaluate(() =>
+    (window as unknown as WatchWindow).__raised.map(({ title, tag, body }) => ({
+      title,
+      tag,
+      body,
+    })),
+  );
+/** The count the tab's title starts with; 0 when it has none. */
+const countIn = async (page: Page): Promise<number> =>
+  Number(/^\((\d+)\) /.exec(await page.title())?.[1] ?? 0);
+const waitForCount = (page: Page, n: number): Promise<unknown> =>
+  page.waitForFunction((want) => document.title.startsWith(`(${want}) `), n);
+const showTab = (page: Page, state: "hidden" | "visible"): Promise<void> =>
+  page.evaluate((value) => {
+    Object.defineProperty(document, "visibilityState", { value, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+
+test("the hub follows changes while its tab is hidden: the list and the title's count move, and a notification is raised only for a need that is new, never on the first load, for the page on screen or after the owner's own change", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { ids: made, heldNote } = await watched(["a", "b", "c", "d", "e"]);
+  // Page A needs the owner before the hub is opened.
+  await heldNote("a", "before the tab opened");
+  // So does page E, twice over: the agent changed it since the owner looked, and a note is held.
+  assert.equal((await call("POST", `/s/${made.e}/viewed`, { rev: 1 }, asOwner())).status, 200);
+  cli(["patch", path.join(MAIN, "docs", "watch-e.html")], 'detail = TextContent("changed")\n');
+  await heldNote("e", "held beside the change");
+
+  const { page, context, problems } = await ownerTab(1280, (context) =>
+    watching(context, { permission: "granted", answer: "granted", on: true }),
+  );
+  const raised = (): Promise<Raised[]> => raisedIn(page);
+  const pulses: string[] = [];
+  const reads: string[] = [];
+  page.on("request", (r) => {
+    const route = new URL(r.url()).pathname;
+    if (route === "/hub/api/pulse") pulses.push(route);
+    else if (route === "/hub/api/sidebar") reads.push(route);
+  });
+  /** A read of the lists that began after `from` has landed. */
+  const readSince = async (from: number): Promise<void> => {
+    while (reads.length <= from) await page.waitForTimeout(50);
+    await page.waitForTimeout(300);
+  };
+  try {
+    // The first load: pages A and E already need the owner. The count says so; no notification does.
+    await group(page, "Needs you").locator(".row-title", { hasText: "Watch A" }).waitFor();
+    const base = await countIn(page);
+    assert.ok(base >= 2, `the title counts the pages that need the owner: ${await page.title()}`);
+    assert.match(await page.title(), /^\(\d+\) Inbox · austere-axi hub$/);
+    assert.equal(
+      Number.parseInt(await page.locator(".inbox-link + span").innerText(), 10),
+      base,
+      "the same number as beside Inbox in the sidebar",
+    );
+    assert.equal(
+      await group(page, "Needs you").locator(".row").count(),
+      base,
+      "and as many as the inbox lists under Needs you, a page with no project among them",
+    );
+    assert.equal(
+      (await page.evaluate(() => (window as unknown as WatchWindow).__badges)).at(-1),
+      base,
+      "on the app's icon too, where the browser has one",
+    );
+
+    // The tab goes to the background. Nothing changes: it asks the pulse, and reads no list.
+    await page.evaluate(() => {
+      (window as unknown as WatchWindow).__sameDocument = true;
+    });
+    await showTab(page, "hidden");
+    // Reads still on their way from the load land first.
+    for (let seen = -1; seen !== reads.length; await page.waitForTimeout(500)) seen = reads.length;
+    pulses.length = 0;
+    reads.length = 0;
+    while (pulses.length < 4) await page.waitForTimeout(50);
+    assert.deepEqual(reads, [], "nothing changed: the lists are not read again");
+    assert.deepEqual(await raised(), [], "no notification on the first load");
+
+    // A note arrives on page B while the tab is hidden: the list and the count follow, and one notification is raised.
+    await heldNote("b", "while the tab was hidden");
+    await group(page, "Needs you").locator(".row-title", { hasText: "Watch B" }).waitFor();
+    await waitForCount(page, base + 1);
+    assert.equal(await page.evaluate(() => document.visibilityState), "hidden");
+    const [told, ...more] = await raised();
+    assert.deepEqual(more, [], "one notification");
+    assert.deepEqual(
+      [told.title, told.body],
+      ["Watch B", "A note is held for you to release."],
+      "it names the page and says why",
+    );
+    assert.match(told.tag, /^austere-hub:[a-f0-9]{12}$/, "one per page: a newer one replaces it");
+    assert.equal(
+      (await page.evaluate(() => (window as unknown as WatchWindow).__badges)).at(-1),
+      base + 1,
+    );
+
+    // In another tab the owner looks at page E's new revision. Its held note, there all along, is no news.
+    let from = reads.length;
+    assert.equal((await call("POST", `/s/${made.e}/viewed`, { rev: 2 }, asOwner())).status, 200);
+    await readSince(from);
+    assert.equal(await countIn(page), base + 1, "page E still needs the owner, for its note");
+    assert.equal(
+      (await raised()).length,
+      1,
+      "a need that went away makes no news of the one that stays",
+    );
+
+    // The owner glances at the tab while the server cannot be reached: that read fails. What arrives afterwards, with
+    // the tab in the background again, is still news.
+    await page.route("**/hub/api/**", (route) => route.abort());
+    const failedRead = page.waitForEvent("requestfailed", {
+      predicate: (r) => new URL(r.url()).pathname === "/hub/api/sidebar",
+    });
+    await showTab(page, "visible");
+    await failedRead;
+    await showTab(page, "hidden");
+    await page.unroute("**/hub/api/**");
+    await heldNote("d", "after a read that failed");
+    await page.waitForFunction(() => (window as unknown as WatchWindow).__raised.length === 2);
+    assert.equal((await raised())[1].title, "Watch D");
+    await waitForCount(page, base + 2);
+    // The browser logs the requests it was told to fail: expected, not a page error.
+    problems.splice(
+      0,
+      problems.length,
+      ...problems.filter((p) => !p.includes("Failed to load resource")),
+    );
+
+    // A click on the first notification opens its page in the app: no new document.
+    await page.evaluate(() => (window as unknown as WatchWindow).__raised[0].onclick?.());
+    await page.waitForURL(`**/s/${made.b}`);
+    await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
+    assert.equal(
+      await page.evaluate(() => (window as unknown as WatchWindow).__sameDocument),
+      true,
+      "opened inside the app",
+    );
+
+    // The owner is back and looks at page C: a note on it moves the count, with no notification.
+    await showTab(page, "visible");
+    await page.locator(`[data-slot="sidebar"] a[href$="/${made.c}"]`).first().click();
+    await page.waitForURL(`**/s/${made.c}`);
+    await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
+    await heldNote("c", "while the owner looked at the page");
+    await waitForCount(page, base + 3);
+    assert.match(await page.title(), /^\(\d+\) Watch C · austere$/, "a page's title counts too");
+    assert.equal((await raised()).length, 2, "none for the page on screen");
+
+    // The owner's own change: archiving page A and undoing it brings it back to Needs you, with no notification, also
+    // after the pulse has seen the writes.
+    await page.locator(".inbox-link").click();
+    await page.waitForURL(/view=inbox/);
+    const rowA = group(page, "Needs you").locator(".row", { hasText: "Watch A" });
+    await rowA.hover();
+    await rowA.getByRole("button", { name: "Archive Watch A" }).click();
+    await group(page, "Needs you")
+      .locator(".row-title", { hasText: "Watch A" })
+      .waitFor({ state: "detached" });
+    await waitForCount(page, base + 2);
+    from = reads.length;
+    await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
+    await group(page, "Needs you").locator(".row-title", { hasText: "Watch A" }).waitFor();
+    await waitForCount(page, base + 3);
+    await readSince(from);
+    pulses.length = 0;
+    while (pulses.length < 4) await page.waitForTimeout(50);
+    assert.equal((await raised()).length, 2, "none for what the owner did themselves");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("Settings → Notifications: off until the owner switches it on, the browser is asked only from that click, and a no leaves it blocked", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { heldNote } = await watched(["f", "g"]);
+  const state = (page: Page): Promise<{ asked: number; kept: string | null }> =>
+    page.evaluate(() => ({
+      asked: (window as unknown as WatchWindow).__asked,
+      kept: localStorage.getItem("austere:hub:notify"),
+    }));
+  // A browser that was never asked.
+  const { page, context, problems } = await ownerTab(1280, (context) =>
+    watching(context, { permission: "default", answer: "granted", on: false }),
+  );
+  try {
+    await page.goto(`http://127.0.0.1:${port}/?view=settings`);
+    const toggle = page.locator("#set-notify");
+    await toggle.waitFor();
+    assert.equal(await toggle.getAttribute("aria-checked"), "false", "off by default");
+    assert.match(await page.locator("#set-notify-state").innerText(), /^Off\. When on, /);
+    assert.match(await page.title(), /Settings · austere-axi hub$/);
+    const base = await countIn(page);
+
+    // Off: a page that starts to need the owner moves the count and raises nothing, and the browser is not asked.
+    await heldNote("f", "while notifications were off");
+    await waitForCount(page, base + 1);
+    assert.deepEqual(await raisedIn(page), []);
+    assert.deepEqual(await state(page), { asked: 0, kept: null }, "no question before the click");
+
+    // The click asks the browser, once. Allowed: the switch is on, and this browser keeps it.
+    await toggle.click();
+    await page.locator("[data-sonner-toast]", { hasText: "Notifications are on" }).waitFor();
+    assert.equal(await toggle.getAttribute("aria-checked"), "true");
+    assert.match(await page.locator("#set-notify-state").innerText(), /^On: /);
+    assert.deepEqual(await state(page), { asked: 1, kept: "true" });
+    await heldNote("g", "after the switch went on");
+    await page.waitForFunction(() => (window as unknown as WatchWindow).__raised.length === 1);
+    assert.equal((await raisedIn(page))[0].title, "Watch G");
+
+    // Off again: kept, with no question.
+    await toggle.click();
+    await page.locator("[data-sonner-toast]", { hasText: "Notifications are off" }).waitFor();
+    assert.equal(await toggle.getAttribute("aria-checked"), "false");
+    assert.deepEqual(await state(page), { asked: 1, kept: "false" });
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+
+  // A browser that says no: the switch stays off, says the browser blocks it, and cannot be switched.
+  const refusing = await ownerTab(1280, (context) =>
+    watching(context, { permission: "default", answer: "denied", on: false }),
+  );
+  try {
+    await refusing.page.goto(`http://127.0.0.1:${port}/?view=settings`);
+    const toggle = refusing.page.locator("#set-notify");
+    await toggle.click();
+    await refusing.page.locator("#set-notify-state", { hasText: "Blocked: " }).waitFor();
+    assert.equal(await toggle.getAttribute("aria-checked"), "false");
+    assert.equal(await toggle.isDisabled(), true);
+    assert.deepEqual(await state(refusing.page), { asked: 1, kept: "false" });
+    assert.deepEqual(refusing.problems, []);
+  } finally {
+    await refusing.context.close();
+  }
+});
+
+test("an open hub tab lets the server idle out, says nothing while it is gone, and reads its lists again once it is back", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  // A server of its own: it idles out after 1.5 s without use, and its tabs ask the pulse every 200 ms.
+  const state = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-idle-state-")));
+  const idlePort = await freePort();
+  const key = ownerKey(state);
+  const start = (extra: Record<string, string>): ChildProcess =>
+    spawn(process.execPath, [CLI, "server", "--port", String(idlePort)], {
+      env: {
+        ...env,
+        AUSTERE_AXI_STATE_DIR: state,
+        AUSTERE_AXI_PORT: String(idlePort),
+        AUSTERE_AXI_PULSE_MS: "200",
+        ...extra,
+      },
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+  const asCli = async <T>(route: string, body: unknown): Promise<T> => {
+    const r = await fetch(`http://127.0.0.1:${idlePort}${route}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-austere-key": key },
+      body: JSON.stringify(body),
+    });
+    assert.equal(r.status, 200, route);
+    return (await r.json()) as T;
+  };
+  // An agent is attached somewhere until the tab has drawn its lists, so a slow machine cannot let the server idle
+  // out before that (a health probe is not use). Then the test detaches it, and only requests keep the server up.
+  const db = await openDatabase(path.join(state, "hub.db"));
+  db.exec("INSERT INTO attach_settings (scope, scope_id, state) VALUES ('page', 'p1', 'on')");
+  let child = start({ AUSTERE_AXI_IDLE_TIMEOUT_MS: "1500" });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    await waitForHealth(idlePort, child);
+    await asCli("/api/open", {
+      file: writePage(path.join(WORK, "idle", "first.html"), "First page", "before"),
+    });
+    const page = await context.newPage();
+    const failed: string[] = [];
+    page.on("pageerror", (e) => failed.push(`pageerror: ${e.message}`));
+    const { code } = await asCli<{ code: string }>("/api/login", {});
+    await page.goto(`http://127.0.0.1:${idlePort}/?view=inbox&login=${code}`);
+    await page.locator(".row-title", { hasText: "First page" }).waitFor();
+
+    // The tab stays open and keeps asking; with no work left, the server stops all the same.
+    const asked: number[] = [];
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname === "/hub/api/pulse") asked.push(Date.now());
+    });
+    const exited = new Promise((r) => child.once("exit", r));
+    db.exec("UPDATE attach_settings SET state = 'off'");
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 30_000))]);
+    assert.notEqual(child.exitCode, null, "the server did not idle out while a hub tab was open");
+    assert.ok(asked.length >= 3, `the tab asked the pulse meanwhile: ${asked.length} times`);
+
+    // With the server gone the tab keeps its lists, shows no error, and asks less and less often.
+    asked.length = 0;
+    await page.waitForTimeout(4000);
+    assert.ok(asked.length >= 1 && asked.length <= 8, `backing off: ${asked.length} asks in 4 s`);
+    assert.equal(await page.locator(".row-title", { hasText: "First page" }).count(), 1);
+    assert.equal(await page.getByRole("alert").count(), 0, "no error while the server is stopped");
+
+    // The server is back, with a page the tab has not seen: the next ask finds another tick, and the list follows.
+    child = start({ AUSTERE_AXI_PERSIST: "1" });
+    await waitForHealth(idlePort, child);
+    await asCli("/api/open", {
+      file: writePage(path.join(WORK, "idle", "second.html"), "Second page", "after"),
+    });
+    await page.locator(".row-title", { hasText: "Second page" }).waitFor({ timeout: 20_000 });
+    assert.deepEqual(failed, []);
+  } finally {
+    await context.close();
+    db.close();
+    if (child.exitCode === null && child.signalCode === null) {
+      const gone = new Promise((r) => child.once("exit", r));
+      child.kill();
+      await gone;
+    }
+    fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 });

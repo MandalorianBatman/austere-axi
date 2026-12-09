@@ -2,6 +2,24 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Added
+
+- The local hub keeps itself current and says when a page needs you, without the tab being looked at ([Hub](docs/hub.md#while-you-are-not-looking)):
+  - Its lists follow changes within a few seconds, with no reload. An open tab asks `GET /hub/api/pulse` every 5 s (`AUSTERE_AXI_PULSE_MS`) and reads its lists again when `hub.db` was written, by the server or by another process. Asking is not use: a tab left open does not keep an idle server up.
+  - The tab's title starts with the number of pages that need you: `(2) Inbox · austere-axi hub`.
+  - **Settings → Notifications → Notify me when a page needs me**, off by default: a notification when a page starts to need you. The browser asks for its permission from that switch only. None on the first load, for a change you made yourself, or for the page you are looking at; a click opens the page.
+  - The hub installs as an app from Chrome or Edge (Install austere-axi hub): a window of its own, with the count on its icon. The window cannot start a stopped server, so install the service too (`austere-axi server install`).
+
+### Fixed
+
+- The number beside Inbox counts every page that needs you. A page with no project was listed under Needs you but left out of the count.
+
+### Changed
+
+- Settings: the links at the top read People and Review (the cards keep their titles), so all eight fit one row.
+
 ## 0.35.0 (2026-12-09)
 
 ### Added

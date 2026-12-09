@@ -65,9 +65,29 @@ Owner only; a reviewer's page and a hosted page have none of this (a hosted page
 - **Next page with unanswered notes** (`⋯`): the next inbox page with unanswered notes, at the copy that has them.
 - **Projects sidebar** beside the page: the hub's sidebar (search, Inbox, Pinned, Projects, All pages, Settings) with this page marked; click a row to open another page. Its rows have the same ⋯ menu, and Pinned rows reorder as on the hub; dragging a row onto a project works on the hub only. Fold it with the button in its header, open it with the button in the top bar, or press **Ctrl+B** (**⌘B**; the page too). Starts open at 1100 px and wider, as on the hub; the choice is kept in the browser and shared with the hub. Narrower, it opens over the page.
 
+### While you are not looking
+
+The hub keeps itself current: a few seconds after an agent opens or changes a page, a note arrives or a run ends, the lists show it, with no reload. This is the local hub only; austere cloud's hub has no "needs you".
+
+- **The count.** The tab's title starts with the number of pages that need you, the same number as beside Inbox: `(2) Inbox · austere-axi hub`. On a review page too: `(2) Checkout plan · austere`.
+- **Notifications**, off until you switch them on: **Settings → Notifications → Notify me when a page needs me**. The browser asks for its permission from that switch and from nowhere else.
+  - One notification when a page starts to need you, or needs you for something more (the agent changed it since you looked, a note is held for you, or a run failed); not one per note, and none when one of those goes away and another stays. A click opens the page.
+  - None when the hub first loads, for a change you made yourself (an Undo that brings a page back, say), or for the page you are looking at.
+  - The switch is this browser's, as the permission is: another browser, or the hub at another address, starts off. A browser has notifications only for this computer's own address (`http://127.0.0.1:4388`, `localhost`) or over HTTPS, so not at a Tailscale or local-network address over plain HTTP.
+- **A window of its own.** In Chrome or Edge, open the hub at this computer's own address, then choose **Install austere-axi hub** in the browser's menu (Chrome lists it under Cast, save and share; Edge under Apps). The hub opens in its own window, review pages open inside it, and its icon in the taskbar or dock carries the count.
+  - The window cannot start a stopped server. Without a service the server stops after 30 idle minutes, and the window then shows the browser's "can't reach this page". Install the service too: `austere-axi server install` ([Always on](#always-on)).
+  - The app belongs to the address it was installed from. A server on another port is another app.
+  - As with notifications, a browser installs it only from `http://127.0.0.1:4388` or `localhost`, or over HTTPS.
+
+How it works: while a tab or the window is open, the app asks `GET /hub/api/pulse` every 5 seconds (`AUSTERE_AXI_PULSE_MS`; `0` turns it off) and reads its lists again when the answer's `tick` has moved. The tick moves when `hub.db` is written, by the server or by a command that writes it without the server (`check`, `patch`), and when the server restarts.
+
+- Asking is not use: a tab left open does not keep an idle server up. Reading the lists after a change is use, as any read of the hub is.
+- A hidden tab asks less often, as the browser slows its timers (Chrome: about once a minute after five minutes in the background), so the count and a notification can come up to a minute late. A minimised window of the installed app is slowed the same way.
+- While the server is stopped the app asks less and less often, up to once a minute, and reads the lists again when the server is back.
+
 ### Settings
 
-**Settings** (`/?view=settings`) is the owner's page for this local server (hosted pages keep their own invites: `publish --invite`). Its sidebar count (on the gear in the footer) is the people waiting for access. Every setting but Hosted pages and Appearance has a terminal form, named on the page; commands that run things (`server install`, `adapter set`, `trigger add`) stay at a terminal.
+**Settings** (`/?view=settings`) is the owner's page for this local server (hosted pages keep their own invites: `publish --invite`). Its sidebar count (on the gear in the footer) is the people waiting for access. Every setting but Hosted pages, Notifications and Appearance has a terminal form, named on the page; commands that run things (`server install`, `adapter set`, `trigger add`) stay at a terminal.
 
 | Section | What it does | Terminal |
 |---|---|---|
@@ -76,6 +96,7 @@ Owner only; a reviewer's page and a hosted page have none of this (a hosted page
 | **Hosted pages** | **Publish from the browser:** whether the Publish button in the panel and in every page menu may publish (locked while off; the CLI's `publish` ignores it). The first time it is read, it starts on if this machine is signed in to the hosted service (`cloud login`), else off. See [Hosted pages](hosted-pages.md). | none: `publish` works either way |
 | **Review defaults** | Where a new reviewer's notes go unless a share or approval says otherwise: **Hold notes for me** (default) or **Send notes straight to the agent**. Existing reviewers keep theirs. **On pages now:** who has which page open. | `share default hold\|auto`; `share --hold\|--auto` per share |
 | **Projects** | Each project's folders and open-page count, **Rename**, **Merge into** an older project of the same repository, **Forget** a folder (offered when a project has several folders or one is gone; a gone folder's pages are archived, notes kept), **Archive missing pages** (shown when a page's file is gone). | `project rename\|merge\|forget-root`, `archive --missing` |
+| **Notifications** | **Notify me when a page needs me:** off by default; this browser's own switch and permission. Under it, how to install the hub as a window of its own. See [While you are not looking](#while-you-are-not-looking). | none: kept in the browser |
 | **Appearance** | **Theme:** **System** (default: light or dark as the computer is set, and it switches when the computer does), **Dark** or **Light**, for the hub and your own review pages, and the pages inside them (a third-party pack's own colours stay as it sets them). It shows as you pick it. The sun or moon beside the sidebar's fold button switches between Light and Dark in one click and keeps it the same way (austere-cloud's hub and hosted pages have it too, and keep the choice for the signed-in visitor). Reviewers' browsers follow their own system setting; hosted pages take the visitor's choice from the service. | none: a look, not a behaviour |
 | **About** | Version, state folder, port; a note when the terminal's austere-axi is newer than the server. **Cloud features**, **off by default**: `publish`, `clone`, `cloud login\|whoami`, hosted-page sync. Off: only local features; nothing reaches the hosted service; published pages stay up but do not sync; turning off asks first if there are any. Shows the service, signed-in account and published-page count, from `cloud.json` (no request). See [Hosted pages](hosted-pages.md#cloud-switch). | `server restart`, `cloud on\|off\|status` |
 
@@ -83,7 +104,9 @@ Routes: reads `/hub/api/settings`, `/hub/api/people`, `/hub/api/people/requests`
 
 ### What the hub sends
 
-The hub is an app over `/hub/api/` (`projects`, `pages`, `inbox`, `sidebar`, `sidebar/project/<id>?after=`, `search`, `page/<copy id>`, `notes`, `runs`, `page/<copy id>/archive|unarchive`, `page/<copy id>/pin|unpin`, `page/<copy id>/move`, `pins/order`, `page/<copy id>/hosted`, `page/<copy id>/publish`, `page/<copy id>/hosted/revoke`). Every hub route needs the owner's cookie from the same site: loopback alone, a reviewer's device, another site's page, or a host not on the allowlist get 403.
+The hub is an app over `/hub/api/` (`projects`, `pages`, `inbox`, `sidebar`, `sidebar/project/<id>?after=`, `search`, `page/<copy id>`, `notes`, `runs`, `page/<copy id>/archive|unarchive`, `page/<copy id>/pin|unpin`, `page/<copy id>/move`, `pins/order`, `page/<copy id>/hosted`, `page/<copy id>/publish`, `page/<copy id>/hosted/revoke`, `pulse`). Every hub route needs the owner's cookie from the same site: loopback alone, a reviewer's device, another site's page, or a host not on the allowlist get 403.
+
+`GET /manifest.webmanifest` is what makes the hub installable: the app's name, `display: standalone`, a start at `/` and two icons. A browser asks for it without the cookie, so it needs none; only the owner's documents link it, and it names nothing but the app. On the local-network listener it answers 403, as every owner route does.
 
 A page opened inside the app gets what it starts with from `GET /s/<copy id>/boot`: `{boot}` with the copy's id, title, file path, the address of its frame, and a `stamp` of the file when the page runs no code of its own. `?preload=1` (a pointer resting on a link: the app then draws a stamped page's frame out of sight, so a click shows it at once) changes nothing. It answers the owner only, from the same site: a browser holding a reviewer's device cookie is that reviewer there, even beside the owner's cookie, and gets 403 `owner only`. A copy the hub knows but no review holds yet opens as **Open** opens it; one whose file is gone answers 410 `{missing: true}`.
 
@@ -211,7 +234,7 @@ austere-axi server uninstall    # stop it and remove the unit
 - `austere-axi stop` stops the server; the next command that needs one starts the service again. `server uninstall` removes the service for good.
 - A server started any other way is replaced by a newer CLI, which says so on stderr (`replaced server 0.11.0 (pid N) with 0.12.0 from <path>`) and starts the new one where the old one listened, with `--persist` if it had it and the old one's `AUSTERE_AXI_LINK_URL`, `AUSTERE_AXI_LINK_HOST` and `AUSTERE_AXI_ALLOWED_HOSTS`. `AUSTERE_AXI_PERSIST=1` equals `--persist`.
 - While a non-service server holds the service's port, the service cannot start; `server status` and every command say: ``the service cannot start: pid N holds port P and was not started by the service. Run `austere-axi stop`.`` The unit stops trying after 5 failed starts in 2 minutes (`failed` in `systemctl --user status`); after `austere-axi stop`, the next CLI command resets and starts it.
-- Health checks do not count as use: an ordinary server still idles out while probed.
+- Health checks do not count as use: an ordinary server still idles out while probed. Nor does an open hub tab's pulse ([While you are not looking](#while-you-are-not-looking)).
 
 ### Tailscale
 

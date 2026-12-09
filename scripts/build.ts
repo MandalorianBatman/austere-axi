@@ -179,6 +179,8 @@ async function buildChrome() {
     plugins: [chromeFontsPlugin, chromeThemePlugin, tailwindPlugin, zodLocalesPlugin],
     logLevel: "warning",
   });
+  // The hub's app icons (the web-app manifest, a notification's art): committed PNGs, re-rendered by `npm run icons`.
+  fs.cpSync(path.join(ROOT, "src/chrome/icons"), path.join(outDir, "icons"), { recursive: true });
   console.log("chrome   dist/chrome/");
 }
 

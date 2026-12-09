@@ -61,6 +61,7 @@ Ask an AI coding agent (Claude Code, Codex, Cursor and the like) for a plan, a c
 - **Agents can pass work along.** An agent can leave a note on a page another agent wrote; it reaches that agent as your note would ([Notes between agent sessions](docs/cli.md#notes-between-agent-sessions)).
 - **Find old pages.** Ask your agent to open the austere home page ([Hub](docs/hub.md)):
   - The inbox lists first the pages that need you: changed by the agent since you looked, a teammate's notes waiting for you, or a failed run.
+  - Leave it open: the tab's title counts those pages, and it can notify you when one starts to need you. In Chrome or Edge it installs as an app with its own window ([While you are not looking](docs/hub.md#while-you-are-not-looking)).
   - A sidebar lists your pinned pages and each project's open pages; search finds a page or any part of one. The same sidebar sits beside every review page.
   - Drag a page onto a project to move it there.
   - From a review page, the project name goes back home and Ctrl+K jumps to another page.

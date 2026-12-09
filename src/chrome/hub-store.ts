@@ -82,6 +82,12 @@ export function toUrl(s: State): string {
   return `/?${p}`;
 }
 
+/**
+ * Whose read the lists came from: the owner's (a move, a change they made, coming back to the tab) or the pulse's
+ * (hub-watch.ts: something changed while nobody asked).
+ */
+export type ReadCause = "owner" | "pulse";
+
 interface Hub {
   state: State;
   /** The view search returns to when its box is emptied. */
@@ -96,6 +102,8 @@ interface Hub {
   sidePins: SidebarRow[];
   /** Whether the sidebar's lists have been read, are on their way, or could not be. */
   sideStatus: SideStatus;
+  /** Whose read the lists on screen came from. */
+  sideCause: ReadCause;
   /** Access requests waiting for the owner: a count on Settings. */
   waitingPeople: number;
   /** Projects the owner folded: they show their pages until then. */
@@ -120,6 +128,7 @@ export const useHub = create<Hub>(() => ({
   sideProjects: null,
   sidePins: [],
   sideStatus: "loading",
+  sideCause: "owner",
   waitingPeople: 0,
   closedProjects: stored<string[]>(CLOSED_PROJECTS, []),
   closedSections: stored<string[]>(CLOSED_SECTIONS, []),
@@ -193,11 +202,15 @@ export async function loadMoreProject(id: string): Promise<void> {
 }
 
 let sideLoad: AbortController | null = null;
+/** A read for the owner has not landed yet: the next one that lands is theirs, whoever asked for it. */
+let ownerWaits = false;
 
 /** The sidebar's data. A newer read drops an older one that is still on its way. */
-export async function loadSide(): Promise<void> {
+export async function loadSide(cause: ReadCause = "owner"): Promise<void> {
   sideLoad?.abort();
   const mine = (sideLoad = new AbortController());
+  if (cause === "owner") ownerWaits = true;
+  const forOwner = ownerWaits;
   const mark = pinMark();
   try {
     const [p, pages, asks, side, , shared] = await Promise.all([
@@ -209,8 +222,9 @@ export async function loadSide(): Promise<void> {
         ? { waiting: [] }
         : get<AccessRequestsResponse>("/hub/api/people/requests", mine.signal),
       CLOUD ? null : get<SidebarResponse>("/hub/api/sidebar", mine.signal),
-      // The Publish item's lock in every menu; never rejects.
-      CLOUD ? null : loadHostedPages(mine.signal),
+      // The Publish item's lock in every menu; never rejects. Only the owner changes it, in Settings: a read the pulse
+      // asked for keeps the last answer (reading Settings also has the server ask Tailscale again).
+      CLOUD || !forOwner ? null : loadHostedPages(mine.signal),
       // The cloud's pages shared with this account, as a page's own sidebar lists them. A failure lists none.
       CLOUD ? get<SharedResponse>("/hub/api/shared", mine.signal).catch(() => null) : null,
     ]);
@@ -224,17 +238,35 @@ export async function loadSide(): Promise<void> {
       // A save of the pin order on its way, or landed since this read began: the owner's order stands.
       sidePins: pinsAfterRead(mark, read().sidePins, side?.pins),
       sideStatus: "ready",
+      sideCause: ownerWaits ? "owner" : "pulse",
       waitingPeople: asks.waiting.length,
     });
+    ownerWaits = false;
   } catch {
-    if (!mine.signal.aborted) set({ sideStatus: "error" });
+    if (mine.signal.aborted) return;
+    set({ sideStatus: "error" });
+    // The owner's read ended, in an error they can see: what a later read finds is not theirs.
+    ownerWaits = false;
   }
 }
+
+/**
+ * How many pages need the owner: the sidebar's count over every open page. A server from before it sent one: the
+ * projects' sum, which leaves out a page with no project.
+ */
+export const needsYou = (s: Hub): number =>
+  s.sideInbox?.needs_you ?? s.projects.reduce((n, p) => n + p.needs_you, 0);
 
 /** Read the open view and the sidebar again (a change was made; the owner came back to the tab). */
 export function reload(): void {
   set((s) => ({ version: s.version + 1 }));
   void loadSide();
+}
+
+/** The same read, asked for by the pulse (hub-watch.ts): something changed while nobody asked. */
+export function reloadForPulse(): void {
+  set((s) => ({ version: s.version + 1 }));
+  void loadSide("pulse");
 }
 
 /** The router moved the address (Back, a link): on the hub's own address, the view follows it. */

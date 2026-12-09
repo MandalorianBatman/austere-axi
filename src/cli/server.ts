@@ -77,7 +77,8 @@ import type { Caller, Liveness } from "./caller.ts";
 import { detectUnit } from "./service.ts";
 import type { ServerUnit, Supervisor } from "./service.ts";
 import { installedPackFile, pagePacks, readLock } from "./packs.ts";
-import { Hub, activeWorkNow } from "./hub.ts";
+import { ChangeCounter, Hub, activeWorkNow } from "./hub.ts";
+import { MANIFEST_PATH, webManifest } from "./manifest.ts";
 import { statementMap } from "../shared/statements.ts";
 import type { ArchivePlan } from "./hub.ts";
 import {
@@ -178,6 +179,8 @@ import type {
   PagesView,
   ProjectActionResult,
   ProjectsResponse,
+  PulseResponse,
+  HubBoot,
   HubRunsResponse,
   SearchResponse,
   SettingsResponse,
@@ -700,6 +703,10 @@ export async function runServer({
   }
   // The owner's pages over the same database: the hub, at `/`.
   const hub = new Hub(store.db);
+  // The hub's pulse (GET /hub/api/pulse): hub.db's change counter, under a name of this run so that a restart moves it too.
+  const changes = new ChangeCounter();
+  const pulseRun = crypto.randomBytes(4).toString("hex");
+  const pulseMs = msEnv("AUSTERE_AXI_PULSE_MS", 5000);
   const devices = new DeviceStore(store.db);
   const requests = new RequestStore(store.db);
   const ownerToken = ownerKey(stateDir());
@@ -3446,7 +3453,13 @@ export async function runServer({
    * Served at / for the hub, and at /s/<id> with that page's boot (`page`) so it opens without a round trip.
    */
   function hubShell(page?: ReturnType<typeof pageBoot>): string {
-    const boot = { version: VERSION, home: os.homedir(), sep: path.sep, theme: requests.theme() };
+    const boot = {
+      version: VERSION,
+      home: os.homedir(),
+      sep: path.sep,
+      theme: requests.theme(),
+      pulse: pulseMs,
+    } satisfies HubBoot;
     // The route's class is there from the first paint: shell.css keeps each route's rules to it (review.css, hub.css).
     return `<!doctype html>
 <html lang="en" class="${page ? "route-page" : "route-hub"}" ${themeAttributes(boot.theme)}>
@@ -3455,6 +3468,7 @@ export async function runServer({
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="${colorSchemeMeta(boot.theme)}">
 <title>${page ? `${escapeHtml(page.title)} · austere` : "austere-axi hub"}</title>
+<link rel="manifest" href="${MANIFEST_PATH}">
 <link rel="stylesheet" href="/__austere/chrome/shell.css?v=${VERSION}">
 <script>window.__AUSTERE_HUB__=${JSON.stringify(boot).replace(/</g, "\\u003c")}</script>${
       page
@@ -3558,6 +3572,11 @@ export async function runServer({
       return hubSettings(req, res, route);
     if (req.method !== "GET" && req.method !== "HEAD")
       return send(res, 405, { error: "GET expected" });
+    // Asked every few seconds by a tab left open: `handle` does not count it as use.
+    if (route === "pulse")
+      return send(res, 200, {
+        tick: `${pulseRun}.${await changes.read()}`,
+      } satisfies PulseResponse);
     const project = projectParam(url);
     if (route === "projects")
       return send(res, 200, {
@@ -4249,6 +4268,7 @@ export async function runServer({
         url.pathname.startsWith("/api/") ||
         url.pathname === "/" ||
         url.pathname === "/notes" ||
+        url.pathname === MANIFEST_PATH ||
         url.pathname.startsWith("/hub/");
       if (
         ownerPath ||
@@ -4323,8 +4343,9 @@ export async function runServer({
       req.method !== "HEAD"
     )
       return send(res, 405, "method not allowed", { allow: "GET, HEAD" });
-    // Owner browsing the hub keeps the server up.
-    if (ownerOnly) activity();
+    // Owner browsing the hub keeps the server up. The app's own pulse is not browsing: a tab left open asks every few
+    // seconds, and must not keep an idle server up (as a health probe and a waiting session's wake poll do not).
+    if (ownerOnly && url.pathname !== "/hub/api/pulse") activity();
     if (url.pathname === "/")
       return send(res, 200, hubShell(), { "content-type": "text/html; charset=utf-8" });
     // The Notes view moved into the shell; its old links (People's per-device link among them) keep their filters.
@@ -4339,6 +4360,11 @@ export async function runServer({
     if (api) return hubApi(req, res, url);
     if (people) return hubPeople(req, res, url);
     if (url.pathname === "/favicon.ico") return send(res, 204, "");
+    // The owner's app as an installable app (manifest.ts). A browser asks without the cookie; it names only the app.
+    if (url.pathname === MANIFEST_PATH && (req.method === "GET" || req.method === "HEAD"))
+      return send(res, 200, webManifest(VERSION), {
+        "content-type": "application/manifest+json; charset=utf-8",
+      });
 
     const m = /^\/s\/([a-f0-9]{12})(\/.*)?$/.exec(url.pathname);
     if (!m) return send(res, 404, "not found");
@@ -5095,6 +5121,7 @@ export async function runServer({
     void Promise.all([dispatcher.close(), triggers.close()]).finally(() => {
       releaseLock();
       setTimeout(() => {
+        changes.close();
         store.close();
         process.exit(0);
       }, 100).unref();

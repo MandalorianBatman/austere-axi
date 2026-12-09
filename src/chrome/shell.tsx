@@ -47,6 +47,7 @@ import {
   go,
   loadMoreProject,
   loadSide,
+  needsYou as needsYouCount,
   reload,
   setNavigate,
   start,
@@ -69,12 +70,14 @@ import { Toaster } from "@/chrome/ui/sonner";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/chrome/ui/sidebar";
 import { HubDialogs } from "./hub-dialog.tsx";
 import { serviceKeepsTheme, startTheme } from "./theme.ts";
+import { startWatch } from "./hub-watch.ts";
+import { nameTab } from "./tab-title.ts";
 
 /** The views listed: the local hub's, or on austere-cloud the ones D1 can fill. */
 const SHELL_VIEWS = CLOUD ? CLOUD_VIEWS : VIEWS;
 
 function useCounts(): { needsYou: number; waiting: number } {
-  const needsYou = useHub((s) => s.projects.reduce((n, p) => n + p.needs_you, 0));
+  const needsYou = useHub(needsYouCount);
   const waiting = useHub((s) => s.waitingPeople);
   return { needsYou, waiting };
 }
@@ -223,7 +226,7 @@ function Shell(): ReactElement {
     const label =
       state.view === "search" ? "Search" : SHELL_VIEWS.find((v) => v.id === state.view)?.label;
     // A review page names itself (review-viewer.tsx).
-    if (!pageId) document.title = `${label} · ${CLOUD ? "austere cloud" : "austere-axi hub"}`;
+    if (!pageId) nameTab(`${label} · ${CLOUD ? "austere cloud" : "austere-axi hub"}`);
     if (first.current) first.current = false;
     else if (said.current) said.current.textContent = (pageId ? pageTitle : label) ?? "";
   }, [state.view, pageId, pageTitle]);
@@ -681,6 +684,8 @@ function shareSide(s: ReturnType<typeof useHub.getState>): void {
 }
 
 startTheme(BOOT.theme);
+// Before the lists are first read (start): its first ask is then the older of the two.
+startWatch({ open: (href) => openInApp(href), shown: () => pageIn(location.pathname) });
 // The local server writes the route's class on <html>; austere cloud's hub document may come without one.
 if (CLOUD && !pageIn(location.pathname)) document.documentElement.classList.add("route-hub");
 // Before the router reads the address: the hub's own address is put in its full form first.

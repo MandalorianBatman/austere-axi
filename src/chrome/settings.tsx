@@ -1,6 +1,6 @@
 // Settings: the owner's page for this local server, a view of the hub shell (shell.tsx). People
 // (links, devices, requests: /hub/api/people), Network, Hosted pages, Review defaults, Projects
-// and About, with the cloud switch (/hub/api/settings).
+// and About, with the cloud switch (/hub/api/settings). Notifications is this browser's own (hub-notify.ts).
 // Nothing here runs a command: what names one (`server install`, `adapter set`, `trigger add`) stays at a
 // terminal. Every setting here has a CLI form too; the hints name it.
 // Drawn from the Hub-Settings artboard: each part is a card of rows (a title over one meta line, the control at the
@@ -33,6 +33,8 @@ import type {
 import { plural, when } from "./format.ts";
 import { setHostedPages } from "./hosted-state.ts";
 import { tilde } from "./hub-env.ts";
+import { notifyState, setNotify } from "./hub-notify.ts";
+import type { NotifyState } from "./hub-notify.ts";
 import { get, send } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
 import { Empty, ViewHeader, ViewLink, ViewSkeleton } from "./hub-parts.tsx";
@@ -66,13 +68,17 @@ import { RadioGroup, RadioGroupItem } from "@/chrome/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/chrome/ui/select";
 import { Switch } from "@/chrome/ui/switch";
 
-/** The parts of the page, in order: the anchors of its own small menu. The cloud card is named for what it does. */
+/**
+ * The parts of the page, in order: the anchors of its own small menu. The cloud card is named for what it does. The
+ * labels are short (the cards keep their full titles): all eight fit the 760px column in one row, beside a waiting count.
+ */
 const PARTS = [
-  { id: "people", label: "People and access" },
+  { id: "people", label: "People" },
   { id: "network", label: "Network" },
   { id: "cloud", label: "Hosted pages" },
-  { id: "review", label: "Review defaults" },
+  { id: "review", label: "Review" },
   { id: "projects", label: "Projects" },
+  { id: "notifications", label: "Notifications" },
   { id: "appearance", label: "Appearance" },
   { id: "about", label: "About" },
 ];
@@ -1327,6 +1333,73 @@ function DefaultMode({
   );
 }
 
+/** What the notifications switch says under its label, by state. */
+const NOTIFY_TEXT: Record<NotifyState, string> = {
+  on: "On: this browser tells you when an agent has changed a page since you looked, a note is held for you, or a run failed.",
+  off: "Off. When on, this browser tells you when an agent has changed a page since you looked, a note is held for you, or a run failed.",
+  blocked:
+    "Blocked: this browser refuses notifications from this address. Allow them in the browser's settings for this address, then switch this on.",
+  unavailable:
+    "Not available at this address: a browser shows notifications only for this computer's own address (127.0.0.1 or localhost) or over HTTPS.",
+};
+
+/**
+ * Settings → Notifications: this browser's switch (hub-notify.ts). Turning it on is the one place the browser's
+ * permission prompt opens from; a "no" there leaves the switch off and says the browser blocks it. The permission can
+ * change outside the page (the browser's own settings): the switch follows it, and reads it again when the owner
+ * comes back to the tab.
+ */
+function NotifyBlock() {
+  const [state, setState] = useState(notifyState);
+  useEffect(() => {
+    const sync = (): void => setState(notifyState());
+    let gone = false;
+    let permission: PermissionStatus | null = null;
+    window.addEventListener("focus", sync);
+    document.addEventListener("visibilitychange", sync);
+    // Not in every browser; where it is missing, coming back to the tab is what reads the permission again.
+    void navigator.permissions?.query({ name: "notifications" }).then(
+      (status) => {
+        if (gone) return;
+        permission = status;
+        status.addEventListener("change", sync);
+      },
+      () => {},
+    );
+    return () => {
+      gone = true;
+      window.removeEventListener("focus", sync);
+      document.removeEventListener("visibilitychange", sync);
+      permission?.removeEventListener("change", sync);
+    };
+  }, []);
+  return (
+    <div className="switch">
+      <div className="set-switch-text">
+        <Label htmlFor="set-notify" className="set-title leading-normal">
+          Notify me when a page needs me
+        </Label>
+        <span className="meta" id="set-notify-state">
+          {NOTIFY_TEXT[state]}
+        </span>
+      </div>
+      <Toggle
+        id="set-notify"
+        on={state === "on"}
+        disabled={state === "blocked" || state === "unavailable"}
+        describedBy="set-notify-state"
+        onChange={async (checked) => {
+          const next = await setNotify(checked);
+          setState(next);
+          const taken = next === (checked ? "on" : "off");
+          if (taken) say(`Notifications are ${next} in this browser.`);
+          return taken;
+        }}
+      />
+    </div>
+  );
+}
+
 /** Saves the theme on screen, in turn with the sidebar's switch (theme.ts); refused, the toast says why. */
 function saveTheme(): void {
   void saveThemeChoice((theme) =>
@@ -1950,6 +2023,33 @@ function SettingsBody({
               </UiButton>
             </div>
           ) : null}
+        </section>
+
+        <section id="set-notifications" className="set" aria-labelledby="set-notifications-h">
+          <CardHead
+            id="notifications"
+            title="Notifications"
+            about="How you learn that a page needs you while the hub is in the background. The number of such pages is always in the tab's title."
+          />
+          <div className="set-block setting" data-slot="notify">
+            <NotifyBlock />
+          </div>
+          <div className="set-block" data-slot="install">
+            <span className="set-title">A window of its own</span>
+            <span className="meta">
+              {window.matchMedia("(display-mode: standalone)").matches
+                ? "This is the installed app: its icon shows how many pages need you."
+                : window.isSecureContext
+                  ? "In Chrome or Edge, open the browser's menu and choose “Install austere-axi hub” (Chrome lists it under “Cast, save and share”, Edge under “Apps”). The hub then opens in its own window, and its icon shows how many pages need you."
+                  : "Not available at this address either: a browser installs the hub as an app under the same rule."}
+            </span>
+            {always.mode === "service" || !window.isSecureContext ? null : (
+              <span className="meta">
+                The window, the count and notifications work only while this server runs: see Always
+                on, under Network.
+              </span>
+            )}
+          </div>
         </section>
 
         <section id="set-appearance" className="set" aria-labelledby="set-appearance-h">
