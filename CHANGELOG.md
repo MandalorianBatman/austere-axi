@@ -8,6 +8,11 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 - Hub: your account's pages on austere cloud are listed on this machine, beside the local pages. With cloud features on and this machine signed in, the sidebar ends with an **On austere cloud** section (5 rows, then "Show N more") and Pages (Open and Everything, every project) with a group of the same name: the account's pages that are not pages of this hub, each with its expiry, opening on the service in a new tab. A page published from a file the hub knows is listed once, as the local page. The local server asks the service (`GET /hub/api/cloud/pages`, the owner's only) with the account's token, which never reaches the browser; it waits 4 s at most, keeps an answer for 30 s, and the hub's own lists do not wait for it. Cloud off, signed out or no such page: nothing is drawn. The service not answering: one line, "Could not reach austere cloud.". Not listed: pages other accounts shared with yours, and any count of unread or unanswered notes (the service keeps none). See [Hub](docs/hub.md#pages-on-austere-cloud).
 
+### Fixed
+
+- Windows: a link is no longer opened through `cmd`. A link holding `&`, `|`, `>` or `%VAR%` opened cut at that character, and the rest ran as a command. `cloud login` opens the sign-in link the service answers with, so that answer could run a command on a Windows machine; links the CLI builds itself (`open`, `hub open`) hold none of these. The link now goes to the system's link handler whole, as one argument.
+- On every platform the CLI starts a browser only for `http(s)` links. Anything else (a `file:` link, a path, another app's scheme) is not opened; the link is still printed. See [Security](docs/security.md#owner), "Opening a link".
+
 ## 0.35.0 (2026-12-09)
 
 ### Added
