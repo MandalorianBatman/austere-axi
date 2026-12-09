@@ -3343,7 +3343,7 @@ const showTab = (page: Page, state: "hidden" | "visible"): Promise<void> =>
 
 test("the hub follows changes while its tab is hidden: the list and the title's count move, and a notification is raised only for a need that is new, never on the first load, for the page on screen or after the owner's own change", async (t) => {
   if (skipReason) return t.skip(skipReason);
-  const { ids: made, heldNote } = await watched(["a", "b", "c", "d", "e"]);
+  const { ids: made, heldNote } = await watched(["a", "b", "c", "d", "e", "h"]);
   // Page A needs the owner before the hub is opened.
   await heldNote("a", "before the tab opened");
   // So does page E, twice over: the agent changed it since the owner looked, and a note is held.
@@ -3445,6 +3445,19 @@ test("the hub follows changes while its tab is hidden: the list and the title's 
     await page.waitForFunction(() => (window as unknown as WatchWindow).__raised.length === 2);
     assert.equal((await raised())[1].title, "Watch D");
     await waitForCount(page, base + 2);
+
+    // A read the pulse asked for fails once, and nothing changes after it: the next answers of the pulse have the lists
+    // read again, so the news is late, not lost.
+    await page.route("**/hub/api/sidebar", (route) => route.abort());
+    const failedOnce = page.waitForEvent("requestfailed", {
+      predicate: (r) => new URL(r.url()).pathname === "/hub/api/sidebar",
+    });
+    await heldNote("h", "while a read of the lists failed");
+    await failedOnce;
+    await page.unroute("**/hub/api/sidebar");
+    await page.waitForFunction(() => (window as unknown as WatchWindow).__raised.length === 3);
+    assert.equal((await raised())[2].title, "Watch H");
+    await waitForCount(page, base + 3);
     // The browser logs the requests it was told to fail: expected, not a page error.
     problems.splice(
       0,
@@ -3468,9 +3481,9 @@ test("the hub follows changes while its tab is hidden: the list and the title's 
     await page.waitForURL(`**/s/${made.c}`);
     await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
     await heldNote("c", "while the owner looked at the page");
-    await waitForCount(page, base + 3);
+    await waitForCount(page, base + 4);
     assert.match(await page.title(), /^\(\d+\) Watch C · austere$/, "a page's title counts too");
-    assert.equal((await raised()).length, 2, "none for the page on screen");
+    assert.equal((await raised()).length, 3, "none for the page on screen");
 
     // The owner's own change: archiving page A and undoing it brings it back to Needs you, with no notification, also
     // after the pulse has seen the writes.
@@ -3482,15 +3495,15 @@ test("the hub follows changes while its tab is hidden: the list and the title's 
     await group(page, "Needs you")
       .locator(".row-title", { hasText: "Watch A" })
       .waitFor({ state: "detached" });
-    await waitForCount(page, base + 2);
+    await waitForCount(page, base + 3);
     from = reads.length;
     await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
     await group(page, "Needs you").locator(".row-title", { hasText: "Watch A" }).waitFor();
-    await waitForCount(page, base + 3);
+    await waitForCount(page, base + 4);
     await readSince(from);
     pulses.length = 0;
     while (pulses.length < 4) await page.waitForTimeout(50);
-    assert.equal((await raised()).length, 2, "none for what the owner did themselves");
+    assert.equal((await raised()).length, 3, "none for what the owner did themselves");
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -3517,11 +3530,20 @@ test("Settings → Notifications: off until the owner switches it on, the browse
     assert.match(await page.locator("#set-notify-state").innerText(), /^Off\. When on, /);
     assert.match(await page.title(), /Settings · austere-axi hub$/);
     const base = await countIn(page);
+    const settingsReads: string[] = [];
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname === "/hub/api/settings") settingsReads.push(r.url());
+    });
 
     // Off: a page that starts to need the owner moves the count and raises nothing, and the browser is not asked.
     await heldNote("f", "while notifications were off");
     await waitForCount(page, base + 1);
     assert.deepEqual(await raisedIn(page), []);
+    assert.deepEqual(
+      settingsReads,
+      [],
+      "a change elsewhere does not read Settings again under the owner's hands",
+    );
     assert.deepEqual(await state(page), { asked: 0, kept: null }, "no question before the click");
 
     // The click asks the browser, once. Allowed: the switch is on, and this browser keeps it.

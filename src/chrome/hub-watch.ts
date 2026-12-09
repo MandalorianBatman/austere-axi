@@ -33,12 +33,39 @@ const SLOWEST_MS = 60_000;
 /** The tick the lists on screen are at least as new as; null until the first answer. */
 let tick: string | null = null;
 
+/**
+ * The lists' last read failed while the server answers the pulse: they are read again after `retryIn` more answers,
+ * then twice as many, and after RETRIES tries it is left to the owner (the sidebar's Retry). A read that fails for
+ * good must not be asked for at every pulse: each try is use, and would keep an idle server up.
+ */
+const RETRIES = 6;
+let retryIn = 1;
+let answersSinceFailure = 0;
+let tries = 0;
+
+/** Whether the failed read of the lists is due another try at this answer of the pulse. */
+function retryNow(): boolean {
+  if (useHub.getState().sideStatus !== "error") {
+    retryIn = 1;
+    answersSinceFailure = tries = 0;
+    return false;
+  }
+  if (tries >= RETRIES || ++answersSinceFailure < retryIn) return false;
+  answersSinceFailure = 0;
+  retryIn *= 2;
+  tries++;
+  return true;
+}
+
 async function ask(every: number, waited: number): Promise<void> {
   let wait = every;
   try {
     const now = (await get<PulseResponse>("/hub/api/pulse")).tick;
-    // The first answer is where the watch starts: the lists are being read for the first time anyway.
-    if (tick !== null && now !== tick) reloadForPulse();
+    // The first answer is where the watch starts: the lists are being read for the first time anyway. A tick that
+    // moved is a change. And a read of the lists that failed (the first one too) is tried again now that the server
+    // answers: the tick it was read for is not news to a later pulse.
+    const moved = tick !== null && now !== tick;
+    if (moved || retryNow()) reloadForPulse();
     tick = now;
   } catch {
     // No answer (the server idled out, or was stopped) or a refusal (signed out): ask less and less often. A server

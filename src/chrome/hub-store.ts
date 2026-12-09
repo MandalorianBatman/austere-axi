@@ -120,6 +120,8 @@ interface Hub {
   closedSections: string[];
   /** Moves when every view should read again. */
   version: number;
+  /** Moves when the pulse found a change: the views that follow it read again (hub-load.ts), Settings does not. */
+  pulses: number;
 }
 
 const initial = fromUrl();
@@ -140,6 +142,7 @@ export const useHub = create<Hub>(() => ({
   closedProjects: stored<string[]>(CLOSED_PROJECTS, []),
   closedSections: stored<string[]>(CLOSED_SECTIONS, []),
   version: 0,
+  pulses: 0,
 }));
 
 const set = useHub.setState;
@@ -294,7 +297,7 @@ export function reload(): void {
 
 /** The same read, asked for by the pulse (hub-watch.ts): something changed while nobody asked. */
 export function reloadForPulse(): void {
-  set((s) => ({ version: s.version + 1 }));
+  set((s) => ({ pulses: s.pulses + 1 }));
   void loadSide("pulse");
 }
 
