@@ -441,6 +441,9 @@ describe(
         ["/hub/api/shared", "the sidebar's shared pages", { cookie: ownerCookie }],
         ["/hub/api/cloud/pages", "the account's pages on austere cloud", { cookie: ownerCookie }],
         ["/hub/api/sidebar", "the sidebar data", { cookie: ownerCookie }],
+        ["/hub/api/pulse", "the hub's pulse", { cookie: ownerCookie }],
+        // The installable app is the owner's: a browser asks for its manifest without a cookie.
+        ["/manifest.webmanifest", "the app's manifest", {}],
         [
           "/hub/api/sidebar/project/proj0?after=1.a",
           "a project's next sidebar pages",
@@ -496,10 +499,9 @@ describe(
       });
       assert.equal(joined.status, 303, joined.data);
       const cookie = deviceCookie(joined);
-      assert.equal(
-        (await call(srv.port, lan, "GET", `/s/${id}`, { headers: { cookie } })).status,
-        200,
-      );
+      const reviewed = await call(srv.port, lan, "GET", `/s/${id}`, { headers: { cookie } });
+      assert.equal(reviewed.status, 200);
+      assert.doesNotMatch(reviewed.data, /rel="manifest"/, "a reviewer's page is not the app");
       assert.equal(
         (await call(srv.port, lan, "GET", `/s/${id}/transcript`, { headers: { cookie } })).status,
         200,

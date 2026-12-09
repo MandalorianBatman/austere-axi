@@ -1,0 +1,140 @@
+// What the owner's app does while nobody is looking at it. The local hub only: austere-cloud has no "needs you".
+//  - It asks the server whether anything changed (GET /hub/api/pulse, every HubBoot.pulse ms) and reads its lists
+//    again when the answer moved. Asking is not use: the server still idles out, and a tab that finds it gone asks
+//    less often until it is back.
+//  - It keeps the count of pages that need the owner in the tab's title and, in an installed app, on the app's icon.
+//  - When the owner switched notifications on (Settings), it raises one for a page that newly needs them.
+// All of it reads the hub's lists (hub-store.ts): a review page's own connection is one visit's and knows one page.
+import type { PulseResponse, ShellPage } from "../shared/hub-api.ts";
+import { BOOT, CLOUD } from "./hub-env.ts";
+import { get } from "./hub-http.ts";
+import { notify, unnotify } from "./hub-notify.ts";
+import { needsYou, reloadForPulse, useHub } from "./hub-store.ts";
+import { countTab } from "./tab-title.ts";
+
+/** What the watch needs from the app around it (shell.tsx). */
+export interface WatchApp {
+  /** Open an address in the app. */
+  open(href: string): void;
+  /** The id in the address of the review page on screen; null on the hub. */
+  shown(): string | null;
+}
+
+/** Why a page needs the owner, each with a notification's second line: the most pressing first, as hub-reason.ts ranks them. */
+const NEEDS: { is(p: ShellPage): boolean; says: string }[] = [
+  { is: (p) => p.failed > 0, says: "The agent's last run failed." },
+  { is: (p) => p.changed > 0, says: "The agent changed it since you looked." },
+  { is: (p) => p.held > 0, says: "A note is held for you to release." },
+];
+
+/** The longest wait between two asks, while the server does not answer. */
+const SLOWEST_MS = 60_000;
+
+/** The tick the lists on screen are at least as new as; null until the first answer. */
+let tick: string | null = null;
+
+/**
+ * The lists' last read failed while the server answers the pulse: they are read again after `retryIn` more answers,
+ * then twice as many, and after RETRIES tries it is left to the owner (the sidebar's Retry). A read that fails for
+ * good must not be asked for at every pulse: each try is use, and would keep an idle server up.
+ */
+const RETRIES = 6;
+let retryIn = 1;
+let answersSinceFailure = 0;
+let tries = 0;
+
+/** Whether the failed read of the lists is due another try at this answer of the pulse. */
+function retryNow(): boolean {
+  if (useHub.getState().sideStatus !== "error") {
+    retryIn = 1;
+    answersSinceFailure = tries = 0;
+    return false;
+  }
+  if (tries >= RETRIES || ++answersSinceFailure < retryIn) return false;
+  answersSinceFailure = 0;
+  retryIn *= 2;
+  tries++;
+  return true;
+}
+
+async function ask(every: number, waited: number): Promise<void> {
+  let wait = every;
+  try {
+    const now = (await get<PulseResponse>("/hub/api/pulse")).tick;
+    // The first answer is where the watch starts: the lists are being read for the first time anyway. A tick that
+    // moved is a change. And a read of the lists that failed (the first one too) is tried again now that the server
+    // answers: the tick it was read for is not news to a later pulse.
+    const moved = tick !== null && now !== tick;
+    if (moved || retryNow()) reloadForPulse();
+    tick = now;
+  } catch {
+    // No answer (the server idled out, or was stopped) or a refusal (signed out): ask less and less often. A server
+    // that comes back answers with another tick, and the lists are read again.
+    wait = Math.min(waited * 2, Math.max(every, SLOWEST_MS));
+  }
+  setTimeout(() => void ask(every, wait), wait);
+}
+
+/** The Badging API (Chrome, Edge): a number on an installed app's icon. A tab has none; its title carries the count. */
+function badge(count: number): void {
+  const nav = navigator as Navigator & {
+    setAppBadge?(count?: number): Promise<void>;
+    clearAppBadge?(): Promise<void>;
+  };
+  const done = count > 0 ? nav.setAppBadge?.(count) : nav.clearAppBadge?.();
+  // Refused (not installed, a browser that hides it): the title still says it.
+  done?.catch(() => {});
+}
+
+/** The page is the one on screen, in a tab the owner can see. */
+function looking(p: ShellPage, shown: string | null): boolean {
+  return (
+    shown !== null &&
+    document.visibilityState === "visible" &&
+    (p.id === shown || p.open_id === shown || p.copies.some((c) => c.id === shown))
+  );
+}
+
+let counted = 0;
+/** The list `needed` was built from: a read lands as a new array. */
+let read: ShellPage[] | null = null;
+/** The pages that needed the owner at the last read, each with which of NEEDS held; null before the first read. */
+let needed: Map<string, boolean[]> | null = null;
+
+function follow(s: ReturnType<typeof useHub.getState>, app: WatchApp): void {
+  // The number beside Inbox in the sidebar.
+  const count = needsYou(s);
+  if (count !== counted) {
+    counted = count;
+    countTab(count);
+    badge(count);
+  }
+  if (s.sideStatus !== "ready" || s.sidePages === read) return;
+  read = s.sidePages;
+  const now = new Map<string, boolean[]>();
+  for (const p of s.sidePages) {
+    if (!p.needs_you) continue;
+    const why = NEEDS.map((n) => n.is(p));
+    now.set(p.id, why);
+    // News is a need that was not there at the last read. One that went away (the owner looked at the page, released a
+    // note) makes no news of the ones that stay.
+    const before = needed?.get(p.id);
+    const fresh = NEEDS.find((_, i) => why[i] && !before?.[i]);
+    // Worth a notification: never on the first read, only when the read was the pulse's (not one the owner's own move
+    // or change asked for), and not for the page they are looking at.
+    if (!needed || !fresh || s.sideCause !== "pulse" || looking(p, app.shown())) continue;
+    // The address is this page's, fixed now: by the click another page may be the one on screen.
+    const href = `/s/${p.open_id}`;
+    notify(p.id, p.title || p.rel_path, fresh.says, () => app.open(href));
+  }
+  if (needed) for (const id of needed.keys()) if (!now.has(id)) unnotify(id);
+  needed = now;
+}
+
+/** Start watching. Call it before the lists are first read, so the first ask reaches the server before that read. */
+export function startWatch(app: WatchApp): void {
+  if (CLOUD) return;
+  useHub.subscribe((s) => follow(s, app));
+  const every = BOOT.pulse ?? 0;
+  if (every > 0) void ask(every, every);
+}

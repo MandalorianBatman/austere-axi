@@ -201,6 +201,8 @@ export interface SidebarInbox {
   rows: SidebarRow[];
   /** Pages open for review, not archived: every row the inbox view would list. */
   total: number;
+  /** How many of those need the owner (the inbox view's Needs you group), with or without a project. */
+  needs_you?: number;
 }
 
 /**
@@ -245,6 +247,18 @@ export interface SidebarResponse {
 
 /** GET /hub/api/sidebar/project/<id>?after=<cursor> : the next 5 open pages of a project. 404 for an unknown project, 400 for a cursor that is not a `next` it gave. */
 export type SidebarProjectMoreResponse = SidebarProjectPage;
+
+/**
+ * GET /hub/api/pulse : whether anything the hub lists may have changed. The owner's app asks every `HubBoot.pulse` ms
+ * and reads its lists again when `tick` is not the one it saw last. Asking is not use: it never keeps an idle server up.
+ */
+export interface PulseResponse {
+  /**
+   * Compare for equality only. Moves when hub.db is written, by the server or by another process (`check`, `patch`,
+   * a run), and when the server restarts; a read moves nothing.
+   */
+  tick: string;
+}
 
 /** A statement whose text matches a search. */
 export interface PartHit {
@@ -664,6 +678,11 @@ export interface HubBoot {
    * Without it, `/p/<id>` links load the page's own document, as before.
    */
   pageApp?: boolean;
+  /**
+   * How often, in ms, the app asks `GET /hub/api/pulse` whether its lists changed. Absent or 0: the service has no such
+   * route and the app does not ask (austere-cloud; the lists then follow the owner's own moves, as before).
+   */
+  pulse?: number;
 }
 
 /** What `ShellPage.cloud` carries. */

@@ -283,7 +283,11 @@ function sidebarInbox(pages: ShellPage[]): SidebarInbox {
   const head = [...pages]
     .sort((a, b) => GROUP_RANK[a.group] - GROUP_RANK[b.group] || byActivity(a, b))
     .slice(0, SIDEBAR_INBOX_ROWS);
-  return { rows: head.map(sidebarRow), total: pages.length };
+  return {
+    rows: head.map(sidebarRow),
+    total: pages.length,
+    needs_you: pages.filter((p) => p.needs_you).length,
+  };
 }
 
 /** How many pages a project shows in the sidebar before "Load more", and how many each "Load more" adds. */

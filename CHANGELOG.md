@@ -7,6 +7,11 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 ### Added
 
 - Hub: your account's pages on austere cloud are listed on this machine, beside the local pages. With cloud features on and this machine signed in, the sidebar ends with an **On austere cloud** section (5 rows, then "Show N more") and Pages (Open and Everything, every project) with a group of the same name: the account's pages that are not pages of this hub, each with its expiry, opening on the service in a new tab. A page published from a file the hub knows is listed once, as the local page. The local server asks the service (`GET /hub/api/cloud/pages`, the owner's only) with the account's token, which never reaches the browser; it waits 4 s at most, keeps an answer for 30 s, and the hub's own lists do not wait for it. Cloud off, signed out or no such page: nothing is drawn. The service not answering: one line, "Could not reach austere cloud.". Not listed: pages other accounts shared with yours, and any count of unread or unanswered notes (the service keeps none). See [Hub](docs/hub.md#pages-on-austere-cloud).
+- The local hub keeps itself current and says when a page needs you, without the tab being looked at ([Hub](docs/hub.md#while-you-are-not-looking)):
+  - Its lists follow changes within a few seconds, with no reload. An open tab asks `GET /hub/api/pulse` every 5 s (`AUSTERE_AXI_PULSE_MS`) and reads its lists again when `hub.db` was written, by the server or by another process. Asking is not use: a tab left open does not keep an idle server up.
+  - The tab's title starts with the number of pages that need you: `(2) Inbox · austere-axi hub`.
+  - **Settings → Notifications → Notify me when a page needs me**, off by default: a notification when a page starts to need you. The browser asks for its permission from that switch only. None on the first load, for a change you made yourself, or for the page you are looking at; a click opens the page.
+  - The hub installs as an app from Chrome or Edge (Install austere-axi hub): a window of its own, with the count on its icon. The window cannot start a stopped server, so install the service too (`austere-axi server install`).
 - A `Table` sorts and filters on the page; the agent writes nothing new. The arrows beside a column heading sort by it (ascending, descending, then the written order; in Pointer a click anywhere on the heading). Figures sort as numbers (`$1,200`, `-3.5%`, `40 ms`, `1.2k`), other cells as text with digits by value, and a cell with no figure stays last. The stock pages of 10 are gone: a table keeps every row, and one over 30 rows scrolls them in its own frame (about two thirds of the window tall, named and reachable by keyboard) with a filter box above (rows that hold every word). The heading row stays in view, at the top of the frame or of the page. Built on TanStack Table, which the runtime already carried (+13 KB).
 - Packs: `data-austere-control` marks a component's own button (not the author's text); Edit never takes it for text, and the text beside it stays editable.
 
@@ -14,8 +19,13 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 - Windows: a link is no longer opened through `cmd`. A link holding `&`, `|`, `>` or `%VAR%` opened cut at that character, and the rest ran as a command. `cloud login` opens the sign-in link the service answers with, so that answer could run a command on a Windows machine; links the CLI builds itself (`open`, `hub open`) hold none of these. The link now goes to the system's link handler whole, as one argument.
 - On every platform the CLI starts a browser only for `http(s)` links. Anything else (a `file:` link, a path, another app's scheme) is not opened; the link is still printed. See [Security](docs/security.md#owner), "Opening a link".
+- The number beside Inbox counts every page that needs you. A page with no project was listed under Needs you but left out of the count.
 - A note or edit on a table row past the tenth named the row's place on its page of 10 (`rowIndex: 1` for the eleventh row), not its place in the table. Each row now carries its place as written (`data-austere-row`).
 - A text edit shown in place on a table row is no longer lost when the row leaves the page and comes back (a page away and back lost it; now a filter), and a note on a row that is not shown is no longer outlined on another row with the same first cell.
+
+### Changed
+
+- Settings: the links at the top read People and Review (the cards keep their titles), so all eight fit one row.
 
 ## 0.35.0 (2026-12-09)
 

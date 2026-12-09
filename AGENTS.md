@@ -31,6 +31,7 @@ npm run site         # _site/: landing page + example gallery for GitHub Pages; 
 npm run bench        # austere-axi vs lavish-axi benchmark (model keys from env); see docs/benchmark.md
 npm run demo         # re-record docs/demo.{gif,mp4,webm} (after build; needs Chrome and ffmpeg)
 npm run social       # re-render docs/social-preview.png, 1200x630 (after build; needs Chrome)
+npm run icons        # re-render the hub's app icons, src/chrome/icons/, from site/favicon.svg (needs Chrome)
 ```
 
 ## Rules
@@ -51,6 +52,7 @@ npm run social       # re-render docs/social-preview.png, 1200x630 (after build;
   - The frame's subresources send no cookie (opaque origin), so the frame's URL carries a per-viewer token, `/s/:id/a/<token>/<file>` (`assetToken` in `src/cli/server.ts`). It opens only what that route already serves; keep `allow-same-origin` out of the sandbox. `export` reads sibling images through the same `resolveSibling` rules (`src/cli/assets.ts`).
 - Every CLI run from a checkout (tests, scripts, commands by hand or from an agent) sets `AUSTERE_AXI_STATE_DIR` to a scratch dir; tests that start the server also use an ephemeral port. Without it a checkout falls back to `.dev/state` and its own port (`src/cli/paths.ts`), never `~/.austere-axi` and 4388, but name the dir anyway. `test/dev-state.test.ts` fails when a test or script runs the CLI without it.
 - A change to hub.db's schema goes in `migrate()` (`src/cli/hub.ts`), additive, and raises `SCHEMA_VERSION`.
+- A read of the hub (`GET /`, `GET /hub/api/*`) writes nothing to hub.db; the one exception is the first read of Settings ever, which stores a default once. Every write moves the tick of `GET /hub/api/pulse`, and each open hub tab then reads its lists again (`src/chrome/hub-watch.ts`): a read that writes each time would loop. The pulse itself never counts as use (`activity()` in `src/cli/server.ts`). `test/pulse.test.ts` checks both; add a new read to its list.
 - Nothing an installed pack ships runs in the CLI or the server; its code runs only in the sandboxed artifact frame. (`components build` does load the pack being built, in Node, to read its components.)
 - Only `dist`, `skills`, `README.md` and `LICENSE` are published (`package.json` `files`). `.agents/`, `.dev/`, `bench/`, `scripts/` and `test/` are maintainer-only. `docs/` holds the user guides, read on GitHub and not shipped in the npm package.
 - Website: `site/` (hand-written), `examples/` (gallery source) and `docs/*.md` (rendered to `_site/docs/` with `marked`; relative `.md` links become `.html`; the build fails on a broken internal link or #fragment), built to `_site/` by `scripts/site.ts`, deployed by `.github/workflows/pages.yml`. Keep links relative (served under `/austere-axi/`) and `site/` out of `package.json` `files`.

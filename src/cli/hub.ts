@@ -1075,6 +1075,42 @@ export async function activeWorkNow(file = hubDbFile()): Promise<boolean> {
 }
 
 /**
+ * hub.db's change counter, for the hub's pulse (`GET /hub/api/pulse`): SQLite's `PRAGMA data_version`, which moves when
+ * a connection other than the one asking commits. It is read on a connection of its own that never writes, so the
+ * server's writes move it and so do another process's (`check`, `patch` with no server, a run); a read moves nothing.
+ * The numbers of two connections do not compare: the connection stays open until `close()`.
+ */
+export class ChangeCounter {
+  private db: sqlite.DatabaseSync | null = null;
+  private stmt: sqlite.StatementSync | null = null;
+
+  /** The counter now. 0 when hub.db cannot be read; the next call tries again. */
+  async read(file = hubDbFile()): Promise<number> {
+    try {
+      if (!this.stmt) {
+        const Database = await loadSqlite();
+        this.db = new Database(file, { readOnly: true });
+        this.stmt = this.db.prepare("PRAGMA data_version");
+      }
+      return Number(this.stmt.get()?.data_version ?? 0);
+    } catch {
+      this.close();
+      return 0;
+    }
+  }
+
+  close(): void {
+    this.stmt = null;
+    try {
+      this.db?.close();
+    } catch {
+      // already closed
+    }
+    this.db = null;
+  }
+}
+
+/**
  * Where the local hub files `file`: its project's name and its path in the project (the group and path the cloud hub
  * lists a published page under). Stores the page as `register` does. Null when hub.db cannot be written (another
  * version holds the state dir): `publish` then sends neither, and the page is listed as Ungrouped.

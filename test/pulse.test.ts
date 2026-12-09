@@ -1,0 +1,312 @@
+// The hub's pulse (GET /hub/api/pulse), which a tab left open asks every few seconds: a tick that moves when hub.db
+// is written, by the server or by another process, and not when it is read; asking never keeps an idle server up.
+// And the owner's app as an installable web app: its manifest and icons.
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+import { ICON_SIZES, MANIFEST_PATH, webManifest } from "../src/cli/manifest.ts";
+import { ChangeCounter, openDatabase } from "../src/cli/hub.ts";
+import type { PulseResponse } from "../src/shared/hub-api.ts";
+import { waitForHealth } from "./health.ts";
+import { ownerHeaders } from "./owner.ts";
+import { freePort } from "./port.ts";
+
+interface Server {
+  port: number;
+  state: string;
+  child: ChildProcess;
+  env: NodeJS.ProcessEnv;
+}
+
+interface Res {
+  status: number;
+  data: string;
+  type: string;
+}
+
+const SERVERS: Server[] = [];
+const WORK = fs.mkdtempSync(path.join(os.tmpdir(), "austere-pulse-work-"));
+
+async function startServer(extra: Record<string, string> = {}, state?: string): Promise<Server> {
+  const port = await freePort();
+  const dir = state ?? fs.mkdtempSync(path.join(os.tmpdir(), "austere-pulse-state-"));
+  const env = {
+    ...process.env,
+    AUSTERE_AXI_STATE_DIR: dir,
+    AUSTERE_AXI_PORT: String(port),
+    AUSTERE_AXI_NO_TAILSCALE: "1",
+    AUSTERE_AXI_NO_OPEN: "1",
+    AUSTERE_AXI_PERSIST: "",
+    OPENUI_TELEMETRY_DISABLED: "1",
+    ...extra,
+  };
+  const child = spawn(process.execPath, ["src/cli/main.ts", "server", "--port", String(port)], {
+    env,
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  const srv = { port, state: dir, child, env };
+  SERVERS.push(srv);
+  await waitForHealth(port, child);
+  return srv;
+}
+
+async function stop(srv: Server): Promise<void> {
+  if (srv.child.exitCode === null && srv.child.signalCode === null) {
+    const exited = once(srv.child, "exit");
+    srv.child.kill();
+    await exited;
+  }
+}
+
+after(async () => {
+  for (const srv of SERVERS) await stop(srv);
+  for (const dir of new Set(SERVERS.map((s) => s.state)))
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+});
+
+/** A request to the loopback listener. `as`: the owner's browser (cookie, same origin), the CLI (key), or nobody. */
+function call(
+  srv: Server,
+  method: string,
+  route: string,
+  {
+    as = "owner",
+    body,
+    headers = {},
+  }: { as?: "owner" | "cli" | "nobody"; body?: unknown; headers?: Record<string, string> } = {},
+): Promise<Res> {
+  const owner = ownerHeaders(srv.state);
+  const who: Record<string, string> =
+    as === "owner"
+      ? { cookie: owner.cookie, origin: `http://127.0.0.1:${srv.port}` }
+      : as === "cli"
+        ? { "x-austere-key": owner["x-austere-key"] }
+        : {};
+  return new Promise((resolve, reject) => {
+    const r = http.request(
+      {
+        host: "127.0.0.1",
+        port: srv.port,
+        method,
+        path: route,
+        // One connection per request: a kept-alive socket would outlive a server that exits.
+        agent: false,
+        headers: {
+          "content-type": "application/json",
+          host: `127.0.0.1:${srv.port}`,
+          ...who,
+          ...headers,
+        },
+      },
+      (res) => {
+        let data = "";
+        res.on("data", (c) => (data += c));
+        res.on("end", () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            data,
+            type: String(res.headers["content-type"] ?? ""),
+          }),
+        );
+      },
+    );
+    r.on("error", reject);
+    r.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+}
+
+async function tick(srv: Server): Promise<string> {
+  const r = await call(srv, "GET", "/hub/api/pulse");
+  assert.equal(r.status, 200, r.data);
+  const { tick } = JSON.parse(r.data) as PulseResponse;
+  assert.equal(typeof tick, "string");
+  return tick;
+}
+
+function page(name: string, title: string): string {
+  const file = path.join(WORK, "shop", "docs", name);
+  fs.mkdirSync(path.join(WORK, "shop", ".git"), { recursive: true });
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(
+    file,
+    `<!doctype html><html><head><title>${title}</title><script src="https://cdn.jsdelivr.net/npm/austere-axi@0/dist/austere.js"></script></head>
+<body><script type="text/openui">
+root = Stack([intro])
+intro = TextContent("${title}")
+</script></body></html>`,
+  );
+  return file;
+}
+
+/** What the owner's app reads when it loads its lists and views. */
+const READS = [
+  "/hub/api/projects",
+  "/hub/api/pages",
+  "/hub/api/people/requests",
+  "/hub/api/people",
+  "/hub/api/sidebar",
+  "/hub/api/settings",
+  "/hub/api/inbox",
+  "/hub/api/notes",
+  "/hub/api/runs",
+  "/hub/api/cloud/pages",
+  "/hub/api/search?q=plan",
+  "/",
+];
+
+test("ChangeCounter: moves when another connection commits, not when one reads; 0 when there is no database", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "austere-pulse-db-"));
+  const file = path.join(dir, "hub.db");
+  const counter = new ChangeCounter();
+  try {
+    assert.equal(await counter.read(file), 0, "no database yet");
+    const db = await openDatabase(file);
+    try {
+      const first = await counter.read(file);
+      assert.ok(first > 0, "opened once the database is there");
+      db.prepare("SELECT COUNT(*) FROM artifacts").get();
+      assert.equal(await counter.read(file), first, "a read moves nothing");
+      db.exec("UPDATE access_settings SET requests = 1 WHERE scope = 'nothing-has-this'");
+      assert.equal(await counter.read(file), first, "a write that changes no row moves nothing");
+      db.exec("INSERT INTO access_settings (scope, scope_id, requests) VALUES ('test', '', 1)");
+      assert.notEqual(await counter.read(file), first, "a commit moves it");
+    } finally {
+      db.close();
+    }
+  } finally {
+    counter.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test("the pulse: the owner's only; its tick moves on a write by the server or by another process, never on a read", async () => {
+  const srv = await startServer({ AUSTERE_AXI_PERSIST: "1" });
+  // The owner's cookie, from this site: as every /hub/api route.
+  assert.equal((await call(srv, "GET", "/hub/api/pulse", { as: "nobody" })).status, 403);
+  assert.equal(
+    (await call(srv, "GET", "/hub/api/pulse", { headers: { origin: "http://evil.example" } }))
+      .status,
+    403,
+    "another site's page cannot ask",
+  );
+  assert.equal((await call(srv, "POST", "/hub/api/pulse", { body: {} })).status, 405);
+
+  // The first read of Settings stores a default; after it, reading the hub writes nothing.
+  for (const route of READS) assert.equal((await call(srv, "GET", route)).status, 200, route);
+  const quiet = await tick(srv);
+  for (const route of READS) assert.equal((await call(srv, "GET", route)).status, 200, route);
+  assert.equal(await tick(srv), quiet, "reading the hub's lists and views does not move the tick");
+  assert.equal(await tick(srv), quiet, "nor does asking");
+
+  // The server writes: an agent opens a page for review.
+  const plan = page("plan.html", "Checkout plan");
+  const opened = await call(srv, "POST", "/api/open", { as: "cli", body: { file: plan } });
+  assert.equal(opened.status, 200, opened.data);
+  const afterOpen = await tick(srv);
+  assert.notEqual(afterOpen, quiet, "a page opened through the server");
+
+  // Another process writes hub.db itself: `check` registers a page without the server.
+  const other = page("other.html", "Other plan");
+  const checked = spawnSync(process.execPath, ["src/cli/main.ts", "check", other], {
+    env: srv.env,
+    encoding: "utf8",
+  });
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  const afterCheck = await tick(srv);
+  assert.notEqual(afterCheck, afterOpen, "a page checked by another process");
+
+  // A restart is a change too: the numbers of two runs do not compare, so each run has its own name.
+  await stop(srv);
+  const again = await startServer({ AUSTERE_AXI_PERSIST: "1" }, srv.state);
+  assert.notEqual((await tick(again)).split(".")[0], afterCheck.split(".")[0]);
+});
+
+test("a tab that only asks the pulse does not keep an idle server up; reading the hub's lists does", async () => {
+  // An agent is attached somewhere while the server starts, so a slow start cannot let it idle out before the test
+  // reaches it (a health probe is not use); the test then detaches it, and only requests keep the server up.
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-pulse-state-"));
+  const db = await openDatabase(path.join(state, "hub.db"));
+  db.exec("INSERT INTO attach_settings (scope, scope_id, state) VALUES ('page', 'p1', 'on')");
+  try {
+    const srv = await startServer({ AUSTERE_AXI_IDLE_TIMEOUT_MS: "1000" }, state);
+    const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+    assert.equal((await call(srv, "GET", "/hub/api/sidebar")).status, 200);
+    db.exec("UPDATE attach_settings SET state = 'off'");
+    // A tab the owner uses reads the lists: over several idle timeouts the server stays.
+    for (const until = Date.now() + 3500; Date.now() < until; await pause(100))
+      assert.equal((await call(srv, "GET", "/hub/api/sidebar")).status, 200);
+    assert.equal(srv.child.exitCode, null, "the server idle-exited while its lists were read");
+
+    // A tab left open only asks the pulse, far more often than the idle timeout: the server answers, and idles out.
+    let answered = 0;
+    for (
+      const until = Date.now() + 20_000;
+      Date.now() < until && srv.child.exitCode === null;
+      await pause(100)
+    ) {
+      const r = await call(srv, "GET", "/hub/api/pulse").catch(() => null);
+      if (r?.status === 200) answered++;
+    }
+    assert.ok(answered >= 3, `the pulse was answered ${answered} times before the server stopped`);
+    assert.notEqual(
+      srv.child.exitCode,
+      null,
+      "the server did not idle out while a tab asked the pulse",
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test("the app manifest: public on this computer, a standalone window at the hub, with icons that exist; only the owner's documents link it", async () => {
+  const srv = await startServer({ AUSTERE_AXI_PERSIST: "1" });
+  const r = await call(srv, "GET", MANIFEST_PATH, { as: "nobody" });
+  assert.equal(r.status, 200, "a browser asks for a manifest without the cookie");
+  assert.match(r.type, /^application\/manifest\+json/);
+  const m = JSON.parse(r.data) as {
+    name: string;
+    start_url: string;
+    scope: string;
+    display: string;
+    icons: { src: string; sizes: string; type: string }[];
+  };
+  assert.deepEqual([m.start_url, m.scope, m.display], ["/", "/", "standalone"]);
+  assert.equal(m.name, "austere-axi hub");
+  assert.deepEqual(
+    m.icons.map((i) => i.sizes),
+    ["192x192", "512x512"],
+    "the two sizes an install asks for",
+  );
+  const health = JSON.parse((await call(srv, "GET", "/api/health", { as: "nobody" })).data) as {
+    version: string;
+  };
+  assert.equal(r.data, webManifest(health.version));
+  for (const size of ICON_SIZES) {
+    // The committed PNG the build copies to dist/chrome/icons: its header says its size.
+    const png = fs.readFileSync(path.join("src/chrome/icons", `hub-${size}.png`));
+    assert.equal(png.toString("latin1", 1, 4), "PNG");
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [size, size]);
+    const icon = m.icons.find((i) => i.sizes === `${size}x${size}`);
+    assert.ok(
+      icon?.src.startsWith(`/__austere/chrome/icons/hub-${size}.png?v=`),
+      String(icon?.src),
+    );
+  }
+  assert.equal((await call(srv, "POST", MANIFEST_PATH, { body: {} })).status, 404);
+
+  // The owner's documents link it and say how often to ask the pulse; the door a stranger gets does not.
+  const hub = await call(srv, "GET", "/", { headers: { accept: "text/html" } });
+  assert.equal(hub.status, 200);
+  assert.ok(hub.data.includes(`<link rel="manifest" href="${MANIFEST_PATH}">`));
+  assert.match(hub.data, /"pulse":5000/);
+  const door = await call(srv, "GET", "/", { as: "nobody", headers: { accept: "text/html" } });
+  assert.equal(door.status, 403);
+  assert.doesNotMatch(door.data, /rel="manifest"/);
+});

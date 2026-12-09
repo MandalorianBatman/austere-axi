@@ -25,6 +25,7 @@ import { useHere } from "./review-panel.tsx";
 import { nextUnanswered, openSwitcher, openUrl, useNav } from "./review-nav.ts";
 import { S, readOnly, set, setMode, useReview } from "./review-store.ts";
 import type { Mode } from "./review-types.ts";
+import { nameTab } from "./tab-title.ts";
 import { Button } from "@/chrome/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/chrome/ui/toggle-group";
 import {
@@ -52,7 +53,7 @@ export function TitleBlock(): ReactElement {
     // A public page arrives with its real title in the tab; the boot's may be the placeholder of other hosted pages.
     // Opened inside the app (not the page this document was served for), the tab has another page's title.
     if (HOSTED?.public && title === BOOT.title && tabAsServed()) return;
-    document.title = `${title} · austere`;
+    nameTab(`${title} · austere`);
   }, [title]);
   return (
     <div className="bar-title">
