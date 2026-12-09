@@ -90,12 +90,13 @@ export type NoteAction = "edit" | "delete" | "show";
 // ── Edit mode helpers ──
 // Prose only: headings, paragraphs, list items, table cells, labels and button text inside a named statement.
 const EDIT_BLOCK = "h1,h2,h3,h4,h5,h6,p,li,td,th,label,button,dt,dd,figcaption";
+// A component's own control (a table heading's sort button): not the author's text.
+const EDIT_CONTROL = "[data-austere-control]";
 // Code, diffs, file trees, charts and diagrams (SVG) are not prose; a marked part is one of those.
-const EDIT_DENY =
-  "pre,code,svg,canvas,[contenteditable],[data-austere-part],[data-oui-c='Diff'],[data-oui-c='FileTree'],[data-oui-c='CodeBlock'],[data-oui-c$='Chart']";
-// A block that holds another block or a control (a list item with a list, a cell with a component) is not one piece of text.
-const EDIT_INSIDE =
-  "ul,ol,table,pre,p,h1,h2,h3,h4,h5,h6,li,button,input,select,textarea,[data-oui-id]";
+const EDIT_DENY = `pre,code,svg,canvas,[contenteditable],[data-austere-part],${EDIT_CONTROL},[data-oui-c='Diff'],[data-oui-c='FileTree'],[data-oui-c='CodeBlock'],[data-oui-c$='Chart']`;
+// A block that holds another block or a control (a list item with a list, a cell with a component) is not one piece of
+// text. The component's own control beside the text does not count: a heading with a sort button is still its label.
+const EDIT_INSIDE = `:is(ul,ol,table,pre,p,h1,h2,h3,h4,h5,h6,li,button,input,select,textarea,[data-oui-id]):not(${EDIT_CONTROL})`;
 
 /** Text as the reviewer reads it: whitespace runs are one space. */
 const squash = (t: string | null | undefined) =>
@@ -139,12 +140,17 @@ function twinOf(el: HTMLElement, old: string): boolean {
   );
 }
 
-/** A block whose children this frame replaced with text. `original` are the page's own nodes, kept out of the page, untouched, to put back. */
+/**
+ * A block whose children this frame replaced with text. `original` are the page's own nodes, kept out of the page,
+ * untouched, to put back. `controls` are the block's own controls (EDIT_CONTROL), which stay in the block after the
+ * text, each with the place it came from.
+ */
 interface Swap {
   id: string;
   el: Element;
   original: Node[];
   node: Text;
+  controls?: { el: Element; parent: Node; next: Node | null }[];
 }
 
 interface EditSession {
@@ -154,11 +160,23 @@ interface EditSession {
   item: Omit<EditItem, "old" | "new">;
 }
 
-function swapText(el: Element, text: string): Pick<Swap, "original" | "node"> {
+function swapText(el: Element, text: string): Pick<Swap, "original" | "node" | "controls"> {
   const original = Array.from(el.childNodes);
+  const controls = Array.from(el.querySelectorAll(EDIT_CONTROL), (c) => ({
+    el: c,
+    parent: c.parentNode as Node,
+    next: c.nextSibling,
+  }));
   const node = document.createTextNode(text);
-  el.replaceChildren(node);
-  return { original, node };
+  // The same nodes, so they keep working: a heading that shows an edit can still be sorted.
+  el.replaceChildren(node, ...controls.map((c) => c.el));
+  return { original, node, controls };
+}
+
+/** Puts a swapped block's own nodes back, its controls first, each where it was (last first: one may sit before another). */
+function unswap(s: Pick<Swap, "el" | "original" | "controls">): void {
+  for (const c of [...(s.controls ?? [])].reverse()) c.parent.insertBefore(c.el, c.next);
+  s.el.replaceChildren(...s.original);
 }
 
 /** Ids of the statements that reference `id` (shared/statements.ts referencesTo). */
@@ -390,12 +408,17 @@ function partOf(target: Element, el: Element): Element | null {
   return part && target.contains(part) ? part : null;
 }
 
-/** A table row's 1-based place in its tbody; undefined for header and footer rows. */
+/**
+ * A table row's 1-based place among its table's rows; undefined for header and footer rows. A table the reader can
+ * sort or filter names each row's place in the source (`data-austere-row`); any other row counts from its tbody's first.
+ */
 function rowIndexOf(row: Element): number | undefined {
   const body = row.parentElement;
-  return body?.tagName === "TBODY"
-    ? Array.prototype.indexOf.call(body.children, row) + 1
-    : undefined;
+  if (body?.tagName !== "TBODY") return undefined;
+  const own = Number(row.getAttribute("data-austere-row"));
+  return Number.isInteger(own) && own > 0
+    ? own
+    : Array.prototype.indexOf.call(body.children, row) + 1;
 }
 
 function detailOf(target: Element, el: Element): AnnotationDetail | undefined {
@@ -480,16 +503,20 @@ function pieceFor(target: Element, piece: NoteMark["piece"]): Element | null {
     );
   let row: Element | null = null;
   if (piece.rowIndex) {
-    const rows = Array.from(target.querySelectorAll("tbody")).flatMap((b) => {
-      const r = b.children[piece.rowIndex! - 1];
-      return r ? [r] : [];
-    });
+    const all = Array.from(target.querySelectorAll("tbody > tr"));
+    const rows = all.filter((r) => rowIndexOf(r) === piece.rowIndex);
+    // A table that says how many rows it has (`data-austere-rows`) and shows none at this place has filtered the
+    // row away: it is not on the page, and another row may share its first cell.
+    const held = Number(
+      target.querySelector("tbody[data-austere-rows]")?.getAttribute("data-austere-rows"),
+    );
+    const away = !rows.length && piece.rowIndex <= held;
     const same = (r: Element) =>
       piece.row === undefined || clip(r.children[0]?.textContent, 60) === piece.row;
     row =
       rows.find(same) ??
       // A row that moved: look for it by its first cell.
-      (piece.row !== undefined
+      (piece.row !== undefined && !away
         ? (Array.from(target.querySelectorAll("tbody tr")).find(same) ?? null)
         : null);
     if (!row) return null;
@@ -973,8 +1000,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   function applyEdits() {
     // A block being typed in is the reviewer's; endEdit brings this up to date.
     if (session) return;
-    for (const s of applied.reverse())
-      if (s.node.parentNode === s.el) s.el.replaceChildren(...s.original);
+    for (const s of applied.reverse()) if (s.node.parentNode === s.el) unswap(s);
     applied = [];
     editEl.clear();
     for (const n of editNotes) {
@@ -990,8 +1016,14 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     if (session) return false;
     const newest = new Map<Element, Swap>();
     for (const s of applied) newest.set(s.el, s);
-    return [...newest.values()].some((s) => !s.el.isConnected || s.node.parentNode !== s.el);
+    if ([...newest.values()].some((s) => !s.el.isConnected || s.node.parentNode !== s.el))
+      return true;
+    // An edit whose block was not on the page (a table row filtered away) and is back.
+    return editNotes.some((n) => n.edit && !editEl.has(n.id) && !!findBlock(n));
   }
+
+  /** An edit is not shown: its block is not on the page, and may come back. */
+  const editsWaiting = () => editNotes.some((n) => n.edit && !editEl.has(n.id));
 
   function startEdit(block: HTMLElement, target: Element) {
     hideCallout();
@@ -1248,6 +1280,10 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       if (clipX) [left, right] = [Math.max(left, c.left), Math.min(right, c.right)];
       if (clipY) [top, bottom] = [Math.max(top, c.top), Math.min(bottom, c.bottom)];
     }
+    // A table's heading row that sticks covers the rows scrolled under it.
+    const head = el.closest("tbody")?.parentElement?.querySelector(":scope > thead th");
+    if (head && getComputedStyle(head).position === "sticky")
+      top = Math.max(top, head.getBoundingClientRect().bottom);
     const showsX = flatX ? right >= left : right > left;
     const showsY = flatY ? bottom >= top : bottom > top;
     return showsX && showsY ? { left, top, width: right - left, height: bottom - top } : null;
@@ -1362,7 +1398,12 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   function scheduleLayout() {
     if (
       layoutRaf ||
-      (!marked && hover.hidden && !focused.length && !hasActiveNotes() && !applied.length)
+      (!marked &&
+        hover.hidden &&
+        !focused.length &&
+        !hasActiveNotes() &&
+        !applied.length &&
+        !editsWaiting())
     )
       return;
     layoutRaf = requestAnimationFrame(() => {
