@@ -12,6 +12,7 @@ import { openuiLibrary } from "@openuidev/react-ui/genui-lib";
 import customComponents from "austere:components";
 import type { EntryDetails } from "../../types/catalog.d.ts";
 import type { AustereComponent } from "../../types/pack.d.ts";
+import type { TextSpec } from "../shared/text.ts";
 import {
   EXTENDED,
   REMOVED,
@@ -23,6 +24,7 @@ import {
 import { CONTENT_SLOTS } from "./define.ts";
 import { CORE_DETAILS } from "./guides/index.ts";
 import { storingShownDefault } from "./overrides/FieldDefaults.tsx";
+import { dataTableRenderer } from "./overrides/Table.tsx";
 import { oneLight, vscDarkPlus } from "./highlighter-styles.ts";
 import { useTheme } from "./theme.ts";
 
@@ -137,30 +139,6 @@ function themedCode<P>(Comp: ComponentRenderer<P>): ComponentRenderer<P> {
     });
   }
   return ThemedCode;
-}
-
-/**
- * A Table on a phone shows each row as a block of label/value lines (see "Table on a phone" in
- * austere.css), so no column sits off-screen. The stock table is drawn as it is; each cell then gets
- * its column's heading in `data-label`, which the CSS prints before the cell.
- */
-function stackedTable<P>(Comp: ComponentRenderer<P>): ComponentRenderer<P> {
-  function StackedTable(props: ComponentRenderProps<P>) {
-    const box = React.useRef<HTMLDivElement>(null);
-    React.useLayoutEffect(() => {
-      const table = box.current?.querySelector("table");
-      if (!table) return;
-      const labels = [...table.querySelectorAll("thead th")].map((th) => th.textContent ?? "");
-      for (const row of table.querySelectorAll("tbody tr"))
-        [...row.children].forEach((td, i) => td.setAttribute("data-label", labels[i] ?? ""));
-    });
-    return React.createElement(
-      "div",
-      { ref: box, className: "austere-table" },
-      React.createElement(Comp, props),
-    );
-  }
-  return StackedTable;
 }
 
 /** Wrap a renderer so its DOM carries the statement name it came from. */
@@ -332,6 +310,13 @@ export function buildLibrary(
     ...STOCK_UNTAGGED,
     ...components.filter((c) => !c.tagged).map((c) => c.name),
   ]);
+  // A Table sorts and filters by the text of its cells, read with the finished library's schema (an enumeration is
+  // not text); the schema is built only when a table holds a component.
+  let built: Library | undefined;
+  let schema: TextSpec | undefined;
+  const dataTable = dataTableRenderer(
+    () => (schema ??= built?.toJSONSchema() as TextSpec | undefined),
+  );
   // Tagged components get their statement name in the DOM; form fields stay untagged but may store their shown default.
   const overrides = Object.values(curated.components).flatMap((c) => {
     const stock =
@@ -339,7 +324,7 @@ export function buildLibrary(
       (c.name === "Button"
         ? quietButton(c.component)
         : c.name === "Table"
-          ? stackedTable(c.component)
+          ? dataTable
           : c.name === "CodeBlock"
             ? themedCode(c.component)
             : c.name in CHART_STYLE
@@ -361,12 +346,13 @@ export function buildLibrary(
     ];
   });
   const final = curated.extend({ components: { override: overrides } });
-  return createLibrary({
+  built = createLibrary({
     id: "austere",
     root: "Stack",
     components: Object.values(final.components),
     componentGroups: added.length ? groupsFor(components) : GROUPS,
   });
+  return built;
 }
 
 export const austereLibrary = buildLibrary();

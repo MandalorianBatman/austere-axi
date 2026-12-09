@@ -23,6 +23,7 @@ A page reads like a document: one column 830 px wide, 14 px body text. `spec` gi
 - **Inside a card:** label each block with `InlineHeader`. A card nested in a card adds spacing only, no line or frame.
 - **Side by side:** `Stack([a, b], "row", "m", "stretch", "start", true)` shares the column: two cards get under 400 px each. Keep rows for short things (facts, option cards); a chart, table or diagram reads better full width, one per row, or one per tab in `Tabs`.
 - **Blocks:** code blocks, tables, diffs and file trees sit on a faint fill. At 480 px and under a table shows each row as label/value lines, so keep column labels short.
+- **Tables:** the reader can sort by any column ([How it works](how-it-works.md#the-review-loop)). A table over 30 rows scrolls in its own frame, about two thirds of the window tall, with a filter box above; the reader sees the first rows without scrolling, so write the rows that matter first.
 - **Diagrams:** one wider than the column shrinks to a legible size, then scrolls sideways, with **Expand** for full size. A lanes `Architecture` too wide for the column widens the page, up to 1360 px.
 - **Images:** as wide as the column, never taller than 80% of the screen.
 

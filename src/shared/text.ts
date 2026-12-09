@@ -144,8 +144,8 @@ function textOf(
   return lines;
 }
 
-/** A cell of a table or a node's label: strings and numbers as written, an element as its text. */
-function cellText(v: unknown, spec: TextSpec | undefined): string {
+/** A cell of a table or a node's label: strings and numbers as written, an element as its text. The page sorts and filters a Table by it. */
+export function cellText(v: unknown, spec: TextSpec | undefined): string {
   if (v == null) return "";
   if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return String(v);
   if (isElement(v)) return textOf(v, spec, true, v).join(" ");
