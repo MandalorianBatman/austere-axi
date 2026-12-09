@@ -25,7 +25,7 @@ The page is one reading column, 830 px wide. Each `Card` is a section, with a th
 - KPIs: one `OverviewCardBlock`. The column puts two figures to a row, so an even count fills it.
 - Charts and tables full width: one per card, or one per tab in `Tabs`. Two charts side by side get under 400 px each, too little for a long series.
 - A sweep of two parameters fits a `Heatmap`: one `HeatRow` per value of one, a column per value of the other, the current setting ringed. Say under it what to read from it.
-- Tables sit on a faint fill. At 480 px and under a table shows each row as label/value lines, so keep column labels short.
+- Tables sit on a faint fill. At 480 px and under a table shows each row as label/value lines, so keep column labels short. The reader can sort by any column; over 30 rows a table scrolls in its own frame, about two thirds of the window tall, with a filter box above, so write the rows that matter first.
 - The parameter `Form` after the results it changes, its deciding button `"primary"`.
 
 ## From a backtest result to a page

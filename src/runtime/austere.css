@@ -1678,6 +1678,14 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
     display: block;
     width: 100%;
   }
+  /* A table that scrolled sideways on a wider screen (a phone turned, then turned back) kept that width, set inline,
+     and its scroll buttons: stacked, it is as wide as the page and has nowhere to scroll. */
+  .austere-table table {
+    width: 100% !important;
+  }
+  .austere-table .openui-scrollable-table-control {
+    display: none;
+  }
   .austere-table thead {
     position: absolute;
     width: 1px;
@@ -1843,6 +1851,212 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
     padding: 8px 12px;
     font-size: 13px;
     line-height: 20px;
+  }
+}
+
+/* ── Table: headings that sort, and a filter box and a scrolling frame on a long one ──
+   The fill box of a table that fits is not a scroll box, so its heading row can stay in view while the page scrolls
+   its rows under it. It is one while the table is wider than it (OpenUI then draws its scroll buttons), and when the
+   table is long. */
+.austere-table .openui-table-container {
+  overflow: visible;
+}
+.austere-table
+  .openui-scrollable-table-wrapper:has(> .openui-scrollable-table-control)
+  .openui-table-container {
+  overflow: auto;
+}
+/* A long table keeps every row and scrolls them in this frame, under the heading row: no taller than most of the
+   window, so its top and its end are both in reach. OpenUI hides this box's scrollbar; a frame that scrolls shows one. */
+.austere-table-long .openui-table-container {
+  overflow: auto;
+  max-height: max(320px, 70vh);
+  scrollbar-width: thin;
+  scrollbar-color: var(--austere-muted) transparent;
+}
+/* Safari before 18.2 has no scrollbar-width: there, OpenUI's rule on this pseudo-element is the one to undo. */
+.austere-table-long .openui-table-container::-webkit-scrollbar {
+  display: block;
+  width: 8px;
+  height: 8px;
+}
+.austere-table-long .openui-table-container::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: var(--austere-muted);
+}
+.austere-table-long .openui-table-container:focus-visible {
+  outline: 2px solid var(--austere-accent);
+  outline-offset: 2px;
+}
+@media (min-width: 481px) {
+  /* A collapsed border stays behind when its cell sticks: the rule under the headings is drawn inside them. */
+  .austere-table thead .openui-table-row,
+  .austere-table .openui-table-head {
+    border-bottom: 0;
+  }
+  .austere-table .openui-table-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--austere-fill);
+    box-shadow: inset 0 -1px 0 var(--austere-line);
+  }
+  .austere-table .openui-table-head:first-child {
+    border-top-left-radius: var(--austere-radius);
+  }
+  .austere-table .openui-table-head:last-child {
+    border-top-right-radius: var(--austere-radius);
+  }
+}
+/* The heading cell reads as its label does: a label a reviewer edited is the cell's own text until the next version. */
+.austere-table .openui-table-head {
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--austere-muted);
+  text-align: left;
+}
+.austere-table .openui-table-head .openui-table-head-label {
+  flex-grow: 0;
+  align-items: center;
+  gap: 4px;
+}
+/* The column the table is sorted by reads a step stronger than the others. */
+.austere-table .austere-table-sortable:not([aria-sort="none"]),
+.austere-table .austere-table-sortable:not([aria-sort="none"]) .openui-table-head-label {
+  color: var(--austere-text);
+}
+/* A click sorts in Pointer; in Annotate it writes a note and in Edit it changes the label, under those modes' cursors. */
+html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
+  cursor: pointer;
+}
+.austere-table-sort {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--austere-muted);
+  cursor: pointer;
+}
+.austere-table-sort[hidden] {
+  display: none;
+}
+/* Beside an edited label the button is the cell's own child, not the label's. */
+.openui-table-head > .austere-table-sort {
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.austere-table-sort:focus-visible {
+  outline: 2px solid var(--austere-accent);
+  outline-offset: 1px;
+}
+.austere-table-sort svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Both arrows are faint until the pointer or the keyboard is on the heading; the one in use stays. */
+.austere-table-sort path {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.austere-table-sortable:hover .austere-table-sort path,
+.austere-table-sort:focus-visible path {
+  opacity: 0.6;
+}
+@media (hover: none) {
+  .austere-table-sort path {
+    opacity: 0.6;
+  }
+}
+.austere-table-sortable[aria-sort="ascending"] path.austere-table-sort-down,
+.austere-table-sortable[aria-sort="descending"] path.austere-table-sort-up {
+  opacity: 0.3;
+}
+.austere-table-sortable[aria-sort="ascending"] path.austere-table-sort-up,
+.austere-table-sortable[aria-sort="descending"] path.austere-table-sort-down {
+  opacity: 1;
+  stroke: var(--austere-text);
+}
+@media (pointer: coarse) {
+  .austere-table-sort {
+    width: 28px;
+    height: 28px;
+  }
+}
+.austere-table-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.austere-table-filter {
+  flex: 0 1 240px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--austere-line-input);
+  border-radius: var(--austere-radius);
+  background: transparent;
+  color: var(--austere-text);
+  font: 400 13px/20px var(--openui-font-body);
+}
+.austere-table-filter::placeholder {
+  color: var(--austere-muted);
+}
+.austere-table-filter:focus-visible {
+  outline: 2px solid var(--austere-accent);
+  outline-offset: -1px;
+}
+/* iOS zooms the page into a field whose text is under 16px. */
+@media (pointer: coarse) {
+  .austere-table-filter {
+    height: 40px;
+    font-size: 16px;
+  }
+}
+/* The count and "No rows match." are the table's words, not the author's: drawn from an attribute, a note quotes neither. */
+.austere-table-count::after {
+  content: attr(data-count);
+}
+.austere-table-none::after {
+  content: attr(data-text);
+}
+.austere-table-count {
+  margin-left: auto;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--austere-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.austere-table-none {
+  padding: 16px 12px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--austere-muted);
+  text-align: center;
+}
+@media print {
+  .austere-table-filter,
+  .austere-table-sort {
+    display: none;
+  }
+  .austere-table .openui-table-head {
+    position: static;
+  }
+  /* On paper there is nothing to scroll: every row prints. */
+  .austere-table-long .openui-table-container {
+    max-height: none;
+    overflow: visible;
   }
 }
 .austere-page .openui-markdown-renderer-code {

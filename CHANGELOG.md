@@ -12,12 +12,16 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
   - The tab's title starts with the number of pages that need you: `(2) Inbox · austere-axi hub`.
   - **Settings → Notifications → Notify me when a page needs me**, off by default: a notification when a page starts to need you. The browser asks for its permission from that switch only. None on the first load, for a change you made yourself, or for the page you are looking at; a click opens the page.
   - The hub installs as an app from Chrome or Edge (Install austere-axi hub): a window of its own, with the count on its icon. The window cannot start a stopped server, so install the service too (`austere-axi server install`).
+- A `Table` sorts and filters on the page; the agent writes nothing new. The arrows beside a column heading sort by it (ascending, descending, then the written order; in Pointer a click anywhere on the heading). Figures sort as numbers (`$1,200`, `-3.5%`, `40 ms`, `1.2k`), other cells as text with digits by value, and a cell with no figure stays last. The stock pages of 10 are gone: a table keeps every row, and one over 30 rows scrolls them in its own frame (about two thirds of the window tall, named and reachable by keyboard) with a filter box above (rows that hold every word). The heading row stays in view, at the top of the frame or of the page. Built on TanStack Table, which the runtime already carried (+13 KB).
+- Packs: `data-austere-control` marks a component's own button (not the author's text); Edit never takes it for text, and the text beside it stays editable.
 
 ### Fixed
 
 - Windows: a link is no longer opened through `cmd`. A link holding `&`, `|`, `>` or `%VAR%` opened cut at that character, and the rest ran as a command. `cloud login` opens the sign-in link the service answers with, so that answer could run a command on a Windows machine; links the CLI builds itself (`open`, `hub open`) hold none of these. The link now goes to the system's link handler whole, as one argument.
 - On every platform the CLI starts a browser only for `http(s)` links. Anything else (a `file:` link, a path, another app's scheme) is not opened; the link is still printed. See [Security](docs/security.md#owner), "Opening a link".
 - The number beside Inbox counts every page that needs you. A page with no project was listed under Needs you but left out of the count.
+- A note or edit on a table row past the tenth named the row's place on its page of 10 (`rowIndex: 1` for the eleventh row), not its place in the table. Each row now carries its place as written (`data-austere-row`).
+- A text edit shown in place on a table row is no longer lost when the row leaves the page and comes back (a page away and back lost it; now a filter), and a note on a row that is not shown is no longer outlined on another row with the same first cell.
 
 ### Changed
 

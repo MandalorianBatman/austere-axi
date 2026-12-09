@@ -102,7 +102,7 @@ See also: Trust and private registries in [Components and packs](components-and-
 
 **Feedback items**
 - `poll` and `feedback` print each item by kind. An item from a reviewer, from another agent's `note` (`Agent (<harness> <short id>)`), or from the page's render check, starts with `from: <name>` (and `remote: true` from a hosted page); `feedback` adds `sent:`.
-  - `annotation: <statement> (<Component>)`: `line`, `source` (first line of the statement), `within` (enclosing statements), `selection` or `excerpt`, `detail` (`part`, `row`, `column`, `rowIndex`), `note`.
+  - `annotation: <statement> (<Component>)`: `line`, `source` (first line of the statement), `within` (enclosing statements), `selection` or `excerpt`, `detail` (`part`, `row`, `column`, `rowIndex`: the row's place in the `Table` as written, from 1, however the reviewer sorted it), `note`.
   - `edit: <statement> (<Component>)`: text the reviewer changed on the page. `instruction` (put the new text in the source exactly as written), `line`, `source`, `within`, `detail`, `old`, `new`, `comment` (optional), `revision` (the page revision it was made on).
   - `action: <message>`: an `@ToAssistant` button, with `form` (each field the reviewer touched or the page pre-selected, by form name) and `context`.
   - `message: <text>`: the composer.
