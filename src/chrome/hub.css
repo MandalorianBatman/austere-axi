@@ -910,6 +910,78 @@ p.same code {
   }
 }
 
+/* ── the local hub's "On austere cloud" group, under Pages' list: a Pages row that opens on the service. A cloud where
+   a local page has its status; the expiry where it has Updated; no ⋯, so nothing takes the expiry's place on hover. ── */
+.cloud-group {
+  margin-top: calc(var(--spacing) * 6);
+}
+.cloud-only .c-cloud {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.cloud-only .c-out {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-left: calc(var(--spacing) * -1);
+  color: var(--faint);
+}
+.cloud-only .c-public {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+/* The title's words for a screen reader sit after its text, which a long title carries past the row: an absolute box
+   the title's own clipping does not hold, and the page would scroll sideways to it. It stays in the row's corner. */
+.cloud-only .row-title .sr-only {
+  top: 0;
+  left: 0;
+}
+/* The header's name for the rows' last cell, over it. */
+.cloud-group .grp-h .c-exp {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+/* "in 12 days" is wider than a time. */
+.prow.cloud-only .when {
+  width: auto;
+  min-width: 76px;
+  margin-right: 0;
+  visibility: visible;
+}
+.cloud-only .when.soon {
+  color: var(--amber);
+  font-weight: 600;
+}
+@media (width <= 480px) {
+  .cloud-group {
+    margin-top: calc(var(--spacing) * 4);
+  }
+  /* No column headers on a phone: each cell says "Expires" itself. */
+  .cloud-group .grp-h .c-exp {
+    display: none;
+  }
+  .prow.cloud-only {
+    padding-inline: calc(var(--spacing) * 4);
+  }
+  /* The whole row opens the page, as a cloud hub row does on a phone: it holds no other control. */
+  .cloud-only .row-title::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  /* The second line starts under the title, as a local row's project does. */
+  .cloud-only .c-public {
+    margin-left: calc(var(--spacing) * 6.5);
+  }
+  .prow.cloud-only .when {
+    min-width: 0;
+  }
+}
+
 /* ── the ⋯ menu and the project filter: a 12px popover of 30px items ── */
 .hub-menu,
 [data-slot="dropdown-menu-content"].page-menu,

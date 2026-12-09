@@ -198,6 +198,7 @@ function Shell(): ReactElement {
   const closedSections = useHub((s) => s.closedSections);
   const sideStatus = useHub((s) => s.sideStatus);
   const sidePins = useHub((s) => s.sidePins);
+  const cloudPages = useHub((s) => s.cloudPages);
   // austere cloud: the pages shared with this account, a group of their own under the account's projects.
   const sharedPages = useHub((s) => s.sharedPages);
   const pinned = new Set(sidePins.map((r) => r.id));
@@ -324,6 +325,11 @@ function Shell(): ReactElement {
                   pageMenu: rowMenu,
                   onDropPage: hubMovePage,
                   currentId,
+                },
+                cloud: {
+                  cloud: cloudPages,
+                  collapsed: closedSections.includes("cloud"),
+                  onToggle: () => toggleSection("cloud"),
                 },
               }
         }

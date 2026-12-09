@@ -1494,6 +1494,7 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       `/hub/api/page/${id}`,
       "/hub/api/notes",
       "/hub/api/runs",
+      "/hub/api/cloud/pages",
     ];
     const writes = [
       `/hub/api/page/${id}/archive`,

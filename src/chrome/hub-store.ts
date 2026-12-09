@@ -4,6 +4,7 @@
 import { create } from "zustand";
 import type { AccessRequestsResponse } from "../cli/server.ts";
 import type {
+  CloudPagesResponse,
   PagesResponse,
   PagesView,
   ProjectSummary,
@@ -100,6 +101,11 @@ interface Hub {
   sideInbox: SidebarInbox | null;
   /** The sidebar's Pinned section, in the owner's order; empty hides it (and on austere cloud). */
   sidePins: SidebarRow[];
+  /**
+   * The local hub: the account's pages on austere cloud that are not pages here, for the "On austere cloud" group of the
+   * sidebar and of Pages. Null until the server has answered (and on austere cloud itself, whose own lists these are).
+   */
+  cloudPages: CloudPagesResponse | null;
   /** Whether the sidebar's lists have been read, are on their way, or could not be. */
   sideStatus: SideStatus;
   /** Whose read the lists on screen came from. */
@@ -127,6 +133,7 @@ export const useHub = create<Hub>(() => ({
   sideInbox: null,
   sideProjects: null,
   sidePins: [],
+  cloudPages: null,
   sideStatus: "loading",
   sideCause: "owner",
   waitingPeople: 0,
@@ -201,6 +208,25 @@ export async function loadMoreProject(id: string): Promise<void> {
   );
 }
 
+let cloudLoad: AbortController | null = null;
+
+/**
+ * The account's pages on austere cloud. Read apart from the sidebar's lists: the server waits a few seconds on the
+ * service, and nothing else waits with it. A read that fails (the local server is gone, or is an older one with no
+ * such route) keeps what is shown.
+ */
+async function loadCloudPages(): Promise<void> {
+  if (CLOUD) return;
+  cloudLoad?.abort();
+  const mine = (cloudLoad = new AbortController());
+  try {
+    const cloudPages = await get<CloudPagesResponse>("/hub/api/cloud/pages", mine.signal);
+    if (!mine.signal.aborted) set({ cloudPages });
+  } catch {
+    // keep the last answer
+  }
+}
+
 let sideLoad: AbortController | null = null;
 /** A read for the owner has not landed yet: the next one that lands is theirs, whoever asked for it. */
 let ownerWaits = false;
@@ -212,6 +238,9 @@ export async function loadSide(cause: ReadCause = "owner"): Promise<void> {
   if (cause === "owner") ownerWaits = true;
   const forOwner = ownerWaits;
   const mark = pinMark();
+  // Not for a read the pulse asked for: a change on this machine says nothing about the account's pages on the
+  // service, and a tab left in the background would have the server ask the service on its own.
+  if (forOwner) void loadCloudPages();
   try {
     const [p, pages, asks, side, , shared] = await Promise.all([
       get<ProjectsResponse>("/hub/api/projects", mine.signal),
@@ -290,5 +319,6 @@ export function start(): () => void {
   return () => {
     document.removeEventListener("visibilitychange", onVisible);
     sideLoad?.abort();
+    cloudLoad?.abort();
   };
 }

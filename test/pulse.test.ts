@@ -156,6 +156,7 @@ const READS = [
   "/hub/api/inbox",
   "/hub/api/notes",
   "/hub/api/runs",
+  "/hub/api/cloud/pages",
   "/hub/api/search?q=plan",
   "/",
 ];

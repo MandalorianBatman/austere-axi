@@ -34,6 +34,7 @@ import {
   setCloudEnabled,
   signedIn,
 } from "./cloud.ts";
+import { cloudPagesReader } from "./cloud-pages.ts";
 import { DeviceChannel } from "./device.ts";
 import { publishFile } from "./publish.ts";
 import { exportHtml } from "./export.ts";
@@ -168,6 +169,7 @@ import type {
   PinResult,
   MoveResult,
   PageMove,
+  CloudPagesResponse,
   CloudSettings,
   CopySummary,
   InboxResponse,
@@ -707,6 +709,8 @@ export async function runServer({
   const changes = new ChangeCounter();
   const pulseRun = crypto.randomBytes(4).toString("hex");
   const pulseMs = msEnv("AUSTERE_AXI_PULSE_MS", 5000);
+  // The account's pages on austere cloud, for the hub's list: asked with the account's token, which stays here.
+  const cloudPages = cloudPagesReader(log);
   const devices = new DeviceStore(store.db);
   const requests = new RequestStore(store.db);
   const ownerToken = ownerKey(stateDir());
@@ -3489,7 +3493,9 @@ export async function runServer({
 
   /**
    * The hub shell's data, the owner's only: GET /hub/api/projects, /pages?project=&view=open|all|archived,
-   * /inbox?project=, /sidebar, /sidebar/project/<id>?after=, /search?q=, /page/<copy id>, /notes?q=&status=&project=&author=&device=, /runs?project=;
+   * /inbox?project=, /sidebar, /sidebar/project/<id>?after=, /search?q=, /page/<copy id>, /notes?q=&status=&project=&author=&device=, /runs?project=,
+   * /cloud/pages (the account's pages on austere cloud that are not pages here; cloud-pages.ts),
+   * /pulse (whether anything changed: the one route here that is not counted as use);
    * POST /hub/api/page/<copy id>/archive (every open copy of the page) and /unarchive (every archived copy); with `{ids}`, exactly those copies of the page (Undo);
    * POST /hub/api/page/<copy id>/pin and /unpin, and /hub/api/pins/order {ids} (PinResult);
    * POST /hub/api/page/<copy id>/move {move} (MoveResult).
@@ -3659,6 +3665,15 @@ export async function runServer({
         runs: shellRuns(hub, { project: project.id }),
         project: projectField(project),
       } satisfies HubRunsResponse);
+    if (route === "cloud/pages")
+      return send(
+        res,
+        200,
+        // A page published from a file the hub knows (any copy: open, archived, or only checked) is that local page.
+        (await cloudPages.read(
+          (file) => hub.artifact(sessionId(file)) !== null,
+        )) satisfies CloudPagesResponse,
+      );
     return send(res, 404, { error: "not found" });
   }
 
