@@ -1,5 +1,6 @@
-// The owner's app: the hub and, locally, the review pages, in one document (the server serves it at / and at
-// /s/<id> to the owner). A sidebar of projects and their pages stays drawn while the router swaps what is beside it:
+// The owner's app: the hub and the review pages, in one document (the local server serves it at / and at /s/<id> to the
+// owner; austere-cloud at / and, with HubBoot.pageApp, at /p/<id> to an account with access to the page). A sidebar of
+// projects and their pages stays drawn while the router swaps what is beside it:
 // the hub's views Inbox (default) · Pages · Notes · Runs · Settings (settings.tsx) and search over /hub/api
 // (src/cli/hub-api.ts), or a review page (review-app.tsx's ReviewPage, with its own data from /s/<id>/boot).
 // React over one store (hub-store.ts), shadcn's Sidebar for the frame, toasts for what a change says. The server
@@ -17,16 +18,17 @@ import {
   redirect,
   useRouterState,
 } from "@tanstack/react-router";
-import { BOOT, CLOUD } from "./hub-env.ts";
+import { BOOT, CLOUD, PAGE_APP, newerRelease } from "./hub-env.ts";
 import { ReviewPage, SHEET_BELOW } from "./review-app.tsx";
 import { SID, setOpen } from "./review-env.ts";
 import { drawAhead } from "./review-frame-ahead.ts";
+import { askTokenEarly } from "./review-hosted.ts";
 import { S, useReview } from "./review-store.ts";
-import { useSide } from "./review-side.ts";
+import { SHARED, sharedGroup, useSide } from "./review-side.ts";
 import { REVIEW_IO } from "./review-sidebar.tsx";
 import type { Boot } from "./review-types.ts";
 import { InboxView, NotesView, PagesView, RunsView, SearchView } from "./hub-views.tsx";
-import type { SidebarRow } from "../shared/hub-api.ts";
+import type { ProjectSummary, ShellPage, SidebarRow } from "../shared/hub-api.ts";
 import type { PageMenuItems } from "./page-menu.tsx";
 import {
   hubMovePage,
@@ -193,6 +195,8 @@ function Shell(): ReactElement {
   const closedSections = useHub((s) => s.closedSections);
   const sideStatus = useHub((s) => s.sideStatus);
   const sidePins = useHub((s) => s.sidePins);
+  // austere cloud: the pages shared with this account, a group of their own under the account's projects.
+  const sharedPages = useHub((s) => s.sharedPages);
   const pinned = new Set(sidePins.map((r) => r.id));
   const rowMenu = (row: SidebarRow): PageMenuItems =>
     hubPageMenu(sidePages.find((p) => p.id === row.id) ?? row, hubPageHref, pinned.has(row.id));
@@ -253,6 +257,8 @@ function Shell(): ReactElement {
         views={SHELL_VIEWS}
         brand={CLOUD ? { name: "austere cloud", href: "/" } : undefined}
         footer={CLOUD ? <AccountFooter /> : undefined}
+        // A cloud page has no tab bar under it: on a phone its views are in the sidebar, as on the page's own document.
+        phoneViews={CLOUD && !!pageId}
         inbox={
           sideInbox
             ? {
@@ -319,17 +325,23 @@ function Shell(): ReactElement {
               }
         }
         projects={{
-          projects,
-          pages: sidePages,
+          projects: CLOUD ? [...projects, ...sharedGroup(sharedPages.length)] : projects,
+          pages: CLOUD ? [...sidePages, ...sharedPages] : sidePages,
           // Only Pages is by project here: on Shared or Search no project is the current one.
           selected: state.view === "pages" ? selected : "",
           currentId,
           collapsed: closedProjects,
           // Drawn only in cloud mode (the local hub's are `local.projects`), where Pages is the one view by project:
-          // a project, or All projects, opens it from Shared or Search too.
-          projectHref: (id) => toUrl({ ...state, view: "pages", project: id }),
+          // a project, or All projects, opens it from Shared or Search too. The Shared group opens the Shared view.
+          projectHref: (id) =>
+            id === SHARED
+              ? toUrl({ ...state, view: "shared", project: "" })
+              : toUrl({ ...state, view: "pages", project: id }),
           allHref: toUrl({ ...state, view: "pages", project: "" }),
-          onSelect: (e, id) => go(e, { view: "pages", project: id }),
+          onSelect: (e, id) =>
+            id === SHARED
+              ? go(e, { view: "shared", project: "" })
+              : go(e, { view: "pages", project: id }),
           onToggle: toggleProject,
           status: sideStatus,
           onRetry: () => void loadSide(),
@@ -385,12 +397,75 @@ async function loadBoot(id: string, signal: AbortSignal): Promise<Boot> {
   const first = inline;
   inline = undefined;
   if (first?.id === id) return first;
+  if (PAGE_APP) return loadCloudBoot(id, signal);
   const r = await fetch(`/s/${id}/boot`, { signal });
   if (r.ok) return ((await r.json()) as { boot: Boot }).boot;
   // Not the owner's here, a file that is gone, a page the server does not know: its full answer for the address says
   // so, in place of the app's entry for it (Back goes where it came from).
   location.replace(r.status === 410 ? `/hub/open/${id}` : `/s/${id}`);
   throw new Error(`Could not open the page (${r.status}).`);
+}
+
+interface BootAnswer {
+  status: number;
+  boot?: Boot;
+}
+const bootAnswer = (url: string, signal?: AbortSignal): Promise<BootAnswer> =>
+  fetch(url, { signal }).then(async (r) => ({
+    status: r.status,
+    boot: r.ok ? ((await r.json()) as { boot: Boot }).boot : undefined,
+  }));
+
+/**
+ * A cloud page's boot read while the pointer rested on its link: the click a moment later takes it. `failed` once it
+ * came back with no answer or a 5xx, which is not kept: the next read asks again.
+ */
+let bootAhead: {
+  id: string;
+  at: number;
+  answer: Promise<BootAnswer | null>;
+  failed?: boolean;
+} | null = null;
+const BOOT_AHEAD_MS = 10_000;
+
+/** A boot answer that says something about the page (a boot, or a 4xx), not a failure to reach the service. */
+const answered = (a: BootAnswer | null): a is BootAnswer => !!a && (!!a.boot || a.status < 500);
+
+/** The fresh, not failed read of `id`'s boot ahead, if any. */
+const freshAhead = (id: string) =>
+  bootAhead?.id === id && !bootAhead.failed && Date.now() - bootAhead.at < BOOT_AHEAD_MS
+    ? bootAhead
+    : null;
+
+/**
+ * An austere-cloud page's boot (`GET /p/<id>/boot`), with its frame token asked for at the same time. A page the account
+ * may not open, or one published by a newer austere-axi than this app, opens as its own document instead: its answer
+ * says why, or its review page is the one of its release (Back goes where it came from).
+ */
+async function loadCloudBoot(id: string, signal: AbortSignal): Promise<Boot> {
+  const base = `/p/${id}`;
+  // This load's move (onBeforeNavigate counted it before the loader ran): a later one supersedes it.
+  const move = opening;
+  const superseded = (): boolean => signal.aborted || opening !== move;
+  askTokenEarly(base, id);
+  const ahead = freshAhead(id);
+  bootAhead = null;
+  const early = ahead ? await ahead.answer : null;
+  // A read ahead that failed (no answer, a 5xx) is tried again now; an abort (the owner moved on) ends here.
+  const got =
+    answered(early) || superseded()
+      ? early
+      : await bootAnswer(`${base}/boot`, signal).catch((e: unknown) => {
+          if (signal.aborted) throw e;
+          return null;
+        });
+  // The owner moved on while it waited (Back, then a view): this load neither shows the page nor leaves the app for it.
+  if (superseded()) throw new DOMException("A later move took over.", "AbortError");
+  if (got?.boot && !newerRelease(got.boot.version, BOOT.version)) return got.boot;
+  // A 5xx or no answer: the app says it could not reach the service (PageError), and a retry may work.
+  if (!got || (got.status >= 500 && !got.boot)) throw new Error("Could not reach austere cloud.");
+  location.replace(base);
+  throw new Error(`Opening the page on its own (${got.status}).`);
 }
 
 function PageRoute(): ReactElement {
@@ -402,7 +477,9 @@ function PageError(): ReactElement {
   return (
     <main className="stage" id="content" tabIndex={-1}>
       <p className="p-6 text-[var(--muted)]">
-        Could not reach austere-axi to open this page. Check that it is still running, then{" "}
+        {CLOUD
+          ? "Could not reach austere cloud to open this page. Check your connection, then "
+          : "Could not reach austere-axi to open this page. Check that it is still running, then "}
         <a href={location.href} onClick={() => location.reload()}>
           try again
         </a>
@@ -416,7 +493,8 @@ const rootRoute = createRootRoute({ component: Shell });
 const hubRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: Content });
 const pageRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/s/$id",
+  // austere-cloud's pages are at /p/<id> (and open here only when the service says so: HubBoot.pageApp).
+  path: PAGE_APP ? "/p/$id" : "/s/$id",
   loader: ({ params, abortController }) => loadBoot(params.id, abortController.signal),
   // Read once each time the page is opened, and never again while it is shown.
   staleTime: Infinity,
@@ -442,10 +520,14 @@ const openRoute = createRoute({
     });
   },
 });
-// austere cloud's pages are documents of their own (/p/<id>): its app is the hub only. The hub owns its query's format
-// (hub-store.ts toUrl, fromUrl): plain strings, never the router's JSON (a search for 0.30 must stay "0.30").
+// On austere-cloud the pages are /p/<id>, opened here when the service has the boot route and serves this app there
+// (HubBoot.pageApp); a service without them keeps its pages documents of their own, and this app is the hub only.
+// The hub owns its query's format (hub-store.ts toUrl, fromUrl): plain strings, never the router's JSON (a search for
+// 0.30 must stay "0.30").
 const router = createRouter({
-  routeTree: rootRoute.addChildren(CLOUD ? [hubRoute] : [hubRoute, pageRoute, openRoute]),
+  routeTree: rootRoute.addChildren(
+    CLOUD ? (PAGE_APP ? [hubRoute, pageRoute] : [hubRoute]) : [hubRoute, pageRoute, openRoute],
+  ),
   parseSearch: (s) => Object.fromEntries(new URLSearchParams(s)),
   stringifySearch: (o) => {
     const query = new URLSearchParams(o as Record<string, string>).toString();
@@ -454,7 +536,12 @@ const router = createRouter({
 });
 
 /** The addresses the app draws itself; any other link is the browser's (a download, the server's own pages). */
-const APP_PATH = CLOUD ? /^\/$/ : /^\/(?:s\/[a-f0-9]{12}\/?|hub\/open\/[a-f0-9]{12})?$/;
+const APP_PATH = PAGE_APP
+  ? // The service answers /p/<id>/ with a 404: only the bare address is a page.
+    /^\/(?:p\/[A-Za-z0-9_-]{22})?$/
+  : CLOUD
+    ? /^\/$/
+    : /^\/(?:s\/[a-f0-9]{12}\/?|hub\/open\/[a-f0-9]{12})?$/;
 
 /** A plain left click on a link to one of the app's addresses opens it in the app; null for anything else. */
 function appHref(e: MouseEvent): string | null {
@@ -469,6 +556,8 @@ function appHref(e: MouseEvent): string | null {
     return null;
   const url = new URL(a.href);
   if (url.origin !== location.origin || !APP_PATH.test(url.pathname)) return null;
+  // The cloud's owner sign-in link (`?login=<code>`) is the service's to answer: it sets a cookie and redirects.
+  if (PAGE_APP && url.searchParams.has("login")) return null;
   // Only the fragment moves: the browser's own jump, whose hashchange the page reads (#share, #part=...).
   if (url.pathname === location.pathname && url.search === location.search && url.hash) return null;
   return url.pathname + url.search + url.hash;
@@ -476,7 +565,10 @@ function appHref(e: MouseEvent): string | null {
 
 /** The review page an address of the app opens, or null for the hub. */
 const pageIn = (href: string): string | null =>
-  /^\/(?:s|hub\/open)\/([a-f0-9]{12})/.exec(href)?.[1] ?? null;
+  (PAGE_APP
+    ? /^\/p\/([A-Za-z0-9_-]{22})(?=$|[?#])/.exec(href)
+    : /^\/(?:s|hub\/open)\/([a-f0-9]{12})/.exec(href)
+  )?.[1] ?? null;
 
 /** Resolves once page `id` is shown and its frame has drawn (it said "ready"), or after `ms`. */
 function frameDrawn(id: string, ms: number): Promise<void> {
@@ -499,22 +591,87 @@ function frameDrawn(id: string, ms: number): Promise<void> {
  */
 function openInApp(href: string, replace = false): void {
   const id = pageIn(href);
+  const seq = ++opening;
   const move = (): Promise<void> => router.navigate({ href, replace });
-  if (!id || typeof document.startViewTransition !== "function") return void move();
-  // A transition skipped (a second click, a hidden tab) still moves: only its animation is dropped.
-  document
-    .startViewTransition(async () => {
-      await move();
-      await frameDrawn(id, 1000);
-    })
-    .ready.catch(() => {});
+  if (!id) return void move();
+  const transition = (): void => {
+    if (typeof document.startViewTransition !== "function") return void move();
+    // A transition skipped (a second click, a hidden tab) still moves: only its animation is dropped.
+    void document
+      .startViewTransition(async () => {
+        await move();
+        await frameDrawn(id, 1000);
+      })
+      .ready.catch(() => {});
+  };
+  if (!PAGE_APP) return transition();
+  // The page already shown (its own row, a crumb): nothing to read, and no token to wake its object for.
+  if (id === pageIn(location.pathname)) return void move();
+  // austere-cloud: the boot and the frame's token are asked for now, together, and the transition starts once the boot
+  // is in. The page on screen stays live meanwhile: a transition holds a still picture of it until it is done.
+  askTokenEarly(`/p/${id}`, id);
+  void readAhead(id).then((got) => {
+    // The owner moved on meanwhile (another click, a view, Back): this page does not open.
+    if (seq !== opening) return;
+    // A page the app does not open (refused, gone, or of a newer release) loads as its own document, in a new entry: the
+    // router's loader must not replace an entry it has not pushed yet. A 5xx or no answer is the loader's to show.
+    if (got && (got.boot ? newerRelease(got.boot.version, BOOT.version) : got.status < 500))
+      return location.assign(href);
+    transition();
+  });
 }
+/**
+ * Moves since the last openInApp: every one of its own, and every move the router starts (a view, a project, Back), so an
+ * open still waiting for its boot does not move once anything else has.
+ */
+let opening = 0;
+router.subscribe("onBeforeNavigate", () => void opening++);
+
+/** The cloud page `id`'s boot, read now unless a read of it is fresh. */
+function readAhead(id: string): Promise<BootAnswer | null> {
+  const fresh = freshAhead(id);
+  if (fresh) return fresh.answer;
+  const read: NonNullable<typeof bootAhead> = {
+    id,
+    at: Date.now(),
+    answer: bootAnswer(`/p/${id}/boot`).catch(() => null),
+  };
+  bootAhead = read;
+  void read.answer.then((a) => {
+    if (!answered(a)) read.failed = true;
+  });
+  return read.answer;
+}
+
+/** What shareSide last built its lists from (the hub's own, and the cloud's shared pages), and the lists. */
+let sideFrom: {
+  projects: ProjectSummary[] | null;
+  pages: ShellPage[] | null;
+  shared: ShellPage[] | null;
+  lists: { projects: ProjectSummary[]; pages: ShellPage[] };
+} = { projects: null, pages: null, shared: null, lists: { projects: [], pages: [] } };
 
 /** The review page reads the sidebar's lists from review-side.ts (its ⋯ menu, Move, the crumb): here they are the hub's. */
 function shareSide(s: ReturnType<typeof useHub.getState>): void {
+  // The lists are built again only when one they come from changed: the page's readers redraw for nothing else.
+  if (
+    s.projects !== sideFrom.projects ||
+    s.sidePages !== sideFrom.pages ||
+    s.sharedPages !== sideFrom.shared
+  ) {
+    const shared = s.sharedPages;
+    sideFrom = {
+      projects: s.projects,
+      pages: s.sidePages,
+      shared,
+      lists: {
+        projects: shared.length ? [...s.projects, ...sharedGroup(shared.length)] : s.projects,
+        pages: shared.length ? [...s.sidePages, ...shared] : s.sidePages,
+      },
+    };
+  }
   useSide.setState({
-    projects: s.projects,
-    pages: s.sidePages,
+    ...sideFrom.lists,
     inbox: s.sideInbox,
     sideProjects: s.sideProjects,
     pins: s.sidePins,
@@ -524,8 +681,8 @@ function shareSide(s: ReturnType<typeof useHub.getState>): void {
 }
 
 startTheme(BOOT.theme);
-// The local server writes the route's class on <html>; austere cloud's hub document comes without one.
-if (CLOUD) document.documentElement.classList.add("route-hub");
+// The local server writes the route's class on <html>; austere cloud's hub document may come without one.
+if (CLOUD && !pageIn(location.pathname)) document.documentElement.classList.add("route-hub");
 // Before the router reads the address: the hub's own address is put in its full form first.
 start();
 setNavigate((href, replace) => void router.navigate({ href, replace }));
@@ -544,30 +701,34 @@ router.subscribe("onRendered", (e) => {
   const had = document.activeElement;
   if (!had || had === document.body || !had.isConnected) focusView();
 });
-if (!CLOUD) {
+// The page's crumb finds its project in the sidebar's lists (the cloud's Shared group included).
+if (!CLOUD || PAGE_APP) {
   shareSide(useHub.getState());
   useHub.subscribe(shareSide);
-  // A change made from the review page's ⋯ menu reads the one sidebar again.
-  REVIEW_IO.reload = reload;
 }
+// A change made from the review page's ⋯ menu reads the one sidebar again.
+if (!CLOUD) REVIEW_IO.reload = reload;
 // The rows, crumbs, switcher and banners are plain links: every one opens in the app, none reloads the document.
 document.addEventListener("click", (e) => {
   const href = appHref(e);
   if (!href) return;
   e.preventDefault();
-  // The page opens now: a frame not begun yet is begun by the page itself.
+  // The page opens now: a frame not begun yet is begun by the page itself (a cloud boot read ahead is kept).
   clearTimeout(intent);
   intent = 0;
   openInApp(href);
 });
 // A pointer that rests on a link to a page has that page's frame drawn out of sight: the frame's start is most of what
 // opening a page takes, and the click comes a moment later. The server does nothing else for it (`?preload=1`).
+// On austere-cloud only the boot is read ahead (a read, like the page's own address); the frame's token, which wakes
+// the page's object, is asked for on the click.
 let intent = 0;
 document.addEventListener("mouseover", (e) => {
   clearTimeout(intent);
   const id = pageIn(appHref(e) ?? "");
   if (!id || id === pageIn(location.pathname)) return;
   const mine = window.setTimeout(async () => {
+    if (PAGE_APP) return void readAhead(id);
     const r = await fetch(`/s/${id}/boot?preload=1`).catch(() => null);
     if (r?.ok && intent === mine) drawAhead(((await r.json()) as { boot: Boot }).boot);
   }, 50);

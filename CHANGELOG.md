@@ -4,6 +4,11 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ## Unreleased
 
+### Added
+
+- Cloud hub: pages open inside the hub's app, as on your machine. Where the service says so (`HubBoot.pageApp`, docs/sync-protocol.md), opening a page from the hub, the sidebar or Go to page, moving between pages and going back swap only the page: no reload, the sidebar stays, and the page on screen stays until the next one has drawn. The page's boot and its frame token are asked for together, the boot already while the pointer rests on the link. A page published by a newer austere-axi, or one the account can no longer open, loads as its own document. The cloud hub's sidebar lists the pages shared with you under Shared with you, as a page's own sidebar does.
+  - A hosted page keeps its socket, row cursor, invite, publish time and waiting notes to itself. A page left says bye, closes its socket, sends nothing more, and keeps its unsent notes for its next visit; none goes out on another page's socket.
+
 ### Fixed
 
 - Notes between agent sessions (`note`): a session with an unread note of its own on a page is woken, and its poll is answered, with the notes before that note, as its `feedback` already read them; only that note and the notes after it wait for another session. Two sessions that noted one page for each other each waited for the other, and the owner's note on that page waited with them.

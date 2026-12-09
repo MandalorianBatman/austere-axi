@@ -38,13 +38,14 @@ export function startPage(): () => void {
   // The owner's way between pages: never for a reviewer or a hosted page. This reads what the address asks for.
   if (OWNER && !HOSTED) stops.push(startNav());
   refreshPending();
-  if (HOSTED) void startHosted();
+  if (HOSTED) stops.push(startHosted());
   else {
     loadFrame();
     stops.push(connect());
   }
   return () => {
-    for (const stop of stops) stop();
+    // Bye first, while the page's socket (hosted) is still open to carry it.
     others.end();
+    for (const stop of stops) stop();
   };
 }
