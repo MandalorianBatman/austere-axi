@@ -135,7 +135,7 @@ function decodeRefs(s: string, unknown?: (name: string) => void): string {
     if (!ref.endsWith(";")) {
       // What HTML reads without its ";" (a number, or a name of the legacy few: "&copy 2026",
       // "25&degC"): as written, and named. Only the first LEGACY_LONGEST letters are looked at.
-      if (ref[0] === "#") unknown?.(m);
+      if (ref[0] === "#") unknown?.(clip(m, 12));
       else
         for (let len = Math.min(ref.length, LEGACY_LONGEST); len >= 2; len--)
           if (LEGACY.has(ref.slice(0, len))) {
@@ -926,6 +926,10 @@ const BOX = new Set([
 /** Symbols as wide as their block's others are not, in em (measured): circled operators, small shapes, suits, pencils, circled numbers. */
 const SYMBOL = new Map<number, number>([
   ...Array.from({ length: 13 }, (_, i) => [0x2295 + i, 1] as [number, number]),
+  [0x21e7, 0.59],
+  [0x2303, 0.55],
+  [0x23ce, 0.78],
+  [0x2581, 0.66],
   [0x2318, 1.1],
   [0x2326, 1.22],
   [0x232b, 1.28],
@@ -970,9 +974,9 @@ function advance(c: number): number {
   if (c >= 0x1f1e6 && c <= 0x1f1ff) return 0.6; // half a flag (two letters on Windows, one emoji elsewhere)
   if (EMOJI_PRESENTATION.test(ch)) return EMOJI;
   // Symbols from the system font: arrows, then a pictograph drawn as text (♥ ✔), unless U+FE0F follows.
-  if (c >= 0x2190 && c <= 0x21ff) return 0.86;
   const odd = SYMBOL.get(c);
   if (odd !== undefined) return odd;
+  if (c >= 0x2190 && c <= 0x21ff) return 0.86;
   if (PICTOGRAPH.test(ch)) return 0.95;
   if (c >= 0x2200 && c <= 0x22ff) return 0.7; // maths (∀ ⊂ ≤)
   if (c >= 0x2300 && c <= 0x23ff) return 0.9; // technical (⌘ ⌫ ⏎)
@@ -1094,7 +1098,7 @@ const BASELINE_SHIFT: Record<string, number> = {
  * past Latin (Cyrillic р, Greek ρ, Arabic, CJK, emoji, ✗, ↕) but the punctuation, flat arrows and
  * shapes that sit on the line.
  */
-const DESCENDS = /[gjpqy,;()[\]{}|_@$Q/\\þµ§¸¦ŋƒȷɡ¡¿ǥʒɲƴƥ]/;
+const DESCENDS = /[gjpqy,;()[\]{}|_@$Q/\\þµ§¸¦ŋƒȷɡ¡¿ǥʒɲƴƥɳʝɟƷǮ]/;
 const BELOW = /[\u0316-\u0333]/;
 const ON_THE_LINE =
   /[\u2010-\u2019\u201b-\u201d\u201f-\u2027\u2030-\u205e\u20ac\u2122\u2190\u2192\u2194\u21d0\u21d2\u21d4\u25a0-\u25ff\u2605\u2606\u2713\u27f5-\u27f7]/;
@@ -1113,7 +1117,7 @@ const INK_HIGH = 0.88;
  * above (Vietnamese ấ), a bar, Indic or Thai, or a mark of another script.
  */
 const ABOVE = /[\u0300-\u0315\u031a\u031b\u0340-\u0344]/;
-const TALL_BASE = /[A-Zbdfhklt\u0400-\u042f]/;
+const TALL_BASE = /[A-Zbdfhklt\u00c6\u00d8\u0399\u03a5\u0400-\u042f]/;
 const TALL = /[|\u0904-\u0e7f\u2776-\u277f]/;
 const MARK = /\p{M}/u;
 const INK_TALL = 1;
@@ -1154,6 +1158,8 @@ function overflowing(children: DrawingChild[], box: DrawingModel["viewBox"]): st
     consonant: number;
     /** What the last Arabic letter adds if the word ends there (its end form is wider). */
     tail: number;
+    /** In a run of blocks that began with ▁: the browser keeps ▁'s narrow font for the rest (a sparkline). */
+    spark: boolean;
   }
   const judge = (run: Run) => {
     const words = run.words.trim();
@@ -1200,6 +1206,7 @@ function overflowing(children: DrawingChild[], box: DrawingModel["viewBox"]): st
           virama: false,
           consonant: 0,
           tail: 0,
+          spark: false,
         };
         runs.push(run);
       } else if (run) run.width += ax;
@@ -1221,6 +1228,7 @@ function overflowing(children: DrawingChild[], box: DrawingModel["viewBox"]): st
           line.width += line.tail;
           line.tail = 0;
           line.virama = false;
+          line.spark = false;
           if (line.gap) continue;
           line.gap = true;
           if (line.words.length < 80) line.words += " ";
@@ -1275,6 +1283,11 @@ function overflowing(children: DrawingChild[], box: DrawingModel["viewBox"]): st
           continue;
         }
         let a = advance(c);
+        if (c >= 0x2580 && c <= 0x259f) {
+          if (c === 0x2581) line.spark = true;
+          else if (line.spark && ((c >= 0x2582 && c <= 0x2587) || (c >= 0x2589 && c <= 0x258f)))
+            a = 0.66;
+        } else line.spark = false;
         // Devanagari: a consonant after a virama is half drawn, or one glyph with the one before
         // (ra none: it is a mark); ra takes u and uu beside it.
         if (c === 0x94d) {
@@ -1558,7 +1571,7 @@ export function readDrawing(svg: unknown): DrawingModel {
         const n = t.name.toLowerCase();
         if (t.kind === "open" && n === "g" && !t.selfClose) open.push(i);
         else if (t.kind === "close" && n === "g" && open.length) ends.set(open.pop() as number, i);
-        else if (t.kind === "close" && n === "svg" && root < 0) root = i;
+        else if (t.kind === "close" && n === "svg") root = i;
       });
       for (let i = 0; i <= tokens.length; i++) {
         const g = i < tokens.length ? within[i] : -1;
@@ -1717,7 +1730,7 @@ export function readDrawing(svg: unknown): DrawingModel {
       KEEP.has(name) &&
       t.attrs.some(([a, v]) => a.toLowerCase() === "display" && v.trim() === "none")
     ) {
-      skipFrom(f, t);
+      skipFrom(f, { name: t.name, selfClose: t.selfClose || LEAVES.has(name) });
       continue;
     }
     if (KEEP.has(name)) {

@@ -193,11 +193,12 @@ const SMALL_THINGS = `w = Drawing('<svg viewBox="0 0 680 560">
 </svg>')`;
 
 /** A part's own small pieces stay inside it: a sheet round a button with its label; outlines read as written. */
-const OWN = `x = Drawing('<svg viewBox="0 0 680 200">
+const OWN = `x = Drawing('<svg viewBox="0 0 680 280">
   <g id="sheet"><rect x="20" y="20" width="300" height="160"/></g>
   <g id="save"><rect x="60" y="60" width="120" height="28"/><text x="120" y="79" text-anchor="middle">Save</text></g>
   <g id="imp"><path d="M360 20 560 20 560 120 360 120 360 20"/></g>
   <g id="duo"><polygon points="360,160 560,160"/></g>
+  <g id="toolbar"><g id="saveBtn" class="c-teal"><rect x="30" y="210" width="64" height="28"/></g><g id="cancelBtn"><rect x="110" y="210" width="72" height="28"/></g><text x="62" y="224" text-anchor="middle" dominant-baseline="central">Save</text><text x="146" y="224" text-anchor="middle" dominant-baseline="central">Cancel</text></g>
 </svg>')`;
 
 const PROGRAM = `root = Stack([c1, ct, cu, cv, cw, cx, c3])
@@ -529,6 +530,8 @@ test("a Drawing's click layer: the innermost part wins, lines along their length
       ["the button's label", 120, 74, "save"],
       ["inside a frame written with implicit lines", 460, 70, "imp"],
       ["beside a two-point polygon", 460, 165, "duo"],
+      ["a button's fill beside a label its toolbar writes after it", 36, 224, "saveBtn"],
+      ["the same button's fill above that label", 62, 213, "saveBtn"],
     ];
     for (const [what, x, y, part] of onX)
       assert.equal(await labelAt(page, frame, x, y, "x"), `x · Drawing · ${part}`, what);
