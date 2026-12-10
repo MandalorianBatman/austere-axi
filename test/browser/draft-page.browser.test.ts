@@ -1,8 +1,9 @@
 // Opt-in browser suite (npm run test:browser; needs Chrome or CHROME_PATH).
 // A page opened from its skeleton (`open --draft`): each section the root names but the program does not define yet
 // is drawn as a placeholder that cannot be pointed at, annotated or edited; each patch puts one section in its place,
-// the page follows the newest section until the reviewer scrolls away, a block being typed in survives a patch
-// elsewhere, and no render error reaches poll. A page on its own (no review chrome) renders as written.
+// the page follows the newest section until the reviewer scrolls away (and not while they are busy), a block
+// being typed in survives a patch that only adds a section but not one that changes what it shows, and no render
+// error reaches poll. A page on its own (no review chrome) renders as written.
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
@@ -279,6 +280,131 @@ test("the page follows each new section until the reviewer scrolls away; a block
     );
     await page.keyboard.press("Escape");
     await page.click('[data-mode="pointer"]');
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("the page does not follow while the reviewer has text selected", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const file = path.join(WORK, "busy.html");
+  fs.writeFileSync(file, htmlPage("Busy", `root = Stack([one, two, three])`, CDN_RUNTIME_URL));
+  const { page, frame } = await openPage(file, 700);
+  const tall = (name: string) =>
+    `${name} = Stack([${Array.from({ length: 30 }, (_, i) => `TextContent("${name} line ${i + 1}")`).join(", ")}])`;
+  const scrollY = () => frame.evaluate(() => window.scrollY);
+  try {
+    await waitFor(frame, ["one", "two", "three"]);
+    patch(file, tall("one"));
+    await frame.getByText("one line 30").waitFor();
+    await frame.waitForTimeout(800);
+    const y = await scrollY();
+    // Text selected: `two` lands below the fold and the page stays put.
+    await frame.evaluate(() => {
+      const p = [...document.querySelectorAll("p")].find((el) => el.textContent === "one line 1");
+      if (p) window.getSelection()?.selectAllChildren(p);
+    });
+    patch(file, tall("two"));
+    await frame.getByText("two line 1", { exact: true }).waitFor();
+    await frame.waitForTimeout(800);
+    assert.equal(await scrollY(), y, "no follow while text is selected");
+    // Selection gone: following goes on with the next section.
+    await frame.evaluate(() => window.getSelection()?.removeAllRanges());
+    patch(file, tall("three"));
+    await frame.getByText("three line 1", { exact: true }).waitFor();
+    await frame.waitForFunction((from) => window.scrollY > from + 500, y);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("a block being typed in stays when a section lands, and ends when the data it shows changes", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const file = path.join(WORK, "typing.html");
+  fs.writeFileSync(
+    file,
+    htmlPage(
+      "Typing",
+      [
+        `root = Stack([plan, later])`,
+        `names = ["PAGES", "DB", "PAGE"]`,
+        `plan = Table([Col("Binding", names), Col("Kind", ["R2", "D1", "Durable Object"])])`,
+      ].join("\n"),
+      CDN_RUNTIME_URL,
+    ),
+  );
+  const { page, frame } = await openPage(file);
+  const problems: string[] = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  frame.page().on("console", (m) => {
+    if (m.type() === "error") problems.push(`console: ${m.text()}`);
+  });
+  const cell = '[data-oui-id="plan"] tbody tr:nth-child(2) td:nth-child(1)';
+  const editing = frame.locator("[contenteditable]");
+  try {
+    await waitFor(frame, ["later"]);
+    await page.click('[data-mode="edit"]');
+    await frame.locator(cell).click();
+    await editing.waitFor();
+    await page.keyboard.type(" more");
+
+    // A new section in a placeholder's place changes no block on the page: typing goes on.
+    patch(file, `later = TextContent("Later")`);
+    await frame.getByText("Later", { exact: true }).waitFor();
+    await waitFor(frame, []);
+    await frame.waitForTimeout(300);
+    assert.equal(await editing.innerText(), "DB more", "the block being typed in is still open");
+
+    // The data the cell shows changes (a statement outside the cell's own path): the edit ends, as on any other
+    // update, and the page shows the agent's text.
+    patch(file, `names = ["PAGES", "DATABASE", "PAGE"]`);
+    await frame.waitForFunction(
+      (sel) => document.querySelector(sel)?.textContent === "DATABASE",
+      cell,
+      { timeout: 15_000 },
+    );
+    await frame.waitForTimeout(300);
+    assert.equal(await editing.count(), 0, "the edit ended");
+    assert.equal(await frame.locator(cell).innerText(), "DATABASE");
+    assert.deepEqual(problems, []);
+    await page.click('[data-mode="pointer"]');
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("a pending name in a scalar or data prop gets no placeholder; one in a Stack does", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const file = path.join(WORK, "misfit.html");
+  fs.writeFileSync(
+    file,
+    htmlPage(
+      "Misfit",
+      [
+        `root = Stack([intro, table, later])`,
+        `intro = Card([CardHeader("Intro", subtitle), TagBlock(["ready", tag])])`,
+        `table = Table([Col("A", ["x", cell]), Col("B", ["y", "z"])])`,
+      ].join("\n"),
+      CDN_RUNTIME_URL,
+    ),
+  );
+  const { page, frame } = await openPage(file);
+  const problems: string[] = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  try {
+    await frame.getByText("Intro", { exact: true }).waitFor();
+    await waitFor(frame, ["later"]);
+    assert.equal(await frame.getByText("Not written yet").count(), 1);
+    assert.equal(
+      await frame
+        .locator('[data-oui-id="subtitle"], [data-oui-id="tag"], [data-oui-id="cell"]')
+        .count(),
+      0,
+    );
+
+    const res = await api("/api/poll", { file, timeoutMs: 1500 });
+    assert.equal(res.status, "timeout", JSON.stringify(res));
+    assert.deepEqual(problems, []);
   } finally {
     await page.context().close();
   }

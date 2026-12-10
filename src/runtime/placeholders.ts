@@ -27,6 +27,7 @@ function parsingFor(library: Library): Parsing | null {
   if (made) return made;
   if (!library.components.TextContent) return null;
   const schema: Schema = library.toJSONSchema();
+  const root = library.root || "Stack";
   const slots = new Set<string>();
   for (const [component, def] of Object.entries(schema.$defs ?? {})) {
     const props: Record<string, unknown> =
@@ -37,11 +38,13 @@ function parsingFor(library: Library): Parsing | null {
       const p = raw as { type?: unknown; items?: unknown } | null;
       if (!p || p.type !== "array" || !p.items || typeof p.items !== "object") continue;
       const items = JSON.stringify(p.items);
-      if (items === "{}" || items.includes('"#/$defs/TextContent"'))
+      // Untyped items are a slot only in the library's root (Stack children); elsewhere (a pack's
+      // z.array(z.any()) data prop) a placeholder element would be data, so the items must name TextContent.
+      if ((items === "{}" && component === root) || items.includes('"#/$defs/TextContent"'))
         slots.add(`${component}.${prop}`);
     }
   }
-  made = { parser: createParser(schema, library.root || "Stack"), slots };
+  made = { parser: createParser(schema, root), slots };
   parsings.set(library, made);
   return made;
 }
@@ -151,16 +154,20 @@ export function withPlaceholders(
   const all = tryNames(pending);
   if (!all) return none;
   let names = new Set([...all.fit].filter((n) => !all.misfit.has(n)));
-  if (all.adds || names.size !== pending.size) {
-    // Some did not fit: keep the ones that fit on their own, and check them together once more.
-    names = new Set(
-      [...names].filter((n) => {
-        const one = tryNames(new Set([n]));
-        return !!one && one.fit.has(n) && !one.misfit.has(n) && !one.adds;
-      }),
-    );
-    const kept = names.size ? tryNames(names) : null;
-    if (!kept || kept.adds) return none;
+  const clean = (r: ReturnType<typeof tryNames>, want: Set<string>) =>
+    !!r && !r.adds && [...want].every((n) => r.fit.has(n) && !r.misfit.has(n));
+  if (!clean(all, pending) && names.size) {
+    // Some did not fit: the ones that did, together, in one more parse; one by one only if that adds errors.
+    if (names.size === pending.size || !clean(tryNames(names), names)) {
+      names = new Set(
+        [...names].filter((n) => {
+          const one = tryNames(new Set([n]));
+          return !!one && one.fit.has(n) && !one.misfit.has(n) && !one.adds;
+        }),
+      );
+      const kept = names.size ? tryNames(names) : null;
+      if (!kept || kept.adds) return none;
+    }
   }
   if (!names.size) return none;
   // In the order the program names them, so the first is the one being written next.

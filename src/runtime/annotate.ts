@@ -198,9 +198,11 @@ export interface Annotator {
   setNotes(notes: NoteMark[]): void;
   /**
    * Puts back the text of every edit shown in place (a new version of the page is coming). A block being typed in
-   * stays when `changed` (the statements the new version changes) leaves its statement and those around it alone.
+   * stays when `keepTyping`: the new version only adds statements, so no block on the page changes.
    */
-  clearEdits(changed?: string[]): void;
+  clearEdits(keepTyping?: boolean): void;
+  /** The reviewer is in the middle of something: typing in a block, a note popover open, or text selected. */
+  busy(): boolean;
   /** Statements drawn as placeholders (not written yet): they cannot be pointed at, annotated or edited. */
   setPlaceholders(ids: string[]): void;
   flash(ids: string[], tone?: string, map?: StatementMap, refsTo?: RefsTo): Element[];
@@ -1715,9 +1717,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       applyEdits();
       drawNotes();
     },
-    clearEdits(changed?: string[]) {
-      if (!session || !changed || session.item.path.some((id) => changed.includes(id)))
-        endEdit(false);
+    clearEdits(keepTyping = false) {
+      if (!keepTyping) endEdit(false);
       editNotes = [];
       if (session) {
         // Typing goes on in a block the update leaves alone; every other block gets its own text back now.
@@ -1728,6 +1729,9 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
         applied = keep;
       } else applyEdits();
       drawNotes();
+    },
+    busy() {
+      return !!session || !pop.hidden || hasTextSelection();
     },
     setPlaceholders(ids: string[]) {
       placeholders = new Set(ids);
