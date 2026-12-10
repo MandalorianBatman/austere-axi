@@ -13,6 +13,16 @@ import type { DiagramContent, DiagramFrameProps } from "../../../types/pack.d.ts
 /** Room assumed for a box that has no width yet (hidden tab, no layout). */
 const DEFAULT_ROOM = 900;
 const DEFAULT_LEGIBLE_SCALE = 0.85;
+const UNCUT = { start: false, end: false };
+type Cut = typeof UNCUT;
+
+/** Which sides of a scroll box hide some of what it holds. */
+function measureCut(el: HTMLDivElement | null, set: (f: (prev: Cut) => Cut) => void) {
+  if (!el) return;
+  const start = el.scrollLeft > 4;
+  const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+  set((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
+}
 
 export function DiagramFrame({
   children,
@@ -20,22 +30,24 @@ export function DiagramFrame({
   className,
   wide,
   legibleScale = DEFAULT_LEGIBLE_SCALE,
+  expand: expandWhen = "always",
 }: DiagramFrameProps) {
   // Room the page gives us, so "auto" layouts can run across on desktop and down
   // on a phone. Measured before the first paint, so a diagram is laid out once
   // for the width it really has.
   const boxRef = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<number | null>(null);
-  // A diagram wider than its box scrolls; fade the cut edge so that shows.
+  // A diagram wider than its box scrolls; fade the cut edge so that shows. The dialog's pane has its
+  // own: while it is open the inline cut keeps what it was, so a button shown "when-cut" is still there
+  // to take focus back when the dialog closes.
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [cut, setCut] = useState({ start: false, end: false });
+  const fullScrollRef = useRef<HTMLDivElement>(null);
+  const [cut, setCut] = useState(UNCUT);
+  const [fullCut, setFullCut] = useState(UNCUT);
   const [regionName, setRegionName] = useState(name);
   const checkCut = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const start = el.scrollLeft > 4;
-    const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
-    setCut((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
+    measureCut(scrollRef.current, setCut);
+    measureCut(fullScrollRef.current, setFullCut);
   };
   useLayoutEffect(() => {
     const el = boxRef.current;
@@ -100,6 +112,28 @@ export function DiagramFrame({
   // The content may have changed size: look at the cut again after every render.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(checkCut);
+  // Closing the dialog gives focus back to Expand, or to the figure's scroll region when a when-cut
+  // button will not show (the box widened while the dialog was open). Measured here, as the inline
+  // pane is back: the cut state still holds what it was before the dialog opened.
+  const refocus = useRef(false);
+  // After every render; it sets the room at most once a close (then the room is the box's).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    if (expanded || !refocus.current) return;
+    // The box changed while the dialog was open and its observer has not caught up: lay the pane
+    // out for the room it has now (before paint), and decide then.
+    const box = boxRef.current;
+    if (box && room !== null && box.clientWidth > 0 && Math.abs(box.clientWidth - room) > 40) {
+      setRoom(box.clientWidth);
+      return;
+    }
+    refocus.current = false;
+    const el = scrollRef.current;
+    const cutNow =
+      !!el && (el.scrollLeft > 4 || el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    if (expandWhen === "always" || cutNow) expandRef.current?.focus();
+    else el?.focus();
+  });
   // The scroll box is named from the title of the Card it sits in. Two regions with one name
   // are told apart by their order on the page ("Git graph", "Git graph 2").
   useEffect(() => {
@@ -123,6 +157,7 @@ export function DiagramFrame({
     // wider than the diagram, and never narrower than its box, so a diagram that
     // fits at the legible scale does not scroll.
     const W = content.width;
+    const paneCut = isFull ? fullCut : cut;
     const boxWidth = isFull ? (W ?? 0) : (room ?? 0);
     const canvasStyle =
       W === undefined
@@ -139,8 +174,8 @@ export function DiagramFrame({
       h(
         "div",
         {
-          className: `austere-diagram-scroll${cut.start ? " is-cut-start" : ""}${cut.end ? " is-cut-end" : ""}`,
-          ref: scrollRef,
+          className: `austere-diagram-scroll${paneCut.start ? " is-cut-start" : ""}${paneCut.end ? " is-cut-end" : ""}`,
+          ref: isFull ? fullScrollRef : scrollRef,
           onScroll: checkCut,
           role: "region",
           "aria-label": regionName,
@@ -152,11 +187,11 @@ export function DiagramFrame({
           content.content as ReactNode,
         ),
       ),
-      cut.start || cut.end
+      paneCut.start || paneCut.end
         ? h(
             "p",
             { className: "austere-diagram-cue", "aria-hidden": "true" },
-            `${cut.start ? "← " : ""}Scroll sideways for more${cut.end ? " →" : ""}`,
+            `${paneCut.start ? "← " : ""}Scroll sideways for more${paneCut.end ? " →" : ""}`,
           )
         : null,
       content.caption as ReactNode,
@@ -167,24 +202,28 @@ export function DiagramFrame({
   if (inline?.error) {
     body = inline.error as ReactNode;
   } else if (inline) {
+    // While open, the button stays: closing the dialog returns focus to it.
+    const showExpand = expandWhen === "always" || expanded || cut.start || cut.end;
     body = [
-      h(
-        "div",
-        { className: "austere-diagram-tools", key: "tools" },
-        h(
-          "button",
-          {
-            type: "button",
-            className: "austere-diagram-expand",
-            ref: expandRef,
-            onClick: expand,
-            "aria-haspopup": "dialog",
-            "aria-label": `Expand ${regionName}`,
-          },
-          h(Maximize2, { size: 15, "aria-hidden": "true" }),
-          "Expand",
-        ),
-      ),
+      showExpand
+        ? h(
+            "div",
+            { className: "austere-diagram-tools", key: "tools" },
+            h(
+              "button",
+              {
+                type: "button",
+                className: "austere-diagram-expand",
+                ref: expandRef,
+                onClick: expand,
+                "aria-haspopup": "dialog",
+                "aria-label": `Expand ${regionName}`,
+              },
+              h(Maximize2, { size: 15, "aria-hidden": "true" }),
+              "Expand",
+            ),
+          )
+        : null,
       expanded
         ? h("div", { key: "figure", style: { height: inlineHeight }, "aria-hidden": "true" })
         : h(Fragment, { key: "figure" }, pane(inline, false)),
@@ -196,8 +235,8 @@ export function DiagramFrame({
           className: "austere-diagram-dialog",
           "aria-label": regionName,
           onClose: () => {
+            refocus.current = true;
             setExpanded(false);
-            expandRef.current?.focus();
           },
         },
         expanded && full

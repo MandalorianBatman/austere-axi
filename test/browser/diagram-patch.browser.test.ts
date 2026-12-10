@@ -105,6 +105,10 @@ after(async () => {
  * id another statement names ("A", "T-1"). Never a keyword or a date.
  */
 function edited(text: string): string {
+  // A Drawing's quoted strings are SVG attributes: change the words of its first label instead.
+  const firstLabelEnd = /= Drawing\(/.test(text) ? text.indexOf("</text>") : -1;
+  if (firstLabelEnd >= 0)
+    return `${text.slice(0, firstLabelEnd)} PATCHED${text.slice(firstLabelEnd)}`;
   const literals = [...text.matchAll(/"((?:[^"\\]|\\.)*)"/g)];
   assert.ok(literals.length, `no string to change in: ${text}`);
   const longest = literals.reduce((a, b) => (b[1].length > a[1].length ? b : a));

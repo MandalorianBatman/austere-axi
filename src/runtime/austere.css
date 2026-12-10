@@ -754,6 +754,251 @@ span.austere-filetree-toggle {
   min-width: 0;
 }
 
+/* ── Drawing ── */
+/* The agent's SVG, drawn from an allowlisted tree. Colour comes only from these classes: a c-* class
+   sets four variables (fill, stroke, title text, muted text) that shapes, lines, arrowheads and text
+   inside it read, so the innermost colour wins and both themes follow. */
+/* A drawing lines up with the text around it (its own margins are in the viewBox), where diagrams centre. */
+.austere-drawing-frame:not(.is-full) .austere-diagram-canvas {
+  margin-left: 0;
+}
+.austere-drawing {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0 auto;
+  font-family: var(--openui-font-body);
+  font-size: 14px;
+  --dr-node: var(--austere-surface-2);
+  --dr-line: var(--austere-frame);
+  --dr-frame: var(--austere-icon);
+  --dr-ink: var(--austere-ink);
+  --dr-ink-strong: var(--openui-text-neutral-primary, #ededf0);
+  --dr-ink-dim: var(--austere-muted);
+  --dr-icon: var(--austere-icon);
+}
+/* A path that closes (its d ends in Z) is a shape; any other path is a line. The test on d sits in
+   :where() so these rules stay as weak as an element name, below .frame, .arr and the hit boxes. */
+.austere-drawing :is(rect, circle, ellipse, polygon, path:where([d$="z" i])) {
+  fill: var(--dr-f, var(--dr-node));
+  stroke: var(--dr-s, var(--dr-line));
+  stroke-width: 1;
+}
+.austere-drawing :is(line, polyline, path:where(:not([d$="z" i]))) {
+  fill: none;
+  stroke: var(--dr-s, var(--dr-icon));
+  stroke-width: 1.2;
+}
+.austere-drawing .frame {
+  fill: var(--dr-f, none);
+  stroke: var(--dr-s, var(--dr-frame));
+  stroke-dasharray: 5 4;
+}
+.austere-drawing .arr {
+  stroke-width: 1.5;
+}
+.austere-drawing .leader {
+  stroke-width: 0.75;
+  stroke-dasharray: 3 3;
+}
+/* What is drawn takes no pointer: a click falls through to the click layer under it (an unseen copy of
+   each part's shapes in paint order, each part's padding under them all and over the fills it sits
+   on), so a click reaches the part drawn on top. Text keeps the pointer, so a label is always its own
+   part's. */
+.austere-drawing-content :is(rect, circle, ellipse, line, polyline, polygon, path) {
+  pointer-events: none;
+}
+.austere-drawing .austere-drawing-hit {
+  fill: transparent;
+  stroke: none;
+  pointer-events: all;
+}
+/* Which of its fill and stroke a copy takes, and how wide, is set on it. */
+.austere-drawing .austere-drawing-copy {
+  fill: transparent;
+  stroke: transparent;
+  stroke-dasharray: none;
+}
+/* A band of padding along a line, the line again: round ends, so a dot drawn as a zero-length line,
+   and a short tick's ends, are targets too. */
+.austere-drawing .austere-drawing-grip {
+  fill: none;
+  stroke: transparent;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: stroke;
+}
+/* A space between two placed lines of one text: in the text a quote reads, never laid out. */
+.austere-drawing .austere-drawing-sep {
+  display: none;
+}
+.austere-drawing .austere-drawing-head {
+  fill: none;
+  stroke: var(--dr-s, var(--dr-icon));
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* t, th and ts go on a text, a tspan or a group. Size and weight are set on the element that has the
+   class and inherit (a font-size the author gives that element, or one inside it, wins). Fill is set
+   on each text, so the :where() rules give text in a group its group's fill, the innermost class
+   winning; they are as weak as `text`, so a class on the text itself wins over its group's. A th in
+   ts text stays the line's size. */
+.austere-drawing text {
+  fill: var(--dr-tt, var(--dr-ink));
+  stroke: none;
+}
+.austere-drawing :is(g, text):is(.t, .th) {
+  font-size: 14px;
+}
+.austere-drawing .ts {
+  font-size: 12px;
+  font-weight: 400;
+}
+.austere-drawing .t {
+  font-weight: 400;
+}
+.austere-drawing .th {
+  font-weight: 500;
+}
+.austere-drawing :where(.ts) text {
+  fill: var(--dr-ts, var(--dr-ink-dim));
+}
+.austere-drawing :where(.th) text {
+  fill: var(--dr-tt, var(--dr-ink-strong));
+}
+.austere-drawing :where(.th .ts) text {
+  fill: var(--dr-ts, var(--dr-ink-dim));
+}
+.austere-drawing :where(.ts .th) text {
+  fill: var(--dr-tt, var(--dr-ink-strong));
+}
+.austere-drawing :where(.ts .t, .th .t) text {
+  fill: var(--dr-tt, var(--dr-ink));
+}
+.austere-drawing .t {
+  fill: var(--dr-tt, var(--dr-ink));
+}
+.austere-drawing .ts {
+  fill: var(--dr-ts, var(--dr-ink-dim));
+}
+.austere-drawing .th {
+  fill: var(--dr-tt, var(--dr-ink-strong));
+}
+.austere-drawing .c-gray {
+  --dr-f: color-mix(in oklab, #444441 45%, var(--austere-surface-2));
+  --dr-s: #b4b2a9;
+  --dr-tt: #f1efe8;
+  --dr-ts: #d3d1c7;
+}
+.austere-drawing .c-teal {
+  --dr-f: color-mix(in oklab, #085041 45%, var(--austere-surface-2));
+  --dr-s: #5dcaa5;
+  --dr-tt: #e1f5ee;
+  --dr-ts: #9fe1cb;
+}
+.austere-drawing .c-coral {
+  --dr-f: color-mix(in oklab, #712b13 45%, var(--austere-surface-2));
+  --dr-s: #f0997b;
+  --dr-tt: #faece7;
+  --dr-ts: #f5c4b3;
+}
+.austere-drawing .c-purple {
+  --dr-f: color-mix(in oklab, #3c3489 45%, var(--austere-surface-2));
+  --dr-s: #afa9ec;
+  --dr-tt: #eeedfe;
+  --dr-ts: #cecbf6;
+}
+.austere-drawing .c-amber {
+  --dr-f: color-mix(in oklab, #633806 45%, var(--austere-surface-2));
+  --dr-s: #ef9f27;
+  --dr-tt: #faeeda;
+  --dr-ts: #fac775;
+}
+.austere-drawing .c-blue {
+  --dr-f: color-mix(in oklab, #0c447c 45%, var(--austere-surface-2));
+  --dr-s: #85b7eb;
+  --dr-tt: #e6f1fb;
+  --dr-ts: #b5d4f4;
+}
+.austere-drawing .c-green {
+  --dr-f: color-mix(in oklab, #27500a 45%, var(--austere-surface-2));
+  --dr-s: #97c459;
+  --dr-tt: #eaf3de;
+  --dr-ts: #c0dd97;
+}
+.austere-drawing .c-red {
+  --dr-f: color-mix(in oklab, #791f1f 45%, var(--austere-surface-2));
+  --dr-s: #f09595;
+  --dr-tt: #fcebeb;
+  --dr-ts: #f7c1c1;
+}
+.austere-drawing .c-pink {
+  --dr-f: color-mix(in oklab, #72243e 45%, var(--austere-surface-2));
+  --dr-s: #ed93b1;
+  --dr-tt: #fbeaf0;
+  --dr-ts: #f4c0d1;
+}
+:root[data-austere-theme="light"] .austere-drawing .c-gray {
+  --dr-f: color-mix(in oklab, #d3d1c7 60%, #f1efe8);
+  --dr-s: #5f5e5a;
+  --dr-tt: #2c2c2a;
+  --dr-ts: #444441;
+}
+:root[data-austere-theme="light"] .austere-drawing .c-teal {
+  --dr-f: color-mix(in oklab, #9fe1cb 60%, #e1f5ee);
+  --dr-s: #0f6e56;
+  --dr-tt: #04342c;
+  --dr-ts: #085041;
+}
+:root[data-austere-theme="light"] .austere-drawing .c-coral {
+  --dr-f: color-mix(in oklab, #f5c4b3 60%, #faece7);
+  --dr-s: #993c1d;
+  --dr-tt: #4a1b0c;
+  --dr-ts: #712b13;
+}
+:root[data-austere-theme="light"] .austere-drawing .c-purple {
+  --dr-f: color-mix(in oklab, #cecbf6 60%, #eeedfe);
+  --dr-s: #534ab7;
+  --dr-tt: #26215c;
+  --dr-ts: #3c3489;
+}
+:root[data-austere-theme="light"] .austere-drawing .c-amber {
+  --dr-f: color-mix(in oklab, #fac775 60%, #faeeda);
+  --dr-s: #854f0b;
+  --dr-tt: #412402;
+  --dr-ts: #633806;
+}
+:root[data-austere-theme="light"] .austere-drawing .c-blue {
+  --dr-f: color-mix(in oklab, #b5d4f4 60%, #e6f1fb);
+  --dr-s: #185fa5;
+  --dr-tt: #042c53;
+  --dr-ts: #0c447c;
+}
+:root[data-austere-theme="light"] .austere-drawing .c-green {
+  --dr-f: color-mix(in oklab, #c0dd97 60%, #eaf3de);
+  --dr-s: #3b6d11;
+  --dr-tt: #173404;
+  --dr-ts: #27500a;
+}
+:root[data-austere-theme="light"] .austere-drawing .c-red {
+  --dr-f: color-mix(in oklab, #f7c1c1 60%, #fcebeb);
+  --dr-s: #a32d2d;
+  --dr-tt: #501313;
+  --dr-ts: #791f1f;
+}
+:root[data-austere-theme="light"] .austere-drawing .c-pink {
+  --dr-f: color-mix(in oklab, #f4c0d1 60%, #fbeaf0);
+  --dr-s: #993556;
+  --dr-tt: #4b1528;
+  --dr-ts: #72243e;
+}
+.austere-drawing-caption {
+  margin: var(--openui-space-xs, 6px) 0 0;
+  font-size: 12px;
+  color: var(--austere-ink-dim);
+}
+
 /* ── Architecture ── */
 .austere-arch {
   --austere-k-frontend: #5fb4e6;

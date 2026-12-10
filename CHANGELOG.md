@@ -2,6 +2,14 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Added
+
+- `Drawing(svg, caption?)`: a freeform picture in SVG markup, for what no diagram type draws (a storyboard of screens, a wireframe, an illustration). It is drawn from an allowlist of shapes, groups, paths and text as page elements, never as markup: script, style, images, links, gradients, animation and literal colours are dropped, and `check` says what was. Colour comes from theme classes (`c-gray` … `c-pink`, `t`, `th`, `ts`, `box`, `frame`, `arr`, `leader`), so dark and light both work; an element with an `id` is a click target that reaches the agent as that id. Extended tier, under a new Freeform family in `components list Diagrams`; spec grows by its name (about 2 tokens).
+- Packs: `DiagramFrame` takes `expand: "when-cut"`, which shows the Expand button only while the diagram is wider than its box. `Drawing` uses it, so several drawings in one Card show no row of buttons on a laptop.
+- Packs: an element with `data-austere-for="<id>"` stands in for the part with that DOM id: a click, hover or note on it is one on the part. Use it for a wider transparent target round a thin line, as `Drawing` does.
+
 ## 0.36.0 (2026-12-10)
 
 ### Added
@@ -26,6 +34,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 ### Changed
 
 - Settings: the links at the top read People and Review (the cards keep their titles), so all eight fit one row.
+
 
 ## 0.35.0 (2026-12-09)
 

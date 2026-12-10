@@ -88,6 +88,30 @@ zone = Group("Zone", [api, db])`),
   assert.equal(bad.length, 1, JSON.stringify(r.errors));
 });
 
+test("check reports what a Drawing drops, on the Drawing's own statement and line", () => {
+  const html = page(
+    [
+      "root = Stack([intro, pic])",
+      'intro = TextContent("x")',
+      `pic = Drawing('<svg viewBox="0 0 680 60"><rect width="40" height="40" fill="#f00"/><script href="x.js"/></svg>')`,
+    ].join("\n"),
+  );
+  const r = checkHtml(html);
+  assert.equal(r.ok, true, JSON.stringify(r.errors));
+  for (const code of ["drawing-colour", "drawing-dropped"]) {
+    const w = r.warnings.find((x) => x.code === code);
+    assert.ok(w, `${code} in ${JSON.stringify(r.warnings)}`);
+    assert.equal(w.statement, "pic");
+    assert.equal(w.line, statementLines(html).get("pic")?.line);
+  }
+  const clean = checkHtml(
+    page(
+      `root = Stack([pic])\npic = Drawing('<svg viewBox="0 0 680 60"><rect class="c-teal" width="40" height="40"/></svg>')`,
+    ),
+  );
+  assert.deepEqual(clean.warnings, []);
+});
+
 test("check warns when a diagram will not lay out as written: crossing groups, too many lanes, forced direction too wide", () => {
   const lanes = (n: number) => {
     const nodes = Array.from(
