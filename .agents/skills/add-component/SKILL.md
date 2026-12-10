@@ -30,7 +30,7 @@ Prefer, in this order:
 
 A component only some users need belongs in a pack, not here: `austere-axi components new` scaffolds one, and it can live in its own repo. Bundle a pack with austere-axi (`packs/<id>/`, like shadcn) only when it is core-worthy but heavy, so pages that do not use it should not load it.
 
-Never add raw HTML or JS escape hatches, components that fetch data, or theming knobs.
+Never add raw HTML or JS escape hatches, components that fetch data, or theming knobs. `Drawing` is the one component that takes markup (SVG), and only because the page draws it from an allowlist as React elements, never as markup, with colour from its class kit. Don't add another.
 
 If a request fails the bar, say so and propose the cheaper option instead of building it.
 
@@ -80,7 +80,7 @@ Renderer rules:
 
 - **Static:** no fetching and no timers. The only state allowed is UI state, such as expanded or collapsed.
 - **Lenient:** render whatever you can from malformed input, and never throw. Show an inline `.austere-render-error` only when nothing at all can render. Also call `reportRuntimeError` from `../env.ts` so the error reaches the reviewer's panel.
-- **Dark only:** use the `--openui-*` and `--austere-*` variables. Put CSS in `src/runtime/austere.css` under a `/* ── Thing ── */` section, with an `austere-thing-` class prefix.
+- **Both themes:** use the `--openui-*` and `--austere-*` variables; light values go under `:root[data-austere-theme="light"]`. Put CSS in `src/runtime/austere.css` under a `/* ── Thing ── */` section, with an `austere-thing-` class prefix (short kit classes, like `Drawing`'s, are scoped under the component's root class).
 - **Never overflow the column:** long paths and code must wrap or scroll inside the component. Check this at 390px.
 - **No interactive DOM for feedback:** let the annotation layer and OpenUI forms carry feedback. A toggle that only changes local UI state is fine.
 - **Testable parsing:** keep input parsing in a plain TypeScript helper (no JSX) next to the component, named `_<name>-parse.ts`, so Node can import it. Unit-test it in `test/components.test.ts` against the near-miss shapes agents actually write, such as markdown bullets, lowercase codes, long-form variants, absolute paths and duplicates. `_filetree-parse.ts` and `_diff-parse.ts` are the existing examples.
@@ -94,6 +94,8 @@ The whole component is already a target, through its statement name. Mark the sm
 - a file path
 
 The part nearest the click wins, and its text becomes the quote. Keep chrome out of that text, including line numbers, status letters, counts and icons. Draw such labels with CSS `content: attr(data-…)`, as Diff does for line numbers and FileTree does for status letters and folder counts, and make icons `aria-hidden` SVGs.
+
+A part too thin or too small to point at can have a wider stand-in drawn apart from it: give the stand-in `data-austere-for="<the part element's DOM id>"` and it acts as that part (Drawing's click layer does this: an unseen copy of each part's shapes in paint order, and its padding). Keep `data-austere-part` on the part itself, once, so its outline and quote come from it.
 
 Plain `<table>`s get row and column detail automatically, so don't mark their cells.
 

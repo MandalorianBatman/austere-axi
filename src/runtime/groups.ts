@@ -17,4 +17,5 @@ export const DIAGRAM_FAMILIES = [
   "Time and plan",
   "Shapes",
   "Quantity",
+  "Freeform",
 ];

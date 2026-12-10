@@ -29,6 +29,7 @@
   "CodeBlock": {"props":["language","codeString"],"required":["language","codeString"]},
   "Col": {"props":["label","data","type"],"required":["label","data"]},
   "Diff": {"props":["patch","title"],"required":["patch"]},
+  "Drawing": {"props":["svg","caption"],"required":["svg"]},
   "ERDiagram": {"props":["entities","relations","direction"],"required":["entities","relations"]},
   "Edge": {"props":["from","to","label","style","tone"],"required":["from","to"]},
   "EditableTable": {"props":["name","columns","data"],"required":["name","columns","data"]},

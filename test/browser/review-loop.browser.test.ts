@@ -310,13 +310,15 @@ test("every component part is annotatable end to end", async (t) => {
         });
         const point = await loc.evaluate(
           (el: SVGGeometryElement, { id, part }: { id: string; part: string }) => {
-            if (typeof el.getTotalLength !== "function") return null;
-            const len = el.getTotalLength();
-            if (!len) return null;
-            const ctm = el.getScreenCTM() as DOMMatrix;
-            if (!ctm) return null;
-            const isTargetHit = (hit: Element | null) => {
-              if (!hit) return false;
+            // Anything but a Drawing's parts with no outline of its own is clicked by Playwright, whose
+            // hit check refuses a covered element. A Drawing's parts are reached through its click layer.
+            const inDrawing = !!el.closest("svg.austere-drawing");
+            if (typeof el.getTotalLength !== "function" && !inDrawing) return null;
+            const isTargetHit = (found: Element | null) => {
+              if (!found) return false;
+              // A stand-in (a Drawing's click box or line grip) is clicked as the part it names.
+              const forId = found.closest("[data-austere-for]")?.getAttribute("data-austere-for");
+              const hit = (forId && el.ownerDocument.getElementById(forId)) || found;
               if (hit === el) return true;
               const targetEl = hit.closest("[data-oui-id]");
               if (targetEl?.getAttribute("data-oui-id") !== id) return false;
@@ -330,6 +332,19 @@ test("every component part is annotatable end to end", async (t) => {
             const cx = box.x + box.width / 2;
             const cy = box.y + box.height / 2;
             if (isTargetHit(el.ownerDocument.elementFromPoint(cx, cy))) return { x: cx, y: cy };
+            if (typeof el.getTotalLength !== "function") {
+              // A Drawing group or text: any point in its box that reaches it.
+              for (const fx of [0.25, 0.75, 0.1, 0.9])
+                for (const fy of [0.5, 0.25, 0.75, 0.1, 0.9]) {
+                  const p = { x: box.x + box.width * fx, y: box.y + box.height * fy };
+                  if (isTargetHit(el.ownerDocument.elementFromPoint(p.x, p.y))) return p;
+                }
+              return null;
+            }
+            const len = el.getTotalLength();
+            if (!len) return null;
+            const ctm = el.getScreenCTM() as DOMMatrix;
+            if (!ctm) return null;
             const samples = [0.5, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9, 0.4, 0.6, 0.15, 0.85];
             for (const t of samples) {
               const q = el.getPointAtLength(len * t);
