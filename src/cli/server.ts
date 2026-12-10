@@ -3582,6 +3582,7 @@ export async function runServer({
     if (route === "pulse")
       return send(res, 200, {
         tick: `${pulseRun}.${await changes.read()}`,
+        run: pulseRun,
       } satisfies PulseResponse);
     const project = projectParam(url);
     if (route === "projects")

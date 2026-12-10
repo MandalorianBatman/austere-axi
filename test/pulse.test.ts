@@ -122,12 +122,17 @@ function call(
   });
 }
 
-async function tick(srv: Server): Promise<string> {
+async function pulse(srv: Server): Promise<PulseResponse> {
   const r = await call(srv, "GET", "/hub/api/pulse");
   assert.equal(r.status, 200, r.data);
-  const { tick } = JSON.parse(r.data) as PulseResponse;
-  assert.equal(typeof tick, "string");
-  return tick;
+  const answer = JSON.parse(r.data) as PulseResponse;
+  assert.equal(typeof answer.tick, "string");
+  assert.equal(typeof answer.run, "string");
+  return answer;
+}
+
+async function tick(srv: Server): Promise<string> {
+  return (await pulse(srv)).tick;
 }
 
 function page(name: string, title: string): string {
@@ -186,7 +191,7 @@ test("ChangeCounter: moves when another connection commits, not when one reads; 
   }
 });
 
-test("the pulse: the owner's only; its tick moves on a write by the server or by another process, never on a read", async () => {
+test("the pulse: the owner's only; its tick moves on a write by the server or by another process, never on a read; its run only on a restart", async () => {
   const srv = await startServer({ AUSTERE_AXI_PERSIST: "1" });
   // The owner's cookie, from this site: as every /hub/api route.
   assert.equal((await call(srv, "GET", "/hub/api/pulse", { as: "nobody" })).status, 403);
@@ -201,6 +206,7 @@ test("the pulse: the owner's only; its tick moves on a write by the server or by
   // The first read of Settings stores a default; after it, reading the hub writes nothing.
   for (const route of READS) assert.equal((await call(srv, "GET", route)).status, 200, route);
   const quiet = await tick(srv);
+  const { run } = await pulse(srv);
   for (const route of READS) assert.equal((await call(srv, "GET", route)).status, 200, route);
   assert.equal(await tick(srv), quiet, "reading the hub's lists and views does not move the tick");
   assert.equal(await tick(srv), quiet, "nor does asking");
@@ -222,10 +228,14 @@ test("the pulse: the owner's only; its tick moves on a write by the server or by
   const afterCheck = await tick(srv);
   assert.notEqual(afterCheck, afterOpen, "a page checked by another process");
 
-  // A restart is a change too: the numbers of two runs do not compare, so each run has its own name.
+  assert.equal((await pulse(srv)).run, run, "writes move the tick, not the run");
+
+  // A restart is a change too: the numbers of two runs do not compare, so each run has its own name. The answer
+  // names the run apart, for Settings, which reads again on a restart and not on a write.
   await stop(srv);
   const again = await startServer({ AUSTERE_AXI_PERSIST: "1" }, srv.state);
   assert.notEqual((await tick(again)).split(".")[0], afterCheck.split(".")[0]);
+  assert.notEqual((await pulse(again)).run, run, "a restart moves the run");
 });
 
 test("a tab that only asks the pulse does not keep an idle server up; reading the hub's lists does", async () => {

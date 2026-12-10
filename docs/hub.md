@@ -80,11 +80,11 @@ The hub keeps itself current: a few seconds after an agent opens or changes a pa
   - The app belongs to the address it was installed from. A server on another port is another app.
   - As with notifications, a browser installs it only from `http://127.0.0.1:4388` or `localhost`, or over HTTPS.
 
-How it works: while a tab or the window is open, the app asks `GET /hub/api/pulse` every 5 seconds (`AUSTERE_AXI_PULSE_MS`; `0` turns it off) and reads its lists again when the answer's `tick` has moved. The tick moves when `hub.db` is written, by the server or by a command that writes it without the server (`check`, `patch`), and when the server restarts.
+How it works: while a tab or the window is open, the app asks `GET /hub/api/pulse` every 5 seconds (`AUSTERE_AXI_PULSE_MS`; `0` turns it off) and reads its lists again when the answer's `tick` has moved. The tick moves when `hub.db` is written, by the server or by a command that writes it without the server (`check`, `patch`), and when the server restarts. The answer's `run` moves only when the server restarts.
 
 - Asking is not use: a tab left open does not keep an idle server up. Reading the lists after a change is use, as any read of the hub is.
-- The sidebar and the open view follow, except Settings: it is read when you open it and after a change you make there, so nothing moves under a form you are filling in. The count of people waiting for access, on the gear, does follow.
-- A read of the lists that fails is tried again at the next answers (six times at most, each after twice as long), so a change is shown late, not lost.
+- The sidebar and the open view follow, except Settings: it is read when you open it, after a change you make there and when the server restarts (its version and the service's line are then another server's), so nothing moves under a form you are filling in. The count of people waiting for access, on the gear, does follow.
+- A read of the lists that fails is tried again at the next answer, then after 2, 4, 8, 16 and 32 more: six tries, so a change is shown late, not lost. After them the lists are read at the next change, or when you come back to the tab. A read that works ends the failure: the next one has its six tries again.
 - A hidden tab asks less often, as the browser slows its timers (Chrome: about once a minute after five minutes in the background), so the count and a notification can come up to a minute late. A minimised window of the installed app is slowed the same way.
 - While the server is stopped the app asks less and less often, up to once a minute, and reads the lists again when the server is back.
 

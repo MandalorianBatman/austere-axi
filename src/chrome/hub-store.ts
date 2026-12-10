@@ -1,6 +1,6 @@
 // The hub's view state in one store (zustand): which view and filters the URL names, the sidebar's data, the
 // status line. URL sync is here too: `go` pushes the URL, `popstate` reads it back. Views load their own data
-// in effects (hub-load.ts) and read again when `version` moves.
+// in effects (hub-load.ts) and read again when `version` moves, or `pulses` for a view that follows the pulse.
 import { create } from "zustand";
 import type { AccessRequestsResponse } from "../cli/server.ts";
 import type {
@@ -295,9 +295,15 @@ export function reload(): void {
   void loadSide();
 }
 
-/** The same read, asked for by the pulse (hub-watch.ts): something changed while nobody asked. */
-export function reloadForPulse(): void {
-  set((s) => ({ pulses: s.pulses + 1 }));
+/**
+ * The same read, asked for by the pulse (hub-watch.ts): something changed while nobody asked. After the server
+ * restarted, `version` moves too, so a view that does not follow the pulse (Settings) reads again: the server it
+ * describes is another one. One `set`, so a view that follows both reads once.
+ */
+export function reloadForPulse(restarted = false): void {
+  set((s) =>
+    restarted ? { pulses: s.pulses + 1, version: s.version + 1 } : { pulses: s.pulses + 1 },
+  );
   void loadSide("pulse");
 }
 
