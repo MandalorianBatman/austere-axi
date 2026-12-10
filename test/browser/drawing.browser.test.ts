@@ -689,9 +689,17 @@ test("a Drawing's click layer: the innermost part wins, lines along their length
     await frame
       .locator(".austere-diagram-dialog[open]")
       .waitFor({ state: "detached", timeout: 3000 });
-    await frame.waitForFunction(
-      () => document.activeElement?.closest('[data-oui-id="n1"]') !== null,
-    );
+    // Focus moves to the scroll region in the render that follows the dialog's close event, and
+    // that render can land after the dialog is gone and after focus is back inside n1 (on Expand).
+    // Wait for the state this asserts, then read it; a timeout falls through to the failure below,
+    // which still prints the frame-by-frame trace.
+    await frame
+      .waitForFunction(
+        () => document.activeElement?.className === "austere-diagram-scroll",
+        undefined,
+        { timeout: 3000 },
+      )
+      .catch(() => {});
     const focused = await frame.evaluate(() => document.activeElement?.className);
     if (focused !== "austere-diagram-scroll")
       assert.fail(
