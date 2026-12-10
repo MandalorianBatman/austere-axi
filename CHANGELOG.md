@@ -10,6 +10,11 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 - Packs: `DiagramFrame` takes `expand: "when-cut"`, which shows the Expand button only while the diagram is wider than its box. `Drawing` uses it, so several drawings in one Card show no row of buttons on a laptop.
 - Packs: an element with `data-austere-for="<id>"` stands in for the part with that DOM id: a click, hover or note on it is one on the part. Use it for a wider transparent target round a thin line, as `Drawing` does.
 
+### Fixed
+
+- Hub: a read of the lists that fails after one that worked has all its tries again. The tries started afresh only at an answer of the pulse with nothing new, so a read that failed right after another change could find them used up, and the lists, the count and notifications stayed as they were until the next change or until you came back to the tab.
+- Hub: Settings is read again when the server restarts. It does not follow the pulse, so after `austere-axi server restart` its version, the "Restart it to update" line and the service's line stayed as they were until you left Settings or came back to the tab. The pulse's answer names the server's run (`run`), which moves only on a restart.
+
 ## 0.36.0 (2026-12-10)
 
 ### Added

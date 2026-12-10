@@ -32,11 +32,15 @@ const SLOWEST_MS = 60_000;
 
 /** The tick the lists on screen are at least as new as; null until the first answer. */
 let tick: string | null = null;
+/** The run of the server that answered it; another one is a server that restarted. */
+let run: string | null = null;
 
 /**
  * The lists' last read failed while the server answers the pulse: they are read again after `retryIn` more answers,
- * then twice as many, and after RETRIES tries it is left to the owner (the sidebar's Retry). A read that fails for
- * good must not be asked for at every pulse: each try is use, and would keep an idle server up.
+ * then twice as many, RETRIES tries in all. After that they wait for the next change, or for the owner (coming back to
+ * the tab reads them again). A read that fails for good must not be asked for at every pulse: each try is use, and
+ * would keep an idle server up. A read that lands, whoever asked for it, ends the failure: the next one has all its
+ * tries (startWatch).
  */
 const RETRIES = 6;
 let retryIn = 1;
@@ -44,12 +48,7 @@ let answersSinceFailure = 0;
 let tries = 0;
 
 /** Whether the failed read of the lists is due another try at this answer of the pulse. */
-function retryNow(): boolean {
-  if (useHub.getState().sideStatus !== "error") {
-    retryIn = 1;
-    answersSinceFailure = tries = 0;
-    return false;
-  }
+function retryDue(): boolean {
   if (tries >= RETRIES || ++answersSinceFailure < retryIn) return false;
   answersSinceFailure = 0;
   retryIn *= 2;
@@ -60,13 +59,17 @@ function retryNow(): boolean {
 async function ask(every: number, waited: number): Promise<void> {
   let wait = every;
   try {
-    const now = (await get<PulseResponse>("/hub/api/pulse")).tick;
+    const now = await get<PulseResponse>("/hub/api/pulse");
     // The first answer is where the watch starts: the lists are being read for the first time anyway. A tick that
     // moved is a change. And a read of the lists that failed (the first one too) is tried again now that the server
     // answers: the tick it was read for is not news to a later pulse.
-    const moved = tick !== null && now !== tick;
-    if (moved || retryNow()) reloadForPulse();
-    tick = now;
+    const moved = tick !== null && now.tick !== tick;
+    // A restart is news to Settings too, which does not follow the pulse: the server it describes is another one.
+    const restarted = run !== null && now.run !== run;
+    if (moved || restarted || (useHub.getState().sideStatus === "error" && retryDue()))
+      reloadForPulse(restarted);
+    tick = now.tick;
+    run = now.run;
   } catch {
     // No answer (the server idled out, or was stopped) or a refusal (signed out): ask less and less often. A server
     // that comes back answers with another tick, and the lists are read again.
@@ -134,7 +137,14 @@ function follow(s: ReturnType<typeof useHub.getState>, app: WatchApp): void {
 /** Start watching. Call it before the lists are first read, so the first ask reaches the server before that read. */
 export function startWatch(app: WatchApp): void {
   if (CLOUD) return;
-  useHub.subscribe((s) => follow(s, app));
+  useHub.subscribe((s) => {
+    // Only a read that lands sets "ready": whoever asked for it (the pulse, a try, the owner), the failure is over.
+    if (s.sideStatus === "ready") {
+      retryIn = 1;
+      answersSinceFailure = tries = 0;
+    }
+    follow(s, app);
+  });
   const every = BOOT.pulse ?? 0;
   if (every > 0) void ask(every, every);
 }
