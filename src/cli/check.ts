@@ -19,6 +19,8 @@ export interface CheckResult {
   warnings: CheckEntry[];
   statements: number;
   title: string;
+  /** With `draft`: names referenced but not defined yet, in the order to write them. */
+  pending: string[];
 }
 
 export interface CheckOptions {
@@ -26,6 +28,8 @@ export interface CheckOptions {
   file?: string;
   /** Component name → list limits; default: the core catalog's and the page's installed packs'. */
   limits?: Record<string, ComponentLimit[]>;
+  /** A page written section by section: a name not defined yet is pending, not an error. */
+  draft?: boolean;
 }
 
 /** The list limits the catalog entries declare, by component name. */
@@ -136,7 +140,7 @@ export function statementLines(html: string): Map<string, { line: number; text: 
 
 export function checkHtml(
   html: string,
-  { schema, file = "<file>", limits }: CheckOptions = {},
+  { schema, file = "<file>", limits, draft = false }: CheckOptions = {},
 ): CheckResult {
   const art = readArtifact(html);
   const packs: PagePacks = schema
@@ -148,6 +152,7 @@ export function checkHtml(
     warnings: [],
     statements: 0,
     title: art.title,
+    pending: [],
   };
   if (art.program == null) {
     result.ok = false;
@@ -200,8 +205,10 @@ export function checkHtml(
         ...coreCatalog().components,
         ...packs.installed.flatMap((p) => p.catalog.components),
       ]),
+    draft,
   });
   result.statements = core.statements;
+  result.pending = core.pending;
   result.errors.push(...core.errors);
   result.warnings.push(...core.warnings);
   result.ok = result.errors.length === 0;

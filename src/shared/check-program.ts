@@ -27,6 +27,8 @@ export interface CheckResult {
   statements: number;
   errors: CheckEntry[];
   warnings: CheckEntry[];
+  /** With `draft`: names the program references but does not define yet, in the order to write them. */
+  pending: string[];
 }
 
 export interface CheckProgramOptions {
@@ -38,6 +40,8 @@ export interface CheckProgramOptions {
   decorate?: (entry: CheckEntry) => CheckEntry;
   /** Component name → its list limits, from the catalog (core and the page's packs). */
   limits?: Record<string, ComponentLimit[]>;
+  /** A page written section by section: a name not defined yet is pending, not an error. */
+  draft?: boolean;
 }
 
 /** Every rendered element of a component, found by walking from the root. */
@@ -99,6 +103,7 @@ export function checkProgram(
     lineOf = () => undefined,
     decorate = (entry) => entry,
     limits = {},
+    draft = false,
   }: CheckProgramOptions,
 ): CheckResult {
   const errors: CheckEntry[] = [];
@@ -113,7 +118,7 @@ export function checkProgram(
         (err && typeof err === "object" && "message" in err ? err.message : undefined) || err,
       ),
     });
-    return { statements: 0, errors, warnings };
+    return { statements: 0, errors, warnings, pending: [] };
   }
   // The parser reports a bad statement once per reference to it; say it once.
   const seen = new Set<string>();
@@ -141,7 +146,16 @@ export function checkProgram(
       message: "Nothing to render: define root = Stack([...]) and reference every section from it.",
     });
   }
-  for (const id of parsed.meta.unresolved) {
+  // Parser order is depth-first, so the section being written comes before the next one.
+  // A defined name the parser still lists (a cycle) stays an error, draft or not.
+  const statements = splitStatements(program);
+  const defined = new Set(statements.map((s) => s.id));
+  const pending: string[] = [];
+  for (const id of new Set(parsed.meta.unresolved)) {
+    if (draft && !defined.has(id)) {
+      pending.push(id);
+      continue;
+    }
     errors.push({
       code: "unresolved",
       statement: id,
@@ -221,7 +235,7 @@ export function checkProgram(
     }
   }
   const dupes = new Map<string, number>();
-  for (const s of splitStatements(program)) dupes.set(s.id, (dupes.get(s.id) || 0) + 1);
+  for (const s of statements) dupes.set(s.id, (dupes.get(s.id) || 0) + 1);
   for (const [id, n] of dupes) {
     if (n > 1)
       warnings.push({
@@ -230,5 +244,5 @@ export function checkProgram(
         message: `${id} is defined ${n} times; the last one wins.`,
       });
   }
-  return { statements: parsed.meta.statementCount, errors, warnings };
+  return { statements: parsed.meta.statementCount, errors, warnings, pending };
 }

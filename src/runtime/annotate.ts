@@ -196,10 +196,18 @@ export interface Annotator {
   setHistory(counts: Record<string, number>): void;
   /** The notes the chrome's log shows: while in Annotate, each part with a note is outlined, and hovering it opens its notes. */
   setNotes(notes: NoteMark[]): void;
-  /** Puts back the text of every edit shown in place (a new version of the page is coming). */
-  clearEdits(): void;
+  /**
+   * Puts back the text of every edit shown in place (a new version of the page is coming). A block being typed in
+   * stays when `keepTyping`: the new version only adds statements, so no block on the page changes.
+   */
+  clearEdits(keepTyping?: boolean): void;
+  /** The reviewer is in the middle of something: typing in a block, a note popover open, or text selected. */
+  busy(): boolean;
+  /** Statements drawn as placeholders (not written yet): they cannot be pointed at, annotated or edited. */
+  setPlaceholders(ids: string[]): void;
   flash(ids: string[], tone?: string, map?: StatementMap, refsTo?: RefsTo): Element[];
-  reveal(id: string, map?: StatementMap, refsTo?: RefsTo): boolean;
+  /** Scrolls to the statement and, unless `flash` is false, flashes it. */
+  reveal(id: string, map?: StatementMap, refsTo?: RefsTo, flash?: boolean): boolean;
   highlight(ids: string[], scroll?: boolean): number;
   focus(marks: FocusMark[]): void;
 }
@@ -629,8 +637,18 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   let lastHoverEl: EventTarget | null = null;
 
   const isOurs = (el: EventTarget | null) => el instanceof Element && !!el.closest(`[${UI_ATTR}]`);
-  const targetOf = (el: EventTarget | null) =>
-    (el instanceof Element && el.closest("[data-oui-id]")) || null;
+  // Placeholders for statements not written yet are no one's target.
+  let placeholders = new Set<string>();
+  const isPlaceholder = (target: Element) =>
+    placeholders.has(target.getAttribute("data-oui-id") as string);
+  const targetOf = (el: EventTarget | null) => {
+    const target = (el instanceof Element && el.closest("[data-oui-id]")) || null;
+    return target && !isPlaceholder(target) ? target : null;
+  };
+  const editable = (el: Element) => {
+    const hit = editableAt(el);
+    return hit && !isPlaceholder(hit.target) ? hit : null;
+  };
 
   function placeBox(box: HTMLElement, rect: Box, pad = 4) {
     box.style.left = `${rect.left - pad}px`;
@@ -729,7 +747,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       const el = lastHoverEl;
       if (!(el instanceof Element) || isOurs(el)) return;
       if (mode === "edit") {
-        const hit = editableAt(el);
+        const hit = editable(el);
         document.documentElement.classList.toggle("austere-can-edit", !!hit);
         showHover(hit?.target ?? null, hit?.block ?? null, null, "");
         return;
@@ -1010,15 +1028,20 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   function applyEdits() {
     // A block being typed in is the reviewer's; endEdit brings this up to date.
     if (session) return;
-    for (const s of applied.reverse()) if (s.node.parentNode === s.el) unswap(s);
-    applied = [];
-    editEl.clear();
+    unswapAll();
     for (const n of editNotes) {
       const el = n.edit && findBlock(n);
       if (!n.edit || !el) continue;
       applied.push({ id: n.id, el, ...swapText(el, n.edit.new) });
       editEl.set(n.id, el);
     }
+  }
+
+  /** The page's own text back in every block that shows an edit. */
+  function unswapAll() {
+    for (const s of applied.reverse()) if (s.node.parentNode === s.el) unswap(s);
+    applied = [];
+    editEl.clear();
   }
 
   /** A shown edit lost its text: a re-render replaced the block or its text. (Only a block's newest swap is in the page.) */
@@ -1100,7 +1123,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       return;
     }
     if (hasTextSelection()) return;
-    const hit = editableAt(el);
+    const hit = editable(el);
     if (!hit) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1313,7 +1336,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     return list;
   }
 
-  function reveal(id: string, map?: StatementMap, refsTo?: RefsTo): boolean {
+  function reveal(id: string, map?: StatementMap, refsTo?: RefsTo, flashIt = true): boolean {
     const els = elementsFor(id, map, refsTo);
     if (!els.length) return false;
     // Unfold what hides it, as find-in-page does: drop hidden, then fire beforematch.
@@ -1328,7 +1351,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     const rect = boxOf(els[0]);
     const y = rect.top + window.scrollY - Math.max(24, (window.innerHeight - rect.height) / 3);
     window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
-    setTimeout(() => flash([id], "changed", map, refsTo), 350);
+    if (flashIt) setTimeout(() => flash([id], "changed", map, refsTo), 350);
     return true;
   }
 
@@ -1430,6 +1453,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   // Our own overlays mutate too; redrawing for them would loop every frame.
   // SVG geometry attributes count: a live update can move a diagram box without other changes.
   new MutationObserver((records) => {
+    // A live update replaced the block being typed in after all: nothing left to keep.
+    if (session && !session.el.isConnected) endEdit(false);
     if (records.some((r) => !isOurs(r.target.nodeType === 1 ? r.target : r.target.parentElement)))
       scheduleLayout();
   }).observe(document.body, {
@@ -1703,11 +1728,25 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       applyEdits();
       drawNotes();
     },
-    clearEdits() {
-      endEdit(false);
+    clearEdits(keepTyping = false) {
+      if (!keepTyping) endEdit(false);
       editNotes = [];
-      applyEdits();
+      if (session) {
+        // Typing goes on in a block the update leaves alone; every other block gets its own text back now.
+        const typing = session.el;
+        const keep = applied.filter((s) => s.el === typing);
+        applied = applied.filter((s) => s.el !== typing);
+        unswapAll();
+        applied = keep;
+      } else applyEdits();
       drawNotes();
+    },
+    busy() {
+      return !!session || !pop.hidden || hasTextSelection();
+    },
+    setPlaceholders(ids: string[]) {
+      placeholders = new Set(ids);
+      if (hovered && isPlaceholder(hovered)) hover.hidden = true;
     },
     flash,
     reveal,

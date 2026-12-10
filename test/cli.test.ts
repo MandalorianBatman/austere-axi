@@ -401,6 +401,75 @@ test("open names the bare poll; a project poll keeps going after final on one pa
     }
   }));
 
+// ── draft pages: open from root alone, patch the sections in ──
+
+test("open --draft lists what is pending and names the next section; each patch names the next; the last patch prints the usual check", async () => {
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-cli-draft-"));
+  const e = { ...env, AUSTERE_AXI_STATE_DIR: state, AUSTERE_AXI_PORT: String(await freePort()) };
+  const file = path.join(state, "plan.html");
+  const run = (input: string | undefined, ...args: string[]) => {
+    const r = spawnSync(process.execPath, ["src/cli/main.ts", ...args], {
+      encoding: "utf8",
+      env: e,
+      input,
+    });
+    return { code: r.status, out: r.stdout };
+  };
+  fs.writeFileSync(
+    file,
+    PAGE.replace(
+      /<script type="text\/openui">[\s\S]*?<\/script>/,
+      '<script type="text/openui">\nroot = Stack([intro, risks, rollout])\n</script>',
+    ),
+  );
+  try {
+    // Without --draft the names not written yet are errors, as before.
+    let r = run(undefined, file, "--no-open");
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /code: unresolved/);
+    assert.doesNotMatch(r.out, /^pending:/m);
+
+    r = run(undefined, "open", file, "--draft", "--no-open");
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /^check: ok so far \(1 statements\)$/m, r.out);
+    assert.match(r.out, /^pending: intro, risks, rollout$/m);
+    assert.match(r.out, /^next: "Patch `intro` next, with every statement it uses, in one patch /m);
+    // Open's own poll: this page has no project, so the poll names it.
+    assert.match(r.out, /Run `austere-axi poll [^`]*plan\.html[^`]*` once nothing is pending\."$/m);
+    assert.doesNotMatch(r.out, /code: unresolved/);
+
+    r = run(
+      'intro = Card([CardHeader("Intro"), introText])\nintroText = MarkDownRenderer("Why.")\n',
+      "patch",
+      file,
+    );
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /^check: ok so far \(3 statements\)$/m, r.out);
+    assert.match(r.out, /^pending: risks, rollout$/m);
+    assert.match(
+      r.out,
+      /^next: "Patch `risks` next, with every statement it uses\. Run `austere-axi poll [^`]*plan\.html[^`]*` once nothing is pending\."$/m,
+    );
+
+    // The last sections: the usual output, nothing pending.
+    r = run('risks = TextContent("None.")\nrollout = TextContent("Friday.")\n', "patch", file);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /^check: ok \(5 statements\)$/m, r.out);
+    assert.doesNotMatch(r.out, /^(pending|next):/m);
+
+    // check is unchanged: it takes no --draft.
+    r = run(undefined, "check", file, "--draft");
+    assert.equal(r.code, 2, r.out);
+    assert.match(r.out, /unknown flag for check: --draft/);
+    r = run(undefined, "open", "--help");
+    assert.match(r.out, /^austere-axi <file> \[--no-open\] \[--draft\]$/m, r.out);
+    assert.match(r.out, /--draft +open before the sections exist/);
+  } finally {
+    run(undefined, "stop");
+    fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
 test("stop returns once the server process is gone, so hub.db takes a write at once", async () => {
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-cli-stop-"));
   const e = { ...env, AUSTERE_AXI_STATE_DIR: state, AUSTERE_AXI_PORT: String(await freePort()) };
