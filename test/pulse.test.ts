@@ -12,7 +12,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { ICON_SIZES, MANIFEST_PATH, webManifest } from "../src/cli/manifest.ts";
 import { ChangeCounter, openDatabase } from "../src/cli/hub.ts";
-import type { PulseResponse } from "../src/shared/hub-api.ts";
+import type { HubBoot, PulseResponse } from "../src/shared/hub-api.ts";
 import { waitForHealth } from "./health.ts";
 import { ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
@@ -207,6 +207,12 @@ test("the pulse: the owner's only; its tick moves on a write by the server or by
   for (const route of READS) assert.equal((await call(srv, "GET", route)).status, 200, route);
   const quiet = await tick(srv);
   const { run } = await pulse(srv);
+  // The hub's document names the same run: a tab's first answer of the pulse is no restart.
+  const doc = await call(srv, "GET", "/");
+  assert.equal(doc.status, 200, doc.data);
+  const boot = /window\.__AUSTERE_HUB__=(\{.*?\})<\/script>/.exec(doc.data);
+  assert.ok(boot, "the document carries the boot object");
+  assert.equal((JSON.parse(boot[1]) as HubBoot).run, run);
   for (const route of READS) assert.equal((await call(srv, "GET", route)).status, 200, route);
   assert.equal(await tick(srv), quiet, "reading the hub's lists and views does not move the tick");
   assert.equal(await tick(srv), quiet, "nor does asking");

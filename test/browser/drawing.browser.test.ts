@@ -247,6 +247,59 @@ async function pageAt(frame: Frame, id: string, x: number, y: number) {
   return { x: origin.x + inFrame.x, y: origin.y + inFrame.y };
 }
 
+/**
+ * From now on, note each change in the review frame's size (in the page) and in drawing `id`'s box, scroll pane, Expand
+ * button, dialog and focus (in the frame), stamped with the clock both share. Returns what reads the notes back, for a
+ * failure message: a layout race shows there.
+ */
+async function traceLayout(page: Page, frame: Frame, id: string): Promise<() => Promise<string>> {
+  type Traced = Window & { __trace?: string[] };
+  await page.evaluate(() => {
+    const log: string[] = ((window as Traced).__trace = []);
+    const end = Date.now() + 20_000;
+    let last = "";
+    const tick = () => {
+      const f = document.querySelector<HTMLIFrameElement>("iframe.frame");
+      const now = `page: window ${innerWidth}, frame ${f?.clientWidth ?? "-"} x ${f?.clientHeight ?? "-"}`;
+      if (now !== last) log.push(`${Date.now()} ${(last = now)}`);
+      if (Date.now() < end) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await frame.evaluate((part) => {
+    const log: string[] = ((window as Traced).__trace = []);
+    const end = Date.now() + 20_000;
+    let last = "";
+    const tick = () => {
+      const q = (s: string) => document.querySelector<HTMLElement>(`[data-oui-id="${part}"] ${s}`);
+      const box = q(".austere-diagram-box");
+      const pane = q(".austere-diagram-scroll");
+      const focus = document.activeElement;
+      const now = [
+        `frame: window ${innerWidth}`,
+        `box ${box?.clientWidth ?? "-"}`,
+        `pane ${pane ? `${pane.clientWidth}/${pane.scrollWidth}` : "-"}`,
+        `expand ${q(".austere-diagram-expand") ? "shown" : "-"}`,
+        `dialog ${document.querySelector(".austere-diagram-dialog[open]") ? "open" : "-"}`,
+        `focus ${focus && focus !== document.body ? focus.className || focus.tagName : "-"}`,
+      ].join(", ");
+      if (now !== last) log.push(`${Date.now()} ${(last = now)}`);
+      if (Date.now() < end) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }, id);
+  return async () => {
+    const lines = [
+      ...(await page.evaluate(() => (window as Traced).__trace ?? [])),
+      ...(await frame.evaluate(() => (window as Traced).__trace ?? [])),
+    ].sort();
+    const t0 = Number(lines[0]?.split(" ")[0] ?? 0);
+    return lines
+      .map((l) => `${Number(l.split(" ")[0]) - t0} ms ${l.slice(l.indexOf(" ") + 1)}`)
+      .join("\n");
+  };
+}
+
 /** What the hover box names at a point of a drawing: "d · Drawing · part", or no part. */
 async function labelAt(page: Page, frame: Frame, x: number, y: number, id = "d") {
   const p = await pageAt(frame, id, x, y);
@@ -602,6 +655,7 @@ test("a Drawing's click layer: the innermost part wins, lines along their length
     // Wide enough by the time the dialog closes, the drawing needs no Expand: focus goes to it.
     // (n1 is 360 wide, 288 px at the legible scale: cut in half a row at 1280, whole at 1600 on
     // every platform, and its box grows by more than the 40 px the frame lays out again for.)
+    const trace = await traceLayout(page, frame, "n1");
     await expand.click();
     await frame.locator(".austere-diagram-dialog[open]").waitFor({ timeout: 3000 });
     // (The dialog holds the drawing itself: there is no inline copy to measure until it closes.)
@@ -638,11 +692,11 @@ test("a Drawing's click layer: the innermost part wins, lines along their length
     await frame.waitForFunction(
       () => document.activeElement?.closest('[data-oui-id="n1"]') !== null,
     );
-    assert.equal(
-      await frame.evaluate(() => document.activeElement?.className),
-      "austere-diagram-scroll",
-      "focus is on the drawing once Expand has gone",
-    );
+    const focused = await frame.evaluate(() => document.activeElement?.className);
+    if (focused !== "austere-diagram-scroll")
+      assert.fail(
+        `focus is on ${focused}, not on the drawing, once the dialog closed. Frame by frame:\n${await trace()}`,
+      );
     assert.equal(await expand.count(), 0, "the drawing fits: no Expand");
     assert.deepEqual(problems, []);
   } finally {
