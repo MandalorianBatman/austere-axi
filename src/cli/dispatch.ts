@@ -32,6 +32,8 @@ import { systemProcessTable } from "./caller.ts";
 import { CLI_ENTRY, stateDir } from "./paths.ts";
 import { childEnv } from "./service.ts";
 import { writePageGuard } from "./page-guard.ts";
+import { systemProgram, withoutCwdLookup } from "./programs.ts";
+import type { ProgramCommand } from "./programs.ts";
 import { RENDER_CHECK_AUTHOR } from "./sessions.ts";
 import type { QueuedEntry, Session, SessionStore, TranscriptEntry } from "./sessions.ts";
 
@@ -349,8 +351,9 @@ function versionOf(bin: string, env: NodeJS.ProcessEnv): string {
   const known = versions.get(key);
   if (known && (known.text || Date.now() - known.at < VERSION_RETRY_MS)) return known.text;
   const spec = spawnSpec(bin, ["--version"], process.platform, env);
+  // It runs in the server's folder (a project's, where its CLI was run), and needs nothing from it.
   const r = spawnSync(spec.file, spec.args, {
-    env,
+    env: withoutCwdLookup(env),
     encoding: "utf8",
     timeout: 5_000,
     windowsHide: true,
@@ -478,13 +481,19 @@ export function withCliShim(
   return { ...env, [key]: env[key] ? `${dir}${delimiter}${env[key]}` : dir };
 }
 
+/**
+ * What ends the process tree of `pid` on Windows. taskkill is named by its full path: Node looks
+ * for a bare name in the working directory first, and the server's is the folder its CLI was run in.
+ */
+export function taskkillCommand(pid: number, env: NodeJS.ProcessEnv = process.env): ProgramCommand {
+  return { cmd: systemProgram("taskkill", env), args: ["/pid", String(pid), "/T", "/F"] };
+}
+
 /** Kill a run's whole process tree: its process group (POSIX, the run is spawned detached), `taskkill /T` on Windows. */
 export function killTree(pid: number, signal: NodeJS.Signals): void {
   if (process.platform === "win32") {
-    spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on(
-      "error",
-      () => {},
-    );
+    const kill = taskkillCommand(pid);
+    spawn(kill.cmd, kill.args, { stdio: "ignore", windowsHide: true }).on("error", () => {});
     return;
   }
   try {
@@ -523,9 +532,18 @@ function pidExists(pid: number): boolean {
 /** What `tasklist /FI "PID eq <pid>" /FO CSV /NH` printed, or null when it could not run (or timed out). */
 export type Tasklist = (pid: number) => string | null;
 
+/** What lists the process `pid` on Windows, as one CSV row. tasklist is named by its full path, as taskkill is. */
+export function tasklistCommand(pid: number, env: NodeJS.ProcessEnv = process.env): ProgramCommand {
+  return {
+    cmd: systemProgram("tasklist", env),
+    args: ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"],
+  };
+}
+
 function runTasklist(pid: number): string | null {
+  const list = tasklistCommand(pid);
   try {
-    return execFileSync("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], {
+    return execFileSync(list.cmd, list.args, {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 3000,

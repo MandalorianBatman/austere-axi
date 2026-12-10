@@ -5,6 +5,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
+import { programFile } from "./programs.ts";
 
 const CANDIDATES = [
   "tailscale",
@@ -13,6 +14,20 @@ const CANDIDATES = [
   "/opt/homebrew/bin/tailscale",
   "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
 ];
+
+/**
+ * The `tailscale` CLIs to ask, in order. On Windows there is one at most, the one in PATH by its
+ * full path: Node would look for the bare name in the working directory first, and a server keeps
+ * the folder its CLI was run in (a project's). None in PATH is no Tailscale, as anywhere.
+ */
+export function tailscaleCandidates(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string[] {
+  if (platform !== "win32") return CANDIDATES;
+  const bin = programFile("tailscale", env, platform);
+  return bin ? [bin] : [];
+}
 
 /** This machine on the tailnet: its IPv4 and, when it has one, its MagicDNS name. */
 export interface Tailnet {
@@ -43,7 +58,7 @@ export async function detectTailscale({
   if (!fresh && Date.now() - cache.at < 30_000) return cache.value;
   let value: Tailnet | null = null;
   let found: string | null = null;
-  for (const bin of CANDIDATES) {
+  for (const bin of tailscaleCandidates()) {
     if (bin.startsWith("/") && !fs.existsSync(bin)) continue;
     const out = await run(bin, ["status", "--json"]);
     if (!out) continue;

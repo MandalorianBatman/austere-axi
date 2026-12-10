@@ -8,6 +8,7 @@ import { CLI_ENTRY, VERSION, stateDir, versionGt } from "./paths.ts";
 import { ownerKey } from "./invites.ts";
 import { withAddressSettings } from "./net.ts";
 import type { AddressSettings } from "./net.ts";
+import { systemProgram } from "./programs.ts";
 import type { HealthInfo, LoginResponse } from "./server.ts";
 import {
   childEnv,
@@ -390,7 +391,7 @@ export interface BrowserCommand {
  * sign-in service answers with), so no shell reads it. `cmd /c start` took `&`, `|`, `>` and
  * `%VAR%` in a link as its own syntax: it opened the link cut short and ran the rest as a command.
  * rundll32 hands its whole argument to the URL handler, and is named by its full path because Node
- * looks for a bare name in the working directory first.
+ * looks for a bare name in the working directory first (programs.ts).
  */
 export function browserCommand(
   target: string,
@@ -409,13 +410,11 @@ export function browserCommand(
   // quotes an argument that holds either, and rundll32 would hand the quoted text on as the link.
   if (/[\s"]/.test(href)) return null;
   if (platform === "darwin") return { cmd: "open", args: [href] };
-  if (platform === "win32") {
-    const root = env.SystemRoot || env.windir || "C:\\Windows";
+  if (platform === "win32")
     return {
-      cmd: path.win32.join(root, "System32", "rundll32.exe"),
+      cmd: systemProgram("rundll32.exe", env),
       args: ["url.dll,FileProtocolHandler", href],
     };
-  }
   return { cmd: "xdg-open", args: [href] };
 }
 

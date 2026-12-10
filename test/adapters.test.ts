@@ -569,6 +569,7 @@ test("a missing binary makes every capability unavailable with the reason; findO
     assert.deepEqual(capabilitiesOf(ADAPTERS.omp, { PATH: empty }), ADAPTERS.omp.capabilities);
     assert.equal(findOnPath(file, { PATH: "" }), file, "a path is checked as is");
     // A relative PATH entry is relative to cwd, and the hit is absolute: a run spawns in the project's directory.
+    // Not on Windows, where a relative entry is skipped: a folder below the working directory is no place to find a program.
     assert.equal(
       findOnPath(
         "omp",
@@ -576,7 +577,7 @@ test("a missing binary makes every capability unavailable with the reason; findO
         process.platform,
         path.dirname(empty),
       )?.toLowerCase(),
-      file.toLowerCase(),
+      windows ? undefined : file.toLowerCase(),
     );
   } finally {
     fs.rmSync(empty, { recursive: true, force: true });
@@ -607,7 +608,8 @@ test("cmd.exe quoting: every argument quoted for argv and caret-escaped for cmd,
     args: ["/d", "/s", "/c", '"C:\\Program^ Files\\npm\\omp.cmd ^"--model^" ^"a^&b^""'],
     windowsVerbatimArguments: true,
   });
-  assert.equal(spawnSpec("C:\\x\\run.BAT", [], "win32", {}).file, "cmd.exe");
+  // No ComSpec: the system's cmd.exe by its full path, never the bare name (test/programs.test.ts).
+  assert.equal(spawnSpec("C:\\x\\run.BAT", [], "win32", {}).file, "C:\\Windows\\System32\\cmd.exe");
   assert.deepEqual(spawnSpec("C:\\x\\omp.exe", ["-p"], "win32", env), {
     file: "C:\\x\\omp.exe",
     args: ["-p"],
