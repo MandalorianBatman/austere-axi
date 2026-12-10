@@ -688,6 +688,11 @@ export interface HubBoot {
    * route and the app does not ask (austere-cloud; the lists then follow the owner's own moves, as before).
    */
   pulse?: number;
+  /**
+   * The run of the server that wrote this document, as `PulseResponse.run` names it. The app compares the pulse's first
+   * answer with it: what the document and its first reads showed may be a server's that restarted before that answer.
+   */
+  run?: string;
 }
 
 /** What `ShellPage.cloud` carries. */
