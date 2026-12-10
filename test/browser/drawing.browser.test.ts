@@ -216,8 +216,8 @@ ${OWN}
 c3 = Stack([c3a, c3b], "row")
 c3a = Card([CardHeader("Left"), n1])
 c3b = Card([CardHeader("Right"), n2])
-n1 = Drawing('<svg viewBox="0 0 420 120"><g id="left"><rect x="20" y="20" width="380" height="80"/></g></svg>')
-n2 = Drawing('<svg viewBox="0 0 420 120"><g id="right"><rect x="20" y="20" width="380" height="80"/></g></svg>')`;
+n1 = Drawing('<svg viewBox="0 0 360 120"><g id="left"><rect x="20" y="20" width="320" height="80"/></g></svg>')
+n2 = Drawing('<svg viewBox="0 0 360 120"><g id="right"><rect x="20" y="20" width="320" height="80"/></g></svg>')`;
 
 /**
  * Drawing units in the Drawing of statement `id` to a point in the page's window, scrolled into view
@@ -600,6 +600,8 @@ test("a Drawing's click layer: the innermost part wins, lines along their length
       "focus is back on Expand",
     );
     // Wide enough by the time the dialog closes, the drawing needs no Expand: focus goes to it.
+    // (n1 is 360 wide, 288 px at the legible scale: cut in half a row at 1280, whole at 1600 on
+    // every platform, and its box grows by more than the 40 px the frame lays out again for.)
     await expand.click();
     await frame.locator(".austere-diagram-dialog[open]").waitFor({ timeout: 3000 });
     // (The dialog holds the drawing itself: there is no inline copy to measure until it closes.)
