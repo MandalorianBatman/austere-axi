@@ -28,7 +28,7 @@ You get a base ref, an optional head ref, and the list of changed files.
 - **Signatures:** `test/fixtures/signatures.json` only gains entries or appended optional props. Any other edit to it is a blocker.
 - **Lenient parsing:** find an input that makes the renderer throw, such as an empty array, null, a very long token, odd whitespace or unicode. A thrown render is a should-fix.
 - **Parts:** `data-austere-part` sits on the things a reviewer would point at, and its value is what the agent should hear. The element's text, which becomes the quote, has no chrome in it: no icons, line numbers or status letters.
-- **Rendering:** no fetching, no timers, no state beyond UI state. CSS uses an `austere-<name>-` prefix and the theme variables, and nothing can overflow its column.
+- **Rendering:** no fetching, no timers, no state beyond UI state. CSS uses an `austere-<name>-` prefix (or is scoped under the component's root class, as `Drawing`'s kit is) and the theme variables, and nothing can overflow its column.
 - **Example:** it is realistic, and it is what an agent would actually write.
 
 ### Runtime and annotation (`src/runtime/annotate.ts`, `index.tsx`, `env.ts`)

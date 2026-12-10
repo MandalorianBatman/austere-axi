@@ -172,6 +172,11 @@ export interface DiagramFrameProps {
   wide?: boolean;
   /** Smallest scale (0 to 1) the diagram shrinks to before it scrolls. Default 0.85. */
   legibleScale?: number;
+  /**
+   * When the Expand button shows: "always" (the default), or "when-cut", only while the diagram
+   * is wider than its box, for a diagram that usually fits (several in one Card show no row of buttons).
+   */
+  expand?: "always" | "when-cut";
 }
 
 /**

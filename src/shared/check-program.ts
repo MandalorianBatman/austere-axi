@@ -9,6 +9,7 @@ import { FLOWCHART, STATE_MACHINE, flowNotes } from "../runtime/components/_flow
 import { EDGE_STYLES, EDGE_TONES, NODE_TONES } from "../runtime/components/_architecture-model.ts";
 import { ORG_CHART, TREE } from "../runtime/components/_tree-model.ts";
 import { CLASS_DIAGRAM, ER_DIAGRAM } from "../runtime/components/_data-model.ts";
+import { drawingNotes } from "../runtime/components/_drawing-model.ts";
 import type { ComponentLimit } from "../../types/catalog.d.ts";
 
 /** An error or warning `check` reports. */
@@ -189,6 +190,7 @@ export function checkProgram(
     ["ClassDiagram", (props) => flowNotes(props, CLASS_DIAGRAM)],
     ["State", stateNotes],
     ["Node", nodeNotes],
+    ["Drawing", drawingNotes],
   ];
   for (const [component, notes] of notesFor) {
     const diagrams = new Set<string | undefined>();

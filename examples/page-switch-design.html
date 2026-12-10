@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="description" content="UX design review for switching pages in a hosted app: a storyboard of what the user sees today and with two options, drawn freehand as a Drawing, then a comparison and a decision.">
+<title>Design review: switching pages without a reload</title>
+<script src="../dist/austere.js"></script>
+</head>
+<body>
+<script type="text/openui">
+root = Stack([title, storyboard, compare, decide], "column", "l")
+title = MarkDownRenderer("# Switching pages without a reload\n\nUX review for the hosted app · what the user sees between page A and page B, today and with two options")
+storyboard = Card([CardHeader("What the user sees", "Left to right, from a click on page B"), todayRow, optionARow, optionBRow, legend])
+todayRow = Drawing('<svg viewBox="0 0 680 160">
+  <text class="th" x="20" y="18">Today: every switch loads a new web page</text>
+  <g id="todayPageA">
+    <rect class="box" x="20" y="34" width="140" height="92" rx="8"/>
+    <rect class="c-gray" x="28" y="42" width="24" height="76"/>
+    <g class="c-gray"><rect x="60" y="42" width="92" height="76"/><text class="th" x="106" y="80" text-anchor="middle" dominant-baseline="central">Page A</text></g>
+    <text class="ts" x="90" y="148" text-anchor="middle">Page A</text>
+  </g>
+  <line class="arr" x1="164" y1="80" x2="186" y2="80"/>
+  <g id="todayBlank">
+    <rect class="frame" x="190" y="34" width="140" height="92" rx="8"/>
+    <text class="ts" x="260" y="80" text-anchor="middle" dominant-baseline="central">blank</text>
+    <text class="ts" x="260" y="148" text-anchor="middle">Whole page gone</text>
+  </g>
+  <line class="arr" x1="334" y1="80" x2="356" y2="80"/>
+  <g id="todayRebuilding">
+    <rect class="frame" x="360" y="34" width="140" height="92" rx="8"/>
+    <rect class="frame c-coral" x="368" y="42" width="24" height="76"/>
+    <rect class="frame" x="400" y="42" width="92" height="76"/>
+    <text class="ts" x="430" y="148" text-anchor="middle">Rebuilding everything</text>
+  </g>
+  <line class="arr" x1="504" y1="80" x2="526" y2="80"/>
+  <g id="todayPageB">
+    <rect class="box" x="530" y="34" width="140" height="92" rx="8"/>
+    <rect class="c-coral" x="538" y="42" width="24" height="76"/>
+    <g class="c-gray"><rect x="570" y="42" width="92" height="76"/><text class="th" x="616" y="80" text-anchor="middle" dominant-baseline="central">Page B</text></g>
+    <text class="ts" x="600" y="148" text-anchor="middle">Page B, about 2 s</text>
+  </g>
+</svg>')
+optionARow = Drawing('<svg viewBox="0 0 680 160">
+  <text class="th" x="20" y="18">Option A: one app, only the page area swaps</text>
+  <g id="optionAPageA">
+    <rect class="box" x="20" y="34" width="140" height="92" rx="8"/>
+    <rect class="c-gray" x="28" y="42" width="24" height="76"/>
+    <g class="c-gray"><rect x="60" y="42" width="92" height="76"/><text class="th" x="106" y="80" text-anchor="middle" dominant-baseline="central">Page A</text></g>
+    <text class="ts" x="90" y="148" text-anchor="middle">Page A</text>
+  </g>
+  <line class="arr" x1="164" y1="80" x2="186" y2="80"/>
+  <g id="optionALoading">
+    <rect class="box" x="190" y="34" width="140" height="92" rx="8"/>
+    <rect class="c-teal" x="198" y="42" width="24" height="76"/>
+    <g class="c-gray"><rect x="230" y="42" width="92" height="76"/><text class="th" x="276" y="80" text-anchor="middle" dominant-baseline="central">Page A</text></g>
+    <text class="ts" x="260" y="148" text-anchor="middle">A stays, B loads</text>
+  </g>
+  <line class="arr" x1="334" y1="80" x2="356" y2="80"/>
+  <g id="optionAPageB">
+    <rect class="box" x="360" y="34" width="140" height="92" rx="8"/>
+    <rect class="c-teal" x="368" y="42" width="24" height="76"/>
+    <g class="c-gray"><rect x="400" y="42" width="92" height="76"/><text class="th" x="446" y="80" text-anchor="middle" dominant-baseline="central">Page B</text></g>
+    <text class="ts" x="430" y="148" text-anchor="middle">Page B fades in</text>
+  </g>
+</svg>')
+optionBRow = Drawing('<svg viewBox="0 0 680 160">
+  <text class="th" x="20" y="18">Option B: still a new web page, made to look smoother</text>
+  <g id="optionBPageA">
+    <rect class="box" x="20" y="34" width="140" height="92" rx="8"/>
+    <rect class="c-gray" x="28" y="42" width="24" height="76"/>
+    <g class="c-gray"><rect x="60" y="42" width="92" height="76"/><text class="th" x="106" y="80" text-anchor="middle" dominant-baseline="central">Page A</text></g>
+    <text class="ts" x="90" y="148" text-anchor="middle">Page A</text>
+  </g>
+  <line class="arr" x1="164" y1="80" x2="186" y2="80"/>
+  <g id="optionBHeld">
+    <rect class="frame" x="190" y="34" width="140" height="92" rx="8"/>
+    <text class="ts" x="260" y="74" text-anchor="middle">picture of A</text>
+    <text class="ts" x="260" y="92" text-anchor="middle">held</text>
+    <text class="ts" x="260" y="148" text-anchor="middle">Reloads behind it</text>
+  </g>
+  <line class="arr" x1="334" y1="80" x2="356" y2="80"/>
+  <g id="optionBPageB">
+    <rect class="box" x="360" y="34" width="140" height="92" rx="8"/>
+    <rect class="c-coral" x="368" y="42" width="24" height="76"/>
+    <g class="c-gray"><rect x="400" y="42" width="92" height="76"/><text class="th" x="446" y="80" text-anchor="middle" dominant-baseline="central">Page B</text></g>
+    <text class="ts" x="430" y="148" text-anchor="middle">Sidebar redrawn</text>
+  </g>
+</svg>')
+legend = Drawing('<svg viewBox="0 0 300 52">
+  <g id="legendKept"><rect class="c-teal" x="20" y="6" width="16" height="16"/><text class="ts" x="44" y="18">Same sidebar, never reloaded</text></g>
+  <g id="legendRebuilt"><rect class="c-coral" x="20" y="30" width="16" height="16"/><text class="ts" x="44" y="42">Sidebar built again from scratch</text></g>
+</svg>')
+compare = Card([CardHeader("The two options"), compareTable])
+compareTable = Table([Col("", ["What changes", "Feels like", "Cost", "Risk"]), Col("Option A: one app", ["Only the page area", "claude.ai: the sidebar never moves", "A client router; pages fetched as data", riskA]), Col("Option B: smoother reload", ["Everything, behind a held picture", "A fade between two loads", "A snapshot and a cross-fade", riskB])])
+riskA = Tag("medium", null, "sm", "warning")
+riskB = Tag("low", null, "sm", "success")
+decide = Card([CardHeader("Your call"), decideForm])
+decideForm = Form("switching", decideButtons, [pickField])
+pickField = FormControl("Build", RadioGroup("option", [RadioItem("Option A", "One app; only the page area swaps", "a"), RadioItem("Option B", "Still a reload, made to look smoother", "b")]))
+decideButtons = Buttons([Button("Send decision", @ToAssistant("Decision: page switching"), "primary")])
+</script>
+</body>
+</html>

@@ -78,6 +78,15 @@ test("a diff is its file names with + and − counts, not its body", () => {
   assert.doesNotMatch(t.get("change")?.text ?? "", /newer|gone/);
 });
 
+test("a drawing is the words it shows, one line per text, then its caption: never its markup", () => {
+  const t = textsOf(
+    `root = Stack([pic])\npic = Drawing('<svg viewBox="0 0 680 120"><title>States</title><g id="cart"><rect width="90" height="40"/><text x="10" y="24">Cart</text></g><text x="120" y="24">First<tspan x="120" dy="1.2em">second</tspan></text></svg>', "Two states of checkout")`,
+  );
+  assert.equal(t.get("pic")?.component, "Drawing");
+  assert.equal(t.get("pic")?.text, "Cart\nFirst second\nTwo states of checkout");
+  assert.doesNotMatch(t.get("pic")?.text ?? "", /<|viewBox|rect/);
+});
+
 test("a form is its labels and options, with no field ids; a button is its label", () => {
   const t = textsOf(`root = Stack([ask])
 ask = Form("rollout", buttons, [strategy, notes])

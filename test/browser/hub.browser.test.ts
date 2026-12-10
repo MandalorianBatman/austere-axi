@@ -3223,22 +3223,22 @@ type WatchWindow = Window & {
 };
 
 /**
- * Before a tab's first document: the pulse every 150 ms instead of every 5 s, and a browser whose notifications and
- * app badge are recorded instead of shown. `permission` is what the browser starts with, `answer` what it says when
- * asked, `on` whether the owner had switched notifications on in this browser.
+ * Before a tab's first document: the pulse every 150 ms (or `pulse` ms) instead of every 5 s, and a browser whose
+ * notifications and app badge are recorded instead of shown. `permission` is what the browser starts with, `answer`
+ * what it says when asked, `on` whether the owner had switched notifications on in this browser.
  */
 function watching(
   context: BrowserContext,
-  opts: { permission: string; answer: string; on: boolean },
+  opts: { permission: string; answer: string; on: boolean; pulse?: number },
 ): Promise<unknown> {
-  return context.addInitScript(({ permission, answer, on }) => {
+  return context.addInitScript(({ permission, answer, on, pulse }) => {
     // The server writes the boot object: this keeps all of it but the interval.
     let boot: object | undefined;
     Object.defineProperty(window, "__AUSTERE_HUB__", {
       configurable: true,
       get: () => boot,
       set: (v: object) => {
-        boot = { ...v, pulse: 150 };
+        boot = { ...v, pulse: pulse ?? 150 };
       },
     });
     const w = window as unknown as WatchWindow;
@@ -3510,7 +3510,82 @@ test("the hub follows changes while its tab is hidden: the list and the title's 
   }
 });
 
-test("Settings → Notifications: off until the owner switches it on, the browser is asked only from that click, and a no leaves it blocked", async (t) => {
+test("a read of the lists that worked gives the next failure all its tries, even after one that used them up", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { heldNote } = await watched(["r1", "r2", "r3"]);
+  await heldNote("r1", "before the tab opened");
+  // The pulse says what the test says, every 40 ms, and waits while it is held. The sidebar's read fails on demand.
+  let tickNow = "t.1";
+  let held: Promise<void> | null = null;
+  let asksHeld = 0;
+  let answers = 0;
+  let failing = false;
+  let failed = 0;
+  const { page, context, problems } = await ownerTab(1280, async (context) => {
+    await watching(context, { permission: "granted", answer: "granted", on: false, pulse: 40 });
+    await context.route("**/hub/api/pulse", async (route) => {
+      if (held) asksHeld++;
+      await held;
+      await route.fulfill({ json: { tick: tickNow, run: "t" } });
+      answers++;
+    });
+    await context.route("**/hub/api/sidebar", (route) => {
+      if (!failing) return route.continue();
+      failed++;
+      return route.abort();
+    });
+  });
+  let release = (): void => {};
+  try {
+    await group(page, "Needs you").locator(".row-title", { hasText: "Watch R1" }).waitFor();
+    const base = await countIn(page);
+    assert.ok(base >= 1, await page.title());
+
+    // A change whose read fails, and every try after it fails too: six, at the 1st, 3rd, 7th, 15th, 31st and 63rd
+    // answer. Then no more, however long the pulse keeps answering: each try is use.
+    failing = true;
+    tickNow = "t.2";
+    while (failed < 7) await page.waitForTimeout(50);
+    const since = answers;
+    while (answers < since + 70) await page.waitForTimeout(50);
+    assert.equal(failed, 7, "the change's read and six tries, no more");
+
+    // While the pulse waits for its answer, the owner comes back to the tab and that read works: the failure is over.
+    held = new Promise<void>((r) => (release = r));
+    while (asksHeld === 0) await page.waitForTimeout(20);
+    failing = false;
+    await heldNote("r2", "read by the owner's look");
+    await showTab(page, "visible");
+    await waitForCount(page, base + 1);
+    // The owner's next read fails, still before the pulse answers again: a failure of its own.
+    failing = true;
+    const failedAgain = page.waitForEvent("requestfailed", {
+      predicate: (r) => new URL(r.url()).pathname === "/hub/api/sidebar",
+    });
+    await showTab(page, "visible");
+    await failedAgain;
+    await page.waitForTimeout(300);
+    failing = false;
+    await heldNote("r3", "while the pulse waited");
+
+    // The pulse answers, with nothing new. This failure has all its tries: the lists are read at once, not left as
+    // they were because the one before used its tries up.
+    release();
+    await page.waitForFunction((want) => document.title.startsWith(`(${want}) `), base + 2, {
+      timeout: 5000,
+    });
+    // The browser logs the requests it was told to fail: expected, not a page error.
+    assert.deepEqual(
+      problems.filter((p) => !p.includes("Failed to load resource")),
+      [],
+    );
+  } finally {
+    release();
+    await context.close();
+  }
+});
+
+test("Settings → Notifications: off until the owner switches it on, the browser is asked only from that click, and a no leaves it blocked; Settings follows a restart, not a change", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { heldNote } = await watched(["f", "g"]);
   const state = (page: Page): Promise<{ asked: number; kept: string | null }> =>
@@ -3561,6 +3636,17 @@ test("Settings → Notifications: off until the owner switches it on, the browse
     await page.locator("[data-sonner-toast]", { hasText: "Notifications are off" }).waitFor();
     assert.equal(await toggle.getAttribute("aria-checked"), "false");
     assert.deepEqual(await state(page), { asked: 1, kept: "false" });
+
+    // The server restarts (the pulse names another run): Settings is read again, since its version and the service's
+    // line are another server's now.
+    assert.deepEqual(settingsReads, [], "still none before the restart");
+    const reread = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === "/hub/api/settings" && r.ok(),
+    );
+    await page.route("**/hub/api/pulse", (route) =>
+      route.fulfill({ json: { tick: "another-run.1", run: "another-run" } }),
+    );
+    await reread;
     assert.deepEqual(problems, []);
   } finally {
     await context.close();

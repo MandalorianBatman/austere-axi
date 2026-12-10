@@ -42,8 +42,8 @@ Status: **built** (in this version), **planned** (scheduled, not released), **no
 | Tree | `Tree` (`TreeNode`) | component | built |
 | Org chart | `OrgChart` (`Person`) | component | built |
 | Layer stack | `LayerStack` (`Layer`) | component | built |
-| Exploded axonometric | none: an illustration with no data model | — | not planned |
-| Axonometric plan | none: an illustration with no data model | — | not planned |
+| Exploded axonometric | none: an illustration with no data model; draw one by hand with `Drawing` | — | not planned |
+| Axonometric plan | none: an illustration with no data model; draw one by hand with `Drawing` | — | not planned |
 | Venn | `Venn` (`VennSet`, `VennOverlap`) | component | built |
 | Pyramid / funnel | `Pyramid` (`PyramidLayer`) | component | built |
 | Bar chart | `BarComparison`: `BarChart` | recipe | built |
@@ -81,6 +81,7 @@ Status: **built** (in this version), **planned** (scheduled, not released), **no
   - `RadialChart` draws concentric arcs, without the ray length a polar chart needs.
 - Named variants (slopegraph, ridgeline, streamgraph, bump, bubble, beeswarm, box plot, marimekko, dumbbell) are not built.
 - Not planned: animation, brand skins, import from Mermaid, draw.io, Excalidraw or PlantUML.
+- **Freeform:** for a picture no type draws (a storyboard of screens, a wireframe, an illustration), `Drawing` takes SVG markup. The agent places everything itself, so prefer a type when one fits. The page draws it from an allowlist of shapes, groups, paths and text, with colour from theme classes, so it follows dark and light; an element with an `id` is a click target. `austere-axi components show Drawing` lists the classes.
 
 ## Adding a type
 

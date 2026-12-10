@@ -65,6 +65,13 @@ import {
   squarify,
 } from "../packs/diagrams/src/_quantity-model.ts";
 import { LAYER_SPEC, NESTED_SPEC, buildLevels } from "../packs/diagrams/src/_containment-model.ts";
+import {
+  DRAWING_SCROLL_WIDTH,
+  drawingNotes,
+  drawingWords,
+  readDrawing,
+} from "../src/runtime/components/_drawing-model.ts";
+import type { DrawingChild, DrawingElement } from "../src/runtime/components/_drawing-model.ts";
 
 const pick = (e: FileEntry | null): Record<string, unknown> | null =>
   e && {
@@ -2454,4 +2461,1073 @@ test("Radar: a score is scaled to the largest on one ring, a short or bad list i
     "the first axis points up, full score on the outer ring",
   );
   assert.equal(buildRadar({ labels: ["a", "b"], series: [] }).axes.length, 2);
+});
+
+/** Every element of a Drawing tree, depth first. */
+function drawingElements(children: DrawingChild[]): DrawingElement[] {
+  return children.flatMap((c) =>
+    typeof c === "string" ? [] : [c, ...drawingElements(c.children)],
+  );
+}
+const svgOf = (body: string, attrs = 'viewBox="0 0 680 200"') => `<svg ${attrs}>${body}</svg>`;
+const noteCodes = (svg: string) => readDrawing(svg).notes.map((n) => n.code);
+
+test("Drawing: shapes, groups and text are kept; script, style, links and foreign content are dropped with what was in them", () => {
+  const d = readDrawing(
+    svgOf(
+      `<style>* { display: none }</style><script>alert(1)</script>
+      <g><rect x="1" y="2" width="30" height="20"/><text x="5" y="15">kept</text></g>
+      <foreignObject><div>html</div></foreignObject><image href="https://x.test/a.png"/>
+      <use href="#a"/><animate attributeName="x"/><linearGradient id="g"><stop/></linearGradient>
+      <a href="javascript:alert(1)"><text x="5" y="40">linked</text></a>`,
+    ),
+  );
+  const tags = drawingElements(d.children).map((e) => e.tag);
+  assert.deepEqual(tags, ["g", "rect", "text", "text"]);
+  assert.ok(d.ok);
+  const dropped = d.notes.find((n) => n.code === "drawing-dropped")?.message ?? "";
+  for (const t of [
+    "<style>",
+    "<script>",
+    "<foreignObject>",
+    "<image>",
+    "<use>",
+    "<animate>",
+    "<linearGradient>",
+  ])
+    assert.ok(dropped.includes(t), t);
+  assert.ok(!JSON.stringify(d.children).includes("alert"), "nothing of a script or link survives");
+  assert.ok(noteCodes(svgOf('<a href="x"><text>t</text></a>')).includes("drawing-attribute"));
+});
+
+test("Drawing: attributes are allowlisted; looks become inline style, colours are dropped, fill none is kept", () => {
+  const d = readDrawing(
+    svgOf(
+      `<rect x="javascript:1" y="5" width="10%" height="20" fill="#f00" stroke="red" style="fill:red" onclick="x()" class="c-teal"/>
+      <rect x="1" y="1" width="9" height="9" rx="0" fill="none" opacity="2" stroke-width="40" stroke-dasharray="4 2"/>
+      <text x="1" y="2" font-size="200" text-anchor="middle" dominant-baseline="nonsense" font-weight="500">t</text>
+      <path d="M0 0 L10 10 url(#x)"/><g transform="translate(10 20) rotate(5)"/>`,
+    ),
+  );
+  const [r1, r2, t, p, g] = drawingElements(d.children);
+  assert.deepEqual(
+    r1.attrs,
+    { y: "5", height: "20", rx: "4" },
+    "bad geometry dropped; a rect with no rx gets 4",
+  );
+  assert.deepEqual(r1.style, {});
+  assert.deepEqual(r1.classes, ["c-teal"]);
+  assert.equal(r2.attrs.rx, "0");
+  assert.deepEqual(r2.style, {
+    fill: "none",
+    opacity: "1",
+    strokeWidth: "24",
+    strokeDasharray: "4 2",
+  });
+  assert.deepEqual(t.style, { fontSize: "48px", textAnchor: "middle", fontWeight: "500" });
+  assert.equal(p.attrs.d, undefined, "path data with anything but path commands is dropped");
+  assert.equal(g.attrs.transform, "translate(10 20) rotate(5)");
+  const codes = d.notes.map((n) => n.code);
+  assert.ok(codes.includes("drawing-colour") && codes.includes("drawing-attribute"));
+  assert.match(d.notes.find((n) => n.code === "drawing-colour")?.message ?? "", /fill="#f00"/);
+});
+
+test("Drawing: geometry the browser would reject never reaches it", () => {
+  const cases: [string, string, string, boolean][] = [
+    ["path", "d", "M0 0 L10 10 Z", true],
+    ["path", "d", "m5,5 h10 v-4.5e1 c1 2 3 4 5 6 a5 5 0 0 1 10 10z", true],
+    ["path", "d", "M0 0 L10", false],
+    ["path", "d", "L0 0", false],
+    ["path", "d", "M0 0 X1 1", false],
+    ["path", "d", "M0 0 L10 10 url(#x)", false],
+    ["path", "d", "M10-5L20,30l.5.5", true],
+    ["path", "d", "M0 0 A5 5 0 0110 10", true],
+    ["path", "d", "M0 0 A5 5 0 2 2 10 10", false],
+    ["path", "d", "M0 0 L 10 e 10", false],
+    ["path", "d", "M0 0 L10 10 +", false],
+    ["path", "d", "M0 0 L 10 - 10", false],
+    ["path", "d", "M0,,0 L10 10", false],
+    ["path", "d", "M0 0 L10 10,", false],
+    ["path", "d", "M0 0 LE 10 10", false],
+    ["path", "d", "M0&#160;0 L10 10", false],
+    ["polyline", "points", "0,0 10,10 20 5", true],
+    ["polyline", "points", "0,0 10", false],
+    ["polygon", "points", "0 0", false],
+    ["polygon", "points", "0 0 1e999 0 5 5", false],
+    ["polygon", "points", "0 0&#160;10 0 5 5", false],
+    ["polygon", "points", "0 0\u300010 0 5 5", false],
+    ["rect", "width", "-5", false],
+    ["rect", "width", "10px", true],
+    ["rect", "x", "1 2", false],
+    ["rect", "x", "5.", false],
+    ["text", "x", "1 2 3", true],
+    ["text", "x", "1&#160;2", false],
+    ["text", "x", "1-2", false],
+    ["text", "x", "1.2.3", false],
+    ["text", "dy", "1.2em", true],
+    ["tspan", "dx", "4px -2", true],
+    ["g", "transform", "translate(10 20) rotate(-5, 3, 4)", true],
+    ["g", "transform", "translate(10) scale(2)", true],
+    ["g", "transform", "translate(10 20), scale(2)", true],
+    ["g", "transform", "matrix(1 0 0 1 5 5)", true],
+    ["g", "transform", "translate(10 20),", false],
+    ["g", "transform", "url(#x)", false],
+    ["g", "transform", "foo(1)", false],
+    ["g", "transform", "translate(e)", false],
+    ["g", "transform", "rotate(1,2,3,4,5)", false],
+    ["g", "transform", "matrix(1)", false],
+    ["g", "transform", "scale(..)", false],
+    ["g", "transform", "translate(+-1)", false],
+    ["g", "transform", "translate(1&#160;2)", false],
+    ["g", "transform", "translate(1&#xFEFF;2)", false],
+    ["circle", "r", "abc", false],
+    // Past what a drawing needs, or what Chrome's 32-bit reader takes (it stalls near the float limit).
+    ["rect", "x", "-999999", true],
+    ["rect", "x", "1e5", true],
+    ["rect", "x", "1e7", false],
+    ["rect", "x", "3.4e38", false],
+    ["rect", "x", "0e39", false],
+    ["rect", "x", `${"0".repeat(50)}1`, false],
+    ["text", "x", "1e-39", false],
+    ["path", "d", "M0 0 L1e39 5", false],
+    ["path", "d", "M0 0 C3.4e38 0 5 5 9 9", false],
+    ["polygon", "points", "0 0 1e39 0 5 5", false],
+    ["g", "transform", "translate(1e39)", false],
+  ];
+  for (const [tag, attr, value, kept] of cases) {
+    const wrap = tag === "tspan" ? (s: string) => `<text>${s}</text>` : (s: string) => s;
+    const el = drawingElements(
+      readDrawing(svgOf(wrap(`<${tag} ${attr}="${value}"/>`))).children,
+    ).filter((e) => e.tag === tag)[0];
+    const decoded = value.replace(/&#160;/g, "\u00a0").replace(/&#xFEFF;/g, "\ufeff");
+    assert.equal(el.attrs[attr] === decoded, kept, `${tag} ${attr}="${value}"`);
+  }
+});
+
+test("Drawing: hostile values are read in linear time", () => {
+  const timed = (label: string, svg: string) => {
+    const t0 = performance.now();
+    readDrawing(svg);
+    drawingNotes({ svg });
+    const ms = performance.now() - t0;
+    assert.ok(ms < 1500, `${label} took ${Math.round(ms)} ms`);
+  };
+  timed(
+    "a transform that backtracks",
+    svgOf(`<rect width="10" height="10" transform="translate(${"1".repeat(40)}x)"/>`),
+  );
+  timed(
+    "a long number",
+    svgOf(`<rect width="10" height="10" x="${"1".repeat(199_000)}x"/>`, 'viewBox="0 0 680 100"'),
+  );
+  timed("a long path", svgOf(`<path d="M0 0 ${"L1 1 ".repeat(9_000)}x"/>`));
+  timed(
+    "deep groups and stray close tags",
+    svgOf(`<rect width="1" height="1"/>${"<g>".repeat(28_000)}${"</q>".repeat(28_000)}`),
+  );
+  timed(
+    "stray close tags with no '>'",
+    svgOf(`<rect width="1" height="1"/>${"</a".repeat(66_666)}`),
+  );
+  timed(
+    "stray close tags before one '>'",
+    svgOf(`<rect width="1" height="1"/>${"</a".repeat(66_666)}>`),
+  );
+  timed("stray '<!' with no '>'", svgOf(`<rect width="1" height="1"/>${"<!".repeat(66_666)}`));
+  timed(
+    "a dropped element holding its own name",
+    svgOf(`<rect width="1" height="1"/>${"<image>".repeat(30_000)}${"</image>".repeat(30_000)}`),
+  );
+});
+
+test("Drawing: runs of text stay one string, however many stray '<' split them", () => {
+  const d = readDrawing(svgOf(`<text x="5" y="20">a${"<".repeat(130_000)} b</text>`));
+  const [t] = drawingElements(d.children);
+  assert.equal(t.children.length, 1);
+  assert.equal((t.children[0] as string).length, 130_003);
+});
+
+test("Drawing: the root's title names the drawing and is never drawn; a title anywhere else is dropped", () => {
+  const d = readDrawing(
+    svgOf(
+      `<title>Checkout states</title><g id="db"><title>Primary database, 3 replicas</title><rect width="5" height="5"/><text>Postgres</text></g>
+      <text x="1" y="2">Label<title>tooltip</title></text>`,
+    ),
+  );
+  assert.equal(d.label, "Checkout states");
+  assert.ok(!drawingElements(d.children).some((e) => e.tag === "title"));
+  assert.ok(!JSON.stringify(d.children).includes("replicas"));
+  assert.deepEqual(d.parts, ["db", "Label"]);
+  assert.deepEqual(drawingWords(d), ["Postgres", "Label"]);
+});
+
+test("Drawing: a tspan on a line of its own is a word apart; one inside a line is not", () => {
+  const d = readDrawing(
+    svgOf(
+      `<text x="20" y="40">First line<tspan x="20" dy="1.2em">Second line</tspan></text>
+      <text x="20" y="90">Bold<tspan class="th">face</tspan></text>
+      <text x="20" y="130">H<tspan dy="4">2</tspan><tspan dy="-4">O</tspan> k<tspan dx="-1">erned</tspan></text>`,
+    ),
+  );
+  assert.deepEqual(d.parts, ["First line Second line", "Boldface", "H2O kerned"]);
+  assert.deepEqual(drawingWords(d), ["First line Second line", "Boldface", "H2O kerned"]);
+  const [first] = drawingElements(d.children);
+  assert.equal(first.children.length, 2, "no space is laid out: it would move a centred line");
+});
+
+test("Drawing: ids that become the same part are reported as used twice", () => {
+  const long = "x".repeat(90);
+  const d = readDrawing(
+    svgOf(
+      `<g id="a\\b"><rect width="1" height="1"/></g><g id="a b"><rect width="1" height="1"/></g>
+      <g id="${long}1"><rect width="1" height="1"/></g><g id="${long}2"><rect width="1" height="1"/></g>`,
+    ),
+  );
+  const message = d.notes.find((n) => n.code === "drawing-id")?.message ?? "";
+  assert.match(message, /a b/);
+  assert.match(message, /xxx…/);
+});
+
+test("Drawing: text that runs past the viewBox is reported; text that fits, or is moved, is not", () => {
+  const over = (body: string) => noteCodes(svgOf(body)).includes("drawing-overflow");
+  assert.ok(over(`<text x="600" y="20">A label much too long to fit here</text>`));
+  assert.ok(over(`<text x="10" y="20" text-anchor="middle">Centred on the left edge</text>`));
+  assert.ok(over(`<g><text class="ts" x="560" y="20">twenty-six characters long</text></g>`));
+  assert.ok(!over(`<text x="20" y="20">A short label</text>`));
+  assert.ok(!over(`<text x="660" y="20" text-anchor="end">Ends at the edge</text>`));
+  assert.ok(
+    !over(
+      `<g transform="translate(-600 0)"><text x="640" y="20">Moved back in by its group</text></g>`,
+    ),
+  );
+  assert.ok(!over(`<text x="600" y="20">One<tspan x="600" dy="1.2em">two</tspan></text>`));
+  // Inter's own widths: narrow letters that a flat half an em per character would call cut.
+  assert.ok(!over(`<text x="500" y="20">illuminati little lilies fill</text>`));
+  // What a group sets reaches its text, as on the page.
+  assert.ok(!over(`<g text-anchor="end"><text x="670" y="20">Right aligned label</text></g>`));
+  assert.ok(!over(`<g class="ts"><text x="540" y="20">twelve pixels wide</text></g>`));
+  // Each placed line is judged on its own, however deep its tspan.
+  assert.ok(
+    !over(
+      `<text x="500" y="20"><tspan><tspan>Heading words</tspan><tspan x="500" dy="1.2em">second line</tspan></tspan></text>`,
+    ),
+  );
+  assert.ok(
+    over(
+      `<text x="20" y="20">Short<tspan x="600" dy="1.2em">A long line that runs past the edge</tspan></text>`,
+    ),
+  );
+  // The top and bottom edges, wide scripts, and a group's translate.
+  assert.ok(over(`<text x="20" y="4">Above the top</text>`));
+  assert.ok(over(`<text x="20" y="215">Below the bottom</text>`));
+  assert.ok(!over(`<text x="20" y="190">Above the bottom</text>`));
+  assert.ok(
+    over(
+      `<text x="560" y="20">\u652f\u6255\u3044\u306e\u78ba\u8a8d\u753b\u9762\u3067\u3059</text>`,
+    ),
+  );
+  assert.ok(
+    over(`<g transform="translate(600 0)"><text x="0" y="20">A label that runs off</text></g>`),
+  );
+  assert.ok(
+    !over(
+      `<g transform="rotate(10)"><text x="600" y="20">A label much too long to fit here</text></g>`,
+    ),
+    "a turned text is not judged",
+  );
+  // Whitespace as the browser lays it out: pretty-printed lines and an indented body fit.
+  assert.ok(
+    !over(`<text class="ts" x="496" y="40">
+      <tspan x="496" dy="0">Retries back off exponentially</tspan>
+      <tspan x="496" dy="1.4em">and stop after five attempts</tspan>
+    </text>`),
+  );
+  assert.ok(
+    !over(`<text class="ts" x="540" y="34">
+          p95 latency, 120 ms
+        </text>`),
+  );
+  // Emoji are drawn about twice as wide as a letter.
+  assert.ok(over(`<text x="566" y="34">\u2705 Paid \u274c Refused</text>`));
+  // A group's font-size reaches its texts, as the page draws them.
+  assert.ok(
+    !over(
+      `<g class="ts" font-size="10"><text x="545" y="34">small caption set to 10 px</text></g>`,
+    ),
+  );
+  assert.ok(
+    over(
+      `<g class="ts" font-size="16"><text x="470" y="34">caption the guide lets me size</text></g>`,
+    ),
+  );
+  // A tspan on its own y is judged where it is drawn.
+  assert.ok(over(`<text x="20" y="30">Top<tspan y="215">and far below</tspan></text>`));
+  // Widths as Chrome draws them through the page's font stack: arrows, dashes and the ellipsis are
+  // wide, curly quotes narrow; an emoji is wide and a symbol drawn as text is not; U+FE0F and a keycap
+  // make the character before them an emoji; a joined sequence is one emoji, a flag two halves.
+  assert.ok(over(`<text x="495" y="100">Cache → DB → API — 3 hops…</text>`));
+  assert.ok(!over(`<text x="571" y="100">‘It’s’ “quoted” ’’’’</text>`));
+  assert.ok(over(`<text x="608" y="100">Steps 1️⃣ 2️⃣ 3️⃣</text>`));
+  assert.ok(over(`<text x="600" y="100">Note ℹ️ ‼️ ↗️</text>`));
+  assert.ok(!over(`<text x="565" y="100">♥ ★ ✔ Favourites</text>`));
+  assert.ok(!over(`<text x="640" y="100">\u{1f468}\u200d\u{1f469}\u200d\u{1f467} ok</text>`));
+  assert.ok(!over(`<text x="650" y="100">\u{1f1fa}\u{1f1f8} x</text>`));
+  assert.ok(over(`<text x="549" y="100">שלום עולם ברוכים הבאים</text>`));
+  // Ink below the baseline past Latin, and above a capital with an accent.
+  const low = (body: string) => noteCodes(svgOf(body, 'viewBox="0 0 680 98"'));
+  assert.ok(low(`<text x="20" y="98">Группа руды</text>`).includes("drawing-overflow"));
+  assert.ok(low(`<text x="20" y="10">Über État Ångström</text>`).includes("drawing-overflow"));
+  assert.ok(!low(`<text x="20" y="10">Uber Etat Angstrom</text>`).includes("drawing-overflow"));
+});
+
+test("Drawing: a very long label is read in linear time", () => {
+  const svg = svgOf(`<text x="1" y="20">${"a ".repeat(99_000)}</text>`);
+  const t = performance.now();
+  readDrawing(svg);
+  assert.ok(performance.now() - t < 500, "a 198k-character label took too long");
+});
+
+test("Drawing: dominant-baseline keeps the values Chrome draws; text-top and text-bottom become the edges", () => {
+  const d = readDrawing(
+    svgOf(
+      `<text x="20" y="4" class="th" dominant-baseline="text-top">Checkout flow, today</text>
+      <text x="20" y="40" dominant-baseline="text-after-edge">Bottom edge</text>`,
+    ),
+  );
+  const [top, bottom] = drawingElements(d.children);
+  assert.equal(top.style.dominantBaseline, "text-before-edge");
+  assert.equal(bottom.style.dominantBaseline, "text-after-edge");
+  assert.ok(!d.notes.some((n) => n.code === "drawing-overflow" || n.code === "drawing-attribute"));
+});
+
+test("Drawing: a close tag inside a dropped element stays inside it; a nested <svg> never ends the drawing", () => {
+  const top = (d: ReturnType<typeof readDrawing>) =>
+    d.children.flatMap((c) => (typeof c === "string" ? [] : [c.part ?? c.tag]));
+  const d = readDrawing(
+    svgOf(
+      `<g id="a"><mask><g><rect width="1" height="1"/></g></mask><defs><g id="icon"><path d="M0 0 L1 1"/></g></defs><rect id="b" width="1" height="1"/></g>
+      <g id="screen"><svg x="5"><g><rect width="1" height="1"/></g></svg><rect id="inside" width="2" height="2"/></g>
+      <rect id="last" width="2" height="2"/>`,
+    ),
+  );
+  assert.deepEqual(d.parts, ["a", "b", "screen", "inside", "last"]);
+  assert.deepEqual(top(d), ["a", "screen", "last"]);
+  // A dropped element never closed: the close tag of what holds it closes both.
+  const open = readDrawing(
+    svgOf(
+      `<g id="a"><clipPath><rect width="1" height="1"/></g><rect id="b" width="1" height="1"/>`,
+    ),
+  );
+  assert.deepEqual(top(open), ["a", "b"]);
+  // As Chrome parses it: a close tag closes back to its nearest match, and what opened after it.
+  const implicit = readDrawing(
+    svgOf(
+      `<g id="a"><defs><marker id="m"><g></marker><rect id="hidden" width="6" height="4"/></g><rect id="c" width="6" height="4"/>
+      <g id="d"><mask><g><mask></g></mask><rect id="e" width="6" height="4"/></g>`,
+    ),
+  );
+  assert.deepEqual(implicit.parts, ["a", "c", "d", "e"]);
+  assert.deepEqual(top(implicit), ["a", "c", "d"]);
+});
+
+test("Drawing: an id takes its name from loose words that read the same; the words move to their next place", () => {
+  const d = readDrawing(
+    svgOf(
+      `<text x="20" y="30">API</text><g id="API"><rect width="2" height="2"/></g>
+      <text x="20" y="60">blank</text><text x="20" y="90">blank</text><g id="blank #2"><rect width="2" height="2"/></g>
+      <text x="20" y="120">a&#xD800;b</text>`,
+    ),
+  );
+  assert.deepEqual(d.parts, ["API #2", "API", "blank", "blank #3", "blank #2", "a\ufffdb"]);
+  const named = drawingElements(d.children)
+    .filter((e) => e.part)
+    .map((e) => `${e.tag}:${e.part}`);
+  assert.deepEqual(named, [
+    "text:API #2",
+    "g:API",
+    "text:blank",
+    "text:blank #3",
+    "g:blank #2",
+    "text:a\ufffdb",
+  ]);
+  assert.ok(!d.notes.some((n) => n.code === "drawing-id"));
+});
+
+test("Drawing: a title holds words only; what is inside it is neither drawn nor counted", () => {
+  const d = readDrawing(svgOf(`<title>Name<rect id="ghost" width="50" height="50"/></title>`));
+  assert.equal(d.label, "Name");
+  assert.deepEqual(d.parts, []);
+  assert.equal(d.ok, false);
+});
+
+test("Drawing: repeated loose words are told apart by their place; a clipped name never splits a character", () => {
+  const d = readDrawing(
+    svgOf(
+      `<text x="1" y="10">blank</text><text x="1" y="30">blank</text><text x="1" y="50">blank</text>
+      <g id="Box"><rect width="1" height="1"/></g><text x="1" y="70">Box</text>
+      <text x="1" y="90">${"x".repeat(78)}\u{1F4E6} tail</text>`,
+    ),
+  );
+  assert.deepEqual(d.parts.slice(0, 5), ["blank", "blank #2", "blank #3", "Box", "Box #2"]);
+  const clipped = d.parts[5];
+  assert.equal(clipped, `${"x".repeat(78)}…`);
+  assert.ok(
+    !/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(clipped),
+  );
+});
+
+test("Drawing: names that are object keys, odd entities and odd ids neither throw nor leak", () => {
+  const d = readDrawing(
+    svgOf(
+      `<text constructor="1" __proto__="2" toString="x" x="1" y="2">&constructor; &bogus; &#0; &#x110000;</text>
+      <g id="a\\b
+c"><rect width="1" height="1"/></g><g id="   "><rect width="1" height="1"/></g>`,
+    ),
+  );
+  const [t] = drawingElements(d.children);
+  assert.deepEqual(t.attrs, { x: "1", y: "2" });
+  assert.deepEqual(t.children, ["&constructor; &bogus; &#0; &#x110000;"]);
+  assert.ok(d.parts.includes("a b c"), d.parts.join("|"));
+  for (const p of d.parts) assert.ok(!/[\\\n]/.test(p) && p.length > 0, p);
+});
+
+test("Drawing: only kit classes are kept; arrows come from class arr or a marker, coloured by the nearest c-* class", () => {
+  const d = readDrawing(
+    svgOf(
+      `<defs><marker id="arrow"><path d="M0 0"/></marker></defs>
+      <g class="c-teal node"><line class="arr" x1="0" y1="0" x2="9" y2="9"/>
+        <g class="c-coral"><path d="M0 0 L5 5" marker-end="url(#arrow)" marker-start="url(#arrow)"/></g></g>
+      <polyline points="0,0 5,5" class="arr leader"/><line x1="0" y1="0" x2="1" y2="1"/>`,
+    ),
+  );
+  const [, l1, , p, pl, plain] = drawingElements(d.children);
+  assert.deepEqual(l1.arrow, { start: false, end: true, ramp: "teal" });
+  assert.deepEqual(p.arrow, { start: true, end: true, ramp: "coral" });
+  assert.deepEqual(p.classes, ["arr"], "a marker-end line gets the arr look");
+  assert.deepEqual(pl.arrow, { start: false, end: true, ramp: "" });
+  assert.equal(plain.arrow, undefined);
+  assert.deepEqual(new Set(d.arrowRamps), new Set(["teal", "coral", ""]));
+  assert.match(d.notes.find((n) => n.code === "drawing-class")?.message ?? "", /node/);
+  assert.ok(!d.notes.some((n) => n.code === "drawing-dropped"), "defs and markers go quietly");
+});
+
+test("Drawing: an id makes a part; loose text is a part by its words; text inside a part is not its own", () => {
+  const long = "x".repeat(120);
+  const d = readDrawing(
+    svgOf(
+      `<text class="th" x="0" y="10">Row   title</text>
+      <g id="pageA"><rect width="5" height="5"/><text>Page A</text><g id="sidebar"><rect width="1" height="1"/></g></g>
+      <g id="pageA"><circle r="2"/></g><rect id="${long}" width="1" height="1"/>
+      <text><tspan>two</tspan> <tspan>spans</tspan></text><text>   </text>`,
+    ),
+  );
+  assert.deepEqual(d.parts, ["Row title", "pageA", "sidebar", `${"x".repeat(79)}…`, "two spans"]);
+  const parts = drawingElements(d.children)
+    .filter((e) => e.part)
+    .map((e) => `${e.tag}:${e.part}`);
+  assert.deepEqual(parts, [
+    "text:Row title",
+    "g:pageA",
+    "g:sidebar",
+    "g:pageA",
+    `rect:${"x".repeat(79)}…`,
+    "text:two spans",
+  ]);
+  assert.match(d.notes.find((n) => n.code === "drawing-id")?.message ?? "", /pageA/);
+});
+
+test("Drawing: the viewBox decides the size; width and height stand in; none, or too wide, is reported", () => {
+  const box = '<rect width="1" height="1"/>';
+  assert.deepEqual(readDrawing(svgOf(box, 'viewBox="10 20 300 100"')).viewBox, {
+    x: 10,
+    y: 20,
+    w: 300,
+    h: 100,
+  });
+  assert.deepEqual(readDrawing(svgOf(box, 'width="400px" height="90"')).viewBox, {
+    x: 0,
+    y: 0,
+    w: 400,
+    h: 90,
+  });
+  assert.deepEqual(readDrawing(svgOf(box, 'viewBox="0 0 1e39 100"')).viewBox.w, 680);
+  const bare = readDrawing(svgOf(box, ""));
+  assert.deepEqual(bare.viewBox, { x: 0, y: 0, w: 680, h: 400 });
+  assert.ok(bare.notes.some((n) => n.code === "drawing-viewbox"));
+  const wide = (w: number) => noteCodes(svgOf(box, `viewBox="0 0 ${w} 10"`));
+  // The page's 734px column at the legible 0.8 scale.
+  assert.equal(DRAWING_SCROLL_WIDTH, 918);
+  assert.ok(wide(919).includes("drawing-wide"));
+  assert.ok(!wide(918).includes("drawing-wide"));
+  const noRoot = readDrawing('<rect width="5" height="5"/><text>no root</text>');
+  assert.ok(noRoot.ok && noRoot.notes.some((n) => n.code === "drawing-markup"));
+});
+
+test("Drawing: text is decoded, never markup; whitespace between elements is dropped", () => {
+  const d = readDrawing(
+    svgOf(
+      "<g>\n  <text>Tom &amp; Jerry&#39;s &lt;b&gt; &#x41;<![CDATA[<raw>]]></text>\n</g><!-- <rect/> -->",
+    ),
+  );
+  const [g, t] = drawingElements(d.children);
+  assert.equal(g.children.length, 1);
+  assert.deepEqual(t.children, ["Tom & Jerry's <b> A<raw>"]);
+  assert.deepEqual(d.parts, ["Tom & Jerry's <b> A<raw>"]);
+});
+
+test("Drawing: HTML's named entities are decoded; one it does not know stays as written and is named", () => {
+  const d = readDrawing(
+    svgOf(
+      `<text x="20" y="30">Cache &rarr; DB &mdash; 3 hops&hellip; &times;2 &copy; &frac12;&nbsp;&eacute; &bogus;</text><g id="a&rarr;b"><rect width="1" height="1"/></g>`,
+    ),
+  );
+  const [t] = drawingElements(d.children);
+  assert.deepEqual(t.children, ["Cache → DB — 3 hops… ×2 © ½\u00a0é &bogus;"]);
+  assert.ok(d.parts.includes("a→b"), d.parts.join("|"));
+  const markup = d.notes.filter((n) => n.code === "drawing-markup");
+  assert.equal(markup.length, 1);
+  assert.match(markup[0].message, /&bogus;/);
+});
+
+test("Drawing: a shape or a text left open is closed before what follows, so it still draws, and check says so", () => {
+  const shape = readDrawing(
+    svgOf(
+      '<rect class="box" x="10" y="10" width="200" height="60"><text x="20" y="40">Label</text><g id="pageB"><rect x="300" y="10" width="100" height="60"/></g>',
+    ),
+  );
+  assert.deepEqual(
+    drawingElements(shape.children)
+      .filter((e) => shape.children.includes(e))
+      .map((e) => e.tag),
+    ["rect", "text", "g"],
+  );
+  assert.deepEqual(shape.parts, ["Label", "pageB"]);
+  assert.ok(
+    shape.notes.some(
+      (n) => n.code === "drawing-markup" && /<rect> before a <text>/.test(n.message),
+    ),
+  );
+  const text = readDrawing(
+    svgOf(
+      '<text x="20" y="20">Title<g id="pageB"><rect width="9" height="9"/></g><rect id="c" width="9" height="9"/>',
+    ),
+  );
+  assert.deepEqual(text.parts, ["Title", "pageB", "c"]);
+  assert.ok(text.notes.some((n) => /<text> before a <g>/.test(n.message)));
+  // A title in a shape is its tooltip, and a tspan belongs in text: neither closes anything.
+  const fine = readDrawing(
+    svgOf(
+      '<rect id="r" width="9" height="9"><title>tip</title></rect><text x="1" y="9">a<tspan>b</tspan></text>',
+    ),
+  );
+  assert.deepEqual(fine.notes, []);
+});
+
+test("Drawing: the root's looks and classes reach what it holds, as a group's do", () => {
+  const d = readDrawing(
+    svgOf(
+      '<line class="arr" x1="0" y1="0" x2="9" y2="9"/><text x="480" y="50">Twelve chars long</text>',
+      'viewBox="0 0 680 100" font-size="24" font-weight="600" text-anchor="middle" class="ts c-teal" xmlns="http://www.w3.org/2000/svg" id="x"',
+    ),
+  );
+  const [g] = d.children as DrawingElement[];
+  assert.equal(g.tag, "g");
+  assert.deepEqual(g.classes, ["ts", "c-teal"]);
+  assert.deepEqual(g.style, { fontSize: "24px", fontWeight: "600", textAnchor: "middle" });
+  assert.equal(g.children.length, 2);
+  assert.deepEqual(d.arrowRamps, ["teal"]);
+  // check judges text at the size the page draws it.
+  const over = (root: string) =>
+    noteCodes(svgOf('<text x="480" y="50">Twelve chars long</text>', root)).includes(
+      "drawing-overflow",
+    );
+  assert.ok(over('viewBox="0 0 680 100" font-size="24"'));
+  assert.ok(!over('viewBox="0 0 680 100"'));
+  // Nothing to carry: no wrapper.
+  assert.equal(
+    (readDrawing(svgOf('<rect width="1" height="1"/>')).children[0] as DrawingElement).tag,
+    "rect",
+  );
+});
+
+test("Drawing: the heading is the first loose text's words, even when an id took its name", () => {
+  const d = readDrawing(
+    svgOf('<text x="1" y="10">Checkout</text><g id="Checkout"><rect width="1" height="1"/></g>'),
+  );
+  assert.equal(d.heading, "Checkout");
+  assert.deepEqual(d.parts, ["Checkout #2", "Checkout"]);
+});
+
+test("Drawing: a wrapper opened in a shape or text left open stays a wrapper, so its close tag ends it and no outer one", () => {
+  const nested = readDrawing(
+    svgOf(
+      '<a href="#top"><g id="card"><rect x="10" y="10" width="300" height="80"><a href="#more"><text x="20" y="30">More</text></a><text x="20" y="70">Card label</text></g></a>',
+    ),
+  );
+  assert.deepEqual(nested.parts, ["card"]);
+  const [card] = drawingElements(nested.children);
+  assert.deepEqual(
+    card.children.map((c) => (typeof c === "string" ? c : c.tag)),
+    ["rect", "text", "text"],
+  );
+  const switches = readDrawing(
+    svgOf(
+      '<switch><g id="card"><text x="1" y="10">A<switch><rect width="5" height="5"/></switch><text x="1" y="40">B</text></g></switch><text x="1" y="80">C</text>',
+    ),
+  );
+  assert.deepEqual(switches.parts, ["card", "C"]);
+  assert.deepEqual(drawingWords(switches), ["A", "B", "C"]);
+});
+
+test("Drawing: a title left open ends at the next shape, and check says so; one closed keeps what is in it out", () => {
+  const open = readDrawing(
+    svgOf(
+      '<g id="cache"><title>The cache<rect width="90" height="40"/><text x="10" y="25">Cache</text></g><g id="db"><rect x="200" width="90" height="40"/></g>',
+    ),
+  );
+  assert.deepEqual(drawingWords(open), ["Cache"]);
+  assert.ok(open.notes.some((n) => /<title> before a <rect>/.test(n.message)));
+  const root = readDrawing(svgOf('<title>My drawing<g id="A"><rect width="9" height="9"/></g>'));
+  assert.equal(root.label, "My drawing");
+  assert.deepEqual(root.parts, ["A"]);
+  assert.ok(root.ok);
+  const closed = readDrawing(
+    svgOf('<g id="a"><title>tip<rect width="9" height="9"/></title><circle r="3"/></g>'),
+  );
+  assert.deepEqual(
+    drawingElements(closed.children).map((e) => e.tag),
+    ["g", "circle"],
+  );
+});
+
+test("Drawing: a dropped element of words left open ends at the next shape; one that may hold shapes, never closed, is named", () => {
+  const desc = readDrawing(svgOf('<desc>About this<g id="A"><rect width="9" height="9"/></g>'));
+  assert.deepEqual(desc.parts, ["A"]);
+  assert.ok(desc.notes.some((n) => /<desc> before a <g>/.test(n.message)));
+  // "x<y" in a label: the stray tag ends at the label's own close tag, and the rest still draws.
+  const lt = readDrawing(
+    svgOf(
+      '<g id="g1"><text x="10" y="20">when x<y</text><rect id="yes" width="9" height="9"/><text x="1" y="60">take the left branch</text></g>',
+    ),
+  );
+  assert.deepEqual(lt.parts, ["g1", "yes"]);
+  assert.deepEqual(drawingWords(lt), ["when x", "take the left branch"]);
+  const defs = readDrawing(
+    svgOf(
+      '<g id="A"><rect width="9" height="9"/></g><defs><marker id="m"><path d="M0 0L1 1"/></marker><g id="B"><rect width="9" height="9"/></g>',
+    ),
+  );
+  assert.deepEqual(defs.parts, ["A"]);
+  assert.ok(defs.notes.some((n) => /Never closed: <defs>/.test(n.message)));
+  // Closed, it says nothing.
+  assert.deepEqual(
+    readDrawing(svgOf('<defs><path d="M0 0L1 1"/></defs><rect width="9" height="9"/>')).notes,
+    [],
+  );
+  // Thousands of made-up tags left open, each before a shape, read in linear time.
+  const many = svgOf(Array.from({ length: 14_000 }, (_, i) => `<q${i}><rect/>`).join(""));
+  const t = performance.now();
+  readDrawing(many);
+  assert.ok(performance.now() - t < 500, "made-up tags left open took too long");
+});
+
+test("Drawing: a tag missing its '>' ends at the next tag, and check says so", () => {
+  const two = readDrawing(
+    svgOf(
+      '<rect id="a" x="1" width="50" height="20"\n<rect id="b" x="100" width="50" height="20"/>',
+    ),
+  );
+  assert.deepEqual(two.parts, ["a", "b"]);
+  assert.ok(two.notes.some((n) => /Missing its ">": <rect>/.test(n.message)));
+  // A close tag too: the next tag is read as a tag.
+  const shut = readDrawing(
+    svgOf(
+      '<g id="a"><rect width="9" height="9"/></g\n<g id="b"><rect x="20" width="9" height="9"/></g>',
+    ),
+  );
+  assert.deepEqual(shut.parts, ["a", "b"]);
+  assert.ok(shut.notes.some((n) => /Missing its ">": <\/g>/.test(n.message)));
+});
+
+test("Drawing: looks on a group or the svg reach the shapes inside that set none of their own", () => {
+  const d = readDrawing(
+    svgOf(
+      '<rect width="100" height="40"/><rect x="200" width="100" height="40" rx="2" stroke-width="1"/><path d="M200 10L300 50"/><text x="1" y="50">Hi</text>',
+      'viewBox="0 0 680 60" fill="none" stroke-width="3" rx="12" transform="translate(10 0)"',
+    ),
+  );
+  const [g] = d.children as DrawingElement[];
+  assert.equal(g.tag, "g");
+  // A browser moves the box on the page by a transform on the <svg>: dropped, and said.
+  assert.equal(g.attrs.transform, undefined);
+  assert.ok(d.notes.some((n) => /transform on the <svg> is dropped/.test(n.message)));
+  const [plain, own, path, text] = g.children as DrawingElement[];
+  assert.deepEqual(
+    [plain.style.fill, plain.style.strokeWidth, plain.attrs.rx],
+    ["none", "3", "12"],
+  );
+  assert.deepEqual([own.style.fill, own.style.strokeWidth, own.attrs.rx], ["none", "1", "2"]);
+  assert.equal(path.style.strokeWidth, "3");
+  assert.deepEqual(text.style, {});
+  const group = readDrawing(
+    svgOf('<g stroke="none" ry="6"><rect width="10" height="10"/><line x2="5" y2="5"/></g>'),
+  );
+  const [rect, line] = (group.children[0] as DrawingElement).children as DrawingElement[];
+  assert.deepEqual([rect.style.stroke, rect.attrs.ry, rect.attrs.rx], ["none", "6", undefined]);
+  assert.equal(line.style.fill, undefined, "a line is never filled");
+  // A shape's own look wins: its colour (dropped, so the kit's), its class, its own width.
+  const own2 = readDrawing(
+    svgOf(
+      '<g fill="none" stroke-width="3"><rect fill="#f00" width="9" height="9"/><rect class="c-teal" width="9" height="9"/><line class="arr" x2="9"/><rect width="9" height="9"/></g>',
+    ),
+  );
+  const [red, teal, arr, bare] = (own2.children[0] as DrawingElement).children as DrawingElement[];
+  assert.deepEqual(
+    [red.style.fill, teal.style.fill, arr.style.strokeWidth, bare.style.fill],
+    [undefined, undefined, undefined, "none"],
+  );
+  // A shape left open at the depth limit is closed before the depth is counted.
+  const deep = readDrawing(
+    svgOf(
+      `${Array.from({ length: 30 }, (_, i) => `<g id="g${i}">`).join("")}<rect width="9" height="9"><rect id="B" width="9" height="9"/><text id="T" y="40">Hi</text>${"</g>".repeat(30)}`,
+    ),
+  );
+  assert.ok(deep.parts.includes("B") && deep.parts.includes("T"));
+  assert.ok(!deep.notes.some((n) => /nest deeper/.test(n.message)));
+});
+
+test("Drawing: &#X is decoded; a known name without its ';' is named; a shape in a closed text is not drawn, the words after it are", () => {
+  const ref = readDrawing(svgOf('<text x="10" y="30">A &#X2192; B &copy 2026 AT&T</text>'));
+  assert.deepEqual(drawingWords(ref), ["A → B &copy 2026 AT&T"]);
+  const named = ref.notes.find((n) => /drawn as written/.test(n.message));
+  assert.ok(named && /&copy/.test(named.message) && !/AT&T|&T/.test(named.message));
+  const inText = readDrawing(
+    svgOf(
+      '<text x="1" y="10">A<a href="#">B<rect width="3" height="3"/></a>C</text><text x="1" y="40">One<tspan>two<rect/></tspan> three</text>',
+    ),
+  );
+  assert.deepEqual(drawingWords(inText), ["ABC", "Onetwo three"]);
+  assert.ok(inText.notes.some((n) => /A <rect> inside a <text>/.test(n.message)));
+  // A shape written open in a closed text holds nothing: the words after it stay.
+  const open = readDrawing(
+    svgOf('<text x="1" y="50">A<rect width="3" height="3">B<tspan>C</tspan></text>'),
+  );
+  assert.deepEqual(drawingWords(open), ["ABC"]);
+  // Glued to what follows, a known name is named too.
+  const glued = readDrawing(svgOf('<text x="1" y="30">25&degC &copy2026 R&D</text>'));
+  assert.ok(glued.notes.some((n) => /&deg, &copy drawn as written/.test(n.message)));
+  // Only the few names HTML reads without ";": ordinary words are left alone, and so is the time.
+  assert.deepEqual(readDrawing(svgOf('<text x="1" y="30">old&new test&learn</text>')).notes, []);
+  assert.ok(
+    readDrawing(svgOf('<text x="1" y="30">see &notes</text>')).notes.some((n) =>
+      /&not drawn as written/.test(n.message),
+    ),
+  );
+  assert.ok(
+    readDrawing(svgOf('<text x="1" y="30">A &#8594 B</text>')).notes.some((n) =>
+      /&#8594 drawn as written/.test(n.message),
+    ),
+  );
+  const long = svgOf(`<text x="1" y="20">${`&${"q".repeat(16_000)} `.repeat(12)}</text>`);
+  const t1 = performance.now();
+  readDrawing(long);
+  assert.ok(performance.now() - t1 < 500, "a long run of letters after & took too long");
+  const donut = readDrawing(svgOf('<path fill-rule="evenodd" d="M1 1L50 1L50 50Z"/>'));
+  assert.equal((donut.children[0] as DrawingElement).style.fillRule, "evenodd");
+});
+
+test("Drawing: the heading is loose text in a plain group too, a th one first", () => {
+  const d = readDrawing(
+    svgOf(
+      '<text x="1" y="50">note</text><g class="c-teal"><text class="th" x="10" y="20">Checkout flow</text></g><g id="cart"><text x="1" y="9">Cart</text></g>',
+    ),
+  );
+  assert.equal(d.heading, "Checkout flow");
+});
+
+test("Drawing: a text left open ends at the next text; a title left open keeps its wrappers and lets a tspan go on", () => {
+  const texts = readDrawing(
+    svgOf(
+      '<g id="labels"><text x="10" y="20">Alpha<text x="10" y="50">Beta</text><text id="gamma" x="10" y="80">Gamma</text></g>',
+    ),
+  );
+  assert.deepEqual(drawingWords(texts), ["Alpha", "Beta", "Gamma"]);
+  assert.ok(texts.parts.includes("gamma"));
+  assert.ok(texts.notes.some((n) => /<text> before a <text>/.test(n.message)));
+  const wrapped = readDrawing(
+    svgOf(
+      '<a href="#o"><g id="card"><title>Card tip<a href="#x"><rect id="cta" width="80" height="30"/></a><text x="10" y="70">Card label</text></g></a><text id="after" x="1" y="90">after</text>',
+    ),
+  );
+  assert.deepEqual(wrapped.parts, ["card", "cta", "after"]);
+  const tspan = readDrawing(
+    svgOf(
+      '<text x="10" y="20">Total<title>tip<tspan id="amount" x="10" dy="1.2em">42 USD</tspan></text>',
+    ),
+  );
+  assert.ok(tspan.parts.includes("amount"));
+  // A tooltip in a shape closes nothing.
+  assert.deepEqual(
+    readDrawing(svgOf('<rect id="r" width="9" height="9"><title>tip</title></rect><circle r="3"/>'))
+      .notes,
+    [],
+  );
+});
+
+test("Drawing: a words drop left open keeps the wrappers in it and never ends inside a holder; a closed one is named for what it hides", () => {
+  const kept = readDrawing(
+    svgOf(
+      '<a href="#o"><g id="g1"><desc>about<a href="#i"><rect id="r" width="9" height="9"/></a><text x="1" y="40">after</text></g></a><text id="end" x="1" y="80">end</text>',
+    ),
+  );
+  assert.deepEqual(kept.parts, ["g1", "r", "end"]);
+  const held = readDrawing(
+    svgOf('<desc>about<defs><path id="p" d="M0 0L9 9"/></defs><rect id="r" width="9" height="9"/>'),
+  );
+  assert.deepEqual(held.parts, ["r"]);
+  const closed = readDrawing(
+    svgOf(
+      '<g id="a"><span>x<rect width="9" height="9"/></span><title>t<circle r="3"/></title></g>',
+    ),
+  );
+  assert.ok(
+    closed.notes.some((n) =>
+      /A <rect> inside a <span>, A <circle> inside a <title>/.test(n.message),
+    ),
+  );
+  assert.ok(!closed.notes.some((n) => /Never closed/.test(n.message)));
+});
+
+test("Drawing: text no one sees passes the pointer on; the heading is loose text", () => {
+  const d = readDrawing(
+    svgOf(
+      '<g id="toast" fill-opacity="0"><text x="1" y="10">Saved</text><text fill-opacity="1" x="1" y="30">Seen</text></g><text id="ghost" fill="none" x="1" y="50">Ghost</text><text id="t1" class="th" x="1" y="70">Has an id</text><text x="1" y="90">Loose words</text>',
+    ),
+  );
+  const [toast, ghost] = d.children as DrawingElement[];
+  assert.equal(toast.style.pointerEvents, "none");
+  assert.equal((toast.children[1] as DrawingElement).style.pointerEvents, "visiblePainted");
+  assert.equal(ghost.style.pointerEvents, "none");
+  assert.equal(d.heading, "Loose words");
+});
+
+test("Drawing: ink and widths character by character: descenders, marks above, symbols, Devanagari joins", () => {
+  const over = (svg: string) => noteCodes(svg).includes("drawing-overflow");
+  const low = (text: string) =>
+    over(`<svg viewBox="0 0 300 98"><text x="10" y="97">${text}</text></svg>`);
+  for (const t of ["„low“", "↕", "✗", "✅", "a/b", "ŋ"]) assert.ok(low(t), `${t} reaches below`);
+  for (const t of ["a → b", "★ ✓", "a – b", "€ ™"]) assert.ok(!low(t), `${t} sits on the line`);
+  const top = (text: string) =>
+    over(`<svg viewBox="0 0 300 98"><text x="10" y="10">${text}</text></svg>`);
+  assert.ok(!top("Άλφα"), "a Greek tonos sits beside its capital");
+  assert.ok(!top("ďaľšie"), "a caron on d, l and t is an apostrophe");
+  assert.ok(top("ấn"), "two marks above a lowercase letter");
+  assert.ok(top("❶ step"), "a circled number reaches high");
+  assert.ok(!low("Vớ ả"), "a Latin letter with a horn sits on the line");
+  assert.ok(low("¿qué?") && low("ʒ"), "more descenders");
+  // Linear in a run of marks.
+  const t0 = performance.now();
+  readDrawing(svgOf(`<text x="1" y="20">A${"\u0301\u0316".repeat(50_000)}</text>`));
+  assert.ok(performance.now() - t0 < 500, "a run of marks took too long");
+  // Widths, against one another.
+  const room = (text: string) => {
+    let lo = 0;
+    let hi = 680;
+    while (hi - lo > 0.05) {
+      const mid = (lo + hi) / 2;
+      if (over(`<svg viewBox="0 0 680 200"><text x="${mid}" y="100">${text}</text></svg>`))
+        hi = mid;
+      else lo = mid;
+    }
+    return hi;
+  };
+  assert.ok(room("⊕⊕⊕⊕") < room("∀∀∀∀") - 5, "circled operators are an em");
+  assert.ok(room("●●●●") > room("■■■■") + 5, "a dot is narrower than a square");
+  assert.ok(room("❶❷❸") < room("✓✓✓") - 10, "circled numbers are wide");
+  // Light box drawing as the page draws it, 0.71em a character.
+  assert.ok(Math.abs(682 - room("┌──┐") - 4 * 0.71 * 14) < 1, "light box drawing is 0.71em");
+  assert.ok(room("━━━━") < room("────") - 10, "heavy box drawing is an em");
+  assert.ok(room("र्क") > room("रक") + 4, "a repha is drawn over the letter after it");
+  assert.ok(Math.abs(room("क्रु") - room("क्र")) < 0.1, "u under a ra mark adds nothing beside it");
+  assert.ok(room("क्\u200dष") < room("क्ष") - 4, "a joiner keeps the half form");
+  assert.ok(Math.abs(room("क् ष") - room("क ष")) < 0.1, "a virama before a space joins nothing");
+  assert.ok(room("रू") < room("र") - 4, "ra takes uu beside it");
+});
+
+test("Drawing: display none and visibility, an arrow with no line, kit classes on a group, a text in a hidden group", () => {
+  const d = readDrawing(
+    svgOf(
+      '<g id="a" display="none"><rect width="9" height="9"/></g><rect id="b" visibility="hidden" width="9" height="9"/><line id="c" class="arr" stroke="none" x2="9"/><g class="arr frame"><line x2="9"/></g><g opacity="0"><text fill-opacity="1" x="1" y="40">Hidden</text></g>',
+    ),
+  );
+  assert.ok(!d.parts.includes("a"), "display none draws nothing");
+  const [b, c, , g] = d.children as DrawingElement[];
+  assert.equal(b.style.visibility, "hidden");
+  assert.equal(c.arrow, undefined, "no head on a line that is not drawn");
+  assert.ok(d.notes.some((n) => /arr, frame on a <g> does little/.test(n.message)));
+  assert.equal((g.children[0] as DrawingElement).style.pointerEvents, "none");
+  // A heading: a ts label inside a th group is not one.
+  assert.equal(
+    readDrawing(
+      svgOf(
+        '<g class="th"><text class="ts" x="1" y="9">small</text></g><text class="th" x="1" y="30">Real</text>',
+      ),
+    ).heading,
+    "Real",
+  );
+  // A closed desc holding a group: what is in it stays out, and it is not "never closed".
+  const desc = readDrawing(
+    svgOf('<desc>x<g><rect width="9" height="9"/></g></desc><circle r="3"/>'),
+  );
+  assert.deepEqual(
+    drawingElements(desc.children).map((e) => e.tag),
+    ["circle"],
+  );
+  assert.ok(!desc.notes.some((n) => /Never closed/.test(n.message)));
+});
+
+test("Drawing: colours, style and handlers on the root get the usual notes", () => {
+  const codes = noteCodes(
+    svgOf('<rect width="1" height="1"/>', 'viewBox="0 0 680 100" fill="red" style="x" onload="y"'),
+  );
+  assert.ok(codes.includes("drawing-colour"));
+  assert.ok(codes.includes("drawing-attribute"));
+});
+
+test("Drawing: widths and ink for symbols, scripts, weights and baselines are as Chrome draws them", () => {
+  const over = (svg: string) => noteCodes(svg).includes("drawing-overflow");
+  const at = (w: number, text: string, more = "") =>
+    over(`<svg viewBox="0 0 ${w} 40"><text x="10" y="26"${more}>${text}</text></svg>`);
+  // [text, a viewBox width Chrome cuts it in, one it fits]
+  for (const [text, cut, fits] of [
+    ["★★★★★", 58, 72],
+    ["▲ 12% ▼ 3%", 90, 110],
+    ["Client ⟶ Server", 108, 125],
+    ["Next ➜ Step ➔ Go", 123, 145],
+    ["∀ ∃ ∈ ∉ ⊂ ⊆ ∪ ∩", 105, 125],
+    ["काकी कीको", 60, 90],
+    ["कि की कु कू के कै को कौ", 140, 160],
+    ["هذا نص عربي طويل للاختبار", 160, 185],
+    ["سسسس صصصص", 120, 140],
+  ] as const) {
+    assert.ok(at(cut, text), `${text} is cut at ${cut}`);
+    assert.ok(!at(fits, text), `${text} fits at ${fits}`);
+  }
+  // A subdivision flag's tag characters take no room; a conjunct is narrower than its letters.
+  assert.ok(!at(160, "🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} Scotland"));
+  assert.ok(!at(80, "क्षत्रज्ञ श्री"));
+  // Inter's Latin-1 widths: accented letters as wide as their base, not a flat 0.6em.
+  const latin = (x: number) =>
+    over(`<svg viewBox="0 0 680 200"><text x="${x}" y="100">ÀÉÎÕÜàéîõü</text></svg>`);
+  assert.ok(!latin(601) && latin(605));
+  // Heavier is wider, 100 to 900.
+  const room = (weight: number) => {
+    let lo = 0;
+    let hi = 680;
+    while (hi - lo > 0.05) {
+      const mid = (lo + hi) / 2;
+      if (
+        over(
+          `<svg viewBox="0 0 680 200"><text x="${mid}" y="100" font-weight="${weight}">Settings Profile</text></svg>`,
+        )
+      )
+        hi = mid;
+      else lo = mid;
+    }
+    return hi;
+  };
+  const rooms = [100, 300, 400, 500, 700, 800, 900].map(room);
+  rooms.reduce((a, b) => (assert.ok(b < a, `${rooms}`), b));
+  assert.ok(rooms[2] - rooms[6] > 6, "900 is about 7% wider than 400");
+  // Ink below: a cedilla, an ogonek, ý; above: a bar, a capital with a mark, CJK.
+  assert.ok(
+    over(`<svg viewBox="0 0 200 62"><text x="10" y="60" font-size="48">Ça Ýý</text></svg>`),
+  );
+  assert.ok(over(`<svg viewBox="0 0 200 35"><text x="10" y="35.6">Şirket ağı ţară</text></svg>`));
+  assert.ok(!over(`<svg viewBox="0 0 200 35"><text x="10" y="28">Şirket ağı ţară</text></svg>`));
+  for (const [text, y] of [
+    ["a | b", 10],
+    ["Ёлка Йод", 12],
+    ["支払いの確認", 15.4],
+  ] as const) {
+    assert.ok(
+      over(`<svg viewBox="0 ${y} 400 60"><text x="10" y="50" font-size="48">${text}</text></svg>`),
+      text,
+    );
+    assert.ok(
+      !over(`<svg viewBox="0 0 400 60"><text x="10" y="50" font-size="48">${text}</text></svg>`),
+      text,
+    );
+  }
+  // Each dominant-baseline puts the line where Chrome does.
+  const top = (y: number, baseline: string) =>
+    over(
+      `<svg viewBox="0 0 200 40"><text x="10" y="${y}" dominant-baseline="${baseline}">Mid</text></svg>`,
+    );
+  assert.ok(top(6, "auto") && !top(6, "middle"));
+  assert.ok(top(4, "middle") && !top(4, "central"));
+  assert.ok(top(2, "central") && !top(2, "mathematical"));
+});
+
+test("Drawing: nothing to draw, or no markup at all, is not ok and says so", () => {
+  for (const input of [
+    undefined,
+    42,
+    "",
+    "   ",
+    svgOf("<script>1</script>"),
+    svgOf("<g><g/></g>"),
+  ]) {
+    const d = readDrawing(input);
+    assert.equal(d.ok, false, String(input));
+    assert.ok(d.notes.length > 0, String(input));
+  }
+  assert.deepEqual(drawingNotes({ svg: svgOf('<rect width="1" height="1"/>') }), []);
+  assert.equal(drawingNotes(null).length, 1);
+});
+
+test("Drawing: broken, deep and huge markup never throws and stays bounded", () => {
+  let seed = 7;
+  const rand = (n: number) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed % n;
+  };
+  const bits = [
+    "<g>",
+    "</g>",
+    "<rect x='1' width='2' height='3'",
+    "/>",
+    ">",
+    "<text>",
+    "</text>",
+    "&amp",
+    "<",
+    '"',
+    "'",
+    "=",
+    "<svg",
+    "</svg>",
+    "<!--",
+    "]]>",
+    "<![CDATA[",
+    "x",
+    " ",
+    "id=a ",
+    "class=c-teal ",
+  ];
+  for (let i = 0; i < 300; i++) {
+    const s = Array.from({ length: 1 + rand(60) }, () => bits[rand(bits.length)]).join("");
+    const d = readDrawing(s);
+    assert.ok(Array.isArray(d.children) && Array.isArray(d.notes), s);
+  }
+  const deep = readDrawing(
+    svgOf(`${"<g>".repeat(60)}<rect width="1" height="1"/>${"</g>".repeat(60)}`),
+  );
+  assert.ok(deep.notes.some((n) => n.code === "drawing-size"));
+  const many = readDrawing(svgOf('<circle r="1"/>'.repeat(3500)));
+  assert.equal(drawingElements(many.children).length, 3000);
+  assert.ok(many.notes.some((n) => /More than 3000/.test(n.message)));
+  const unclosed = readDrawing(svgOf('<g id="a"><rect width="1" height="1"><text>t'));
+  assert.ok(unclosed.ok);
+  assert.deepEqual(unclosed.parts, ["a"]);
 });

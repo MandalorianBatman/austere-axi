@@ -8,6 +8,7 @@
 // exceptions are parts that are only read together: a form's fields and options, a chart's
 // series names.
 import { splitStatements } from "./statements.ts";
+import { drawingWords, readDrawing } from "../runtime/components/_drawing-model.ts";
 
 /** A parsed element, as much of it as text needs. */
 interface ElementLike {
@@ -110,6 +111,11 @@ function textOf(
     }
     case "Diff":
       return diffText(el);
+    case "Drawing": {
+      // The words it shows, not its SVG markup.
+      const caption = typeof el.props.caption === "string" ? el.props.caption.trim() : "";
+      return [...drawingWords(readDrawing(el.props.svg)), ...(caption ? [caption] : [])];
+    }
   }
   const defs = spec?.$defs?.[el.typeName]?.properties;
   const lines: string[] = [];

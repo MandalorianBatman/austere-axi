@@ -1605,7 +1605,8 @@ async function loadSettings(_: null, signal: AbortSignal): Promise<Loaded> {
 
 export function SettingsView(): ReactElement {
   // Not on the pulse: Settings is forms under the owner's hands, and reading it has the server ask Tailscale again.
-  // The people waiting for access are counted on the sidebar's gear, which does follow the pulse.
+  // The people waiting for access are counted on the sidebar's gear, which does follow the pulse. A restart is read
+  // (reloadForPulse): this server's version and the service's line describe another server then.
   const { loaded, error } = useLoad(null, loadSettings, { pulse: false });
   if (!loaded && !error) return <ViewSkeleton title="Settings" />;
   return <SettingsPage data={loaded?.data ?? null} error={error} />;

@@ -175,7 +175,7 @@ test("custom components have short descriptions", () => {
   }
 });
 
-const STRESS_NOTES = /^(architecture-layout|flow)$/;
+const STRESS_NOTES = /^(architecture-layout|flow|drawing(-[a-z]+)?)$/;
 
 test("the gallery of every example (and of every stress example) passes check without warnings", () => {
   // Examples share one page in the gallery and the browser suite, so their

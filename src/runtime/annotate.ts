@@ -406,13 +406,23 @@ function pathOf(target: Element): PathEntry[] {
 }
 
 /**
+ * What el is pointed at as. A component may draw a stand-in apart from a part to widen where it can
+ * be pointed at (a Drawing's padded click box, a grip along a line), naming the part's DOM id in
+ * data-austere-for: it acts as that part everywhere, so a part has one element to outline and quote.
+ */
+function standIn(el: Element): Element {
+  const id = el.closest("[data-austere-for]")?.getAttribute("data-austere-for");
+  return (id && el.ownerDocument.getElementById(id)) || el;
+}
+
+/**
  * Extra precision inside a statement. Components mark sub-targets with
  * data-austere-part="<what the agent should hear>" (a diff line, a diagram
  * node, a file path); the nearest one wins and its text becomes the quote.
  * Plain tables get row/column names without any marking.
  */
 function partOf(target: Element, el: Element): Element | null {
-  const part = el.closest("[data-austere-part]");
+  const part = standIn(el).closest("[data-austere-part]");
   return part && target.contains(part) ? part : null;
 }
 
@@ -1602,7 +1612,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
 
   /** The innermost outlined part holding el: its notes are the ones the pointer is over. */
   function notedAt(el: Element) {
-    const held = noted.filter((n) => n.el.contains(el));
+    const at = standIn(el);
+    const held = noted.filter((n) => n.el.contains(at));
     return held.find((n) => !held.some((o) => o !== n && n.el.contains(o.el))) ?? null;
   }
 
