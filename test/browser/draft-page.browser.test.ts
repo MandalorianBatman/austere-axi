@@ -158,11 +158,14 @@ test("a skeleton page shows a placeholder per section to come, fills in patch by
         text: el.innerText.trim(),
         height: el.getBoundingClientRect().height,
         animation: getComputedStyle(el).animationName,
+        opacity: getComputedStyle(el).opacity,
       }));
     }, PLACEHOLDER);
     for (const l of look) {
       assert.equal(l.text, "Not written yet");
       assert.ok(l.height >= 90, `placeholder is ${l.height}px tall`);
+      // Not faded as a whole: that took the text and border below a readable contrast.
+      assert.equal(l.opacity, "1");
     }
     // Only the next one to be written pulses.
     assert.deepEqual(

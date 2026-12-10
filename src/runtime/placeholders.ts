@@ -186,26 +186,35 @@ export function placeholderCss(names: string[]): string {
     `.austere-node[data-oui-c="TextContent"]:is(${list.map((n) => `[data-oui-id="${n}"]`).join(",")})`;
   const all = of(names);
   const first = of(names.slice(0, 1));
-  return `${all} {
-  --austere-bar: color-mix(in srgb, var(--austere-muted) 30%, transparent);
+  // No opacity on the box: it would fade the text and border with the bars. The text keeps the muted
+  // colour, the border is muted at 40% (--austere-line is too faint for a box with no fill), and only
+  // the bars change: the section being written next brightens rather than fades.
+  return `@property --austere-bar-a {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 30%;
+}
+${all} {
+  --austere-bar: color-mix(in srgb, var(--austere-muted) var(--austere-bar-a), transparent);
   --austere-bar-x: 16px;
   display: block;
   box-sizing: border-box;
   min-height: 96px;
   padding: 12px var(--austere-bar-x);
-  border: 1px dashed var(--austere-line);
+  border: 1px dashed color-mix(in srgb, var(--austere-muted) 40%, transparent);
   border-radius: var(--austere-radius, 10px);
   background:
     linear-gradient(var(--austere-bar), var(--austere-bar)) var(--austere-bar-x) 44px / 58% 8px no-repeat,
     linear-gradient(var(--austere-bar), var(--austere-bar)) var(--austere-bar-x) 60px / 82% 8px no-repeat,
     linear-gradient(var(--austere-bar), var(--austere-bar)) var(--austere-bar-x) 76px / 40% 8px no-repeat;
-  opacity: 0.55;
   user-select: none;
 }
-/* In a page column, out by a card's padding as a card is, so its text starts on the page's text edge. */
+/* In a page column, out by a card's padding as a card is, so its text starts on the page's text edge,
+   and a card's padding above and below, so placeholders keep the spacing of the sections they stand for. */
 .austere-page [style*="flex-direction: column"] > ${all}:not(.openui-card-card *) {
   --austere-bar-x: var(--austere-card-pad);
   margin-inline: calc(-1 * var(--austere-card-pad));
+  margin-block: var(--austere-card-pad-y);
 }
 ${all} * {
   margin: 0;
@@ -216,7 +225,7 @@ ${first} {
 }
 @keyframes austere-placeholder {
   to {
-    opacity: 0.3;
+    --austere-bar-a: 60%;
   }
 }
 @media (prefers-reduced-motion: reduce) {
