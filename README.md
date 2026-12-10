@@ -104,6 +104,17 @@ Other tools have the agent hand-write a whole web page: slow, costly, and differ
 - **Every page looks the same.** One clean design, dark or light; learn where things are once.
 - **Small changes.** The agent edits the one part you pointed at, not the whole page.
 
+## Built on OpenUI
+
+austere-axi is built on [OpenUI](https://github.com/thesysdev/openui), the open-source toolkit for interfaces that AI writes. OpenUI does the core work; austere-axi adds the review loop around it.
+
+- **The language.** The agent writes [OpenUI Lang](https://www.openui.com/docs/openui-lang/syntax): one named statement per line, such as `risks = Table([...])`. Those names are what you click: a note on a part of the page reaches the agent tied to that statement's name, and the agent's fix replaces only that statement.
+- **Checking and changes.** OpenUI's parser (`@openuidev/lang-core`) checks every page the agent writes, and merges each change into the page.
+- **Drawing.** OpenUI's React renderer (`@openuidev/react-lang`) draws the page, with OpenUI's own components (`@openuidev/react-ui`) for cards, tables, forms and charts.
+- **Its own components.** austere-axi's 50 diagram types, code changes and file trees are its own components, built with OpenUI's component API, and so are the [packs](docs/writing-a-pack.md) anyone can write. OpenUI generates the component reference the agent reads (`austere-axi spec`) from all of them.
+
+What austere-axi adds: the local review server, the page you click to leave notes, and the commands that hand each note back to the agent. [How it works](docs/how-it-works.md) has the details.
+
 ## Private by default
 
 - Runs on your own computer. Local review needs no account.
