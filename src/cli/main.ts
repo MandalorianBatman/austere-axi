@@ -1065,7 +1065,7 @@ async function cmdOpen(file: string | undefined, flags: Flags): Promise<void> {
       ? draftNext(
           check,
           ", in one patch (a statement sent before its parent is dropped); then the next pending name, top down. The page fills in live. " +
-            `Run \`${poll}\` once nothing is pending.`,
+            `Run \`${poll}\` once nothing is pending.${scope}`,
         )
       : check.ok
         ? `Run \`${poll}\`; on status: timeout, run it again.${scope}`
@@ -1648,7 +1648,8 @@ async function cmdPatch(file: string | undefined, flags: Flags): Promise<void> {
     print({ ...out, check: compactCheck(result), session: sessionLine(caller, registered) });
     return;
   }
-  const hint = draftNext(result, `. Run \`${BIN} poll\` once nothing is pending.`);
+  // Name the page: a bare poll covers only the cwd's checkout, which may not hold this page.
+  const hint = draftNext(result, `. Run \`${BIN} poll ${quote(file)}\` once nothing is pending.`);
   print({
     ...out,
     check: draftCheck(result),

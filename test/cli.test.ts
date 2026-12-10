@@ -448,7 +448,7 @@ test("open --draft lists what is pending and names the next section; each patch 
     assert.match(r.out, /^pending: risks, rollout$/m);
     assert.match(
       r.out,
-      /^next: "Patch `risks` next, with every statement it uses\. Run `austere-axi poll` once nothing is pending\."$/m,
+      /^next: "Patch `risks` next, with every statement it uses\. Run `austere-axi poll [^`]*plan\.html[^`]*` once nothing is pending\."$/m,
     );
 
     // The last sections: the usual output, nothing pending.
