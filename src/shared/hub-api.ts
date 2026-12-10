@@ -258,6 +258,11 @@ export interface PulseResponse {
    * a run), and when the server restarts; a read moves nothing.
    */
   tick: string;
+  /**
+   * The server's run: compare for equality only. Moves when the server restarts and at no other time. Settings, which
+   * does not follow `tick`, is read again when it moves.
+   */
+  run: string;
 }
 
 /** A statement whose text matches a search. */
