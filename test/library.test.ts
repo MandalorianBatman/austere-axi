@@ -26,8 +26,9 @@ const PROMPT_BUDGET_TOKENS = 5950;
 const DESCRIPTION_MAX_CHARS = 280;
 // Every agent reads `--help` once per session, before spec. 1100: one loop, owner-only rows
 // in `help all` (~1418 → ~1083 tokens). 1160: step 0, `find`, and the
-// `outline`/`show` line: ~1098 → ~1154.
-const HELP_BUDGET_TOKENS = 1160;
+// `outline`/`show` line: ~1098 → ~1154. 1210: step 3's two `--draft` lines (draft
+// pages): ~1155 → ~1207.
+const HELP_BUDGET_TOKENS = 1210;
 
 let lib: LoadedLibrary;
 before(async () => {

@@ -11,7 +11,7 @@
 ```
 # Review
 austere-axi                      pages + command list
-austere-axi <file>               validate + register + open a review (`open <file>` is the same)   [--no-open]
+austere-axi <file>               validate + register + open a review (`open <file>` is the same)   [--no-open] [--draft: open from root alone, patch the sections in]
 austere-axi poll [file]          long-poll for feedback; no file: every page of this checkout   [--project p: every checkout] [--cursor n] [--agent-reply "..." | --agent-reply-file path|-] [--after n] [--timeout-ms n]
 austere-axi reply <file>         post a reply without polling   --agent-reply "..." | --agent-reply-file path|-   [--cursor n]
 austere-axi note <file> "text"  send a note on a page as this agent session (wakes or runs the page's agent)   [--note-file path|-]
@@ -147,6 +147,11 @@ See also: Trust and private registries in [Components and packs](components-and-
 **Render failures**
 - Unknown or throwing components: the owner's open review page sends them as a "Render check" note, once per revision; `poll` returns `render_error` items. No open review tab, nothing sent. On a page with third-party packs nothing is sent on its own: the owner queues the error with **Queue fix**.
 - `check --render <file>`: headless Chrome (installed Chrome, Chromium, Edge, or `CHROME_PATH`) at 1280 and 390 px, each tab in turn; prints render errors and statements causing horizontal scroll, as text. Agents run it only when the user asks.
+
+**Draft pages**
+- `open --draft <file>` opens a long page before its sections exist: the file holds only `root = Stack([intro, risks, rollout])`. A name the page does not define yet is pending, not an error: the output prints `check: ok so far (n statements)` (or the usual check when something else is wrong), `pending:` with the names in the order to write them (depth-first: the section being written before the next one), and a `next:` naming the first.
+- The reviewer sees a placeholder for each pending section. Each `patch` adds one section with every statement it uses (a statement sent before its parent is dropped), and the page fills in live. Once nothing is pending, `poll`.
+- No draft state is kept: a pending name is a name not written yet. `patch` prints `pending:` and `next:` on any page that has one; `check` still reports it as an `unresolved` error. A defined name the parser cannot resolve (a statement that contains itself) stays an error in a draft.
 
 ## History and reuse
 

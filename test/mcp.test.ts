@@ -299,6 +299,7 @@ test("open, outline and show refuse missing or mistyped arguments before the CLI
   for (const [name, args, message] of [
     ["open", {}, /file is required/],
     ["open", { file: GOOD, no_open: "yes" }, /no_open must be a boolean/],
+    ["open", { file: GOOD, draft: "yes" }, /draft must be a boolean/],
     ["open", { file: GOOD, frobnicate: true }, /unknown argument: frobnicate/],
     ["outline", { file: "  " }, /file is required/],
     ["show", { file: GOOD, names: "intro" }, /names must be an array of strings/],
@@ -308,6 +309,16 @@ test("open, outline and show refuse missing or mistyped arguments before the CLI
     assert.equal(r.isError, true, name);
     assert.match(r.content[0].text, message, name);
   }
+});
+
+test("open with draft opens a page from root alone and lists what is pending", async () => {
+  const file = path.join(WORK, "draft.html");
+  fs.writeFileSync(file, page("root = Stack([intro, risks])"));
+  const r = await call("open", { file, draft: true, no_open: true });
+  assert.equal(r.isError, false, r.content[0].text);
+  assert.match(r.content[0].text, /^check: ok so far \(1 statements\)$/m);
+  assert.match(r.content[0].text, /^pending: intro, risks$/m);
+  assert.match(r.content[0].text, /^next: "Patch `intro` next/m);
 });
 
 test("spec returns the help and the reference, or only the groups asked for", async () => {

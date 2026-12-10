@@ -219,6 +219,8 @@ WORKFLOW
      type; an array stays an array). Pass null to skip an optional one.
   3. ${BIN} <file.html>          validate + register + open for review; fix any errors it lists.
                                    --no-open: print the url for the user instead.
+                                   --draft (a long page): write only root = Stack([...]), open,
+                                   then patch one section at a time, top down; poll when done.
   4. One loop for every page you open in this checkout (--project <dir|name>: every checkout):
        ${BIN} poll               wait until the reviewer sends notes: one batch per page, each
                                    naming its file. On status: timeout, run it again. If your
@@ -318,13 +320,15 @@ const SESSION_FLAG =
  */
 const COMMANDS: Record<string, CommandSpec> = {
   open: {
-    usage: "<file> [--no-open]",
+    usage: "<file> [--no-open] [--draft]",
     summary: "validate the page and open it for review (`open <file>` is the same)",
     flags: {
       "no-open": "do not launch a browser; print the url (and a phone url when Tailscale is up)",
+      draft:
+        "open before the sections exist: write only root = Stack([...]) naming them; the reviewer sees a placeholder for each until you patch it in. One section with every statement it uses per patch, top down; poll once nothing is pending.",
       session: SESSION_FLAG,
     },
-    example: "plan.html --no-open",
+    example: "plan.html --no-open   |   plan.html --draft",
   },
   poll: {
     usage:
@@ -925,6 +929,19 @@ function compactCheck(result: CheckResult): string | Printed {
   return out;
 }
 
+/** compactCheck for a page with sections still to write: `ok so far` while nothing else is wrong. */
+function draftCheck(result: CheckResult): string | Printed {
+  return result.ok && !result.warnings.length
+    ? `ok so far (${result.statements} statements)`
+    : compactCheck(result);
+}
+
+/** The `next:` for a page with sections still to write: the first pending name, then `then`. */
+function draftNext(result: CheckResult, then: string): string {
+  const fix = result.ok ? "" : "Fix the errors above. ";
+  return `${fix}Patch \`${result.pending[0]}\` next, with every statement it uses${then}`;
+}
+
 // ── commands ──
 
 /** The one message for a page the hub does not know yet (`poll`, `reply`, `feedback`, `login`). */
@@ -991,7 +1008,8 @@ async function cmdOpen(file: string | undefined, flags: Flags): Promise<void> {
   const abs = needFile(file, "open");
   if (!abs || file === undefined) return; // needFile reported a missing file
   const html = fs.readFileSync(abs, "utf8");
-  const check = checkHtml(html, { file: quote(file) });
+  const check = checkHtml(html, { file: quote(file), draft: !!flags.draft });
+  const draft = check.pending.length > 0;
   const caller = callerOf(flags);
   await ensureServer();
   const r = await request<OpenResponse>("POST", "/api/open", {
@@ -1016,7 +1034,8 @@ async function cmdOpen(file: string | undefined, flags: Flags): Promise<void> {
     phone: d.links.remote,
     browser,
     sign_in: browser === "opened" || d.browsers > 0 ? undefined : signInHint(file),
-    check: compactCheck(check),
+    check: draft ? draftCheck(check) : compactCheck(check),
+    pending: draft ? check.pending.join(", ") : undefined,
     session: sessionLine(caller),
     project: d.project?.name,
   };
@@ -1042,9 +1061,15 @@ async function cmdOpen(file: string | undefined, flags: Flags): Promise<void> {
     const scope = d.project
       ? ` One poll covers every page ${d.project.here ? "of this checkout" : `of ${d.project.name}`} you open, this one included: if it is already running, it has this page too (\`${BIN} poll ${quote(file)}\` for this page only).`
       : "";
-    out.next = check.ok
-      ? `Run \`${poll}\`; on status: timeout, run it again.${scope}`
-      : `Fix the errors above (the page renders what it can), then run \`${poll}\`.${scope}`;
+    out.next = draft
+      ? draftNext(
+          check,
+          ", in one patch (a statement sent before its parent is dropped); then the next pending name, top down. The page fills in live. " +
+            `Run \`${poll}\` once nothing is pending.`,
+        )
+      : check.ok
+        ? `Run \`${poll}\`; on status: timeout, run it again.${scope}`
+        : `Fix the errors above (the page renders what it can), then run \`${poll}\`.${scope}`;
   }
   print(out);
 }
@@ -1602,7 +1627,8 @@ async function cmdPatch(file: string | undefined, flags: Flags): Promise<void> {
   // Should the write fail, the next open or check sees the file differ from the head and records it again.
   await recordWithHub(id, next, "patch", caller, (db) => recordOrigins(db, id, origins));
   fs.writeFileSync(abs, next);
-  const result = checkHtml(next, { file: quote(file) });
+  // A name not written yet is the next thing to patch, on any page: no draft state needed.
+  const result = checkHtml(next, { file: quote(file), draft: true });
   const out: Printed = { status: "patched", file: abs };
   if (copy) {
     out.copied = origins.map((o) => o.name);
@@ -1618,7 +1644,19 @@ async function cmdPatch(file: string | undefined, flags: Flags): Promise<void> {
       dropped,
       warning: `unreferenced statement(s) dropped: ${dropped.join(", ")} (reference them from a parent to keep them on the page)`,
     });
-  print({ ...out, check: compactCheck(result), session: sessionLine(caller, registered) });
+  if (!result.pending.length) {
+    print({ ...out, check: compactCheck(result), session: sessionLine(caller, registered) });
+    return;
+  }
+  const hint = draftNext(result, `. Run \`${BIN} poll\` once nothing is pending.`);
+  print({
+    ...out,
+    check: draftCheck(result),
+    pending: result.pending.join(", "),
+    // The copied parts' pack hint comes first: the page needs it either way.
+    next: out.next ? `${out.next} ${hint}` : hint,
+    session: sessionLine(caller, registered),
+  });
 }
 
 /** A whole-number flag: undefined when absent, null (after a usage error) when it is not a whole number of at least `min`. */

@@ -33,6 +33,7 @@ type ToolArgs = {
   fix?: boolean;
   render?: boolean;
   no_open?: boolean;
+  draft?: boolean;
   agent_reply?: string;
   cursor?: number;
   timeout_ms?: number;
@@ -194,18 +195,32 @@ const TOOLS: Record<string, Tool> = {
   open: {
     title: "Validate and open the review",
     description:
-      "Validate the page and open it for review in the browser. Returns the review url, then call `poll`.",
+      "Validate the page and open it for review in the browser. Returns the review url; then call `poll` (with draft: patch each pending section in first; the output's next says which).",
     properties: {
       file,
       no_open: {
         type: "boolean",
         description: "Do not launch a browser; give the user the printed url.",
       },
+      draft: {
+        type: "boolean",
+        description:
+          "Open from root alone and patch the sections in one at a time while the reviewer watches; the output lists what is pending.",
+      },
       session,
     },
     required: ["file"],
     run: (a) => [
-      { args: ["open", ...(a.no_open ? ["--no-open"] : []), ...withSession(a), "--", a.file] },
+      {
+        args: [
+          "open",
+          ...(a.no_open ? ["--no-open"] : []),
+          ...(a.draft ? ["--draft"] : []),
+          ...withSession(a),
+          "--",
+          a.file,
+        ],
+      },
     ],
   },
   poll: {

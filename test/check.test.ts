@@ -55,6 +55,53 @@ test("reports unresolved references and orphans", () => {
   assert.ok(r.warnings.some((x) => x.code === "orphaned" && x.statements?.includes("lonely")));
 });
 
+test("a name referenced twice and never defined is reported once", () => {
+  const r = checkHtml(page("root = Stack([a, a, b])"));
+  assert.deepEqual(
+    r.errors.filter((x) => x.code === "unresolved").map((x) => x.statement),
+    ["a", "b"],
+  );
+  assert.deepEqual(r.pending, [], "pending only with draft");
+});
+
+test("draft: names not written yet are pending in the order to write them, not errors", () => {
+  const skeleton = page("root = Stack([intro, risks, rollout, risks])");
+  let r = checkHtml(skeleton, { draft: true });
+  assert.equal(r.ok, true, JSON.stringify(r.errors));
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.pending, ["intro", "risks", "rollout"]);
+  // Depth-first: the section being written comes before the next one.
+  r = checkHtml(
+    page('root = Stack([intro, risks])\nintro = Card([CardHeader("Intro"), introText, more])'),
+    { draft: true },
+  );
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.pending, ["introText", "more", "risks"]);
+  // Without draft, the same names are errors, as before.
+  r = checkHtml(skeleton);
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.pending, []);
+  assert.equal(r.errors.filter((x) => x.code === "unresolved").length, 3);
+});
+
+test("draft: a cycle, an unclosed statement and an unknown component stay errors", () => {
+  const cycle = checkHtml(page("root = Stack([a, x])\na = Stack([b])\nb = Stack([a])"), {
+    draft: true,
+  });
+  assert.equal(cycle.ok, false);
+  assert.deepEqual(cycle.pending, ["x"]);
+  assert.ok(cycle.errors.some((x) => x.code === "unresolved" && x.statement === "a"));
+  const open = checkHtml(page('root = Stack([a])\na = Card([b, TextContent("x'), { draft: true });
+  assert.equal(open.ok, false);
+  assert.ok(open.errors.some((x) => x.code === "incomplete"));
+  const unknown = checkHtml(page("root = Stack([a, b])\na = Sparkline([1, 2])"), {
+    draft: true,
+  });
+  assert.equal(unknown.ok, false);
+  assert.ok(unknown.errors.some((x) => x.code === "unknown-component" && x.statement === "a"));
+  assert.deepEqual(unknown.pending, ["b"]);
+});
+
 test("missing program block is an error", () => {
   const r = checkHtml("<html><body>hi</body></html>");
   assert.equal(r.ok, false);

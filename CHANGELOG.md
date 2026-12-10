@@ -2,6 +2,12 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Added
+
+- Draft pages: `open --draft` opens a long page from its root alone (`root = Stack([intro, risks, rollout])`), and the agent patches the sections in one at a time, top down, while the reviewer watches the page fill in. A name not written yet is pending, not an error: `open --draft` and every `patch` print `pending:` (the names in the order to write them) and a `next:` naming the first, and check says `ok so far`. `check` is unchanged. The MCP `open` tool takes `draft`. See [CLI](docs/cli.md#review-rules), "Draft pages". A name referenced twice and never defined is now reported once, not twice.
+
 ## 0.36.0 (2026-12-10)
 
 ### Added
