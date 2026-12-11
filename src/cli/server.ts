@@ -80,7 +80,7 @@ import type { ServerUnit, Supervisor } from "./service.ts";
 import { installedPackFile, pagePacks, readLock } from "./packs.ts";
 import { ChangeCounter, Hub, activeWorkNow } from "./hub.ts";
 import { MANIFEST_PATH, webManifest } from "./manifest.ts";
-import { FAVICON_LINK } from "../shared/brand.ts";
+import { FAVICON_LINK, FAVICON_PATH, FAVICON_SVG } from "../shared/brand.ts";
 import { statementMap } from "../shared/statements.ts";
 import type { ArchivePlan } from "./hub.ts";
 import {
@@ -4316,6 +4316,15 @@ ${FAVICON_LINK}
       }
     }
     if (url.pathname.startsWith("/api/")) return handleApi(req, res, url);
+    // The favicon is served from the source, not dist/: no build step stands between a checkout and it.
+    if (url.pathname === FAVICON_PATH) {
+      res.writeHead(200, {
+        "content-type": "image/svg+xml; charset=utf-8",
+        "cache-control": "no-cache",
+        "x-content-type-options": "nosniff",
+      });
+      return res.end(req.method === "HEAD" ? undefined : FAVICON_SVG);
+    }
     if (url.pathname.startsWith("/__austere/"))
       return serveAsset(req, res, url.pathname.slice("/__austere/".length), url);
     // A browser POST from another site never reaches a page route, the hub's included.

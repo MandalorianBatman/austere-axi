@@ -181,8 +181,6 @@ async function buildChrome() {
   });
   // The hub's app icons (the web-app manifest, a notification's art): committed PNGs, re-rendered by `npm run icons`.
   fs.cpSync(path.join(ROOT, "src/chrome/icons"), path.join(outDir, "icons"), { recursive: true });
-  // The favicon every page links (FAVICON_PATH in src/shared/brand.ts): the site's, one file for both.
-  fs.copyFileSync(path.join(ROOT, "site/favicon.svg"), path.join(outDir, "icons/favicon.svg"));
   console.log("chrome   dist/chrome/");
 }
 

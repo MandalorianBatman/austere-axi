@@ -327,7 +327,7 @@ test("the app manifest: public on this computer, a standalone window at the hub,
   assert.equal(door.status, 403);
   assert.doesNotMatch(door.data, /rel="manifest"/);
 
-  // Both carry the favicon: the hub links the served file (the build copies it there), the door has it inline.
+  // Both carry the favicon: the hub links the served one (from FAVICON_SVG, no build needed), the door has it inline.
   assert.ok(hub.data.includes(FAVICON_LINK));
   assert.ok(door.data.includes(FAVICON_INLINE_LINK));
   const icon = await call(srv, "GET", FAVICON_PATH, { as: "nobody" });
