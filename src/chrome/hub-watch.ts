@@ -32,8 +32,11 @@ const SLOWEST_MS = 60_000;
 
 /** The tick the lists on screen are at least as new as; null until the first answer. */
 let tick: string | null = null;
-/** The run of the server that answered it; another one is a server that restarted. */
-let run: string | null = null;
+/**
+ * The run of the server the views were read from; another one is a server that restarted. At first the document's: a
+ * restart before the pulse's first answer (that ask failed: the server was going down) is still a restart.
+ */
+let run: string | null = BOOT.run ?? null;
 
 /**
  * The lists' last read failed while the server answers the pulse: they are read again after `retryIn` more answers,

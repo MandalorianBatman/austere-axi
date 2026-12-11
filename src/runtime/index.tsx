@@ -1,6 +1,14 @@
 // First: component packs read React, zod and the pack API from the host it installs.
 import "./host.ts";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Renderer } from "@openuidev/react-lang";
@@ -13,7 +21,8 @@ import tokensCss from "austere:tokens";
 import austereCss from "./austere.css";
 import fontCss from "./font.css";
 import { austereLibrary, buildLibrary } from "./library.tsx";
-import { createAnnotator } from "./annotate.ts";
+import { boxOf, createAnnotator } from "./annotate.ts";
+import { placeholderCss, withPlaceholders } from "./placeholders.ts";
 import type { Annotator, AnnotatorMessage, FocusMark, NoteMark, RefsTo } from "./annotate.ts";
 import { onRuntimeError, reportRuntimeError } from "./env.ts";
 import type { RuntimeErrorEntry } from "./env.ts";
@@ -272,6 +281,31 @@ async function prepare(program: string): Promise<Library> {
   return libraryWithPacks();
 }
 
+/** Keys that scroll the page: a scroll right after one is the reviewer's. */
+const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+
+/**
+ * The update from `prev` to `next` only adds statements (a draft page's next section): nothing is removed, no
+ * statement the page had changes, and each new one the page already named was drawn as a placeholder. Then no
+ * block on the page changes, and one being typed in can stay open.
+ */
+function onlyAdds(prev: string, next: string, changed: string[], placeholders: string[]): boolean {
+  const before = statementMap(prev);
+  const after = statementMap(next);
+  for (const id of before.keys()) if (!after.has(id)) return false;
+  return changed.every(
+    (id) => !before.has(id) && (placeholders.includes(id) || !referencesTo(before, id).length),
+  );
+}
+
+/** A key pressed while typing (a field, a block being edited) scrolls nothing. */
+function typing(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
+  );
+}
+
 interface AppProps {
   /** The program on screen; App replaces it on live updates. */
   programRef: { current: string };
@@ -286,17 +320,29 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
   const theme = useTheme();
   const program = view.program;
   const pendingFlash = useRef<string[] | null>(null);
+  // Placeholders on screen, in program order (see below).
+  const lastPlaceholders = useRef<string[]>([]);
+  // Follow: a section that takes a placeholder's place scrolls into view, until the reviewer scrolls by hand
+  // away from the newest one written, or the chrome scrolls the page to something.
+  const follow = useRef<{ on: boolean; newest: string | null }>({ on: true, newest: null });
+  // In review: the chrome's init may come after the first render (the fallback render), and renders again.
+  const connected = useSyncExternalStore(
+    useCallback((changed: () => void) => bridge.on("init", changed), [bridge]),
+    () => bridge.connected,
+  );
 
   useEffect(
     () =>
       bridge.on("source", async ({ program: next }) => {
         if (typeof next !== "string" || next === programRef.current) return;
         const changed = changedStatementIds(programRef.current, next);
+        const keepTyping = onlyAdds(programRef.current, next, changed, lastPlaceholders.current);
         programRef.current = next;
         // The last turn's marks are stale now; the chrome sends this turn's.
         annotator?.highlight([]);
         // Edited text shown in place goes back first, so the render updates the page's own text.
-        annotator?.clearEdits();
+        // A block being typed in stays when the update only adds sections.
+        annotator?.clearEdits(keepTyping);
         // A new call to a bundled pack's component may need its pack first.
         const library = await prepare(next);
         if (programRef.current !== next) return;
@@ -309,13 +355,78 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
   useEffect(
     () =>
       bridge.on("reveal", ({ id }) => {
-        annotator?.reveal(id, statementMap(programRef.current), referencesTo);
+        // The chrome takes the page somewhere: new sections no longer pull it away.
+        if (annotator?.reveal(id, statementMap(programRef.current), referencesTo))
+          follow.current.on = false;
       }),
     [bridge, annotator],
   );
 
+  useEffect(
+    () =>
+      bridge.on("highlight", ({ ids, scroll }) => {
+        if (scroll && Array.isArray(ids) && ids.length) follow.current.on = false;
+      }),
+    [bridge],
+  );
+
+  // In review, a section the program names but does not define yet is drawn as a placeholder until a
+  // patch writes it (`open --draft`). Only the render input changes; a page on its own renders as written.
+  const drawn = useMemo(() => {
+    const normalized = normalizeProgram(program);
+    return connected
+      ? withPlaceholders(normalized, view.library)
+      : { response: normalized, names: [] };
+  }, [program, view.library, connected]);
+  const placeholders = drawn.names;
+
+  useLayoutEffect(() => annotator?.setPlaceholders(placeholders), [annotator, placeholders]);
+
+  useEffect(() => {
+    if (!connected) return;
+    let byHand = 0;
+    let raf = 0;
+    const input = () => {
+      byHand = Date.now();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (SCROLL_KEYS.has(e.key) && !typing(e.target)) input();
+    };
+    // A press on the window's scrollbar.
+    const press = (e: PointerEvent) => {
+      const html = document.documentElement;
+      if (e.clientX >= html.clientWidth || e.clientY >= html.clientHeight) input();
+    };
+    const scrolled = () => {
+      if (raf || Date.now() - byHand > 1000) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const near = follow.current.newest ?? lastPlaceholders.current[0];
+        const el = near && document.querySelector(`[data-oui-id="${CSS.escape(near)}"]`);
+        const r = el ? boxOf(el) : null;
+        follow.current.on = !!r && r.bottom > 0 && r.top < window.innerHeight;
+      });
+    };
+    const opts = { passive: true };
+    window.addEventListener("wheel", input, opts);
+    window.addEventListener("touchmove", input, opts);
+    window.addEventListener("keydown", key, opts);
+    window.addEventListener("pointerdown", press, opts);
+    window.addEventListener("scroll", scrolled, opts);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("wheel", input);
+      window.removeEventListener("touchmove", input);
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("pointerdown", press);
+      window.removeEventListener("scroll", scrolled);
+    };
+  }, [connected]);
+
   // Flash what changed once the new program has painted.
   useEffect(() => {
+    const before = lastPlaceholders.current;
+    lastPlaceholders.current = placeholders;
     const ids = pendingFlash.current;
     if (!ids) return;
     pendingFlash.current = null;
@@ -324,9 +435,23 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
       const shown = ids.filter((id) => id !== "root");
       annotator?.flash(shown, "changed", map, referencesTo);
       bridge.send({ type: "changes", ids: shown });
+      // The first section written in a placeholder's place.
+      const written = before.find((id) => !placeholders.includes(id) && map.has(id));
+      if (!written) return;
+      follow.current.newest = written;
+      const el = document.querySelector(`[data-oui-id="${CSS.escape(written)}"]`);
+      const r = el ? boxOf(el) : null;
+      // Not while the reviewer is typing, writing a note or has text selected: the page stays where they are.
+      if (
+        follow.current.on &&
+        !annotator?.busy() &&
+        r &&
+        (r.top < 0 || r.bottom > window.innerHeight)
+      )
+        annotator?.reveal(written, map, referencesTo, false);
     }, 120);
     return () => clearTimeout(t);
-  }, [program, annotator, bridge]);
+  }, [program, placeholders, annotator, bridge]);
 
   const onAction = useCallback(
     (event: ActionEvent) => {
@@ -381,9 +506,10 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
 
   return (
     <ThemeProvider mode={theme}>
+      {placeholders.length ? <style>{placeholderCss(placeholders)}</style> : null}
       <main className="austere-page">
         <Renderer
-          response={normalizeProgram(program)}
+          response={drawn.response}
           library={view.library}
           isStreaming={false}
           onAction={onAction}

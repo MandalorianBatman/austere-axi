@@ -3466,6 +3466,7 @@ export async function runServer({
       sep: path.sep,
       theme: requests.theme(),
       pulse: pulseMs,
+      run: pulseRun,
     } satisfies HubBoot;
     // The route's class is there from the first paint: shell.css keeps each route's rules to it (review.css, hub.css).
     return `<!doctype html>

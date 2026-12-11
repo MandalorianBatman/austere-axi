@@ -161,7 +161,8 @@ test(
         });
         assert.equal(r.status, 0, `${target.name}: ${r.stdout}${r.stderr}`);
         await frameHandle.waitForFunction(
-          (n) => (document.body.textContent?.split("PATCHED").length ?? 1) - 1 >= n,
+          // body is null for a moment while a patch that changes the shell reloads the frame.
+          (n) => (document.body?.textContent?.split("PATCHED").length ?? 1) - 1 >= n,
           i + 1,
           { timeout: 15_000 },
         );
