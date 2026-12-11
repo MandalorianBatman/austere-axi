@@ -248,6 +248,41 @@ async function pageAt(frame: Frame, id: string, x: number, y: number) {
 }
 
 /**
+ * Wait until the drawing `id` has held its place in the frame for a few frames: the scale it is drawn at, and where
+ * it sits. A resize re-lays out the frame, and the runtime re-measures the drawing a frame or two later (the room it
+ * gives the drawing, and the cut it shows), so a point measured before that lands on another part: the pointer would
+ * sit on a neighbour, and the hover box would rightly name that one.
+ */
+async function settled(frame: Frame, id: string) {
+  await frame.evaluate(
+    (part) =>
+      new Promise<void>((done, fail) => {
+        const svg = document.querySelector<SVGSVGElement>(
+          `[data-oui-id="${part}"] svg.austere-drawing`,
+        );
+        if (!svg) return fail(new Error(`no drawing in ${part}`));
+        const at = () => {
+          const m = svg.getScreenCTM();
+          return m ? `${m.a} ${m.d} ${m.e} ${m.f}` : "";
+        };
+        let last = at();
+        let still = 0;
+        let frames = 0;
+        const tick = () => {
+          const now = at();
+          still = now === last ? still + 1 : 0;
+          last = now;
+          if (still >= 6) return done();
+          if (++frames > 600) return fail(new Error(`${part}'s drawing never held its place`));
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+    id,
+  );
+}
+
+/**
  * From now on, note each change in the review frame's size (in the page) and in drawing `id`'s box, scroll pane, Expand
  * button, dialog and focus (in the frame), stamped with the clock both share. Returns what reads the notes back, for a
  * failure message: a layout race shows there.
@@ -410,8 +445,13 @@ test("a Drawing's click layer: the innermost part wins, lines along their length
         attributes: true,
       });
     });
+    // The frame takes the page's new width a moment after the page does: wait until it has, or the drawing is
+    // measured against a width that is no longer there.
+    let frameWidth = await frame.evaluate(() => innerWidth);
     for (const width of [1100, 900, 1280]) {
       await page.setViewportSize({ width, height: 900 });
+      await frame.waitForFunction((w) => innerWidth !== w, frameWidth);
+      frameWidth = await frame.evaluate(() => innerWidth);
       await frame.evaluate(
         () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
       );
@@ -421,6 +461,10 @@ test("a Drawing's click layer: the innermost part wins, lines along their length
       0,
       "a resize re-renders the click layer",
     );
+    // The runtime re-measures each drawing a frame or two after the frame takes the new width, so the drawing moves
+    // once more: wait until it has held its place, or the points below are measured against a drawing that is no
+    // longer there.
+    await settled(frame, "v");
 
     await frame.evaluate(() =>
       document.querySelector('[data-oui-id="v"]')?.scrollIntoView({ block: "center" }),
