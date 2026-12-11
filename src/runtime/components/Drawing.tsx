@@ -178,6 +178,8 @@ interface Fill {
 /** A part as the click layer sees it. */
 interface Part {
   id: string;
+  /** How many copies were drawn before it opened: a fill drawn after is its own or a child's. */
+  first: number;
   /** Its padding, by area: all of it under everything; a small thing's also over the fill it sits on. */
   pads: Sized[];
   small: Small[];
@@ -479,6 +481,7 @@ function measureHits(svg: SVGSVGElement): Piece[] | null {
       if (el.id && el.hasAttribute("data-austere-part")) {
         owner = {
           id: el.id,
+          first: copies.length,
           pads: [],
           small: [],
           boxes: 0,
@@ -519,8 +522,9 @@ function measureHits(svg: SVGSVGElement): Piece[] | null {
     if (q.boxes > 1 && q.extent)
       spaces.push({ piece: boxPiece(q.id, q.extent, 0), area: Math.round(areaOf(q.extent)) });
     // Each small thing's padding goes over the fill it sits on: the last drawn before it that holds
-    // all of it. Not when that fill is its own part's (its own paint takes the click there), nor
-    // when it sits flush on an edge (a status bar on a screen): then under everything only.
+    // all of it. Not when that fill is its own part's or a child part's (drawn after the part opened:
+    // their own paint takes the click there), nor when it sits flush on an edge (a status bar on a
+    // screen): then under everything only.
     for (const piece of q.small) {
       let under: Fill | undefined;
       for (const f of fills) {
@@ -531,7 +535,7 @@ function measureHits(svg: SVGSVGElement): Piece[] | null {
       }
       if (
         under &&
-        under.part !== q.id &&
+        under.at < q.first &&
         holds(under.extent, piece.extent) &&
         under.area > areaOf(piece.extent) * 1.05
       )

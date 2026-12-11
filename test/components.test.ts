@@ -3228,6 +3228,11 @@ test("Drawing: &#X is decoded; a known name without its ';' is named; a shape in
       /&#8594 drawn as written/.test(n.message),
     ),
   );
+  const digits = readDrawing(svgOf(`<text x="1" y="30">&#${"1".repeat(50_000)} x</text>`));
+  assert.ok(
+    digits.notes.every((n) => n.message.length < 400),
+    "a long number is named short",
+  );
   const long = svgOf(`<text x="1" y="20">${`&${"q".repeat(16_000)} `.repeat(12)}</text>`);
   const t1 = performance.now();
   readDrawing(long);
@@ -3320,11 +3325,13 @@ test("Drawing: ink and widths character by character: descenders, marks above, s
   const top = (text: string) =>
     over(`<svg viewBox="0 0 300 98"><text x="10" y="10">${text}</text></svg>`);
   assert.ok(!top("Άλφα"), "a Greek tonos sits beside its capital");
+  assert.ok(!top("Ίων") && !top("Ύδρα"), "beside Ι and Υ too, though they are tall");
   assert.ok(!top("ďaľšie"), "a caron on d, l and t is an apostrophe");
   assert.ok(top("ấn"), "two marks above a lowercase letter");
   assert.ok(top("❶ step"), "a circled number reaches high");
   assert.ok(!low("Vớ ả"), "a Latin letter with a horn sits on the line");
-  assert.ok(low("¿qué?") && low("ʒ"), "more descenders");
+  assert.ok(low("¿qué?") && low("ʒ") && low("ɳ") && low("Ʒ"), "more descenders");
+  assert.ok(top("Ǽ") && top("Ϊ"), "Æ and Greek capitals with a mark above reach high");
   // Linear in a run of marks.
   const t0 = performance.now();
   readDrawing(svgOf(`<text x="1" y="20">A${"\u0301\u0316".repeat(50_000)}</text>`));
@@ -3347,6 +3354,13 @@ test("Drawing: ink and widths character by character: descenders, marks above, s
   // Light box drawing as the page draws it, 0.71em a character.
   assert.ok(Math.abs(682 - room("┌──┐") - 4 * 0.71 * 14) < 1, "light box drawing is 0.71em");
   assert.ok(room("━━━━") < room("────") - 10, "heavy box drawing is an em");
+  // A sparkline keeps ▁'s narrow font; keys as measured.
+  assert.ok(Math.abs(682 - room("▁▂▃▄▅▆▇█") - 5.4 * 14) < 2, "a sparkline from ▁ is narrow");
+  assert.ok(
+    Math.abs(room("▁▄") - room("▁█")) < 0.1 && room("▁▄") < room("▁▂") - 0.5,
+    "the plain blocks keep their own width in a sparkline",
+  );
+  assert.ok(Math.abs(682 - room("⌃⇧⏎") - 1.92 * 14) < 1, "control, shift and return keys");
   assert.ok(room("र्क") > room("रक") + 4, "a repha is drawn over the letter after it");
   assert.ok(Math.abs(room("क्रु") - room("क्र")) < 0.1, "u under a ra mark adds nothing beside it");
   assert.ok(room("क्\u200dष") < room("क्ष") - 4, "a joiner keeps the half form");
@@ -3361,6 +3375,27 @@ test("Drawing: display none and visibility, an arrow with no line, kit classes o
     ),
   );
   assert.ok(!d.parts.includes("a"), "display none draws nothing");
+  // A shape written open with display none takes only itself.
+  assert.ok(
+    readDrawing(
+      svgOf('<rect display="none" width="9" height="9"><rect id="after" width="9" height="9"/>'),
+    ).parts.includes("after"),
+  );
+  // A tooltip inside it stays inside it: it never names the drawing.
+  const tooltip = readDrawing(
+    svgOf(
+      '<rect display="none" width="9" height="9"><title>Hidden tooltip</title></rect><title>Real drawing</title><circle r="3"/>',
+    ),
+  );
+  assert.equal(tooltip.label, "Real drawing");
+  assert.ok(!tooltip.notes.some((n) => n.code === "drawing-markup"), "a closed shape is no note");
+  // Markup after the root's end changes nothing inside it.
+  assert.ok(readDrawing('<svg><text>Title<rect id="r"/></svg></text></svg>').parts.includes("r"));
+  // A nested <svg> earlier on does not end the drawing for a desc closed later.
+  const nested = readDrawing(
+    svgOf('<svg><rect/></svg><desc>x<g><rect width="9" height="9"/></g></desc><circle r="3"/>'),
+  );
+  assert.ok(!nested.notes.some((n) => /Never closed: a <desc>/.test(n.message)));
   const [b, c, , g] = d.children as DrawingElement[];
   assert.equal(b.style.visibility, "hidden");
   assert.equal(c.arrow, undefined, "no head on a line that is not drawn");
