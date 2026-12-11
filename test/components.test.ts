@@ -3325,6 +3325,7 @@ test("Drawing: ink and widths character by character: descenders, marks above, s
   const top = (text: string) =>
     over(`<svg viewBox="0 0 300 98"><text x="10" y="10">${text}</text></svg>`);
   assert.ok(!top("Άλφα"), "a Greek tonos sits beside its capital");
+  assert.ok(!top("Ίων") && !top("Ύδρα"), "beside Ι and Υ too, though they are tall");
   assert.ok(!top("ďaľšie"), "a caron on d, l and t is an apostrophe");
   assert.ok(top("ấn"), "two marks above a lowercase letter");
   assert.ok(top("❶ step"), "a circled number reaches high");
@@ -3355,6 +3356,10 @@ test("Drawing: ink and widths character by character: descenders, marks above, s
   assert.ok(room("━━━━") < room("────") - 10, "heavy box drawing is an em");
   // A sparkline keeps ▁'s narrow font; keys as measured.
   assert.ok(Math.abs(682 - room("▁▂▃▄▅▆▇█") - 5.4 * 14) < 2, "a sparkline from ▁ is narrow");
+  assert.ok(
+    Math.abs(room("▁▄") - room("▁█")) < 0.1 && room("▁▄") < room("▁▂") - 0.5,
+    "the plain blocks keep their own width in a sparkline",
+  );
   assert.ok(Math.abs(682 - room("⌃⇧⏎") - 1.92 * 14) < 1, "control, shift and return keys");
   assert.ok(room("र्क") > room("रक") + 4, "a repha is drawn over the letter after it");
   assert.ok(Math.abs(room("क्रु") - room("क्र")) < 0.1, "u under a ra mark adds nothing beside it");
@@ -3376,6 +3381,16 @@ test("Drawing: display none and visibility, an arrow with no line, kit classes o
       svgOf('<rect display="none" width="9" height="9"><rect id="after" width="9" height="9"/>'),
     ).parts.includes("after"),
   );
+  // A tooltip inside it stays inside it: it never names the drawing.
+  const tooltip = readDrawing(
+    svgOf(
+      '<rect display="none" width="9" height="9"><title>Hidden tooltip</title></rect><title>Real drawing</title><circle r="3"/>',
+    ),
+  );
+  assert.equal(tooltip.label, "Real drawing");
+  assert.ok(!tooltip.notes.some((n) => n.code === "drawing-markup"), "a closed shape is no note");
+  // Markup after the root's end changes nothing inside it.
+  assert.ok(readDrawing('<svg><text>Title<rect id="r"/></svg></text></svg>').parts.includes("r"));
   // A nested <svg> earlier on does not end the drawing for a desc closed later.
   const nested = readDrawing(
     svgOf('<svg><rect/></svg><desc>x<g><rect width="9" height="9"/></g></desc><circle r="3"/>'),

@@ -1158,7 +1158,10 @@ function overflowing(children: DrawingChild[], box: DrawingModel["viewBox"]): st
     consonant: number;
     /** What the last Arabic letter adds if the word ends there (its end form is wider). */
     tail: number;
-    /** In a run of blocks that began with ▁: the browser keeps ▁'s narrow font for the rest (a sparkline). */
+    /**
+     * In a run of blocks that began with ▁ (a sparkline): the blocks ▁'s font draws count at ▁'s
+     * width; the plain blocks in BOX (▀ ▄ █ ▌ ▐ ░ ▒ ▓) come from the text's own fallback and keep theirs.
+     */
     spark: boolean;
   }
   const judge = (run: Run) => {
@@ -1221,6 +1224,7 @@ function overflowing(children: DrawingChild[], box: DrawingModel["viewBox"]): st
       let low = false;
       let tallBase = false;
       let caronBase = false;
+      let tonosBase = false;
       let above = 0;
       for (const ch of piece) {
         const c = ch.codePointAt(0) ?? 0;
@@ -1240,11 +1244,13 @@ function overflowing(children: DrawingChild[], box: DrawingModel["viewBox"]): st
         for (const d of parts) {
           if (ABOVE.test(d)) {
             above++;
-            if ((tallBase && !(d === "\u030c" && caronBase)) || above >= 2) reach = INK_TALL;
+            const beside = (d === "\u030c" && caronBase) || (d === "\u0301" && tonosBase);
+            if ((tallBase && !beside) || above >= 2) reach = INK_TALL;
           } else if (BELOW.test(d)) low = true;
           else if (!MARK.test(d)) {
             tallBase = TALL_BASE.test(d);
             caronBase = d === "d" || d === "l" || d === "t";
+            tonosBase = d === "\u0399" || d === "\u03a5"; // Ί Ύ: a tonos beside, not above
             above = 0;
             if (DESCENDS.test(d)) low = true;
           } else if (d >= "\u0370") reach = INK_TALL; // a mark of another script
@@ -1285,8 +1291,7 @@ function overflowing(children: DrawingChild[], box: DrawingModel["viewBox"]): st
         let a = advance(c);
         if (c >= 0x2580 && c <= 0x259f) {
           if (c === 0x2581) line.spark = true;
-          else if (line.spark && ((c >= 0x2582 && c <= 0x2587) || (c >= 0x2589 && c <= 0x258f)))
-            a = 0.66;
+          else if (line.spark && !BOX.has(c)) a = 0.66;
         } else line.spark = false;
         // Devanagari: a consonant after a virama is half drawn, or one glyph with the one before
         // (ra none: it is a mark); ra takes u and uu beside it.
@@ -1488,7 +1493,7 @@ export function readDrawing(svg: unknown): DrawingModel {
   const skipFrom = (
     f: Frame,
     t: { name: string; selfClose: boolean },
-    how: { dropped?: boolean; ahead?: string } = {},
+    how: { dropped?: boolean; words?: boolean; ahead?: string } = {},
   ) => {
     const name = t.name.toLowerCase();
     if (!t.selfClose)
@@ -1503,7 +1508,7 @@ export function readDrawing(svg: unknown): DrawingModel {
           names: [],
           open: new Map(),
           dropped: how.dropped,
-          words: how.dropped && !HOLDERS.has(name),
+          words: how.words ?? (how.dropped && !HOLDERS.has(name)),
           ahead: how.ahead ?? name,
           written: t.name,
           holders: 0,
@@ -1564,14 +1569,19 @@ export function readDrawing(svg: unknown): DrawingModel {
       const ends = new Map<number, number>();
       const within = new Int32Array(tokens.length + 1).fill(-1);
       const open: number[] = [];
+      // The root's own close: nested <svg>s inside it close first; nothing after it is looked at.
       let root = -1;
+      let svgs = 0;
       tokens.forEach((t, i) => {
         within[i] = open.length ? open[open.length - 1] : -1;
         if (t.kind === "text") return;
         const n = t.name.toLowerCase();
         if (t.kind === "open" && n === "g" && !t.selfClose) open.push(i);
         else if (t.kind === "close" && n === "g" && open.length) ends.set(open.pop() as number, i);
-        else if (t.kind === "close" && n === "svg") root = i;
+        else if (n === "svg" && i > start && root < 0) {
+          if (t.kind === "open" && !t.selfClose) svgs++;
+          else if (t.kind === "close" && svgs-- === 0) root = i;
+        }
       });
       for (let i = 0; i <= tokens.length; i++) {
         const g = i < tokens.length ? within[i] : -1;
@@ -1675,7 +1685,7 @@ export function readDrawing(svg: unknown): DrawingModel {
       } else {
         if (KEEP.has(name)) {
           s.kept++;
-          if (s.words && !s.holders) inside.add(`${name}>${s.written}`);
+          if (s.dropped && s.words && !s.holders) inside.add(`${name}>${s.written}`);
         }
         if (!t.selfClose) {
           s.names.push(name);
@@ -1730,7 +1740,8 @@ export function readDrawing(svg: unknown): DrawingModel {
       KEEP.has(name) &&
       t.attrs.some(([a, v]) => a.toLowerCase() === "display" && v.trim() === "none")
     ) {
-      skipFrom(f, { name: t.name, selfClose: t.selfClose || LEAVES.has(name) });
+      // A shape written open takes only what is closed with it (a tooltip); a shape after it still draws.
+      skipFrom(f, t, { words: LEAVES.has(name) });
       continue;
     }
     if (KEEP.has(name)) {
