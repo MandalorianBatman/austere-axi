@@ -4,6 +4,7 @@
 // in server.lock and /api/health, and is never replaced by a newer CLI (that CLI prints how to
 // restart the unit instead).
 import { spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -13,6 +14,7 @@ import { parseLinkUrl } from "./net.ts";
 import { lockedPort, stateDirHolder } from "./lock.ts";
 import type { LockHolder } from "./lock.ts";
 import { CLI_ENTRY, REAL_PORT, canonicalFile, stateDir } from "./paths.ts";
+import { programFile, systemProgram } from "./programs.ts";
 import {
   launchdSettings,
   launcherConfig,
@@ -176,6 +178,29 @@ export function isAncestor(ancestor: number, pid: number): boolean {
   return ancestors(pid).includes(ancestor);
 }
 
+/** `spawnSync` as `ps` and a Runner call it; a test passes its own and reads the file it was handed. */
+type Start = (
+  file: string,
+  args: string[],
+  timeout: number,
+) => Pick<SpawnSyncReturns<string>, "status" | "stdout" | "stderr" | "error">;
+
+const startSync: Start = (file, args, timeout) =>
+  spawnSync(file, args, { encoding: "utf8", timeout, windowsHide: true });
+
+/**
+ * What `ps` answers for these arguments, or null on Windows. Windows has no `ps`: a program of
+ * that name there is not the system's, and Node would take one from the working directory first,
+ * so none is started (taskUnit asks PowerShell about processes).
+ */
+export function ps(
+  args: string[],
+  platform: NodeJS.Platform = process.platform,
+  start: Start = startSync,
+): ReturnType<Start> | null {
+  return platform === "win32" ? null : start("ps", args, 5000);
+}
+
 /** The parent of a process, or null when it has none we can see. */
 export function parentPid(pid: number): number | null {
   try {
@@ -184,11 +209,7 @@ export function parentPid(pid: number): number | null {
     return positivePid(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
   } catch {
     // Not Linux (or the process is gone): ask the system.
-    const r = spawnSync("ps", ["-o", "ppid=", "-p", String(pid)], {
-      encoding: "utf8",
-      timeout: 5000,
-    });
-    return positivePid((r.stdout || "").trim());
+    return positivePid((ps(["-o", "ppid=", "-p", String(pid)])?.stdout || "").trim());
   }
 }
 
@@ -253,11 +274,8 @@ export function parsePsScript(line: string): string | null {
 }
 
 function psScript(pid: number): string | null {
-  const r = spawnSync("ps", ["-o", "args=", "-p", String(pid)], {
-    encoding: "utf8",
-    timeout: 5000,
-  });
-  if (r.status !== 0 || !r.stdout) return null;
+  const r = ps(["-o", "args=", "-p", String(pid)]);
+  if (!r || r.status !== 0 || !r.stdout) return null;
   return parsePsScript(r.stdout);
 }
 
@@ -1242,17 +1260,32 @@ export interface RunResult {
   stderr: string;
 }
 
-/** Runs a service manager command (systemctl, launchctl, loginctl); tests pass a fake. */
+/** Runs a service manager command (systemctl, launchctl, loginctl, schtasks, powershell.exe); tests pass a fake. */
 export type Runner = (cmd: string, args: string[]) => RunResult;
 
-export const runCommand: Runner = (cmd, args) => {
-  const r = spawnSync(cmd, args, { encoding: "utf8", timeout: 30_000, windowsHide: true });
-  return {
-    code: r.error ? null : r.status,
-    stdout: r.stdout ?? "",
-    stderr: r.stderr || (r.error ? r.error.message : ""),
+/**
+ * A Runner that starts `cmd` as `programFile` names it: on Windows schtasks and powershell.exe by
+ * their full path under System32, never by a bare name, which Node would look for in the working
+ * directory first (a CLI command runs in a project's folder). A program that is nowhere could not run.
+ */
+export function commandRunner(
+  start: Start = startSync,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): Runner {
+  return (cmd, args) => {
+    const file = programFile(cmd, env, platform);
+    if (!file) return { code: null, stdout: "", stderr: `${cmd} is not on PATH` };
+    const r = start(file, args, 30_000);
+    return {
+      code: r.error ? null : r.status,
+      stdout: r.stdout ?? "",
+      stderr: r.stderr || (r.error ? r.error.message : ""),
+    };
   };
-};
+}
+
+export const runCommand: Runner = commandRunner();
 
 /** What a probe says about a port: is a server there, and whose. */
 export interface PortProbe {
@@ -2328,10 +2361,9 @@ async function installTask(
   const text = windowsLauncher(spec, log, path.join(dir, LAUNCHER_STATE));
   const user = info.user || [ctx.env.USERDOMAIN, ctx.env.USERNAME].filter(Boolean).join("\\");
   if (!user) throw new Error("no user to register the scheduled task for; nothing was written");
-  const windows = ctx.env.SystemRoot || ctx.env.windir || "C:\\Windows";
   const definition = taskXml({
     task,
-    conhost: path.win32.join(windows, "System32", "conhost.exe"),
+    conhost: systemProgram("conhost.exe", ctx.env),
     node: spec.node,
     launcher: file,
     home: ctx.home,

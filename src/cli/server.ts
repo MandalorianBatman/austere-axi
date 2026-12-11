@@ -121,6 +121,7 @@ import type {
   LiveAuto,
 } from "./attach.ts";
 import { adapterFor, findOnPath, spawnSpec } from "./adapters/index.ts";
+import { withoutCwdLookup } from "./programs.ts";
 import { readAdapters } from "./adapters/config.ts";
 import type { AdaptersConfig } from "./adapters/config.ts";
 import type { AttachMode } from "./adapters/types.ts";
@@ -1936,9 +1937,11 @@ export async function runServer({
     if (!bin) return Promise.resolve(null);
     const listed = Promise.withResolvers<string[] | null>();
     // A .cmd shim on Windows goes through cmd.exe; spawn can still throw at once (EINVAL, EACCES): no models then.
+    // It runs in this server's folder (a project's, where its CLI was run), and needs nothing from it.
     try {
       const spec = spawnSpec(bin, ["models", "--json"]);
       const child = spawn(spec.file, spec.args, {
+        env: withoutCwdLookup(),
         stdio: ["ignore", "pipe", "ignore"],
         windowsHide: true,
         windowsVerbatimArguments: spec.windowsVerbatimArguments,
