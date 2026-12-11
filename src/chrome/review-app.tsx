@@ -18,6 +18,7 @@ import { Dialogs } from "./review-dialogs.tsx";
 import { useFrameMessages } from "./review-frame.ts";
 import { useHistoryFeed } from "./review-history.ts";
 import { HistoryPanel } from "./review-history-panel.tsx";
+import { LogoMark } from "./logo-mark.tsx";
 import { useNarrow, useRootClass } from "./review-hooks.ts";
 import { Log } from "./review-log.tsx";
 import { OwnerNav } from "./review-nav.tsx";
@@ -204,9 +205,7 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
             {/* The owner's sidebar carries the name; a reviewer's page, which has none, starts with the mark. */}
             {NAV ? null : (
               <span className="bar-mark flex-none" aria-hidden="true">
-                <span className="logo grid size-[18px] shrink-0 place-items-center rounded-[5px] bg-[var(--text-2)] text-[11px] leading-none font-bold text-[var(--accent-ink)]">
-                  a
-                </span>
+                <LogoMark size={18} />
               </span>
             )}
             <PanelBoundary name="The page title">

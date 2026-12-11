@@ -31,7 +31,7 @@ npm run site         # _site/: landing page + example gallery for GitHub Pages; 
 npm run bench        # austere-axi vs lavish-axi benchmark (model keys from env); see docs/benchmark.md
 npm run demo         # re-record docs/demo.{gif,mp4,webm} (after build; needs Chrome and ffmpeg)
 npm run social       # re-render docs/social-preview.png, 1200x630 (after build; needs Chrome)
-npm run icons        # re-render the hub's app icons, src/chrome/icons/, from site/favicon.svg (needs Chrome)
+npm run icons        # re-render the hub's app icons, src/chrome/icons/, from site/app-icon.svg (needs Chrome)
 ```
 
 ## Rules

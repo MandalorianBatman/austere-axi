@@ -80,6 +80,7 @@ import type { ServerUnit, Supervisor } from "./service.ts";
 import { installedPackFile, pagePacks, readLock } from "./packs.ts";
 import { ChangeCounter, Hub, activeWorkNow } from "./hub.ts";
 import { MANIFEST_PATH, webManifest } from "./manifest.ts";
+import { FAVICON_LINK } from "../shared/brand.ts";
 import { statementMap } from "../shared/statements.ts";
 import type { ArchivePlan } from "./hub.ts";
 import {
@@ -3425,6 +3426,7 @@ export async function runServer({
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="${colorSchemeMeta(boot.theme)}">
 <title>${escapeHtml(s.title)} · austere</title>
+${FAVICON_LINK}
 <link rel="stylesheet" href="/__austere/chrome/chrome.css?v=${VERSION}">
 <script>window.__AUSTERE__=${JSON.stringify(boot).replace(/</g, "\\u003c")}</script>
 <script src="/__austere/chrome/chrome.js?v=${VERSION}" defer></script>
@@ -3476,6 +3478,7 @@ export async function runServer({
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="${colorSchemeMeta(boot.theme)}">
 <title>${page ? `${escapeHtml(page.title)} · austere` : "austere-axi hub"}</title>
+${FAVICON_LINK}
 <link rel="manifest" href="${MANIFEST_PATH}">
 <link rel="stylesheet" href="/__austere/chrome/shell.css?v=${VERSION}">
 <script>window.__AUSTERE_HUB__=${JSON.stringify(boot).replace(/</g, "\\u003c")}</script>${

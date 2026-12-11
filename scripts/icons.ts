@@ -1,15 +1,16 @@
 // npm run icons
 //
-// Re-renders the hub's app icons, src/chrome/icons/hub-<size>.png, from site/favicon.svg: what an install of the hub
+// Re-renders the hub's app icons, src/chrome/icons/hub-<size>.png, from site/app-icon.svg: what an install of the hub
 // as a web app shows (src/cli/manifest.ts), and a notification's art. The PNGs are committed, so `npm run build` only
-// copies them and needs no browser; run this when the favicon changes. Needs Chrome or CHROME_PATH (as `npm run shot`).
+// copies them and needs no browser; run this when the mark changes. Needs Chrome or CHROME_PATH (as `npm run shot`).
 import fs from "node:fs";
 import path from "node:path";
 import { ICON_SIZES } from "../src/cli/manifest.ts";
 import { launchBrowser } from "./lib/browser.ts";
 import { ROOT } from "./lib/plugins.ts";
 
-const svg = fs.readFileSync(path.join(ROOT, "site/favicon.svg"), "utf8");
+// The large cut of the mark (site/favicon.svg is the heavier small-size cut, for 16-32px).
+const svg = fs.readFileSync(path.join(ROOT, "site/app-icon.svg"), "utf8");
 const out = path.join(ROOT, "src/chrome/icons");
 fs.mkdirSync(out, { recursive: true });
 

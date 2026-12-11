@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { ICON_SIZES, MANIFEST_PATH, webManifest } from "../src/cli/manifest.ts";
+import { FAVICON_INLINE_LINK, FAVICON_LINK, FAVICON_PATH } from "../src/shared/brand.ts";
 import { ChangeCounter, openDatabase } from "../src/cli/hub.ts";
 import type { HubBoot, PulseResponse } from "../src/shared/hub-api.ts";
 import { waitForHealth } from "./health.ts";
@@ -325,4 +326,11 @@ test("the app manifest: public on this computer, a standalone window at the hub,
   const door = await call(srv, "GET", "/", { as: "nobody", headers: { accept: "text/html" } });
   assert.equal(door.status, 403);
   assert.doesNotMatch(door.data, /rel="manifest"/);
+
+  // Both carry the favicon: the hub links the served file (the build copies it there), the door has it inline.
+  assert.ok(hub.data.includes(FAVICON_LINK));
+  assert.ok(door.data.includes(FAVICON_INLINE_LINK));
+  const icon = await call(srv, "GET", FAVICON_PATH, { as: "nobody" });
+  assert.equal(icon.status, 200);
+  assert.match(icon.type, /^image\/svg\+xml/);
 });

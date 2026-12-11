@@ -93,7 +93,7 @@ html {
   gap: 6px;
   min-width: 0;
 }
-/* A reviewer's bar starts with the mark, the sidebar's lowercase tile (the owner's sidebar carries the name). */
+/* A reviewer's bar starts with the mark, the sidebar's crowned-a tile (the owner's sidebar carries the name). */
 .bar-mark {
   display: inline-flex;
 }
