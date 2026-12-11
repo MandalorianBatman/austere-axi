@@ -692,15 +692,27 @@ test("a Drawing's click layer: the innermost part wins, lines along their length
     // Focus moves to the scroll region in the render that follows the dialog's close event, and
     // that render can land after the dialog is gone and after focus is back inside n1 (on Expand).
     // Wait for the state this asserts, then read it; a timeout falls through to the failure below,
-    // which still prints the frame-by-frame trace.
+    // which still prints the frame-by-frame trace. The wait and the read both ask for n1's own
+    // scroll region: another drawing's would answer the class alone.
     await frame
       .waitForFunction(
-        () => document.activeElement?.className === "austere-diagram-scroll",
+        () => {
+          const el = document.activeElement;
+          return (
+            el?.className === "austere-diagram-scroll" && el.closest('[data-oui-id="n1"]') !== null
+          );
+        },
         undefined,
         { timeout: 3000 },
       )
       .catch(() => {});
-    const focused = await frame.evaluate(() => document.activeElement?.className);
+    const focused = await frame.evaluate(() => {
+      const el = document.activeElement;
+      if (el?.className !== "austere-diagram-scroll") return el?.className;
+      return el.closest('[data-oui-id="n1"]') !== null
+        ? "austere-diagram-scroll"
+        : "austere-diagram-scroll outside n1";
+    });
     if (focused !== "austere-diagram-scroll")
       assert.fail(
         `focus is on ${focused}, not on the drawing, once the dialog closed. Frame by frame:\n${await trace()}`,
