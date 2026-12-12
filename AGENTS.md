@@ -18,8 +18,8 @@ austere-axi is a CLI, a local review server, and a browser runtime for agent rev
 ## Commands
 
 ```sh
-npm run build        # dist/: runtime, packs, pack-kit, spec.json, prompt.md, catalog.json, chrome, cli.mjs
-npm test             # rebuilds spec first; unit, server loop, and library guards
+npm run build        # dist/: runtime, packs, pack-kit, spec.json, prompt.md, catalog.json, chrome, cli.mjs, text-roles.mjs, host-assets.json
+npm test             # rebuilds spec, sync and text roles first; unit, server loop, and library guards (the host-assets test needs `npm run build`)
 npm run typecheck    # tsc over every source, script and test (strict)
 npm run lint         # Oxlint (React and react-hooks rules on); config in .oxlintrc.json
 npm run format       # Oxfmt, in place; `npm run format:check` only checks (CI runs it); config in .oxfmtrc.json
@@ -38,7 +38,9 @@ npm run icons        # re-render the hub's app icons, src/chrome/icons/, from si
 
 - Released component props are positional and append-only (`test/fixtures/signatures.json`).
 - Third-party packs build against `src/runtime/pack-api.ts` (what `austere-axi/pack` exports) and the catalog format in `src/shared/catalog.ts`. Change either additively; a breaking change bumps `PACK_API` or `CATALOG_FORMAT`.
-- austere-cloud builds against `austere-axi/sync` (`src/shared/sync.ts`, typed by `types/sync.d.ts`). Change it additively and bump `SYNC_VERSION` per `docs/sync-protocol.md` ("Versioning and compatibility"). Keep it free of Node APIs; the chrome and the Worker run it too.
+- austere-cloud builds against `austere-axi/sync` (`src/shared/sync.ts`, typed by `types/sync.d.ts`). Change it additively and bump `SYNC_VERSION` per `docs/sync-protocol.md` ("Versioning and compatibility"). Keep it free of Node APIs; the chrome and the Worker run it too. A feature that needs both sides ships behind a capability the other side reads (a boot field, a sync version), so either can ship first.
+- Every component, core or in a bundled pack, says how its arguments read as plain text in `src/shared/text-roles.ts` (`austere-axi/text-roles`; austere-cloud reads a public page's text with it). A new component or an appended prop needs its roles; `test/text-roles.test.ts` fails without them.
+- What a host serves at `/rt/<version>/` is `dist/host-assets.json` (`austere-axi/host-assets`), which the build writes from the runtime, pack and chrome files it wrote. A file of a new type needs its content type in `scripts/build.ts`.
 - The component reference has a token budget (`test/library.test.ts`). Raise it only deliberately.
 - The served artifact must equal the file on disk, except for the runtime `<script>` tag.
 - The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus one local-network address when the owner switches it on (`server lan`, Settings), and never to `0.0.0.0`.

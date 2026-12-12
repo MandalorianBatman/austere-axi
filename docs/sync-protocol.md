@@ -34,6 +34,8 @@ import type { Mutation, Row } from "austere-axi/sync";
 - Unknown row `type`: kept (`skipped` on the parsed `changes` frame), not applied; its `seq` still counts toward the cursor.
 - Unknown server frame `t`: skipped (parses to `null`).
 - Unknown mutation or client frame type: server answers `invalid`. The service deploys before a CLI that sends something new.
+- A feature that needs both the CLI or chrome and the service ships behind a capability the other side reads: a field of the boot object the service writes (`HubBoot.pageApp`), or a `SYNC_VERSION`. The chrome does without what the boot does not name, and the service goes on answering an older `v`, so either side can ship first.
+- What a host would otherwise copy from a release (the files it serves at `/rt/<version>/`, how a component's arguments read as text) comes from the package: [Hosting pages](hosting.md).
 - Changes are **additive only**, each with a `SYNC_VERSION` bump: new optional fields, mutations, row types, frame types. Never remove, rename or retype a field. Never add a value to an existing string set (status, note state, error code, note item `kind`); add a field instead.
 - `MIN_CLI_VERSION` is service configuration. The owner socket and the device channel send `?cli=<version>`; the reviewer chrome's version is the page's `cliVersion`. Missing, malformed or too old → 426 `upgrade_required`.
 - Compatibility window: the last 3 published austere-axi versions and `MIN_CLI_VERSION`.
