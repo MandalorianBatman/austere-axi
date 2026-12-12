@@ -45,7 +45,7 @@ TEXT_ROLES.Drawing; // ["markup", "text"]
 | `table` | A `Table`'s columns: each `Col` heads a column with its `heading` argument and fills it, row by row, from its `cells` argument |
 | `cells` | A column's cells: a string, a number, or a component read by its roles |
 | `data` | Values: chart labels and numbers, scores, dates; not text |
-| `markup` | Markup the runtime draws (`Drawing`'s SVG); never text |
+| `markup` | Markup the runtime draws (`Drawing`'s SVG). The markup is never text, but the words it shows are: each `<text>` element's content (its `<tspan>`s included), in document order, as austere-axi's own text index reads a `Drawing` |
 | `option` | A setting: an enum value, a flag, a field name or id, an address; not text |
 
 - A role applies to every string in the argument: one string, or each string of a list.

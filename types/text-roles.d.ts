@@ -23,7 +23,8 @@
  * - `table`: a `Table`'s columns, `Col` components read together as one table.
  * - `cells`: a column's cells, one per row: a string, a number, or a component read by its roles.
  * - `data`: values: chart labels and numbers, scores, dates. Not text.
- * - `markup`: markup the runtime draws (`Drawing`'s SVG). Never text.
+ * - `markup`: markup the runtime draws (`Drawing`'s SVG). The markup is never text; the words it
+ *   shows are: each `<text>` element's content, `<tspan>`s included, in document order.
  * - `option`: a setting: an enum value, a flag, a field name or id, an address. Not text.
  */
 export type TextRole =
