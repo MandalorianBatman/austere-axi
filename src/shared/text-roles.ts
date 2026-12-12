@@ -174,7 +174,7 @@ export const TEXT_ROLES: Readonly<Record<string, readonly ArgRole[]>> = {
   BreadcrumbItem: ["label", "option"],
   Kbd: ["label"],
   Skeleton: ["option", "option"],
-  Calendar: ["data", "data"],
+  Calendar: ["data", "label"],
   Timeline: ["children"],
   TimelineItem: ["label", "label", "text", "option"],
 };

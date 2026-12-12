@@ -16,9 +16,9 @@ import { HOST_ASSETS } from "austere-axi/host-assets";
 - `path`: where the browser asks for it, below `/rt/<version>/`. A bundled pack is `packs/<id>.js`, and the page names it with a script tag: the CLI's `publish` adds one after `austere.js` for each bundled pack the program uses. The runtime's own fallback for a pack with no tag, `packs/<id>/pack.js`, is not listed and gets a 404.
 - `dist`: the file below the package's `dist/`; on the npm CDN, `https://cdn.jsdelivr.net/npm/austere-axi@<version>/dist/<dist>`.
 - `contentType`: the `Content-Type` to send it with.
-- Answer any other path with 404.
+- Answer any other path with 404, for a release that has a list.
 - The build writes the list from the files it wrote: the runtime, every file of the chrome (scripts, stylesheets, `chrome/icons/*`) and each bundled pack's `pack.js`.
-- The list is per release. The same list is `dist/host-assets.json`, for a host that serves several releases: read `austere-axi@<version>/dist/host-assets.json` for each. Releases before the file existed have none.
+- The list is per release. The same list is `dist/host-assets.json`, for a host that serves several releases: read `austere-axi@<version>/dist/host-assets.json` for each. Releases before the file existed (0.37.0 and earlier) have none: a host keeps serving them the files it served them before, and the 404 rule starts with the first release that has a list.
 
 ## A page's text (`austere-axi/text-roles`)
 
