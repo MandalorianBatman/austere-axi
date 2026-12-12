@@ -28,6 +28,7 @@ import path from "node:path";
 import { highlight } from "../site/play/editor.ts";
 import { escapeHtml, readArtifact, rewriteRuntime } from "../src/cli/artifact.ts";
 import { checkHtml } from "../src/cli/check.ts";
+import { markTile } from "../src/shared/brand.ts";
 import { IIFE_TSCONFIG, ROOT, estimateTokens } from "./lib/plugins.ts";
 
 const require = createRequire(import.meta.url);
@@ -113,8 +114,14 @@ const decode = (s: string): string =>
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, "&");
 
-/** The austere-axi mark, as the hub's sidebar draws it: a tile with the letter. Decorative: the name beside it is the text. */
-const LOGO = '<span class="logo" aria-hidden="true">a</span>';
+/** The austere-axi mark, as the hub's sidebar draws it: the crowned a on a tile. Decorative: the name beside it is the text. */
+const LOGO = markTile(16, "logo");
+/** The wordmark (site/wordmark.svg, the name in outlines with the crowned a), inline so it takes the text colour. */
+const WORDMARK = fs
+  .readFileSync(path.join(SITE, "wordmark.svg"), "utf8")
+  .trim()
+  .replace(/<title>[^<]*<\/title>/, "")
+  .replace("<svg ", '<svg class="wordmark" aria-hidden="true" focusable="false" ');
 /**
  * {{head}}: dark-only (so the first paint is dark before site.css arrives), the stylesheet, the icon, and the body font
  * fetched early so the first paint is already in Inter.
@@ -141,7 +148,7 @@ function render(html: string, rel: string, vars: Record<string, string> = {}): s
   const nav = `<nav class="site-nav" aria-label="Main">${NAV.map(link).join("")}<span class="nav-sep" aria-hidden="true"></span>${NAV_OUT.map(link).join("")}</nav>`;
   const header = `<header class="site-header">
   <div class="wrap">
-    <a class="brand" href="{{root}}">${LOGO}austere-axi</a>
+    <a class="brand" href="{{root}}" aria-label="austere-axi, home">${WORDMARK}</a>
     ${nav}
   </div>
 </header>`;

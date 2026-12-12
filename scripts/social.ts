@@ -23,6 +23,13 @@ if (!fs.existsSync(runtime)) {
   process.exit(2);
 }
 
+// The wordmark (site/wordmark.svg: the name in outlines, the crown on its a) as the headline; it takes the text colour.
+const wordmark = fs
+  .readFileSync(path.join(ROOT, "site", "wordmark.svg"), "utf8")
+  .trim()
+  .replace(/<title>[^<]*<\/title>/, "")
+  .replace("<svg ", '<svg aria-hidden="true" ');
+
 const { browser, reason } = await launchBrowser();
 if (!browser) {
   console.error(`Could not start a browser: ${reason}`);
@@ -76,7 +83,7 @@ ${FONTS_CSS}
 body{width:1200px;height:630px;overflow:hidden;position:relative;background:radial-gradient(760px 460px at 88% 8%,rgba(143,176,255,.10) 0%,rgba(143,176,255,0) 70%),var(--bg);color:var(--text);font-family:"Inter Variable",system-ui,sans-serif}
 .left{position:absolute;left:72px;top:0;width:450px;height:630px;display:flex;flex-direction:column;justify-content:center}
 .tag{font-size:15px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin-bottom:24px}
-h1{margin:0 0 26px;font-size:76px;line-height:1;letter-spacing:-.04em;font-weight:600}
+h1{margin:0 0 30px}h1 svg{display:block;height:92px;width:auto;max-width:100%}
 p{margin:0;font-size:28px;line-height:1.36;letter-spacing:-.01em;color:var(--muted)}
 p b{color:var(--text);font-weight:600}
 .cmd{margin-top:38px;align-self:flex-start;font:20px/1 "JetBrains Mono Variable",monospace;color:var(--text-2);background:var(--surface);border:1px solid var(--line-3);border-radius:8px;padding:14px 18px}
@@ -92,7 +99,7 @@ p b{color:var(--text);font-weight:600}
 .callout div{font-size:19px;line-height:1.35;color:var(--text)}
 .callout small{font-size:13px;color:var(--faint)}
 </style>
-<div class="left"><div class="tag">Agent review pages</div><h1>austere-axi</h1><p>The agent writes a few lines. <b>You click any part, leave a note,</b> and the page patches in place.</p><div class="cmd"><i>$</i> npx -y austere-axi --help</div></div>
+<div class="left"><div class="tag">Agent review pages</div><h1 aria-label="austere-axi">${wordmark}</h1><p>The agent writes a few lines. <b>You click any part, leave a note,</b> and the page patches in place.</p><div class="cmd"><i>$</i> npx -y austere-axi --help</div></div>
 <div class="win"><div class="bar">${folder}auth-service<span>›</span><b>Session storage migration</b></div><img src="data:image/png;base64,${png.toString("base64")}"></div>
 <div class="outline"></div>
 <div class="callout"><blockquote>Postgres · sessions table</blockquote><div>Add a read replica for failover</div><small>pg · Node</small></div>`;

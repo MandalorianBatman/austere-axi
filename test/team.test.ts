@@ -633,7 +633,12 @@ test("a link that does not open: a page for a browser, the same text for a scrip
   assert.match(browser.data, /<h1 id="door-h">This link does not open<\/h1>/);
   assert.match(browser.data, /This link is not valid\./);
   assert.equal(browser.headers["x-frame-options"], "DENY", "the page cannot be framed");
-  assert.doesNotMatch(browser.data, /<(link|img|script)\b/, "it loads nothing");
+  // Its icon is inside the page (a data: URI), so even that is no request.
+  assert.doesNotMatch(
+    browser.data,
+    /<(img|script)\b|<link\b(?![^>]*href="data:)/,
+    "it loads nothing",
+  );
   // The artifact frame asks for HTML too; a page it may not frame would show the browser's own error there.
   const frame = await request<string>(srv.port, "GET", route, {
     headers: { accept: html, "sec-fetch-dest": "iframe" },

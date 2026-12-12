@@ -33,6 +33,7 @@ import { sidebarReason } from "../shared/hub-reason.ts";
 import { expiryNote } from "./expiry.tsx";
 import { plural, since, titleOf } from "./format.ts";
 import { Icon } from "./icon.tsx";
+import { LogoMark } from "./logo-mark.tsx";
 import { MenuRow } from "./page-menu.tsx";
 import { ThemeSwitch } from "./theme-switch.tsx";
 import type { PageMenuItems } from "./page-menu.tsx";
@@ -1077,18 +1078,6 @@ export function ProjectsSidebar({
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
-  );
-}
-
-/** The austere-axi mark: a 20px tile with the letter. Decorative: the name beside it is the link's text. */
-function LogoMark(): ReactElement {
-  return (
-    <span
-      className="logo grid size-5 shrink-0 place-items-center rounded-sm bg-[var(--text-2)] text-xs leading-none font-semibold text-[var(--accent-ink)]"
-      aria-hidden="true"
-    >
-      a
-    </span>
   );
 }
 

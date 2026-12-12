@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { DeviceStore, LINK_TTL_MS, covers, hashSecret } from "../src/cli/devices.ts";
 import { openDatabase } from "../src/cli/hub.ts";
 import { sessionId } from "../src/cli/sessions.ts";
+import { FAVICON_LINK } from "../src/shared/brand.ts";
 import { claimLink, ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
 import { waitForHealth } from "./health.ts";
@@ -345,6 +346,7 @@ test("a server started on a 0.12 state dir lets an old reviewer cookie in, and l
 test("an old browser's artifact token stays dead after single-use, also once another browser claims the new link", async () => {
   await withLegacyServer(async ({ port, id, token, owner }) => {
     const page = await req(port, "GET", `/s/${id}`, { cookie: `austere_rv=${token}` });
+    assert.ok(page.data.includes(FAVICON_LINK), "a reviewer's page links the favicon");
     const artifact = JSON.parse(/window\.__AUSTERE__=(\{.*?\})<\/script>/.exec(page.data)![1]) as {
       artifactUrl: string;
     };

@@ -1,6 +1,7 @@
 // The page a link to a copy whose file is gone opens. The hub itself is a client app (src/chrome/shell.tsx) over /hub/api.
 import os from "node:os";
 import path from "node:path";
+import { FAVICON_LINK, markTile } from "../shared/brand.ts";
 import { escapeHtml } from "./artifact.ts";
 import { PAGE_TOKEN_STYLE } from "./page-tokens.ts";
 import type { HubNoteRow } from "./hub.ts";
@@ -37,7 +38,7 @@ a{color:var(--accent);text-decoration:none}a:hover{color:var(--accent-hover)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 main{display:flex;flex-direction:column;gap:24px;max-width:880px;margin:0 auto;padding:32px 24px 64px}
 header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
-.brand{margin:0;font-size:14px;font-weight:600}.brand small{margin-left:6px;color:var(--faint);font-size:12px;font-weight:400}
+.brand{display:flex;align-items:center;gap:8px;margin:0;font-size:14px;font-weight:600}.brand small{margin-left:6px;color:var(--faint);font-size:12px;font-weight:400}
 .nav{display:flex;flex-wrap:wrap;gap:6px}
 .nav a{display:inline-flex;align-items:center;height:30px;padding:0 12px;border:1px solid var(--line);border-radius:999px;color:var(--text-3);font-weight:500}
 .nav a:hover{border-color:var(--line-3);background:var(--surface-2);color:var(--text)}
@@ -104,11 +105,11 @@ export function missingPage(
     ? `<div class="block"><p class="meta">Archived ${escapeHtml(when(copy.archived_at))}. The hub's lists leave it out; its notes are kept.</p></div>`
     : `<div class="block foot"><p class="meta">Archiving leaves it out of the hub's lists. Its notes are kept.</p><form method="post" action="/hub/archive/${escapeHtml(copy.id)}"><button type="submit">Archive this copy</button></form></div>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>File missing · austere-axi hub</title><meta name="color-scheme" content="dark light">
+<title>File missing · austere-axi hub</title>${FAVICON_LINK}<meta name="color-scheme" content="dark light">
 <style>
 ${STYLE}</style></head>
 <body><main>
-<header><p class="brand">austere-axi hub<small>${escapeHtml(version)}</small></p><nav class="nav" aria-label="Hub"><a href="/?view=pages">Pages</a><a href="/?view=notes">Notes</a></nav></header>
+<header><p class="brand">${markTile(18)}austere-axi hub<small>${escapeHtml(version)}</small></p><nav class="nav" aria-label="Hub"><a href="/?view=pages">Pages</a><a href="/?view=notes">Notes</a></nav></header>
 <section class="card" aria-labelledby="copy-h">
 <div class="head"><div class="tl"><h1 id="copy-h">${escapeHtml(copy.title || path.basename(copy.file))}</h1><span class="pill">File missing</span></div>
 <p class="meta">${escapeHtml(where)} · last activity ${escapeHtml(when(copy.updated_at))}</p></div>
