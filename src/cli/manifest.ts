@@ -1,7 +1,7 @@
 // The owner's app as an installable web app: Chrome and Edge offer "Install austere-axi hub" for a document that links
 // a manifest, and the hub then opens in a window of its own. `GET /manifest.webmanifest` answers with this; only the
 // owner's documents link it (hubShell in server.ts). A browser fetches a manifest without cookies, so the route is not
-// the owner's only: it names the app and nothing else. The icons are src/chrome/icons/*.png, made from site/favicon.svg
+// the owner's only: it names the app and nothing else. The icons are src/chrome/icons/*.png, made from site/app-icon.svg
 // by `npm run icons` and copied to dist/chrome/icons by the build.
 
 export const MANIFEST_PATH = "/manifest.webmanifest";

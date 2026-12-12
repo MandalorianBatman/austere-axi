@@ -19,6 +19,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ### Changed
 
+- A new mark: a crowned "a", and an austere-axi wordmark with the crown on its first letter. Every page the server sends has a favicon now: the hub, a review page, the sign-in pages and the file-missing page. Before, a tab showed the browser's blank icon. The hub's sidebar, a reviewer's page bar, the sign-in pages, the installable hub's app icons, the website and the social preview show the new mark. The tile follows the theme: a light tile on the dark theme, an ink tile on the light one. The favicon changes with the browser's dark mode. The sign-in pages carry the icon inside the page, so they still load nothing.
 - Windows: a relative `PATH` entry (`.`, `node_modules\.bin`) is skipped when the server looks for `tailscale` or an agent binary (`omp`, `claude`, `codex`, a trigger's command). A path written in the command itself (`.\tools\run.cmd`) still works. macOS and Linux are unchanged.
 
 ## 0.36.0 (2026-12-10)

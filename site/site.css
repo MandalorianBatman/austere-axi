@@ -196,19 +196,16 @@ pre code {
   stroke-linejoin: round;
 }
 
-/* The mark: the hub sidebar's tile with the letter. */
+/* The mark: the hub sidebar's tile, the crowned a (markTile in src/shared/brand.ts). */
 .logo {
-  display: inline-grid;
-  place-items: center;
+  display: block;
   flex: none;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  background: var(--text-2);
-  color: var(--accent-ink);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  line-height: 1;
+}
+/* The wordmark in the header: the name in outlines, the crown on its a; it takes the link's colour. */
+.wordmark {
+  display: block;
+  height: 26px;
+  width: auto;
 }
 
 /* ── Header ── */
@@ -616,12 +613,6 @@ pre.code {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-}
-.foot-brand .logo {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  font-size: 10px;
 }
 .foot-nav {
   display: flex;

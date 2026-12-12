@@ -1,6 +1,7 @@
 // The pages a browser sees at the door of a review, before it is a reviewer: joining by a link, asking the owner for
 // access, and why a link or a page does not open. Plain HTML from the server with the chrome's look written out
 // (tokens.css values; no bundle, no font fetched), so they work on every listener and before anyone signs in.
+import { FAVICON_INLINE_LINK, markTile } from "../shared/brand.ts";
 import { escapeHtml } from "./artifact.ts";
 import { PAGE_TOKEN_STYLE } from "./page-tokens.ts";
 
@@ -11,7 +12,7 @@ const STYLE = `${PAGE_TOKEN_STYLE}*{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:13px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
 main{display:flex;flex-direction:column;gap:16px;max-width:420px;margin:14vh auto 48px;padding:0 16px}
 .brand{display:flex;align-items:center;gap:8px;margin:0;color:var(--text-2);font-weight:600}
-.tile{display:grid;place-items:center;width:18px;height:18px;border-radius:5px;background:var(--text-2);color:var(--accent-ink);font-size:11px;font-weight:600;line-height:1}
+.tile{display:block;flex:none}
 .card{display:flex;flex-direction:column;gap:12px;padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--bg-2)}
 h1{margin:0;font-size:15px;font-weight:600;line-height:1.35}
 p{margin:0;color:var(--muted)}
@@ -51,10 +52,10 @@ export function doorPage({
   script?: string;
 }): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><meta name="color-scheme" content="dark light">
-<title>${escapeHtml(title)}</title><style>
+<title>${escapeHtml(title)}</title>${FAVICON_INLINE_LINK}<style>
 ${STYLE}</style></head>
 <body><main>
-<p class="brand"><span class="tile" aria-hidden="true">a</span>austere-axi</p>
+<p class="brand">${markTile(18)}austere-axi</p>
 <section class="card" aria-labelledby="door-h"><h1 id="door-h">${escapeHtml(heading)}</h1>
 ${body}</section>
 </main>${script}</body></html>`;
