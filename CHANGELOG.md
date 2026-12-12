@@ -2,11 +2,15 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
-## Unreleased
+## 0.38.0 (2026-12-13)
 
 ### Added
 
 - For a service that hosts pages ([Hosting pages](docs/hosting.md)): `austere-axi/text-roles` says how each component's arguments read as plain text (prose, a heading, a label, Markdown, code, chart data, nested components, `Drawing`'s SVG as markup that is never text), for every core component and the bundled packs. A host shows a page's text without running it and without its own list of components. `austere-axi/host-assets` lists the files a host may send to browsers at `/rt/<version>/`: the runtime, every chrome file and each bundled pack, with the path it is served at and its content type. The build writes it from the files it wrote; the same list is `dist/host-assets.json`.
+
+### Changed
+
+- A new mark: a crowned "a", and an austere-axi wordmark with the crown on its first letter. Every page the server sends has a favicon now: the hub, a review page, the sign-in pages and the file-missing page. Before, a tab showed the browser's blank icon. The hub's sidebar, a reviewer's page bar, the sign-in pages, the installable hub's app icons, the website and the social preview show the new mark. The tile follows the theme: a light tile on the dark theme, an ink tile on the light one. The favicon changes with the browser's dark mode. The sign-in pages carry the icon inside the page, so they still load nothing.
 
 ## 0.37.0 (2026-12-12)
 
@@ -25,7 +29,6 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ### Changed
 
-- A new mark: a crowned "a", and an austere-axi wordmark with the crown on its first letter. Every page the server sends has a favicon now: the hub, a review page, the sign-in pages and the file-missing page. Before, a tab showed the browser's blank icon. The hub's sidebar, a reviewer's page bar, the sign-in pages, the installable hub's app icons, the website and the social preview show the new mark. The tile follows the theme: a light tile on the dark theme, an ink tile on the light one. The favicon changes with the browser's dark mode. The sign-in pages carry the icon inside the page, so they still load nothing.
 - Windows: a relative `PATH` entry (`.`, `node_modules\.bin`) is skipped when the server looks for `tailscale` or an agent binary (`omp`, `claude`, `codex`, a trigger's command). A path written in the command itself (`.\tools\run.cmd`) still works. macOS and Linux are unchanged.
 
 ## 0.36.0 (2026-12-10)
