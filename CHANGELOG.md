@@ -2,6 +2,12 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Added
+
+- For a service that hosts pages ([Hosting pages](docs/hosting.md)): `austere-axi/text-roles` says how each component's arguments read as plain text (prose, a heading, a label, Markdown, code, chart data, nested components, `Drawing`'s SVG as markup that is never text), for every core component and the bundled packs. A host shows a page's text without running it and without its own list of components. `austere-axi/host-assets` lists the files a host may send to browsers at `/rt/<version>/`: the runtime, every chrome file and each bundled pack, with the path it is served at and its content type. The build writes it from the files it wrote; the same list is `dist/host-assets.json`.
+
 ## 0.37.0 (2026-12-12)
 
 ### Added

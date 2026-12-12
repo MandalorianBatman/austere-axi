@@ -74,7 +74,7 @@ With a coding agent, `.agents/skills/review-change/SKILL.md` runs these checks a
 | `.claude-plugin/` | Claude Code marketplace and plugin manifest (in git, not in the npm package) |
 
 - **Maintainer guides** (not published): [`AGENTS.md`](AGENTS.md); [`.agents/skills/add-component`](.agents/skills/add-component/SKILL.md) to add a component; [`.agents/skills/review-change`](.agents/skills/review-change/SKILL.md) before committing.
-- **Tests enforce component rules:** every component has a group, `spec` stays in its token budget, released prop orders are append-only (`npm run signatures`), every example passes `check`.
+- **Tests enforce component rules:** every component has a group, `spec` stays in its token budget, released prop orders are append-only (`npm run signatures`), every example passes `check`, every component (core or in a bundled pack) has text roles in `src/shared/text-roles.ts`.
 - **Visual checks:** `npm run gallery`, `npm run shot`, `npm run test:browser` (real review loop in headless Chrome; needs Chrome or `CHROME_PATH`).
 
 ### Website

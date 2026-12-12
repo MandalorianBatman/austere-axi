@@ -48,7 +48,7 @@ Agents write positional calls, and saved artifacts keep those calls forever.
 
 ## 3. Write the file
 
-A component is one file: `src/runtime/components/<Name>.tsx`, default-exporting `austereComponent({...})`. The contract is documented in `src/runtime/define.ts`. The build picks the file up automatically, so there is no list to edit. Files whose names start with `_` are helpers, not components.
+A component is one file: `src/runtime/components/<Name>.tsx`, default-exporting `austereComponent({...})`. The contract is documented in `src/runtime/define.ts`. The build picks the file up automatically; the one list to edit is its text roles (below). Files whose names start with `_` are helpers, not components.
 
 A family, meaning a container and its value-only parts, shares one file and default-exports an array in the order the spec should list them. `Architecture.tsx` is the example: it exports `[Architecture, Node, Edge, Group]`. Parts reference each other's `definition.ref`. A part that sits inside another part's prop (an `Edge` naming two `Node`s) reaches the renderer as the parsed element, and its `statementId` is the name the agent gave it. Use that as its id, and as its own click target with `data-oui-id` and `data-oui-c`.
 
@@ -84,6 +84,7 @@ Renderer rules:
 - **Never overflow the column:** long paths and code must wrap or scroll inside the component. Check this at 390px.
 - **No interactive DOM for feedback:** let the annotation layer and OpenUI forms carry feedback. A toggle that only changes local UI state is fine.
 - **Testable parsing:** keep input parsing in a plain TypeScript helper (no JSX) next to the component, named `_<name>-parse.ts`, so Node can import it. Unit-test it in `test/components.test.ts` against the near-miss shapes agents actually write, such as markdown bullets, lowercase codes, long-form variants, absolute paths and duplicates. `_filetree-parse.ts` and `_diff-parse.ts` are the existing examples.
+- **Text roles:** add the component, and each of its parts, to `src/shared/text-roles.ts`: one role per prop, in signature order (`docs/hosting.md` lists the roles). A host reads a page's text without running it by these roles, as austere-cloud does for a public page. `test/text-roles.test.ts` fails when a component has no entry or a role does not fit its prop.
 
 ## 4. Make it annotatable
 
@@ -130,7 +131,7 @@ Finally, run the `review-change` skill. It runs the browser suite (`npm run test
 
 ## Other changes
 
-- **New prop on an existing component:** append it, make it optional, then run `npm run signatures`. Never reorder, rename or remove a prop.
+- **New prop on an existing component:** append it, make it optional, add its role in `src/shared/text-roles.ts`, then run `npm run signatures`. Never reorder, rename or remove a prop.
 - **Re-enabling a stock component:**
   - remove it from `REMOVED`
   - add it to a group in `STOCK_GROUPS`
@@ -140,4 +141,4 @@ Finally, run the `review-change` skill. It runs the browser suite (`npm run test
 
 ## Commit
 
-Commit the component file, its CSS, `test/fixtures/signatures.json`, and any example change together. State the prompt-token delta in the commit message.
+Commit the component file, its CSS, its text roles, `test/fixtures/signatures.json`, and any example change together. State the prompt-token delta in the commit message.

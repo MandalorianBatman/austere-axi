@@ -27,6 +27,7 @@ What austere-axi is and how to start: the [project README](../README.md).
 |---|---|
 | [Benchmark](benchmark.md) | austere-axi vs lavish-axi: output tokens, time, cost, caveats |
 | [Sync protocol](sync-protocol.md) | Wire protocol of hosted pages: versioning, the device channel, WebSocket endpoints, frames, mutations, access, presence, the chrome boot object |
+| [Hosting pages](hosting.md) | For a service that serves pages: the files it may send to browsers (`austere-axi/host-assets`), reading a page's text without running it (`austere-axi/text-roles`) |
 
 ## Contributing
 

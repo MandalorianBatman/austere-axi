@@ -9,6 +9,8 @@
 //   chrome/          review UI and the hub shell, served by the local server
 //   cli.mjs          the CLI + server, dependencies bundled
 //   sync.mjs         hosted-page sync protocol ("austere-axi/sync"), zod bundled
+//   text-roles.mjs   how each component's arguments read as plain text ("austere-axi/text-roles")
+//   host-assets.json what a host serves to browsers at /rt/<version>/ (host-assets.mjs: "austere-axi/host-assets")
 //   harness/omp.js   the omp / Pi extension that wakes an idle agent session; .js, which omp's extensions/ folder loads
 //   harness/copilot/extension.mjs   the same for Copilot CLI; link the folder into ~/.copilot/extensions/
 //   harness/opencode.js   the same for OpenCode; link it into ~/.config/opencode/plugins/
@@ -33,6 +35,7 @@ import {
   zodLocalesPlugin,
 } from "./lib/plugins.ts";
 import { guideStubPlugin } from "../src/pack-kit/shim.ts";
+import type { HostAsset } from "../types/host-assets.d.ts";
 
 const DIST = path.join(ROOT, "dist");
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as {
@@ -44,6 +47,19 @@ const want = (step: string): boolean => only.length === 0 || only.includes(step)
 // A full build starts empty, so output an older build made (a removed pack, a dropped asset) cannot ship in the package.
 if (only.length === 0) fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(DIST, { recursive: true });
+
+// The files under dist/ a host serves to browsers, by the step that wrote them (paths below dist/).
+type HostStep = "runtime" | "packs" | "chrome";
+const hostFiles: Partial<Record<HostStep, string[]>> = {};
+const hostStep = (dist: string): HostStep =>
+  dist.startsWith("chrome/") ? "chrome" : dist.startsWith("packs/") ? "packs" : "runtime";
+const distPath = (file: string) =>
+  path.relative(DIST, path.resolve(file)).split(path.sep).join("/");
+const filesUnder = (dir: string): string[] =>
+  fs
+    .readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => distPath(path.join(e.parentPath, e.name)));
 
 async function buildRuntime() {
   const result = await esbuild.build({
@@ -80,6 +96,7 @@ async function buildRuntime() {
     metafile: true,
     logLevel: "warning",
   });
+  hostFiles.runtime = Object.keys(result.metafile.outputs).map(distPath);
   const size = fs.statSync(path.join(DIST, "austere.js")).size;
   console.log(`runtime  dist/austere.js ${(size / 1024 / 1024).toFixed(2)} MB`);
   return result;
@@ -90,6 +107,7 @@ async function buildPacks() {
   process.env.OPENUI_TELEMETRY_DISABLED = "1";
   // A pack removed from packs/ must not linger in dist/, where the CLI and runtime would still find it.
   fs.rmSync(path.join(DIST, "packs"), { recursive: true, force: true });
+  const served: string[] = (hostFiles.packs = []);
   for (const p of bundledPackSources()) {
     const outDir = path.join(DIST, "packs", p.id);
     const { catalog, warnings } = await buildPack({
@@ -99,6 +117,8 @@ async function buildPacks() {
       version: pkg.version,
     });
     for (const w of warnings) console.warn(`pack     ${p.id}: ${w}`);
+    // catalog.json is for the CLI; the page loads pack.js.
+    served.push(`packs/${p.id}/pack.js`);
     console.log(
       `pack     dist/packs/${p.id}/pack.js ${(catalog.size / 1024).toFixed(1)} KB (${catalog.components.map((c) => c.name).join(", ")})`,
     );
@@ -159,8 +179,27 @@ async function buildSpec() {
   );
 }
 
+// "austere-axi/text-roles" for hosts that read a page without running it: plain data, no imports.
+async function buildTextRoles() {
+  const out = path.join(DIST, "text-roles.mjs");
+  await esbuild.build({
+    entryPoints: [path.join(ROOT, "src/shared/text-roles.ts")],
+    bundle: true,
+    platform: "neutral",
+    format: "esm",
+    target: "es2022",
+    minify: true,
+    legalComments: "none",
+    outfile: out,
+    logLevel: "warning",
+  });
+  console.log(`roles    dist/text-roles.mjs ${(fs.statSync(out).size / 1024).toFixed(1)} KB`);
+}
+
 async function buildChrome() {
   const outDir = path.join(DIST, "chrome");
+  // Everything in dist/chrome is served to browsers, so nothing an older build wrote may stay.
+  fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
   await esbuild.build({
     entryPoints: ["chrome.ts", "chrome.css", "shell.tsx", "shell.css"].map((f) =>
@@ -180,7 +219,12 @@ async function buildChrome() {
     logLevel: "warning",
   });
   // The hub's app icons (the web-app manifest, a notification's art): committed PNGs, re-rendered by `npm run icons`.
-  fs.cpSync(path.join(ROOT, "src/chrome/icons"), path.join(outDir, "icons"), { recursive: true });
+  // Only the PNGs: an OS file beside them (.DS_Store, Thumbs.db) would be listed as a host asset.
+  fs.cpSync(path.join(ROOT, "src/chrome/icons"), path.join(outDir, "icons"), {
+    recursive: true,
+    filter: (src) => fs.statSync(src).isDirectory() || src.endsWith(".png"),
+  });
+  hostFiles.chrome = filesUnder(outDir);
   console.log("chrome   dist/chrome/");
 }
 
@@ -228,11 +272,48 @@ async function buildHarness() {
   }
 }
 
+const CONTENT_TYPES: Record<string, string> = {
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".woff2": "font/woff2",
+};
+
+// dist/host-assets.json and host-assets.mjs ("austere-axi/host-assets"): what the runtime, pack and
+// chrome steps wrote. A partial build keeps the entries of the steps it did not run.
+function writeHostAssets() {
+  if (!Object.keys(hostFiles).length) return;
+  const file = path.join(DIST, "host-assets.json");
+  const before = fs.existsSync(file)
+    ? (JSON.parse(fs.readFileSync(file, "utf8")) as HostAsset[])
+    : [];
+  const files = [
+    ...before.map((a) => a.dist).filter((d) => !hostFiles[hostStep(d)]),
+    ...Object.values(hostFiles).flat(),
+  ].sort();
+  const assets = files.map((dist): HostAsset => {
+    const contentType = CONTENT_TYPES[path.extname(dist)];
+    if (!contentType) throw new Error(`dist/${dist}: no content type for a host to serve it with`);
+    // A bundled pack is served as packs/<id>.js.
+    const pack = /^packs\/([^/]+)\/pack\.js$/.exec(dist);
+    return { path: pack ? `packs/${pack[1]}.js` : dist, dist, contentType };
+  });
+  fs.writeFileSync(file, JSON.stringify(assets, null, 1) + "\n");
+  fs.writeFileSync(
+    path.join(DIST, "host-assets.mjs"),
+    `export const HOST_ASSETS = ${JSON.stringify(assets)};\n`,
+  );
+  console.log(`host     dist/host-assets.json ${assets.length} files`);
+}
+
 if (want("packs") || (want("runtime") && !packsBuilt())) await buildPacks();
 if (want("packkit")) await buildPackKit();
 if (want("sync")) await buildSync();
+if (want("roles")) await buildTextRoles();
 if (want("runtime")) await buildRuntime();
 if (want("spec")) await buildSpec();
 if (want("chrome") && fs.existsSync(path.join(ROOT, "src/chrome/chrome.ts"))) await buildChrome();
 if (want("cli") && fs.existsSync(path.join(ROOT, "src/cli/main.ts"))) await buildCli();
 if (want("harness")) await buildHarness();
+writeHostAssets();
