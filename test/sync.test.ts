@@ -174,7 +174,7 @@ test("size limits answer too_large, counted in UTF-8 bytes", () => {
   // A decoded frame is measured as its JSON, not let through.
   assert.equal(error(parseClientFrame(frame("x".repeat(LIMITS.frameBytes)))).code, "too_large");
 
-  // Note items: `[{"kind":"message","text":""}]` is 30 bytes, so 4,066 more is exactly the limit.
+  // Note items: `[{"kind":"message","text":""}]` is 30 bytes, so the limit less 30 more is exactly the limit.
   const note = (text: string) => mutation("addNote", { items: [{ kind: "message", text }] }, key);
   assert.equal(
     parseClientFrame(JSON.stringify(note("x".repeat(LIMITS.noteItemsBytes - 30)))).ok,
@@ -182,9 +182,15 @@ test("size limits answer too_large, counted in UTF-8 bytes", () => {
   );
   const e = error(parseClientFrame(JSON.stringify(note("x".repeat(LIMITS.noteItemsBytes - 29)))));
   assert.equal(e.code, "too_large");
-  assert.match(e.message, /4097 bytes; the limit is 4096/);
+  assert.equal(
+    e.message,
+    `note items are ${LIMITS.noteItemsBytes + 1} bytes; the limit is ${LIMITS.noteItemsBytes}`,
+  );
   assert.deepEqual(e.key, key, "the key was readable, so the server acks the rejection");
-  assert.equal(error(parseClientFrame(JSON.stringify(note("é".repeat(2100))))).code, "too_large");
+  assert.equal(
+    error(parseClientFrame(JSON.stringify(note("é".repeat(LIMITS.noteItemsBytes / 2))))).code,
+    "too_large",
+  );
 });
 
 test("mutation() refuses a frame the server could not ack", () => {

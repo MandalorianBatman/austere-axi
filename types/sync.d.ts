@@ -22,7 +22,7 @@ export declare const LIMITS: {
   /** Largest client frame, in UTF-8 bytes (`too_large`). */
   readonly frameBytes: 65536;
   /** Largest `addNote` items, as UTF-8 bytes of their JSON (`too_large`). */
-  readonly noteItemsBytes: 4096;
+  readonly noteItemsBytes: 32768;
   /** Longest reviewer or invite name, in characters. */
   readonly nameChars: 40;
   /** Most note ids in an `addReply`'s `answers` (`invalid`). */

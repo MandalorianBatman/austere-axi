@@ -140,6 +140,7 @@ A reviewer session, start to first note:
 - Wrong role (`MUTATION_ROLE`) → `forbidden`. Unknown `note` or `name` → `invalid`.
 - Field rules (validators in `austere-axi/sync`): hashes are lowercase hex SHA-256; `tokenHash` is base64url SHA-256 (43 chars); invite names 1–40 chars; `addNote` needs ≥ 1 item; times are epoch ms.
 - `items` = the shape the chrome posts locally: `{ kind: "message", text }` or `{ kind: "annotation", target?, component?, path?, selection?, excerpt?, note?, detail?, edit? }`. The local server rebuilds every remote item with `reviewerItem` (`src/cli/items.ts`) before it reaches the owner or agent.
+- `items` as JSON is at most `LIMITS.noteItemsBytes` (32 KiB) in UTF-8. The chrome sends one Send as several `addNote` mutations when it is longer, each within the limit and under its own key, so each is a note of its own; a single item over the limit stays with the reviewer, named. Nothing in an item is shortened.
 - `edit` (v3) on an `annotation` makes it a text edit: `excerpt` is the old text, `edit.new` the new text, `edit.note` the reviewer's comment, and `note` the same change in words for clients before v3. It needs `target` and `excerpt`, and `edit.new` must be non-blank and differ from `excerpt` (else `invalid`). On a row, a malformed `edit` is dropped, not the frame. The chrome offers Edit only when the service's `changes` frames carry `v` ≥ 3. The local server turns a well-formed edit into an `edit` item for `poll` ([Feedback items](cli.md#review-rules)); one it refuses stays an annotation, whose `note` says the change.
 - The `ack` only says applied or rejected. The effect arrives, to the sender too, as rows in the change feed.
 
@@ -182,7 +183,7 @@ A reviewer session, start to first note:
 | `upgrade_required` | `v` below `MIN_SYNC_VERSION`; CLI below `MIN_CLI_VERSION` | 426 at handshake; else `error` frame, then close (1008) |
 | `forbidden` | Missing, wrong, revoked or expired credential; wrong role | 403 at handshake; `ack` error for a mutation; `error` frame and close (1008) on revoke |
 | `rate_limited` | A limit is reached | 429 at handshake; `ack` error with `retryAfter` seconds |
-| `too_large` | Frame over 64 KiB; `addNote` items over 4 KB; object over 1 MB | `error` frame; `ack` error; 413 |
+| `too_large` | Frame over 64 KiB; `addNote` items over 32 KiB (`LIMITS.noteItemsBytes`); object over 1 MB | `error` frame; `ack` error; 413 |
 | `invalid` | Malformed frame, unknown mutation or frame type, missing note or invite | `ack` error when the key was readable, else `error` frame |
 
 The server closes a socket only in these cases:

@@ -17,6 +17,7 @@ import { launchBrowser } from "../../scripts/lib/browser.ts";
 import {
   SUBPROTOCOL,
   EDIT_SYNC_VERSION,
+  LIMITS,
   SYNC_VERSION,
   parseClientFrame,
   readProtocols,
@@ -1561,6 +1562,83 @@ test("hosted chrome: a rate-limited note stays queued and goes again by itself a
     );
     // The row can arrive before its ack, which is what clears the notice: wait for it, bounded.
     await page.locator(".composer-error").waitFor({ state: "hidden", timeout: 5000 });
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a Send over the items limit goes as several notes, each once; a note too long alone stays, named", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  // 30 notes of about 1.8 KB (some 53 KB in all: two batches), then one note far over the limit on its own.
+  const queue = [
+    ...Array.from({ length: 30 }, (_, i) => ({
+      kind: "annotation",
+      qid: `q${i}`,
+      target: "intro",
+      excerpt: "p".repeat(200),
+      note: `n${i} ${"x".repeat(1500)}`,
+    })),
+    { kind: "annotation", qid: "q-huge", target: "intro", note: `huge ${"y".repeat(40_000)}` },
+  ];
+  await ctx.addInitScript(
+    ({ key, value }: { key: string; value: string }) => {
+      if (window === top && !sessionStorage.getItem("seeded")) {
+        sessionStorage.setItem("seeded", "1");
+        localStorage.setItem(key, value);
+      }
+    },
+    { key: `austere:queue:${ID}`, value: JSON.stringify(queue) },
+  );
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}${BASE}#i=${ANA}`);
+    await page.waitForSelector("text=Posting as Ana");
+    // The first batch is refused once (rate_limited) and goes again by itself; the second is applied straight away.
+    svc.rateLimit = 1;
+    await page.click(".composer .send");
+    await page.waitForSelector(".composer-error:has-text('too long to send')");
+    assert.match(
+      await page.locator(".composer-error").innerText(),
+      new RegExp(
+        `^Note 31 \\("huge y+…"\\) is too long to send: \\d+ bytes, the limit is ${LIMITS.noteItemsBytes}\\. Shorten it; the other notes were sent\\.`,
+      ),
+    );
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll(".msg.user .receipt[title='Sent to the page owner']").length ===
+        2,
+      undefined,
+      { timeout: 10_000 },
+    );
+    const keys = new Set(svc.mutations.map((m) => `${m.clientId}:${m.n}`));
+    assert.equal(keys.size, 2, "two batches, each under its own key");
+    assert.equal(svc.mutations.length, 3, "the refused batch went once more, under its key");
+    const notes = svc.rows.filter((r): r is NoteRow => r.type === "note");
+    assert.equal(notes.length, 2, "each batch is one note, applied once");
+    // The refused batch was applied after the other: each keeps its own notes in queue order.
+    const order = (n: NoteRow) =>
+      n.items.map((i) => Number(i.kind === "annotation" ? i.note?.match(/^n(\d+)/)?.[1] : NaN));
+    const [first, second] = notes.map(order).sort((a, b) => a[0] - b[0]);
+    assert.deepEqual(
+      [...first, ...second],
+      Array.from({ length: 30 }, (_, i) => i),
+      "every note once, in queue order",
+    );
+    const items = notes.flatMap((n) => n.items);
+    for (const n of notes)
+      assert.ok(new TextEncoder().encode(JSON.stringify(n.items)).length <= LIMITS.noteItemsBytes);
+    for (const i of items)
+      assert.equal(i.kind === "annotation" && i.excerpt, "p".repeat(200), "sent whole");
+    // The note too long to send stays in the queue, and only it.
+    const kept = await page.evaluate(
+      (key) => JSON.parse(localStorage.getItem(key) as string) as { qid: string }[],
+      `austere:queue:${ID}`,
+    );
+    assert.deepEqual(
+      kept.map((q) => q.qid),
+      ["q-huge"],
+    );
   } finally {
     await ctx.close();
   }

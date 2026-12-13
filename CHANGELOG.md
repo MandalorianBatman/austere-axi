@@ -2,6 +2,12 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Fixed
+
+- Hosted pages: Send no longer refuses a normal batch of notes with "Too long to send: N bytes, the limit is 4096". The 4 KB limit covered every note of a Send together, with each one's excerpt and target, so about a dozen notes on a long page were too many. The chrome now sends a Send as several notes when it is long, each within the limit and under its own key, so one refused puts back only its own notes and none is sent twice. The limit is 32 KiB (`LIMITS.noteItemsBytes` in `austere-axi/sync`; the service enforces the same). Every note goes whole; only a note too long on its own stays in the queue, named in the composer ("Note 3 (…) is too long to send"), and the others go. A page published by an earlier version keeps its own review page for invited reviewers: republish it to give them this.
+
 ## 0.38.0 (2026-12-13)
 
 ### Added

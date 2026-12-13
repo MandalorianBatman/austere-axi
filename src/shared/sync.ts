@@ -76,7 +76,7 @@ export const DEVICE_LIMITS = { pages: 1000 } as const;
 export const SUBPROTOCOL = "austere-sync.1";
 export const LIMITS = {
   frameBytes: 65536,
-  noteItemsBytes: 4096,
+  noteItemsBytes: 32768,
   nameChars: 40,
   answers: 500,
 } as const;
