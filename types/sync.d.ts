@@ -8,11 +8,13 @@
 // union of string literals (add a field instead). Bump SYNC_VERSION with each addition.
 
 /** Protocol version this module speaks. Every frame, mutation and row carries it as `v`. */
-export declare const SYNC_VERSION: 5;
+export declare const SYNC_VERSION: 6;
 /** The contract version that added `annotation.edit`. */
 export declare const EDIT_SYNC_VERSION: 3;
 /** The contract version that added the device channel (`DEVICE_SUBPROTOCOL`). */
 export declare const DEVICE_SYNC_VERSION: 4;
+/** The contract version that raised `LIMITS.noteItemsBytes` from 4096 to 32768. */
+export declare const NOTE_ITEMS_SYNC_VERSION: 6;
 /** Oldest `v` still accepted. A frame below it gets `upgrade_required`. */
 export declare const MIN_SYNC_VERSION: 1;
 /** WebSocket subprotocol both sides must agree on. */
@@ -446,6 +448,12 @@ export declare function readProtocols(
 
 /** The `acl` row's `grant` for a token hash (`GrantArgs.tokenHash`, base64url SHA-256): its first 16 characters. */
 export declare function grantId(tokenHash: string): string;
+
+/**
+ * The most `addNote` items (UTF-8 bytes of their JSON) a service that speaks sync `v` takes: `LIMITS.noteItemsBytes`
+ * from `NOTE_ITEMS_SYNC_VERSION`, 4096 below it. A client sending to an older service packs notes to this.
+ */
+export declare function noteItemsLimit(v: number): number;
 
 // ── Device channel (v4) ─────────────────────────────────────────────────────
 // One socket per machine to the owner's account (`GET /api/devices/sync`), beside the page

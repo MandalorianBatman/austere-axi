@@ -1,7 +1,7 @@
 // Hosted: notes go out as `addNote` mutations over the page's socket. A note stays in the outbox (sessionStorage)
 // until its ack and is re-sent after a reconnect or a reload, under its own key. Each page has its own outbox: in the
 // owner's app on austere-cloud, the page left keeps its waiting notes for its next visit, and none goes to another page.
-import { LIMITS, mutation } from "../shared/sync.ts";
+import { mutation } from "../shared/sync.ts";
 import type { AckFrame, AddNoteArgs, NoteAnnotation, NoteItem } from "../shared/sync.ts";
 import type { SyncSocket } from "./sync-socket.ts";
 import { SID, SIGN_IN, SS, onPageEnter, onPageLeave, str } from "./review-env.ts";
@@ -177,17 +177,17 @@ function noteName(item: QueueItem, index: number, queued: number): string {
 }
 
 /**
- * Hosted: queues the Send as `addNote` mutations, as many as keep each within `LIMITS.noteItemsBytes`, and sends them
+ * Hosted: queues the Send as `addNote` mutations, as many as keep each within what the service takes, and sends them
  * if the socket is open. Each has its own key and settles on its own ack, so one that fails puts back only its own
  * notes. A note too long to send even alone stays (in the queue, or in the box), named in the composer; the others go.
  * `items` is the queue in order, then the note in the box when there is one.
  */
 export function sendHosted(items: QueueItem[]): void {
-  const { lockout, canWrite, inviteName, viewerName, queue } = S();
+  const { lockout, canWrite, inviteName, viewerName, queue, noteItemsBytes } = S();
   if (lockout || !canWrite || inviteName === undefined) return;
   // Only an unlisted page without an invite takes a self-declared name; an invite names its reviewer.
   if (inviteName === null && !viewerName) return void set({ askName: true });
-  const { batches, tooBig } = packNotes(items.map(toNoteItem));
+  const { batches, tooBig } = packNotes(items.map(toNoteItem), noteItemsBytes);
   const as = sender();
   const sent = batches.map((batch): OutboxEntry => {
     const args: AddNoteArgs =
@@ -202,7 +202,7 @@ export function sendHosted(items: QueueItem[]): void {
   setQueue(queue.filter((_, i) => kept.has(i)));
   const refused = tooBig.map(
     (t) =>
-      `${noteName(items[t.index], t.index, queue.length)} is too long to send: ${t.bytes} bytes, the limit is ${LIMITS.noteItemsBytes}.`,
+      `${noteName(items[t.index], t.index, queue.length)} is too long to send: ${t.bytes} bytes, the limit is ${noteItemsBytes}.`,
   );
   const others = sent.length ? "; the other notes were sent" : "";
   const composerError = refused.length

@@ -8,9 +8,11 @@ import {
   parseDeviceServerFrame,
   LIMITS,
   MIN_SYNC_VERSION,
+  NOTE_ITEMS_SYNC_VERSION,
   SUBPROTOCOL,
   SYNC_VERSION,
   grantId,
+  noteItemsLimit,
   mutation,
   parseClientFrame,
   parseServerFrame,
@@ -434,8 +436,14 @@ const editItem: NoteAnnotation = {
   edit: { new: "Ships in Q4.", note: "date moved" },
 };
 
-test("v5: SYNC_VERSION is 5 (the notes a reply answers)", () => {
-  assert.equal(SYNC_VERSION, 5);
+test("v6: SYNC_VERSION is 6 (32 KiB of note items per addNote)", () => {
+  assert.equal(SYNC_VERSION, 6);
+  assert.equal(NOTE_ITEMS_SYNC_VERSION, 6);
+  // A client packs a Send to what the service's version takes: older services keep the 4 KB limit.
+  assert.equal(noteItemsLimit(5), 4096);
+  assert.equal(noteItemsLimit(6), LIMITS.noteItemsBytes);
+  assert.equal(noteItemsLimit(7), LIMITS.noteItemsBytes);
+  assert.equal(LIMITS.noteItemsBytes, 32768);
 });
 
 test("a reply's answers round-trip through addReply and a reply row; a reply without them stays valid", () => {

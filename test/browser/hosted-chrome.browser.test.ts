@@ -18,6 +18,7 @@ import {
   SUBPROTOCOL,
   EDIT_SYNC_VERSION,
   LIMITS,
+  NOTE_ITEMS_SYNC_VERSION,
   SYNC_VERSION,
   parseClientFrame,
   readProtocols,
@@ -1639,6 +1640,59 @@ test("hosted chrome: a Send over the items limit goes as several notes, each onc
       kept.map((q) => q.qid),
       ["q-huge"],
     );
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("hosted chrome: a service below sync v6 gets a Send packed to its 4 KB limit", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  svc.version = NOTE_ITEMS_SYNC_VERSION - 1;
+  put({
+    v: 1,
+    type: "note",
+    id: "n-bo",
+    seq: 0,
+    author: "Bo",
+    items: [{ kind: "message", text: "from Bo" }],
+    at: Date.now(),
+    state: "released",
+  } satisfies NoteRow);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  // Five notes of about 1.5 KB: one mutation for a v6 service, three of at most 4096 bytes for this one.
+  const queue = Array.from({ length: 5 }, (_, i) => ({
+    kind: "annotation",
+    qid: `q${i}`,
+    target: "intro",
+    note: `n${i} ${"x".repeat(1500)}`,
+  }));
+  await ctx.addInitScript(
+    ({ key, value }: { key: string; value: string }) => {
+      if (window === top && !sessionStorage.getItem("seeded")) {
+        sessionStorage.setItem("seeded", "1");
+        localStorage.setItem(key, value);
+      }
+    },
+    { key: `austere:queue:${ID}`, value: JSON.stringify(queue) },
+  );
+  try {
+    const page = await ctx.newPage();
+    await page.goto(`${origin}${BASE}#i=${ANA}`);
+    await page.waitForSelector("text=from Bo"); // the service's first frame, which says its version
+    await page.click(".composer .send");
+    await mutationsReceived(3);
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll(".msg.user .receipt[title='Sent to the page owner']").length ===
+        3,
+    );
+    assert.equal(svc.mutations.length, 3);
+    for (const m of svc.mutations) {
+      assert.equal(m.name, "addNote");
+      const items = m.name === "addNote" ? m.args.items : [];
+      assert.ok(new TextEncoder().encode(JSON.stringify(items)).length <= 4096);
+    }
+    assert.equal(await page.locator(".composer-error").count(), 0);
   } finally {
     await ctx.close();
   }

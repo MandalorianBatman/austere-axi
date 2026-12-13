@@ -17,18 +17,19 @@ import type { Mutation, Row } from "austere-axi/sync";
 - Platform-neutral ESM, no imports: runs in Workers, browsers and Node. zod 4 is bundled and never in the API.
 - `types/sync.d.ts` is the contract; the source checks itself against it at compile time (`npm run typecheck`).
 - Exports:
-  - Constants: `SYNC_VERSION`, `EDIT_SYNC_VERSION`, `MIN_SYNC_VERSION`, `SUBPROTOCOL`, `LIMITS`, `ERROR_CODES`, `MUTATIONS`, `MUTATION_ROLE`, `ROW_TYPES`.
+  - Constants: `SYNC_VERSION`, `EDIT_SYNC_VERSION`, `NOTE_ITEMS_SYNC_VERSION`, `MIN_SYNC_VERSION`, `SUBPROTOCOL`, `LIMITS`, `ERROR_CODES`, `MUTATIONS`, `MUTATION_ROLE`, `ROW_TYPES`.
   - `parseClientFrame` (server side), `parseServerFrame` (client side).
   - Device channel (v4): `DEVICE_SYNC_VERSION`, `DEVICE_SUBPROTOCOL`, `DEVICE_LIMITS`, `parseDeviceClientFrame` (server side), `parseDeviceServerFrame` (client side).
   - `mutation`: builds a mutation frame at `SYNC_VERSION`.
   - `syncProtocols` / `readProtocols`: handshake.
   - `grantId`: the `acl` row's `grant` for a token hash.
+  - `noteItemsLimit(v)`: the most `addNote` items (bytes) a service at sync `v` takes.
   - A type for every frame, mutation, row and presence message.
 - A parse returns `{ ok: true, value }` or `{ ok: false, error: { code, message }, key? }`. `key` is the mutation's `(clientId, n)` when readable, so the server can `ack` it.
 
 ## Versioning and compatibility
 
-- `v` = integer protocol version (`SYNC_VERSION`, now 5; `EDIT_SYNC_VERSION` is the version that added `edit`, below which a hosted page hides Edit; v2 added optional `project` and `relPath` to `publish`; v3 added optional `edit` to `annotation` note items; v4 added the [device channel](#device-channel), `DEVICE_SYNC_VERSION`, and the [`agents`](#agents) server frame on page sockets; v5 added optional `answers` to `addReply` and the `reply` row, and optional `public` to `publish` and the `page` row). Every frame, mutation and row carries it.
+- `v` = integer protocol version (`SYNC_VERSION`, now 6; `EDIT_SYNC_VERSION` is the version that added `edit`, below which a hosted page hides Edit; v2 added optional `project` and `relPath` to `publish`; v3 added optional `edit` to `annotation` note items; v4 added the [device channel](#device-channel), `DEVICE_SYNC_VERSION`, and the [`agents`](#agents) server frame on page sockets; v5 added optional `answers` to `addReply` and the `reply` row, and optional `public` to `publish` and the `page` row; v6 raised `LIMITS.noteItemsBytes` from 4096 to 32768, `NOTE_ITEMS_SYNC_VERSION`). Every frame, mutation and row carries it.
 - `v` below `MIN_SYNC_VERSION` → `upgrade_required`. A higher `v` is read as far as this version knows it.
 - Unknown fields: kept on the parsed value, ignored.
 - Unknown row `type`: kept (`skipped` on the parsed `changes` frame), not applied; its `seq` still counts toward the cursor.
@@ -114,11 +115,11 @@ The machines that take the page's notes unattended: each device whose [device ch
 A reviewer session, start to first note:
 
 ```
-→ { "v":5, "t":"pull", "after":0 }
-← { "v":5, "t":"changes", "rows":[{ "v":5, "type":"page", "id":"…", "seq":1, … }], "cursor":1 }
-→ { "v":5, "t":"mutation", "clientId":"q3V…", "n":1, "name":"addNote", "args":{ "items":[{ "kind":"annotation", "target":"intro", "note":"Why now?" }] } }
-← { "v":5, "t":"ack", "clientId":"q3V…", "n":1 }
-← { "v":5, "t":"changes", "rows":[{ "v":5, "type":"note", "id":"n7", "seq":2, "author":"Ana", "items":[…], "at":1763164800000, "state":"held" }], "cursor":2 }
+→ { "v":6, "t":"pull", "after":0 }
+← { "v":6, "t":"changes", "rows":[{ "v":6, "type":"page", "id":"…", "seq":1, … }], "cursor":1 }
+→ { "v":6, "t":"mutation", "clientId":"q3V…", "n":1, "name":"addNote", "args":{ "items":[{ "kind":"annotation", "target":"intro", "note":"Why now?" }] } }
+← { "v":6, "t":"ack", "clientId":"q3V…", "n":1 }
+← { "v":6, "t":"changes", "rows":[{ "v":6, "type":"note", "id":"n7", "seq":2, "author":"Ana", "items":[…], "at":1763164800000, "state":"held" }], "cursor":2 }
 ```
 
 ## Mutations
@@ -140,7 +141,7 @@ A reviewer session, start to first note:
 - Wrong role (`MUTATION_ROLE`) → `forbidden`. Unknown `note` or `name` → `invalid`.
 - Field rules (validators in `austere-axi/sync`): hashes are lowercase hex SHA-256; `tokenHash` is base64url SHA-256 (43 chars); invite names 1–40 chars; `addNote` needs ≥ 1 item; times are epoch ms.
 - `items` = the shape the chrome posts locally: `{ kind: "message", text }` or `{ kind: "annotation", target?, component?, path?, selection?, excerpt?, note?, detail?, edit? }`. The local server rebuilds every remote item with `reviewerItem` (`src/cli/items.ts`) before it reaches the owner or agent.
-- `items` as JSON is at most `LIMITS.noteItemsBytes` (32 KiB) in UTF-8. The chrome sends one Send as several `addNote` mutations when it is longer, each within the limit and under its own key, so each is a note of its own; a single item over the limit stays with the reviewer, named. Nothing in an item is shortened.
+- `items` as JSON is at most `LIMITS.noteItemsBytes` (32 KiB) in UTF-8; a service below v6 takes 4096 bytes (`noteItemsLimit(v)`). The chrome packs to the limit of the `v` the service's frames carry (4096 until the first one), and sends one Send as several `addNote` mutations when it is longer, each within the limit and under its own key, so each is a note of its own; a single item over the limit stays with the reviewer, named. Nothing in an item is shortened.
 - `edit` (v3) on an `annotation` makes it a text edit: `excerpt` is the old text, `edit.new` the new text, `edit.note` the reviewer's comment, and `note` the same change in words for clients before v3. It needs `target` and `excerpt`, and `edit.new` must be non-blank and differ from `excerpt` (else `invalid`). On a row, a malformed `edit` is dropped, not the frame. The chrome offers Edit only when the service's `changes` frames carry `v` ≥ 3. The local server turns a well-formed edit into an `edit` item for `poll` ([Feedback items](cli.md#review-rules)); one it refuses stays an annotation, whose `note` says the change.
 - The `ack` only says applied or rejected. The effect arrives, to the sender too, as rows in the change feed.
 
