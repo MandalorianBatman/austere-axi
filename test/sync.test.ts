@@ -8,9 +8,11 @@ import {
   parseDeviceServerFrame,
   LIMITS,
   MIN_SYNC_VERSION,
+  NOTE_ITEMS_SYNC_VERSION,
   SUBPROTOCOL,
   SYNC_VERSION,
   grantId,
+  noteItemsLimit,
   mutation,
   parseClientFrame,
   parseServerFrame,
@@ -174,7 +176,7 @@ test("size limits answer too_large, counted in UTF-8 bytes", () => {
   // A decoded frame is measured as its JSON, not let through.
   assert.equal(error(parseClientFrame(frame("x".repeat(LIMITS.frameBytes)))).code, "too_large");
 
-  // Note items: `[{"kind":"message","text":""}]` is 30 bytes, so 4,066 more is exactly the limit.
+  // Note items: `[{"kind":"message","text":""}]` is 30 bytes, so the limit less 30 more is exactly the limit.
   const note = (text: string) => mutation("addNote", { items: [{ kind: "message", text }] }, key);
   assert.equal(
     parseClientFrame(JSON.stringify(note("x".repeat(LIMITS.noteItemsBytes - 30)))).ok,
@@ -182,9 +184,15 @@ test("size limits answer too_large, counted in UTF-8 bytes", () => {
   );
   const e = error(parseClientFrame(JSON.stringify(note("x".repeat(LIMITS.noteItemsBytes - 29)))));
   assert.equal(e.code, "too_large");
-  assert.match(e.message, /4097 bytes; the limit is 4096/);
+  assert.equal(
+    e.message,
+    `note items are ${LIMITS.noteItemsBytes + 1} bytes; the limit is ${LIMITS.noteItemsBytes}`,
+  );
   assert.deepEqual(e.key, key, "the key was readable, so the server acks the rejection");
-  assert.equal(error(parseClientFrame(JSON.stringify(note("é".repeat(2100))))).code, "too_large");
+  assert.equal(
+    error(parseClientFrame(JSON.stringify(note("é".repeat(LIMITS.noteItemsBytes / 2))))).code,
+    "too_large",
+  );
 });
 
 test("mutation() refuses a frame the server could not ack", () => {
@@ -428,8 +436,14 @@ const editItem: NoteAnnotation = {
   edit: { new: "Ships in Q4.", note: "date moved" },
 };
 
-test("v5: SYNC_VERSION is 5 (the notes a reply answers)", () => {
-  assert.equal(SYNC_VERSION, 5);
+test("v6: SYNC_VERSION is 6 (32 KiB of note items per addNote)", () => {
+  assert.equal(SYNC_VERSION, 6);
+  assert.equal(NOTE_ITEMS_SYNC_VERSION, 6);
+  // A client packs a Send to what the service's version takes: older services keep the 4 KB limit.
+  assert.equal(noteItemsLimit(5), 4096);
+  assert.equal(noteItemsLimit(6), LIMITS.noteItemsBytes);
+  assert.equal(noteItemsLimit(7), LIMITS.noteItemsBytes);
+  assert.equal(LIMITS.noteItemsBytes, 32768);
 });
 
 test("a reply's answers round-trip through addReply and a reply row; a reply without them stays valid", () => {

@@ -1,12 +1,13 @@
 // Hosted: notes go out as `addNote` mutations over the page's socket. A note stays in the outbox (sessionStorage)
 // until its ack and is re-sent after a reconnect or a reload, under its own key. Each page has its own outbox: in the
 // owner's app on austere-cloud, the page left keeps its waiting notes for its next visit, and none goes to another page.
-import { LIMITS, mutation } from "../shared/sync.ts";
+import { mutation } from "../shared/sync.ts";
 import type { AckFrame, AddNoteArgs, NoteAnnotation, NoteItem } from "../shared/sync.ts";
 import type { SyncSocket } from "./sync-socket.ts";
 import { SID, SIGN_IN, SS, onPageEnter, onPageLeave, str } from "./review-env.ts";
+import { clip, packNotes } from "./note-batches.ts";
 import { editOfAnnotation } from "./review-note-marks.ts";
-import { addToQueue, flatForm } from "./review-notes.ts";
+import { addToQueue, flatForm, itemQuote } from "./review-notes.ts";
 import { S, set, setQueue } from "./review-store.ts";
 import type { OutboxEntry, QueueItem } from "./review-types.ts";
 
@@ -167,27 +168,52 @@ function toNoteItem(item: QueueItem): NoteItem {
   return out;
 }
 
-/** Hosted: queues the batch as one `addNote` and sends it if the socket is open; the ack settles it. */
-export function sendHosted(queued: QueueItem[]): void {
-  const { lockout, canWrite, inviteName, viewerName } = S();
+/** How the composer names a note of the Send: its place in the queue and the start of its words, or the note box. */
+function noteName(item: QueueItem, index: number, queued: number): string {
+  if (index >= queued) return "The note in the box";
+  const words = str(item.kind === "message" ? item.text : item.note) || str(itemQuote(item));
+  const line = words.replace(/\s+/g, " ").trim();
+  return line ? `Note ${index + 1} ("${clip(line, 40)}")` : `Note ${index + 1}`;
+}
+
+/**
+ * Hosted: queues the Send as `addNote` mutations, as many as keep each within what the service takes, and sends them
+ * if the socket is open. Each has its own key and settles on its own ack, so one that fails puts back only its own
+ * notes. A note too long to send even alone stays (in the queue, or in the box), named in the composer; the others go.
+ * `items` is the queue in order, then the note in the box when there is one.
+ */
+export function sendHosted(items: QueueItem[]): void {
+  const { lockout, canWrite, inviteName, viewerName, queue, noteItemsBytes } = S();
   if (lockout || !canWrite || inviteName === undefined) return;
   // Only an unlisted page without an invite takes a self-declared name; an invite names its reviewer.
   if (inviteName === null && !viewerName) return void set({ askName: true });
-  const items = queued.map(toNoteItem);
-  const bytes = new TextEncoder().encode(JSON.stringify(items)).length;
-  if (bytes > LIMITS.noteItemsBytes) {
-    set({
-      composerError: `Too long to send: ${bytes} bytes, the limit is ${LIMITS.noteItemsBytes}. Shorten or remove a note.`,
-    });
-    return;
-  }
-  const args: AddNoteArgs = inviteName === null ? { items, name: viewerName } : { items };
-  const m = mutation("addNote", args, { clientId: CLIENT, n: ++clientN });
-  outbox.push({ m, at: Date.now(), as: sender() });
-  outboxUnsaved = !SS.set(outboxKey, outbox);
-  sync?.send(m);
-  setQueue([]);
-  set({ draft: "", composerError: "", composerRetry: false, composerSignIn: false });
+  const { batches, tooBig } = packNotes(items.map(toNoteItem), noteItemsBytes);
+  const as = sender();
+  const sent = batches.map((batch): OutboxEntry => {
+    const args: AddNoteArgs =
+      inviteName === null ? { items: batch, name: viewerName } : { items: batch };
+    return { m: mutation("addNote", args, { clientId: CLIENT, n: ++clientN }), at: Date.now(), as };
+  });
+  outbox.push(...sent);
+  // Saved before the first send: a reload in between re-sends every batch under its own key, so none is lost or doubled.
+  if (sent.length) outboxUnsaved = !SS.set(outboxKey, outbox);
+  for (const o of sent) sync?.send(o.m);
+  const kept = new Set(tooBig.map((t) => t.index));
+  setQueue(queue.filter((_, i) => kept.has(i)));
+  const refused = tooBig.map(
+    (t) =>
+      `${noteName(items[t.index], t.index, queue.length)} is too long to send: ${t.bytes} bytes, the limit is ${noteItemsBytes}.`,
+  );
+  const others = sent.length ? "; the other notes were sent" : "";
+  const composerError = refused.length
+    ? `${refused.join(" ")} Shorten ${refused.length > 1 ? "them" : "it"}${others}.`
+    : "";
+  set({
+    ...(kept.has(queue.length) ? {} : { draft: "" }),
+    composerError,
+    composerRetry: false,
+    composerSignIn: false,
+  });
   showOutboxNotice();
   refreshPending();
 }

@@ -1,6 +1,7 @@
 // The review page's state in one store (zustand), as the hub's is in hub-store.ts. The panels read the slices they
 // draw; the server events, the frame and the hosted socket write them through `set`. Anything that needs a
 // cleanup (timers, requests that may arrive late) is an effect in the component that owns it.
+import { noteItemsLimit } from "../shared/sync.ts";
 import type { PageAgent } from "../shared/sync.ts";
 import { create } from "zustand";
 import type {
@@ -139,6 +140,8 @@ export interface ReviewState {
   lockout: string | null;
   /** A hosted page: the service speaks a sync version that carries edits (set by its first `changes` frame). */
   hostedEdit: boolean;
+  /** Hosted: the most `addNote` items the service takes (`noteItemsLimit` of its frames' sync version). */
+  noteItemsBytes: number;
   /** Hosted: the invite's name, or on a public page the account's; null for a reader with neither; undefined until the service answers. */
   inviteName: string | null | undefined;
   /** Who the notes are from: the invite's or the account's name, a name typed once, or (local) the viewer's. */
@@ -216,6 +219,8 @@ const initial = (): ReviewState => ({
   ask: null,
   lockout: null,
   hostedEdit: false,
+  // Until the service's first frame says its version, the limit every version takes.
+  noteItemsBytes: noteItemsLimit(0),
   inviteName: undefined,
   viewerName: HOSTED ? "" : VIEWER.name,
   askName: false,

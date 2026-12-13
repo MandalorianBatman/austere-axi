@@ -5,7 +5,7 @@
 // Everything a page holds lives in its visit (`Visit`): the owner's app on austere-cloud shows one page after another in
 // the same document, and a page left keeps nothing running (its socket stops, its listeners and loops go quiet) and
 // hands nothing (cursor, invite, publish time) to the next.
-import { EDIT_SYNC_VERSION, SYNC_VERSION, syncProtocols } from "../shared/sync.ts";
+import { EDIT_SYNC_VERSION, SYNC_VERSION, noteItemsLimit, syncProtocols } from "../shared/sync.ts";
 import type { NoteItem, PageRow, ReceivedChanges, ReceivedFrame } from "../shared/sync.ts";
 import { LOADER_TAG, packedTag } from "../shared/standalone.ts";
 import { openSyncSocket } from "./sync-socket.ts";
@@ -368,7 +368,8 @@ function applyChanges(v: Visit, changes: ReceivedChanges): void {
   if (changes.reset) set({ transcript: [] });
   // The service's frames carry its sync version: Edit is offered only when that version knows edits.
   const hostedEdit = changes.v >= EDIT_SYNC_VERSION;
-  set({ hostedEdit });
+  // So is how much one addNote may carry: a Send is packed to it.
+  set({ hostedEdit, noteItemsBytes: noteItemsLimit(changes.v) });
   // Pointer for now; the saved choice (austere:mode) stays, so a service that knows edits again gets Edit back.
   if (!hostedEdit && S().mode === "edit") set({ mode: "pointer" });
   const entries: Entry[] = [];

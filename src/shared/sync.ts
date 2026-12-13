@@ -65,18 +65,20 @@ export type {
   ViewerStatus,
 } from "austere-axi/sync";
 
-export const SYNC_VERSION = 5;
+export const SYNC_VERSION = 6;
 /** The contract version that added `annotation.edit`: a service below it cannot take a hosted edit. */
 export const EDIT_SYNC_VERSION = 3;
 export const MIN_SYNC_VERSION = 1;
 /** The contract version that added the device channel. */
 export const DEVICE_SYNC_VERSION = 4;
 export const DEVICE_SUBPROTOCOL = "austere-device.1";
+/** The contract version that raised `LIMITS.noteItemsBytes` from 4096: a service below it takes `addNote` items up to 4096 bytes. */
+export const NOTE_ITEMS_SYNC_VERSION = 6;
 export const DEVICE_LIMITS = { pages: 1000 } as const;
 export const SUBPROTOCOL = "austere-sync.1";
 export const LIMITS = {
   frameBytes: 65536,
-  noteItemsBytes: 4096,
+  noteItemsBytes: 32768,
   nameChars: 40,
   answers: 500,
 } as const;
@@ -552,6 +554,11 @@ export function parseDeviceServerFrame(data: unknown): api.Parsed<api.DeviceServ
   return parsed.success ? ok(parsed.data) : invalid(frame.t, parsed.error);
 }
 
+/** The most `addNote` items (UTF-8 bytes of their JSON) a service that speaks sync `v` takes. */
+export function noteItemsLimit(v: number): number {
+  return v >= NOTE_ITEMS_SYNC_VERSION ? LIMITS.noteItemsBytes : 4096;
+}
+
 export function grantId(tokenHash: string): string {
   // 96 bits of a hash of a 256-bit random token: names the grant, reveals nothing usable.
   return tokenHash.slice(0, 16);
@@ -561,6 +568,7 @@ export function grantId(tokenHash: string): string {
 ({
   SYNC_VERSION,
   EDIT_SYNC_VERSION,
+  NOTE_ITEMS_SYNC_VERSION,
   MIN_SYNC_VERSION,
   SUBPROTOCOL,
   LIMITS,
@@ -574,6 +582,7 @@ export function grantId(tokenHash: string): string {
   syncProtocols,
   readProtocols,
   grantId,
+  noteItemsLimit,
   DEVICE_SYNC_VERSION,
   DEVICE_SUBPROTOCOL,
   DEVICE_LIMITS,
