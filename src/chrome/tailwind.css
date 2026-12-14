@@ -1,5 +1,5 @@
 /* Tailwind v4 base shared by the owner's app, hub and review page (tailwind-hub.css), and the standalone review page
-   (tailwind-review.css): theme, preflight, and shadcn's color names mapped to tokens.css. Each entry adds its own
+   (tailwind-review.css): theme, preflight, and shadcn's color names mapped to the theme (src/theme/). Each entry adds its own
    `@source`, so a document gets only the utilities its own markup uses. Layers sit below unlayered CSS, so hub.css, settings.css and review.css still win where they
    style the same element. */
 @layer theme, base, components, utilities;
@@ -10,10 +10,12 @@
 
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
-/* One token source: shadcn's color names are Tailwind theme colors that point at tokens.css. No shadcn
-   variable is defined under a name tokens.css already uses (`--muted`, `--accent` mean other things there). */
+/* One theme source: src/theme/ defines shadcn's names (tweakcn.css) and the rest (derived.css), unlayered on :root
+   (`@import "austere:theme"` in chrome.css and shell.css), so they win over Tailwind's theme layer: `rounded-*`
+   read the theme's `--radius-*`, `font-sans`/`font-mono` its `--font-*`. The colors below are Tailwind names
+   for the theme's own. */
 @theme inline {
-  /* The type scale is tokens.css's five steps; Tailwind's names point at them (`text-sm` and `text-base` are 13px; 14px is `text-title`). */
+  /* The type scale is the theme's five steps; Tailwind's names point at them (`text-sm` and `text-base` are 13px; 14px is `text-title`). */
   --text-2xs: var(--fs-xs);
   --text-2xs--line-height: 1.4;
   --text-xs: var(--fs-sm);
@@ -27,42 +29,46 @@
   --text-title: var(--fs-title);
   --text-title--line-height: 1.25;
   --breakpoint-xs: 30.0625rem; /* 481px: `max-xs:` is the phone (<= 480px) */
-  --color-background: var(--bg);
-  --color-foreground: var(--text);
-  --color-card: var(--bg-2);
-  --color-card-foreground: var(--text);
-  --color-popover: var(--surface);
-  --color-popover-foreground: var(--text);
-  --color-primary: var(--accent);
-  --color-primary-foreground: var(--accent-ink);
-  --color-secondary: var(--surface-2);
-  --color-secondary-foreground: var(--text-2);
-  --color-muted: var(--surface-3);
-  --color-muted-foreground: var(--muted);
-  --color-accent: var(--surface-2);
-  --color-accent-foreground: var(--text);
-  --color-destructive: var(--red);
-  --color-destructive-foreground: var(--red-ink);
-  --color-border: var(--line-2);
-  --color-input: var(--line-input);
-  --color-ring: var(--accent);
-  --color-sidebar: var(--bg-2);
-  --color-sidebar-foreground: var(--text-3);
-  --color-sidebar-primary: var(--accent);
-  --color-sidebar-primary-foreground: var(--accent-ink);
-  --color-sidebar-accent: var(--surface-2);
-  --color-sidebar-accent-foreground: var(--text);
-  --color-sidebar-border: var(--line);
-  --color-sidebar-ring: var(--accent-line);
-}
-/* The one place ui/sidebar.tsx reads a bare `--sidebar-*` name (the outline menu button): the same tokens, not a second set.
-   `--popover*` and `--border` are what sonner (ui/sonner.tsx) reads; the same alias pattern. */
-:root {
-  --sidebar-border: var(--line);
-  --sidebar-accent: var(--surface-2);
-  --popover: var(--surface);
-  --popover-foreground: var(--text);
-  --border: var(--line-3);
+  /* `shadow-*` is the theme's elevation scale, built from tweakcn's shadow settings. */
+  --shadow-2xs: var(--elevation-2xs);
+  --shadow-xs: var(--elevation-xs);
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+  --shadow-lg: var(--elevation-lg);
+  --shadow-xl: var(--elevation-xl);
+  --shadow-2xl: var(--elevation-2xl);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
 }
 
 /* Tailwind v4 preflight draws borders and outlines in currentColor; shadcn's template sets them from the theme. */
@@ -76,9 +82,13 @@
   html {
     font-size: 16px;
   }
-  /* One focus ring for everything: 2px solid accent, 2px offset (8.9:1). The translucent shadcn ring is gone. */
+  /* tweakcn's letter spacing. */
+  body {
+    letter-spacing: var(--tracking-normal);
+  }
+  /* One focus ring for everything: 2px solid, 2px offset (8.9:1). The translucent shadcn ring is gone. */
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
   button,

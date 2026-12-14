@@ -1,4 +1,4 @@
-/* The /play page. Builds on ../site.css (the chrome's tokens, fonts, header, buttons, footer, OpenUI Lang colours). */
+/* The /play page. Builds on ../site.css (the theme, fonts, header, buttons, footer, OpenUI Lang colours). */
 .play .wrap.wide,
 .play .site-header .wrap,
 .play .site-footer .wrap {
@@ -9,7 +9,7 @@
 }
 .foot-note {
   margin: 16px auto 0;
-  color: var(--faint);
+  color: var(--faint-foreground);
   font-size: var(--fs-sm);
   line-height: 20px;
 }
@@ -28,7 +28,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs);
 }
 .field select {
@@ -36,34 +36,34 @@
   max-width: 100%;
   height: var(--control-h-lg);
   padding: 0 32px 0 12px;
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--bg-3)
+  background: var(--sunken)
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a6a6b0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
     no-repeat right 10px center / 14px;
-  color: var(--text);
+  color: var(--foreground);
   font: 500 var(--fs) var(--font-sans);
   appearance: none;
   cursor: pointer;
 }
 .field select:hover {
-  border-color: var(--line-3);
+  border-color: var(--border-strong);
 }
 #ref-filter {
   width: 100%;
   height: var(--control-h-lg);
   padding: 0 12px;
-  border: 1px solid var(--line-input);
+  border: 1px solid var(--input);
   border-radius: var(--radius-md);
-  background: var(--bg-3);
-  color: var(--text);
+  background: var(--sunken);
+  color: var(--foreground);
   font: var(--fs) var(--font-sans);
 }
 #ref-filter::placeholder {
-  color: var(--faint);
+  color: var(--faint-foreground);
 }
 #ref-filter:focus {
-  border-color: var(--accent);
+  border-color: var(--ring);
   outline: none;
 }
 .btn.small {
@@ -86,7 +86,7 @@
   border: 0;
   border-radius: var(--radius-md);
   background: none;
-  color: var(--text-3);
+  color: var(--sidebar-foreground);
   font: 500 var(--fs) / 1 var(--font-sans);
   cursor: pointer;
   transition:
@@ -94,12 +94,12 @@
     background-color var(--dur-hover) var(--ease-out);
 }
 .tabs [role="tab"]:hover {
-  background: var(--surface);
-  color: var(--text);
+  background: var(--popover);
+  color: var(--foreground);
 }
 .tabs [role="tab"][aria-selected="true"] {
-  background: var(--surface-2);
-  color: var(--text);
+  background: var(--secondary);
+  color: var(--foreground);
 }
 
 .panes {
@@ -124,9 +124,9 @@
   height: 58vh;
   height: 58dvh;
   overflow: hidden;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  background: var(--bg-2);
+  background: var(--card);
   font: var(--fs) / var(--lh) var(--font-mono);
   transition: border-color var(--dur-hover) var(--ease-out);
 }
@@ -137,14 +137,14 @@
   }
 } /* 16px keeps iOS from zooming on focus */
 .editor:focus-within {
-  border-color: var(--accent-line);
+  border-color: var(--primary-line);
 }
 .gutter {
   flex: none;
   width: 3.6em;
   overflow: hidden;
-  border-right: 1px solid var(--line);
-  color: var(--faint);
+  border-right: 1px solid var(--border-subtle);
+  color: var(--faint-foreground);
   text-align: right;
   user-select: none;
 }
@@ -157,12 +157,12 @@
   padding-right: 0.8em;
 }
 .gutter span.error {
-  background: var(--red-soft);
-  color: var(--red);
+  background: var(--destructive-soft);
+  color: var(--destructive);
 }
 .gutter span.warning {
-  background: var(--amber-soft);
-  color: var(--amber);
+  background: var(--warning-soft);
+  color: var(--warning);
 }
 .code {
   position: relative;
@@ -183,12 +183,12 @@
   height: var(--lh);
 }
 .marks i.error {
-  background: var(--red-soft);
-  box-shadow: inset 2px 0 var(--red);
+  background: var(--destructive-soft);
+  box-shadow: inset 2px 0 var(--destructive);
 }
 .marks i.warning {
-  background: var(--amber-soft);
-  box-shadow: inset 2px 0 var(--amber);
+  background: var(--warning-soft);
+  box-shadow: inset 2px 0 var(--warning);
 }
 .hl,
 .code textarea {
@@ -210,7 +210,7 @@
   min-width: 100%;
   overflow: visible;
   background: none;
-  color: var(--text-2);
+  color: var(--secondary-foreground);
   pointer-events: none;
 }
 .code textarea {
@@ -224,13 +224,13 @@
   background: transparent;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  caret-color: var(--text);
+  caret-color: var(--foreground);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   scrollbar-width: thin;
 }
 .code textarea::selection {
-  background: var(--accent-line);
+  background: var(--primary-line);
   -webkit-text-fill-color: transparent;
 }
 
@@ -241,7 +241,7 @@
   gap: 8px;
   min-height: 20px;
   padding: 0 2px;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   line-height: 18px;
 }
@@ -251,16 +251,16 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--faint);
+  background: var(--faint-foreground);
 }
 .status.ok::before {
-  background: var(--green);
+  background: var(--success);
 }
 .status.bad {
-  color: var(--red);
+  color: var(--destructive);
 }
 .status.bad::before {
-  background: var(--red);
+  background: var(--destructive);
 }
 
 .diag {
@@ -285,38 +285,38 @@
   padding: 8px 12px;
   border: 0;
   border-radius: var(--radius-md);
-  background: var(--bg-2);
-  box-shadow: inset 2px 0 var(--line-3);
-  color: var(--text-2);
+  background: var(--card);
+  box-shadow: inset 2px 0 var(--border-strong);
+  color: var(--secondary-foreground);
   font: var(--fs) / 20px var(--font-sans);
   text-align: left;
   cursor: pointer;
   transition: background-color var(--dur-hover) var(--ease-out);
 }
 .diag button:hover:not(:disabled) {
-  background: var(--surface);
+  background: var(--popover);
 }
 .diag button:disabled {
   cursor: default;
 }
 .diag .error button {
-  box-shadow: inset 2px 0 var(--red);
+  box-shadow: inset 2px 0 var(--destructive);
 }
 .diag .warning button {
-  box-shadow: inset 2px 0 var(--amber);
+  box-shadow: inset 2px 0 var(--warning);
 }
 .diag b {
   font-size: var(--fs-sm);
   font-weight: 500;
 }
 .diag .error b {
-  color: var(--red);
+  color: var(--destructive);
 }
 .diag .warning b {
-  color: var(--amber);
+  color: var(--warning);
 }
 .diag .where {
-  color: var(--faint);
+  color: var(--faint-foreground);
   font: var(--fs-xs) var(--font-mono);
 }
 .diag .msg {
@@ -336,7 +336,7 @@
   display: inline-flex;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
 .seg button {
@@ -345,7 +345,7 @@
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
-  color: var(--text-3);
+  color: var(--sidebar-foreground);
   font: 500 var(--fs) / 1 var(--font-sans);
   cursor: pointer;
   transition:
@@ -353,16 +353,16 @@
     background-color var(--dur-hover) var(--ease-out);
 }
 .seg button:hover {
-  color: var(--text);
+  color: var(--foreground);
 }
 .seg button[aria-pressed="true"] {
-  background: var(--surface-2);
-  color: var(--text);
+  background: var(--secondary);
+  color: var(--foreground);
 }
 .hint {
   flex: 1;
   min-width: 200px;
-  color: var(--faint);
+  color: var(--faint-foreground);
   font-size: var(--fs-sm);
   line-height: 18px;
 }
@@ -371,38 +371,38 @@
   height: 70vh;
   height: 70dvh;
   min-height: 360px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  background: var(--bg-page);
+  background: var(--page);
 }
 
 /* What the agent receives: a card like the review page's "Ready to send". */
 .feedback {
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  background: var(--bg-2);
+  background: var(--card);
 }
 .feedback summary {
   display: flex;
   align-items: center;
   min-height: 40px;
   padding: 0 14px;
-  color: var(--text);
+  color: var(--foreground);
   font-size: var(--fs);
   font-weight: 500;
 }
 .feedback summary::before {
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 .feedback .count {
   margin-left: 6px;
-  color: var(--faint);
+  color: var(--faint-foreground);
   font-weight: 400;
 }
 .fb-empty {
   margin: 0;
   padding: 0 14px 14px;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs);
   line-height: 20px;
 }
@@ -415,7 +415,7 @@
 .fb-body pre {
   max-height: 240px;
   margin: 0 0 10px;
-  background: var(--bg-3);
+  background: var(--sunken);
   font-size: var(--fs-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -435,17 +435,17 @@
 .chip {
   height: 28px;
   padding: 0 8px;
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--surface-3);
-  color: var(--text-2);
+  background: var(--muted);
+  color: var(--secondary-foreground);
   font: var(--fs-xs) var(--font-mono);
   cursor: pointer;
   transition: border-color var(--dur-hover) var(--ease-out);
 }
 .chip:hover:not(:disabled) {
-  border-color: var(--line-3);
-  color: var(--text);
+  border-color: var(--border-strong);
+  color: var(--foreground);
 }
 .chip:disabled {
   opacity: 0.5;
@@ -462,14 +462,14 @@
   max-height: 70dvh;
   padding: 0 16px 16px;
   overflow: auto;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  background: var(--bg-2);
+  background: var(--card);
   scrollbar-width: thin;
 }
 .ref h3 {
   margin: 20px 0 6px;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   font-weight: 500;
   line-height: 20px;
@@ -477,20 +477,20 @@
 .ref .notes {
   margin: 0 0 8px;
   padding-left: 18px;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   line-height: 18px;
 }
 .ref .comp {
   padding: 12px 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border-subtle);
 }
 .ref .comp h4 {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0 0 4px;
-  color: var(--text);
+  color: var(--foreground);
   font: 500 var(--fs) / 20px var(--font-mono);
 }
 .ref .comp h4 span {
@@ -498,7 +498,7 @@
 }
 .ref .comp p {
   margin: 0 0 8px;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs);
   line-height: 20px;
 }
@@ -506,7 +506,7 @@
   max-height: 160px;
   margin: 0;
   padding: 8px 10px;
-  background: var(--bg-3);
+  background: var(--sunken);
   font-size: var(--fs-xs);
   line-height: 17px;
   white-space: pre-wrap;
@@ -515,8 +515,8 @@
 .ref .tag {
   padding: 0 6px;
   border-radius: var(--radius-sm);
-  background: var(--surface-3);
-  color: var(--text-3);
+  background: var(--muted);
+  color: var(--sidebar-foreground);
   font: 500 var(--fs-xs) / 18px var(--font-sans);
   font-style: normal;
 }
@@ -527,16 +527,16 @@
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font: 500 var(--fs-sm) var(--font-sans);
   cursor: pointer;
 }
 .ref .copy:hover {
-  background: var(--surface-2);
-  color: var(--text);
+  background: var(--secondary);
+  color: var(--foreground);
 }
 .ref .none {
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 /* A toast, centred at the foot of the window. */
@@ -547,11 +547,11 @@
   z-index: 20;
   max-width: min(560px, calc(100vw - 32px));
   padding: 8px 12px;
-  border: 1px solid var(--line-3);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  background: var(--surface-3);
+  background: var(--muted);
   box-shadow: var(--shadow-pop);
-  color: var(--text);
+  color: var(--foreground);
   font-size: var(--fs);
   line-height: 20px;
   transform: translateX(-50%);
@@ -669,7 +669,7 @@
   .tabs {
     margin-bottom: 12px;
     padding-bottom: 8px;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--border-subtle);
   }
   .tabs [role="tab"] {
     flex: 1;

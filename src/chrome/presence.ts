@@ -223,7 +223,7 @@ export class Presence {
     // under (a named link), so a reviewer always sees who they are posting as.
     const me = this.self ? this.roster.get(this.self)?.viewer : undefined;
     const name = me ? undefined : this.host.name();
-    const self = me ?? (name ? { id: "", name, colour: "oklch(0.42 0.08 160)" } : undefined);
+    const self = me ?? (name ? { id: "", name, colour: "var(--hue-avatar-green)" } : undefined);
     host.replaceChildren(...(self ? [this.selfChip(self)] : []), ...chips);
     chips.find((c) => c.dataset.viewer === focusedId)?.focus();
     host.hidden = !self && !chips.length;

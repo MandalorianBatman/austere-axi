@@ -641,8 +641,8 @@ export const STALE_WORKING_MS = 10 * 60_000;
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /**
- * The hub's and the review page's <html> theme attribute: the choice itself ("system" is a media query in
- * tokens.css), so the first paint is right before src/chrome/theme.ts runs.
+ * The hub's and the review page's <html> theme attribute: the choice itself ("system" is a media query in the
+ * chrome's theme CSS, chromeCss in src/theme/theme.ts), so the first paint is right before src/chrome/theme.ts runs.
  */
 function themeAttributes(theme: ThemeChoice): string {
   return `data-theme="${theme}"`;

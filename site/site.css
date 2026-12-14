@@ -1,23 +1,9 @@
 /* Shared by every page under site/. Plain CSS: no build step, no framework.
-   scripts/site.ts puts the chrome's tokens (src/chrome/tokens.css :root: grounds, lines, text, accent, type steps,
-   radii, motion) in front of this file and copies the fonts into assets/fonts/, so the site wears the app's look and
-   nothing loads from another host. Rules from .agents/design-system/README.md: lines separate regions instead of boxes,
-   weights 400/500/600 (no 700), mono only for code, commands and names, the accent for links and the one primary action. */
-
-@font-face {
-  font-family: "Inter Variable";
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url("assets/fonts/inter-latin-wght-normal.woff2") format("woff2");
-}
-@font-face {
-  font-family: "JetBrains Mono Variable";
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url("assets/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
-}
+   scripts/site.ts puts the theme's dark values (src/theme/: colours, fonts, type steps, radii, motion) and the theme
+   fonts' @font-face rules in front of this file and copies the font files into assets/fonts/, so the site wears the
+   app's look and nothing loads from another host. Rules from .agents/design-system/README.md: lines separate regions
+   instead of boxes, weights 400/500/600 (no 700), mono only for code, commands and names, the primary colour for links
+   and the one primary action. */
 
 :root {
   --wrap: 1120px;
@@ -36,14 +22,14 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
-  background: var(--bg);
-  scrollbar-color: var(--line-3) var(--bg);
+  background: var(--background);
+  scrollbar-color: var(--border-strong) var(--background);
 }
 
 body {
   margin: 0;
-  background: var(--bg);
-  color: var(--text-2);
+  background: var(--background);
+  color: var(--secondary-foreground);
   font: 400 var(--fs-read) / var(--lh-read) var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -54,31 +40,31 @@ h1,
 h2,
 h3,
 h4 {
-  color: var(--text);
+  color: var(--foreground);
   font-weight: 600;
 }
 strong,
 b,
 th {
-  color: var(--text);
+  color: var(--foreground);
   font-weight: 600;
 }
 
 a {
-  color: var(--accent);
+  color: var(--primary);
   text-decoration: none;
   transition: color var(--dur-hover) var(--ease-out);
 }
 a:hover {
-  color: var(--accent-hover);
+  color: var(--primary-hover);
 }
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 ::selection {
-  background: var(--accent-line);
-  color: var(--text);
+  background: var(--primary-line);
+  color: var(--foreground);
 }
 
 img {
@@ -95,8 +81,8 @@ kbd {
 :not(pre) > code {
   padding: 1px 5px;
   border-radius: var(--radius-sm);
-  background: var(--surface-3);
-  color: var(--text-2);
+  background: var(--muted);
+  color: var(--secondary-foreground);
   font-size: 0.86em;
   overflow-wrap: anywhere;
 }
@@ -104,10 +90,10 @@ kbd {
   display: inline-block;
   min-width: 20px;
   padding: 0 5px;
-  border: 1px solid var(--line-3);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text-2);
+  background: var(--popover);
+  color: var(--secondary-foreground);
   font-size: var(--fs-xs);
   line-height: 18px;
   text-align: center;
@@ -120,9 +106,9 @@ pre {
   margin: 0 0 16px;
   padding: 14px 16px;
   overflow: auto;
-  background: var(--bg-2);
+  background: var(--card);
   border-radius: var(--radius-sm);
-  color: var(--text-2);
+  color: var(--secondary-foreground);
   font-size: var(--fs-sm);
   line-height: 20px;
   tab-size: 2;
@@ -134,31 +120,31 @@ pre code {
 
 /* OpenUI Lang colours, shared with the playground's editor (site/play/editor.ts writes the spans). */
 .t-def {
-  color: var(--accent);
+  color: var(--primary);
   font-weight: 500;
 }
 .t-component {
-  color: var(--text);
+  color: var(--foreground);
 }
 .t-ref {
-  color: var(--text-2);
+  color: var(--secondary-foreground);
 }
 .t-string {
-  color: var(--green);
+  color: var(--success);
 }
 .t-number,
 .t-keyword {
-  color: var(--amber);
+  color: var(--warning);
 }
 .t-action {
-  color: var(--accent-hover);
+  color: var(--primary-hover);
 }
 .t-comment {
-  color: var(--faint);
+  color: var(--faint-foreground);
   font-style: italic;
 }
 .t-punct {
-  color: var(--faint);
+  color: var(--faint-foreground);
 }
 
 .wrap {
@@ -175,14 +161,14 @@ pre code {
   z-index: 50;
   padding: 8px 12px;
   border-radius: var(--radius-md);
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--primary);
+  color: var(--primary-foreground);
   font-weight: 500;
   font-size: var(--fs);
 }
 .skip:focus {
   top: 8px;
-  color: var(--accent-ink);
+  color: var(--primary-foreground);
 }
 
 .icon {
@@ -210,7 +196,7 @@ pre code {
 
 /* ── Header ── */
 .site-header {
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border-subtle);
 }
 .site-header .wrap {
   display: flex;
@@ -226,13 +212,13 @@ pre code {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--text);
+  color: var(--foreground);
   font-size: var(--fs-title);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 .brand:hover {
-  color: var(--text);
+  color: var(--foreground);
 }
 .site-nav {
   display: flex;
@@ -247,7 +233,7 @@ pre code {
   height: var(--control-h);
   padding: 0 10px;
   border-radius: var(--radius-md);
-  color: var(--text-3);
+  color: var(--sidebar-foreground);
   font-size: var(--fs);
   font-weight: 500;
   transition:
@@ -255,18 +241,18 @@ pre code {
     background-color var(--dur-hover) var(--ease-out);
 }
 .site-nav a:hover {
-  color: var(--text);
-  background: var(--surface);
+  color: var(--foreground);
+  background: var(--popover);
 }
 .site-nav a[aria-current="page"] {
-  color: var(--text);
-  background: var(--surface-2);
+  color: var(--foreground);
+  background: var(--secondary);
 }
 .nav-sep {
   width: 1px;
   height: 16px;
   margin: 0 6px;
-  background: var(--line-3);
+  background: var(--border-strong);
 }
 
 /* ── Buttons and command lines ── */
@@ -277,10 +263,10 @@ pre code {
   gap: 8px;
   height: var(--control-h-lg);
   padding: 0 14px;
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: transparent;
-  color: var(--text-2);
+  color: var(--secondary-foreground);
   font: 500 var(--fs) / 1 var(--font-sans);
   white-space: nowrap;
   cursor: pointer;
@@ -291,22 +277,22 @@ pre code {
     transform var(--dur-press) var(--ease-out);
 }
 .btn:hover {
-  border-color: var(--line-3);
-  background: var(--surface);
-  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--popover);
+  color: var(--foreground);
 }
 .btn:active {
   transform: scale(0.97);
 }
 .btn.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-ink);
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
 }
 .btn.primary:hover {
-  border-color: var(--accent-hover);
-  background: var(--accent-hover);
-  color: var(--accent-ink);
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+  color: var(--primary-foreground);
 }
 
 .cmd {
@@ -314,9 +300,9 @@ pre code {
   align-items: center;
   min-width: 0;
   height: 40px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: var(--bg-2);
+  background: var(--card);
 }
 .cmd code {
   flex: 1;
@@ -324,7 +310,7 @@ pre code {
   padding: 0 4px 0 12px;
   overflow-x: auto;
   background: none;
-  color: var(--text-2);
+  color: var(--secondary-foreground);
   font-size: var(--fs-sm);
   line-height: 38px;
   white-space: pre;
@@ -333,7 +319,7 @@ pre code {
 }
 .cmd code::before {
   content: "$ ";
-  color: var(--faint);
+  color: var(--faint-foreground);
 }
 .cmd button {
   flex: none;
@@ -343,7 +329,7 @@ pre code {
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font: 500 var(--fs-sm) / 1 var(--font-sans);
   cursor: pointer;
   transition:
@@ -351,11 +337,11 @@ pre code {
     background-color var(--dur-hover) var(--ease-out);
 }
 .cmd button:hover {
-  background: var(--surface-2);
-  color: var(--text);
+  background: var(--secondary);
+  color: var(--foreground);
 }
 .cmd button.copied {
-  color: var(--green);
+  color: var(--success);
 }
 
 /* ── Landing: hero ── */
@@ -368,9 +354,9 @@ pre code {
   gap: 8px;
   height: 28px;
   padding: 0 10px 0 4px;
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  color: var(--text-3);
+  color: var(--sidebar-foreground);
   font-size: var(--fs-sm);
   font-weight: 500;
   transition:
@@ -378,14 +364,14 @@ pre code {
     border-color var(--dur-hover) var(--ease-out);
 }
 .release:hover {
-  border-color: var(--line-3);
-  color: var(--text);
+  border-color: var(--border-strong);
+  color: var(--foreground);
 }
 .release span {
   padding: 0 6px;
   border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--primary-soft);
+  color: var(--primary);
   font: 500 var(--fs-xs) / 20px var(--font-mono);
 }
 .hero h1 {
@@ -398,7 +384,7 @@ pre code {
 .lede {
   max-width: 62ch;
   margin: 0 0 28px;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 16px;
   line-height: 26px;
 }
@@ -406,7 +392,7 @@ pre code {
 .note a,
 .doc a {
   text-decoration: underline;
-  text-decoration-color: var(--accent-line);
+  text-decoration-color: var(--primary-line);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
@@ -432,13 +418,13 @@ pre code {
 .shot-frame {
   display: block;
   overflow: hidden;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  background: var(--bg-page);
+  background: var(--page);
   box-shadow: var(--shadow-pop);
 }
 a.shot-frame:hover {
-  border-color: var(--line-3);
+  border-color: var(--border-strong);
 }
 .shot img {
   display: block;
@@ -446,15 +432,15 @@ a.shot-frame:hover {
 }
 .shot figcaption {
   margin-top: 12px;
-  color: var(--faint);
+  color: var(--faint-foreground);
   font-size: var(--fs-sm);
   line-height: 20px;
 }
 .shot figcaption a {
-  color: var(--text-3);
+  color: var(--sidebar-foreground);
 }
 .shot figcaption a:hover {
-  color: var(--text);
+  color: var(--foreground);
 }
 
 /* ── Landing: sections. Each opens on a line that runs as wide as the text. ── */
@@ -464,7 +450,7 @@ section.block {
 .block-head {
   margin-bottom: 32px;
   padding-top: 28px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border-subtle);
 }
 .block-head h2 {
   margin: 0 0 6px;
@@ -475,7 +461,7 @@ section.block {
 .block-head p {
   max-width: 64ch;
   margin: 0;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .steps {
@@ -494,7 +480,7 @@ section.block {
   content: "0" counter(step);
   display: block;
   margin-bottom: 12px;
-  color: var(--faint);
+  color: var(--faint-foreground);
   font: 500 var(--fs-sm) / 20px var(--font-mono);
 }
 .steps h3 {
@@ -504,7 +490,7 @@ section.block {
 }
 .steps p {
   margin: 0;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 /* A command in running text stays whole: "austere-axi check", not "austere-" and "axi check". */
 .steps code,
@@ -524,32 +510,32 @@ section.block {
   grid-template-columns: 112px minmax(0, 1fr);
   gap: 4px 16px;
   padding: 16px 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border-subtle);
 }
 .features > div:nth-last-child(-n + 2) {
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border-subtle);
 }
 .features dt {
   display: flex;
   align-items: center;
   gap: 10px;
   height: var(--lh-read);
-  color: var(--text);
+  color: var(--foreground);
   font-size: var(--fs);
   font-weight: 500;
 }
 .features dt .icon {
-  color: var(--text-3);
+  color: var(--sidebar-foreground);
 }
 .features dd {
   margin: 0;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 .note {
   max-width: 78ch;
   margin: 20px 0 0;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs);
   line-height: 22px;
 }
@@ -570,10 +556,10 @@ pre.code {
   grid-template-columns: minmax(0, 280px) minmax(0, 1fr);
   gap: 12px 48px;
   padding: 20px 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border-subtle);
 }
 .install:last-child {
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border-subtle);
 }
 .install h3 {
   margin: 0 0 4px;
@@ -582,7 +568,7 @@ pre.code {
 }
 .install p {
   margin: 0;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs);
   line-height: 20px;
 }
@@ -596,8 +582,8 @@ pre.code {
 /* ── Footer ── */
 .site-footer {
   margin-top: 120px;
-  border-top: 1px solid var(--line);
-  color: var(--faint);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--faint-foreground);
   font-size: var(--fs-sm);
 }
 .site-footer .wrap {
@@ -621,11 +607,11 @@ pre.code {
 }
 .foot-nav a,
 .foot-note a {
-  color: var(--text-3);
+  color: var(--sidebar-foreground);
 }
 .foot-nav a:hover,
 .foot-note a:hover {
-  color: var(--text);
+  color: var(--foreground);
 }
 
 /* ── Gallery ── */
@@ -641,10 +627,10 @@ pre.code {
 }
 .page-head p {
   margin: 0 0 8px;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 .page-head .note {
-  color: var(--faint);
+  color: var(--faint-foreground);
   font-size: var(--fs-sm);
   line-height: 20px;
 }
@@ -668,13 +654,13 @@ pre.code {
   aspect-ratio: 16 / 10;
   overflow: hidden;
   margin-bottom: 16px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  background: var(--bg-page);
+  background: var(--page);
   transition: border-color var(--dur-hover) var(--ease-out);
 }
 .thumb:hover {
-  border-color: var(--accent-line);
+  border-color: var(--primary-line);
 }
 .thumb img {
   display: block;
@@ -686,11 +672,11 @@ pre.code {
   right: 12px;
   bottom: 12px;
   padding: 5px 9px;
-  border: 1px solid var(--line-3);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  background: var(--surface-3);
+  background: var(--muted);
   box-shadow: var(--shadow-pop);
-  color: var(--text);
+  color: var(--foreground);
   font-size: var(--fs-sm);
   font-weight: 500;
   line-height: 16px;
@@ -712,14 +698,14 @@ pre.code {
   line-height: 22px;
 }
 .entry h2 a {
-  color: var(--text);
+  color: var(--foreground);
 }
 .entry h2 a:hover {
-  color: var(--accent-hover);
+  color: var(--primary-hover);
 }
 .entry .desc {
   margin: 0 0 8px;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs);
   line-height: 20px;
 }
@@ -728,15 +714,15 @@ pre.code {
   flex-wrap: wrap;
   gap: 2px 16px;
   margin: 0 0 4px;
-  color: var(--faint);
+  color: var(--faint-foreground);
   font-size: var(--fs-sm);
   line-height: 20px;
 }
 .entry .meta a {
-  color: var(--text-3);
+  color: var(--sidebar-foreground);
 }
 .entry .meta a:hover {
-  color: var(--text);
+  color: var(--foreground);
 }
 
 details > summary {
@@ -764,12 +750,12 @@ details[open] > summary::before {
   display: inline-flex;
   align-items: center;
   min-height: 32px;
-  color: var(--text-3);
+  color: var(--sidebar-foreground);
   font-size: var(--fs-sm);
   font-weight: 500;
 }
 .source summary:hover {
-  color: var(--text);
+  color: var(--foreground);
 }
 .source pre {
   max-height: 360px;
@@ -800,7 +786,7 @@ details[open] > summary::before {
 .doc-nav-head {
   margin: 0;
   padding: 0 10px;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   font-weight: 500;
   line-height: 29px;
@@ -811,7 +797,7 @@ details[open] > summary::before {
   overflow: hidden;
   padding: 0 10px;
   border-radius: var(--radius-md);
-  color: var(--text-3);
+  color: var(--sidebar-foreground);
   font-size: var(--fs);
   line-height: 29px;
   text-overflow: ellipsis;
@@ -823,13 +809,13 @@ details[open] > summary::before {
 }
 .doc-side a:hover,
 .doc-toc li a:hover {
-  background: var(--surface);
-  color: var(--text);
+  background: var(--popover);
+  color: var(--foreground);
 }
 .doc-side a[aria-current="page"],
 .doc-toc li a[aria-current="page"] {
-  background: var(--surface-2);
-  color: var(--text);
+  background: var(--secondary);
+  color: var(--foreground);
   font-weight: 500;
 }
 .doc-toc {
@@ -853,7 +839,7 @@ details[open] > summary::before {
 .doc h2 {
   margin: 48px 0 12px;
   padding-top: 24px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border-subtle);
   font-size: 20px;
   line-height: 28px;
   letter-spacing: -0.015em;
@@ -894,7 +880,7 @@ details[open] > summary::before {
   margin-top: 4px;
 }
 .doc li::marker {
-  color: var(--faint);
+  color: var(--faint-foreground);
 }
 .doc li > ul,
 .doc li > ol {
@@ -903,12 +889,12 @@ details[open] > summary::before {
 .doc hr {
   margin: 32px 0;
   border: 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border-subtle);
 }
 .doc blockquote {
   padding: 0 0 0 16px;
-  border-left: 2px solid var(--line-3);
-  color: var(--muted);
+  border-left: 2px solid var(--border-strong);
+  color: var(--muted-foreground);
 }
 .doc blockquote p:last-child {
   margin-bottom: 0;
@@ -920,7 +906,7 @@ details[open] > summary::before {
   overflow-x: auto;
   border-collapse: collapse;
   border-radius: var(--radius-sm);
-  background: var(--bg-2);
+  background: var(--card);
   font-size: var(--fs);
   line-height: 20px;
   scrollbar-width: thin;
@@ -928,7 +914,7 @@ details[open] > summary::before {
 .doc th,
 .doc td {
   padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border-subtle);
   text-align: left;
   vertical-align: top;
 }
@@ -936,7 +922,7 @@ details[open] > summary::before {
   border-bottom: 0;
 }
 .doc th {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   font-weight: 500;
   white-space: nowrap;
@@ -962,14 +948,14 @@ details[open] > summary::before {
 .doc-edit {
   margin: 32px 0 0;
   padding-top: 16px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border-subtle);
   font-size: var(--fs-sm);
 }
 .doc-edit a {
-  color: var(--text-3);
+  color: var(--sidebar-foreground);
 }
 .doc-edit a:hover {
-  color: var(--text);
+  color: var(--foreground);
 }
 
 /* ── Narrow screens ── */
@@ -1000,13 +986,13 @@ details[open] > summary::before {
   .doc-toc {
     display: block;
     margin: 20px 0 0;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--border-subtle);
   }
   .doc-toc summary {
     display: flex;
     align-items: center;
     min-height: var(--touch);
-    color: var(--text);
+    color: var(--foreground);
     font-size: var(--fs);
     font-weight: 500;
   }
@@ -1014,7 +1000,7 @@ details[open] > summary::before {
     overflow: hidden;
     margin-left: auto;
     padding-left: 16px;
-    color: var(--muted);
+    color: var(--muted-foreground);
     font-weight: 400;
     text-overflow: ellipsis;
     white-space: nowrap;

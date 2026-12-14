@@ -69,7 +69,9 @@ export function Crumbs(): ReactElement {
             <span className="truncate">{name}</span>
           </BreadcrumbLink>
         </BreadcrumbItem>
-        <BreadcrumbSeparator className={project ? "text-[color:var(--faint)]" : "hidden"}>
+        <BreadcrumbSeparator
+          className={project ? "text-[color:var(--faint-foreground)]" : "hidden"}
+        >
           ›
         </BreadcrumbSeparator>
       </BreadcrumbList>
@@ -95,7 +97,7 @@ function Marked({ text, words }: { text: string; words: string[] }): ReactElemen
     if (best < 0) break;
     if (best > at) out.push(text.slice(at, best));
     out.push(
-      <mark key={best} className="bg-transparent text-[var(--amber)]">
+      <mark key={best} className="bg-transparent text-[var(--warning)]">
         {text.slice(best, best + len)}
       </mark>,
     );
@@ -106,11 +108,11 @@ function Marked({ text, words }: { text: string; words: string[] }): ReactElemen
 }
 
 const DOT = {
-  needs: "bg-[var(--amber)]",
-  working: "bg-[var(--green)]",
+  needs: "bg-[var(--warning)]",
+  working: "bg-[var(--success)]",
   // A ring, as the hub's Inbox draws notes nobody is taking: not the agent's green.
   waiting: "bg-transparent ring-[1.5px] ring-inset ring-muted-foreground",
-  quiet: "bg-[var(--faint)]",
+  quiet: "bg-[var(--faint-foreground)]",
 } as const;
 
 function Row({ item, words }: { item: Item; words: string[] }): ReactElement {
@@ -155,7 +157,7 @@ function Row({ item, words }: { item: Item; words: string[] }): ReactElement {
         <span
           className={cn(
             "max-w-[38%] flex-none truncate text-xs whitespace-nowrap sm:max-w-none",
-            item.meta.changed ? "text-[var(--amber)]" : "text-muted-foreground",
+            item.meta.changed ? "text-[var(--warning)]" : "text-muted-foreground",
           )}
         >
           {item.meta.text}

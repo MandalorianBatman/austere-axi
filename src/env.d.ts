@@ -4,6 +4,8 @@
 // Defined by esbuild's `define` in scripts/build.ts; absent when run from source.
 declare const __AUSTERE_BUNDLED__: boolean | undefined;
 declare const __AUSTERE_VERSION__: string | undefined;
+/** The theme files as text (src/theme/tweakcn.css, derived.css), defined in the CLI bundle only. */
+declare const __AUSTERE_THEME__: { tweakcn: string; derived: string } | undefined;
 
 /** Every component file in src/runtime/components/ (registryPlugin), flattened, in file order. */
 declare module "austere:components" {
@@ -18,8 +20,20 @@ declare module "austere:bundled-packs" {
   export default packs;
 }
 
-/** The chrome's colour tokens as `--austere-*` custom properties (chromeTokensPlugin). */
+/** The theme for the artifact frame: `--austere-theme-*` and the older `--austere-*` names, resolved (themePlugin). */
 declare module "austere:tokens" {
+  const css: string;
+  export default css;
+}
+
+/** The frame's @font-face rules, the theme's sans and mono fonts inlined (themePlugin). */
+declare module "austere:frame-fonts.css" {
+  const css: string;
+  export default css;
+}
+
+/** The theme for a chrome stylesheet (`@import "austere:theme";`): fonts and variables (themePlugin). */
+declare module "austere:theme" {
   const css: string;
   export default css;
 }

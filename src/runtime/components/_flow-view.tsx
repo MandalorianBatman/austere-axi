@@ -19,6 +19,7 @@ import type {
 } from "./_flow-model.ts";
 
 import { DataNode, EndMarkView, T } from "./_data-view.tsx";
+import { corner } from "./_radius.ts";
 
 function Shape({ n }: { n: FlowLaidOutNode }) {
   const cx = n.x + n.width / 2;
@@ -63,6 +64,7 @@ function Shape({ n }: { n: FlowLaidOutNode }) {
             width={n.width}
             height={n.height}
             rx={6}
+            style={corner(6)}
           />
           <rect
             className="austere-arch-node-box"
@@ -71,6 +73,7 @@ function Shape({ n }: { n: FlowLaidOutNode }) {
             width={n.width}
             height={n.height}
             rx={6}
+            style={corner(6)}
           />
         </>
       );
@@ -94,6 +97,7 @@ function Shape({ n }: { n: FlowLaidOutNode }) {
           width={n.width}
           height={n.height}
           rx={n.shape === "state" ? 8 : 6}
+          style={corner(n.shape === "state" ? 8 : 6)}
         />
       );
   }
@@ -281,6 +285,7 @@ function drawing(layout: FlowLayout, uid: string, kind: FlowKind): DiagramConten
                 width={box.width}
                 height={box.height}
                 rx="5"
+                style={corner(5)}
               />
               <text textAnchor="middle">
                 {box.lines.map((line, i) => (

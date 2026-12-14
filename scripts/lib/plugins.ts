@@ -4,7 +4,6 @@ import * as esbuild from "esbuild";
 import type { Plugin, TsconfigRaw } from "esbuild";
 import fs from "node:fs";
 import path from "node:path";
-import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type {
   Catalog,
@@ -16,8 +15,9 @@ import type {
   Recipe,
 } from "../../types/catalog.d.ts";
 import type { AustereComponent } from "../../types/pack.d.ts";
+import { chromeCss, frameCss } from "../../src/theme/theme.ts";
+import { DERIVED_CSS, TWEAKCN_CSS, fontFacesCss, themeWithFonts } from "./theme-fonts.ts";
 
-const require = createRequire(import.meta.url);
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const COMPONENTS_DIR = path.join(ROOT, "src/runtime/components");
 export const PACKS_DIR = path.join(ROOT, "packs");
@@ -148,62 +148,32 @@ export const registryPlugin: Plugin = {
   },
 };
 
-function fontCss(): string {
-  const file = require.resolve("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2");
-  const b64 = fs.readFileSync(file).toString("base64");
-  return `@font-face{font-family:"Inter Variable";font-style:normal;font-display:swap;font-weight:100 900;src:url(data:font/woff2;base64,${b64}) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}`;
-}
-
-/** Inline Inter as a data URL so artifacts render identically offline. */
-export const fontPlugin: Plugin = {
-  name: "austere-font",
-  setup(build) {
-    build.onResolve({ filter: /\/font\.css$/ }, (args) => ({
-      path: args.path,
-      namespace: "austere-font",
-    }));
-    build.onLoad({ filter: /.*/, namespace: "austere-font" }, () => ({
-      contents: fontCss(),
-      loader: "text",
-    }));
-  },
-};
-
 /**
- * `import tokensCss from "austere:tokens"` in the runtime: the chrome's colour and shape tokens
- * (src/chrome/tokens.css) as `--austere-*` custom properties, read at build time so the artifact
- * page and the chrome cannot drift apart. Only the tokens listed here cross over; the runtime's
- * own names stay prefixed so a page or pack never sees a generic `--line` or `--bg`.
+ * The theme (src/theme/tweakcn.css and derived.css, read by src/theme/theme.ts), with its fonts inlined
+ * (scripts/lib/theme-fonts.ts), for each output:
+ * - `@import "austere:theme";` in a chrome stylesheet: the @font-face rules and the variables under their own names,
+ *   dark, light, and light for "system" when the browser prefers it.
+ * - `import tokensCss from "austere:tokens"` in the runtime: every variable as `--austere-theme-<name>` plus the
+ *   frame's older `--austere-*` names, resolved (a page or pack never sees a generic `--primary` or `--background`).
+ * - `import fontCss from "austere:frame-fonts.css"` in the runtime: the frame's @font-face rules (sans and mono).
  */
-const RUNTIME_TOKENS: Record<string, string> = {
-  "--austere-bg": "--bg-page",
-  "--austere-fill": "--bg-2",
-  "--austere-line": "--line",
-  "--austere-text": "--text",
-  "--austere-muted": "--muted",
-  "--austere-accent": "--accent",
-  "--austere-accent-bg": "--accent-soft",
-  "--austere-changed": "--amber",
-  "--austere-queued": "--green",
-  "--austere-add-strong": "--green",
-  "--austere-del-strong": "--red",
-  "--austere-add": "--green-soft",
-  "--austere-del": "--red-soft",
-  "--austere-radius": "--radius-sm",
-  // The review layer's note box, chips and toast copy the chrome's look (src/runtime/austere.css).
-  "--austere-text-2": "--text-2",
-  "--austere-text-3": "--text-3",
-  "--austere-faint": "--faint",
-  "--austere-ground-2": "--bg-2",
-  "--austere-ground-3": "--bg-3",
-  "--austere-pop": "--surface",
-  "--austere-raised": "--surface-3",
-  "--austere-line-2": "--line-2",
-  "--austere-line-3": "--line-3",
-  "--austere-line-input": "--line-input",
-  "--austere-accent-ink": "--accent-ink",
-  "--austere-accent-line": "--accent-line",
-  "--austere-shadow-pop": "--shadow-pop",
+export const themePlugin: Plugin = {
+  name: "austere-theme",
+  setup(build) {
+    build.onResolve({ filter: /^austere:(theme|tokens|frame-fonts\.css)$/ }, (args) => ({
+      path: args.path,
+      namespace: "austere-theme",
+    }));
+    build.onLoad({ filter: /.*/, namespace: "austere-theme" }, (args) => {
+      const { theme, fonts } = themeWithFonts();
+      const watchFiles = [TWEAKCN_CSS, DERIVED_CSS];
+      if (args.path === "austere:theme")
+        return { contents: fontFacesCss(fonts) + chromeCss(theme), loader: "css", watchFiles };
+      if (args.path === "austere:tokens")
+        return { contents: JSON.stringify(frameCss(theme)), loader: "json", watchFiles };
+      return { contents: fontFacesCss(fonts), loader: "text", watchFiles };
+    });
+  },
 };
 
 /** The body of the first top-level rule in `src` whose selector is exactly `selector`, or "". */
@@ -214,49 +184,6 @@ function ruleBody(src: string, selector: string): string {
   return src.slice(start, src.indexOf("\n}", start));
 }
 
-/** `name: value;` pairs of a rule body, comments dropped. */
-function declarations(body: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const m of body.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([-\w]+)\s*:\s*([^;]+);/g))
-    out.set(m[1], m[2].trim().replace(/\s+/g, " "));
-  return out;
-}
-
-/**
- * The runtime's colours (`import tokensCss from "austere:tokens"`): src/chrome/tokens.css's values as `--austere-*`,
- * dark on :root and light under the runtime's own attribute (`data-austere-theme`, set by src/runtime/index.tsx).
- */
-export const chromeTokensPlugin: Plugin = {
-  name: "austere-chrome-tokens",
-  setup(build) {
-    build.onResolve({ filter: /^austere:tokens$/ }, (args) => ({
-      path: args.path,
-      namespace: "austere-chrome-tokens",
-    }));
-    build.onLoad({ filter: /.*/, namespace: "austere-chrome-tokens" }, () => {
-      const file = path.join(ROOT, "src/chrome/tokens.css");
-      const src = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
-      const dark = declarations(ruleBody(src, ":root"));
-      const light = declarations(ruleBody(src, ':root[data-theme="light"]'));
-      const pick = (from: Map<string, string>, required: boolean) =>
-        Object.entries(RUNTIME_TOKENS).flatMap(([name, token]) => {
-          const value = from.get(token);
-          if (value === undefined && required)
-            throw new Error(`src/chrome/tokens.css has no ${token} (needed for ${name})`);
-          return value === undefined ? [] : [`${name}:${value};`];
-        });
-      const css =
-        `:root,body{${pick(dark, true).join("")}}` +
-        `:root[data-austere-theme="light"],:root[data-austere-theme="light"] body{${pick(light, false).join("")}}`;
-      return {
-        contents: JSON.stringify(css),
-        loader: "json",
-        watchFiles: [file],
-      };
-    });
-  },
-};
-
 /**
  * The chrome's "System" theme without a script: a chrome stylesheet's top-level `:root[data-theme="light"]` rule is
  * copied under `@media (prefers-color-scheme: light)` for `:root[data-theme="system"]`. The local server and
@@ -265,7 +192,7 @@ export const chromeTokensPlugin: Plugin = {
 export const chromeThemePlugin: Plugin = {
   name: "austere-chrome-theme",
   setup(build) {
-    build.onLoad({ filter: /src[\\/]chrome[\\/](tokens|review|hub|settings)\.css$/ }, (args) => {
+    build.onLoad({ filter: /src[\\/]chrome[\\/](review|hub|settings)\.css$/ }, (args) => {
       const src = fs.readFileSync(args.path, "utf8").replace(/\r\n/g, "\n");
       const body = ruleBody(src, ':root[data-theme="light"]');
       const contents = body
@@ -273,35 +200,6 @@ export const chromeThemePlugin: Plugin = {
         : src;
       return { contents, loader: "css", resolveDir: path.dirname(args.path) };
     });
-  },
-};
-
-/** One latin variable-weight @font-face, inlined as a data URL. */
-function faceCss(family: string, file: string): string {
-  const b64 = fs.readFileSync(require.resolve(file)).toString("base64");
-  return `@font-face{font-family:"${family}";font-style:normal;font-display:swap;font-weight:100 900;src:url(data:font/woff2;base64,${b64}) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}`;
-}
-
-/** The review page and the hub (src/chrome/tokens.css imports "austere:fonts.css"): Inter and JetBrains Mono, inlined so they work offline. */
-export const chromeFontsPlugin: Plugin = {
-  name: "austere-chrome-fonts",
-  setup(build) {
-    build.onResolve({ filter: /^austere:fonts\.css$/ }, (args) => ({
-      path: args.path,
-      namespace: "austere-chrome-fonts",
-    }));
-    build.onLoad({ filter: /.*/, namespace: "austere-chrome-fonts" }, () => ({
-      contents:
-        faceCss(
-          "Inter Variable",
-          "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
-        ) +
-        faceCss(
-          "JetBrains Mono Variable",
-          "@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2",
-        ),
-      loader: "css",
-    }));
   },
 };
 
@@ -541,7 +439,7 @@ export async function loadLibrary(): Promise<LoadedLibrary> {
     format: "esm",
     jsx: "automatic",
     loader: { ".css": "empty", ".scss": "empty", ".md": "text" },
-    plugins: [fontPlugin, registryPlugin, packApiAlias, nodeExternals],
+    plugins: [themePlugin, registryPlugin, packApiAlias, nodeExternals],
     outfile: out,
     logLevel: "error",
   });

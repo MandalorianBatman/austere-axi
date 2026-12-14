@@ -1,5 +1,5 @@
 .sh-muted {
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
 }
 
 /* Progress */
@@ -16,13 +16,13 @@
 .sh-progress-bar {
   height: 8px;
   border-radius: 999px;
-  background: var(--austere-surface-2);
+  background: var(--austere-theme-surface-raised-2);
   overflow: hidden;
 }
 .sh-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--austere-accent);
+  background: var(--austere-theme-primary);
 }
 
 /* Avatar */
@@ -33,9 +33,9 @@
   flex: none;
   overflow: hidden;
   border-radius: 50%;
-  background: var(--austere-surface-2);
-  border: 1px solid var(--austere-line);
-  color: var(--austere-text);
+  background: var(--austere-theme-surface-raised-2);
+  border: 1px solid var(--austere-theme-border-subtle);
+  color: var(--austere-theme-foreground);
   font-size: 12px;
   font-weight: 600;
 }
@@ -60,10 +60,10 @@
   margin-left: -6px;
 }
 .sh-avatar-group .sh-avatar {
-  box-shadow: 0 0 0 2px var(--austere-surface);
+  box-shadow: 0 0 0 2px var(--austere-theme-surface-raised);
 }
 .sh-avatar-more {
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
 }
 
 /* Tooltip and HoverCard */
@@ -73,7 +73,7 @@
   outline: none;
 }
 .sh-pop-trigger {
-  border-bottom: 1px dotted var(--austere-muted);
+  border-bottom: 1px dotted var(--austere-theme-muted-foreground);
   cursor: help;
 }
 .sh-pop-card {
@@ -85,13 +85,13 @@
   width: max-content;
   max-width: min(280px, 80vw);
   padding: 6px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--austere-line);
-  background: var(--austere-surface-2);
-  color: var(--austere-text);
+  border-radius: var(--austere-theme-radius-sm);
+  border: 1px solid var(--austere-theme-border-subtle);
+  background: var(--austere-theme-surface-raised-2);
+  color: var(--austere-theme-foreground);
   font-size: 12.5px;
   line-height: 1.4;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--austere-theme-shadow-color) 40%, transparent);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -117,7 +117,7 @@
   padding: 0;
   list-style: none;
   font-size: 13px;
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
 }
 .sh-breadcrumb li {
   display: inline-flex;
@@ -129,10 +129,10 @@
   text-decoration: none;
 }
 .sh-breadcrumb a:hover {
-  color: var(--austere-text);
+  color: var(--austere-theme-foreground);
 }
 .sh-breadcrumb [aria-current] {
-  color: var(--austere-text);
+  color: var(--austere-theme-foreground);
 }
 
 /* Kbd */
@@ -142,16 +142,12 @@
 }
 .sh-kbd {
   padding: 1px 6px;
-  border-radius: 5px;
-  border: 1px solid var(--austere-line);
+  border-radius: calc(var(--austere-theme-radius) * 0.625);
+  border: 1px solid var(--austere-theme-border-subtle);
   border-bottom-width: 2px;
-  background: var(--austere-surface-2);
-  color: var(--austere-text);
-  font:
-    600 11.5px ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  background: var(--austere-theme-surface-raised-2);
+  color: var(--austere-theme-foreground);
+  font: 600 11.5px var(--austere-theme-font-mono);
 }
 
 /* Skeleton */
@@ -171,8 +167,8 @@
 .sh-skel {
   display: block;
   height: 12px;
-  border-radius: 6px;
-  background: var(--austere-surface-2);
+  border-radius: var(--austere-theme-radius-sm);
+  background: var(--austere-theme-surface-raised-2);
 }
 .sh-skel-avatar {
   width: 40px;
@@ -186,9 +182,9 @@
   display: inline-block;
   max-width: 100%;
   padding: 12px;
-  border: 1px solid var(--austere-line);
-  border-radius: 10px;
-  background: var(--austere-surface);
+  border: 1px solid var(--austere-theme-border-subtle);
+  border-radius: calc(var(--austere-theme-radius) * 1.25);
+  background: var(--austere-theme-surface-raised);
 }
 .sh-calendar-title {
   margin-bottom: 8px;
@@ -203,19 +199,19 @@
   font-size: 12.5px;
 }
 .sh-calendar-dow {
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
   font-size: 11px;
   padding-bottom: 4px;
 }
 .sh-calendar-day {
   line-height: 32px;
-  border-radius: 6px;
-  color: var(--austere-muted);
+  border-radius: var(--austere-theme-radius-sm);
+  color: var(--austere-theme-muted-foreground);
 }
 .sh-calendar-day.is-marked {
-  background: var(--austere-accent-bg);
-  color: var(--austere-accent);
-  border: 1px solid var(--austere-accent);
+  background: var(--austere-theme-primary-soft);
+  color: var(--austere-theme-primary);
+  border: 1px solid var(--austere-theme-primary);
   font-weight: 600;
   line-height: 30px;
 }
@@ -239,7 +235,7 @@
   top: 14px;
   bottom: 0;
   width: 1px;
-  background: var(--austere-line);
+  background: var(--austere-theme-border-subtle);
 }
 .sh-timeline-dot {
   flex: none;
@@ -248,15 +244,15 @@
   margin-top: 4px;
   border-radius: 50%;
   /* done is neutral: an event that happened is not a success (a config push, a wrong guess). */
-  background: var(--austere-muted);
+  background: var(--austere-theme-muted-foreground);
 }
 .sh-timeline-item.is-current .sh-timeline-dot {
-  background: var(--austere-accent);
-  box-shadow: 0 0 0 3px var(--austere-accent-bg);
+  background: var(--austere-theme-primary);
+  box-shadow: 0 0 0 3px var(--austere-theme-primary-soft);
 }
 .sh-timeline-item.is-upcoming .sh-timeline-dot {
   background: transparent;
-  border: 1px solid var(--austere-muted);
+  border: 1px solid var(--austere-theme-muted-foreground);
 }
 .sh-timeline-body {
   min-width: 0;

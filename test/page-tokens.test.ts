@@ -1,95 +1,67 @@
-// The chrome's two themes (src/chrome/tokens.css): the light block overrides colours only, both themes keep the
-// contrast rules of .agents/design-system/README.md, and the server's plain pages (src/cli/page-tokens.ts) write out
-// the same values.
+// The theme's two modes (src/theme/): the settings that are not colours are the same in both, both modes keep the
+// contrast rules of .agents/design-system/README.md (checked on the resolved colours), and the server's plain pages
+// (src/cli/page-tokens.ts) write out the theme files' values.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { PAGE_TOKENS } from "../src/cli/page-tokens.ts";
+import { PAGE_THEME, PAGE_TOKEN_STYLE } from "../src/cli/page-tokens.ts";
+import { pageCss, parseTheme, resolve } from "../src/theme/theme.ts";
+import { color, contrast } from "./lib/color.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SRC = fs
-  .readFileSync(path.join(ROOT, "src/chrome/tokens.css"), "utf8")
-  .replace(/\r\n/g, "\n");
+const read = (file: string) => fs.readFileSync(path.join(ROOT, file), "utf8");
+const theme = parseTheme(read("src/theme/tweakcn.css"), read("src/theme/derived.css"));
 
-function block(selector: string): Map<string, string> {
-  const at = SRC.indexOf(`\n${selector} {`);
-  assert.ok(at >= 0, `tokens.css has no ${selector} rule`);
-  const start = SRC.indexOf("{", at) + 1;
-  const body = SRC.slice(start, SRC.indexOf("\n}", start)).replace(/\/\*[\s\S]*?\*\//g, "");
-  const out = new Map<string, string>();
-  for (const m of body.matchAll(/--([-\w]+)\s*:\s*([^;]+);/g))
-    out.set(m[1], m[2].trim().replace(/\s+/g, " "));
-  return out;
-}
+const GROUNDS = ["background", "page", "card", "sunken", "popover", "secondary"];
+const TEXT = [
+  "foreground",
+  "secondary-foreground",
+  "sidebar-foreground",
+  "muted-foreground",
+  "faint-foreground",
+];
 
-const dark = block(":root");
-const light = new Map([...dark, ...block(':root[data-theme="light"]')]);
-
-function luminance(hex: string): number {
-  const [r, g, b] = [1, 3, 5].map((i) => {
-    const v = parseInt(hex.slice(i, i + 2), 16) / 255;
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrast(a: string, b: string): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-const GROUNDS = ["bg", "bg-page", "bg-2", "bg-3", "surface", "surface-2"];
-const TEXT = ["text", "text-2", "text-3", "muted", "faint"];
-
-test("the light theme overrides existing colour tokens only", () => {
-  for (const name of block(':root[data-theme="light"]').keys()) {
-    assert.ok(dark.has(name), `--${name} is not a dark token`);
+test("settings that are not colours are the same in both modes", () => {
+  for (const name of theme.light.keys())
+    if (/^--(font|radius|spacing|tracking)/.test(name))
+      assert.equal(theme.light.get(name), theme.dark.get(name), `${name} differs by mode`);
+  for (const name of theme.light.keys())
     assert.ok(
-      !/^(fs|font|radius|pill|control|touch|dialog|ease|dur)/.test(name),
-      `--${name} is not a colour`,
+      !/^--(fs|pill|control|touch|dialog|ease|dur|radius-)/.test(name),
+      `${name} is a setting: define it once, in :root`,
     );
-  }
 });
 
-for (const [theme, t] of [
-  ["dark", dark],
-  ["light", light],
-] as const) {
-  test(`${theme}: every text token passes 4.5:1 on --bg through --surface-2`, () => {
+for (const mode of ["dark", "light"] as const) {
+  const values = resolve(theme, mode);
+  const get = (name: string) => {
+    const value = values.get(`--${name}`);
+    assert.ok(value !== undefined, `--${name} is defined`);
+    return color(value);
+  };
+  test(`${mode}: every text colour passes 4.5:1 on --background through --secondary`, () => {
     for (const text of TEXT)
       for (const ground of GROUNDS) {
-        const ratio = contrast(t.get(text)!, t.get(ground)!);
+        const ratio = contrast(get(text), get(ground));
         assert.ok(ratio >= 4.5, `--${text} on --${ground}: ${ratio.toFixed(2)}:1`);
       }
   });
-  test(`${theme}: --line-input passes 3:1 and --accent-ink 4.5:1 on --accent`, () => {
+  test(`${mode}: --input passes 3:1, and each -foreground 4.5:1 on its fill`, () => {
     for (const ground of GROUNDS) {
-      const ratio = contrast(t.get("line-input")!, t.get(ground)!);
-      assert.ok(ratio >= 3, `--line-input on --${ground}: ${ratio.toFixed(2)}:1`);
+      const ratio = contrast(get("input"), get(ground));
+      assert.ok(ratio >= 3, `--input on --${ground}: ${ratio.toFixed(2)}:1`);
     }
-    assert.ok(contrast(t.get("accent-ink")!, t.get("accent")!) >= 4.5);
-    assert.ok(contrast(t.get("red-ink")!, t.get("red")!) >= 4.5);
-  });
-  test(`${theme}: the plain pages' colours are tokens.css's`, () => {
-    for (const [name, value] of Object.entries(PAGE_TOKENS[theme]))
-      assert.equal(value, t.get(name), `--${name}`);
+    for (const fill of ["primary", "destructive", "success"]) {
+      const ratio = contrast(get(`${fill}-foreground`), get(fill));
+      assert.ok(ratio >= 4.5, `--${fill}-foreground on --${fill}: ${ratio.toFixed(2)}:1`);
+    }
   });
 }
 
-test("the design-system table lists each token's light value", () => {
-  const readme = fs.readFileSync(path.join(ROOT, ".agents/design-system/README.md"), "utf8");
-  const lightOwn = block(':root[data-theme="light"]');
-  const rows = new Map<string, string[]>();
-  for (const m of readme.matchAll(/^\| `--([-\w]+)` \|(.*)\|$/gm))
-    rows.set(
-      m[1],
-      m[2].split("|").map((c) => c.trim().replace(/^`|`$/g, "")),
-    );
-  assert.deepEqual([...rows.keys()], [...dark.keys()], "the table's tokens, in file order");
-  for (const [name, cells] of rows) {
-    assert.equal(cells[0], dark.get(name), `--${name} (dark)`);
-    assert.equal(cells[1], lightOwn.get(name) ?? "", `--${name} (light)`);
-  }
+test("the plain pages write out the theme files", () => {
+  assert.equal(PAGE_TOKEN_STYLE, pageCss(theme));
+  assert.deepEqual([...PAGE_THEME.dark], [...theme.dark]);
+  assert.ok(PAGE_TOKEN_STYLE.includes("--background:#0b0b0d;"));
 });

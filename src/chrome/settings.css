@@ -1,4 +1,4 @@
-/* Settings (settings.tsx), inside the hub shell: the Hub-Settings artboard. Tokens in tokens.css.
+/* Settings (settings.tsx), inside the hub shell: the Hub-Settings artboard. Theme variables from src/theme/.
    Generic hub classes (code, .meta, .summary, .empty) are restyled here only under .set-page.
    Controls (button, input, select, label) are the shadcn components: no native-element rules here.
    Spacing is Tailwind's 4px step (`--spacing`): layout gaps 1 2 3 4 6 8 12, inside a control also 0.5 1.5 2.5. */
@@ -22,11 +22,11 @@
 }
 .set-page .summary {
   margin: 0;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs);
 }
 .set-page .meta {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   line-height: 16px;
   overflow-wrap: anywhere;
@@ -34,38 +34,39 @@
 .set-page .empty {
   margin: 0;
   padding: 0;
-  color: var(--faint);
+  color: var(--faint-foreground);
 }
 .set-page code {
   font: var(--fs-sm) var(--font-mono);
   overflow-wrap: anywhere;
 }
-/* A row's title: the artboard's .st2, 13px regular in --text-2 (a shadcn Label's font-medium loses to this sheet). */
+/* A row's title: the artboard's .st2, 13px regular in --secondary-foreground (a shadcn Label's font-medium loses to
+   this sheet). */
 .set-page .row-title {
-  color: var(--text-2);
+  color: var(--secondary-foreground);
   font-weight: 400;
   overflow-wrap: anywhere;
 }
 .set-page a.row-title {
-  color: var(--text-2);
+  color: var(--secondary-foreground);
   font-weight: 400;
 }
 .set-page a.row-title:hover {
-  color: var(--accent-hover);
+  color: var(--primary-hover);
 }
 .set-title {
-  color: var(--text-2);
+  color: var(--secondary-foreground);
   font-weight: 400;
 }
 .set-mono {
   font-family: var(--font-mono);
 }
 .set-req {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-weight: 400;
 }
 .warn {
-  color: var(--amber);
+  color: var(--warning);
 }
 
 /* ── the section menu: pills ── */
@@ -86,9 +87,9 @@
   gap: calc(var(--spacing) * 1.5);
   height: calc(var(--spacing) * 7);
   padding: 0 calc(var(--spacing) * 2.5);
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--pill);
-  color: var(--text-2);
+  color: var(--secondary-foreground);
   font-size: var(--fs-sm);
   font-weight: 500;
   transition:
@@ -98,17 +99,17 @@
 }
 .set-nav a:hover,
 .set-nav a.waiting {
-  border-color: var(--line-3);
-  background: var(--bg-2);
-  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--card);
+  color: var(--foreground);
   text-decoration: none;
 }
 /* The count: the sidebar's pill. */
 .set-nav .n {
   padding: 0 calc(var(--spacing) * 1.5);
   border-radius: var(--pill);
-  background: var(--accent-soft);
-  color: var(--accent-hover);
+  background: var(--primary-soft);
+  color: var(--primary-hover);
   font-size: var(--fs-xs);
   line-height: 16px;
   font-variant-numeric: tabular-nums;
@@ -119,9 +120,9 @@ section.set {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  background: var(--bg-2);
+  background: var(--card);
   /* Clear of the sticky 44px view header. */
   scroll-margin-top: calc(44px + var(--spacing) * 3);
 }
@@ -145,14 +146,14 @@ section.set:focus-visible {
 }
 .set-head h2 {
   margin: 0;
-  color: var(--text);
+  color: var(--foreground);
   font-size: var(--fs-title);
   font-weight: 500;
 }
 .set-head h2:focus-visible {
   outline: none;
 }
-/* A card's rows: 12px 16px, 13px in --text-2, a line between. */
+/* A card's rows: 12px 16px, 13px in --secondary-foreground, a line between. */
 .set-part,
 .set-block {
   display: flex;
@@ -160,12 +161,12 @@ section.set:focus-visible {
   gap: calc(var(--spacing) * 2);
   min-width: 0;
   padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
-  border-top: 1px solid var(--line);
-  color: var(--text-2);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--secondary-foreground);
 }
 .set-part > h3 {
   margin: 0;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   font-weight: 500;
 }
@@ -177,7 +178,7 @@ section.set:focus-visible {
   flex-direction: row;
   align-items: center;
   gap: calc(var(--spacing) * 3);
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
 }
 .set-foot {
@@ -187,8 +188,8 @@ section.set:focus-visible {
   justify-content: space-between;
   gap: calc(var(--spacing) * 3);
   padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
-  border-top: 1px solid var(--line);
-  color: var(--muted);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
 }
 
@@ -221,65 +222,65 @@ section.set:focus-visible {
 }
 :is(.set-page, .set-pop) [data-slot="button"][data-variant="default"] {
   border: 1px solid transparent;
-  background: var(--text-2);
-  color: var(--accent-ink);
+  background: var(--secondary-foreground);
+  color: var(--primary-foreground);
 }
 :is(.set-page, .set-pop) [data-slot="button"][data-variant="outline"] {
-  border: 1px solid var(--line-3);
+  border: 1px solid var(--border-strong);
   background: transparent;
-  color: var(--text-2);
+  color: var(--secondary-foreground);
 }
 :is(.set-page, .set-pop) [data-slot="button"][data-variant="ghost"] {
   border: 1px solid transparent;
   background: transparent;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 @media (hover: hover) and (pointer: fine) {
   :is(.set-page, .set-pop) [data-slot="button"][data-variant="default"]:hover {
-    background: var(--text);
+    background: var(--foreground);
   }
   :is(.set-page, .set-pop)
     [data-slot="button"]:is([data-variant="outline"], [data-variant="ghost"]):hover {
-    background: var(--surface-2);
-    color: var(--text);
+    background: var(--secondary);
+    color: var(--foreground);
   }
 }
 :is(.set-page, .set-pop) [data-slot="button"]:active {
   transform: scale(0.97);
 }
 
-/* The switch: 32 by 18 on --surface-3, its 12px thumb slides 14px onto --accent. */
+/* The switch: 32 by 18 on --muted, its 12px thumb slides 14px onto --primary. */
 .set-page [data-slot="switch"] {
   box-sizing: border-box;
   width: 32px;
   height: 18px;
   padding: 0 2px;
-  border: 1px solid var(--line-3);
-  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  background: var(--muted);
   box-shadow: none;
   transition:
     background-color var(--dur-state) ease,
     border-color var(--dur-state) ease;
 }
 .set-page [data-slot="switch"][data-state="checked"] {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--primary);
+  background: var(--primary);
 }
 .set-page [data-slot="switch-thumb"] {
   width: 12px;
   height: 12px;
-  background: var(--text-2);
+  background: var(--secondary-foreground);
   translate: 0 0;
   transition:
     translate var(--dur-state) var(--ease-out),
     background-color var(--dur-state) ease;
 }
 .set-page [data-slot="switch"][data-state="checked"] [data-slot="switch-thumb"] {
-  background: var(--text);
+  background: var(--foreground);
   translate: 14px 0;
 }
 .set-page [data-slot="switch"]:focus-visible {
-  outline: 2px solid var(--accent-line);
+  outline: 2px solid var(--primary-line);
   outline-offset: 1px;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -307,8 +308,8 @@ section.set:focus-visible {
 .switch.set-switch-row {
   min-height: 0;
   padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
-  border-top: 1px solid var(--line);
-  color: var(--text-2);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--secondary-foreground);
 }
 .switch {
   position: relative;
@@ -375,8 +376,8 @@ ul.plain {
   align-items: center;
   gap: calc(var(--spacing) * 3);
   padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
-  border-top: 1px solid var(--line);
-  color: var(--text-2);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--secondary-foreground);
 }
 .set-ask .set-who {
   flex: 1 1 0;
@@ -411,10 +412,10 @@ ul.plain {
 .set-pop {
   width: min(280px, calc(100vw - 16px));
   padding: calc(var(--spacing) * 3);
-  border: 1px solid var(--line-3);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
-  background: var(--surface);
-  color: var(--text-2);
+  background: var(--popover);
+  color: var(--secondary-foreground);
   font-size: var(--fs);
   box-shadow: var(--shadow-pop);
 }
@@ -429,7 +430,7 @@ ul.plain {
 /* Block, in a request's ⋯ menu. */
 .hub-mi.set-mi-danger,
 .hub-mi.set-mi-danger[data-highlighted] {
-  color: var(--red);
+  color: var(--destructive);
 }
 .set-avatar {
   flex: none;
@@ -439,21 +440,21 @@ ul.plain {
   width: 22px;
   height: 22px;
   border-radius: var(--pill);
-  background: var(--surface-3);
-  color: var(--text-2);
+  background: var(--muted);
+  color: var(--secondary-foreground);
   font-size: 10px;
   font-weight: 600;
 }
 .set-avatar.b {
-  background: oklch(0.42 0.08 160);
-  color: var(--text);
+  background: var(--hue-avatar-green);
+  color: var(--foreground);
 }
 .set-avatar.c {
-  background: oklch(0.42 0.09 30);
-  color: var(--text);
+  background: var(--hue-avatar-coral);
+  color: var(--foreground);
 }
 .set-avatar .icon {
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 .set-who {
   flex: 1 1 260px;
@@ -473,7 +474,7 @@ ul.plain {
   padding-top: 0;
 }
 .set-line + .set-line {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border-subtle);
 }
 
 /* Devices: a table of columns on a wide card, one block per device when the card is narrow. */
@@ -492,7 +493,7 @@ ul.plain {
 }
 .set-dev-head {
   padding: 0 0 calc(var(--spacing) * 2);
-  color: var(--faint);
+  color: var(--faint-foreground);
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -501,13 +502,13 @@ ul.plain {
 .set-dev {
   align-items: center;
   padding: calc(var(--spacing) * 3) 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border-subtle);
 }
 .set-cell {
   display: grid;
   gap: calc(var(--spacing) * 1);
   min-width: 0;
-  color: var(--text-2);
+  color: var(--secondary-foreground);
   overflow-wrap: anywhere;
 }
 .set-cell .meta {
@@ -549,7 +550,7 @@ ul.plain {
     height: auto;
     overflow: visible;
     clip-path: none;
-    color: var(--faint);
+    color: var(--faint-foreground);
   }
   .set-dev .set-actions {
     justify-content: flex-start;
@@ -574,17 +575,17 @@ ul.plain {
 }
 .set-addrs code,
 .share-addr code {
-  color: var(--text);
+  color: var(--foreground);
 }
 .set-addrs .k {
-  color: var(--faint);
+  color: var(--faint-foreground);
   font-size: var(--fs-sm);
 }
 .set-pill {
   padding: 0 calc(var(--spacing) * 1.5);
   border-radius: var(--pill);
-  background: var(--accent-soft);
-  color: var(--accent-hover);
+  background: var(--primary-soft);
+  color: var(--primary-hover);
   font-size: var(--fs-xs);
   line-height: 16px;
   font-weight: 500;
@@ -600,25 +601,25 @@ ul.plain {
   padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 1.5) calc(var(--spacing) * 1.5)
     calc(var(--spacing) * 3);
   border-radius: var(--radius-md);
-  background: var(--surface);
+  background: var(--popover);
 }
 .set-cmd code {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--text-2);
+  color: var(--secondary-foreground);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 /* The local-network dialog (portaled, so outside .set-page): the address, and who it is for. */
 .set-lan-address {
-  color: var(--text);
+  color: var(--foreground);
   font: var(--fs-sm) var(--font-mono);
   overflow-wrap: anywhere;
 }
 .set-lan-note {
   margin: 0;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   line-height: 16px;
 }
@@ -631,13 +632,13 @@ fieldset.modes {
   margin: 0;
   padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
   border: 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border-subtle);
 }
 fieldset.modes legend {
   float: left;
   width: 100%;
   padding: 0;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   font-weight: 500;
 }
@@ -648,7 +649,7 @@ fieldset.modes legend {
   align-items: start;
 }
 .set-opt label {
-  color: var(--text);
+  color: var(--foreground);
   font-weight: 500;
   cursor: pointer;
 }
@@ -676,10 +677,10 @@ dl.facts {
   gap: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
   margin: 0;
   padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border-subtle);
 }
 dl.facts dt {
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 dl.facts dd {
   min-width: 0;
@@ -691,7 +692,7 @@ dl.facts dd {
 /* ── Projects ── */
 ul.set-flush > li.set-line {
   padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border-subtle);
 }
 /* A project: the muted folder, its name over a mono meta line, "N open" at the right, Rename after it. */
 li.set-proj {
@@ -702,11 +703,11 @@ li.set-proj {
 }
 .set-proj-icon {
   flex: none;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 .set-count {
   flex: none;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-xs);
   line-height: 15px;
   font-variant-numeric: tabular-nums;
@@ -733,7 +734,7 @@ ul.folders li {
   min-width: 0;
 }
 .set-gone {
-  color: var(--red);
+  color: var(--destructive);
   font-size: var(--fs-xs);
 }
 .set-page p.same {

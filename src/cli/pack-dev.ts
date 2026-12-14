@@ -72,8 +72,9 @@ export default austereComponent({
   example: \`launch = Milestones(["Mon | Freeze | branch cut", "Wed | Canary | 5% of traffic", "Fri | GA"])\`,
 });
 `,
-  "src/style.css": `/* Use the page's theme variables (--austere-*, --openui-*) so the pack fits the
-   dark and the light theme, and prefix every class with the pack's name. */
+  "src/style.css": `/* Use the page's theme variables (--austere-*, or any theme colour as --austere-theme-<name>)
+   so the pack fits the dark and the light theme and any retheme, write no colour of your own, and prefix
+   every class with the pack's name. */
 .pack-milestones {
   list-style: none;
   margin: 0;

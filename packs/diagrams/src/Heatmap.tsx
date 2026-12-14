@@ -2,7 +2,7 @@ import React from "react";
 import { z } from "zod";
 import { austereComponent, DiagramFrame } from "austere-axi/pack";
 import type { RendererArgs } from "austere-axi/pack";
-import { buildHeatmap, rampFill, rampFillLight } from "./_matrix-model.ts";
+import { buildHeatmap } from "./_matrix-model.ts";
 import { useProblems } from "./_matrix-view.tsx";
 import guide from "./Heatmap.md";
 
@@ -28,9 +28,9 @@ type HeatmapProps = { columns?: unknown; rows?: unknown; unit?: unknown };
 
 const STEPS = [0, 0.25, 0.5, 0.75, 1];
 
-/** Both themes' fills as custom properties: diagrams.css picks one by the page's theme. */
-const fills = (dark: string, light: string) =>
-  ({ "--dg-hm-fill": dark, "--dg-hm-fill-light": light }) as React.CSSProperties;
+/** A place on the ramp, 0 to 1, as the custom property diagrams.css draws the fill and the ink from. */
+const level = (t: number) =>
+  ({ "--dg-hm-level": `${Math.round(t * 1000) / 10}%` }) as React.CSSProperties;
 
 function HeatmapView({ props, statementId }: RendererArgs<HeatmapProps>) {
   const map = React.useMemo(() => buildHeatmap(props), [props]);
@@ -55,7 +55,7 @@ function HeatmapView({ props, statementId }: RendererArgs<HeatmapProps>) {
                 <>
                   <span className="dg-hm-ramp" aria-hidden="true">
                     {STEPS.map((t) => (
-                      <i key={t} style={fills(rampFill(t).fill, rampFillLight(t).fillLight)} />
+                      <i key={t} style={level(t)} />
                     ))}
                   </span>
                   <span>
@@ -99,9 +99,7 @@ function HeatmapView({ props, statementId }: RendererArgs<HeatmapProps>) {
                       <td
                         key={c}
                         className={`dg-hm-cell${cell.value === null ? " is-na" : ""}${cell.focal ? " is-focal" : ""}`}
-                        style={cell.fill ? fills(cell.fill, cell.fillLight) : undefined}
-                        data-ink={cell.fill ? cell.ink : undefined}
-                        data-ink-light={cell.fill ? cell.inkLight : undefined}
+                        style={cell.level === null ? undefined : level(cell.level)}
                         data-sr={cell.focal ? " (key cell)" : undefined}
                       >
                         {cell.text}

@@ -1,7 +1,8 @@
 // The page's theme, dark or light. The review chrome names it in the frame URL's fragment (`#austere-theme=light`)
 // and later posts "theme" over the bridge (index.tsx). Anywhere else (a page opened on its own, an export) the page
-// is dark. The `--austere-*` colours (austere:tokens, austere.css) follow <html data-austere-theme>; OpenUI's mode
-// and the chart palette follow useTheme().
+// is dark. The theme's variables (austere:tokens: `--austere-theme-*` and the `--austere-*` aliases) follow
+// <html data-austere-theme>, and OpenUI's colours with them (openui-theme.ts); OpenUI's mode and the chart palette
+// follow useTheme().
 import { useSyncExternalStore } from "react";
 
 export type Theme = "dark" | "light";

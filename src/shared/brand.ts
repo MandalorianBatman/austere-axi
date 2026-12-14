@@ -30,8 +30,8 @@ export const FAVICON_INLINE_LINK = `<link rel="icon" href="data:image/svg+xml,${
 
 /**
  * The mark as an inline <svg> string for a server page: a light tile on the dark theme, an ink tile on the light one
- * (the page's --text and --bg). Decorative; the name beside it is the text.
+ * (the page's --foreground and --background). Decorative; the name beside it is the text.
  */
 export function markTile(size: number, cls = "tile"): string {
-  return `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect width="20" height="20" rx="4.4" fill="var(--text)"/><path d="${MARK_PATH}" transform="${TILE_INSET}" fill="var(--bg)"/></svg>`;
+  return `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect width="20" height="20" rx="4.4" fill="var(--foreground)"/><path d="${MARK_PATH}" transform="${TILE_INSET}" fill="var(--background)"/></svg>`;
 }

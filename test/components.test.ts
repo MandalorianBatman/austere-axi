@@ -2,6 +2,7 @@
 // shapes; each must parse to what the agent meant, never throw, and never
 // invent folders.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import test from "node:test";
 import { parseUnifiedDiff } from "../src/runtime/components/_diff-parse.ts";
 import type { DiffRow } from "../src/runtime/components/_diff-parse.ts";
@@ -35,12 +36,10 @@ import {
   buildPermissions,
   buildTrace,
   buildUnitGrid,
-  inkFor,
-  luminance,
   parseAccess,
-  rampFill,
-  rampFillLight,
 } from "../packs/diagrams/src/_matrix-model.ts";
+import { FRAME_PREFIX, parseTheme, resolve } from "../src/theme/theme.ts";
+import { color, contrast, luminance } from "./lib/color.ts";
 import {
   buildGantt,
   buildGitGraph,
@@ -1733,29 +1732,54 @@ test("ServiceBlueprint and EventModel: fixed rows, the line of visibility betwee
   assert.equal(events.problems.length, 0);
 });
 
-test("Heatmap: every cell reads at 4.5:1 on its fill, the focal cell is outside the scale, a missing value takes no fill", () => {
-  const ratio = (fill: [number, number, number], ink: "light" | "dark") => {
-    const l = luminance(fill);
-    return ink === "light" ? 1.05 / (l + 0.05) : (l + 0.05) / 0.05;
+test("Heatmap: every cell reads at 4.5:1 on its fill in both modes, the focal cell is outside the scale, a missing value takes no fill", () => {
+  // diagrams.css draws the ramp from the theme: color-mix(in srgb, high <level>, low), with white ink below a CIE
+  // lightness and black above. Evaluate it here with the default theme's resolved values.
+  const read = (file: string) => fs.readFileSync(new URL(file, import.meta.url), "utf8");
+  const css = read("../packs/diagrams/src/diagrams.css");
+  const theme = parseTheme(read("../src/theme/tweakcn.css"), read("../src/theme/derived.css"));
+  const decl = (name: string) => {
+    const m = new RegExp(`${name}:\\s*([^;]+);`).exec(css);
+    assert.ok(m, `diagrams.css declares ${name}`);
+    return m[1].replace(/\s+/g, " ").trim();
   };
-  for (let t = 0; t <= 1; t += 0.01) {
-    const { fill, ink } = rampFill(t);
-    const c = fill.match(/\d+/g)!.map(Number) as [number, number, number];
-    assert.ok(ratio(c, ink) >= 4.5, `t=${t.toFixed(2)} ${fill} ${ink}`);
-    assert.equal(inkFor(c), ink);
-    // Light: the same ramp turned round, so darker is higher on a white page.
-    assert.deepEqual(rampFillLight(t), {
-      fillLight: rampFill(1 - t).fill,
-      inkLight: rampFill(1 - t).ink,
-    });
+  const low = decl("--dg-hm-low");
+  const high = decl("--dg-hm-high");
+  const focalFill = /\.dg-hm-cell\.is-focal \{[^}]*--dg-hm-fill:\s*([^;]+);/.exec(css)?.[1];
+  assert.ok(focalFill, "the focal cell has its own fill");
+  const inkRule =
+    /\.dg-hm-cell \{[^}]*color: lab\(from var\(--dg-hm-fill\) clamp\(0, \(([\d.]+) - l\) \* \d+, 100\) 0 0\);/.exec(
+      css,
+    );
+  assert.ok(inkRule, "the ink is white below a CIE lightness, black above");
+  const threshold = Number(inkRule[1]);
+  // CIE L* from relative luminance (the D65 Y; the frame's lab() uses D50, a hair different for these near-greys).
+  const lightness = (y: number) => (y > 216 / 24389 ? 116 * Math.cbrt(y) - 16 : (24389 / 27) * y);
+  const white = color("white");
+  const black = color("black");
+  for (const mode of ["dark", "light"] as const) {
+    const vars = resolve(theme, mode);
+    const value = (expr: string) =>
+      color(
+        expr.replace(/var\((--[\w-]+)\)/g, (m, name: string) => {
+          const v = name.startsWith(FRAME_PREFIX)
+            ? vars.get(`--${name.slice(FRAME_PREFIX.length)}`)
+            : undefined;
+          assert.ok(v !== undefined, `${m} is a theme variable`);
+          return v;
+        }),
+      );
+    const fill = (t: number) => value(`color-mix(in srgb, ${high} ${t * 100}%, ${low})`);
+    const reads = (c: ReturnType<typeof color>, what: string) => {
+      const ink = lightness(luminance(c)) < threshold ? white : black;
+      assert.ok(contrast(c, ink) >= 4.5, `${mode} ${what}: ${contrast(c, ink).toFixed(2)}:1`);
+    };
+    for (let i = 0; i <= 100; i++) reads(fill(i / 100), `t=${i / 100}`);
+    reads(value(focalFill), "focal cell");
+    if (mode === "dark")
+      assert.ok(luminance(fill(1)) > luminance(fill(0)), "dark: lighter is higher");
+    else assert.ok(luminance(fill(1)) < luminance(fill(0)), "light: darker is higher");
   }
-  const lum = (fill: string) =>
-    luminance(fill.match(/\d+/g)!.map(Number) as [number, number, number]);
-  assert.ok(lum(rampFill(1).fill) > lum(rampFill(0).fill), "dark: lighter is higher");
-  assert.ok(
-    lum(rampFillLight(1).fillLight) < lum(rampFillLight(0).fillLight),
-    "light: darker is higher",
-  );
   const heat = buildHeatmap({
     columns: ["A", "B", "C"],
     unit: "%",
@@ -1777,20 +1801,11 @@ test("Heatmap: every cell reads at 4.5:1 on its fill, the focal cell is outside 
     "1000 is focal: it does not set the scale",
   );
   assert.equal(heat.rows[0].cells[2].focal, true);
-  assert.equal(heat.rows[1].cells[1].fill, "", "a missing value has no fill");
-  assert.equal(heat.rows[1].cells[1].fillLight, "");
-  const focal = heat.rows[0].cells[2];
-  assert.deepEqual(
-    [focal.fillLight, focal.inkLight],
-    [focal.fill, focal.ink],
-    "the focal cell is the same in both",
-  );
-  const lowest = heat.rows[0].cells[0];
-  assert.deepEqual(
-    [lowest.fill, lowest.fillLight],
-    [rampFill(0).fill, rampFill(1).fill],
-    "the lowest value: the darkest fill on a dark page, the palest on a light one",
-  );
+  assert.equal(heat.rows[0].cells[2].level, null, "the focal cell is outside the ramp");
+  assert.equal(heat.rows[1].cells[1].level, null, "a missing value has no fill");
+  assert.equal(heat.rows[0].cells[0].level, 0, "the lowest value is the ramp's low end");
+  assert.equal(heat.rows[1].cells[2].level, 1, "the highest is its high end");
+  assert.equal(heat.rows[0].cells[1].level, 2 / 11);
   assert.equal(heat.problems.length, 0);
   const bad = buildHeatmap({
     columns: ["A", "B"],

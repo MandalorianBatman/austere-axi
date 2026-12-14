@@ -19,7 +19,7 @@ import uiDefaultsCss from "@openuidev/react-ui/defaults.css";
 import uiCss from "@openuidev/react-ui/styles/index.css";
 import tokensCss from "austere:tokens";
 import austereCss from "./austere.css";
-import fontCss from "./font.css";
+import fontCss from "austere:frame-fonts.css";
 import { austereLibrary, buildLibrary } from "./library.tsx";
 import { boxOf, createAnnotator } from "./annotate.ts";
 import { placeholderCss, withPlaceholders } from "./placeholders.ts";
@@ -42,6 +42,7 @@ import { changedStatementIds, referencesTo, statementMap } from "../shared/state
 import type { StatementMap } from "../shared/statements.ts";
 import { normalizeProgram } from "../shared/program-strings.ts";
 import { initialTheme, setTheme, useTheme } from "./theme.ts";
+import { openuiTheme } from "./openui-theme.ts";
 
 /** A button press queued for the agent. */
 export interface ActionItem {
@@ -504,8 +505,11 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
     [bridge],
   );
 
+  // OpenUI in the page theme: one object for the mode now on <html> (its chart palette is that mode's).
+  const ui = openuiTheme(theme);
+
   return (
-    <ThemeProvider mode={theme}>
+    <ThemeProvider mode={theme} lightTheme={ui} darkTheme={ui}>
       {placeholders.length ? <style>{placeholderCss(placeholders)}</style> : null}
       <main className="austere-page">
         <Renderer

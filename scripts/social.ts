@@ -4,14 +4,14 @@
 // Open Graph / Twitter card on the site): the headline, the one-line pitch, and a real
 // render of the demo page (scripts/lib/demo-page.ts) in a window shaped like the review
 // page's view, with a reviewer's note on the Postgres node drawn as the review page shows
-// one: the part outlined, its callout below. Colours and type are the chrome's tokens
-// (src/chrome/tokens.css). Needs Chrome or CHROME_PATH (as `npm run shot`) and `npm run build`.
+// one: the part outlined, its callout below. Colours, fonts and radii are the theme's (src/theme/,
+// dark values). Needs Chrome or CHROME_PATH (as `npm run shot`) and `npm run build`.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { launchBrowser } from "./lib/browser.ts";
-import { FONTS_CSS, PAGE } from "./lib/demo-page.ts";
+import { FONTS_CSS, PAGE, THEME_CSS } from "./lib/demo-page.ts";
 import { ROOT } from "./lib/plugins.ts";
 
 const args = process.argv.slice(2);
@@ -78,26 +78,26 @@ try {
   const folder = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>`;
   const html = `<!doctype html><meta charset="utf-8"><style>
 ${FONTS_CSS}
-:root{--bg:#0b0b0d;--bg-page:#0a0a0a;--surface:#17171b;--line:#24242a;--line-3:#32323a;--text:#ececef;--text-2:#c9c9d1;--muted:#a6a6b0;--faint:#878791;--accent:#8fb0ff;--green:#74d3a0}
+${THEME_CSS}
 *{box-sizing:border-box}html,body{margin:0}
-body{width:1200px;height:630px;overflow:hidden;position:relative;background:radial-gradient(760px 460px at 88% 8%,rgba(143,176,255,.10) 0%,rgba(143,176,255,0) 70%),var(--bg);color:var(--text);font-family:"Inter Variable",system-ui,sans-serif}
+body{width:1200px;height:630px;overflow:hidden;position:relative;background:radial-gradient(760px 460px at 88% 8%,color-mix(in srgb,var(--primary) 10%,transparent) 0%,transparent 70%),var(--background);color:var(--foreground);font-family:var(--font-sans);letter-spacing:var(--tracking-normal)}
 .left{position:absolute;left:72px;top:0;width:450px;height:630px;display:flex;flex-direction:column;justify-content:center}
-.tag{font-size:15px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin-bottom:24px}
+.tag{font-size:15px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--primary);margin-bottom:24px}
 h1{margin:0 0 30px}h1 svg{display:block;height:92px;width:auto;max-width:100%}
-p{margin:0;font-size:28px;line-height:1.36;letter-spacing:-.01em;color:var(--muted)}
-p b{color:var(--text);font-weight:600}
-.cmd{margin-top:38px;align-self:flex-start;font:20px/1 "JetBrains Mono Variable",monospace;color:var(--text-2);background:var(--surface);border:1px solid var(--line-3);border-radius:8px;padding:14px 18px}
-.cmd i{color:var(--green);font-style:normal}
-.win{position:absolute;left:${WIN_X}px;top:${WIN_TOP}px;width:${PANEL_W + 2}px;height:${PANEL_H + BAR_H + 2}px;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--bg-page);box-shadow:0 30px 80px rgba(0,0,0,.55)}
-.win .bar{height:${BAR_H}px;display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid var(--line);font-size:15px;color:var(--faint)}
-.win .bar svg{color:var(--faint)}
-.win .bar b{color:var(--text);font-weight:500}
+p{margin:0;font-size:28px;line-height:1.36;letter-spacing:-.01em;color:var(--muted-foreground)}
+p b{color:var(--foreground);font-weight:600}
+.cmd{margin-top:38px;align-self:flex-start;font:20px/1 var(--font-mono);color:var(--secondary-foreground);background:var(--popover);border:1px solid var(--border-strong);border-radius:var(--radius-md);padding:14px 18px}
+.cmd i{color:var(--success);font-style:normal}
+.win{position:absolute;left:${WIN_X}px;top:${WIN_TOP}px;width:${PANEL_W + 2}px;height:${PANEL_H + BAR_H + 2}px;border-radius:var(--radius-lg);overflow:hidden;border:1px solid var(--border-subtle);background:var(--page);box-shadow:0 30px 80px color-mix(in srgb,var(--shadow-color) 55%,transparent)}
+.win .bar{height:${BAR_H}px;display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid var(--border-subtle);font-size:15px;color:var(--faint-foreground)}
+.win .bar svg{color:var(--faint-foreground)}
+.win .bar b{color:var(--foreground);font-weight:500}
 .win img{display:block;width:${PANEL_W}px;height:${PANEL_H}px}
-.outline{position:absolute;left:${(node.x - 4).toFixed(1)}px;top:${(node.y - 4).toFixed(1)}px;width:${(node.w + 8).toFixed(1)}px;height:${(node.h + 8).toFixed(1)}px;border:2px dotted var(--accent);border-radius:8px;opacity:.8}
-.callout{position:absolute;left:${calloutX}px;top:${calloutY}px;width:${CALLOUT_W}px;display:flex;flex-direction:column;gap:8px;padding:14px 16px;background:var(--surface);border:1px solid var(--line-3);border-radius:12px;box-shadow:0 18px 44px rgba(0,0,0,.6)}
-.callout blockquote{margin:0;padding-left:10px;border-left:2px solid var(--muted);color:var(--muted);font-size:15px;line-height:1.3}
-.callout div{font-size:19px;line-height:1.35;color:var(--text)}
-.callout small{font-size:13px;color:var(--faint)}
+.outline{position:absolute;left:${(node.x - 4).toFixed(1)}px;top:${(node.y - 4).toFixed(1)}px;width:${(node.w + 8).toFixed(1)}px;height:${(node.h + 8).toFixed(1)}px;border:2px dotted var(--primary);border-radius:var(--radius-md);opacity:.8}
+.callout{position:absolute;left:${calloutX}px;top:${calloutY}px;width:${CALLOUT_W}px;display:flex;flex-direction:column;gap:8px;padding:14px 16px;background:var(--popover);border:1px solid var(--border-strong);border-radius:var(--radius-lg);box-shadow:var(--shadow-pop)}
+.callout blockquote{margin:0;padding-left:10px;border-left:2px solid var(--muted-foreground);color:var(--muted-foreground);font-size:15px;line-height:1.3}
+.callout div{font-size:19px;line-height:1.35;color:var(--foreground)}
+.callout small{font-size:13px;color:var(--faint-foreground)}
 </style>
 <div class="left"><div class="tag">Agent review pages</div><h1 aria-label="austere-axi">${wordmark}</h1><p>The agent writes a few lines. <b>You click any part, leave a note,</b> and the page patches in place.</p><div class="cmd"><i>$</i> npx -y austere-axi --help</div></div>
 <div class="win"><div class="bar">${folder}auth-service<span>›</span><b>Session storage migration</b></div><img src="data:image/png;base64,${png.toString("base64")}"></div>

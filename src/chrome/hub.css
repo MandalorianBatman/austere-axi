@@ -1,7 +1,7 @@
 /* The hub shell (shell.tsx), after the redesign's Hub artboards: the sidebar on the page background, the view a card
    beside it (8px in, a 1px line, 12px corners) with a 44px header; Inbox · Pages · Notes · Runs; the phone's top bar and
-   tab bar. Tokens in tokens.css. review.css shares the document (shell.css): a rule here that would reach the review
-   page's markup starts with :where(html:not(.route-page)), which adds no specificity. */
+   tab bar. Theme variables from src/theme/. review.css shares the document (shell.css): a rule here that would reach
+   the review page's markup starts with :where(html:not(.route-page)), which adds no specificity. */
 :root {
   --content-w: 980px; /* a view's list column */
   --tabbar-h: calc(
@@ -15,8 +15,8 @@
 html:where(:not(.route-page)),
 :where(html:not(.route-page)) body {
   margin: 0;
-  background: var(--bg-page);
-  color: var(--text);
+  background: var(--page);
+  color: var(--foreground);
 }
 /* `font` goes on <body> only: the shorthand on <html> would make rem 13px (tailwind.css keeps rem at 16px). */
 :where(html:not(.route-page)) body {
@@ -27,21 +27,21 @@ html:where(:not(.route-page)),
 /* In the base layer, so a utility (a shadcn Button or Sidebar link's text color) wins over the plain link color. */
 @layer base {
   :where(html:not(.route-page)) a {
-    color: var(--accent);
+    color: var(--primary);
     text-decoration: none;
   }
   :where(html:not(.route-page)) a:hover {
-    color: var(--accent-hover);
+    color: var(--primary-hover);
   }
 }
 :where(html:not(.route-page)) em {
   font-style: normal;
 }
 em.live {
-  color: var(--green);
+  color: var(--success);
 }
 em.gone {
-  color: var(--red);
+  color: var(--destructive);
 }
 .icon {
   flex: none;
@@ -56,12 +56,12 @@ em.gone {
 /* The sidebar sits on the page background with no rule beside it; the drawer (a phone) is 300px with an edge. */
 :where(html:not(.route-page)) [data-slot="sidebar-inner"],
 :where(html:not(.route-page)) [data-sidebar="sidebar"][data-mobile="true"] {
-  background: var(--bg-page);
+  background: var(--page);
 }
 :where(html:not(.route-page)) [data-sidebar="sidebar"][data-mobile="true"] {
   width: 300px;
   max-width: calc(100vw - 48px);
-  border-right: 1px solid var(--line-3);
+  border-right: 1px solid var(--border-strong);
   box-shadow: var(--shadow-pop);
   animation-timing-function: var(--ease-drawer);
 }
@@ -69,7 +69,7 @@ em.gone {
   animation-duration: 300ms;
 }
 :where(html:not(.route-page)) [data-slot="sheet-overlay"] {
-  background: rgb(0 0 0 / 0.55);
+  background: color-mix(in srgb, var(--shadow-color) 60%, transparent);
 }
 :where(html:not(.route-page)) .main {
   min-width: 0;
@@ -86,9 +86,9 @@ em.gone {
     height: calc(100svh - var(--spacing) * 4);
     margin: calc(var(--spacing) * 2) calc(var(--spacing) * 2) calc(var(--spacing) * 2) 0;
     overflow: hidden;
-    border: 1px solid var(--line);
+    border: 1px solid var(--border-subtle);
     border-radius: var(--radius-lg);
-    background: var(--bg);
+    background: var(--background);
   }
   :where(html:not(.route-page)) .peer[data-state="collapsed"] ~ .main {
     margin-left: calc(var(--spacing) * 2);
@@ -102,7 +102,7 @@ em.gone {
 @media (width < 768px) {
   html:where(:not(.route-page)),
   :where(html:not(.route-page)) body {
-    background: var(--bg);
+    background: var(--background);
   }
 }
 @media (width <= 480px) {
@@ -119,10 +119,10 @@ em.gone {
   gap: calc(var(--spacing) * 1.5);
   height: calc(var(--spacing) * 7);
   padding: 0 calc(var(--spacing) * 2.5);
-  border: 1px solid var(--line-3);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   background: transparent;
-  color: var(--text-2);
+  color: var(--secondary-foreground);
   font-size: var(--fs);
   font-weight: 500;
   line-height: 1;
@@ -141,8 +141,8 @@ em.gone {
 }
 .btn.ink {
   border-color: transparent;
-  background: var(--text-2);
-  color: var(--accent-ink);
+  background: var(--secondary-foreground);
+  color: var(--primary-foreground);
 }
 :where(html:not(.route-page)) .icon-btn {
   display: inline-grid;
@@ -154,7 +154,7 @@ em.gone {
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
-  color: var(--muted);
+  color: var(--muted-foreground);
   cursor: pointer;
   transition:
     background-color var(--dur-hover) ease,
@@ -178,10 +178,10 @@ em.gone {
   max-width: 220px;
   height: calc(var(--spacing) * 7);
   padding: 0 calc(var(--spacing) * 2) 0 calc(var(--spacing) * 2.5);
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: none;
-  color: var(--text-2);
+  color: var(--secondary-foreground);
   font-size: var(--fs);
   cursor: pointer;
   transition:
@@ -196,21 +196,21 @@ em.gone {
 }
 @media (hover: hover) and (pointer: fine) {
   .btn:not(.ink):hover {
-    background: var(--surface-2);
-    color: var(--text);
+    background: var(--secondary);
+    color: var(--foreground);
   }
   .btn.ink:hover {
-    background: var(--text);
-    color: var(--accent-ink);
+    background: var(--foreground);
+    color: var(--primary-foreground);
   }
   :where(html:not(.route-page)) .icon-btn:hover {
-    background: var(--surface-2);
-    color: var(--text);
+    background: var(--secondary);
+    color: var(--foreground);
   }
   .filter:hover,
   .filter[data-state="open"] {
-    border-color: var(--line-3);
-    background: var(--bg-2);
+    border-color: var(--border-strong);
+    background: var(--card);
   }
 }
 .btn:active,
@@ -222,7 +222,7 @@ em.gone {
 .btn:focus-visible,
 :where(html:not(.route-page)) .icon-btn:focus-visible,
 .filter:focus-visible {
-  outline: 2px solid var(--accent-line);
+  outline: 2px solid var(--primary-line);
   outline-offset: 1px;
 }
 
@@ -238,8 +238,8 @@ em.gone {
   min-width: 0;
   height: 44px;
   padding: 0 calc(var(--spacing) * 3) 0 calc(var(--spacing) * 5);
-  border-bottom: 1px solid var(--line);
-  background: var(--bg);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--background);
 }
 .view-h .side-toggle {
   margin-left: calc(var(--spacing) * -2);
@@ -256,20 +256,20 @@ em.gone {
   white-space: nowrap;
 }
 h1 q {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-weight: 400;
 }
 .sum {
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .sum .need {
-  color: var(--accent-hover);
+  color: var(--primary-hover);
   font-weight: 500;
 }
 .sum-phone {
@@ -282,7 +282,7 @@ h1 q {
   padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4) 0;
 }
 
-/* Tabs in the header (Pages): no tray; the chosen one on --surface-2. */
+/* Tabs in the header (Pages): no tray; the chosen one on --secondary. */
 .view-h [data-slot="tabs-list"] {
   gap: 2px;
   height: auto;
@@ -296,7 +296,7 @@ h1 q {
   border: 0;
   border-radius: var(--radius-sm);
   box-shadow: none;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs);
   font-weight: 500;
   transition:
@@ -304,18 +304,18 @@ h1 q {
     color var(--dur-hover) ease;
 }
 .view-h [data-slot="tabs-trigger"][data-state="active"] {
-  background: var(--surface-2);
-  color: var(--text);
+  background: var(--secondary);
+  color: var(--foreground);
 }
 .view-h [data-slot="tabs-trigger"] .n {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 @media (hover: hover) and (pointer: fine) {
   .view-h [data-slot="tabs-trigger"]:not([data-state="active"]):hover {
-    background: var(--bg-2);
-    color: var(--text-2);
+    background: var(--card);
+    color: var(--secondary-foreground);
   }
 }
 
@@ -339,30 +339,30 @@ h1 q {
 :where(html:not(.route-page)) .empty {
   margin: calc(var(--spacing) * 1) 0 calc(var(--spacing) * 2);
   padding: 0 calc(var(--spacing) * 2);
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 .foot {
   margin: calc(var(--spacing) * 3) 0 0;
   padding: 0 calc(var(--spacing) * 2);
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
 }
 p.same {
   margin: 0 0 calc(var(--spacing) * 2);
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
 p.same code {
-  color: var(--text);
+  color: var(--foreground);
 }
 .meta {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
 .when {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -376,14 +376,14 @@ p.same code {
 }
 /* A card of rows: Notes, Runs, Search's parts and the cloud's tables. */
 .card {
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  background: var(--bg-2);
+  background: var(--card);
   overflow: hidden;
 }
 .card > li + li,
 .table li {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border-subtle);
 }
 
 /* A group of the Inbox (Needs you, Waiting on agent, Quiet), and Search's sections: a 32px line over its rows. */
@@ -408,13 +408,13 @@ p.same code {
   align-items: center;
   gap: calc(var(--spacing) * 2);
   margin: 0;
-  color: var(--text);
+  color: var(--foreground);
   font-size: var(--fs);
   font-weight: 500;
 }
 .grp-h .n,
 .grp > h2 .n {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-xs);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
@@ -423,7 +423,7 @@ p.same code {
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -456,7 +456,7 @@ p.same code {
 .prow .row-title {
   min-width: 0;
   overflow: hidden;
-  color: var(--text);
+  color: var(--foreground);
   font-size: var(--fs-title);
   font-weight: 500;
   line-height: 20px;
@@ -466,7 +466,7 @@ p.same code {
 }
 .irow .row-project {
   flex: none;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   white-space: nowrap;
 }
@@ -479,7 +479,7 @@ p.same code {
   width: 6px;
   height: 6px;
   border-radius: var(--pill);
-  background: var(--accent);
+  background: var(--primary);
 }
 /* 20px tall like the time, so a one-line row stays 35px: the 24px step and Archive overhang it by 2px. */
 .irow .acts {
@@ -500,7 +500,7 @@ p.same code {
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs);
   /* A 30px line, as the Main and PhoneInbox artboards draw it: a two-line row is 65px (77px on a phone). */
   line-height: 30px;
@@ -508,21 +508,21 @@ p.same code {
   white-space: nowrap;
 }
 .pv b {
-  color: var(--text-2);
+  color: var(--secondary-foreground);
   font-weight: 500;
 }
 .pv .fail {
-  color: var(--red);
+  color: var(--destructive);
 }
 .pv .working {
-  color: var(--accent-hover);
+  color: var(--primary-hover);
 }
 .pv .held {
-  color: var(--amber);
+  color: var(--warning);
 }
 /* The step that ends a phone row's line (PhoneInbox: Turn agent on). */
 .pv .pv-step {
-  color: var(--accent-hover);
+  color: var(--primary-hover);
   font-weight: 400;
 }
 /* Archive joins the row on hover or focus where there is hover (Main): it takes a slot, so the step moves left beside
@@ -542,8 +542,8 @@ p.same code {
   width: 24px;
   height: 24px;
   border-radius: var(--radius-sm);
-  background: var(--surface-3);
-  color: var(--text);
+  background: var(--muted);
+  color: var(--foreground);
 }
 @media (width >= 768px) {
   /* Over the Updated column, 14px in from the row's edge (HubPages). */
@@ -573,19 +573,19 @@ p.same code {
 @media (hover: hover) and (pointer: fine) {
   .irow:hover,
   .prow:hover {
-    background: var(--surface-2);
+    background: var(--secondary);
     transition-duration: 0ms;
   }
 }
 .irow:has([data-state="open"]),
 .prow:has([data-state="open"]) {
-  background: var(--surface-2);
+  background: var(--secondary);
 }
 /* The row being dragged onto a project. */
 .page-row[data-lifted] {
-  background: var(--surface-2);
+  background: var(--secondary);
   opacity: 0.4;
-  outline: 1px dashed var(--line-3);
+  outline: 1px dashed var(--border-strong);
   outline-offset: -1px;
 }
 /* It keeps its time and shows no hover controls (HubMove), though the browser keeps it hovered during the drag. */
@@ -610,8 +610,8 @@ p.same code {
 .colh {
   height: 30px;
   margin-bottom: calc(var(--spacing) * 1);
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
 }
 .colh .c-st {
@@ -638,7 +638,7 @@ p.same code {
   flex: none;
   align-items: center;
   gap: calc(var(--spacing) * 1);
-  color: var(--accent-hover);
+  color: var(--primary-hover);
   font-size: var(--fs-sm);
   font-weight: 500;
 }
@@ -655,17 +655,17 @@ p.same code {
   white-space: nowrap;
 }
 .prow .pj-cell {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs);
 }
-/* Plain muted text like the time (HubPages `.pj`); it lifts to --text-2 on hover. */
+/* Plain muted text like the time (HubPages `.pj`); it lifts to --secondary-foreground on hover. */
 .prow .row-project a {
   color: inherit;
   text-decoration: none;
   transition: color var(--dur-hover) ease;
 }
 .prow .row-project a:hover {
-  color: var(--text-2);
+  color: var(--secondary-foreground);
   transition-duration: 0ms;
 }
 .prow .when {
@@ -701,7 +701,7 @@ p.same code {
   .prow .row-menu-btn {
     right: calc(var(--spacing) * 2);
     background: none;
-    color: var(--muted);
+    color: var(--muted-foreground);
   }
 }
 
@@ -725,14 +725,14 @@ p.same code {
   width: 240px;
 }
 .cloud-row .when.soon {
-  color: var(--amber);
+  color: var(--warning);
   font-weight: 600;
 }
 .cloud-row .c-notes {
   display: inline-flex;
   align-items: center;
   gap: calc(var(--spacing) * 1);
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
@@ -770,7 +770,7 @@ p.same code {
   margin-left: -6px;
   padding: 0 6px;
   border-radius: var(--radius-sm);
-  color: var(--text-2);
+  color: var(--secondary-foreground);
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   transition:
@@ -778,14 +778,14 @@ p.same code {
     color var(--dur-hover) ease;
 }
 .cloud-row .people-btn:focus-visible {
-  outline: 2px solid var(--accent-line);
+  outline: 2px solid var(--primary-line);
   outline-offset: 1px;
 }
-/* On the hovered row's --surface-2, as the ⋯ beside it lights. */
+/* On the hovered row's --secondary, as the ⋯ beside it lights. */
 @media (hover: hover) and (pointer: fine) {
   .cloud-row .people-btn:hover {
-    background: var(--line-3);
-    color: var(--text);
+    background: var(--border-strong);
+    color: var(--foreground);
     transition-duration: 0ms;
   }
 }
@@ -813,8 +813,8 @@ p.same code {
     position: absolute;
     top: 50%;
     left: 50%;
-    width: max(100%, 44px);
-    height: 44px;
+    width: max(100%, var(--touch));
+    height: var(--touch);
     translate: -50% -50%;
   }
   .cloud-row .row-project a::before {
@@ -824,10 +824,10 @@ p.same code {
   }
   .cloud-row .row-menu-btn {
     right: 0;
-    width: 44px;
-    height: 44px;
+    width: var(--touch);
+    height: var(--touch);
     background: none;
-    color: var(--muted);
+    color: var(--muted-foreground);
   }
   /* Its ring inside its box, which ends at the screen's edge. */
   .cloud-row .row-menu-btn:focus-visible {
@@ -918,18 +918,18 @@ p.same code {
 .cloud-only .c-cloud {
   width: 16px;
   height: 16px;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 .cloud-only .c-out {
   flex: none;
   width: 12px;
   height: 12px;
   margin-left: calc(var(--spacing) * -1);
-  color: var(--faint);
+  color: var(--faint-foreground);
 }
 .cloud-only .c-public {
   flex: none;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
 }
 /* The title's words for a screen reader sit after its text, which a long title carries past the row: an absolute box
@@ -942,7 +942,7 @@ p.same code {
 .cloud-group .grp-h .c-exp {
   flex: none;
   margin-left: auto;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
 }
 /* "in 12 days" is wider than a time. */
@@ -953,7 +953,7 @@ p.same code {
   visibility: visible;
 }
 .cloud-only .when.soon {
-  color: var(--amber);
+  color: var(--warning);
   font-weight: 600;
 }
 @media (width <= 480px) {
@@ -988,9 +988,9 @@ p.same code {
 [data-slot="dropdown-menu-sub-content"].page-menu {
   min-width: 208px;
   padding: calc(var(--spacing) * 1.5);
-  border: 1px solid var(--line-3);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  background: var(--popover);
   box-shadow: var(--shadow-pop);
 }
 .hub-mi {
@@ -998,36 +998,36 @@ p.same code {
   height: 30px;
   padding: 0 calc(var(--spacing) * 2);
   border-radius: var(--radius-sm);
-  color: var(--text-2);
+  color: var(--secondary-foreground);
   font-size: var(--fs);
 }
 .hub-mi[data-highlighted] {
-  background: var(--surface-2);
-  color: var(--text);
+  background: var(--secondary);
+  color: var(--foreground);
 }
 .hub-mi .chk {
   width: 14px;
   height: 14px;
   margin-left: auto;
-  color: var(--text-2);
+  color: var(--secondary-foreground);
 }
 .hub-msep {
   margin: calc(var(--spacing) * 1.5) calc(var(--spacing) * -1.5);
-  background: var(--line);
+  background: var(--border-subtle);
 }
 
 /* ── the toast: 40px, bottom centre, Undo as a quiet button ── */
-/* The toast: 40px on --surface, its words at 13px regular. The toaster's own sheet comes later, so these name the
+/* The toast: 40px on --popover, its words at 13px regular. The toaster's own sheet comes later, so these name the
    toaster too. */
 [data-sonner-toaster] [data-sonner-toast].hub-toast {
   min-height: 40px;
   padding: calc(var(--spacing) * 2) calc(var(--spacing) * 1.5) calc(var(--spacing) * 2)
     calc(var(--spacing) * 3.5);
-  border: 1px solid var(--line-3);
-  border-radius: 10px;
-  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: calc(var(--radius) * 1.25);
+  background: var(--popover);
   box-shadow: var(--shadow-pop);
-  color: var(--text);
+  color: var(--foreground);
   font-size: var(--fs);
   font-family: var(--font-sans);
   gap: calc(var(--spacing) * 3);
@@ -1063,12 +1063,12 @@ p.same code {
   padding: 0 calc(var(--spacing) * 2);
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--accent-hover);
+  color: var(--primary-hover);
   font-size: var(--fs-sm);
   font-weight: 500;
 }
 [data-sonner-toast].hub-toast [data-button].hub-toast-undo:hover {
-  background: var(--surface-2);
+  background: var(--secondary);
 }
 
 /* ── phone: the header is the top bar (52px), rows are full width with a line under each ── */
@@ -1113,8 +1113,8 @@ p.same code {
     width: var(--touch);
     height: var(--touch);
     margin: calc(var(--spacing) * 1) 0;
-    border-radius: 10px;
-    color: var(--text-2);
+    border-radius: calc(var(--radius) * 1.25);
+    color: var(--secondary-foreground);
   }
   .view-h .side-toggle svg,
   .view-h .phone-search svg {
@@ -1175,7 +1175,7 @@ p.same code {
     grid-template-columns: 16px minmax(0, 1fr) auto;
     gap: 2px calc(var(--spacing) * 3);
     padding: 11px calc(var(--spacing) * 4);
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--border-subtle);
     border-radius: 0;
   }
   .irow .row-title {
@@ -1208,7 +1208,7 @@ p.same code {
     grid-column: 2 / span 2;
     grid-row: 3;
     justify-self: start;
-    height: 36px;
+    height: var(--control-h-lg);
     margin-top: calc(var(--spacing) * 1.5);
     padding: 0 calc(var(--spacing) * 3);
     border-radius: var(--radius-md);
@@ -1224,10 +1224,10 @@ p.same code {
     top: 22px;
     right: calc(var(--spacing) * 2);
     background: none;
-    color: var(--muted);
+    color: var(--muted-foreground);
   }
   .prow {
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--border-subtle);
     border-radius: 0;
     padding-inline: calc(var(--spacing) * 4) calc(var(--spacing) * 10);
   }
@@ -1241,7 +1241,7 @@ p.same code {
 .notes-filter {
   margin: calc(var(--spacing) * 3) 0 0;
   padding: 0 calc(var(--spacing) * 2);
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 .quote {
   overflow-wrap: anywhere;
@@ -1265,7 +1265,7 @@ p.same code {
 }
 .thead {
   padding: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
-  color: var(--faint);
+  color: var(--faint-foreground);
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -1274,12 +1274,12 @@ p.same code {
 /* austere-cloud, below 640px: every control this mode adds is at least 44px high (a row's are with the cloud rows). */
 @media (max-width: 639px) {
   .account-out {
-    min-height: 44px;
+    min-height: var(--touch);
   }
   .cloud-empty a {
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
+    min-height: var(--touch);
   }
 }
 .cloud-empty {
@@ -1290,7 +1290,7 @@ p.same code {
 }
 .cloud-empty h2 {
   margin: 0;
-  color: var(--text);
+  color: var(--foreground);
 }
 .cloud-empty p {
   margin: 0;
@@ -1300,16 +1300,16 @@ p.same code {
   overflow-x: auto;
   white-space: nowrap;
   padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--bg-2);
-  font-family: var(--mono, ui-monospace, monospace);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  font-family: var(--font-mono);
 }
 .cloud-empty .cmd code {
   user-select: all;
 }
 .cloud-empty .cmd [aria-hidden] {
-  color: var(--faint);
+  color: var(--faint-foreground);
   user-select: none;
 }
 .runs-table {
@@ -1329,7 +1329,7 @@ p.same code {
   display: inline-flex;
   align-items: center;
   gap: calc(var(--spacing) * 2);
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   font-weight: 500;
 }
@@ -1345,18 +1345,18 @@ p.same code {
   background: currentColor;
 }
 .rstat.running {
-  color: var(--green);
+  color: var(--success);
 }
 .rstat.failed {
-  color: var(--red);
+  color: var(--destructive);
 }
 .rstat.queued,
 .rstat.waiting_for_session {
-  color: var(--amber);
+  color: var(--warning);
 }
 .rstat.stopped,
 .rstat.interrupted {
-  color: var(--faint);
+  color: var(--faint-foreground);
 }
 .run-main {
   display: flex;
@@ -1365,26 +1365,26 @@ p.same code {
   min-width: 0;
 }
 .run-main > :first-child {
-  color: var(--text);
+  color: var(--foreground);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .run-main > a:hover {
-  color: var(--accent-hover);
+  color: var(--primary-hover);
 }
 .run-why {
-  color: var(--faint);
+  color: var(--faint-foreground);
   font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
 .run.failed .run-why {
-  color: var(--red);
+  color: var(--destructive);
 }
 :where(html:not(.route-page)) .agent {
   min-width: 0;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   overflow: hidden;
@@ -1393,7 +1393,7 @@ p.same code {
 }
 .run .when,
 .took {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
@@ -1454,10 +1454,10 @@ p.same code {
   background: currentColor;
 }
 .st.waiting {
-  color: var(--amber);
+  color: var(--warning);
 }
 .st.done {
-  color: var(--green);
+  color: var(--success);
 }
 .note-main {
   flex: 1 1 320px;
@@ -1467,10 +1467,10 @@ p.same code {
   gap: calc(var(--spacing) * 2);
 }
 .note-main > a {
-  color: var(--text);
+  color: var(--foreground);
 }
 .note-main > a:hover {
-  color: var(--accent-hover);
+  color: var(--primary-hover);
 }
 .note .quote {
   margin: 0;
@@ -1480,23 +1480,23 @@ p.same code {
   flex-wrap: wrap;
   align-items: center;
   gap: calc(var(--spacing) * 1) calc(var(--spacing) * 2);
-  color: var(--faint);
+  color: var(--faint-foreground);
 }
 .note b.by {
-  color: var(--text-2);
+  color: var(--secondary-foreground);
   font-weight: 500;
 }
 .note .meta a {
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 .note .meta a:hover {
-  color: var(--accent-hover);
+  color: var(--primary-hover);
 }
 .note code.target {
   padding: calc(var(--spacing) * 0.5) calc(var(--spacing) * 1.5);
   border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  color: var(--text-2);
+  background: var(--secondary);
+  color: var(--secondary-foreground);
 }
 .note > .when {
   margin-left: auto;
@@ -1510,11 +1510,11 @@ p.same code {
   gap: calc(var(--spacing) * 1);
 }
 .part-title {
-  color: var(--text);
+  color: var(--foreground);
   font-weight: 600;
 }
 .snippet {
-  color: var(--text-2);
+  color: var(--secondary-foreground);
 }
 
 /* The first tab stop: hidden until it has focus, then over the bar. */
@@ -1525,8 +1525,8 @@ p.same code {
   z-index: 100;
   padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
   border-radius: var(--radius-md);
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--primary);
+  color: var(--primary-foreground);
   font-weight: 600;
   transform: translateY(-200%);
 }

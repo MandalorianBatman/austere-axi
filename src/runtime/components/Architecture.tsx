@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useMemo } from "react";
 import { z } from "zod";
 import type { ReactNode, SVGProps } from "react";
+import { corner } from "./_radius.ts";
 import {
   Cloud,
   Database,
@@ -90,6 +91,7 @@ function NodeBox({ n }: { n: LaidOutNode }) {
           width={n.width}
           height={n.height}
           rx="9"
+          style={corner(9)}
         />
         <rect
           className="austere-arch-node-bar"
@@ -98,6 +100,7 @@ function NodeBox({ n }: { n: LaidOutNode }) {
           width="3"
           height={n.height - 16}
           rx="1.5"
+          style={corner(1.5)}
         />
         <Icon
           className="austere-arch-node-icon"
@@ -297,6 +300,7 @@ function drawing(layout: Layout, uid: string): DiagramContent {
               width={g.width}
               height={g.height}
               rx={g.lane ? 10 : 12}
+              style={corner(g.lane ? 10 : 12)}
             />
           </g>
         ),
@@ -355,6 +359,7 @@ function drawing(layout: Layout, uid: string): DiagramContent {
                   width={textWidth(g.labelLine, SIZES.group) + 14}
                   height="18"
                   rx="5"
+                  style={corner(5)}
                 />
                 <T x={g.x + 19} y={g.y + 4}>
                   {g.labelLine}
@@ -381,6 +386,7 @@ function drawing(layout: Layout, uid: string): DiagramContent {
                 width={box.width}
                 height={box.height}
                 rx="5"
+                style={corner(5)}
               />
               <text textAnchor="middle">
                 {box.lines.map((line, i) => (
@@ -420,7 +426,7 @@ function drawing(layout: Layout, uid: string): DiagramContent {
         {groupKinds.map((k) => (
           <span key={`g-${k}`} className={`austere-arch-legend-item g-${k}`}>
             <svg width="18" height="12" aria-hidden="true">
-              <rect x="1" y="1" width="16" height="10" rx="3" />
+              <rect x="1" y="1" width="16" height="10" rx="3" style={corner(3)} />
             </svg>
             {GROUP_NAMES[k]}
           </span>

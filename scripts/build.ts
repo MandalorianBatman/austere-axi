@@ -23,15 +23,13 @@ import {
   bundledPackSources,
   bundledPacksPlugin,
   chartLabelsPlugin,
-  chromeFontsPlugin,
   chromeThemePlugin,
   estimateTokens,
-  chromeTokensPlugin,
-  fontPlugin,
   loadLibrary,
   registryPlugin,
   slimHighlighterPlugin,
   tailwindPlugin,
+  themePlugin,
   zodLocalesPlugin,
 } from "./lib/plugins.ts";
 import { guideStubPlugin } from "../src/pack-kit/shim.ts";
@@ -77,8 +75,7 @@ async function buildRuntime() {
       __AUSTERE_VERSION__: JSON.stringify(pkg.version),
     },
     plugins: [
-      chromeTokensPlugin,
-      fontPlugin,
+      themePlugin,
       registryPlugin,
       slimHighlighterPlugin,
       chartLabelsPlugin,
@@ -215,7 +212,7 @@ async function buildChrome() {
     define: { "process.env.NODE_ENV": '"production"' },
     outdir: outDir,
     // The hosted page socket reads frames with the sync module, which bundles zod.
-    plugins: [chromeFontsPlugin, chromeThemePlugin, tailwindPlugin, zodLocalesPlugin],
+    plugins: [themePlugin, chromeThemePlugin, tailwindPlugin, zodLocalesPlugin],
     logLevel: "warning",
   });
   // The hub's app icons (the web-app manifest, a notification's art): committed PNGs, re-rendered by `npm run icons`.
@@ -239,7 +236,15 @@ async function buildCli() {
     banner: {
       js: "#!/usr/bin/env node\nimport { createRequire as __austereRequire } from 'node:module'; const require = __austereRequire(import.meta.url);",
     },
-    define: { __AUSTERE_VERSION__: JSON.stringify(pkg.version), __AUSTERE_BUNDLED__: "true" },
+    define: {
+      __AUSTERE_VERSION__: JSON.stringify(pkg.version),
+      __AUSTERE_BUNDLED__: "true",
+      // The theme files as text, for the plain pages (src/cli/page-tokens.ts), which run without src/ beside them.
+      __AUSTERE_THEME__: JSON.stringify({
+        tweakcn: fs.readFileSync(path.join(ROOT, "src/theme/tweakcn.css"), "utf8"),
+        derived: fs.readFileSync(path.join(ROOT, "src/theme/derived.css"), "utf8"),
+      }),
+    },
     outfile: out,
     logLevel: "warning",
   });

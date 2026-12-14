@@ -1,0 +1,353 @@
+/* Everything shadcn has no name for, written only with var() of tweakcn.css's names (and of names defined here),
+   color-mix() and calc(): a tweakcn edit moves these too. To retheme, edit tweakcn.css, not this file.
+   Same selectors as tweakcn.css: :root holds what both modes share plus the light value of anything that differs by
+   mode; .dark holds the dark values. A value differs by mode only where no one formula fits both (a ground or hover
+   that moves away from --foreground, the translucent fills' alpha, the two-layer light shadow).
+   Fixed, with no tweakcn field: the type scale, --pill, motion, --chart-6 and the category palettes (drawing hues,
+   pack and category hues), which are literal colours on purpose (the status hues among them read the theme in light).
+   Opaque mixes are in oklab or srgb, never oklch (Chrome gives a near-grey hue "none" and draws it pink); translucent
+   ones are in srgb. src/theme/theme.ts reads this file; see src/theme/README.md. */
+:root {
+  /* grounds */
+  --page: color-mix(in oklab, var(--background) 20%, white); /* behind the artifact frame */
+  --sunken: color-mix(in oklab, var(--background) 49%, white); /* sub-bars, text inputs */
+
+  /* lines */
+  --border-subtle: color-mix(
+    in oklab,
+    var(--border) 77%,
+    var(--background)
+  ); /* region separators, card edges */
+  --border-strong: color-mix(
+    in oklab,
+    var(--border) 95%,
+    var(--foreground)
+  ); /* filled buttons, popover edge, kbd */
+
+  /* text */
+  --faint-foreground: color-mix(
+    in oklab,
+    var(--foreground) 23%,
+    var(--input)
+  ); /* meta, timestamps, paths */
+
+  /* states: success and warning are chart-2 and chart-3 */
+  --success: var(--chart-2);
+  --warning: var(--chart-3);
+  --soft-alpha: 10%; /* the translucent fills' alpha */
+  --primary-hover: color-mix(in oklab, var(--primary) 87%, black);
+  --primary-soft: color-mix(in srgb, var(--primary) calc(var(--soft-alpha) + 2%), transparent);
+  --primary-wash: color-mix(
+    in srgb,
+    var(--primary) calc((var(--soft-alpha) + 2%) / 2),
+    transparent
+  );
+  --primary-line: color-mix(in srgb, var(--primary) 50%, transparent);
+  --success-foreground: white; /* text on a --success fill; no tweakcn field; 6.1:1 */
+  --warning-foreground: white; /* text on a --warning fill (the pressed "Outline them"); 6.2:1 */
+  --success-soft: color-mix(in srgb, var(--success) var(--soft-alpha), transparent);
+  --warning-soft: color-mix(in srgb, var(--warning) var(--soft-alpha), transparent);
+  --warning-pill: color-mix(in srgb, var(--warning) calc(var(--soft-alpha) + 4%), transparent);
+  --destructive-soft: color-mix(in srgb, var(--destructive) var(--soft-alpha), transparent);
+
+  /* shape: --radius is the control radius */
+  --radius-xs: calc(var(--radius) * 0.25); /* 2px */
+  --radius-sm: calc(var(--radius) * 0.75); /* 6px: chips, kbd, inline code */
+  --radius-md: var(--radius); /* 8px: every control */
+  --radius-lg: calc(var(--radius) * 1.5); /* 12px: cards, dialogs, popovers, sheets */
+  --radius-xl: calc(var(--radius) * 1.5); /* 12px: ui/sidebar's inset variant */
+  --pill: 999px; /* status and count badges only; a button is never a pill */
+  --shadow-pop:
+    var(--shadow-x) var(--shadow-y) var(--shadow-blur) var(--shadow-spread)
+      color-mix(in srgb, var(--shadow-color) calc(var(--shadow-opacity) * 100%), transparent),
+    var(--shadow-x) calc(var(--shadow-y) / 6) calc(var(--shadow-blur) * 0.1875) var(--shadow-spread)
+      color-mix(in srgb, var(--shadow-color) calc(var(--shadow-opacity) * 300% / 7), transparent);
+  /* The elevation scale (Tailwind's shadow-2xs…2xl in the chrome, OpenUI's shadowS…3xl in the frame), scaled from
+     the shadow settings: under today's light settings each step is Tailwind's default. Alphas stop at 100%. */
+  --elevation-2xs: calc(var(--shadow-x) / 12) calc(var(--shadow-y) / 12) 0 var(--shadow-spread)
+    color-mix(
+      in srgb,
+      var(--shadow-color) min(100%, calc(var(--shadow-opacity) * 500% / 14)),
+      transparent
+    );
+  --elevation-xs: calc(var(--shadow-x) / 12) calc(var(--shadow-y) / 12)
+    calc(var(--shadow-blur) / 16) var(--shadow-spread)
+    color-mix(
+      in srgb,
+      var(--shadow-color) min(100%, calc(var(--shadow-opacity) * 500% / 14)),
+      transparent
+    );
+  --elevation-sm:
+    calc(var(--shadow-x) / 12) calc(var(--shadow-y) / 12) calc(var(--shadow-blur) * 3 / 32)
+      var(--shadow-spread)
+      color-mix(
+        in srgb,
+        var(--shadow-color) min(100%, calc(var(--shadow-opacity) * 500% / 7)),
+        transparent
+      ),
+    calc(var(--shadow-x) / 12) calc(var(--shadow-y) / 12) calc(var(--shadow-blur) / 16)
+      calc(var(--shadow-spread) - 1px)
+      color-mix(
+        in srgb,
+        var(--shadow-color) min(100%, calc(var(--shadow-opacity) * 500% / 7)),
+        transparent
+      );
+  --elevation-md:
+    calc(var(--shadow-x) / 3) calc(var(--shadow-y) / 3) calc(var(--shadow-blur) * 3 / 16)
+      calc(var(--shadow-spread) - 1px)
+      color-mix(
+        in srgb,
+        var(--shadow-color) min(100%, calc(var(--shadow-opacity) * 500% / 7)),
+        transparent
+      ),
+    calc(var(--shadow-x) / 6) calc(var(--shadow-y) / 6) calc(var(--shadow-blur) / 8)
+      calc(var(--shadow-spread) - 2px)
+      color-mix(
+        in srgb,
+        var(--shadow-color) min(100%, calc(var(--shadow-opacity) * 500% / 7)),
+        transparent
+      );
+  --elevation-lg:
+    calc(var(--shadow-x) * 5 / 6) calc(var(--shadow-y) * 5 / 6) calc(var(--shadow-blur) * 15 / 32)
+      calc(var(--shadow-spread) - 3px)
+      color-mix(
+        in srgb,
+        var(--shadow-color) min(100%, calc(var(--shadow-opacity) * 500% / 7)),
+        transparent
+      ),
+    calc(var(--shadow-x) / 3) calc(var(--shadow-y) / 3) calc(var(--shadow-blur) * 3 / 16)
+      calc(var(--shadow-spread) - 4px)
+      color-mix(
+        in srgb,
+        var(--shadow-color) min(100%, calc(var(--shadow-opacity) * 500% / 7)),
+        transparent
+      );
+  --elevation-xl:
+    calc(var(--shadow-x) * 5 / 3) calc(var(--shadow-y) * 5 / 3) calc(var(--shadow-blur) * 25 / 32)
+      calc(var(--shadow-spread) - 5px)
+      color-mix(
+        in srgb,
+        var(--shadow-color) min(100%, calc(var(--shadow-opacity) * 500% / 7)),
+        transparent
+      ),
+    calc(var(--shadow-x) * 2 / 3) calc(var(--shadow-y) * 2 / 3) calc(var(--shadow-blur) * 5 / 16)
+      calc(var(--shadow-spread) - 6px)
+      color-mix(
+        in srgb,
+        var(--shadow-color) min(100%, calc(var(--shadow-opacity) * 500% / 7)),
+        transparent
+      );
+  --elevation-2xl: calc(var(--shadow-x) * 25 / 12) calc(var(--shadow-y) * 25 / 12)
+    calc(var(--shadow-blur) * 25 / 16) calc(var(--shadow-spread) - 12px)
+    color-mix(
+      in srgb,
+      var(--shadow-color) min(100%, calc(var(--shadow-opacity) * 1250% / 7)),
+      transparent
+    );
+
+  /* sizes, in tweakcn's --spacing steps (0.25rem) */
+  --control-h: calc(var(--spacing) * 8); /* 32px: row actions, icon buttons, sm buttons */
+  --control-h-lg: calc(var(--spacing) * 9); /* 36px: default buttons */
+  --touch: calc(var(--spacing) * 11); /* 44px: minimum touch target on phones */
+  --dialog-w: calc(var(--spacing) * 120); /* 480px: Share, Archive, hub confirm/prompt */
+  --dialog-w-people: calc(var(--spacing) * 130); /* 520px: the cloud hub's People */
+
+  /* type: 5 steps. Weights: 400 body, 500 controls and nav, 600 headings and the active item. No 700. Mono only for
+     paths, commands, ids and branches. Text fields are 16px on phones (iOS zooms a focused field under 16px). */
+  --fs-xs: 11px; /* kbd, counts, badges, mono chips */
+  --fs-sm: 12px; /* meta, hints, timestamps, help */
+  --fs: 13px; /* body, nav, buttons, inputs, dialog body */
+  --fs-md: 15px; /* dialog title, phone view title, phone row title */
+  --fs-title: 14px; /* view h1, list row titles, Settings card h2 */
+
+  /* motion: colours change fast; only pressed controls, the switch thumb and a chevron move */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); /* the phone drawer and sheet */
+  --dur-hover: 120ms; /* a row or link fades off its hover */
+  --dur-press: 160ms; /* a pressed control scales to 0.97 */
+  --dur-state: 200ms; /* switch thumb, toast */
+
+  /* charts: tweakcn has five slots; the sixth is fixed */
+  --chart-6: #0b78ab;
+
+  /* the artifact page's own colours (the frame reads them as --austere-theme-<name>) */
+  --surface-raised: color-mix(in srgb, var(--foreground) 5%, var(--sunken));
+  --surface-raised-2: color-mix(in srgb, var(--secondary) 75%, var(--muted));
+  --ink: color-mix(
+    in srgb,
+    var(--foreground) 90%,
+    var(--popover)
+  ); /* code in diffs and file trees */
+  --ink-2: color-mix(in srgb, var(--foreground) 80%, var(--muted)); /* diagram labels and members */
+  --ink-3: color-mix(in srgb, var(--foreground) 87%, var(--popover)); /* lane heads */
+  --ink-dim: color-mix(
+    in oklab,
+    var(--faint-foreground) 93%,
+    var(--background)
+  ); /* a diff's +/- column, meta */
+  --ink-faint: color-mix(
+    in oklab,
+    var(--muted-foreground) 60%,
+    var(--secondary)
+  ); /* line numbers */
+  --icon: color-mix(
+    in srgb,
+    var(--secondary-foreground) 65%,
+    var(--popover)
+  ); /* file icons, diagram edges */
+  --frame: color-mix(
+    in srgb,
+    var(--muted-foreground) 30%,
+    var(--muted)
+  ); /* a diagram group's dashed frame */
+  --node: var(--page); /* a diagram box */
+  --node-deep: color-mix(in srgb, var(--muted-foreground) 5%, var(--page)); /* a diagram chip */
+  --node-behind: color-mix(
+    in srgb,
+    var(--muted) 35%,
+    var(--background)
+  ); /* a box drawn behind another */
+  --node-strong: color-mix(in srgb, var(--muted) 15%, var(--popover));
+  --node-info: color-mix(in srgb, var(--chart-1) 10%, var(--primary-foreground));
+  --node-success: color-mix(in oklab, var(--success) 8%, var(--success-foreground));
+  --node-warning: color-mix(in srgb, var(--warning) 10%, white);
+  --node-danger: color-mix(in oklab, var(--destructive) 10%, var(--destructive-foreground));
+  --primary-strong: var(--primary-hover); /* text on the primary's soft fill */
+  --shadow-soft: var(--shadow-x) calc(var(--shadow-y) * 2 / 3) calc(var(--shadow-blur) * 3 / 4)
+    color-mix(in srgb, var(--shadow-color) calc(var(--shadow-opacity) * 100%), transparent); /* toast, Comment */
+
+  /* drawing palette: the illustration hues agents name as c-<hue> in a Drawing (fill, stroke, text, sub-text) */
+  --drawing-gray-fill: color-mix(in oklab, #d3d1c7 60%, #f1efe8);
+  --drawing-gray-stroke: #5f5e5a;
+  --drawing-gray-text: #2c2c2a;
+  --drawing-gray-sub: #444441;
+  --drawing-teal-fill: color-mix(in oklab, #9fe1cb 60%, #e1f5ee);
+  --drawing-teal-stroke: #0f6e56;
+  --drawing-teal-text: #04342c;
+  --drawing-teal-sub: #085041;
+  --drawing-coral-fill: color-mix(in oklab, #f5c4b3 60%, #faece7);
+  --drawing-coral-stroke: #993c1d;
+  --drawing-coral-text: #4a1b0c;
+  --drawing-coral-sub: #712b13;
+  --drawing-purple-fill: color-mix(in oklab, #cecbf6 60%, #eeedfe);
+  --drawing-purple-stroke: #534ab7;
+  --drawing-purple-text: #26215c;
+  --drawing-purple-sub: #3c3489;
+  --drawing-amber-fill: color-mix(in oklab, #fac775 60%, #faeeda);
+  --drawing-amber-stroke: #854f0b;
+  --drawing-amber-text: #412402;
+  --drawing-amber-sub: #633806;
+  --drawing-blue-fill: color-mix(in oklab, #b5d4f4 60%, #e6f1fb);
+  --drawing-blue-stroke: #185fa5;
+  --drawing-blue-text: #042c53;
+  --drawing-blue-sub: #0c447c;
+  --drawing-green-fill: color-mix(in oklab, #c0dd97 60%, #eaf3de);
+  --drawing-green-stroke: #3b6d11;
+  --drawing-green-text: #173404;
+  --drawing-green-sub: #27500a;
+  --drawing-red-fill: color-mix(in oklab, #f7c1c1 60%, #fcebeb);
+  --drawing-red-stroke: #a32d2d;
+  --drawing-red-text: #501313;
+  --drawing-red-sub: #791f1f;
+  --drawing-pink-fill: color-mix(in oklab, #f4c0d1 60%, #fbeaf0);
+  --drawing-pink-stroke: #993556;
+  --drawing-pink-text: #4b1528;
+  --drawing-pink-sub: #72243e;
+}
+
+.dark {
+  --page: color-mix(in srgb, var(--background) 89%, black);
+  --sunken: color-mix(in oklab, var(--card) 42%, var(--background));
+  --soft-alpha: 12%;
+  --primary-hover: color-mix(in oklab, var(--primary) 68%, white);
+  --success-foreground: color-mix(in oklab, var(--success) 28%, black);
+  --warning-foreground: color-mix(in oklab, var(--warning) 27%, black);
+  --shadow-pop: var(--shadow-x) var(--shadow-y) var(--shadow-blur) var(--shadow-spread)
+    color-mix(in srgb, var(--shadow-color) calc(var(--shadow-opacity) * 100%), transparent);
+  --chart-6: #5fb4e6;
+  --node: var(--surface-raised);
+  --node-strong: color-mix(in srgb, var(--foreground) 3%, var(--muted));
+  --node-warning: color-mix(in srgb, var(--warning) 14%, var(--page));
+  --primary-strong: color-mix(in oklab, var(--primary) 29%, white);
+  --shadow-soft: var(--shadow-x) calc(var(--shadow-y) * 2 / 3) calc(var(--shadow-blur) * 8 / 11)
+    color-mix(in srgb, var(--shadow-color) calc(var(--shadow-opacity) * 250% / 3), transparent);
+  --drawing-gray-fill: color-mix(in oklab, #444441 45%, var(--surface-raised-2));
+  --drawing-gray-stroke: #b4b2a9;
+  --drawing-gray-text: #f1efe8;
+  --drawing-gray-sub: #d3d1c7;
+  --drawing-teal-fill: color-mix(in oklab, #085041 45%, var(--surface-raised-2));
+  --drawing-teal-stroke: #5dcaa5;
+  --drawing-teal-text: #e1f5ee;
+  --drawing-teal-sub: #9fe1cb;
+  --drawing-coral-fill: color-mix(in oklab, #712b13 45%, var(--surface-raised-2));
+  --drawing-coral-stroke: #f0997b;
+  --drawing-coral-text: #faece7;
+  --drawing-coral-sub: #f5c4b3;
+  --drawing-purple-fill: color-mix(in oklab, #3c3489 45%, var(--surface-raised-2));
+  --drawing-purple-stroke: #afa9ec;
+  --drawing-purple-text: #eeedfe;
+  --drawing-purple-sub: #cecbf6;
+  --drawing-amber-fill: color-mix(in oklab, #633806 45%, var(--surface-raised-2));
+  --drawing-amber-stroke: #ef9f27;
+  --drawing-amber-text: #faeeda;
+  --drawing-amber-sub: #fac775;
+  --drawing-blue-fill: color-mix(in oklab, #0c447c 45%, var(--surface-raised-2));
+  --drawing-blue-stroke: #85b7eb;
+  --drawing-blue-text: #e6f1fb;
+  --drawing-blue-sub: #b5d4f4;
+  --drawing-green-fill: color-mix(in oklab, #27500a 45%, var(--surface-raised-2));
+  --drawing-green-stroke: #97c459;
+  --drawing-green-text: #eaf3de;
+  --drawing-green-sub: #c0dd97;
+  --drawing-red-fill: color-mix(in oklab, #791f1f 45%, var(--surface-raised-2));
+  --drawing-red-stroke: #f09595;
+  --drawing-red-text: #fcebeb;
+  --drawing-red-sub: #f7c1c1;
+  --drawing-pink-fill: color-mix(in oklab, #72243e 45%, var(--surface-raised-2));
+  --drawing-pink-stroke: #ed93b1;
+  --drawing-pink-text: #fbeaf0;
+  --drawing-pink-sub: #f4c0d1;
+}
+
+/* Pack and category hues: fixed --hue-<name> colours for categories (pack series, kinds, tones) where no theme
+   expression or chart slot comes within deltaE 1.5 in both modes. Light in :root, dark in .dark. A status hue reads
+   the theme where it matches in light (--success, --warning, --destructive) and keeps its stronger literal in dark.
+   Add new ones here. */
+:root {
+  /* Settings' people avatars (settings.css .set-avatar.b/.c): the same in both modes */
+  --hue-avatar-green: #1b5a3e;
+  --hue-avatar-coral: #76382e;
+  /* The dim behind a dialog or sheet (ui/dialog.tsx, ui/sheet.tsx): 50% black in dark; 55% of the lighter light
+     shadow colour gives the same dim over light grounds */
+  --scrim: color-mix(in srgb, var(--shadow-color) 55%, transparent);
+  /* The artifact page (src/runtime/austere.css): Architecture kinds database and message bus, and the success and
+     danger tones; the text on another viewer's name tag, which sits on that viewer's own colour */
+  --hue-kind-database: #6a46c9;
+  --hue-kind-messagebus: #a8336f;
+  --hue-tone-success: var(--success);
+  --hue-tone-danger: var(--destructive);
+  --hue-name-tag: #ffffff;
+  /* The diagrams pack (packs/diagrams/src/diagrams.css): the danger and warning hues, stronger in dark than
+     --destructive and --warning; the series hues with no chart slot; the Heatmap's focal cell, the same in both */
+  --hue-diagram-red: var(--destructive);
+  --hue-diagram-red-ink: color-mix(in oklab, var(--destructive) 82%, black);
+  --hue-diagram-amber: var(--warning);
+  --hue-diagram-pink: #a8336f;
+  --hue-diagram-violet: #6a46c9;
+  --hue-diagram-slate: #56607a;
+  --hue-heatmap-focal: #8fb0ff;
+}
+
+.dark {
+  --scrim: color-mix(in srgb, var(--shadow-color) 50%, transparent);
+  --hue-kind-database: #b79cff;
+  --hue-kind-messagebus: #e88fc7;
+  --hue-tone-success: #5fcf8f;
+  --hue-tone-danger: #f07a6a;
+  --hue-diagram-red: #f06060;
+  --hue-diagram-red-ink: #f8b4b4;
+  --hue-diagram-amber: #f0b450;
+  --hue-diagram-pink: #e88fc7;
+  --hue-diagram-violet: #b79cff;
+  --hue-diagram-slate: #aab3c5;
+}

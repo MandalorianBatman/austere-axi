@@ -1,38 +1,39 @@
 // The pages a browser sees at the door of a review, before it is a reviewer: joining by a link, asking the owner for
 // access, and why a link or a page does not open. Plain HTML from the server with the chrome's look written out
-// (tokens.css values; no bundle, no font fetched), so they work on every listener and before anyone signs in.
+// (the theme's values; no bundle, no font fetched), so they work on every listener and before anyone signs in.
 import { FAVICON_INLINE_LINK, markTile } from "../shared/brand.ts";
 import { escapeHtml } from "./artifact.ts";
 import { PAGE_TOKEN_STYLE } from "./page-tokens.ts";
 
-// tokens.css's colours (page-tokens.ts: dark, or light when the browser prefers it): --bg, --bg-2 (the card), --bg-3
-// (inputs), --line, --line-input (a field's edge), --text, --text-2, --muted, --faint, --accent (the primary button
-// and the focus ring) and --accent-ink, --amber-soft, --red; the type scale 12/13/15.
+// The theme's variables (page-tokens.ts: dark, or light when the browser prefers it): --background, --card (the card),
+// --sunken (inputs), --border-subtle, --input (a field's edge), --foreground, --secondary-foreground,
+// --muted-foreground, --faint-foreground, --primary (the primary button) and --primary-foreground, --ring,
+// --warning-soft, --destructive; the theme's fonts, type scale, radii, control heights and motion.
 const STYLE = `${PAGE_TOKEN_STYLE}*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:13px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+body{margin:0;background:var(--background);color:var(--foreground);font:var(--fs)/1.5 var(--font-sans);letter-spacing:var(--tracking-normal);-webkit-font-smoothing:antialiased}
 main{display:flex;flex-direction:column;gap:16px;max-width:420px;margin:14vh auto 48px;padding:0 16px}
-.brand{display:flex;align-items:center;gap:8px;margin:0;color:var(--text-2);font-weight:600}
+.brand{display:flex;align-items:center;gap:8px;margin:0;color:var(--secondary-foreground);font-weight:600}
 .tile{display:block;flex:none}
-.card{display:flex;flex-direction:column;gap:12px;padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--bg-2)}
-h1{margin:0;font-size:15px;font-weight:600;line-height:1.35}
-p{margin:0;color:var(--muted)}
-strong{color:var(--text);font-weight:500}
-.meta{color:var(--faint);font-size:12px}
-.warn{padding:10px 12px;border-radius:8px;background:var(--amber-soft);color:var(--text-2)}
-.warn strong{color:var(--amber)}
-.err{color:var(--red)}
-.wait{display:flex;align-items:flex-start;gap:8px;color:var(--text-2)}
-.wait::before{content:"";flex:none;width:7px;height:7px;margin-top:6px;border-radius:50%;background:var(--amber)}
-code{padding:1px 5px;border-radius:6px;background:var(--surface-3);color:var(--text-2);font:12px/1.4 ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+.card{display:flex;flex-direction:column;gap:12px;padding:20px;border:1px solid var(--border-subtle);border-radius:var(--radius-lg);background:var(--card)}
+h1{margin:0;font-size:var(--fs-md);font-weight:600;line-height:1.35}
+p{margin:0;color:var(--muted-foreground)}
+strong{color:var(--foreground);font-weight:500}
+.meta{color:var(--faint-foreground);font-size:var(--fs-sm)}
+.warn{padding:10px 12px;border-radius:var(--radius-md);background:var(--warning-soft);color:var(--secondary-foreground)}
+.warn strong{color:var(--warning)}
+.err{color:var(--destructive)}
+.wait{display:flex;align-items:flex-start;gap:8px;color:var(--secondary-foreground)}
+.wait::before{content:"";flex:none;width:7px;height:7px;margin-top:6px;border-radius:50%;background:var(--warning)}
+code{padding:1px 5px;border-radius:var(--radius-sm);background:var(--muted);color:var(--secondary-foreground);font:var(--fs-sm)/1.4 var(--font-mono)}
 form{display:flex;flex-direction:column;gap:12px;margin:0}
-label{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:12px}
-input{height:36px;padding:0 10px;border:1px solid var(--line-input);border-radius:8px;background:var(--bg-3);color:var(--text);font:inherit;font-size:13px}
-input:focus{border-color:var(--accent)}
-button{height:36px;padding:0 16px;border:0;border-radius:8px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:500;cursor:pointer;transition:background-color 120ms,transform 160ms}
-button:hover{background:var(--accent-hover)}
+label{display:flex;flex-direction:column;gap:6px;color:var(--muted-foreground);font-size:var(--fs-sm)}
+input{height:var(--control-h-lg);padding:0 10px;border:1px solid var(--input);border-radius:var(--radius-md);background:var(--sunken);color:var(--foreground);font:inherit;font-size:var(--fs)}
+input:focus{border-color:var(--primary)}
+button{height:var(--control-h-lg);padding:0 16px;border:0;border-radius:var(--radius-md);background:var(--primary);color:var(--primary-foreground);font:inherit;font-weight:500;cursor:pointer;transition:background-color var(--dur-hover),transform var(--dur-press)}
+button:hover{background:var(--primary-hover)}
 button:active{transform:scale(0.97)}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-@media (max-width:480px){main{margin-top:10vh}input{font-size:16px}button,input{min-height:44px}}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+@media (max-width:480px){main{margin-top:10vh}input{font-size:16px}button,input{min-height:var(--touch)}}
 @media (prefers-reduced-motion:reduce){button{transition:none}button:active{transform:none}}
 `;
 
