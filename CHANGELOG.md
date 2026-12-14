@@ -2,6 +2,12 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## 0.39.0 (2026-12-14)
+
+### Changed
+
+- One theme drives every surface: `src/theme/tweakcn.css` is a [tweakcn](https://tweakcn.com) export (light on `:root`, dark under `.dark`), and `src/theme/derived.css` builds everything tweakcn has no name for (surfaces, status colours, the type scale, motion, shadows) from it. The hub, the review page, the artifact runtime, the server's own pages, the bundled packs and the website read their colours, fonts, radius and shadows from there, so pasting a new tweakcn export over `tweakcn.css` and running `npm run build` rethemes all of them. The build checks the files and names a missing tweakcn variable, a cycle or a derived value that redefines a tweakcn name. The first family of `--font-sans` and `--font-mono` is inlined from an installed Fontsource package, so the server still fetches nothing from the network. The hub, review page and artifact page look different from earlier versions as a result (new default colours, fonts and radius). Chrome, runtime and pack CSS hold no literal colours any more, only theme variables. `chrome/tokens.css` is gone.
+
 ## 0.38.1 (2026-12-13)
 
 ### Fixed
