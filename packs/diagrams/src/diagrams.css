@@ -8,13 +8,13 @@
   --dg-ink: color-mix(
     in oklab,
     var(--austere-theme-foreground) 87%,
-    var(--austere-theme-secondary-foreground)
+    var(--austere-theme-subtle-foreground)
   );
   --dg-ink-1: var(--austere-theme-ink);
   --dg-ink-2: color-mix(
     in oklab,
     var(--austere-theme-muted-foreground) 16%,
-    var(--austere-theme-secondary-foreground)
+    var(--austere-theme-subtle-foreground)
   );
   --dg-ink-3: var(--austere-theme-muted-foreground);
   --dg-ink-4: color-mix(
@@ -72,7 +72,7 @@
   --dg-sky: color-mix(
     in oklab,
     var(--austere-theme-chart-6) 91%,
-    var(--austere-theme-secondary-foreground)
+    var(--austere-theme-subtle-foreground)
   );
   --dg-orange: var(--austere-theme-chart-4);
   --dg-slate: var(--austere-theme-hue-diagram-slate);

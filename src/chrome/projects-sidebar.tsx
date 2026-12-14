@@ -200,12 +200,12 @@ export interface InboxSectionProps {
   currentId?: string;
 }
 
-/** A sidebar row: 29px, 13px, the hover and the current page on --secondary. */
+/** A sidebar row: 29px, 13px, the hover and the current page on --sidebar-accent. */
 const ROW =
-  "h-[29px] gap-2 rounded-sm px-2 text-sm text-[var(--secondary-foreground)] transition-colors duration-(--dur-hover) hover:bg-[var(--secondary)] hover:text-[var(--foreground)] hover:duration-0 data-[active=true]:bg-[var(--secondary)] data-[active=true]:text-[var(--foreground)]";
+  "h-[29px] gap-2 rounded-sm px-2 text-sm text-[var(--sidebar-foreground)] transition-colors duration-(--dur-hover) hover:bg-[var(--sidebar-accent)] hover:text-[var(--sidebar-accent-foreground)] hover:duration-0 data-[active=true]:bg-[var(--sidebar-accent)] data-[active=true]:text-[var(--sidebar-accent-foreground)]";
 /** "Show N more", "Load more", "All N projects": a quiet 26px link under a list. */
 const MORE =
-  "h-[26px] rounded-sm px-2 pl-8 text-xs font-normal text-[var(--muted-foreground)] hover:bg-transparent hover:text-[var(--secondary-foreground)] active:bg-transparent";
+  "h-[26px] rounded-sm px-2 pl-8 text-xs font-normal text-[var(--muted-foreground)] hover:bg-transparent hover:text-[var(--sidebar-foreground)] active:bg-transparent";
 /** A section's group: no padding of its own; the sections sit 12px apart. */
 const GROUP = "p-0";
 /** A section's header: 26px, 12px, the chevron and the name. */
@@ -219,7 +219,7 @@ const chevron = (collapsed: boolean): string =>
   );
 /** A small icon button (24px) in a section's header or the sidebar's top row. */
 const ICON_BTN =
-  "grid size-6 shrink-0 place-items-center rounded-sm text-[var(--muted-foreground)] transition-colors duration-(--dur-hover) hover:bg-[var(--secondary)] hover:text-[var(--foreground)] active:scale-[0.97]";
+  "grid size-6 shrink-0 place-items-center rounded-sm text-[var(--muted-foreground)] transition-colors duration-(--dur-hover) hover:bg-[var(--sidebar-accent)] hover:text-[var(--sidebar-accent-foreground)] active:scale-[0.97]";
 /** The brand row's buttons on a phone, where the row heads the drawer: the 44px touch target (--touch), not 24px. */
 const PHONE_ROW_BTN = "max-sm:size-11";
 
@@ -239,7 +239,7 @@ function SectionToggle({
   return (
     <button
       type="button"
-      className="section-toggle -ml-0.5 flex h-6 items-center gap-1.5 rounded-sm px-0.5 hover:text-[var(--secondary-foreground)]"
+      className="section-toggle -ml-0.5 flex h-6 items-center gap-1.5 rounded-sm px-0.5 hover:text-[var(--sidebar-foreground)]"
       aria-expanded={!collapsed}
       aria-label={`${collapsed ? "Show" : "Hide"} ${label}`}
       onClick={onToggle}
@@ -260,7 +260,7 @@ const PROJ_ROW = cn(
   "pl-[26px] [&>svg]:size-4 group-data-[drop=over]/menu-item:bg-[var(--primary-wash)] group-data-[drop=over]/menu-item:text-[var(--foreground)] group-data-[drop=over]/menu-item:shadow-[inset_0_0_0_1px_var(--primary-line)]",
 );
 const PROJ_TOGGLE =
-  "proj-toggle top-[4.5px] right-auto left-0.5 size-5 w-5 rounded-sm text-[var(--faint-foreground)] after:hidden hover:bg-transparent hover:text-[var(--secondary-foreground)] [&>svg]:size-3";
+  "proj-toggle top-[4.5px] right-auto left-0.5 size-5 w-5 rounded-sm text-[var(--faint-foreground)] after:hidden hover:bg-transparent hover:text-[var(--sidebar-foreground)] [&>svg]:size-3";
 /** A project's pages: 28px in, no rule beside them. */
 const SUB = "proj-pages mx-0 translate-x-0 gap-0 border-l-0 px-0 py-0";
 
@@ -295,7 +295,7 @@ function PageRow({
   return (
     <MenuRow
       as={Item}
-      className="inbox-row data-[lifted]:opacity-40 max-md:[&_.row-menu-btn]:bg-transparent max-md:[&_.row-menu-btn]:text-[var(--muted-foreground)] [&_.row-menu-btn]:right-1 [&_.row-menu-btn]:size-5 [&_.row-menu-btn]:rounded-[calc(var(--radius)*0.5)] [&_.row-menu-btn]:text-[var(--secondary-foreground)]"
+      className="inbox-row data-[lifted]:opacity-40 max-md:[&_.row-menu-btn]:bg-transparent max-md:[&_.row-menu-btn]:text-[var(--muted-foreground)] [&_.row-menu-btn]:right-1 [&_.row-menu-btn]:size-5 [&_.row-menu-btn]:rounded-[calc(var(--radius)*0.5)] [&_.row-menu-btn]:text-[var(--sidebar-foreground)]"
       name={row.title || row.rel_path}
       items={menu}
       drag={movable ? pageDrag(row) : undefined}
@@ -306,7 +306,7 @@ function PageRow({
         className={cn(
           ROW,
           sub ? "translate-x-0 pl-7" : "group-has-data-[sidebar=menu-action]/menu-item:pr-2",
-          "group-data-[lifted]/row:bg-[var(--secondary)] group-data-[lifted]/row:outline group-data-[lifted]/row:-outline-offset-1 group-data-[lifted]/row:outline-dashed group-data-[lifted]/row:outline-[var(--border-strong)]",
+          "group-data-[lifted]/row:bg-[var(--sidebar-accent)] group-data-[lifted]/row:outline group-data-[lifted]/row:-outline-offset-1 group-data-[lifted]/row:outline-dashed group-data-[lifted]/row:outline-[var(--border-strong)]",
         )}
       >
         <a href={href} title={row.rel_path} aria-current={here ? "page" : undefined} {...drag}>
@@ -324,7 +324,7 @@ function PageRow({
               dateTime={new Date(row.activity).toISOString()}
               title={new Date(row.activity).toLocaleString()}
               className={cn(
-                "ml-auto shrink-0 text-2xs text-[var(--muted-foreground)] tabular-nums md:group-focus-within/row:invisible md:group-hover/row:invisible md:group-has-[[data-state=open]]/row:invisible",
+                "ml-auto shrink-0 text-2xs text-[var(--muted-foreground)] in-data-[active=true]:text-[var(--sidebar-accent-foreground)] tabular-nums md:group-focus-within/row:invisible md:group-hover/row:invisible md:group-has-[[data-state=open]]/row:invisible",
                 menu && "max-md:mr-6",
               )}
             >
@@ -359,7 +359,7 @@ export function InboxSection({
       <SidebarGroupLabel className={HEAD}>
         <SectionToggle label="Inbox" collapsed={collapsed} onToggle={onToggle} />
         <a
-          className="inbox-link text-[var(--secondary-foreground)] hover:text-[var(--foreground)] aria-[current=page]:text-[var(--foreground)]"
+          className="inbox-link text-[var(--sidebar-foreground)] hover:text-[var(--sidebar-accent-foreground)] aria-[current=page]:text-[var(--sidebar-accent-foreground)]"
           href={inboxHref}
           aria-current={current ? "page" : undefined}
           onClick={onInbox}
@@ -1125,7 +1125,7 @@ export function SearchField(props: ComponentProps<typeof SidebarInput>): ReactEl
       <SidebarInput
         type="search"
         name="q"
-        className="h-[30px] rounded-md border-[var(--border-subtle)] bg-transparent pr-14 pl-7 text-sm text-ellipsis text-[var(--secondary-foreground)] shadow-none transition-colors duration-(--dur-hover) placeholder:text-[var(--muted-foreground)] hover:border-[var(--border-strong)] hover:bg-[var(--card)] max-xs:text-[16px] dark:bg-transparent [&::-webkit-search-cancel-button]:hidden"
+        className="h-[30px] rounded-md border-[var(--border-subtle)] bg-transparent pr-14 pl-7 text-sm text-ellipsis text-[var(--sidebar-foreground)] shadow-none transition-colors duration-(--dur-hover) placeholder:text-[var(--muted-foreground)] hover:border-[var(--border-strong)] hover:bg-[var(--sidebar-accent)] max-xs:text-[16px] dark:bg-transparent [&::-webkit-search-cancel-button]:hidden"
         placeholder="Search pages, parts"
         aria-label="Search pages and parts"
         aria-keyshortcuts="Control+K Meta+K"
@@ -1283,7 +1283,7 @@ export function AppSidebar({
               <SidebarMenuButton
                 asChild
                 isActive={view === "settings"}
-                className="h-11 gap-2 rounded-none px-4 text-sm text-[var(--secondary-foreground)] transition-colors duration-(--dur-hover) hover:bg-[var(--card)] hover:text-[var(--secondary-foreground)] data-[active=true]:bg-[var(--secondary)] data-[active=true]:font-normal data-[active=true]:text-[var(--foreground)]"
+                className="h-11 gap-2 rounded-none px-4 text-sm text-[var(--sidebar-foreground)] transition-colors duration-(--dur-hover) hover:bg-[var(--sidebar-accent)] hover:text-[var(--sidebar-accent-foreground)] data-[active=true]:bg-[var(--sidebar-accent)] data-[active=true]:font-normal data-[active=true]:text-[var(--sidebar-accent-foreground)]"
               >
                 <a
                   href={local.settings.href}

@@ -856,7 +856,7 @@ span.austere-filetree-toggle {
   /* Green and amber stay free for page status (added, modified). */
   --austere-k-backend: color-mix(
     in srgb,
-    var(--austere-theme-secondary-foreground) 97%,
+    var(--austere-theme-subtle-foreground) 97%,
     var(--austere-theme-muted)
   );
   /* Database purple and message-bus pink are fixed hues (src/theme/derived.css): no theme colour is near. */

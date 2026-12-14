@@ -17,6 +17,7 @@ const theme = parseTheme(read("src/theme/tweakcn.css"), read("src/theme/derived.
 const GROUNDS = ["background", "page", "card", "sunken", "popover", "secondary"];
 const TEXT = [
   "foreground",
+  "subtle-foreground",
   "secondary-foreground",
   "sidebar-foreground",
   "muted-foreground",
