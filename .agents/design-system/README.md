@@ -2,13 +2,13 @@
 
 Maintainer-only. Not shipped (`.agents/` is not in `package.json` `files`).
 
-The chrome is the review page and the hub shell (`src/chrome/`). This folder states how the hub redesign looks, with numbers and with the token names in `src/chrome/tokens.css`. Read it before you build or change chrome.
+The chrome is the review page and the hub shell (`src/chrome/`). This folder states how the hub redesign looks, with numbers and with the theme's variable names (`src/theme/`). Read it before you build or change chrome.
 
 ## What this folder holds
 
 Values, rules and guidance only. No third-party UI code, no CSS, no icons, no logos.
 
-- The values live in `src/chrome/tokens.css`. The table below copies them; the file wins if they differ.
+- The values live in `src/theme/`. The tables below name every variable and what it is for; they copy no values.
 - The code lives in `src/chrome/`. Icons (`lucide-react`) and fonts come from npm through the build. Never copy them into this folder.
 
 ## Layout rules
@@ -17,38 +17,38 @@ Values, rules and guidance only. No third-party UI code, no CSS, no icons, no lo
 
 Sidebar rows use one shape:
 
-- Status icon at the left, 16px square, in a state color (`--accent`, `--green`, `--amber`, `--red`).
-- Title: one line, `--fs`, `--text`. A long title is cut short with an ellipsis. It never wraps.
-- Time at the right: `--fs-xs`, `--muted`.
+- Status icon at the left, 16px square, in a state color (`--primary`, `--success`, `--warning`, `--destructive`).
+- Title: one line, `--fs`, `--foreground`. A long title is cut short with an ellipsis. It never wraps.
+- Time at the right: `--fs-xs`, `--muted-foreground`.
 - Rows sit 29px apart: 29px from the top of one row to the top of the next.
-- A page that is only on austere cloud (the local hub's On austere cloud section and group) has a 16px cloud in `--muted` where the status icon goes, since the service tells no state, and a 12px `--faint` out-link mark: it opens in a new tab. It has no time and no ⋯; in Pages its last cell is the expiry (amber from 3 days out), which stays on hover, under an "Expires" label in the group's header. On a phone, where no header shows, the cell says it: "Expires in 6 days".
+- A page that is only on austere cloud (the local hub's On austere cloud section and group) has a 16px cloud in `--muted-foreground` where the status icon goes, since the service tells no state, and a 12px `--faint-foreground` out-link mark: it opens in a new tab. It has no time and no ⋯; in Pages its last cell is the expiry (amber from 3 days out), which stays on hover, under an "Expires" label in the group's header. On a phone, where no header shows, the cell says it: "Expires in 6 days".
 
-Inbox rows (the hub's Inbox and Search) have two lines: the same icon, a `--fs-title` 500 title with the project and the time, then one `--fs` line in `--muted` on why the page is there. Pages rows are one 36px line under a column header.
+Inbox rows (the hub's Inbox and Search) have two lines: the same icon, a `--fs-title` 500 title with the project and the time, then one `--fs` line in `--muted-foreground` on why the page is there. Pages rows are one 36px line under a column header.
 
 On hover a Pages or sidebar row swaps its time for ⋯. An Inbox row keeps its time and shows the next step and Archive beside it, with no ⋯: its menu opens on a right-click, and Tab or a phone shows the ⋯.
 
 ### Lines
 
-- A line is 1px of `--line`.
+- A line is 1px of `--border-subtle`.
 - Lines separate regions (sidebar, list, side panel). A line boxes only the view (a `--radius-lg` card 8px in from the window, beside the sidebar) and Settings' cards; other cards have no border.
 - Between stacked cards, one line runs only as wide as the text: it starts at the left edge of the text and stops at its right edge, not at the card edge.
 
 ### Panels
 
 - The right panel is a stack of label-and-value rows, 30px apart.
-- Label: `--fs`, `--muted`, in an 84px column. Value: `--fs`, `--text-2`. One pair per row.
+- Label: `--fs`, `--muted-foreground`, in an 84px column. Value: `--fs`, `--secondary-foreground`. One pair per row.
 - On a phone the panel's sections fold to one 40px row each (chevron, name, a muted summary at the right). They start folded each time the sheet opens, so only the notes are open.
 
 ### Tips and toasts
 
-- A tooltip is a raised `--surface-3` chip with a 1px `--line-3` edge: `--fs-sm` on a 16px line in `--text`, 6px 9px padding, `--radius-md`, `--shadow-pop`, at most 260px wide, no arrow. It sits 6px from its trigger and 8px clear of the window's edge.
+- A tooltip is a raised `--muted` chip with a 1px `--border-strong` edge: `--fs-sm` on a 16px line in `--foreground`, 6px 9px padding, `--radius-md`, `--shadow-pop`, at most 260px wide, no arrow. It sits 6px from its trigger and 8px clear of the window's edge.
 - A toast is centred on the view card, not the window, and never wider than the card. It names a page in curly quotes: Moved “Plan” to austere-cloud.
 
 ### Dragging
 
-- The row being dragged stays where it is, lifted: 40% opacity, on `--surface-2` with a dashed 1px `--line-3` outline.
-- A project the page can move to lights up while the page is over it: `--accent-wash` with a 1px inset `--accent-line` edge. The page's own project does not light up, since dropping there is no move.
-- Reordering Pinned: a static 2px `--accent` line, inset at the edge of the row where the dragged row will land (its top when the row comes from below, its bottom when from above). The other rows do not move until the drop.
+- The row being dragged stays where it is, lifted: 40% opacity, on `--secondary` with a dashed 1px `--border-strong` outline.
+- A project the page can move to lights up while the page is over it: `--primary-wash` with a 1px inset `--primary-line` edge. The page's own project does not light up, since dropping there is no move.
+- Reordering Pinned: a static 2px `--primary` line, inset at the edge of the row where the dragged row will land (its top when the row comes from below, its bottom when from above). The other rows do not move until the drop.
 
 ### Density
 
@@ -56,90 +56,171 @@ On hover a Pages or sidebar row swaps its time for ⋯. An Inbox row keeps its t
 - Each project in the sidebar shows up to 5 pages.
 - The sidebar's On austere cloud section shows up to 5 pages, then the rest on request.
 
-## Tokens
+## The theme
 
-Every custom property in `src/chrome/tokens.css`, in file order. Group rules from the file:
+Every value lives in `src/theme/` (its `README.md` says how to retheme):
 
-- Two themes, one set of names. Dark is `:root`; light is `:root[data-theme="light"]` and overrides colours only (grounds, lines, text, the accent and state families, `--line-input`, `--red-ink`, `--shadow-pop`). The Light column below is empty where a token has one value for both.
-- Grounds go darkest first in dark and lightest first in light: `--bg` through `--surface-3`.
-- Text goes brightest first in dark and darkest first in light. In both, every text token passes 4.5:1 on `--bg` through `--surface-2`, `--line-input` 3:1 there, and `--accent-ink` 4.5:1 on `--accent` (`test/page-tokens.test.ts` checks these, and this table against the file).
+- `tweakcn.css` is a [tweakcn](https://tweakcn.com) export, pasted as it is: shadcn's names. `:root` holds light and the settings both modes share, `.dark` holds dark.
+- `derived.css` holds everything shadcn has no name for, written with `var()` of tweakcn's names, `color-mix()` and `calc()`, so a retheme moves it too. Same selectors. Literal colours appear only in its fixed palettes (`--chart-6`, `--drawing-*`, `--hue-*`).
+- `theme.ts` writes the CSS each output needs. The chrome gets every name as it is (`austere:theme`), the server's plain pages (`src/cli/page-tokens.ts`) and the website the same values, and the artifact frame every name as `--austere-theme-<name>` plus the older `--austere-*` aliases packs use (`FRAME_ALIASES`), resolved at build time.
+
+Rules:
+
+- Two modes, one set of names. A name in `.dark` too differs by mode; a name only in `:root` is the same in both. Settings that are not colours (fonts, radii, sizes, type, motion) are the same in both.
+- No literal colour outside `src/theme/`: chrome, runtime and pack CSS and inline styles use theme variables, mixing with `color-mix()` where they need a shade the theme lacks (`test/no-literal-colours.test.ts`).
+- `--muted` and `--accent` are shadcn's: surfaces, not text and not the blue. Supporting text is `--muted-foreground`; the blue is `--primary`.
+- Grounds go darkest first in dark and lightest first in light: `--background`, `--card`, `--popover`, `--secondary`, `--muted`.
+- Text goes brightest first in dark and darkest first in light. In both, every text colour passes 4.5:1 on `--background`, `--page`, `--card`, `--sunken`, `--popover` and `--secondary`, `--input` 3:1 there, and `--primary-foreground`, `--destructive-foreground` and `--success-foreground` 4.5:1 on their fill (`test/page-tokens.test.ts` checks the resolved colours).
 - Type has 5 steps: `--fs-xs` 11, `--fs-sm` 12, `--fs` 13, `--fs-title` 14, `--fs-md` 15. Weights: 400 body; 500 controls, nav, the view title, card titles and row titles; 600 the brand, document headings and the active item. No 700. Mono only for paths, commands, ids and branches.
 - Exception: text fields are 16px at `max-xs` (iOS zooms a focused field under 16px).
 - Dark sets `color-scheme: dark`, light `color-scheme: light`.
 
-| Token | Value | Light | Use (comment in `tokens.css`) | Tailwind name (`tailwind.css`) |
-| --- | --- | --- | --- | --- |
-| `--bg` | `#0b0b0d` | `#f9f9fa` | | `background` |
-| `--bg-page` | `#0a0a0a` | `#ffffff` | behind the artifact frame | |
-| `--bg-2` | `#101013` | `#f3f3f5` | sidebar, side panel, list cards | `card`, `sidebar` |
-| `--bg-3` | `#0d0d10` | `#fcfcfd` | sub-bars, text inputs | |
-| `--surface` | `#17171b` | `#eeeef1` | note previews, popovers, raised rows | `popover` |
-| `--surface-2` | `#1f1f25` | `#e7e7eb` | active nav item, filled buttons | `secondary`, `accent`, `sidebar-accent` |
-| `--surface-3` | `#24242a` | `#e0e0e6` | tags, inline code chips | `muted` |
-| `--line` | `#24242a` | `#e0e0e6` | region separators, the view's and Settings cards' edge, text-wide line between stacked cards | `sidebar-border` |
-| `--line-2` | `#2a2a31` | `#d6d6dd` | ghost buttons, inputs | `border` |
-| `--line-3` | `#32323a` | `#cacad2` | filled buttons, popover edge, kbd | |
-| `--text` | `#ececef` | `#16161a` | | `foreground`, `card-foreground`, `popover-foreground`, `accent-foreground`, `sidebar-accent-foreground` |
-| `--text-2` | `#c9c9d1` | `#34343c` | ghost button text, secondary emphasis | `secondary-foreground` |
-| `--text-3` | `#b4b4be` | `#43434b` | inactive nav and tabs | `sidebar-foreground` |
-| `--muted` | `#a6a6b0` | `#51515a` | supporting copy | `muted-foreground` |
-| `--faint` | `#878791` | `#62626b` | meta, timestamps, paths | |
-| `--accent` | `#8fb0ff` | `#2a56c6` | | `primary`, `ring`, `sidebar-primary` |
-| `--accent-hover` | `#b3c9ff` | `#1f45a6` | | |
-| `--accent-ink` | `#0d1220` | `#ffffff` | | `primary-foreground`, `sidebar-primary-foreground` |
-| `--accent-soft` | `rgba(143, 176, 255, 0.14)` | `rgba(42, 86, 198, 0.12)` | | |
-| `--accent-wash` | `rgba(143, 176, 255, 0.07)` | `rgba(42, 86, 198, 0.06)` | | |
-| `--accent-line` | `rgba(143, 176, 255, 0.5)` | `rgba(42, 86, 198, 0.5)` | | `sidebar-ring` |
-| `--green` | `#74d3a0` | `#14703f` | | |
-| `--green-ink` | `#0b1f15` | `#ffffff` | | |
-| `--green-soft` | `rgba(116, 211, 160, 0.12)` | `rgba(20, 112, 63, 0.1)` | | |
-| `--amber` | `#f2c46d` | `#875700` | | |
-| `--amber-soft` | `rgba(242, 196, 109, 0.12)` | `rgba(135, 87, 0, 0.1)` | | |
-| `--amber-pill` | `rgba(242, 196, 109, 0.16)` | `rgba(135, 87, 0, 0.14)` | | |
-| `--red` | `#f08a8a` | `#b83232` | | `destructive` |
-| `--red-soft` | `rgba(240, 138, 138, 0.12)` | `rgba(184, 50, 50, 0.1)` | | |
-| `--font-sans` | `"Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif` | | | |
-| `--font-mono` | `"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace` | | | |
-| `--fs-xs` | `11px` | | kbd, counts, badges, mono chips | `text-2xs` |
-| `--fs-sm` | `12px` | | meta, hints, timestamps, help | `text-xs` |
-| `--fs` | `13px` | | body, nav, buttons, inputs, dialog body | `text-sm`, `text-base` |
-| `--fs-md` | `15px` | | dialog title, phone view title, phone row title | `text-md` |
-| `--fs-title` | `14px` | | view h1 in its 44px header, list row titles, Settings card h2 | `text-title` |
-| `--line-input` | `#6b6b75` | `#7d7d87` | edge of a field, switch or radio: 3.1–3.7:1 on --bg … --surface-2 | `input` |
-| `--red-ink` | `#240b0b` | `#ffffff` | text on a --red fill: 7.7:1 | `destructive-foreground` |
-| `--radius-sm` | `6px` | | chips, kbd, inline code | |
-| `--radius-md` | `8px` | | every control: button, input, select, tab, menu item | |
-| `--radius-lg` | `12px` | | cards, dialogs, popovers, sheets | |
-| `--pill` | `999px` | | status and count badges only; a button is never a pill | |
-| `--shadow-pop` | `0 18px 44px rgba(0, 0, 0, 0.6)` | `0 12px 32px rgba(22, 22, 26, 0.14), 0 2px 6px rgba(22, 22, 26, 0.06)` | | |
-| `--control-h` | `32px` | | row actions, icon buttons, sm buttons | |
-| `--control-h-lg` | `36px` | | default buttons | |
-| `--touch` | `44px` | | minimum touch target on phones | |
-| `--dialog-w` | `480px` | | Share, Archive, hub confirm/prompt | |
-| `--dialog-w-people` | `520px` | | the cloud hub's People: a public page's `/read` link on one line beside Copy | |
-| `--ease-out` | `cubic-bezier(0.23, 1, 0.32, 1)` | | | |
-| `--ease-drawer` | `cubic-bezier(0.32, 0.72, 0, 1)` | | the phone drawer and sheet | |
-| `--dur-hover` | `120ms` | | a row or link fades off its hover | |
-| `--dur-press` | `160ms` | | a pressed control scales to 0.97 | |
-| `--dur-state` | `200ms` | | switch thumb, toast | |
+The tables list every name in both files, in file order, except the fixed palettes. "Was" is the name before the theme moved to `src/theme/` (an `--austere-*` one was the artifact page's own). `test/design-system.test.ts` checks the tables against the files.
+
+### tweakcn's names (`tweakcn.css`)
+
+Each colour is also a Tailwind colour of the same name (`@theme inline` in `src/chrome/tailwind.css`): `bg-card`, `text-muted-foreground`, `border-border`.
+
+| Name | Was | Use |
+| --- | --- | --- |
+| `--background` | `--bg` | the window's ground |
+| `--foreground` | `--text` | body text, titles |
+| `--card` | `--bg-2` | sidebar, side panel, list cards |
+| `--card-foreground` | | text on `--card` |
+| `--popover` | `--surface` | note previews, popovers, raised rows |
+| `--popover-foreground` | | text on `--popover` |
+| `--primary` | `--accent` | the accent: links, the selected item, primary buttons, state icons |
+| `--primary-foreground` | `--accent-ink` | text on a `--primary` fill |
+| `--secondary` | `--surface-2` | active nav item, filled buttons |
+| `--secondary-foreground` | `--text-2` | ghost button text, secondary emphasis |
+| `--muted` | `--surface-3` | tags, inline code chips, tooltips (a surface) |
+| `--muted-foreground` | `--muted` | supporting copy |
+| `--accent` | | `ui/*`'s hover surface (not the blue) |
+| `--accent-foreground` | | text on `--accent` |
+| `--destructive` | `--red` | errors, delete |
+| `--destructive-foreground` | `--red-ink` | text on a `--destructive` fill |
+| `--border` | `--line-2` | ghost buttons, inputs |
+| `--input` | `--line-input` | edge of a field, switch or radio: 3:1 on the grounds |
+| `--ring` | | focus ring |
+| `--chart-1` | | chart series 1 (blue) |
+| `--chart-2` | | chart series 2, and `--success` (green) |
+| `--chart-3` | | chart series 3, and `--warning` (amber) |
+| `--chart-4` | | chart series 4 (orange) |
+| `--chart-5` | | chart series 5 (violet) |
+| `--sidebar` | | `ui/sidebar`'s ground |
+| `--sidebar-foreground` | `--text-3` | inactive nav and tabs |
+| `--sidebar-primary` | | `ui/sidebar`'s accent |
+| `--sidebar-primary-foreground` | | text on `--sidebar-primary` |
+| `--sidebar-accent` | | `ui/sidebar`'s hover and active item |
+| `--sidebar-accent-foreground` | | text on `--sidebar-accent` |
+| `--sidebar-border` | | `ui/sidebar`'s lines |
+| `--sidebar-ring` | | `ui/sidebar`'s focus ring |
+| `--font-sans` | | every UI font; the build inlines its first family (Inter) |
+| `--font-serif` | | unused; tweakcn writes it |
+| `--font-mono` | | paths, commands, ids, code; the build inlines its first family (JetBrains Mono) |
+| `--radius` | | the control radius (8px); `--radius-*` are built from it |
+| `--shadow-x` | | the shadow settings `--shadow-pop`, `--shadow-soft` and `--elevation-*` are built from |
+| `--shadow-y` | | |
+| `--shadow-blur` | | |
+| `--shadow-spread` | | |
+| `--shadow-opacity` | | |
+| `--shadow-color` | | |
+| `--tracking-normal` | | body letter-spacing |
+| `--spacing` | | the size step (0.25rem) control heights, the touch target and dialog widths count in |
+
+### Derived names (`derived.css`)
+
+"Modes" says `each` where a name has its own formula per mode. Tailwind's `text-*` sizes read the type steps (named in Use).
+
+| Name | Was | Modes | Use |
+| --- | --- | --- | --- |
+| `--page` | `--bg-page` | each | behind the artifact frame |
+| `--sunken` | `--bg-3` | each | sub-bars, text inputs |
+| `--border-subtle` | `--line` | | region separators, the view's and Settings cards' edge, text-wide line between stacked cards |
+| `--border-strong` | `--line-3` | | filled buttons, popover edge, kbd, toasts |
+| `--faint-foreground` | `--faint` | | meta, timestamps, paths |
+| `--success` | `--green` | | done, added (`--chart-2`) |
+| `--warning` | `--amber` | | changed, expiring (`--chart-3`) |
+| `--soft-alpha` | | each | the alpha of the translucent `-soft` fills |
+| `--primary-hover` | `--accent-hover` | each | `--primary` under the pointer |
+| `--primary-soft` | `--accent-soft` | | a selected item, the count badge |
+| `--primary-wash` | `--accent-wash` | | a drop target |
+| `--primary-line` | `--accent-line` | | a drop target's edge |
+| `--success-foreground` | `--green-ink` | each | text on a `--success` fill |
+| `--warning-foreground` | `--amber-ink` | each | text on a `--warning` fill (the pressed "Outline them") |
+| `--success-soft` | `--green-soft` | | |
+| `--warning-soft` | `--amber-soft` | | |
+| `--warning-pill` | `--amber-pill` | | |
+| `--destructive-soft` | `--red-soft` | | |
+| `--radius-xs` | | | 2px |
+| `--radius-sm` | | | 6px: chips, kbd, inline code |
+| `--radius-md` | | | 8px: every control: button, input, select, tab, menu item |
+| `--radius-lg` | | | 12px: cards, dialogs, popovers, sheets |
+| `--radius-xl` | | | 12px: `ui/sidebar`'s inset variant |
+| `--pill` | | | status and count badges only; a button is never a pill |
+| `--shadow-pop` | | each | popovers, menus, tooltips, dialogs |
+| `--elevation-2xs` | | | Tailwind's `shadow-2xs`; OpenUI's `shadowS` |
+| `--elevation-xs` | | | `shadow-xs` (inputs, buttons, switches); OpenUI's `shadowM` (its buttons, sunk cards) |
+| `--elevation-sm` | | | `shadow-sm`; OpenUI's `shadowL` |
+| `--elevation-md` | | | `shadow-md` (menus, selects, popovers); OpenUI's `shadowXl` |
+| `--elevation-lg` | | | `shadow-lg` (dialogs, sheets); OpenUI's `shadow2xl` |
+| `--elevation-xl` | | | `shadow-xl`; OpenUI's `shadow3xl` |
+| `--elevation-2xl` | | | `shadow-2xl` |
+| `--control-h` | | | 32px: row actions, icon buttons, sm buttons |
+| `--control-h-lg` | | | 36px: default buttons |
+| `--touch` | | | 44px: minimum touch target on phones |
+| `--dialog-w` | | | 480px: Share, Archive, hub confirm/prompt |
+| `--dialog-w-people` | | | 520px: the cloud hub's People: a public page's `/read` link on one line beside Copy |
+| `--fs-xs` | | | 11px: kbd, counts, badges, mono chips (`text-2xs`) |
+| `--fs-sm` | | | 12px: meta, hints, timestamps, help (`text-xs`) |
+| `--fs` | | | 13px: body, nav, buttons, inputs, dialog body (`text-sm`, `text-base`) |
+| `--fs-md` | | | 15px: dialog title, phone view title, phone row title (`text-md`) |
+| `--fs-title` | | | 14px: view h1 in its 44px header, list row titles, Settings card h2 (`text-title`) |
+| `--ease-out` | | | |
+| `--ease-drawer` | | | the phone drawer and sheet |
+| `--dur-hover` | | | 120ms: a row or link fades off its hover |
+| `--dur-press` | | | 160ms: a pressed control scales to 0.97 |
+| `--dur-state` | | | 200ms: switch thumb, toast |
+| `--chart-6` | | each | chart series 6 (sky); fixed |
+| `--surface-raised` | `--austere-surface` | | artifact page: a raised block |
+| `--surface-raised-2` | `--austere-surface-2` | | artifact page: a block on a raised block |
+| `--ink` | `--austere-ink` | | artifact page: code in diffs and file trees |
+| `--ink-2` | `--austere-ink-2` | | artifact page: diagram labels and members |
+| `--ink-3` | `--austere-ink-3` | | artifact page: lane heads |
+| `--ink-dim` | `--austere-ink-dim` | | artifact page: a diff's +/- column, meta |
+| `--ink-faint` | `--austere-ink-faint` | | artifact page: line numbers |
+| `--icon` | `--austere-icon` | | artifact page: file icons, diagram edges |
+| `--frame` | `--austere-frame` | | artifact page: a diagram group's dashed frame |
+| `--node` | `--austere-node` | each | artifact page: a diagram box |
+| `--node-deep` | `--austere-node-deep` | | artifact page: a diagram chip |
+| `--node-behind` | `--austere-node-behind` | | artifact page: a box drawn behind another |
+| `--node-strong` | `--austere-node-strong` | each | artifact page: an emphasised box |
+| `--node-info` | `--austere-node-info` | | artifact page: an info-toned box |
+| `--node-success` | `--austere-node-success` | | artifact page: a success-toned box |
+| `--node-warning` | `--austere-node-warning` | each | artifact page: a warning-toned box |
+| `--node-danger` | `--austere-node-danger` | | artifact page: a danger-toned box |
+| `--primary-strong` | `--austere-accent-strong` | each | artifact page: text on `--primary-soft` |
+| `--shadow-soft` | `--austere-shadow-soft` | each | artifact page: toast, Comment |
+| `--scrim` | | each | the dim behind a dialog or sheet |
+
+Fixed palettes, not in the tables: `--drawing-<hue>-fill|-stroke|-text|-sub` (the hues a `Drawing` names as `c-<hue>`: gray, teal, coral, purple, amber, blue, green, red, pink) and `--hue-<name>` (pack and category colours no chart slot fits). A name that differs by mode has its light value in `:root` and its dark one in `.dark`; the rest are in `:root` only. The status hues (`--hue-tone-success`/`-danger`, `--hue-diagram-red`/`-red-ink`/`-amber`) read the theme in light and keep a stronger literal in dark.
 
 Notes:
 
-- The Tailwind name is the theme name in `tailwind.css` (`@theme inline`), used as `bg-card`, `text-muted-foreground`, `text-sm` and so on. Tailwind's `muted` and `accent` are not austere's `--muted` and `--accent`.
-- `tailwind.css` also sets bare aliases in `:root` for `ui/sidebar.tsx` and `ui/sonner.tsx`: `--sidebar-border` and `--sidebar-accent` (`--line`, `--surface-2`), `--popover` and `--popover-foreground` (`--surface`, `--text`), `--border` (`--line-3`). The Tailwind `border` color is `--line-2`.
-- `src/cli/hub-page.ts` and `src/cli/door-page.ts` (the invite, request-access and refusal pages) do not load `tokens.css`. They take the colours they use from `src/cli/page-tokens.ts`, written out for both themes (light under `prefers-color-scheme: light`). Change them with the tokens; `test/page-tokens.test.ts` fails when they differ.
-- The runtime (artifact pages) reads a set of tokens at build time as `--austere-*` (`RUNTIME_TOKENS` in `scripts/lib/plugins.ts`), both themes.
+- Tailwind's `rounded-*` read `--radius-*` and `font-sans`/`font-mono` read `--font-*`: the theme's `:root` wins over Tailwind's own.
+- `src/cli/hub-page.ts` and `src/cli/door-page.ts` (the invite, request-access and refusal pages) do not load the chrome's CSS. They get the theme from `src/cli/page-tokens.ts` (`pageCss`, light under `prefers-color-scheme: light`).
 
 ## Themes
 
 The theme choice is System (follow the OS, the default), Dark or Light: the owner's in Settings → Appearance or with the sidebar's quick switch (top row, beside the fold button: a sun on dark, a moon on light; one click goes to the other and is saved), a hosted visitor's from austere-cloud's boot object (`docs/sync-protocol.md`, "Chrome boot object").
 
-- The server writes the choice on `<html data-theme="system|dark|light">`. The build copies the light block under `@media (prefers-color-scheme: light)` for `data-theme="system"` (`chromeThemePlugin`), so the first paint is right with no script.
-- `src/chrome/theme.ts` then sets the resolved `dark` or `light` on `<html data-theme>` and follows the OS live while the choice is System. Style for a theme with `:root[data-theme="light"]` (a stylesheet's top-level rule of that exact selector also gets the System copy) or Tailwind's `dark:`.
-- The artifact frame starts in the theme its URL's fragment names (`#austere-theme=light`) and follows the bridge's `theme` message; its colours are `--austere-*` under `data-austere-theme`.
+- The server writes the choice on `<html data-theme="system|dark|light">`. The theme's CSS (`chromeCss`) puts dark on `:root`, light on `:root[data-theme="light"]` and the same light values under `@media (prefers-color-scheme: light)` for `data-theme="system"`, so the first paint is right with no script.
+- `src/chrome/theme.ts` then sets the resolved `dark` or `light` on `<html data-theme>` and follows the OS live while the choice is System. Style for a theme with `:root[data-theme="light"]` (in `review.css`, `hub.css` and `settings.css` a top-level rule of that exact selector also gets the System copy, `chromeThemePlugin`) or Tailwind's `dark:`.
+- The artifact frame starts in the theme its URL's fragment names (`#austere-theme=light`) and follows the bridge's `theme` message; its colours are `--austere-theme-*` and `--austere-*` under `data-austere-theme`.
 
-## Adding or changing a token
+## Adding or changing a value
 
-1. Change `src/chrome/tokens.css`: a colour in both blocks, dark and light.
-2. Change the table above in the same commit: same name, same values, same order.
-3. Use an existing token before you add one. Do not add a second name for a value that has one.
+1. A colour tweakcn controls: change it in tweakcn (or in `tweakcn.css`, both blocks), never in `derived.css`.
+2. A value shadcn has no name for: add it to `derived.css` as a formula of theme names. Give it a `.dark` value too only where one formula cannot fit both modes. A fixed category colour goes in the "Pack and category hues" section as `--hue-<name>`.
+3. Change the tables above in the same commit: same names, same order.
+4. Use an existing name before you add one. Do not add a second name for a value that has one.

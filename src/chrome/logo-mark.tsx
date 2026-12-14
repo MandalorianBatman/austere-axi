@@ -14,8 +14,8 @@ export function LogoMark({ size = 20 }: { size?: number }): ReactElement {
       aria-hidden="true"
       focusable="false"
     >
-      <rect width="20" height="20" rx="4.4" fill="var(--text)" />
-      <path d={MARK_PATH} transform={TILE_INSET} fill="var(--bg)" />
+      <rect width="20" height="20" rx="4.4" fill="var(--foreground)" />
+      <path d={MARK_PATH} transform={TILE_INSET} fill="var(--background)" />
     </svg>
   );
 }

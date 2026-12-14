@@ -485,7 +485,7 @@ function PageRoute(): ReactElement {
 function PageError(): ReactElement {
   return (
     <main className="stage" id="content" tabIndex={-1}>
-      <p className="p-6 text-[var(--muted)]">
+      <p className="p-6 text-[var(--muted-foreground)]">
         {CLOUD
           ? "Could not reach austere cloud to open this page. Check your connection, then "
           : "Could not reach austere-axi to open this page. Check that it is still running, then "}

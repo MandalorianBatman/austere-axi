@@ -1,7 +1,7 @@
 // Light or dark, for the hub and the review page. The choice is "system" (follow the OS), "dark" or "light": the local
 // server keeps the owner's (Settings → Appearance) and hands it over in the boot object; austere-cloud passes the
 // visitor's (docs/sync-protocol.md, "Chrome boot object"). The server also writes it on <html data-theme>, and
-// tokens.css covers "system" with a media query, so the first paint is right before this runs. From here on
+// the theme (src/theme/) covers "system" with a media query, so the first paint is right before this runs. From here on
 // <html data-theme> holds the resolved theme, "dark" or "light", which the stylesheets, Tailwind's `dark:` and the
 // toasts read; the artifact frame is told over the bridge (review-frame.ts).
 import { useSyncExternalStore } from "react";

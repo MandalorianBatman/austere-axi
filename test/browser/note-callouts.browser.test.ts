@@ -171,16 +171,22 @@ plan = Table([Col("Binding", ["PAGES", "DB", "PAGE"]), Col("Kind", ["R2", "D1", 
     const look = await callout.evaluate((el) => {
       const s = getComputedStyle(el);
       const q = getComputedStyle(el.querySelector(".austere-callout-quote") as Element);
+      const probe = document.createElement("i");
+      probe.style.color = "var(--austere-theme-popover)";
+      document.body.append(probe);
+      const popover = getComputedStyle(probe).color;
+      probe.remove();
       return {
         radius: s.borderRadius,
         background: s.backgroundColor,
+        popover,
         shadow: s.boxShadow,
         rule: q.borderLeftWidth,
         lines: q.webkitLineClamp,
       };
     });
     assert.equal(look.radius, "12px");
-    assert.equal(look.background, "rgb(23, 23, 27)");
+    assert.equal(look.background, look.popover, "the theme's popover ground");
     assert.match(look.shadow, /0px 18px 44px/);
     assert.equal(look.rule, "2px");
     assert.equal(look.lines, "2");

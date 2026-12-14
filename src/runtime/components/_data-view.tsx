@@ -3,6 +3,7 @@
 // `_flow-view.tsx`. Helper, not a component (the file name starts with "_").
 import React from "react";
 import type { ReactNode, SVGProps } from "react";
+import { corner } from "./_radius.ts";
 import type { EndMark } from "./_data-parse.ts";
 import { END_TEXT_MAX, END_TEXT_SIZE, ROW_H, cut, rowTop } from "./_data-parse.ts";
 import type { Point } from "./_architecture-model.ts";
@@ -36,6 +37,7 @@ export function DataNode({ n, component }: { n: FlowLaidOutNode; component: stri
         width={n.width}
         height={n.height}
         rx={6}
+        style={corner(6)}
       />
       {d.rows.length ? (
         <line

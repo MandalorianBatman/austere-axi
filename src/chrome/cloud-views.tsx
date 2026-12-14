@@ -285,7 +285,7 @@ function People({ page, opener }: { page: PeoplePage; opener: Element | null }) 
               </tr>
             </thead>
             <tbody>
-              <tr className="border-t border-[var(--line)] max-xs:grid max-xs:grid-cols-[1fr_auto] max-xs:items-center max-xs:gap-x-2">
+              <tr className="border-t border-[var(--border-subtle)] max-xs:grid max-xs:grid-cols-[1fr_auto] max-xs:items-center max-xs:gap-x-2">
                 <th
                   scope="row"
                   className="py-2 pr-2 text-left font-normal [overflow-wrap:anywhere] max-xs:col-span-2 max-xs:pb-0"
@@ -299,7 +299,7 @@ function People({ page, opener }: { page: PeoplePage; opener: Element | null }) 
                 data.grants.map((g) => (
                   <tr
                     key={g.email}
-                    className="border-t border-[var(--line)] max-xs:grid max-xs:grid-cols-[1fr_auto] max-xs:items-center max-xs:gap-x-2"
+                    className="border-t border-[var(--border-subtle)] max-xs:grid max-xs:grid-cols-[1fr_auto] max-xs:items-center max-xs:gap-x-2"
                   >
                     <th
                       scope="row"
@@ -326,7 +326,7 @@ function People({ page, opener }: { page: PeoplePage; opener: Element | null }) 
                   </tr>
                 ))
               ) : (
-                <tr className="border-t border-[var(--line)]">
+                <tr className="border-t border-[var(--border-subtle)]">
                   <td colSpan={3} className="py-2 text-muted-foreground">
                     No accounts granted.
                   </td>
@@ -405,7 +405,7 @@ function PublicLink({ id, say }: { id: string; say(line: Line): void }): ReactEl
     // least 32px, 44px on a phone, and grows with a wrapped link.
     <div className="flex min-w-0 items-stretch gap-2">
       <code
-        className="public-url flex min-w-0 flex-1 items-center rounded-md border border-[var(--line-3)] bg-[var(--bg-2)] px-2 py-1 font-mono text-xs break-all text-[var(--text-2)]"
+        className="public-url flex min-w-0 flex-1 items-center rounded-md border border-[var(--border-strong)] bg-[var(--card)] px-2 py-1 font-mono text-xs break-all text-[var(--secondary-foreground)]"
         title={url}
       >
         {location.host + readHref(id)}

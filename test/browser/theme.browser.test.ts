@@ -1,7 +1,8 @@
 // Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH): the light theme. Settings → Appearance
 // switches the hub to Light at once and the server keeps it; the hub and the owner's review page then start light
 // before any script, and the page in the frame follows; System follows the browser's setting live; a door page
-// follows the browser's setting. Set HUB_SHOTS to a folder to keep screenshots.
+// follows the browser's setting. Colours are compared as painted (a computed color-mix() is not a plain rgb()) with
+// the theme files' values (src/theme/), resolved for the mode. Set HUB_SHOTS to a folder to keep screenshots.
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -13,6 +14,8 @@ import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { ownerKey } from "../../src/cli/invites.ts";
+import { parseTheme, resolve as resolveTheme, type Mode } from "../../src/theme/theme.ts";
+import { color, deltaE, hex, type Rgba } from "../lib/color.ts";
 import { freePort } from "../port.ts";
 import { waitForHealth } from "../health.ts";
 
@@ -83,18 +86,66 @@ async function ownerTab(url: string, scheme: "dark" | "light") {
   return { page, context, problems };
 }
 
-/** The computed colours that tell the themes apart. */
-const colours = (page: Page) =>
-  page.evaluate(() => {
-    const css = getComputedStyle(document.documentElement);
-    return {
-      theme: document.documentElement.dataset.theme,
-      scheme: css.colorScheme,
-      text: css.getPropertyValue("--text").trim(),
-      accent: css.getPropertyValue("--accent").trim(),
-      body: getComputedStyle(document.body).backgroundColor,
-    };
+const readTheme = (file: string) => fs.readFileSync(path.join("src/theme", file), "utf8");
+const THEME = parseTheme(readTheme("tweakcn.css"), readTheme("derived.css"));
+const RESOLVED = { dark: resolveTheme(THEME, "dark"), light: resolveTheme(THEME, "light") };
+
+/**
+ * In the page: each CSS colour (a var() or a computed value such as `color(srgb …)` or `oklab(…)`) as 0..255 RGBA,
+ * painted on a canvas. `"body"` is the body's background.
+ */
+function paint(colours: string[]): number[][] {
+  const probe = document.createElement("i");
+  document.body.append(probe);
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (!ctx) throw new Error("no 2d canvas");
+  const out = colours.map((c) => {
+    probe.style.color = c === "body" ? getComputedStyle(document.body).backgroundColor : c;
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = getComputedStyle(probe).color;
+    ctx.fillRect(0, 0, 1, 1);
+    return [...ctx.getImageData(0, 0, 1, 1).data];
   });
+  probe.remove();
+  return out;
+}
+
+/** A theme variable's resolved value in `mode`, as the colour a browser paints. */
+function themeColour(mode: Mode, name: string): Rgba {
+  const value = RESOLVED[mode].get(name);
+  assert.ok(value !== undefined, `the theme defines ${name}`);
+  return color(value);
+}
+
+/** A painted colour is the theme's `name` in `mode` (within 8-bit rounding). */
+function assertColour(painted: number[], mode: Mode, name: string, what = name): void {
+  const got: Rgba = {
+    r: painted[0] / 255,
+    g: painted[1] / 255,
+    b: painted[2] / 255,
+    a: painted[3] / 255,
+  };
+  const want = themeColour(mode, name);
+  const d = deltaE(got, want);
+  assert.ok(
+    d < 1,
+    `${what} (${mode}): painted ${hex(got)}, the theme's ${name} is ${hex(want)} (deltaE ${d.toFixed(2)})`,
+  );
+}
+
+/** The theme the page shows, and the painted colours that tell the modes apart. */
+async function colours(page: Page) {
+  const [theme, scheme] = await page.evaluate(() => [
+    document.documentElement.dataset.theme,
+    getComputedStyle(document.documentElement).colorScheme,
+  ]);
+  const [text, primary, body] = await page.evaluate(paint, [
+    "var(--foreground)",
+    "var(--primary)",
+    "body",
+  ]);
+  return { theme, scheme, text, primary, body };
+}
 
 before(async () => {
   for (const f of ["austere.js", "chrome/chrome.js", "chrome/shell.js"]) {
@@ -164,19 +215,21 @@ test("theme: Light from Settings shows at once, is kept, and the hub and the rev
   try {
     await page.locator("#set-appearance").waitFor();
     let c = await colours(page);
-    assert.deepEqual(
-      [c.theme, c.scheme, c.text, c.body],
-      ["dark", "dark", "#ececef", "rgb(10, 10, 10)"],
-    );
+    assert.deepEqual([c.theme, c.scheme], ["dark", "dark"]);
+    assertColour(c.text, "dark", "--foreground");
+    assertColour(c.body, "dark", "--page", "the hub's ground");
     assert.ok(await page.getByRole("radio", { name: "System" }).isChecked());
 
     await page.getByRole("radio", { name: "Light" }).click();
     c = await colours(page);
     assert.deepEqual(
-      [c.theme, c.scheme, c.text, c.accent, c.body],
-      ["light", "light", "#16161a", "#2a56c6", "rgb(255, 255, 255)"],
+      [c.theme, c.scheme],
+      ["light", "light"],
       "Light shows before the server answers",
     );
+    assertColour(c.text, "light", "--foreground");
+    assertColour(c.primary, "light", "--primary");
+    assertColour(c.body, "light", "--page", "the hub's ground");
     // Saved after a pause; the server's toast says so.
     await page.locator("[data-sonner-toast]", { hasText: "are light" }).waitFor();
     const settings = await page.evaluate(() =>
@@ -185,11 +238,16 @@ test("theme: Light from Settings shows at once, is kept, and the hub and the rev
       ),
     );
     assert.equal(settings.appearance.theme, "light");
-    // A card and a popover ground take the light tokens.
-    const card = await page
+    // A card's edge takes the light theme.
+    const edge = await page
       .locator("#set-appearance")
       .evaluate((el) => getComputedStyle(el).borderTopColor);
-    assert.equal(card, "rgb(224, 224, 230)", "--line on the Settings card");
+    assertColour(
+      (await page.evaluate(paint, [edge]))[0],
+      "light",
+      "--border-subtle",
+      "the Settings card's edge",
+    );
     await shot(page, "theme-settings-light");
 
     // The server writes the choice on <html>: light before any script runs.
@@ -212,14 +270,23 @@ test("theme: Light from Settings shows at once, is kept, and the hub and the rev
     assert.match((await frameEl.getAttribute("src")) ?? "", /#austere-theme=light$/);
     const frame = review.page.frameLocator("iframe").first();
     await frame.locator(".austere-page").waitFor();
-    const inside = await frame.locator("html").evaluate((el) => ({
-      theme: (el as HTMLElement).dataset.austereTheme,
-      bg: getComputedStyle(document.body).backgroundColor,
-      text: getComputedStyle(document.documentElement).getPropertyValue("--austere-text").trim(),
-    }));
-    assert.deepEqual(inside, { theme: "light", bg: "rgb(255, 255, 255)", text: "#16161a" });
+    const inside = await (await frameEl.elementHandle())?.contentFrame();
+    assert.ok(inside, "the page's frame");
+    assert.equal(
+      await inside.evaluate(() => document.documentElement.dataset.austereTheme),
+      "light",
+    );
+    const [bg, text, alias] = await inside.evaluate(paint, [
+      "body",
+      "var(--austere-theme-foreground)",
+      "var(--austere-text)",
+    ]);
+    assertColour(bg, "light", "--page", "the frame's ground");
+    assertColour(text, "light", "--foreground", "--austere-theme-foreground in the frame");
+    assertColour(alias, "light", "--foreground", "--austere-text in the frame");
     const c = await colours(review.page);
-    assert.deepEqual([c.theme, c.body], ["light", "rgb(243, 243, 245)"]);
+    assert.equal(c.theme, "light");
+    assertColour(c.body, "light", "--card", "the review page's ground");
     await shot(review.page, "theme-review-light");
     assert.deepEqual(review.problems, []);
   } finally {
@@ -237,7 +304,7 @@ test("theme: System follows the browser live, and the frame with it", async (t) 
     assert.equal((await colours(page)).theme, "light", "a light browser");
     await page.emulateMedia({ colorScheme: "dark" });
     await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
-    assert.equal((await colours(page)).body, "rgb(10, 10, 10)");
+    assertColour((await colours(page)).body, "dark", "--page", "the hub's ground");
   } finally {
     await context.close();
   }
@@ -249,7 +316,8 @@ test("theme: System follows the browser live, and the frame with it", async (t) 
     const { data } = await call<{ code: string }>("POST", "/api/login", {});
     await p.goto(`http://127.0.0.1:${port}/?login=${data.code}`);
     const c = await colours(p);
-    assert.deepEqual([c.theme, c.scheme, c.text], ["system", "light", "#16161a"]);
+    assert.deepEqual([c.theme, c.scheme], ["system", "light"]);
+    assertColour(c.text, "light", "--foreground");
   } finally {
     await bare.close();
   }
@@ -280,8 +348,8 @@ test("theme: a door page follows the browser's setting", async (t) => {
       // No owner cookie: the page's door.
       const res = await page.goto(`http://127.0.0.1:${port}/s/${pageId}`);
       assert.ok(res && res.status() >= 400, "refused at the door");
-      const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-      assert.equal(bg, scheme === "dark" ? "rgb(11, 11, 13)" : "rgb(249, 249, 250)", scheme);
+      const [bg] = await page.evaluate(paint, ["body"]);
+      assertColour(bg, scheme, "--background", "the door page's ground");
     } finally {
       await context.close();
     }

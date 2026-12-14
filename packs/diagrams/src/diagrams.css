@@ -1,68 +1,83 @@
 /* The diagrams pack. Class prefix dg-; one section for each type. */
 
-/* Colours: dark, and light under the page's light theme (<html data-austere-theme="light">, set by the runtime).
-   A light grey matches its dark one's contrast with the page. */
+/* Colours: the artifact frame's theme variables (--austere-theme-<name>, from src/theme) and mixes of them, so the
+   page's light/dark switch and a retheme move every one. Declared on :root, where the theme variables are, so they
+   follow <html data-austere-theme>. The greys step from the text down to the page; the category hues are the chart
+   slots, and the few with no slot are the theme's fixed --hue-* colours. */
 :root {
-  --dg-ink: #ececef;
-  --dg-ink-1: #d6d6dc;
-  --dg-ink-2: #c4c4cc;
-  --dg-ink-3: #a8a8b2;
-  --dg-ink-4: #9a9aa4;
-  --dg-icon: #8b8b94;
-  --dg-icon-2: #85858f;
-  --dg-line: #6a6a74;
-  --dg-dim: #5a5a64;
-  --dg-frame: #4a4a52;
-  --dg-rule: #3a3a42;
-  --dg-rule-2: #2e2e34;
-  --dg-node: #1b1b1f;
-  --dg-deep: #121214;
-  --dg-red: #f06060;
-  --dg-red-ink: #f8b4b4;
-  --dg-amber: #f0b450;
-  --dg-green: #6fcf97;
-  --dg-blue: #8fb0ff;
-  --dg-gold: #f2c46d;
-  --dg-mint: #74d3a0;
-  --dg-salmon: #f08a8a;
-  --dg-pink: #e88fc7;
-  --dg-violet: #b79cff;
-  --dg-violet-2: #c4a7ff;
-  --dg-sky: #5fb4e6;
-  --dg-orange: #e08a5b;
-  --dg-slate: #aab3c5;
-  --dg-overlay: 255, 255, 255; /* faint fills over the page: rgba(var(--dg-overlay), a) */
-}
-:root[data-austere-theme="light"] {
-  --dg-ink: #1d1d20;
-  --dg-ink-1: #2d2d33;
-  --dg-ink-2: #393941;
-  --dg-ink-3: #4d4d57;
-  --dg-ink-4: #575761;
-  --dg-icon: #64646d;
-  --dg-icon-2: #696973;
-  --dg-line: #84848e;
-  --dg-dim: #9797a1;
-  --dg-frame: #acacb4;
-  --dg-rule: #c3c3cb;
-  --dg-rule-2: #d5d5db;
-  --dg-node: #ffffff;
-  --dg-deep: #f7f7f9;
-  --dg-red: #b83232;
-  --dg-red-ink: #8f1f1f;
-  --dg-amber: #875700;
-  --dg-green: #14703f;
-  --dg-blue: #2a56c6;
-  --dg-gold: #875700;
-  --dg-mint: #14703f;
-  --dg-salmon: #b83232;
-  --dg-pink: #a8336f;
-  --dg-violet: #6a46c9;
-  --dg-violet-2: #7550d4;
-  --dg-sky: #0b6e9f;
-  --dg-orange: #bf5320;
-  --dg-slate: #56607a;
-  --dg-overlay: 0, 0, 0;
+  --dg-ink: color-mix(
+    in oklab,
+    var(--austere-theme-foreground) 87%,
+    var(--austere-theme-secondary-foreground)
+  );
+  --dg-ink-1: var(--austere-theme-ink);
+  --dg-ink-2: color-mix(
+    in oklab,
+    var(--austere-theme-muted-foreground) 16%,
+    var(--austere-theme-secondary-foreground)
+  );
+  --dg-ink-3: var(--austere-theme-muted-foreground);
+  --dg-ink-4: color-mix(
+    in oklab,
+    var(--austere-theme-faint-foreground) 36%,
+    var(--austere-theme-muted-foreground)
+  );
+  --dg-icon: var(--austere-theme-faint-foreground);
+  --dg-icon-2: color-mix(
+    in oklab,
+    var(--austere-theme-input) 55%,
+    var(--austere-theme-muted-foreground)
+  );
+  /* lines: the border, more of the faint text the stronger the line */
+  --dg-line: color-mix(
+    in oklab,
+    var(--austere-theme-border) 30%,
+    var(--austere-theme-faint-foreground)
+  );
+  --dg-dim: color-mix(
+    in oklab,
+    var(--austere-theme-border) 46%,
+    var(--austere-theme-faint-foreground)
+  );
+  --dg-frame: color-mix(
+    in oklab,
+    var(--austere-theme-border) 64%,
+    var(--austere-theme-faint-foreground)
+  );
+  --dg-rule: color-mix(
+    in oklab,
+    var(--austere-theme-border) 83%,
+    var(--austere-theme-faint-foreground)
+  );
+  --dg-rule-2: color-mix(
+    in oklab,
+    var(--austere-theme-border) 97%,
+    var(--austere-theme-faint-foreground)
+  );
+  --dg-node: var(--austere-theme-node);
+  --dg-deep: var(--austere-theme-node-deep);
+  /* states */
+  --dg-red: var(--austere-theme-hue-diagram-red);
+  --dg-red-ink: var(--austere-theme-hue-diagram-red-ink);
+  --dg-amber: var(--austere-theme-hue-diagram-amber);
+  --dg-green: color-mix(in oklab, var(--austere-theme-success) 97%, var(--austere-theme-input));
+  --dg-blue: var(--austere-theme-primary);
+  /* categories */
+  --dg-gold: var(--austere-theme-chart-3);
+  --dg-mint: var(--austere-theme-chart-2);
+  --dg-salmon: var(--austere-theme-destructive);
+  --dg-pink: var(--austere-theme-hue-diagram-pink);
+  --dg-violet: var(--austere-theme-hue-diagram-violet);
+  --dg-violet-2: var(--austere-theme-chart-5);
+  --dg-sky: color-mix(
+    in oklab,
+    var(--austere-theme-chart-6) 91%,
+    var(--austere-theme-secondary-foreground)
+  );
+  --dg-orange: var(--austere-theme-chart-4);
+  --dg-slate: var(--austere-theme-hue-diagram-slate);
+  /* faint fills over the page: color-mix(in srgb, var(--dg-overlay) a%, transparent) */
+  --dg-overlay: var(--austere-theme-foreground);
 }
 
 /* ── Sequence ── */
@@ -77,7 +92,7 @@
   width: 100%;
   height: auto;
   margin: 0 auto;
-  font-family: var(--openui-font-body);
+  font-family: var(--austere-theme-font-sans);
 }
 .dg-seq-lifeline {
   stroke: var(--dg-frame);
@@ -130,7 +145,7 @@
   stroke-dasharray: 5 4;
 }
 .dg-seq-message.is-emphasis .dg-seq-message-line {
-  stroke: var(--austere-accent);
+  stroke: var(--austere-theme-primary);
   stroke-width: 2;
 }
 .dg-seq-message-label {
@@ -138,14 +153,14 @@
   font-size: 12px;
 }
 .dg-seq-message.is-emphasis .dg-seq-message-label {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
   font-weight: 600;
 }
 .dg-seq-arrow {
   fill: var(--dg-icon);
 }
 .dg-seq-arrow.is-emphasis {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
 }
 .dg-seq-arrow.is-open {
   fill: none;
@@ -153,7 +168,7 @@
   stroke-width: 1.4;
 }
 .dg-seq-branch-frame {
-  fill: rgba(var(--dg-overlay), 0.03);
+  fill: color-mix(in srgb, var(--dg-overlay) 3%, transparent);
   stroke: var(--dg-dim);
   stroke-width: 1;
 }
@@ -162,14 +177,14 @@
   stroke: var(--dg-dim);
 }
 .dg-seq-branch-op {
-  fill: var(--austere-muted);
-  font-family: var(--openui-font-code);
+  fill: var(--austere-theme-muted-foreground);
+  font-family: var(--austere-theme-font-mono);
   font-size: 10px;
   letter-spacing: 0.1em;
 }
 .dg-seq-branch-guard {
   fill: var(--dg-ink-2);
-  font-family: var(--openui-font-code);
+  font-family: var(--austere-theme-font-mono);
   font-size: 11px;
 }
 .dg-seq-branch-divider {
@@ -182,7 +197,7 @@
   gap: 6px 16px;
   margin-top: 10px;
   font-size: 12px;
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
 }
 .dg-seq-legend-item {
   display: inline-flex;
@@ -197,21 +212,32 @@
   stroke-dasharray: 5 4;
 }
 .dg-seq-legend-item.is-emphasis line {
-  stroke: var(--austere-accent);
+  stroke: var(--austere-theme-primary);
   stroke-width: 2;
 }
 
 /* ── Nested ── */
+/* Each level: a ring and a fill of --dg-ring, stronger the deeper. The plain ring is the text colour; in dark it is
+   drawn a little stronger (--dg-boost), since the text is a shade under the white it was drawn in. */
 .dg-nest-level {
-  --dg-ring: 255 255 255;
+  --dg-ring: var(--austere-theme-foreground);
+  --dg-boost: 1.08;
   --dg-edge: 0.14;
   --dg-fill: 0.015;
   box-sizing: border-box;
   min-width: 0;
   padding: 12px 24px 24px;
-  border: 1px solid rgb(var(--dg-ring) / var(--dg-edge));
-  border-radius: 12px;
-  background: rgb(var(--dg-ring) / var(--dg-fill));
+  border: 1px solid
+    color-mix(in srgb, var(--dg-ring) calc(var(--dg-edge) * var(--dg-boost) * 100%), transparent);
+  border-radius: var(--austere-theme-radius-lg);
+  background: color-mix(
+    in srgb,
+    var(--dg-ring) calc(var(--dg-fill) * var(--dg-boost) * 100%),
+    transparent
+  );
+}
+:root[data-austere-theme="light"] .dg-nest-level {
+  --dg-boost: 1;
 }
 .dg-nest-level .dg-nest-level {
   margin-top: 10px;
@@ -237,44 +263,29 @@
   --dg-fill: 0.065;
 }
 .dg-nest-level.t-info {
-  --dg-ring: 143 176 255;
+  --dg-ring: var(--dg-blue);
+  --dg-boost: 1;
   --dg-edge: 0.7;
 }
 .dg-nest-level.t-success {
-  --dg-ring: 111 207 151;
+  --dg-ring: var(--dg-green);
+  --dg-boost: 1;
   --dg-edge: 0.7;
 }
 .dg-nest-level.t-warning {
-  --dg-ring: 240 180 80;
+  --dg-ring: var(--dg-amber);
+  --dg-boost: 1;
   --dg-edge: 0.7;
 }
 .dg-nest-level.t-danger {
-  --dg-ring: 240 96 96;
+  --dg-ring: var(--dg-red);
+  --dg-boost: 1;
   --dg-edge: 0.8;
 }
 .dg-nest-level.t-strong {
-  --dg-ring: 236 236 239;
+  --dg-boost: 1;
   --dg-edge: 0.95;
   border-width: 1.5px;
-}
-/* Light: the rings are the ink's and the tones' light values, at the same strengths. */
-:root[data-austere-theme="light"] .dg-nest-level {
-  --dg-ring: 22 22 26;
-}
-:root[data-austere-theme="light"] .dg-nest-level.t-info {
-  --dg-ring: 42 86 198;
-}
-:root[data-austere-theme="light"] .dg-nest-level.t-success {
-  --dg-ring: 20 112 63;
-}
-:root[data-austere-theme="light"] .dg-nest-level.t-warning {
-  --dg-ring: 135 87 0;
-}
-:root[data-austere-theme="light"] .dg-nest-level.t-danger {
-  --dg-ring: 184 50 50;
-}
-:root[data-austere-theme="light"] .dg-nest-level.t-strong {
-  --dg-ring: 22 22 26;
 }
 .dg-nest-head {
   display: flex;
@@ -290,7 +301,7 @@
   overflow-wrap: anywhere;
 }
 .dg-nest-note {
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
   font-size: 12px;
   font-style: italic;
   overflow-wrap: anywhere;
@@ -308,13 +319,13 @@
   padding: 0;
   list-style: none;
   border: 1px solid var(--dg-dim);
-  border-radius: 10px;
+  border-radius: calc(var(--austere-theme-radius) * 1.25);
   overflow: hidden;
 }
 .dg-layers-end {
   margin: 0;
   padding: 6px 2px;
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -335,7 +346,7 @@
   background: var(--dg-tint);
 }
 .dg-layer + .dg-layer {
-  border-top: 1px solid var(--austere-line);
+  border-top: 1px solid var(--austere-theme-border-subtle);
 }
 .dg-layer-head {
   display: flex;
@@ -350,8 +361,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--austere-muted);
-  font-family: var(--openui-font-code);
+  color: var(--austere-theme-muted-foreground);
+  font-family: var(--austere-theme-font-mono);
   font-size: 11px;
   letter-spacing: 0.06em;
 }
@@ -377,10 +388,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 2px 8px;
-  border: 1px solid var(--austere-line);
-  border-radius: 6px;
+  border: 1px solid var(--austere-theme-border-subtle);
+  border-radius: var(--austere-theme-radius-sm);
   color: var(--dg-ink-2);
-  font-family: var(--openui-font-code);
+  font-family: var(--austere-theme-font-mono);
   font-size: 12px;
 }
 .dg-layer.t-info {
@@ -400,7 +411,7 @@
   box-shadow: inset 3px 0 0 var(--dg-red);
 }
 .dg-layer.t-strong {
-  --dg-tint: rgba(var(--dg-overlay), 0.08);
+  --dg-tint: color-mix(in srgb, var(--dg-overlay) 8%, transparent);
   box-shadow: inset 3px 0 0 var(--dg-ink);
 }
 
@@ -411,7 +422,7 @@
 .dg-b-grid {
   display: grid;
   align-items: stretch;
-  font-family: var(--openui-font-body);
+  font-family: var(--austere-theme-font-sans);
 }
 .dg-b-head {
   display: flex;
@@ -432,10 +443,10 @@
 .dg-b-chip {
   flex: none;
   padding: 1px 6px;
-  border: 1px solid var(--austere-line);
-  border-radius: 3px;
-  color: var(--austere-muted);
-  font-family: var(--openui-font-code);
+  border: 1px solid var(--austere-theme-border-subtle);
+  border-radius: calc(var(--austere-theme-radius) * 0.375);
+  color: var(--austere-theme-muted-foreground);
+  font-family: var(--austere-theme-font-mono);
   font-size: 11px;
 }
 .dg-b-head.is-over .dg-b-chip {
@@ -451,9 +462,9 @@
   position: sticky;
   left: 0;
   z-index: 2;
-  background: var(--austere-surface);
+  background: var(--austere-theme-surface-raised);
   padding: 10px 4px 0 0;
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -468,8 +479,8 @@
   margin: 0;
   padding: 8px;
   list-style: none;
-  border-radius: 8px;
-  background: rgba(var(--dg-overlay), 0.025);
+  border-radius: var(--austere-theme-radius-md);
+  background: color-mix(in srgb, var(--dg-overlay) 2.5%, transparent);
 }
 .dg-b-cell.is-empty {
   min-height: 40px;
@@ -482,7 +493,7 @@
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--dg-dim);
-  border-radius: 6px;
+  border-radius: var(--austere-theme-radius-sm);
   background: var(--dg-node);
 }
 .dg-b-title {
@@ -493,8 +504,8 @@
 }
 .dg-b-detail,
 .dg-b-pain {
-  color: var(--austere-muted);
-  font-family: var(--openui-font-code);
+  color: var(--austere-theme-muted-foreground);
+  font-family: var(--austere-theme-font-mono);
   font-size: 11px;
   overflow-wrap: anywhere;
 }
@@ -504,8 +515,8 @@
   margin-bottom: 2px;
   padding: 0 5px;
   border: 1px solid currentcolor;
-  border-radius: 2px;
-  color: var(--austere-muted);
+  border-radius: var(--austere-theme-radius-xs);
+  color: var(--austere-theme-muted-foreground);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -530,7 +541,7 @@
 }
 .dg-b-card.s-done {
   border-color: var(--dg-rule);
-  background: rgba(var(--dg-overlay), 0.04);
+  background: color-mix(in srgb, var(--dg-overlay) 4%, transparent);
 }
 .dg-b-card.s-done .dg-b-title {
   color: var(--dg-ink-3);
@@ -565,7 +576,7 @@
   align-self: center;
   padding: 0 8px;
   background: var(--openui-background, var(--dg-deep));
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -591,7 +602,7 @@
 /* Blueprint: the layers below the line are hidden work. */
 .dg-b-cell.k-backstage,
 .dg-b-cell.k-support {
-  background: rgba(var(--dg-overlay), 0.06);
+  background: color-mix(in srgb, var(--dg-overlay) 6%, transparent);
 }
 .dg-b-card.k-backstage,
 .dg-b-card.k-support {
@@ -612,14 +623,14 @@
 /* UserJourney: the feeling curve runs through the top of each stage. */
 .dg-board-journey .dg-b-grid {
   border: 1px solid var(--dg-dim);
-  border-radius: 10px;
+  border-radius: calc(var(--austere-theme-radius) * 1.25);
   overflow: hidden;
 }
 .dg-board-journey .dg-b-head {
   padding: 10px 12px;
 }
 .dg-board-journey .dg-b-head + .dg-b-head {
-  border-left: 1px solid var(--austere-line);
+  border-left: 1px solid var(--austere-theme-border-subtle);
 }
 .dg-board-journey .dg-b-cell {
   padding: 0;
@@ -636,7 +647,7 @@
   box-shadow: none;
 }
 .dg-board-journey .dg-b-cell + .dg-b-cell .dg-b-card {
-  border-left: 1px solid var(--austere-line);
+  border-left: 1px solid var(--austere-theme-border-subtle);
 }
 .dg-b-sent {
   position: relative;
@@ -644,9 +655,12 @@
   height: 96px;
   margin: 0 -12px 4px;
   background:
-    linear-gradient(var(--austere-line), var(--austere-line)) 0 12% / 100% 1px no-repeat,
-    linear-gradient(var(--austere-line), var(--austere-line)) 0 50% / 100% 1px no-repeat,
-    linear-gradient(var(--austere-line), var(--austere-line)) 0 88% / 100% 1px no-repeat;
+    linear-gradient(var(--austere-theme-border-subtle), var(--austere-theme-border-subtle)) 0 12% /
+      100% 1px no-repeat,
+    linear-gradient(var(--austere-theme-border-subtle), var(--austere-theme-border-subtle)) 0 50% /
+      100% 1px no-repeat,
+    linear-gradient(var(--austere-theme-border-subtle), var(--austere-theme-border-subtle)) 0 88% /
+      100% 1px no-repeat;
 }
 .dg-b-sent svg {
   position: absolute;
@@ -673,7 +687,7 @@
 }
 .dg-b-score {
   color: var(--dg-ink);
-  font-family: var(--openui-font-code);
+  font-family: var(--austere-theme-font-mono);
   font-size: 11px;
   font-weight: 600;
 }
@@ -688,12 +702,12 @@
 .dg-b-pain {
   padding: 3px 6px;
   border: 1px dashed var(--dg-red);
-  border-radius: 3px;
+  border-radius: calc(var(--austere-theme-radius) * 0.375);
   color: var(--dg-red-ink);
 }
 .dg-b-legend {
   margin: 8px 2px 0;
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
   font-size: 12px;
 }
 
@@ -713,7 +727,7 @@
   width: 100%;
   border-collapse: separate;
   border-spacing: 3px;
-  font-family: var(--openui-font-body);
+  font-family: var(--austere-theme-font-sans);
   font-size: 13px;
   table-layout: auto;
 }
@@ -739,7 +753,7 @@
   z-index: 1;
   min-width: 96px;
   max-width: 180px;
-  background: var(--austere-surface);
+  background: var(--austere-theme-surface-raised);
   vertical-align: middle;
 }
 .dg-mx-table td {
@@ -763,7 +777,7 @@
 }
 .dg-mx-hint {
   display: block;
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
   font-size: 11px;
   font-weight: 400;
 }
@@ -773,33 +787,33 @@
   align-items: center;
   gap: 4px 14px;
   margin: 8px 2px 0;
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
   font-size: 12px;
 }
 
-/* Heatmap: the number is in the cell; ink flips with the fill so every cell passes 4.5:1. Dark: lighter is higher;
-   light: the same ramp turned round, darker is higher, so the high values stand out on either page. */
-.dg-hm-cell {
-  border-radius: 3px;
+/* Heatmap: the number is in the cell. The ramp runs from a ground-like low end to a text-like high end, so the high
+   values stand out on either page: lighter is higher on a dark page, darker on a light one. A cell's place on it is
+   --dg-hm-level (set inline, 0% to 100%). The ink is white or black, whichever passes 4.5:1 on the fill: white below
+   CIE lightness 49.4 (relative luminance 0.179, where both pass). */
+.dg-heatmap {
+  --dg-hm-low: color-mix(
+    in oklab,
+    var(--austere-theme-chart-1) 11%,
+    var(--austere-theme-border-subtle)
+  );
+  --dg-hm-high: color-mix(in oklab, var(--austere-theme-chart-1) 13%, var(--austere-theme-ink));
+}
+.dg-hm-cell,
+.dg-hm-ramp i {
+  --dg-hm-fill: color-mix(in srgb, var(--dg-hm-high) var(--dg-hm-level), var(--dg-hm-low));
   background: var(--dg-hm-fill);
-  font-family: var(--openui-font-code);
+}
+.dg-hm-cell {
+  border-radius: calc(var(--austere-theme-radius) * 0.375);
+  color: lab(from var(--dg-hm-fill) clamp(0, (49.4 - l) * 100000, 100) 0 0);
+  font-family: var(--austere-theme-font-mono);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
-}
-.dg-hm-cell[data-ink="light"] {
-  color: #fff;
-}
-.dg-hm-cell[data-ink="dark"] {
-  color: #000;
-}
-:root[data-austere-theme="light"] .dg-hm-cell {
-  background: var(--dg-hm-fill-light);
-}
-:root[data-austere-theme="light"] .dg-hm-cell[data-ink-light="light"] {
-  color: #fff;
-}
-:root[data-austere-theme="light"] .dg-hm-cell[data-ink-light="dark"] {
-  color: #000;
 }
 .dg-hm-dir-light,
 :root[data-austere-theme="light"] .dg-hm-dir-dark {
@@ -809,11 +823,13 @@
   display: inline;
 }
 .dg-hm-cell.is-na {
-  border: 1px dashed var(--austere-line);
-  color: var(--austere-muted);
+  border: 1px dashed var(--austere-theme-border-subtle);
+  color: var(--austere-theme-muted-foreground);
   font-weight: 400;
 }
+/* The focal cell is outside the ramp: a fixed light blue in both modes, ringed. */
 .dg-hm-cell.is-focal {
+  --dg-hm-fill: var(--austere-theme-hue-heatmap-focal);
   box-shadow: inset 0 0 0 3px var(--dg-ink);
 }
 .dg-hm-ramp {
@@ -823,17 +839,13 @@
 .dg-hm-ramp i {
   width: 18px;
   height: 12px;
-  border-radius: 2px;
-  background: var(--dg-hm-fill);
-}
-:root[data-austere-theme="light"] .dg-hm-ramp i {
-  background: var(--dg-hm-fill-light);
+  border-radius: var(--austere-theme-radius-xs);
 }
 
 /* PermissionMatrix: the word is in the cell; the style only helps the eye. */
 .dg-perm-cell {
-  border: 1px solid var(--austere-line);
-  border-radius: 3px;
+  border: 1px solid var(--austere-theme-border-subtle);
+  border-radius: calc(var(--austere-theme-radius) * 0.375);
   color: var(--dg-ink);
 }
 .dg-perm-cell.l-admin {
@@ -842,16 +854,16 @@
   font-weight: 700;
 }
 .dg-perm-cell.l-write {
-  background: rgba(var(--dg-overlay), 0.1);
+  background: color-mix(in srgb, var(--dg-overlay) 10%, transparent);
   font-weight: 600;
 }
 .dg-perm-cell.l-read {
-  background: rgba(var(--dg-overlay), 0.04);
+  background: color-mix(in srgb, var(--dg-overlay) 4%, transparent);
   color: var(--dg-ink-2);
 }
 .dg-perm-cell.l-none {
   border-style: dashed;
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
 }
 .dg-perm-cell.l-other {
   border-style: dotted;
@@ -872,18 +884,18 @@
   display: inline-block;
   width: 14px;
   height: 12px;
-  border: 1px solid var(--austere-line);
-  border-radius: 2px;
+  border: 1px solid var(--austere-theme-border-subtle);
+  border-radius: var(--austere-theme-radius-xs);
 }
 .dg-perm-swatch.l-admin {
   border-color: color-mix(in srgb, var(--dg-blue) 50%, transparent);
   background: color-mix(in srgb, var(--dg-blue) 35%, transparent);
 }
 .dg-perm-swatch.l-write {
-  background: rgba(var(--dg-overlay), 0.2);
+  background: color-mix(in srgb, var(--dg-overlay) 20%, transparent);
 }
 .dg-perm-swatch.l-read {
-  background: rgba(var(--dg-overlay), 0.06);
+  background: color-mix(in srgb, var(--dg-overlay) 6%, transparent);
 }
 .dg-perm-swatch.l-none {
   border-style: dashed;
@@ -898,25 +910,25 @@
 .dg-tr-table td,
 .dg-tr-table tbody th {
   padding: 8px 10px;
-  border-bottom: 1px solid var(--austere-line);
+  border-bottom: 1px solid var(--austere-theme-border-subtle);
   text-align: left;
   vertical-align: top;
 }
 .dg-tr-source {
   max-width: 200px;
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
   overflow-wrap: anywhere;
 }
 .dg-tr-source-inline {
   display: none;
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
   font-size: 12px;
 }
 .dg-tr-code {
-  font-family: var(--openui-font-code);
+  font-family: var(--austere-theme-font-mono);
   font-size: 12px;
   font-weight: 600;
-  color: var(--austere-accent);
+  color: var(--austere-theme-primary);
   overflow-wrap: anywhere;
 }
 .dg-tr-name {
@@ -938,7 +950,7 @@
 .dg-tr-table td.is-gap {
   min-width: 9ch;
   border: 1px dashed var(--dg-red);
-  border-radius: 3px;
+  border-radius: calc(var(--austere-theme-radius) * 0.375);
   background: color-mix(in srgb, var(--dg-red) 8%, transparent);
 }
 .dg-tr-gap {
@@ -962,7 +974,7 @@
   align-items: flex-start;
   gap: 20px 28px;
   padding: 8px 2px;
-  font-family: var(--openui-font-body);
+  font-family: var(--austere-theme-font-sans);
 }
 .dg-ug-grid {
   display: grid;
@@ -1048,19 +1060,19 @@
 .dg-ug-count {
   flex: none;
   color: var(--dg-ink);
-  font-family: var(--openui-font-code);
+  font-family: var(--austere-theme-font-mono);
   font-weight: 600;
 }
 .dg-ug-note {
   flex-basis: 100%;
   padding-left: 24px;
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
 .dg-ug-legend li.is-rest .dg-ug-name,
 .dg-ug-legend li.is-rest .dg-ug-count {
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
   font-weight: 400;
 }
 
@@ -1071,7 +1083,7 @@
   display: grid;
   gap: 6px;
   min-width: 0;
-  font-family: var(--openui-font-body);
+  font-family: var(--austere-theme-font-sans);
   font-size: 13px;
 }
 .dg-gt-title {
@@ -1092,13 +1104,13 @@
 }
 .dg-gt-owner {
   font-size: 11.5px;
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
 }
 .dg-gt-track {
   position: relative;
   height: 22px;
-  border-radius: 6px;
-  background: var(--austere-surface-2);
+  border-radius: var(--austere-theme-radius-sm);
+  background: var(--austere-theme-surface-raised-2);
 }
 .dg-gt-track[data-sr]::after {
   content: attr(data-sr);
@@ -1113,7 +1125,7 @@
   height: 16px;
   overflow: visible;
   background: none;
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
   font-size: 11px;
 }
 .dg-gt-axis .dg-gt-track span {
@@ -1132,22 +1144,22 @@
   min-width: 6px;
   box-sizing: border-box;
   overflow: hidden;
-  border: 1px solid var(--austere-accent);
-  border-radius: 4px;
-  background: var(--austere-accent-bg);
+  border: 1px solid var(--austere-theme-primary);
+  border-radius: calc(var(--austere-theme-radius) * 0.5);
+  background: var(--austere-theme-primary-soft);
 }
 .dg-gt-fill {
   display: block;
   height: 100%;
-  background: var(--austere-accent);
+  background: var(--austere-theme-primary);
   opacity: 0.55;
 }
 .dg-gt-bar.is-done {
-  border-color: var(--austere-queued);
-  background: var(--austere-queued);
+  border-color: var(--austere-theme-success);
+  background: var(--austere-theme-success);
 }
 .dg-gt-bar.is-done .dg-gt-fill {
-  background: var(--austere-queued);
+  background: var(--austere-theme-success);
   opacity: 1;
 }
 .dg-gt-bar.is-milestone {
@@ -1156,9 +1168,9 @@
   width: 12px;
   min-width: 0;
   margin-left: -6px;
-  border-color: var(--austere-changed);
-  border-radius: 2px;
-  background: var(--austere-changed);
+  border-color: var(--austere-theme-warning);
+  border-radius: var(--austere-theme-radius-xs);
+  background: var(--austere-theme-warning);
   transform: rotate(45deg) scale(0.75);
 }
 .dg-gt-error {
@@ -1166,7 +1178,7 @@
   inset: 0;
   padding: 0 8px;
   overflow: hidden;
-  color: var(--austere-del-strong);
+  color: var(--austere-theme-destructive);
   font-size: 12px;
   line-height: 22px;
   text-overflow: ellipsis;
@@ -1179,7 +1191,7 @@
   width: 100%;
   height: auto;
   margin: 0 auto;
-  font-family: var(--openui-font-body);
+  font-family: var(--austere-theme-font-sans);
 }
 .dg-gg-rail {
   stroke: var(--dg-frame);
@@ -1204,7 +1216,7 @@
   fill: var(--dg-ink-2);
 }
 .dg-gg-commit.is-focal .dg-gg-dot {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
 }
 .dg-gg-ring {
   fill: none;
@@ -1213,7 +1225,7 @@
 }
 .dg-gg-ring.is-focal,
 .dg-gg-commit.is-focal .dg-gg-ring {
-  stroke: var(--austere-accent);
+  stroke: var(--austere-theme-primary);
 }
 .dg-gg-tag {
   fill: var(--dg-node);
@@ -1239,8 +1251,8 @@
   stroke-width: 1;
 }
 .dg-sn-task.is-critical .dg-sn-box {
-  fill: var(--austere-accent-bg);
-  stroke: var(--austere-accent);
+  fill: var(--austere-theme-primary-soft);
+  stroke: var(--austere-theme-primary);
   stroke-width: 2;
 }
 .dg-sn-name {
@@ -1258,7 +1270,7 @@
   font-weight: 600;
 }
 .dg-sn-task.is-critical .dg-sn-status {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
 }
 .dg-sn-line {
   fill: none;
@@ -1274,12 +1286,12 @@
 }
 .dg-sn-link.is-critical .dg-sn-line,
 .dg-sn-link.is-critical .dg-sn-head {
-  stroke: var(--austere-accent);
+  stroke: var(--austere-theme-primary);
   stroke-width: 2.4;
 }
 .dg-sn-summary {
   margin: 8px 0 0;
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
   font-size: 12.5px;
 }
 .dg-sn-summary strong {
@@ -1324,7 +1336,7 @@
   width: 100%;
   height: auto;
   margin: 0 auto;
-  font-family: var(--openui-font-body);
+  font-family: var(--austere-theme-font-sans);
 }
 .dg-sh-hit {
   fill: transparent;
@@ -1332,7 +1344,7 @@
 }
 
 .dg-qd-plot {
-  fill: rgba(var(--dg-overlay), 0.02);
+  fill: color-mix(in srgb, var(--dg-overlay) 2%, transparent);
   stroke: var(--dg-rule);
   stroke-width: 1;
 }
@@ -1345,7 +1357,7 @@
 }
 .dg-qd-axis-name,
 .dg-qd-quadrant {
-  fill: var(--austere-muted);
+  fill: var(--austere-theme-muted-foreground);
   font-size: 10px;
   letter-spacing: 0.16em;
 }
@@ -1358,19 +1370,19 @@
   stroke-width: 1;
 }
 .dg-qd-item.is-focal .dg-qd-dot {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
 }
 .dg-qd-label {
   fill: var(--dg-ink);
   font-size: 12px;
 }
 .dg-qd-item.is-focal .dg-qd-label {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
   font-weight: 600;
 }
 
 .dg-vn-circle {
-  fill: rgba(var(--dg-overlay), 0.04);
+  fill: color-mix(in srgb, var(--dg-overlay) 4%, transparent);
   stroke: var(--dg-icon);
   stroke-width: 1.2;
 }
@@ -1387,7 +1399,7 @@
   stroke: var(--dg-mint);
 }
 .dg-vn-tint {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
   fill-opacity: 0.16;
   pointer-events: none;
 }
@@ -1406,33 +1418,33 @@
   font-weight: 600;
 }
 .dg-vn-overlap.is-focal .dg-vn-t-overlap {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
 }
 
 .dg-py-shape {
-  fill: rgba(var(--dg-overlay), 0.05);
+  fill: color-mix(in srgb, var(--dg-overlay) 5%, transparent);
   stroke: var(--dg-icon);
   stroke-width: 1.2;
   stroke-linejoin: round;
 }
 .dg-py-layer.t-1 .dg-py-shape {
-  fill: rgba(var(--dg-overlay), 0.07);
+  fill: color-mix(in srgb, var(--dg-overlay) 7%, transparent);
 }
 .dg-py-layer.t-2 .dg-py-shape {
-  fill: rgba(var(--dg-overlay), 0.09);
+  fill: color-mix(in srgb, var(--dg-overlay) 9%, transparent);
 }
 .dg-py-layer.t-3 .dg-py-shape {
-  fill: rgba(var(--dg-overlay), 0.11);
+  fill: color-mix(in srgb, var(--dg-overlay) 11%, transparent);
 }
 .dg-py-layer.t-4 .dg-py-shape {
-  fill: rgba(var(--dg-overlay), 0.13);
+  fill: color-mix(in srgb, var(--dg-overlay) 13%, transparent);
 }
 .dg-py-layer.t-5 .dg-py-shape {
-  fill: rgba(var(--dg-overlay), 0.15);
+  fill: color-mix(in srgb, var(--dg-overlay) 15%, transparent);
 }
 .dg-py-layer.is-focal .dg-py-shape {
-  fill: color-mix(in srgb, var(--austere-accent) 22%, transparent);
-  stroke: var(--austere-accent);
+  fill: color-mix(in srgb, var(--austere-theme-primary) 22%, transparent);
+  stroke: var(--austere-theme-primary);
 }
 .dg-py-leader {
   stroke: var(--dg-frame);
@@ -1444,7 +1456,7 @@
   font-weight: 600;
 }
 .dg-py-layer.is-focal .dg-py-name {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
 }
 .dg-py-value {
   fill: var(--dg-ink-2);
@@ -1457,7 +1469,7 @@
 }
 .dg-py-note {
   margin: 6px 0 0;
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
   font-size: 12px;
 }
 
@@ -1492,8 +1504,8 @@
   stroke-width: 1.2;
 }
 .dg-lp-step.is-focal .dg-lp-box {
-  fill: color-mix(in srgb, var(--austere-accent) 14%, var(--dg-node));
-  stroke: var(--austere-accent);
+  fill: color-mix(in srgb, var(--austere-theme-primary) 14%, var(--dg-node));
+  stroke: var(--austere-theme-primary);
 }
 .dg-lp-name {
   fill: var(--dg-ink);
@@ -1501,7 +1513,7 @@
   font-weight: 600;
 }
 .dg-lp-step.is-focal .dg-lp-name {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
 }
 .dg-lp-detail {
   fill: var(--dg-ink-3);
@@ -1530,7 +1542,7 @@
   fill: var(--dg-icon);
 }
 .dg-fb-bone.is-root .dg-fb-line {
-  stroke: var(--austere-accent);
+  stroke: var(--austere-theme-primary);
   stroke-width: 2;
 }
 .dg-fb-tick {
@@ -1538,14 +1550,14 @@
   stroke-width: 1.2;
 }
 .dg-fb-cause.is-root .dg-fb-tick {
-  stroke: var(--austere-accent);
+  stroke: var(--austere-theme-primary);
 }
 .dg-fb-cause-text {
   fill: var(--dg-ink-2);
   font-size: 12.5px;
 }
 .dg-fb-cause.is-root .dg-fb-cause-text {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
   font-weight: 600;
 }
 .dg-fb-tag,
@@ -1556,8 +1568,8 @@
 }
 .dg-fb-bone.is-root .dg-fb-tag,
 .dg-fb-effect.is-root .dg-fb-effect-box {
-  fill: color-mix(in srgb, var(--austere-accent) 14%, var(--dg-node));
-  stroke: var(--austere-accent);
+  fill: color-mix(in srgb, var(--austere-theme-primary) 14%, var(--dg-node));
+  stroke: var(--austere-theme-primary);
 }
 .dg-fb-tag-text {
   fill: var(--dg-ink);
@@ -1580,7 +1592,7 @@
 }
 .dg-wd-stage,
 .dg-wd-vis {
-  fill: var(--austere-muted);
+  fill: var(--austere-theme-muted-foreground);
   font-size: 10px;
   letter-spacing: 0.12em;
 }
@@ -1598,8 +1610,8 @@
   stroke-width: 1.2;
 }
 .dg-wd-part.is-moving .dg-wd-dot {
-  fill: color-mix(in srgb, var(--austere-accent) 30%, var(--dg-node));
-  stroke: var(--austere-accent);
+  fill: color-mix(in srgb, var(--austere-theme-primary) 30%, var(--dg-node));
+  stroke: var(--austere-theme-primary);
 }
 .dg-wd-label {
   stroke: var(--dg-deep);
@@ -1611,12 +1623,12 @@
   font-weight: 600;
 }
 .dg-wd-move {
-  stroke: var(--austere-accent);
+  stroke: var(--austere-theme-primary);
   stroke-width: 1.4;
   stroke-dasharray: 5 4;
 }
 .dg-wd-move-head {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
 }
 
 /* ── Quantity: Radar, PolarChart, Waterfall, Treemap, Sankey ── */
@@ -1629,11 +1641,11 @@
   width: 100%;
   height: auto;
   margin: 0 auto;
-  font-family: var(--openui-font-body);
+  font-family: var(--austere-theme-font-sans);
 }
 .dg-note {
   margin: 6px 0 0;
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
   font-size: 12px;
 }
 
@@ -1650,7 +1662,7 @@
   stroke-width: 0.8;
 }
 .dg-rd-tick {
-  fill: var(--austere-muted);
+  fill: var(--austere-theme-muted-foreground);
   font-size: 11px;
 }
 .dg-rd-axis {
@@ -1694,13 +1706,13 @@
   pointer-events: stroke;
 }
 .dg-rd-series.is-focal .dg-rd-shape {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
   fill-opacity: 0.22;
-  stroke: var(--austere-accent);
+  stroke: var(--austere-theme-primary);
   stroke-width: 2.6;
 }
 .dg-rd-dot {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
   pointer-events: none;
 }
 .dg-rd-legend {
@@ -1721,21 +1733,21 @@
 .dg-rd-swatch {
   width: 16px;
   height: 8px;
-  border-radius: 2px;
+  border-radius: var(--austere-theme-radius-xs);
   background: color-mix(in srgb, var(--c) 30%, transparent);
   border: 1.5px solid var(--c);
 }
 .dg-rd-legend li.is-focal .dg-rd-swatch {
-  border-color: var(--austere-accent);
-  background: color-mix(in srgb, var(--austere-accent) 30%, transparent);
+  border-color: var(--austere-theme-primary);
+  background: color-mix(in srgb, var(--austere-theme-primary) 30%, transparent);
 }
 .dg-rd-legend li.is-focal {
-  color: var(--austere-accent);
+  color: var(--austere-theme-primary);
   font-weight: 600;
 }
 .dg-rd-legend .dg-rd-scale {
   flex-basis: 100%;
-  color: var(--austere-muted);
+  color: var(--austere-theme-muted-foreground);
   font-size: 12px;
 }
 
@@ -1752,7 +1764,7 @@
   stroke-width: 0.8;
 }
 .dg-pl-tick {
-  fill: var(--austere-muted);
+  fill: var(--austere-theme-muted-foreground);
   font-size: 11px;
 }
 .dg-pl-hit {
@@ -1769,11 +1781,11 @@
   fill: var(--dg-ink-3);
 }
 .dg-pl-cat.is-focal .dg-pl-ray {
-  stroke: var(--austere-accent);
+  stroke: var(--austere-theme-primary);
   stroke-width: 3;
 }
 .dg-pl-cat.is-focal .dg-pl-end {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
 }
 .dg-pl-name {
   fill: var(--dg-ink);
@@ -1786,7 +1798,7 @@
   font-size: 11px;
 }
 .dg-pl-cat.is-focal .dg-pl-name {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
 }
 
 .dg-wf-grid {
@@ -1798,7 +1810,7 @@
   stroke-width: 1;
 }
 .dg-wf-tick {
-  fill: var(--austere-muted);
+  fill: var(--austere-theme-muted-foreground);
   font-size: 11px;
 }
 .dg-wf-carry {
@@ -1807,7 +1819,7 @@
   stroke-dasharray: 3 2;
 }
 .dg-wf-rect {
-  fill: rgba(var(--dg-overlay), 0.14);
+  fill: color-mix(in srgb, var(--dg-overlay) 14%, transparent);
   stroke: var(--dg-ink-2);
   stroke-width: 1.4;
 }
@@ -1821,14 +1833,14 @@
   stroke-dasharray: 4 2;
 }
 .dg-wf-bar.is-focal .dg-wf-rect {
-  stroke: var(--austere-accent);
+  stroke: var(--austere-theme-primary);
   stroke-width: 2;
 }
 .dg-wf-bar.is-focal:not(.k-down) .dg-wf-rect {
   stroke-dasharray: none;
 }
 .dg-wf-bar.k-up.is-focal .dg-wf-rect {
-  fill: color-mix(in srgb, var(--austere-accent) 24%, transparent);
+  fill: color-mix(in srgb, var(--austere-theme-primary) 24%, transparent);
 }
 .dg-wf-value {
   fill: var(--dg-ink);
@@ -1837,7 +1849,7 @@
 }
 .dg-wf-bar.is-focal .dg-wf-value,
 .dg-wf-bar.is-focal .dg-wf-label {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
 }
 .dg-wf-label {
   fill: var(--dg-ink);
@@ -1857,28 +1869,28 @@
   pointer-events: none;
 }
 .dg-tm-rect {
-  fill: rgba(var(--dg-overlay), 0.15);
+  fill: color-mix(in srgb, var(--dg-overlay) 15%, transparent);
   stroke: var(--dg-line);
   stroke-width: 1;
 }
 .dg-tm-cell.r-1 .dg-tm-rect {
-  fill: rgba(var(--dg-overlay), 0.125);
+  fill: color-mix(in srgb, var(--dg-overlay) 12.5%, transparent);
 }
 .dg-tm-cell.r-2 .dg-tm-rect {
-  fill: rgba(var(--dg-overlay), 0.1);
+  fill: color-mix(in srgb, var(--dg-overlay) 10%, transparent);
 }
 .dg-tm-cell.r-3 .dg-tm-rect {
-  fill: rgba(var(--dg-overlay), 0.08);
+  fill: color-mix(in srgb, var(--dg-overlay) 8%, transparent);
 }
 .dg-tm-cell.r-4 .dg-tm-rect {
-  fill: rgba(var(--dg-overlay), 0.06);
+  fill: color-mix(in srgb, var(--dg-overlay) 6%, transparent);
 }
 .dg-tm-cell.r-5 .dg-tm-rect {
-  fill: rgba(var(--dg-overlay), 0.045);
+  fill: color-mix(in srgb, var(--dg-overlay) 4.5%, transparent);
 }
 .dg-tm-cell.is-focal .dg-tm-rect {
-  fill: color-mix(in srgb, var(--austere-accent) 20%, transparent);
-  stroke: var(--austere-accent);
+  fill: color-mix(in srgb, var(--austere-theme-primary) 20%, transparent);
+  stroke: var(--austere-theme-primary);
   stroke-width: 2;
 }
 .dg-tm-name {
@@ -1894,7 +1906,7 @@
   pointer-events: none;
 }
 .dg-tm-cell.is-focal .dg-tm-name {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
 }
 
 .dg-sk-band {
@@ -1908,14 +1920,14 @@
   fill-opacity: 0.34;
 }
 .dg-sk-band.is-focal {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
   fill-opacity: 0.36;
 }
 .dg-sk-bar {
   fill: var(--dg-ink-2);
 }
 .dg-sk-node.is-focal .dg-sk-bar {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
 }
 .dg-sk-name {
   fill: var(--dg-ink);
@@ -1936,5 +1948,34 @@
   stroke-linejoin: round;
 }
 .dg-sk-node.is-focal .dg-sk-name {
-  fill: var(--austere-accent);
+  fill: var(--austere-theme-primary);
+}
+
+/* SVG corners in the page's theme: the CSS rx wins over each rect's rx attribute (its size at today's 8px
+   --radius), so a 0rem theme squares them. A user actor's pill keeps its attribute. */
+.dg-wf-rect,
+.dg-tm-rect {
+  rx: var(--austere-theme-radius-xs);
+}
+.dg-tm-group-box,
+.dg-seq-branch-tab {
+  rx: calc(var(--austere-theme-radius) * 0.375);
+}
+.dg-fb-tag,
+.dg-gg-tag,
+.dg-seq-branch-frame {
+  rx: calc(var(--austere-theme-radius) * 0.5);
+}
+.dg-sn-box {
+  rx: calc(var(--austere-theme-radius) * 0.625);
+}
+.dg-fb-effect-box,
+.dg-lp-box {
+  rx: var(--austere-theme-radius-md);
+}
+.dg-seq-actor:not(.k-user) .dg-seq-actor-box {
+  rx: calc(var(--austere-theme-radius) * 1.125);
+}
+.dg-lp-hub-box {
+  rx: calc(var(--austere-theme-radius) * 1.25);
 }

@@ -228,10 +228,10 @@ test("text edited in place is queued, sent, kept across a reload, and gone when 
     await queued(3);
     assert.deepEqual(await frame.locator(TWIN).allInnerTexts(), ["Same", "Same"]);
     await frame.locator(".austere-flash.refused").waitFor();
-    // The flash uses the frame's own deletion colour.
+    // The flash uses the theme's destructive colour, as the frame defines it.
     const [border, want] = await frame.locator(".austere-flash.refused").evaluate((el) => {
       const probe = document.createElement("i");
-      probe.style.color = "var(--austere-del-strong)";
+      probe.style.color = "var(--austere-theme-destructive)";
       document.body.appendChild(probe);
       const want = getComputedStyle(probe).color;
       probe.remove();

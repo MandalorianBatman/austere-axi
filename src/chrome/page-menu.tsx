@@ -101,15 +101,15 @@ const GROUP: Record<PageMenuSlot, number> = {
   archive: 2,
 };
 
-/** An item: 30px, 13px, its icon in --muted; the highlighted one on --surface-2. */
+/** An item: 30px, 13px, its icon in --muted-foreground; the highlighted one on --secondary. */
 export const MENU_ITEM =
-  "h-[30px] gap-2.5 rounded-sm px-2 py-0 text-sm text-[var(--text-2)] focus:bg-[var(--surface-2)] focus:text-[var(--text)] data-[state=open]:bg-[var(--surface-2)] data-[state=open]:text-[var(--text)] [&_svg:not([class*='text-'])]:text-[var(--muted)] focus:[&_svg:not([class*='text-'])]:text-[var(--text-2)]";
-/** The menu itself, and its submenus: a 12px popover on --surface with a --line-3 edge. */
+  "h-[30px] gap-2.5 rounded-sm px-2 py-0 text-sm text-[var(--secondary-foreground)] focus:bg-[var(--secondary)] focus:text-[var(--foreground)] data-[state=open]:bg-[var(--secondary)] data-[state=open]:text-[var(--foreground)] [&_svg:not([class*='text-'])]:text-[var(--muted-foreground)] focus:[&_svg:not([class*='text-'])]:text-[var(--secondary-foreground)]";
+/** The menu itself, and its submenus: a 12px popover on --popover with a --border-strong edge. */
 export const MENU =
-  "rounded-lg border-[var(--line-3)] bg-[var(--surface)] p-1.5 shadow-(--shadow-pop) data-[state=closed]:duration-100 data-[state=open]:duration-150";
-const SEP = "-mx-1.5 my-1.5 bg-[var(--line)]";
+  "rounded-lg border-[var(--border-strong)] bg-[var(--popover)] p-1.5 shadow-(--shadow-pop) data-[state=closed]:duration-100 data-[state=open]:duration-150";
+const SEP = "-mx-1.5 my-1.5 bg-[var(--border-subtle)]";
 /** What sits at an item's right: a key, a count. */
-const RIGHT = "ml-auto flex items-center gap-1 text-xs text-[var(--muted)]";
+const RIGHT = "ml-auto flex items-center gap-1 text-xs text-[var(--muted-foreground)]";
 
 function ItemIcon({ cmd }: { cmd: string }): ReactElement | null {
   const Glyph = ICONS[cmd];
@@ -172,7 +172,7 @@ function PageMenuItemView({
           alignOffset={-33}
           className={cn(MENU, "max-h-80 w-52 overflow-y-auto")}
         >
-          <DropdownMenuLabel className="flex h-[26px] items-center px-2 py-0 text-2xs font-normal text-[var(--muted)]">
+          <DropdownMenuLabel className="flex h-[26px] items-center px-2 py-0 text-2xs font-normal text-[var(--muted-foreground)]">
             Move to
           </DropdownMenuLabel>
           {it.choices.map((c) => (
@@ -190,7 +190,10 @@ function PageMenuItemView({
                 {c.current ? (
                   <>
                     <span className="sr-only"> (current)</span>
-                    <Check className="ml-auto size-3.5 text-[var(--text-2)]" aria-hidden="true" />
+                    <Check
+                      className="ml-auto size-3.5 text-[var(--secondary-foreground)]"
+                      aria-hidden="true"
+                    />
                   </>
                 ) : null}
               </DropdownMenuItem>
@@ -245,7 +248,7 @@ function PageMenuItemView({
           {/* Read with the item. With a mouse it is the tooltip, as the board's one-line item; on touch, where a
               `title` never shows, it is visible. */}
           <span
-            className="text-xs whitespace-normal text-[var(--muted)] pointer-fine:sr-only"
+            className="text-xs whitespace-normal text-[var(--muted-foreground)] pointer-fine:sr-only"
             style={{ maxWidth: "14rem" }}
           >
             {it.title}
@@ -262,7 +265,7 @@ function PageMenuItemView({
           {it.label}
           {slot === "open" ? (
             <kbd
-              className="ml-auto rounded-[4px] border border-[var(--line-3)] bg-[var(--bg-2)] px-[5px] font-sans text-2xs leading-4 text-[var(--muted)]"
+              className="ml-auto rounded-[calc(var(--radius)*0.5)] border border-[var(--border-strong)] bg-[var(--card)] px-[5px] font-sans text-2xs leading-4 text-[var(--muted-foreground)]"
               aria-hidden="true"
             >
               Enter
@@ -351,7 +354,7 @@ export function MenuRow({
             type="button"
             data-sidebar="menu-action"
             aria-label={`More actions for ${name}`}
-            className="row-menu-btn absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-sm bg-[var(--surface-3)] text-[var(--text)] transition-opacity duration-(--dur-hover) group-focus-within/row:duration-0 group-hover/row:duration-0 hover:bg-[var(--line-3)] focus-visible:opacity-100 data-[state=open]:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100 md:opacity-0"
+            className="row-menu-btn absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-sm bg-[var(--muted)] text-[var(--foreground)] transition-opacity duration-(--dur-hover) group-focus-within/row:duration-0 group-hover/row:duration-0 hover:bg-[var(--border-strong)] focus-visible:opacity-100 data-[state=open]:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100 md:opacity-0"
           >
             {DOTS}
           </button>
@@ -370,7 +373,7 @@ export function MenuRow({
               <DropdownMenuSeparator className={SEP} />
               <DropdownMenuLabel
                 id={noteId}
-                className="menu-note flex h-[26px] items-center px-2 py-0 text-2xs font-normal text-[var(--muted)]"
+                className="menu-note flex h-[26px] items-center px-2 py-0 text-2xs font-normal text-[var(--muted-foreground)]"
               >
                 {note}
               </DropdownMenuLabel>

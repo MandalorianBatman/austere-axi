@@ -2,8 +2,9 @@
 //
 //   site/**             copied as is; every .html goes through render() for {{root}}, {{head}}, {{header}}, {{footer}}, {{nav}},
 //                       {{hero}}, {{version}} (npm's latest), and its <pre class="code openui"> blocks are coloured
-//   site.css            the chrome's tokens (src/chrome/tokens.css :root) put in front of site/site.css
-//   assets/fonts/       Inter and JetBrains Mono, the chrome's woff2 files from node_modules: no font CDN
+//   site.css            the theme (src/theme/, dark values: siteCss) and its fonts' @font-face rules put in front of
+//                       site/site.css
+//   assets/fonts/       the theme's sans and mono woff2 files (scripts/lib/theme-fonts.ts) from node_modules: no font CDN
 //   dist/austere.js ... the runtime and the bundled packs, so live pages load them from the site itself
 //   gallery/<id>.html   each file in examples/, with its runtime tag pointed at ../austere.js
 //   gallery/thumbs/     each page's first figure at 2x, taken by scripts/shot.ts (which also fails on render errors)
@@ -23,15 +24,14 @@ import * as esbuild from "esbuild";
 import { Marked } from "marked";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { highlight } from "../site/play/editor.ts";
 import { escapeHtml, readArtifact, rewriteRuntime } from "../src/cli/artifact.ts";
 import { checkHtml } from "../src/cli/check.ts";
 import { markTile } from "../src/shared/brand.ts";
+import { resolve, siteCss } from "../src/theme/theme.ts";
 import { IIFE_TSCONFIG, ROOT, estimateTokens } from "./lib/plugins.ts";
-
-const require = createRequire(import.meta.url);
+import { fontFacesCss, themeWithFonts } from "./lib/theme-fonts.ts";
 
 interface Example {
   id: string;
@@ -65,12 +65,20 @@ const published = await publishedVersion();
 const REPO = "https://github.com/MandalorianBatman/austere-axi";
 const NPM = "https://www.npmjs.com/package/austere-axi";
 const SKILLS = "https://skills.sh/mandalorianbatman/austere-axi";
-const TOKENS = path.join(ROOT, "src", "chrome", "tokens.css");
-// The chrome's fonts (chromeFontsPlugin in scripts/lib/plugins.ts inlines the same two files), served from the site.
-const FONTS = [
-  "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
-  "@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2",
-];
+// The theme (src/theme/) with the emitted font stacks, and its fonts: the same files the build inlines into the app,
+// served from the site. A system font (no face) has no file.
+const { theme: THEME, fonts: THEME_FONTS } = themeWithFonts();
+const FONT_FILES = [THEME_FONTS.faces.sans, THEME_FONTS.faces.mono].flatMap((face) =>
+  face ? face.files.map(({ file }) => file) : [],
+);
+const fontUrl = (file: string): string => `assets/fonts/${path.basename(file)}`;
+/** A dark theme value with every var() of a theme name resolved, on one line: for CSS that cannot read the theme. */
+const DARK = resolve(THEME, "dark");
+function dark(name: string): string {
+  const value = DARK.get(name);
+  if (value === undefined) throw new Error(`the theme has no ${name}`);
+  return value.replace(/\s+/g, " ").trim();
+}
 const THUMB = { width: 1280, height: 800 };
 const HERO_EXAMPLE = "session-migration";
 // Gallery order. Examples not listed follow, alphabetically.
@@ -124,10 +132,14 @@ const WORDMARK = fs
   .replace("<svg ", '<svg class="wordmark" aria-hidden="true" focusable="false" ');
 /**
  * {{head}}: dark-only (so the first paint is dark before site.css arrives), the stylesheet, the icon, and the body font
- * fetched early so the first paint is already in Inter.
+ * fetched early so the first paint is already in it (none when the theme's sans is a system font).
  */
-const HEAD_LINKS = `<meta name="color-scheme" content="dark">
-<link rel="preload" href="{{root}}assets/fonts/${path.basename(FONTS[0])}" as="font" type="font/woff2" crossorigin>
+const SANS_FILE = THEME_FONTS.faces.sans?.files[0]?.file;
+const HEAD_LINKS = `<meta name="color-scheme" content="dark">${
+  SANS_FILE
+    ? `\n<link rel="preload" href="{{root}}${fontUrl(SANS_FILE)}" as="font" type="font/woff2" crossorigin>`
+    : ""
+}
 <link rel="stylesheet" href="{{root}}site.css">
 <link rel="icon" href="{{root}}favicon.svg" type="image/svg+xml">`;
 
@@ -471,14 +483,14 @@ async function pool<T, R>(items: T[], size: number, fn: (item: T) => Promise<R>)
 
 /**
  * A bar above a live gallery page: the way back, and what the page costs. The page is an artifact, not a site page:
- * no site.css, so the bar carries its own style with tokens.css values written out (--bg, --line, --text, --text-2,
- * --faint, --accent), in the Inter the runtime already loads.
+ * no site.css, so the bar carries its own style with the theme's dark values written out (background, border-subtle,
+ * faint-foreground, secondary-foreground, foreground, ring), in the sans font the runtime already loads.
  */
 function withBanner(id: string, html: string, tokens: number, statements: number): string {
   const style = [
-    `.gallery-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 20px;min-height:40px;padding:8px 16px;box-sizing:border-box;background:#0b0b0d;border-bottom:1px solid #24242a;color:#878791;font:400 12px/16px "Inter Variable",Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}`,
-    `.gallery-bar a{display:inline-flex;align-items:center;gap:6px;color:#c9c9d1;font-weight:500;text-decoration:none;border-radius:6px;transition:color 120ms}`,
-    `.gallery-bar a:hover{color:#ececef}.gallery-bar a:focus-visible{outline:2px solid #8fb0ff;outline-offset:2px}`,
+    `.gallery-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 20px;min-height:40px;padding:8px 16px;box-sizing:border-box;background:${dark("--background")};border-bottom:1px solid ${dark("--border-subtle")};color:${dark("--faint-foreground")};font:400 ${dark("--fs-sm")}/16px ${dark("--font-sans")};letter-spacing:${dark("--tracking-normal")};-webkit-font-smoothing:antialiased}`,
+    `.gallery-bar a{display:inline-flex;align-items:center;gap:6px;color:${dark("--secondary-foreground")};font-weight:500;text-decoration:none;border-radius:${dark("--radius-sm")};transition:color ${dark("--dur-hover")}}`,
+    `.gallery-bar a:hover{color:${dark("--foreground")}}.gallery-bar a:focus-visible{outline:2px solid ${dark("--ring")};outline-offset:2px}`,
     `.gallery-bar svg{width:14px;height:14px;flex:none}.gallery-bar .gb-meta{flex:1;min-width:0}`,
     `@media (max-width:480px){.gallery-bar a{min-height:32px}.gallery-bar .gb-meta{order:3;flex-basis:100%}.gallery-bar a+.gb-meta+a{margin-left:auto}}`,
   ].join("");
@@ -610,16 +622,15 @@ const heroExample = examples.find((ex) => ex.id === HERO_EXAMPLE) || examples[0]
 fs.rmSync(OUT, { recursive: true, force: true });
 // The playground's modules are bundled below; their sources stay out of the site.
 fs.cpSync(SITE, OUT, { recursive: true, filter: (src) => !src.endsWith(".ts") });
-// One set of colours, type steps and radii for the app and the site: the chrome's :root goes in front of site.css.
-const tokens = /:root\s*\{[\s\S]*?\n\}/.exec(fs.readFileSync(TOKENS, "utf8"))?.[0];
-if (!tokens) throw new Error("src/chrome/tokens.css has no :root block");
+// One theme for the app and the site: its fonts and its dark values go in front of site.css. The font files sit
+// beside it in assets/fonts/ (the @font-face urls are relative to site.css, at the site's root).
 fs.writeFileSync(
   path.join(OUT, "site.css"),
-  `/* src/chrome/tokens.css */\n${tokens}\n\n${fs.readFileSync(path.join(SITE, "site.css"), "utf8")}`,
+  `/* src/theme/ (scripts/site.ts) */\n${fontFacesCss(THEME_FONTS, { src: fontUrl })}\n${siteCss(THEME)}\n${fs.readFileSync(path.join(SITE, "site.css"), "utf8")}`,
 );
 fs.mkdirSync(path.join(OUT, "assets", "fonts"), { recursive: true });
-for (const font of FONTS)
-  fs.copyFileSync(require.resolve(font), path.join(OUT, "assets", "fonts", path.basename(font)));
+for (const file of FONT_FILES)
+  fs.copyFileSync(file, path.join(OUT, "assets", "fonts", path.basename(file)));
 // site/copy.ts is a plain page script: compiled, not bundled.
 await esbuild.build({
   entryPoints: [path.join(SITE, "copy.ts")],

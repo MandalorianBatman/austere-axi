@@ -23,7 +23,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { launchBrowser } from "./lib/browser.ts";
-import { FONTS_CSS, PAGE, PATCH } from "./lib/demo-page.ts";
+import { FONTS_CSS, PAGE, PATCH, THEME_CSS } from "./lib/demo-page.ts";
 import { ROOT } from "./lib/plugins.ts";
 import type { Locator, Page } from "playwright-core";
 
@@ -184,25 +184,26 @@ const statementHtml = (l: string, wrap = false): string =>
     .replace(/^(\w+)/, '<span class="k">$1</span>');
 
 // ── The stage: the real review page on the left, a terminal on the right ────────
-// Colours and type are the chrome's tokens (src/chrome/tokens.css).
+// Colours, type and radii are the theme's (src/theme/, dark values: THEME_CSS).
 const STAGE = `<!doctype html><meta charset="utf-8"><style>
 ${FONTS_CSS}
-:root{--bg:#0b0b0d;--bg-2:#101013;--line:#24242a;--text:#ececef;--text-2:#c9c9d1;--muted:#a6a6b0;--faint:#878791;--accent:#8fb0ff;--green:#74d3a0}
-*{box-sizing:border-box}html,body{margin:0;width:${W}px;height:${H}px;background:var(--bg);overflow:hidden}
-#review{position:absolute;left:0;top:0;width:${REVIEW_W}px;height:${H}px;border:0;background:var(--bg)}
-#idle{position:absolute;left:0;top:0;width:${REVIEW_W}px;height:${H}px;background:var(--bg);display:flex;align-items:center;justify-content:center;color:var(--faint);font:13px "Inter Variable",system-ui,sans-serif}
-#term{position:absolute;left:${REVIEW_W}px;top:8px;width:${TERM_W - 8}px;height:${H - 16}px;background:var(--bg-2);border:1px solid var(--line);border-radius:12px;overflow:hidden;color:var(--text-2);font:12.5px/18px "JetBrains Mono Variable",ui-monospace,monospace;display:flex;flex-direction:column}
-#bar{height:44px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line);color:var(--text);font:500 13px "Inter Variable",system-ui,sans-serif}
-#bar span{font:12px "JetBrains Mono Variable",monospace;color:var(--faint)}
+${THEME_CSS}
+*{box-sizing:border-box}html,body{margin:0;width:${W}px;height:${H}px;background:var(--background);overflow:hidden}
+body{letter-spacing:var(--tracking-normal)}
+#review{position:absolute;left:0;top:0;width:${REVIEW_W}px;height:${H}px;border:0;background:var(--background)}
+#idle{position:absolute;left:0;top:0;width:${REVIEW_W}px;height:${H}px;background:var(--background);display:flex;align-items:center;justify-content:center;color:var(--faint-foreground);font:var(--fs) var(--font-sans)}
+#term{position:absolute;left:${REVIEW_W}px;top:8px;width:${TERM_W - 8}px;height:${H - 16}px;background:var(--card);border:1px solid var(--border-subtle);border-radius:var(--radius-lg);overflow:hidden;color:var(--secondary-foreground);font:12.5px/18px var(--font-mono);display:flex;flex-direction:column}
+#bar{height:44px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--border-subtle);color:var(--foreground);font:500 var(--fs) var(--font-sans)}
+#bar span{font:var(--fs-sm) var(--font-mono);color:var(--faint-foreground)}
 #screen{flex:1;padding:12px 14px;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
-.c{color:var(--faint)}.k{color:var(--accent)}.src{color:var(--muted)}.p{color:var(--green)}.cmd{color:var(--text)}
-.o{color:var(--muted)}.ok{color:var(--green)}.v{color:var(--text-2)}.note{color:var(--text)}
-.caret{display:inline-block;width:7px;height:14px;background:var(--text);vertical-align:-2px;animation:b 1s steps(1) infinite}@keyframes b{50%{opacity:0}}
+.c{color:var(--faint-foreground)}.k{color:var(--primary)}.src{color:var(--muted-foreground)}.p{color:var(--success)}.cmd{color:var(--foreground)}
+.o{color:var(--muted-foreground)}.ok{color:var(--success)}.v{color:var(--secondary-foreground)}.note{color:var(--foreground)}
+.caret{display:inline-block;width:7px;height:14px;background:var(--foreground);vertical-align:-2px;animation:b 1s steps(1) infinite}@keyframes b{50%{opacity:0}}
 #cursor{position:absolute;left:0;top:0;width:22px;height:22px;pointer-events:none;z-index:9;transition:none;opacity:0}
-#ring{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:2px solid var(--accent);pointer-events:none;z-index:8;opacity:0}
+#ring{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:2px solid var(--primary);pointer-events:none;z-index:8;opacity:0}
 /* The screencast sends a frame only when this page paints; a change inside the review frame alone
    (the agent's reply, a flash) may not make one. This pixel repaints every frame, unseen. */
-#tick{position:absolute;right:0;bottom:0;width:1px;height:1px;background:var(--bg);animation:tick 1s linear infinite}@keyframes tick{to{opacity:.99}}
+#tick{position:absolute;right:0;bottom:0;width:1px;height:1px;background:var(--background);animation:tick 1s linear infinite}@keyframes tick{to{opacity:.99}}
 </style>
 <iframe id="review" src="about:blank"></iframe>
 <div id="idle">No page open yet</div>

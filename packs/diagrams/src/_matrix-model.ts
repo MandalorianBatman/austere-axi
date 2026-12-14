@@ -68,12 +68,9 @@ export interface HeatCell {
   value: number | null;
   /** The one editorial cell, outside the ramp. */
   focal: boolean;
-  fill: string;
-  /** The text colour that reads on `fill`. */
-  ink: "light" | "dark";
-  /** The light theme's fill: the ramp turned round, so darker is higher on a white page. */
-  fillLight: string;
-  inkLight: "light" | "dark";
+  /** Where the value sits on the ramp, 0 (lowest) to 1 (highest); null for a missing value and for the focal cell.
+   * diagrams.css turns it into the fill, from the theme, and the ink that reads on it. */
+  level: number | null;
 }
 
 export interface HeatRowModel {
@@ -91,43 +88,6 @@ export interface HeatModel {
   high: string;
   hasFocal: boolean;
   problems: string[];
-}
-
-type Rgb = readonly [number, number, number];
-const RAMP_LOW: Rgb = [44, 48, 62];
-const RAMP_HIGH: Rgb = [200, 208, 228];
-/** The accent, for the one focal cell. */
-export const FOCAL_FILL: Rgb = [143, 176, 255];
-
-const rgb = (c: Rgb): string => `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
-const mix = (a: Rgb, b: Rgb, t: number): Rgb => [
-  Math.round(a[0] + (b[0] - a[0]) * t),
-  Math.round(a[1] + (b[1] - a[1]) * t),
-  Math.round(a[2] + (b[2] - a[2]) * t),
-];
-const channel = (c: number): number => {
-  const s = c / 255;
-  return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-};
-/** WCAG relative luminance. */
-export const luminance = (c: Rgb): number =>
-  0.2126 * channel(c[0]) + 0.7152 * channel(c[1]) + 0.0722 * channel(c[2]);
-
-/** White on dark fills, black on light ones; the switch sits where both pass 4.5:1. */
-export function inkFor(c: Rgb): "light" | "dark" {
-  return luminance(c) > 0.179 ? "dark" : "light";
-}
-
-/** The fill of a ramp step, t from 0 (lowest) to 1 (highest): lighter is higher. */
-export function rampFill(t: number): { fill: string; ink: "light" | "dark" } {
-  const c = mix(RAMP_LOW, RAMP_HIGH, Math.min(1, Math.max(0, t)));
-  return { fill: rgb(c), ink: inkFor(c) };
-}
-
-/** The light theme's fill of a ramp step: the same ramp turned round, darker is higher. */
-export function rampFillLight(t: number): { fillLight: string; inkLight: "light" | "dark" } {
-  const { fill, ink } = rampFill(1 - Math.min(1, Math.max(0, t)));
-  return { fillLight: fill, inkLight: ink };
 }
 
 /** Heatmap(columns, rows, unit?): one HeatRow of values for each row, the fill following the value. */
@@ -163,10 +123,7 @@ export function buildHeatmap(props: Record<string, unknown> | undefined): HeatMo
         text: value === null ? "–" : `${round2(value)}${unit}`,
         value,
         focal,
-        fill: "",
-        ink: "light",
-        fillLight: "",
-        inkLight: "light",
+        level: null,
       };
     });
     return { id: part.id, named: part.named, label, cells };
@@ -179,12 +136,8 @@ export function buildHeatmap(props: Record<string, unknown> | undefined): HeatMo
   const max = ramp.length ? Math.max(...ramp) : 0;
   for (const row of rows) {
     for (const cell of row.cells) {
-      if (cell.focal) {
-        cell.fill = cell.fillLight = rgb(FOCAL_FILL);
-        cell.ink = cell.inkLight = inkFor(FOCAL_FILL);
-      } else if (cell.value !== null) {
-        const t = max === min ? 0.5 : (cell.value - min) / (max - min);
-        Object.assign(cell, rampFill(t), rampFillLight(t));
+      if (!cell.focal && cell.value !== null) {
+        cell.level = max === min ? 0.5 : (cell.value - min) / (max - min);
       }
     }
   }

@@ -120,15 +120,15 @@ export function StatusIcon({
   if (row.failed)
     glyph = (
       <svg className={svg} viewBox="0 0 16 16" aria-hidden="true">
-        <circle cx="8" cy="8" r="5.25" fill="none" stroke="var(--red)" strokeWidth="1.5" />
-        <path d="M8 5.4v3.2" stroke="var(--red)" strokeWidth="1.5" strokeLinecap="round" />
-        <circle cx="8" cy="10.75" r="0.85" fill="var(--red)" />
+        <circle cx="8" cy="8" r="5.25" fill="none" stroke="var(--destructive)" strokeWidth="1.5" />
+        <path d="M8 5.4v3.2" stroke="var(--destructive)" strokeWidth="1.5" strokeLinecap="round" />
+        <circle cx="8" cy="10.75" r="0.85" fill="var(--destructive)" />
       </svg>
     );
   else if (row.group === "needs_you")
     glyph = (
       <svg className={svg} viewBox="0 0 16 16" aria-hidden="true">
-        <circle cx="8" cy="8" r="5" fill="var(--accent)" />
+        <circle cx="8" cy="8" r="5" fill="var(--primary)" />
       </svg>
     );
   else if (row.run_active)
@@ -140,21 +140,35 @@ export function StatusIcon({
         strokeWidth="1.5"
         aria-hidden="true"
       >
-        <circle cx="8" cy="8" r="4.75" stroke="var(--line-3)" />
-        <path d="M4.64 4.64a4.75 4.75 0 0 1 6.72 6.72" stroke="var(--accent)" />
+        <circle cx="8" cy="8" r="4.75" stroke="var(--border-strong)" />
+        <path d="M4.64 4.64a4.75 4.75 0 0 1 6.72 6.72" stroke="var(--primary)" />
       </svg>
     );
   else if (row.group === "waiting_on_agent")
     glyph = (
       <svg className={svg} viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M8 3a5 5 0 0 0 0 10z" fill="var(--muted)" />
-        <circle cx="8" cy="8" r="4.25" fill="none" stroke="var(--muted)" strokeWidth="1.5" />
+        <path d="M8 3a5 5 0 0 0 0 10z" fill="var(--muted-foreground)" />
+        <circle
+          cx="8"
+          cy="8"
+          r="4.25"
+          fill="none"
+          stroke="var(--muted-foreground)"
+          strokeWidth="1.5"
+        />
       </svg>
     );
   else
     glyph = (
       <svg className={svg} viewBox="0 0 16 16" aria-hidden="true">
-        <circle cx="8" cy="8" r="4.25" fill="none" stroke="var(--faint)" strokeWidth="1.5" />
+        <circle
+          cx="8"
+          cy="8"
+          r="4.25"
+          fill="none"
+          stroke="var(--faint-foreground)"
+          strokeWidth="1.5"
+        />
       </svg>
     );
   return (
@@ -186,26 +200,26 @@ export interface InboxSectionProps {
   currentId?: string;
 }
 
-/** A sidebar row: 29px, 13px, the hover and the current page on --surface-2. */
+/** A sidebar row: 29px, 13px, the hover and the current page on --secondary. */
 const ROW =
-  "h-[29px] gap-2 rounded-sm px-2 text-sm text-[var(--text-2)] transition-colors duration-(--dur-hover) hover:bg-[var(--surface-2)] hover:text-[var(--text)] hover:duration-0 data-[active=true]:bg-[var(--surface-2)] data-[active=true]:text-[var(--text)]";
+  "h-[29px] gap-2 rounded-sm px-2 text-sm text-[var(--secondary-foreground)] transition-colors duration-(--dur-hover) hover:bg-[var(--secondary)] hover:text-[var(--foreground)] hover:duration-0 data-[active=true]:bg-[var(--secondary)] data-[active=true]:text-[var(--foreground)]";
 /** "Show N more", "Load more", "All N projects": a quiet 26px link under a list. */
 const MORE =
-  "h-[26px] rounded-sm px-2 pl-8 text-xs font-normal text-[var(--muted)] hover:bg-transparent hover:text-[var(--text-2)] active:bg-transparent";
+  "h-[26px] rounded-sm px-2 pl-8 text-xs font-normal text-[var(--muted-foreground)] hover:bg-transparent hover:text-[var(--secondary-foreground)] active:bg-transparent";
 /** A section's group: no padding of its own; the sections sit 12px apart. */
 const GROUP = "p-0";
 /** A section's header: 26px, 12px, the chevron and the name. */
 const HEAD =
-  "h-[26px] gap-1.5 rounded-none pr-1 pl-2 text-xs font-medium text-[var(--muted)] [&>svg]:size-3";
+  "h-[26px] gap-1.5 rounded-none pr-1 pl-2 text-xs font-medium text-[var(--muted-foreground)] [&>svg]:size-3";
 /** The chevron that folds a section or a project: it turns -90° when folded. */
 const chevron = (collapsed: boolean): string =>
   cn(
-    "chev size-3 shrink-0 text-[var(--faint)] transition-transform duration-150 ease-(--ease-out) motion-reduce:transition-none",
+    "chev size-3 shrink-0 text-[var(--faint-foreground)] transition-transform duration-150 ease-(--ease-out) motion-reduce:transition-none",
     collapsed && "-rotate-90",
   );
 /** A small icon button (24px) in a section's header or the sidebar's top row. */
 const ICON_BTN =
-  "grid size-6 shrink-0 place-items-center rounded-sm text-[var(--muted)] transition-colors duration-(--dur-hover) hover:bg-[var(--surface-2)] hover:text-[var(--text)] active:scale-[0.97]";
+  "grid size-6 shrink-0 place-items-center rounded-sm text-[var(--muted-foreground)] transition-colors duration-(--dur-hover) hover:bg-[var(--secondary)] hover:text-[var(--foreground)] active:scale-[0.97]";
 /** The brand row's buttons on a phone, where the row heads the drawer: the 44px touch target (--touch), not 24px. */
 const PHONE_ROW_BTN = "max-sm:size-11";
 
@@ -225,7 +239,7 @@ function SectionToggle({
   return (
     <button
       type="button"
-      className="section-toggle -ml-0.5 flex h-6 items-center gap-1.5 rounded-sm px-0.5 hover:text-[var(--text-2)]"
+      className="section-toggle -ml-0.5 flex h-6 items-center gap-1.5 rounded-sm px-0.5 hover:text-[var(--secondary-foreground)]"
       aria-expanded={!collapsed}
       aria-label={`${collapsed ? "Show" : "Hide"} ${label}`}
       onClick={onToggle}
@@ -236,23 +250,23 @@ function SectionToggle({
   );
 }
 
-/** A plain count at a row's right (a project's open pages, All pages): 11px, --muted. */
+/** A plain count at a row's right (a project's open pages, All pages): 11px, --muted-foreground. */
 const COUNT =
-  "top-[4.5px] right-1 text-2xs font-normal text-[var(--muted)] peer-hover/menu-button:text-[var(--muted)] peer-data-[active=true]/menu-button:text-[var(--muted)] peer-data-[size=default]/menu-button:top-[4.5px]";
+  "top-[4.5px] right-1 text-2xs font-normal text-[var(--muted-foreground)] peer-hover/menu-button:text-[var(--muted-foreground)] peer-data-[active=true]/menu-button:text-[var(--muted-foreground)] peer-data-[size=default]/menu-button:top-[4.5px]";
 
 /** A project's row: the chevron (its own button, over the padding), a folder, the name; lit while a page is dragged over it. */
 const PROJ_ROW = cn(
   ROW,
-  "pl-[26px] [&>svg]:size-4 group-data-[drop=over]/menu-item:bg-[var(--accent-wash)] group-data-[drop=over]/menu-item:text-[var(--text)] group-data-[drop=over]/menu-item:shadow-[inset_0_0_0_1px_var(--accent-line)]",
+  "pl-[26px] [&>svg]:size-4 group-data-[drop=over]/menu-item:bg-[var(--primary-wash)] group-data-[drop=over]/menu-item:text-[var(--foreground)] group-data-[drop=over]/menu-item:shadow-[inset_0_0_0_1px_var(--primary-line)]",
 );
 const PROJ_TOGGLE =
-  "proj-toggle top-[4.5px] right-auto left-0.5 size-5 w-5 rounded-sm text-[var(--faint)] after:hidden hover:bg-transparent hover:text-[var(--text-2)] [&>svg]:size-3";
+  "proj-toggle top-[4.5px] right-auto left-0.5 size-5 w-5 rounded-sm text-[var(--faint-foreground)] after:hidden hover:bg-transparent hover:text-[var(--secondary-foreground)] [&>svg]:size-3";
 /** A project's pages: 28px in, no rule beside them. */
 const SUB = "proj-pages mx-0 translate-x-0 gap-0 border-l-0 px-0 py-0";
 
 /** A count in a pill: the Inbox's pages that need the owner, Settings' access requests. */
 const PILL =
-  "rounded-full bg-[var(--accent-soft)] px-1.5 text-2xs leading-4 font-medium text-[var(--accent-hover)] tabular-nums";
+  "rounded-full bg-[var(--primary-soft)] px-1.5 text-2xs leading-4 font-medium text-[var(--primary-hover)] tabular-nums";
 
 /** One page row, 29px: status icon, title, the unseen dot, the time. `sub`: inside a project's list. */
 function PageRow({
@@ -281,7 +295,7 @@ function PageRow({
   return (
     <MenuRow
       as={Item}
-      className="inbox-row data-[lifted]:opacity-40 max-md:[&_.row-menu-btn]:bg-transparent max-md:[&_.row-menu-btn]:text-[var(--muted)] [&_.row-menu-btn]:right-1 [&_.row-menu-btn]:size-5 [&_.row-menu-btn]:rounded-[4px] [&_.row-menu-btn]:text-[var(--text-2)]"
+      className="inbox-row data-[lifted]:opacity-40 max-md:[&_.row-menu-btn]:bg-transparent max-md:[&_.row-menu-btn]:text-[var(--muted-foreground)] [&_.row-menu-btn]:right-1 [&_.row-menu-btn]:size-5 [&_.row-menu-btn]:rounded-[calc(var(--radius)*0.5)] [&_.row-menu-btn]:text-[var(--secondary-foreground)]"
       name={row.title || row.rel_path}
       items={menu}
       drag={movable ? pageDrag(row) : undefined}
@@ -292,7 +306,7 @@ function PageRow({
         className={cn(
           ROW,
           sub ? "translate-x-0 pl-7" : "group-has-data-[sidebar=menu-action]/menu-item:pr-2",
-          "group-data-[lifted]/row:bg-[var(--surface-2)] group-data-[lifted]/row:outline group-data-[lifted]/row:-outline-offset-1 group-data-[lifted]/row:outline-dashed group-data-[lifted]/row:outline-[var(--line-3)]",
+          "group-data-[lifted]/row:bg-[var(--secondary)] group-data-[lifted]/row:outline group-data-[lifted]/row:-outline-offset-1 group-data-[lifted]/row:outline-dashed group-data-[lifted]/row:outline-[var(--border-strong)]",
         )}
       >
         <a href={href} title={row.rel_path} aria-current={here ? "page" : undefined} {...drag}>
@@ -300,7 +314,7 @@ function PageRow({
           <span className="truncate">{row.title || row.rel_path}</span>
           {row.unseen_version ? (
             <span
-              className="unseen size-1.5 shrink-0 rounded-full bg-[var(--accent)]"
+              className="unseen size-1.5 shrink-0 rounded-full bg-[var(--primary)]"
               role="img"
               aria-label="A version you have not opened"
             />
@@ -310,7 +324,7 @@ function PageRow({
               dateTime={new Date(row.activity).toISOString()}
               title={new Date(row.activity).toLocaleString()}
               className={cn(
-                "ml-auto shrink-0 text-2xs text-[var(--muted)] tabular-nums md:group-focus-within/row:invisible md:group-hover/row:invisible md:group-has-[[data-state=open]]/row:invisible",
+                "ml-auto shrink-0 text-2xs text-[var(--muted-foreground)] tabular-nums md:group-focus-within/row:invisible md:group-hover/row:invisible md:group-has-[[data-state=open]]/row:invisible",
                 menu && "max-md:mr-6",
               )}
             >
@@ -345,7 +359,7 @@ export function InboxSection({
       <SidebarGroupLabel className={HEAD}>
         <SectionToggle label="Inbox" collapsed={collapsed} onToggle={onToggle} />
         <a
-          className="inbox-link text-[var(--text-2)] hover:text-[var(--text)] aria-[current=page]:text-[var(--text)]"
+          className="inbox-link text-[var(--secondary-foreground)] hover:text-[var(--foreground)] aria-[current=page]:text-[var(--foreground)]"
           href={inboxHref}
           aria-current={current ? "page" : undefined}
           onClick={onInbox}
@@ -445,7 +459,7 @@ export function PinnedSection({
           "aria-keyshortcuts": "Alt+ArrowUp Alt+ArrowDown",
           // A static line at the slot the dragged row takes: above when it comes from below, below when from above.
           className:
-            "data-[drop=before]:shadow-[inset_0_2px_0_var(--accent)] data-[drop=after]:shadow-[inset_0_-2px_0_var(--accent)]",
+            "data-[drop=before]:shadow-[inset_0_2px_0_var(--primary)] data-[drop=after]:shadow-[inset_0_-2px_0_var(--primary)]",
           ...(over?.id === r.id ? { "data-drop": over.edge } : {}),
           onDragStart: (e: DragEvent) => {
             from.current = r.id;
@@ -540,7 +554,7 @@ function AllPagesRow({
               aria-current={active ? "page" : undefined}
               onClick={onClick}
             >
-              <Files className="text-[var(--muted)]" aria-hidden="true" />
+              <Files className="text-[var(--muted-foreground)]" aria-hidden="true" />
               <span className="label">All pages</span>
             </a>
           </SidebarMenuButton>
@@ -679,7 +693,7 @@ export function ProjectsSection({
                           aria-current={isSelected ? "true" : undefined}
                           onClick={(e) => onSelect(e, p.id)}
                         >
-                          <Folder className="text-[var(--muted)]" aria-hidden="true" />
+                          <Folder className="text-[var(--muted-foreground)]" aria-hidden="true" />
                           <span className="truncate">{p.name}</span>
                         </a>
                       </SidebarMenuButton>
@@ -813,9 +827,9 @@ function CloudPageRow({ p }: { p: CloudPage }): ReactElement {
       <SidebarMenuButton asChild className={ROW}>
         {/* Another origin, which refuses a frame: a link out, as the hub's other outside links are. */}
         <a href={p.url} target="_blank" rel="noopener noreferrer" title={expires}>
-          <Cloud className="text-[var(--muted)]" aria-hidden="true" />
+          <Cloud className="text-[var(--muted-foreground)]" aria-hidden="true" />
           <span className="truncate">{cloudTitle(p)}</span>
-          <span className="ml-auto grid shrink-0 text-[var(--faint)]" aria-hidden="true">
+          <span className="ml-auto grid shrink-0 text-[var(--faint-foreground)]" aria-hidden="true">
             <ExternalLink className="size-3" />
           </span>
           <span className="sr-only"> ({CLOUD_OPENS})</span>
@@ -985,7 +999,7 @@ export function ProjectsSidebar({
                         aria-current={isSelected ? "true" : undefined}
                         onClick={(e) => onSelect(e, p.id)}
                       >
-                        <Folder className="text-[var(--muted)]" aria-hidden="true" />
+                        <Folder className="text-[var(--muted-foreground)]" aria-hidden="true" />
                         <span className="truncate">{p.name}</span>
                       </a>
                     </SidebarMenuButton>
@@ -1105,13 +1119,13 @@ export function SearchField(props: ComponentProps<typeof SidebarInput>): ReactEl
   return (
     <div className="relative">
       <Search
-        className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--muted)]"
+        className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-[var(--muted-foreground)]"
         aria-hidden="true"
       />
       <SidebarInput
         type="search"
         name="q"
-        className="h-[30px] rounded-md border-[var(--line)] bg-transparent pr-14 pl-7 text-sm text-ellipsis text-[var(--text-2)] shadow-none transition-colors duration-(--dur-hover) placeholder:text-[var(--muted)] hover:border-[var(--line-3)] hover:bg-[var(--bg-2)] max-xs:text-[16px] dark:bg-transparent [&::-webkit-search-cancel-button]:hidden"
+        className="h-[30px] rounded-md border-[var(--border-subtle)] bg-transparent pr-14 pl-7 text-sm text-ellipsis text-[var(--secondary-foreground)] shadow-none transition-colors duration-(--dur-hover) placeholder:text-[var(--muted-foreground)] hover:border-[var(--border-strong)] hover:bg-[var(--card)] max-xs:text-[16px] dark:bg-transparent [&::-webkit-search-cancel-button]:hidden"
         placeholder="Search pages, parts"
         aria-label="Search pages and parts"
         aria-keyshortcuts="Control+K Meta+K"
@@ -1119,7 +1133,7 @@ export function SearchField(props: ComponentProps<typeof SidebarInput>): ReactEl
         {...props}
       />
       <kbd
-        className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 rounded-[4px] border border-[var(--line-3)] bg-[var(--bg-2)] px-[5px] font-sans text-2xs leading-4 whitespace-nowrap text-[var(--muted)]"
+        className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 rounded-[calc(var(--radius)*0.5)] border border-[var(--border-strong)] bg-[var(--card)] px-[5px] font-sans text-2xs leading-4 whitespace-nowrap text-[var(--muted-foreground)]"
         aria-hidden="true"
       >
         {SEARCH_KEYS}
@@ -1198,7 +1212,7 @@ export function AppSidebar({
           <a
             href={brand.href}
             title={version ? `${brand.name} ${version}` : undefined}
-            className="min-w-0 flex-1 truncate text-[var(--text)] hover:text-[var(--text)]"
+            className="min-w-0 flex-1 truncate text-[var(--foreground)] hover:text-[var(--foreground)]"
           >
             {brand.name}
           </a>
@@ -1241,7 +1255,7 @@ export function AppSidebar({
                         aria-current={view === v.id ? "page" : undefined}
                         onClick={onView && ((e) => onView(e, v.id))}
                       >
-                        <Icon name={v.icon} cls="text-[var(--muted)]" />
+                        <Icon name={v.icon} cls="text-[var(--muted-foreground)]" />
                         <span className="label">{v.label}</span>
                       </a>
                     </SidebarMenuButton>
@@ -1263,13 +1277,13 @@ export function AppSidebar({
         )}
       </SidebarContent>
       {local ? (
-        <SidebarFooter className="settings-foot gap-0 border-t border-[var(--line)] p-0">
+        <SidebarFooter className="settings-foot gap-0 border-t border-[var(--border-subtle)] p-0">
           <SidebarMenu>
             <SidebarMenuItem>
               <SidebarMenuButton
                 asChild
                 isActive={view === "settings"}
-                className="h-11 gap-2 rounded-none px-4 text-sm text-[var(--text-2)] transition-colors duration-(--dur-hover) hover:bg-[var(--bg-2)] hover:text-[var(--text-2)] data-[active=true]:bg-[var(--surface-2)] data-[active=true]:font-normal data-[active=true]:text-[var(--text)]"
+                className="h-11 gap-2 rounded-none px-4 text-sm text-[var(--secondary-foreground)] transition-colors duration-(--dur-hover) hover:bg-[var(--card)] hover:text-[var(--secondary-foreground)] data-[active=true]:bg-[var(--secondary)] data-[active=true]:font-normal data-[active=true]:text-[var(--foreground)]"
               >
                 <a
                   href={local.settings.href}
@@ -1291,7 +1305,9 @@ export function AppSidebar({
           </SidebarMenu>
         </SidebarFooter>
       ) : footer ? (
-        <SidebarFooter className="border-t border-[var(--line)] p-3">{footer}</SidebarFooter>
+        <SidebarFooter className="border-t border-[var(--border-subtle)] p-3">
+          {footer}
+        </SidebarFooter>
       ) : null}
     </Sidebar>
   );
@@ -1308,7 +1324,7 @@ export function TabBar({
   return (
     <nav
       aria-label="Views"
-      className="tabbar fixed inset-x-0 bottom-0 z-15 hidden h-(--tabbar-h) border-t border-[var(--line)] bg-[var(--bg-page)] px-2 pt-1 pb-[max(20px,env(safe-area-inset-bottom))] max-xs:flex"
+      className="tabbar fixed inset-x-0 bottom-0 z-15 hidden h-(--tabbar-h) border-t border-[var(--border-subtle)] bg-[var(--page)] px-2 pt-1 pb-[max(20px,env(safe-area-inset-bottom))] max-xs:flex"
     >
       {views.map((v) => {
         const n = v.id === "inbox" ? counts.inbox : v.id === "settings" ? counts.settings : 0;
@@ -1319,7 +1335,7 @@ export function TabBar({
             data-view={v.id}
             aria-current={view === v.id ? "page" : undefined}
             onClick={onView && ((e) => onView(e, v.id))}
-            className="group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] text-2xs text-[var(--muted)] transition-colors duration-(--dur-hover) aria-[current=page]:text-[var(--text)]"
+            className="group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] text-2xs text-[var(--muted-foreground)] transition-colors duration-(--dur-hover) aria-[current=page]:text-[var(--foreground)]"
           >
             <TabIcon view={v.id} icon={v.icon} />
             <span className="label">{v.label}</span>

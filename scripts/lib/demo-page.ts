@@ -1,7 +1,8 @@
-// The page the demo's agent writes (PAGE), the two statements it patches (PATCH), and the fonts
-// the two scripts draw their own text in (FONTS_CSS). Shared by scripts/demo.ts and scripts/social.ts.
-import fs from "node:fs";
-import { createRequire } from "node:module";
+// The page the demo's agent writes (PAGE), the two statements it patches (PATCH), and the theme and
+// fonts the two scripts draw their own parts in (THEME_CSS, FONTS_CSS). Shared by scripts/demo.ts and
+// scripts/social.ts.
+import { resolve } from "../../src/theme/theme.ts";
+import { fontFacesCss, themeWithFonts } from "./theme-fonts.ts";
 
 export const PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Session storage migration</title>
@@ -28,20 +29,19 @@ export const PATCH = `pg = Node("Postgres", "database", "sessions + replica", "n
 effort = ["2 days", "3 days"]
 `;
 
-const require = createRequire(import.meta.url);
-const face = (family: string, file: string): string =>
-  `@font-face{font-family:"${family}";font-style:normal;font-display:block;font-weight:100 900;src:url(data:font/woff2;base64,${fs
-    .readFileSync(require.resolve(file))
-    .toString("base64")}) format("woff2")}`;
+const { theme, fonts } = themeWithFonts();
 
 /**
- * Inter and JetBrains Mono under the names src/chrome/tokens.css uses, read from the npm packages the
- * chrome build inlines (scripts/lib/plugins.ts): the demo's terminal and the social card match the
- * review page, and no font comes from a CDN.
+ * The theme's sans and mono fonts (scripts/lib/theme-fonts.ts), inlined from the same npm packages the
+ * build inlines: the demo's terminal and the social card match the review page, and no font comes from
+ * a CDN. font-display block, so a frame is never drawn in a fallback font.
  */
-export const FONTS_CSS =
-  face("Inter Variable", "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") +
-  face(
-    "JetBrains Mono Variable",
-    "@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2",
-  );
+export const FONTS_CSS = fontFacesCss(fonts, { display: "block" });
+
+/**
+ * Every theme variable (src/theme/) under its own name with its dark value, var()s resolved, as one
+ * `:root` rule: the stage and the card are dark, as the review page is by default.
+ */
+export const THEME_CSS = `:root{${[...resolve(theme, "dark")]
+  .map(([name, value]) => `${name}:${value.replace(/\s+/g, " ").trim()};`)
+  .join("")}}`;
