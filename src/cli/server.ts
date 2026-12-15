@@ -210,6 +210,7 @@ import {
 } from "./cards.ts";
 import type { CardFilter } from "./cards.ts";
 import { deliverAnswer, hasSources, listSources, syncOther, syncSource } from "./firstmate.ts";
+import { mergePull } from "./github.ts";
 import { CHAT_ID, MAX_CHAT_TEXT, readChat, sendChat } from "./chat.ts";
 import { primaryStamp } from "./primary-read.ts";
 import { Peer } from "./peer.ts";
@@ -3637,7 +3638,29 @@ ${FAVICON_LINK}
           continue;
         }
         let via = "card answer";
-        if (card.source === "firstmate") {
+        // A GitHub merge card's button merges; anything else on a GitHub card is kept on the card only.
+        if (
+          card.source === "github" &&
+          card.kind === "merge" &&
+          answer.action &&
+          card.actions.some((a) => a.label === answer.action)
+        ) {
+          try {
+            via = await mergePull(hub.db, card, answer.action);
+          } catch (err) {
+            const why = (err as { stderr?: unknown }).stderr;
+            results.push({
+              id,
+              sent: false,
+              error:
+                `gh: ${(typeof why === "string" && why.trim()) || (err instanceof Error ? err.message : String(err))}`.slice(
+                  0,
+                  500,
+                ),
+            });
+            continue;
+          }
+        } else if (card.source === "firstmate") {
           if (!listSources(hub.db).some((s) => s.home === card.source_ref)) {
             results.push({ id, sent: false, error: "that firstmate home is no longer read" });
             continue;
@@ -5348,30 +5371,44 @@ ${FAVICON_LINK}
   // one is added the server stays up: it is the daemon that reads them.
   let cardPass = 0;
   let cardBusy = false;
-  setInterval(
-    () => {
-      if (cardBusy || stopping) return;
-      cardBusy = true;
-      const snapshot = cardPass++ % 4 === 0;
-      void (async () => {
-        for (const s of listSources(store.db)) {
-          const r = await syncSource(store.db, s.home, { snapshot });
-          if (r.error && r.error !== s.error) log("cards", s.home, r.error);
-        }
-        // no-mistakes every fourth pass (a minute): a local read.
-        if ((cardPass - 1) % 4 === 0)
-          for (const s of listSources(store.db, "no-mistakes")) {
-            const error = await syncOther(store.db, "no-mistakes", s.home);
-            if (error && error !== s.error) log("cards", s.home, error);
+  const pollMs = msEnv("AUSTERE_AXI_CARD_POLL_MS", 15_000);
+  /** When a source that failed is asked again, and how long it waited last. */
+  const cardWait = new Map<string, number>();
+  const cardBackoff = new Map<string, number>();
+  setInterval(() => {
+    if (cardBusy || stopping) return;
+    cardBusy = true;
+    const snapshot = cardPass++ % 4 === 0;
+    void (async () => {
+      for (const s of listSources(store.db)) {
+        const r = await syncSource(store.db, s.home, { snapshot });
+        if (r.error && r.error !== s.error) log("cards", s.home, r.error);
+      }
+      // no-mistakes every minute (a local read); GitHub every 3 minutes, and after a failure (a rate limit) the
+      // repository waits twice as long each time, up to an hour.
+      const now = Date.now();
+      for (const kind of ["no-mistakes", "github"] as const)
+        for (const s of listSources(store.db, kind)) {
+          if ((cardWait.get(s.home) ?? 0) > now) continue;
+          const every = kind === "github" ? 12 : 4;
+          if ((cardPass - 1) % every !== 0 && !cardWait.has(s.home)) continue;
+          const error = await syncOther(store.db, kind, s.home);
+          if (!error) {
+            cardWait.delete(s.home);
+            cardBackoff.delete(s.home);
+            continue;
           }
-      })()
-        .catch((err: unknown) => log("cards", err instanceof Error ? err.message : String(err)))
-        .finally(() => {
-          cardBusy = false;
-        });
-    },
-    msEnv("AUSTERE_AXI_CARD_POLL_MS", 15_000),
-  ).unref();
+          const wait = Math.min(3_600_000, (cardBackoff.get(s.home) ?? every * pollMs) * 2);
+          cardBackoff.set(s.home, wait);
+          cardWait.set(s.home, now + wait);
+          if (error !== s.error) log("cards", s.home, error);
+        }
+    })()
+      .catch((err: unknown) => log("cards", err instanceof Error ? err.message : String(err)))
+      .finally(() => {
+        cardBusy = false;
+      });
+  }, pollMs).unref();
   log("started", `v${VERSION}`, `pid=${process.pid}`);
   dispatcher.start();
   // After the dispatcher, which marks the runs a restart interrupted: the scheduler gives back what they consumed.

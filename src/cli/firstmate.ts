@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import type * as sqlite from "node:sqlite";
 import { answerText, sourceCard, writeSourceCard } from "./cards.ts";
 import type { CardAction, CardAnswer, CardPatch, CardRow } from "./cards.ts";
+import { syncGithub } from "./github.ts";
 import { syncNoMistakes } from "./nomistakes.ts";
 import { stateDir } from "./paths.ts";
 import { inTransaction } from "./projects.ts";
@@ -463,8 +464,8 @@ export function ledgerOn(home: string): boolean {
   return fs.existsSync(path.join(home, "config", "fleet-ledger"));
 }
 
-/** The sources read: a firstmate home or a no-mistakes home (nomistakes.ts). */
-export type SourceKind = "firstmate" | "no-mistakes";
+/** The sources read: a firstmate home, a no-mistakes home (nomistakes.ts) or a GitHub repository (github.ts). */
+export type SourceKind = "firstmate" | "no-mistakes" | "github";
 
 export function addSource(
   db: sqlite.DatabaseSync,
@@ -505,15 +506,16 @@ export function hasSources(db: sqlite.DatabaseSync): boolean {
   return !!db.prepare("SELECT 1 FROM card_sources LIMIT 1").get();
 }
 
-/** One pass over a no-mistakes home; returns the error it records (null: it worked). */
+/** One pass over a no-mistakes home or a GitHub repository; returns the error it records (null: it worked). */
 export async function syncOther(
   db: sqlite.DatabaseSync,
-  kind: "no-mistakes",
+  kind: "no-mistakes" | "github",
   home: string,
 ): Promise<string | null> {
   let error: string | null = null;
   try {
-    await syncNoMistakes(db, home);
+    if (kind === "github") await syncGithub(db, home);
+    else await syncNoMistakes(db, home);
   } catch (err) {
     const why = (err as { stderr?: unknown }).stderr;
     error =

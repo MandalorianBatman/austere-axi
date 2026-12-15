@@ -46,6 +46,7 @@ import {
   taskHome,
 } from "./firstmate.ts";
 import type { SourceKind } from "./firstmate.ts";
+import { repoName } from "./github.ts";
 import { nmHome } from "./nomistakes.ts";
 import { briefFile, briefState, removeBrief, writeBrief } from "./firstmate-brief.ts";
 import { flagConflict, publishFile } from "./publish.ts";
@@ -656,9 +657,9 @@ const COMMANDS: Record<string, CommandSpec> = {
   },
   card: {
     usage:
-      "card post --title <t> [--kind plan|merge] [--project p] [--task k [--firstmate <home>]] [--body <file>|-] [--detail <text>] [--url u] [--action <label>]... [--priority 0-3] | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card done <id> | card answer <id> [--wait <duration>] | card firstmate [<home> [--off] [--brief [--off]]] | card no-mistakes [<home>] [--off] | card sync",
+      "card post --title <t> [--kind plan|merge] [--project p] [--task k [--firstmate <home>]] [--body <file>|-] [--detail <text>] [--url u] [--action <label>]... [--priority 0-3] | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card done <id> | card answer <id> [--wait <duration>] | card firstmate [<home> [--off] [--brief [--off]]] | card no-mistakes [<home>] [--off] | card github [<owner/repo>...] [--off] | card sync",
     summary:
-      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API). post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). The owner answers in the hub: the button they pressed, the body's form values, a reply and notes on parts of the body; answer prints it (--wait waits for it), and posting the card again clears it. list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. A crewmate of a firstmate home that austere-axi reads posts with --task <its task id> (its home from --firstmate or FM_HOME; else the only home with that task in --project): the post becomes that task's card, whose body and buttons are the crewmate's while firstmate's status lines keep its kind and state. --body is at most 64 KB; warnings are printed, errors refuse it. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file) now and every 15 s while the server runs, and the owner's answers on its cards go back through firstmate's own commands (fm-captain-hold.sh answer for a captain hold, else fm-inbox.sh note); --brief writes (or updates) a marked section in the home's config/brief-include.md, which firstmate adds to every crewmate brief, telling crewmates how to post their own cards, and --brief --off takes it out; nothing else in the home is written. no-mistakes reads the runs no-mistakes records (its state.sqlite, read-only; home default NM_HOME or ~/.no-mistakes) now and every minute: a failed run, or a gate nobody has answered for 10 minutes, is an attention card with its steps; a run whose PR passed its checks is a merge card. The cards on one PR (firstmate's and no-mistakes') show as one. sync reads every source once now",
+      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API). post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). The owner answers in the hub: the button they pressed, the body's form values, a reply and notes on parts of the body; answer prints it (--wait waits for it), and posting the card again clears it. list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. A crewmate of a firstmate home that austere-axi reads posts with --task <its task id> (its home from --firstmate or FM_HOME; else the only home with that task in --project): the post becomes that task's card, whose body and buttons are the crewmate's while firstmate's status lines keep its kind and state. --body is at most 64 KB; warnings are printed, errors refuse it. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file) now and every 15 s while the server runs, and the owner's answers on its cards go back through firstmate's own commands (fm-captain-hold.sh answer for a captain hold, else fm-inbox.sh note); --brief writes (or updates) a marked section in the home's config/brief-include.md, which firstmate adds to every crewmate brief, telling crewmates how to post their own cards, and --brief --off takes it out; nothing else in the home is written. no-mistakes reads the runs no-mistakes records (its state.sqlite, read-only; home default NM_HOME or ~/.no-mistakes) now and every minute: a failed run, or a gate nobody has answered for 10 minutes, is an attention card with its steps; a run whose PR passed its checks is a merge card. github reads the named repositories' pull requests with your own gh login (no token is kept) now and every 3 minutes: a PR asking for your review is a decision; yours or a bot's is a merge card when its checks are green and it merges cleanly (its Merge button runs gh pr merge with the repository's method, only at the commit the card showed), attention when checks fail or it conflicts; a merged PR is a note. The cards on one PR (firstmate's, no-mistakes', GitHub's) show as one. sync reads every source once now",
     flags: {
       title: "the card's title (post)",
       kind: "post: plan or merge (else worked out); list: only this kind",
@@ -674,14 +675,14 @@ const COMMANDS: Record<string, CommandSpec> = {
       group: "only this group (list)",
       sort: "attention (default: most urgent first), newest or oldest (list)",
       all: "every card (seen)",
-      off: "stop reading that firstmate or no-mistakes home; its cards stay; with --brief, take the section out (firstmate, no-mistakes)",
+      off: "stop reading that firstmate home, no-mistakes home or repository; its cards stay; with --brief, take the section out (firstmate, no-mistakes, github)",
       firstmate:
         "the firstmate home whose --task this card is (default: FM_HOME, which firstmate gives its crewmates) (post)",
       brief:
         "write or update austere-axi's section in the home's config/brief-include.md, telling crewmates how to post cards (firstmate)",
     },
     example:
-      'card post --title "Pick a database" --project shop --action Postgres --action SQLite   |   card firstmate ~/fm   |   card list --group "Waiting on you"',
+      'card post --title "Pick a database" --project shop --action Postgres --action SQLite   |   card firstmate ~/fm   |   card github acme/shop   |   card list --group "Waiting on you"',
   },
   archive: {
     usage: "archive <file> [--every-copy] | archive --missing [--project p]",
@@ -3167,10 +3168,16 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
       }
       return;
     }
-    case "no-mistakes": {
+    case "no-mistakes":
+    case "github": {
       const kind: SourceKind = sub;
       let homes: string[];
-      if (flags.off) {
+      if (kind === "github") {
+        homes = args.map((a) => repoName(a) ?? "");
+        const bad = args.find((_, i) => !homes[i]);
+        if (bad !== undefined) return fail(`${bad} is not owner/repo`);
+        if (flags.off && !homes.length) return fail("name the repository to stop reading");
+      } else if (flags.off) {
         const dir = path.resolve(args[0] ?? nmHomeOff());
         homes = [fs.existsSync(dir) ? fs.realpathSync(dir) : dir];
       } else {
@@ -3180,14 +3187,32 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
           return fail(messageOf(err));
         }
       }
-      if (flags.off) {
+      if (!homes.length || flags.off) {
         let gone: string[] = [];
-        await withHub(true, (hub) => {
-          gone = homes.filter((h) => removeSource(hub.db, h, kind));
+        let read: Printed[] = [];
+        await withHub(!!flags.off, (hub) => {
+          if (flags.off) gone = homes.filter((h) => removeSource(hub.db, h, kind));
+          else
+            read = listSources(hub.db, kind).map((s) => ({
+              [kind === "github" ? "repo" : "home"]: s.home,
+              error: s.error ?? undefined,
+            }));
         });
-        return gone.length
-          ? print({ status: "ok", stopped: gone })
-          : fail(`not reading ${homes.join(", ")}`);
+        if (flags.off)
+          return gone.length
+            ? print({ status: "ok", stopped: gone })
+            : fail(`not reading ${homes.join(", ")}`);
+        return print(
+          read.length
+            ? { [kind]: read }
+            : {
+                [kind]: "none",
+                next:
+                  kind === "github"
+                    ? `\`${BIN} card github <owner/repo>...\` reads their pull requests with your gh login`
+                    : `\`${BIN} card no-mistakes\` reads ~/.no-mistakes (or NM_HOME)`,
+              },
+        );
       }
       let hub: Hub;
       try {
@@ -3201,7 +3226,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
           const added = addSource(hub.db, home, Date.now(), kind);
           const error = await syncOther(hub.db, kind, home);
           out.push({
-            home,
+            [kind === "github" ? "repo" : "home"]: home,
             added: added || undefined,
             error: error ?? undefined,
           });
@@ -3210,7 +3235,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
         print({
           status: process.exitCode ? "error" : "ok",
           sources: out,
-          next: `The server reads it every minute while it runs (\`${BIN} server install\` keeps one running); \`${BIN} card list\` shows the cards; --off stops.`,
+          next: `The server reads ${kind === "github" ? "them every 3 minutes" : "it every minute"} while it runs (\`${BIN} server install\` keeps one running); \`${BIN} card list\` shows the cards; --off stops.`,
         });
       } finally {
         hub.close();
@@ -3231,11 +3256,12 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
           out.push({ home: s.home, applied: r.applied, error: r.error ?? undefined });
           if (r.error) process.exitCode = 1;
         }
-        for (const s of listSources(hub.db, "no-mistakes")) {
-          const error = await syncOther(hub.db, "no-mistakes", s.home);
-          out.push({ home: s.home, error: error ?? undefined });
-          if (error) process.exitCode = 1;
-        }
+        for (const kind of ["no-mistakes", "github"] as const)
+          for (const s of listSources(hub.db, kind)) {
+            const error = await syncOther(hub.db, kind, s.home);
+            out.push({ [kind === "github" ? "repo" : "home"]: s.home, error: error ?? undefined });
+            if (error) process.exitCode = 1;
+          }
         print({ status: process.exitCode ? "error" : "ok", sources: out.length ? out : "none" });
       } finally {
         hub.close();

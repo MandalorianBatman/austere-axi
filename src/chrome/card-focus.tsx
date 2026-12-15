@@ -114,13 +114,13 @@ function FocusFrame({
   );
 }
 
-/** "Sent 5m ago to firstmate: Merge it". */
+/** "Sent 5m ago to firstmate: Merge it"; a GitHub merge says "to GitHub". */
 function sentLine(c: HubCard): string {
   const a = c.answer;
   if (!a) return "";
   const ago = since(a.sent_at ?? c.updated_at);
   const what = a.action ?? a.reply ?? (a.notes.length ? plural(a.notes.length, "note") : "");
-  return `Sent ${ago === "now" ? "just now" : `${ago} ago`}${a.via && a.via !== "card answer" ? " to firstmate" : ""}${what ? `: ${what.length > 120 ? `${what.slice(0, 119)}…` : what}` : ""}`;
+  return `Sent ${ago === "now" ? "just now" : `${ago} ago`}${a.via?.startsWith("gh ") ? " to GitHub" : a.via && a.via !== "card answer" ? " to firstmate" : ""}${what ? `: ${what.length > 120 ? `${what.slice(0, 119)}…` : what}` : ""}`;
 }
 
 export interface FocusProps {

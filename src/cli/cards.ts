@@ -208,12 +208,13 @@ const KIND_RANK: Record<CardKind, number> = {
   note: 3,
 };
 
-/** Which of two cards on the same pull request shows: firstmate's (its ledger keeps its tasks), then GitHub's merged or closed, then the most urgent kind, then GitHub's (it is live). */
+/** Which of two cards on the same pull request shows: firstmate's (its ledger keeps its tasks), then GitHub's merged or closed, then one not put away, then the most urgent kind, then GitHub's (it is live). */
 function prRank(c: Card): number[] {
   return [
     c.source === "firstmate" ? 0 : 1,
     // A PR GitHub says ended (its own titles), not a card merely put away.
     c.source === "github" && /^(Merged|Closed): /.test(c.title) ? 0 : 1,
+    c.state === "done" ? 1 : 0,
     KIND_RANK[c.kind] ?? 3,
     c.source === "github" ? 0 : 1,
   ];
