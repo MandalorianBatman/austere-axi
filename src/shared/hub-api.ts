@@ -363,7 +363,7 @@ export interface HubCard {
   answer: CardAnswer | null;
   /** The thread, oldest first: your answers, whether they were taken, and the replies. Posting the card again keeps it. */
   thread: CardMessage[];
-  /** Who owes the next word: the first mate, while your last answer has no reply; else null. */
+  /** Who owes the next word: the first mate, while the card is Sent and your last answer went in as an inbox note with no reply yet; else null. */
   answers_next: "firstmate" | null;
   /** A firstmate card's first mate, from `ready` as the card pass last read it (`unknown`: never read, or not a firstmate card). */
   mate: "ready" | "away" | "offline" | "unknown";

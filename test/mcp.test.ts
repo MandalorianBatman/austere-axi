@@ -302,7 +302,7 @@ test("card_post checks the body like card post; card_answer reads the answer", a
     /needs the task/,
   );
   assert.match((await call("card_post", { body: "x" })).content[0].text, /title is required/);
-  // card_reply speaks for a firstmate task: without one it is refused, and the words go on stdin, never the command line.
+  // card_reply speaks for a firstmate task: without one it is refused (card-thread.test.ts covers a reply that lands).
   const noTask = await call("card_reply", { text: "Going with Ship." });
   assert.equal(noTask.isError, true);
   const lost = await call("card_reply", { task: "NOPE-1", text: "Going with Ship." });

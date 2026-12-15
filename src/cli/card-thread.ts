@@ -104,17 +104,15 @@ export function recordCrewmate(
 
 /** The thread of each card, oldest first. */
 export function threadsOf(db: sqlite.DatabaseSync, refs?: string[]): Map<string, CardMessage[]> {
-  const rows = (
-    refs
-      ? (db
-          .prepare(
-            `SELECT * FROM card_messages WHERE ref IN (${refs.map(() => "?").join(",") || "NULL"}) ORDER BY at, id`,
-          )
-          .all(...refs) as unknown as MessageRow[])
-      : (db
-          .prepare("SELECT * FROM card_messages WHERE ref != 'chat' ORDER BY at, id")
-          .all() as unknown as MessageRow[])
-  ).filter((r) => r.ref !== CHAT_REF);
+  const rows = refs
+    ? (db
+        .prepare(
+          `SELECT * FROM card_messages WHERE ref IN (${refs.map(() => "?").join(",") || "NULL"}) ORDER BY at, id`,
+        )
+        .all(...refs) as unknown as MessageRow[])
+    : (db
+        .prepare("SELECT * FROM card_messages WHERE ref != 'chat' ORDER BY at, id")
+        .all() as unknown as MessageRow[]);
   const out = new Map<string, CardMessage[]>();
   for (const r of rows) out.set(r.ref, [...(out.get(r.ref) ?? []), toMessage(r)]);
   return out;

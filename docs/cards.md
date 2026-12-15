@@ -212,7 +212,7 @@ With several firstmate homes added, the page shows the first one's.
 
 ## The dashboard's API
 
-The owner's hub reads cards from the server, with the owner's cookie like every `/hub/api` route (types in `austere-axi/hub-api`: `CardsResponse`, `HubCard` with its `thread` (`CardMessage`), `answers_next` and `unread_reply`, `CardAnswer`, `CardAnswersResult`):
+The owner's hub reads cards from the server, with the owner's cookie like every `/hub/api` route (types in `austere-axi/hub-api`: `CardsResponse`, `HubCard` with its `thread` (`CardMessage`), `answers_next`, `unread_reply` and `mate` (`ready`, `away`, `offline` or `unknown`; read from the home's `ready`, so `unknown` on a card that is not firstmate's), `CardAnswer`, `CardAnswersResult`):
 
 | Route | What it does |
 |---|---|
