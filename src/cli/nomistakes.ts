@@ -103,7 +103,7 @@ function stepLabel(name: string): string {
 }
 
 function firstLine(s: string | null | undefined, max = 300): string {
-  return (s ?? "").trim().split("\n")[0].slice(0, max);
+  return (s ?? "").trim().split(/\r?\n/)[0].slice(0, max);
 }
 
 /** The run's steps as checked facts, under the card's detail: what passed, and what failed, was skipped or is still to come. */
