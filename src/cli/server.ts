@@ -196,7 +196,7 @@ import type {
   RevokeInviteResult,
 } from "../shared/hub-api.ts";
 import { splitSpec } from "../shared/packs-meta.ts";
-import { CARD_GROUPS, listCards, markDone, markSeen } from "./cards.ts";
+import { CARD_GROUPS, getCard, inlineProgram, listCards, markDone, markSeen } from "./cards.ts";
 import type { CardFilter } from "./cards.ts";
 import { listSources, syncSource } from "./firstmate.ts";
 import { Peer } from "./peer.ts";
@@ -4431,6 +4431,19 @@ ${FAVICON_LINK}
     if (archiveId !== null) return hubArchive(res, archiveId);
     if (url.pathname.startsWith("/hub/open/"))
       return hubOpen(res, url.pathname.slice("/hub/open/".length), url);
+    // A card's body as a page of its own, for the card grid's frames (as an artifact: sandboxed, the runtime only).
+    const cardBody = /^\/hub\/card\/([a-f0-9]{12})$/.exec(url.pathname);
+    if (cardBody) {
+      const card = getCard(hub.db, cardBody[1]);
+      if (!card) return send(res, 404, "no such card");
+      const program = inlineProgram(card.body);
+      return send(
+        res,
+        200,
+        `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>${escapeHtml(card.title)}</title>\n<script src="/__austere/austere.js?v=${VERSION}"></script>\n</head>\n<body>\n<script type="text/openui">\n${program}\n</script>\n</body>\n</html>\n`,
+        { "content-type": "text/html; charset=utf-8", "content-security-policy": ARTIFACT_CSP },
+      );
+    }
     if (api) return hubApi(req, res, url);
     if (people) return hubPeople(req, res, url);
     if (url.pathname === "/favicon.ico") return send(res, 204, "");
