@@ -256,7 +256,11 @@ test("the grid and each kind's focused card draw the crewmate's body, light and 
       });
       await page.waitForFunction(() =>
         [...document.querySelectorAll<HTMLIFrameElement>(".cc-body iframe")]
-          .filter((f) => f.getBoundingClientRect().bottom > 0)
+          // On screen only: a lazy frame below the fold (the grid grew after the scroll) never loads.
+          .filter(
+            (f) =>
+              f.getBoundingClientRect().bottom > 0 && f.getBoundingClientRect().top < innerHeight,
+          )
           .every((f) => f.style.height !== "96px"),
       );
       await shot(page, `grid-${width}-${scheme}-end`);
