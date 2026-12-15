@@ -60,6 +60,18 @@ Each task gets one card. The ledger's status lines (`state/fleet-ledger.jsonl`) 
 
 The server is the daemon that reads: while a home is added it does not idle out, but something has to start it (any review, `austere-axi server`); `austere-axi server install` keeps one running.
 
+## The dashboard
+
+The hub opens on **Cards** (then on the last view you used): every card as a grid, in reading order, each card as tall as its body. Its body is drawn by the runtime from the card's OpenUI Lang (the worker's, or the plain title and text), shrunk to fit a card; a tall body fades out at the foot. A card that needs you (the first four groups, an unread note too) is in full colour, red for attention, blue for a decision, violet for a plan, green for a merge, grey for a note; one in Sent or Quiet is dimmed. Each card shows its kind, task, project, how long ago it changed and a dot until you open it.
+
+- **Sort:** Attention (the groups as headers with their counts, an empty group left out), Project, Type, or Manual: drag a card where you want it, or Alt+arrow keys on a focused card. The sort and your manual order are kept in this browser (local storage); a card new to the manual order comes first.
+- **Filter:** the chips under the header narrow to a project or a kind; the pill counts the cards that need you and the ones being worked on. **Search cards** finds words in the title or text.
+- **Open a card** (click it, or Enter on it): it shows full size and counts as seen. **Done** (on the card, or open) puts it away.
+- **Live:** the grid reads the cards again when the hub's pulse moves. A card under the pointer, focused, or open never moves: what changed waits ("2 new") until you look away.
+- **Tasks**, beside the grid (under it on a narrow screen, folded on a phone): the cards as tasks, waiting on you, working and done.
+
+Design credit: the card dashboard follows Kun Chen's Infinitary (MIT) in layout and behaviour, in austere's own theme.
+
 ## The dashboard's API
 
 The owner's hub reads cards from the server, with the owner's cookie like every `/hub/api` route (types in `austere-axi/hub-api`: `CardsResponse`, `HubCard`):

@@ -292,7 +292,7 @@ test("the hub and a page are one document; a hub link to a part opens the page w
   const page = await openApp("A");
   try {
     await page.locator("#side .brand a").click();
-    await page.waitForURL(/\/\?view=inbox/);
+    await page.waitForURL(/\/\?view=cards/);
     await page.locator(".hub").waitFor();
     assert.equal(
       await page.evaluate(() => document.documentElement.className.includes("route-hub")),

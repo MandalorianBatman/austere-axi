@@ -28,6 +28,7 @@ import { SHARED, sharedGroup, useSide } from "./review-side.ts";
 import { REVIEW_IO } from "./review-sidebar.tsx";
 import type { Boot } from "./review-types.ts";
 import { InboxView, NotesView, PagesView, RunsView, SearchView } from "./hub-views.tsx";
+import { CardsView } from "./hub-cards.tsx";
 import type { ProjectSummary, ShellPage, SidebarRow } from "../shared/hub-api.ts";
 import type { PageMenuItems } from "./page-menu.tsx";
 import {
@@ -156,6 +157,8 @@ function SearchBox(): ReactElement {
 function Content(): ReactElement | null {
   const view = useHub((s) => s.state.view);
   switch (view) {
+    case "cards":
+      return <CardsView />;
     case "inbox":
       return <InboxView />;
     case "pages":
@@ -290,6 +293,10 @@ function Shell(): ReactElement {
           CLOUD
             ? undefined
             : {
+                cards: {
+                  href: toUrl({ ...state, view: "cards", project: "" }),
+                  onClick: (e) => go(e, { view: "cards", project: "" }),
+                },
                 allPages: {
                   count: sideInbox?.total,
                   href: toUrl({ ...state, view: "pages", pagesView: "open", project: "" }),
