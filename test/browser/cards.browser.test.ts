@@ -654,7 +654,7 @@ test(
     const log = fs.readFileSync(path.join(HOME, "state", "answers.log"), "utf8");
     assert.match(
       log,
-      /^fm-inbox\.sh note --request-id \S+ --json -\nThe captain answered on flaky-ci \("the test runner crashed twice"\):\nBack to the backlog\nIt can wait until Monday\n$/,
+      /^fm-inbox\.sh note --request-id \S+ --json -\nThe captain answered on flaky-ci \("the test runner crashed twice"\):\nBack to the backlog\nIt can wait until Monday\n\nTo answer the captain on this card, run `bin\/fm-inbox\.sh reply <this note's id> -` with your words on stdin\.\n$/,
     );
     assert.deepEqual(problems, []);
     await close();
