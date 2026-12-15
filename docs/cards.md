@@ -48,7 +48,9 @@ austere-axi card post --title "Pick a database for orders" --project shop --task
   --action Postgres --action SQLite
 ```
 
-`--body <file>` (or `-` for stdin) gives the card an OpenUI Lang program instead of the plain title and detail. It is checked like a page (`austere-axi check`); a body with errors is refused and nothing is posted. With `--task`, a later post for the same project and task replaces the card and makes it new again.
+`--body <file>` (or `-` for stdin) gives the card an OpenUI Lang program instead of the plain title and detail, at most 64 KB. It is checked like a page (`austere-axi check`): a body with errors is refused with them and nothing is posted; a body with only warnings is posted, and the warnings are printed with it. With `--task`, a later post for the same project and task replaces the card and makes it new again.
+
+Agents without a shell post with the MCP tools `card_post` and `card_answer` (`austere-axi mcp`), which run the same commands with the same checks.
 
 ## firstmate
 
@@ -67,6 +69,16 @@ Answers go back through firstmate's own commands, run in the home (firstmate is 
 - **Anything else** (a worker's question, a stuck task, a merge) as an inbox note, `bin/fm-inbox.sh note --request-id <id> -- <words>`: firstmate reads it at its next turn and acts on it. The request id is the card's version and the words, so a retried send lands once. The hub also refuses an answer written for an older version of a card (posted again since, or already answered).
 
 firstmate sends no buttons, so its cards get their kind's: **Merge it** and **Hold off** on a merge, **Nudge it**, **Back to the backlog** and **Drop it** on a stuck task; a decision is answered in words. If the command fails, nothing is sent: the card stays where it was and the answer stays as a draft. A card in Sent stays there while firstmate's snapshot still shows the question; firstmate's next status line moves it.
+
+### Cards from workers
+
+The crewmate doing the work writes the task's card: a decision with a TradeoffChart and its default, a plan with a PlanStrip, a merge with RiskRadar, CheckedFacts and WordingChange, a stuck task with YourSteps.
+
+- **Matching.** A `card post --task <key>` belongs to firstmate task `<key>` of the home named by `--firstmate <home>`, or else by `FM_HOME` (firstmate gives each crewmate `FM_HOME` and `FM_TASK_ID`). That home must be one austere-axi reads. With no home, a `--project` in which exactly one read home has a card for that task matches it. Anything else is an agent's own card, as before.
+- **One card.** The post becomes that task's card (made now when firstmate's ledger has not named the task yet), never a second one.
+- **Who owns what.** The crewmate owns the body and the buttons, and posting clears an earlier answer. Its title, detail and link stand until firstmate's next status line writes its own. firstmate's ledger and snapshot own the kind, the state, the group and done. Only one exception goes the other way: `--kind plan` keeps the card a plan (violet) while firstmate calls it a decision.
+- **When the body goes.** The body answers one question. The body and buttons go, and the card shows its plain default until the next post, when firstmate ends that question: the task is back at work after an open or answered card, or it is done or merged. They also go when an answered card is asked a new question with no new post; that answer goes with them. A ledger line older than the crewmate's last post never removes it (austere-axi reads the ledger up to 15 s late). A snapshot reconcile that changes nothing else keeps them. At most four buttons; `--priority`, `--project` and `--kind merge` are firstmate's on its cards and are ignored, and the output says so.
+- **The answer** goes back through firstmate's commands as for any firstmate card, and `card answer <id> --wait` returns it to the crewmate too.
 
 `austere-axi card firstmate` lists the homes read; `--off` stops reading one (its cards stay). `card sync` reads every home once now.
 

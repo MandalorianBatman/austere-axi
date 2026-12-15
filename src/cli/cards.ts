@@ -256,6 +256,9 @@ export function markDone(db: sqlite.DatabaseSync, id: string, at = Date.now()): 
   );
 }
 
+/** A card's OpenUI Lang body, at most: a card shows one thing, and the grid draws every card's body. */
+export const MAX_CARD_BODY = 64 * 1024;
+
 export interface PostInput {
   title: string;
   kind?: string;

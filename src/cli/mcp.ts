@@ -66,6 +66,16 @@ type ToolArgs = {
   auto?: boolean;
   no_presence?: boolean;
   new?: boolean;
+  title: string;
+  body?: string;
+  kind?: string;
+  actions?: string[];
+  task?: string;
+  firstmate?: string;
+  detail?: string;
+  url?: string;
+  priority?: number;
+  wait_seconds?: number;
 };
 
 interface Tool {
@@ -100,7 +110,7 @@ const PROTOCOLS = ["2025-11-25", "2025-06-18", "2024-11-05"];
 /** Many MCP clients give up on a tool call after about a minute, so poll returns `timeout` before that. */
 const POLL_TIMEOUT_MS = 50_000;
 
-const INSTRUCTIONS = `austere-axi turns plans, comparisons, decisions, code reviews and reports into review pages the user annotates in the browser. Call \`spec\` once per session for the workflow, the file skeleton and the component reference. Results are the CLI's output: where a \`next:\` hint names an \`austere-axi <command>\`, call the tool of that name instead. A command with no tool here (feedback, archive, unarchive) is not yours to run: poll returns unanswered feedback, and archive or unarchive only when the user asks, at a terminal. A run austere-axi started for a page's notes (its prompt says so) does not poll: it runs the commands its prompt names. Pass absolute file paths. The reviewer judges how a page looks: do not open, screenshot or inspect it yourself unless the user asks. Revise a page only with the \`patch\` tool: send the changed statements (every statement that shows a changed value), never the whole file. \`publish\` puts a page on the hosted service: call it only when the user asks to share a page, and make a page public only when the user asks for that. The publish tools are listed only while cloud features are on and this machine is signed in: if the user asks to share a page and they are missing, or a result says to run \`cloud on\` or \`cloud login\`, ask the user to run \`austere-axi cloud on\` and \`austere-axi cloud login\` at a terminal, then reconnect this server.`;
+const INSTRUCTIONS = `austere-axi turns plans, comparisons, decisions, code reviews and reports into review pages the user annotates in the browser. Call \`spec\` once per session for the workflow, the file skeleton and the component reference. Results are the CLI's output: where a \`next:\` hint names an \`austere-axi <command>\`, call the tool of that name instead (\`card answer\` is card_answer). A command with no tool here (feedback, archive, unarchive) is not yours to run: poll returns unanswered feedback, and archive or unarchive only when the user asks, at a terminal. A run austere-axi started for a page's notes (its prompt says so) does not poll: it runs the commands its prompt names. Pass absolute file paths. The reviewer judges how a page looks: do not open, screenshot or inspect it yourself unless the user asks. Revise a page only with the \`patch\` tool: send the changed statements (every statement that shows a changed value), never the whole file. \`publish\` puts a page on the hosted service: call it only when the user asks to share a page, and make a page public only when the user asks for that. The publish tools are listed only while cloud features are on and this machine is signed in: if the user asks to share a page and they are missing, or a result says to run \`cloud on\` or \`cloud login\`, ask the user to run \`austere-axi cloud on\` and \`austere-axi cloud login\` at a terminal, then reconnect this server.`;
 
 const file: ArgSchema = {
   type: "string",
@@ -666,6 +676,102 @@ const TOOLS: Record<string, Tool> = {
     properties: fileOrProject("show"),
     reject: notBoth,
     run: (a) => [{ args: ["attach", "status", ...fileOrProjectArgs(a)] }],
+  },
+  card_post: {
+    title: "Post a card for the owner",
+    description:
+      "Post a card on the owner's card dashboard: a decision, a plan to approve, a PR ready to merge, or a report. The body is an OpenUI Lang program checked like a page: errors refuse it (and are returned), warnings are returned with the card. A firstmate crewmate passes its task id as task: the post becomes its task's card. Returns the card's id; card_answer reads the owner's answer.",
+    properties: {
+      title: { type: "string", description: "One line: what the card asks or says." },
+      body: {
+        type: "string",
+        description:
+          "The card's OpenUI Lang program, at most 64 KB (without one the card shows the title and detail).",
+      },
+      kind: {
+        type: "string",
+        enum: ["plan", "merge"],
+        description:
+          "A plan to approve or a PR to merge; otherwise worked out (a decision when it has actions, else a note).",
+      },
+      actions: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Buttons for the owner, at most four; the one they press comes back in card_answer.",
+      },
+      project: { type: "string", description: "The project the card is about." },
+      task: {
+        type: "string",
+        description:
+          "The task the card is about; a later post for the same project and task replaces it. A firstmate crewmate: its task id (FM_TASK_ID).",
+      },
+      firstmate: {
+        type: "string",
+        description:
+          "The firstmate home the task belongs to (default: FM_HOME from this server's environment).",
+      },
+      detail: { type: "string", description: "Plain text under the title when there is no body." },
+      url: { type: "string", description: "A link the card points at, such as a PR." },
+      priority: { type: "integer", minimum: 0, description: "0 urgent to 3 low." },
+    },
+    required: ["title"],
+    reject: (a) =>
+      a.priority !== undefined && a.priority > 3
+        ? "priority is 0 (urgent) to 3 (low)"
+        : a.firstmate !== undefined && a.task === undefined
+          ? "firstmate needs the task it belongs to"
+          : null,
+    run: (a) => [
+      {
+        args: [
+          "card",
+          "post",
+          "--title",
+          a.title,
+          ...(a.kind ? ["--kind", a.kind] : []),
+          ...(a.project ? ["--project", a.project] : []),
+          ...(a.task ? ["--task", a.task] : []),
+          ...(a.firstmate ? ["--firstmate", a.firstmate] : []),
+          ...(a.detail ? ["--detail", a.detail] : []),
+          ...(a.url ? ["--url", a.url] : []),
+          ...(a.priority !== undefined ? ["--priority", String(a.priority)] : []),
+          ...(a.actions ?? []).flatMap((label) => ["--action", label]),
+          ...(a.body !== undefined ? ["--body", "-"] : []),
+        ],
+        stdin: a.body,
+      },
+    ],
+  },
+  card_answer: {
+    title: "Read the owner's answer to a card",
+    description:
+      "The owner's answer to a card you posted: the button they pressed, the body's form values, their reply and notes on parts of the body; `answer: none yet` until they send it. wait_seconds waits for it (call again to keep waiting).",
+    readOnly: true,
+    properties: {
+      id: { type: "string", description: "The card's id, as card_post returned it." },
+      wait_seconds: {
+        type: "integer",
+        minimum: 0,
+        description: `Wait up to this long for the answer, at most ${POLL_TIMEOUT_MS / 1000} (default 0: what is there now).`,
+      },
+    },
+    required: ["id"],
+    reject: (a) =>
+      (a.wait_seconds ?? 0) > POLL_TIMEOUT_MS / 1000
+        ? `wait_seconds is at most ${POLL_TIMEOUT_MS / 1000}: call again to keep waiting`
+        : null,
+    run: (a) => [
+      {
+        args: [
+          "card",
+          "answer",
+          ...(a.wait_seconds ? ["--wait", `${a.wait_seconds}s`] : []),
+          "--",
+          a.id,
+        ],
+      },
+    ],
   },
   publish: {
     title: "Publish a page to a hosted share link",

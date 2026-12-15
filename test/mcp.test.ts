@@ -165,12 +165,23 @@ test("initializes and lists the review tools", async () => {
       "run_list",
       "run_log",
       "attach_status",
+      "card_post",
+      "card_answer",
     ],
   );
   // Cloud features are off here (the default): the publish tools are not listed (publish.test.ts lists them).
   const tool = (name: string) => list.result.tools.find((t) => t.name === name)!;
   // Tools that change something are not read-only; components reaches the npm registry.
-  for (const name of ["check", "open", "poll", "reply", "patch", "restore", "components"])
+  for (const name of [
+    "check",
+    "open",
+    "poll",
+    "reply",
+    "patch",
+    "restore",
+    "components",
+    "card_post",
+  ])
     assert.equal(tool(name).annotations.readOnlyHint, false, name);
   assert.deepEqual(
     list.result.tools.filter((t) => t.annotations.openWorldHint).map((t) => t.name),
@@ -255,6 +266,40 @@ test("check reports errors as a tool error and passes a valid page", async () =>
   const noFile = await call("check", {});
   assert.equal(noFile.isError, true);
   assert.match(noFile.content[0].text, /file is required/);
+});
+
+test("card_post checks the body like card post; card_answer reads the answer", async () => {
+  const bad = await call("card_post", { title: "x", body: 'root = Stack([a])\na = Nope("x")\n' });
+  assert.equal(bad.isError, true);
+  assert.match(bad.content[0].text, /the body has errors; the card was not posted/);
+  assert.match(bad.content[0].text, /unknown-component/);
+  const warned = await call("card_post", {
+    title: "Ship the export?",
+    body: 'root = Stack([a])\na = TextContent("Ready")\nb = TextContent("unused")\n',
+    actions: ["Ship", "--not-a-flag"],
+    project: "shop",
+    task: "export",
+    priority: 1,
+  });
+  assert.equal(warned.isError, false, warned.content[0].text);
+  const text = warned.content[0].text;
+  assert.match(text, /kind: decision/);
+  assert.match(text, /actions: "Ship \| --not-a-flag"/, "an action is a value, never a flag");
+  assert.match(text, /code: orphaned/, "warnings come back; the card is posted");
+  const id = /^id: ([a-f0-9]{12})$/m.exec(text)![1];
+  const none = await call("card_answer", { id });
+  assert.equal(none.isError, false);
+  assert.match(none.content[0].text, /answer: none yet/);
+  assert.match((await call("card_answer", { id, wait_seconds: 51 })).content[0].text, /at most 50/);
+  assert.match(
+    (await call("card_post", { title: "x", priority: 4 })).content[0].text,
+    /0 \(urgent\) to 3/,
+  );
+  assert.match(
+    (await call("card_post", { title: "x", firstmate: "/fm" })).content[0].text,
+    /needs the task/,
+  );
+  assert.match((await call("card_post", { body: "x" })).content[0].text, /title is required/);
 });
 
 test("open, poll for feedback, reply through the poll", async () => {
