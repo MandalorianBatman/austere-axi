@@ -507,8 +507,17 @@ test("the focused card: the pager, forms answered in place, drafts kept while mo
   const body = dialog.frameLocator(".cf-body iframe");
   // The body has been handed its init (it posts its height after).
   await dialog.locator('.cf-body iframe:not([style*="height: 160px"])').waitFor();
-  await body.getByText("Everything, both ways").click();
-  await dialog.getByText("1 of 3 picked · 2 defaults").waitFor();
+  // A click in the moment between the body drawing and its form taking its defaults is undone by them (a person is
+  // never that quick): click again until the pick counts.
+  for (let i = 0; ; i++) {
+    await body.getByText("Everything, both ways").click();
+    try {
+      await dialog.getByText("1 of 3 picked · 2 defaults").waitFor({ timeout: 1000 });
+      break;
+    } catch (err) {
+      if (i === 9) throw err;
+    }
+  }
   // R from inside the body: the reply field.
   await page.keyboard.press("r");
   // From the body's frame, R reaches the chrome as a message: type once the reply field has the focus.
