@@ -934,6 +934,12 @@ html {
   align-items: center;
   gap: 2px;
 }
+/* Narrow, the panel's mode switch takes over; CSS hides the bar's at once, before React drops it (useNarrow). */
+@media (width <= 860px) {
+  .modebar {
+    display: none;
+  }
+}
 .modebar .mb {
   position: relative;
   width: 32px;
