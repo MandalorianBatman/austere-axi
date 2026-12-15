@@ -37,6 +37,8 @@ async function nmHomeFixture(shift = 0): Promise<string> {
   fs.mkdirSync(home);
   const DatabaseSync = await loadSqlite();
   const db = new DatabaseSync(path.join(home, "state.sqlite"));
+  // As no-mistakes opens it: in WAL mode the server's reads never block its writes.
+  db.exec("PRAGMA journal_mode = WAL");
   db.exec(fs.readFileSync(path.join(FIX, "no-mistakes", "state.sql"), "utf8"));
   if (shift)
     db.prepare(
@@ -106,7 +108,12 @@ test("no-mistakes: each branch's newest recent run makes one card, read-only", a
     assert.ok(!fs.existsSync(path.join(home, "state.sqlite-journal")));
   } finally {
     db.close();
-    fs.rmSync(path.dirname(home), { recursive: true, force: true });
+    fs.rmSync(path.dirname(home), {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
@@ -132,7 +139,12 @@ test("no-mistakes: a card the owner put away stays away until the run changes", 
     assert.equal(again.group, "Waiting on you");
   } finally {
     db.close();
-    fs.rmSync(path.dirname(home), { recursive: true, force: true });
+    fs.rmSync(path.dirname(home), {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
@@ -200,6 +212,12 @@ test("github: review requests, merges, failures, conflicts and merges after the 
     const done = getCard(db, merge.id)!;
     assert.equal(done.title, "Merged: #12 Export spending as CSV");
     assert.equal(done.state, "done");
+    // A new head from a pass that started before the last write is still a new version of the card.
+    const moved = structuredClone(PULLS);
+    moved.data.repository!.open.nodes[0].headRefOid = "ab".repeat(20);
+    const before = getCard(db, merge.id)!.updated_at;
+    await syncGithub(db, "acme/shop", { fetch: async () => moved, now: NOW - 60_000 });
+    assert.ok(getCard(db, merge.id)!.updated_at > before);
     // Someone else's PR merged since the add makes no card.
     const stranger = structuredClone(PULLS);
     stranger.data.repository!.ended.nodes.unshift({
@@ -262,7 +280,12 @@ test("one card per PR: firstmate's wins over no-mistakes'; its default body show
     );
   } finally {
     db.close();
-    fs.rmSync(path.dirname(home), { recursive: true, force: true });
+    fs.rmSync(path.dirname(home), {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
@@ -314,6 +337,11 @@ test("one card per PR: firstmate's wins, then the most urgent, then GitHub's; it
       ["Merge it", "Hold off"],
     );
     assert.match(fm.body, /build passed\./);
+    assert.match(
+      getCard(db, fm.id)!.body,
+      /build passed\./,
+      "the card's own page shows the same body",
+    );
     // Put away, every card on the PR goes with it.
     markDone(db, fm.id, NOW + 20_000);
     assert.equal(on(12).length, 1);
@@ -326,7 +354,12 @@ test("one card per PR: firstmate's wins, then the most urgent, then GitHub's; it
     );
   } finally {
     db.close();
-    fs.rmSync(path.dirname(home), { recursive: true, force: true });
+    fs.rmSync(path.dirname(home), {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
@@ -373,8 +406,13 @@ test(
       assert.match(cli(["card", "no-mistakes"]).stdout, /added: true/, "a home can be added again");
       assert.ok(!fs.existsSync(path.join(state, "gh-calls")), "nothing but reads went to gh");
     } finally {
-      fs.rmSync(state, { recursive: true, force: true });
-      fs.rmSync(path.dirname(home), { recursive: true, force: true });
+      fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      fs.rmSync(path.dirname(home), {
+        recursive: true,
+        force: true,
+        maxRetries: 20,
+        retryDelay: 100,
+      });
     }
   },
 );
@@ -406,6 +444,8 @@ test("the server: a no-mistakes home keeps it up past its idle time, and it read
     // The run fails again at another step: the server's next read shows it.
     const DatabaseSync = await loadSqlite();
     const nm = new DatabaseSync(path.join(home, "state.sqlite"));
+    // The server may be mid-read: wait for its lock as no-mistakes would.
+    nm.exec("PRAGMA busy_timeout = 5000");
     nm.exec(
       "UPDATE step_results SET status = 'failed', error = 'lint: 2 problems' WHERE id = 'a4'; UPDATE step_results SET status = 'completed' WHERE id = 'a3'; UPDATE runs SET updated_at = updated_at + 1 WHERE id = 'run-a'",
     );
@@ -422,7 +462,12 @@ test("the server: a no-mistakes home keeps it up past its idle time, and it read
     const exited = new Promise((r) => server.once("exit", r));
     if (server.exitCode === null) server.kill();
     await exited;
-    fs.rmSync(state, { recursive: true, force: true });
-    fs.rmSync(path.dirname(home), { recursive: true, force: true });
+    // Windows may still hold the folder for a while after the server exits: a temp dir left behind is not a failure.
+    for (const dir of [state, path.dirname(home)])
+      try {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      } catch (err) {
+        if (process.platform !== "win32") throw err;
+      }
   }
 });

@@ -8,10 +8,10 @@ import { factsBody, prUrl, sourceCard, writeIfNew } from "./cards.ts";
 import type { CardPatch } from "./cards.ts";
 import { inTransaction } from "./projects.ts";
 
-const PR_FIELDS = `number title url state isDraft updatedAt mergedAt mergeable reviewDecision headRefOid
+const PR_FIELDS = `number title url state isDraft updatedAt mergedAt closedAt mergeable reviewDecision headRefOid
   author { __typename login }
   reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } } } }
-  commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 50) { nodes {
+  commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes {
     __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } }`;
 
 export const PULLS_QUERY = `query($owner: String!, $name: String!) {
@@ -40,6 +40,7 @@ export interface GhPull {
   isDraft: boolean;
   updatedAt: string;
   mergedAt: string | null;
+  closedAt?: string | null;
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
   reviewDecision: string | null;
   headRefOid: string;
@@ -78,7 +79,7 @@ export async function fetchPulls(repo: string): Promise<GhPulls> {
   const [owner, name] = repo.split("/");
   const { stdout } = await promisify(execFile)(
     "gh",
-    ["api", "graphql", "-f", `query=${PULLS_QUERY}`, "-F", `owner=${owner}`, "-F", `name=${name}`],
+    ["api", "graphql", "-f", `query=${PULLS_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`],
     { timeout: 60_000, maxBuffer: 16 << 20 },
   );
   return JSON.parse(stdout) as GhPulls;
@@ -228,7 +229,7 @@ export function pullPatch(pr: GhPull, viewer: string, method: string | null): Ca
     raised_by: "agent",
     state: "working",
     stopped: 0,
-    title: `${pr.isDraft ? "Draft" : "Checks running"}: ${name}`,
+    title: `${pr.isDraft ? "Draft" : rollup === "SUCCESS" ? "Waiting on GitHub" : "Checks running"}: ${name}`,
   });
 }
 
@@ -264,7 +265,8 @@ export async function syncGithub(
       if (
         ended &&
         !old &&
-        (Date.parse(pr.mergedAt ?? pr.updatedAt) < added || !isOurs(pr, res.data.viewer.login))
+        (Date.parse(pr.mergedAt ?? pr.closedAt ?? pr.updatedAt) < added ||
+          !isOurs(pr, res.data.viewer.login))
       )
         continue;
       const patch =

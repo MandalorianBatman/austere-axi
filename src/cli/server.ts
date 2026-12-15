@@ -3681,6 +3681,12 @@ ${FAVICON_LINK}
             continue;
           }
         }
+        // A pass that wrote the card while the command ran (GitHub already says merged) has the newer state: keep it.
+        const now = getCard(hub.db, id);
+        if (now && now.updated_at !== card.updated_at) {
+          results.push({ id, sent: true, via, version: now.updated_at });
+          continue;
+        }
         const at = Math.max(Date.now(), card.updated_at + 1);
         saveAnswer(hub.db, id, { ...answer, via }, at);
         results.push({ id, sent: true, via, version: at });
@@ -5386,10 +5392,9 @@ ${FAVICON_LINK}
       }
       // no-mistakes every minute (a local read); GitHub every 3 minutes, and after a failure (a rate limit) the
       // repository waits twice as long each time, up to an hour.
-      const now = Date.now();
       for (const kind of ["no-mistakes", "github"] as const)
         for (const s of listSources(store.db, kind)) {
-          if ((cardWait.get(s.home) ?? 0) > now) continue;
+          if ((cardWait.get(s.home) ?? 0) > Date.now()) continue;
           const every = kind === "github" ? 12 : 4;
           if ((cardPass - 1) % every !== 0 && !cardWait.has(s.home)) continue;
           const error = await syncOther(store.db, kind, s.home);
@@ -5400,7 +5405,8 @@ ${FAVICON_LINK}
           }
           const wait = Math.min(3_600_000, (cardBackoff.get(s.home) ?? every * pollMs) * 2);
           cardBackoff.set(s.home, wait);
-          cardWait.set(s.home, now + wait);
+          // From when it failed: the passes before it may have taken minutes.
+          cardWait.set(s.home, Date.now() + wait);
           if (error !== s.error) log("cards", s.home, error);
         }
     })()
