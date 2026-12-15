@@ -370,7 +370,7 @@ function applyChanges(v: Visit, changes: ReceivedChanges): void {
   const hostedEdit = changes.v >= EDIT_SYNC_VERSION;
   // So is how much one addNote may carry: a Send is packed to it.
   set({ hostedEdit, noteItemsBytes: noteItemsLimit(changes.v) });
-  // Pointer for now; the saved choice (austere:mode) stays, so a service that knows edits again gets Edit back.
+  // Pointer for now: Edit needs a service that knows edits.
   if (!hostedEdit && S().mode === "edit") set({ mode: "pointer" });
   const entries: Entry[] = [];
   for (const row of changes.rows) {

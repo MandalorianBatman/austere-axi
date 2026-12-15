@@ -692,7 +692,7 @@ test("hosted chrome: no account, no sidebar", async (t) => {
   }
 });
 
-test("hosted chrome: a service that turns old mid-session takes Edit away and keeps the saved choice", async (t) => {
+test("hosted chrome: a service that turns old mid-session takes Edit away", async (t) => {
   if (skipReason) return t.skip(skipReason);
   svc.unlisted = true;
   const note = (id: string, text: string) =>
@@ -712,13 +712,12 @@ test("hosted chrome: a service that turns old mid-session takes Edit away and ke
     await page.goto(`${origin}${BASE}`);
     await page.locator('[data-mode="edit"]').click();
     await page.locator('[data-mode="edit"][data-state="on"]').waitFor();
-    assert.equal(await page.evaluate(() => localStorage.getItem("austere:mode")), '"edit"');
     svc.version = EDIT_SYNC_VERSION - 1;
     put(note("n-old", "from an old service"));
     await page.waitForSelector("text=from an old service");
     assert.equal(await page.locator('[data-mode="edit"]').count(), 0);
-    await page.locator('[data-mode="pointer"][data-state="on"]').waitFor();
-    assert.equal(await page.evaluate(() => localStorage.getItem("austere:mode")), '"edit"');
+    // Back in Pointer: no tool is on.
+    await page.locator('[data-mode="annotate"][data-state="off"]').waitFor();
   } finally {
     await ctx.close();
   }
@@ -1988,6 +1987,7 @@ test("hosted chrome: the page's buttons follow as a reader gets or loses the rig
     assert.equal(await queue.count(), 1);
 
     // Public again while a note is half written on the page: it waits for the reader to sign in.
+    await page.locator('[data-mode="annotate"]').click();
     await frame.locator('[data-oui-id="intro"] p').click();
     await frame.locator(".austere-pop textarea").fill("half a note");
     becomes(true);
@@ -2186,6 +2186,7 @@ test("hosted chrome: a public page on a service that does not say who can write 
     const page = await ctx.newPage();
     await page.goto(`${origin}/read/${ID}`);
     await page.waitForSelector(".composer textarea");
+    await page.locator('[data-mode="annotate"]').click();
     await page.locator('[data-mode="annotate"][data-state="on"]').waitFor();
     await page.frameLocator(".frame").locator('[data-oui-id="intro"] p').click();
     await page.frameLocator(".frame").locator(".austere-pop textarea").waitFor();

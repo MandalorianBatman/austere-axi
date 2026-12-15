@@ -12,11 +12,12 @@ austere-axi should work for everyone who reviews an agent's work: the review pag
 ## What works
 
 - Review page controls are buttons, form fields, menus and dialogs with their roles and names.
-  - Labels on icon-only buttons (`More`, `Toggle the review panel`, `Close the agent panel`, `Close the notes`), the mode switch, presence and attach controls.
-  - State is exposed: the mode switch (Pointer, Edit, Annotate) is a radio group (`aria-checked`), Changes is `aria-pressed`, the Agent row and the panel and sidebar toggles are `aria-expanded`.
+  - Labels on icon-only buttons (`More`, `Toggle the review panel`, `Close the agent panel`, `Close the notes`), the page tools, presence and attach controls.
+  - State is exposed: the page tools (Annotate, Edit text; on a phone the mode switch with Pointer) are a radio group (`aria-checked`), Changes is `aria-pressed`, the Agent row and the panel and sidebar toggles are `aria-expanded`.
   - "Skip to the page" is the first Tab stop.
 - Keyboard:
-  - `Ctrl+I` (`⌘I` on macOS) switches Annotate and Pointer; from Edit it goes to Annotate. In a text field outside the page (panel, sidebar, Go to page) it is left to the field. Arrow keys move along the mode switch.
+  - `Ctrl+I` (`⌘I` on macOS) turns Annotate on and off; from Edit it goes to Annotate. `Esc` leaves Annotate. In a text field outside the page (panel, sidebar, Go to page) it is left to the field. Arrow keys move along the tools.
+  - Selected text offers Annotate under it; `Enter` opens the note, so text selected with Shift and the arrow keys can be annotated without a pointer.
   - In the note box and composer, `Enter` sends or queues; `Shift+Enter` adds a line.
   - `Escape` closes the empty note box, the Agent popover, History and the notes sheet.
   - While History covers the notes, the notes, queue and composer take no focus.
@@ -27,10 +28,10 @@ austere-axi should work for everyone who reviews an agent's work: the review pag
 
 ## Known limitations
 
-- **Picking a part to annotate needs a pointer.** No keyboard way to move between parts yet. Workaround: select text with the keyboard and annotate it, or write the note in the composer and name the part.
+- **Picking a part to annotate needs a pointer.** No keyboard way to move between parts yet. Workaround: select text with the keyboard and press Enter to annotate it, or write the note in the composer and name the part.
 - **The notes callout opens on mouse hover only.** The dotted outline and its callout (Edit, Delete, Show in notes) have no keyboard or touch route yet. Workaround: every note is also in the notes panel, where the same actions work by keyboard.
 - **Edit mode works by mouse first.** A block is chosen with a click (no key moves between blocks); once chosen, typing, `Enter` (keep) and `Escape` (undo) are the keyboard's.
-- **Motion:** with `prefers-reduced-motion` set, changed parts of the page still flash after updates, and the dot of a working agent or a running run still blinks. The sidebar's run spinner and folds, the mode switch, and the panel's folds and button presses follow it; the hub's and the sidebar's button presses do not.
+- **Motion:** with `prefers-reduced-motion` set, changed parts of the page still flash after updates, and the dot of a working agent or a running run still blinks. The sidebar's run spinner and folds, the page tools, and the panel's folds and button presses follow it; the hub's and the sidebar's button presses do not.
 - **Screen readers:** the review page is untested with one. New notes and agent replies are not announced.
 - **Agent-written pages:** accessibility depends on the OpenUI and pack components and on what the agent writes; `austere-axi check` does not check accessibility.
 

@@ -160,7 +160,8 @@ const initial = (): ReviewState => ({
   hostedAgents: null,
   exporting: false,
   menuOpen: false,
-  mode: modeOf(LS.get<string>("austere:mode", "annotate"), !HOSTED),
+  // Every page opens in Pointer: Annotate and Edit are tools turned on for a while, not a standing mode.
+  mode: "pointer",
   queue: LS.get<QueueItem[]>(`austere:queue:${SID}`, []),
   draft: "",
   editing: null,
@@ -270,15 +271,9 @@ export function setQueue(queue: QueueItem[]): void {
   LS.set(`austere:queue:${SID}`, queue);
 }
 
-/** Annotate (click a part to comment on it), Edit (change its text; hosted pages when the service knows edits) or Pointer (use the page normally); kept for the browser. */
+/** Annotate (click a part to comment on it), Edit (change its text; hosted pages when the service knows edits) or Pointer (use the page normally). */
 export function setMode(mode: string | undefined): void {
   if (!S().canWrite) return;
-  const next = modeOf(mode, !HOSTED || S().hostedEdit);
-  set({ mode: next });
-  LS.set("austere:mode", next);
-}
-
-/** A browser that saved "explore" (before Pointer) opens in Pointer; a hosted page has Edit only once the service knows edits. */
-function modeOf(mode: string | undefined, canEdit: boolean): Mode {
-  return mode === "annotate" || (mode === "edit" && canEdit) ? mode : "pointer";
+  const canEdit = !HOSTED || S().hostedEdit;
+  set({ mode: mode === "annotate" || (mode === "edit" && canEdit) ? mode : "pointer" });
 }
