@@ -21,7 +21,7 @@ The body is OpenUI Lang (the austere-cards skill, or \`austere-axi components sh
 - PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts.
 - Stuck on something only the captain can do: YourSteps.
 
-Plain words, one fact per sentence, a default for every question. A body with errors is refused with them; fix it and post again. \`austere-axi card answer <id> --wait 30m\` waits for the captain's answer when you need it to go on.`;
+Plain words, one fact per sentence, a default for every question. A body with errors is refused with them; fix it and post again. \`austere-axi card answer <id> --wait 30m\` waits for the captain's answer when you need it to go on. To say something in the card's thread (what you did with their answer), \`austere-axi card reply --task "$FM_TASK_ID" --body -\` with your words on stdin.`;
 
 const SECTION = `${BEGIN}\n${BRIEF_TEXT}\n${END}`;
 

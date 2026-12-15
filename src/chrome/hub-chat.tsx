@@ -104,6 +104,11 @@ function Turn({
       <div className="g">
         <b>{t.who === "you" ? "you" : "first mate"}</b>
         <time dateTime={new Date(t.at).toISOString()}>{time(t.at)}</time>
+        {t.via === "hub" && t.taken_at !== undefined ? (
+          <span className="chat-taken">
+            {t.taken_at ? "taken" : t.unwoken ? "saved, not woken yet" : "sent"}
+          </span>
+        ) : null}
       </div>
       <div className="t">
         {t.text ? (
@@ -257,7 +262,9 @@ export function ChatView(): ReactElement {
         const summary = data.home
           ? data.working
             ? "working"
-            : "one conversation · every project"
+            : data.mate === "unknown"
+              ? "one conversation · every project"
+              : `${data.mate} · one conversation, every project`
           : "no firstmate home";
         let lastDay = "";
         return (

@@ -270,7 +270,7 @@ test("writing: Enter sends through fm-inbox.sh note, Shift+Enter is a new line; 
   assert.equal(await box.inputValue(), "");
   assert.match(
     answers(),
-    /^fm-inbox\.sh note --request-id austere-chat-[a-f0-9-]+ -- Drop bills from part 1\.$/m,
+    /^fm-inbox\.sh note --request-id austere-chat-[a-f0-9-]+ --json -\nDrop bills from part 1\.$/m,
   );
   // Select words in the first mate's turn: Quote in reply puts them above the next message.
   const words = page.locator(".chat-turn.mate .chat-text p", { hasText: "I asked LDG-14" });
@@ -282,7 +282,7 @@ test("writing: Enter sends through fm-inbox.sh note, Shift+Enter is a new line; 
   await page.locator(".chat-turn.you", { hasText: "Why only part 1?" }).waitFor();
   assert.match(
     answers(),
-    /-- > I asked LDG-14 to drop bills from part 1\.[^\n]*\n\nWhy only part 1\?$/m,
+    /--json -\n> I asked LDG-14 to drop bills from part 1\.[^\n]*\n\nWhy only part 1\?$/m,
   );
   // The Annotate tool: a click on a turn quotes it.
   await page.getByRole("button", { name: "Annotate" }).click();

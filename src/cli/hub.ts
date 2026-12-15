@@ -11,6 +11,7 @@ import { VERSION, stateDir } from "./paths.ts";
 import { DEVICES_SCHEMA, importInvites } from "./devices.ts";
 import { REQUESTS_SCHEMA } from "./requests.ts";
 import { CARDS_SCHEMA } from "./cards.ts";
+import { CARD_THREAD_SCHEMA } from "./card-thread.ts";
 import { CHAT_SCHEMA } from "./chat.ts";
 import {
   backfillProjects,
@@ -203,9 +204,10 @@ export async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * `notes.sender`, the agent session that sent a note with `note` (kept off entries). 13 adds cards (cards.ts):
  * `cards`, `card_events` (each task's last applied ledger record) and `card_sources` (the firstmate homes read). 14 adds
  * `cards.answer`, the owner's answer to a card as JSON (`CardAnswer`). 15 adds `chat_sent` (chat.ts), the owner's
- * messages to the first mate sent from the hub.
+ * messages to the first mate sent from the hub. 16 adds card threads (card-thread.ts): `card_messages`, and
+ * `card_sources.reply_cursor` and `ready`, what firstmate's inbox said last.
  */
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {
@@ -578,6 +580,10 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     db.exec(CARDS_SCHEMA);
     if (!has("cards", "answer")) db.exec("ALTER TABLE cards ADD COLUMN answer TEXT");
     db.exec(CHAT_SCHEMA);
+    db.exec(CARD_THREAD_SCHEMA);
+    if (!has("card_sources", "reply_cursor"))
+      db.exec("ALTER TABLE card_sources ADD COLUMN reply_cursor TEXT");
+    if (!has("card_sources", "ready")) db.exec("ALTER TABLE card_sources ADD COLUMN ready TEXT");
     // Moves: the page's id as the folder rules give it; project_id NULL is "No project", a missing row is no move.
     db.exec(
       "CREATE TABLE IF NOT EXISTS page_moves (page_id TEXT PRIMARY KEY, project_id TEXT, moved_at INTEGER NOT NULL)",

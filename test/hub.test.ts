@@ -2364,7 +2364,7 @@ test("a schema 9 hub.db upgrades to 10: page_moves appears, data and pins stay, 
       .run();
     old.exec("PRAGMA user_version = 9");
     old.close();
-    assert.equal(SCHEMA_VERSION, 15);
+    assert.equal(SCHEMA_VERSION, 16);
     for (const pass of [1, 2]) {
       const hub = await Hub.open(file);
       try {
@@ -2387,6 +2387,14 @@ test("a schema 9 hub.db upgrades to 10: page_moves appears, data and pins stay, 
             .some((c) => c.name === "answer"),
           "cards.answer",
         );
+        const cols = (t: string) =>
+          hub.db
+            .prepare(`PRAGMA table_info(${t})`)
+            .all()
+            .map((c) => c.name);
+        assert.ok(cols("card_sources").includes("reply_cursor"), "card_sources.reply_cursor");
+        assert.ok(cols("card_sources").includes("ready"), "card_sources.ready");
+        assert.ok(cols("card_messages").includes("note_id"), "card_messages");
         assert.ok(
           hub.db
             .prepare("PRAGMA table_info(attach_settings)")

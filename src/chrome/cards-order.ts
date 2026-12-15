@@ -27,8 +27,19 @@ const NEEDS: readonly CardGroup[] = [
   "New since you looked",
 ];
 export const needsYou = (c: Pick<HubCard, "group">): boolean => NEEDS.includes(c.group);
-export const unread = (c: Pick<HubCard, "seen_at" | "updated_at">): boolean =>
-  c.seen_at == null || c.seen_at < c.updated_at;
+/** New or changed since you looked, or a reply in its thread came after (which never moves the card's group). */
+export const unread = (c: Pick<HubCard, "seen_at" | "updated_at" | "unread_reply">): boolean =>
+  c.seen_at == null || c.seen_at < c.updated_at || c.unread_reply;
+
+/** The last reply in a card's thread (the first mate's or its crewmate's), or null. */
+export const lastReply = (c: Pick<HubCard, "thread">): HubCard["thread"][number] | null =>
+  c.thread.findLast((m) => m.who === "firstmate" || m.who === "crewmate") ?? null;
+
+/** The first line of a message, cut to fit a grid card. */
+export const firstLine = (text: string, max = 140): string => {
+  const line = text.trim().split("\n")[0];
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+};
 
 /** A run of cards under a header (`title`), or with none (every sort but Attention). */
 export interface CardSection {

@@ -166,6 +166,7 @@ test("initializes and lists the review tools", async () => {
       "run_log",
       "attach_status",
       "card_post",
+      "card_reply",
       "card_answer",
     ],
   );
@@ -181,6 +182,7 @@ test("initializes and lists the review tools", async () => {
     "restore",
     "components",
     "card_post",
+    "card_reply",
   ])
     assert.equal(tool(name).annotations.readOnlyHint, false, name);
   assert.deepEqual(
@@ -300,6 +302,12 @@ test("card_post checks the body like card post; card_answer reads the answer", a
     /needs the task/,
   );
   assert.match((await call("card_post", { body: "x" })).content[0].text, /title is required/);
+  // card_reply speaks for a firstmate task: without one it is refused (card-thread.test.ts covers a reply that lands).
+  const noTask = await call("card_reply", { text: "Going with Ship." });
+  assert.equal(noTask.isError, true);
+  const lost = await call("card_reply", { task: "NOPE-1", text: "Going with Ship." });
+  assert.equal(lost.isError, true);
+  assert.match(lost.content[0].text, /no card for task NOPE-1/);
 });
 
 test("open, poll for feedback, reply through the poll", async () => {

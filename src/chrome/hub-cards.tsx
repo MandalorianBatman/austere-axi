@@ -9,7 +9,17 @@ import type { CardAnswersResult, CardKind, CardsResponse, HubCard } from "../sha
 import { draftFor, isReady, toAnswer } from "./card-answer.ts";
 import type { Draft } from "./card-answer.ts";
 import { CardFocus, SendBar } from "./card-focus.tsx";
-import { CARD_SORTS, KINDS, arrange, hold, moveCard, needsYou, unread } from "./cards-order.ts";
+import {
+  CARD_SORTS,
+  KINDS,
+  arrange,
+  firstLine,
+  hold,
+  lastReply,
+  moveCard,
+  needsYou,
+  unread,
+} from "./cards-order.ts";
 import type { CardSection, CardSort } from "./cards-order.ts";
 import { plural, since } from "./format.ts";
 import { get, query, send } from "./hub-http.ts";
@@ -146,6 +156,7 @@ function Card({ card: c, manual, onOpen, onLook, onMove, onStep }: CardProps): R
   const needs = needsYou(c);
   const isNew = unread(c);
   const words = standing(c);
+  const reply = lastReply(c);
   const onKey = (e: KeyboardEvent) => {
     // Manual order: Alt+arrows move the card one place.
     if (!manual || !e.altKey) return;
@@ -205,6 +216,13 @@ function Card({ card: c, manual, onOpen, onLook, onMove, onStep }: CardProps): R
         {/* The plain body says the title itself. */}
         {c.body_default ? null : <h3 className="cc-title">{c.title}</h3>}
         <CardFrame card={c} max={320} />
+        {reply ? (
+          <p className="cc-reply">
+            <b>{reply.who === "crewmate" ? "Crewmate" : "First mate"}</b> {firstLine(reply.text)}
+          </p>
+        ) : c.answers_next ? (
+          <p className="cc-reply waiting">Waiting for the first mate</p>
+        ) : null}
         {words || c.state !== "done" ? (
           <div className="cc-foot">
             <span className="cc-state">{words}</span>

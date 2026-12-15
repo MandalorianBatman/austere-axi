@@ -646,11 +646,18 @@ test(
     await page.keyboard.press("k");
     await dialog.locator(".cf-title", { hasText: flaky.title }).waitFor();
     await page.keyboard.press("Control+Enter");
-    await dialog.getByText(/^Sent just now to firstmate: Back to the backlog/).waitFor();
+    // The thread replaces the one Sent line: the note you sent, where it stands, and who answers next.
+    const thread = dialog.getByRole("list", { name: "Thread" });
+    await thread.getByText("Back to the backlog").first().waitFor();
+    // The stub's receipts list nothing pending, so a card pass may already have read the note as taken.
+    await thread.getByText(/^(Sent, not taken yet|Taken by the first mate)/).waitFor();
+    await dialog
+      .locator(".cf-standing", { hasText: /^(Waiting for|The first mate took)/ })
+      .waitFor();
     const log = fs.readFileSync(path.join(HOME, "state", "answers.log"), "utf8");
     assert.match(
       log,
-      /^fm-inbox\.sh note --request-id \S+ -- The captain answered on flaky-ci \("the test runner crashed twice"\):\nBack to the backlog\nIt can wait until Monday\n$/,
+      /^fm-inbox\.sh note --request-id \S+ --json -\nThe captain answered on flaky-ci \("the test runner crashed twice"\):\nBack to the backlog\nIt can wait until Monday\n\nTo answer the captain on this card, run `bin\/fm-inbox\.sh reply <this note's id> -` with your words on stdin\.\n$/,
     );
     assert.deepEqual(problems, []);
     await close();

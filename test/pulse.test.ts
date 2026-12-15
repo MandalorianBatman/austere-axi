@@ -504,7 +504,7 @@ test(
     );
     assert.match(
       log(),
-      /fm-inbox\.sh note --request-id austere-[a-f0-9]{12}-\d+-[a-f0-9]{12} -- The captain answered on auth-api \("JWT or opaque tokens\?"\):\nJWT\nNote on "tokens": short-lived/,
+      /fm-inbox\.sh note --request-id austere-[a-f0-9]{12}-\d+-[a-f0-9]{12} --json -\nThe captain answered on auth-api \("JWT or opaque tokens\?"\):\nJWT\nNote on "tokens": short-lived/,
     );
     assert.notEqual(await tick(srv), t0, "an answer moves the pulse");
     const oddCard = (await cards()).groups.flatMap((g) => g.cards).find((c) => c.id === odd)!;
@@ -627,7 +627,7 @@ test(
     assert.equal((await say({ id: "m-0001-abcd", text: "Drop it and start over." })).status, 200);
     assert.match(
       fs.readFileSync(path.join(home, "state", "answers.log"), "utf8"),
-      /^fm-inbox\.sh note --request-id austere-chat-m-0001-abcd -- Drop it and start over\.$/m,
+      /^fm-inbox\.sh note --request-id austere-chat-m-0001-abcd --json -\nDrop it and start over\.$/m,
     );
     c = await chat();
     assert.deepEqual(

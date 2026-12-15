@@ -265,3 +265,7 @@
     display: none;
   }
 }
+.chat-taken {
+  display: block;
+  color: var(--muted-foreground);
+}
