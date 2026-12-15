@@ -182,6 +182,8 @@ import type {
   PagesResponse,
   PagesView,
   ProjectActionResult,
+  CardsResponse,
+  CardsResult,
   ProjectsResponse,
   PulseResponse,
   HubBoot,
@@ -194,6 +196,9 @@ import type {
   RevokeInviteResult,
 } from "../shared/hub-api.ts";
 import { splitSpec } from "../shared/packs-meta.ts";
+import { CARD_GROUPS, listCards, markDone, markSeen } from "./cards.ts";
+import type { CardFilter } from "./cards.ts";
+import { listSources, syncSource } from "./firstmate.ts";
 import { Peer } from "./peer.ts";
 import { parseClientFrame } from "../shared/sync.ts";
 import type { ServerPresence } from "../shared/sync.ts";
@@ -3583,6 +3588,23 @@ ${FAVICON_LINK}
     }
     if (route === "settings" || route.startsWith("settings/") || route.startsWith("projects/"))
       return hubSettings(req, res, route);
+    if (route === "cards/seen") {
+      if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
+      const { ids, all } = await readBody(req, 64 * 1024);
+      if (all !== true && !(Array.isArray(ids) && ids.every((x) => typeof x === "string")))
+        return send(res, 400, { error: "ids must be an array of card ids, or all: true" });
+      return send(res, 200, {
+        ok: true,
+        seen: markSeen(hub.db, all === true ? null : (ids as string[])),
+      } satisfies CardsResult);
+    }
+    const cardDone = /^cards\/([a-f0-9]{12})\/done$/.exec(route);
+    if (cardDone) {
+      if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
+      return markDone(hub.db, cardDone[1])
+        ? send(res, 200, { ok: true } satisfies CardsResult)
+        : send(res, 404, { error: "no such card" });
+    }
     if (req.method !== "GET" && req.method !== "HEAD")
       return send(res, 405, { error: "GET expected" });
     // Asked every few seconds by a tab left open: `handle` does not count it as use.
@@ -3591,6 +3613,26 @@ ${FAVICON_LINK}
         tick: `${pulseRun}.${await changes.read()}`,
         run: pulseRun,
       } satisfies PulseResponse);
+    if (route === "cards") {
+      const p = (k: string) => url.searchParams.get(k) || undefined;
+      const group = p("group");
+      if (group && !(CARD_GROUPS as readonly string[]).includes(group))
+        return send(res, 400, { error: `group is one of: ${CARD_GROUPS.join(", ")}` });
+      const sort = p("sort");
+      if (sort && sort !== "attention" && sort !== "newest" && sort !== "oldest")
+        return send(res, 400, { error: "sort is attention, newest or oldest" });
+      const cards = listCards(hub.db, {
+        group,
+        kind: p("kind"),
+        project: p("project"),
+        source: p("source"),
+        q: p("q"),
+        sort: sort as CardFilter["sort"],
+      });
+      return send(res, 200, {
+        groups: CARD_GROUPS.map((g) => ({ group: g, cards: cards.filter((c) => c.group === g) })),
+      } satisfies CardsResponse);
+    }
     const project = projectParam(url);
     if (route === "projects")
       return send(res, 200, {
@@ -5177,7 +5219,8 @@ ${FAVICON_LINK}
               projectPolls.size > 0 ||
               Array.from(clients.values()).some((set) => set.size > 0) ||
               working ||
-              triggersConfigured();
+              triggersConfigured() ||
+              cardSources.length > 0;
             if (busy) activity();
             else if (Date.now() - lastActivity > idleMs) shutdown("idle");
           })
@@ -5190,6 +5233,30 @@ ${FAVICON_LINK}
   }
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
+  // Cards: each firstmate home `card firstmate` added, its ledger every 15 s and its snapshot every fourth pass. While
+  // one is added the server stays up: it is the daemon that reads them.
+  let cardSources = listSources(store.db);
+  let cardPass = 0;
+  let cardBusy = false;
+  setInterval(
+    () => {
+      if (cardBusy || stopping) return;
+      cardBusy = true;
+      const snapshot = cardPass++ % 4 === 0;
+      void (async () => {
+        cardSources = listSources(store.db);
+        for (const s of cardSources) {
+          const r = await syncSource(store.db, s.home, { snapshot });
+          if (r.error && r.error !== s.error) log("cards", s.home, r.error);
+        }
+      })()
+        .catch((err: unknown) => log("cards", err instanceof Error ? err.message : String(err)))
+        .finally(() => {
+          cardBusy = false;
+        });
+    },
+    msEnv("AUSTERE_AXI_CARD_POLL_MS", 15_000),
+  ).unref();
   log("started", `v${VERSION}`, `pid=${process.pid}`);
   dispatcher.start();
   // After the dispatcher, which marks the runs a restart interrupted: the scheduler gives back what they consumed.

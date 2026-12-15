@@ -643,7 +643,7 @@ const COMMANDS: Record<string, CommandSpec> = {
     usage:
       "card post --title <t> [--kind plan|merge] [--project p] [--task k] [--body <file>|-] [--detail <text>] [--url u] [--action <label>]... [--priority 0-3] | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card done <id> | card firstmate [<home> [--off]] | card sync",
     summary:
-      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API); one way for now: nothing the owner does on a card reaches the agent yet, so ask in chat for an answer you wait on. post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file; this never changes the home); sync reads every home again",
+      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API); one way for now: nothing the owner does on a card reaches the agent yet, so ask in chat for an answer you wait on. post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file; this never changes the home) now and every 15 s while the server runs; sync reads every home once now",
     flags: {
       title: "the card's title (post)",
       kind: "post: plan or merge (else worked out); list: only this kind",
@@ -3027,7 +3027,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
             : `off: firstmate writes no ledger until \`touch ${path.join(home, "config", "fleet-ledger")}\``,
           applied: r.applied,
           error: r.error ?? undefined,
-          next: `\`${BIN} card sync\` reads it again; \`${BIN} card list\` shows the cards.`,
+          next: `The server reads it every 15 s while it runs (\`${BIN} server install\` keeps one running); \`${BIN} card list\` shows the cards.`,
         });
         if (r.error) process.exitCode = 1;
       } finally {

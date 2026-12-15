@@ -4,70 +4,31 @@
 import crypto from "node:crypto";
 import type * as sqlite from "node:sqlite";
 import { inTransaction } from "./projects.ts";
+import type { CardAction, CardGroup, CardKind, CardState, HubCard } from "../shared/hub-api.ts";
 
-export const CARD_KINDS = ["attention", "decision", "plan", "merge", "note"] as const;
-export type CardKind = (typeof CARD_KINDS)[number];
+export type { CardAction, CardGroup, CardKind, CardState };
 
-/** open: waits on the owner (a note: until seen); working: an agent is on it; sent: the owner answered, the agent has not taken it; done: nothing left. */
-export const CARD_STATES = ["open", "working", "sent", "done"] as const;
-export type CardState = (typeof CARD_STATES)[number];
-
-/** The groups, in the order the dashboard shows them; a card is in exactly one. */
-export const CARD_GROUPS = [
+/** The groups, in the order the dashboard shows them. */
+export const CARD_GROUPS: readonly CardGroup[] = [
   "Stopped on you",
   "Holding up work",
   "Waiting on you",
   "New since you looked",
   "Sent",
   "Quiet",
-] as const;
-export type CardGroup = (typeof CARD_GROUPS)[number];
+];
 
-export interface CardAction {
-  label: string;
-}
-
-/** A row of `cards`. Times are ms since the epoch. */
-export interface CardRow {
-  id: string;
-  /** `agent` (card post) or the tool it came from (`firstmate`). */
-  source: string;
-  /** Which instance of the source: a firstmate home; for `agent`, the project. */
-  source_ref: string;
-  project: string | null;
-  task_key: string | null;
-  kind: CardKind;
-  /** `app`: the source itself raised it (a failed task, a merge); `agent`: a worker wrote it. */
-  raised_by: "app" | "agent";
-  /** 1: the worker is stopped until the owner answers. */
-  stopped: number;
-  /** How many tasks wait on this card's task. */
-  holds: number;
-  /** 0 urgent .. 3 low; null unknown. */
-  priority: number | null;
-  title: string;
-  /** OpenUI Lang the worker wrote, or null (the card then shows `text`). */
+/** A row of `cards`: a card before it is read (no group or score), its body as the worker wrote it (or null) and its actions as JSON. */
+export interface CardRow extends Omit<
+  HubCard,
+  "actions" | "group" | "score" | "body" | "body_default"
+> {
   body: string | null;
-  /** Plain text: a status line, a hold reason. */
-  text: string | null;
-  url: string | null;
-  /** JSON CardAction[]. */
   actions: string;
-  state: CardState;
-  created_at: number;
-  updated_at: number;
-  seen_at: number | null;
 }
 
 /** A card as the list gives it: actions parsed, the body to show, and its group and score. */
-export interface Card extends Omit<CardRow, "actions"> {
-  actions: CardAction[];
-  group: CardGroup;
-  score: number;
-  /** The body to render: the worker's, or a plain one made from the title and text. */
-  body: string;
-  body_default: boolean;
-}
+export type Card = HubCard;
 
 export const CARDS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS cards (

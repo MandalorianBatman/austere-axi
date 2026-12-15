@@ -266,6 +266,75 @@ export interface PulseResponse {
   run: string;
 }
 
+/** What a card is: worked out from what happened, never declared (src/cli/cards.ts). */
+export type CardKind = "attention" | "decision" | "plan" | "merge" | "note";
+
+/** open: waits on the owner (a note: until seen); working: an agent is on it; sent: the owner answered and the agent has not taken it; done: nothing left. */
+export type CardState = "open" | "working" | "sent" | "done";
+
+/** The dashboard's groups, in this order; a card is in exactly one. */
+export type CardGroup =
+  | "Stopped on you"
+  | "Holding up work"
+  | "Waiting on you"
+  | "New since you looked"
+  | "Sent"
+  | "Quiet";
+
+/** A button on a card. */
+export interface CardAction {
+  label: string;
+}
+
+/** A card as the hub lists it. Times are ms since the epoch. */
+export interface HubCard {
+  id: string;
+  /** `agent` (card post) or the tool it came from (`firstmate`). */
+  source: string;
+  /** Which instance of the source: a firstmate home; for `agent`, the project. */
+  source_ref: string;
+  project: string | null;
+  task_key: string | null;
+  kind: CardKind;
+  /** `app`: the source itself raised it (a failed task, a merge); `agent`: a worker wrote it. */
+  raised_by: "app" | "agent";
+  /** 1: the worker is stopped until the owner answers. */
+  stopped: number;
+  /** How many tasks wait on this card's task. */
+  holds: number;
+  /** 0 urgent .. 3 low; null unknown. */
+  priority: number | null;
+  title: string;
+  /** Plain text: a status line, a hold reason. */
+  text: string | null;
+  url: string | null;
+  actions: CardAction[];
+  state: CardState;
+  created_at: number;
+  updated_at: number;
+  seen_at: number | null;
+  group: CardGroup;
+  /** Attention order: app attention 40, decision, plan or merge 30, app note 25, note 15. */
+  score: number;
+  /** OpenUI Lang to render: the worker's, or a plain one made from the title and text (`body_default`). */
+  body: string;
+  body_default: boolean;
+}
+
+/**
+ * GET /hub/api/cards?group=&kind=&project=&source=&q=&sort=attention|newest|oldest : every group in order, each
+ * sorted (attention: score, then priority, then the oldest). Live: read it again when the pulse's `tick` moves.
+ */
+export interface CardsResponse {
+  groups: { group: CardGroup; cards: HubCard[] }[];
+}
+
+/** POST /hub/api/cards/seen {ids} or {all: true}: how many cards were unseen; POST /hub/api/cards/<id>/done. */
+export interface CardsResult {
+  ok: true;
+  seen?: number;
+}
+
 /** A statement whose text matches a search. */
 export interface PartHit {
   artifact_id: string;
