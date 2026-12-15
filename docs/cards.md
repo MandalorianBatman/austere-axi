@@ -31,7 +31,12 @@ Inside a group the most urgent card comes first: an app's attention card (40), a
 
 Seeing a card does not answer it: a decision stays in Waiting on you until it is answered or put away (`card done`).
 
-Cards go one way for now: nothing the owner does on a card (a chosen action, an answer) reaches the agent or firstmate yet, so nothing is in Sent. An agent that waits on an answer asks in chat as well.
+## Answers
+
+An answer is the button the owner pressed, the values of the forms in the card's body, a reply, and notes on parts of the body; any of them may be empty, but not all. Sending one moves the card to Sent. Where it goes depends on where the card came from:
+
+- **A posted card** keeps it. The agent reads it with `austere-axi card answer <id>`, or waits for it with `--wait` (a duration such as `30m`): the command returns as soon as the answer is there. Posting the card again (same project and task) clears the answer, so a new question waits for a new one.
+- **A firstmate card** hands it to firstmate through firstmate's own commands; see [firstmate](#firstmate).
 
 ## Posting a card
 
@@ -47,7 +52,7 @@ austere-axi card post --title "Pick a database for orders" --project shop --task
 
 ## firstmate
 
-austere-axi can read a [firstmate](https://github.com/kunchenguid/firstmate) home (MIT, by Kun Chen) without writing in it:
+austere-axi can read a [firstmate](https://github.com/kunchenguid/firstmate) home (MIT, by Kun Chen); it writes in the home only through firstmate's own commands, to send an answer:
 
 ```sh
 touch ~/fm/config/fleet-ledger     # in firstmate: turn its fleet ledger on
@@ -55,6 +60,13 @@ austere-axi card firstmate ~/fm    # read it now, and every 15 s while the serve
 ```
 
 Each task gets one card. The ledger's status lines (`state/fleet-ledger.jsonl`) set it: `needs-decision` makes a decision, `blocked` a decision when it carries a key and attention when not, `failed` and `stale` attention, `task.pr_ready` a merge card, `done` and `task.merged` a note. Lines can arrive twice: a line with the same task, state, key and text as that task's last one is applied once. About once a minute the server also runs the home's `bin/fm-fleet-snapshot.sh --json` (its summary cache moved to austere-axi's state dir, so nothing is written in the home) and reconciles: a captain hold becomes a decision, a task other tasks are blocked by counts as holding up work, the backlog's priority orders the cards, and a decision the ledger has not caught up with (or one already answered) is set right.
+
+Answers go back through firstmate's own commands, run in the home (firstmate is never changed):
+
+- A **captain hold** (the decision a hold makes) with `bin/fm-captain-hold.sh answer <task> --decision-file <file>`: it records the owner's words on the task and closes the hold.
+- **Anything else** (a worker's question, a stuck task, a merge) as an inbox note, `bin/fm-inbox.sh note --request-id <id> -- <words>`: firstmate reads it at its next turn and acts on it. The request id is the card's version and the words, so sending the same answer again lands once.
+
+firstmate sends no buttons, so its cards get their kind's: **Merge it** and **Hold off** on a merge, **Nudge it**, **Back to the backlog** and **Drop it** on a stuck task; a decision is answered in words. If the command fails, nothing is sent: the card stays where it was and the answer stays as a draft. A card in Sent stays there while firstmate's snapshot still shows the question; firstmate's next status line moves it.
 
 `austere-axi card firstmate` lists the homes read; `--off` stops reading one (its cards stay). `card sync` reads every home once now.
 
@@ -74,13 +86,14 @@ Design credit: the card dashboard follows Kun Chen's Infinitary (MIT) in layout 
 
 ## The dashboard's API
 
-The owner's hub reads cards from the server, with the owner's cookie like every `/hub/api` route (types in `austere-axi/hub-api`: `CardsResponse`, `HubCard`):
+The owner's hub reads cards from the server, with the owner's cookie like every `/hub/api` route (types in `austere-axi/hub-api`: `CardsResponse`, `HubCard`, `CardAnswer`, `CardAnswersResult`):
 
 | Route | What it does |
 |---|---|
 | `GET /hub/api/cards` | Every group in order with its cards, most urgent first. Filters: `group`, `kind`, `project`, `source`, `q` (words in the title or text); `sort=attention` (default), `newest` or `oldest` |
 | `POST /hub/api/cards/seen` | `{"ids": [...]}` or `{"all": true}`: mark cards seen |
 | `POST /hub/api/cards/<id>/done` | Put a card away |
+| `POST /hub/api/cards/answers` | `{"answers": [{"id", "answer": {action, values, reply, notes}}]}`: send one or several answers, in order; each result says `sent` and `via`, or the `error` (the card is left as it was) |
 | `GET /hub/card/<id>` | The card's body as a page (the worker's program, or the plain title and text), with the runtime: for a sandboxed frame, like an artifact. Add `#austere-density=card` to fit a card; the page posts its height (`size`) |
 
 For live updates the dashboard follows the hub's pulse (`GET /hub/api/pulse`): its `tick` moves whenever a card is written, by the server or by a `card` command, and the dashboard reads the cards again.

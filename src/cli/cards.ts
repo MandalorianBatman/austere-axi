@@ -4,9 +4,17 @@
 import crypto from "node:crypto";
 import type * as sqlite from "node:sqlite";
 import { inTransaction } from "./projects.ts";
-import type { CardAction, CardGroup, CardKind, CardState, HubCard } from "../shared/hub-api.ts";
+import type {
+  CardAction,
+  CardAnswer,
+  CardGroup,
+  CardKind,
+  CardNote,
+  CardState,
+  HubCard,
+} from "../shared/hub-api.ts";
 
-export type { CardAction, CardGroup, CardKind, CardState };
+export type { CardAction, CardAnswer, CardGroup, CardKind, CardState };
 
 /** The groups, in the order the dashboard shows them. */
 export const CARD_GROUPS: readonly CardGroup[] = [
@@ -18,13 +26,14 @@ export const CARD_GROUPS: readonly CardGroup[] = [
   "Quiet",
 ];
 
-/** A row of `cards`: a card before it is read (no group or score), its body as the worker wrote it (or null) and its actions as JSON. */
+/** A row of `cards`: a card before it is read (no group or score), its body as the worker wrote it (or null), its actions and answer as JSON. */
 export interface CardRow extends Omit<
   HubCard,
-  "actions" | "group" | "score" | "body" | "body_default"
+  "actions" | "group" | "score" | "body" | "body_default" | "answer"
 > {
   body: string | null;
   actions: string;
+  answer: string | null;
 }
 
 /** A card as the list gives it: actions parsed, the body to show, and its group and score. */
@@ -141,16 +150,29 @@ export function inlineProgram(program: string): string {
   return out;
 }
 
-function toCard(r: CardRow): Card {
-  let actions: CardAction[] = [];
+/** The buttons a firstmate card offers: firstmate sends none, so they follow its kind (each answer goes back as words). */
+const FIRSTMATE_ACTIONS: Partial<Record<CardKind, string[]>> = {
+  merge: ["Merge it", "Hold off"],
+  attention: ["Nudge it", "Back to the backlog", "Drop it"],
+};
+
+function parsed<T>(json: string | null, fallback: T): T {
   try {
-    actions = JSON.parse(r.actions) as CardAction[];
+    return json ? (JSON.parse(json) as T) : fallback;
   } catch {
-    // a hand-edited row; no actions
+    // a hand-edited row
+    return fallback;
   }
+}
+
+function toCard(r: CardRow): Card {
+  let actions = parsed<CardAction[]>(r.actions, []);
+  if (!actions.length && r.source === "firstmate")
+    actions = (FIRSTMATE_ACTIONS[r.kind] ?? []).map((label) => ({ label }));
   return {
     ...r,
     actions,
+    answer: parsed<CardAnswer | null>(r.answer, null),
     group: groupOf(r),
     score: scoreOf(r),
     body: r.body ?? defaultBody(r.title, r.text),
@@ -270,7 +292,7 @@ export function postCard(
        VALUES (?, 'agent', ?, ?, ?, ?, 'agent', ?, ?, ?, ?, ?, ?, 'open', ?, ?)
        ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, priority = excluded.priority, title = excluded.title,
          body = excluded.body, text = excluded.text, url = excluded.url, actions = excluded.actions,
-         state = 'open', updated_at = excluded.updated_at`,
+         state = 'open', answer = NULL, updated_at = excluded.updated_at`,
     ).run(
       id,
       ref,
@@ -288,4 +310,75 @@ export function postCard(
     );
     return { id, replaced: !!old };
   });
+}
+
+const MAX_TEXT = 8000;
+const MAX_NOTES = 50;
+
+/** An answer from the hub, checked and trimmed; a string says what is wrong. */
+export function cleanAnswer(raw: unknown): CardAnswer | string {
+  if (!raw || typeof raw !== "object") return "answer must be an object";
+  const a = raw as Record<string, unknown>;
+  const text = (v: unknown, name: string): string | null | Error => {
+    if (v == null || v === "") return null;
+    if (typeof v !== "string") return new Error(`${name} must be a string`);
+    const t = v.trim();
+    return t.length > MAX_TEXT
+      ? new Error(`${name} is longer than ${MAX_TEXT} characters`)
+      : t || null;
+  };
+  const action = text(a.action, "action");
+  const reply = text(a.reply, "reply");
+  if (action instanceof Error) return action.message;
+  if (reply instanceof Error) return reply.message;
+  let values: Record<string, unknown> | null = null;
+  if (a.values != null) {
+    if (typeof a.values !== "object" || Array.isArray(a.values)) return "values must be an object";
+    if (JSON.stringify(a.values).length > MAX_TEXT) return "values are too large";
+    values = Object.keys(a.values).length ? (a.values as Record<string, unknown>) : null;
+  }
+  if (a.notes != null && !Array.isArray(a.notes)) return "notes must be an array";
+  const notes: CardNote[] = [];
+  for (const n of (a.notes as unknown[] | undefined) ?? []) {
+    const o = (n && typeof n === "object" ? n : {}) as Record<string, unknown>;
+    const note = text(o.note, "a note");
+    const quote = text(o.quote, "a note's quote");
+    const part = text(o.part, "a note's part");
+    if (note instanceof Error) return note.message;
+    if (quote instanceof Error) return quote.message;
+    if (part instanceof Error) return part.message;
+    if (note) notes.push({ note, ...(quote ? { quote } : {}), ...(part ? { part } : {}) });
+  }
+  if (notes.length > MAX_NOTES) return `at most ${MAX_NOTES} notes`;
+  if (!action && !reply && !values && !notes.length) return "the answer is empty";
+  return { action, values, reply, notes };
+}
+
+/** An answer as plain words: what firstmate is handed, and what `card answer` prints for a person. */
+export function answerText(a: CardAnswer): string {
+  const lines: string[] = [];
+  if (a.action) lines.push(a.action);
+  if (a.reply) lines.push(a.reply);
+  for (const [k, v] of Object.entries(a.values ?? {}))
+    lines.push(`${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
+  for (const n of a.notes) lines.push(`Note${n.quote ? ` on "${n.quote}"` : ""}: ${n.note}`);
+  return lines.join("\n");
+}
+
+/** Keep the owner's answer and move the card to Sent (seen: the owner has just read it). */
+export function saveAnswer(
+  db: sqlite.DatabaseSync,
+  id: string,
+  answer: CardAnswer,
+  at = Date.now(),
+): boolean {
+  return (
+    Number(
+      db
+        .prepare(
+          "UPDATE cards SET answer = ?, state = 'sent', updated_at = ?, seen_at = ? WHERE id = ?",
+        )
+        .run(JSON.stringify({ ...answer, sent_at: at }), at, at, id).changes,
+    ) > 0
+  );
 }

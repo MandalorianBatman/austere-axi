@@ -641,9 +641,9 @@ const COMMANDS: Record<string, CommandSpec> = {
   },
   card: {
     usage:
-      "card post --title <t> [--kind plan|merge] [--project p] [--task k] [--body <file>|-] [--detail <text>] [--url u] [--action <label>]... [--priority 0-3] | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card done <id> | card firstmate [<home> [--off]] | card sync",
+      "card post --title <t> [--kind plan|merge] [--project p] [--task k] [--body <file>|-] [--detail <text>] [--url u] [--action <label>]... [--priority 0-3] | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card done <id> | card answer <id> [--wait <duration>] | card firstmate [<home> [--off]] | card sync",
     summary:
-      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API); one way for now: nothing the owner does on a card reaches the agent yet, so ask in chat for an answer you wait on. post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file; this never changes the home) now and every 15 s while the server runs; sync reads every home once now",
+      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API). post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). The owner answers in the hub: the button they pressed, the body's form values, a reply and notes on parts of the body; answer prints it (--wait waits for it), and posting the card again clears it. list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file) now and every 15 s while the server runs, and the owner's answers on its cards go back through firstmate's own commands (fm-captain-hold.sh answer for a captain hold, else fm-inbox.sh note); sync reads every home once now",
     flags: {
       title: "the card's title (post)",
       kind: "post: plan or merge (else worked out); list: only this kind",
@@ -653,7 +653,8 @@ const COMMANDS: Record<string, CommandSpec> = {
       detail: "plain text shown under the title when there is no --body (post)",
       url: "a link the card points at, such as a PR (post)",
       action:
-        "a choice to offer the owner; repeat for more; a card with actions is a decision. Their pick does not reach you yet (post)",
+        "a choice to offer the owner; repeat for more; a card with actions is a decision; `card answer` gives their pick (post)",
+      wait: "wait up to this long for the answer, such as 30s, 10m or 2h; without it answer prints what is there now (answer)",
       priority: "0 urgent to 3 low (post)",
       group: "only this group (list)",
       sort: "attention (default: most urgent first), newest or oldest (list)",
@@ -817,6 +818,7 @@ const VALUE_FLAGS = new Set([
   "from",
   "remote",
   "note-file",
+  "wait",
 ]);
 
 function parseArgs(argv: string[]): { flags: Flags; pos: string[]; error?: string } {
@@ -2935,7 +2937,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
           ...(c ? cardOut(c) : { id: r.id }),
           group: c?.group,
           replaced: r.replaced || undefined,
-          next: `The owner sees it with the other cards; nothing they do on it comes back to you yet. Post again with the same --project and --task to update it; \`${BIN} card done ${r.id}\` when it no longer applies.`,
+          next: `The owner sees it with the other cards. \`${BIN} card answer ${r.id} --wait 30m\` waits for their answer. Post again with the same --project and --task to update it (that clears an answer); \`${BIN} card done ${r.id}\` when it no longer applies.`,
         });
       });
     }
@@ -2973,6 +2975,44 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
           ? print({ status: "ok", id: args[0] })
           : fail(`no card ${args[0]}`),
       );
+    }
+    case "answer": {
+      if (!args[0]) return usage("card answer needs a card id", "card");
+      const wait = str("wait");
+      const waitMs = wait === undefined ? 0 : parseDuration(wait);
+      if (waitMs === null) return usage("--wait is a duration like 30s, 10m or 2h", "card");
+      const until = Date.now() + waitMs;
+      let hub: Hub;
+      try {
+        hub = await openHubDirect({ write: false });
+      } catch (err) {
+        return fail(`${hubDbFile()} cannot be opened: ${messageOf(err)}`);
+      }
+      try {
+        for (;;) {
+          const c = getCard(hub.db, args[0]);
+          if (!c) return fail(`no card ${args[0]}`);
+          if (c.answer)
+            return print({
+              id: c.id,
+              title: c.title,
+              answered: shortDate(c.answer.sent_at ?? c.updated_at),
+              action: c.answer.action ?? undefined,
+              reply: c.answer.reply ?? undefined,
+              values: c.answer.values ?? undefined,
+              notes: c.answer.notes.length ? c.answer.notes : undefined,
+            });
+          if (Date.now() >= until)
+            return print({
+              id: c.id,
+              answer: "none yet",
+              next: `\`${BIN} card answer ${c.id} --wait 30m\` waits for it`,
+            });
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+      } finally {
+        hub.close();
+      }
     }
     case "firstmate": {
       if (!args[0])
