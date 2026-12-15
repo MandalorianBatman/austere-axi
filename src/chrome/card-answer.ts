@@ -1,6 +1,6 @@
 // The focused card's answers, pure: a draft per card (kept in this browser while the owner moves between cards), what
 // makes one ready to send, the answer it sends, the form counter, and the focused card's keys.
-import type { CardAnswer, CardNote } from "../shared/hub-api.ts";
+import type { CardAnswer, CardNote, HubCard } from "../shared/hub-api.ts";
 
 /** What the owner has given a card so far. `state` is the body's form state as the frame sent it (put back on return). */
 export interface Draft {
@@ -10,9 +10,27 @@ export interface Draft {
   state: Record<string, unknown> | null;
   /** The form fields the owner changed (form.name); the rest keep their defaults. */
   picked: string[];
+  /** The card's `updated_at` when the owner started: an answer to that version only. */
+  version: number;
 }
 
-export const EMPTY_DRAFT: Draft = { action: null, reply: "", notes: [], state: null, picked: [] };
+export const EMPTY_DRAFT: Draft = {
+  action: null,
+  reply: "",
+  notes: [],
+  state: null,
+  picked: [],
+  version: 0,
+};
+
+/** A card's draft, or a new one when there is none or it answers an older version of the card (posted again since). */
+export function draftFor(
+  drafts: Record<string, Draft>,
+  c: Pick<HubCard, "id" | "updated_at">,
+): Draft {
+  const d = drafts[c.id];
+  return d && d.version === c.updated_at ? d : { ...EMPTY_DRAFT, version: c.updated_at };
+}
 
 /** The form fields in a frame's state, as [form.name, value]: `{form: {field: {value}}}`, or a field outside a form. */
 export function fieldsOf(state: Record<string, unknown> | null): [string, unknown][] {

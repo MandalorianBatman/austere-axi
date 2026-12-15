@@ -427,11 +427,13 @@ test(
     );
     // Answers: an agent's card keeps it for `card answer`; a firstmate card's goes through firstmate's own commands.
     const byTask = new Map(all.groups.flatMap((g) => g.cards).map((c) => [c.task_key, c]));
+    const version = async (id: string) =>
+      (await cards()).groups.flatMap((g) => g.cards).find((c) => c.id === id)!.updated_at;
     const answer = async (id: string, a: object) =>
       JSON.parse(
         (
           await call(srv, "POST", "/hub/api/cards/answers", {
-            body: { answers: [{ id, answer: a }] },
+            body: { answers: [{ id, version: await version(id), answer: a }] },
           })
         ).data,
       ) as CardAnswersResult;
@@ -440,19 +442,44 @@ test(
     const refused = await answer(byTask.get("pricing")!.id, { reply: "Keep the old price" });
     assert.match(refused.results[0].error ?? "", /^firstmate: task pricing is not held/);
     fs.rmSync(path.join(home, "FAIL_ANSWER"));
+    const empty = await answer(odd!, {});
+    const v = { pricing: await version(byTask.get("pricing")!.id), odd: await version(odd!) };
+    const old = JSON.parse(
+      (
+        await call(srv, "POST", "/hub/api/cards/answers", {
+          body: { answers: [{ id: odd, version: v.odd - 1, answer: { action: "Ship it" } }] },
+        })
+      ).data,
+    ) as CardAnswersResult;
+    assert.equal(old.results[0].error, "the card changed since you answered it");
+    assert.equal(empty.results[0].error, "the answer is empty");
     const t0 = await tick(srv);
     const sent = JSON.parse(
       (
         await call(srv, "POST", "/hub/api/cards/answers", {
           body: {
             answers: [
-              { id: byTask.get("pricing")!.id, answer: { reply: "Keep the old price" } },
+              {
+                id: byTask.get("pricing")!.id,
+                version: v.pricing,
+                answer: { reply: "Keep the old price" },
+              },
               {
                 id: byTask.get("auth-api")!.id,
+                version: await version(byTask.get("auth-api")!.id),
                 answer: { action: "JWT", notes: [{ note: "short-lived", quote: "tokens" }] },
               },
-              { id: odd, answer: { action: "Ship it", values: { db: "Postgres" } } },
-              { id: odd, answer: { reply: " " } },
+              {
+                id: odd,
+                version: v.odd,
+                answer: { action: "Ship it", values: { db: "Postgres" } },
+              },
+              // Sent twice (a retry): the card has moved on, so it lands once.
+              {
+                id: odd,
+                version: v.odd,
+                answer: { action: "Ship it", values: { db: "Postgres" } },
+              },
             ],
           },
         })
@@ -460,7 +487,12 @@ test(
     ) as CardAnswersResult;
     assert.deepEqual(
       sent.results.map((r) => r.via ?? r.error),
-      ["fm-captain-hold.sh answer", "fm-inbox.sh note", "card answer", "the answer is empty"],
+      [
+        "fm-captain-hold.sh answer",
+        "fm-inbox.sh note",
+        "card answer",
+        "the card changed since you answered it",
+      ],
     );
     assert.match(
       log(),
@@ -482,6 +514,7 @@ test(
     });
     assert.match(read.stdout, /action: Ship it/);
     assert.match(read.stdout, /values: \{"db":"Postgres"\}/);
+    assert.match(read.stdout, /next: .*card done/);
     assert.equal(
       (
         await call(srv, "POST", "/hub/api/cards/answers", {

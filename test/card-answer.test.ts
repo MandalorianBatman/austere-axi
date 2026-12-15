@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   EMPTY_DRAFT,
   cardKey,
+  draftFor,
   fieldsOf,
   formCount,
   isReady,
@@ -59,6 +60,13 @@ test("drafts: a form change counts as picked once; the counter; ready; the answe
     { "a.x": 1, "b.x": 2 },
   );
   assert.equal(toAnswer(EMPTY_DRAFT).values, null);
+});
+
+test("drafts: one for an older version of the card (posted again since) is not used", () => {
+  const d = { ...EMPTY_DRAFT, reply: "yes", version: 5 };
+  assert.equal(draftFor({ a: d }, { id: "a", updated_at: 5 }), d);
+  assert.deepEqual(draftFor({ a: d }, { id: "a", updated_at: 9 }), { ...EMPTY_DRAFT, version: 9 });
+  assert.deepEqual(draftFor({}, { id: "b", updated_at: 3 }), { ...EMPTY_DRAFT, version: 3 });
 });
 
 test("keys: J K and arrows move, Ctrl/Cmd+1-4 press, Ctrl/Cmd+Enter sends, R replies, Esc closes or leaves a field", () => {

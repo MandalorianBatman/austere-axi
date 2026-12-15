@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { ChevronDown, Check } from "lucide-react";
 import type { CardAnswersResult, CardKind, CardsResponse, HubCard } from "../shared/hub-api.ts";
-import { isReady, toAnswer } from "./card-answer.ts";
+import { draftFor, isReady, toAnswer } from "./card-answer.ts";
 import type { Draft } from "./card-answer.ts";
 import { CardFocus, SendBar } from "./card-focus.tsx";
 import { CARD_SORTS, KINDS, arrange, hold, moveCard, needsYou, unread } from "./cards-order.ts";
@@ -321,6 +321,9 @@ export function CardsView(): ReactElement {
   const [focus, setFocus] = useState<string | null>(null);
   const [open, setOpen] = useState<HubCard | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() => stored(DRAFTS_KEY, {}));
+  // The drafts as of the last change, ahead of a render: two frame messages in a row (a note, then Ctrl+Enter) each
+  // build on the one before.
+  const draftsNow = useRef(drafts);
   const phone = useIsMobile();
 
   const data = result.loaded?.data ?? null;
@@ -343,9 +346,7 @@ export function CardsView(): ReactElement {
   const inProject = all.filter((c) => !project || c.project === project);
   const projects = [...new Set(all.map((c) => c.project).filter((p): p is string => !!p))].sort();
   const shownIds = sections.flatMap((s) => s.cards.map((c) => c.id));
-  const readyIds = Object.keys(drafts).filter(
-    (id) => isReady(drafts[id]) && all.some((c) => c.id === id),
-  );
+  const readyIds = all.filter((c) => isReady(draftFor(drafts, c))).map((c) => c.id);
   // An open card shows its newest data.
   const openCard = open ? (all.find((c) => c.id === open.id) ?? open) : null;
 
@@ -365,24 +366,38 @@ export function CardsView(): ReactElement {
     setOpen(c);
     void markSeen(c);
   };
-  const setDraft = (id: string, d: Draft | null) =>
-    setDrafts((cur) => {
-      const next = { ...cur };
-      if (d) next[id] = d;
-      else delete next[id];
-      store(DRAFTS_KEY, next);
-      return next;
-    });
+  const putDrafts = (next: Record<string, Draft>) => {
+    draftsNow.current = next;
+    store(DRAFTS_KEY, next);
+    setDrafts(next);
+  };
+  /** Change a card's draft from its newest one (`null` drops it). */
+  const setDraft = (c: HubCard, f: (d: Draft) => Draft | null) => {
+    const next = { ...draftsNow.current };
+    const d = f(draftFor(next, c));
+    if (d) next[c.id] = d;
+    else delete next[c.id];
+    putDrafts(next);
+  };
   /** Send the drafts of `ids` in one request; each one sent leaves the drafts, a refused one stays with its reason. */
   const sendAnswers = async (ids: string[]) => {
+    const sent = draftsNow.current;
+    // Only drafts for the card as it is now; one for an older version stays unsent.
+    const go = all.filter((c) => ids.includes(c.id) && isReady(draftFor(sent, c))).map((c) => c.id);
+    if (!go.length) return;
     const r = await send<CardAnswersResult>("/hub/api/cards/answers", {
-      answers: ids.map((id) => ({ id, answer: toAnswer(drafts[id]) })),
+      answers: go.map((id) => ({ id, version: sent[id].version, answer: toAnswer(sent[id]) })),
     });
     if (!r.ok) return void fail(r.error);
+    const next = { ...draftsNow.current };
     for (const x of r.data.results) {
-      if (x.sent) setDraft(x.id, null);
-      else void fail(`Not sent: ${x.error ?? "refused"}`);
+      // A draft changed while it was sending keeps the change, to send again.
+      if (x.sent && next[x.id] === sent[x.id]) delete next[x.id];
+      else if (x.sent && next[x.id] && x.version)
+        next[x.id] = { ...next[x.id], version: x.version };
+      else if (!x.sent) void fail(`Not sent: ${x.error ?? "refused"}`);
     }
+    putDrafts(next);
     reload();
   };
   const step = (id: string, by: -1 | 1) => {

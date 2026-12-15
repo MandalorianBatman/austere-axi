@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { HubCard } from "../shared/hub-api.ts";
-import { EMPTY_DRAFT, cardKey, formCount, isReady, withState } from "./card-answer.ts";
+import { cardKey, draftFor, formCount, isReady, withState } from "./card-answer.ts";
 import type { CardCommand, Draft } from "./card-answer.ts";
 import { unread } from "./cards-order.ts";
 import { plural, since } from "./format.ts";
@@ -128,7 +128,8 @@ export interface FocusProps {
   card: HubCard;
   kindLabel: Record<string, string>;
   drafts: Record<string, Draft>;
-  setDraft(id: string, d: Draft | null): void;
+  /** Change a card's draft from its newest one; `null` drops it. */
+  setDraft(c: HubCard, f: (d: Draft) => Draft | null): void;
   onGo(c: HubCard): void;
   onClose(): void;
   onSend(ids: string[]): Promise<void>;
@@ -139,20 +140,18 @@ export interface FocusProps {
 
 export function CardFocus(p: FocusProps): ReactElement {
   const c = p.card;
-  const draft = p.drafts[c.id] ?? EMPTY_DRAFT;
+  const draft = draftFor(p.drafts, c);
   const [annotating, setAnnotating] = useState(false);
   const [sending, setSending] = useState(false);
   const reply = useRef<HTMLTextAreaElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const at = p.cards.findIndex((x) => x.id === c.id);
   const fresh = p.cards.filter(unread).length;
-  const ready = Object.keys(p.drafts).filter(
-    (id) => isReady(p.drafts[id]) && p.cards.some((x) => x.id === id),
-  );
+  const ready = p.cards.filter((x) => isReady(draftFor(p.drafts, x))).map((x) => x.id);
   const count = formCount(draft);
   const actions = c.actions.slice(0, 4);
   const asks = c.kind !== "note";
-  const update = (d: Partial<Draft>) => p.setDraft(c.id, { ...draft, ...d });
+  const update = (d: Partial<Draft>) => p.setDraft(c, (x) => ({ ...x, ...d }));
   // The card shown, ahead of a render: two keys in a row (Ctrl+1 then K) move from where the first one went.
   const shown = useRef(c.id);
   shown.current = c.id;
@@ -165,7 +164,8 @@ export function CardFocus(p: FocusProps): ReactElement {
     p.onGo(next);
   };
   const sendNow = async () => {
-    if (!isReady(draft) || sending) return;
+    // Readiness is checked on the newest draft by onSend: a note may have come in since this render.
+    if (sending) return;
     setSending(true);
     await p.onSend([c.id]);
     setSending(false);
@@ -276,17 +276,15 @@ export function CardFocus(p: FocusProps): ReactElement {
               card={c}
               draft={draft}
               annotating={annotating}
-              onState={(state, field) =>
-                p.setDraft(c.id, withState(p.drafts[c.id] ?? EMPTY_DRAFT, state, field))
-              }
-              onNote={(n) => {
-                const d = p.drafts[c.id] ?? EMPTY_DRAFT;
-                p.setDraft(c.id, { ...d, notes: [...d.notes, n] });
-              }}
+              onState={(state, field) => p.setDraft(c, (d) => withState(d, state, field))}
+              onNote={(n) => p.setDraft(c, (d) => ({ ...d, notes: [...d.notes, n] }))}
               onAction={(label) => update({ action: label })}
               onKey={(key, mod) => {
                 const cmd = cardKey({ key, mod }, false);
-                if (cmd) run(cmd);
+                // The frame's code could post these keys itself: choosing or sending needs the owner's own keypress
+                // (one in the frame also activates this page).
+                const pressed = navigator.userActivation?.isActive ?? false;
+                if (cmd && (pressed || (cmd.kind !== "press" && cmd.kind !== "send"))) run(cmd);
               }}
               onToggle={() => setAnnotating((a) => !a)}
               openUrl={p.openUrl}

@@ -539,7 +539,9 @@ test("the focused card: the pager, forms answered in place, drafts kept while mo
     .getByRole("button", { name: /Annotate/ })
     .and(page.locator('[aria-pressed="false"]'))
     .waitFor();
-  // Ctrl+1 presses the first button: picked, and on to the next card.
+  // Ctrl+1 presses the first button: picked, and on to the next card. Pressed in the body's frame, so the chrome
+  // takes it only as the owner's own keypress.
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), "IFRAME");
   await page.keyboard.press("Control+1");
   await dialog.locator(".cf-title", { hasNotText: "Shared budgets with Sam" }).waitFor();
   await page.keyboard.press("k");

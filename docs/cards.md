@@ -64,7 +64,7 @@ Each task gets one card. The ledger's status lines (`state/fleet-ledger.jsonl`) 
 Answers go back through firstmate's own commands, run in the home (firstmate is never changed):
 
 - A **captain hold** (the decision a hold makes) with `bin/fm-captain-hold.sh answer <task> --decision-file <file>`: it records the owner's words on the task and closes the hold.
-- **Anything else** (a worker's question, a stuck task, a merge) as an inbox note, `bin/fm-inbox.sh note --request-id <id> -- <words>`: firstmate reads it at its next turn and acts on it. The request id is the card's version and the words, so sending the same answer again lands once.
+- **Anything else** (a worker's question, a stuck task, a merge) as an inbox note, `bin/fm-inbox.sh note --request-id <id> -- <words>`: firstmate reads it at its next turn and acts on it. The request id is the card's version and the words, so a retried send lands once. The hub also refuses an answer written for an older version of a card (posted again since, or already answered).
 
 firstmate sends no buttons, so its cards get their kind's: **Merge it** and **Hold off** on a merge, **Nudge it**, **Back to the backlog** and **Drop it** on a stuck task; a decision is answered in words. If the command fails, nothing is sent: the card stays where it was and the answer stays as a draft. A card in Sent stays there while firstmate's snapshot still shows the question; firstmate's next status line moves it.
 

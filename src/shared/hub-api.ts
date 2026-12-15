@@ -359,13 +359,15 @@ export interface CardsResult {
 
 /** POST /hub/api/cards/answers {answers: [{id, answer}]}: send answers, one or several at once. */
 export interface CardAnswersRequest {
-  answers: { id: string; answer: CardAnswer }[];
+  /** `version` is the card's `updated_at` the answer was written for; an answer to any other version is refused. */
+  answers: { id: string; version: number; answer: CardAnswer }[];
 }
 
 /** Each answer's outcome, in order: sent (the card is in Sent) or why not (it stays as it was, the draft kept). */
 export interface CardAnswersResult {
   ok: true;
-  results: { id: string; sent: boolean; via?: string; error?: string }[];
+  /** `version`: the card's `updated_at` once sent. */
+  results: { id: string; sent: boolean; via?: string; version?: number; error?: string }[];
 }
 
 /** A statement whose text matches a search. */

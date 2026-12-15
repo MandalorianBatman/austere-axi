@@ -2403,6 +2403,10 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   /* Whole words where they fit: a narrow cell breaks only a word longer than it. */
   overflow-wrap: break-word;
 }
+/* The label may shrink below its longest word, which then wraps instead of running out of the cell. */
+.austere-tradeoff-pick > span {
+  min-width: 0;
+}
 .austere-tradeoff-pick input {
   flex: none;
   margin: 3px 0 0;
