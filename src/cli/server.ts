@@ -3378,7 +3378,8 @@ export async function runServer({
   /**
    * A card frame is sandboxed like an artifact frame, so its pictures carry no cookie either: a card with pictures
    * is shown at `/hub/card/<id>/a/<token>/`, and their names resolve against that. The cards are the owner's alone,
-   * so the token is one per card; it opens only that card's page and pictures.
+   * so the token is one per card, the same across posts; it opens that card's page and the pictures of the body it
+   * shows (another card's, when `onePerPr` lent it one).
    */
   function cardToken(id: string): string {
     return crypto
