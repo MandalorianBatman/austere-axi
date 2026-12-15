@@ -9,6 +9,8 @@ import { test } from "node:test";
 import type * as sqlite from "node:sqlite";
 import { openDatabase } from "../src/cli/hub.ts";
 import {
+  answerText,
+  cleanAnswer,
   defaultBody,
   inlineProgram,
   groupOf,
@@ -17,12 +19,14 @@ import {
   markSeen,
   postCard,
   postedKind,
+  saveAnswer,
   scoreOf,
 } from "../src/cli/cards.ts";
 import type { Card, CardRow } from "../src/cli/cards.ts";
 import {
   addSource,
   applyRecord,
+  deliverAnswer,
   readLedger,
   reconcile,
   statusPatch,
@@ -168,6 +172,120 @@ test("post: a task's next post replaces its card and makes it new again; seen an
     db.close();
   }
 });
+
+test("answers: checked at the door; kept on the card, which goes to Sent; a new post clears it", async () => {
+  assert.equal(cleanAnswer(null), "answer must be an object");
+  assert.equal(cleanAnswer({ reply: "  ", notes: [{ note: "" }] }), "the answer is empty");
+  assert.equal(cleanAnswer({ action: 3 }), "action must be a string");
+  assert.equal(cleanAnswer({ values: [1] }), "values must be an object");
+  assert.equal(cleanAnswer({ reply: "x".repeat(8001) }), "reply is longer than 8000 characters");
+  const a = cleanAnswer({
+    action: " Approve ",
+    values: { db: "Postgres", parts: [1, 2] },
+    reply: "Go",
+    notes: [{ note: "why?", quote: "part 2", part: "p2", extra: 1 }, { note: " " }],
+    sent_at: 1,
+  });
+  assert.deepEqual(a, {
+    action: "Approve",
+    values: { db: "Postgres", parts: [1, 2] },
+    reply: "Go",
+    notes: [{ note: "why?", quote: "part 2", part: "p2" }],
+  });
+  assert.equal(
+    answerText(a as Exclude<typeof a, string>),
+    'Approve\nGo\ndb: Postgres\nparts: [1,2]\nNote on "part 2": why?',
+  );
+  const db = await openDatabase(":memory:");
+  try {
+    const { id } = postCard(
+      db,
+      { title: "Pick", project: "p", task: "t", actions: [{ label: "A" }] },
+      10,
+    );
+    assert.ok(
+      saveAnswer(
+        db,
+        id,
+        { action: "A", values: null, reply: null, notes: [], via: "card answer" },
+        20,
+      ),
+    );
+    let [c] = listCards(db);
+    assert.equal(`${c.state} ${c.group}`, "sent Sent");
+    assert.deepEqual(c.answer, {
+      action: "A",
+      values: null,
+      reply: null,
+      notes: [],
+      via: "card answer",
+      sent_at: 20,
+    });
+    postCard(db, { title: "Pick again", project: "p", task: "t", actions: [{ label: "A" }] }, 30);
+    [c] = listCards(db);
+    assert.equal(`${c.state} ${c.answer}`, "open null", "a new question waits for a new answer");
+    assert.ok(
+      !saveAnswer(db, "000000000000", { action: "A", values: null, reply: null, notes: [] }),
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test(
+  "firstmate answers: a captain hold through fm-captain-hold.sh answer, anything else an fm-inbox.sh note",
+  { skip: process.platform === "win32" && "firstmate's scripts are POSIX shell" },
+  async () => {
+    const home = homeCopy();
+    const db = await openDatabase(":memory:");
+    try {
+      addSource(db, home, 1);
+      await syncSource(db, home, { snapshot: false });
+      reconcile(db, home, SNAPSHOT, 5_000_000_000_000);
+      const cards = byTask(db);
+      // firstmate sends no buttons: a merge and a stuck task get the kind's own.
+      assert.deepEqual(
+        cards.get("flaky-ci")!.actions.map((x) => x.label),
+        ["Nudge it", "Back to the backlog", "Drop it"],
+      );
+      assert.deepEqual(cards.get("pricing")!.actions, [], "a captain hold is answered in words");
+      const log = path.join(home, "state", "answers.log");
+      const hold = cards.get("pricing")!;
+      const answer = { action: null, values: null, reply: "Keep the old price", notes: [] };
+      assert.equal(await deliverAnswer(home, hold, answer), "fm-captain-hold.sh answer");
+      const [line, words] = fs.readFileSync(log, "utf8").split("\n");
+      const file = /--decision-file (\S+)$/.exec(line)![1];
+      assert.equal(line, `fm-captain-hold.sh answer pricing --decision-file ${file}`);
+      assert.equal(words, "Keep the old price");
+      assert.ok(!fs.existsSync(file), "the decision file is removed");
+      fs.rmSync(log);
+      const auth = cards.get("auth-api")!;
+      assert.equal(`${auth.kind} ${auth.raised_by}`, "decision agent");
+      const pick = { ...answer, action: "JWT", reply: null };
+      assert.equal(await deliverAnswer(home, auth, pick), "fm-inbox.sh note");
+      await deliverAnswer(home, auth, pick);
+      const notes = fs.readFileSync(log, "utf8").split(/(?=^fm-inbox)/m);
+      assert.equal(notes.length, 2);
+      assert.equal(
+        notes[0],
+        notes[1],
+        "the same answer again is the same request: firstmate keeps one",
+      );
+      assert.match(
+        notes[0],
+        /^fm-inbox\.sh note --request-id austere-[a-f0-9]{12}-\d+-[a-f0-9]{12} -- The captain answered on auth-api \("JWT or opaque tokens\?"\):\nJWT\n$/,
+      );
+      fs.writeFileSync(path.join(home, "FAIL_ANSWER"), "");
+      await assert.rejects(deliverAnswer(home, hold, answer), /not held for the captain/);
+      // Answered, the card waits in Sent: the snapshot's open decision is not a new one.
+      saveAnswer(db, auth.id, { ...pick, via: "fm-inbox.sh note" }, 6_000_000_000_000);
+      reconcile(db, home, SNAPSHOT, 7_000_000_000_000);
+      assert.equal(byTask(db).get("auth-api")!.group, "Sent");
+    } finally {
+      db.close();
+    }
+  },
+);
 
 test("firstmate: the recorded ledger makes one card per task; repeats and unknown events change nothing", async () => {
   const db = await openDatabase(":memory:");

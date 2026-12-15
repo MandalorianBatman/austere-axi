@@ -285,6 +285,27 @@ export interface CardAction {
   label: string;
 }
 
+/** A note the owner left on a part of a card's body (select-to-annotate, or the Annotate tool). */
+export interface CardNote {
+  note: string;
+  /** The words selected, or the part's own text. */
+  quote?: string;
+  /** The statement the note is on. */
+  part?: string;
+}
+
+/** The owner's answer to a card: the button pressed, the body's form values, the reply and the notes; any may be empty. */
+export interface CardAnswer {
+  action: string | null;
+  values: Record<string, unknown> | null;
+  reply: string | null;
+  notes: CardNote[];
+  /** When it was sent (ms since the epoch); set by the server. */
+  sent_at?: number;
+  /** How it reached the card's source: `card answer` (an agent's card) or the firstmate command that took it. */
+  via?: string;
+}
+
 /** A card as the hub lists it. Times are ms since the epoch. */
 export interface HubCard {
   id: string;
@@ -318,6 +339,8 @@ export interface HubCard {
   /** OpenUI Lang to render: the worker's, or a plain one made from the title and text (`body_default`). */
   body: string;
   body_default: boolean;
+  /** The owner's last answer, or null. Posting the card again clears it. */
+  answer: CardAnswer | null;
 }
 
 /**
@@ -332,6 +355,17 @@ export interface CardsResponse {
 export interface CardsResult {
   ok: true;
   seen?: number;
+}
+
+/** POST /hub/api/cards/answers {answers: [{id, answer}]}: send answers, one or several at once. */
+export interface CardAnswersRequest {
+  answers: { id: string; answer: CardAnswer }[];
+}
+
+/** Each answer's outcome, in order: sent (the card is in Sent) or why not (it stays as it was, the draft kept). */
+export interface CardAnswersResult {
+  ok: true;
+  results: { id: string; sent: boolean; via?: string; error?: string }[];
 }
 
 /** A statement whose text matches a search. */

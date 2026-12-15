@@ -200,9 +200,10 @@ async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * moved a page to (null: "No project"), which wins over the folder rules. 11 adds
  * `attach_settings.remote`, the permissions of a run that hosted notes started (`page` or `full`). 12 adds
  * `notes.sender`, the agent session that sent a note with `note` (kept off entries). 13 adds cards (cards.ts):
- * `cards`, `card_events` (each task's last applied ledger record) and `card_sources` (the firstmate homes read).
+ * `cards`, `card_events` (each task's last applied ledger record) and `card_sources` (the firstmate homes read). 14 adds
+ * `cards.answer`, the owner's answer to a card as JSON (`CardAnswer`).
  */
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {
@@ -573,6 +574,7 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     );
     // Cards: what agents need from the owner, and the sources they come from.
     db.exec(CARDS_SCHEMA);
+    if (!has("cards", "answer")) db.exec("ALTER TABLE cards ADD COLUMN answer TEXT");
     // Moves: the page's id as the folder rules give it; project_id NULL is "No project", a missing row is no move.
     db.exec(
       "CREATE TABLE IF NOT EXISTS page_moves (page_id TEXT PRIMARY KEY, project_id TEXT, moved_at INTEGER NOT NULL)",

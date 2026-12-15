@@ -39,6 +39,7 @@ function card(id: string, group: CardGroup, kind: CardKind, project: string | nu
     score: 30,
     body: "",
     body_default: true,
+    answer: null,
   };
 }
 

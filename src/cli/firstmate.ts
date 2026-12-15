@@ -1,15 +1,16 @@
 // The firstmate source: cards from a firstmate home's fleet ledger (state/fleet-ledger.jsonl, on while
 // config/fleet-ledger exists; firstmate's docs/fleet-ledger.md), reconciled with
-// `bin/fm-fleet-snapshot.sh --json` (fm-fleet-snapshot.v1). firstmate is read, never changed: nothing
-// here writes in the home. One card per task, keyed by (home, task id).
-// Answers going back (fm-captain-hold, fm-inbox) belong in an `answer` beside `syncSource`.
+// `bin/fm-fleet-snapshot.sh --json` (fm-fleet-snapshot.v1). firstmate's code is never changed; only its own commands
+// write in the home (`deliverAnswer`). One card per task, keyed by (home, task id).
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type * as sqlite from "node:sqlite";
-import type { CardRow } from "./cards.ts";
+import { answerText } from "./cards.ts";
+import type { CardAnswer, CardRow } from "./cards.ts";
 import { stateDir } from "./paths.ts";
 import { inTransaction } from "./projects.ts";
 
@@ -366,7 +367,8 @@ export function reconcile(
       const asks =
         open.find((d) => d.verb === "needs-decision") ?? open.find((d) => d.verb === "blocked");
       let patch: Patch = {};
-      if (asks && !(card?.state === "open" && card.stopped))
+      // An answered card waits in Sent for firstmate to act on the note: the hint still there is not news.
+      if (asks && !(card?.state === "open" && card.stopped) && card?.state !== "sent")
         patch = statusPatch(t.id, asks.verb, asks.key || null, asks.summary);
       else if (state === "failed" && card?.kind !== "attention")
         patch = statusPatch(t.id, "failed", null, t.current_state?.detail);
@@ -492,4 +494,46 @@ export async function syncSource(
       out.error,
     );
   return out;
+}
+
+/**
+ * Hand the owner's answer to firstmate through its own commands. A captain hold (an app decision: reconcile makes one
+ * only from a hold) is answered with `fm-captain-hold.sh answer`, which records the words and closes the hold. Any
+ * other card (a worker's question, a stuck task, a merge) goes in as an inbox note, `fm-inbox.sh note`, which firstmate
+ * reads at its next turn. The request id makes a retry of the same answer land once. Returns the command used.
+ */
+export async function deliverAnswer(
+  home: string,
+  card: Pick<CardRow, "id" | "kind" | "raised_by" | "task_key" | "title" | "updated_at">,
+  answer: CardAnswer,
+): Promise<string> {
+  if (!card.task_key) throw new Error("the card names no firstmate task");
+  const run = (script: string, args: string[]) =>
+    promisify(execFile)(path.join(home, "bin", script), args, {
+      cwd: home,
+      env: { ...process.env, FM_HOME: home },
+      timeout: 60_000,
+    });
+  const words = answerText(answer);
+  if (card.kind === "decision" && card.raised_by === "app") {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "austere-answer-"));
+    const file = path.join(dir, "decision.txt");
+    try {
+      fs.writeFileSync(file, `${words}\n`, { mode: 0o600 });
+      await run("fm-captain-hold.sh", ["answer", card.task_key, "--decision-file", file]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    return "fm-captain-hold.sh answer";
+  }
+  const note = `The captain answered on ${card.task_key} ("${card.title}"):\n${words}`;
+  await run("fm-inbox.sh", [
+    "note",
+    "--request-id",
+    // The same answer to the same version of the card: a retry after a failure lands once.
+    `austere-${card.id}-${card.updated_at}-${crypto.createHash("sha256").update(note).digest("hex").slice(0, 12)}`,
+    "--",
+    note,
+  ]);
+  return "fm-inbox.sh note";
 }

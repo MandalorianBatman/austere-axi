@@ -13,7 +13,12 @@ import { after, test } from "node:test";
 import { ICON_SIZES, MANIFEST_PATH, webManifest } from "../src/cli/manifest.ts";
 import { FAVICON_INLINE_LINK, FAVICON_LINK, FAVICON_PATH } from "../src/shared/brand.ts";
 import { ChangeCounter, openDatabase } from "../src/cli/hub.ts";
-import type { CardsResponse, HubBoot, PulseResponse } from "../src/shared/hub-api.ts";
+import type {
+  CardAnswersResult,
+  CardsResponse,
+  HubBoot,
+  PulseResponse,
+} from "../src/shared/hub-api.ts";
 import { waitForHealth } from "./health.ts";
 import { ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
@@ -415,6 +420,72 @@ test(
       (
         await call(srv, "POST", "/hub/api/cards/seen", {
           body: { all: true },
+          headers: { origin: "http://evil.example" },
+        })
+      ).status,
+      403,
+    );
+    // Answers: an agent's card keeps it for `card answer`; a firstmate card's goes through firstmate's own commands.
+    const byTask = new Map(all.groups.flatMap((g) => g.cards).map((c) => [c.task_key, c]));
+    const answer = async (id: string, a: object) =>
+      JSON.parse(
+        (
+          await call(srv, "POST", "/hub/api/cards/answers", {
+            body: { answers: [{ id, answer: a }] },
+          })
+        ).data,
+      ) as CardAnswersResult;
+    const log = () => fs.readFileSync(path.join(home, "state", "answers.log"), "utf8");
+    fs.writeFileSync(path.join(home, "FAIL_ANSWER"), "");
+    const refused = await answer(byTask.get("pricing")!.id, { reply: "Keep the old price" });
+    assert.match(refused.results[0].error ?? "", /^firstmate: task pricing is not held/);
+    fs.rmSync(path.join(home, "FAIL_ANSWER"));
+    const t0 = await tick(srv);
+    const sent = JSON.parse(
+      (
+        await call(srv, "POST", "/hub/api/cards/answers", {
+          body: {
+            answers: [
+              { id: byTask.get("pricing")!.id, answer: { reply: "Keep the old price" } },
+              {
+                id: byTask.get("auth-api")!.id,
+                answer: { action: "JWT", notes: [{ note: "short-lived", quote: "tokens" }] },
+              },
+              { id: odd, answer: { action: "Ship it", values: { db: "Postgres" } } },
+              { id: odd, answer: { reply: " " } },
+            ],
+          },
+        })
+      ).data,
+    ) as CardAnswersResult;
+    assert.deepEqual(
+      sent.results.map((r) => r.via ?? r.error),
+      ["fm-captain-hold.sh answer", "fm-inbox.sh note", "card answer", "the answer is empty"],
+    );
+    assert.match(
+      log(),
+      /^fm-captain-hold\.sh answer pricing --decision-file \S+\nKeep the old price\n/,
+    );
+    assert.match(
+      log(),
+      /fm-inbox\.sh note --request-id austere-[a-f0-9]{12}-\d+-[a-f0-9]{12} -- The captain answered on auth-api \("JWT or opaque tokens\?"\):\nJWT\nNote on "tokens": short-lived/,
+    );
+    assert.notEqual(await tick(srv), t0, "an answer moves the pulse");
+    const oddCard = (await cards()).groups.flatMap((g) => g.cards).find((c) => c.id === odd)!;
+    assert.equal(
+      `${oddCard.state} ${oddCard.group} ${oddCard.answer?.action}`,
+      "sent Sent Ship it",
+    );
+    const read = spawnSync(process.execPath, ["src/cli/main.ts", "card", "answer", odd!], {
+      env: { ...process.env, AUSTERE_AXI_STATE_DIR: state },
+      encoding: "utf8",
+    });
+    assert.match(read.stdout, /action: Ship it/);
+    assert.match(read.stdout, /values: \{"db":"Postgres"\}/);
+    assert.equal(
+      (
+        await call(srv, "POST", "/hub/api/cards/answers", {
+          body: { answers: [{ id: odd, answer: { action: "x" } }] },
           headers: { origin: "http://evil.example" },
         })
       ).status,

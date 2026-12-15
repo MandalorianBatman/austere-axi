@@ -183,6 +183,7 @@ import type {
   PagesView,
   ProjectActionResult,
   CardsResponse,
+  CardAnswersResult,
   CardsResult,
   ProjectsResponse,
   PulseResponse,
@@ -196,9 +197,18 @@ import type {
   RevokeInviteResult,
 } from "../shared/hub-api.ts";
 import { splitSpec } from "../shared/packs-meta.ts";
-import { CARD_GROUPS, getCard, inlineProgram, listCards, markDone, markSeen } from "./cards.ts";
+import {
+  CARD_GROUPS,
+  cleanAnswer,
+  getCard,
+  inlineProgram,
+  listCards,
+  markDone,
+  markSeen,
+  saveAnswer,
+} from "./cards.ts";
 import type { CardFilter } from "./cards.ts";
-import { listSources, syncSource } from "./firstmate.ts";
+import { deliverAnswer, listSources, syncSource } from "./firstmate.ts";
 import { Peer } from "./peer.ts";
 import { parseClientFrame } from "../shared/sync.ts";
 import type { ServerPresence } from "../shared/sync.ts";
@@ -3597,6 +3607,52 @@ ${FAVICON_LINK}
         ok: true,
         seen: markSeen(hub.db, all === true ? null : (ids as string[])),
       } satisfies CardsResult);
+    }
+    if (route === "cards/answers") {
+      if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
+      const { answers } = await readBody(req, 512 * 1024);
+      if (!Array.isArray(answers) || !answers.length || answers.length > 100)
+        return send(res, 400, { error: "answers must be a list of 1 to 100 {id, answer}" });
+      const results: CardAnswersResult["results"] = [];
+      // One at a time: a firstmate command per answer, in the order the owner gave them.
+      for (const x of answers as { id?: unknown; answer?: unknown }[]) {
+        const id = typeof x?.id === "string" ? x.id : "";
+        const card = /^[a-f0-9]{12}$/.test(id) ? getCard(hub.db, id) : null;
+        if (!card) {
+          results.push({ id, sent: false, error: "no such card" });
+          continue;
+        }
+        const answer = cleanAnswer(x.answer);
+        if (typeof answer === "string") {
+          results.push({ id, sent: false, error: answer });
+          continue;
+        }
+        let via = "card answer";
+        if (card.source === "firstmate") {
+          if (!listSources(hub.db).some((s) => s.home === card.source_ref)) {
+            results.push({ id, sent: false, error: "that firstmate home is no longer read" });
+            continue;
+          }
+          try {
+            via = await deliverAnswer(card.source_ref, card, answer);
+          } catch (err) {
+            const why = (err as { stderr?: unknown }).stderr;
+            results.push({
+              id,
+              sent: false,
+              error:
+                `firstmate: ${(typeof why === "string" && why.trim()) || (err instanceof Error ? err.message : String(err))}`.slice(
+                  0,
+                  500,
+                ),
+            });
+            continue;
+          }
+        }
+        saveAnswer(hub.db, id, { ...answer, via });
+        results.push({ id, sent: true, via });
+      }
+      return send(res, 200, { ok: true, results } satisfies CardAnswersResult);
     }
     const cardDone = /^cards\/([a-f0-9]{12})\/done$/.exec(route);
     if (cardDone) {
