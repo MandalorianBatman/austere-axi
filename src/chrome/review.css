@@ -148,7 +148,7 @@ html {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   font-size: var(--fs-sm);
   font-weight: 500;
   white-space: nowrap;
@@ -168,8 +168,8 @@ html {
   font-variant-numeric: tabular-nums;
 }
 .changes:hover {
-  background: var(--secondary);
-  color: var(--foreground);
+  background: var(--accent);
+  color: var(--accent-foreground);
 }
 .changes[aria-pressed="true"] {
   border-color: var(--warning);
@@ -190,7 +190,7 @@ html {
   font-size: var(--fs-sm);
   font-weight: 500;
   line-height: 22px;
-  color: var(--sidebar-foreground);
+  color: var(--muted-foreground);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -318,11 +318,12 @@ html {
     color 120ms ease;
 }
 .bar .icon-btn:hover {
-  background: var(--secondary);
+  background: var(--accent);
+  color: var(--accent-foreground);
 }
 .bar .panel-toggle[aria-expanded="true"] {
-  background: var(--secondary);
-  color: var(--foreground);
+  background: var(--accent);
+  color: var(--accent-foreground);
 }
 .bar .icon-btn svg {
   width: 16px;
@@ -373,7 +374,7 @@ html {
   border: 1px solid var(--border);
   border-radius: var(--pill);
   background: transparent;
-  color: var(--sidebar-foreground);
+  color: var(--muted-foreground);
   font-size: var(--fs);
   font-weight: 500;
   cursor: pointer;
@@ -801,11 +802,16 @@ html {
   font-weight: 400;
   cursor: pointer;
 }
+/* On the accent, the version and its summary read the accent's text colour; the meta stays muted. */
+.hist-pick.shown :is(.hist-v, .hist-sum) {
+  color: var(--accent-foreground);
+}
 .hist-pick.shown {
-  background: var(--secondary);
+  background: var(--accent);
+  color: var(--accent-foreground);
 }
 .hist-v {
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   font: 500 var(--fs-sm) / 20px var(--font-mono);
 }
 .hist-main {
@@ -814,7 +820,7 @@ html {
   min-width: 0;
 }
 .hist-sum {
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   font-size: var(--fs);
   line-height: 19px;
   overflow-wrap: anywhere;
@@ -948,7 +954,7 @@ html {
   padding: 0;
   overflow: visible;
   border-radius: var(--radius-md);
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   transition:
     background-color 120ms ease,
     color 120ms ease,
@@ -968,8 +974,8 @@ html {
 }
 @media (hover: hover) and (pointer: fine) {
   .modebar .mb[data-state="off"]:hover {
-    background: var(--secondary);
-    color: var(--foreground);
+    background: var(--accent);
+    color: var(--accent-foreground);
   }
 }
 /* Each tool's name, under it on hover or keyboard focus. */
@@ -1067,14 +1073,14 @@ html.panel-closed:where(:not(.route-hub)) .panel {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   font-size: var(--fs);
 }
 .prop-icon {
   flex: none;
   width: 14px;
   height: 14px;
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
 }
 .prop-text {
   flex: 0 1 auto;
@@ -1099,7 +1105,7 @@ html.panel-closed:where(:not(.route-hub)) .panel {
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   font-size: var(--fs);
   font-weight: 400;
 }
@@ -1125,8 +1131,8 @@ html.panel-closed:where(:not(.route-hub)) .panel {
   row-gap: 2px;
 }
 .prop .attach-pill[aria-expanded="true"] {
-  background: var(--secondary);
-  color: var(--foreground);
+  background: var(--accent);
+  color: var(--accent-foreground);
 }
 /* The agent's dot: green while one listens or works (or is attached). */
 .attach-pill[data-presence="listening"] .attach-dot,
@@ -1193,7 +1199,7 @@ html.panel-closed:where(:not(.route-hub)) .panel {
   gap: 8px;
   min-height: 32px;
   font-size: var(--fs);
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
 }
 .share-row.sub {
   padding-left: 22px;
@@ -1250,17 +1256,17 @@ html.panel-closed:where(:not(.route-hub)) .panel {
   color: var(--faint-foreground);
   font-size: var(--fs-sm);
 }
-/* Publish: filled in the light ink; locked, faded with a lock. */
+/* Publish: filled in --primary; locked, faded with a lock. */
 .share-publish {
-  background: var(--secondary-foreground);
+  background: var(--primary);
   color: var(--primary-foreground);
 }
 .share-publish:hover {
-  background: var(--foreground);
+  background: var(--primary-fill-hover);
 }
 .share-publish.locked {
   background: transparent;
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -1500,7 +1506,7 @@ html.panel-closed:where(:not(.route-hub)) .panel {
   height: 22px;
   border-radius: 50%;
   background: var(--muted);
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   font-size: 10px;
   font-weight: 600;
 }
@@ -1522,7 +1528,7 @@ html.panel-closed:where(:not(.route-hub)) .panel {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   line-height: 19px;
 }
 .msg-meta {
@@ -1555,7 +1561,7 @@ html.panel-closed:where(:not(.route-hub)) .panel {
   flex: none;
   padding: 0 6px;
   border-radius: var(--pill);
-  background: var(--secondary);
+  background: var(--muted);
   color: var(--muted-foreground);
   font-size: var(--fs-xs);
   font-weight: 500;
@@ -1568,7 +1574,7 @@ html.panel-closed:where(:not(.route-hub)) .panel {
 }
 .chip.queued {
   background: var(--muted);
-  color: var(--secondary-foreground);
+  color: var(--muted-foreground);
 }
 .chip.seen {
   background: var(--success-soft);
@@ -1653,7 +1659,7 @@ span.anchor {
   padding: 1px 6px;
   border-radius: var(--radius-sm);
   background: var(--muted);
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   font: 500 11px/1.5 var(--font-mono);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1745,7 +1751,7 @@ button.item-quote {
 }
 button.item-quote:hover {
   border-left-color: var(--primary);
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
 }
 .item-quote.full {
   display: block;
@@ -1760,7 +1766,7 @@ button.item-quote:hover {
 }
 :where(html:not(.route-hub)) .note {
   margin-top: 4px;
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1809,7 +1815,7 @@ button.item-quote:hover {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   line-height: 19px;
 }
 .q-num {
@@ -1819,7 +1825,7 @@ button.item-quote:hover {
   margin-top: 1px;
   border-radius: 50%;
   background: var(--muted);
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   font: 500 11px/18px var(--font-sans);
   text-align: center;
 }
@@ -1860,7 +1866,7 @@ button.item-quote:hover {
   cursor: text;
 }
 .cmt.filled {
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
 }
 .cmt:hover {
   border-color: var(--border-strong);
@@ -1897,7 +1903,7 @@ button.item-quote:hover {
   align-items: flex-start;
   justify-content: space-between;
   font-size: var(--fs-sm);
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
 }
 .issue + .issue {
   margin-top: 6px;
@@ -1961,11 +1967,11 @@ button.item-quote:hover {
   padding: 0 10px;
 }
 .publish-pop [data-slot="dialog-footer"] button[data-variant="default"] {
-  background: var(--secondary-foreground);
+  background: var(--primary);
   color: var(--primary-foreground);
 }
 .publish-pop [data-slot="dialog-footer"] button[data-variant="default"]:hover {
-  background: var(--foreground);
+  background: var(--primary-fill-hover);
 }
 /* The Publish form's choices: a native radio or checkbox, its name, and what it means under it. */
 .pub-group {
@@ -2025,7 +2031,7 @@ button.item-quote:hover {
   padding: 0 4px 0 8px;
   border-radius: var(--radius-sm);
   background: var(--muted);
-  color: var(--secondary-foreground);
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
   white-space: nowrap;
   cursor: default;
@@ -2123,11 +2129,11 @@ button.item-quote:hover {
   color: var(--muted-foreground);
 }
 .composer .send {
-  background: var(--secondary-foreground);
+  background: var(--primary);
   color: var(--primary-foreground);
 }
 .composer .send:hover {
-  background: var(--foreground);
+  background: var(--primary-fill-hover);
 }
 /* What the page says about the notes when it is archived: in the composer's place. */
 .locknote {
@@ -2365,13 +2371,13 @@ button.item-quote:hover {
     height: 14px;
   }
   .seg .seg-i[data-state="on"] {
-    background: var(--secondary);
-    color: var(--foreground);
+    background: var(--accent);
+    color: var(--accent-foreground);
     box-shadow: 0 1px 2px color-mix(in srgb, var(--shadow-color) 33%, transparent);
   }
   .seg .seg-i[data-state="off"]:hover {
     background: transparent;
-    color: var(--secondary-foreground);
+    color: var(--subtle-foreground);
   }
   .seg .seg-i:focus-visible {
     outline: 2px solid var(--primary-line);
@@ -2399,13 +2405,13 @@ button.item-quote:hover {
   display: none !important;
 }
 
-/* The panel's buttons in the board's roles: outline is a line on nothing in --secondary-foreground (Release,
+/* The panel's buttons in the board's roles: outline is a line on nothing in --subtle-foreground (Release,
    Unarchive, Copy agent prompt); ghost in an action row is --muted-foreground (Discard, Cancel). Other ghost buttons
    there are values. */
 :is(.panel, .publish-pop) [data-slot="button"][data-variant="outline"] {
   border: 1px solid var(--border-strong);
   background: transparent;
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   box-shadow: none;
 }
 :is(.msg-acts, .held-bar, .publish-pop [data-slot="dialog-footer"])
@@ -2418,8 +2424,8 @@ button.item-quote:hover {
     [data-slot="button"][data-variant="outline"]:not(:disabled):not([aria-disabled="true"]):hover,
   :is(.msg-acts, .held-bar, .publish-pop [data-slot="dialog-footer"])
     [data-slot="button"][data-variant="ghost"]:hover {
-    background: var(--secondary);
-    color: var(--foreground);
+    background: var(--accent);
+    color: var(--accent-foreground);
     transition-duration: 0ms;
   }
 }
@@ -2481,13 +2487,17 @@ button.item-quote:hover {
       .hist-close,
       .fold-row
     ):hover {
-    background: var(--secondary);
-    color: var(--foreground);
+    background: var(--accent);
+    color: var(--accent-foreground);
     transition-duration: 0ms;
   }
   .panel .hist-pick:hover {
-    background: var(--secondary);
+    background: var(--accent);
     transition-duration: 0ms;
+    color: var(--accent-foreground);
+  }
+  .panel .hist-pick:hover :is(.hist-v, .hist-sum) {
+    color: var(--accent-foreground);
   }
 }
 .panel
@@ -2563,7 +2573,7 @@ button.item-quote:hover {
   }
   .bar .icon-btn,
   .bar .side-toggle {
-    color: var(--secondary-foreground);
+    color: var(--subtle-foreground);
   }
   .attach-pill {
     height: var(--touch);

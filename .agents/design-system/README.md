@@ -36,7 +36,7 @@ On hover a Pages or sidebar row swaps its time for ⋯. An Inbox row keeps its t
 ### Panels
 
 - The right panel is a stack of label-and-value rows, 30px apart.
-- Label: `--fs`, `--muted-foreground`, in an 84px column. Value: `--fs`, `--secondary-foreground`. One pair per row.
+- Label: `--fs`, `--muted-foreground`, in an 84px column. Value: `--fs`, `--subtle-foreground`. One pair per row.
 - On a phone the panel's sections fold to one 40px row each (chevron, name, a muted summary at the right). They start folded each time the sheet opens, so only the notes are open.
 
 ### Tips and toasts
@@ -46,7 +46,7 @@ On hover a Pages or sidebar row swaps its time for ⋯. An Inbox row keeps its t
 
 ### Dragging
 
-- The row being dragged stays where it is, lifted: 40% opacity, on `--secondary` with a dashed 1px `--border-strong` outline.
+- The row being dragged stays where it is, lifted: 40% opacity, on `--accent` (`--sidebar-accent` in the sidebar) with a dashed 1px `--border-strong` outline.
 - A project the page can move to lights up while the page is over it: `--primary-wash` with a 1px inset `--primary-line` edge. The page's own project does not light up, since dropping there is no move.
 - Reordering Pinned: a static 2px `--primary` line, inset at the edge of the row where the dragged row will land (its top when the row comes from below, its bottom when from above). The other rows do not move until the drop.
 
@@ -68,7 +68,13 @@ Rules:
 
 - Two modes, one set of names. A name in `.dark` too differs by mode; a name only in `:root` is the same in both. Settings that are not colours (fonts, radii, sizes, type, motion) are the same in both.
 - No literal colour outside `src/theme/`: chrome, runtime and pack CSS and inline styles use theme variables, mixing with `color-mix()` where they need a shade the theme lacks (`test/no-literal-colours.test.ts`).
-- `--muted` and `--accent` are shadcn's: surfaces, not text and not the blue. Supporting text is `--muted-foreground`; the blue is `--primary`.
+- Every colour means what shadcn means by it, so any tweakcn theme reads right. A `*-foreground` is text on its own surface only: `--secondary-foreground` on `--secondary`, `--accent-foreground` on `--accent`, `--primary-foreground` on `--primary`.
+  - Text on the page, a card or a popover: `--foreground`, then `--subtle-foreground`, `--muted-foreground`, `--faint-foreground` (the last two built from `--foreground`/`--muted-foreground` and `--background`, never from `--input` or another surface's text).
+  - Hover, selected and open rows, the highlighted menu item, the active tab or segment: `--accent` with `--accent-foreground`: the row's title, a tab's count and a sidebar row's time switch to `--accent-foreground` too, while other meta stays `--muted-foreground`, as in shadcn's lists. In the sidebar: `--sidebar-accent` and `--sidebar-accent-foreground`, sidebar text in `--sidebar-foreground`.
+  - Filled buttons: `--primary` with `--primary-foreground` (hover `--primary-fill-hover`). Chips and tags: `--secondary` or `--muted` with their own text colour.
+  - `test/shadcn-pairs.test.ts` keeps `--secondary-foreground` to rules that put `--secondary` under it.
+  - `--border` and `--input` are lines; `--chart-N` are chart and category series, never states. Success and warning have no shadcn name: they are fixed (`--hue-status-*`).
+- `--muted` and `--accent` are surfaces, not text and not the blue. Supporting text is `--muted-foreground`; the blue is `--primary`.
 - Grounds go darkest first in dark and lightest first in light: `--background`, `--card`, `--popover`, `--secondary`, `--muted`.
 - Text goes brightest first in dark and darkest first in light. In both, every text colour passes 4.5:1 on `--background`, `--page`, `--card`, `--sunken`, `--popover` and `--secondary`, `--input` 3:1 there, and `--primary-foreground`, `--destructive-foreground` and `--success-foreground` 4.5:1 on their fill (`test/page-tokens.test.ts` checks the resolved colours).
 - Type has 5 steps: `--fs-xs` 11, `--fs-sm` 12, `--fs` 13, `--fs-title` 14, `--fs-md` 15. Weights: 400 body; 500 controls, nav, the view title, card titles and row titles; 600 the brand, document headings and the active item. No 700. Mono only for paths, commands, ids and branches.
@@ -89,13 +95,13 @@ Each colour is also a Tailwind colour of the same name (`@theme inline` in `src/
 | `--card-foreground` | | text on `--card` |
 | `--popover` | `--surface` | note previews, popovers, raised rows |
 | `--popover-foreground` | | text on `--popover` |
-| `--primary` | `--accent` | the accent: links, the selected item, primary buttons, state icons |
+| `--primary` | `--accent` | the accent: links, filled buttons, state icons |
 | `--primary-foreground` | `--accent-ink` | text on a `--primary` fill |
-| `--secondary` | `--surface-2` | active nav item, filled buttons |
-| `--secondary-foreground` | `--text-2` | ghost button text, secondary emphasis |
+| `--secondary` | `--surface-2` | chips and tags (with `--secondary-foreground` on it) |
+| `--secondary-foreground` | `--text-2` | text on `--secondary` only |
 | `--muted` | `--surface-3` | tags, inline code chips, tooltips (a surface) |
 | `--muted-foreground` | `--muted` | supporting copy |
-| `--accent` | | `ui/*`'s hover surface (not the blue) |
+| `--accent` | | hover, selected and open rows, the highlighted menu item, the active tab (not the blue) |
 | `--accent-foreground` | | text on `--accent` |
 | `--destructive` | `--red` | errors, delete |
 | `--destructive-foreground` | `--red-ink` | text on a `--destructive` fill |
@@ -103,15 +109,15 @@ Each colour is also a Tailwind colour of the same name (`@theme inline` in `src/
 | `--input` | `--line-input` | edge of a field, switch or radio: 3:1 on the grounds |
 | `--ring` | | focus ring |
 | `--chart-1` | | chart series 1 (blue) |
-| `--chart-2` | | chart series 2, and `--success` (green) |
-| `--chart-3` | | chart series 3, and `--warning` (amber) |
+| `--chart-2` | | chart series 2 (green) |
+| `--chart-3` | | chart series 3 (amber) |
 | `--chart-4` | | chart series 4 (orange) |
 | `--chart-5` | | chart series 5 (violet) |
 | `--sidebar` | | `ui/sidebar`'s ground |
-| `--sidebar-foreground` | `--text-3` | inactive nav and tabs |
+| `--sidebar-foreground` | `--text-3` | text in the sidebar |
 | `--sidebar-primary` | | `ui/sidebar`'s accent |
 | `--sidebar-primary-foreground` | | text on `--sidebar-primary` |
-| `--sidebar-accent` | | `ui/sidebar`'s hover and active item |
+| `--sidebar-accent` | | the sidebar's hover, current page and lifted row |
 | `--sidebar-accent-foreground` | | text on `--sidebar-accent` |
 | `--sidebar-border` | | `ui/sidebar`'s lines |
 | `--sidebar-ring` | | `ui/sidebar`'s focus ring |
@@ -138,11 +144,13 @@ Each colour is also a Tailwind colour of the same name (`@theme inline` in `src/
 | `--sunken` | `--bg-3` | each | sub-bars, text inputs |
 | `--border-subtle` | `--line` | | region separators, the view's and Settings cards' edge, text-wide line between stacked cards |
 | `--border-strong` | `--line-3` | | filled buttons, popover edge, kbd, toasts |
+| `--subtle-foreground` | `--text-2` | | page text one step below `--foreground`: labels, values, ghost buttons |
 | `--faint-foreground` | `--faint` | | meta, timestamps, paths |
-| `--success` | `--green` | | done, added (`--chart-2`) |
-| `--warning` | `--amber` | | changed, expiring (`--chart-3`) |
+| `--success` | `--green` | | done, added (`--hue-status-success`) |
+| `--warning` | `--amber` | | changed, expiring (`--hue-status-warning`) |
 | `--soft-alpha` | | each | the alpha of the translucent `-soft` fills |
-| `--primary-hover` | `--accent-hover` | each | `--primary` under the pointer |
+| `--primary-hover` | `--accent-hover` | each | `--primary` text under the pointer |
+| `--primary-fill-hover` | | each | a `--primary` fill under the pointer: darker in light, `bg-primary/90` in dark |
 | `--primary-soft` | `--accent-soft` | | a selected item, the count badge |
 | `--primary-wash` | `--accent-wash` | | a drop target |
 | `--primary-line` | `--accent-line` | | a drop target's edge |
@@ -195,15 +203,15 @@ Each colour is also a Tailwind colour of the same name (`@theme inline` in `src/
 | `--node-deep` | `--austere-node-deep` | | artifact page: a diagram chip |
 | `--node-behind` | `--austere-node-behind` | | artifact page: a box drawn behind another |
 | `--node-strong` | `--austere-node-strong` | each | artifact page: an emphasised box |
-| `--node-info` | `--austere-node-info` | | artifact page: an info-toned box |
+| `--node-info` | `--austere-node-info` | each | artifact page: an info-toned box |
 | `--node-success` | `--austere-node-success` | | artifact page: a success-toned box |
 | `--node-warning` | `--austere-node-warning` | each | artifact page: a warning-toned box |
-| `--node-danger` | `--austere-node-danger` | | artifact page: a danger-toned box |
+| `--node-danger` | `--austere-node-danger` | each | artifact page: a danger-toned box |
 | `--primary-strong` | `--austere-accent-strong` | each | artifact page: text on `--primary-soft` |
 | `--shadow-soft` | `--austere-shadow-soft` | each | artifact page: toast, Comment |
 | `--scrim` | | each | the dim behind a dialog or sheet |
 
-Fixed palettes, not in the tables: `--drawing-<hue>-fill|-stroke|-text|-sub` (the hues a `Drawing` names as `c-<hue>`: gray, teal, coral, purple, amber, blue, green, red, pink) and `--hue-<name>` (pack and category colours no chart slot fits). A name that differs by mode has its light value in `:root` and its dark one in `.dark`; the rest are in `:root` only. The status hues (`--hue-tone-success`/`-danger`, `--hue-diagram-red`/`-red-ink`/`-amber`) read the theme in light and keep a stronger literal in dark.
+Fixed palettes, not in the tables: `--drawing-<hue>-fill|-stroke|-text|-sub` (the hues a `Drawing` names as `c-<hue>`: gray, teal, coral, purple, amber, blue, green, red, pink) and `--hue-<name>` (pack and category colours no chart slot fits). A name that differs by mode has its light value in `:root` and its dark one in `.dark`; the rest are in `:root` only. `--hue-status-success` and `--hue-status-warning` are `--success` and `--warning`, which shadcn has no name for. The other status hues (`--hue-tone-success`/`-danger`, `--hue-diagram-red`/`-red-ink`/`-amber`) read the theme in light and keep a stronger literal in dark.
 
 Notes:
 
