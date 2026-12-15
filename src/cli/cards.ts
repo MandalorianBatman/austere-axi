@@ -270,9 +270,18 @@ export function listCards(db: sqlite.DatabaseSync, f: CardFilter = {}): Card[] {
     .sort((a, b) => CARD_GROUPS.indexOf(a.group) - CARD_GROUPS.indexOf(b.group) || by(a, b));
 }
 
+/** A card as the list shows it: on a PR, with the body `onePerPr` gives it. */
 export function getCard(db: sqlite.DatabaseSync, id: string): Card | null {
   const r = db.prepare("SELECT * FROM cards WHERE id = ?").get(id) as CardRow | undefined;
-  return r ? toCard(r) : null;
+  if (!r) return null;
+  const pr = prUrl(r.url);
+  if (!pr) return toCard(r);
+  const same = (
+    db.prepare("SELECT * FROM cards WHERE url IS NOT NULL").all() as unknown as CardRow[]
+  )
+    .filter((x) => prUrl(x.url) === pr)
+    .map(toCard);
+  return onePerPr(same).find((c) => c.id === id) ?? toCard(r);
 }
 
 /** Mark cards seen (every card when `ids` is null); returns how many changed. */
@@ -416,7 +425,10 @@ export function writeIfNew(
   ).run(ref, key, hash);
   // News that asks again clears the answer: it was to the question before.
   const ask = old?.answer != null && patch.state === "open";
-  writeSourceCard(db, source, ref, key, ask ? { ...patch, answer: null } : patch, at, old);
+  // News is a new version of the card, even from a pass that started before the last write: an answer to the
+  // version before (a merge at an older head) is then refused.
+  const next = old ? Math.max(at, old.updated_at + 1) : at;
+  writeSourceCard(db, source, ref, key, ask ? { ...patch, answer: null } : patch, next, old);
   return true;
 }
 

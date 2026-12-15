@@ -200,6 +200,12 @@ test("github: review requests, merges, failures, conflicts and merges after the 
     const done = getCard(db, merge.id)!;
     assert.equal(done.title, "Merged: #12 Export spending as CSV");
     assert.equal(done.state, "done");
+    // A new head from a pass that started before the last write is still a new version of the card.
+    const moved = structuredClone(PULLS);
+    moved.data.repository!.open.nodes[0].headRefOid = "ab".repeat(20);
+    const before = getCard(db, merge.id)!.updated_at;
+    await syncGithub(db, "acme/shop", { fetch: async () => moved, now: NOW - 60_000 });
+    assert.ok(getCard(db, merge.id)!.updated_at > before);
     // Someone else's PR merged since the add makes no card.
     const stranger = structuredClone(PULLS);
     stranger.data.repository!.ended.nodes.unshift({
@@ -314,6 +320,11 @@ test("one card per PR: firstmate's wins, then the most urgent, then GitHub's; it
       ["Merge it", "Hold off"],
     );
     assert.match(fm.body, /build passed\./);
+    assert.match(
+      getCard(db, fm.id)!.body,
+      /build passed\./,
+      "the card's own page shows the same body",
+    );
     // Put away, every card on the PR goes with it.
     markDone(db, fm.id, NOW + 20_000);
     assert.equal(on(12).length, 1);
