@@ -50,6 +50,11 @@ austere-axi trigger list|add|remove    run a command once a project is quiet (us
 austere-axi hub [list|notes|open|reindex] [words]   inbox, pages by project, notes, runs, search; reindex rebuilds the text index   [--project p] [--archived] [--all] [--unanswered] [--limit n]
 austere-axi project list|add|merge|rename|forget-root   projects: a name and its root folders (git repositories, folders added with add)   list [--roots]; add <dir> [--name n] [--yes]; forget-root <dir> [--drop]
 
+# Cards
+austere-axi card post --title <t>   a card for the owner's dashboard   [--kind plan|merge] [--project p] [--task k] [--body file|-] [--detail text] [--url u] [--action label]... [--priority 0-3]
+austere-axi card list|seen|done   cards by group, most urgent first   list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest]; seen <id>... | --all; done <id>
+austere-axi card firstmate [<home>] [--off]   read a firstmate home's fleet ledger; no home: the homes read; card sync reads them all now
+
 # Sharing (tailnet)
 austere-axi share <file> --as "<name>"   link for one teammate's device, claimed once   [--project <p> | --all] [--auto | --hold] [--expires <dur>]
 austere-axi share list|revoke           unopened links and devices; cut one off   list [--links]

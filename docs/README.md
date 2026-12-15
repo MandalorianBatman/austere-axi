@@ -17,6 +17,7 @@ What austere-axi is and how to start: the [project README](../README.md).
 | [Hosted pages](hosted-pages.md) | `publish`, or Publish in the browser: a hosted copy of a page with one invite link per reviewer; the cloud switch, accounts |
 | [Attach an agent](attach.md) | Turning an agent on for a page: harnesses, modes, sessions, the write grant, runs from hosted notes, runs, Stop and Retry, who gets a note |
 | [Hub](hub.md) | Home page over every review and note: views, pins, projects and moving pages, Settings (Appearance among them); `server install` for an always-on server (Linux, macOS, Windows), also behind a reverse proxy |
+| [Cards](cards.md) | What agents need from you as cards: `card post`, groups and attention order, the firstmate source, the API the dashboard reads |
 | [Docker](docker.md) | The review server in a Linux container: `compose.yaml`, host network and PIDs, limits |
 | [GitHub Action](github-action.md) | Check and export review pages on every pull request |
 | [Security](security.md) | Server binding, owner key and browser sign-in, state files, share links and access requests, hosted notes and agent runs, page sandbox, packs, telemetry |

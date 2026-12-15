@@ -1,0 +1,23 @@
+{
+  "schema": "fm-fleet-snapshot.v1",
+  "generated": "2026-09-24T12:00:00Z",
+  "backlog": {
+    "present": true,
+    "records": [
+      {"structured": true, "id": "auth-api", "state": "in_flight", "title": "Token endpoint", "priority": "high", "hold_kind": null, "hold_reason": null, "captain_actionable": false, "blocked_by_ids": [], "unresolved_blocker_ids": []},
+      {"structured": true, "id": "billing-ui", "state": "queued", "title": "Billing page", "priority": "normal", "hold_kind": null, "hold_reason": null, "captain_actionable": false, "blocked_by_ids": ["auth-api"], "unresolved_blocker_ids": ["auth-api"]},
+      {"structured": true, "id": "sso", "state": "queued", "title": "Single sign-on", "priority": "low", "hold_kind": null, "hold_reason": null, "captain_actionable": false, "blocked_by_ids": ["auth-api", "pricing"], "unresolved_blocker_ids": ["auth-api", "pricing"]},
+      {"structured": true, "id": "pricing", "state": "queued", "title": "Raise the Pro price?", "repo": "shop", "priority": "p1", "hold_kind": "captain", "hold_reason": "Needs your call on the new price before the page changes", "captain_actionable": true, "hold_bucket": "live", "blocked_by_ids": [], "unresolved_blocker_ids": []},
+      {"structured": true, "id": "fix-login", "state": "done", "title": "Fix login", "priority": null, "captain_actionable": false, "unresolved_blocker_ids": []},
+      {"structured": false, "id": null, "state": "queued", "raw": "- something free-form"}
+    ]
+  },
+  "tasks": [
+    {"id": "auth-api", "kind": "ship", "project": "shop", "current_state": {"state": "blocked", "source": "status-log", "detail": "needs a decision"},
+     "hints": {"pending_decision": true, "blocked_event": false, "open_decisions": [{"key": "tokens", "verb": "needs-decision", "summary": "JWT or opaque tokens?"}]}},
+    {"id": "pick-db", "kind": "ship", "project": "shop", "current_state": {"state": "blocked", "source": "status-log", "detail": ""},
+     "hints": {"pending_decision": true, "blocked_event": false, "open_decisions": [{"key": "db", "verb": "needs-decision", "summary": "Postgres or SQLite for the orders table?"}]}},
+    {"id": "flaky-ci", "kind": "ship", "project": "webapp", "current_state": {"state": "failed", "source": "status-log", "detail": "the test runner crashed twice"},
+     "hints": {"pending_decision": false, "blocked_event": false, "open_decisions": []}}
+  ]
+}

@@ -1,0 +1,368 @@
+// Cards: kind and group from what happened, attention order, posting, and the firstmate source
+// (dedupe of at-least-once ledger lines, reconcile with a recorded snapshot) over the fixture home.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import type * as sqlite from "node:sqlite";
+import { openDatabase } from "../src/cli/hub.ts";
+import {
+  groupOf,
+  listCards,
+  markDone,
+  markSeen,
+  postCard,
+  postedKind,
+  scoreOf,
+} from "../src/cli/cards.ts";
+import type { Card, CardRow } from "../src/cli/cards.ts";
+import {
+  addSource,
+  applyRecord,
+  readLedger,
+  reconcile,
+  statusPatch,
+  syncSource,
+} from "../src/cli/firstmate.ts";
+import type { Snapshot } from "../src/cli/firstmate.ts";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+const HOME = path.join(ROOT, "test", "fixtures", "firstmate", "home");
+const SNAPSHOT = JSON.parse(fs.readFileSync(path.join(HOME, "snapshot.json"), "utf8")) as Snapshot;
+
+function tmp(): string {
+  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-cards-")));
+}
+
+/** A copy of the fixture home, so a test can append to its ledger. */
+function homeCopy(): string {
+  const dir = path.join(tmp(), "fm");
+  fs.cpSync(HOME, dir, { recursive: true });
+  return dir;
+}
+
+const byTask = (db: sqlite.DatabaseSync): Map<string, Card> =>
+  new Map(listCards(db).map((c) => [c.task_key ?? c.id, c]));
+
+test("kind is worked out: posted cards by hint and actions; firstmate states by what they mean", () => {
+  assert.equal(postedKind(undefined, []), "note");
+  assert.equal(postedKind(undefined, [{ label: "Yes" }]), "decision");
+  assert.equal(postedKind("plan", [{ label: "Approve" }]), "plan");
+  assert.equal(postedKind("merge", []), "merge");
+  assert.equal(postedKind("attention", []), "note", "only a source raises attention");
+  const k = (state: string, key: string | null = null) => {
+    const p = statusPatch("t", state, key, " x");
+    return `${p.kind}/${p.state}/${p.stopped}/${p.raised_by}`;
+  };
+  assert.equal(k("needs-decision", "db"), "decision/open/1/agent");
+  assert.equal(k("blocked", "db"), "decision/open/1/agent");
+  assert.equal(k("blocked"), "attention/open/1/app");
+  assert.equal(k("failed"), "attention/open/1/app");
+  assert.equal(k("stale"), "attention/open/1/app");
+  assert.equal(k("done"), "note/done/0/agent");
+  assert.equal(k("working"), "note/working/0/agent");
+  assert.equal(statusPatch("t", "blocked", null, "").title, "t is blocked");
+});
+
+test("groups: the first rule that holds", () => {
+  const g = (c: Partial<CardRow>) =>
+    groupOf({
+      kind: "decision",
+      state: "open",
+      stopped: 0,
+      holds: 0,
+      updated_at: 2,
+      seen_at: null,
+      ...c,
+    });
+  assert.equal(g({ stopped: 1, holds: 3 }), "Stopped on you");
+  assert.equal(g({ holds: 1 }), "Holding up work");
+  assert.equal(g({}), "Waiting on you");
+  assert.equal(g({ seen_at: 5 }), "Waiting on you", "seeing a decision does not answer it");
+  assert.equal(g({ kind: "note" }), "New since you looked");
+  assert.equal(g({ kind: "note", holds: 2 }), "New since you looked");
+  assert.equal(g({ kind: "note", seen_at: 2 }), "Quiet");
+  assert.equal(
+    g({ kind: "note", seen_at: 1 }),
+    "New since you looked",
+    "changed since it was seen",
+  );
+  assert.equal(g({ state: "done" }), "New since you looked");
+  assert.equal(g({ state: "sent" }), "Sent");
+  assert.equal(g({ state: "working" }), "Quiet");
+  assert.equal(g({ state: "done", seen_at: 3 }), "Quiet");
+});
+
+test("attention order: app attention 40, decision 30, app note 25, note 15, then priority, then oldest", async () => {
+  assert.deepEqual(
+    [
+      scoreOf({ kind: "attention", raised_by: "app" }),
+      scoreOf({ kind: "decision", raised_by: "agent" }),
+      scoreOf({ kind: "plan", raised_by: "agent" }),
+      scoreOf({ kind: "merge", raised_by: "agent" }),
+      scoreOf({ kind: "note", raised_by: "app" }),
+      scoreOf({ kind: "note", raised_by: "agent" }),
+    ],
+    [40, 30, 30, 30, 25, 15],
+  );
+  const db = await openDatabase(":memory:");
+  try {
+    const ins = db.prepare(
+      "INSERT INTO cards (id, source, kind, raised_by, priority, title, state, created_at, updated_at) VALUES (?, 'agent', ?, ?, ?, ?, 'done', ?, 9)",
+    );
+    ins.run("a", "note", "agent", 0, "agent note", 1);
+    ins.run("b", "note", "app", null, "app note", 5);
+    ins.run("c", "decision", "agent", 2, "decision p2", 2);
+    ins.run("d", "decision", "agent", 1, "decision p1 newer", 4);
+    ins.run("e", "decision", "agent", 1, "decision p1 older", 3);
+    ins.run("f", "attention", "app", 3, "attention", 6);
+    // All done and unseen: one group, so the order is the score's.
+    assert.deepEqual(
+      listCards(db).map((c) => c.id),
+      ["f", "e", "d", "c", "b", "a"],
+    );
+    assert.deepEqual(
+      listCards(db, { sort: "oldest" }).map((c) => c.id),
+      ["a", "b", "c", "d", "e", "f"],
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test("post: a task's next post replaces its card and makes it new again; seen and done", async () => {
+  const db = await openDatabase(":memory:");
+  try {
+    const a = postCard(db, { title: "Draft ready", project: "shop", task: "t1" }, 10);
+    assert.equal(a.replaced, false);
+    assert.equal(markSeen(db, [a.id], 11), 1);
+    assert.equal(listCards(db)[0].group, "Quiet");
+    const b = postCard(
+      db,
+      { title: "Pick one", project: "shop", task: "t1", actions: [{ label: "A" }, { label: "B" }] },
+      12,
+    );
+    assert.deepEqual(b, { id: a.id, replaced: true });
+    const [c] = listCards(db);
+    assert.equal(c.kind, "decision");
+    assert.equal(c.group, "Waiting on you");
+    assert.deepEqual(c.actions, [{ label: "A" }, { label: "B" }]);
+    assert.ok(c.body_default && c.body.includes('TextContent("Pick one"'), c.body);
+    postCard(db, { title: "Other project", project: "web", task: "t1" }, 13);
+    assert.equal(listCards(db).length, 2, "a task key is per project");
+    assert.ok(markDone(db, a.id, 14));
+    assert.equal(listCards(db, { project: "shop" })[0].group, "Quiet");
+    assert.equal(markSeen(db, null, 15), 1, "the other project's note");
+  } finally {
+    db.close();
+  }
+});
+
+test("firstmate: the recorded ledger makes one card per task; repeats and unknown events change nothing", async () => {
+  const db = await openDatabase(":memory:");
+  try {
+    addSource(db, HOME, 1);
+    const r = await syncSource(db, HOME, { snapshot: false });
+    assert.equal(r.read, 15);
+    // 15 lines: one repeated needs-decision line and one unknown event are not applied.
+    assert.equal(r.applied, 13);
+    const cards = byTask(db);
+    assert.deepEqual([...cards.keys()].sort(), ["auth-api", "fix-login", "flaky-ci", "pick-db"]);
+    const pick = cards.get("pick-db")!;
+    assert.equal(
+      pick.project,
+      "shop",
+      "a status line before its dispatch keeps the project the dispatch names",
+    );
+    assert.equal(`${pick.kind} ${pick.group}`, "decision Stopped on you");
+    assert.equal(pick.title, "Postgres or SQLite for the orders table?");
+    assert.equal(pick.updated_at, 1790133000 * 1000, "the repeat did not touch it");
+    assert.equal(
+      `${cards.get("flaky-ci")!.kind} ${cards.get("flaky-ci")!.group}`,
+      "attention Stopped on you",
+    );
+    assert.equal(`${cards.get("auth-api")!.kind} ${cards.get("auth-api")!.group}`, "note Quiet");
+    const login = cards.get("fix-login")!;
+    assert.equal(`${login.kind} ${login.state} ${login.raised_by}`, "note done app");
+    assert.equal(login.url, "https://github.com/acme/webapp/pull/7");
+    // A second pass reads nothing new; the whole ledger again ends where it was.
+    assert.equal((await syncSource(db, HOME, { snapshot: false })).read, 0);
+    const where = () => listCards(db).map((c) => `${c.task_key} ${c.kind} ${c.state} ${c.title}`);
+    const before = where();
+    db.prepare("UPDATE card_sources SET ledger_offset = 0").run();
+    await syncSource(db, HOME, { snapshot: false });
+    assert.deepEqual(where(), before);
+  } finally {
+    db.close();
+  }
+});
+
+test("firstmate: a merge card, then the status lines that close it", async () => {
+  const db = await openDatabase(":memory:");
+  try {
+    const rec = { v: 1, task: "x", event: "task.pr_ready", ts: 100, pr: "https://h/pr/1" };
+    assert.ok(applyRecord(db, "/h", rec));
+    let c = listCards(db)[0];
+    assert.equal(`${c.kind} ${c.group} ${c.score}`, "merge Waiting on you 30");
+    assert.equal(applyRecord(db, "/h", { ...rec, ts: 200 }), false, "the same PR again");
+    assert.ok(applyRecord(db, "/h", { v: 1, task: "x", event: "task.cleaned_up", ts: 300 }));
+    c = listCards(db)[0];
+    assert.equal(`${c.state} ${c.group}`, "done New since you looked");
+    // A line that comes back after another one is news, not a repeat.
+    const line = (state: string, ts: number) =>
+      applyRecord(db, "/h", {
+        v: 1,
+        task: "x",
+        event: "task.status",
+        ts,
+        state,
+        key: null,
+        text: " tests",
+      });
+    assert.ok(line("working", 400));
+    assert.ok(line("needs-decision", 500));
+    assert.equal(listCards(db)[0].group, "Stopped on you");
+    assert.ok(line("working", 600));
+    assert.equal(line("working", 601), false, "a repeat right after it");
+    assert.equal(listCards(db)[0].state, "working");
+    // Another home's task of the same name is another card.
+    applyRecord(db, "/other", rec);
+    assert.equal(listCards(db).length, 2);
+  } finally {
+    db.close();
+  }
+});
+
+test("firstmate: reconcile adds holds, priority, captain holds and the decisions the ledger has not caught up with", async () => {
+  const db = await openDatabase(":memory:");
+  try {
+    addSource(db, HOME, 1);
+    await syncSource(db, HOME, { snapshot: false });
+    reconcile(db, HOME, SNAPSHOT, 5_000_000_000_000);
+    let cards = byTask(db);
+    const auth = cards.get("auth-api")!;
+    assert.equal(auth.holds, 2, "billing-ui and sso wait on it");
+    assert.equal(auth.priority, 1);
+    assert.equal(
+      `${auth.kind} ${auth.group}`,
+      "decision Stopped on you",
+      "the snapshot's open decision",
+    );
+    assert.equal(auth.title, "JWT or opaque tokens?");
+    const pricing = cards.get("pricing")!;
+    assert.equal(
+      `${pricing.kind} ${pricing.group}`,
+      "decision Holding up work",
+      "a captain hold sso waits on",
+    );
+    assert.equal(pricing.project, "shop");
+    assert.equal(pricing.text, "Needs your call on the new price before the page changes");
+    assert.equal(
+      cards.get("pick-db")!.updated_at,
+      1790133000 * 1000,
+      "already open: left as it is",
+    );
+    assert.ok(!cards.has("billing-ui"), "queued work with nothing to ask makes no card");
+    // Reconcile again with the same snapshot: nothing changes.
+    const before = JSON.stringify(listCards(db));
+    reconcile(db, HOME, SNAPSHOT, 6_000_000_000_000);
+    assert.equal(JSON.stringify(listCards(db)), before);
+    // The decision is answered and the hold lifted: the snapshot says so before the ledger does.
+    const later: Snapshot = structuredClone(SNAPSHOT);
+    later.tasks = later.tasks!.map((t) =>
+      t.id === "auth-api"
+        ? {
+            ...t,
+            current_state: { state: "working" },
+            hints: { pending_decision: false, open_decisions: [] },
+          }
+        : t,
+    );
+    for (const r of later.backlog!.records!) {
+      if (r.id === "pricing") r.captain_actionable = false;
+      if (r.id === "sso") r.unresolved_blocker_ids = ["auth-api"];
+    }
+    reconcile(db, HOME, later, 7_000_000_000_000);
+    cards = byTask(db);
+    assert.equal(
+      `${cards.get("auth-api")!.state} ${cards.get("auth-api")!.group}`,
+      "working Quiet",
+    );
+    assert.equal(cards.get("pricing")!.state, "working");
+    assert.equal(cards.get("pricing")!.holds, 0);
+    assert.throws(() => reconcile(db, HOME, { schema: "fm-fleet-snapshot.v2" }), /schema/);
+  } finally {
+    db.close();
+  }
+});
+
+test("firstmate: a line still being written waits for the next pass", () => {
+  const dir = homeCopy();
+  const ledger = path.join(dir, "state", "fleet-ledger.jsonl");
+  const size = fs.statSync(ledger).size;
+  fs.appendFileSync(ledger, '{"v":1,"ts":1,"event":"task.status","task":"y","state":"done"');
+  const a = readLedger(ledger, 0);
+  assert.equal(a.next, size);
+  fs.appendFileSync(ledger, ',"key":null,"text":"ok"}\n');
+  const b = readLedger(ledger, a.next);
+  assert.equal(b.records.length, 1);
+  assert.equal(b.records[0].task, "y");
+  fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+});
+
+test("CLI: card firstmate reads the fixture home with its snapshot script; card post checks the body", () => {
+  const state = tmp();
+  const home = homeCopy();
+  const env = { ...process.env, AUSTERE_AXI_STATE_DIR: state };
+  const cli = (args: string[], input?: string) =>
+    spawnSync(process.execPath, [path.join(ROOT, "src", "cli", "main.ts"), ...args], {
+      env,
+      input,
+      encoding: "utf8",
+    });
+  try {
+    const add = cli(["card", "firstmate", home]);
+    assert.equal(add.status, 0, add.stdout + add.stderr);
+    assert.match(add.stdout, /applied: 13/);
+    const cache = path.join(state, "firstmate-cache");
+    assert.ok(
+      fs.readdirSync(cache).some((d) => fs.existsSync(path.join(cache, d, "fixture-ran"))),
+      "the snapshot's cache is austere's, not the home's",
+    );
+    const list = cli(["card", "list", "--group", "Holding up work"]);
+    assert.match(list.stdout, /Raise the Pro price\?/);
+    const bad = cli(
+      ["card", "post", "--title", "x", "--body", "-"],
+      'root = Stack([a])\na = Nope("x")\n',
+    );
+    assert.equal(bad.status, 1);
+    assert.match(bad.stdout, /unknown-component/);
+    assert.match(bad.stdout, /line: 2/);
+    const ok = cli(
+      [
+        "card",
+        "post",
+        "--title",
+        "Ship it?",
+        "--project",
+        "shop",
+        "--action",
+        "Ship",
+        "--body",
+        "-",
+      ],
+      'root = Stack([a])\na = TextContent("Ready")\n',
+    );
+    assert.equal(ok.status, 0, ok.stdout);
+    assert.match(ok.stdout, /kind: decision/);
+    assert.match(ok.stdout, /group: Waiting on you/);
+    assert.equal(cli(["card", "post", "--title", "x", "--kind", "attention"]).status, 2);
+    assert.match(cli(["card", "firstmate", home, "--off"]).stdout, /stopped:/);
+    assert.match(cli(["card", "firstmate"]).stdout, /firstmate: none/);
+  } finally {
+    fs.rmSync(state, { recursive: true, force: true });
+    fs.rmSync(path.dirname(home), { recursive: true, force: true });
+  }
+});
