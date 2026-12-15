@@ -110,7 +110,13 @@ function TradeoffChartView({ props }: RendererArgs<z.infer<typeof tradeoffProps>
               >
                 {radio(
                   o.label,
-                  o.label === def ? <span className="austere-chip-default">Default</span> : null,
+                  <>
+                    {o.label === def ? <span className="austere-chip-default">Default</span> : null}
+                    {/* Shown instead of the grid where it is too narrow (austere.css). */}
+                    <span className="austere-tradeoff-levels">
+                      {props.y} {LEVEL_WORD[o.y]} · {props.x} {LEVEL_WORD[o.x]}
+                    </span>
+                  </>,
                 )}
               </div>
             ))}
