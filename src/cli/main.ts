@@ -1,6 +1,7 @@
 process.env.OPENUI_TELEMETRY_DISABLED = process.env.OPENUI_TELEMETRY_DISABLED || "1";
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -40,9 +41,12 @@ import {
   listSources,
   removeSource,
   postToTask,
+  syncOther,
   syncSource,
   taskHome,
 } from "./firstmate.ts";
+import type { SourceKind } from "./firstmate.ts";
+import { nmHome } from "./nomistakes.ts";
 import { briefFile, briefState, removeBrief, writeBrief } from "./firstmate-brief.ts";
 import { flagConflict, publishFile } from "./publish.ts";
 import type { PublishFlags } from "./publish.ts";
@@ -652,9 +656,9 @@ const COMMANDS: Record<string, CommandSpec> = {
   },
   card: {
     usage:
-      "card post --title <t> [--kind plan|merge] [--project p] [--task k [--firstmate <home>]] [--body <file>|-] [--detail <text>] [--url u] [--action <label>]... [--priority 0-3] | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card done <id> | card answer <id> [--wait <duration>] | card firstmate [<home> [--off] [--brief [--off]]] | card sync",
+      "card post --title <t> [--kind plan|merge] [--project p] [--task k [--firstmate <home>]] [--body <file>|-] [--detail <text>] [--url u] [--action <label>]... [--priority 0-3] | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card done <id> | card answer <id> [--wait <duration>] | card firstmate [<home> [--off] [--brief [--off]]] | card no-mistakes [<home>] [--off] | card sync",
     summary:
-      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API). post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). The owner answers in the hub: the button they pressed, the body's form values, a reply and notes on parts of the body; answer prints it (--wait waits for it), and posting the card again clears it. list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. A crewmate of a firstmate home that austere-axi reads posts with --task <its task id> (its home from --firstmate or FM_HOME; else the only home with that task in --project): the post becomes that task's card, whose body and buttons are the crewmate's while firstmate's status lines keep its kind and state. --body is at most 64 KB; warnings are printed, errors refuse it. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file) now and every 15 s while the server runs, and the owner's answers on its cards go back through firstmate's own commands (fm-captain-hold.sh answer for a captain hold, else fm-inbox.sh note); --brief writes (or updates) a marked section in the home's config/brief-include.md, which firstmate adds to every crewmate brief, telling crewmates how to post their own cards, and --brief --off takes it out; nothing else in the home is written. sync reads every home once now",
+      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API). post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). The owner answers in the hub: the button they pressed, the body's form values, a reply and notes on parts of the body; answer prints it (--wait waits for it), and posting the card again clears it. list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. A crewmate of a firstmate home that austere-axi reads posts with --task <its task id> (its home from --firstmate or FM_HOME; else the only home with that task in --project): the post becomes that task's card, whose body and buttons are the crewmate's while firstmate's status lines keep its kind and state. --body is at most 64 KB; warnings are printed, errors refuse it. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file) now and every 15 s while the server runs, and the owner's answers on its cards go back through firstmate's own commands (fm-captain-hold.sh answer for a captain hold, else fm-inbox.sh note); --brief writes (or updates) a marked section in the home's config/brief-include.md, which firstmate adds to every crewmate brief, telling crewmates how to post their own cards, and --brief --off takes it out; nothing else in the home is written. no-mistakes reads the runs no-mistakes records (its state.sqlite, read-only; home default NM_HOME or ~/.no-mistakes) now and every minute: a failed run, or a gate nobody has answered for 10 minutes, is an attention card with its steps; a run whose PR passed its checks is a merge card. The cards on one PR (firstmate's and no-mistakes') show as one. sync reads every source once now",
     flags: {
       title: "the card's title (post)",
       kind: "post: plan or merge (else worked out); list: only this kind",
@@ -670,7 +674,7 @@ const COMMANDS: Record<string, CommandSpec> = {
       group: "only this group (list)",
       sort: "attention (default: most urgent first), newest or oldest (list)",
       all: "every card (seen)",
-      off: "stop reading that firstmate home; its cards stay; with --brief, take the section out (firstmate)",
+      off: "stop reading that firstmate or no-mistakes home; its cards stay; with --brief, take the section out (firstmate, no-mistakes)",
       firstmate:
         "the firstmate home whose --task this card is (default: FM_HOME, which firstmate gives its crewmates) (post)",
       brief:
@@ -2906,6 +2910,11 @@ function cardOut(c: Card): Printed {
   };
 }
 
+/** The no-mistakes home `--off` stops reading when none is named. */
+function nmHomeOff(): string {
+  return process.env.NM_HOME || path.join(os.homedir(), ".no-mistakes");
+}
+
 async function cmdCard(sub: string | undefined, args: string[], flags: Flags): Promise<void> {
   const str = (k: string) => (typeof flags[k] === "string" ? (flags[k] as string) : undefined);
   switch (sub) {
@@ -3158,6 +3167,56 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
       }
       return;
     }
+    case "no-mistakes": {
+      const kind: SourceKind = sub;
+      let homes: string[];
+      if (flags.off) {
+        const dir = path.resolve(args[0] ?? nmHomeOff());
+        homes = [fs.existsSync(dir) ? fs.realpathSync(dir) : dir];
+      } else {
+        try {
+          homes = [nmHome(args[0])];
+        } catch (err) {
+          return fail(messageOf(err));
+        }
+      }
+      if (flags.off) {
+        let gone: string[] = [];
+        await withHub(true, (hub) => {
+          gone = homes.filter((h) => removeSource(hub.db, h, kind));
+        });
+        return gone.length
+          ? print({ status: "ok", stopped: gone })
+          : fail(`not reading ${homes.join(", ")}`);
+      }
+      let hub: Hub;
+      try {
+        hub = await openHubDirect({ write: true });
+      } catch (err) {
+        return fail(`${hubDbFile()} cannot be opened: ${messageOf(err)}`);
+      }
+      try {
+        const out: Printed[] = [];
+        for (const home of homes) {
+          const added = addSource(hub.db, home, Date.now(), kind);
+          const error = await syncOther(hub.db, kind, home);
+          out.push({
+            home,
+            added: added || undefined,
+            error: error ?? undefined,
+          });
+          if (error) process.exitCode = 1;
+        }
+        print({
+          status: process.exitCode ? "error" : "ok",
+          sources: out,
+          next: `The server reads it every minute while it runs (\`${BIN} server install\` keeps one running); \`${BIN} card list\` shows the cards; --off stops.`,
+        });
+      } finally {
+        hub.close();
+      }
+      return;
+    }
     case "sync": {
       let hub: Hub;
       try {
@@ -3171,6 +3230,11 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
           const r = await syncSource(hub.db, s.home);
           out.push({ home: s.home, applied: r.applied, error: r.error ?? undefined });
           if (r.error) process.exitCode = 1;
+        }
+        for (const s of listSources(hub.db, "no-mistakes")) {
+          const error = await syncOther(hub.db, "no-mistakes", s.home);
+          out.push({ home: s.home, error: error ?? undefined });
+          if (error) process.exitCode = 1;
         }
         print({ status: process.exitCode ? "error" : "ok", sources: out.length ? out : "none" });
       } finally {

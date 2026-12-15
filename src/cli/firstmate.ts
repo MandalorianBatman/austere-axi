@@ -9,8 +9,9 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type * as sqlite from "node:sqlite";
-import { answerText } from "./cards.ts";
-import type { CardAction, CardAnswer, CardRow } from "./cards.ts";
+import { answerText, sourceCard, writeSourceCard } from "./cards.ts";
+import type { CardAction, CardAnswer, CardPatch, CardRow } from "./cards.ts";
+import { syncNoMistakes } from "./nomistakes.ts";
 import { stateDir } from "./paths.ts";
 import { inTransaction } from "./projects.ts";
 
@@ -73,7 +74,7 @@ export interface SourceRow {
   error: string | null;
 }
 
-type Patch = Partial<Omit<CardRow, "id" | "source" | "source_ref" | "task_key" | "created_at">>;
+type Patch = CardPatch;
 
 /** The card a status line makes. needs-decision is a decision; blocked a decision when it carries a key, else attention; failed and stale attention; done a note. Anything else: the worker is on it. */
 export function statusPatch(
@@ -154,9 +155,7 @@ export function recordKey(r: LedgerRecord): string {
 }
 
 function taskCard(db: sqlite.DatabaseSync, home: string, task: string): CardRow | undefined {
-  return db
-    .prepare("SELECT * FROM cards WHERE source = 'firstmate' AND source_ref = ? AND task_key = ?")
-    .get(home, task) as CardRow | undefined;
+  return sourceCard(db, "firstmate", home, task);
 }
 
 /**
@@ -185,47 +184,7 @@ function writeTask(
       patch = { ...patch, body: null, actions: "[]", ...(asksAgain ? { answer: null } : {}) };
     else if (old.kind === "plan" && patch.kind === "decision") patch = { ...patch, kind: "plan" };
   }
-  if (!old) {
-    const row = {
-      kind: "note",
-      raised_by: "agent",
-      state: "working",
-      title: task,
-      stopped: 0,
-      holds: 0,
-      ...patch,
-    };
-    db.prepare(
-      `INSERT INTO cards (id, source, source_ref, project, task_key, kind, raised_by, stopped, holds, priority, title, body, text, url, actions, state, created_at, updated_at)
-       VALUES (?, 'firstmate', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      crypto.randomBytes(6).toString("hex"),
-      home,
-      row.project ?? null,
-      task,
-      row.kind,
-      row.raised_by,
-      row.stopped,
-      row.holds,
-      row.priority ?? null,
-      row.title,
-      row.body ?? null,
-      row.text ?? null,
-      row.url ?? null,
-      row.actions ?? "[]",
-      row.state,
-      at,
-      at,
-    );
-    return;
-  }
-  const changed = (Object.keys(patch) as (keyof Patch)[]).filter((k) => patch[k] !== old[k]);
-  if (!changed.length) return;
-  // Holds and priority are bookkeeping: they move the card in its group, not to New.
-  const news = changed.some((k) => k !== "holds" && k !== "priority");
-  db.prepare(
-    `UPDATE cards SET ${changed.map((k) => `${k} = ?`).join(", ")}${news ? ", updated_at = MAX(updated_at, ?)" : ""} WHERE id = ?`,
-  ).run(...changed.map((k) => patch[k] ?? null), ...(news ? [at] : []), old.id);
+  writeSourceCard(db, "firstmate", home, task, patch, at, old);
 }
 
 /** Apply one ledger record; false when it repeats the task's last one or is not one this reader knows. */
@@ -504,25 +463,71 @@ export function ledgerOn(home: string): boolean {
   return fs.existsSync(path.join(home, "config", "fleet-ledger"));
 }
 
-export function addSource(db: sqlite.DatabaseSync, home: string, at = Date.now()): boolean {
+/** The sources read: a firstmate home or a no-mistakes home (nomistakes.ts). */
+export type SourceKind = "firstmate" | "no-mistakes";
+
+export function addSource(
+  db: sqlite.DatabaseSync,
+  home: string,
+  at = Date.now(),
+  kind: SourceKind = "firstmate",
+): boolean {
   return (
     Number(
       db
-        .prepare(
-          "INSERT OR IGNORE INTO card_sources (home, kind, added_at) VALUES (?, 'firstmate', ?)",
-        )
-        .run(home, at).changes,
+        .prepare("INSERT OR IGNORE INTO card_sources (home, kind, added_at) VALUES (?, ?, ?)")
+        .run(home, kind, at).changes,
     ) > 0
   );
 }
 
-/** Stop reading a home; its cards and what was read stay. */
-export function removeSource(db: sqlite.DatabaseSync, home: string): boolean {
-  return Number(db.prepare("DELETE FROM card_sources WHERE home = ?").run(home).changes) > 0;
+/** Stop reading a source; its cards and what was read stay. */
+export function removeSource(
+  db: sqlite.DatabaseSync,
+  home: string,
+  kind: SourceKind = "firstmate",
+): boolean {
+  return (
+    Number(
+      db.prepare("DELETE FROM card_sources WHERE home = ? AND kind = ?").run(home, kind).changes,
+    ) > 0
+  );
 }
 
-export function listSources(db: sqlite.DatabaseSync): SourceRow[] {
-  return db.prepare("SELECT * FROM card_sources ORDER BY added_at").all() as unknown as SourceRow[];
+export function listSources(db: sqlite.DatabaseSync, kind: SourceKind = "firstmate"): SourceRow[] {
+  return db
+    .prepare("SELECT * FROM card_sources WHERE kind = ? ORDER BY added_at")
+    .all(kind) as unknown as SourceRow[];
+}
+
+/** One pass over a no-mistakes home; returns the error it records (null: it worked). */
+export async function syncOther(
+  db: sqlite.DatabaseSync,
+  kind: "no-mistakes",
+  home: string,
+): Promise<string | null> {
+  let error: string | null = null;
+  try {
+    await syncNoMistakes(db, home);
+  } catch (err) {
+    const why = (err as { stderr?: unknown }).stderr;
+    error =
+      `${kind}: ${(typeof why === "string" && why.trim()) || (err instanceof Error ? err.message : String(err))}`.slice(
+        0,
+        500,
+      );
+  }
+  sourceError(db, home, error);
+  return error;
+}
+
+/** Record why a source's last pass failed (null: it worked); written only when it changes, so the hub's pulse stays still. */
+export function sourceError(db: sqlite.DatabaseSync, home: string, error: string | null): void {
+  db.prepare("UPDATE card_sources SET error = ? WHERE home = ? AND error IS NOT ?").run(
+    error,
+    home,
+    error,
+  );
 }
 
 export interface SyncResult {
@@ -568,13 +573,7 @@ export async function syncSource(
       out.error = `snapshot: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500);
     }
   }
-  // Written only when it changes: a pass that finds nothing new writes nothing (the hub's pulse stays still).
-  if (snapshot)
-    db.prepare("UPDATE card_sources SET error = ? WHERE home = ? AND error IS NOT ?").run(
-      out.error,
-      home,
-      out.error,
-    );
+  if (snapshot) sourceError(db, home, out.error);
   return out;
 }
 

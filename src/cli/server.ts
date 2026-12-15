@@ -209,7 +209,7 @@ import {
   saveAnswer,
 } from "./cards.ts";
 import type { CardFilter } from "./cards.ts";
-import { deliverAnswer, listSources, syncSource } from "./firstmate.ts";
+import { deliverAnswer, listSources, syncOther, syncSource } from "./firstmate.ts";
 import { CHAT_ID, MAX_CHAT_TEXT, readChat, sendChat } from "./chat.ts";
 import { primaryStamp } from "./primary-read.ts";
 import { Peer } from "./peer.ts";
@@ -5360,6 +5360,12 @@ ${FAVICON_LINK}
           const r = await syncSource(store.db, s.home, { snapshot });
           if (r.error && r.error !== s.error) log("cards", s.home, r.error);
         }
+        // no-mistakes every fourth pass (a minute): a local read.
+        if ((cardPass - 1) % 4 === 0)
+          for (const s of listSources(store.db, "no-mistakes")) {
+            const error = await syncOther(store.db, "no-mistakes", s.home);
+            if (error && error !== s.error) log("cards", s.home, error);
+          }
       })()
         .catch((err: unknown) => log("cards", err instanceof Error ? err.message : String(err)))
         .finally(() => {

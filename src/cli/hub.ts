@@ -159,7 +159,7 @@ export function hubDbFile(): string {
 }
 
 let DatabaseSync: typeof sqlite.DatabaseSync | null = null;
-async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
+export async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
   if (DatabaseSync) return DatabaseSync;
   // node:sqlite prints an ExperimentalWarning on load; the hub is not the place to show it.
   const emit = process.emitWarning as (
