@@ -46,9 +46,9 @@ after(async () => {
   fs.rmSync(WORK, { recursive: true, force: true });
 });
 
-async function open(width: number): Promise<Page> {
+async function open(width: number, hash = ""): Promise<Page> {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
-  await page.goto(`file://${path.join(WORK, "style.html")}`);
+  await page.goto(`file://${path.join(WORK, "style.html")}${hash}`);
   await page.waitForSelector('[data-oui-id="outer"] .openui-card');
   return page;
 }
@@ -175,6 +175,35 @@ test("the reading column is at most 830px and body text is 14px / 24px", async (
     ]);
   } finally {
     await page.close();
+  }
+});
+
+test("card density (#austere-density=card) fills a small frame with a thin margin", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const page = await open(1280, "#austere-theme=light&austere-density=card");
+  try {
+    const facts = await page.evaluate(() => {
+      const el = document.querySelector(".austere-page") as HTMLElement;
+      const s = getComputedStyle(el);
+      return {
+        width: el.getBoundingClientRect().width,
+        pad: [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft],
+      };
+    });
+    assert.equal(facts.width, 1280);
+    assert.deepEqual(facts.pad, ["12px", "14px", "12px", "14px"]);
+  } finally {
+    await page.close();
+  }
+  // Without it the page keeps its reading column and margins.
+  const plain = await open(1280);
+  try {
+    const pad = await plain.evaluate(
+      () => getComputedStyle(document.querySelector(".austere-page")!).paddingLeft,
+    );
+    assert.equal(pad, "48px");
+  } finally {
+    await plain.close();
   }
 });
 

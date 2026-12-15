@@ -41,6 +41,15 @@ html.austere body > noscript {
   }
 }
 
+/* Card density (a host showing the page inside a small card): the page fills the card, with a thin margin and no
+   room kept for the review page's mode switch. */
+html[data-austere-density="card"] .austere-page {
+  max-width: none;
+  padding: 12px 14px;
+  --austere-card-pad: 10px;
+  --austere-card-pad-y: 8px;
+}
+
 /* A page with a lanes diagram too wide for the column gets room for it on a
    big screen. */
 .austere-page:has(.austere-diagram-box.is-wide) {

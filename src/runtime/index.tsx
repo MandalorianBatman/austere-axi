@@ -136,6 +136,9 @@ function injectStyles() {
   }
   document.documentElement.classList.add("austere");
   setTheme(initialTheme());
+  // A host that shows the page inside a small card asks for less room around it (`#austere-density=card`).
+  if (/(?:^#|&)austere-density=card(?:&|$)/.test(location.hash))
+    document.documentElement.dataset.austereDensity = "card";
 }
 
 /** Form payloads arrive as { form: { field: { value, componentType } } }; keep just the values. */

@@ -2,6 +2,12 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Added
+
+- Card density for a page shown in a small frame: a host adds `austere-density=card` to the frame URL's fragment and the page fills the frame with a thin margin instead of the centred reading column ([Hosting pages](docs/hosting.md#a-page-inside-a-card)).
+
 ## 0.39.0 (2026-12-14)
 
 ### Changed

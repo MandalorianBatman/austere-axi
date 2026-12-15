@@ -53,6 +53,10 @@ TEXT_ROLES.Drawing; // ["markup", "text"]
 - Every core component, the extended tier and the components of the bundled packs have an entry. A third-party pack's components have none: read them as you see fit, or leave them out.
 - Roles are only added. Skip an argument whose role you do not know.
 
+## A page inside a card
+
+A host that shows a page in a small frame (a card on a dashboard) adds `austere-density=card` to the frame URL's fragment, after the theme if it names one: `#austere-theme=dark&austere-density=card`. The page then fills the frame's width with a thin margin (12 px above and below, 14 px at the sides) instead of a centred reading column with room kept for the review page's mode switch. A fragment never reaches the server. Without it the page reads as before; a page published with an older runtime ignores it.
+
 ## Versions
 
 The two sides of a hosted page ship separately. A feature that needs both is switched on by what the other side says it can do: [Versioning and compatibility](sync-protocol.md#versioning-and-compatibility).
