@@ -1,7 +1,7 @@
 // Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH): the hub's First mate view on the firstmate
 // fixture home and a trimmed Claude Code session (test/fixtures/firstmate/claude), its times moved to end a minute
-// ago. The turns, tool calls folded, the cards raised during a turn as links that open the focused card, the working
-// line, Enter sending through the stand-in fm-inbox.sh, quoting a selection or a turn (the Annotate tool), and new
+// ago. The turns, tool calls folded, the cards raised during a turn (drawn whole when they have a body, else a link)
+// that open the focused card, their frames loaded once scrolled into view, the working line, Enter sending through the stand-in fm-inbox.sh, quoting a selection or a turn (the Annotate tool), and new
 // turns that never move the page while the owner reads further up. Set CHAT_SHOTS to a folder to keep screenshots
 // (1440x900 and 390 wide, light and dark).
 import assert from "node:assert/strict";
@@ -27,6 +27,25 @@ let server: ChildProcess;
 let browser: Browser;
 let skipReason: string | undefined;
 let session: string;
+/** The ids of the two raised cards that have a body. */
+const drawn: Record<"LDG-22" | "LDG-14", string> = { "LDG-22": "", "LDG-14": "" };
+
+const BODIES = {
+  "LDG-22": [
+    "Give your bank key to the import script?",
+    `root = Stack([intro, choice])
+intro = TextContent("The import script needs your bank key to read November.")
+choice = TradeoffChart("key", "Easy to set up", "Privacy", [readOnly, full], "Read-only key")
+readOnly = TradeoffOption("Read-only key", 2, 3)
+full = TradeoffOption("Your full key", 3, 1)`,
+  ],
+  "LDG-14": [
+    "feat: export spending as CSV",
+    `root = Stack([summary, facts])
+summary = TextContent("The Spending page has an Export CSV button. November gives 214 rows.")
+facts = CheckedFacts(["The file opens in Numbers and Excel.", "214 rows for November."], "Exported November and opened the file in both apps.", ["No custom date range yet."])`,
+  ],
+} as const;
 /** The fixture's times move by this much: its last line lands 40 s ago. */
 let shift: number;
 
@@ -183,6 +202,22 @@ before(async () => {
       .map((x) => `${JSON.stringify({ v: 1, ...x })}\n`)
       .join(""),
   );
+  // Two of them get a body, as a crewmate posts one for its task.
+  const cli = (args: string[], input = "") => {
+    const r = spawnSync(process.execPath, [CLI, ...args], { env, input, encoding: "utf8" });
+    assert.equal(r.status, 0, `${args.join(" ")}: ${r.stdout}${r.stderr}`);
+    return r.stdout;
+  };
+  cli(["card", "sync"]);
+  for (const task of ["LDG-22", "LDG-14"] as const) {
+    const [title, body] = BODIES[task];
+    const out = cli(
+      ["card", "post", "--firstmate", HOME, "--task", task, "--title", title, "--body", "-"],
+      body,
+    );
+    drawn[task] = /\b([a-f0-9]{12})\b/.exec(out)?.[1] ?? "";
+    assert.ok(drawn[task], out);
+  }
   server = spawn(process.execPath, [CLI, "server", "--port", String(port)], {
     env,
     stdio: ["ignore", "ignore", "pipe"],
@@ -217,7 +252,33 @@ test("on screen: wide and phone, light and dark", async (t) => {
     }
 });
 
-test("the conversation: turns, tool calls folded, cards as links that open the focused card, the working line", async (t) => {
+// On the conversation as the fixture has it: its cards sit on the last screen.
+test("opening the view keeps the end in sight as the cards' frames take their height", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  // The bodies answer late, after the view's first scroll to its end.
+  await page.route(/\/hub\/card\//, async (route) => {
+    await new Promise((r) => setTimeout(r, 500));
+    await route.continue();
+  });
+  await page.goto(`http://127.0.0.1:${port}/?view=chat&login=${await login()}`);
+  // Every frame there is has drawn.
+  await page.waitForFunction(() => {
+    const frames = [...document.querySelectorAll<HTMLElement>(".chat-drawn iframe")];
+    return frames.length > 0 && frames.every((f) => f.offsetHeight > 96);
+  });
+  await page.waitForTimeout(200);
+  const { above, below } = await page.evaluate(() => {
+    const el = document.getElementById("content")!;
+    return { above: el.scrollTop, below: el.scrollHeight - el.scrollTop - el.clientHeight };
+  });
+  assert.ok(above > 0, "the conversation is taller than the screen");
+  assert.ok(below < 2, `the end is ${below}px below`);
+  await context.close();
+});
+
+test("the conversation: turns, tool calls folded, cards under the turn they came during, the working line", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, problems, close } = await chatTab(1440);
   const turns = page.locator(".chat-turn");
@@ -236,20 +297,22 @@ test("the conversation: turns, tool calls folded, cards as links that open the f
   // Each card with the turn it came during (the last also gets the fixture's captain hold, raised as the server read it).
   await turns.nth(4).locator(".chat-card", { hasText: "TRL-9" }).waitFor();
   assert.match(
-    (await turns.nth(1).locator(".chat-card").textContent()) ?? "",
+    (await turns.nth(1).locator(".chat-drawn").textContent()) ?? "",
     /Give your bank key/,
   );
-  assert.match((await turns.nth(2).locator(".chat-card").textContent()) ?? "", /LDG-14/);
-  assert.equal(await page.locator(".chat-card").count(), 4);
+  assert.match((await turns.nth(2).locator(".chat-drawn").textContent()) ?? "", /LDG-14/);
+  // The two with no body are one-line links.
+  assert.equal(await page.locator(".chat-card").count(), 2);
+  assert.equal(await page.locator(".chat-drawn").count(), 2);
   assert.match(
     (await page.locator(".chat-working").textContent()) ?? "",
     /^working · Read: TRL-9\.log · /,
   );
   // A card link opens the focused card; its pager walks the conversation's cards; Esc comes back.
-  await turns.nth(2).locator(".chat-card").click();
+  await turns.nth(4).locator(".chat-card", { hasText: "TRL-9" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.locator(".cf-title", { hasText: "LDG-14" }).waitFor();
-  assert.match((await dialog.locator(".cf-pager").textContent()) ?? "", /2\s*\/\s*4/);
+  await dialog.locator(".cf-title", { hasText: "stuck bringing" }).waitFor();
+  assert.match((await dialog.locator(".cf-pager").textContent()) ?? "", /3\s*\/\s*4/);
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
   assert.deepEqual(problems, []);
@@ -366,4 +429,72 @@ test('live: a new turn shows at the end while the owner reads it, and as "N new"
   await page.locator(".chat-new").waitFor({ state: "hidden" });
   assert.deepEqual(problems, []);
   await close();
+});
+
+test("a raised card with a body draws whole in its turn, and a click or Enter opens it", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  for (const width of [1440, 390]) {
+    const { page, problems, close } = await chatTab(width);
+    const turn = page.locator(".chat-turn", { hasText: "drop bills from part 1" }).first();
+    const card = turn.locator(".chat-drawn");
+    const body = card.frameLocator("iframe");
+    await card.scrollIntoViewIfNeeded();
+    await body.getByText("November gives 214 rows.").waitFor();
+    assert.equal(
+      await card.locator("iframe").getAttribute("sandbox"),
+      "allow-scripts allow-popups allow-popups-to-escape-sandbox",
+    );
+    // Whole: the frame takes the page's height, with nothing to scroll inside it.
+    const frame = await (await card.locator("iframe").elementHandle())!.contentFrame();
+    await page.waitForFunction(
+      (id) => document.querySelector<HTMLElement>(`[data-card="${id}"] iframe`)!.offsetHeight > 96,
+      drawn["LDG-14"],
+    );
+    const hidden = await frame!.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+    assert.ok(hidden <= 1, `${hidden}px of the body is cut off`);
+    // At the turn's width.
+    const [cardWidth, turnWidth] = await Promise.all(
+      [card, turn.locator(".t")].map(async (l) => (await l.boundingBox())!.width),
+    );
+    assert.equal(cardWidth, turnWidth);
+    // A click on the body opens the focused card.
+    await body.getByText("November gives 214 rows.").click({ force: true });
+    const dialog = page.getByRole("dialog");
+    await dialog.locator(".cf-title", { hasText: "export spending" }).waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await card.locator(".cc-open").focus();
+    await page.keyboard.press("Enter");
+    await dialog.locator(".cf-title", { hasText: "export spending" }).waitFor();
+    assert.deepEqual(problems, []);
+    await close();
+  }
+});
+
+test("a card's frame loads once scrolled into view", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  // A turn longer than the screen after the cards: at the end, none of them is in view.
+  fs.appendFileSync(session, line("12:26:00", "user", "What is left to do?"));
+  fs.appendFileSync(
+    session,
+    line("12:26:05", "assistant", [
+      { type: "text", text: `Left to do.\n\n${"One more thing to check.\n\n".repeat(60)}` },
+    ]),
+  );
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const loaded: string[] = [];
+  page.on("request", (r) => {
+    const id = /\/hub\/card\/([a-f0-9]+)\?/.exec(r.url())?.[1];
+    if (id) loaded.push(id);
+  });
+  await page.goto(`http://127.0.0.1:${port}/?view=chat&login=${await login()}`);
+  await page.locator(".chat-drawn").nth(1).waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(loaded.length, 0, "no frame for a card out of view");
+  const card = page.locator(`[data-card="${drawn["LDG-22"]}"]`);
+  await card.scrollIntoViewIfNeeded();
+  await card.frameLocator("iframe").getByText("needs your bank key").waitFor();
+  assert.ok(loaded.includes(drawn["LDG-22"]));
+  await context.close();
 });

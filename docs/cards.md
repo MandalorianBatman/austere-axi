@@ -197,7 +197,7 @@ Design credit: the card dashboard follows Kun Chen's Infinitary (MIT) in layout 
 **First mate**, under Cards in the sidebar (a tab on a phone), is your conversation with firstmate's first mate as one page, so you can read it and talk to it without its terminal:
 
 - Your turns and the first mate's, by day. The first mate's words are drawn as markdown; its tool calls fold into one line ("3 tool calls · Bash ×2, Read"), which opens to list them. Its thinking, the tools' results and side conversations (subagents) are not shown.
-- The cards firstmate raised during a turn show under it as one-line links; one opens the focused card, and its pager walks the conversation's cards.
+- The cards firstmate raised during a turn show under it as they do in the grid, with their body drawn whole (a tall one is not cut off); a card with no body shows as a one-line link. A click on either opens the focused card, and its pager walks the conversation's cards. A body loads once its card is scrolled into view.
 - A "working" line, with the tool call it is on, while the first mate is busy; none while firstmate's session lock is free. The summary line says whether the first mate is `ready` (a session is there and can be woken), `away` or `offline`, from `bin/fm-inbox.sh ready`; nothing when that is unknown.
 - Your hub-sent turns say "taken" once the first mate has the note, and "saved, not woken yet" while it is saved without a wake. What the first mate publishes against such a note (`fm-inbox.sh reply`) shows as its turn.
 - The box at the foot: Enter sends, Shift+Enter starts a new line. Select words in a turn and press **Quote in reply**, or turn on **Annotate** and click a turn, to quote it above your words; Esc drops the quote.

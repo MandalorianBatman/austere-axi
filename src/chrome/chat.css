@@ -1,5 +1,6 @@
 /* The First mate view (hub-chat.tsx): the conversation in one column, the owner's turns and the first mate's side by
-   side with who and when in a gutter, the cards it raised as one-line links, and the box to write in at the foot. */
+   side with who and when in a gutter, the cards it raised (the grid's card, cards.css; a one-line link when it has no
+   body), and the box to write in at the foot. */
 .chat-view {
   --chat-col: 760px;
   padding-bottom: 18px;
@@ -137,6 +138,9 @@
 }
 .chat-card.idle {
   opacity: 0.6;
+}
+.chat-drawn {
+  margin: 8px 0;
 }
 .chat-working {
   margin: 6px 0 0 110px;

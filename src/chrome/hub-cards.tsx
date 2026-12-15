@@ -1,6 +1,6 @@
 // The Cards view: every card in hub.db (GET /hub/api/cards) as a Keep-style grid, the cards that need the owner in full
 // colour and the rest dimmed, under the six groups when sorted by attention. Each card's body is drawn by the runtime in
-// a sandboxed frame (/hub/card/<id>, card density). The grid follows the pulse (useLoad), but never moves a card the
+// a sandboxed frame (/hub/card/<id>, card density); the First mate view draws the same card face. The grid follows the pulse (useLoad), but never moves a card the
 // owner is looking at (cards-order.ts `hold`). Beside it the Tasks panel, built from the same cards.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
@@ -55,7 +55,7 @@ const ROW = 4;
 const GAP = 12;
 
 /** What a card's foot says about where it stands. */
-function standing(c: HubCard): string {
+export function standing(c: HubCard): string {
   if (c.state === "done") return "Done";
   if (c.state === "working") return "Working";
   if (c.state === "sent") return "Sent";
@@ -91,10 +91,30 @@ function openExternal(url: unknown): void {
 /**
  * A card's body, drawn by the runtime from /hub/card/<id> in card density; the frame takes the page's height (its
  * "size" message), up to `max` px. Read-only: no notes, no annotating. A new version of the card loads a new page.
+ * `whenSeen`: there is no frame until its place is scrolled into view (the browser's own lazy loading reaches
+ * thousands of px ahead, which in a conversation is most of it).
  */
-function CardFrame({ card, max }: { card: HubCard; max?: number }): ReactElement {
+function CardFrame({
+  card,
+  max,
+  whenSeen,
+}: {
+  card: HubCard;
+  max?: number;
+  whenSeen?: boolean;
+}): ReactElement {
   const ref = useRef<HTMLIFrameElement>(null);
+  const place = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState(!whenSeen);
   const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (seen || !place.current) return;
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setSeen(true);
+    });
+    io.observe(place.current);
+    return () => io.disconnect();
+  }, [seen]);
   useEffect(() => {
     const post = (msg: object) =>
       ref.current?.contentWindow?.postMessage({ austere: 1, ...msg }, "*");
@@ -115,19 +135,71 @@ function CardFrame({ card, max }: { card: HubCard; max?: number }): ReactElement
     };
   }, []);
   const clipped = max != null && height > max;
+  const shownHeight = height ? Math.min(height, max ?? height) : 96;
   return (
-    <div className={clipped ? "cc-body clipped" : "cc-body"}>
-      <iframe
-        ref={ref}
-        title={card.title}
-        src={`/hub/card/${card.id}?v=${card.updated_at}#austere-density=card&austere-theme=${currentTheme()}`}
-        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-        loading="lazy"
-        // In the grid the card opens on a click anywhere: the body is a picture of it.
-        tabIndex={max != null ? -1 : undefined}
-        style={{ height: height ? Math.min(height, max ?? height) : 96 }}
-      />
+    <div ref={place} className={clipped ? "cc-body clipped" : "cc-body"}>
+      {seen ? (
+        <iframe
+          ref={ref}
+          title={card.title}
+          src={`/hub/card/${card.id}?v=${card.updated_at}#austere-density=card&austere-theme=${currentTheme()}`}
+          sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+          loading="lazy"
+          // The card opens on a click anywhere: the body is a picture of it.
+          tabIndex={-1}
+          style={{ height: shownHeight }}
+        />
+      ) : (
+        <div style={{ height: shownHeight }} />
+      )}
     </div>
+  );
+}
+
+/**
+ * A card as the grid and the First mate view draw it: the button over it that opens it, what and whose it is, its
+ * body and the last reply in its thread. The caller draws the card's box and its foot.
+ */
+export function CardFace({
+  card: c,
+  max,
+  whenSeen,
+  onOpen,
+}: {
+  card: HubCard;
+  max?: number;
+  whenSeen?: boolean;
+  onOpen(c: HubCard): void;
+}): ReactElement {
+  const isNew = unread(c);
+  const reply = lastReply(c);
+  return (
+    <>
+      <button
+        type="button"
+        className="cc-open"
+        aria-label={`${c.title}. ${KIND_LABEL[c.kind]}${c.project ? `, ${c.project}` : ""}${isNew ? ", new" : ""}`}
+        onClick={() => onOpen(c)}
+      />
+      <div className="cc-head">
+        <span className="cc-kind">{KIND_LABEL[c.kind]}</span>
+        {c.task_key ? <span className="cc-key">{c.task_key}</span> : null}
+        {c.project ? <span className="cc-proj">{c.project}</span> : null}
+        <span className="grow" />
+        {isNew ? <span className="cc-dot" title="New since you looked" /> : null}
+        <time dateTime={new Date(c.updated_at).toISOString()}>{since(c.updated_at)}</time>
+      </div>
+      {/* The plain body says the title itself. */}
+      {c.body_default ? null : <h3 className="cc-title">{c.title}</h3>}
+      <CardFrame card={c} max={max} whenSeen={whenSeen} />
+      {reply ? (
+        <p className="cc-reply">
+          <b>{reply.who === "crewmate" ? "Crewmate" : "First mate"}</b> {firstLine(reply.text)}
+        </p>
+      ) : c.answers_next ? (
+        <p className="cc-reply waiting">Waiting for the first mate</p>
+      ) : null}
+    </>
   );
 }
 
@@ -154,9 +226,7 @@ function Card({ card: c, manual, onOpen, onLook, onMove, onStep }: CardProps): R
     return () => ro.disconnect();
   }, []);
   const needs = needsYou(c);
-  const isNew = unread(c);
   const words = standing(c);
-  const reply = lastReply(c);
   const onKey = (e: KeyboardEvent) => {
     // Manual order: Alt+arrows move the card one place.
     if (!manual || !e.altKey) return;
@@ -199,30 +269,7 @@ function Card({ card: c, manual, onOpen, onLook, onMove, onStep }: CardProps): R
           onMove(from, c.id, e.clientY > box.top + box.height / 2);
         }}
       >
-        <button
-          type="button"
-          className="cc-open"
-          aria-label={`${c.title}. ${KIND_LABEL[c.kind]}${c.project ? `, ${c.project}` : ""}${isNew ? ", new" : ""}`}
-          onClick={() => onOpen(c)}
-        />
-        <div className="cc-head">
-          <span className="cc-kind">{KIND_LABEL[c.kind]}</span>
-          {c.task_key ? <span className="cc-key">{c.task_key}</span> : null}
-          {c.project ? <span className="cc-proj">{c.project}</span> : null}
-          <span className="grow" />
-          {isNew ? <span className="cc-dot" title="New since you looked" /> : null}
-          <time dateTime={new Date(c.updated_at).toISOString()}>{since(c.updated_at)}</time>
-        </div>
-        {/* The plain body says the title itself. */}
-        {c.body_default ? null : <h3 className="cc-title">{c.title}</h3>}
-        <CardFrame card={c} max={320} />
-        {reply ? (
-          <p className="cc-reply">
-            <b>{reply.who === "crewmate" ? "Crewmate" : "First mate"}</b> {firstLine(reply.text)}
-          </p>
-        ) : c.answers_next ? (
-          <p className="cc-reply waiting">Waiting for the first mate</p>
-        ) : null}
+        <CardFace card={c} max={320} onOpen={onOpen} />
         {words || c.state !== "done" ? (
           <div className="cc-foot">
             <span className="cc-state">{words}</span>
