@@ -43,6 +43,7 @@ import {
   syncSource,
   taskHome,
 } from "./firstmate.ts";
+import { briefFile, briefState, removeBrief, writeBrief } from "./firstmate-brief.ts";
 import { flagConflict, publishFile } from "./publish.ts";
 import type { PublishFlags } from "./publish.ts";
 import type { ArchiveCopy, ArchivePlan, HubCounts, HubNoteRow, HubPage } from "./hub.ts";
@@ -651,9 +652,9 @@ const COMMANDS: Record<string, CommandSpec> = {
   },
   card: {
     usage:
-      "card post --title <t> [--kind plan|merge] [--project p] [--task k [--firstmate <home>]] [--body <file>|-] [--detail <text>] [--url u] [--action <label>]... [--priority 0-3] | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card done <id> | card answer <id> [--wait <duration>] | card firstmate [<home> [--off]] | card sync",
+      "card post --title <t> [--kind plan|merge] [--project p] [--task k [--firstmate <home>]] [--body <file>|-] [--detail <text>] [--url u] [--action <label>]... [--priority 0-3] | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card done <id> | card answer <id> [--wait <duration>] | card firstmate [<home> [--off] [--brief [--off]]] | card sync",
     summary:
-      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API). post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). The owner answers in the hub: the button they pressed, the body's form values, a reply and notes on parts of the body; answer prints it (--wait waits for it), and posting the card again clears it. list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. A crewmate of a firstmate home that austere-axi reads posts with --task <its task id> (its home from --firstmate or FM_HOME; else the only home with that task in --project): the post becomes that task's card, whose body and buttons are the crewmate's while firstmate's status lines keep its kind and state. --body is at most 64 KB; warnings are printed, errors refuse it. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file) now and every 15 s while the server runs, and the owner's answers on its cards go back through firstmate's own commands (fm-captain-hold.sh answer for a captain hold, else fm-inbox.sh note); sync reads every home once now",
+      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API). post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). The owner answers in the hub: the button they pressed, the body's form values, a reply and notes on parts of the body; answer prints it (--wait waits for it), and posting the card again clears it. list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. A crewmate of a firstmate home that austere-axi reads posts with --task <its task id> (its home from --firstmate or FM_HOME; else the only home with that task in --project): the post becomes that task's card, whose body and buttons are the crewmate's while firstmate's status lines keep its kind and state. --body is at most 64 KB; warnings are printed, errors refuse it. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file) now and every 15 s while the server runs, and the owner's answers on its cards go back through firstmate's own commands (fm-captain-hold.sh answer for a captain hold, else fm-inbox.sh note); --brief writes (or updates) a marked section in the home's config/brief-include.md, which firstmate adds to every crewmate brief, telling crewmates how to post their own cards, and --brief --off takes it out; nothing else in the home is written. sync reads every home once now",
     flags: {
       title: "the card's title (post)",
       kind: "post: plan or merge (else worked out); list: only this kind",
@@ -669,9 +670,11 @@ const COMMANDS: Record<string, CommandSpec> = {
       group: "only this group (list)",
       sort: "attention (default: most urgent first), newest or oldest (list)",
       all: "every card (seen)",
-      off: "stop reading that firstmate home; its cards stay (firstmate)",
+      off: "stop reading that firstmate home; its cards stay; with --brief, take the section out (firstmate)",
       firstmate:
         "the firstmate home whose --task this card is (default: FM_HOME, which firstmate gives its crewmates) (post)",
+      brief:
+        "write or update austere-axi's section in the home's config/brief-include.md, telling crewmates how to post cards (firstmate)",
     },
     example:
       'card post --title "Pick a database" --project shop --action Postgres --action SQLite   |   card firstmate ~/fm   |   card list --group "Waiting on you"',
@@ -3100,9 +3103,25 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
         });
       let home: string;
       try {
-        home = flags.off ? path.resolve(args[0]) : firstmateHome(args[0]);
+        home = flags.off && !flags.brief ? path.resolve(args[0]) : firstmateHome(args[0]);
       } catch (err) {
         return fail(messageOf(err));
+      }
+      if (flags.brief) {
+        try {
+          if (flags.off)
+            return removeBrief(home)
+              ? print({ status: "ok", brief: "removed", file: briefFile(home) })
+              : print({ status: "ok", brief: "there was none", file: briefFile(home) });
+          return print({
+            status: "ok",
+            brief: writeBrief(home),
+            file: briefFile(home),
+            next: `firstmate puts it at the end of every crewmate brief it scaffolds from now on; \`${BIN} card firstmate ${args[0]} --brief --off\` takes it out`,
+          });
+        } catch (err) {
+          return fail(messageOf(err));
+        }
       }
       if (flags.off) {
         let gone = false;
@@ -3120,6 +3139,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
       try {
         const added = addSource(hub.db, home);
         const r = await syncSource(hub.db, home);
+        const brief = briefState(home);
         print({
           status: r.error ? "error" : "ok",
           home,
@@ -3129,7 +3149,8 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
             : `off: firstmate writes no ledger until \`touch ${path.join(home, "config", "fleet-ledger")}\``,
           applied: r.applied,
           error: r.error ?? undefined,
-          next: `The server reads it every 15 s while it runs (\`${BIN} server install\` keeps one running); \`${BIN} card list\` shows the cards.`,
+          brief: brief === "current" ? brief : `${brief}: crewmates are not told to post cards`,
+          next: `The server reads it every 15 s while it runs (\`${BIN} server install\` keeps one running); \`${BIN} card list\` shows the cards.${brief === "current" ? "" : ` \`${BIN} card firstmate ${args[0]} --brief\` adds a short section to the home's config/brief-include.md (firstmate puts it in every crewmate's brief) telling them how to post their own cards.`}`,
         });
         if (r.error) process.exitCode = 1;
       } finally {

@@ -50,7 +50,7 @@ austere-axi card post --title "Pick a database for orders" --project shop --task
 
 `--body <file>` (or `-` for stdin) gives the card an OpenUI Lang program instead of the plain title and detail, at most 64 KB. It is checked like a page (`austere-axi check`): a body with errors is refused with them and nothing is posted; a body with only warnings is posted, and the warnings are printed with it. With `--task`, a later post for the same project and task replaces the card and makes it new again.
 
-Agents without a shell post with the MCP tools `card_post` and `card_answer` (`austere-axi mcp`), which run the same commands with the same checks.
+Agents without a shell post with the MCP tools `card_post` and `card_answer` (`austere-axi mcp`), which run the same commands with the same checks. The `austere-cards` skill (`skills/austere-cards`) shows an agent how to write a body: one example per kind, the copy rules, and the check step.
 
 ## firstmate
 
@@ -79,6 +79,24 @@ The crewmate doing the work writes the task's card: a decision with a TradeoffCh
 - **Who owns what.** The crewmate owns the body and the buttons, and posting clears an earlier answer. Its title, detail and link stand until firstmate's next status line writes its own. firstmate's ledger and snapshot own the kind, the state, the group and done. Only one exception goes the other way: `--kind plan` keeps the card a plan (violet) while firstmate calls it a decision.
 - **When the body goes.** The body answers one question. The body and buttons go, and the card shows its plain default until the next post, when firstmate ends that question: the task is back at work after an open or answered card, or it is done or merged. They also go when an answered card is asked a new question with no new post; that answer goes with them. A ledger line older than the crewmate's last post never removes it (austere-axi reads the ledger up to 15 s late). A snapshot reconcile that changes nothing else keeps them. At most four buttons; `--priority`, `--project` and `--kind merge` are firstmate's on its cards and are ignored, and the output says so.
 - **The answer** goes back through firstmate's commands as for any firstmate card, and `card answer <id> --wait` returns it to the crewmate too.
+
+Telling crewmates, without changing firstmate: `austere-axi card firstmate <home> --brief` writes a marked section into the home's `config/brief-include.md`. That file is firstmate's own extension point: its `bin/fm-brief.sh` adds it, verbatim, as the last section ("Home brief additions") of every ship and scout brief it scaffolds, below every other section, and never to a secondmate's charter. Run it again after an update to refresh the section. `--brief --off` takes the section out (and the file, when nothing else is in it). Nothing outside the marked lines is touched, and nothing else in the home is written. `card firstmate <home>` says whether the section is there. The section:
+
+```markdown
+## Cards for the captain
+
+The captain answers you on austere-axi's card dashboard. When you need a decision, when your PR is ready to merge, or when you are stuck, post a card for your task first, then write your status line as this brief says:
+
+    austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body <file> [--action "<choice>"]... [--kind plan]
+
+The body is OpenUI Lang (the austere-cards skill, or `austere-axi components show <Name>`). Per kind:
+- Decision: TradeoffChart, with your default picked.
+- Plan to approve (`--kind plan`): PlanStrip.
+- PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts.
+- Stuck on something only the captain can do: YourSteps.
+
+Plain words, one fact per sentence, a default for every question. A body with errors is refused with them; fix it and post again. `austere-axi card answer <id> --wait 30m` waits for the captain's answer when you need it to go on.
+```
 
 `austere-axi card firstmate` lists the homes read; `--off` stops reading one (its cards stay). `card sync` reads every home once now.
 

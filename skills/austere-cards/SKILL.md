@@ -1,0 +1,85 @@
+---
+name: austere-cards
+description: "Use when you need the owner to decide something, approve a plan, merge a pull request, or do a step only they can do, and austere-axi shows them cards (a firstmate crewmate, or any agent with the `austere-axi` command or its card_post tool). How to write the card's body in OpenUI Lang, one example per kind, and how to post it and read the answer. Not for a long report or a review page; that is the `austere` skill."
+license: MIT
+---
+
+# austere-cards
+
+A card is one thing you need from the owner. They see it in a grid with every other agent's cards, often on a phone, and answer it in seconds. Write it for that.
+
+## Post it
+
+```sh
+austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body card.txt [--action "<button>"]... [--kind plan|merge] [--url <PR>]
+```
+
+- A firstmate crewmate: `--task "$FM_TASK_ID"` makes it your task's card (firstmate gives you `FM_TASK_ID` and `FM_HOME`). Post it, then write your status line as your brief says.
+- Anyone else: `--project <name> --task <your own key>`; a later post with the same two replaces the card.
+- `--action` adds a button (at most four). The body's form fields (TradeoffChart, PlanStrip ticks) come back too.
+- No shell: the MCP tool `card_post` takes the same things, with `body` as text.
+
+**The check step.** `card post` checks the body. A body with errors is not posted: the errors name each statement; fix those and post again. Warnings come back with the card: fix them in the next post. At most 64 KB.
+
+**The answer.** `austere-axi card answer <id> --wait 30m` (MCP: `card_answer`) returns the button, the form values, the owner's reply and their notes on parts of the body (`fact 2`, `step 1`, `part 3`, `Blast radius`).
+
+## Copy rules
+
+- One fact per sentence. Plain words, no internal names the owner has to look up.
+- The first line says what you need. Then only what they need to decide.
+- Every question has a default: your pick, already selected. The owner changes only what they disagree with.
+- Say what each choice costs. Never a bare question.
+- No headings, no "Summary": the card's kind and title already say what it is.
+
+## One example per kind
+
+Components: `austere-axi components show TradeoffChart` (and PlanStrip, RiskRadar, CheckedFacts, WordingChange, YourSteps) prints the signature.
+
+**Decision**: a TradeoffChart with your default.
+
+```
+root = Stack([why, pick])
+why = TextContent("The orders table needs a database before checkout work starts. Postgres runs the monthly report as it is. SQLite keeps the app in one file.")
+pick = TradeoffChart("database", "Easy to run", "Reports keep working", [postgres, sqlite], "Postgres")
+postgres = TradeoffOption("Postgres", 1, 3)
+sqlite = TradeoffOption("SQLite", 3, 1)
+```
+
+`--title "Postgres or SQLite for orders?" --action "Go with it"`
+
+**Plan**: a PlanStrip; tick `careful` on a part that needs a second look.
+
+```
+root = Stack([why, plan])
+why = TextContent("Three parts, each its own pull request. Part 2 touches sign-in, so a second crewmate checks it.")
+plan = PlanStrip([p1, p2, p3])
+p1 = PlanPart("The budgets table", [], false)
+p2 = PlanPart("Invite Sam with their own sign-in", [1], true, "It touches sign-in.")
+p3 = PlanPart("Split a bill between you", [1, 2], false)
+```
+
+`--kind plan --title "Plan: shared budgets" --action Approve --action "Change it"`
+
+**Merge**: RiskRadar, CheckedFacts, and WordingChange when instructions, prompts or help text changed.
+
+```
+root = Stack([what, risk, facts, help])
+what = TextContent("The Spending page has an Export CSV button.")
+risk = RiskRadar(["Blast radius: low - one new button on one page", "Behavior: low - nothing that worked before changes", "Undo: low - reverting removes the button", "Evidence: low - ran on real November data", "Sensitivity: medium - the file holds your spending", "Novelty: low - uses the app's download helper", "Dependencies: low - no new libraries"])
+facts = CheckedFacts(["The file opens in Numbers and Excel.", "November gives 214 rows, the same as the page."], "Exported November from the dev database.\n\nRan `npm test`: 412 pass.", ["No custom date range yet."])
+help = WordingChange("Export your spending.", "Export your spending as a CSV file.", "Spending page tooltip")
+```
+
+`--kind merge --url <PR> --title "Ready: Export CSV" --action "Merge it" --action "Hold off"`
+
+**Stuck**: YourSteps, only the steps the owner must do.
+
+```
+root = Stack([why, steps])
+why = TextContent("The rebase stopped on a conflict in two files I should not choose for you.")
+steps = YourSteps(["Open a terminal in `~/trail`.", "Run `git status` and keep your side of `calendar.ts`.", "Run `git rebase --continue`, then press Done."], "Only you can unstick this")
+```
+
+`--title "Stuck: rebase conflict in calendar.ts" --action Done`
+
+A firstmate card turns red (attention) when your status line says `blocked:` with nothing to answer; firstmate's status lines set every card's kind and state.

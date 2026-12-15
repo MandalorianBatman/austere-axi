@@ -9,7 +9,8 @@ austere-axi is a CLI, a local review server, and a browser runtime for agent rev
 - **Shipped skills:**
   - `skills/austere/SKILL.md` stays a stub pointing at the CLI; don't copy CLI guidance into it. One exception: its line that the agent must not open, screenshot or inspect the page unless asked (it must override a harness's "verify UI visually" rule before the agent reads the CLI).
   - `skills/austere-setup/SKILL.md` walks an agent through setup; keep its commands in step with the CLI.
-  - Neither installs anything (no `npx`, `npm install`, `skills add`; `test/skills.test.ts`): they run the user's installed `austere-axi`. Installing is documented in `README.md`, `docs/install.md` and the site.
+  - `skills/austere-cards/SKILL.md` teaches card bodies (one example per kind; `test/skills.test.ts` checks them); keep its commands in step with `card post`, and `BRIEF_TEXT` in `src/cli/firstmate-brief.ts` (what `card firstmate --brief` tells firstmate crewmates) in step with both.
+  - None installs anything (no `npx`, `npm install`, `skills add`; `test/skills.test.ts`): they run the user's installed `austere-axi`. Installing is documented in `README.md`, `docs/install.md` and the site.
 - **MCP server and Claude Code plugin:** `austere-axi mcp` (`src/cli/mcp.ts`) runs the CLI as a child process per tool call and returns its output; keep logic in the CLI commands. A new tool argument maps to an existing CLI flag. `.claude-plugin/` holds the marketplace and plugin manifests (in git, not in the npm package).
 - **Adding or changing a component:** follow `.agents/skills/add-component/SKILL.md`.
 - **Reviewing a change before committing:** follow `.agents/skills/review-change/SKILL.md`. It runs the checks and the agents in `.agents/agents/` (change-reviewer, visual-qa, cold-start-author).
