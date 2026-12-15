@@ -3001,6 +3001,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
               reply: c.answer.reply ?? undefined,
               values: c.answer.values ?? undefined,
               notes: c.answer.notes.length ? c.answer.notes : undefined,
+              next: `Post again with the same --project and --task to ask a follow-up; \`${BIN} card done ${c.id}\` when finished.`,
             });
           if (Date.now() >= until)
             return print({

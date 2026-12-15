@@ -3615,11 +3615,17 @@ ${FAVICON_LINK}
         return send(res, 400, { error: "answers must be a list of 1 to 100 {id, answer}" });
       const results: CardAnswersResult["results"] = [];
       // One at a time: a firstmate command per answer, in the order the owner gave them.
-      for (const x of answers as { id?: unknown; answer?: unknown }[]) {
+      for (const x of answers as { id?: unknown; version?: unknown; answer?: unknown }[]) {
         const id = typeof x?.id === "string" ? x.id : "";
         const card = /^[a-f0-9]{12}$/.test(id) ? getCard(hub.db, id) : null;
         if (!card) {
           results.push({ id, sent: false, error: "no such card" });
+          continue;
+        }
+        // An answer to an older version of the card (posted again, or already answered) would answer a question
+        // nobody is asking now.
+        if (x.version !== card.updated_at) {
+          results.push({ id, sent: false, error: "the card changed since you answered it" });
           continue;
         }
         const answer = cleanAnswer(x.answer);
@@ -3649,8 +3655,9 @@ ${FAVICON_LINK}
             continue;
           }
         }
-        saveAnswer(hub.db, id, { ...answer, via });
-        results.push({ id, sent: true, via });
+        const at = Math.max(Date.now(), card.updated_at + 1);
+        saveAnswer(hub.db, id, { ...answer, via }, at);
+        results.push({ id, sent: true, via, version: at });
       }
       return send(res, 200, { ok: true, results } satisfies CardAnswersResult);
     }

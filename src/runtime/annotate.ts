@@ -56,7 +56,10 @@ export type AnnotatorMessage =
   // Ctrl/Cmd+K inside the frame, for the owner's quick switcher (only after init said the chrome has one).
   | { type: "quick-switch" }
   // Ctrl/Cmd+B inside the frame, for the owner's projects sidebar (same condition).
-  | { type: "toggle-sidebar" };
+  | { type: "toggle-sidebar" }
+  // A key the hub's focused card answers (only after init asked for them): Ctrl/Cmd+1-4 (Alt/Option+1-4 come as these) and Ctrl/Cmd+Enter, and J, K,
+  // R and Esc when nothing on the page takes them.
+  | { type: "card-key"; key: string; mod: boolean };
 
 /** Where a note stands, as the chrome sends it. A `done` or `discarded` note is not drawn. */
 export type NoteStatus =
@@ -192,6 +195,8 @@ export interface Annotator {
   setMode(next: unknown, readOnly?: boolean): void;
   /** Whether Ctrl/Cmd+K and Ctrl/Cmd+B in the frame go to the chrome (the owner's quick switcher and sidebar) instead of the browser. */
   setQuickSwitch(on: boolean): void;
+  /** Whether the hub's focused card keys go to the chrome (`card-key`). */
+  setCardKeys(on: boolean): void;
   /** How many revisions changed each statement (the owner's history); a statement with earlier versions gets a History button in its popover. */
   setHistory(counts: Record<string, number>): void;
   /** The notes the chrome's log shows: each part with a note is outlined, and hovering it opens its notes. */
@@ -627,6 +632,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   const callout = root.querySelector(".austere-callout") as HTMLDivElement;
   let historyCounts: Record<string, number> = {};
   let quickSwitch = false;
+  let cardKeys = false;
   /** History (n) for the statement the note is on: only where it has an earlier version to show. */
   function renderHistory() {
     const n = (draft && historyCounts[draft.targetId]) || 0;
@@ -1227,8 +1233,34 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     ) {
       e.preventDefault();
       post({ type: "toggle-sidebar" });
+    } else if (cardKeys && !e.altKey && !e.shiftKey && cardKey(e)) {
+      e.preventDefault();
+      post({ type: "card-key", key: e.key, mod: e.metaKey || e.ctrlKey });
+    } else if (
+      cardKeys &&
+      e.altKey &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.shiftKey &&
+      /^Digit[1-4]$/.test(e.code)
+    ) {
+      // Alt/Option+1-4 press a button like Ctrl/Cmd+1-4 (by `code`: Option+1 types "¡" on a Mac).
+      e.preventDefault();
+      post({ type: "card-key", key: e.code.slice(5), mod: true });
     }
   });
+  // A tick box or a choice keeps no letters: only a field that takes text counts as typing here.
+  const WRITING =
+    "textarea,select,[contenteditable],input:not([type=radio],[type=checkbox],[type=button])";
+  const cardKey = (e: KeyboardEvent): boolean =>
+    e.metaKey || e.ctrlKey
+      ? /^([1-4]|Enter)$/.test(e.key)
+      : !(e.target instanceof Element && e.target.closest(WRITING)) &&
+        (/^[jkr]$/i.test(e.key) ||
+          (e.key === "Escape" &&
+            mode !== "annotate" &&
+            pop.hidden &&
+            !document.querySelector("dialog[open]")));
   window.addEventListener(
     "scroll",
     () => {
@@ -1732,6 +1764,9 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   return {
     setQuickSwitch(on: boolean) {
       quickSwitch = on;
+    },
+    setCardKeys(on: boolean) {
+      cardKeys = on;
     },
     setHistory(counts: Record<string, number>) {
       historyCounts = counts;

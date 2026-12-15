@@ -81,6 +81,25 @@ summary = TextContent("The Spending page has an Export CSV button. November give
 risk = RiskRadar(["Blast radius: low - one new button", "Behavior: low", "Undo: low", "Evidence: low - ran on November", "Sensitivity: medium - your spending", "Novelty: low", "Dependencies: low"])`,
   wording: `root = Stack([w])
 w = WordingChange("Add a book you have finished. Use --done to mark it read.", "Add a book you are reading or have read. Use --done to mark it read.", "shelf --help")`,
+  form: `root = Stack([intro, plan])
+intro = TextContent("Three questions before the first part starts. Each has a default; change only what you disagree with.")
+plan = Form("plan", btns, [q1, q2, q3])
+btns = Buttons([])
+q1 = FormControl("What does Sam see?", sharing)
+sharing = TradeoffChart("sharing", "Easy to set up", "Privacy", [budgetsOnly, withTotal, everything], "Shared budgets only")
+budgetsOnly = TradeoffOption("Shared budgets only", 2, 3)
+withTotal = TradeoffOption("Shared budgets, plus your monthly total", 1, 2)
+everything = TradeoffOption("Everything, both ways", 3, 1)
+q2 = FormControl("Tell Sam when", tell, "Pick any")
+tell = CheckBoxGroup("tell", [c1, c2, c3])
+c1 = CheckBoxItem("A budget goes over", "", "over", true)
+c2 = CheckBoxItem("A bill is split", "", "split", true)
+c3 = CheckBoxItem("Every new expense", "", "every")
+q3 = FormControl("Order of the work", parts)
+parts = PlanStrip([p1, p2, p3], "parts")
+p1 = PlanPart("The budgets table", [], false)
+p2 = PlanPart("Invite Sam with their own sign-in", [1], true, "It touches sign-in.", 1.2)
+p3 = PlanPart("Split a bill between you", [1, 2], null)`,
   report: `root = Stack([facts])
 facts = CheckedFacts(["The file opens in Numbers and Excel.", "214 rows for November."], "Exported November and opened the file in both apps.", ["No custom date range yet."])`,
 };
@@ -202,6 +221,10 @@ before(async () => {
       "merge",
       "--url",
       "https://github.com/acme/ledger/pull/31",
+      "--action",
+      "Merge the pull request",
+      "--action",
+      "Discard",
     ],
     BODIES.merge,
   );
@@ -217,6 +240,23 @@ before(async () => {
       "Keep it",
     ],
     BODIES.wording,
+  );
+  ids.form = post(
+    [
+      "--title",
+      "Shared budgets with Sam: what should Sam see?",
+      "--project",
+      "ledger",
+      "--task",
+      "LDG-14",
+      "--kind",
+      "plan",
+      ...["Approve and build", "Critique", "Abandon", "Save and defer"].flatMap((a) => [
+        "--action",
+        a,
+      ]),
+    ],
+    BODIES.form,
   );
   ids.report = post(
     ["--title", "November spending export checked", "--project", "ledger"],
@@ -295,6 +335,9 @@ test("a card being looked at holds still while a new card arrives; looking away 
   const { page, problems, close } = await cardsTab(1440);
   await bodiesDrawn(page);
   const target = ids.report;
+  // Scrolled to first, so the bodies that load on the way have settled before the pointer is on it.
+  await page.locator(`[data-card="${target}"]`).scrollIntoViewIfNeeded();
+  await bodiesDrawn(page);
   await page.locator(`[data-card="${target}"]`).hover();
   const before = await cardBox(page, target);
   // Urgent: first in Waiting on you, ahead of the card being looked at.
@@ -328,7 +371,13 @@ test("opening a card marks it seen and shows it full size; Done puts it away", a
   await dialog.getByText("Rename the help text for adding a book?").waitFor();
   await dialog.frameLocator("iframe").getByText("shelf --help").waitFor();
   await dialog.getByRole("button", { name: "Done" }).click();
+  // Done moves on to the next card; Esc goes back to the grid.
+  await dialog.locator(".cf-title", { hasNotText: "Rename the help text" }).waitFor();
+  await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
+  // Back on the grid the focus is on the card last shown, which holds the grid still: look away.
+  await page.waitForFunction(() => document.activeElement?.classList.contains("cc-open"));
+  await page.locator(".cards-search").focus();
   await page.mouse.move(2, 2);
   await page
     .locator(".cards-group", { has: page.locator("h2", { hasText: "Quiet" }) })
@@ -384,3 +433,208 @@ test("a phone: one column, the panels folded under the grid", async (t) => {
     await close();
   }
 });
+
+/** The focused card as it is now (`focus-<name>.png`), when CARDS_SHOTS is set. */
+async function focusShot(page: Page, name: string): Promise<void> {
+  const dir = process.env.CARDS_SHOTS;
+  if (!dir) return;
+  await page.waitForFunction(() => {
+    const f = document.querySelector<HTMLIFrameElement>(".cf-body iframe");
+    return !f || f.style.height !== "160px";
+  });
+  // The dialog's fade has ended.
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => a.playState !== "running"),
+  );
+  await page.screenshot({ path: path.join(dir, `focus-${name}.png`) });
+}
+
+test("the focused card on screen: decision, merge and attention cards, light and dark, wide and phone", async (t) => {
+  // Runs without CARDS_SHOTS too (CI allows no skipped test): each card opens with no page problems.
+  if (skipReason) return t.skip(skipReason);
+  const flaky = (await cards()).groups
+    .flatMap((g) => g.cards)
+    .find((c) => c.task_key === "flaky-ci");
+  for (const width of [1440, 390])
+    for (const scheme of ["light", "dark"] as const) {
+      const { page, problems, close } = await cardsTab(width, scheme);
+      for (const [name, id] of [
+        ["decision", ids.form],
+        ["merge", ids.merge],
+        ["attention", flaky?.id],
+      ] as const) {
+        if (!id) continue;
+        await page.locator(`[data-card="${id}"] .cc-open`).click();
+        await page.getByRole("dialog").locator(".cf-title").waitFor();
+        if (name === "decision") {
+          await page
+            .getByRole("dialog")
+            .locator('.cf-body iframe:not([style*="height: 160px"])')
+            .waitFor();
+          await page
+            .getByRole("dialog")
+            .frameLocator(".cf-body iframe")
+            .getByText("Everything, both ways")
+            .click();
+        }
+        await focusShot(page, `${name}-${width}-${scheme}`);
+        if (name === "decision") {
+          await page.keyboard.press("Control+1");
+          await page.keyboard.press("k");
+          await page.getByRole("dialog").getByText("1 answer ready").waitFor();
+          await focusShot(page, `send-${width}-${scheme}`);
+        }
+        await page.keyboard.press("Escape");
+        await page.getByRole("dialog").waitFor({ state: "hidden" });
+      }
+      assert.deepEqual(problems, []);
+      await close();
+    }
+});
+
+test("the focused card: the pager, forms answered in place, drafts kept while moving, keys, sending together", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await cardsTab(1440);
+  const order = await page
+    .locator(".cc")
+    .evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.card));
+  await page.locator(`[data-card="${ids.form}"] .cc-open`).click();
+  const dialog = page.getByRole("dialog");
+  const pager = dialog.locator(".cf-pager");
+  await pager.getByText(`${order.indexOf(ids.form) + 1} / ${order.length}`).waitFor();
+  const body = dialog.frameLocator(".cf-body iframe");
+  // The body has been handed its init (it posts its height after).
+  await dialog.locator('.cf-body iframe:not([style*="height: 160px"])').waitFor();
+  await body.getByText("Everything, both ways").click();
+  await dialog.getByText("1 of 3 picked · 2 defaults").waitFor();
+  // R from inside the body: the reply field.
+  await page.keyboard.press("r");
+  // From the body's frame, R reaches the chrome as a message: type once the reply field has the focus.
+  await page.locator(".cf-reply textarea:focus").waitFor();
+  await page.keyboard.type("Start with part 1 only");
+  await page.keyboard.press("Escape");
+  await dialog.locator(".cf-reply textarea").evaluate((el) => {
+    if (document.activeElement === el) throw new Error("Esc leaves the field");
+  });
+  // Away and back: the draft (the pick, the reply) is still there, the body's form too.
+  await page.keyboard.press("j");
+  await dialog.locator(".cf-title", { hasNotText: "Shared budgets with Sam" }).waitFor();
+  await page.keyboard.press("ArrowLeft");
+  await dialog.locator(".cf-title", { hasText: "Shared budgets with Sam" }).waitFor();
+  assert.equal(await dialog.locator(".cf-reply textarea").inputValue(), "Start with part 1 only");
+  await dialog.getByText("1 of 3 picked · 2 defaults").waitFor();
+  assert.ok(
+    await body.getByRole("radio", { name: /Everything, both ways/ }).isChecked(),
+    "the body's pick is put back",
+  );
+  // Notes: the Annotate tool, then a part.
+  await page.keyboard.press("Control+i");
+  assert.equal(
+    await dialog.getByRole("button", { name: /Annotate/ }).getAttribute("aria-pressed"),
+    "true",
+  );
+  await body.getByText("Three questions before the first part starts").click();
+  await page.keyboard.type("Part 3 can wait for December");
+  await page.keyboard.press("Enter");
+  await dialog.locator(".cf-notes li", { hasText: "Part 3 can wait for December" }).waitFor();
+  await page.keyboard.press("Escape");
+  await dialog
+    .getByRole("button", { name: /Annotate/ })
+    .and(page.locator('[aria-pressed="false"]'))
+    .waitFor();
+  // Alt+1 (like Ctrl+1) presses the first button: picked, and on to the next card. Pressed in the body's frame, so
+  // the chrome takes it only as the owner's own keypress.
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), "IFRAME");
+  await page.keyboard.press("Alt+1");
+  await dialog.locator(".cf-title", { hasNotText: "Shared budgets with Sam" }).waitFor();
+  await page.keyboard.press("k");
+  assert.equal(
+    await dialog.getByRole("button", { name: /Approve and build/ }).getAttribute("aria-pressed"),
+    "true",
+  );
+  const bar = dialog.locator(".cards-send");
+  await bar.getByText("1 answer ready").waitFor();
+  // Esc goes back to the grid at this card; the bar stays over it.
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await page.waitForFunction(
+    (id) =>
+      (document.activeElement?.closest("[data-card]") as HTMLElement | null)?.dataset.card === id,
+    ids.form,
+  );
+  await page.locator(".cards-send").getByRole("button", { name: "Send it" }).click();
+  await page.locator(".cards-send").waitFor({ state: "hidden" });
+  const sent = (await cards()).groups.flatMap((g) => g.cards).find((c) => c.id === ids.form);
+  assert.equal(`${sent?.state} ${sent?.group}`, "sent Sent");
+  assert.deepEqual(
+    { ...sent?.answer, sent_at: undefined },
+    {
+      action: "Approve and build",
+      values: {
+        sharing: "Everything, both ways",
+        tell: { over: true, split: true, every: false },
+        parts: ["2"],
+      },
+      reply: "Start with part 1 only",
+      notes: [
+        {
+          note: "Part 3 can wait for December",
+          quote:
+            "Three questions before the first part starts. Each has a default; change only what you disagree with.",
+          part: "intro",
+        },
+      ],
+      via: "card answer",
+      sent_at: undefined,
+    },
+  );
+  assert.match(cli(["card", "answer", ids.form]), /action: Approve and build/);
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+test(
+  "a firstmate card: its buttons, and Send now hands the answer to firstmate's own command",
+  { skip: process.platform === "win32" && "firstmate's scripts are POSIX shell" },
+  async (t) => {
+    if (skipReason) return t.skip(skipReason);
+    const { page, problems, close } = await cardsTab(1440);
+    const flaky = (await cards()).groups
+      .flatMap((g) => g.cards)
+      .find((c) => c.task_key === "flaky-ci")!;
+    await page.locator(`[data-card="${flaky.id}"] .cc-open`).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: /Back to the backlog/ }).waitFor();
+    await page.keyboard.press("r");
+    // From the body's frame, R reaches the chrome as a message: type once the reply field has the focus.
+    await page.locator(".cf-reply textarea:focus").waitFor();
+    await page.keyboard.type("It can wait until Monday");
+    // Ctrl+2 while typing still presses the button, and moves on; K comes back. Alt+3 (a browser tab keeps Ctrl+1-4)
+    // presses another; Alt+2 presses Back to the backlog again.
+    await page.keyboard.press("Control+2");
+    await dialog.locator(".cf-title", { hasNotText: flaky.title }).waitFor();
+    await page.keyboard.press("k");
+    await dialog.locator(".cf-title", { hasText: flaky.title }).waitFor();
+    await page.keyboard.press("Alt+3");
+    await dialog.locator(".cf-title", { hasNotText: flaky.title }).waitFor();
+    await page.keyboard.press("k");
+    await dialog.locator(".cf-title", { hasText: flaky.title }).waitFor();
+    assert.equal(
+      await dialog.getByRole("button", { name: /Drop it/ }).getAttribute("aria-pressed"),
+      "true",
+    );
+    await page.keyboard.press("Alt+2");
+    await dialog.locator(".cf-title", { hasNotText: flaky.title }).waitFor();
+    await page.keyboard.press("k");
+    await dialog.locator(".cf-title", { hasText: flaky.title }).waitFor();
+    await page.keyboard.press("Control+Enter");
+    await dialog.getByText(/^Sent just now to firstmate: Back to the backlog/).waitFor();
+    const log = fs.readFileSync(path.join(HOME, "state", "answers.log"), "utf8");
+    assert.match(
+      log,
+      /^fm-inbox\.sh note --request-id \S+ -- The captain answered on flaky-ci \("the test runner crashed twice"\):\nBack to the backlog\nIt can wait until Monday\n$/,
+    );
+    assert.deepEqual(problems, []);
+    await close();
+  },
+);

@@ -88,10 +88,12 @@ export type FrameMessage = { austere: 1 } & (
   | { type: "annotate" | "action"; item: unknown }
   | { type: "errors"; errors?: RenderIssue[] }
   | { type: "runtime-error"; error?: RenderIssue }
-  | { type: "state"; state: unknown }
+  | { type: "state"; state: unknown; field?: unknown }
   | { type: "scroll"; y?: number }
-  /** A card's frame (`#austere-density=card`): its page's height (the hub's card grid). */
+  /** A card's frame (`#austere-density=card` or `#austere-fit`): its page's height (the hub's cards). */
   | { type: "size"; height?: unknown }
+  /** The hub's focused card: a key pressed inside its frame (after init's `cardKeys`). */
+  | { type: "card-key"; key?: unknown; mod?: unknown }
   | { type: "changes"; ids?: unknown }
   | { type: "toggle-mode" }
   | { type: "quick-switch" }

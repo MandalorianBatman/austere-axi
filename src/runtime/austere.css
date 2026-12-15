@@ -2400,7 +2400,12 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   line-height: 1.4;
   color: var(--austere-text);
   cursor: pointer;
-  overflow-wrap: anywhere;
+  /* Whole words where they fit: a narrow cell breaks only a word longer than it. */
+  overflow-wrap: break-word;
+}
+/* The label may shrink below its longest word, which then wraps instead of running out of the cell. */
+.austere-tradeoff-pick > span {
+  min-width: 0;
 }
 .austere-tradeoff-pick input {
   flex: none;

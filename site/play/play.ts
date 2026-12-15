@@ -64,8 +64,10 @@ type FrameMessage = { austere: 1 } & (
   | { type: "edit"; item: FeedbackItem }
   // The owner's quick switcher (Ctrl/Cmd+K): the playground's init never asks for it, so the frame never sends it.
   | { type: "quick-switch" }
-  // A page's height, in card density only: the playground's frame never asks for it.
+  // A page's height, in card density or with #austere-fit only: the playground's frame never asks for it.
   | { type: "size"; height: number }
+  // The hub's focused card keys: the playground's init never asks for them, so the frame never sends one.
+  | { type: "card-key"; key: string; mod: boolean }
 );
 
 /** Messages the page posts to the frame. The review chrome's "theme" is not one: the playground's frame stays dark. */

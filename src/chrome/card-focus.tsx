@@ -1,0 +1,466 @@
+// The focused card: one card at full size over the grid, answered from the keyboard. Its body is the runtime's page at
+// normal density (/hub/card/<id>#austere-fit), with forms answered in place and select-to-annotate or the Annotate
+// tool for notes; the footer's buttons are the card's actions, with a reply field. What the owner gives a card is a
+// draft (card-answer.ts) until it is sent, alone (Send now) or with the others ready (the Send bar).
+import { useEffect, useRef, useState } from "react";
+import type { KeyboardEvent, ReactElement } from "react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import type { HubCard } from "../shared/hub-api.ts";
+import { cardKey, draftFor, formCount, isReady, withState } from "./card-answer.ts";
+import type { CardCommand, Draft } from "./card-answer.ts";
+import { unread } from "./cards-order.ts";
+import { plural, since } from "./format.ts";
+import { currentTheme, onTheme } from "./theme.ts";
+import type { FrameMessage } from "./review-types.ts";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/chrome/ui/dialog";
+import { useIsMobile } from "@/chrome/hooks/use-mobile";
+
+const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+const MOD = MAC ? "⌘" : "Ctrl+";
+const ALT = MAC ? "⌥" : "Alt+";
+
+/** The body's page: pointer mode (select text to annotate), its form state put back, its keys sent up. */
+function FocusFrame({
+  card,
+  draft,
+  annotating,
+  onState,
+  onNote,
+  onAction,
+  onKey,
+  onToggle,
+  openUrl,
+}: {
+  card: HubCard;
+  draft: Draft;
+  annotating: boolean;
+  onState(state: Record<string, unknown>, field?: string): void;
+  onNote(note: { note: string; quote?: string; part?: string }): void;
+  onAction(label: string): void;
+  onKey(key: string, mod: boolean): void;
+  onToggle(): void;
+  openUrl(url: unknown): void;
+}): ReactElement {
+  const ref = useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = useState(0);
+  const phone = useIsMobile();
+  // The handlers change every render; the listener reads the newest through this.
+  const live = useRef({ onState, onNote, onAction, onKey, onToggle, openUrl, draft, annotating });
+  live.current = { onState, onNote, onAction, onKey, onToggle, openUrl, draft, annotating };
+  const post = (msg: object) =>
+    ref.current?.contentWindow?.postMessage({ austere: 1, ...msg }, "*");
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (!ref.current || e.source !== ref.current.contentWindow) return;
+      const d = e.data as FrameMessage | null | undefined;
+      if (d?.austere !== 1) return;
+      const h = live.current;
+      if (d.type === "hello")
+        post({
+          type: "init",
+          mode: h.annotating ? "annotate" : "pointer",
+          state: h.draft.state,
+          scrollY: 0,
+          readOnly: false,
+          cardKeys: true,
+        });
+      else if (d.type === "size" && typeof d.height === "number" && d.height > 0)
+        setHeight(Math.ceil(d.height));
+      else if (d.type === "state" && d.state && typeof d.state === "object")
+        h.onState(
+          d.state as Record<string, unknown>,
+          typeof d.field === "string" ? d.field : undefined,
+        );
+      else if (d.type === "annotate") {
+        // Frame data is untrusted: strings only.
+        const it = (d.item ?? {}) as Record<string, unknown>;
+        const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+        const note = str(it.note);
+        const quote = str(it.selection) ?? str(it.excerpt);
+        if (note)
+          h.onNote({
+            note,
+            ...(quote ? { quote } : {}),
+            ...(str(it.target) ? { part: str(it.target) } : {}),
+          });
+      } else if (d.type === "action") {
+        const it = (d.item ?? {}) as Record<string, unknown>;
+        if (typeof it.message === "string" && it.message.trim()) h.onAction(it.message.trim());
+      } else if (d.type === "card-key" && typeof d.key === "string") h.onKey(d.key, d.mod === true);
+      else if (d.type === "toggle-mode") h.onToggle();
+      else if (d.type === "open-url") h.openUrl(d.url);
+    };
+    window.addEventListener("message", onMessage);
+    const off = onTheme((theme) => post({ type: "theme", theme }));
+    return () => {
+      window.removeEventListener("message", onMessage);
+      off();
+    };
+  }, []);
+  useEffect(() => {
+    post({ type: "mode", mode: annotating ? "annotate" : "pointer", readOnly: false });
+  }, [annotating]);
+  return (
+    <div className="cf-body">
+      <iframe
+        ref={ref}
+        title={card.title}
+        // A phone's narrow card gets card density's thin margin, so the body keeps its width.
+        src={`/hub/card/${card.id}?v=${card.updated_at}#austere-fit${phone ? "&austere-density=card" : ""}&austere-theme=${currentTheme()}`}
+        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+        style={{ height: height || 160 }}
+      />
+    </div>
+  );
+}
+
+/** "Sent 5m ago to firstmate: Merge it". */
+function sentLine(c: HubCard): string {
+  const a = c.answer;
+  if (!a) return "";
+  const ago = since(a.sent_at ?? c.updated_at);
+  const what = a.action ?? a.reply ?? (a.notes.length ? plural(a.notes.length, "note") : "");
+  return `Sent ${ago === "now" ? "just now" : `${ago} ago`}${a.via && a.via !== "card answer" ? " to firstmate" : ""}${what ? `: ${what.length > 120 ? `${what.slice(0, 119)}…` : what}` : ""}`;
+}
+
+export interface FocusProps {
+  /** The cards in the grid's order (its sort and filter): the pager walks them. */
+  cards: HubCard[];
+  card: HubCard;
+  kindLabel: Record<string, string>;
+  drafts: Record<string, Draft>;
+  /** Change a card's draft from its newest one; `null` drops it. */
+  setDraft(c: HubCard, f: (d: Draft) => Draft | null): void;
+  onGo(c: HubCard): void;
+  onClose(): void;
+  onSend(ids: string[]): Promise<void>;
+  onDone(id: string): void;
+  standing(c: HubCard): string;
+  openUrl(url: unknown): void;
+}
+
+export function CardFocus(p: FocusProps): ReactElement {
+  const c = p.card;
+  const draft = draftFor(p.drafts, c);
+  const [annotating, setAnnotating] = useState(false);
+  const [sending, setSending] = useState(false);
+  const reply = useRef<HTMLTextAreaElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const at = p.cards.findIndex((x) => x.id === c.id);
+  const fresh = p.cards.filter(unread).length;
+  const ready = p.cards.filter((x) => isReady(draftFor(p.drafts, x))).map((x) => x.id);
+  const count = formCount(draft);
+  const actions = c.actions.slice(0, 4);
+  const asks = c.kind !== "note";
+  const update = (d: Partial<Draft>) => p.setDraft(c, (x) => ({ ...x, ...d }));
+  // The card shown, ahead of a render: two keys in a row (Ctrl+1 then K) move from where the first one went.
+  const shown = useRef(c.id);
+  shown.current = c.id;
+  const go = (by: -1 | 1) => {
+    const next = p.cards[p.cards.findIndex((x) => x.id === shown.current) + by];
+    if (!next) return;
+    // The reply field is this card's: the keys go back to the card.
+    content.current?.focus();
+    shown.current = next.id;
+    p.onGo(next);
+  };
+  const sendNow = async () => {
+    // Readiness is checked on the newest draft by onSend: a note may have come in since this render.
+    if (sending) return;
+    setSending(true);
+    await p.onSend([c.id]);
+    setSending(false);
+  };
+  const press = (i: number) => {
+    const label = actions[i]?.label;
+    if (!label) return;
+    const on = draft.action !== label;
+    update({ action: on ? label : null });
+    // A pick answers this card: on to the next one, the answer kept as a draft until Send.
+    if (on && p.cards[at + 1]) go(1);
+  };
+  const run = (cmd: CardCommand) => {
+    switch (cmd.kind) {
+      case "next":
+        return go(1);
+      case "prev":
+        return go(-1);
+      case "press":
+        return press(cmd.index);
+      case "send":
+        return void sendNow();
+      case "reply":
+        return reply.current?.focus();
+      case "annotate":
+        return setAnnotating((a) => !a);
+      case "blur":
+        // Out of the field, but still in the card, so its keys keep working.
+        return content.current?.focus();
+      case "close":
+        return annotating ? setAnnotating(false) : p.onClose();
+    }
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement;
+    const typing = !!t.closest(
+      "textarea, select, [contenteditable], input:not([type=radio], [type=checkbox], [type=button])",
+    );
+    const cmd = cardKey(
+      { key: e.key, mod: e.metaKey || e.ctrlKey, alt: e.altKey, shift: e.shiftKey, code: e.code },
+      typing,
+    );
+    // Buttons and links keep their own keys.
+    if (!cmd || (!typing && t.closest("button, a") && (e.key === "Enter" || e.key === " "))) return;
+    e.preventDefault();
+    e.stopPropagation();
+    run(cmd);
+  };
+  const sentAnswer = c.state === "sent" && c.answer;
+  return (
+    <Dialog open onOpenChange={(open) => open || p.onClose()}>
+      <DialogContent
+        ref={content}
+        // At the top, so moving between cards of different heights does not move the header.
+        className={`card-focus top-[3svh] translate-y-0 k-${c.kind}`}
+        showCloseButton={false}
+        onKeyDownCapture={onKeyDown}
+        // Esc is the keymap's: out of a field first, then the Annotate tool, then back to the grid.
+        onEscapeKeyDown={(e) => e.preventDefault()}
+        onCloseAutoFocus={(e) => {
+          // Back on the grid at the card last shown.
+          e.preventDefault();
+          const el = document.querySelector<HTMLElement>(`[data-card="${c.id}"] .cc-open`);
+          el?.focus({ preventScroll: true });
+          el?.scrollIntoView({ block: "nearest" });
+        }}
+      >
+        <div className="cf-top">
+          <button type="button" className="cf-back" onClick={p.onClose}>
+            <X aria-hidden="true" />
+            <span>All cards</span>
+            <kbd>Esc</kbd>
+          </button>
+          <span className="cf-hint" aria-hidden="true">
+            {MOD}1–4 or {ALT}1–4 choose · R reply · J K cards · {MOD}I annotate
+          </span>
+        </div>
+        <div className="cf-card">
+          <header className="cf-head">
+            <div className="cc-head">
+              <span className="cc-kind">{p.kindLabel[c.kind]}</span>
+              {c.task_key ? <span className="cc-key">{c.task_key}</span> : null}
+              {c.project ? <span className="cc-proj">{c.project}</span> : null}
+              <span className="grow" />
+              <time dateTime={new Date(c.updated_at).toISOString()}>{since(c.updated_at)}</time>
+            </div>
+            <DialogTitle className="cf-title">{c.title}</DialogTitle>
+            <DialogDescription className="cf-standing">
+              {p.standing(c) || p.kindLabel[c.kind]}
+              {c.url && /^(https?|mailto):/i.test(c.url) ? (
+                <>
+                  {" · "}
+                  <a href={c.url} target="_blank" rel="noopener noreferrer">
+                    Open link
+                  </a>
+                </>
+              ) : null}
+            </DialogDescription>
+          </header>
+          {c.body_default ? (
+            // The plain body only repeats the title and text: the text is enough here.
+            c.text && c.text.trim() !== c.title.trim() ? (
+              <p className="cf-text">{c.text}</p>
+            ) : null
+          ) : (
+            <FocusFrame
+              key={c.id}
+              card={c}
+              draft={draft}
+              annotating={annotating}
+              onState={(state, field) => p.setDraft(c, (d) => withState(d, state, field))}
+              onNote={(n) => p.setDraft(c, (d) => ({ ...d, notes: [...d.notes, n] }))}
+              onAction={(label) => update({ action: label })}
+              onKey={(key, mod) => {
+                const cmd = cardKey({ key, mod }, false);
+                // The frame's code could post these keys itself: choosing or sending needs the owner's own keypress
+                // (one in the frame also activates this page).
+                const pressed = navigator.userActivation?.isActive ?? false;
+                if (cmd && (pressed || (cmd.kind !== "press" && cmd.kind !== "send"))) run(cmd);
+              }}
+              onToggle={() => setAnnotating((a) => !a)}
+              openUrl={p.openUrl}
+            />
+          )}
+          {c.body_default ? null : (
+            <div className="cf-tools">
+              <button
+                type="button"
+                className="btn sm"
+                aria-pressed={annotating}
+                onClick={() => setAnnotating((a) => !a)}
+              >
+                Annotate <kbd>{MOD}I</kbd>
+              </button>
+              <span className="cf-tip">
+                {annotating ? "Click a part to note it. Esc stops." : "Or select text to note it."}
+              </span>
+            </div>
+          )}
+          {draft.notes.length ? (
+            <ul className="cf-notes" aria-label="Your notes">
+              {draft.notes.map((n, i) => (
+                <li key={i}>
+                  {n.quote ? <q>{n.quote}</q> : null}
+                  <span>{n.note}</span>
+                  <button
+                    type="button"
+                    aria-label="Remove note"
+                    onClick={() => update({ notes: draft.notes.filter((_, j) => j !== i) })}
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {sentAnswer ? (
+            <p className="cf-sent" role="status">
+              {sentLine(c)}
+            </p>
+          ) : null}
+          <footer className="cf-foot">
+            {asks ? (
+              <label className="cf-reply">
+                <span className="sr-only">Reply</span>
+                <textarea
+                  ref={reply}
+                  rows={1}
+                  placeholder={
+                    c.kind === "decision" || c.kind === "plan"
+                      ? "Your answer, in words"
+                      : "Anything to add?"
+                  }
+                  value={draft.reply}
+                  onChange={(e) => update({ reply: e.target.value })}
+                />
+                <kbd aria-hidden="true">R</kbd>
+              </label>
+            ) : null}
+            <div className="cf-row">
+              <span className="cf-count" role="status">
+                {count
+                  ? `${count.picked} of ${count.total} picked · ${plural(count.defaults, "default")}`
+                  : ""}
+              </span>
+              <span className="grow" />
+              {c.state !== "done" ? (
+                // Put away without answering.
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() => {
+                    p.onDone(c.id);
+                    if (p.cards[at + 1]) go(1);
+                    else p.onClose();
+                  }}
+                >
+                  Done
+                </button>
+              ) : null}
+              {[...actions].reverse().map((a) => {
+                const i = actions.indexOf(a);
+                return (
+                  <button
+                    key={a.label}
+                    type="button"
+                    className={`btn sm cf-act${i === 0 ? " first" : ""}`}
+                    aria-pressed={draft.action === a.label}
+                    aria-keyshortcuts={`${MAC ? "Meta" : "Control"}+${i + 1} Alt+${i + 1}`}
+                    onClick={() => press(i)}
+                  >
+                    {a.label}{" "}
+                    <kbd>
+                      {MOD}
+                      {i + 1}
+                    </kbd>
+                  </button>
+                );
+              })}
+              {asks ? (
+                <button
+                  type="button"
+                  className="btn sm ink"
+                  disabled={!isReady(draft) || sending}
+                  aria-keyshortcuts={MAC ? "Meta+Enter" : "Control+Enter"}
+                  onClick={() => void sendNow()}
+                >
+                  Send now <kbd>{MOD}↵</kbd>
+                </button>
+              ) : null}
+            </div>
+          </footer>
+        </div>
+        <nav className="cf-pager" aria-label="Cards">
+          <button
+            type="button"
+            aria-label="Previous card"
+            disabled={at <= 0}
+            onClick={() => go(-1)}
+          >
+            <ChevronLeft aria-hidden="true" />
+          </button>
+          <span>
+            {at + 1} / {p.cards.length}
+          </span>
+          <button
+            type="button"
+            aria-label="Next card"
+            disabled={at < 0 || at >= p.cards.length - 1}
+            onClick={() => go(1)}
+          >
+            <ChevronRight aria-hidden="true" />
+          </button>
+          {fresh ? <span className="cf-new">{fresh} new</span> : null}
+        </nav>
+        {ready.length ? (
+          <SendBar count={ready.length} onSend={() => p.onSend(ready)} inside />
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** The answers ready to go, sent together. Over the grid, and inside the focused card. */
+export function SendBar({
+  count,
+  onSend,
+  inside,
+}: {
+  count: number;
+  onSend(): Promise<void>;
+  inside?: boolean;
+}): ReactElement {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div
+      className={inside ? "cards-send inside" : "cards-send"}
+      role="region"
+      aria-label="Answers to send"
+    >
+      <span>
+        <strong>{plural(count, "answer")}</strong> ready
+      </span>
+      <button
+        type="button"
+        className="btn sm ink"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          void onSend().finally(() => setBusy(false));
+        }}
+      >
+        {busy ? "Sending…" : count > 1 ? `Send all ${count}` : "Send it"}
+      </button>
+    </div>
+  );
+}

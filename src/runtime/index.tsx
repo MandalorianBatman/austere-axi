@@ -78,6 +78,8 @@ export type ChromeToFrame =
       state?: Record<string, unknown> | null;
       scrollY: number;
       quickSwitch?: unknown;
+      /** The hub's focused card: forward its keys (`card-key`). */
+      cardKeys?: unknown;
       readOnly?: unknown;
     }
   | { type: "mode"; mode: unknown; readOnly?: unknown }
@@ -90,12 +92,13 @@ export type FrameToChrome =
   | { type: "changes"; ids: string[] }
   | { type: "action"; item: ActionItem }
   | { type: "errors"; errors: ReportedError[] }
-  | { type: "state"; state: Record<string, unknown> }
+  /** The form values; `field` is the one the reader last used (form.name), when one was. */
+  | { type: "state"; state: Record<string, unknown>; field?: string }
   | { type: "runtime-error"; error: RuntimeErrorEntry }
   | { type: "hello"; title: string; version: string }
   | { type: "ready"; title: string; version: string }
   | { type: "scroll"; y: number }
-  /** In card density only: the page's height, so the host can size its frame to it. */
+  /** In card density or with `#austere-fit` only: the page's height, so the host can size its frame to it. */
   | { type: "size"; height: number };
 
 type ChromeMessageOf<T extends ChromeToFrame["type"]> = Extract<ChromeToFrame, { type: T }>;
@@ -142,6 +145,19 @@ function injectStyles() {
   if (/(?:^#|&)austere-density=card(?:&|$)/.test(location.hash))
     document.documentElement.dataset.austereDensity = "card";
 }
+
+/** The form field the reader last pressed or typed in (its node's `data-austere-field`): which one a state change is. */
+let lastField: string | undefined;
+for (const type of ["pointerdown", "keydown", "input"])
+  document.addEventListener(
+    type,
+    (e) => {
+      const at =
+        e.target instanceof Element ? e.target.closest<HTMLElement>("[data-austere-field]") : null;
+      if (at) lastField = at.dataset.austereField;
+    },
+    true,
+  );
 
 /** Form payloads arrive as { form: { field: { value, componentType } } }; keep just the values. */
 function plainForm(state: unknown): Record<string, unknown> | undefined {
@@ -506,7 +522,8 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
   );
 
   const onStateUpdate = useCallback(
-    (state: Record<string, unknown>) => bridge.send({ type: "state", state }),
+    (state: Record<string, unknown>) =>
+      bridge.send({ type: "state", state, ...(lastField ? { field: lastField } : {}) }),
     [bridge],
   );
 
@@ -569,8 +586,11 @@ function boot() {
     return;
   }
 
-  // A host showing the page in a small card sizes its frame to the page.
-  if (document.documentElement.dataset.austereDensity === "card")
+  // A host showing the page in a card sizes its frame to the page (card density, or `#austere-fit` at normal density).
+  if (
+    document.documentElement.dataset.austereDensity === "card" ||
+    /(?:^#|&)austere-fit(?:&|$)/.test(location.hash)
+  )
     new ResizeObserver(() =>
       bridge.send({ type: "size", height: Math.ceil(mount.getBoundingClientRect().height) }),
     ).observe(mount);
@@ -698,6 +718,7 @@ function boot() {
     bridge.readOnly = d.readOnly === true;
     ann.setMode(d.mode);
     ann.setQuickSwitch(d.quickSwitch === true);
+    ann.setCardKeys(d.cardKeys === true);
     // "ready" only once rendering has started: the chrome sends live updates after it.
     await render(d.state || undefined);
     if (d.scrollY > 0) {
