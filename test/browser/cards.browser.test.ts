@@ -542,10 +542,10 @@ test("the focused card: the pager, forms answered in place, drafts kept while mo
     .getByRole("button", { name: /Annotate/ })
     .and(page.locator('[aria-pressed="false"]'))
     .waitFor();
-  // Ctrl+1 presses the first button: picked, and on to the next card. Pressed in the body's frame, so the chrome
-  // takes it only as the owner's own keypress.
+  // Alt+1 (like Ctrl+1) presses the first button: picked, and on to the next card. Pressed in the body's frame, so
+  // the chrome takes it only as the owner's own keypress.
   assert.equal(await page.evaluate(() => document.activeElement?.tagName), "IFRAME");
-  await page.keyboard.press("Control+1");
+  await page.keyboard.press("Alt+1");
   await dialog.locator(".cf-title", { hasNotText: "Shared budgets with Sam" }).waitFor();
   await page.keyboard.press("k");
   assert.equal(
@@ -609,8 +609,21 @@ test(
     // From the body's frame, R reaches the chrome as a message: type once the reply field has the focus.
     await page.locator(".cf-reply textarea:focus").waitFor();
     await page.keyboard.type("It can wait until Monday");
-    // Ctrl+2 while typing still presses the button, and moves on; K comes back.
+    // Ctrl+2 while typing still presses the button, and moves on; K comes back. Alt+3 (a browser tab keeps Ctrl+1-4)
+    // presses another; Alt+2 presses Back to the backlog again.
     await page.keyboard.press("Control+2");
+    await dialog.locator(".cf-title", { hasNotText: flaky.title }).waitFor();
+    await page.keyboard.press("k");
+    await dialog.locator(".cf-title", { hasText: flaky.title }).waitFor();
+    await page.keyboard.press("Alt+3");
+    await dialog.locator(".cf-title", { hasNotText: flaky.title }).waitFor();
+    await page.keyboard.press("k");
+    await dialog.locator(".cf-title", { hasText: flaky.title }).waitFor();
+    assert.equal(
+      await dialog.getByRole("button", { name: /Drop it/ }).getAttribute("aria-pressed"),
+      "true",
+    );
+    await page.keyboard.press("Alt+2");
     await dialog.locator(".cf-title", { hasNotText: flaky.title }).waitFor();
     await page.keyboard.press("k");
     await dialog.locator(".cf-title", { hasText: flaky.title }).waitFor();

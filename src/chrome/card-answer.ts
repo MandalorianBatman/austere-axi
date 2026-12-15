@@ -97,14 +97,17 @@ export type CardCommand =
   | { kind: "blur" };
 
 /**
- * The focused card's keys. J or → the next card, K or ← the previous; Ctrl/Cmd+1-4 press the footer's buttons and
+ * The focused card's keys. J or → the next card, K or ← the previous; Ctrl/Cmd+1-4 or Alt/Option+1-4 press the footer's buttons and
  * Ctrl/Cmd+Enter sends this card now (both also while typing); R the reply field; Ctrl/Cmd+I the Annotate tool; Esc
  * back to the grid, or out of the field being typed in.
  */
 export function cardKey(
-  e: { key: string; mod: boolean; alt?: boolean; shift?: boolean },
+  e: { key: string; mod: boolean; alt?: boolean; shift?: boolean; code?: string },
   typing: boolean,
 ): CardCommand | null {
+  // Alt/Option+1-4 too: a browser tab keeps Ctrl/Cmd+1-4 for its tabs. By `code`, since Option+1 types "¡" on a Mac.
+  if (e.alt && !e.mod && !e.shift && /^Digit[1-4]$/.test(e.code ?? ""))
+    return { kind: "press", index: Number(e.code!.slice(5)) - 1 };
   if (e.alt) return null;
   if (e.mod && !e.shift) {
     if (/^[1-4]$/.test(e.key)) return { kind: "press", index: Number(e.key) - 1 };

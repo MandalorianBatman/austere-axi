@@ -17,6 +17,7 @@ import { useIsMobile } from "@/chrome/hooks/use-mobile";
 
 const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 const MOD = MAC ? "⌘" : "Ctrl+";
+const ALT = MAC ? "⌥" : "Alt+";
 
 /** The body's page: pointer mode (select text to annotate), its form state put back, its keys sent up. */
 function FocusFrame({
@@ -205,7 +206,7 @@ export function CardFocus(p: FocusProps): ReactElement {
       "textarea, select, [contenteditable], input:not([type=radio], [type=checkbox], [type=button])",
     );
     const cmd = cardKey(
-      { key: e.key, mod: e.metaKey || e.ctrlKey, alt: e.altKey, shift: e.shiftKey },
+      { key: e.key, mod: e.metaKey || e.ctrlKey, alt: e.altKey, shift: e.shiftKey, code: e.code },
       typing,
     );
     // Buttons and links keep their own keys.
@@ -240,7 +241,7 @@ export function CardFocus(p: FocusProps): ReactElement {
             <kbd>Esc</kbd>
           </button>
           <span className="cf-hint" aria-hidden="true">
-            {MOD}1–4 choose · R reply · J K cards · {MOD}I annotate
+            {MOD}1–4 or {ALT}1–4 choose · R reply · J K cards · {MOD}I annotate
           </span>
         </div>
         <div className="cf-card">
@@ -374,7 +375,7 @@ export function CardFocus(p: FocusProps): ReactElement {
                     type="button"
                     className={`btn sm cf-act${i === 0 ? " first" : ""}`}
                     aria-pressed={draft.action === a.label}
-                    aria-keyshortcuts={MAC ? `Meta+${i + 1}` : `Control+${i + 1}`}
+                    aria-keyshortcuts={`${MAC ? "Meta" : "Control"}+${i + 1} Alt+${i + 1}`}
                     onClick={() => press(i)}
                   >
                     {a.label}{" "}

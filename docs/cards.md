@@ -94,7 +94,7 @@ An open card fills the middle of the screen over the grid: its kind, task and pr
 | Key | Does |
 |---|---|
 | J or → / K or ← | The next / previous card |
-| Ctrl/Cmd+1 to 4 | Press the footer's buttons (also while typing) |
+| Ctrl/Cmd+1 to 4, or Alt/Option+1 to 4 | Press the footer's buttons (also while typing). A browser tab keeps Ctrl/Cmd+1 to 4 for its tabs; Alt/Option works there |
 | Ctrl/Cmd+Enter | Send this card now |
 | R | The reply field |
 | Ctrl/Cmd+I | The Annotate tool |

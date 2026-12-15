@@ -57,7 +57,7 @@ export type AnnotatorMessage =
   | { type: "quick-switch" }
   // Ctrl/Cmd+B inside the frame, for the owner's projects sidebar (same condition).
   | { type: "toggle-sidebar" }
-  // A key the hub's focused card answers (only after init asked for them): Ctrl/Cmd+1-4 and Ctrl/Cmd+Enter, and J, K,
+  // A key the hub's focused card answers (only after init asked for them): Ctrl/Cmd+1-4 (Alt/Option+1-4 come as these) and Ctrl/Cmd+Enter, and J, K,
   // R and Esc when nothing on the page takes them.
   | { type: "card-key"; key: string; mod: boolean };
 
@@ -1236,6 +1236,17 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     } else if (cardKeys && !e.altKey && !e.shiftKey && cardKey(e)) {
       e.preventDefault();
       post({ type: "card-key", key: e.key, mod: e.metaKey || e.ctrlKey });
+    } else if (
+      cardKeys &&
+      e.altKey &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.shiftKey &&
+      /^Digit[1-4]$/.test(e.code)
+    ) {
+      // Alt/Option+1-4 press a button like Ctrl/Cmd+1-4 (by `code`: Option+1 types "¡" on a Mac).
+      e.preventDefault();
+      post({ type: "card-key", key: e.code.slice(5), mod: true });
     }
   });
   // A tick box or a choice keeps no letters: only a field that takes text counts as typing here.

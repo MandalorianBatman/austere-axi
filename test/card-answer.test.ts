@@ -69,7 +69,7 @@ test("drafts: one for an older version of the card (posted again since) is not u
   assert.deepEqual(draftFor({}, { id: "b", updated_at: 3 }), { ...EMPTY_DRAFT, version: 3 });
 });
 
-test("keys: J K and arrows move, Ctrl/Cmd+1-4 press, Ctrl/Cmd+Enter sends, R replies, Esc closes or leaves a field", () => {
+test("keys: J K and arrows move, Ctrl/Cmd or Alt+1-4 press, Ctrl/Cmd+Enter sends, R replies, Esc closes or leaves a field", () => {
   const k = (key: string, mod = false, typing = false, extra = {}) =>
     cardKey({ key, mod, ...extra }, typing);
   assert.deepEqual(k("j"), { kind: "next" });
@@ -90,7 +90,15 @@ test("keys: J K and arrows move, Ctrl/Cmd+1-4 press, Ctrl/Cmd+Enter sends, R rep
   assert.deepEqual(k("2", true, true), { kind: "press", index: 1 });
   assert.deepEqual(k("Enter", true, true), { kind: "send" });
   assert.deepEqual(k("Escape", false, true), { kind: "blur" });
-  // Alt and Shift are the browser's and the grid's.
+  // Alt/Option+1-4 press too, by the key's code (Option+1 types "¡" on a Mac), also while typing.
+  assert.deepEqual(k("¡", false, false, { alt: true, code: "Digit1" }), {
+    kind: "press",
+    index: 0,
+  });
+  assert.deepEqual(k("4", false, true, { alt: true, code: "Digit4" }), { kind: "press", index: 3 });
+  assert.equal(k("5", false, false, { alt: true, code: "Digit5" }), null);
+  assert.equal(k("1", true, false, { alt: true, code: "Digit1" }), null);
+  // Other Alt keys and Shift are the browser's and the grid's.
   assert.equal(k("j", false, false, { alt: true }), null);
   assert.equal(k("1", true, false, { shift: true }), null);
   assert.equal(k("J", false, false, { shift: true }), null);
