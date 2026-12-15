@@ -1,0 +1,495 @@
+// The firstmate source: cards from a firstmate home's fleet ledger (state/fleet-ledger.jsonl, on while
+// config/fleet-ledger exists; firstmate's docs/fleet-ledger.md), reconciled with
+// `bin/fm-fleet-snapshot.sh --json` (fm-fleet-snapshot.v1). firstmate is read, never changed: nothing
+// here writes in the home. One card per task, keyed by (home, task id).
+// Answers going back (fm-captain-hold, fm-inbox) belong in an `answer` beside `syncSource`.
+import { execFile } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { promisify } from "node:util";
+import type * as sqlite from "node:sqlite";
+import type { CardRow } from "./cards.ts";
+import { stateDir } from "./paths.ts";
+import { inTransaction } from "./projects.ts";
+
+export const SNAPSHOT_SCHEMA = "fm-fleet-snapshot.v1";
+/** At most this much of the ledger per pass; the rest is read on the next. */
+const READ_CAP = 1 << 20;
+
+/** One ledger line (v1). Members a reader does not know are ignored. */
+export interface LedgerRecord {
+  v?: number;
+  ts: number;
+  event: string;
+  task: string;
+  state?: string | null;
+  key?: string | null;
+  text?: string | null;
+  kind?: string;
+  project?: string | null;
+  pr?: string;
+  via?: string;
+}
+
+/** The parts of a fm-fleet-snapshot.v1 the cards read. */
+export interface Snapshot {
+  schema: string;
+  backlog?: { records?: BacklogRecord[] };
+  tasks?: SnapshotTask[];
+}
+
+export interface BacklogRecord {
+  structured?: boolean;
+  id?: string | null;
+  state?: string;
+  title?: string;
+  repo?: string | null;
+  priority?: string | null;
+  hold_kind?: string | null;
+  hold_reason?: string | null;
+  captain_actionable?: boolean;
+  unresolved_blocker_ids?: string[];
+}
+
+export interface SnapshotTask {
+  id: string;
+  project?: string;
+  current_state?: { state?: string; detail?: string };
+  hints?: {
+    pending_decision?: boolean;
+    blocked_event?: boolean;
+    open_decisions?: { key: string; verb: string; summary: string }[];
+  };
+}
+
+export interface SourceRow {
+  home: string;
+  kind: string;
+  ledger_offset: number;
+  added_at: number;
+  /** Why the last snapshot failed; null when it worked. */
+  error: string | null;
+}
+
+type Patch = Partial<Omit<CardRow, "id" | "source" | "source_ref" | "task_key" | "created_at">>;
+
+/** The card a status line makes. needs-decision is a decision; blocked a decision when it carries a key, else attention; failed and stale attention; done a note. Anything else: the worker is on it. */
+export function statusPatch(
+  task: string,
+  state: string | null | undefined,
+  key: string | null | undefined,
+  text: string | null | undefined,
+): Patch {
+  const line = (text ?? "").trim();
+  const title = (fallback: string) => line.split("\n")[0].slice(0, 200) || fallback;
+  const base = { text: line || null };
+  switch (state) {
+    case "needs-decision":
+      return {
+        ...base,
+        kind: "decision",
+        raised_by: "agent",
+        state: "open",
+        stopped: 1,
+        title: title(`${task} needs a decision`),
+      };
+    case "blocked":
+      return key
+        ? {
+            ...base,
+            kind: "decision",
+            raised_by: "agent",
+            state: "open",
+            stopped: 1,
+            title: title(`${task} is blocked`),
+          }
+        : {
+            ...base,
+            kind: "attention",
+            raised_by: "app",
+            state: "open",
+            stopped: 1,
+            title: title(`${task} is blocked`),
+          };
+    case "failed":
+    case "stale":
+      return {
+        ...base,
+        kind: "attention",
+        raised_by: "app",
+        state: "open",
+        stopped: 1,
+        title: title(state === "failed" ? `${task} failed` : `${task} has gone quiet`),
+      };
+    case "done":
+      return {
+        ...base,
+        kind: "note",
+        raised_by: "agent",
+        state: "done",
+        stopped: 0,
+        title: title(`${task} is done`),
+      };
+    default:
+      return {
+        ...base,
+        kind: "note",
+        raised_by: "agent",
+        state: "working",
+        stopped: 0,
+        title: title(task),
+      };
+  }
+}
+
+/** What makes two ledger records the same, for at-least-once delivery: a status line by task, state, key and text; ts is left out (a repeat may be stamped again). */
+export function recordKey(r: LedgerRecord): string {
+  const parts =
+    r.event === "task.status"
+      ? [r.event, r.task, r.state ?? null, r.key ?? null, r.text ?? null]
+      : [r.event, r.task, r.pr ?? null, r.via ?? null];
+  return crypto.createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+}
+
+function taskCard(db: sqlite.DatabaseSync, home: string, task: string): CardRow | undefined {
+  return db
+    .prepare("SELECT * FROM cards WHERE source = 'firstmate' AND source_ref = ? AND task_key = ?")
+    .get(home, task) as CardRow | undefined;
+}
+
+/** Write `patch` to the task's card, making it when there is none; only what changes is written. */
+function writeTask(
+  db: sqlite.DatabaseSync,
+  home: string,
+  task: string,
+  patch: Patch,
+  at: number,
+): void {
+  const old = taskCard(db, home, task);
+  if (!old) {
+    const row = {
+      kind: "note",
+      raised_by: "agent",
+      state: "working",
+      title: task,
+      stopped: 0,
+      holds: 0,
+      ...patch,
+    };
+    db.prepare(
+      `INSERT INTO cards (id, source, source_ref, project, task_key, kind, raised_by, stopped, holds, priority, title, text, url, state, created_at, updated_at)
+       VALUES (?, 'firstmate', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      crypto.randomBytes(6).toString("hex"),
+      home,
+      row.project ?? null,
+      task,
+      row.kind,
+      row.raised_by,
+      row.stopped,
+      row.holds,
+      row.priority ?? null,
+      row.title,
+      row.text ?? null,
+      row.url ?? null,
+      row.state,
+      at,
+      at,
+    );
+    return;
+  }
+  const changed = (Object.keys(patch) as (keyof Patch)[]).filter((k) => patch[k] !== old[k]);
+  if (!changed.length) return;
+  // Holds and priority are bookkeeping: they move the card in its group, not to New.
+  const news = changed.some((k) => k !== "holds" && k !== "priority");
+  db.prepare(
+    `UPDATE cards SET ${changed.map((k) => `${k} = ?`).join(", ")}${news ? ", updated_at = MAX(updated_at, ?)" : ""} WHERE id = ?`,
+  ).run(...changed.map((k) => patch[k] ?? null), ...(news ? [at] : []), old.id);
+}
+
+/** Apply one ledger record; false when it repeats the task's last one or is not one this reader knows. */
+export function applyRecord(db: sqlite.DatabaseSync, home: string, r: LedgerRecord): boolean {
+  if (typeof r.task !== "string" || !r.task || typeof r.event !== "string") return false;
+  const at = (typeof r.ts === "number" ? r.ts : 0) * 1000 || Date.now();
+  let patch: Patch;
+  switch (r.event) {
+    case "task.dispatched":
+      // A status line may come first: the dispatch only fills in the project.
+      patch = taskCard(db, home, r.task) ? {} : { title: r.task };
+      if (typeof r.project === "string") patch.project = r.project;
+      break;
+    case "task.status":
+      patch = statusPatch(r.task, r.state, r.key, r.text);
+      break;
+    case "task.pr_ready":
+      patch = {
+        kind: "merge",
+        raised_by: "agent",
+        state: "open",
+        stopped: 0,
+        title: `PR ready: ${r.task}`,
+        text: r.pr ?? null,
+        url: r.pr ?? null,
+      };
+      break;
+    case "task.merged":
+      patch = {
+        kind: "note",
+        raised_by: "app",
+        state: "done",
+        stopped: 0,
+        title: `Merged: ${r.task}`,
+        text: r.pr ?? (r.via === "local" ? "landed locally" : null),
+      };
+      break;
+    case "task.cleaned_up":
+      patch = { state: "done", stopped: 0 };
+      break;
+    default:
+      return false;
+  }
+  // At least once: a repeat comes right after the record it repeats, so a task's record is applied unless it is
+  // the one applied last. A line that comes back later (working, asked, working again) is news.
+  const hash = recordKey(r);
+  const last = db
+    .prepare("SELECT hash FROM card_events WHERE source_ref = ? AND task_key = ?")
+    .get(home, r.task) as { hash: string } | undefined;
+  const fresh = last?.hash !== hash;
+  if (fresh) {
+    db.prepare(
+      "INSERT INTO card_events (source_ref, task_key, hash) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET hash = excluded.hash",
+    ).run(home, r.task, hash);
+    writeTask(db, home, r.task, patch, at);
+  }
+  return fresh;
+}
+
+/** Read the ledger from `offset` to its last whole line. A file shorter than `offset` was truncated: read it from the start. */
+export function readLedger(
+  file: string,
+  offset: number,
+): { records: LedgerRecord[]; next: number } {
+  let fd: number;
+  try {
+    fd = fs.openSync(file, "r");
+  } catch {
+    return { records: [], next: offset };
+  }
+  try {
+    const size = fs.fstatSync(fd).size;
+    if (size < offset) offset = 0;
+    const buf = Buffer.alloc(Math.min(size - offset, READ_CAP));
+    const n = fs.readSync(fd, buf, 0, buf.length, offset);
+    const end = buf.subarray(0, n).lastIndexOf(10) + 1;
+    const records: LedgerRecord[] = [];
+    for (const line of buf.subarray(0, end).toString("utf8").split("\n")) {
+      if (!line.trim()) continue;
+      try {
+        const r = JSON.parse(line) as unknown;
+        if (r && typeof r === "object") records.push(r as LedgerRecord);
+      } catch {
+        // a torn or foreign line: skipped
+      }
+    }
+    return { records, next: offset + end };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** firstmate's priority word as 0 urgent .. 3 low. */
+export function priorityOf(p: string | null | undefined): number | null {
+  if (!p) return null;
+  const n = /\d/.exec(p);
+  if (n) return Math.min(3, Number(n[0]));
+  return (
+    ({ urgent: 0, critical: 0, high: 1, medium: 2, normal: 2, low: 3 } as Record<string, number>)[
+      p.trim().toLowerCase()
+    ] ?? null
+  );
+}
+
+/** Bring the home's cards in line with a snapshot: holds, priority, captain holds, and decisions the ledger has not caught up with. */
+export function reconcile(
+  db: sqlite.DatabaseSync,
+  home: string,
+  snap: Snapshot,
+  at = Date.now(),
+): void {
+  if (snap.schema !== SNAPSHOT_SCHEMA)
+    throw new Error(`snapshot schema ${snap.schema}, expected ${SNAPSHOT_SCHEMA}`);
+  const records = (snap.backlog?.records ?? []).filter(
+    (r): r is BacklogRecord & { id: string } => !!r.structured && typeof r.id === "string",
+  );
+  const holds = new Map<string, number>();
+  for (const r of records) {
+    if (r.state === "done") continue;
+    for (const b of new Set(r.unresolved_blocker_ids ?? [])) holds.set(b, (holds.get(b) ?? 0) + 1);
+  }
+  const byId = new Map(records.map((r) => [r.id, r]));
+  inTransaction(db, () => {
+    for (const r of records) {
+      const card = taskCard(db, home, r.id);
+      if (r.captain_actionable) {
+        if (card?.state !== "open")
+          writeTask(
+            db,
+            home,
+            r.id,
+            {
+              kind: "decision",
+              raised_by: "app",
+              state: "open",
+              stopped: 0,
+              title: (r.title || r.id).slice(0, 200),
+              text: r.hold_reason ?? null,
+              ...(r.repo && !card?.project ? { project: r.repo } : {}),
+            },
+            at,
+          );
+      } else if (
+        card?.state === "open" &&
+        card.kind === "decision" &&
+        card.raised_by === "app" &&
+        !card.stopped
+      ) {
+        // Only a captain hold makes an app decision: the hold is gone.
+        writeTask(db, home, r.id, { state: r.state === "done" ? "done" : "working" }, at);
+      }
+    }
+    for (const t of snap.tasks ?? []) {
+      if (typeof t.id !== "string") continue;
+      const card = taskCard(db, home, t.id);
+      const state = t.current_state?.state;
+      const open = t.hints?.open_decisions ?? [];
+      const asks =
+        open.find((d) => d.verb === "needs-decision") ?? open.find((d) => d.verb === "blocked");
+      let patch: Patch = {};
+      if (asks && !(card?.state === "open" && card.stopped))
+        patch = statusPatch(t.id, asks.verb, asks.key || null, asks.summary);
+      else if (state === "failed" && card?.kind !== "attention")
+        patch = statusPatch(t.id, "failed", null, t.current_state?.detail);
+      else if (!asks && state === "working" && card?.state === "open" && card.stopped)
+        patch = { state: "working", stopped: 0, kind: "note", raised_by: "agent" };
+      if (!card && state === "done") continue;
+      if (t.project && !card?.project) patch.project = t.project;
+      if (card || Object.keys(patch).length) writeTask(db, home, t.id, patch, at);
+    }
+    for (const card of db
+      .prepare("SELECT * FROM cards WHERE source = 'firstmate' AND source_ref = ?")
+      .all(home) as unknown as CardRow[]) {
+      if (!card.task_key) continue;
+      const priority = priorityOf(byId.get(card.task_key)?.priority) ?? card.priority;
+      writeTask(db, home, card.task_key, { holds: holds.get(card.task_key) ?? 0, priority }, at);
+    }
+  });
+}
+
+/** `bin/fm-fleet-snapshot.sh --json` in the home. Its one write, a cache of second mates' summaries, goes to austere's state dir, not the home. */
+export async function runSnapshot(home: string): Promise<Snapshot> {
+  const cache = path.join(
+    stateDir(),
+    "firstmate-cache",
+    crypto.createHash("sha256").update(home).digest("hex").slice(0, 16),
+  );
+  fs.mkdirSync(cache, { recursive: true, mode: 0o700 });
+  const { stdout } = await promisify(execFile)(
+    path.join(home, "bin", "fm-fleet-snapshot.sh"),
+    ["--json"],
+    {
+      cwd: home,
+      env: { ...process.env, FM_HOME: home, FM_SNAPSHOT_CACHE_DIR: cache },
+      timeout: 120_000,
+      maxBuffer: 64 << 20,
+    },
+  );
+  return JSON.parse(stdout) as Snapshot;
+}
+
+/** The home as stored: absolute, links resolved. Throws when it is not a firstmate home. */
+export function firstmateHome(dir: string): string {
+  const home = fs.realpathSync(path.resolve(dir));
+  if (!fs.existsSync(path.join(home, "bin", "fm-fleet-snapshot.sh")))
+    throw new Error(`${home} is not a firstmate home (no bin/fm-fleet-snapshot.sh)`);
+  return home;
+}
+
+/** Whether the home publishes its ledger (config/fleet-ledger). */
+export function ledgerOn(home: string): boolean {
+  return fs.existsSync(path.join(home, "config", "fleet-ledger"));
+}
+
+export function addSource(db: sqlite.DatabaseSync, home: string, at = Date.now()): boolean {
+  return (
+    Number(
+      db
+        .prepare(
+          "INSERT OR IGNORE INTO card_sources (home, kind, added_at) VALUES (?, 'firstmate', ?)",
+        )
+        .run(home, at).changes,
+    ) > 0
+  );
+}
+
+/** Stop reading a home; its cards and what was read stay. */
+export function removeSource(db: sqlite.DatabaseSync, home: string): boolean {
+  return Number(db.prepare("DELETE FROM card_sources WHERE home = ?").run(home).changes) > 0;
+}
+
+export function listSources(db: sqlite.DatabaseSync): SourceRow[] {
+  return db.prepare("SELECT * FROM card_sources ORDER BY added_at").all() as unknown as SourceRow[];
+}
+
+export interface SyncResult {
+  /** New ledger records turned into card changes. */
+  applied: number;
+  /** Ledger records read this pass (repeats included). */
+  read: number;
+  reconciled: boolean;
+  error: string | null;
+}
+
+/**
+ * One pass over a home: the ledger's new lines, then (with `snapshot`) the snapshot. The read, its
+ * cards and the new offset are one transaction, so two passes at once never apply a line twice.
+ */
+export async function syncSource(
+  db: sqlite.DatabaseSync,
+  home: string,
+  {
+    snapshot = true,
+    take = runSnapshot,
+  }: { snapshot?: boolean; take?: (home: string) => Promise<Snapshot> } = {},
+): Promise<SyncResult> {
+  const out: SyncResult = { applied: 0, read: 0, reconciled: false, error: null };
+  inTransaction(db, () => {
+    const src = db.prepare("SELECT ledger_offset FROM card_sources WHERE home = ?").get(home) as
+      | { ledger_offset: number }
+      | undefined;
+    const { records, next } = readLedger(
+      path.join(home, "state", "fleet-ledger.jsonl"),
+      src?.ledger_offset ?? 0,
+    );
+    out.read = records.length;
+    for (const r of records) if (applyRecord(db, home, r)) out.applied++;
+    if (src && next !== src.ledger_offset)
+      db.prepare("UPDATE card_sources SET ledger_offset = ? WHERE home = ?").run(next, home);
+  });
+  if (snapshot) {
+    try {
+      reconcile(db, home, await take(home));
+      out.reconciled = true;
+    } catch (err) {
+      out.error = `snapshot: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500);
+    }
+  }
+  // Written only when it changes: a pass that finds nothing new writes nothing (the hub's pulse stays still).
+  if (snapshot)
+    db.prepare("UPDATE card_sources SET error = ? WHERE home = ? AND error IS NOT ?").run(
+      out.error,
+      home,
+      out.error,
+    );
+  return out;
+}

@@ -23,6 +23,16 @@ import {
   takeServerNote,
 } from "./client.ts";
 import { Hub, hubDbFile, openHubDirect, registerWithHub, unanswered } from "./hub.ts";
+import { CARD_GROUPS, getCard, listCards, markDone, markSeen, postCard } from "./cards.ts";
+import type { Card, CardFilter } from "./cards.ts";
+import {
+  addSource,
+  firstmateHome,
+  ledgerOn,
+  listSources,
+  removeSource,
+  syncSource,
+} from "./firstmate.ts";
 import { flagConflict, publishFile } from "./publish.ts";
 import type { PublishFlags } from "./publish.ts";
 import type { ArchiveCopy, ArchivePlan, HubCounts, HubNoteRow, HubPage } from "./hub.ts";
@@ -178,6 +188,7 @@ interface Flags {
   "also-listen"?: string[];
   invite?: string[];
   from?: string[];
+  action?: string[];
 }
 
 /** A command's entry in COMMANDS. */
@@ -628,6 +639,30 @@ const COMMANDS: Record<string, CommandSpec> = {
     },
     example: "project add ~/work/site --name site",
   },
+  card: {
+    usage:
+      "card post --title <t> [--kind plan|merge] [--project p] [--task k] [--body <file>|-] [--detail <text>] [--url u] [--action <label>]... [--priority 0-3] | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card done <id> | card firstmate [<home> [--off]] | card sync",
+    summary:
+      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API); one way for now: nothing the owner does on a card reaches the agent yet, so ask in chat for an answer you wait on. post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file; this never changes the home); sync reads every home again",
+    flags: {
+      title: "the card's title (post)",
+      kind: "post: plan or merge (else worked out); list: only this kind",
+      project: "the project the card is about (post); only this project (list)",
+      task: "the task the card is about; a later post for the same project and task replaces the card (post)",
+      body: "a file holding the card's OpenUI Lang program, or - for stdin (post)",
+      detail: "plain text shown under the title when there is no --body (post)",
+      url: "a link the card points at, such as a PR (post)",
+      action:
+        "a choice to offer the owner; repeat for more; a card with actions is a decision. Their pick does not reach you yet (post)",
+      priority: "0 urgent to 3 low (post)",
+      group: "only this group (list)",
+      sort: "attention (default: most urgent first), newest or oldest (list)",
+      all: "every card (seen)",
+      off: "stop reading that firstmate home; its cards stay (firstmate)",
+    },
+    example:
+      'card post --title "Pick a database" --project shop --action Postgres --action SQLite   |   card firstmate ~/fm   |   card list --group "Waiting on you"',
+  },
   archive: {
     usage: "archive <file> [--every-copy] | archive --missing [--project p]",
     summary:
@@ -739,6 +774,15 @@ const COMMANDS: Record<string, CommandSpec> = {
 /** Flags that take a value; every other flag is a switch. */
 const VALUE_FLAGS = new Set([
   "on",
+  "title",
+  "kind",
+  "task",
+  "body",
+  "detail",
+  "url",
+  "action",
+  "priority",
+  "sort",
   "max-time",
   "agent-reply",
   "agent-reply-file",
@@ -798,7 +842,7 @@ function parseArgs(argv: string[]): { flags: Flags; pos: string[]; error?: strin
         if (i + 1 >= argv.length) return { flags, pos, error: `--${key} needs a value` };
         val = argv[++i];
       }
-      if (key === "also-listen" || key === "invite" || key === "from")
+      if (key === "also-listen" || key === "invite" || key === "from" || key === "action")
         (flags[key] ||= []).push(String(val));
       else flags[key] = val;
     } else if (a === "-h") flags.help = true;
@@ -2828,6 +2872,194 @@ async function cmdHub(sub: string | undefined, args: string[], flags: Flags): Pr
 
 // ── projects ──
 
+/** One card as `card list` prints it. */
+function cardOut(c: Card): Printed {
+  return {
+    id: c.id,
+    kind: c.kind,
+    title: c.title,
+    project: c.project ?? undefined,
+    task: c.task_key ?? undefined,
+    state: c.state,
+    detail: c.text && c.text !== c.title ? c.text : undefined,
+    url: c.url && c.url !== c.text ? c.url : undefined,
+    actions: c.actions.length ? c.actions.map((a) => a.label).join(" | ") : undefined,
+    updated: shortDate(c.updated_at),
+  };
+}
+
+async function cmdCard(sub: string | undefined, args: string[], flags: Flags): Promise<void> {
+  const str = (k: string) => (typeof flags[k] === "string" ? (flags[k] as string) : undefined);
+  switch (sub) {
+    case "post": {
+      const title = str("title")?.trim();
+      if (!title) return usage("card post needs --title", "card");
+      const kind = str("kind");
+      if (kind && kind !== "plan" && kind !== "merge")
+        return usage("--kind is plan or merge; the other kinds are worked out", "card");
+      const priority = str("priority");
+      if (priority !== undefined && !/^[0-3]$/.test(priority))
+        return usage("--priority is 0 (urgent) to 3 (low)", "card");
+      let body: string | null = null;
+      const bodyFile = str("body");
+      if (bodyFile) {
+        body = (bodyFile === "-" ? await readStdin() : fs.readFileSync(bodyFile, "utf8")).trim();
+        const result = checkHtml(`<script type="text/openui">${body}\n</script>`, {
+          file: bodyFile === "-" ? "<stdin>" : quote(bodyFile),
+        });
+        const warnings = result.warnings.filter((w) => w.code !== "no-runtime-tag");
+        if (!result.ok)
+          return fail("the body has errors; the card was not posted", {
+            errors: result.errors,
+            warnings: warnings.length ? warnings : undefined,
+          });
+      }
+      const actions = (flags.action ?? [])
+        .map((label) => ({ label: label.trim() }))
+        .filter((a) => a.label);
+      return withHub(true, (hub) => {
+        const r = postCard(hub.db, {
+          title,
+          kind,
+          project: str("project") ?? null,
+          task: str("task") ?? null,
+          body,
+          text: str("detail") ?? null,
+          url: str("url") ?? null,
+          actions,
+          priority: priority === undefined ? null : Number(priority),
+        });
+        const c = getCard(hub.db, r.id);
+        print({
+          status: "ok",
+          ...(c ? cardOut(c) : { id: r.id }),
+          group: c?.group,
+          replaced: r.replaced || undefined,
+          next: `The owner sees it with the other cards; nothing they do on it comes back to you yet. Post again with the same --project and --task to update it; \`${BIN} card done ${r.id}\` when it no longer applies.`,
+        });
+      });
+    }
+    case undefined:
+    case "list": {
+      const group = str("group");
+      if (group && !(CARD_GROUPS as readonly string[]).includes(group))
+        return usage(`--group is one of: ${CARD_GROUPS.join(", ")}`, "card");
+      const sort = str("sort");
+      if (sort && sort !== "attention" && sort !== "newest" && sort !== "oldest")
+        return usage("--sort is attention, newest or oldest", "card");
+      return withHub(false, (hub) => {
+        const cards = listCards(hub.db, {
+          group,
+          kind: str("kind"),
+          project: str("project"),
+          sort: sort as CardFilter["sort"],
+        });
+        if (!cards.length) return print({ cards: "none" });
+        const groups: Printed = {};
+        for (const c of cards) ((groups[c.group] ??= []) as Printed[]).push(cardOut(c));
+        print(groups);
+      });
+    }
+    case "seen": {
+      if (!flags.all && !args.length) return usage("card seen needs card ids, or --all", "card");
+      return withHub(true, (hub) =>
+        print({ status: "ok", seen: markSeen(hub.db, flags.all ? null : args) }),
+      );
+    }
+    case "done": {
+      if (!args[0]) return usage("card done needs a card id", "card");
+      return withHub(true, (hub) =>
+        markDone(hub.db, args[0])
+          ? print({ status: "ok", id: args[0] })
+          : fail(`no card ${args[0]}`),
+      );
+    }
+    case "firstmate": {
+      if (!args[0])
+        return withHub(false, (hub) => {
+          const sources = listSources(hub.db);
+          print(
+            sources.length
+              ? {
+                  firstmate: sources.map((s) => ({
+                    home: s.home,
+                    ledger: ledgerOn(s.home)
+                      ? "on"
+                      : "off: create config/fleet-ledger in the home to turn it on",
+                    read: `${s.ledger_offset} bytes`,
+                    error: s.error ?? undefined,
+                  })),
+                }
+              : {
+                  firstmate: "none",
+                  next: `\`${BIN} card firstmate <home>\` reads a firstmate home`,
+                },
+          );
+        });
+      let home: string;
+      try {
+        home = flags.off ? path.resolve(args[0]) : firstmateHome(args[0]);
+      } catch (err) {
+        return fail(messageOf(err));
+      }
+      if (flags.off) {
+        let gone = false;
+        await withHub(true, (hub) => {
+          gone = removeSource(hub.db, fs.existsSync(home) ? fs.realpathSync(home) : home);
+        });
+        return gone ? print({ status: "ok", stopped: home }) : fail(`not reading ${home}`);
+      }
+      let hub: Hub;
+      try {
+        hub = await openHubDirect({ write: true });
+      } catch (err) {
+        return fail(`${hubDbFile()} cannot be opened: ${messageOf(err)}`);
+      }
+      try {
+        const added = addSource(hub.db, home);
+        const r = await syncSource(hub.db, home);
+        print({
+          status: r.error ? "error" : "ok",
+          home,
+          added: added || undefined,
+          ledger: ledgerOn(home)
+            ? "on"
+            : `off: firstmate writes no ledger until \`touch ${path.join(home, "config", "fleet-ledger")}\``,
+          applied: r.applied,
+          error: r.error ?? undefined,
+          next: `\`${BIN} card sync\` reads it again; \`${BIN} card list\` shows the cards.`,
+        });
+        if (r.error) process.exitCode = 1;
+      } finally {
+        hub.close();
+      }
+      return;
+    }
+    case "sync": {
+      let hub: Hub;
+      try {
+        hub = await openHubDirect({ write: true });
+      } catch (err) {
+        return fail(`${hubDbFile()} cannot be opened: ${messageOf(err)}`);
+      }
+      try {
+        const out: Printed[] = [];
+        for (const s of listSources(hub.db)) {
+          const r = await syncSource(hub.db, s.home);
+          out.push({ home: s.home, applied: r.applied, error: r.error ?? undefined });
+          if (r.error) process.exitCode = 1;
+        }
+        print({ status: process.exitCode ? "error" : "ok", sources: out.length ? out : "none" });
+      } finally {
+        hub.close();
+      }
+      return;
+    }
+    default:
+      return usage(`no card command ${sub}`, "card");
+  }
+}
+
 async function cmdProject(sub: string | undefined, args: string[], flags: Flags): Promise<void> {
   const need = (n: number, what: string): boolean => {
     if (args.length >= n) return true;
@@ -4762,6 +4994,8 @@ async function main(): Promise<unknown> {
       return cmdHub(rest[0], rest.slice(1), flags);
     case "project":
       return cmdProject(rest[0], rest.slice(1), flags);
+    case "card":
+      return cmdCard(rest[0], rest.slice(1), flags);
     case "archive":
       return cmdArchive(rest[0], true, flags);
     case "unarchive":

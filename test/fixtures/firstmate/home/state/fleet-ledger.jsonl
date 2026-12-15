@@ -1,0 +1,15 @@
+{"v":1,"ts":1790132857,"event":"task.dispatched","task":"fix-login","kind":"ship","project":"webapp","harness":"claude","model":null}
+{"v":1,"ts":1790132870,"event":"task.status","task":"fix-login","state":"working","key":null,"text":" bug reproduced"}
+{"v":1,"ts":1790132900,"event":"task.status","task":"pick-db","state":"working","key":null,"text":" reading the schema"}
+{"v":1,"ts":1790132901,"event":"task.dispatched","task":"pick-db","kind":"ship","project":"shop","harness":"codex","model":null}
+{"v":1,"ts":1790132950,"event":"task.dispatched","task":"flaky-ci","kind":"ship","project":"webapp","harness":"claude","model":"opus"}
+{"v":1,"ts":1790132960,"event":"task.dispatched","task":"auth-api","kind":"ship","project":"shop","harness":"claude","model":null}
+{"v":1,"ts":1790132970,"event":"task.status","task":"auth-api","state":"working","key":null,"text":" drafting the token endpoint"}
+{"v":1,"ts":1790133000,"event":"task.status","task":"pick-db","state":"needs-decision","key":"db","text":" Postgres or SQLite for the orders table?"}
+{"v":1,"ts":1790133010,"event":"task.status","task":"flaky-ci","state":"failed","key":null,"text":" the test runner crashed twice"}
+{"v":1,"ts":1790133020,"event":"task.status","task":"pick-db","state":"needs-decision","key":"db","text":" Postgres or SQLite for the orders table?"}
+{"v":1,"ts":1790133400,"event":"task.status","task":"fix-login","state":"done","key":null,"text":" PR https://github.com/acme/webapp/pull/7 checks green"}
+{"v":1,"ts":1790133410,"event":"task.pr_ready","task":"fix-login","pr":"https://github.com/acme/webapp/pull/7"}
+{"v":1,"ts":1790133411,"event":"task.future_thing","task":"fix-login","what":"ignored"}
+{"v":1,"ts":1790133900,"event":"task.merged","task":"fix-login","via":"pr","pr":"https://github.com/acme/webapp/pull/7"}
+{"v":1,"ts":1790133960,"event":"task.cleaned_up","task":"fix-login"}

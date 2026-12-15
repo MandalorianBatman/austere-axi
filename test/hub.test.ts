@@ -2364,11 +2364,15 @@ test("a schema 9 hub.db upgrades to 10: page_moves appears, data and pins stay, 
       .run();
     old.exec("PRAGMA user_version = 9");
     old.close();
-    assert.equal(SCHEMA_VERSION, 12);
+    assert.equal(SCHEMA_VERSION, 13);
     for (const pass of [1, 2]) {
       const hub = await Hub.open(file);
       try {
-        assert.equal(hub.db.prepare("PRAGMA user_version").get()?.user_version, 12, `pass ${pass}`);
+        assert.equal(
+          hub.db.prepare("PRAGMA user_version").get()?.user_version,
+          SCHEMA_VERSION,
+          `pass ${pass}`,
+        );
         assert.ok(
           hub.db
             .prepare("PRAGMA table_info(notes)")
