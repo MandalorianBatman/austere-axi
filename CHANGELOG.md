@@ -18,6 +18,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ### Changed
 
+- `TradeoffChart` in a space narrower than 300 px (a card in the Cards grid) shows its options as a list, each with its two levels ("Privacy high · Easy to set up medium"), instead of squeezing words into the 3x3 grid; wider, the grid is as before.
 - Annotating no longer is a standing mode. A page opens for reading (tabs, forms and links work); selecting text shows a small **Annotate** button under it (click it or press Enter), and an **Annotate** tool at the top of the page (an arrow, in the top bar beside **Edit text**) turns on click-a-part pointing until you press it again or **Esc**. The floating mode bar at the foot of the page is gone, and the page no longer remembers Annotate or Edit between visits. Parts with notes keep their dotted outline in every mode. Notes reach the agent by statement name as before.
 
 ## 0.39.0 (2026-12-14)

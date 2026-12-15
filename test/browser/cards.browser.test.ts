@@ -313,6 +313,13 @@ test("the grid: the groups with counts, empty ones hidden, bodies drawn by the r
   await plain.getByText("Refunds were counted twice").waitFor();
   const merge = page.frameLocator(`[data-card="${ids.merge}"] iframe`);
   await merge.locator("svg").first().waitFor();
+  // A tile is too narrow for the TradeoffChart's 3x3 grid: its options are a list, each with its two levels.
+  const form = page.frameLocator(`[data-card="${ids.form}"] iframe`);
+  await form.getByText("Privacy high · Easy to set up medium").waitFor();
+  assert.equal(
+    await form.locator(".austere-tradeoff-grid").evaluate((g) => getComputedStyle(g).display),
+    "flex",
+  );
   // Needs you in full colour; a seen note is dimmed.
   assert.match(
     (await page.locator(`[data-card="${ids.wording}"]`).getAttribute("class")) ?? "",
