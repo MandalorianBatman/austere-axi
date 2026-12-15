@@ -312,57 +312,64 @@ test("firstmate: a line still being written waits for the next pass", () => {
   fs.rmSync(path.dirname(dir), { recursive: true, force: true });
 });
 
-test("CLI: card firstmate reads the fixture home with its snapshot script; card post checks the body", () => {
-  const state = tmp();
-  const home = homeCopy();
-  const env = { ...process.env, AUSTERE_AXI_STATE_DIR: state };
-  const cli = (args: string[], input?: string) =>
-    spawnSync(process.execPath, [path.join(ROOT, "src", "cli", "main.ts"), ...args], {
-      env,
-      input,
-      encoding: "utf8",
-    });
-  try {
-    const add = cli(["card", "firstmate", home]);
-    assert.equal(add.status, 0, add.stdout + add.stderr);
-    assert.match(add.stdout, /applied: 13/);
-    const cache = path.join(state, "firstmate-cache");
-    assert.ok(
-      fs.readdirSync(cache).some((d) => fs.existsSync(path.join(cache, d, "fixture-ran"))),
-      "the snapshot's cache is austere's, not the home's",
-    );
-    const list = cli(["card", "list", "--group", "Holding up work"]);
-    assert.match(list.stdout, /Raise the Pro price\?/);
-    const bad = cli(
-      ["card", "post", "--title", "x", "--body", "-"],
-      'root = Stack([a])\na = Nope("x")\n',
-    );
-    assert.equal(bad.status, 1);
-    assert.match(bad.stdout, /unknown-component/);
-    assert.match(bad.stdout, /line: 2/);
-    const ok = cli(
-      [
-        "card",
-        "post",
-        "--title",
-        "Ship it?",
-        "--project",
-        "shop",
-        "--action",
-        "Ship",
-        "--body",
-        "-",
-      ],
-      'root = Stack([a])\na = TextContent("Ready")\n',
-    );
-    assert.equal(ok.status, 0, ok.stdout);
-    assert.match(ok.stdout, /kind: decision/);
-    assert.match(ok.stdout, /group: Waiting on you/);
-    assert.equal(cli(["card", "post", "--title", "x", "--kind", "attention"]).status, 2);
-    assert.match(cli(["card", "firstmate", home, "--off"]).stdout, /stopped:/);
-    assert.match(cli(["card", "firstmate"]).stdout, /firstmate: none/);
-  } finally {
-    fs.rmSync(state, { recursive: true, force: true });
-    fs.rmSync(path.dirname(home), { recursive: true, force: true });
-  }
-});
+// firstmate is POSIX shell: Windows cannot run its snapshot script (nor the fixture's stand-in).
+const POSIX = { skip: process.platform === "win32" && "firstmate's scripts are POSIX shell" };
+
+test(
+  "CLI: card firstmate reads the fixture home with its snapshot script; card post checks the body",
+  POSIX,
+  () => {
+    const state = tmp();
+    const home = homeCopy();
+    const env = { ...process.env, AUSTERE_AXI_STATE_DIR: state };
+    const cli = (args: string[], input?: string) =>
+      spawnSync(process.execPath, [path.join(ROOT, "src", "cli", "main.ts"), ...args], {
+        env,
+        input,
+        encoding: "utf8",
+      });
+    try {
+      const add = cli(["card", "firstmate", home]);
+      assert.equal(add.status, 0, add.stdout + add.stderr);
+      assert.match(add.stdout, /applied: 13/);
+      const cache = path.join(state, "firstmate-cache");
+      assert.ok(
+        fs.readdirSync(cache).some((d) => fs.existsSync(path.join(cache, d, "fixture-ran"))),
+        "the snapshot's cache is austere's, not the home's",
+      );
+      const list = cli(["card", "list", "--group", "Holding up work"]);
+      assert.match(list.stdout, /Raise the Pro price\?/);
+      const bad = cli(
+        ["card", "post", "--title", "x", "--body", "-"],
+        'root = Stack([a])\na = Nope("x")\n',
+      );
+      assert.equal(bad.status, 1);
+      assert.match(bad.stdout, /unknown-component/);
+      assert.match(bad.stdout, /line: 2/);
+      const ok = cli(
+        [
+          "card",
+          "post",
+          "--title",
+          "Ship it?",
+          "--project",
+          "shop",
+          "--action",
+          "Ship",
+          "--body",
+          "-",
+        ],
+        'root = Stack([a])\na = TextContent("Ready")\n',
+      );
+      assert.equal(ok.status, 0, ok.stdout);
+      assert.match(ok.stdout, /kind: decision/);
+      assert.match(ok.stdout, /group: Waiting on you/);
+      assert.equal(cli(["card", "post", "--title", "x", "--kind", "attention"]).status, 2);
+      assert.match(cli(["card", "firstmate", home, "--off"]).stdout, /stopped:/);
+      assert.match(cli(["card", "firstmate"]).stdout, /firstmate: none/);
+    } finally {
+      fs.rmSync(state, { recursive: true, force: true });
+      fs.rmSync(path.dirname(home), { recursive: true, force: true });
+    }
+  },
+);
