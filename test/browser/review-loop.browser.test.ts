@@ -259,6 +259,8 @@ test("every component part is annotatable end to end", async (t) => {
     const targets = await frame.evaluate((max) => {
       const by = new Map<string, string[]>();
       for (const el of document.querySelectorAll("[data-austere-part]")) {
+        // A part shown only on hover (RiskRadar's legend rows) is reached by hovering first, not by a plain click.
+        if (!el.checkVisibility()) continue;
         const id = el.closest("[data-oui-id]")?.getAttribute("data-oui-id");
         if (!id) continue;
         if (!by.has(id)) by.set(id, []);
