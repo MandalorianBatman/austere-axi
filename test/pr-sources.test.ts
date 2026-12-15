@@ -442,6 +442,8 @@ test("the server: a no-mistakes home keeps it up past its idle time, and it read
     // The run fails again at another step: the server's next read shows it.
     const DatabaseSync = await loadSqlite();
     const nm = new DatabaseSync(path.join(home, "state.sqlite"));
+    // The server may be mid-read: wait for its lock as no-mistakes would.
+    nm.exec("PRAGMA busy_timeout = 5000");
     nm.exec(
       "UPDATE step_results SET status = 'failed', error = 'lint: 2 problems' WHERE id = 'a4'; UPDATE step_results SET status = 'completed' WHERE id = 'a3'; UPDATE runs SET updated_at = updated_at + 1 WHERE id = 'run-a'",
     );
