@@ -105,11 +105,12 @@ export function compareCards(a: Card, b: Card): number {
   );
 }
 
-/** The plain body of a card whose worker wrote none. */
+/** The plain body of a card whose worker wrote none. A text that only repeats the title (a one-line status) is left out. */
 export function defaultBody(title: string, text: string | null): string {
   const s = (v: string) => JSON.stringify(v);
-  return text?.trim()
-    ? `root = Stack([heading, detail])\nheading = TextContent(${s(title)}, "large-heavy")\ndetail = TextContent(${s(text.trim())})\n`
+  const detail = text?.trim();
+  return detail && detail !== title.trim()
+    ? `root = Stack([heading, detail])\nheading = TextContent(${s(title)}, "large-heavy")\ndetail = TextContent(${s(detail)})\n`
     : `root = Stack([heading])\nheading = TextContent(${s(title)}, "large-heavy")\n`;
 }
 

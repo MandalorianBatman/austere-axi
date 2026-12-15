@@ -7,6 +7,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 ### Added
 
 - Card density for a page shown in a small frame: a host adds `austere-density=card` to the frame URL's fragment and the page fills the frame with a thin margin instead of the centred reading column ([Hosting pages](docs/hosting.md#a-page-inside-a-card)).
+- A card's body as a page of its own, `GET /hub/card/<id>` (the owner's only, sandboxed like an artifact), for the hub's card grid. In card density a framed page posts its height to the host (`size`), so the host can fit the frame to it ([Hosting pages](docs/hosting.md#a-page-inside-a-card)). A card whose text only repeats its title shows it once.
 - Card components, in the extended tier (`components show <name>`): `RiskRadar` (seven risk dimensions rated low, medium or high, a small radar with a labelled legend on hover or focus), `TradeoffChart` (a form field: one question's options on a 3x3 grid of two qualities, with a Default chip, "Something else" and the tradeoff as a table), `PlanStrip` (when each part of a plan starts, with an optional careful review per part, sent as a form value), `YourSteps` (steps only the owner can do), `WordingChange` (old and new wording, the changed words marked) and `CheckedFacts` (ticked facts, how they were checked and what was not done). `check` warns about a risk line it cannot read, two options in one cell, a default that is not an option, and a part that waits for a later one.
 
 ### Changed

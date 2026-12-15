@@ -94,7 +94,9 @@ export type FrameToChrome =
   | { type: "runtime-error"; error: RuntimeErrorEntry }
   | { type: "hello"; title: string; version: string }
   | { type: "ready"; title: string; version: string }
-  | { type: "scroll"; y: number };
+  | { type: "scroll"; y: number }
+  /** In card density only: the page's height, so the host can size its frame to it. */
+  | { type: "size"; height: number };
 
 type ChromeMessageOf<T extends ChromeToFrame["type"]> = Extract<ChromeToFrame, { type: T }>;
 
@@ -566,6 +568,12 @@ function boot() {
     render(undefined);
     return;
   }
+
+  // A host showing the page in a small card sizes its frame to the page.
+  if (document.documentElement.dataset.austereDensity === "card")
+    new ResizeObserver(() =>
+      bridge.send({ type: "size", height: Math.ceil(mount.getBoundingClientRect().height) }),
+    ).observe(mount);
 
   // The chrome's theme changed (Settings, or the OS while the choice is "system").
   bridge.on("theme", ({ theme }) => {

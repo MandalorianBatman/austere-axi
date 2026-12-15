@@ -9,6 +9,7 @@ import { test } from "node:test";
 import type * as sqlite from "node:sqlite";
 import { openDatabase } from "../src/cli/hub.ts";
 import {
+  defaultBody,
   groupOf,
   listCards,
   markDone,
@@ -150,6 +151,13 @@ test("post: a task's next post replaces its card and makes it new again; seen an
     assert.equal(c.group, "Waiting on you");
     assert.deepEqual(c.actions, [{ label: "A" }, { label: "B" }]);
     assert.ok(c.body_default && c.body.includes('TextContent("Pick one"'), c.body);
+    // A firstmate status line is both title and text: the plain body says it once.
+    assert.ok(!defaultBody("CI failed", " CI failed ").includes("detail"));
+    assert.ok(
+      defaultBody("CI failed", "the runner crashed").includes(
+        'detail = TextContent("the runner crashed")',
+      ),
+    );
     postCard(db, { title: "Other project", project: "web", task: "t1" }, 13);
     assert.equal(listCards(db).length, 2, "a task key is per project");
     assert.ok(markDone(db, a.id, 14));

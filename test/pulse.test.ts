@@ -383,6 +383,24 @@ test(
     assert.equal(merge?.group, "Waiting on you");
     const login = all.groups[3].cards[0];
     const before = await tick(srv);
+    // A card's body as a page for the grid's frame: sandboxed, the owner's only, and a read writes nothing.
+    const page = await call(srv, "GET", `/hub/card/${login.id}`);
+    assert.equal(page.status, 200, page.data);
+    assert.match(page.data, /<script type="text\/openui">\nroot = Stack/);
+    assert.match(page.data, /<script src="\/__austere\/austere\.js/);
+    assert.equal((await call(srv, "GET", "/hub/card/000000000000")).status, 404);
+    assert.equal((await call(srv, "GET", `/hub/card/${login.id}`, { as: "nobody" })).status, 403);
+    assert.equal(await tick(srv), before, "reading a card's body writes nothing");
+    // Text that would end the program's element early is written so that it cannot, and reads the same.
+    const posted = spawnSync(
+      process.execPath,
+      ["src/cli/main.ts", "card", "post", "--title", "a </script> b <!-- c", "--detail", "d"],
+      { env: { ...process.env, AUSTERE_AXI_STATE_DIR: state }, encoding: "utf8" },
+    );
+    const odd = /id: ([a-f0-9]{12})/.exec(posted.stdout)?.[1];
+    const oddPage = await call(srv, "GET", `/hub/card/${odd}`);
+    assert.match(oddPage.data, /TextContent\("a <\\\/script> b \\u003c!-- c"/);
+    assert.equal(oddPage.data.split("</script>").length, 3, "only the two script elements end");
     const seen = await call(srv, "POST", "/hub/api/cards/seen", { body: { ids: [login.id] } });
     assert.deepEqual(JSON.parse(seen.data), { ok: true, seen: 1 });
     assert.notEqual(await tick(srv), before, "a write moves the pulse");
