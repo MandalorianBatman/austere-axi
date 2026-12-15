@@ -30,6 +30,7 @@ Then ask your agent to "set up austere-axi". The setup skill checks the CLI, off
 
 - The skills never install anything. Without the `austere-axi` command, the agent says so and stops, or uses the MCP tools if it has them.
 - The `austere` skill only points at `--help` and `spec`, so it never goes stale.
+- For agents that post cards (`--skill austere-cards`): how to write a card body, one example per kind ([Cards](cards.md#cards-from-workers)).
 - A global install stays on its version until `npm update -g austere-axi`. Then run `austere-axi server restart` if a server runs (or ask your agent to "set up austere-axi", which restarts it).
 - Without a global install, use npx (`-y` skips the npm prompt): `npx -y austere-axi --help`.
 - `austere-axi server install`, at a terminal, keeps the server running as a per-user service (systemd, launchd, or Task Scheduler on Windows): [Always on](hub.md#always-on). To run it in a container instead: [Docker](docker.md).

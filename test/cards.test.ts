@@ -34,6 +34,7 @@ import {
   syncSource,
   taskHome,
 } from "../src/cli/firstmate.ts";
+import { BRIEF_TEXT, briefState, removeBrief, writeBrief } from "../src/cli/firstmate-brief.ts";
 import type { Snapshot } from "../src/cli/firstmate.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -620,6 +621,60 @@ test("firstmate: the ledger read late never drops a newer post; an answered body
   }
 });
 
+test("firstmate: --brief writes, updates and removes only austere-axi's section of brief-include.md", () => {
+  const home = homeCopy();
+  const file = path.join(home, "config", "brief-include.md");
+  try {
+    assert.equal(briefState(home), "missing");
+    // No file yet: the section is the file, and taking it out removes the file.
+    assert.equal(writeBrief(home), "added");
+    assert.equal(briefState(home), "current");
+    assert.ok(fs.readFileSync(file, "utf8").includes(BRIEF_TEXT));
+    assert.equal(writeBrief(home), "unchanged");
+    assert.ok(removeBrief(home));
+    assert.ok(!fs.existsSync(file));
+    assert.equal(removeBrief(home), false);
+    // The owner's own lines, before and after: kept byte for byte.
+    const mine = "Always run `make lint` before you push.\n";
+    fs.writeFileSync(file, mine);
+    writeBrief(home);
+    fs.appendFileSync(file, "\nA line the owner added later.\n");
+    const text = fs.readFileSync(file, "utf8");
+    assert.ok(text.startsWith(mine));
+    // An older section is replaced in place.
+    fs.writeFileSync(file, text.replace("## Cards for the captain", "## Old words"));
+    assert.equal(briefState(home), "outdated");
+    assert.equal(writeBrief(home), "updated");
+    assert.equal(fs.readFileSync(file, "utf8"), text);
+    assert.ok(removeBrief(home));
+    assert.equal(fs.readFileSync(file, "utf8"), `${mine}\nA line the owner added later.\n`);
+    fs.writeFileSync(file, mine);
+    writeBrief(home);
+    removeBrief(home);
+    assert.equal(fs.readFileSync(file, "utf8"), mine);
+    // A section whose end line was deleted: reported, never overwritten blindly.
+    fs.writeFileSync(
+      file,
+      `${mine}<!-- austere-axi cards: begin. \`austere-axi card firstmate <home> --brief\` rewrites what is between these lines -->\nold\n`,
+    );
+    assert.equal(briefState(home), "outdated");
+    assert.throws(() => writeBrief(home), /is missing/);
+    fs.writeFileSync(file, mine);
+    // firstmate refuses an include that carries a delivery contract line; ours never does.
+    assert.doesNotMatch(BRIEF_TEXT, /^Delivery contract: mode=/m);
+    assert.ok(
+      fs.readFileSync(path.join(ROOT, "docs", "cards.md"), "utf8").includes(BRIEF_TEXT),
+      "docs/cards.md quotes the section as it is",
+    );
+    assert.deepEqual(fs.readdirSync(path.join(home, "config")).sort(), [
+      "brief-include.md",
+      "fleet-ledger",
+    ]);
+  } finally {
+    fs.rmSync(path.dirname(home), { recursive: true, force: true });
+  }
+});
+
 test("firstmate: a line still being written waits for the next pass", () => {
   const dir = homeCopy();
   const ledger = path.join(dir, "state", "fleet-ledger.jsonl");
@@ -742,6 +797,15 @@ test(
       const notRead = cli(["card", "post", "--title", "x", "--task", "t", "--firstmate", state]);
       assert.equal(notRead.status, 1);
       assert.match(notRead.stdout, /not reading/);
+      // The brief: offered, written, taken out.
+      assert.match(
+        cli(["card", "firstmate", home]).stdout,
+        /brief: "missing: crewmates are not told/,
+      );
+      assert.match(cli(["card", "firstmate", home, "--brief"]).stdout, /brief: added/);
+      assert.match(cli(["card", "firstmate", home]).stdout, /brief: current/);
+      assert.match(cli(["card", "firstmate", home, "--brief", "--off"]).stdout, /brief: removed/);
+      assert.ok(!fs.existsSync(path.join(home, "config", "brief-include.md")));
       assert.match(cli(["card", "firstmate", home, "--off"]).stdout, /stopped:/);
       assert.match(cli(["card", "firstmate"]).stdout, /firstmate: none/);
     } finally {
