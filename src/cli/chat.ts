@@ -3,6 +3,8 @@
 // firstmate raised during each of the first mate's turns.
 import type sqlite from "node:sqlite";
 import type { ChatResponse, ChatTurn } from "../shared/hub-api.ts";
+import { CHAT_REF, chatNotes, chatReplies, readyOf, recordSent } from "./card-thread.ts";
+import { mateState, type InboxRunner } from "./firstmate-inbox.ts";
 import { readPrimary } from "./primary-read.ts";
 import { sendPrimary } from "./primary-send.ts";
 
@@ -25,20 +27,33 @@ export function readChat(
   home: string | null,
   now = Date.now(),
 ): ChatResponse {
-  if (!home) return { home: null, turns: [], working: null, more: false };
+  if (!home) return { home: null, turns: [], working: null, mate: "unknown", more: false };
   const { turns, working, more, error } = readPrimary(home, now);
   const from = more && turns.length ? turns[0].at : 0;
   const sent = db
     .prepare("SELECT id, text, at FROM chat_sent WHERE home = ? AND at >= ? ORDER BY at")
     .all(home, from) as { id: string; text: string; at: number }[];
+  const notes = chatNotes(db, home);
   const all: ChatTurn[] = [
     ...turns,
-    ...sent.map((m) => ({
-      id: `sent-${m.id}`,
-      who: "you" as const,
+    ...sent.map((m) => {
+      const note = notes.get(m.id);
+      return {
+        id: `sent-${m.id}`,
+        who: "you" as const,
+        at: m.at,
+        text: m.text,
+        via: "hub" as const,
+        ...(note ? { taken_at: note.taken_at, ...(note.announced ? {} : { unwoken: true }) } : {}),
+      };
+    }),
+    // What the first mate published against a hub-sent note (`fm-inbox.sh reply`).
+    ...chatReplies(db, home, from).map((m) => ({
+      id: `reply-${m.id}`,
+      who: "mate" as const,
       at: m.at,
       text: m.text,
-      via: "hub" as const,
+      via: "reply" as const,
     })),
   ].sort((a, b) => a.at - b.at);
   // Each card firstmate raised goes with the first mate's turn it came during.
@@ -54,10 +69,13 @@ export function readChat(
     const t = all.findLast((x) => x.who === "mate" && x.at <= c.created_at);
     if (t) (t.cards ??= []).push(c.id);
   }
+  const ready = readyOf(db, home);
   return {
     home,
     turns: all,
-    working,
+    // A free session lock means nobody is working: a session file's last line may be older than its end.
+    working: ready?.lock.state === "free" ? null : working,
+    mate: mateState(ready),
     more,
     ...(error ? { error } : {}),
   };
@@ -73,12 +91,14 @@ export async function sendChat(
   id: string,
   text: string,
   at = Date.now(),
+  run?: InboxRunner,
 ): Promise<void> {
-  await sendPrimary(home, id, text);
+  const sent = await sendPrimary(home, id, text, run);
   db.prepare("INSERT OR IGNORE INTO chat_sent (id, home, text, at) VALUES (?, ?, ?, ?)").run(
     id,
     home,
     text,
     at,
   );
+  recordSent(db, { ref: CHAT_REF, home, text, at, note: sent });
 }

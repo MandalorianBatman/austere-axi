@@ -40,6 +40,9 @@ function card(id: string, group: CardGroup, kind: CardKind, project: string | nu
     body: "",
     body_default: true,
     answer: null,
+    thread: [],
+    answers_next: null,
+    unread_reply: false,
   };
 }
 

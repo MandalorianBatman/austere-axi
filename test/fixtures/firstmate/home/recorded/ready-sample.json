@@ -1,0 +1,1 @@
+{"schema":"fm-primary-ready.v1","home":"temp/fmhome","observed_at":"2026-12-15T19:28:36Z","lock":{"state":"free","pid":null,"live_harness":false},"wake_consumer":{"state":"unknown","reason":"supervision-model-unknown-for-home","beacon_age_seconds":null},"posture":{"state":"present"},"can_receive":false}

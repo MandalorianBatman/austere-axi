@@ -743,6 +743,45 @@ const TOOLS: Record<string, Tool> = {
       },
     ],
   },
+  card_reply: {
+    title: "Reply in a card's thread",
+    description:
+      "Say something in the thread of a card you wrote: plain words the owner reads beside their answers and the first mate's replies, such as what you did with their answer. Never changes the card or moves it. A firstmate crewmate passes its task id as task; anyone else the card's id.",
+    properties: {
+      text: { type: "string", description: "Your words, at most 8000 characters." },
+      id: { type: "string", description: "The card's id, as card_post returned it." },
+      task: {
+        type: "string",
+        description: "A firstmate crewmate: its task id (FM_TASK_ID), instead of id.",
+      },
+      firstmate: {
+        type: "string",
+        description:
+          "The firstmate home the task belongs to (default: FM_HOME from this server's environment).",
+      },
+    },
+    required: ["text"],
+    reject: (a) =>
+      !a.id && !a.task
+        ? "pass the card's id, or your task id"
+        : a.text.length > 8000
+          ? "text is at most 8000 characters"
+          : null,
+    run: (a) => [
+      {
+        args: [
+          "card",
+          "reply",
+          ...(a.task ? ["--task", a.task] : []),
+          ...(a.firstmate ? ["--firstmate", a.firstmate] : []),
+          "--body",
+          "-",
+          ...(!a.task && a.id ? ["--", a.id] : []),
+        ],
+        stdin: a.text,
+      },
+    ],
+  },
   card_answer: {
     title: "Read the owner's answer to a card",
     description:

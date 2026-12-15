@@ -51,7 +51,7 @@ austere-axi card post --title "Pick a database for orders" --project shop --task
 
 `--body <file>` (or `-` for stdin) gives the card an OpenUI Lang program instead of the plain title and detail, at most 64 KB. It is checked like a page (`austere-axi check`): a body with errors is refused with them and nothing is posted; a body with only warnings is posted, and the warnings are printed with it. With `--task`, a later post for the same project and task replaces the card and makes it new again.
 
-Agents without a shell post with the MCP tools `card_post` and `card_answer` (`austere-axi mcp`), which run the same commands with the same checks. The `austere-cards` skill (`skills/austere-cards`) shows an agent how to write a body: one example per kind, the copy rules, and the check step.
+Agents without a shell post with the MCP tools `card_post`, `card_answer` and `card_reply` (`austere-axi mcp`), which run the same commands with the same checks. The `austere-cards` skill (`skills/austere-cards`) shows an agent how to write a body: one example per kind, the copy rules, and the check step.
 
 ## firstmate
 
@@ -67,9 +67,19 @@ Each task gets one card. The ledger's status lines (`state/fleet-ledger.jsonl`) 
 Answers go back through firstmate's own commands, run in the home (firstmate is never changed):
 
 - A **captain hold** (the decision a hold makes) with `bin/fm-captain-hold.sh answer <task> --decision-file <file>`: it records the owner's words on the task and closes the hold.
-- **Anything else** (a worker's question, a stuck task, a merge) as an inbox note, `bin/fm-inbox.sh note --request-id <id> -- <words>`: firstmate reads it at its next turn and acts on it. The request id is the card's version and the words, so a retried send lands once. The hub also refuses an answer written for an older version of a card (posted again since, or already answered).
+- **Anything else** (a worker's question, a stuck task, a merge) as an inbox note, `bin/fm-inbox.sh note --request-id <id> --json -` with the words on stdin: firstmate reads it at its next turn and acts on it. The request id is the card's version and the words, so a retried send lands once. Exit 0 is saved and the first mate woken; exit 3 is saved but not woken (the card still counts as sent, and a later pass runs `announce <note id>`); exit 1 saved nothing, so the answer stays a draft. The note ends with one line asking the first mate to publish its answer with `bin/fm-inbox.sh reply <note id> -`. The hub also refuses an answer written for an older version of a card (posted again since, or already answered).
 
 firstmate sends no buttons, so its cards get their kind's: **Merge it** and **Hold off** on a merge, **Nudge it**, **Back to the backlog** and **Drop it** on a stuck task; a decision is answered in words. If the command fails, nothing is sent: the card stays where it was and the answer stays as a draft. A card in Sent stays there while firstmate's snapshot still shows the question; firstmate's next status line moves it.
+
+### The thread
+
+Each firstmate card has a thread, kept in the hub's database (`card_messages`): your answers, whether the first mate took each, and what the first mate and the card's crewmate said back. Every 15 s, in the same pass that reads the ledger, austere runs the home's `bin/fm-inbox.sh receipts --after <cursor> --all-pending --all-replies` and `bin/fm-inbox.sh ready`, and writes only what changed, so a quiet pass leaves the hub's pulse still.
+
+- **Taken:** a note in `handled`, or gone from the whole pending list, was taken by the first mate. A note saved without a wake shows "Saved, the first mate is not woken yet" until `announce` wakes it.
+- **Replies:** the first mate publishes its answer with `bin/fm-inbox.sh reply <note id> -`. A reply is matched to its card by the note id the hub recorded, else by the request id prefix `austere-<card id>-`; a reply to anything else is ignored. It never changes the card's `updated_at` and never moves the card between groups. A reply that came after you last saw the card shows the unread dot, and a grid card shows the reply's first line.
+- **The focused card** lists the thread between the notes and the reply field, in place of the one "Sent" line, and says "Waiting for the first mate to answer" while your last word has no reply. A card answered another way (GitHub, a card an agent posted outside firstmate) keeps the one "Sent" line.
+- **The crewmate** that wrote the card speaks in the thread with `austere-axi card reply --task "$FM_TASK_ID" --body -` (the words on stdin; MCP: `card_reply`). It adds a line and nothing else.
+- Whether the first mate replies to each note is its own call; the plumbing is austere's, firstmate is never changed.
 
 ### Cards from workers
 
@@ -96,7 +106,7 @@ The body is OpenUI Lang (the austere-cards skill, or `austere-axi components sho
 - PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts.
 - Stuck on something only the captain can do: YourSteps.
 
-Plain words, one fact per sentence, a default for every question. A body with errors is refused with them; fix it and post again. `austere-axi card answer <id> --wait 30m` waits for the captain's answer when you need it to go on.
+Plain words, one fact per sentence, a default for every question. A body with errors is refused with them; fix it and post again. `austere-axi card answer <id> --wait 30m` waits for the captain's answer when you need it to go on. To say something in the card's thread (what you did with their answer), `austere-axi card reply --task "$FM_TASK_ID" --body -` with your words on stdin.
 ```
 
 `austere-axi card firstmate` lists the homes read; `--off` stops reading one (its cards stay). `card sync` reads every source (firstmate, no-mistakes, GitHub) once now.
@@ -188,20 +198,21 @@ Design credit: the card dashboard follows Kun Chen's Infinitary (MIT) in layout 
 
 - Your turns and the first mate's, by day. The first mate's words are drawn as markdown; its tool calls fold into one line ("3 tool calls · Bash ×2, Read"), which opens to list them. Its thinking, the tools' results and side conversations (subagents) are not shown.
 - The cards firstmate raised during a turn show under it as one-line links; one opens the focused card, and its pager walks the conversation's cards.
-- A "working" line, with the tool call it is on, while the first mate is busy.
+- A "working" line, with the tool call it is on, while the first mate is busy; none while firstmate's session lock is free. The summary line says whether the first mate is `ready` (a session is there and can be woken), `away` or `offline`, from `bin/fm-inbox.sh ready`; nothing when that is unknown.
+- Your hub-sent turns say "taken" once the first mate has the note, and "saved, not woken yet" while it is saved without a wake. What the first mate publishes against such a note (`fm-inbox.sh reply`) shows as its turn.
 - The box at the foot: Enter sends, Shift+Enter starts a new line. Select words in a turn and press **Quote in reply**, or turn on **Annotate** and click a turn, to quote it above your words; Esc drops the quote.
 - It follows the pulse. A new turn scrolls into view while you read the end; while you read further up the page stays put and shows "N new".
 
 Where it comes from, without changing firstmate:
 
 - **Reading.** The first mate is a Claude Code session started in the firstmate home, and Claude Code keeps every session as a file of its own: `~/.claude/projects/<the home's path, each character other than a letter or digit a dash>/<session>.jsonl` (under `CLAUDE_CONFIG_DIR` when that is set). austere reads the newest file there, only its last 4 MB. A first mate in another harness (Codex, Pi, ...) is not read yet.
-- **Sending.** Your words go in as a firstmate inbox note, `bin/fm-inbox.sh note --request-id austere-chat-<id> -- <words>`: firstmate saves it and wakes the first mate, which reads it at its next turn. A retry of the same message lands once. Nothing types into a terminal. The hub keeps its own copy of what you sent, so your turn shows at once (the first mate sees the note through its inbox, not as a typed turn).
+- **Sending.** Your words go in as a firstmate inbox note, `bin/fm-inbox.sh note --request-id austere-chat-<id> --json -` with your words on stdin: firstmate saves it and wakes the first mate, which reads it at its next turn. A retry of the same message lands once. Nothing types into a terminal. The hub keeps its own copy of what you sent, so your turn shows at once (the first mate sees the note through its inbox, not as a typed turn).
 
 With several firstmate homes added, the page shows the first one's.
 
 ## The dashboard's API
 
-The owner's hub reads cards from the server, with the owner's cookie like every `/hub/api` route (types in `austere-axi/hub-api`: `CardsResponse`, `HubCard`, `CardAnswer`, `CardAnswersResult`):
+The owner's hub reads cards from the server, with the owner's cookie like every `/hub/api` route (types in `austere-axi/hub-api`: `CardsResponse`, `HubCard` with its `thread` (`CardMessage`), `answers_next` and `unread_reply`, `CardAnswer`, `CardAnswersResult`):
 
 | Route | What it does |
 |---|---|

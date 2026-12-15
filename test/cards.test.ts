@@ -255,7 +255,7 @@ test(
       const log = path.join(home, "state", "answers.log");
       const hold = cards.get("pricing")!;
       const answer = { action: null, values: null, reply: "Keep the old price", notes: [] };
-      assert.equal(await deliverAnswer(home, hold, answer), "fm-captain-hold.sh answer");
+      assert.equal((await deliverAnswer(home, hold, answer)).via, "fm-captain-hold.sh answer");
       const [line, words] = fs.readFileSync(log, "utf8").split("\n");
       const file = /--decision-file (\S+)$/.exec(line)![1];
       assert.equal(line, `fm-captain-hold.sh answer pricing --decision-file ${file}`);
@@ -265,7 +265,10 @@ test(
       const auth = cards.get("auth-api")!;
       assert.equal(`${auth.kind} ${auth.raised_by}`, "decision agent");
       const pick = { ...answer, action: "JWT", reply: null };
-      assert.equal(await deliverAnswer(home, auth, pick), "fm-inbox.sh note");
+      const sent = await deliverAnswer(home, auth, pick);
+      assert.equal(sent.via, "fm-inbox.sh note");
+      assert.equal(sent.note?.announced, true);
+      assert.match(sent.note!.id, /^1797362916-stub1$/, "the note id the real script printed");
       await deliverAnswer(home, auth, pick);
       const notes = fs.readFileSync(log, "utf8").split(/(?=^fm-inbox)/m);
       assert.equal(notes.length, 2);
@@ -276,7 +279,7 @@ test(
       );
       assert.match(
         notes[0],
-        /^fm-inbox\.sh note --request-id austere-[a-f0-9]{12}-\d+-[a-f0-9]{12} -- The captain answered on auth-api \("JWT or opaque tokens\?"\):\nJWT\n$/,
+        /^fm-inbox\.sh note --request-id austere-[a-f0-9]{12}-\d+-[a-f0-9]{12} --json -\nThe captain answered on auth-api \("JWT or opaque tokens\?"\):\nJWT\n\nTo answer the captain on this card, run `bin\/fm-inbox\.sh reply <this note's id> -` with your words on stdin\.\n$/,
       );
       fs.writeFileSync(path.join(home, "FAIL_ANSWER"), "");
       await assert.rejects(deliverAnswer(home, hold, answer), /not held for the captain/);

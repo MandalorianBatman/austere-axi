@@ -312,6 +312,21 @@ export interface CardAnswer {
   via?: string;
 }
 
+/**
+ * One line of a card's thread. `you`: an answer you sent to the first mate; `firstmate`: its reply; `crewmate`: the
+ * crewmate that wrote the card; `austere`: a line austere itself adds (a note saved but not woken). Times are ms.
+ */
+export interface CardMessage {
+  id: number;
+  who: "you" | "firstmate" | "crewmate" | "austere";
+  text: string;
+  at: number;
+  /** `you` only, for an answer that went in as an inbox note: false while the first mate was saved a note but not woken. */
+  announced?: boolean;
+  /** `you` only: when the first mate took the note; null before. */
+  taken_at?: number | null;
+}
+
 /** A card as the hub lists it. Times are ms since the epoch. */
 export interface HubCard {
   id: string;
@@ -347,6 +362,12 @@ export interface HubCard {
   body_default: boolean;
   /** The owner's last answer, or null. Posting the card again clears it. */
   answer: CardAnswer | null;
+  /** The thread, oldest first: your answers, whether they were taken, and the replies. Posting the card again keeps it. */
+  thread: CardMessage[];
+  /** Who owes the next word: the first mate, while your last answer has no reply; else null. */
+  answers_next: "firstmate" | null;
+  /** A reply came after you last saw the card. A reply never moves the card between groups. */
+  unread_reply: boolean;
 }
 
 /**
@@ -388,8 +409,12 @@ export interface ChatTurn {
   tools?: string[];
   /** The ids of the cards firstmate raised during this turn of the first mate's. */
   cards?: string[];
-  /** Sent from the hub, through firstmate's inbox (the rest of the owner's turns were typed in its terminal). */
-  via?: "hub";
+  /** Sent from the hub, through firstmate's inbox (the rest of the owner's turns were typed in its terminal); or `reply`: the first mate's published answer to such a message. */
+  via?: "hub" | "reply";
+  /** A hub-sent turn: when the first mate took the note, null while it has not; absent for other turns. */
+  taken_at?: number | null;
+  /** A hub-sent turn saved but without a wake (the first mate was not woken yet). */
+  unwoken?: boolean;
 }
 
 /**
@@ -401,8 +426,10 @@ export interface ChatResponse {
   /** The firstmate home; null when none is added. */
   home: string | null;
   turns: ChatTurn[];
-  /** Busy since when, and the tool call it is on; null while it waits for the owner. */
+  /** Busy since when, and the tool call it is on; null while it waits for the owner, and while the session lock is free. */
   working: { since: number; doing: string | null } | null;
+  /** From firstmate's `ready`: `ready` (a session is there), `away`, `offline`, or `unknown` (shown as nothing). */
+  mate: "ready" | "away" | "offline" | "unknown";
   /** Older turns were left out (only the end of a long session is read). */
   more: boolean;
   error?: string;

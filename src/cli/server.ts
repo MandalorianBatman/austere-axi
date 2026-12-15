@@ -135,7 +135,7 @@ import {
   mergeProjects,
   renameProject,
 } from "./projects.ts";
-import type { ProjectRow } from "./projects.ts";
+import { inTransaction, type ProjectRow } from "./projects.ts";
 import {
   COOKIE,
   LoginCodes,
@@ -209,7 +209,15 @@ import {
   saveAnswer,
 } from "./cards.ts";
 import type { CardFilter } from "./cards.ts";
-import { deliverAnswer, hasSources, listSources, syncOther, syncSource } from "./firstmate.ts";
+import { recordSent, syncInbox } from "./card-thread.ts";
+import {
+  deliverAnswer,
+  hasSources,
+  type Delivered,
+  listSources,
+  syncOther,
+  syncSource,
+} from "./firstmate.ts";
 import { mergePull } from "./github.ts";
 import { CHAT_ID, MAX_CHAT_TEXT, readChat, sendChat } from "./chat.ts";
 import { primaryStamp } from "./primary-read.ts";
@@ -3638,6 +3646,7 @@ ${FAVICON_LINK}
           continue;
         }
         let via = "card answer";
+        let delivered: Delivered | null = null;
         // A GitHub merge card's button merges; anything else on a GitHub card is kept on the card only.
         if (
           card.source === "github" &&
@@ -3666,7 +3675,8 @@ ${FAVICON_LINK}
             continue;
           }
           try {
-            via = await deliverAnswer(card.source_ref, card, answer);
+            delivered = await deliverAnswer(card.source_ref, card, answer);
+            via = delivered.via;
           } catch (err) {
             const why = (err as { stderr?: unknown }).stderr;
             results.push({
@@ -3688,7 +3698,17 @@ ${FAVICON_LINK}
           continue;
         }
         const at = Math.max(Date.now(), card.updated_at + 1);
-        saveAnswer(hub.db, id, { ...answer, via }, at);
+        inTransaction(hub.db, () => {
+          saveAnswer(hub.db, id, { ...answer, via }, at);
+          if (delivered)
+            recordSent(hub.db, {
+              ref: id,
+              home: card.source_ref,
+              text: delivered.text,
+              at,
+              note: delivered.note,
+            });
+        });
         results.push({ id, sent: true, via, version: at });
       }
       return send(res, 200, { ok: true, results } satisfies CardAnswersResult);
@@ -5389,6 +5409,8 @@ ${FAVICON_LINK}
       for (const s of listSources(store.db)) {
         const r = await syncSource(store.db, s.home, { snapshot });
         if (r.error && r.error !== s.error) log("cards", s.home, r.error);
+        // The thread: what the first mate took and replied since the last pass.
+        await syncInbox(store.db, s.home);
       }
       // no-mistakes every minute (a local read); GitHub every 3 minutes, and after a failure (a rate limit) the
       // repository waits twice as long each time, up to an hour.

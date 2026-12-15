@@ -166,6 +166,7 @@ test("initializes and lists the review tools", async () => {
       "run_log",
       "attach_status",
       "card_post",
+      "card_reply",
       "card_answer",
     ],
   );
@@ -181,6 +182,7 @@ test("initializes and lists the review tools", async () => {
     "restore",
     "components",
     "card_post",
+    "card_reply",
   ])
     assert.equal(tool(name).annotations.readOnlyHint, false, name);
   assert.deepEqual(
@@ -300,6 +302,15 @@ test("card_post checks the body like card post; card_answer reads the answer", a
     /needs the task/,
   );
   assert.match((await call("card_post", { body: "x" })).content[0].text, /title is required/);
+  // card_reply: the card's thread takes the words from stdin, never the command line.
+  const said = await call("card_reply", { id, text: "Going with Ship." });
+  assert.equal(said.isError, false, said.content[0].text);
+  assert.match(said.content[0].text, new RegExp(`id: ${id}`));
+  assert.match(
+    (await call("card_reply", { text: "x" })).content[0].text,
+    /card's id, or your task id/,
+  );
+  assert.equal((await call("card_reply", { id: "ffffffffffff", text: "x" })).isError, true);
 });
 
 test("open, poll for feedback, reply through the poll", async () => {

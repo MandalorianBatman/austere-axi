@@ -307,6 +307,18 @@
   border-radius: 50%;
   background: var(--primary);
 }
+.cc-reply {
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cc-reply b {
+  color: var(--foreground);
+  font-weight: 500;
+}
 .cc-head time {
   flex: none;
   font-variant-numeric: tabular-nums;
@@ -466,7 +478,8 @@
 }
 .cf-tip,
 .cf-count,
-.cf-sent {
+.cf-sent,
+.cf-thread {
   margin: 0;
   color: var(--muted-foreground);
   font-size: var(--fs-sm);
@@ -781,4 +794,45 @@
   font-size: var(--fs);
   line-height: 1.5;
   white-space: pre-wrap;
+}
+
+.cf-thread {
+  display: grid;
+  gap: var(--space-2, 8px);
+  max-height: 14rem;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.cf-msg {
+  display: grid;
+  gap: 2px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.cf-msg.you {
+  justify-self: end;
+  max-width: 90%;
+}
+.cf-msg.firstmate,
+.cf-msg.crewmate {
+  justify-self: start;
+  max-width: 90%;
+  background: var(--muted);
+}
+.cf-msg-who {
+  font-size: var(--fs-xs, 0.75rem);
+}
+.cf-msg-text {
+  margin: 0;
+  color: var(--foreground);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cf-msg-state {
+  font-size: var(--fs-xs, 0.75rem);
+}
+.cf-msg-state.waiting {
+  color: var(--primary);
 }

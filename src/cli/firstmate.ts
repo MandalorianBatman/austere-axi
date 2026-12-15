@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import type * as sqlite from "node:sqlite";
 import { answerText, sourceCard, writeSourceCard } from "./cards.ts";
 import type { CardAction, CardAnswer, CardPatch, CardRow } from "./cards.ts";
+import { sendNote, type InboxRunner } from "./firstmate-inbox.ts";
 import { syncGithub } from "./github.ts";
 import { syncNoMistakes } from "./nomistakes.ts";
 import { stateDir } from "./paths.ts";
@@ -584,44 +585,54 @@ export async function syncSource(
   return out;
 }
 
+/** How an answer reached firstmate: the command used, and the inbox note it became (none for a captain hold). */
+export interface Delivered {
+  via: string;
+  /** The words as sent: the thread shows them. */
+  text: string;
+  note: { id: string; requestId: string; announced: boolean; acknowledged: boolean } | null;
+}
+
+/** The line that ends a card-answer note: how the first mate puts its answer in the card's thread. */
+export const REPLY_LINE =
+  "To answer the captain on this card, run `bin/fm-inbox.sh reply <this note's id> -` with your words on stdin.";
+
 /**
  * Hand the owner's answer to firstmate through its own commands. A captain hold (an app decision: reconcile makes one
  * only from a hold) is answered with `fm-captain-hold.sh answer`, which records the words and closes the hold. Any
  * other card (a worker's question, a stuck task, a merge) goes in as an inbox note, `fm-inbox.sh note`, which firstmate
- * reads at its next turn. The request id makes a retry of the same answer land once. Returns the command used.
+ * reads at its next turn. The request id makes a retry of the same answer land once.
  */
 export async function deliverAnswer(
   home: string,
   card: Pick<CardRow, "id" | "kind" | "raised_by" | "task_key" | "title" | "updated_at">,
   answer: CardAnswer,
-): Promise<string> {
+  run?: InboxRunner,
+): Promise<Delivered> {
   if (!card.task_key) throw new Error("the card names no firstmate task");
-  const run = (script: string, args: string[]) =>
-    promisify(execFile)(path.join(home, "bin", script), args, {
-      cwd: home,
-      env: { ...process.env, FM_HOME: home },
-      timeout: 60_000,
-    });
   const words = answerText(answer);
   if (card.kind === "decision" && card.raised_by === "app") {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "austere-answer-"));
     const file = path.join(dir, "decision.txt");
     try {
       fs.writeFileSync(file, `${words}\n`, { mode: 0o600 });
-      await run("fm-captain-hold.sh", ["answer", card.task_key, "--decision-file", file]);
+      await promisify(execFile)(
+        path.join(home, "bin", "fm-captain-hold.sh"),
+        ["answer", card.task_key, "--decision-file", file],
+        { cwd: home, env: { ...process.env, FM_HOME: home }, timeout: 60_000 },
+      );
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
-    return "fm-captain-hold.sh answer";
+    return { via: "fm-captain-hold.sh answer", text: words, note: null };
   }
-  const note = `The captain answered on ${card.task_key} ("${card.title}"):\n${words}`;
-  await run("fm-inbox.sh", [
-    "note",
-    "--request-id",
-    // The same answer to the same version of the card: a retry after a failure lands once.
-    `austere-${card.id}-${card.updated_at}-${crypto.createHash("sha256").update(note).digest("hex").slice(0, 12)}`,
-    "--",
-    note,
-  ]);
-  return "fm-inbox.sh note";
+  const note = `The captain answered on ${card.task_key} ("${card.title}"):\n${words}\n\n${REPLY_LINE}`;
+  // The same answer to the same version of the card: a retry after a failure lands once.
+  const requestId = `austere-${card.id}-${card.updated_at}-${crypto.createHash("sha256").update(note).digest("hex").slice(0, 12)}`;
+  const sent = await sendNote(home, requestId, note, run);
+  return {
+    via: "fm-inbox.sh note",
+    text: words,
+    note: { id: sent.id, requestId, announced: sent.announced, acknowledged: sent.acknowledged },
+  };
 }

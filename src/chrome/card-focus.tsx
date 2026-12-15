@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import type { HubCard } from "../shared/hub-api.ts";
+import type { CardMessage, HubCard } from "../shared/hub-api.ts";
 import { cardKey, draftFor, formCount, isReady, withState } from "./card-answer.ts";
 import type { CardCommand, Draft } from "./card-answer.ts";
 import { unread } from "./cards-order.ts";
@@ -121,6 +121,50 @@ function sentLine(c: HubCard): string {
   const ago = since(a.sent_at ?? c.updated_at);
   const what = a.action ?? a.reply ?? (a.notes.length ? plural(a.notes.length, "note") : "");
   return `Sent ${ago === "now" ? "just now" : `${ago} ago`}${a.via?.startsWith("gh ") ? " to GitHub" : a.via && a.via !== "card answer" ? " to firstmate" : ""}${what ? `: ${what.length > 120 ? `${what.slice(0, 119)}…` : what}` : ""}`;
+}
+
+const WHO = { you: "You", firstmate: "First mate", crewmate: "Crewmate", austere: "austere-axi" };
+
+const ago = (at: number): string => (since(at) === "now" ? "just now" : `${since(at)} ago`);
+
+/** What happened to the note an answer became: waiting, saved but not woken, or taken. */
+function noteState(m: CardMessage): { text: string; waiting: boolean } | null {
+  if (m.who !== "you" || m.announced === undefined) return null;
+  if (m.taken_at) return { text: `Taken by the first mate ${ago(m.taken_at)}`, waiting: false };
+  return m.announced
+    ? { text: "Sent, not taken yet", waiting: true }
+    : { text: "Saved, the first mate is not woken yet", waiting: true };
+}
+
+/** The card's thread: your answers, whether the first mate took them, and what it and the crewmate wrote back. */
+function Thread({ card }: { card: HubCard }): ReactElement {
+  return (
+    <>
+      <ol className="cf-thread" aria-label="Thread">
+        {card.thread.map((m) => {
+          const st = noteState(m);
+          return (
+            <li key={m.id} className={`cf-msg ${m.who}`}>
+              <span className="cf-msg-who cf-tip">
+                {WHO[m.who]} · {ago(m.at)}
+              </span>
+              <p className="cf-msg-text">{m.text}</p>
+              {st ? (
+                <span className={`cf-msg-state cf-tip${st.waiting ? " waiting" : ""}`}>
+                  {st.text}
+                </span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+      {card.answers_next ? (
+        <p className="cf-sent" role="status">
+          Waiting for the first mate to answer
+        </p>
+      ) : null}
+    </>
+  );
 }
 
 export interface FocusProps {
@@ -323,7 +367,9 @@ export function CardFocus(p: FocusProps): ReactElement {
               ))}
             </ul>
           ) : null}
-          {sentAnswer ? (
+          {c.thread.length ? (
+            <Thread card={c} />
+          ) : sentAnswer ? (
             <p className="cf-sent" role="status">
               {sentLine(c)}
             </p>

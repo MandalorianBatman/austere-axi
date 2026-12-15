@@ -3,6 +3,7 @@
 // attention score are worked out when it is read, never stored, so they cannot go stale.
 import crypto from "node:crypto";
 import type * as sqlite from "node:sqlite";
+import { answersNext, threadsOf, unreadReply } from "./card-thread.ts";
 import { inTransaction } from "./projects.ts";
 import type {
   CardAction,
@@ -29,7 +30,15 @@ export const CARD_GROUPS: readonly CardGroup[] = [
 /** A row of `cards`: a card before it is read (no group or score), its body as the worker wrote it (or null), its actions and answer as JSON. */
 export interface CardRow extends Omit<
   HubCard,
-  "actions" | "group" | "score" | "body" | "body_default" | "answer"
+  | "actions"
+  | "group"
+  | "score"
+  | "body"
+  | "body_default"
+  | "answer"
+  | "thread"
+  | "answers_next"
+  | "unread_reply"
 > {
   body: string | null;
   actions: string;
@@ -165,7 +174,7 @@ function parsed<T>(json: string | null, fallback: T): T {
   }
 }
 
-function toCard(r: CardRow): Card {
+function toCard(r: CardRow, thread: HubCard["thread"] = []): Card {
   let actions = parsed<CardAction[]>(r.actions, []);
   if (!actions.length && r.source === "firstmate")
     actions = (FIRSTMATE_ACTIONS[r.kind] ?? []).map((label) => ({ label }));
@@ -177,6 +186,9 @@ function toCard(r: CardRow): Card {
     score: scoreOf(r),
     body: r.body ?? defaultBody(r.title, r.text),
     body_default: r.body == null,
+    thread,
+    answers_next: answersNext(thread),
+    unread_reply: unreadReply(thread, r.seen_at),
   };
 }
 
@@ -258,7 +270,12 @@ export function listCards(db: sqlite.DatabaseSync, f: CardFilter = {}): Card[] {
         ? (a: Card, b: Card) => a.updated_at - b.updated_at || a.id.localeCompare(b.id)
         : compareCards;
   // Filtered after the cards on one PR are made one, so a filter never shows the one put behind another.
-  return onePerPr((db.prepare("SELECT * FROM cards").all() as unknown as CardRow[]).map(toCard))
+  const threads = threadsOf(db);
+  return onePerPr(
+    (db.prepare("SELECT * FROM cards").all() as unknown as CardRow[]).map((r) =>
+      toCard(r, threads.get(r.id)),
+    ),
+  )
     .filter(
       (c) =>
         (!f.kind || c.kind === f.kind) &&
@@ -275,26 +292,37 @@ export function getCard(db: sqlite.DatabaseSync, id: string): Card | null {
   const r = db.prepare("SELECT * FROM cards WHERE id = ?").get(id) as CardRow | undefined;
   if (!r) return null;
   const pr = prUrl(r.url);
-  if (!pr) return toCard(r);
-  const same = (
+  if (!pr) return toCard(r, threadsOf(db, [id]).get(id));
+  const rows = (
     db.prepare("SELECT * FROM cards WHERE url IS NOT NULL").all() as unknown as CardRow[]
-  )
-    .filter((x) => prUrl(x.url) === pr)
-    .map(toCard);
-  return onePerPr(same).find((c) => c.id === id) ?? toCard(r);
+  ).filter((x) => prUrl(x.url) === pr);
+  const threads = threadsOf(
+    db,
+    rows.map((x) => x.id),
+  );
+  return (
+    onePerPr(rows.map((x) => toCard(x, threads.get(x.id)))).find((c) => c.id === id) ??
+    toCard(r, threads.get(id))
+  );
 }
+
+/** A reply of the thread came after the card was last seen. */
+const UNREAD_REPLY =
+  "EXISTS (SELECT 1 FROM card_messages m WHERE m.ref = cards.id AND m.who IN ('firstmate', 'crewmate') AND m.at > cards.seen_at)";
 
 /** Mark cards seen (every card when `ids` is null); returns how many changed. */
 export function markSeen(db: sqlite.DatabaseSync, ids: string[] | null, at = Date.now()): number {
   if (ids === null)
     return Number(
       db
-        .prepare("UPDATE cards SET seen_at = ? WHERE seen_at IS NULL OR seen_at < updated_at")
+        .prepare(
+          `UPDATE cards SET seen_at = ? WHERE seen_at IS NULL OR seen_at < updated_at OR ${UNREAD_REPLY}`,
+        )
         .run(at).changes,
     );
   let n = 0;
   const st = db.prepare(
-    "UPDATE cards SET seen_at = ? WHERE id = ? AND (seen_at IS NULL OR seen_at < updated_at)",
+    `UPDATE cards SET seen_at = ? WHERE id = ? AND (seen_at IS NULL OR seen_at < updated_at OR ${UNREAD_REPLY})`,
   );
   inTransaction(db, () => {
     for (const id of ids) n += Number(st.run(at, id).changes);
