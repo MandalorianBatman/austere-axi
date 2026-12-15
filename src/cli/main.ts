@@ -23,7 +23,15 @@ import {
   takeServerNote,
 } from "./client.ts";
 import { Hub, hubDbFile, openHubDirect, registerWithHub, unanswered } from "./hub.ts";
-import { CARD_GROUPS, getCard, listCards, markDone, markSeen, postCard } from "./cards.ts";
+import {
+  CARD_GROUPS,
+  MAX_CARD_BODY,
+  getCard,
+  listCards,
+  markDone,
+  markSeen,
+  postCard,
+} from "./cards.ts";
 import type { Card, CardFilter } from "./cards.ts";
 import {
   addSource,
@@ -31,7 +39,9 @@ import {
   ledgerOn,
   listSources,
   removeSource,
+  postToTask,
   syncSource,
+  taskHome,
 } from "./firstmate.ts";
 import { flagConflict, publishFile } from "./publish.ts";
 import type { PublishFlags } from "./publish.ts";
@@ -641,9 +651,9 @@ const COMMANDS: Record<string, CommandSpec> = {
   },
   card: {
     usage:
-      "card post --title <t> [--kind plan|merge] [--project p] [--task k] [--body <file>|-] [--detail <text>] [--url u] [--action <label>]... [--priority 0-3] | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card done <id> | card answer <id> [--wait <duration>] | card firstmate [<home> [--off]] | card sync",
+      "card post --title <t> [--kind plan|merge] [--project p] [--task k [--firstmate <home>]] [--body <file>|-] [--detail <text>] [--url u] [--action <label>]... [--priority 0-3] | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card done <id> | card answer <id> [--wait <duration>] | card firstmate [<home> [--off]] | card sync",
     summary:
-      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API). post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). The owner answers in the hub: the button they pressed, the body's form values, a reply and notes on parts of the body; answer prints it (--wait waits for it), and posting the card again clears it. list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file) now and every 15 s while the server runs, and the owner's answers on its cards go back through firstmate's own commands (fm-captain-hold.sh answer for a captain hold, else fm-inbox.sh note); sync reads every home once now",
+      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API). post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). The owner answers in the hub: the button they pressed, the body's form values, a reply and notes on parts of the body; answer prints it (--wait waits for it), and posting the card again clears it. list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. A crewmate of a firstmate home that austere-axi reads posts with --task <its task id> (its home from --firstmate or FM_HOME; else the only home with that task in --project): the post becomes that task's card, whose body and buttons are the crewmate's while firstmate's status lines keep its kind and state. --body is at most 64 KB; warnings are printed, errors refuse it. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file) now and every 15 s while the server runs, and the owner's answers on its cards go back through firstmate's own commands (fm-captain-hold.sh answer for a captain hold, else fm-inbox.sh note); sync reads every home once now",
     flags: {
       title: "the card's title (post)",
       kind: "post: plan or merge (else worked out); list: only this kind",
@@ -660,6 +670,8 @@ const COMMANDS: Record<string, CommandSpec> = {
       sort: "attention (default: most urgent first), newest or oldest (list)",
       all: "every card (seen)",
       off: "stop reading that firstmate home; its cards stay (firstmate)",
+      firstmate:
+        "the firstmate home whose --task this card is (default: FM_HOME, which firstmate gives its crewmates) (post)",
     },
     example:
       'card post --title "Pick a database" --project shop --action Postgres --action SQLite   |   card firstmate ~/fm   |   card list --group "Waiting on you"',
@@ -819,6 +831,7 @@ const VALUE_FLAGS = new Set([
   "remote",
   "note-file",
   "wait",
+  "firstmate",
 ]);
 
 function parseArgs(argv: string[]): { flags: Flags; pos: string[]; error?: string } {
@@ -2903,13 +2916,22 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
       if (priority !== undefined && !/^[0-3]$/.test(priority))
         return usage("--priority is 0 (urgent) to 3 (low)", "card");
       let body: string | null = null;
+      let warnings: CheckResult["warnings"] = [];
       const bodyFile = str("body");
       if (bodyFile) {
-        body = (bodyFile === "-" ? await readStdin() : fs.readFileSync(bodyFile, "utf8")).trim();
+        try {
+          body = (bodyFile === "-" ? await readStdin() : fs.readFileSync(bodyFile, "utf8")).trim();
+        } catch (err) {
+          return fail(`cannot read the body: ${messageOf(err)}`);
+        }
+        if (Buffer.byteLength(body) > MAX_CARD_BODY)
+          return fail(
+            `the body is over ${MAX_CARD_BODY / 1024} KB; a card shows one thing: keep the detail in a page or the PR`,
+          );
         const result = checkHtml(`<script type="text/openui">${body}\n</script>`, {
           file: bodyFile === "-" ? "<stdin>" : quote(bodyFile),
         });
-        const warnings = result.warnings.filter((w) => w.code !== "no-runtime-tag");
+        warnings = result.warnings.filter((w) => w.code !== "no-runtime-tag");
         if (!result.ok)
           return fail("the body has errors; the card was not posted", {
             errors: result.errors,
@@ -2919,7 +2941,35 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
       const actions = (flags.action ?? [])
         .map((label) => ({ label: label.trim() }))
         .filter((a) => a.label);
+      const task = str("task") ?? null;
+      // A firstmate crewmate's pane carries its home (FM_HOME); --firstmate names one by hand.
+      const fmFlag = str("firstmate");
+      const fmDir = fmFlag ?? (task ? process.env.FM_HOME || undefined : undefined);
+      const fmHome = fmDir && fs.existsSync(fmDir) ? fs.realpathSync(fmDir) : (fmDir ?? null);
+      if (fmFlag && !task) return usage("--firstmate needs the --task it belongs to", "card");
       return withHub(true, (hub) => {
+        const home = task ? taskHome(hub.db, task, fmHome, str("project") ?? null) : null;
+        if (fmFlag && !home)
+          return fail(`not reading ${fmHome}: \`${BIN} card firstmate ${fmFlag}\` adds it`);
+        if (home && task) {
+          const id = postToTask(hub.db, home, task, {
+            title,
+            text: str("detail") ?? null,
+            url: str("url") ?? null,
+            body,
+            actions,
+            plan: kind === "plan",
+          });
+          const c = getCard(hub.db, id);
+          return print({
+            status: "ok",
+            ...(c ? cardOut(c) : { id }),
+            group: c?.group,
+            firstmate: `${home}, task ${task}: the task's card, its body and buttons are yours; firstmate's status lines set its kind and state`,
+            warnings: warnings.length ? warnings : undefined,
+            next: `Write your status line as your brief says; the card shows the owner your body. \`${BIN} card answer ${id} --wait 30m\` waits for their answer. Post again for the task's next question.`,
+          });
+        }
         const r = postCard(hub.db, {
           title,
           kind,
@@ -2937,6 +2987,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
           ...(c ? cardOut(c) : { id: r.id }),
           group: c?.group,
           replaced: r.replaced || undefined,
+          warnings: warnings.length ? warnings : undefined,
           next: `The owner sees it with the other cards. \`${BIN} card answer ${r.id} --wait 30m\` waits for their answer. Post again with the same --project and --task to update it (that clears an answer); \`${BIN} card done ${r.id}\` when it no longer applies.`,
         });
       });

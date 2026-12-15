@@ -10,7 +10,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type * as sqlite from "node:sqlite";
 import { answerText } from "./cards.ts";
-import type { CardAnswer, CardRow } from "./cards.ts";
+import type { CardAction, CardAnswer, CardRow } from "./cards.ts";
 import { stateDir } from "./paths.ts";
 import { inTransaction } from "./projects.ts";
 
@@ -159,7 +159,11 @@ function taskCard(db: sqlite.DatabaseSync, home: string, task: string): CardRow 
     .get(home, task) as CardRow | undefined;
 }
 
-/** Write `patch` to the task's card, making it when there is none; only what changes is written. */
+/**
+ * Write `patch` to the task's card, making it when there is none; only what changes is written. A body and buttons
+ * the task's worker posted (`postToTask`) answer one question: they go when the ledger ends it (the task works again
+ * after an open card, or is done). A worker's plan stays a plan while the ledger calls it a decision.
+ */
 function writeTask(
   db: sqlite.DatabaseSync,
   home: string,
@@ -168,6 +172,14 @@ function writeTask(
   at: number,
 ): void {
   const old = taskCard(db, home, task);
+  if (old) {
+    const over =
+      patch.state === "done" ||
+      (patch.state === "working" && (old.state === "open" || old.state === "sent"));
+    if (over && (old.body != null || old.actions !== "[]"))
+      patch = { ...patch, body: null, actions: "[]" };
+    if (old.kind === "plan" && patch.kind === "decision") patch = { ...patch, kind: "plan" };
+  }
   if (!old) {
     const row = {
       kind: "note",
@@ -179,8 +191,8 @@ function writeTask(
       ...patch,
     };
     db.prepare(
-      `INSERT INTO cards (id, source, source_ref, project, task_key, kind, raised_by, stopped, holds, priority, title, text, url, state, created_at, updated_at)
-       VALUES (?, 'firstmate', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO cards (id, source, source_ref, project, task_key, kind, raised_by, stopped, holds, priority, title, body, text, url, actions, state, created_at, updated_at)
+       VALUES (?, 'firstmate', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       crypto.randomBytes(6).toString("hex"),
       home,
@@ -192,8 +204,10 @@ function writeTask(
       row.holds,
       row.priority ?? null,
       row.title,
+      row.body ?? null,
       row.text ?? null,
       row.url ?? null,
+      row.actions ?? "[]",
       row.state,
       at,
       at,
@@ -385,6 +399,69 @@ export function reconcile(
       const priority = priorityOf(byId.get(card.task_key)?.priority) ?? card.priority;
       writeTask(db, home, card.task_key, { holds: holds.get(card.task_key) ?? 0, priority }, at);
     }
+  });
+}
+
+/**
+ * The firstmate home whose task a worker's card belongs to: `home` when austere-axi reads it; without one, the only
+ * home with a card for that task in `project`. Null: the card is the agent's own.
+ */
+export function taskHome(
+  db: sqlite.DatabaseSync,
+  task: string,
+  home: string | null,
+  project: string | null,
+): string | null {
+  if (home) return listSources(db).some((s) => s.home === home) ? home : null;
+  if (!project) return null;
+  const rows = db
+    .prepare(
+      "SELECT DISTINCT source_ref FROM cards WHERE source = 'firstmate' AND task_key = ? AND project = ?",
+    )
+    .all(task, project) as { source_ref: string }[];
+  return rows.length === 1 ? rows[0].source_ref : null;
+}
+
+export interface WorkerPost {
+  title: string;
+  text: string | null;
+  url: string | null;
+  /** Checked OpenUI Lang, or null for the plain title and text. */
+  body: string | null;
+  actions: CardAction[];
+  /** The worker asks for a plan's approval: the card is a plan while the ledger has it as a decision. */
+  plan: boolean;
+}
+
+/**
+ * A worker's card for its firstmate task: it becomes that task's one card (made now if the ledger has not named the
+ * task yet). The worker writes the title, text, link, body and buttons and clears an earlier answer; the ledger keeps
+ * the kind, state and group, and its next line writes the title and text again. Returns the card's id.
+ */
+export function postToTask(
+  db: sqlite.DatabaseSync,
+  home: string,
+  task: string,
+  p: WorkerPost,
+  at = Date.now(),
+): string {
+  return inTransaction(db, () => {
+    writeTask(
+      db,
+      home,
+      task,
+      {
+        title: p.title,
+        text: p.text,
+        body: p.body,
+        actions: JSON.stringify(p.actions),
+        answer: null,
+        ...(p.url ? { url: p.url } : {}),
+        ...(p.plan ? { kind: "plan" } : {}),
+      },
+      at,
+    );
+    return taskCard(db, home, task)!.id;
   });
 }
 

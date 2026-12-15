@@ -27,10 +27,12 @@ import {
   addSource,
   applyRecord,
   deliverAnswer,
+  postToTask,
   readLedger,
   reconcile,
   statusPatch,
   syncSource,
+  taskHome,
 } from "../src/cli/firstmate.ts";
 import type { Snapshot } from "../src/cli/firstmate.ts";
 
@@ -425,6 +427,132 @@ test("firstmate: reconcile adds holds, priority, captain holds and the decisions
   }
 });
 
+test("firstmate: a worker's card becomes its task's card, keeps its body through reconciles, and goes when the question ends", async () => {
+  const db = await openDatabase(":memory:");
+  try {
+    addSource(db, HOME, 1);
+    await syncSource(db, HOME, { snapshot: false });
+    assert.equal(taskHome(db, "pick-db", HOME, null), HOME);
+    assert.equal(
+      taskHome(db, "pick-db", "/not/read", null),
+      null,
+      "a home austere-axi does not read",
+    );
+    assert.equal(
+      taskHome(db, "pick-db", null, "shop"),
+      HOME,
+      "the only home with that task in the project",
+    );
+    assert.equal(taskHome(db, "pick-db", null, "webapp"), null);
+    const before = byTask(db).get("pick-db")!;
+    const body = 'root = Stack([a])\na = TextContent("Postgres runs the report.")\n';
+    const actions = [{ label: "Go with it" }];
+    const id = postToTask(
+      db,
+      HOME,
+      "pick-db",
+      { title: "Postgres or SQLite?", text: null, url: null, body, actions, plan: false },
+      1790133100_000,
+    );
+    assert.equal(id, before.id, "the same card, not a second one");
+    let c = byTask(db).get("pick-db")!;
+    assert.equal(listCards(db).length, 4);
+    assert.equal(
+      `${c.kind} ${c.state} ${c.group}`,
+      "decision open Stopped on you",
+      "the ledger's state stays",
+    );
+    assert.equal(c.body, body);
+    assert.equal(c.body_default, false);
+    assert.deepEqual(c.actions, actions);
+    assert.equal(c.title, "Postgres or SQLite?");
+    // The snapshot reconciles the home twice: the worker's body and buttons stay.
+    reconcile(db, HOME, SNAPSHOT, 5_000_000_000_000);
+    reconcile(db, HOME, SNAPSHOT, 6_000_000_000_000);
+    c = byTask(db).get("pick-db")!;
+    assert.equal(c.body, body);
+    assert.deepEqual(c.actions, actions);
+    // Posting the same thing again changes nothing; the ledger's next line writes its own title.
+    const at = c.updated_at;
+    postToTask(db, HOME, "pick-db", {
+      title: "Postgres or SQLite?",
+      text: null,
+      url: null,
+      body,
+      actions,
+      plan: false,
+    });
+    assert.equal(byTask(db).get("pick-db")!.updated_at, at);
+    const line = (task: string, state: string, ts: number, text = " next") =>
+      applyRecord(db, HOME, { v: 1, task, event: "task.status", ts, state, key: "db", text });
+    line("pick-db", "needs-decision", 1790133200, " Which database?");
+    c = byTask(db).get("pick-db")!;
+    assert.equal(`${c.title} ${c.body === body}`, "Which database? true");
+    // Answered and back at work: the question is over, so is the worker's body.
+    saveAnswer(db, id, { action: "Go with it", values: null, reply: null, notes: [] });
+    line("pick-db", "working", 1790133300);
+    c = byTask(db).get("pick-db")!;
+    assert.equal(`${c.state} ${c.body_default} ${c.actions.length}`, "working true 0");
+
+    // A plan posted while the task works: firstmate's needs-decision keeps it a plan, with the worker's body.
+    postToTask(db, HOME, "tokens", {
+      title: "Plan: tokens",
+      text: null,
+      url: null,
+      body,
+      actions,
+      plan: true,
+    });
+    c = byTask(db).get("tokens")!;
+    assert.equal(`${c.kind} ${c.state}`, "plan working");
+    line("tokens", "needs-decision", 1790133400, " Approve the plan?");
+    c = byTask(db).get("tokens")!;
+    assert.equal(
+      `${c.kind} ${c.state} ${c.group} ${c.body === body}`,
+      "plan open Stopped on you true",
+    );
+    // A merge card for a task the ledger has not named yet: made now, the ledger fills it in.
+    const fresh = postToTask(db, HOME, "new-task", {
+      title: "Ready: CSV",
+      text: null,
+      url: "https://h/pr/9",
+      body,
+      actions: [],
+      plan: false,
+    });
+    applyRecord(db, HOME, {
+      v: 1,
+      task: "new-task",
+      event: "task.pr_ready",
+      ts: 1790133500,
+      pr: "https://h/pr/9",
+    });
+    c = byTask(db).get("new-task")!;
+    assert.equal(c.id, fresh);
+    assert.equal(`${c.kind} ${c.group} ${c.body === body}`, "merge Waiting on you true");
+    assert.deepEqual(
+      c.actions.map((a) => a.label),
+      ["Merge it", "Hold off"],
+      "no buttons of its own: the kind's",
+    );
+    applyRecord(db, HOME, {
+      v: 1,
+      task: "new-task",
+      event: "task.merged",
+      ts: 1790133600,
+      pr: "https://h/pr/9",
+    });
+    c = byTask(db).get("new-task")!;
+    assert.equal(
+      `${c.kind} ${c.state} ${c.body_default}`,
+      "note done true",
+      "merged: the plain note",
+    );
+  } finally {
+    db.close();
+  }
+});
+
 test("firstmate: a line still being written waits for the next pass", () => {
   const dir = homeCopy();
   const ledger = path.join(dir, "state", "fleet-ledger.jsonl");
@@ -492,6 +620,50 @@ test(
       assert.match(ok.stdout, /kind: decision/);
       assert.match(ok.stdout, /group: Waiting on you/);
       assert.equal(cli(["card", "post", "--title", "x", "--kind", "attention"]).status, 2);
+      // Warnings only: posted, and the warnings come back.
+      const warned = cli(
+        ["card", "post", "--title", "w", "--body", "-"],
+        'root = Stack([a])\na = TextContent("hi")\nb = TextContent("unused")\n',
+      );
+      assert.equal(warned.status, 0, warned.stdout);
+      assert.match(warned.stdout, /code: orphaned/);
+      const big = cli(
+        ["card", "post", "--title", "big", "--body", "-"],
+        `root = Stack([a])\na = TextContent("${"x".repeat(70_000)}")\n`,
+      );
+      assert.equal(big.status, 1);
+      assert.match(big.stdout, /over 64 KB/);
+      // A crewmate: FM_HOME from its pane, --task its id. The post is the task's card.
+      const crew = spawnSync(
+        process.execPath,
+        [
+          path.join(ROOT, "src", "cli", "main.ts"),
+          "card",
+          "post",
+          "--task",
+          "pick-db",
+          "--title",
+          "Which database?",
+          "--body",
+          "-",
+        ],
+        {
+          env: { ...env, FM_HOME: home },
+          input: 'root = Stack([a])\na = TextContent("Postgres")\n',
+          encoding: "utf8",
+        },
+      );
+      assert.equal(crew.status, 0, crew.stdout);
+      assert.match(crew.stdout, /firstmate: .*task pick-db/);
+      assert.match(crew.stdout, /kind: decision/);
+      assert.equal(
+        (cli(["card", "list"]).stdout.match(/task: pick-db/g) ?? []).length,
+        1,
+        "one card for the task",
+      );
+      const notRead = cli(["card", "post", "--title", "x", "--task", "t", "--firstmate", state]);
+      assert.equal(notRead.status, 1);
+      assert.match(notRead.stdout, /not reading/);
       assert.match(cli(["card", "firstmate", home, "--off"]).stdout, /stopped:/);
       assert.match(cli(["card", "firstmate"]).stdout, /firstmate: none/);
     } finally {
