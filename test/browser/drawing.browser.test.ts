@@ -22,6 +22,7 @@ import { CDN_RUNTIME_URL } from "../../src/cli/artifact.ts";
 import { ownerHeaders } from "../owner.ts";
 import { freePort } from "../port.ts";
 import { waitForHealth } from "../health.ts";
+import { annotateMode } from "./annotate-mode.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const CLI = path.join(ROOT, "src/cli/main.ts");
@@ -366,6 +367,7 @@ test("a Drawing's click layer: the innermost part wins, lines along their length
       .locator('[data-oui-id="d"] .austere-drawing-hit')
       .first()
       .waitFor({ timeout: 15_000 });
+    await annotateMode(page, frame);
     await frame.evaluate(() =>
       document.querySelector('[data-oui-id="d"]')?.scrollIntoView({ block: "center" }),
     );

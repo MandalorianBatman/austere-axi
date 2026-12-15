@@ -125,6 +125,7 @@ plan = Table([Col("Binding", ["PAGES", "DB", "PAGE"]), Col("Kind", ["R2", "D1", 
     const cell = '[data-oui-id="plan"] tbody tr:nth-child(2) td:nth-child(2)';
     await frame.locator(cell).waitFor({ timeout: 15_000 });
     await page.waitForTimeout(400);
+    await page.click('[data-mode="annotate"]');
 
     const outlines = () => frame.locator(".austere-note-outline").count();
     const callout = frame.locator(".austere-callout");
@@ -141,12 +142,9 @@ plan = Table([Col("Binding", ["PAGES", "DB", "PAGE"]), Col("Kind", ["R2", "D1", 
     await note(page, frame, cell, "cell note", 3);
     await outlined(2);
 
-    // Pointer: the page is used as it is.
-    await page.click('[data-mode="pointer"]');
-    await outlined(0);
-    await frame.locator('[data-oui-id="intro"]').hover();
-    await page.waitForTimeout(300);
-    assert.equal(await callout.isVisible(), false, "no callout in Pointer");
+    // Pointer: the notes stay outlined while the page is used as it is.
+    await page.click('.modebar [data-state="on"]');
+    await outlined(2);
     await page.click('[data-mode="annotate"]');
     await outlined(2);
 
@@ -280,6 +278,7 @@ toPg = Edge(api, pg, "SQL")`;
     const node = frame.locator('[data-oui-id="pg"]').first();
     await node.waitFor({ timeout: 15_000 });
     await page.waitForTimeout(400);
+    await page.click('[data-mode="annotate"]');
     await node.click();
     await frame.fill(".austere-pop textarea", "add a replica");
     await frame.click('.austere-pop [data-act="queue"]');

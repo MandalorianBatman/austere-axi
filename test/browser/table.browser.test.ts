@@ -170,8 +170,7 @@ test("a heading sorts its column, and a note on a sorted or filtered row names t
   if (skipReason) return t.skip(skipReason);
   const { context, page, frame, problems } = await openPage("sort");
   try {
-    // Pointer: a click anywhere on a heading sorts. Ascending, descending, then the source order.
-    await page.click('[data-mode="pointer"]');
+    // Pointer (a page opens in it): a click anywhere on a heading sorts. Ascending, descending, then the source order.
     const effort = heading(frame, "options", "Effort");
     assert.equal(await effort.getAttribute("aria-sort"), "none");
     await effort.click();
@@ -363,6 +362,7 @@ test("a note and an edit on a row stay with that row while it is scrolled or fil
   if (skipReason) return t.skip(skipReason);
   const { context, page, frame, problems } = await openPage("away");
   try {
+    await page.click('[data-mode="annotate"]');
     const box = frame.locator('[data-oui-id="seats"] .openui-table-container');
     const filter = frame.locator('[data-oui-id="seats"] .austere-table-filter');
     const outlines = async (n: number) => {
@@ -443,7 +443,7 @@ test("a note and an edit on a row stay with that row while it is scrolled or fil
     await outlines(2);
     assert.equal(await seat(21).innerText(), "seat-by-the-window");
     // In Pointer too, where nothing is outlined and the edit is the only thing the page shows of its notes.
-    await page.click('[data-mode="pointer"]');
+    await page.click('.modebar [data-state="on"]');
     await filter.fill("seat-0");
     assert.equal((await column(frame, "seats", 0)).length, 9);
     await filter.fill("");

@@ -106,14 +106,15 @@ export type FrameMessage = { austere: 1 } & (
 export type ChromeMessage =
   | {
       type: "init";
-      mode: Mode;
+      /** "read": Pointer for a viewer who cannot write (selected text offers no note). */
+      mode: Mode | "read";
       state: unknown;
       scrollY: number;
       quickSwitch: boolean;
       readOnly?: boolean;
     }
   | { type: "reveal"; id: string | undefined }
-  | { type: "mode"; mode: Mode; readOnly?: boolean }
+  | { type: "mode"; mode: Mode | "read"; readOnly?: boolean }
   | { type: "theme"; theme: "dark" | "light" }
   | { type: "highlight"; ids: string[]; scroll: boolean }
   | { type: "presence"; marks: { statement: string; name: string; colour: string }[] }

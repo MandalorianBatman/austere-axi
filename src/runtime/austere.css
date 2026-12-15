@@ -29,8 +29,7 @@ html.austere body > noscript {
   box-sizing: border-box;
   max-width: 830px;
   margin: 0 auto;
-  /* The foot leaves room to scroll the last line above the review page's floating mode switch. */
-  padding: 36px 48px 96px;
+  padding: 36px 48px 48px;
   /* Body copy is the secondary text; headings keep the primary (Reading type, below). */
   color: var(--austere-text-2);
 }

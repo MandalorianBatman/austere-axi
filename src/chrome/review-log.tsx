@@ -327,7 +327,7 @@ export function Log({ inert }: { inert?: boolean }): ReactElement {
               <p>
                 {!s.canWrite
                   ? "Notes the author releases show up here."
-                  : `Click a card, a table cell, a box in a diagram or a line of a diff, or select some text, and say what should change. Notes wait below until you send them together, ${HOSTED ? "and the page owner gets them." : "and the agent changes only the parts you pointed at."}`}
+                  : `Select some text and press Annotate, or turn on Annotate at the top and click a card, a table cell, a box in a diagram or a line of a diff; say what should change. Notes wait below until you send them together, ${HOSTED ? "and the page owner gets them." : "and the agent changes only the parts you pointed at."}`}
               </p>
             </div>
           ) : null}

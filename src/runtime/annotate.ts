@@ -194,7 +194,7 @@ export interface Annotator {
   setQuickSwitch(on: boolean): void;
   /** How many revisions changed each statement (the owner's history); a statement with earlier versions gets a History button in its popover. */
   setHistory(counts: Record<string, number>): void;
-  /** The notes the chrome's log shows: while in Annotate, each part with a note is outlined, and hovering it opens its notes. */
+  /** The notes the chrome's log shows: each part with a note is outlined, and hovering it opens its notes. */
   setNotes(notes: NoteMark[]): void;
   /**
    * Puts back the text of every edit shown in place (a new version of the page is coming). A block being typed in
@@ -310,6 +310,9 @@ export function outlinePads(boxes: Box[]): Pads[] {
     return pad;
   });
 }
+
+// Where a key is the field's own (Enter, Esc): typing in a form field or a block being edited.
+const TYPING = "input,select,textarea,[contenteditable]";
 
 const INTERACTIVE = [
   "a[href]",
@@ -588,12 +591,14 @@ function textIn(el: Element, rect: Box): boolean {
 /** lookup() returns [statementMap, referencesTo] for the program on screen; marks resolve ids through it. */
 export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   let mode: "pointer" | "annotate" | "edit" = "pointer";
+  // "read" from the chrome: Pointer for a viewer who cannot write, so selected text offers no note either.
+  let noNotes = false;
   const root = document.createElement("div");
   root.setAttribute(UI_ATTR, "");
   root.className = "austere-ui";
   root.innerHTML = `
     <div class="austere-hover" hidden><span class="austere-hover-label"></span></div>
-    <button type="button" class="austere-selbtn" hidden>Annotate selection</button>
+    <button type="button" class="austere-selbtn" hidden title="Annotate the selected text (Enter)">Annotate</button>
     <div class="austere-pop" hidden role="dialog" aria-label="Annotate">
       <div class="austere-pop-path"></div>
       <blockquote class="austere-pop-quote"></blockquote>
@@ -781,8 +786,9 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     open({ target, el, point: { x: e.clientX, y: e.clientY } });
   }
 
+  // Selected text offers Annotate in Pointer as in Annotate: the reviewer reads and selects, no mode needed.
   function onSelectionSettled() {
-    if (mode !== "annotate" || !pop.hidden) return;
+    if (mode === "edit" || noNotes || !pop.hidden) return;
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) {
       selBtn.hidden = true;
@@ -1177,8 +1183,33 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     if ("ontouchstart" in window) scheduleSelection();
   });
   document.addEventListener("keydown", (e) => {
+    const typing = e.target instanceof Element && !!e.target.closest(TYPING);
     if ((e.metaKey || e.ctrlKey) && (e.key === "i" || e.key === "I")) {
       e.preventDefault();
+      post({ type: "toggle-mode" });
+    } else if (
+      e.key === "Enter" &&
+      !selBtn.hidden &&
+      pendingSelection &&
+      !typing &&
+      !isOurs(e.target)
+    ) {
+      // The keyboard's way to the offer under selected text (Shift+arrows select).
+      e.preventDefault();
+      open(pendingSelection);
+    } else if (e.key === "Escape" && !selBtn.hidden) {
+      selBtn.hidden = true;
+      pendingSelection = null;
+    } else if (
+      e.key === "Escape" &&
+      mode === "annotate" &&
+      pop.hidden &&
+      !typing &&
+      !e.defaultPrevented &&
+      !document.querySelector("dialog[open]")
+    ) {
+      // Esc leaves Annotate (the chrome's mode follows the frame's ask), once nothing open on the page takes it.
+      hover.hidden = true;
       post({ type: "toggle-mode" });
     } else if (
       quickSwitch &&
@@ -1364,7 +1395,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   let marked: string[] | null = null; // statement ids
   let layoutRaf = 0;
 
-  // Notes from the chrome's log. In Annotate, each part with a note is outlined (one outline per part) and
+  // Notes from the chrome's log. Each part with a note is outlined (one outline per part) and
   // hovering it opens a callout with its notes; the outlines are laid out with the other marks.
   const noteLayer = document.createElement("div");
   noteLayer.setAttribute(UI_ATTR, "");
@@ -1376,7 +1407,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   let calloutKey = "";
   let notesRaf = 0;
   const hasActiveNotes = () =>
-    mode !== "pointer" && notes.some((n) => n.status !== "done" && n.status !== "discarded");
+    !noNotes && notes.some((n) => n.status !== "done" && n.status !== "discarded");
 
   function scheduleNotes() {
     if (notesRaf || !hasActiveNotes()) return;
@@ -1484,14 +1515,14 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     { capture: true, passive: true },
   );
 
-  /** Where the outlines are drawn: only in Annotate, and not while a note is being written. */
+  /** Where the outlines are drawn: in every mode of a viewer who can write, and not while a note is being written. */
   function drawNotes() {
     cancelAnimationFrame(notesRaf);
     notesRaf = 0;
     const groups = new Map<Element, NoteMark[]>();
     // One lookup per target in this pass, not one per note.
     const byTarget = new Map<string, NodeListOf<Element>>();
-    if (mode !== "pointer")
+    if (!noNotes)
       for (const n of notes) {
         if (n.status === "done" || n.status === "discarded") continue;
         if (n.edit) {
@@ -1618,7 +1649,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   }
 
   function onNoteMove(e: MouseEvent) {
-    if (mode === "pointer" || session || !noted.length || !(e.target instanceof Element)) return;
+    if (session || !noted.length || !(e.target instanceof Element)) return;
     if (callout.contains(e.target)) {
       // Open while the pointer is over it.
       clearTimeout(calloutTimer);
@@ -1710,15 +1741,17 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       endEdit(true);
       if (readOnly && popText.value.trim()) queue();
       mode = next === "annotate" || next === "edit" ? next : "pointer";
+      noNotes = next === "read";
       const html = document.documentElement.classList;
       html.toggle("austere-annotating", mode === "annotate");
       html.toggle("austere-editing", mode === "edit");
       html.remove("austere-can-edit");
       hover.classList.toggle("edit", mode === "edit");
+      // A note opened on selected text stays open in Pointer.
+      if (mode === "edit" || noNotes) close();
       if (mode !== "annotate") {
-        close();
-        selBtn.hidden = true;
-        hover.hidden = true;
+        if (pop.hidden) hover.hidden = true;
+        if (mode === "edit" || noNotes) selBtn.hidden = true;
       }
       drawNotes();
     },

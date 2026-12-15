@@ -15,6 +15,7 @@ import { htmlPage } from "../../scripts/lib/plugins.ts";
 import { ownerHeaders } from "../owner.ts";
 import { freePort } from "../port.ts";
 import { waitForHealth } from "../health.ts";
+import { annotateMode } from "./annotate-mode.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const STATE = fs.mkdtempSync(path.join(os.tmpdir(), "austere-arch-state-"));
@@ -223,6 +224,7 @@ test("Expand opens the natural-size diagram in a modal dialog: scroll, annotate,
     const frame = (await (await page.waitForSelector("iframe.frame")).contentFrame()) as Frame;
     await frame.locator(".austere-diagram-expand").first().waitFor({ timeout: 15_000 });
     await page.waitForTimeout(400);
+    await annotateMode(page, frame);
     const buttons = frame.locator(".austere-diagram-expand");
     assert.equal(await buttons.count(), 2, "every diagram has an Expand button");
     for (const i of [0, 1]) {
@@ -434,6 +436,7 @@ test("a pack component in DiagramFrame gets the cue, fades, named region, Expand
     const frame = (await (await page.waitForSelector("iframe.frame")).contentFrame()) as Frame;
     await frame.locator(".pack-framed").waitFor({ timeout: 15_000 });
     await page.waitForTimeout(400);
+    await annotateMode(page, frame);
     return { context, page, frame };
   };
 
