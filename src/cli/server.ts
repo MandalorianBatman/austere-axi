@@ -209,7 +209,7 @@ import {
   saveAnswer,
 } from "./cards.ts";
 import type { CardFilter } from "./cards.ts";
-import { deliverAnswer, listSources, syncSource } from "./firstmate.ts";
+import { deliverAnswer, hasSources, listSources, syncOther, syncSource } from "./firstmate.ts";
 import { CHAT_ID, MAX_CHAT_TEXT, readChat, sendChat } from "./chat.ts";
 import { primaryStamp } from "./primary-read.ts";
 import { Peer } from "./peer.ts";
@@ -5331,7 +5331,7 @@ ${FAVICON_LINK}
               Array.from(clients.values()).some((set) => set.size > 0) ||
               working ||
               triggersConfigured() ||
-              cardSources.length > 0;
+              hasSources(store.db);
             if (busy) activity();
             else if (Date.now() - lastActivity > idleMs) shutdown("idle");
           })
@@ -5346,7 +5346,6 @@ ${FAVICON_LINK}
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   // Cards: each firstmate home `card firstmate` added, its ledger every 15 s and its snapshot every fourth pass. While
   // one is added the server stays up: it is the daemon that reads them.
-  let cardSources = listSources(store.db);
   let cardPass = 0;
   let cardBusy = false;
   setInterval(
@@ -5355,11 +5354,16 @@ ${FAVICON_LINK}
       cardBusy = true;
       const snapshot = cardPass++ % 4 === 0;
       void (async () => {
-        cardSources = listSources(store.db);
-        for (const s of cardSources) {
+        for (const s of listSources(store.db)) {
           const r = await syncSource(store.db, s.home, { snapshot });
           if (r.error && r.error !== s.error) log("cards", s.home, r.error);
         }
+        // no-mistakes every fourth pass (a minute): a local read.
+        if ((cardPass - 1) % 4 === 0)
+          for (const s of listSources(store.db, "no-mistakes")) {
+            const error = await syncOther(store.db, "no-mistakes", s.home);
+            if (error && error !== s.error) log("cards", s.home, error);
+          }
       })()
         .catch((err: unknown) => log("cards", err instanceof Error ? err.message : String(err)))
         .finally(() => {

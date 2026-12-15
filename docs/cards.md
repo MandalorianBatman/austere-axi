@@ -37,6 +37,7 @@ An answer is the button the owner pressed, the values of the forms in the card's
 
 - **A posted card** keeps it. The agent reads it with `austere-axi card answer <id>`, or waits for it with `--wait` (a duration such as `30m`): the command returns as soon as the answer is there. Posting the card again (same project and task) clears the answer, so a new question waits for a new one.
 - **A firstmate card** hands it to firstmate through firstmate's own commands; see [firstmate](#firstmate).
+- **A no-mistakes card** keeps it: nothing is sent anywhere.
 
 ## Posting a card
 
@@ -98,9 +99,36 @@ The body is OpenUI Lang (the austere-cards skill, or `austere-axi components sho
 Plain words, one fact per sentence, a default for every question. A body with errors is refused with them; fix it and post again. `austere-axi card answer <id> --wait 30m` waits for the captain's answer when you need it to go on.
 ```
 
-`austere-axi card firstmate` lists the homes read; `--off` stops reading one (its cards stay). `card sync` reads every home once now.
+`austere-axi card firstmate` lists the homes read; `--off` stops reading one (its cards stay). `card sync` reads every source (firstmate, no-mistakes) once now.
 
 The server is the daemon that reads: while a home is added it does not idle out, but something has to start it (any review, `austere-axi server`); `austere-axi server install` keeps one running.
+
+## no-mistakes
+
+austere-axi can read the runs [no-mistakes](https://github.com/kunchenguid/no-mistakes) (MIT, by Kun Chen) records: each run's steps (intent, rebase, review, tests, docs, lint, your own command gates, push, PR, CI), their status and error, the run's status, and its PR link and last seen PR state. They are in the no-mistakes home's `state.sqlite` (`NM_HOME`, else `~/.no-mistakes`). austere-axi opens it read-only, as no-mistakes' own `axi status` and `export` do: it never creates, migrates or writes it, and never asks the daemon.
+
+```sh
+austere-axi card no-mistakes        # read ~/.no-mistakes (or NM_HOME, or a home you name) now, and every minute
+```
+
+Each branch's newest run (changed in the last 14 days) is one card:
+
+- A **failed** run is attention, titled with the step that failed (`fix-login: Tests failed`). Its body is CheckedFacts: the steps that passed, and the ones that failed (with the first line of the error), were skipped or never ran.
+- A run parked at a **gate nobody has answered for 10 minutes** is attention: the agent driving it has gone. A shorter wait is the agent's, not yours.
+- A run whose CI monitor stopped (the daemon restarted) is attention: the PR is open and nobody watches it.
+- A run whose **PR passed its checks** (`checks_passed`, handed off, or finished with the PR open) is a merge card with the same CheckedFacts and the PR's link.
+- A merged, closed or cancelled run is a note, done. A run still going is a working note.
+
+no-mistakes cards have no buttons: the link opens the PR, and its fixes stay no-mistakes' (`no-mistakes axi status --run <id>`, named in the card). A card you put away stays away until the run changes. `--off` stops reading (the cards stay).
+
+## One card per pull request
+
+firstmate's `task.pr_ready` and a no-mistakes run with the same PR link (in any spelling GitHub uses) show as one card. Which one shows:
+
+1. **firstmate's**, whenever it has one: its ledger keeps the kind, state, title and buttons of its tasks (Merge it sends firstmate a note; firstmate merges).
+2. Else the most urgent: attention, then decision, then merge, then a note.
+
+The card shown keeps its own title, kind, state and buttons. When its body is the plain default (firstmate's merge card with no crewmate body), it shows the checks of the next card in that order instead. Putting the card away (Done) puts every card on that PR away; each comes back when its source has news.
 
 ## The dashboard
 

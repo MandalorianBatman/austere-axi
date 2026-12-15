@@ -191,34 +191,81 @@ export interface CardFilter {
   sort?: "attention" | "newest" | "oldest";
 }
 
-/** Every card that passes `f`, in group order, sorted inside each group. */
+/** A GitHub pull request's URL in one spelling (`https://github.com/<owner>/<repo>/pull/<n>`), or null for any other link. */
+export function prUrl(url: string | null | undefined): string | null {
+  const m =
+    /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)(?:[/?#].*)?$/i.exec(
+      (url ?? "").trim(),
+    );
+  return m ? `https://github.com/${m[1].toLowerCase()}/${m[2].toLowerCase()}/pull/${m[3]}` : null;
+}
+
+const KIND_RANK: Record<CardKind, number> = {
+  attention: 0,
+  decision: 1,
+  plan: 1,
+  merge: 2,
+  note: 3,
+};
+
+/** Which of two cards on the same pull request shows: firstmate's (its ledger keeps its tasks), then GitHub's merged or closed, then the most urgent kind, then GitHub's (it is live). */
+function prRank(c: Card): number[] {
+  return [
+    c.source === "firstmate" ? 0 : 1,
+    // A PR GitHub says ended (its own titles), not a card merely put away.
+    c.source === "github" && /^(Merged|Closed): /.test(c.title) ? 0 : 1,
+    KIND_RANK[c.kind] ?? 3,
+    c.source === "github" ? 0 : 1,
+  ];
+}
+
+/**
+ * One card per pull request: of the cards whose link is the same PR (firstmate's, no-mistakes', GitHub's), the one
+ * `prRank` puts first shows; when its own body is the plain default, it shows the next one's body (its checks) instead.
+ */
+export function onePerPr(cards: Card[]): Card[] {
+  const byPr = new Map<string, Card[]>();
+  for (const c of cards) {
+    const k = prUrl(c.url);
+    if (k) byPr.set(k, [...(byPr.get(k) ?? []), c]);
+  }
+  const hidden = new Set<Card>();
+  const shown = new Map<Card, Card>();
+  for (const same of byPr.values()) {
+    if (same.length < 2) continue;
+    const ranked = [...same].sort((a, b) => {
+      const x = prRank(a);
+      const y = prRank(b);
+      const i = x.findIndex((v, j) => v !== y[j]);
+      return i < 0 ? b.updated_at - a.updated_at : x[i] - y[i];
+    });
+    for (const c of ranked.slice(1)) hidden.add(c);
+    const body = ranked.find((c) => !c.body_default);
+    if (ranked[0].body_default && body)
+      shown.set(ranked[0], { ...ranked[0], body: body.body, body_default: false });
+  }
+  return cards.filter((c) => !hidden.has(c)).map((c) => shown.get(c) ?? c);
+}
+
+/** Every card that passes `f`, in group order, sorted inside each group; one per pull request (`onePerPr`). */
 export function listCards(db: sqlite.DatabaseSync, f: CardFilter = {}): Card[] {
-  const like = f.q ? `%${f.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : "";
-  const rows = db
-    .prepare(
-      `SELECT * FROM cards WHERE (? = '' OR kind = ?) AND (? = '' OR project = ?) AND (? = '' OR source = ?)
-       AND (? = '' OR title LIKE ? ESCAPE '\\' OR text LIKE ? ESCAPE '\\')`,
-    )
-    .all(
-      f.kind ?? "",
-      f.kind ?? "",
-      f.project ?? "",
-      f.project ?? "",
-      f.source ?? "",
-      f.source ?? "",
-      like,
-      like,
-      like,
-    ) as unknown as CardRow[];
+  const q = f.q?.toLowerCase();
   const by =
     f.sort === "newest"
       ? (a: Card, b: Card) => b.updated_at - a.updated_at || a.id.localeCompare(b.id)
       : f.sort === "oldest"
         ? (a: Card, b: Card) => a.updated_at - b.updated_at || a.id.localeCompare(b.id)
         : compareCards;
-  return rows
-    .map(toCard)
-    .filter((c) => !f.group || c.group === f.group)
+  // Filtered after the cards on one PR are made one, so a filter never shows the one put behind another.
+  return onePerPr((db.prepare("SELECT * FROM cards").all() as unknown as CardRow[]).map(toCard))
+    .filter(
+      (c) =>
+        (!f.kind || c.kind === f.kind) &&
+        (!f.project || c.project === f.project) &&
+        (!f.source || c.source === f.source) &&
+        (!q || c.title.toLowerCase().includes(q) || !!c.text?.toLowerCase().includes(q)) &&
+        (!f.group || c.group === f.group),
+    )
     .sort((a, b) => CARD_GROUPS.indexOf(a.group) - CARD_GROUPS.indexOf(b.group) || by(a, b));
 }
 
@@ -245,15 +292,145 @@ export function markSeen(db: sqlite.DatabaseSync, ids: string[] | null, at = Dat
   return n;
 }
 
-/** Put a card away: nothing left to do. Seen with it, so it goes quiet. */
+/** Put a card away: nothing left to do. Seen with it, so it goes quiet; so do the cards behind it on the same PR. */
 export function markDone(db: sqlite.DatabaseSync, id: string, at = Date.now()): boolean {
-  return (
-    Number(
-      db
-        .prepare("UPDATE cards SET state = 'done', updated_at = ?, seen_at = ? WHERE id = ?")
-        .run(at, at, id).changes,
-    ) > 0
+  const card = getCard(db, id);
+  if (!card) return false;
+  const pr = prUrl(card.url);
+  const ids = pr
+    ? (
+        db.prepare("SELECT id, url FROM cards WHERE url IS NOT NULL").all() as {
+          id: string;
+          url: string;
+        }[]
+      )
+        .filter((r) => prUrl(r.url) === pr)
+        .map((r) => r.id)
+    : [id];
+  const st = db.prepare(
+    "UPDATE cards SET state = 'done', updated_at = ?, seen_at = ? WHERE id = ?",
   );
+  inTransaction(db, () => {
+    for (const x of ids) st.run(at, at, x);
+  });
+  return true;
+}
+
+/** What a source writes to its card: any column but the card's identity. */
+export type CardPatch = Partial<
+  Omit<CardRow, "id" | "source" | "source_ref" | "task_key" | "created_at">
+>;
+
+/** The card a source keeps under (ref, key). */
+export function sourceCard(
+  db: sqlite.DatabaseSync,
+  source: string,
+  ref: string,
+  key: string,
+): CardRow | undefined {
+  return db
+    .prepare("SELECT * FROM cards WHERE source = ? AND source_ref = ? AND task_key = ?")
+    .get(source, ref, key) as CardRow | undefined;
+}
+
+/**
+ * Write `patch` to a source's card, making it (a working note until the patch says otherwise) when there is none.
+ * Only what changes is written, so a pass that finds nothing new writes nothing.
+ */
+export function writeSourceCard(
+  db: sqlite.DatabaseSync,
+  source: string,
+  ref: string,
+  key: string,
+  patch: CardPatch,
+  at: number,
+  old = sourceCard(db, source, ref, key),
+): void {
+  if (!old) {
+    const row = {
+      kind: "note",
+      raised_by: "agent",
+      state: "working",
+      title: key,
+      stopped: 0,
+      holds: 0,
+      ...patch,
+    };
+    db.prepare(
+      `INSERT INTO cards (id, source, source_ref, project, task_key, kind, raised_by, stopped, holds, priority, title, body, text, url, actions, state, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      crypto.randomBytes(6).toString("hex"),
+      source,
+      ref,
+      row.project ?? null,
+      key,
+      row.kind,
+      row.raised_by,
+      row.stopped,
+      row.holds,
+      row.priority ?? null,
+      row.title,
+      row.body ?? null,
+      row.text ?? null,
+      row.url ?? null,
+      row.actions ?? "[]",
+      row.state,
+      at,
+      at,
+    );
+    return;
+  }
+  const changed = (Object.keys(patch) as (keyof CardPatch)[]).filter((k) => patch[k] !== old[k]);
+  if (!changed.length) return;
+  // Holds and priority are bookkeeping: they move the card in its group, not to New.
+  const news = changed.some((k) => k !== "holds" && k !== "priority");
+  db.prepare(
+    `UPDATE cards SET ${changed.map((k) => `${k} = ?`).join(", ")}${news ? ", updated_at = MAX(updated_at, ?)" : ""} WHERE id = ?`,
+  ).run(...changed.map((k) => patch[k] ?? null), ...(news ? [at] : []), old.id);
+}
+
+/**
+ * Write a source's view of a card only when it differs from the view it wrote last (kept in `card_events` as
+ * `<stamp>:<hash>`): a card the owner answered or put away stays so until the source has news. `stamp` is a fact the
+ * source reads back later (GitHub's head commit). Returns whether it wrote.
+ */
+export function writeIfNew(
+  db: sqlite.DatabaseSync,
+  source: string,
+  ref: string,
+  key: string,
+  patch: CardPatch,
+  at: number,
+  stamp = "",
+): boolean {
+  const hash = `${stamp}:${crypto.createHash("sha256").update(JSON.stringify(patch)).digest("hex")}`;
+  const last = db
+    .prepare("SELECT hash FROM card_events WHERE source_ref = ? AND task_key = ?")
+    .get(ref, key) as { hash: string } | undefined;
+  const old = sourceCard(db, source, ref, key);
+  if (last?.hash === hash && old) return false;
+  db.prepare(
+    "INSERT INTO card_events (source_ref, task_key, hash) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET hash = excluded.hash",
+  ).run(ref, key, hash);
+  // News that asks again clears the answer: it was to the question before.
+  const ask = old?.answer != null && patch.state === "open";
+  writeSourceCard(db, source, ref, key, ask ? { ...patch, answer: null } : patch, at, old);
+  return true;
+}
+
+/** A source's card body: its detail line (what failed, who asked), then CheckedFacts. The title is the card's own. */
+export function factsBody(
+  detail: string | null | undefined,
+  facts: string[],
+  how: string,
+  notDone: string[],
+): string {
+  const s = JSON.stringify;
+  const checks = `checks = CheckedFacts(${s(facts)}, ${s(how)}, ${s(notDone)})\n`;
+  return detail
+    ? `root = Stack([detail, checks])\ndetail = TextContent(${s(detail)})\n${checks}`
+    : `root = Stack([checks])\n${checks}`;
 }
 
 /** A card's OpenUI Lang body, at most: a card shows one thing, and the grid draws every card's body. */

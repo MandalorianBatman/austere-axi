@@ -160,4 +160,4 @@ Bug reports, examples, docs fixes and packs are welcome. See [CONTRIBUTING.md](C
 
 ## License
 
-MIT. Builds on [OpenUI](https://github.com/thesysdev/openui) (MIT). RiskRadar's seven risk dimensions and their wording, and the design of TradeoffChart and PlanStrip, come from Kun Chen's Infinitary (MIT).
+MIT. Builds on [OpenUI](https://github.com/thesysdev/openui) (MIT). RiskRadar's seven risk dimensions and their wording, and the design of TradeoffChart and PlanStrip, come from Kun Chen's Infinitary (MIT). The card sources read Kun Chen's [firstmate](https://github.com/kunchenguid/firstmate) and [no-mistakes](https://github.com/kunchenguid/no-mistakes) (both MIT) through their own files and commands; the no-mistakes test fixture copies its table definitions.
