@@ -450,8 +450,8 @@ async function focusShot(page: Page, name: string): Promise<void> {
 }
 
 test("the focused card on screen: decision, merge and attention cards, light and dark, wide and phone", async (t) => {
-  if (skipReason || !process.env.CARDS_SHOTS)
-    return t.skip(skipReason ?? "set CARDS_SHOTS to keep them");
+  // Runs without CARDS_SHOTS too (CI allows no skipped test): each card opens with no page problems.
+  if (skipReason) return t.skip(skipReason);
   const flaky = (await cards()).groups
     .flatMap((g) => g.cards)
     .find((c) => c.task_key === "flaky-ci");
@@ -481,6 +481,7 @@ test("the focused card on screen: decision, merge and attention cards, light and
         if (name === "decision") {
           await page.keyboard.press("Control+1");
           await page.keyboard.press("k");
+          await page.getByRole("dialog").getByText("1 answer ready").waitFor();
           await focusShot(page, `send-${width}-${scheme}`);
         }
         await page.keyboard.press("Escape");
