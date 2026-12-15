@@ -214,6 +214,8 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
           </div>
           <div className="bar-right">
             <PanelBoundary name="The page bar">
+              {/* The page tools, at the top of the page: Annotate (click a part) and Edit text. */}
+              {narrow || !canWrite ? null : <ModeBar />}
               <ChangesButton />
               <span
                 className="viewers"
@@ -260,11 +262,6 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
             <PanelBoundary name="The page">
               <Frame />
             </PanelBoundary>
-            {narrow || !canWrite ? null : (
-              <PanelBoundary name="The mode switch">
-                <ModeBar />
-              </PanelBoundary>
-            )}
           </main>
           {narrow ? (
             // A phone: the notes are a bottom sheet. Closed, it is not in the page at all; open, it holds focus.

@@ -16,6 +16,7 @@ import { htmlPage } from "../../scripts/lib/plugins.ts";
 import { ownerHeaders } from "../owner.ts";
 import { freePort } from "../port.ts";
 import { waitForHealth } from "../health.ts";
+import { annotateMode } from "./annotate-mode.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const STATE = fs.mkdtempSync(path.join(os.tmpdir(), "austere-fold-state-"));
@@ -127,6 +128,7 @@ test("a Card folds to its header, and a folded card is still annotated by its st
     const steps = frame.locator('[data-oui-id="steps"]');
     await fold.waitFor({ timeout: 15_000 });
     await page.waitForTimeout(400);
+    await annotateMode(page, frame);
 
     // A Card without a header, or a row Card (its header is one cell of the row), renders as
     // the stock Card: its children sit directly in it.

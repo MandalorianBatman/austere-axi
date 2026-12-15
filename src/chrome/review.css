@@ -928,28 +928,23 @@ html {
 :where(html:not(.route-hub)) .skip-link:focus {
   transform: none;
 }
-/* The mode switch on a wide screen: icons in a toolbar floating at the foot of the page, the current mode on a
-   primary wash. Pointer and Edit, a rule, then Annotate. */
+/* The page tools on a wide screen, in the top bar: Annotate and Edit text, the one that is on on a primary wash. */
 .modebar {
-  position: absolute;
-  z-index: 14;
-  left: 50%;
-  bottom: 20px;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 4px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  background: var(--popover);
-  box-shadow: var(--shadow-pop);
+}
+/* Narrow, the panel's mode switch takes over; CSS hides the bar's at once, before React drops it (useNarrow). */
+@media (width <= 860px) {
+  .modebar {
+    display: none;
+  }
 }
 .modebar .mb {
   position: relative;
-  width: 36px;
-  min-width: 36px;
-  height: 36px;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
   padding: 0;
   overflow: visible;
   border-radius: var(--radius-md);
@@ -977,18 +972,12 @@ html {
     color: var(--foreground);
   }
 }
-.modebar .mbsep {
-  flex: none;
-  width: 1px;
-  height: 20px;
-  margin: 0 4px;
-  background: var(--border-strong);
-}
-/* Each icon's name, above it on hover or keyboard focus. */
+/* Each tool's name, under it on hover or keyboard focus. */
 .modebar .mb::after {
   content: attr(data-tip);
   position: absolute;
-  bottom: calc(100% + 10px);
+  z-index: 30;
+  top: calc(100% + 8px);
   left: 50%;
   transform: translateX(-50%);
   width: max-content;

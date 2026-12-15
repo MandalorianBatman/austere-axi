@@ -187,7 +187,7 @@ test("a skeleton page shows a placeholder per section to come, fills in patch by
     await risks.click();
     await frame.waitForTimeout(150);
     assert.equal(await frame.locator("[contenteditable]").count(), 0);
-    await page.click('[data-mode="pointer"]');
+    await page.click('.modebar [data-state="on"]');
 
     // Each patch replaces one placeholder; the rest stay.
     patch(
@@ -207,7 +207,7 @@ test("a skeleton page shows a placeholder per section to come, fills in patch by
     await page.click('[data-mode="annotate"]');
     await frame.locator('[data-oui-id="introText"] p').hover();
     await frame.locator(".austere-hover").waitFor({ state: "visible" });
-    await page.click('[data-mode="pointer"]');
+    await page.click('.modebar [data-state="on"]');
 
     patch(file, `risks = Callout("warning", "Risk", "Data loss")`);
     await frame.locator('[data-oui-id="risks"][data-oui-c="Callout"]').waitFor();
@@ -282,7 +282,7 @@ test("the page follows each new section until the reviewer scrolls away; a block
       "the block being typed in is still open",
     );
     await page.keyboard.press("Escape");
-    await page.click('[data-mode="pointer"]');
+    await page.click('.modebar [data-state="on"]');
   } finally {
     await page.context().close();
   }
@@ -370,7 +370,7 @@ test("a block being typed in stays when a section lands, and ends when the data 
     assert.equal(await editing.count(), 0, "the edit ended");
     assert.equal(await frame.locator(cell).innerText(), "DATABASE");
     assert.deepEqual(problems, []);
-    await page.click('[data-mode="pointer"]');
+    await page.click('.modebar [data-state="on"]');
   } finally {
     await page.context().close();
   }

@@ -98,7 +98,7 @@ function receive(d: FrameMessage): void {
     case "hello":
       post({
         type: "init",
-        mode: readOnly(s) ? "pointer" : s.mode,
+        mode: readOnly(s) ? "read" : s.mode,
         state: SS.get(`austere:form:${SID}`),
         scrollY: s.scrollY,
         // The owner's quick switcher: the frame hands Ctrl/Cmd+K over instead of letting the browser take it.
