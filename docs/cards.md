@@ -51,9 +51,23 @@ austere-axi can read a [firstmate](https://github.com/kunchenguid/firstmate) hom
 
 ```sh
 touch ~/fm/config/fleet-ledger     # in firstmate: turn its fleet ledger on
-austere-axi card firstmate ~/fm    # read it now; `card sync` reads every home again
+austere-axi card firstmate ~/fm    # read it now, and every 15 s while the server runs
 ```
 
-Each task gets one card. The ledger's status lines (`state/fleet-ledger.jsonl`) set it: `needs-decision` makes a decision, `blocked` a decision when it carries a key and attention when not, `failed` and `stale` attention, `task.pr_ready` a merge card, `done` and `task.merged` a note. Lines can arrive twice: a line with the same task, state, key and text as that task's last one is applied once. Each read also runs the home's `bin/fm-fleet-snapshot.sh --json` (its summary cache moved to austere-axi's state dir, so nothing is written in the home) and reconciles: a captain hold becomes a decision, a task other tasks are blocked by counts as holding up work, the backlog's priority orders the cards, and a decision the ledger has not caught up with (or one already answered) is set right.
+Each task gets one card. The ledger's status lines (`state/fleet-ledger.jsonl`) set it: `needs-decision` makes a decision, `blocked` a decision when it carries a key and attention when not, `failed` and `stale` attention, `task.pr_ready` a merge card, `done` and `task.merged` a note. Lines can arrive twice: a line with the same task, state, key and text as that task's last one is applied once. About once a minute the server also runs the home's `bin/fm-fleet-snapshot.sh --json` (its summary cache moved to austere-axi's state dir, so nothing is written in the home) and reconciles: a captain hold becomes a decision, a task other tasks are blocked by counts as holding up work, the backlog's priority orders the cards, and a decision the ledger has not caught up with (or one already answered) is set right.
 
-`austere-axi card firstmate` lists the homes read; `--off` stops reading one (its cards stay).
+`austere-axi card firstmate` lists the homes read; `--off` stops reading one (its cards stay). `card sync` reads every home once now.
+
+The server is the daemon that reads: while a home is added it does not idle out, but something has to start it (any review, `austere-axi server`); `austere-axi server install` keeps one running.
+
+## The dashboard's API
+
+The owner's hub reads cards from the server, with the owner's cookie like every `/hub/api` route (types in `austere-axi/hub-api`: `CardsResponse`, `HubCard`):
+
+| Route | What it does |
+|---|---|
+| `GET /hub/api/cards` | Every group in order with its cards, most urgent first. Filters: `group`, `kind`, `project`, `source`, `q` (words in the title or text); `sort=attention` (default), `newest` or `oldest` |
+| `POST /hub/api/cards/seen` | `{"ids": [...]}` or `{"all": true}`: mark cards seen |
+| `POST /hub/api/cards/<id>/done` | Put a card away |
+
+For live updates the dashboard follows the hub's pulse (`GET /hub/api/pulse`): its `tick` moves whenever a card is written, by the server or by a `card` command, and the dashboard reads the cards again.

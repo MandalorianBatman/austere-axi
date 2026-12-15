@@ -13,7 +13,7 @@ import { after, test } from "node:test";
 import { ICON_SIZES, MANIFEST_PATH, webManifest } from "../src/cli/manifest.ts";
 import { FAVICON_INLINE_LINK, FAVICON_LINK, FAVICON_PATH } from "../src/shared/brand.ts";
 import { ChangeCounter, openDatabase } from "../src/cli/hub.ts";
-import type { HubBoot, PulseResponse } from "../src/shared/hub-api.ts";
+import type { CardsResponse, HubBoot, PulseResponse } from "../src/shared/hub-api.ts";
 import { waitForHealth } from "./health.ts";
 import { ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
@@ -164,6 +164,7 @@ const READS = [
   "/hub/api/runs",
   "/hub/api/cloud/pages",
   "/hub/api/search?q=plan",
+  "/hub/api/cards",
   "/",
 ];
 
@@ -333,4 +334,70 @@ test("the app manifest: public on this computer, a standalone window at the hub,
   const icon = await call(srv, "GET", FAVICON_PATH, { as: "nobody" });
   assert.equal(icon.status, 200);
   assert.match(icon.type, /^image\/svg\+xml/);
+});
+
+test("cards: the server reads a firstmate home on its own; /hub/api/cards lists every group; seen and done move the pulse", async () => {
+  const home = path.join(WORK, "fm");
+  fs.cpSync(path.join(import.meta.dirname, "fixtures", "firstmate", "home"), home, {
+    recursive: true,
+  });
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-pulse-state-"));
+  const add = spawnSync(process.execPath, ["src/cli/main.ts", "card", "firstmate", home], {
+    env: { ...process.env, AUSTERE_AXI_STATE_DIR: state },
+    encoding: "utf8",
+  });
+  assert.equal(add.status, 0, add.stdout + add.stderr);
+  const srv = await startServer({ AUSTERE_AXI_CARD_POLL_MS: "100" }, state);
+  const cards = async (q = ""): Promise<CardsResponse> => {
+    const r = await call(srv, "GET", `/hub/api/cards${q}`);
+    assert.equal(r.status, 200, r.data);
+    return JSON.parse(r.data) as CardsResponse;
+  };
+  const all = await cards();
+  assert.deepEqual(
+    all.groups.map((g) => `${g.group}: ${g.cards.map((c) => c.task_key).join(" ")}`),
+    [
+      "Stopped on you: flaky-ci auth-api pick-db",
+      "Holding up work: pricing",
+      "Waiting on you: ",
+      "New since you looked: fix-login",
+      "Sent: ",
+      "Quiet: ",
+    ],
+  );
+  assert.equal((await call(srv, "GET", "/hub/api/cards?group=Nope")).status, 400);
+  // A line firstmate appends shows up on the server's next pass.
+  fs.appendFileSync(
+    path.join(home, "state", "fleet-ledger.jsonl"),
+    '{"v":1,"ts":1790134000,"event":"task.pr_ready","task":"docs","pr":"https://github.com/acme/shop/pull/3"}\n',
+  );
+  let merge;
+  for (let i = 0; i < 100 && !merge; i++) {
+    merge = (await cards("?kind=merge")).groups.flatMap((g) => g.cards)[0];
+    if (!merge) await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.equal(merge?.task_key, "docs");
+  assert.equal(merge?.group, "Waiting on you");
+  const login = all.groups[3].cards[0];
+  const before = await tick(srv);
+  const seen = await call(srv, "POST", "/hub/api/cards/seen", { body: { ids: [login.id] } });
+  assert.deepEqual(JSON.parse(seen.data), { ok: true, seen: 1 });
+  assert.notEqual(await tick(srv), before, "a write moves the pulse");
+  assert.equal((await cards("?group=Quiet")).groups[5].cards[0].id, login.id);
+  assert.equal((await call(srv, "POST", `/hub/api/cards/${merge!.id}/done`)).status, 200);
+  assert.equal((await call(srv, "POST", "/hub/api/cards/000000000000/done")).status, 404);
+  assert.equal(
+    (await call(srv, "POST", "/hub/api/cards/seen", { body: { ids: "x" } })).status,
+    400,
+  );
+  assert.equal(
+    (
+      await call(srv, "POST", "/hub/api/cards/seen", {
+        body: { all: true },
+        headers: { origin: "http://evil.example" },
+      })
+    ).status,
+    403,
+  );
+  await stop(srv);
 });
