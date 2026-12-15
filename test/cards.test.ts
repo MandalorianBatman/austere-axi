@@ -10,9 +10,11 @@ import type * as sqlite from "node:sqlite";
 import { openDatabase } from "../src/cli/hub.ts";
 import {
   answerText,
+  bodyCardId,
   cleanAnswer,
   defaultBody,
   inlineProgram,
+  getCard,
   groupOf,
   listCards,
   markDone,
@@ -817,6 +819,147 @@ test(
     }
   },
 );
+
+const shot = (file: string): string => path.join(ROOT, file);
+const PNG = shot("src/chrome/icons/hub-192.png");
+
+/** The card's pictures as hub.db holds them: name and type. */
+const held = (db: sqlite.DatabaseSync, id: string): string[] =>
+  (
+    db.prepare("SELECT name, type FROM card_pictures WHERE card_id = ? ORDER BY name").all(id) as {
+      name: string;
+      type: string;
+    }[]
+  ).map((p) => `${p.name} ${p.type}`);
+
+test("card post --picture: keeps what the body names, and a refused post changes nothing", async () => {
+  const state = tmp();
+  const env: NodeJS.ProcessEnv = { ...process.env, AUSTERE_AXI_STATE_DIR: state };
+  delete env.FM_HOME;
+  const post = (pictures: string[], body: string) =>
+    spawnSync(
+      process.execPath,
+      [
+        path.join(ROOT, "src", "cli", "main.ts"),
+        ...["card", "post", "--title", "Ship it?", "--project", "shop", "--task", "export"],
+        ...pictures.flatMap((p) => ["--picture", p]),
+        ...["--body", "-"],
+      ],
+      { env, input: body, encoding: "utf8" },
+    );
+  const images = (...names: string[]): string =>
+    `root = Stack([${names.map((_, i) => `p${i}`).join(", ")}])\n${names.map((n, i) => `p${i} = Image("Screen ${i}", "${n}")`).join("\n")}\n`;
+  try {
+    const ok = post(
+      [PNG, shot("test/fixtures/cards/hub.jpg"), shot("test/fixtures/cards/hub.webp")],
+      // A name through a variable and with "./", and a picture from the web, which is not asked for.
+      'root = Stack([a, b, c, d])\nbefore = "./hub-192.png"\na = Image("Before", before)\nb = Image("After", "hub.jpg")\nc = Image("Later", "hub.webp")\nd = Image("Logo", "https://example.com/logo.png")\n',
+    );
+    assert.equal(ok.status, 0, ok.stdout);
+    assert.doesNotMatch(ok.stdout, /warnings/);
+    const id = /^id: ([a-f0-9]{12})$/m.exec(ok.stdout)![1];
+    const all = ["hub-192.png image/png", "hub.jpg image/jpeg", "hub.webp image/webp"];
+    const db = await openDatabase(path.join(state, "hub.db"));
+    try {
+      assert.deepEqual(held(db, id), all);
+
+      const big = path.join(state, "big.png");
+      fs.copyFileSync(PNG, big);
+      fs.truncateSync(big, 8 * 1024 * 1024 + 1);
+      const hidden = path.join(state, ".shot.png");
+      fs.copyFileSync(PNG, hidden);
+      const copy = path.join(state, "hub-192.png");
+      fs.copyFileSync(PNG, copy);
+      const nine = Array.from({ length: 9 }, (_, i) => {
+        const f = path.join(state, `shot-${i}.png`);
+        fs.copyFileSync(PNG, f);
+        return f;
+      });
+      const refused: [string[], string, RegExp][] = [
+        [[PNG], images("hub-192.png", "after.png"), /unknown-picture[\s\S]*after\.png/],
+        [[], images("/shots/before.png"), /unknown-picture/],
+        [[shot("package.json")], images("package.json"), /not a PNG, JPEG or WebP/],
+        [[big], images("big.png"), /over 8 MB/],
+        [[state], images("x.png"), /not a file/],
+        [[hidden], images(".shot.png"), /cannot name/],
+        [[PNG, copy], images("hub-192.png"), /two --picture files are named hub-192\.png/],
+        [nine, images("shot-0.png"), /at most 8/],
+      ];
+      for (const [pictures, body, why] of refused) {
+        const r = post(pictures, body);
+        assert.equal(r.status, 1, r.stdout);
+        assert.match(r.stdout, why);
+        assert.deepEqual(held(db, id), all, "the card keeps its pictures");
+      }
+
+      const unused = post([PNG, shot("test/fixtures/cards/hub.jpg")], images("hub.jpg"));
+      assert.equal(unused.status, 0, unused.stdout);
+      assert.match(unused.stdout, /code: unused-picture[\s\S]*hub-192\.png/);
+      assert.deepEqual(held(db, id), ["hub-192.png image/png", "hub.jpg image/jpeg"]);
+
+      assert.equal(post([], 'root = Stack([a])\na = TextContent("Done")\n').status, 0);
+      assert.deepEqual(held(db, id), [], "a new post replaces them");
+    } finally {
+      db.close();
+    }
+  } finally {
+    fs.rmSync(state, { recursive: true, force: true });
+  }
+});
+
+test("pictures go when firstmate ends the question, and new pictures under one body are a new card", async () => {
+  const db = await openDatabase(":memory:");
+  const home = "/fm";
+  const post = (file: string, at: number) =>
+    postToTask(
+      db,
+      home,
+      "pick-db",
+      {
+        title: "Which database?",
+        text: null,
+        url: null,
+        body: 'root = Stack([a])\na = Image("The schema", "hub-192.png")\n',
+        pictures: [{ name: "hub-192.png", type: "image/png", data: fs.readFileSync(file) }],
+        actions: [],
+        plan: false,
+      },
+      at,
+    );
+  const updated = () => listCards(db)[0].updated_at;
+  const status = (state: string, ts: number) =>
+    applyRecord(db, home, { ts, event: "task.status", task: "pick-db", state, text: state });
+  status("needs-decision", 1);
+  const id = post(PNG, 2000);
+  const first = updated();
+  post(PNG, 3000);
+  assert.equal(updated(), first, "the same pictures again are no news");
+  post(shot("src/chrome/icons/hub-512.png"), 4000);
+  assert.ok(updated() > first, "the frame loads again");
+  status("needs-decision", 5);
+  assert.equal(held(db, id).length, 1, "the question still stands");
+  status("working", 6);
+  assert.deepEqual(held(db, id), []);
+  db.close();
+});
+
+test("a card showing another's body on the same PR draws that card's pictures", async () => {
+  const db = await openDatabase(":memory:");
+  const url = "https://github.com/acme/shop/pull/7";
+  applyRecord(db, "/fm", { ts: 1, event: "task.pr_ready", task: "export", pr: url });
+  const posted = postCard(db, {
+    title: "Ready: Export CSV",
+    url,
+    body: 'root = Stack([a])\na = Image("The button", "hub-192.png")\n',
+    pictures: [{ name: "hub-192.png", type: "image/png", data: fs.readFileSync(PNG) }],
+  });
+  const [shown, ...rest] = listCards(db);
+  assert.deepEqual(rest, []);
+  assert.equal(shown.source, "firstmate");
+  assert.match(shown.body, /hub-192\.png/);
+  assert.equal(bodyCardId(getCard(db, shown.id)!), posted.id);
+  db.close();
+});
 
 test("inlineProgram: nothing in a card's program ends its script element, and each string reads the same", () => {
   // Double-quoted strings decode JSON escapes; single-quoted ones drop a backslash before any character.

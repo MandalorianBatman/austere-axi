@@ -60,6 +60,10 @@ The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus o
 - Page files are served with `Content-Security-Policy: sandbox`, so a page in a popup or its own tab stays sandboxed.
 - In review, new-window links open only if external `http(s):` or `mailto:`. Other popups stay sandboxed.
 
+## Card pictures
+
+The pictures of a card (`card post --picture`, [Cards](cards.md#pictures)) are copied into `hub.db`, under the state dir's permissions, and are never published. A card body is drawn in a sandboxed frame without same-origin access, which sends no cookie, so the frame of a card with pictures is addressed by a token: `/hub/card/<id>/a/<token>/`, derived from the owner key and the card's id. Only the owner's signed-in browser is given it (by a redirect from `/hub/card/<id>`). It opens that card's page and the pictures it holds by name, nothing else: a name is looked up in the database, never read as a path, and is served as PNG, JPEG or WebP with `nosniff`. Whoever has the address can read them until the card's body changes, as with a page's frame token; the local-network listener refuses it like the rest of the hub.
+
 ## Packs
 
 Third-party packs need `--trust` unless your trust list names them. Installed packs must match their lockfile hash; CDN loads use Subresource Integrity.

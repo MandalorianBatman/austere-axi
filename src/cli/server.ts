@@ -200,6 +200,7 @@ import type {
 import { splitSpec } from "../shared/packs-meta.ts";
 import {
   CARD_GROUPS,
+  bodyCardId,
   cleanAnswer,
   getCard,
   inlineProgram,
@@ -208,7 +209,8 @@ import {
   markSeen,
   saveAnswer,
 } from "./cards.ts";
-import type { CardFilter } from "./cards.ts";
+import type { Card, CardFilter } from "./cards.ts";
+import { getPicture, hasPictures } from "./card-pictures.ts";
 import { recordSent, syncInbox } from "./card-thread.ts";
 import {
   deliverAnswer,
@@ -3373,6 +3375,51 @@ export async function runServer({
     return ok;
   }
 
+  /**
+   * A card frame is sandboxed like an artifact frame, so its pictures carry no cookie either: a card with pictures
+   * is shown at `/hub/card/<id>/a/<token>/`, and their names resolve against that. The cards are the owner's alone,
+   * so the token is one per card; it opens only that card's page and pictures.
+   */
+  function cardToken(id: string): string {
+    return crypto
+      .createHmac("sha256", ownerToken)
+      .update(`austere-axi card asset\0${id}`)
+      .digest("base64url");
+  }
+
+  function serveCardPage(res: http.ServerResponse, card: Card) {
+    const program = inlineProgram(card.body);
+    return send(
+      res,
+      200,
+      `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>${escapeHtml(card.title)}</title>\n<script src="/__austere/austere.js?v=${VERSION}"></script>\n</head>\n<body>\n<script type="text/openui">\n${program}\n</script>\n</body>\n</html>\n`,
+      { "content-type": "text/html; charset=utf-8", "content-security-policy": ARTIFACT_CSP },
+    );
+  }
+
+  /** `rest` is what follows the token: nothing for the card's page, else a picture's name. */
+  function serveCardAsset(res: http.ServerResponse, id: string, rest: string) {
+    const card = getCard(hub.db, id);
+    if (!card) return send(res, 404, "no such card");
+    if (!rest) return serveCardPage(res, card);
+    let name: string;
+    try {
+      name = decodeURIComponent(rest);
+    } catch {
+      return send(res, 400, "bad path");
+    }
+    const picture = getPicture(hub.db, bodyCardId(card), name);
+    if (!picture) return send(res, 404, "not found");
+    res.writeHead(200, {
+      "content-type": picture.type,
+      "content-length": picture.data.byteLength,
+      "cache-control": "no-cache",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": ARTIFACT_CSP,
+    });
+    res.end(picture.data);
+  }
+
   function serveArtifact(
     req: http.IncomingMessage,
     res: http.ServerResponse,
@@ -4539,6 +4586,16 @@ ${FAVICON_LINK}
         );
       return signIn(res, url, "login");
     }
+    // A card frame's subresources carry no cookie (see cardToken); the token in the path is their credential.
+    const cardAsset = /^\/hub\/card\/([a-f0-9]{12})\/a\/([A-Za-z0-9_-]{43})\/(.*)$/.exec(
+      url.pathname,
+    );
+    if (
+      cardAsset &&
+      (req.method === "GET" || req.method === "HEAD") &&
+      safeEqual(cardAsset[2], cardToken(cardAsset[1]))
+    )
+      return serveCardAsset(res, cardAsset[1], cardAsset[3]);
     // The hub lists every page and every note: the owner's only.
     const ownerOnly =
       url.pathname === "/" || url.pathname === "/notes" || url.pathname.startsWith("/hub/");
@@ -4583,13 +4640,13 @@ ${FAVICON_LINK}
     if (cardBody) {
       const card = getCard(hub.db, cardBody[1]);
       if (!card) return send(res, 404, "no such card");
-      const program = inlineProgram(card.body);
-      return send(
-        res,
-        200,
-        `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>${escapeHtml(card.title)}</title>\n<script src="/__austere/austere.js?v=${VERSION}"></script>\n</head>\n<body>\n<script type="text/openui">\n${program}\n</script>\n</body>\n</html>\n`,
-        { "content-type": "text/html; charset=utf-8", "content-security-policy": ARTIFACT_CSP },
-      );
+      if (!hasPictures(hub.db, bodyCardId(card))) return serveCardPage(res, card);
+      // The browser keeps the fragment (density, theme) over the redirect.
+      res.writeHead(302, {
+        location: `/hub/card/${card.id}/a/${cardToken(card.id)}/${url.search}`,
+        "cache-control": "no-store",
+      });
+      return res.end();
     }
     if (api) return hubApi(req, res, url);
     if (people) return hubPeople(req, res, url);

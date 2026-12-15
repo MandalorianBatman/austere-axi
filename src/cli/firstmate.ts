@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type * as sqlite from "node:sqlite";
+import { setPictures, type Picture } from "./card-pictures.ts";
 import { answerText, sourceCard, writeSourceCard } from "./cards.ts";
 import type { CardAction, CardAnswer, CardPatch, CardRow } from "./cards.ts";
 import { sendNote, type InboxRunner } from "./firstmate-inbox.ts";
@@ -394,6 +395,8 @@ export interface WorkerPost {
   url: string | null;
   /** Checked OpenUI Lang, or null for the plain title and text. */
   body: string | null;
+  /** The pictures the body names. */
+  pictures?: Picture[];
   actions: CardAction[];
   /** The worker asks for a plan's approval: the card is a plan while the ledger has it as a decision. */
   plan: boolean;
@@ -412,6 +415,7 @@ export function postToTask(
   at = Date.now(),
 ): string {
   return inTransaction(db, () => {
+    const old = taskCard(db, home, task);
     writeTask(
       db,
       home,
@@ -427,7 +431,15 @@ export function postToTask(
       },
       at,
     );
-    return taskCard(db, home, task)!.id;
+    const id = taskCard(db, home, task)!.id;
+    // New pictures under an unchanged body are still a new card: its frame loads again only when updated_at moves.
+    if (setPictures(db, id, p.pictures ?? []) && old)
+      db.prepare("UPDATE cards SET updated_at = ? WHERE id = ? AND updated_at = ?").run(
+        Math.max(at, old.updated_at + 1),
+        id,
+        old.updated_at,
+      );
+    return id;
   });
 }
 

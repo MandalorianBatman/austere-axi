@@ -246,6 +246,11 @@ html[data-austere-density="card"] .austere-page:has(.austere-diagram-box.is-wide
   margin-inline: auto;
   align-self: flex-start;
 }
+/* A frame sized to its page (a card) has no screen of its own: 80vh there is a share of the height
+   the picture itself makes, which keeps it small. A fixed height caps a tall one instead. */
+[data-austere-fitted] .austere-page .austere-image {
+  width: min(100%, 560px * var(--austere-image-ratio, 100));
+}
 /* An OptionCard thumbnail stays the stock square tile, filled. */
 .austere-page .openui-option-card__top--image .austere-image {
   width: 100%;

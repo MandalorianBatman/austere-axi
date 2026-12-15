@@ -3,6 +3,7 @@
 // attention score are worked out when it is read, never stored, so they cannot go stale.
 import crypto from "node:crypto";
 import type * as sqlite from "node:sqlite";
+import { CARD_PICTURES_SCHEMA, dropPictures, setPictures, type Picture } from "./card-pictures.ts";
 import { answersNext, readyOf, threadsOf, unreadReply } from "./card-thread.ts";
 import { mateState, type MateState } from "./firstmate-inbox.ts";
 import { inTransaction } from "./projects.ts";
@@ -87,7 +88,7 @@ CREATE TABLE IF NOT EXISTS card_sources (
   added_at INTEGER NOT NULL,
   error TEXT
 );
-`;
+${CARD_PICTURES_SCHEMA}`;
 
 /** The kind of a card an agent posts: plan and merge as hinted; else a decision when it has actions, a note when not. Attention is only ever raised by a source. */
 export function postedKind(hint: string | undefined, actions: CardAction[]): CardKind {
@@ -235,6 +236,13 @@ function prRank(c: Card): number[] {
   ];
 }
 
+const bodyFrom = new WeakMap<Card, string>();
+
+/** The id of the card whose body `c` shows, and so whose pictures it draws: its own, unless `onePerPr` lent it another's. */
+export function bodyCardId(c: Card): string {
+  return bodyFrom.get(c) ?? c.id;
+}
+
 /**
  * One card per pull request: of the cards whose link is the same PR (firstmate's, no-mistakes', GitHub's), the one
  * `prRank` puts first shows; when its own body is the plain default, it shows the next one's body (its checks) instead.
@@ -257,8 +265,11 @@ export function onePerPr(cards: Card[]): Card[] {
     });
     for (const c of ranked.slice(1)) hidden.add(c);
     const body = ranked.find((c) => !c.body_default);
-    if (ranked[0].body_default && body)
-      shown.set(ranked[0], { ...ranked[0], body: body.body, body_default: false });
+    if (ranked[0].body_default && body) {
+      const lent = { ...ranked[0], body: body.body, body_default: false };
+      bodyFrom.set(lent, body.id);
+      shown.set(ranked[0], lent);
+    }
   }
   return cards.filter((c) => !hidden.has(c)).map((c) => shown.get(c) ?? c);
 }
@@ -437,6 +448,8 @@ export function writeSourceCard(
   }
   const changed = (Object.keys(patch) as (keyof CardPatch)[]).filter((k) => patch[k] !== old[k]);
   if (!changed.length) return;
+  // Pictures belong to one body: any other body, or none, leaves without them.
+  if (changed.includes("body")) dropPictures(db, old.id);
   // Holds and priority are bookkeeping: they move the card in its group, not to New.
   const news = changed.some((k) => k !== "holds" && k !== "priority");
   db.prepare(
@@ -500,6 +513,8 @@ export interface PostInput {
   task?: string | null;
   /** Checked OpenUI Lang, or null. */
   body?: string | null;
+  /** The pictures the body names. */
+  pictures?: Picture[];
   text?: string | null;
   url?: string | null;
   actions?: CardAction[];
@@ -545,6 +560,7 @@ export function postCard(
       at,
       at,
     );
+    setPictures(db, id, p.pictures ?? []);
     return { id, replaced: !!old };
   });
 }
