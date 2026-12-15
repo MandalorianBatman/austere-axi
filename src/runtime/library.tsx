@@ -1,5 +1,5 @@
 import React from "react";
-import { createLibrary, defineComponent } from "@openuidev/react-lang";
+import { createLibrary, defineComponent, useFormName } from "@openuidev/react-lang";
 import type {
   ComponentGroup,
   ComponentRenderProps,
@@ -147,14 +147,41 @@ function themedCode<P>(Comp: ComponentRenderer<P>): ComponentRenderer<P> {
   return ThemedCode;
 }
 
-/** Wrap a renderer so its DOM carries the statement name it came from. */
+/** Components whose `name` is a form field: their node names the field (`data-austere-field`, form.name). */
+const FIELDS = new Set([
+  "Input",
+  "TextArea",
+  "Select",
+  "Slider",
+  "CheckBoxGroup",
+  "RadioGroup",
+  "SwitchGroup",
+  "Chips",
+  "OptionCards",
+  "PlanStrip",
+  "TradeoffChart",
+]);
+
+/** Wrap a renderer so its DOM carries the statement name it came from (and a form field's name). */
 function tagged<P>(Comp: ComponentRenderer<P>, name: string): ComponentRenderer<P> {
   function Tagged(props: ComponentRenderProps<P>) {
+    const form = useFormName();
     const inner = React.createElement(Comp, props);
     if (!props.statementId) return inner;
+    const field = (props.props as { name?: unknown } | undefined)?.name;
     return React.createElement(
       "div",
-      { "data-oui-id": props.statementId, "data-oui-c": name, className: "austere-node" },
+      {
+        "data-oui-id": props.statementId,
+        "data-oui-c": name,
+        "data-austere-field":
+          FIELDS.has(name) && typeof field === "string"
+            ? form
+              ? `${form}.${field}`
+              : field
+            : undefined,
+        className: "austere-node",
+      },
       inner,
     );
   }

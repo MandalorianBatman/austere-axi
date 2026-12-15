@@ -5,7 +5,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { ChevronDown, Check } from "lucide-react";
-import type { CardKind, CardsResponse, HubCard } from "../shared/hub-api.ts";
+import type { CardAnswersResult, CardKind, CardsResponse, HubCard } from "../shared/hub-api.ts";
+import { isReady, toAnswer } from "./card-answer.ts";
+import type { Draft } from "./card-answer.ts";
+import { CardFocus, SendBar } from "./card-focus.tsx";
 import { CARD_SORTS, KINDS, arrange, hold, moveCard, needsYou, unread } from "./cards-order.ts";
 import type { CardSection, CardSort } from "./cards-order.ts";
 import { plural, since } from "./format.ts";
@@ -19,7 +22,6 @@ import { store, stored } from "./side-state.ts";
 import { useIsMobile } from "@/chrome/hooks/use-mobile";
 import { currentTheme, onTheme } from "./theme.ts";
 import type { FrameMessage } from "./review-types.ts";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/chrome/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,6 +32,8 @@ import {
 /** Kept per browser (localStorage): the sort, and the manual order of card ids. */
 const SORT_KEY = "austere:cards:sort";
 const ORDER_KEY = "austere:cards:order";
+/** The answers not sent yet, by card id (this browser only). */
+const DRAFTS_KEY = "austere:cards:drafts";
 
 const KIND_LABEL = Object.fromEntries(KINDS.map((k) => [k.id, k.label])) as Record<
   CardKind,
@@ -216,49 +220,6 @@ function Card({ card: c, manual, onOpen, onLook, onMove, onStep }: CardProps): R
   );
 }
 
-/**
- * A card open, full size. Kept minimal: the focused card view (keys, pager, answering) replaces it, and takes the same
- * `card` and `onClose`.
- */
-function CardOpen({ card: c, onClose }: { card: HubCard; onClose(): void }): ReactElement {
-  return (
-    <Dialog open onOpenChange={(open) => open || onClose()}>
-      <DialogContent className="card-open max-h-[88svh] overflow-y-auto sm:max-w-[720px]">
-        <div className="cc-head">
-          <span className={`cc-kind k-${c.kind}`}>{KIND_LABEL[c.kind]}</span>
-          {c.task_key ? <span className="cc-key">{c.task_key}</span> : null}
-          {c.project ? <span className="cc-proj">{c.project}</span> : null}
-        </div>
-        <DialogTitle className="card-open-title">{c.title}</DialogTitle>
-        <DialogDescription className="sr-only">
-          {standing(c) || KIND_LABEL[c.kind]}, {since(c.updated_at)} ago
-        </DialogDescription>
-        <CardFrame card={c} />
-        <div className="cc-foot">
-          <span className="cc-state">{standing(c)}</span>
-          {c.url && /^(https?|mailto):/i.test(c.url) ? (
-            <a className="btn sm" href={c.url} target="_blank" rel="noopener noreferrer">
-              Open link
-            </a>
-          ) : null}
-          {c.state !== "done" ? (
-            <button
-              type="button"
-              className="btn sm ink"
-              onClick={() => {
-                void markDone(c.id);
-                onClose();
-              }}
-            >
-              Done
-            </button>
-          ) : null}
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 /** The Tasks panel: the cards as tasks, Waiting on you, Working and Done, each with its status dot. */
 function TasksPanel({
   cards,
@@ -359,6 +320,7 @@ export function CardsView(): ReactElement {
   const [hover, setHover] = useState<string | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const [open, setOpen] = useState<HubCard | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(() => stored(DRAFTS_KEY, {}));
   const phone = useIsMobile();
 
   const data = result.loaded?.data ?? null;
@@ -381,6 +343,9 @@ export function CardsView(): ReactElement {
   const inProject = all.filter((c) => !project || c.project === project);
   const projects = [...new Set(all.map((c) => c.project).filter((p): p is string => !!p))].sort();
   const shownIds = sections.flatMap((s) => s.cards.map((c) => c.id));
+  const readyIds = Object.keys(drafts).filter(
+    (id) => isReady(drafts[id]) && all.some((c) => c.id === id),
+  );
   // An open card shows its newest data.
   const openCard = open ? (all.find((c) => c.id === open.id) ?? open) : null;
 
@@ -399,6 +364,26 @@ export function CardsView(): ReactElement {
   const openIt = (c: HubCard) => {
     setOpen(c);
     void markSeen(c);
+  };
+  const setDraft = (id: string, d: Draft | null) =>
+    setDrafts((cur) => {
+      const next = { ...cur };
+      if (d) next[id] = d;
+      else delete next[id];
+      store(DRAFTS_KEY, next);
+      return next;
+    });
+  /** Send the drafts of `ids` in one request; each one sent leaves the drafts, a refused one stays with its reason. */
+  const sendAnswers = async (ids: string[]) => {
+    const r = await send<CardAnswersResult>("/hub/api/cards/answers", {
+      answers: ids.map((id) => ({ id, answer: toAnswer(drafts[id]) })),
+    });
+    if (!r.ok) return void fail(r.error);
+    for (const x of r.data.results) {
+      if (x.sent) setDraft(x.id, null);
+      else void fail(`Not sent: ${x.error ?? "refused"}`);
+    }
+    reload();
   };
   const step = (id: string, by: -1 | 1) => {
     const i = shownIds.indexOf(id);
@@ -524,7 +509,27 @@ export function CardsView(): ReactElement {
                 </details>
               </aside>
             </div>
-            {openCard ? <CardOpen card={openCard} onClose={() => setOpen(null)} /> : null}
+            {openCard ? (
+              <CardFocus
+                cards={sections.flatMap((s) => s.cards)}
+                card={openCard}
+                kindLabel={KIND_LABEL}
+                drafts={drafts}
+                setDraft={setDraft}
+                onGo={openIt}
+                onClose={() => {
+                  setOpen(null);
+                  // The pointer left whatever card it was on while the focused card covered the grid.
+                  setHover(null);
+                }}
+                onSend={sendAnswers}
+                onDone={(id) => void markDone(id)}
+                standing={standing}
+                openUrl={openExternal}
+              />
+            ) : readyIds.length ? (
+              <SendBar count={readyIds.length} onSend={() => sendAnswers(readyIds)} />
+            ) : null}
           </>
         );
       }}

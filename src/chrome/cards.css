@@ -353,14 +353,304 @@
   z-index: 2;
 }
 
-/* ── a card open (the focused card view comes later) ── */
-.card-open .cc-body {
-  border: 1px solid var(--border-subtle);
+/* ── the focused card (card-focus.tsx): one card over the grid, its footer, the pager, the Send bar ── */
+.card-focus {
+  --dialog-w: 920px;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 2);
+  max-height: 94svh;
+  padding: calc(var(--spacing) * 3);
+  overflow: hidden;
+  background: var(--background);
 }
-.card-open-title {
+.card-focus kbd {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: calc(var(--radius) * 0.5);
+  color: var(--muted-foreground);
+  font: 500 var(--fs-xs) / 16px var(--font-mono);
+}
+.cf-top {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 3);
+}
+.cf-back {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 1.5);
+  padding: 2px 6px 2px 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--secondary-foreground);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.cf-back svg {
+  width: 16px;
+  height: 16px;
+}
+.cf-back:focus-visible,
+.cf-pager button:focus-visible,
+.cf-notes button:focus-visible {
+  outline: 2px solid var(--primary-line);
+  outline-offset: 1px;
+}
+.cf-hint {
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font: var(--fs-xs) / 1.4 var(--font-mono);
+  text-align: right;
+}
+/* The body scrolls inside the card; the header and the footer stay in view. */
+.cf-card {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  gap: calc(var(--spacing) * 2.5);
+  padding: calc(var(--spacing) * 3.5);
+  border: 1px solid color-mix(in srgb, var(--tone) 45%, var(--border-subtle));
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.cf-head {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 1.5);
+}
+.cf-title {
   margin: 0;
+  color: var(--foreground);
   font-size: var(--fs-md);
-  font-weight: 500;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.cf-standing {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+}
+.cf-standing a {
+  color: var(--primary);
+}
+.cf-body {
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--background);
+}
+.cf-body iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+}
+.cf-tools,
+.cf-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+}
+.cf-tools .btn[aria-pressed="true"],
+.cf-act[aria-pressed="true"] {
+  border-color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 16%, transparent);
+  color: var(--foreground);
+}
+.cf-tip,
+.cf-count,
+.cf-sent {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+}
+.cf-count {
+  font-variant-numeric: tabular-nums;
+}
+.cf-row .grow {
+  flex: 1;
+}
+.cf-row .btn.ink {
+  margin-left: auto;
+}
+.cf-act.first {
+  border-color: color-mix(in srgb, var(--tone) 60%, var(--border-strong));
+  color: var(--foreground);
+}
+.btn.ink kbd {
+  border-color: color-mix(in srgb, var(--primary-foreground) 40%, transparent);
+  color: inherit;
+}
+.cf-notes {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cf-notes li {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--spacing) * 2);
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2.5);
+  border-left: 2px solid var(--tone);
+  border-radius: var(--radius-sm);
+  background: var(--secondary);
+  font-size: var(--fs-sm);
+}
+.cf-notes q {
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cf-notes span {
+  flex: 1;
+  min-width: 0;
+}
+.cf-notes button {
+  align-self: center;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.cf-notes svg {
+  width: 14px;
+  height: 14px;
+}
+.cf-foot {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 2.5);
+  padding-top: calc(var(--spacing) * 2.5);
+  border-top: 1px solid var(--border-subtle);
+}
+.cf-reply {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--spacing) * 2);
+  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 2.5);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--background);
+}
+.cf-reply:focus-within {
+  border-color: var(--border-strong);
+  outline: 2px solid var(--primary-line);
+  outline-offset: 1px;
+}
+.cf-reply textarea {
+  flex: 1;
+  min-height: 22px;
+  max-height: 30svh;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  field-sizing: content;
+  resize: none;
+  outline: none;
+}
+.cf-reply textarea::placeholder {
+  color: var(--muted-foreground);
+}
+.cf-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--spacing) * 2);
+  color: var(--secondary-foreground);
+  font: var(--fs-sm) var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.cf-pager button {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.cf-pager button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.cf-pager svg {
+  width: 16px;
+  height: 16px;
+}
+.cf-new {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--primary-wash);
+  color: var(--primary);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.cards-send {
+  position: fixed;
+  bottom: calc(var(--spacing) * 5);
+  left: 50%;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 4);
+  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 2) calc(var(--spacing) * 2)
+    calc(var(--spacing) * 4);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--popover);
+  box-shadow: var(--shadow-pop);
+  color: var(--secondary-foreground);
+  font-size: var(--fs-sm);
+  transform: translateX(-50%);
+}
+.cards-send strong {
+  color: var(--foreground);
+}
+.cards-send.inside {
+  position: sticky;
+  bottom: 0;
+  left: auto;
+  align-self: center;
+  transform: none;
+}
+@media (width <= 640px) {
+  .card-focus {
+    top: 0;
+    max-width: 100%;
+    height: 100svh;
+    max-height: none;
+    padding: calc(var(--spacing) * 2);
+    border-radius: 0;
+  }
+  .cf-hint,
+  .card-focus kbd {
+    display: none;
+  }
+  .cf-card {
+    padding: calc(var(--spacing) * 2.5);
+  }
+  .cards-send {
+    bottom: calc(var(--tabbar-h, 0px) + var(--spacing) * 3);
+  }
 }
 
 /* ── the rail's panels ── */
@@ -475,4 +765,20 @@
 .cards-sort-item small {
   color: var(--muted-foreground);
   font-size: var(--fs-xs);
+}
+.card-focus .btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+/* The grid stays under the focused card, set back further than a dialog's scrim. */
+[data-slot="dialog-overlay"]:has(+ .card-focus) {
+  background: color-mix(in srgb, var(--background) 82%, transparent);
+  backdrop-filter: blur(2px);
+}
+.cf-text {
+  margin: 0;
+  color: var(--secondary-foreground);
+  font-size: var(--fs);
+  line-height: 1.5;
+  white-space: pre-wrap;
 }
