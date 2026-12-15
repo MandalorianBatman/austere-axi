@@ -3,7 +3,8 @@
 // attention score are worked out when it is read, never stored, so they cannot go stale.
 import crypto from "node:crypto";
 import type * as sqlite from "node:sqlite";
-import { answersNext, threadsOf, unreadReply } from "./card-thread.ts";
+import { answersNext, readyOf, threadsOf, unreadReply } from "./card-thread.ts";
+import { mateState, type MateState } from "./firstmate-inbox.ts";
 import { inTransaction } from "./projects.ts";
 import type {
   CardAction,
@@ -38,6 +39,7 @@ export interface CardRow extends Omit<
   | "answer"
   | "thread"
   | "answers_next"
+  | "mate"
   | "unread_reply"
 > {
   body: string | null;
@@ -174,7 +176,7 @@ function parsed<T>(json: string | null, fallback: T): T {
   }
 }
 
-function toCard(r: CardRow, thread: HubCard["thread"] = []): Card {
+function toCard(r: CardRow, thread: HubCard["thread"] = [], mate: MateState = "unknown"): Card {
   let actions = parsed<CardAction[]>(r.actions, []);
   if (!actions.length && r.source === "firstmate")
     actions = (FIRSTMATE_ACTIONS[r.kind] ?? []).map((label) => ({ label }));
@@ -187,7 +189,8 @@ function toCard(r: CardRow, thread: HubCard["thread"] = []): Card {
     body: r.body ?? defaultBody(r.title, r.text),
     body_default: r.body == null,
     thread,
-    answers_next: answersNext(thread),
+    mate,
+    answers_next: answersNext(thread, r.state),
     unread_reply: unreadReply(thread, r.seen_at),
   };
 }
@@ -271,9 +274,10 @@ export function listCards(db: sqlite.DatabaseSync, f: CardFilter = {}): Card[] {
         : compareCards;
   // Filtered after the cards on one PR are made one, so a filter never shows the one put behind another.
   const threads = threadsOf(db);
+  const mates = mateReader(db);
   return onePerPr(
     (db.prepare("SELECT * FROM cards").all() as unknown as CardRow[]).map((r) =>
-      toCard(r, threads.get(r.id)),
+      toCard(r, threads.get(r.id), mates(r)),
     ),
   )
     .filter(
@@ -287,12 +291,24 @@ export function listCards(db: sqlite.DatabaseSync, f: CardFilter = {}): Card[] {
     .sort((a, b) => CARD_GROUPS.indexOf(a.group) - CARD_GROUPS.indexOf(b.group) || by(a, b));
 }
 
+/** The first mate of a firstmate card's home, as `ready` last read it; read once per home. */
+function mateReader(db: sqlite.DatabaseSync): (r: CardRow) => MateState {
+  const seen = new Map<string, MateState>();
+  return (r) => {
+    if (r.source !== "firstmate") return "unknown";
+    let m = seen.get(r.source_ref);
+    if (!m) seen.set(r.source_ref, (m = mateState(readyOf(db, r.source_ref))));
+    return m;
+  };
+}
+
 /** A card as the list shows it: on a PR, with the body `onePerPr` gives it. */
 export function getCard(db: sqlite.DatabaseSync, id: string): Card | null {
   const r = db.prepare("SELECT * FROM cards WHERE id = ?").get(id) as CardRow | undefined;
   if (!r) return null;
   const pr = prUrl(r.url);
-  if (!pr) return toCard(r, threadsOf(db, [id]).get(id));
+  const mates = mateReader(db);
+  if (!pr) return toCard(r, threadsOf(db, [id]).get(id), mates(r));
   const rows = (
     db.prepare("SELECT * FROM cards WHERE url IS NOT NULL").all() as unknown as CardRow[]
   ).filter((x) => prUrl(x.url) === pr);
@@ -301,8 +317,8 @@ export function getCard(db: sqlite.DatabaseSync, id: string): Card | null {
     rows.map((x) => x.id),
   );
   return (
-    onePerPr(rows.map((x) => toCard(x, threads.get(x.id)))).find((c) => c.id === id) ??
-    toCard(r, threads.get(id))
+    onePerPr(rows.map((x) => toCard(x, threads.get(x.id), mates(x)))).find((c) => c.id === id) ??
+    toCard(r, threads.get(id), mates(r))
   );
 }
 

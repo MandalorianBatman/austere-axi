@@ -12,7 +12,7 @@ import { getCard, listCards, markSeen, postCard, saveAnswer } from "../src/cli/c
 import { CHAT_REF, recordSent, syncInbox } from "../src/cli/card-thread.ts";
 import { readChat, sendChat } from "../src/cli/chat.ts";
 import { deliverAnswer } from "../src/cli/firstmate.ts";
-import { mateState } from "../src/cli/firstmate-inbox.ts";
+import { mateState, runInbox } from "../src/cli/firstmate-inbox.ts";
 import { addSource } from "../src/cli/firstmate.ts";
 import { openDatabase } from "../src/cli/hub.ts";
 
@@ -45,7 +45,9 @@ function card(db: sqlite.DatabaseSync, h: string): string {
     { title: "Pick a db", project: "p", task: "t-1", actions: [{ label: "Postgres" }] },
     100,
   );
-  db.prepare("UPDATE cards SET source = 'firstmate', source_ref = ? WHERE id = ?").run(h, id);
+  db.prepare(
+    "UPDATE cards SET source = 'firstmate', source_ref = ?, state = 'sent' WHERE id = ?",
+  ).run(h, id);
   return id;
 }
 
@@ -264,7 +266,6 @@ test(
       receipts(h, "receipts-pending.json");
       await syncInbox(db, h, undefined, 5);
       assert.equal(getCard(db, id)!.thread[0].taken_at, null, "still pending");
-      receipts(h, "receipts-empty.json".replace("receipts-empty", "receipts-pending"));
       fs.writeFileSync(path.join(h, "state", "receipts.json"), recorded("receipts-empty.json"));
       await syncInbox(db, h, undefined, 6);
       assert.equal(getCard(db, id)!.thread[0].taken_at, 6, "gone from pending");
@@ -304,6 +305,7 @@ test(
           .replaceAll(NOTE.id, "1797362916-stub1")
           .replaceAll(NOTE.requestId, "austere-chat-m-0001-abcd"),
       );
+      fs.writeFileSync(path.join(h, "state", "ready.json"), recorded("ready-sample.json"));
       await syncInbox(db, h, undefined, 1500);
       const t = turns();
       assert.deepEqual(
@@ -355,6 +357,75 @@ test(
       );
       assert.equal(c.unread_reply, true);
       assert.equal(c.answers_next, null);
+    } finally {
+      db.close();
+    }
+  },
+);
+
+test(
+  "review fixes: a note recorded while receipts runs is not judged gone; a captain hold waits for nobody; only a sent card waits",
+  posix,
+  async () => {
+    const h = home();
+    const db = await openDatabase(":memory:");
+    try {
+      addSource(db, h, 1);
+      const id = card(db, h);
+      recordSent(db, {
+        ref: id,
+        home: h,
+        text: "first",
+        at: 10,
+        note: { id: "n-1", requestId: "austere-x-1", announced: true, acknowledged: false },
+      });
+      // A second answer is saved while `receipts` is being read: its answer cannot list it, and it must not read as taken.
+      receipts(h, "receipts-pending.json");
+      const racing: typeof runInbox = async (home, args, stdin) => {
+        const r = await runInbox(home, args, stdin);
+        if (args[0] === "receipts")
+          recordSent(db, {
+            ref: id,
+            home: h,
+            text: "second",
+            at: 20,
+            note: { id: "n-2", requestId: "austere-x-2", announced: true, acknowledged: false },
+          });
+        return r;
+      };
+      await syncInbox(db, h, racing, 30);
+      assert.deepEqual(
+        getCard(db, id)!.thread.map((m) => [m.text, m.taken_at]),
+        [
+          ["first", 30],
+          ["second", null],
+        ],
+        "the first note is gone from pending; the second was not there to be listed",
+      );
+      assert.equal(getCard(db, id)!.answers_next, "firstmate");
+
+      // A captain hold goes back through fm-captain-hold.sh: no note, so nothing is waited for.
+      const { id: held } = postCard(
+        db,
+        { title: "Hold", project: "p", task: "t-2", actions: [{ label: "Stay" }] },
+        100,
+      );
+      db.prepare(
+        "UPDATE cards SET source = 'firstmate', source_ref = ?, state = 'sent' WHERE id = ?",
+      ).run(h, held);
+      recordSent(db, { ref: held, home: h, text: "Hold stays", at: 40, note: null });
+      assert.equal(getCard(db, held)!.thread[0].announced, undefined);
+      assert.equal(getCard(db, held)!.answers_next, null);
+
+      // Only a Sent card waits: one that is open again (posted anew) does not.
+      db.prepare("UPDATE cards SET state = 'open' WHERE id = ?").run(id);
+      assert.equal(getCard(db, id)!.answers_next, null);
+      db.prepare("UPDATE cards SET state = 'sent' WHERE id = ?").run(id);
+      assert.equal(
+        getCard(db, id)!.mate,
+        "ready",
+        "ready as the stub's default reading says, once the pass stored it",
+      );
     } finally {
       db.close();
     }

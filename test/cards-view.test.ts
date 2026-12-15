@@ -42,6 +42,7 @@ function card(id: string, group: CardGroup, kind: CardKind, project: string | nu
     answer: null,
     thread: [],
     answers_next: null,
+    mate: "unknown",
     unread_reply: false,
   };
 }

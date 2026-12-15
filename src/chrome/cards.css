@@ -827,8 +827,17 @@
 .cf-msg-text {
   margin: 0;
   color: var(--foreground);
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.cf-msg.you .cf-msg-text p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.cf-msg-text > :first-child {
+  margin-top: 0;
+}
+.cf-msg-text > :last-child {
+  margin-bottom: 0;
 }
 .cf-msg-state {
   font-size: var(--fs-xs, 0.75rem);

@@ -11,6 +11,7 @@ import type { CardCommand, Draft } from "./card-answer.ts";
 import { unread } from "./cards-order.ts";
 import { plural, since } from "./format.ts";
 import { currentTheme, onTheme } from "./theme.ts";
+import { Markdown } from "./review-markdown.tsx";
 import type { FrameMessage } from "./review-types.ts";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/chrome/ui/dialog";
 import { useIsMobile } from "@/chrome/hooks/use-mobile";
@@ -123,17 +124,30 @@ function sentLine(c: HubCard): string {
   return `Sent ${ago === "now" ? "just now" : `${ago} ago`}${a.via?.startsWith("gh ") ? " to GitHub" : a.via && a.via !== "card answer" ? " to firstmate" : ""}${what ? `: ${what.length > 120 ? `${what.slice(0, 119)}…` : what}` : ""}`;
 }
 
-const WHO = { you: "You", firstmate: "First mate", crewmate: "Crewmate", austere: "austere-axi" };
+const WHO = { you: "You", firstmate: "First mate", crewmate: "Crewmate" };
 
 const ago = (at: number): string => (since(at) === "now" ? "just now" : `${since(at)} ago`);
 
 /** What happened to the note an answer became: waiting, saved but not woken, or taken. */
 function noteState(m: CardMessage): { text: string; waiting: boolean } | null {
-  if (m.who !== "you" || m.announced === undefined) return null;
+  if (m.who !== "you") return null;
+  if (m.announced === undefined) return { text: "Recorded on the task", waiting: false };
   if (m.taken_at) return { text: `Taken by the first mate ${ago(m.taken_at)}`, waiting: false };
   return m.announced
     ? { text: "Sent, not taken yet", waiting: true }
     : { text: "Saved, the first mate is not woken yet", waiting: true };
+}
+
+/** The line under a sent card's title: where its last answer stands with the first mate. */
+function mateLine(c: HubCard): string {
+  if (c.state !== "sent") return "";
+  const last = c.thread[c.thread.length - 1];
+  if (last?.who === "you" && last.announced === undefined) return "Recorded on the task";
+  if (!c.answers_next) return "";
+  if (last?.taken_at) return `The first mate took it ${ago(last.taken_at)}`;
+  return c.mate === "offline"
+    ? "The first mate is offline; its inbox keeps your answer"
+    : "Waiting for the first mate";
 }
 
 /** The card's thread: your answers, whether the first mate took them, and what it and the crewmate wrote back. */
@@ -148,7 +162,9 @@ function Thread({ card }: { card: HubCard }): ReactElement {
               <span className="cf-msg-who cf-tip">
                 {WHO[m.who]} · {ago(m.at)}
               </span>
-              <p className="cf-msg-text">{m.text}</p>
+              <div className="cf-msg-text">
+                {m.who === "you" ? <p>{m.text}</p> : <Markdown source={m.text} />}
+              </div>
               {st ? (
                 <span className={`cf-msg-state cf-tip${st.waiting ? " waiting" : ""}`}>
                   {st.text}
@@ -299,7 +315,7 @@ export function CardFocus(p: FocusProps): ReactElement {
             </div>
             <DialogTitle className="cf-title">{c.title}</DialogTitle>
             <DialogDescription className="cf-standing">
-              {p.standing(c) || p.kindLabel[c.kind]}
+              {mateLine(c) || p.standing(c) || p.kindLabel[c.kind]}
               {c.url && /^(https?|mailto):/i.test(c.url) ? (
                 <>
                   {" · "}

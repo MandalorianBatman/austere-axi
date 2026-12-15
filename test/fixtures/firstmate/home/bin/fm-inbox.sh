@@ -4,7 +4,7 @@
 #   note --json: recorded/note-sample.json (exit 0), or note-exit3.json (exit 3) while the home has an UNWOKEN file;
 #   a FAIL_NOTE file makes it refuse as the real one does an empty note (exit 1).
 #   announce --json: recorded/announce.json (exit 0), or exit 3 while UNWOKEN is there.
-#   receipts: state/receipts.json when a test wrote one, else recorded/receipts-empty.json. ready: state/ready.json, else recorded/ready-sample.json.
+#   receipts: state/receipts.json when a test wrote one, else recorded/receipts-empty.json. ready: state/ready.json, else recorded/ready-held.json (a session holding the lock: ready-sample.json is the free-lock reading the real script gave, and ready-held.json is its shape with held, healthy and can_receive true).
 rec="$FM_HOME/recorded"
 log="$FM_HOME/state/answers.log"
 mkdir -p "$FM_HOME/state"
@@ -44,7 +44,7 @@ case "$sub" in
     if [ -e "$FM_HOME/state/receipts.json" ]; then cat "$FM_HOME/state/receipts.json"; else cat "$rec/receipts-empty.json"; fi
     ;;
   ready)
-    if [ -e "$FM_HOME/state/ready.json" ]; then cat "$FM_HOME/state/ready.json"; else cat "$rec/ready-sample.json"; fi
+    if [ -e "$FM_HOME/state/ready.json" ]; then cat "$FM_HOME/state/ready.json"; else cat "$rec/ready-held.json"; fi
     ;;
   *)
     echo "fm-inbox.sh $*" >> "$log"

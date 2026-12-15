@@ -111,17 +111,24 @@ export function threadsOf(db: sqlite.DatabaseSync, refs?: string[]): Map<string,
             `SELECT * FROM card_messages WHERE ref IN (${refs.map(() => "?").join(",") || "NULL"}) ORDER BY at, id`,
           )
           .all(...refs) as unknown as MessageRow[])
-      : (db.prepare("SELECT * FROM card_messages ORDER BY at, id").all() as unknown as MessageRow[])
+      : (db
+          .prepare("SELECT * FROM card_messages WHERE ref != 'chat' ORDER BY at, id")
+          .all() as unknown as MessageRow[])
   ).filter((r) => r.ref !== CHAT_REF);
   const out = new Map<string, CardMessage[]>();
   for (const r of rows) out.set(r.ref, [...(out.get(r.ref) ?? []), toMessage(r)]);
   return out;
 }
 
-/** Who a card waits on next: the first mate, while the owner's last word has no answer yet. */
-export function answersNext(thread: CardMessage[]): "firstmate" | null {
+/**
+ * Who a card waits on next: the first mate, while the card is sent and the owner's last word, a note the first mate
+ * holds, has no answer yet. A captain hold has no note and nothing to wait for.
+ */
+export function answersNext(thread: CardMessage[], state: string): "firstmate" | null {
   const last = thread[thread.length - 1];
-  return last?.who === "you" ? "firstmate" : null;
+  return state === "sent" && last?.who === "you" && last.announced !== undefined
+    ? "firstmate"
+    : null;
 }
 
 /** Whether a reply arrived after the owner last saw the card. */
@@ -230,9 +237,13 @@ export async function syncInbox(
       | { reply_cursor: string | null }
       | undefined
   )?.reply_cursor;
+  // A note recorded while `receipts` runs cannot be in its answer; only notes that existed before the read may be judged gone.
+  const upTo = (
+    db.prepare("SELECT COALESCE(MAX(id), 0) AS n FROM card_messages").get() as { n: number }
+  ).n;
   try {
     const rec = await readReceipts(home, cursor ?? null, run);
-    changed += takeReceipts(db, home, rec, now);
+    changed += takeReceipts(db, home, rec, now, upTo);
   } catch {
     // The home has no readable inbox right now; the next pass asks again.
   }
@@ -259,7 +270,13 @@ function trimReady(r: Ready): Ready {
   };
 }
 
-function takeReceipts(db: sqlite.DatabaseSync, home: string, rec: Receipts, now: number): number {
+function takeReceipts(
+  db: sqlite.DatabaseSync,
+  home: string,
+  rec: Receipts,
+  now: number,
+  upTo = Number.MAX_SAFE_INTEGER,
+): number {
   let changed = 0;
   inTransaction(db, () => {
     const pending = new Map(rec.pending.map((n) => [n.id, n]));
@@ -268,9 +285,9 @@ function takeReceipts(db: sqlite.DatabaseSync, home: string, rec: Receipts, now:
     const pendingWhole = !rec.omitted.some((o) => o.surface.startsWith("pending"));
     const open = db
       .prepare(
-        "SELECT id, note_id FROM card_messages WHERE home = ? AND who = 'you' AND note_id IS NOT NULL AND taken_at IS NULL",
+        "SELECT id, note_id FROM card_messages WHERE home = ? AND who = 'you' AND note_id IS NOT NULL AND taken_at IS NULL AND id <= ?",
       )
-      .all(home) as { id: number; note_id: string }[];
+      .all(home, upTo) as { id: number; note_id: string }[];
     for (const m of open) {
       const taken = handled.has(m.note_id) || (pendingWhole && !pending.has(m.note_id));
       if (taken)

@@ -313,14 +313,14 @@ export interface CardAnswer {
 
 /**
  * One line of a card's thread. `you`: an answer you sent to the first mate; `firstmate`: its reply; `crewmate`: the
- * crewmate that wrote the card; `austere`: a line austere itself adds (a note saved but not woken). Times are ms.
+ * crewmate that wrote the card. Times are ms.
  */
 export interface CardMessage {
   id: number;
-  who: "you" | "firstmate" | "crewmate" | "austere";
+  who: "you" | "firstmate" | "crewmate";
   text: string;
   at: number;
-  /** `you` only, for an answer that went in as an inbox note: false while the first mate was saved a note but not woken. */
+  /** `you` only, for an answer that went in as an inbox note: false while the note is saved in the first mate's inbox but the first mate is not woken yet. */
   announced?: boolean;
   /** `you` only: when the first mate took the note; null before. */
   taken_at?: number | null;
@@ -365,6 +365,8 @@ export interface HubCard {
   thread: CardMessage[];
   /** Who owes the next word: the first mate, while your last answer has no reply; else null. */
   answers_next: "firstmate" | null;
+  /** A firstmate card's first mate, from `ready` as the card pass last read it (`unknown`: never read, or not a firstmate card). */
+  mate: "ready" | "away" | "offline" | "unknown";
   /** A reply came after you last saw the card. A reply never moves the card between groups. */
   unread_reply: boolean;
 }

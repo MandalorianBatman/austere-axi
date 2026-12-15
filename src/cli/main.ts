@@ -658,9 +658,9 @@ const COMMANDS: Record<string, CommandSpec> = {
   },
   card: {
     usage:
-      "card post --title <t> [--kind plan|merge] [--project p] [--task k [--firstmate <home>]] [--body <file>|-] [--detail <text>] [--url u] [--action <label>]... [--priority 0-3] | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card reply (<id> | --task k [--firstmate <home>]) (<words> | --body <file>|-) | card done <id> | card answer <id> [--wait <duration>] | card firstmate [<home> [--off] [--brief [--off]]] | card no-mistakes [<home>] [--off] | card github [<owner/repo>...] [--off] | card sync",
+      "card post --title <t> [--kind plan|merge] [--project p] [--task k [--firstmate <home>]] [--body <file>|-] [--detail <text>] [--url u] [--action <label>]... [--priority 0-3] | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card reply --task k [--firstmate <home>] [--project p] (<words> | --body <file>|-) | card done <id> | card answer <id> [--wait <duration>] | card firstmate [<home> [--off] [--brief [--off]]] | card no-mistakes [<home>] [--off] | card github [<owner/repo>...] [--off] | card sync",
     summary:
-      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API). post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). The owner answers in the hub: the button they pressed, the body's form values, a reply and notes on parts of the body; answer prints it (--wait waits for it), and posting the card again clears it. list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. A crewmate of a firstmate home that austere-axi reads posts with --task <its task id> (its home from --firstmate or FM_HOME; else the only home with that task in --project): the post becomes that task's card, whose body and buttons are the crewmate's while firstmate's status lines keep its kind and state. --body is at most 64 KB; warnings are printed, errors refuse it. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file) now and every 15 s while the server runs, and the owner's answers on its cards go back through firstmate's own commands (fm-captain-hold.sh answer for a captain hold, else fm-inbox.sh note); --brief writes (or updates) a marked section in the home's config/brief-include.md, which firstmate adds to every crewmate brief, telling crewmates how to post their own cards, and --brief --off takes it out; nothing else in the home is written. no-mistakes reads the runs no-mistakes records (its state.sqlite, read-only; home default NM_HOME or ~/.no-mistakes) now and every minute: a failed run, or a gate nobody has answered for 10 minutes, is an attention card with its steps; a run whose PR passed its checks is a merge card. github reads the named repositories' pull requests with your own gh login (no token is kept) now and every 3 minutes: a PR asking for your review is a decision; yours or a bot's is a merge card when its checks are green and it merges cleanly (its Merge button runs gh pr merge with the repository's method, only at the commit the card showed), attention when checks fail or it conflicts; a merged PR is a note. The cards on one PR (firstmate's, no-mistakes', GitHub's) show as one. sync reads every source once now",
+      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API). post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). The owner answers in the hub: the button they pressed, the body's form values, a reply and notes on parts of the body; answer prints it (--wait waits for it), and posting the card again clears it. list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. A crewmate of a firstmate home that austere-axi reads posts with --task <its task id> (its home from --firstmate or FM_HOME; else the only home with that task in --project): the post becomes that task's card, whose body and buttons are the crewmate's while firstmate's status lines keep its kind and state. --body is at most 64 KB; warnings are printed, errors refuse it. reply --task <its task id> adds the crewmate's words to that card's thread (the owner's answers, whether the first mate took them, and its replies); it changes nothing else and is at most 8000 characters. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file) now and every 15 s while the server runs, and the owner's answers on its cards go back through firstmate's own commands (fm-captain-hold.sh answer for a captain hold, else fm-inbox.sh note); --brief writes (or updates) a marked section in the home's config/brief-include.md, which firstmate adds to every crewmate brief, telling crewmates how to post their own cards, and --brief --off takes it out; nothing else in the home is written. no-mistakes reads the runs no-mistakes records (its state.sqlite, read-only; home default NM_HOME or ~/.no-mistakes) now and every minute: a failed run, or a gate nobody has answered for 10 minutes, is an attention card with its steps; a run whose PR passed its checks is a merge card. github reads the named repositories' pull requests with your own gh login (no token is kept) now and every 3 minutes: a PR asking for your review is a decision; yours or a bot's is a merge card when its checks are green and it merges cleanly (its Merge button runs gh pr merge with the repository's method, only at the commit the card showed), attention when checks fail or it conflicts; a merged PR is a note. The cards on one PR (firstmate's, no-mistakes', GitHub's) show as one. sync reads every source once now",
     flags: {
       title: "the card's title (post)",
       kind: "post: plan or merge (else worked out); list: only this kind",
@@ -3019,41 +3019,33 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
     case "reply": {
       // The crewmate that wrote a card speaks in its thread: plain words, never a new version of the card.
       const task = str("task");
-      if (!task && !args[0])
-        return usage("card reply needs a card id, or --task <your task id>", "card");
+      if (!task) return usage("card reply needs --task <your task id>", "card");
       let words: string;
       try {
         const f = str("body");
         words = (
-          f
-            ? f === "-"
-              ? await readStdin()
-              : fs.readFileSync(f, "utf8")
-            : args.slice(task ? 0 : 1).join(" ")
+          f ? (f === "-" ? await readStdin() : fs.readFileSync(f, "utf8")) : args.join(" ")
         ).trim();
       } catch (err) {
         return fail(`cannot read the words: ${messageOf(err)}`);
       }
       if (!words)
-        return usage("card reply needs the words: --body <file>|-, or after the card id", "card");
+        return usage("card reply needs the words: --body <file>|-, or after the flags", "card");
       if (words.length > MAX_REPLY_TEXT)
         return fail(`the reply is over ${MAX_REPLY_TEXT} characters`);
-      const fmDir = str("firstmate") ?? (task ? process.env.FM_HOME || undefined : undefined);
+      const fmDir = str("firstmate") ?? (process.env.FM_HOME || undefined);
       const fmHome = fmDir && fs.existsSync(fmDir) ? fs.realpathSync(fmDir) : (fmDir ?? null);
       return withHub(true, (hub) => {
-        let card: Card | null = null;
-        if (task) {
-          const home = taskHome(hub.db, task, fmHome, str("project") ?? null);
-          const row = home
-            ? (hub.db
-                .prepare(
-                  "SELECT id FROM cards WHERE source = 'firstmate' AND source_ref = ? AND task_key = ?",
-                )
-                .get(home, task) as { id: string } | undefined)
-            : undefined;
-          card = row ? getCard(hub.db, row.id) : null;
-        } else card = getCard(hub.db, args[0]);
-        if (!card) return fail(task ? `no card for task ${task}` : `no card ${args[0]}`);
+        const home = taskHome(hub.db, task, fmHome, str("project") ?? null);
+        const row = home
+          ? (hub.db
+              .prepare(
+                "SELECT id FROM cards WHERE source = 'firstmate' AND source_ref = ? AND task_key = ?",
+              )
+              .get(home, task) as { id: string } | undefined)
+          : undefined;
+        const card = row ? getCard(hub.db, row.id) : null;
+        if (!card) return fail(`no card for task ${task}`);
         recordCrewmate(hub.db, card.id, card.source_ref, words);
         print({
           status: "ok",
