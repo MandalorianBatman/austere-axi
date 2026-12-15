@@ -29,6 +29,7 @@ import { REVIEW_IO } from "./review-sidebar.tsx";
 import type { Boot } from "./review-types.ts";
 import { InboxView, NotesView, PagesView, RunsView, SearchView } from "./hub-views.tsx";
 import { CardsView } from "./hub-cards.tsx";
+import { ChatView } from "./hub-chat.tsx";
 import type { ProjectSummary, ShellPage, SidebarRow } from "../shared/hub-api.ts";
 import type { PageMenuItems } from "./page-menu.tsx";
 import {
@@ -159,6 +160,8 @@ function Content(): ReactElement | null {
   switch (view) {
     case "cards":
       return <CardsView />;
+    case "chat":
+      return <ChatView />;
     case "inbox":
       return <InboxView />;
     case "pages":
@@ -296,6 +299,10 @@ function Shell(): ReactElement {
                 cards: {
                   href: toUrl({ ...state, view: "cards", project: "" }),
                   onClick: (e) => go(e, { view: "cards", project: "" }),
+                },
+                chat: {
+                  href: toUrl({ ...state, view: "chat", project: "" }),
+                  onClick: (e) => go(e, { view: "chat", project: "" }),
                 },
                 allPages: {
                   count: sideInbox?.total,

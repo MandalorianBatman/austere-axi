@@ -1,0 +1,185 @@
+// Reading the primary agent's conversation: the one seam for it, so another primary agent can replace firstmate's.
+// firstmate's first mate is a Claude Code session started in the firstmate home; Claude Code keeps that session as an
+// append-only JSONL file of its own, and this module only reads it. firstmate is never changed.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { ChatTurn } from "../shared/hub-api.ts";
+
+/** How much of the session file's end is read. */
+const TAIL_BYTES = 4 * 1024 * 1024;
+
+/** A session untouched this long is not working, whatever its last line says (the first mate quit or crashed). */
+const STALE_MS = 15 * 60_000;
+
+/** Where Claude Code keeps the sessions started in `home`: its projects folder, named after the folder. */
+export function sessionDir(home: string): string {
+  const root = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
+  return path.join(root, "projects", path.resolve(home).replace(/[^a-zA-Z0-9]/g, "-"));
+}
+
+/**
+ * The first mate's session: the session file in the home's folder written last.
+ * shortcut: the newest file wins; another Claude Code session started in the home itself would be read instead, so
+ * read the session id firstmate's lock records if that ever happens.
+ */
+export function currentSession(
+  home: string,
+): { file: string; size: number; mtimeMs: number } | null {
+  const dir = sessionDir(home);
+  let best: { file: string; size: number; mtimeMs: number } | null = null;
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return null;
+  }
+  for (const name of names) {
+    if (!name.endsWith(".jsonl")) continue;
+    try {
+      const st = fs.statSync(path.join(dir, name));
+      if (st.isFile() && (!best || st.mtimeMs > best.mtimeMs))
+        best = { file: path.join(dir, name), size: st.size, mtimeMs: st.mtimeMs };
+    } catch {
+      // gone between the listing and the stat
+    }
+  }
+  return best;
+}
+
+/** A tool call as one line: what it is and what it was for. */
+function toolLine(name: string, input: unknown): string {
+  const i = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const s = (v: unknown) => (typeof v === "string" ? v.trim().split("\n")[0] : "");
+  const what =
+    s(i.description) ||
+    s(i.command) ||
+    (s(i.file_path) && path.basename(s(i.file_path))) ||
+    s(i.pattern) ||
+    s(i.prompt) ||
+    s(i.url);
+  const line = what ? `${name}: ${what}` : name;
+  return line.length > 120 ? `${line.slice(0, 119)}…` : line;
+}
+
+/** Text the owner typed, not something a harness or hook put in the conversation (tags, wakes, interruptions). */
+function ownerText(t: string): boolean {
+  const s = t.trim();
+  return !!s && !/^[<[]/.test(s) && !/^(check|signal|stale|heartbeat):/.test(s);
+}
+
+export interface ParsedChat {
+  turns: ChatTurn[];
+  /** Busy since when (ms), and the tool call it is on; null when the first mate is waiting for the owner. */
+  working: { since: number; doing: string | null } | null;
+}
+
+/**
+ * The turns in a session file's lines: the owner's (typed in the first mate's terminal) and the first mate's (its
+ * words, and its tool calls folded into one line each). Thinking, tool results, side conversations (subagents) and
+ * every other record are left out. A line that does not parse (the first, cut by reading the tail) is skipped.
+ */
+export function parseSession(text: string, mtimeMs: number, now = Date.now()): ParsedChat {
+  const turns: ChatTurn[] = [];
+  let mate: ChatTurn | null = null;
+  let busySince: number | null = null;
+  let doing: string | null = null;
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let r: Record<string, unknown>;
+    try {
+      r = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    if ((r.type !== "user" && r.type !== "assistant") || r.isSidechain || r.isMeta) continue;
+    const at = Date.parse(String(r.timestamp ?? "")) || 0;
+    const id = typeof r.uuid === "string" ? r.uuid : `${turns.length}`;
+    const content = (r.message as { content?: unknown } | undefined)?.content;
+    const blocks = (Array.isArray(content) ? content : [{ type: "text", text: content }]) as {
+      type?: string;
+      text?: unknown;
+      name?: unknown;
+      input?: unknown;
+    }[];
+    if (r.type === "user") {
+      // A tool's result, or anything else that reaches the session, keeps (or sets) it working.
+      busySince ??= at;
+      if (blocks.some((b) => b.type === "tool_result")) continue;
+      const words = blocks
+        .filter((b) => b.type === "text" && typeof b.text === "string")
+        .map((b) => b.text as string)
+        .join("\n");
+      // A new prompt (the owner's, or a wake firstmate hands it) starts the first mate's next turn.
+      mate = null;
+      if (!ownerText(words)) continue;
+      busySince = at;
+      doing = null;
+      turns.push({ id, who: "you", at, text: words.trim() });
+      continue;
+    }
+    let said = false;
+    for (const b of blocks) {
+      if (b.type === "text" && typeof b.text === "string" && b.text.trim()) {
+        if (!mate) turns.push((mate = { id, who: "mate", at, text: "", tools: [] }));
+        mate.text = mate.text ? `${mate.text}\n\n${b.text.trim()}` : b.text.trim();
+        said = true;
+      } else if (b.type === "tool_use" && typeof b.name === "string") {
+        if (!mate) turns.push((mate = { id, who: "mate", at, text: "", tools: [] }));
+        doing = toolLine(b.name, b.input);
+        mate.tools!.push(doing);
+        said = false;
+        busySince ??= at;
+      }
+    }
+    // Its words with no tool call after them end its turn: it waits for the owner.
+    if (said) {
+      busySince = null;
+      doing = null;
+    }
+  }
+  const working =
+    busySince !== null && now - mtimeMs < STALE_MS ? { since: busySince, doing } : null;
+  return { turns, working };
+}
+
+/** The end of a session file: at most TAIL_BYTES, and whether there was more before it. */
+export function readTail(file: string, size: number): { text: string; more: boolean } {
+  const fd = fs.openSync(file, "r");
+  try {
+    // shortcut: only the last 4 MB is read (older turns are not shown); read backwards by turn if owners ask for them.
+    const start = Math.max(0, size - TAIL_BYTES);
+    const buf = Buffer.alloc(size - start);
+    fs.readSync(fd, buf, 0, buf.length, start);
+    return { text: buf.toString("utf8"), more: start > 0 };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** The primary agent's conversation in `home`: its turns, whether it is working, and why there are none. */
+export function readPrimary(
+  home: string,
+  now = Date.now(),
+): ParsedChat & { more: boolean; error?: string } {
+  const s = currentSession(home);
+  if (!s)
+    return {
+      turns: [],
+      working: null,
+      more: false,
+      error: "no Claude Code session in this firstmate home yet",
+    };
+  const { text, more } = readTail(s.file, s.size);
+  return { ...parseSession(text, s.mtimeMs, now), more };
+}
+
+/** What moves when a primary agent's conversation changes; the pulse carries it, so a hub read still writes nothing. */
+export function primaryStamp(homes: string[]): string {
+  return homes
+    .map((h) => {
+      const s = currentSession(h);
+      return s ? `${path.basename(s.file)}:${s.size}:${Math.floor(s.mtimeMs)}` : "";
+    })
+    .join("|");
+}
