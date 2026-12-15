@@ -649,8 +649,11 @@ test(
     // The thread replaces the one Sent line: the note you sent, where it stands, and who answers next.
     const thread = dialog.getByRole("list", { name: "Thread" });
     await thread.getByText("Back to the backlog").first().waitFor();
-    await thread.getByText("Sent, not taken yet").waitFor();
-    await dialog.locator(".cf-standing", { hasText: "Waiting for the first mate" }).waitFor();
+    // The stub's receipts list nothing pending, so a card pass may already have read the note as taken.
+    await thread.getByText(/^(Sent, not taken yet|Taken by the first mate)/).waitFor();
+    await dialog
+      .locator(".cf-standing", { hasText: /^(Waiting for|The first mate took)/ })
+      .waitFor();
     const log = fs.readFileSync(path.join(HOME, "state", "answers.log"), "utf8");
     assert.match(
       log,
