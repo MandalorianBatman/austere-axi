@@ -1,6 +1,6 @@
 // Cards from no-mistakes (a recorded state.sqlite), and one card per pull request across it and firstmate.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -12,6 +12,8 @@ import type { Card } from "../src/cli/cards.ts";
 import { applyRecord } from "../src/cli/firstmate.ts";
 import { syncNoMistakes } from "../src/cli/nomistakes.ts";
 import { checkHtml } from "../src/cli/check.ts";
+import { freePort } from "./port.ts";
+import { waitForHealth } from "./health.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const FIX = path.join(ROOT, "test", "fixtures");
@@ -191,6 +193,54 @@ test("CLI: card no-mistakes adds, reads and stops a home", async () => {
     assert.match(cli(["card", "no-mistakes", "--off"]).stdout, /stopped:/);
     assert.equal(cli(["card", "no-mistakes", "--off"]).status, 1);
   } finally {
+    fs.rmSync(state, { recursive: true, force: true });
+    fs.rmSync(path.dirname(home), { recursive: true, force: true });
+  }
+});
+
+test("the server: a no-mistakes home keeps it up past its idle time, and it reads the home each fourth pass", async () => {
+  const state = tmp();
+  const home = await nmHomeFixture(Math.floor(Date.now() / 1000) - NOW / 1000);
+  const port = await freePort();
+  const env = {
+    ...process.env,
+    AUSTERE_AXI_STATE_DIR: state,
+    AUSTERE_AXI_PORT: String(port),
+    AUSTERE_AXI_NO_TAILSCALE: "1",
+    AUSTERE_AXI_NO_OPEN: "1",
+    AUSTERE_AXI_CLOUD_URL: "http://127.0.0.1:9",
+    AUSTERE_AXI_CARD_POLL_MS: "100",
+    AUSTERE_AXI_IDLE_TIMEOUT_MS: "300",
+    OPENUI_TELEMETRY_DISABLED: "1",
+    NM_HOME: home,
+  };
+  const main = path.join(ROOT, "src", "cli", "main.ts");
+  assert.equal(spawnSync(process.execPath, [main, "card", "no-mistakes"], { env }).status, 0);
+  const server = spawn(process.execPath, [main, "server", "--port", String(port)], {
+    env,
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  try {
+    await waitForHealth(port, server);
+    // The run fails again at another step: the server's next read shows it.
+    const DatabaseSync = await loadSqlite();
+    const nm = new DatabaseSync(path.join(home, "state.sqlite"));
+    nm.exec(
+      "UPDATE step_results SET status = 'failed', error = 'lint: 2 problems' WHERE id = 'a4'; UPDATE step_results SET status = 'completed' WHERE id = 'a3'; UPDATE runs SET updated_at = updated_at + 1 WHERE id = 'run-a'",
+    );
+    nm.close();
+    const list = () =>
+      spawnSync(process.execPath, [main, "card", "list"], { env, encoding: "utf8" }).stdout;
+    const until = Date.now() + 10_000;
+    while (!list().includes("fix-login: Lint failed") && Date.now() < until)
+      await new Promise((r) => setTimeout(r, 200));
+    assert.match(list(), /fix-login: Lint failed/);
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.equal(server.exitCode, null, "still up after three idle times");
+  } finally {
+    const exited = new Promise((r) => server.once("exit", r));
+    if (server.exitCode === null) server.kill();
+    await exited;
     fs.rmSync(state, { recursive: true, force: true });
     fs.rmSync(path.dirname(home), { recursive: true, force: true });
   }

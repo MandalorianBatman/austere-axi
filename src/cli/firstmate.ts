@@ -500,6 +500,11 @@ export function listSources(db: sqlite.DatabaseSync, kind: SourceKind = "firstma
     .all(kind) as unknown as SourceRow[];
 }
 
+/** Whether any source of any kind is read: the server stays up to read it. */
+export function hasSources(db: sqlite.DatabaseSync): boolean {
+  return !!db.prepare("SELECT 1 FROM card_sources LIMIT 1").get();
+}
+
 /** One pass over a no-mistakes home; returns the error it records (null: it worked). */
 export async function syncOther(
   db: sqlite.DatabaseSync,
