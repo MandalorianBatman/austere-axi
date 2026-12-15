@@ -37,6 +37,8 @@ async function nmHomeFixture(shift = 0): Promise<string> {
   fs.mkdirSync(home);
   const DatabaseSync = await loadSqlite();
   const db = new DatabaseSync(path.join(home, "state.sqlite"));
+  // As no-mistakes opens it: in WAL mode the server's reads never block its writes.
+  db.exec("PRAGMA journal_mode = WAL");
   db.exec(fs.readFileSync(path.join(FIX, "no-mistakes", "state.sql"), "utf8"));
   if (shift)
     db.prepare(
