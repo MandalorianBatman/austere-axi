@@ -1,0 +1,340 @@
+// Input parsing for the card components (RiskRadar, TradeoffChart, PlanStrip, WordingChange): plain TypeScript, no
+// JSX, so `check` (src/shared/check-program.ts) and the unit tests run it in Node.
+
+// ── RiskRadar ──
+// The seven dimensions and what each level means follow Kun Chen's Infinitary (infinitary-labs/infinitary-apps,
+// src/shared/risk.ts, MIT): a person weighs them before merging; there is no overall score.
+
+export type RiskLevel = "low" | "medium" | "high";
+export const RISK_LEVELS: readonly RiskLevel[] = ["low", "medium", "high"];
+
+export interface RiskAxis {
+  key: string;
+  label: string;
+  /** Other first words an agent writes for it. */
+  alias: string[];
+  levels: Record<RiskLevel, string>;
+}
+
+export const RISK_AXES: readonly RiskAxis[] = [
+  {
+    key: "blast",
+    label: "Blast radius",
+    alias: ["blast", "scope", "reach"],
+    levels: { low: "one area", medium: "a few areas", high: "shared code or many areas" },
+  },
+  {
+    key: "behavior",
+    label: "Behavior",
+    alias: ["behavior", "behaviour"],
+    levels: {
+      low: "nothing, or a defect corrected",
+      medium: "adds something a person opts into",
+      high: "changes what happens by default",
+    },
+  },
+  {
+    key: "undo",
+    label: "Undo",
+    alias: ["undo", "revert", "rollback", "reversibility"],
+    levels: {
+      low: "revert and done",
+      medium: "needs a step: saved data or settings moved",
+      high: "hard: data rewritten, released or sent outside",
+    },
+  },
+  {
+    key: "evidence",
+    label: "Evidence",
+    alias: ["evidence", "proof", "tested", "testing"],
+    levels: { low: "shown working end to end", medium: "tests only", high: "not shown" },
+  },
+  {
+    key: "sensitivity",
+    label: "Sensitivity",
+    alias: ["sensitivity", "sensitive", "security"],
+    levels: {
+      low: "none",
+      medium: "saved data or settings",
+      high: "sign-ins, keys, payments or a release",
+    },
+  },
+  {
+    key: "novelty",
+    label: "Novelty",
+    alias: ["novelty", "new", "newness"],
+    levels: {
+      low: "edits well-trodden code",
+      medium: "new code beside existing",
+      high: "a new subsystem",
+    },
+  },
+  {
+    key: "deps",
+    label: "Dependencies",
+    alias: ["dependencies", "dependency", "deps", "packages"],
+    levels: { low: "none", medium: "updates a package", high: "adds a package" },
+  },
+];
+
+export interface RiskRating {
+  axis: RiskAxis;
+  /** null: not rated. */
+  level: RiskLevel | null;
+  why: string;
+}
+
+/** Each axis's rating, in RISK_AXES order, from lines like "Blast radius: low - one page"; and what did not read. */
+export function parseRisks(lines: unknown): { ratings: RiskRating[]; problems: string[] } {
+  const problems: string[] = [];
+  const found = new Map<string, { level: RiskLevel; why: string }>();
+  for (const raw of Array.isArray(lines) ? lines : []) {
+    if (typeof raw !== "string" || !raw.trim()) continue;
+    const line = raw.trim().replace(/^[-*•]\s+/, "");
+    const m = /\b(low|medium|med|moderate|high)\b/i.exec(line);
+    const name = (m ? line.slice(0, m.index) : line.split(/[:=—–-]/)[0])
+      .replace(/[*_`]/g, "")
+      .replace(/[:=—–\-,(]+\s*$/, "")
+      .trim()
+      .toLowerCase();
+    const axis = axisNamed(name);
+    if (!axis) {
+      problems.push(
+        `"${clip(line)}" names no dimension; use one of ${RISK_AXES.map((a) => a.label).join(", ")}.`,
+      );
+      continue;
+    }
+    if (!m) {
+      problems.push(`"${clip(line)}" has no level; write low, medium or high.`);
+      continue;
+    }
+    const word = m[1].toLowerCase();
+    const level: RiskLevel = word === "low" ? "low" : word === "high" ? "high" : "medium";
+    const why = line
+      .slice(m.index + m[0].length)
+      .replace(/^[\s:=—–\-,.)]+/, "")
+      .trim()
+      .replace(/^\((.*)\)$/, "$1");
+    if (found.has(axis.key)) problems.push(`${axis.label} is rated twice; the last one is shown.`);
+    found.set(axis.key, { level, why });
+  }
+  const ratings = RISK_AXES.map((axis) => {
+    const r = found.get(axis.key);
+    return { axis, level: r?.level ?? null, why: r?.why ?? "" };
+  });
+  const missing = ratings.filter((r) => !r.level).map((r) => r.axis.label);
+  if (missing.length && missing.length < RISK_AXES.length)
+    problems.push(`Not rated: ${missing.join(", ")}. Rate all seven, or the reader guesses.`);
+  if (missing.length === RISK_AXES.length && !problems.length)
+    problems.push("No dimension is rated.");
+  return { ratings, problems };
+}
+
+function axisNamed(name: string): RiskAxis | undefined {
+  if (!name) return undefined;
+  const first = name.split(/\s+/)[0];
+  return RISK_AXES.find(
+    (a) => a.label.toLowerCase() === name || a.key === name || a.alias.includes(first),
+  );
+}
+
+/** What `check` says about a RiskRadar: lines that name no dimension or level, a dimension rated twice or not at all. */
+export function riskNotes(props: Record<string, unknown>): { code: string; message: string }[] {
+  return parseRisks(props.risks).problems.map((message) => ({ code: "risk", message }));
+}
+
+/** How far out a level's dot sits, 1 to 3. */
+export const riskStep = (level: RiskLevel | null): number =>
+  level ? RISK_LEVELS.indexOf(level) + 1 : 0;
+
+/** The worst level rated, or null. */
+export function worstRisk(ratings: RiskRating[]): RiskLevel | null {
+  const steps = ratings.map((r) => riskStep(r.level));
+  const top = Math.max(0, ...steps);
+  return top ? RISK_LEVELS[top - 1] : null;
+}
+
+// ── TradeoffChart ──
+
+/** A 1..3 grid position from a number or a word; null when it is neither. */
+export function cell(v: unknown): 1 | 2 | 3 | null {
+  if (typeof v === "string") {
+    const w = v.trim().toLowerCase();
+    if (w === "low") return 1;
+    if (w === "medium" || w === "med" || w === "mid") return 2;
+    if (w === "high") return 3;
+    v = Number(w);
+  }
+  if (typeof v !== "number" || !Number.isFinite(v)) return null;
+  return Math.min(3, Math.max(1, Math.round(v))) as 1 | 2 | 3;
+}
+
+export const LEVEL_WORD = ["", "low", "medium", "high"] as const;
+
+interface OptionLike {
+  props?: { label?: unknown; x?: unknown; y?: unknown };
+}
+
+/** What `check` says about a TradeoffChart: options off the grid, two in one cell, a default that is no option. */
+export function tradeoffNotes(props: Record<string, unknown>): { code: string; message: string }[] {
+  const out: { code: string; message: string }[] = [];
+  const options: OptionLike[] = Array.isArray(props.options) ? props.options : [];
+  const cells = new Map<string, string>();
+  const labels: string[] = [];
+  for (const o of options) {
+    const label = typeof o?.props?.label === "string" ? o.props.label : "";
+    labels.push(label);
+    const [x, y] = [o?.props?.x, o?.props?.y];
+    const [cx, cy] = [cell(x), cell(y)];
+    if (cx === null || cy === null) {
+      out.push({
+        code: "tradeoff-position",
+        message: `"${clip(label)}" has no place on the grid: x and y are 1 (low) to 3 (high).`,
+      });
+      continue;
+    }
+    if (typeof x === "number" && (x < 1 || x > 3 || !Number.isInteger(x)))
+      out.push({
+        code: "tradeoff-position",
+        message: `"${clip(label)}": x ${x} is drawn at ${cx}; use 1, 2 or 3.`,
+      });
+    if (typeof y === "number" && (y < 1 || y > 3 || !Number.isInteger(y)))
+      out.push({
+        code: "tradeoff-position",
+        message: `"${clip(label)}": y ${y} is drawn at ${cy}; use 1, 2 or 3.`,
+      });
+    const key = `${cx},${cy}`;
+    const other = cells.get(key);
+    if (other !== undefined)
+      out.push({
+        code: "tradeoff-overlap",
+        message: `"${clip(label)}" and "${clip(other)}" share a cell; the grid stacks them. Place them apart, or say how they differ.`,
+      });
+    else cells.set(key, label);
+  }
+  if (options.length < 2)
+    out.push({ code: "tradeoff-options", message: "A tradeoff needs at least two options." });
+  const d = props.defaultValue;
+  if (typeof d === "string" && d && !labels.includes(d))
+    out.push({
+      code: "tradeoff-default",
+      message: `The default "${clip(d)}" is not one of the options' labels, so nothing is pre-picked.`,
+    });
+  return out;
+}
+
+// ── PlanStrip ──
+
+export interface PlanSlot {
+  start: number;
+  end: number;
+}
+
+interface PartLike {
+  props?: { after?: unknown; size?: unknown };
+}
+
+/** Part numbers (1-based) a part waits on, kept to earlier parts that exist. */
+export function afterOf(part: PartLike | undefined, index: number): number[] {
+  const raw = part?.props?.after;
+  const list = Array.isArray(raw) ? raw : typeof raw === "number" ? [raw] : [];
+  const out: number[] = [];
+  for (const n of list) {
+    const v = typeof n === "string" ? Number(n) : n;
+    if (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= index && !out.includes(v))
+      out.push(v);
+  }
+  return out;
+}
+
+/** Each part's place on the plan's time axis: it starts when every part it waits on ends; `size` is its length. */
+export function planSlots(parts: PartLike[]): { slots: PlanSlot[]; total: number } {
+  const slots: PlanSlot[] = [];
+  parts.forEach((p, i) => {
+    const size = Number(p?.props?.size);
+    const len = Number.isFinite(size) && size > 0 ? Math.min(size, 100) : 1;
+    const start = Math.max(0, ...afterOf(p, i).map((n) => slots[n - 1].end));
+    slots.push({ start, end: start + len });
+  });
+  return { slots, total: Math.max(1, ...slots.map((s) => s.end)) };
+}
+
+/** "Starts when you approve" or "Starts after part 1 merges", from what a part waits on. */
+export function startsLine(after: number[]): string {
+  if (!after.length) return "Starts when you approve";
+  if (after.length === 1) return `Starts after part ${after[0]} merges`;
+  return `Starts after all of these: ${after.map((n) => `part ${n} merges`).join(", ")}`;
+}
+
+/** What `check` says about a PlanStrip: a part waiting on itself, a later part, or one that is not there. */
+export function planNotes(props: Record<string, unknown>): { code: string; message: string }[] {
+  const out: { code: string; message: string }[] = [];
+  const parts: PartLike[] = Array.isArray(props.parts) ? props.parts : [];
+  parts.forEach((p, i) => {
+    const raw = p?.props?.after;
+    const list = Array.isArray(raw) ? raw : raw === undefined || raw === null ? [] : [raw];
+    for (const n of list)
+      if (!(typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= i))
+        out.push({
+          code: "plan-after",
+          message: `Part ${i + 1} waits on ${JSON.stringify(n)}: ${i ? `name an earlier part by its number (1 to ${i})` : "the first part waits on none"}. It is ignored.`,
+        });
+  });
+  return out;
+}
+
+// ── WordingChange ──
+
+export interface WordPiece {
+  kind: "same" | "del" | "ins";
+  text: string;
+}
+
+/** A word-level diff of two wordings: the words both keep, the ones removed and the ones added, in reading order. */
+export function wordDiff(before: string, after: string): WordPiece[] {
+  // Words with the space after them, so joining the pieces gives the text back.
+  const split = (s: string) => s.match(/\s*\S+\s*/g) ?? [];
+  const a = split(before);
+  const b = split(after);
+  const key = (w: string) => w.trim();
+  // shortcut: LCS is quadratic; a wording longer than 400 words each side is shown as removed then added.
+  if (a.length * b.length > 160_000)
+    return merge([
+      { kind: "del", text: before },
+      { kind: "ins", text: after },
+    ]);
+  const dp = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      dp[i][j] =
+        key(a[i]) === key(b[j]) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const out: WordPiece[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && key(a[i]) === key(b[j])) {
+      out.push({ kind: "same", text: b[j] });
+      i++;
+      j++;
+    } else if (i < a.length && (j >= b.length || dp[i + 1][j] >= dp[i][j + 1])) {
+      // Removed words before the added ones that take their place.
+      out.push({ kind: "del", text: a[i++] });
+    } else {
+      out.push({ kind: "ins", text: b[j++] });
+    }
+  }
+  return merge(out);
+}
+
+function merge(pieces: WordPiece[]): WordPiece[] {
+  const out: WordPiece[] = [];
+  for (const p of pieces) {
+    if (!p.text) continue;
+    const last = out[out.length - 1];
+    if (last && last.kind === p.kind) last.text += p.text;
+    else out.push({ ...p });
+  }
+  return out;
+}
+
+const clip = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);

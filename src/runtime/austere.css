@@ -2199,3 +2199,495 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   font-size: inherit;
   line-height: inherit;
 }
+
+/* ── Card components (RiskRadar, TradeoffChart, PlanStrip, YourSteps, WordingChange, CheckedFacts) ── */
+/* Small labels in the cards' mono caps, as the card dashboard draws them. */
+.austere-risk-head,
+.austere-tradeoff-y,
+.austere-tradeoff-x,
+.austere-plan-head,
+.austere-yoursteps-title,
+.austere-wording figcaption {
+  font: 500 11px/1.4 var(--austere-font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--austere-muted);
+}
+.austere-chip-default {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--austere-theme-success-soft);
+  color: var(--austere-theme-success);
+  font: 500 10.5px/16px var(--austere-font-mono);
+  vertical-align: 1px;
+}
+
+/* RiskRadar: a 44px radar at the right; hover or focus shows the legend under it. */
+.austere-risk {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  --risk-tone: var(--austere-theme-success);
+}
+.austere-risk.is-medium {
+  --risk-tone: var(--austere-theme-warning);
+}
+.austere-risk.is-high {
+  --risk-tone: var(--austere-theme-destructive);
+}
+.austere-risk-mark {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  cursor: help;
+}
+.austere-risk-mark:focus-visible {
+  outline: 2px solid var(--austere-accent-line);
+  outline-offset: 1px;
+}
+.austere-risk svg {
+  display: block;
+  overflow: visible;
+}
+.austere-risk-ring {
+  fill: none;
+  stroke: var(--austere-line-3);
+}
+.austere-risk-spoke {
+  stroke: var(--austere-line);
+}
+.austere-risk-shape {
+  fill: color-mix(in srgb, var(--risk-tone) 28%, transparent);
+  stroke: var(--risk-tone);
+  stroke-width: 1.5;
+}
+.austere-risk-dot {
+  fill: var(--austere-theme-success);
+}
+.austere-risk-dot.is-medium {
+  fill: var(--austere-theme-warning);
+}
+.austere-risk-dot.is-high {
+  fill: var(--austere-theme-destructive);
+}
+.austere-risk-label {
+  fill: var(--austere-muted);
+  font: 10px var(--austere-font-mono);
+}
+.austere-risk-legend {
+  display: none;
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  right: 0;
+  width: min(380px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border: 1px solid var(--austere-line-3);
+  border-radius: var(--austere-theme-radius-md);
+  background: var(--austere-pop);
+  box-shadow: var(--austere-shadow-pop);
+}
+.austere-risk:hover .austere-risk-legend,
+.austere-risk:focus-within .austere-risk-legend {
+  display: block;
+}
+.austere-risk-legend > svg {
+  margin: 4px auto;
+}
+.austere-risk-legend dl {
+  margin: 4px 0 0;
+}
+.austere-risk-row {
+  display: grid;
+  grid-template-columns: 7.5em 4.5em minmax(0, 1fr);
+  gap: 8px;
+  padding: 5px 0;
+  border-top: 1px solid var(--austere-line);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.austere-risk-row dt {
+  color: var(--austere-text);
+}
+.austere-risk-row dd {
+  margin: 0;
+}
+.austere-risk-level {
+  font: 500 11px/18px var(--austere-font-mono);
+  text-transform: uppercase;
+  color: var(--austere-faint);
+}
+.austere-risk-level.is-low {
+  color: var(--austere-theme-success);
+}
+.austere-risk-level.is-medium {
+  color: var(--austere-theme-warning);
+}
+.austere-risk-level.is-high {
+  color: var(--austere-theme-destructive);
+}
+.austere-risk-why {
+  color: var(--austere-text-2);
+  overflow-wrap: anywhere;
+}
+
+/* TradeoffChart: a 3x3 grid, the y quality up the side and the x quality along the foot. */
+.austere-tradeoff {
+  min-width: 0;
+}
+.austere-tradeoff-y,
+.austere-tradeoff-x {
+  overflow-wrap: anywhere;
+}
+.austere-tradeoff-y {
+  margin-bottom: 4px;
+}
+.austere-tradeoff-x {
+  margin-top: 4px;
+  text-align: right;
+}
+.austere-tradeoff-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(64px, auto));
+  border: 1px solid var(--austere-line-2);
+  border-radius: var(--austere-theme-radius-md);
+  background-image:
+    linear-gradient(
+      to right,
+      transparent calc(100% / 3 - 0.5px),
+      var(--austere-line) 0 calc(100% / 3 + 0.5px),
+      transparent 0 calc(200% / 3 - 0.5px),
+      var(--austere-line) 0 calc(200% / 3 + 0.5px),
+      transparent 0
+    ),
+    linear-gradient(
+      to bottom,
+      transparent calc(100% / 3 - 0.5px),
+      var(--austere-line) 0 calc(100% / 3 + 0.5px),
+      transparent 0 calc(200% / 3 - 0.5px),
+      var(--austere-line) 0 calc(200% / 3 + 0.5px),
+      transparent 0
+    );
+}
+.austere-tradeoff-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px;
+}
+.austere-tradeoff-option {
+  min-width: 0;
+  border: 1px solid var(--austere-line-3);
+  border-radius: var(--austere-theme-radius-md);
+  background: var(--austere-pop);
+}
+.austere-tradeoff-option.is-on {
+  border-color: var(--austere-accent);
+  box-shadow: inset 0 0 0 1px var(--austere-accent);
+}
+.austere-tradeoff-pick {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+  padding: 6px 9px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--austere-text);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.austere-tradeoff-pick input {
+  flex: none;
+  margin: 3px 0 0;
+  accent-color: var(--austere-accent);
+}
+.austere-tradeoff-else .austere-tradeoff-pick {
+  padding-inline: 0;
+}
+.austere-tradeoff-table > button,
+.austere-facts-fold > button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--austere-line);
+  border-radius: var(--austere-theme-radius-md);
+  background: none;
+  color: var(--austere-text);
+  font: 500 13px/1.4 var(--austere-font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+.austere-tradeoff-table > button::before,
+.austere-facts-fold > button::before {
+  content: "▸";
+  color: var(--austere-muted);
+}
+.austere-tradeoff-table > button[aria-expanded="true"]::before,
+.austere-facts-fold > button[aria-expanded="true"]::before {
+  content: "▾";
+}
+.austere-tradeoff-table table {
+  width: 100%;
+  margin-top: 6px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.austere-tradeoff-table th,
+.austere-tradeoff-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--austere-line);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.austere-tradeoff-table th {
+  color: var(--austere-muted);
+  font-weight: 500;
+}
+
+/* PlanStrip: numbered parts beside a time line; a part's bar starts where the parts it waits on end. */
+.austere-plan {
+  padding: 10px 14px 8px;
+  border: 1px solid var(--austere-line-2);
+  border-radius: var(--austere-theme-radius-lg, var(--austere-theme-radius-md));
+}
+.austere-plan-head,
+.austere-plan-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(90px, 38%);
+  gap: 8px;
+}
+.austere-plan-head > span:first-child {
+  grid-column: 1 / 3;
+}
+.austere-plan-you {
+  color: var(--austere-accent);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.austere-plan ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.austere-plan-row {
+  padding: 10px 0;
+  border-top: 1px solid var(--austere-line);
+}
+.austere-plan-row:first-child {
+  border-top: 0;
+}
+.austere-plan-n::before {
+  content: attr(data-n);
+  font: 13px var(--austere-font-mono);
+  color: var(--austere-faint);
+}
+.austere-plan-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.austere-plan-title {
+  color: var(--austere-text);
+  font-weight: 500;
+}
+.austere-plan-starts {
+  color: var(--austere-muted);
+  font-size: 13px;
+}
+.austere-plan-careful {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--austere-text-2);
+  cursor: pointer;
+}
+.austere-plan-careful input {
+  flex: none;
+  margin: 3px 0 0;
+  accent-color: var(--austere-accent);
+}
+.austere-plan-note {
+  margin-top: 3px;
+  font: 12px/1.5 var(--austere-font-mono);
+  color: var(--austere-faint);
+}
+.austere-plan-lane {
+  position: relative;
+  min-height: 22px;
+  border-left: 1px dashed var(--austere-accent-line);
+}
+.austere-plan-bar {
+  position: absolute;
+  top: 6px;
+  height: 10px;
+  min-width: 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--austere-theme-chart-5) 60%, var(--austere-raised));
+}
+.austere-plan-bar.is-careful {
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--austere-theme-chart-5) 75%, var(--austere-raised)) 0 5px,
+    color-mix(in srgb, var(--austere-theme-chart-5) 35%, var(--austere-raised)) 5px 10px
+  );
+}
+/* Where a part waits on an earlier one: a dotted line up to the row above, at the bar's start. */
+.austere-plan-link {
+  position: absolute;
+  top: -10px;
+  height: 21px;
+  border-left: 1px dotted var(--austere-muted);
+}
+.austere-plan-key {
+  padding-top: 6px;
+  border-top: 1px solid var(--austere-line);
+  font: 11px var(--austere-font-mono);
+  color: var(--austere-faint);
+}
+
+/* YourSteps: steps only the reader can do, in the warning tone. */
+.austere-yoursteps {
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--austere-theme-warning) 45%, transparent);
+  border-radius: var(--austere-theme-radius-md);
+  background: var(--austere-theme-warning-soft);
+}
+.austere-yoursteps-title {
+  color: var(--austere-theme-warning);
+  margin-bottom: 6px;
+}
+.austere-yoursteps ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.austere-yoursteps li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 4px 0;
+  color: var(--austere-text);
+  line-height: 1.5;
+}
+.austere-yoursteps li input {
+  flex: none;
+  margin: 4px 0 0;
+  accent-color: var(--austere-theme-warning);
+}
+.austere-yoursteps-n {
+  flex: none;
+  white-space: nowrap;
+}
+.austere-yoursteps-n::before {
+  content: attr(data-n);
+  font: 13px/21px var(--austere-font-mono);
+  color: var(--austere-theme-warning);
+}
+.austere-yoursteps-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.austere-yoursteps li.is-done .austere-yoursteps-text {
+  color: var(--austere-muted);
+  text-decoration: line-through;
+}
+.austere-yoursteps code,
+.austere-facts code {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--austere-raised);
+  font: 0.92em var(--austere-font-mono);
+  overflow-wrap: anywhere;
+}
+
+/* WordingChange: one text, removed words struck out, added words marked. */
+.austere-wording {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--austere-theme-radius-md);
+  background: var(--austere-ground-3);
+}
+.austere-wording figcaption {
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+.austere-wording p {
+  margin: 0;
+  color: var(--austere-text);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.austere-wording del {
+  padding: 0 2px;
+  border-radius: 2px;
+  background: var(--austere-del);
+  color: var(--austere-del-strong);
+  text-decoration: line-through;
+}
+.austere-wording ins {
+  padding: 0 2px;
+  border-radius: 2px;
+  background: var(--austere-add);
+  color: var(--austere-add-strong);
+  text-decoration: none;
+}
+
+/* CheckedFacts: a ticked list, then "How it was checked" and "Not done" folded. */
+.austere-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.austere-facts ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.austere-facts > ul > li {
+  display: flex;
+  gap: 8px;
+  padding: 3px 0;
+  color: var(--austere-text);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.austere-facts-tick::before {
+  content: "✓";
+  color: var(--austere-theme-success);
+  font-weight: 600;
+}
+.austere-facts-body {
+  padding: 8px 10px 2px;
+  color: var(--austere-text-2);
+  overflow-wrap: anywhere;
+}
+.austere-facts-body p {
+  margin: 0 0 8px;
+}
+.austere-facts-notdone li {
+  padding: 2px 0;
+}
+.austere-facts-notdone li::before {
+  content: "– ";
+  color: var(--austere-muted);
+}
+
+@media (max-width: 640px) {
+  .austere-plan-head,
+  .austere-plan-row {
+    grid-template-columns: 18px minmax(0, 1fr) 72px;
+  }
+  .austere-tradeoff-pick {
+    padding: 5px 6px;
+    font-size: 12.5px;
+  }
+}
