@@ -508,6 +508,8 @@ test("the focused card: the pager, forms answered in place, drafts kept while mo
   await dialog.getByText("1 of 3 picked · 2 defaults").waitFor();
   // R from inside the body: the reply field.
   await page.keyboard.press("r");
+  // From the body's frame, R reaches the chrome as a message: type once the reply field has the focus.
+  await page.locator(".cf-reply textarea:focus").waitFor();
   await page.keyboard.type("Start with part 1 only");
   await page.keyboard.press("Escape");
   await dialog.locator(".cf-reply textarea").evaluate((el) => {
@@ -603,6 +605,8 @@ test(
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("button", { name: /Back to the backlog/ }).waitFor();
     await page.keyboard.press("r");
+    // From the body's frame, R reaches the chrome as a message: type once the reply field has the focus.
+    await page.locator(".cf-reply textarea:focus").waitFor();
     await page.keyboard.type("It can wait until Monday");
     // Ctrl+2 while typing still presses the button, and moves on; K comes back.
     await page.keyboard.press("Control+2");
