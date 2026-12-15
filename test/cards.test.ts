@@ -512,14 +512,20 @@ test("firstmate: a worker's card becomes its task's card, keeps its body through
       "plan open Stopped on you true",
     );
     // A merge card for a task the ledger has not named yet: made now, the ledger fills it in.
-    const fresh = postToTask(db, HOME, "new-task", {
-      title: "Ready: CSV",
-      text: null,
-      url: "https://h/pr/9",
-      body,
-      actions: [],
-      plan: false,
-    });
+    const fresh = postToTask(
+      db,
+      HOME,
+      "new-task",
+      {
+        title: "Ready: CSV",
+        text: null,
+        url: "https://h/pr/9",
+        body,
+        actions: [],
+        plan: false,
+      },
+      1790133450_000,
+    );
     applyRecord(db, HOME, {
       v: 1,
       task: "new-task",
@@ -548,6 +554,67 @@ test("firstmate: a worker's card becomes its task's card, keeps its body through
       "note done true",
       "merged: the plain note",
     );
+  } finally {
+    db.close();
+  }
+});
+
+test("firstmate: the ledger read late never drops a newer post; an answered body goes when the next question comes", async () => {
+  const db = await openDatabase(":memory:");
+  try {
+    const H = "/h";
+    const body = (q: string) => `root = Stack([a])\na = TextContent("${q}")\n`;
+    const post = (q: string, at: number, plan = false) =>
+      postToTask(
+        db,
+        H,
+        "t",
+        { title: q, text: null, url: null, body: body(q), actions: [{ label: q }], plan },
+        at,
+      );
+    const line = (state: string, ts: number, key: string | null = "k") =>
+      applyRecord(db, H, {
+        v: 1,
+        task: "t",
+        event: "task.status",
+        ts,
+        state,
+        key,
+        text: ` ${state} ${ts}`,
+      });
+    const card = () => listCards(db)[0];
+    // Q1 asked and answered.
+    const id = post("Q1", 1_000_000);
+    line("needs-decision", 1001);
+    saveAnswer(db, id, { action: "Q1", values: null, reply: null, notes: [] }, 1_002_000);
+    // The crewmate goes back to work, posts Q2, asks again; the server reads both lines only afterwards.
+    line("working", 1003);
+    assert.equal(card().state, "working", "an answered question is over");
+    post("Q2", 1_004_000);
+    line("needs-decision", 1005);
+    assert.equal(
+      `${card().state} ${card().body === body("Q2")} ${card().actions[0]?.label}`,
+      "open true Q2",
+    );
+    // The race: the working line is written before the post but read after it.
+    saveAnswer(db, id, { action: "Q2", values: null, reply: null, notes: [] }, 1_006_000);
+    post("Q3", 1_008_000);
+    line("working", 1007);
+    line("needs-decision", 1009);
+    assert.equal(`${card().state} ${card().body === body("Q3")}`, "open true", "Q3 kept");
+    // An answered plan, then a new question with no post: the plan's body, buttons and kind go.
+    saveAnswer(db, id, { action: "Q3", values: null, reply: null, notes: [] }, 1_010_000);
+    post("Plan", 1_011_000, true);
+    line("needs-decision", 1012, "plan");
+    assert.equal(card().kind, "plan");
+    saveAnswer(db, id, { action: "Approve", values: null, reply: null, notes: [] }, 1_013_000);
+    line("needs-decision", 1014, "port");
+    const c = card();
+    assert.equal(
+      `${c.kind} ${c.state} ${c.body_default} ${c.actions.length}`,
+      "decision open true 0",
+    );
+    assert.equal(c.answer, null, "the old answer does not answer the new question");
   } finally {
     db.close();
   }
@@ -644,6 +711,8 @@ test(
           "pick-db",
           "--title",
           "Which database?",
+          "--priority",
+          "0",
           "--body",
           "-",
         ],
@@ -656,6 +725,15 @@ test(
       assert.equal(crew.status, 0, crew.stdout);
       assert.match(crew.stdout, /firstmate: .*task pick-db/);
       assert.match(crew.stdout, /kind: decision/);
+      assert.match(crew.stdout, /ignored: "--priority: firstmate sets these/);
+      const five = cli([
+        "card",
+        "post",
+        "--title",
+        "x",
+        ...["a", "b", "c", "d", "e"].flatMap((a) => ["--action", a]),
+      ]);
+      assert.equal(five.status, 2, "at most four buttons");
       assert.equal(
         (cli(["card", "list"]).stdout.match(/task: pick-db/g) ?? []).length,
         1,

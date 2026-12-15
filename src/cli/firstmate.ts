@@ -162,7 +162,8 @@ function taskCard(db: sqlite.DatabaseSync, home: string, task: string): CardRow 
 /**
  * Write `patch` to the task's card, making it when there is none; only what changes is written. A body and buttons
  * the task's worker posted (`postToTask`) answer one question: they go when the ledger ends it (the task works again
- * after an open card, or is done). A worker's plan stays a plan while the ledger calls it a decision.
+ * after an open card, or is done) or, once it is answered, asks the next one. A worker's plan stays a plan while the
+ * ledger calls it a decision and the worker's body is on the card.
  */
 function writeTask(
   db: sqlite.DatabaseSync,
@@ -172,13 +173,17 @@ function writeTask(
   at: number,
 ): void {
   const old = taskCard(db, home, task);
-  if (old) {
-    const over =
+  if (old && (old.body != null || old.actions !== "[]")) {
+    // The ledger is read up to 15 s late: a line older than the card's last change (the worker's newer post) ends
+    // nothing. A post clears the answer, so an answer on the card means the body belongs to the question answered.
+    const answered = old.answer != null;
+    const ends =
       patch.state === "done" ||
       (patch.state === "working" && (old.state === "open" || old.state === "sent"));
-    if (over && (old.body != null || old.actions !== "[]"))
-      patch = { ...patch, body: null, actions: "[]" };
-    if (old.kind === "plan" && patch.kind === "decision") patch = { ...patch, kind: "plan" };
+    const asksAgain = patch.state === "open" && old.state === "sent";
+    if ((ends && (answered || at > old.updated_at)) || (asksAgain && answered))
+      patch = { ...patch, body: null, actions: "[]", ...(asksAgain ? { answer: null } : {}) };
+    else if (old.kind === "plan" && patch.kind === "decision") patch = { ...patch, kind: "plan" };
   }
   if (!old) {
     const row = {

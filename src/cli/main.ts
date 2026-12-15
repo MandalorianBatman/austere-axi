@@ -2941,6 +2941,8 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
       const actions = (flags.action ?? [])
         .map((label) => ({ label: label.trim() }))
         .filter((a) => a.label);
+      if (actions.length > 4)
+        return usage("at most four --action buttons: the focused card shows four", "card");
       const task = str("task") ?? null;
       // A firstmate crewmate's pane carries its home (FM_HOME); --firstmate names one by hand.
       const fmFlag = str("firstmate");
@@ -2952,6 +2954,11 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
         if (fmFlag && !home)
           return fail(`not reading ${fmHome}: \`${BIN} card firstmate ${fmFlag}\` adds it`);
         if (home && task) {
+          const ignored = [
+            ...(kind === "merge" ? ["--kind merge"] : []),
+            ...(priority !== undefined ? ["--priority"] : []),
+            ...(str("project") && fmDir ? ["--project"] : []),
+          ];
           const id = postToTask(hub.db, home, task, {
             title,
             text: str("detail") ?? null,
@@ -2966,6 +2973,9 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
             ...(c ? cardOut(c) : { id }),
             group: c?.group,
             firstmate: `${home}, task ${task}: the task's card, its body and buttons are yours; firstmate's status lines set its kind and state`,
+            ignored: ignored.length
+              ? `${ignored.join(", ")}: firstmate sets these on its task's card`
+              : undefined,
             warnings: warnings.length ? warnings : undefined,
             next: `Write your status line as your brief says; the card shows the owner your body. \`${BIN} card answer ${id} --wait 30m\` waits for their answer. Post again for the task's next question.`,
           });
