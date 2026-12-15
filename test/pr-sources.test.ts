@@ -106,7 +106,12 @@ test("no-mistakes: each branch's newest recent run makes one card, read-only", a
     assert.ok(!fs.existsSync(path.join(home, "state.sqlite-journal")));
   } finally {
     db.close();
-    fs.rmSync(path.dirname(home), { recursive: true, force: true });
+    fs.rmSync(path.dirname(home), {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
@@ -132,7 +137,12 @@ test("no-mistakes: a card the owner put away stays away until the run changes", 
     assert.equal(again.group, "Waiting on you");
   } finally {
     db.close();
-    fs.rmSync(path.dirname(home), { recursive: true, force: true });
+    fs.rmSync(path.dirname(home), {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
@@ -268,7 +278,12 @@ test("one card per PR: firstmate's wins over no-mistakes'; its default body show
     );
   } finally {
     db.close();
-    fs.rmSync(path.dirname(home), { recursive: true, force: true });
+    fs.rmSync(path.dirname(home), {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
@@ -337,7 +352,12 @@ test("one card per PR: firstmate's wins, then the most urgent, then GitHub's; it
     );
   } finally {
     db.close();
-    fs.rmSync(path.dirname(home), { recursive: true, force: true });
+    fs.rmSync(path.dirname(home), {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
 
@@ -384,8 +404,13 @@ test(
       assert.match(cli(["card", "no-mistakes"]).stdout, /added: true/, "a home can be added again");
       assert.ok(!fs.existsSync(path.join(state, "gh-calls")), "nothing but reads went to gh");
     } finally {
-      fs.rmSync(state, { recursive: true, force: true });
-      fs.rmSync(path.dirname(home), { recursive: true, force: true });
+      fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      fs.rmSync(path.dirname(home), {
+        recursive: true,
+        force: true,
+        maxRetries: 20,
+        retryDelay: 100,
+      });
     }
   },
 );
@@ -433,7 +458,12 @@ test("the server: a no-mistakes home keeps it up past its idle time, and it read
     const exited = new Promise((r) => server.once("exit", r));
     if (server.exitCode === null) server.kill();
     await exited;
-    fs.rmSync(state, { recursive: true, force: true });
-    fs.rmSync(path.dirname(home), { recursive: true, force: true });
+    fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(path.dirname(home), {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
   }
 });
