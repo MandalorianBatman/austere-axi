@@ -458,12 +458,12 @@ test("the server: a no-mistakes home keeps it up past its idle time, and it read
     const exited = new Promise((r) => server.once("exit", r));
     if (server.exitCode === null) server.kill();
     await exited;
-    fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-    fs.rmSync(path.dirname(home), {
-      recursive: true,
-      force: true,
-      maxRetries: 20,
-      retryDelay: 100,
-    });
+    // Windows may still hold the folder for a while after the server exits: a temp dir left behind is not a failure.
+    for (const dir of [state, path.dirname(home)])
+      try {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      } catch (err) {
+        if (process.platform !== "win32") throw err;
+      }
   }
 });
