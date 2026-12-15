@@ -131,6 +131,7 @@ export function ReviewSidebar(): ReactElement {
         ACCOUNT
           ? undefined
           : {
+              cards: { href: "/?view=cards" },
               allPages: { count: inbox?.total, href: "/?view=pages" },
               pinned: {
                 rows: pins,

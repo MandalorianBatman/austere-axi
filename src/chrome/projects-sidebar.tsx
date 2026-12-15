@@ -24,6 +24,7 @@ import {
   Files,
   Folder,
   Inbox,
+  LayoutGrid,
   PanelLeft,
   Search,
   Settings,
@@ -536,6 +537,33 @@ export interface AllPagesRowProps {
   onClick?(e: MouseEvent): void;
 }
 
+/** "Cards": opens the Cards view. */
+function CardsRow({
+  href,
+  onClick,
+  active,
+}: LocalSideProps["cards"] & { active: boolean }): ReactElement {
+  return (
+    <SidebarGroup className={cn("cards-row", GROUP)}>
+      <SidebarMenu>
+        <SidebarMenuItem>
+          <SidebarMenuButton asChild isActive={active} className={ROW}>
+            <a
+              href={href}
+              data-view="cards"
+              aria-current={active ? "page" : undefined}
+              onClick={onClick}
+            >
+              <LayoutGrid className="text-[var(--muted-foreground)]" aria-hidden="true" />
+              <span className="label">Cards</span>
+            </a>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      </SidebarMenu>
+    </SidebarGroup>
+  );
+}
+
 /** "All pages" and how many: opens the Pages view. */
 function AllPagesRow({
   count,
@@ -906,6 +934,8 @@ export function CloudSection({
 }
 
 export interface LocalSideProps {
+  /** The Cards row, above the Inbox. */
+  cards: { href: string; onClick?(e: MouseEvent): void };
   allPages: AllPagesRowProps;
   /** The Pinned section, between the All pages row and the projects. */
   pinned: PinnedSectionProps;
@@ -1194,7 +1224,7 @@ export function AppSidebar({
   projects,
   views = VIEWS,
   phoneViews = false,
-  brand = { name: "austere-axi", href: "/?view=inbox" },
+  brand = { name: "austere-axi", href: "/?view=cards" },
   footer,
   local,
   themeSwitch,
@@ -1227,6 +1257,7 @@ export function AppSidebar({
       <SidebarContent className="side-lists gap-3 px-2 pb-6 [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]">
         {local ? (
           <>
+            <CardsRow {...local.cards} active={view === "cards"} />
             {inbox ? <InboxSection {...inbox} current={view === "inbox"} /> : null}
             <PinnedSection {...local.pinned} />
             <ProjectsSection {...local.projects} />
@@ -1360,5 +1391,6 @@ function TabIcon({ view, icon }: { view: NavView; icon: IconName }): ReactElemen
   if (view === "pages") return <Files className={cls} aria-hidden="true" />;
   if (view === "settings") return <Settings className={cls} aria-hidden="true" />;
   if (view === "inbox") return <Inbox className={cls} aria-hidden="true" />;
+  if (view === "cards") return <LayoutGrid className={cls} aria-hidden="true" />;
   return <Icon name={icon} size={20} width={1.8} />;
 }

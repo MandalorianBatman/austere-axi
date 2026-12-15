@@ -90,6 +90,8 @@ export type FrameMessage = { austere: 1 } & (
   | { type: "runtime-error"; error?: RenderIssue }
   | { type: "state"; state: unknown }
   | { type: "scroll"; y?: number }
+  /** A card's frame (`#austere-density=card`): its page's height (the hub's card grid). */
+  | { type: "size"; height?: unknown }
   | { type: "changes"; ids?: unknown }
   | { type: "toggle-mode" }
   | { type: "quick-switch" }

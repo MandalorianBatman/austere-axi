@@ -1,0 +1,556 @@
+// The Cards view: every card in hub.db (GET /hub/api/cards) as a Keep-style grid, the cards that need the owner in full
+// colour and the rest dimmed, under the six groups when sorted by attention. Each card's body is drawn by the runtime in
+// a sandboxed frame (/hub/card/<id>, card density). The grid follows the pulse (useLoad), but never moves a card the
+// owner is looking at (cards-order.ts `hold`). Beside it the Tasks panel, built from the same cards.
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent, ReactElement } from "react";
+import { ChevronDown, Check } from "lucide-react";
+import type { CardKind, CardsResponse, HubCard } from "../shared/hub-api.ts";
+import { CARD_SORTS, KINDS, arrange, hold, moveCard, needsYou, unread } from "./cards-order.ts";
+import type { CardSection, CardSort } from "./cards-order.ts";
+import { plural, since } from "./format.ts";
+import { get, query, send } from "./hub-http.ts";
+import { useLoad } from "./hub-load.ts";
+import { Empty, ViewHeader } from "./hub-parts.tsx";
+import { reload } from "./hub-store.ts";
+import { fail } from "./hub-toast.ts";
+import { Loaded } from "./hub-views.tsx";
+import { store, stored } from "./side-state.ts";
+import { useIsMobile } from "@/chrome/hooks/use-mobile";
+import { currentTheme, onTheme } from "./theme.ts";
+import type { FrameMessage } from "./review-types.ts";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/chrome/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/chrome/ui/dropdown-menu";
+
+/** Kept per browser (localStorage): the sort, and the manual order of card ids. */
+const SORT_KEY = "austere:cards:sort";
+const ORDER_KEY = "austere:cards:order";
+
+const KIND_LABEL = Object.fromEntries(KINDS.map((k) => [k.id, k.label])) as Record<
+  CardKind,
+  string
+>;
+
+/** The grid's rows are this many px: a card spans as many as its height needs (masonry in reading order). */
+const ROW = 4;
+const GAP = 12;
+
+/** What a card's foot says about where it stands. */
+function standing(c: HubCard): string {
+  if (c.state === "done") return "Done";
+  if (c.state === "working") return "Working";
+  if (c.state === "sent") return "Sent";
+  if (c.stopped) return "Stopped until you answer";
+  if (c.holds) return `Holding up ${plural(c.holds, "task")}`;
+  return c.kind === "note" ? "" : "Waiting on you";
+}
+
+async function markDone(id: string): Promise<void> {
+  const r = await send(`/hub/api/cards/${id}/done`);
+  if (!r.ok) void fail(r.error);
+  reload();
+}
+
+async function markSeen(c: HubCard): Promise<void> {
+  if (!unread(c)) return;
+  const r = await send("/hub/api/cards/seen", { ids: [c.id] });
+  if (!r.ok) void fail(r.error);
+  reload();
+}
+
+function openExternal(url: unknown): void {
+  let u: URL;
+  try {
+    u = new URL(String(url));
+  } catch {
+    return;
+  }
+  if (!/^(https?|mailto):$/.test(u.protocol) || u.origin === location.origin) return;
+  window.open(u.href, "_blank", "noopener");
+}
+
+/**
+ * A card's body, drawn by the runtime from /hub/card/<id> in card density; the frame takes the page's height (its
+ * "size" message), up to `max` px. Read-only: no notes, no annotating. A new version of the card loads a new page.
+ */
+function CardFrame({ card, max }: { card: HubCard; max?: number }): ReactElement {
+  const ref = useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const post = (msg: object) =>
+      ref.current?.contentWindow?.postMessage({ austere: 1, ...msg }, "*");
+    const onMessage = (e: MessageEvent) => {
+      if (!ref.current || e.source !== ref.current.contentWindow) return;
+      const d = e.data as FrameMessage | null | undefined;
+      if (d?.austere !== 1) return;
+      if (d.type === "hello") post({ type: "init", mode: "read", scrollY: 0, readOnly: true });
+      else if (d.type === "size" && typeof d.height === "number" && d.height > 0)
+        setHeight(Math.ceil(d.height));
+      else if (d.type === "open-url") openExternal(d.url);
+    };
+    window.addEventListener("message", onMessage);
+    const off = onTheme((theme) => post({ type: "theme", theme }));
+    return () => {
+      window.removeEventListener("message", onMessage);
+      off();
+    };
+  }, []);
+  const clipped = max != null && height > max;
+  return (
+    <div className={clipped ? "cc-body clipped" : "cc-body"}>
+      <iframe
+        ref={ref}
+        title={card.title}
+        src={`/hub/card/${card.id}?v=${card.updated_at}#austere-density=card&austere-theme=${currentTheme()}`}
+        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+        loading="lazy"
+        // In the grid the card opens on a click anywhere: the body is a picture of it.
+        tabIndex={max != null ? -1 : undefined}
+        style={{ height: height ? Math.min(height, max ?? height) : 96 }}
+      />
+    </div>
+  );
+}
+
+interface CardProps {
+  card: HubCard;
+  manual: boolean;
+  onOpen(c: HubCard): void;
+  onLook(id: string, on: boolean, how: "hover" | "focus"): void;
+  onMove(id: string, target: string, after: boolean): void;
+  onStep(id: string, by: -1 | 1): void;
+}
+
+/** One card in the grid; its cell spans as many grid rows as the card is tall. */
+function Card({ card: c, manual, onOpen, onLook, onMove, onStep }: CardProps): ReactElement {
+  const cell = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    const li = cell.current;
+    const el = li?.firstElementChild;
+    if (!li || !el) return;
+    const ro = new ResizeObserver(() => {
+      li.style.gridRowEnd = `span ${Math.ceil((el.getBoundingClientRect().height + GAP) / ROW)}`;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const needs = needsYou(c);
+  const isNew = unread(c);
+  const words = standing(c);
+  const onKey = (e: KeyboardEvent) => {
+    // Manual order: Alt+arrows move the card one place.
+    if (!manual || !e.altKey) return;
+    const by =
+      e.key === "ArrowLeft" || e.key === "ArrowUp"
+        ? -1
+        : e.key === "ArrowRight" || e.key === "ArrowDown"
+          ? 1
+          : 0;
+    if (!by) return;
+    e.preventDefault();
+    onStep(c.id, by);
+  };
+  return (
+    <li ref={cell} className="cc-cell">
+      <article
+        className={`cc k-${c.kind} ${needs ? "needs" : "idle"}`}
+        data-card={c.id}
+        draggable={manual}
+        onPointerEnter={() => onLook(c.id, true, "hover")}
+        onPointerLeave={() => onLook(c.id, false, "hover")}
+        onFocus={() => onLook(c.id, true, "focus")}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+            onLook(c.id, false, "focus");
+        }}
+        onKeyDown={onKey}
+        onDragStart={(e) => {
+          e.dataTransfer.setData("text/x-austere-card", c.id);
+          e.dataTransfer.effectAllowed = "move";
+        }}
+        onDragOver={(e) => {
+          if (manual && e.dataTransfer.types.includes("text/x-austere-card")) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          const from = e.dataTransfer.getData("text/x-austere-card");
+          if (!from) return;
+          e.preventDefault();
+          const box = e.currentTarget.getBoundingClientRect();
+          onMove(from, c.id, e.clientY > box.top + box.height / 2);
+        }}
+      >
+        <button
+          type="button"
+          className="cc-open"
+          aria-label={`${c.title}. ${KIND_LABEL[c.kind]}${c.project ? `, ${c.project}` : ""}${isNew ? ", new" : ""}`}
+          onClick={() => onOpen(c)}
+        />
+        <div className="cc-head">
+          <span className="cc-kind">{KIND_LABEL[c.kind]}</span>
+          {c.task_key ? <span className="cc-key">{c.task_key}</span> : null}
+          {c.project ? <span className="cc-proj">{c.project}</span> : null}
+          <span className="grow" />
+          {isNew ? <span className="cc-dot" title="New since you looked" /> : null}
+          <time dateTime={new Date(c.updated_at).toISOString()}>{since(c.updated_at)}</time>
+        </div>
+        {/* The plain body says the title itself. */}
+        {c.body_default ? null : <h3 className="cc-title">{c.title}</h3>}
+        <CardFrame card={c} max={320} />
+        {words || c.state !== "done" ? (
+          <div className="cc-foot">
+            <span className="cc-state">{words}</span>
+            {c.state !== "done" ? (
+              <button type="button" className="btn sm cc-done" onClick={() => void markDone(c.id)}>
+                Done
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </article>
+    </li>
+  );
+}
+
+/**
+ * A card open, full size. Kept minimal: the focused card view (keys, pager, answering) replaces it, and takes the same
+ * `card` and `onClose`.
+ */
+function CardOpen({ card: c, onClose }: { card: HubCard; onClose(): void }): ReactElement {
+  return (
+    <Dialog open onOpenChange={(open) => open || onClose()}>
+      <DialogContent className="card-open max-h-[88svh] overflow-y-auto sm:max-w-[720px]">
+        <div className="cc-head">
+          <span className={`cc-kind k-${c.kind}`}>{KIND_LABEL[c.kind]}</span>
+          {c.task_key ? <span className="cc-key">{c.task_key}</span> : null}
+          {c.project ? <span className="cc-proj">{c.project}</span> : null}
+        </div>
+        <DialogTitle className="card-open-title">{c.title}</DialogTitle>
+        <DialogDescription className="sr-only">
+          {standing(c) || KIND_LABEL[c.kind]}, {since(c.updated_at)} ago
+        </DialogDescription>
+        <CardFrame card={c} />
+        <div className="cc-foot">
+          <span className="cc-state">{standing(c)}</span>
+          {c.url && /^(https?|mailto):/i.test(c.url) ? (
+            <a className="btn sm" href={c.url} target="_blank" rel="noopener noreferrer">
+              Open link
+            </a>
+          ) : null}
+          {c.state !== "done" ? (
+            <button
+              type="button"
+              className="btn sm ink"
+              onClick={() => {
+                void markDone(c.id);
+                onClose();
+              }}
+            >
+              Done
+            </button>
+          ) : null}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** The Tasks panel: the cards as tasks, Waiting on you, Working and Done, each with its status dot. */
+function TasksPanel({
+  cards,
+  open,
+  onOpen,
+}: {
+  cards: HubCard[];
+  open: boolean;
+  onOpen(c: HubCard): void;
+}): ReactElement {
+  const lists: { title: string; tone: string; cards: HubCard[] }[] = [
+    { title: "Waiting on you", tone: "waiting", cards: cards.filter(needsYou) },
+    {
+      title: "Working",
+      tone: "working",
+      cards: cards.filter((c) => c.state === "working" && !needsYou(c)),
+    },
+    { title: "Done", tone: "done", cards: cards.filter((c) => c.state === "done" && !needsYou(c)) },
+  ];
+  return (
+    <details className="cards-panel" open={open}>
+      <summary>
+        <span className="cards-panel-label">Tasks</span>
+        <span className="cards-panel-sum">
+          {lists[0].cards.length} waiting · {lists[1].cards.length} working
+        </span>
+      </summary>
+      {lists.map((l) => (
+        <section key={l.title} className="tgroup" aria-label={l.title}>
+          <h3>
+            {l.title} <span className="n">{l.cards.length}</span>
+          </h3>
+          <ul>
+            {l.cards.slice(0, l.tone === "done" ? 5 : 20).map((c) => (
+              <li key={c.id}>
+                <button type="button" className={`trow k-${c.kind}`} onClick={() => onOpen(c)}>
+                  <span className={`tdot ${l.tone}`} aria-hidden="true" />
+                  {c.task_key ? <span className="tkey">{c.task_key}</span> : null}
+                  <span className="ttl">{c.title}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </details>
+  );
+}
+
+function SortMenu({ sort, onSort }: { sort: CardSort; onSort(s: CardSort): void }): ReactElement {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="filter cards-sort">
+          <span className="truncate">Sort: {CARD_SORTS.find((s) => s.id === sort)?.label}</span>
+          <ChevronDown aria-hidden="true" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="hub-menu" aria-label="Sort">
+        {CARD_SORTS.map((s) => (
+          <DropdownMenuItem
+            key={s.id}
+            role="menuitemradio"
+            aria-checked={s.id === sort}
+            className="hub-mi cards-sort-item"
+            onSelect={() => onSort(s.id)}
+          >
+            <span className="grid">
+              <span>{s.label}</span>
+              <small>{s.hint}</small>
+            </span>
+            {s.id === sort ? <Check className="chk" aria-hidden="true" /> : null}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+const loadCards = (a: { q: string }, signal: AbortSignal) =>
+  get<CardsResponse>(`/hub/api/cards${query({ q: a.q })}`, signal);
+
+export function CardsView(): ReactElement {
+  const [text, setText] = useState("");
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setQ(text.trim()), 200);
+    return () => clearTimeout(t);
+  }, [text]);
+  const result = useLoad({ q }, loadCards);
+  const [project, setProject] = useState("");
+  const [kind, setKind] = useState<CardKind | "">("");
+  const [sort, setSortState] = useState<CardSort>(() => {
+    const s = stored<string>(SORT_KEY, "attention");
+    return CARD_SORTS.some((x) => x.id === s) ? (s as CardSort) : "attention";
+  });
+  const [order, setOrder] = useState<string[]>(() => stored<string[]>(ORDER_KEY, []));
+  const [hover, setHover] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [open, setOpen] = useState<HubCard | null>(null);
+  const phone = useIsMobile();
+
+  const data = result.loaded?.data ?? null;
+  const next = useMemo(
+    () => (data ? arrange(data, { project, kind }, sort, order) : []),
+    [data, project, kind, sort, order],
+  );
+  // While the owner looks at a card the grid is drawn from the cards as they were when they started looking (each
+  // with its newest data), so a change that comes in moves nothing; their own sorting, filtering and moving still do.
+  const looking = hover !== null || focus !== null || open !== null;
+  const [before, setBefore] = useState(data);
+  if (!looking && before !== data) setBefore(data);
+  const base = useMemo(
+    () => (before ? arrange(before, { project, kind }, sort, order) : []),
+    [before, project, kind, sort, order],
+  );
+  const { sections, held } = looking ? hold(base, next, true) : { sections: next, held: 0 };
+
+  const all = data ? data.groups.flatMap((g) => g.cards) : [];
+  const inProject = all.filter((c) => !project || c.project === project);
+  const projects = [...new Set(all.map((c) => c.project).filter((p): p is string => !!p))].sort();
+  const shownIds = sections.flatMap((s) => s.cards.map((c) => c.id));
+  // An open card shows its newest data.
+  const openCard = open ? (all.find((c) => c.id === open.id) ?? open) : null;
+
+  const setSort = (s: CardSort) => {
+    setSortState(s);
+    store(SORT_KEY, s);
+  };
+  const saveOrder = (o: string[]) => {
+    setOrder(o);
+    store(ORDER_KEY, o);
+  };
+  const look = (id: string, on: boolean, how: "hover" | "focus") => {
+    const set = how === "hover" ? setHover : setFocus;
+    set((cur) => (on ? id : cur === id ? null : cur));
+  };
+  const openIt = (c: HubCard) => {
+    setOpen(c);
+    void markSeen(c);
+  };
+  const step = (id: string, by: -1 | 1) => {
+    const i = shownIds.indexOf(id);
+    const target = shownIds[i + by];
+    if (!target) return;
+    saveOrder(moveCard(order, shownIds, id, target, by > 0));
+    // The card stays focused where it lands.
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(`[data-card="${id}"] .cc-open`)?.focus(),
+    );
+  };
+
+  return (
+    <Loaded result={result} title="Cards">
+      {() => {
+        const needing = inProject.filter(needsYou).length;
+        const working = inProject.filter((c) => c.state === "working").length;
+        return (
+          <>
+            <ViewHeader
+              title="Cards"
+              summary={`${plural(all.length, "card")} · ${needing} need you`}
+              filter={
+                <>
+                  <span className="cards-break" aria-hidden="true" />
+                  <input
+                    type="search"
+                    className="cards-search"
+                    placeholder="Search cards"
+                    aria-label="Search cards"
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                  />
+                  <SortMenu sort={sort} onSort={setSort} />
+                </>
+              }
+            />
+            <div className="cards-bar" role="toolbar" aria-label="Filter cards">
+              <span className="cards-pill">
+                {project || "All projects"}
+                <span className="n" title="Need you">
+                  <span className="tdot waiting" aria-hidden="true" />
+                  {needing}
+                  <span className="sr-only"> need you</span>
+                </span>
+                <span className="n" title="Working">
+                  <span className="tdot working" aria-hidden="true" />
+                  {working}
+                  <span className="sr-only"> working</span>
+                </span>
+              </span>
+              <button
+                type="button"
+                className="fchip"
+                aria-pressed={!project}
+                onClick={() => setProject("")}
+              >
+                All
+              </button>
+              {projects.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  className="fchip"
+                  aria-pressed={project === p}
+                  onClick={() => setProject(project === p ? "" : p)}
+                >
+                  {p}
+                </button>
+              ))}
+              <span className="sep" aria-hidden="true" />
+              {KINDS.map((k) => (
+                <button
+                  key={k.id}
+                  type="button"
+                  className={`fchip k-${k.id}`}
+                  aria-pressed={kind === k.id}
+                  onClick={() => setKind(kind === k.id ? "" : k.id)}
+                >
+                  <i className="sw" aria-hidden="true" />
+                  {k.label}
+                </button>
+              ))}
+              {held ? (
+                <span className="cards-held" role="status">
+                  {held} new · they show when you look away
+                </span>
+              ) : null}
+            </div>
+            <div className="cards-body">
+              <div className="cards-main">
+                {!all.length && !q ? (
+                  <Empty>
+                    No cards yet. Agents post them with <code>austere-axi card post</code>, and{" "}
+                    <code>austere-axi card firstmate &lt;home&gt;</code> reads a firstmate home.
+                  </Empty>
+                ) : !sections.length ? (
+                  <Empty>No card matches.</Empty>
+                ) : (
+                  sections.map((s) => (
+                    <CardGrid
+                      key={s.title ?? "all"}
+                      section={s}
+                      manual={sort === "manual"}
+                      onOpen={openIt}
+                      onLook={look}
+                      onMove={(id, target, after) =>
+                        saveOrder(moveCard(order, shownIds, id, target, after))
+                      }
+                      onStep={step}
+                    />
+                  ))
+                )}
+              </div>
+              {/* On a phone the panels sit under the grid, folded. */}
+              <aside className="cards-rail" aria-label="Panels" key={phone ? "phone" : "wide"}>
+                <TasksPanel cards={inProject} open={!phone} onOpen={openIt} />
+                <details className="cards-panel" open={!phone}>
+                  <summary>
+                    <span className="cards-panel-label">Panels</span>
+                  </summary>
+                  <p className="cards-panel-later">More panels come later.</p>
+                </details>
+              </aside>
+            </div>
+            {openCard ? <CardOpen card={openCard} onClose={() => setOpen(null)} /> : null}
+          </>
+        );
+      }}
+    </Loaded>
+  );
+}
+
+function CardGrid({
+  section: s,
+  ...card
+}: { section: CardSection } & Omit<CardProps, "card">): ReactElement {
+  const list = (
+    <ul className="cards-grid">
+      {s.cards.map((c) => (
+        <Card key={c.id} card={c} {...card} />
+      ))}
+    </ul>
+  );
+  if (!s.title) return list;
+  const id = `cg-${s.title.toLowerCase().replace(/[^a-z]+/g, "-")}`;
+  return (
+    <section className="cards-group" aria-labelledby={id}>
+      <h2 id={id}>
+        {s.title} <span className="n">{s.cards.length}</span>
+      </h2>
+      {list}
+    </section>
+  );
+}

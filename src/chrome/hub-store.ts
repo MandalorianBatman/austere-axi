@@ -29,8 +29,11 @@ import { keepMore, sameRun, withMore } from "./side-more.ts";
 /** The view the hub opened on last. */
 const LAST_VIEW = "austere:hub:view";
 
-/** The view the hub opens on with no other say: the inbox, and on austere-cloud (no inbox) the pages. */
-const HOME: View = CLOUD ? "pages" : "inbox";
+/**
+ * The view the hub opens on with no other say: the cards (everything agents need from the owner, review pages among
+ * it through the Inbox), and on austere-cloud (no cards) the pages.
+ */
+const HOME: View = CLOUD ? "pages" : "cards";
 const views = CLOUD ? CLOUD_VIEWS : undefined;
 
 export interface State {

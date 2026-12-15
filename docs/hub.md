@@ -18,6 +18,7 @@ austere-axi hub notes   # every note, for an agent: [words] [--project p] [--una
 
 - **Top row:** the name (its tooltip is the version), the sun or moon that switches the theme (see [Appearance](#settings)), and the button that folds the sidebar.
 - **Search** (see below).
+- **Cards:** opens the Cards view ([Cards](cards.md#the-dashboard)).
 - **Inbox:** the first 10 pages of the Inbox view (needs you, then waiting on the agent, then quiet), each row with a status icon (red alert: last run failed; filled circle: needs you; spinning ring: a run is active; half circle: waiting on the agent; hollow: quiet), the title, an accent dot for a version you have not opened, and the time since its last activity. Hover the icon for the reason. The header counts the pages that need you; "Show N more" opens the Inbox view; the header's archive button opens Pages → Archived.
 - **Pinned:** the pages you pinned with ⋯ → Pin, in the same rows, in your order (drag a row, or Alt+ArrowUp / Alt+ArrowDown on it). Not drawn when nothing is pinned. A pinned page stays in its project and the Inbox; archiving it unpins it.
 - **Projects:** each project with the count of its open pages; clicking one narrows the view to it. Its open pages show in the same rows, 5 at first, then "Load more" for the next 5. Projects with no open page are left out; "All N projects" ends the list and opens Pages.
@@ -25,7 +26,7 @@ austere-axi hub notes   # every note, for an agent: [words] [--project p] [--una
 - **On austere cloud:** your account's pages on austere cloud that are not pages of this hub, 5 at first, then "Show N more". Each opens on the service in a new tab. Drawn only with cloud features on, this machine signed in, and at least one such page: see [Pages on austere cloud](#pages-on-austere-cloud).
 - **Settings**, in a footer that stays in view while the lists scroll, with the count of people waiting for access.
 
-A project's chevron folds it, and the Inbox, Pinned, Projects and On austere cloud headers fold their sections; the hub remembers each fold in the browser. Notes and Runs have no sidebar link or tab (open them with `/?view=notes` and `/?view=runs`). Under 768 px the sidebar is a drawer; on a phone a tab bar at the foot holds Inbox, Pages and Settings.
+A project's chevron folds it, and the Inbox, Pinned, Projects and On austere cloud headers fold their sections; the hub remembers each fold in the browser. Notes and Runs have no sidebar link or tab (open them with `/?view=notes` and `/?view=runs`). Under 768 px the sidebar is a drawer; on a phone a tab bar at the foot holds Cards, Inbox, Pages and Settings.
 
 **Moving a page:** drag any page row (Inbox, Pages, search, a sidebar row, a Pinned row) onto a project in the sidebar, or choose Move to project… in its ⋯ menu (on a review page, also **Move** beside the panel's Project). The project lights up under the page (not the one it is already in, which is no move); a toast (on a review page, the banner) says where the page went and offers Undo. Moving is for the local hub only, not austere cloud.
 
@@ -40,7 +41,8 @@ All of these are the local owner's. austere cloud's list rows have only **Open**
 
 **The views:**
 
-- **Inbox** (shown first time; then the last view used): pages open for review, newest activity first, in three groups:
+- **Cards** (shown first time; then the last view used): every card agents posted or a firstmate home raised, as a grid; see [The dashboard](cards.md#the-dashboard).
+- **Inbox:** pages open for review, newest activity first, in three groups:
   - **Needs you:** the agent changed the page since you last had it open (`Changed since you looked: 2 revisions`; a page never opened in a browser is not "changed"), a reviewer's notes wait for release, or the last agent run failed.
   - **Waiting on agent:** unanswered notes, with who takes them:
     - **an agent is listening** (a `poll` covers the page);
