@@ -78,3 +78,39 @@ test(
     }
   },
 );
+
+test("an interruption ends the working; a compaction's summary, harness tags and odd blocks are not turns; the owner's [brackets] are", () => {
+  const rec = (type: string, content: unknown, t: string, extra = {}) =>
+    JSON.stringify({
+      type,
+      uuid: t,
+      timestamp: `2026-12-14T${t}Z`,
+      message: { role: type, content },
+      ...extra,
+    });
+  const text = [
+    rec("user", "Run the tests", "10:00:00"),
+    rec(
+      "assistant",
+      [null, { type: "tool_use", name: "Bash", input: { command: "npm test" } }],
+      "10:00:01",
+    ),
+    rec("user", [{ type: "text", text: "[Request interrupted by user for tool use]" }], "10:00:05"),
+    rec("user", "This session is being continued from a previous conversation...", "10:00:06", {
+      isCompactSummary: true,
+      isVisibleInTranscriptOnly: true,
+    }),
+    rec("user", "<command-name>/compact</command-name>", "10:00:07"),
+    rec("user", "[urgent] stop LDG-22 now", "10:00:08"),
+  ].join("\n");
+  const { turns, working } = parseSession(text, at("10:00:08"), at("10:00:09"));
+  assert.deepEqual(
+    turns.map((t) => `${t.who}: ${t.text || t.tools?.join()}`),
+    ["you: Run the tests", "mate: Bash: npm test", "you: [urgent] stop LDG-22 now"],
+  );
+  assert.deepEqual(working, { since: at("10:00:08"), doing: null });
+  assert.equal(
+    parseSession(text.split("\n").slice(0, 3).join("\n"), at("10:00:05"), at("10:00:06")).working,
+    null,
+  );
+});

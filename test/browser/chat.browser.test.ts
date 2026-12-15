@@ -330,17 +330,17 @@ test('live: a new turn shows at the end while the owner reads it, and as "N new"
           ? [
               {
                 type: "text",
-                text: `${words}\n\n${"It conflicts in the calendar sync. ".repeat(30)}`,
+                text: `${words}\n\n${"It conflicts in the calendar sync. ".repeat(120)}`,
               },
             ]
           : words,
       ),
     );
   await page.locator(".chat-turn", { hasText: "Two of its own commits" }).waitFor();
-  assert.ok(
-    await content.evaluate((el) => el.scrollHeight - el.clientHeight > 300),
-    "the view scrolls",
-  );
+  await page.waitForFunction(() => {
+    const el = document.getElementById("content")!;
+    return el.scrollHeight - el.clientHeight > 300;
+  });
   await content.evaluate((el) => (el.scrollTop = 0));
   await page.waitForTimeout(100);
   fs.appendFileSync(session, line("12:25:00", "user", "Nudge it once more."));

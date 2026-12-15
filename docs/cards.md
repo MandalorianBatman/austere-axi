@@ -135,4 +135,4 @@ The owner's hub reads cards from the server, with the owner's cookie like every 
 | `POST /hub/api/chat` | `{"id", "text"}`: send the first mate your words through firstmate's inbox (`id` is the message's own, the same on a retry) |
 | `GET /hub/card/<id>` | The card's body as a page (the worker's program, or the plain title and text), with the runtime: for a sandboxed frame, like an artifact. Add `#austere-density=card` to fit a card; the page posts its height (`size`) |
 
-For live updates the dashboard follows the hub's pulse (`GET /hub/api/pulse`): its `tick` moves whenever a card is written, by the server or by a `card` command, and when the first mate's session file grows, and the dashboard reads the cards (or the conversation) again.
+For live updates the dashboard follows the hub's pulse (`GET /hub/api/pulse`): its `tick` moves whenever a card is written, by the server or by a `card` command, and the dashboard reads the cards again. Its `chat` moves when the first mate's session file grows, and only the First mate view reads again.

@@ -125,6 +125,8 @@ interface Hub {
   version: number;
   /** Moves when the pulse found a change: the views that follow it read again (hub-load.ts), Settings does not. */
   pulses: number;
+  /** The pulse's `chat`: moves as the first mate's conversation grows; only the First mate view follows it. */
+  chatTick: string;
 }
 
 const initial = fromUrl();
@@ -146,6 +148,7 @@ export const useHub = create<Hub>(() => ({
   closedSections: stored<string[]>(CLOSED_SECTIONS, []),
   version: 0,
   pulses: 0,
+  chatTick: "",
 }));
 
 const set = useHub.setState;

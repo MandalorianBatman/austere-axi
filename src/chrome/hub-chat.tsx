@@ -12,13 +12,14 @@ import { plural, since } from "./format.ts";
 import { get, send } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
 import { Empty, ViewHeader } from "./hub-parts.tsx";
-import { reload } from "./hub-store.ts";
+import { reload, useHub } from "./hub-store.ts";
 import { fail } from "./hub-toast.ts";
 import { Loaded } from "./hub-views.tsx";
 import { Markdown } from "./review-markdown.tsx";
 import { useIsMobile } from "@/chrome/hooks/use-mobile";
 
-const loadChat = (_: object, signal: AbortSignal) => get<ChatResponse>("/hub/api/chat", signal);
+const loadChat = (_: { tick: string }, signal: AbortSignal) =>
+  get<ChatResponse>("/hub/api/chat", signal);
 const loadCards = (_: object, signal: AbortSignal) => get<CardsResponse>("/hub/api/cards", signal);
 
 /** How near the end (px) still counts as reading the end: new turns then scroll into view. */
@@ -130,7 +131,9 @@ function Turn({
 }
 
 export function ChatView(): ReactElement {
-  const result = useLoad({}, loadChat);
+  // Read again as the conversation grows (the pulse's `chat`), and with the pulse for what the hub writes.
+  const chatTick = useHub((s) => s.chatTick);
+  const result = useLoad({ tick: chatTick }, loadChat);
   const cardsResult = useLoad({}, loadCards);
   const phone = useIsMobile();
   const all = cardsResult.loaded?.data.groups.flatMap((g) => g.cards) ?? [];
@@ -208,6 +211,10 @@ export function ChatView(): ReactElement {
     return () => document.removeEventListener("selectionchange", onUp);
   }, []);
 
+  // Other words are another message: a retry keeps its id only while the words and the quote stay as they were.
+  useEffect(() => {
+    id.current = null;
+  }, [text, quote]);
   const quoteIt = (words: string) => {
     setQuote(words);
     setPicked(null);

@@ -602,15 +602,19 @@ test(
       mates.some((t) => t.cards?.length),
       "some cards are in the conversation",
     );
-    // The session growing moves the pulse; reading it moves nothing.
+    // The session growing moves the pulse's `chat`, not its `tick` (the other views need not read again); reading it
+    // moves nothing.
     const t0 = await tick(srv);
+    const c0 = (await pulse(srv)).chat;
     await chat();
     assert.equal(await tick(srv), t0, "a read writes nothing");
     fs.appendFileSync(
       session,
       `${JSON.stringify({ type: "assistant", uuid: "u-last", timestamp: "2026-12-14T12:25:00.000Z", message: { role: "assistant", content: [{ type: "text", text: "TRL-9 is stuck on a rebase." }] } })}\n`,
     );
-    assert.notEqual(await tick(srv), t0, "the session grew");
+    const p1 = await pulse(srv);
+    assert.notEqual(p1.chat, c0, "the session grew");
+    assert.equal(p1.tick, t0, "only the chat moved");
     c = await chat();
     assert.equal(c.working, null, "it said its last words");
     // Sending: firstmate's inbox note, with the message's id as the request id; a retry lands once.

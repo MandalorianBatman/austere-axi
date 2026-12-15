@@ -3700,8 +3700,9 @@ ${FAVICON_LINK}
     // Asked every few seconds by a tab left open: `handle` does not count it as use.
     if (route === "pulse")
       return send(res, 200, {
-        // The first mate's conversation is a file of Claude Code's, not hub.db: its size and time move the tick too.
-        tick: `${pulseRun}.${await changes.read()}.${primaryStamp(listSources(hub.db).map((s) => s.home))}`,
+        tick: `${pulseRun}.${await changes.read()}`,
+        // The first mate's conversation is a file of Claude Code's, not hub.db: only the First mate view follows it.
+        chat: primaryStamp(listSources(hub.db).map((s) => s.home)),
         run: pulseRun,
       } satisfies PulseResponse);
     if (route === "chat")

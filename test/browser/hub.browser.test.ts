@@ -1946,7 +1946,7 @@ test("sidebar: the Inbox and Projects sections collapse and each remembers its s
   }
 });
 
-test("Notes and Runs have no link in the sidebar or the phone's tab bar, but their links still open; the tab bar is Cards, Inbox, Pages, Settings", async (t) => {
+test("Notes and Runs have no link in the sidebar or the phone's tab bar, but their links still open; the tab bar is Cards, First mate, Inbox, Pages, Settings", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab(1280);
   try {
@@ -1985,7 +1985,7 @@ test("Notes and Runs have no link in the sidebar or the phone's tab bar, but the
     await bar.waitFor();
     assert.deepEqual(
       (await bar.getByRole("link").allInnerTexts()).map((s) => s.trim().split("\n")[0]),
-      ["Cards", "Inbox", "Pages", "Settings"],
+      ["Cards", "First mate", "Inbox", "Pages", "Settings"],
     );
     // The count comes with the (mocked) requests answer, a moment after the bar.
     await bar

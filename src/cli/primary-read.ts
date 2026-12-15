@@ -62,10 +62,17 @@ function toolLine(name: string, input: unknown): string {
   return line.length > 120 ? `${line.slice(0, 119)}…` : line;
 }
 
-/** Text the owner typed, not something a harness or hook put in the conversation (tags, wakes, interruptions). */
+/** Text the owner typed, not something the harness or a hook put in the conversation: its tags, firstmate's wakes. */
 function ownerText(t: string): boolean {
   const s = t.trim();
-  return !!s && !/^[<[]/.test(s) && !/^(check|signal|stale|heartbeat):/.test(s);
+  return (
+    !!s &&
+    !/^<(command-|local-command-|task-notification|system-reminder|bash-|user-prompt-submit-hook)/.test(
+      s,
+    ) &&
+    !s.startsWith("[Request interrupted") &&
+    !/^(check|signal|stale|heartbeat):/.test(s)
+  );
 }
 
 export interface ParsedChat {
@@ -92,16 +99,21 @@ export function parseSession(text: string, mtimeMs: number, now = Date.now()): P
     } catch {
       continue;
     }
-    if ((r.type !== "user" && r.type !== "assistant") || r.isSidechain || r.isMeta) continue;
+    // Left out: side conversations (subagents), meta lines, and the summary a compaction writes.
+    if (
+      (r.type !== "user" && r.type !== "assistant") ||
+      r.isSidechain ||
+      r.isMeta ||
+      r.isCompactSummary ||
+      r.isVisibleInTranscriptOnly
+    )
+      continue;
     const at = Date.parse(String(r.timestamp ?? "")) || 0;
     const id = typeof r.uuid === "string" ? r.uuid : `${turns.length}`;
     const content = (r.message as { content?: unknown } | undefined)?.content;
-    const blocks = (Array.isArray(content) ? content : [{ type: "text", text: content }]) as {
-      type?: string;
-      text?: unknown;
-      name?: unknown;
-      input?: unknown;
-    }[];
+    const blocks = (Array.isArray(content) ? content : [{ type: "text", text: content }]).filter(
+      (b: unknown) => !!b && typeof b === "object",
+    ) as { type?: string; text?: unknown; name?: unknown; input?: unknown }[];
     if (r.type === "user") {
       // A tool's result, or anything else that reaches the session, keeps (or sets) it working.
       busySince ??= at;
@@ -112,6 +124,12 @@ export function parseSession(text: string, mtimeMs: number, now = Date.now()): P
         .join("\n");
       // A new prompt (the owner's, or a wake firstmate hands it) starts the first mate's next turn.
       mate = null;
+      // The owner stopped it: it waits for them.
+      if (words.trim().startsWith("[Request interrupted")) {
+        busySince = null;
+        doing = null;
+        continue;
+      }
       if (!ownerText(words)) continue;
       busySince = at;
       doing = null;
