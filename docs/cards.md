@@ -100,9 +100,26 @@ An open card fills the middle of the screen over the grid: its kind, task and pr
 | Ctrl/Cmd+I | The Annotate tool |
 | Esc | Out of the reply field; then out of Annotate; then back to the grid, at the card you were on |
 
-The keys work with the focus in the body too (the page hands them to the hub), except while typing in one of its fields. Browsers keep some Ctrl/Cmd+number shortcuts for switching tabs; the installed app (or clicking the buttons) always works.
+The keys work with the focus in the body too (the page hands them to the hub), except while typing in one of its fields. Browsers keep some Ctrl/Cmd+number shortcuts for switching tabs; Alt/Option+1 to 4, the installed app, or clicking the buttons always works.
 
 Design credit: the card dashboard follows Kun Chen's Infinitary (MIT) in layout and behaviour, in austere's own theme.
+
+## The first mate
+
+**First mate**, under Cards in the sidebar (a tab on a phone), is your conversation with firstmate's first mate as one page, so you can read it and talk to it without its terminal:
+
+- Your turns and the first mate's, by day. The first mate's words are drawn as markdown; its tool calls fold into one line ("3 tool calls · Bash ×2, Read"), which opens to list them. Its thinking, the tools' results and side conversations (subagents) are not shown.
+- The cards firstmate raised during a turn show under it as one-line links; one opens the focused card, and its pager walks the conversation's cards.
+- A "working" line, with the tool call it is on, while the first mate is busy.
+- The box at the foot: Enter sends, Shift+Enter starts a new line. Select words in a turn and press **Quote in reply**, or turn on **Annotate** and click a turn, to quote it above your words; Esc drops the quote.
+- It follows the pulse. A new turn scrolls into view while you read the end; while you read further up the page stays put and shows "N new".
+
+Where it comes from, without changing firstmate:
+
+- **Reading.** The first mate is a Claude Code session started in the firstmate home, and Claude Code keeps every session as a file of its own: `~/.claude/projects/<the home's path, each character other than a letter or digit a dash>/<session>.jsonl` (under `CLAUDE_CONFIG_DIR` when that is set). austere reads the newest file there, only its last 4 MB. A first mate in another harness (Codex, Pi, ...) is not read yet.
+- **Sending.** Your words go in as a firstmate inbox note, `bin/fm-inbox.sh note --request-id austere-chat-<id> -- <words>`: firstmate saves it and wakes the first mate, which reads it at its next turn. A retry of the same message lands once. Nothing types into a terminal. The hub keeps its own copy of what you sent, so your turn shows at once (the first mate sees the note through its inbox, not as a typed turn).
+
+With several firstmate homes added, the page shows the first one's.
 
 ## The dashboard's API
 
@@ -113,7 +130,9 @@ The owner's hub reads cards from the server, with the owner's cookie like every 
 | `GET /hub/api/cards` | Every group in order with its cards, most urgent first. Filters: `group`, `kind`, `project`, `source`, `q` (words in the title or text); `sort=attention` (default), `newest` or `oldest` |
 | `POST /hub/api/cards/seen` | `{"ids": [...]}` or `{"all": true}`: mark cards seen |
 | `POST /hub/api/cards/<id>/done` | Put a card away |
-| `POST /hub/api/cards/answers` | `{"answers": [{"id", "answer": {action, values, reply, notes}}]}`: send one or several answers, in order; each result says `sent` and `via`, or the `error` (the card is left as it was) |
+| `POST /hub/api/cards/answers` | `{"answers": [{"id", "version", "answer": {action, values, reply, notes}}]}`: send one or several answers, in order (`version` is the card's `updated_at` the answer was written for; another version is refused); each result says `sent` and `via`, or the `error` (the card is left as it was) |
+| `GET /hub/api/chat` | The conversation with the first mate (`ChatResponse`): its turns (`ChatTurn`: who, when, text, folded tool calls, the cards raised), whether it is working, and whether older turns were left out |
+| `POST /hub/api/chat` | `{"id", "text"}`: send the first mate your words through firstmate's inbox (`id` is the message's own, the same on a retry) |
 | `GET /hub/card/<id>` | The card's body as a page (the worker's program, or the plain title and text), with the runtime: for a sandboxed frame, like an artifact. Add `#austere-density=card` to fit a card; the page posts its height (`size`) |
 
-For live updates the dashboard follows the hub's pulse (`GET /hub/api/pulse`): its `tick` moves whenever a card is written, by the server or by a `card` command, and the dashboard reads the cards again.
+For live updates the dashboard follows the hub's pulse (`GET /hub/api/pulse`): its `tick` moves whenever a card is written, by the server or by a `card` command, and the dashboard reads the cards again. Its `chat` moves when the first mate's session file grows, and only the First mate view reads again.

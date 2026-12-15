@@ -193,6 +193,8 @@ before(async () => {
     AUSTERE_AXI_NO_OPEN: "1",
     AUSTERE_AXI_CARD_POLL_MS: "100",
     OPENUI_TELEMETRY_DISABLED: "1",
+    // The first mate's session is looked for here (the pulse reads it), never in the real ~/.claude.
+    CLAUDE_CONFIG_DIR: path.join(STATE, "claude"),
   };
   if (process.platform !== "win32") {
     fs.cpSync(path.join("test", "fixtures", "firstmate", "home"), HOME, { recursive: true });

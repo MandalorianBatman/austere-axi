@@ -254,6 +254,11 @@ export type SidebarProjectMoreResponse = SidebarProjectPage;
  */
 export interface PulseResponse {
   /**
+   * Compare for equality only. Moves as the first mate's conversation (a file of Claude Code's, not hub.db) grows: the
+   * First mate view reads it again. Absent where there is none (austere cloud).
+   */
+  chat?: string;
+  /**
    * Compare for equality only. Moves when hub.db is written, by the server or by another process (`check`, `patch`,
    * a run), and when the server restarts; a read moves nothing.
    */
@@ -368,6 +373,44 @@ export interface CardAnswersResult {
   ok: true;
   /** `version`: the card's `updated_at` once sent. */
   results: { id: string; sent: boolean; via?: string; version?: number; error?: string }[];
+}
+
+/** One turn of the first mate's conversation. Times are ms since the epoch. */
+export interface ChatTurn {
+  id: string;
+  /** The owner's words, or the first mate's. */
+  who: "you" | "mate";
+  at: number;
+  /** As written: the first mate's may be markdown. Empty for a turn of tool calls only. */
+  text: string;
+  /** The first mate's tool calls in this turn, one line each ("Bash: run the tests"); the page folds them. */
+  tools?: string[];
+  /** The ids of the cards firstmate raised during this turn of the first mate's. */
+  cards?: string[];
+  /** Sent from the hub, through firstmate's inbox (the rest of the owner's turns were typed in its terminal). */
+  via?: "hub";
+}
+
+/**
+ * GET /hub/api/chat: the conversation with the first mate of the firstmate home `card firstmate` added (the first,
+ * when there are several). Live: read it again when the pulse's `tick` moves, which it also does as the conversation
+ * grows.
+ */
+export interface ChatResponse {
+  /** The firstmate home; null when none is added. */
+  home: string | null;
+  turns: ChatTurn[];
+  /** Busy since when, and the tool call it is on; null while it waits for the owner. */
+  working: { since: number; doing: string | null } | null;
+  /** Older turns were left out (only the end of a long session is read). */
+  more: boolean;
+  error?: string;
+}
+
+/** POST /hub/api/chat {id, text}: send the owner's words to the first mate. `id` is the page's own for the message, the same on a retry. */
+export interface ChatSendRequest {
+  id: string;
+  text: string;
 }
 
 /** A statement whose text matches a search. */

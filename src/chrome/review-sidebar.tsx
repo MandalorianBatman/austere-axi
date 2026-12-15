@@ -132,6 +132,7 @@ export function ReviewSidebar(): ReactElement {
           ? undefined
           : {
               cards: { href: "/?view=cards" },
+              chat: { href: "/?view=chat" },
               allPages: { count: inbox?.total, href: "/?view=pages" },
               pinned: {
                 rows: pins,

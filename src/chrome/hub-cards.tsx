@@ -35,7 +35,7 @@ const ORDER_KEY = "austere:cards:order";
 /** The answers not sent yet, by card id (this browser only). */
 const DRAFTS_KEY = "austere:cards:drafts";
 
-const KIND_LABEL = Object.fromEntries(KINDS.map((k) => [k.id, k.label])) as Record<
+export const KIND_LABEL = Object.fromEntries(KINDS.map((k) => [k.id, k.label])) as Record<
   CardKind,
   string
 >;
@@ -60,7 +60,7 @@ async function markDone(id: string): Promise<void> {
   reload();
 }
 
-async function markSeen(c: HubCard): Promise<void> {
+export async function markSeen(c: HubCard): Promise<void> {
   if (!unread(c)) return;
   const r = await send("/hub/api/cards/seen", { ids: [c.id] });
   if (!r.ok) void fail(r.error);
@@ -299,73 +299,17 @@ function SortMenu({ sort, onSort }: { sort: CardSort; onSort(s: CardSort): void 
   );
 }
 
-const loadCards = (a: { q: string }, signal: AbortSignal) =>
-  get<CardsResponse>(`/hub/api/cards${query({ q: a.q })}`, signal);
-
-export function CardsView(): ReactElement {
-  const [text, setText] = useState("");
-  const [q, setQ] = useState("");
-  useEffect(() => {
-    const t = setTimeout(() => setQ(text.trim()), 200);
-    return () => clearTimeout(t);
-  }, [text]);
-  const result = useLoad({ q }, loadCards);
-  const [project, setProject] = useState("");
-  const [kind, setKind] = useState<CardKind | "">("");
-  const [sort, setSortState] = useState<CardSort>(() => {
-    const s = stored<string>(SORT_KEY, "attention");
-    return CARD_SORTS.some((x) => x.id === s) ? (s as CardSort) : "attention";
-  });
-  const [order, setOrder] = useState<string[]>(() => stored<string[]>(ORDER_KEY, []));
-  const [hover, setHover] = useState<string | null>(null);
-  const [focus, setFocus] = useState<string | null>(null);
-  const [open, setOpen] = useState<HubCard | null>(null);
+/** The answers not sent yet (this browser's, kept in localStorage), and sending them. `all`: the cards as last read. */
+export function useDrafts(all: HubCard[]): {
+  drafts: Record<string, Draft>;
+  setDraft(c: HubCard, f: (d: Draft) => Draft | null): void;
+  sendAnswers(ids: string[]): Promise<void>;
+  readyIds: string[];
+} {
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() => stored(DRAFTS_KEY, {}));
   // The drafts as of the last change, ahead of a render: two frame messages in a row (a note, then Ctrl+Enter) each
   // build on the one before.
   const draftsNow = useRef(drafts);
-  const phone = useIsMobile();
-
-  const data = result.loaded?.data ?? null;
-  const next = useMemo(
-    () => (data ? arrange(data, { project, kind }, sort, order) : []),
-    [data, project, kind, sort, order],
-  );
-  // While the owner looks at a card the grid is drawn from the cards as they were when they started looking (each
-  // with its newest data), so a change that comes in moves nothing; their own sorting, filtering and moving still do.
-  const looking = hover !== null || focus !== null || open !== null;
-  const [before, setBefore] = useState(data);
-  if (!looking && before !== data) setBefore(data);
-  const base = useMemo(
-    () => (before ? arrange(before, { project, kind }, sort, order) : []),
-    [before, project, kind, sort, order],
-  );
-  const { sections, held } = looking ? hold(base, next, true) : { sections: next, held: 0 };
-
-  const all = data ? data.groups.flatMap((g) => g.cards) : [];
-  const inProject = all.filter((c) => !project || c.project === project);
-  const projects = [...new Set(all.map((c) => c.project).filter((p): p is string => !!p))].sort();
-  const shownIds = sections.flatMap((s) => s.cards.map((c) => c.id));
-  const readyIds = all.filter((c) => isReady(draftFor(drafts, c))).map((c) => c.id);
-  // An open card shows its newest data.
-  const openCard = open ? (all.find((c) => c.id === open.id) ?? open) : null;
-
-  const setSort = (s: CardSort) => {
-    setSortState(s);
-    store(SORT_KEY, s);
-  };
-  const saveOrder = (o: string[]) => {
-    setOrder(o);
-    store(ORDER_KEY, o);
-  };
-  const look = (id: string, on: boolean, how: "hover" | "focus") => {
-    const set = how === "hover" ? setHover : setFocus;
-    set((cur) => (on ? id : cur === id ? null : cur));
-  };
-  const openIt = (c: HubCard) => {
-    setOpen(c);
-    void markSeen(c);
-  };
   const putDrafts = (next: Record<string, Draft>) => {
     draftsNow.current = next;
     store(DRAFTS_KEY, next);
@@ -399,6 +343,98 @@ export function CardsView(): ReactElement {
     }
     putDrafts(next);
     reload();
+  };
+  const readyIds = all.filter((c) => isReady(draftFor(drafts, c))).map((c) => c.id);
+  return { drafts, setDraft, sendAnswers, readyIds };
+}
+
+/** The focused card over a view: the pager walks `cards`; answers are `answers`' drafts. */
+export function OpenCard(p: {
+  cards: HubCard[];
+  card: HubCard;
+  answers: ReturnType<typeof useDrafts>;
+  onGo(c: HubCard): void;
+  onClose(): void;
+}): ReactElement {
+  return (
+    <CardFocus
+      cards={p.cards}
+      card={p.card}
+      kindLabel={KIND_LABEL}
+      drafts={p.answers.drafts}
+      setDraft={p.answers.setDraft}
+      onGo={p.onGo}
+      onClose={p.onClose}
+      onSend={p.answers.sendAnswers}
+      onDone={(id) => void markDone(id)}
+      standing={standing}
+      openUrl={openExternal}
+    />
+  );
+}
+
+const loadCards = (a: { q: string }, signal: AbortSignal) =>
+  get<CardsResponse>(`/hub/api/cards${query({ q: a.q })}`, signal);
+
+export function CardsView(): ReactElement {
+  const [text, setText] = useState("");
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setQ(text.trim()), 200);
+    return () => clearTimeout(t);
+  }, [text]);
+  const result = useLoad({ q }, loadCards);
+  const [project, setProject] = useState("");
+  const [kind, setKind] = useState<CardKind | "">("");
+  const [sort, setSortState] = useState<CardSort>(() => {
+    const s = stored<string>(SORT_KEY, "attention");
+    return CARD_SORTS.some((x) => x.id === s) ? (s as CardSort) : "attention";
+  });
+  const [order, setOrder] = useState<string[]>(() => stored<string[]>(ORDER_KEY, []));
+  const [hover, setHover] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [open, setOpen] = useState<HubCard | null>(null);
+  const phone = useIsMobile();
+
+  const data = result.loaded?.data ?? null;
+  const next = useMemo(
+    () => (data ? arrange(data, { project, kind }, sort, order) : []),
+    [data, project, kind, sort, order],
+  );
+  // While the owner looks at a card the grid is drawn from the cards as they were when they started looking (each
+  // with its newest data), so a change that comes in moves nothing; their own sorting, filtering and moving still do.
+  const looking = hover !== null || focus !== null || open !== null;
+  const [before, setBefore] = useState(data);
+  if (!looking && before !== data) setBefore(data);
+  const base = useMemo(
+    () => (before ? arrange(before, { project, kind }, sort, order) : []),
+    [before, project, kind, sort, order],
+  );
+  const { sections, held } = looking ? hold(base, next, true) : { sections: next, held: 0 };
+
+  const all = data ? data.groups.flatMap((g) => g.cards) : [];
+  const answers = useDrafts(all);
+  const inProject = all.filter((c) => !project || c.project === project);
+  const projects = [...new Set(all.map((c) => c.project).filter((p): p is string => !!p))].sort();
+  const shownIds = sections.flatMap((s) => s.cards.map((c) => c.id));
+  // An open card shows its newest data.
+  const openCard = open ? (all.find((c) => c.id === open.id) ?? open) : null;
+
+  const setSort = (s: CardSort) => {
+    setSortState(s);
+    store(SORT_KEY, s);
+  };
+  const saveOrder = (o: string[]) => {
+    setOrder(o);
+    store(ORDER_KEY, o);
+  };
+  const look = (id: string, on: boolean, how: "hover" | "focus") => {
+    const set = how === "hover" ? setHover : setFocus;
+    set((cur) => (on ? id : cur === id ? null : cur));
+  };
+  const openIt = (c: HubCard) => {
+    setOpen(c);
+    void markSeen(c);
   };
   const step = (id: string, by: -1 | 1) => {
     const i = shownIds.indexOf(id);
@@ -525,25 +561,22 @@ export function CardsView(): ReactElement {
               </aside>
             </div>
             {openCard ? (
-              <CardFocus
+              <OpenCard
                 cards={sections.flatMap((s) => s.cards)}
                 card={openCard}
-                kindLabel={KIND_LABEL}
-                drafts={drafts}
-                setDraft={setDraft}
+                answers={answers}
                 onGo={openIt}
                 onClose={() => {
                   setOpen(null);
                   // The pointer left whatever card it was on while the focused card covered the grid.
                   setHover(null);
                 }}
-                onSend={sendAnswers}
-                onDone={(id) => void markDone(id)}
-                standing={standing}
-                openUrl={openExternal}
               />
-            ) : readyIds.length ? (
-              <SendBar count={readyIds.length} onSend={() => sendAnswers(readyIds)} />
+            ) : answers.readyIds.length ? (
+              <SendBar
+                count={answers.readyIds.length}
+                onSend={() => answers.sendAnswers(answers.readyIds)}
+              />
             ) : null}
           </>
         );

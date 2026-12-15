@@ -3,6 +3,7 @@ import type { IconName } from "./icons.ts";
 
 export type View =
   | "cards"
+  | "chat"
   | "inbox"
   | "pages"
   | "notes"
@@ -13,6 +14,7 @@ export type View =
 export type NavView = Exclude<View, "search">;
 export const VIEWS: { id: NavView; label: string; icon: IconName }[] = [
   { id: "cards", label: "Cards", icon: "panel" },
+  { id: "chat", label: "First mate", icon: "message" },
   { id: "inbox", label: "Inbox", icon: "inbox" },
   { id: "pages", label: "Pages", icon: "file" },
   { id: "notes", label: "Notes", icon: "message" },
@@ -21,7 +23,7 @@ export const VIEWS: { id: NavView; label: string; icon: IconName }[] = [
 ];
 /** The phone's tab bar: Notes and Runs have no tab (their links still open). */
 export const TAB_VIEWS: typeof VIEWS = VIEWS.filter((v) =>
-  ["cards", "inbox", "pages", "settings"].includes(v.id),
+  ["cards", "chat", "inbox", "pages", "settings"].includes(v.id),
 );
 /** The views on austere-cloud: what D1 holds. No Inbox, Notes, Runs or Settings: those are machine data. */
 export const CLOUD_VIEWS: typeof VIEWS = [

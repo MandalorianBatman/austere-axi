@@ -25,6 +25,7 @@ import {
   Folder,
   Inbox,
   LayoutGrid,
+  MessageSquare,
   PanelLeft,
   Search,
   Settings,
@@ -537,28 +538,51 @@ export interface AllPagesRowProps {
   onClick?(e: MouseEvent): void;
 }
 
-/** "Cards": opens the Cards view. */
+/** "Cards" and, under it, "First mate" (the chat): open those views. */
 function CardsRow({
-  href,
-  onClick,
-  active,
-}: LocalSideProps["cards"] & { active: boolean }): ReactElement {
+  cards,
+  chat,
+  view,
+}: {
+  cards: LocalSideProps["cards"];
+  chat: LocalSideProps["chat"];
+  view: string;
+}): ReactElement {
+  const row = (
+    id: string,
+    label: string,
+    icon: ReactElement,
+    { href, onClick }: LocalSideProps["cards"],
+  ) => (
+    <SidebarMenuItem>
+      <SidebarMenuButton asChild isActive={view === id} className={ROW}>
+        <a
+          href={href}
+          data-view={id}
+          aria-current={view === id ? "page" : undefined}
+          onClick={onClick}
+        >
+          {icon}
+          <span className="label">{label}</span>
+        </a>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
   return (
     <SidebarGroup className={cn("cards-row", GROUP)}>
       <SidebarMenu>
-        <SidebarMenuItem>
-          <SidebarMenuButton asChild isActive={active} className={ROW}>
-            <a
-              href={href}
-              data-view="cards"
-              aria-current={active ? "page" : undefined}
-              onClick={onClick}
-            >
-              <LayoutGrid className="text-[var(--muted-foreground)]" aria-hidden="true" />
-              <span className="label">Cards</span>
-            </a>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
+        {row(
+          "cards",
+          "Cards",
+          <LayoutGrid className="text-[var(--muted-foreground)]" aria-hidden="true" />,
+          cards,
+        )}
+        {row(
+          "chat",
+          "First mate",
+          <MessageSquare className="text-[var(--muted-foreground)]" aria-hidden="true" />,
+          chat,
+        )}
       </SidebarMenu>
     </SidebarGroup>
   );
@@ -936,6 +960,8 @@ export function CloudSection({
 export interface LocalSideProps {
   /** The Cards row, above the Inbox. */
   cards: { href: string; onClick?(e: MouseEvent): void };
+  /** The First mate row (the chat), under Cards. */
+  chat: { href: string; onClick?(e: MouseEvent): void };
   allPages: AllPagesRowProps;
   /** The Pinned section, between the All pages row and the projects. */
   pinned: PinnedSectionProps;
@@ -1257,7 +1283,7 @@ export function AppSidebar({
       <SidebarContent className="side-lists gap-3 px-2 pb-6 [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]">
         {local ? (
           <>
-            <CardsRow {...local.cards} active={view === "cards"} />
+            <CardsRow cards={local.cards} chat={local.chat} view={view ?? ""} />
             {inbox ? <InboxSection {...inbox} current={view === "inbox"} /> : null}
             <PinnedSection {...local.pinned} />
             <ProjectsSection {...local.projects} />
@@ -1392,5 +1418,6 @@ function TabIcon({ view, icon }: { view: NavView; icon: IconName }): ReactElemen
   if (view === "settings") return <Settings className={cls} aria-hidden="true" />;
   if (view === "inbox") return <Inbox className={cls} aria-hidden="true" />;
   if (view === "cards") return <LayoutGrid className={cls} aria-hidden="true" />;
+  if (view === "chat") return <MessageSquare className={cls} aria-hidden="true" />;
   return <Icon name={icon} size={20} width={1.8} />;
 }
