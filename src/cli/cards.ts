@@ -114,6 +114,33 @@ export function defaultBody(title: string, text: string | null): string {
     : `root = Stack([heading])\nheading = TextContent(${s(title)}, "large-heavy")\n`;
 }
 
+/**
+ * A program to inline in a page's `<script type="text/openui">`: `</` and `<!--` would end the element early, so each is
+ * broken with an escape the string around it reads back as the same text (a double-quoted string decodes JSON escapes;
+ * a single-quoted one drops a backslash before any character). Every one is broken whatever the quote state, so a
+ * quote miscounted (inside a comment) costs a stray backslash, never the element.
+ */
+export function inlineProgram(program: string): string {
+  let out = "";
+  let quote = "";
+  for (let i = 0; i < program.length; i++) {
+    const ch = program[i];
+    // An escaped character is copied with its backslash, unless it is a `<` that the next turn must look at.
+    if (quote && ch === "\\" && program[i + 1] !== "<") {
+      out += ch + (program[++i] ?? "");
+      continue;
+    }
+    if (ch === "<" && program[i + 1] === "/") out += "<\\";
+    else if (ch === "<" && program.startsWith("!--", i + 1))
+      out += quote === '"' ? "\\u003c" : "<\\";
+    else {
+      out += ch;
+      if (quote ? ch === quote : ch === '"' || ch === "'") quote = quote ? "" : ch;
+    }
+  }
+  return out;
+}
+
 function toCard(r: CardRow): Card {
   let actions: CardAction[] = [];
   try {

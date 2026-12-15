@@ -10,6 +10,7 @@ import type * as sqlite from "node:sqlite";
 import { openDatabase } from "../src/cli/hub.ts";
 import {
   defaultBody,
+  inlineProgram,
   groupOf,
   listCards,
   markDone,
@@ -381,3 +382,22 @@ test(
     }
   },
 );
+
+test("inlineProgram: nothing in a card's program ends its script element, and each string reads the same", () => {
+  // Double-quoted strings decode JSON escapes; single-quoted ones drop a backslash before any character.
+  const cases: [string, string][] = [
+    [
+      `t = TextContent("a </script> <!-- b \\" <!-- c")`,
+      `t = TextContent("a <\\/script> \\u003c!-- b \\" \\u003c!-- c")`,
+    ],
+    [
+      `t = TextContent('a </script> <!-- b \\' </x')`,
+      `t = TextContent('a <\\/script> <\\!-- b \\' <\\/x')`,
+    ],
+    [`t = TextContent('x \\</script>')`, `t = TextContent('x \\<\\/script>')`],
+  ];
+  for (const [program, inlined] of cases) {
+    assert.equal(inlineProgram(program), inlined);
+    assert.doesNotMatch(inlineProgram(program), /<\/|<!--/);
+  }
+});

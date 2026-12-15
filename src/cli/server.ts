@@ -196,7 +196,7 @@ import type {
   RevokeInviteResult,
 } from "../shared/hub-api.ts";
 import { splitSpec } from "../shared/packs-meta.ts";
-import { CARD_GROUPS, getCard, listCards, markDone, markSeen } from "./cards.ts";
+import { CARD_GROUPS, getCard, inlineProgram, listCards, markDone, markSeen } from "./cards.ts";
 import type { CardFilter } from "./cards.ts";
 import { listSources, syncSource } from "./firstmate.ts";
 import { Peer } from "./peer.ts";
@@ -4436,9 +4436,7 @@ ${FAVICON_LINK}
     if (cardBody) {
       const card = getCard(hub.db, cardBody[1]);
       if (!card) return send(res, 404, "no such card");
-      // `</script` or `<!--` in a string (a firstmate title) would end the program's element early: written `<\/` and
-      // `\u003c!--`, which the program reads as the same text.
-      const program = card.body.replace(/<\//g, "<\\/").replace(/<!--/g, "\\u003c!--");
+      const program = inlineProgram(card.body);
       return send(
         res,
         200,
