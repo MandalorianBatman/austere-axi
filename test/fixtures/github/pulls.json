@@ -1,0 +1,420 @@
+{
+  "data": {
+    "viewer": {
+      "login": "Casey"
+    },
+    "repository": {
+      "nameWithOwner": "acme/shop",
+      "squashMergeAllowed": true,
+      "mergeCommitAllowed": true,
+      "rebaseMergeAllowed": false,
+      "open": {
+        "nodes": [
+          {
+            "number": 12,
+            "title": "Export spending as CSV",
+            "url": "https://github.com/acme/shop/pull/12",
+            "state": "OPEN",
+            "isDraft": false,
+            "updatedAt": "2025-12-15T11:50:00Z",
+            "mergedAt": null,
+            "mergeable": "MERGEABLE",
+            "reviewDecision": "APPROVED",
+            "headRefOid": "12ffffffffffffffffffffffffffffffffffffff",
+            "author": {
+              "__typename": "User",
+              "login": "casey"
+            },
+            "reviewRequests": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS",
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "test (node 22)",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "StatusContext",
+                            "context": "coverage",
+                            "state": "SUCCESS"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 14,
+            "title": "Retry the flaky upload test",
+            "url": "https://github.com/acme/shop/pull/14",
+            "state": "OPEN",
+            "isDraft": false,
+            "updatedAt": "2025-12-15T11:50:00Z",
+            "mergedAt": null,
+            "mergeable": "MERGEABLE",
+            "reviewDecision": null,
+            "headRefOid": "14ffffffffffffffffffffffffffffffffffffff",
+            "author": {
+              "__typename": "User",
+              "login": "casey"
+            },
+            "reviewRequests": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "FAILURE",
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "test (node 22)",
+                            "status": "COMPLETED",
+                            "conclusion": "FAILURE"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 15,
+            "title": "Add a dark theme",
+            "url": "https://github.com/acme/shop/pull/15",
+            "state": "OPEN",
+            "isDraft": false,
+            "updatedAt": "2025-12-15T11:50:00Z",
+            "mergedAt": null,
+            "mergeable": "MERGEABLE",
+            "reviewDecision": "REVIEW_REQUIRED",
+            "headRefOid": "15ffffffffffffffffffffffffffffffffffffff",
+            "author": {
+              "__typename": "User",
+              "login": "sam"
+            },
+            "reviewRequests": {
+              "nodes": [
+                {
+                  "requestedReviewer": {
+                    "login": "casey"
+                  }
+                }
+              ]
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "PENDING",
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "test (node 22)",
+                            "status": "IN_PROGRESS",
+                            "conclusion": null
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 16,
+            "title": "Bump the build image",
+            "url": "https://github.com/acme/shop/pull/16",
+            "state": "OPEN",
+            "isDraft": true,
+            "updatedAt": "2025-12-15T11:50:00Z",
+            "mergedAt": null,
+            "mergeable": "MERGEABLE",
+            "reviewDecision": null,
+            "headRefOid": "16ffffffffffffffffffffffffffffffffffffff",
+            "author": {
+              "__typename": "Bot",
+              "login": "renovate"
+            },
+            "reviewRequests": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "PENDING",
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "test (node 22)",
+                            "status": "IN_PROGRESS",
+                            "conclusion": null
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 17,
+            "title": "Rename the billing tables",
+            "url": "https://github.com/acme/shop/pull/17",
+            "state": "OPEN",
+            "isDraft": false,
+            "updatedAt": "2025-12-15T11:50:00Z",
+            "mergedAt": null,
+            "mergeable": "CONFLICTING",
+            "reviewDecision": null,
+            "headRefOid": "17ffffffffffffffffffffffffffffffffffffff",
+            "author": {
+              "__typename": "User",
+              "login": "casey"
+            },
+            "reviewRequests": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS",
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "test (node 22)",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "StatusContext",
+                            "context": "coverage",
+                            "state": "SUCCESS"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 18,
+            "title": "Someone else's fix",
+            "url": "https://github.com/acme/shop/pull/18",
+            "state": "OPEN",
+            "isDraft": false,
+            "updatedAt": "2025-12-15T11:50:00Z",
+            "mergedAt": null,
+            "mergeable": "MERGEABLE",
+            "reviewDecision": null,
+            "headRefOid": "18ffffffffffffffffffffffffffffffffffffff",
+            "author": {
+              "__typename": "User",
+              "login": "sam"
+            },
+            "reviewRequests": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS",
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "test (node 22)",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "StatusContext",
+                            "context": "coverage",
+                            "state": "SUCCESS"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "ended": {
+        "nodes": [
+          {
+            "number": 9,
+            "title": "Dark mode for charts",
+            "url": "https://github.com/acme/shop/pull/9",
+            "state": "MERGED",
+            "isDraft": false,
+            "updatedAt": "2025-12-15T11:00:00Z",
+            "mergedAt": "2025-12-15T11:00:00Z",
+            "mergeable": "MERGEABLE",
+            "reviewDecision": null,
+            "headRefOid": "09ffffffffffffffffffffffffffffffffffffff",
+            "author": {
+              "__typename": "User",
+              "login": "casey"
+            },
+            "reviewRequests": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS",
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "test (node 22)",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "StatusContext",
+                            "context": "coverage",
+                            "state": "SUCCESS"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "number": 5,
+            "title": "An old merge",
+            "url": "https://github.com/acme/shop/pull/5",
+            "state": "MERGED",
+            "isDraft": false,
+            "updatedAt": "2025-11-01T10:00:00Z",
+            "mergedAt": "2025-11-01T10:00:00Z",
+            "mergeable": "MERGEABLE",
+            "reviewDecision": null,
+            "headRefOid": "05ffffffffffffffffffffffffffffffffffffff",
+            "author": {
+              "__typename": "User",
+              "login": "casey"
+            },
+            "reviewRequests": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS",
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "test (node 22)",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "StatusContext",
+                            "context": "coverage",
+                            "state": "SUCCESS"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

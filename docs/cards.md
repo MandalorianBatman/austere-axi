@@ -37,7 +37,7 @@ An answer is the button the owner pressed, the values of the forms in the card's
 
 - **A posted card** keeps it. The agent reads it with `austere-axi card answer <id>`, or waits for it with `--wait` (a duration such as `30m`): the command returns as soon as the answer is there. Posting the card again (same project and task) clears the answer, so a new question waits for a new one.
 - **A firstmate card** hands it to firstmate through firstmate's own commands; see [firstmate](#firstmate).
-- **A no-mistakes card** keeps it: nothing is sent anywhere.
+- **A GitHub merge card's Merge button** merges the PR; see [GitHub](#github). Any other answer on a GitHub or no-mistakes card is kept on the card only: nothing is sent anywhere.
 
 ## Posting a card
 
@@ -99,7 +99,7 @@ The body is OpenUI Lang (the austere-cards skill, or `austere-axi components sho
 Plain words, one fact per sentence, a default for every question. A body with errors is refused with them; fix it and post again. `austere-axi card answer <id> --wait 30m` waits for the captain's answer when you need it to go on.
 ```
 
-`austere-axi card firstmate` lists the homes read; `--off` stops reading one (its cards stay). `card sync` reads every source (firstmate, no-mistakes) once now.
+`austere-axi card firstmate` lists the homes read; `--off` stops reading one (its cards stay). `card sync` reads every source (firstmate, no-mistakes, GitHub) once now.
 
 The server is the daemon that reads: while a home is added it does not idle out, but something has to start it (any review, `austere-axi server`); `austere-axi server install` keeps one running.
 
@@ -121,12 +121,32 @@ Each branch's newest run (changed in the last 14 days) is one card:
 
 no-mistakes cards have no buttons: the link opens the PR, and its fixes stay no-mistakes' (`no-mistakes axi status --run <id>`, named in the card). A card you put away stays away until the run changes. `--off` stops reading (the cards stay).
 
+## GitHub
+
+austere-axi reads the pull requests of the repositories you name, with your own `gh` login (`gh auth login`); it keeps no token.
+
+```sh
+austere-axi card github acme/shop acme/site   # read them now, and every 3 minutes
+austere-axi card github acme/site --off       # stop reading one
+```
+
+Each pass is one GraphQL query per repository (`gh api graphql`, 1 point of the 5,000 GitHub gives an hour). After a failure, a rate limit among them, that repository waits twice as long each time, up to an hour. Of each repository's 50 most recently changed open PRs and 20 most recently ended ones:
+
+- A PR that **asks for your review** is a decision (blue), linked to the PR.
+- **Yours or a bot's** PR is a merge card when its checks are green and it merges cleanly; attention when a check fails or it conflicts with its base; a working note while it is a draft or its checks run. Its body is CheckedFacts: each check that passed, and each that failed or still runs, with the review still needed.
+- A PR merged or closed is a note, done: only when it had a card, or is yours or a bot's and ended after you added the repository.
+- Anyone else's PR makes no card. A PR that stops making one (you gave the review) puts its card away.
+
+A GitHub merge card has one button, **Merge (squash)** (or merge, or rebase: the first the repository allows, in that order). Pressing it, and only that, runs `gh pr merge <url> --squash --match-head-commit <sha>`, with the commit the card showed: a commit pushed since makes GitHub refuse, nothing is merged unseen, and the card stays open with the error. Merged, the card goes to Sent, and the next pass makes it a done note. Its other answers (a reply, notes) stay on the card.
+
 ## One card per pull request
 
-firstmate's `task.pr_ready` and a no-mistakes run with the same PR link (in any spelling GitHub uses) show as one card. Which one shows:
+firstmate's `task.pr_ready`, a no-mistakes run and a GitHub PR with the same PR link (in any spelling GitHub uses) show as one card. Which one shows:
 
 1. **firstmate's**, whenever it has one: its ledger keeps the kind, state, title and buttons of its tasks (Merge it sends firstmate a note; firstmate merges).
-2. Else the most urgent: attention, then decision, then merge, then a note.
+2. Else **GitHub's merged or closed** note: GitHub is live.
+3. Else one still open (not put away), then the most urgent: attention, then decision, then merge, then a note.
+4. On a tie, **GitHub's** (its Merge button merges).
 
 The card shown keeps its own title, kind, state and buttons. When its body is the plain default (firstmate's merge card with no crewmate body), it shows the checks of the next card in that order instead. Putting the card away (Done) puts every card on that PR away; each comes back when its source has news.
 

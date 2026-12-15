@@ -1,4 +1,5 @@
-// Cards from no-mistakes (a recorded state.sqlite), and one card per pull request across it and firstmate.
+// Cards from no-mistakes (a recorded state.sqlite) and GitHub (a recorded `gh api graphql` answer), and one card per
+// pull request across them and firstmate. No network: the CLI test puts a fake `gh` first on PATH.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -7,9 +8,11 @@ import path from "node:path";
 import { test } from "node:test";
 import type * as sqlite from "node:sqlite";
 import { loadSqlite, openDatabase } from "../src/cli/hub.ts";
-import { getCard, listCards, markDone, prUrl } from "../src/cli/cards.ts";
+import { getCard, listCards, markDone, prUrl, saveAnswer } from "../src/cli/cards.ts";
 import type { Card } from "../src/cli/cards.ts";
-import { applyRecord } from "../src/cli/firstmate.ts";
+import { addSource, applyRecord } from "../src/cli/firstmate.ts";
+import { mergePull, syncGithub } from "../src/cli/github.ts";
+import type { GhPulls } from "../src/cli/github.ts";
 import { syncNoMistakes } from "../src/cli/nomistakes.ts";
 import { checkHtml } from "../src/cli/check.ts";
 import { freePort } from "./port.ts";
@@ -17,8 +20,12 @@ import { waitForHealth } from "./health.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const FIX = path.join(ROOT, "test", "fixtures");
+const PULLS = JSON.parse(
+  fs.readFileSync(path.join(FIX, "github", "pulls.json"), "utf8"),
+) as GhPulls;
 /** The fixture's clock: T + 1 hour. */
 const NOW = (1765800000 + 3600) * 1000;
+const POSIX = { skip: process.platform === "win32" ? "a shell script stands in for gh" : false };
 
 function tmp(): string {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-prs-")));
@@ -129,6 +136,91 @@ test("no-mistakes: a card the owner put away stays away until the run changes", 
   }
 });
 
+test("github: review requests, merges, failures, conflicts and merges after the repo was added", async () => {
+  const db = await hubDb();
+  try {
+    addSource(db, "acme/shop", Date.parse("2025-12-15T10:00:00Z"), "github");
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW });
+    const cards = byTitle(db);
+    assert.deepEqual([...cards.keys()].sort(), [
+      "Checks failing: #14 Retry the flaky upload test",
+      "Conflicts: #17 Rename the billing tables",
+      "Draft: #16 Bump the build image",
+      "Merged: #9 Dark mode for charts",
+      "Ready to merge: #12 Export spending as CSV",
+      "Review: #15 Add a dark theme",
+    ]);
+    const merge = cards.get("Ready to merge: #12 Export spending as CSV")!;
+    assert.equal(merge.kind, "merge");
+    assert.deepEqual(merge.actions, [{ label: "Merge (squash)" }]);
+    assert.match(merge.body, /build passed\./);
+    assert.match(merge.body, /coverage passed\./);
+    const failing = cards.get("Checks failing: #14 Retry the flaky upload test")!;
+    assert.equal(failing.kind, "attention");
+    assert.equal(failing.group, "Stopped on you");
+    assert.match(failing.body, /test \(node 22\) failed\./);
+    const review = cards.get("Review: #15 Add a dark theme")!;
+    assert.equal(review.kind, "decision");
+    assert.equal(review.text, "sam asked for your review.");
+    assert.equal(cards.get("Merged: #9 Dark mode for charts")!.state, "done");
+    for (const c of cards.values()) bodyChecks(c);
+    // Merge runs gh at the head the card showed, with the repository's method; another label merges nothing.
+    const ran: string[][] = [];
+    const via = await mergePull(db, merge, "Merge (squash)", async (args) => ran.push(args));
+    assert.equal(via, "gh pr merge --squash");
+    assert.deepEqual(ran, [
+      [
+        "pr",
+        "merge",
+        "https://github.com/acme/shop/pull/12",
+        "--squash",
+        "--match-head-commit",
+        `12${"f".repeat(38)}`,
+      ],
+    ]);
+    await assert.rejects(mergePull(db, merge, "Hold off", async (args) => ran.push(args)));
+    assert.equal(ran.length, 1);
+    // Answered (Sent) stays Sent while the PR has no news; merged, it becomes a done note.
+    saveAnswer(
+      db,
+      merge.id,
+      { action: "Merge (squash)", values: null, reply: null, notes: [] },
+      NOW + 1,
+    );
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW + 2 });
+    assert.equal(getCard(db, merge.id)!.state, "sent");
+    const merged = structuredClone(PULLS);
+    const pr12 = merged.data.repository!.open.nodes.shift()!;
+    merged.data.repository!.ended.nodes.unshift({
+      ...pr12,
+      state: "MERGED",
+      mergedAt: "2025-12-15T12:10:00Z",
+    });
+    await syncGithub(db, "acme/shop", { fetch: async () => merged, now: NOW + 3 });
+    const done = getCard(db, merge.id)!;
+    assert.equal(done.title, "Merged: #12 Export spending as CSV");
+    assert.equal(done.state, "done");
+    // Someone else's PR merged since the add makes no card.
+    const stranger = structuredClone(PULLS);
+    stranger.data.repository!.ended.nodes.unshift({
+      ...stranger.data.repository!.open.nodes[5],
+      number: 30,
+      url: "https://github.com/acme/shop/pull/30",
+      state: "MERGED",
+      mergedAt: "2025-12-15T12:20:00Z",
+    });
+    await syncGithub(db, "acme/shop", { fetch: async () => stranger, now: NOW + 3 });
+    assert.ok(!listCards(db).some((c) => c.title.includes("#30")));
+    // A PR that stops making a card (the review was given) puts its card away.
+    const reviewed = structuredClone(PULLS);
+    reviewed.data.repository!.open.nodes[2].reviewRequests.nodes = [];
+    await syncGithub(db, "acme/shop", { fetch: async () => reviewed, now: NOW + 4 });
+    assert.equal(getCard(db, review.id)!.state, "done");
+  } finally {
+    db.close();
+  }
+});
+
 test("one card per PR: firstmate's wins over no-mistakes'; its default body shows the run's checks", async () => {
   const home = await nmHomeFixture();
   const db = await hubDb();
@@ -174,29 +266,118 @@ test("one card per PR: firstmate's wins over no-mistakes'; its default body show
   }
 });
 
-test("CLI: card no-mistakes adds, reads and stops a home", async () => {
-  const state = tmp();
-  const home = await nmHomeFixture(Math.floor(Date.now() / 1000) - NOW / 1000);
-  const env = { ...process.env, AUSTERE_AXI_STATE_DIR: state, NM_HOME: home };
-  const cli = (args: string[]) =>
-    spawnSync(process.execPath, [path.join(ROOT, "src", "cli", "main.ts"), ...args], {
-      env,
-      encoding: "utf8",
-    });
+test("one card per PR: firstmate's wins, then the most urgent, then GitHub's; its default body shows the checks", async () => {
+  const home = await nmHomeFixture();
+  const db = await hubDb();
   try {
-    assert.equal(cli(["card", "no-mistakes", state]).status, 1, "not a no-mistakes home");
-    const nm = cli(["card", "no-mistakes"]);
-    assert.equal(nm.status, 0, nm.stdout + nm.stderr);
-    assert.match(nm.stdout, /added: true/);
-    assert.match(cli(["card", "list"]).stdout, /fix-login: Tests failed/);
-    assert.match(cli(["card", "sync"]).stdout, /status: ok/);
-    assert.match(cli(["card", "no-mistakes", "--off"]).stdout, /stopped:/);
-    assert.equal(cli(["card", "no-mistakes", "--off"]).status, 1);
+    addSource(db, "acme/shop", Date.parse("2025-12-15T10:00:00Z"), "github");
+    await syncNoMistakes(db, home, NOW);
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW });
+    const on = (n: number) =>
+      listCards(db).filter((c) => prUrl(c.url) === `https://github.com/acme/shop/pull/${n}`);
+    // #12: both say merge; GitHub's (live) shows, with its Merge button.
+    assert.equal(on(12).length, 1);
+    assert.equal(on(12)[0].source, "github");
+    // #14: no-mistakes and GitHub both say attention; GitHub's shows.
+    assert.equal(on(14).length, 1);
+    assert.equal(on(14)[0].title, "Checks failing: #14 Retry the flaky upload test");
+    // #9: merged on both.
+    assert.equal(on(9).length, 1);
+    // Put away, GitHub's card on #14 never hides no-mistakes' news about it.
+    markDone(db, on(14)[0].id, NOW + 5);
+    const nm = new (await loadSqlite())(path.join(home, "state.sqlite"));
+    nm.exec(
+      "UPDATE runs SET error = 'restarted again', updated_at = updated_at + 10 WHERE id = 'run-g'",
+    );
+    nm.close();
+    await syncNoMistakes(db, home, NOW + 10);
+    assert.equal(on(14)[0].source, "no-mistakes");
+    assert.equal(on(14)[0].state, "open");
+    // A filter never shows the card put behind another.
+    assert.equal(
+      listCards(db, { source: "no-mistakes" }).filter((c) => c.url?.endsWith("/12")).length,
+      0,
+    );
+    // firstmate's task opens the same PR: its card is the one, and its plain body shows GitHub's checks.
+    applyRecord(db, "/fm", {
+      ts: NOW / 1000 + 10,
+      event: "task.pr_ready",
+      task: "export-csv",
+      pr: "https://github.com/Acme/shop/pull/12",
+    });
+    assert.equal(on(12).length, 1);
+    const fm = on(12)[0];
+    assert.equal(fm.source, "firstmate");
+    assert.equal(fm.kind, "merge");
+    assert.deepEqual(
+      fm.actions.map((a) => a.label),
+      ["Merge it", "Hold off"],
+    );
+    assert.match(fm.body, /build passed\./);
+    // Put away, every card on the PR goes with it.
+    markDone(db, fm.id, NOW + 20_000);
+    assert.equal(on(12).length, 1);
+    assert.ok(
+      (
+        db.prepare("SELECT state FROM cards WHERE url LIKE '%/pull/12'").all() as {
+          state: string;
+        }[]
+      ).every((r) => r.state === "done"),
+    );
   } finally {
-    fs.rmSync(state, { recursive: true, force: true });
+    db.close();
     fs.rmSync(path.dirname(home), { recursive: true, force: true });
   }
 });
+
+test(
+  "CLI: card github and card no-mistakes add, read, list and stop their sources",
+  POSIX,
+  async () => {
+    const state = tmp();
+    const home = await nmHomeFixture(Math.floor(Date.now() / 1000) - NOW / 1000);
+    const bin = path.join(state, "bin");
+    fs.mkdirSync(bin);
+    // The fake gh: the recorded answer for `api graphql`, a record of anything else.
+    fs.writeFileSync(
+      path.join(bin, "gh"),
+      `#!/bin/sh\nif [ "$1" = api ]; then cat ${JSON.stringify(path.join(FIX, "github", "pulls.json"))}; else echo "$@" >> ${JSON.stringify(path.join(state, "gh-calls"))}; fi\n`,
+      { mode: 0o755 },
+    );
+    const env = {
+      ...process.env,
+      AUSTERE_AXI_STATE_DIR: state,
+      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+      NM_HOME: home,
+    };
+    const cli = (args: string[]) =>
+      spawnSync(process.execPath, [path.join(ROOT, "src", "cli", "main.ts"), ...args], {
+        env,
+        encoding: "utf8",
+      });
+    try {
+      assert.match(cli(["card", "github"]).stdout, /github: none/);
+      assert.equal(cli(["card", "no-mistakes", state]).status, 1, "not a no-mistakes home");
+      assert.equal(cli(["card", "github", "not a repo"]).status, 1);
+      const add = cli(["card", "github", "https://github.com/Acme/Shop"]);
+      assert.equal(add.status, 0, add.stdout + add.stderr);
+      assert.match(add.stdout, /repo: acme\/shop/);
+      assert.match(cli(["card", "list"]).stdout, /Ready to merge: #12 Export spending as CSV/);
+      const nm = cli(["card", "no-mistakes"]);
+      assert.equal(nm.status, 0, nm.stdout + nm.stderr);
+      assert.match(nm.stdout, /added: true/);
+      assert.match(cli(["card", "list"]).stdout, /fix-login: Tests failed/);
+      assert.match(cli(["card", "sync"]).stdout, /status: ok/);
+      assert.match(cli(["card", "github", "acme/shop", "--off"]).stdout, /stopped:/);
+      assert.match(cli(["card", "no-mistakes", "--off"]).stdout, /stopped:/);
+      assert.match(cli(["card", "no-mistakes"]).stdout, /added: true/, "a home can be added again");
+      assert.ok(!fs.existsSync(path.join(state, "gh-calls")), "nothing but reads went to gh");
+    } finally {
+      fs.rmSync(state, { recursive: true, force: true });
+      fs.rmSync(path.dirname(home), { recursive: true, force: true });
+    }
+  },
+);
 
 test("the server: a no-mistakes home keeps it up past its idle time, and it reads the home each fourth pass", async () => {
   const state = tmp();
