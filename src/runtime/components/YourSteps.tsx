@@ -1,18 +1,97 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { z } from "zod";
 import type { RendererArgs } from "../../../types/pack.d.ts";
+import { copyLegacy } from "../../shared/copy-legacy.ts";
 import { austereComponent } from "../define.ts";
+import { ownerSteps } from "./_card-parse.ts";
 import { Inline } from "./_card-view.tsx";
 
-const stepsProps = z.object({ steps: z.array(z.string()), title: z.string().optional() });
+const YourStep = austereComponent({
+  name: "YourStep",
+  group: "Content",
+  tier: "extended",
+  props: z.object({
+    step: z.string(),
+    command: z.string().optional(),
+    why: z.string().optional(),
+    where: z.string().optional(),
+    done: z.string().optional(),
+  }),
+  description:
+    "One step of a YourSteps. command: shown in a mono block with a Copy button, exactly as it is pasted (write a backslash as \\\\). why: why only the reader can do it. where: which computer or site. done: what shows that it worked.",
+  renderer: () => null,
+  slots: null,
+  tagged: false,
+});
+
+const stepsProps = z.object({
+  steps: z.array(z.union([z.string(), YourStep.definition.ref])),
+  title: z.string().optional(),
+});
+
+interface Copied {
+  n: number;
+  text: string;
+  ok: boolean;
+}
+
+/** The command and its Copy button. */
+function Command({
+  n,
+  text,
+  state,
+  onCopy,
+}: {
+  n: number;
+  text: string;
+  /** What the last press did, when it was this command: the clipboard holds one at a time. */
+  state: Copied | null;
+  onCopy: (copied: Copied) => void;
+}) {
+  const pre = useRef<HTMLPreElement>(null);
+  const label = !state ? "Copy" : state.ok ? "Copied" : "Selected";
+  const copy = async () => {
+    // First, while the click still counts: the card's frame is sandboxed and may refuse the other way.
+    let ok = copyLegacy(text);
+    if (!ok)
+      ok =
+        (await navigator.clipboard?.writeText(text).then(
+          () => true,
+          () => false,
+        )) ?? false;
+    // Nothing could copy: leave it selected, for the reader's own copy key.
+    if (!ok && pre.current) window.getSelection()?.selectAllChildren(pre.current);
+    onCopy({ n, text, ok });
+  };
+  return (
+    <div className="austere-yoursteps-command">
+      {/* No part of its own: a note on the command is a note on its step. */}
+      <pre ref={pre}>{text}</pre>
+      <button
+        type="button"
+        data-label={label}
+        aria-label={`${label}: command of step ${n}`}
+        onClick={() => void copy()}
+      />
+    </div>
+  );
+}
+
+function Fact({ label, text }: { label: string; text: string }) {
+  if (!text) return null;
+  return (
+    <div className="austere-yoursteps-fact">
+      <span className="austere-yoursteps-label" data-label={label} />
+      <Inline text={text} />
+    </div>
+  );
+}
 
 function YourStepsView({ props }: RendererArgs<z.infer<typeof stepsProps>>) {
-  // The list numbers the steps itself: a number or bullet the agent wrote goes.
-  const steps = (props.steps ?? [])
-    .filter((s) => typeof s === "string" && s.trim())
-    .map((s) => s.trim().replace(/^(?:\d+[.)]|[-*•])\s+/, ""));
+  const steps = ownerSteps(props.steps);
   // Ticks are the reader's own way to keep their place; they reach no one.
   const [done, setDone] = useState(() => new Set<number>());
+  const [copied, setCopied] = useState<Copied | null>(null);
   if (!steps.length) return null;
   return (
     <div
@@ -24,43 +103,76 @@ function YourStepsView({ props }: RendererArgs<z.infer<typeof stepsProps>>) {
       <ol>
         {steps.map((s, i) => (
           <li
-            key={i}
+            key={s.id ?? i}
             className={done.has(i) ? "is-done" : undefined}
-            data-austere-part={`step ${i + 1}`}
+            data-oui-id={s.id}
+            data-oui-c={s.id ? "YourStep" : undefined}
           >
-            <input
-              type="checkbox"
-              aria-label={`Done: step ${i + 1}`}
-              checked={done.has(i)}
-              onChange={() =>
-                setDone((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(i)) next.delete(i);
-                  else next.add(i);
-                  return next;
-                })
-              }
-            />
-            <span className="austere-yoursteps-n" data-n={`${i + 1}.`} aria-hidden="true" />
-            <span className="austere-yoursteps-text">
-              <Inline text={s} />
-            </span>
+            {/* The part sits inside the statement's element, so a note names both. */}
+            <div className="austere-yoursteps-row" data-austere-part={`step ${i + 1}`}>
+              <label className="austere-yoursteps-tick">
+                <input
+                  type="checkbox"
+                  aria-label={`Done: step ${i + 1}`}
+                  checked={done.has(i)}
+                  onChange={() =>
+                    setDone((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(i)) next.delete(i);
+                      else next.add(i);
+                      return next;
+                    })
+                  }
+                />
+              </label>
+              <span className="austere-yoursteps-n" data-n={`${i + 1}.`} aria-hidden="true" />
+              <div className="austere-yoursteps-text">
+                {s.text ? (
+                  <div className="austere-yoursteps-what">
+                    <Inline text={s.text} />
+                  </div>
+                ) : null}
+                <Fact label="Why only you: " text={s.why} />
+                {s.command ? (
+                  <Command
+                    n={i + 1}
+                    text={s.command}
+                    // Its text too: a command edited by a live update is not the one copied.
+                    state={copied?.n === i + 1 && copied.text === s.command ? copied : null}
+                    onCopy={setCopied}
+                  />
+                ) : null}
+                <Fact label="Where: " text={s.where} />
+                <Fact label="Done when: " text={s.done} />
+              </div>
+            </div>
           </li>
         ))}
       </ol>
+      {/* Outside the list, so a note's quote of a step never carries it. */}
+      <span className="austere-sr-only" role="status">
+        {copied?.ok ? `Command of step ${copied.n} copied` : ""}
+      </span>
     </div>
   );
 }
 
-export default austereComponent({
+const YourSteps = austereComponent({
   name: "YourSteps",
   group: "Content",
   tier: "extended",
   props: stepsProps,
   description:
-    'Steps only the reader can do (sign in, approve a payment, run a command on their machine), numbered, in a warning tone, each with a tick box for their own use. `code` in backticks shows as code. Clicked steps reach the agent as "step N".',
+    'Steps only the reader can do (sign in, enter a password, approve a payment), numbered, each with a tick box for their own use. A step is a string, or a YourStep with a command to copy, why only them, where and when it is done. Clicked steps reach the agent as "step N".',
   renderer: YourStepsView,
   keywords: ["your steps", "manual steps", "you need to", "action required", "owner only", "todo"],
-  example: `unstick = YourSteps(["Open a terminal in \`~/trail\`.", "Run \`git status\` and keep your side of \`calendar.ts\` and \`events.ts\`.", "Run \`git rebase --continue\`, then press Nudge."], "Only you can unstick this")`,
-  stress: `stressSteps = YourSteps(["Run \`AUSTERE_AXI_STATE_DIR=/tmp/a/very/long/path/that/never/breaks/at/a/space/so/it/must/wrap npm run build\`", "", "Unclosed \`backtick at the end", "1. Already numbered step", "- bulleted step"])`,
+  example: `unstick = YourSteps([ffmpeg, pressDone], "Only you can unstick this")
+ffmpeg = YourStep("Install ffmpeg", "sudo apt install ffmpeg", "It asks for your password.", "The computer running the export", "\`ffmpeg -version\` prints a version.")
+pressDone = YourStep("Press Done.")`,
+  stress: `stressSteps = YourSteps(["Run \`AUSTERE_AXI_STATE_DIR=/tmp/a/very/long/path/that/never/breaks/at/a/space/so/it/must/wrap npm run build\`", "", "Unclosed \`backtick at the end", "1. Already numbered step", "- bulleted step", sys1, sys2, sys3])
+sys1 = YourStep("A_step_title_with_no_spaces_at_all_that_must_wrap_inside_the_row_on_a_phone", "curl -fsSL https://example.com/a/very/long/path/that/never/breaks/at/a/space/install.sh | sudo AUSTERE_AXI_STATE_DIR=/tmp/a/very/long/path sh", "Why_with_no_spaces_at_all_that_must_wrap_inside_the_row_on_a_phone_screen", "Where_with_no_spaces_at_all_that_must_wrap_inside_the_row_on_a_phone_screen", "Done_with_no_spaces_at_all_that_must_wrap_inside_the_row_on_a_phone_screen")
+sys2 = YourStep("", "$ cd ~/trail\\n$ git push", null, null, null)
+sys3 = YourStep("Only a title")`,
 });
+
+export default [YourSteps, YourStep];

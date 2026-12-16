@@ -2594,6 +2594,7 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
 
 /* YourSteps: steps only the reader can do, in the warning tone. */
 .austere-yoursteps {
+  min-width: 0;
   padding: 10px 14px;
   border: 1px solid color-mix(in srgb, var(--austere-theme-warning) 45%, transparent);
   border-radius: var(--austere-theme-radius-md);
@@ -2608,7 +2609,7 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   padding: 0;
   list-style: none;
 }
-.austere-yoursteps li {
+.austere-yoursteps-row {
   display: flex;
   gap: 8px;
   align-items: flex-start;
@@ -2616,8 +2617,15 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   color: var(--austere-text);
   line-height: 1.5;
 }
-.austere-yoursteps li input {
+/* The tick box's hit area reaches past it without moving anything. */
+.austere-yoursteps-tick {
   flex: none;
+  margin: -8px;
+  padding: 8px;
+  cursor: pointer;
+}
+.austere-yoursteps-tick input {
+  display: block;
   margin: 4px 0 0;
   accent-color: var(--austere-theme-warning);
 }
@@ -2631,10 +2639,61 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   color: var(--austere-theme-warning);
 }
 .austere-yoursteps-text {
+  flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.austere-yoursteps li.is-done .austere-yoursteps-text {
+.austere-yoursteps-fact {
+  margin-top: 4px;
+  color: var(--austere-text-2);
+}
+/* A step with no title: its command starts level with the number. */
+.austere-yoursteps-text > .austere-yoursteps-command:first-child {
+  margin-top: -6px;
+}
+.austere-yoursteps-label::before {
+  content: attr(data-label);
+  color: var(--austere-muted);
+}
+/* In a narrow card the Copy button moves under the command, which then has the whole width. */
+.austere-yoursteps-command {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  align-items: flex-start;
+  margin-top: 6px;
+  padding: 6px 6px 6px 10px;
+  border: 1px solid var(--austere-line);
+  border-radius: var(--austere-theme-radius-sm);
+  background: var(--austere-raised);
+}
+.austere-yoursteps-command pre {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 3px 0;
+  background: none;
+  color: var(--austere-text);
+  font: 12.5px/1.5 var(--austere-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.austere-yoursteps-command button {
+  flex: none;
+  min-width: 68px;
+  min-height: 28px;
+  border: 1px solid var(--austere-line-2);
+  border-radius: var(--austere-theme-radius-sm);
+  background: var(--austere-bg);
+  color: var(--austere-text);
+  font: 500 12px/1.4 var(--austere-font-sans);
+  cursor: pointer;
+}
+.austere-yoursteps-command button::before {
+  content: attr(data-label);
+}
+.austere-yoursteps li.is-done .austere-yoursteps-what {
   color: var(--austere-muted);
   text-decoration: line-through;
 }

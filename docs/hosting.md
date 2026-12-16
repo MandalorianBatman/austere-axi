@@ -40,7 +40,7 @@ TEXT_ROLES.Drawing; // ["markup", "text"]
 | `code` | Source code, shown as it is |
 | `language` | The language of the component's `code` argument; not text |
 | `diff` | A unified diff, shown as it is |
-| `children` | A component or a list of them, each read by its own roles, in order |
+| `children` | A component or a list of them, each read by its own roles, in order. A plain string in such a list (a `YourSteps` step) is a paragraph of text |
 | `ref` | Names something given elsewhere (a node an edge joins, a column by its name); not read again |
 | `table` | A `Table`'s columns: each `Col` heads a column with its `heading` argument and fills it, row by row, from its `cells` argument |
 | `cells` | A column's cells: a string, a number, or a component read by its roles |

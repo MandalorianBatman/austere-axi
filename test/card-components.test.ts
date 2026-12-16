@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   afterOf,
+  commandText,
+  ownerSteps,
   parseRisks,
   planNotes,
   planSlots,
@@ -137,6 +139,55 @@ test("TradeoffChart warns about two options in a cell, places off the grid and a
   assert.deepEqual(
     tradeoffNotes({ options: [option("A", "nowhere", 1)] }).map((n) => n.code),
     ["tradeoff-position", "tradeoff-options"],
+  );
+});
+
+// The owner pastes a step's command after reading it: the text shown and copied must be one.
+test("YourSteps copies a command as it reads: no quoting, prompt, trailing newline or unseen characters", () => {
+  assert.equal(commandText("`sudo apt install ffmpeg`"), "sudo apt install ffmpeg");
+  assert.equal(
+    commandText("```sh\nsudo apt update\nsudo apt install ffmpeg\n```\n"),
+    "sudo apt update\nsudo apt install ffmpeg",
+  );
+  assert.equal(commandText("$ cd ~/trail\r\n$ git push\n"), "cd ~/trail\ngit push");
+  // A "$" that is part of the command stays.
+  assert.equal(commandText('echo "$HOME"\n'), 'echo "$HOME"');
+  assert.equal(commandText("rm -r ./build\u202e\u001b\r"), "rm -r ./build");
+  assert.equal(commandText("rm\u00a0-r ./bu\u00adild\u061c\u{e0041}"), "rm -r ./build");
+  // A lone carriage return (a "\r" that was a backslash in a path) must not end a line, which runs it.
+  assert.equal(commandText("C:\\tools\run.exe"), "C:\\toolsun.exe");
+  assert.equal(commandText("$ docker run \\\n  --rm trail"), "docker run \\\n  --rm trail");
+});
+
+// The page's strings are JSON: an unescaped backslash changes the command without an error.
+test("check warns when a step's command lost its backslashes to string escapes", () => {
+  const codes = (command: string) =>
+    checkHtml(
+      page(`root = Stack([steps])
+steps = YourSteps([run])
+run = YourStep("Run it", ${command})`),
+    ).warnings.map((w) => w.code);
+  // As the page's source spells them: escaped, then not.
+  assert.deepEqual(codes(String.raw`"C:\\tools\\run.exe"`), []);
+  assert.deepEqual(codes(String.raw`"git commit -m \"fix\"\ngit push"`), []);
+  assert.deepEqual(codes(String.raw`"curl -d \"{\\\"name\\\":\\\"x\\\"}\" localhost"`), []);
+  assert.deepEqual(codes(String.raw`"C:\tools\run.exe"`), ["step-command"]);
+  assert.deepEqual(codes(String.raw`"grep \"a\.b\" notes"`), ["step-command"]);
+});
+
+test("YourSteps takes plain and detailed steps in one list and drops empty ones", () => {
+  const install = {
+    statementId: "install",
+    props: { step: "2. Install ffmpeg", why: "Password." },
+  };
+  assert.deepEqual(
+    ownerSteps(["- Sign in", "", install, null, { statementId: "none", props: { step: " " } }]).map(
+      (s) => [s.id, s.text, s.why],
+    ),
+    [
+      [undefined, "Sign in", ""],
+      ["install", "Install ffmpeg", "Password."],
+    ],
   );
 });
 

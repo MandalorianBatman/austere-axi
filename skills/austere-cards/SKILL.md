@@ -37,7 +37,7 @@ austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body card.txt 
 
 ## One example per kind
 
-Components: `austere-axi components show TradeoffChart` (and PlanStrip, RiskRadar, CheckedFacts, WordingChange, YourSteps) prints the signature.
+Components: `austere-axi components show TradeoffChart` (and PlanStrip, RiskRadar, CheckedFacts, WordingChange, YourSteps, YourStep) prints the signature.
 
 **Decision**: a TradeoffChart with your default.
 
@@ -81,14 +81,15 @@ help = WordingChange("Export your spending.", "Export your spending as a CSV fil
 
 `--kind merge --url <PR> --title "Ready: Export CSV" --action "Merge it" --action "Hold off"`
 
-**Stuck**: YourSteps, only the steps the owner must do.
+**Stuck**: YourSteps, only the steps the owner must do: what you cannot do yourself, such as entering a password, signing in or approving a payment. A YourStep adds, in order, the command (shown with a Copy button), why only they can do it, where (which computer) and when it counts as done. In the command, write a quote as `\"` and every backslash as `\\` (a Windows path too).
 
 ```
 root = Stack([why, steps])
-why = TextContent("The rebase stopped on a conflict in two files I should not choose for you.")
-steps = YourSteps(["Open a terminal in `~/trail`.", "Run `git status` and keep your side of `calendar.ts`.", "Run `git rebase --continue`, then press Done."], "Only you can unstick this")
+why = TextContent("The video export needs ffmpeg, and installing it asks for your password.")
+steps = YourSteps([install], "Only you can unstick this")
+install = YourStep("Install ffmpeg", "sudo apt install ffmpeg", "It asks for your password.", "The computer running the export", "`ffmpeg -version` prints a version.")
 ```
 
-`--title "Stuck: rebase conflict in calendar.ts" --action Done`
+`--title "Stuck: installing ffmpeg needs your password" --action Done --action "It failed" --action "Not now"`
 
 A firstmate card turns red (attention) when your status line says `blocked:` with nothing to answer; firstmate's status lines set every card's kind and state.

@@ -114,7 +114,8 @@ export const TEXT_ROLES: Readonly<Record<string, readonly ArgRole[]>> = {
   TradeoffOption: ["label", "data", "data"],
   PlanStrip: ["children", "option"],
   PlanPart: ["label", "data", "option", "text", "data"],
-  YourSteps: ["text", "heading"],
+  YourSteps: ["children", "heading"],
+  YourStep: ["label", "code", "text", "label", "text"],
   WordingChange: ["text", "text", "label"],
   CheckedFacts: ["text", "text", "text"],
 
