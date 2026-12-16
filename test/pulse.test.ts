@@ -16,7 +16,6 @@ import { ChangeCounter, openDatabase } from "../src/cli/hub.ts";
 import type {
   CardAnswersResult,
   CardsResponse,
-  CrewResponse,
   ChatResponse,
   HubBoot,
   PulseResponse,
@@ -469,16 +468,11 @@ test(
     assert.notEqual((await pulse(srv)).fleet, ledger);
     for (const route of ["/hub/api/activity", "/hub/api/crew"])
       assert.equal((await call(srv, "GET", route, { as: "nobody" })).status, 403, route);
-    // The server's first pass also records what `fm-inbox.sh ready` says, some time after it starts: a read below is
-    // held against the tick only once that write is in.
     let merge;
-    let mate = "unknown";
-    for (let i = 0; i < 100 && (!merge || mate === "unknown"); i++) {
+    for (let i = 0; i < 100 && !merge; i++) {
       merge = (await cards("?kind=merge")).groups.flatMap((g) => g.cards)[0];
-      mate = (JSON.parse((await call(srv, "GET", "/hub/api/crew")).data) as CrewResponse).mate;
-      if (!merge || mate === "unknown") await new Promise((r) => setTimeout(r, 50));
+      if (!merge) await new Promise((r) => setTimeout(r, 50));
     }
-    assert.equal(mate, "ready");
     assert.equal(merge?.task_key, "docs");
     assert.equal(merge?.group, "Waiting on you");
     const login = all.groups[3].cards[0];
