@@ -390,8 +390,8 @@ test("a phone scrolls a wide diagram by touch inside its block, and the page sta
     const page = await context.newPage();
     await page.goto(`http://127.0.0.1:${port}/s/${session.id}?login=${code}`);
     const frame = (await (await page.waitForSelector("iframe.frame")).contentFrame()) as Frame;
-    // The auto diagram: across on a phone, so wider than its block.
-    const scroll = frame.locator(".austere-diagram-scroll").nth(2);
+    // Platform lanes: columns on a phone, so wider than its block.
+    const scroll = frame.locator(".austere-diagram-scroll").nth(0);
     await scroll.waitFor({ timeout: 15_000 });
     await page.waitForTimeout(400);
     const before = await scroll.evaluate((el) => ({
@@ -403,6 +403,7 @@ test("a phone scrolls a wide diagram by touch inside its block, and the page sta
       `the diagram fits its block at 390px (${before.hidden}px hidden)`,
     );
     await scroll.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(100);
     const box = (await scroll.boundingBox()) as {
       x: number;
       y: number;
