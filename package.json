@@ -64,6 +64,7 @@
     "site": "node scripts/site.ts",
     "shot": "node scripts/shot.ts",
     "demo": "node scripts/demo.ts",
+    "movie": "node scripts/movie.ts",
     "social": "node scripts/social.ts",
     "icons": "node scripts/icons.ts",
     "prepublishOnly": "npm run build && npm test",
