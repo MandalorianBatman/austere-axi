@@ -78,6 +78,8 @@ function Side({ label, part, picture }: { label: string; part: string; picture: 
 }
 
 function BeforeAfterView({ props }: RendererArgs<z.infer<typeof compareProps>>) {
+  // New only when no before was given: one that draws nothing is a missing picture, not a new view.
+  const added = props.before == null;
   const before = shot(props.before);
   const after = shot(props.after);
   if (!before && !after) return null;
@@ -87,8 +89,8 @@ function BeforeAfterView({ props }: RendererArgs<z.infer<typeof compareProps>>) 
         {before ? <Side label="Before" part="before picture" picture={before} /> : null}
         {after ? (
           <Side
-            label={before ? "After" : "New"}
-            part={before ? "after picture" : "new picture"}
+            label={added ? "New" : "After"}
+            part={added ? "new picture" : "after picture"}
             picture={after}
           />
         ) : null}
@@ -105,7 +107,7 @@ export default [
     tier: "extended",
     props: groupProps,
     description:
-      'Several Images as one group under one caption: on a card the first is large and the rest thumbnails ("+N" past five), and each opens in a viewer. Clicked pictures reach the agent as "picture N".',
+      'Several Images as one group under one caption. On a hub card (card post) the first is large, the rest thumbnails ("+N" past five), and each opens in a viewer; on a page they show whole. A note on one reaches the agent as "picture N".',
     renderer: PictureGroupView,
     keywords: ["pictures", "screenshots", "gallery", "images", "thumbnails"],
     example: `shots = PictureGroup([Image("The export button", "button.png"), Image("The saved file", "file.png")], "The export, step by step")`,
@@ -117,7 +119,7 @@ export default [
     tier: "extended",
     props: compareProps,
     description:
-      'One view before and after a change: two Images side by side, labelled Before and After. Give null for before when the view is new; it is marked New. Clicked pictures reach the agent as "before picture" or "after picture".',
+      'One view before and after a change: two Images side by side, labelled Before and After. Give null for before when the view is new; it is marked New. On a hub card each opens in a viewer. A note on one reaches the agent as "before picture", "after picture" or "new picture".',
     renderer: BeforeAfterView,
     keywords: ["before after", "screenshot", "compare", "visual change", "new", "merge"],
     example: [

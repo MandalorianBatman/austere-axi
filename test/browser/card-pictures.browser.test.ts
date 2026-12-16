@@ -1,7 +1,7 @@
 // Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH): a card posted with `--picture` draws its
 // pictures in the sandboxed frame, which sends no cookie, both in the grid and focused, as wide as the card's body.
-// AUA-37: a PictureGroup is a lead, thumbnails and a "+N" tile, a BeforeAfter pair says which side is which, and on a
-// focused card a click or Enter opens any picture in the hub's viewer (the First mate view: chat.browser.test.ts).
+// A PictureGroup is a lead, thumbnails and a "+N" tile, a BeforeAfter pair says which side is which, and on a
+// focused card a click or Enter opens any picture in the hub's viewer.
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
@@ -214,8 +214,34 @@ added = BeforeAfter(null, Image("The new budgets page", "added.png"), "Budgets p
     await page.keyboard.press("End");
     await place.getByText("8 / 8 · New").waitFor();
     assert.equal(await caption.textContent(), "The new budgets page");
+    // Paging by the buttons to the end keeps the focus on the button, and the keys working.
+    await page.keyboard.press("ArrowLeft");
+    await viewer.getByRole("button", { name: "Next picture" }).click();
+    await place.getByText("8 / 8 · New").waitFor();
+    // Two frames on, for the browser has then moved the focus off a button that went out of use.
+    const held = await viewer.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => done(document.activeElement?.getAttribute("aria-label"))),
+          ),
+        ),
+    );
+    assert.equal(held, "Next picture");
+    await page.keyboard.press("ArrowLeft");
+    await place.getByText("7 / 8", { exact: true }).waitFor();
     await page.keyboard.press("Home");
     await place.getByText("1 / 8", { exact: true }).waitFor();
+    // A drag that starts on the picture and ends beside it does not close the viewer.
+    const box = (await viewer.locator(".pv-picture").boundingBox())!;
+    const stage = (await viewer.locator(".pv-stage").boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, stage.y + stage.height - 2);
+    await page.mouse.up();
+    await page.keyboard.press("ArrowRight");
+    await place.getByText("2 / 8", { exact: true }).waitFor();
+    await page.keyboard.press("Home");
     // Esc leaves the viewer alone, back on the picture that opened it.
     await page.keyboard.press("Escape");
     await viewer.waitFor({ state: "hidden" });

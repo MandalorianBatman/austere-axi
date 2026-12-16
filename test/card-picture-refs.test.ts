@@ -1,4 +1,4 @@
-// AUA-37, "pictures still load only through the card's own asset route": the hub's viewer draws in its own document
+// The intent, "pictures still load only through the card's own asset route": the hub's viewer draws in its own document
 // what a sandboxed card frame names, so only that card's own asset addresses may pass.
 import assert from "node:assert/strict";
 import { test } from "node:test";

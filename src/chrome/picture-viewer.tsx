@@ -69,6 +69,7 @@ function PictureViewer({
   const [room, setRoom] = useState<Size | null>(null);
   const stage = useRef<HTMLDivElement | null>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const pressedBeside = useRef(false);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const picture = pictures[index]!;
   const size = sizes[picture.src];
@@ -87,12 +88,13 @@ function PictureViewer({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  // 1:1 opens on the middle of the picture.
+  // 1:1 opens on the point pressed; from the keys, at the top left, where a screenshot starts.
+  const focal = useRef({ x: 0, y: 0 });
   useLayoutEffect(() => {
     const el = stage.current;
     if (!whole || !el) return;
-    el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
-    el.scrollTop = (el.scrollHeight - el.clientHeight) / 2;
+    el.scrollLeft = focal.current.x * el.scrollWidth - el.clientWidth / 2;
+    el.scrollTop = focal.current.y * el.scrollHeight - el.clientHeight / 2;
   }, [whole]);
 
   const go = (to: number) => {
@@ -116,8 +118,10 @@ function PictureViewer({
               ? pictures.length - 1
               : null;
     if (to !== null) go(to);
-    else if (e.key === "z" || e.key === "Z") setZoomed(!whole);
-    else return;
+    else if (e.key === "z" || e.key === "Z") {
+      focal.current = { x: 0, y: 0 };
+      setZoomed(!whole);
+    } else return;
     e.preventDefault();
   };
   const pan = (e: PointerEvent) => {
@@ -167,7 +171,9 @@ function PictureViewer({
           <div
             ref={measured}
             className="pv-stage"
-            onClick={(e) => e.target === e.currentTarget && onClose()}
+            onPointerDown={(e) => (pressedBeside.current = e.target === e.currentTarget)}
+            // A drag that pans the picture and ends beside it is a click here too.
+            onClick={(e) => e.target === e.currentTarget && pressedBeside.current && onClose()}
           >
             <button
               ref={button}
@@ -185,7 +191,15 @@ function PictureViewer({
                 // The release that ends a drag is not a press; a key's click has no detail.
                 const dragged = e.detail > 0 && drag.current?.moved;
                 drag.current = null;
-                if (!dragged && zoomable) setZoomed(!whole);
+                if (dragged || !zoomable) return;
+                const box = e.currentTarget.getBoundingClientRect();
+                focal.current = e.detail
+                  ? {
+                      x: (e.clientX - box.left) / box.width,
+                      y: (e.clientY - box.top) / box.height,
+                    }
+                  : { x: 0, y: 0 };
+                setZoomed(!whole);
               }}
             >
               <img
@@ -214,7 +228,8 @@ function PictureViewer({
                 type="button"
                 className="pv-btn pv-prev"
                 aria-label="Previous picture"
-                disabled={index === 0}
+                // Not `disabled`: the focus would leave the button that was just pressed.
+                aria-disabled={index === 0}
                 onClick={() => go(index - 1)}
               >
                 <ChevronLeft aria-hidden="true" />
@@ -223,7 +238,7 @@ function PictureViewer({
                 type="button"
                 className="pv-btn pv-next"
                 aria-label="Next picture"
-                disabled={index === pictures.length - 1}
+                aria-disabled={index === pictures.length - 1}
                 onClick={() => go(index + 1)}
               >
                 <ChevronRight aria-hidden="true" />

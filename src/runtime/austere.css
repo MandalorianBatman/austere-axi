@@ -307,7 +307,8 @@ html[data-austere-density="card"] .austere-page:has(.austere-diagram-box.is-wide
 /* Whole pictures, one under the other: what a page shows where nothing can open one large. */
 .austere-page .austere-pictures-set > img {
   display: block;
-  width: 100%;
+  max-width: 100%;
+  max-height: 560px;
   height: auto;
 }
 .austere-pictures-more {
@@ -321,8 +322,10 @@ html[data-austere-density="card"] .austere-page:has(.austere-diagram-box.is-wide
 }
 [data-austere-pictures] .austere-page .austere-pictures-set > img:first-child {
   grid-column: 1 / -1;
+  width: 100%;
   max-height: 360px;
-  object-fit: contain;
+  object-fit: scale-down;
+  border-radius: 6px;
   background: var(--austere-theme-muted);
 }
 [data-austere-pictures] .austere-page .austere-pictures-set > img:nth-child(n + 2) {
@@ -332,7 +335,7 @@ html[data-austere-density="card"] .austere-page:has(.austere-diagram-box.is-wide
   height: auto;
   aspect-ratio: 88 / 60;
   object-fit: cover;
-  object-position: top;
+  object-position: left top;
   border: 1px solid var(--austere-theme-border);
   border-radius: 6px;
 }
@@ -386,7 +389,7 @@ html[data-austere-density="card"] .austere-page:has(.austere-diagram-box.is-wide
   width: 100%;
   height: auto;
   max-height: 560px;
-  object-fit: contain;
+  object-fit: scale-down;
   object-position: top;
   border: 1px solid var(--austere-theme-border);
   border-radius: 6px;

@@ -1247,10 +1247,16 @@
   white-space: nowrap;
 }
 .pv-place {
-  flex: 1;
+  min-width: 6ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--muted-foreground);
   font: var(--fs-xs) / 1.4 var(--font-mono);
   white-space: nowrap;
+}
+/* At the end of the head, whatever the words before it take. */
+.pv-head .pv-btn {
+  margin-left: auto;
 }
 .pv-btn {
   display: inline-grid;
@@ -1268,7 +1274,7 @@
   width: 18px;
   height: 18px;
 }
-.pv-btn:disabled {
+.pv-btn[aria-disabled="true"] {
   opacity: 0.4;
   cursor: default;
 }
@@ -1333,6 +1339,9 @@
 }
 .pv-caption {
   max-width: 70ch;
+  /* A long one scrolls, so the picture keeps the window. */
+  max-height: 6lh;
+  overflow-y: auto;
   overflow-wrap: anywhere;
 }
 .pv-hint {
