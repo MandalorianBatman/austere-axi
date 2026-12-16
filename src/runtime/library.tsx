@@ -366,13 +366,16 @@ export function buildLibrary(
     const renderer = storingShownDefault(c.name, stock);
     if (untagged.has(c.name) && renderer === c.component && !(c.name in STOCK_PROPS)) return [];
     const component = untagged.has(c.name) ? renderer : tagged(renderer, c.name);
-    const own = (STOCK_PROPS as Record<string, { props: typeof c.props; description: string }>)[
-      c.name
-    ];
+    const own = (
+      STOCK_PROPS as unknown as Record<
+        string,
+        { props: (stock: typeof c.props) => typeof c.props; description: string }
+      >
+    )[c.name];
     return [
       defineComponent({
         name: c.name,
-        props: own?.props ?? c.props,
+        props: own ? own.props(c.props) : c.props,
         description: own?.description ?? c.description,
         component,
       }),

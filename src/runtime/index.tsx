@@ -25,6 +25,7 @@ import { boxOf, createAnnotator } from "./annotate.ts";
 import { placeholderCss, withPlaceholders } from "./placeholders.ts";
 import type { Annotator, AnnotatorMessage, FocusMark, NoteMark, RefsTo } from "./annotate.ts";
 import { onRuntimeError, reportRuntimeError } from "./env.ts";
+import { onFolds, openFolds, restoreFolds } from "./folds.ts";
 import type { RuntimeErrorEntry } from "./env.ts";
 import { registeredPacks } from "./pack-api.ts";
 import {
@@ -81,6 +82,8 @@ export type ChromeToFrame =
       /** The hub's focused card: forward its keys (`card-key`). */
       cardKeys?: unknown;
       readOnly?: unknown;
+      /** The folds that were open in this card's frame before its reload (`folds`). */
+      folds?: unknown;
     }
   | { type: "mode"; mode: unknown; readOnly?: unknown }
   | { type: "theme"; theme: unknown };
@@ -98,6 +101,8 @@ export type FrameToChrome =
   | { type: "hello"; title: string; version: string }
   | { type: "ready"; title: string; version: string }
   | { type: "scroll"; y: number }
+  /** The folds now open, for a host that reloads the frame and hands them back in `init`. */
+  | { type: "folds"; open: string[] }
   /** In card density or with `#austere-fit` only: the page's height, so the host can size its frame to it. */
   | { type: "size"; height: number };
 
@@ -597,6 +602,8 @@ function boot() {
     ).observe(mount);
   }
 
+  onFolds(() => bridge.send({ type: "folds", open: openFolds() }));
+
   // The chrome's theme changed (Settings, or the OS while the choice is "system").
   bridge.on("theme", ({ theme }) => {
     if (theme === "dark" || theme === "light") setTheme(theme);
@@ -721,6 +728,7 @@ function boot() {
     ann.setMode(d.mode);
     ann.setQuickSwitch(d.quickSwitch === true);
     ann.setCardKeys(d.cardKeys === true);
+    restoreFolds(d.folds);
     // "ready" only once rendering has started: the chrome sends live updates after it.
     await render(d.state || undefined);
     if (d.scrollY > 0) {

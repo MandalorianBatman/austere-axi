@@ -19,7 +19,7 @@ austere-axi components show Milestones --pack austere-pack-orbit   # one pack's,
 
 A page reads like a document: one column 830 px wide, 14 px body text. `spec` gives the agent the structure in short.
 
-- **Sections:** `root = Stack([...], "column", "l")` holding one `Card` per section. A card draws no box: a thin line runs between cards stacked in a column, and down between cards side by side. Open each card with a titled `CardHeader`; the reader can fold the card to that title.
+- **Sections:** `root = Stack([...], "column", "l")` holding one `Card` per section. A card draws no box: a thin line runs between cards stacked in a column, and down between cards side by side. Open each card with a titled `CardHeader`; the reader can fold the card to that title. For detail that starts hidden, use `Accordion(items, "closed")`: each `AccordionItem(value, title, content)` is closed until the reader opens it, and several can be open. Without `"closed"` an Accordion opens its last item and keeps one open at a time.
 - **Inside a card:** label each block with `InlineHeader`. A card nested in a card adds spacing only, no line or frame.
 - **Side by side:** `Stack([a, b], "row", "m", "stretch", "start", true)` shares the column: two cards get under 400 px each. Keep rows for short things (facts, option cards); a chart, table or diagram reads better full width, one per row, or one per tab in `Tabs`.
 - **Blocks:** code blocks, tables, diffs and file trees sit on a faint fill. At 480 px and under a table shows each row as label/value lines, so keep column labels short.

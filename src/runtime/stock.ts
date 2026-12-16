@@ -6,6 +6,12 @@ import { StaticTabsRenderer } from "./overrides/Tabs.tsx";
 import type { TabsProps } from "./overrides/Tabs.tsx";
 import { WholeImageRenderer } from "./overrides/Image.tsx";
 import type { ImageProps } from "./overrides/Image.tsx";
+import {
+  ACCORDION_DESCRIPTION,
+  AccordionRenderer,
+  accordionProps,
+} from "./overrides/Accordion.tsx";
+import type { AccordionProps } from "./overrides/Accordion.tsx";
 import { FoldableCardRenderer } from "./overrides/Card.tsx";
 import type { CardProps } from "./overrides/Card.tsx";
 import {
@@ -74,8 +80,11 @@ export const EXTENDED = [
 /** Stock renderers replaced with page-appropriate behavior (props unchanged). Each reads only its own props. */
 export const STOCK_RENDERERS: Record<
   string,
-  ComponentRenderer<TabsProps & ImageProps & CardProps & MetricInline & OverviewBlockProps>
+  ComponentRenderer<
+    TabsProps & ImageProps & CardProps & AccordionProps & MetricInline & OverviewBlockProps
+  >
 > = {
+  Accordion: AccordionRenderer,
   MetricIndicatorInline: MetricInlineRenderer,
   OverviewCardBlock: OverviewBlockRenderer,
   Tabs: StaticTabsRenderer,
@@ -85,7 +94,11 @@ export const STOCK_RENDERERS: Record<
 
 /** Stock components whose props gain an appended optional argument: the schema and description that replace the stock ones. */
 export const STOCK_PROPS = {
-  MetricIndicatorInline: { props: MetricInlineProps, description: METRIC_INLINE_DESCRIPTION },
+  Accordion: { props: accordionProps, description: ACCORDION_DESCRIPTION },
+  MetricIndicatorInline: {
+    props: () => MetricInlineProps,
+    description: METRIC_INLINE_DESCRIPTION,
+  },
 } as const;
 
 // Value-only components are read by their parent (never rendered as DOM on
@@ -146,7 +159,7 @@ export const STOCK_GROUPS = [
     notes: [
       '- A page is root = Stack([...sections], "column", "l"). Each section is a Card([CardHeader(title, subtitle), ...content]).',
       '- Side by side: Stack([a, b], "row", "m", "stretch", "start", true). Cards in a row share the width.',
-      "- Tabs for alternative views, Accordion for detail the reader may skip, Steps for ordered procedures. Several blocks in one Card: label each with InlineHeader.",
+      '- Tabs for alternative views, Accordion(items, "closed") for detail the reader may skip, Steps for ordered procedures. Several blocks in one Card: label each with InlineHeader.',
       "- Card children must match its list; anything else (Accordion, Tag, a Callout row) can sit in a Stack inside the Card, or directly in root's Stack.",
     ],
   },

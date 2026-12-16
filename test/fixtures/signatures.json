@@ -1,6 +1,6 @@
 {
   "AccessRow": {"props":["resource","grants","hint","focus"],"required":["resource","grants"]},
-  "Accordion": {"props":["items"],"required":["items"]},
+  "Accordion": {"props":["items","start"],"required":["items"]},
   "AccordionItem": {"props":["value","trigger","content"],"required":["value","trigger","content"]},
   "Actor": {"props":["label","kind"],"required":["label"]},
   "Architecture": {"props":["nodes","edges","groups","direction"],"required":["nodes","edges"]},

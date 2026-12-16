@@ -70,7 +70,7 @@ export const TEXT_ROLES: Readonly<Record<string, readonly ArgRole[]>> = {
   Stack: ["children", "option", "option", "option", "option", "option"],
   Tabs: ["children"],
   TabItem: ["option", "heading", "children"],
-  Accordion: ["children"],
+  Accordion: ["children", "option"],
   AccordionItem: ["option", "heading", "children"],
   Steps: ["children"],
   StepsItem: ["label", "text"],
