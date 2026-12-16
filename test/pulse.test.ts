@@ -361,13 +361,14 @@ test("cards: a card frame with pictures is served by the token in its address, t
       // prettier-ignore
       ["src/cli/main.ts", "card", "post", "--title", title, "--project", "shop", "--task", task, "--picture", picture, "--body", "-"],
       {
-        env: srv.env,
+        // JSON, not the YAML output: YAML quotes an id that is all digits, as a random id is now and then.
+        env: { ...srv.env, AUSTERE_AXI_FORMAT: "json" },
         input: `root = Stack([a])\na = Image("The screen", "${path.basename(picture)}")\n`,
         encoding: "utf8",
       },
     );
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    return /^id: ([a-f0-9]{12})$/m.exec(r.stdout)![1];
+    return (JSON.parse(r.stdout) as { id: string }).id;
   };
   const id = post("Ship it?", "export", shot);
   const other = post("And this?", "import", path.resolve("src/chrome/icons/hub-192.png"));
@@ -445,6 +446,15 @@ test(
       ],
     );
     assert.equal((await call(srv, "GET", "/hub/api/cards?group=Nope")).status, 400);
+    // The server's first pass ends by storing firstmate's `ready` (each card's mate). Were the line below appended
+    // before that pass read the ledger, the pass would write twice, and its second write could land between the two
+    // ticks read below.
+    let mate = all.groups[0].cards[0].mate;
+    for (let i = 0; i < 100 && mate !== "ready"; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      mate = (await cards()).groups[0].cards[0].mate;
+    }
+    assert.equal(mate, "ready");
     // A line firstmate appends shows up on the server's next pass.
     fs.appendFileSync(
       path.join(home, "state", "fleet-ledger.jsonl"),
@@ -471,9 +481,14 @@ test(
     const posted = spawnSync(
       process.execPath,
       ["src/cli/main.ts", "card", "post", "--title", "a </script> b <!-- c", "--detail", "d"],
-      { env: { ...process.env, AUSTERE_AXI_STATE_DIR: state }, encoding: "utf8" },
+      {
+        // JSON: the YAML output quotes an all-digit id.
+        env: { ...process.env, AUSTERE_AXI_STATE_DIR: state, AUSTERE_AXI_FORMAT: "json" },
+        encoding: "utf8",
+      },
     );
-    const odd = /id: ([a-f0-9]{12})/.exec(posted.stdout)?.[1];
+    assert.equal(posted.status, 0, posted.stdout + posted.stderr);
+    const odd = (JSON.parse(posted.stdout) as { id: string }).id;
     const oddPage = await call(srv, "GET", `/hub/card/${odd}`);
     assert.match(oddPage.data, /TextContent\("a <\\\/script> b \\u003c!-- c"/);
     assert.equal(oddPage.data.split("</script>").length, 3, "only the two script elements end");
@@ -513,8 +528,8 @@ test(
     const refused = await answer(byTask.get("pricing")!.id, { reply: "Keep the old price" });
     assert.match(refused.results[0].error ?? "", /^firstmate: task pricing is not held/);
     fs.rmSync(path.join(home, "FAIL_ANSWER"));
-    const empty = await answer(odd!, {});
-    const v = { pricing: await version(byTask.get("pricing")!.id), odd: await version(odd!) };
+    const empty = await answer(odd, {});
+    const v = { pricing: await version(byTask.get("pricing")!.id), odd: await version(odd) };
     const old = JSON.parse(
       (
         await call(srv, "POST", "/hub/api/cards/answers", {
@@ -579,7 +594,7 @@ test(
       `${oddCard.state} ${oddCard.group} ${oddCard.answer?.action}`,
       "sent Sent Ship it",
     );
-    const read = spawnSync(process.execPath, ["src/cli/main.ts", "card", "answer", odd!], {
+    const read = spawnSync(process.execPath, ["src/cli/main.ts", "card", "answer", odd], {
       env: { ...process.env, AUSTERE_AXI_STATE_DIR: state },
       encoding: "utf8",
     });
