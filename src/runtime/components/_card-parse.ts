@@ -353,10 +353,19 @@ export interface OwnerStep {
 
 const line = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
-// Control and bidirectional-override characters: they can make a command read differently from
-// what pasting it runs.
+// Characters that draw as nothing or reorder what is drawn (controls, soft hyphen, zero-width,
+// bidirectional and tag characters): they make a command read differently from what pasting it runs.
 const UNSEEN =
-  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u2028-\u202e\u2060\u2066-\u2069\ufeff]/g;
+  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff\u{e0000}-\u{e007f}]/gu;
+
+/** Drops a "$ " prompt copied along, when every line that starts a command has one. */
+function withoutPrompts(text: string): string {
+  const lines = text.split("\n");
+  const starts = lines.map((l, i) => !!l.trim() && !lines[i - 1]?.endsWith("\\"));
+  const prompted = lines.every((l, i) => !starts[i] || /^\s*\$ /.test(l));
+  if (!prompted || !starts.includes(true)) return text;
+  return lines.map((l, i) => (starts[i] ? l.replace(/^\s*\$ /, "") : l)).join("\n");
+}
 
 /**
  * The command as it is both shown and copied, so the owner pastes what they read. Markdown quoting
@@ -364,15 +373,31 @@ const UNSEEN =
  */
 export function commandText(value: unknown): string {
   if (typeof value !== "string") return "";
-  let text = value
-    .replace(/\r\n?/g, "\n")
+  const text = value
+    .replace(/\r\n/g, "\n")
     .replace(UNSEEN, "")
+    // A no-break space looks like a space, but a shell does not split words on it.
+    .replace(/\u00a0/g, " ")
     .trim()
     .replace(/^```[\w-]*\n([\s\S]*?)\n?```$/, "$1")
     .replace(/^`([^`]*)`$/, "$1");
-  const lines = text.split("\n").filter((l) => l.trim());
-  if (lines.length && lines.every((l) => /^\s*\$ /.test(l))) text = text.replace(/^\s*\$ /gm, "");
-  return text.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+  return withoutPrompts(text)
+    .replace(/^(?:[ \t]*\n)+/, "")
+    .trimEnd();
+}
+
+/** `check`'s word on a command whose backslashes did not survive the page's string escapes. */
+export function stepNotes(props: Record<string, unknown>): { code: string; message: string }[] {
+  const command = typeof props.command === "string" ? props.command.replace(/\r\n/g, "\n") : "";
+  // A lone \t, \r or \b in a path becomes a control character; one unknown escape keeps them all as typed.
+  if (!/[\u0000-\u0009\u000b-\u001f]|\\"/.test(command)) return [];
+  return [
+    {
+      code: "step-command",
+      message:
+        'The command holds a tab, a control character or \\": write every backslash as \\\\ and a quote as \\", or the owner copies something else.',
+    },
+  ];
 }
 
 /** YourSteps' list: plain strings and YourStep statements, in order; empty ones dropped. */

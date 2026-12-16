@@ -26,7 +26,7 @@ The body is OpenUI Lang (the austere-cards skill, or \`austere-axi components sh
 - Decision: TradeoffChart, with your default picked.
 - Plan to approve (\`--kind plan\`): PlanStrip.
 - PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts. When the PR changes a screen, add Before and After pictures.
-- Stuck on something only the captain can do: YourSteps, a YourStep per step (command, why only them, where, done when). Buttons: Done, It failed, Not now.
+- Stuck on something only the captain can do: YourSteps, with a YourStep(step, command, why only them, where, done when) per step. Buttons: Done, It failed, Not now.
 
 Each screenshot goes in with \`--picture <file>\`, and the body draws it by its file name: \`Image("<alt>", "after.png")\`.
 

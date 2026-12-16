@@ -18,7 +18,7 @@ const YourStep = austereComponent({
     done: z.string().optional(),
   }),
   description:
-    "One step of a YourSteps. command: shown in a mono block with a Copy button, exactly as it is pasted. why: why only the reader can do it. where: which computer or site. done: what shows that it worked.",
+    "One step of a YourSteps. command: shown in a mono block with a Copy button, exactly as it is pasted (write a backslash as \\\\). why: why only the reader can do it. where: which computer or site. done: what shows that it worked.",
   renderer: () => null,
   slots: null,
   tagged: false,
@@ -29,12 +29,26 @@ const stepsProps = z.object({
   title: z.string().optional(),
 });
 
+interface Copied {
+  n: number;
+  text: string;
+  ok: boolean;
+}
+
 /** The command and its Copy button. */
-function Command({ n, text, onCopied }: { n: number; text: string; onCopied: () => void }) {
+function Command({
+  n,
+  text,
+  state,
+  onCopy,
+}: {
+  n: number;
+  text: string;
+  /** What the last press did, when it was this command: the clipboard holds one at a time. */
+  state: Copied | null;
+  onCopy: (copied: Copied) => void;
+}) {
   const pre = useRef<HTMLPreElement>(null);
-  // What the button last did, for this text only: a command edited by a live update is not copied.
-  const [last, setLast] = useState<{ text: string; ok: boolean } | null>(null);
-  const state = last?.text === text ? last : null;
   const label = !state ? "Copy" : state.ok ? "Copied" : "Selected";
   const copy = async () => {
     // First, while the click still counts: the card's frame is sandboxed and may refuse the other way.
@@ -47,8 +61,7 @@ function Command({ n, text, onCopied }: { n: number; text: string; onCopied: () 
         )) ?? false;
     // Nothing could copy: leave it selected, for the reader's own copy key.
     if (!ok && pre.current) window.getSelection()?.selectAllChildren(pre.current);
-    else onCopied();
-    setLast({ text, ok });
+    onCopy({ n, text, ok });
   };
   return (
     <div className="austere-yoursteps-command">
@@ -79,7 +92,7 @@ function YourStepsView({ props }: RendererArgs<z.infer<typeof stepsProps>>) {
   const steps = ownerSteps(props.steps);
   // Ticks are the reader's own way to keep their place; they reach no one.
   const [done, setDone] = useState(() => new Set<number>());
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<Copied | null>(null);
   if (!steps.length) return null;
   return (
     <div
@@ -118,7 +131,13 @@ function YourStepsView({ props }: RendererArgs<z.infer<typeof stepsProps>>) {
                 </div>
                 <Fact label="Why only you: " text={s.why} />
                 {s.command ? (
-                  <Command n={i + 1} text={s.command} onCopied={() => setCopied(true)} />
+                  <Command
+                    n={i + 1}
+                    text={s.command}
+                    // Its text too: a command edited by a live update is not the one copied.
+                    state={copied?.n === i + 1 && copied.text === s.command ? copied : null}
+                    onCopy={setCopied}
+                  />
                 ) : null}
                 <Fact label="Where: " text={s.where} />
                 <Fact label="Done when: " text={s.done} />
@@ -129,7 +148,7 @@ function YourStepsView({ props }: RendererArgs<z.infer<typeof stepsProps>>) {
       </ol>
       {/* Outside the list, so a note's quote of a step never carries it. */}
       <span className="austere-sr-only" role="status">
-        {copied ? "Command copied" : ""}
+        {copied?.ok ? `Command of step ${copied.n} copied` : ""}
       </span>
     </div>
   );

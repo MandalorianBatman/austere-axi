@@ -153,6 +153,25 @@ test("YourSteps copies a command as it reads: no quoting, prompt, trailing newli
   // A "$" that is part of the command stays.
   assert.equal(commandText('echo "$HOME"\n'), 'echo "$HOME"');
   assert.equal(commandText("rm -r ./build\u202e\u001b\r"), "rm -r ./build");
+  assert.equal(commandText("rm\u00a0-r ./bu\u00adild\u061c\u{e0041}"), "rm -r ./build");
+  // A lone carriage return (a "\r" that was a backslash in a path) must not end a line, which runs it.
+  assert.equal(commandText("C:\\tools\run.exe"), "C:\\toolsun.exe");
+  assert.equal(commandText("$ docker run \\\n  --rm trail"), "docker run \\\n  --rm trail");
+});
+
+// The page's strings are JSON: an unescaped backslash changes the command without an error.
+test("check warns when a step's command lost its backslashes to string escapes", () => {
+  const codes = (command: string) =>
+    checkHtml(
+      page(`root = Stack([steps])
+steps = YourSteps([run])
+run = YourStep("Run it", ${command})`),
+    ).warnings.map((w) => w.code);
+  // As the page's source spells them: escaped, then not.
+  assert.deepEqual(codes(String.raw`"C:\\tools\\run.exe"`), []);
+  assert.deepEqual(codes(String.raw`"git commit -m \"fix\"\ngit push"`), []);
+  assert.deepEqual(codes(String.raw`"C:\tools\run.exe"`), ["step-command"]);
+  assert.deepEqual(codes(String.raw`"grep \"a\.b\" notes"`), ["step-command"]);
 });
 
 test("YourSteps takes plain and detailed steps in one list and drops empty ones", () => {

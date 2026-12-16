@@ -10,7 +10,12 @@ import { EDGE_STYLES, EDGE_TONES, NODE_TONES } from "../runtime/components/_arch
 import { ORG_CHART, TREE } from "../runtime/components/_tree-model.ts";
 import { CLASS_DIAGRAM, ER_DIAGRAM } from "../runtime/components/_data-model.ts";
 import { drawingNotes } from "../runtime/components/_drawing-model.ts";
-import { planNotes, riskNotes, tradeoffNotes } from "../runtime/components/_card-parse.ts";
+import {
+  planNotes,
+  riskNotes,
+  stepNotes,
+  tradeoffNotes,
+} from "../runtime/components/_card-parse.ts";
 import type { ComponentLimit } from "../../types/catalog.d.ts";
 
 /** An error or warning `check` reports. */
@@ -195,6 +200,7 @@ export function checkProgram(
     ["RiskRadar", riskNotes],
     ["TradeoffChart", tradeoffNotes],
     ["PlanStrip", planNotes],
+    ["YourStep", stepNotes],
   ];
   for (const [component, notes] of notesFor) {
     const diagrams = new Set<string | undefined>();
