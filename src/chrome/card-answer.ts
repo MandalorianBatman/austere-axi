@@ -73,6 +73,20 @@ function touchedOnly(state: Draft["state"]): Draft["state"] {
   return Object.keys(out).length ? out : null;
 }
 
+/** How many cards keep what they showed once nothing on them is left to send (sent, or only looked at). */
+const KEPT_DRAFTS = 30;
+
+/**
+ * The drafts worth storing: every one with something to send, and the last `KEPT_DRAFTS` others, which only let a
+ * card show its picks again. Without the bound they pile up in the browser's storage until a write is refused.
+ * The drafts are in the order last changed (oldest first).
+ */
+export function keptDrafts(drafts: Record<string, Draft>): Record<string, Draft> {
+  const resting = Object.keys(drafts).filter((id) => !isReady(drafts[id]));
+  const drop = new Set(resting.slice(0, Math.max(0, resting.length - KEPT_DRAFTS)));
+  return Object.fromEntries(Object.entries(drafts).filter(([id]) => !drop.has(id)));
+}
+
 /** The form fields in a frame's state, as [form.name, value]: `{form: {field: {value}}}`, or a field outside a form. */
 export function fieldsOf(state: Record<string, unknown> | null): [string, unknown][] {
   const out: [string, unknown][] = [];
@@ -162,7 +176,10 @@ export function isReady(d: Draft | undefined, c?: Pick<HubCard, "actions">): boo
   return !!d.action || !!d.reply.trim() || d.notes.length > 0 || d.picked.length > 0;
 }
 
-/** The answer a draft sends: every form value (defaults too, the owner accepted them), each under its field's name. */
+/**
+ * The answer a draft sends: every form value under its field's name, untouched defaults too (the owner accepted them);
+ * a required question left empty sends nothing.
+ */
 export function toAnswer(d: Draft, c?: Pick<HubCard, "actions">): CardAnswer {
   const reply = d.reply.trim() || null;
   // The hub's own Decline, not a button the author named so.

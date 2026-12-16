@@ -33,7 +33,7 @@ austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body card.txt 
 - One fact per sentence. Plain words, no internal names the owner has to look up.
 - The first line says what you need. Then only what they need to decide.
 - Every question has a default: your pick. Name it as `defaultValue` (or `defaultChecked`); the owner sees it tagged Recommended and picks. Never preset a `value`: the post is refused.
-- A question they may skip says `rules = {required: false}`: your pick is then selected, and is what a skip sends.
+- For a question they may skip, pass `{required: false}` as its rules argument (arguments are by position), as in `RadioGroup("colour", [k1, k2], "teal", {required: false})`: your pick is then selected, and is what a skip sends.
 - Every choice question already ends with "Something else"; do not add your own.
 - Say what each choice costs. Never a bare question.
 - No headings, no "Summary": the card's kind and title already say what it is.

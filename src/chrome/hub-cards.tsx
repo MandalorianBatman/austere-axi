@@ -6,7 +6,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { ChevronDown, Check } from "lucide-react";
 import type { CardAnswersResult, CardKind, CardsResponse, HubCard } from "../shared/hub-api.ts";
-import { EMPTY_DRAFT, draftFor, isReady, toAnswer, waitingDecision } from "./card-answer.ts";
+import {
+  EMPTY_DRAFT,
+  draftFor,
+  isReady,
+  keptDrafts,
+  toAnswer,
+  waitingDecision,
+} from "./card-answer.ts";
 import type { Draft } from "./card-answer.ts";
 import { CardFocus, SendBar } from "./card-focus.tsx";
 import {
@@ -286,7 +293,8 @@ export function useDrafts(
   // The drafts as of the last change, ahead of a render: two frame messages in a row (a note, then Ctrl+Enter) each
   // build on the one before.
   const draftsNow = useRef(drafts);
-  const putDrafts = (next: Record<string, Draft>) => {
+  const putDrafts = (drafts: Record<string, Draft>) => {
+    const next = keptDrafts(drafts);
     draftsNow.current = next;
     store(DRAFTS_KEY, next);
     setDrafts(next);
@@ -295,8 +303,9 @@ export function useDrafts(
   const setDraft = (c: HubCard, f: (d: Draft) => Draft | null) => {
     const next = { ...draftsNow.current };
     const d = f(draftFor(next, c));
+    // Put back at the end: the drafts stay in the order last changed (keptDrafts).
+    delete next[c.id];
     if (d) next[c.id] = d;
-    else delete next[c.id];
     putDrafts(next);
   };
   /** Send the drafts of `ids` in one request; each one sent leaves the drafts, a refused one stays with its reason. */
@@ -321,9 +330,9 @@ export function useDrafts(
       if (x.sent && next[x.id] === sent[x.id]) {
         // The sent card still shows what was picked: a required question stores no default to fall back on.
         const { state, questions } = sent[x.id];
+        delete next[x.id];
         if (questions?.length && x.version)
           next[x.id] = { ...EMPTY_DRAFT, state, version: x.version };
-        else delete next[x.id];
       } else if (x.sent && next[x.id] && x.version)
         next[x.id] = { ...next[x.id], version: x.version };
       else if (!x.sent) void fail(`Not sent: ${x.error ?? "refused"}`);

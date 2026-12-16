@@ -237,7 +237,7 @@ const TradeoffChart = austereComponent({
   // A form field: it sits in a FormControl like OptionCards, or on its own.
   slots: [...CONTENT_SLOTS, "FormControl.input"],
   description:
-    'A form field for one question: options placed on a 3x3 grid of two qualities x and y, both named so high is better ("Privacy", "Easy to set up"), plus "Something else" and the grid as a table. The picked label is sent with the form; defaultValue pre-picks and shows Default.',
+    'A form field for one question: options placed on a 3x3 grid of two qualities x and y, both named so high is better ("Privacy", "Easy to set up"), plus "Something else" and the grid as a table. The picked label is sent with the form; defaultValue is your pick (see Forms).',
   renderer: TradeoffChartView,
   keywords: ["tradeoff", "trade-off", "decision", "choice", "two qualities", "grid", "question"],
   example: `sharing = TradeoffChart("sharing", "Easy to set up", "Privacy", [budgetsOnly, withTotal, everything], "Shared budgets only")

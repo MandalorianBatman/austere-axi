@@ -1,5 +1,8 @@
 // What a card body's choice questions tell the hub and the card's author. The runtime, the hub and
 // the CLI all read it, so it stays free of Node and browser APIs.
+import type { CardAnswerHow, CardAnswerQuestion } from "./hub-api.ts";
+
+export type { CardAnswerHow, CardAnswerQuestion };
 
 /** The row every choice question ends with. */
 export const OTHER = "Something else";
@@ -7,19 +10,6 @@ export const OTHER = "Something else";
 /** The form value beside a question's own that says whether the owner touched it. */
 export const metaKey = (name: string) => `${name}~card`;
 export const isMetaKey = (name: string) => name.endsWith("~card");
-
-/** How an answer stands against the author's default. */
-export type CardAnswerHow = "changed" | "proposed" | "skipped" | "written";
-
-export interface CardAnswerQuestion {
-  name: string;
-  /** The values picked among the question's options, and their labels. */
-  values: string[];
-  labels: string[];
-  how: CardAnswerHow;
-  /** What was written under "Something else". */
-  written?: string;
-}
 
 /** A question as the card's frame reports it; `how` is null while a required one is untouched. */
 export interface CardQuestion extends Omit<CardAnswerQuestion, "how"> {

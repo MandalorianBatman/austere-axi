@@ -2,8 +2,6 @@
 // owner's hub (src/chrome/shell.tsx) and the owner's review header (src/chrome/review-nav.ts). Types only:
 // every route is the owner's, behind the owner cookie.
 
-import type { CardAnswerQuestion } from "./card-questions.ts";
-
 /** Who takes a page's unanswered notes: an agent polling it, the attached agent (in a run, or from the owner's next note), or nobody yet. */
 export type Taker = "listening" | "attach_on" | "nobody";
 
@@ -307,6 +305,19 @@ export interface CardNote {
   quote?: string;
   /** The statement the note is on. */
   part?: string;
+}
+
+/** How an answer stands against the author's default. */
+export type CardAnswerHow = "changed" | "proposed" | "skipped" | "written";
+
+export interface CardAnswerQuestion {
+  name: string;
+  /** The values picked among the question's options, and their labels. */
+  values: string[];
+  labels: string[];
+  how: CardAnswerHow;
+  /** What was written under "Something else". */
+  written?: string;
 }
 
 /** The owner's answer to a card: the button pressed, the body's form values, the reply and the notes; any may be empty. */

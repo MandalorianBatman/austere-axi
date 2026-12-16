@@ -126,7 +126,7 @@ function cardNotes(parsed: ParseResult, lineOf: (id: string | undefined) => numb
         errors.push({
           code: "pre-picked-choice",
           ...at,
-          message: `${component} "${String(props.name)}" is required and its value is already picked. A card's required choice arrives unpicked: name your pick as the default (shown as Recommended), or make the question optional with rules {required: false}.`,
+          message: `${component} "${String(props.name)}" is required and its value is already picked. A card's required choice arrives unpicked: name your pick as the default (shown as Recommended), or make the question optional by passing {required: false} as its rules argument.`,
         });
     }
   }

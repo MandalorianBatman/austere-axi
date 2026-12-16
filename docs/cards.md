@@ -72,7 +72,7 @@ Agents without a shell post with the MCP tools `card_post`, `card_answer` and `c
 
 A card draws its choice questions (RadioGroup, CheckBoxGroup, Select, OptionCards and TradeoffChart) its own way; a review page does not.
 
-- A question is **required** unless it says `rules = {required: false}`. It arrives unpicked, and your `defaultValue` (or `defaultChecked`) shows as a **Recommended** tag.
+- A question is **required** unless its rules argument is `{required: false}`, passed by position as in `RadioGroup("colour", [k1, k2], "teal", {required: false})`. It arrives unpicked, and your `defaultValue` (or `defaultChecked`) shows as a **Recommended** tag.
 - An **optional** question keeps its default picked, tagged **Default**: skipped, it sends that. Press a picked radio again to clear it.
 - Every one ends with a **Something else** row. Picking it opens a text field, and the words typed there are the answer.
 - `card post` refuses a required question whose `value` already holds a pick, and warns about Chips, which has no Something else row.
@@ -194,7 +194,7 @@ To give the captain a report, log or recording to open or keep, add `--file <pat
 
 Keep the answer, figures and questions open. Fold reasons, evidence, a builder's spec and paths under titles that name them: `Accordion([why, checks], "closed")`, `why = AccordionItem("why", "Why this one", [text])`.
 
-Plain words, one fact per sentence, a default for every question. The captain sees your default tagged Recommended and picks; add rules {required: false} to a question they may skip. Put the choice you recommend first: it waits for their answers. A body with errors is refused with them; fix it and post again. `austere-axi card answer <id> --wait 30m` waits for the captain's answer when you need it to go on. To say something in the card's thread (what you did with their answer), `austere-axi card reply --task "$FM_TASK_ID" --body -` with your words on stdin.
+Plain words, one fact per sentence, a default for every question. The captain sees your default tagged Recommended and picks; pass {required: false} as the rules argument of a question they may skip. Put the choice you recommend first: it waits for their answers. A body with errors is refused with them; fix it and post again. `austere-axi card answer <id> --wait 30m` waits for the captain's answer when you need it to go on. To say something in the card's thread (what you did with their answer), `austere-axi card reply --task "$FM_TASK_ID" --body -` with your words on stdin.
 ```
 
 **The first mate.** It reads no brief, so `--brief` hands it one inbox note, `bin/fm-inbox.sh note`, asking it to keep the instructions as a captain preference in the home's `data/captain.md`, which firstmate prints at every first-mate session start. austere-axi never writes that file: the first mate does, when it reads the note, and whether it then posts cards is its own call. So `current` means the note with this wording was sent, not that the first mate kept it. `--brief --off` sends a second note asking it to drop the section. A note saved without a wake is woken by the server's next pass over a home it reads, or by running the command that sent it again (`--brief`, or `--brief --off` for the removal note). The note, with `<home>` standing for the home's own path:
@@ -315,7 +315,7 @@ States come from the snapshot austere takes once a minute, so they can be that o
 An open card fills the middle of the screen over the grid: its kind, task and project, its body at full size (the runtime's page at normal density), the status line of its pull request, a reply field, and its buttons (the card's actions, at most four). Under it the pager says where it is in the grid's current sort and filter ("4 / 8") and how many cards are new.
 
 - **Folds:** a body's `Accordion(items, "closed")` shows each item's title, all closed. Open as many as you like; they stay open when the card is posted again or your answer is sent, until you leave the card. A card drawn but not open shows them closed; open it to unfold one.
-- **Forms in the body** (a TradeoffChart, tick boxes, a PlanStrip) are answered in place; the footer counts them: "1 to answer · 2 of 3 picked · 2 defaults · 1 changed", and its arrows step from one [question](#questions) to the next. The answer sends every value, the defaults too.
+- **Forms in the body** (a TradeoffChart, tick boxes, a PlanStrip) are answered in place; the footer counts them: "1 to answer · 2 of 3 picked · 2 defaults · 1 changed", and its arrows step from one [question](#questions) to the next. The answer sends every value, an untouched default included; a required question left empty sends nothing.
 - **Notes:** select text in the body and press **Annotate** under it, or turn on the **Annotate** tool (Ctrl/Cmd+I) and click a part. Notes are listed under the body and go with the answer.
 - **Drafts:** pressing a button picks it (and moves on to the next card); the pick, the form values, the reply and the notes are kept in this browser as a draft while you move between cards, and come back when you return to the card.
 - **Sending:** **Send now** (Ctrl/Cmd+Enter) sends this card's answer. The bar at the foot ("3 answers ready", over the grid too) sends every ready answer at once. A sent card moves to Sent; one that could not be sent keeps its draft and says why.

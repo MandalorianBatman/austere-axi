@@ -10,6 +10,7 @@ import {
   formCount,
   frameQuestions,
   isReady,
+  keptDrafts,
   offersDecline,
   toAnswer,
   waitingDecision,
@@ -237,6 +238,17 @@ test("card questions: a frame's report is read as data; an entry that is not a q
       },
     ],
   );
+});
+
+test("drafts: what is left to send is all kept; of the rest only the 30 last changed", () => {
+  // Review finding f2: sent and merely opened cards piled up in localStorage.
+  const rest = Object.fromEntries(
+    Array.from({ length: 31 }, (_, i) => [`sent-${i + 1}`, { ...EMPTY_DRAFT, version: 1 }]),
+  );
+  const kept = keptDrafts({ unsent: { ...EMPTY_DRAFT, reply: "later", version: 1 }, ...rest });
+  assert.equal(Object.keys(kept).length, 31);
+  assert.ok(kept.unsent && kept["sent-31"] && kept["sent-2"]);
+  assert.ok(!kept["sent-1"]);
 });
 
 test("keys: J K and arrows move, Ctrl/Cmd or Alt+1-4 press, Ctrl/Cmd+Enter sends, R replies, Esc closes or leaves a field", () => {
