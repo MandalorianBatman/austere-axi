@@ -12,6 +12,7 @@ import { DEVICES_SCHEMA, importInvites } from "./devices.ts";
 import { REQUESTS_SCHEMA } from "./requests.ts";
 import { CARDS_SCHEMA } from "./cards.ts";
 import { CARD_THREAD_SCHEMA } from "./card-thread.ts";
+import { FLEET_SCHEMA } from "./fleet.ts";
 import { CHAT_SCHEMA } from "./chat.ts";
 import {
   backfillProjects,
@@ -206,9 +207,10 @@ export async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * `cards.answer`, the owner's answer to a card as JSON (`CardAnswer`). 15 adds `chat_sent` (chat.ts), the owner's
  * messages to the first mate sent from the hub. 16 adds card threads (card-thread.ts): `card_messages`, and
  * `card_sources.reply_cursor` and `ready`, what firstmate's inbox said last. 18 adds `card_pictures`
- * (card-pictures.ts), the pictures a card's body names.
+ * (card-pictures.ts), the pictures a card's body names. 19 adds the crew (fleet.ts): `fleet_tasks`,
+ * one row per task of a firstmate home, and `card_sources.fleet_scanned`, set once the home's older ledger lines are in it.
  */
-export const SCHEMA_VERSION = 18;
+export const SCHEMA_VERSION = 19;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {
@@ -585,6 +587,9 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     if (!has("card_sources", "reply_cursor"))
       db.exec("ALTER TABLE card_sources ADD COLUMN reply_cursor TEXT");
     if (!has("card_sources", "ready")) db.exec("ALTER TABLE card_sources ADD COLUMN ready TEXT");
+    db.exec(FLEET_SCHEMA);
+    if (!has("card_sources", "fleet_scanned"))
+      db.exec("ALTER TABLE card_sources ADD COLUMN fleet_scanned INTEGER NOT NULL DEFAULT 0");
     // Moves: the page's id as the folder rules give it; project_id NULL is "No project", a missing row is no move.
     db.exec(
       "CREATE TABLE IF NOT EXISTS page_moves (page_id TEXT PRIMARY KEY, project_id TEXT, moved_at INTEGER NOT NULL)",

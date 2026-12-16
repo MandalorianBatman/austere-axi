@@ -11,6 +11,7 @@ import { loadSqlite, openDatabase } from "../src/cli/hub.ts";
 import { getCard, listCards, markDone, prUrl, saveAnswer } from "../src/cli/cards.ts";
 import type { Card } from "../src/cli/cards.ts";
 import { addSource, applyRecord } from "../src/cli/firstmate.ts";
+import { prChecks } from "../src/cli/fleet-view.ts";
 import { mergePull, syncGithub } from "../src/cli/github.ts";
 import type { GhPulls } from "../src/cli/github.ts";
 import { syncNoMistakes } from "../src/cli/nomistakes.ts";
@@ -137,6 +138,55 @@ test("no-mistakes: a card the owner put away stays away until the run changes", 
     assert.equal(again.kind, "merge");
     assert.equal(again.state, "open");
     assert.equal(again.group, "Waiting on you");
+  } finally {
+    db.close();
+    fs.rmSync(path.dirname(home), {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
+  }
+});
+
+// The crew summary's "pull request and its checks" (the Tasks panel).
+test("the crew reads a pull request's checks as the card of its run or pull request says them", async () => {
+  const home = await nmHomeFixture();
+  const db = await hubDb();
+  const DatabaseSync = await loadSqlite();
+  const pull = (n: number) => prChecks(db).get(`https://github.com/acme/shop/pull/${n}`);
+  /** The export-csv run (pull request 12) after `sql`, as the next pass reads it. */
+  const after = async (sql: string) => {
+    const nm = new DatabaseSync(path.join(home, "state.sqlite"));
+    nm.exec(sql);
+    nm.close();
+    await syncNoMistakes(db, home, NOW);
+    return pull(12);
+  };
+  const run = (set: string) => after(`UPDATE runs SET ${set} WHERE id = 'run-b'`);
+  try {
+    await syncNoMistakes(db, home, NOW);
+    // Ready, merged, and one whose CI is no longer watched.
+    assert.deepEqual([pull(12), pull(9), pull(14)], ["passing", "merged", null]);
+    assert.equal(await run("status = 'running'"), "running");
+    assert.equal(await run("status = 'completed', pr_state = 'none'"), "passing", "Passed");
+    assert.equal(await run("status = 'cancelled', pr_state = 'open'"), null);
+    assert.equal(await run("status = 'running', pr_state = 'closed'"), "closed");
+    assert.equal(await run("status = 'failed', pr_state = 'open'"), "failing");
+    assert.equal(
+      await after(
+        "UPDATE runs SET status = 'running', awaiting_agent_since = 1765798200 WHERE id = 'run-b'; UPDATE step_results SET status = 'awaiting_approval' WHERE id = 'b4'",
+      ),
+      null,
+      "waits at its gate",
+    );
+    addSource(db, "acme/shop", Date.parse("2025-12-15T10:00:00Z"), "github");
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW });
+    // GitHub's word wins over a run's: ready, failing, a draft, conflicts, a review request.
+    assert.deepEqual(
+      [pull(12), pull(14), pull(16), pull(17), pull(15)],
+      ["passing", "failing", null, "conflicts", null],
+    );
   } finally {
     db.close();
     fs.rmSync(path.dirname(home), {

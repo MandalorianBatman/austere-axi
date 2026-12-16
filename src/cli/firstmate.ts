@@ -13,6 +13,7 @@ import { setPictures, type Picture } from "./card-pictures.ts";
 import { answerText, sourceCard, writeSourceCard } from "./cards.ts";
 import type { CardAction, CardAnswer, CardPatch, CardRow } from "./cards.ts";
 import { sendNote, type InboxRunner } from "./firstmate-inbox.ts";
+import { fleetRecord, fleetSnapshot } from "./fleet.ts";
 import { syncGithub } from "./github.ts";
 import { syncNoMistakes } from "./nomistakes.ts";
 import { stateDir } from "./paths.ts";
@@ -33,6 +34,8 @@ export interface LedgerRecord {
   text?: string | null;
   kind?: string;
   project?: string | null;
+  harness?: string | null;
+  model?: string | null;
   pr?: string;
   via?: string;
 }
@@ -59,7 +62,14 @@ export interface BacklogRecord {
 
 export interface SnapshotTask {
   id: string;
+  kind?: string | null;
   project?: string;
+  harness?: string | null;
+  model?: string | null;
+  branch?: string | null;
+  pr?: { url?: string | null };
+  endpoint?: { exists?: boolean | null; status?: string };
+  paths?: { worktree?: { path?: string | null } };
   current_state?: { state?: string; detail?: string };
   hints?: {
     pending_decision?: boolean;
@@ -280,6 +290,22 @@ export function readLedger(
   }
 }
 
+export function ledgerFile(home: string): string {
+  return path.join(home, "state", "fleet-ledger.jsonl");
+}
+
+/** Once per home: what `fleet_tasks` needs from the lines the cards had already read, `upTo` bytes of the ledger. */
+function scanFleet(db: sqlite.DatabaseSync, home: string, file: string, upTo: number): void {
+  for (let offset = 0; offset < upTo;) {
+    const { records, next } = readLedger(file, offset);
+    // No more whole lines, or the ledger was cut since: the pass reads it from the start.
+    if (next <= offset) break;
+    for (const r of records) fleetRecord(db, home, r);
+    offset = next;
+  }
+  db.prepare("UPDATE card_sources SET fleet_scanned = 1 WHERE home = ?").run(home);
+}
+
 /** firstmate's priority word as 0 urgent .. 3 low. */
 export function priorityOf(p: string | null | undefined): number | null {
   if (!p) return null;
@@ -371,6 +397,7 @@ export function reconcile(
       const priority = priorityOf(byId.get(card.task_key)?.priority) ?? card.priority;
       writeTask(db, home, card.task_key, { holds: holds.get(card.task_key) ?? 0, priority }, at);
     }
+    fleetSnapshot(db, home, snap);
   });
 }
 
@@ -577,16 +604,18 @@ export async function syncSource(
   }: { snapshot?: boolean; take?: (home: string) => Promise<Snapshot> } = {},
 ): Promise<SyncResult> {
   const out: SyncResult = { applied: 0, read: 0, reconciled: false, error: null };
+  const ledger = ledgerFile(home);
   inTransaction(db, () => {
-    const src = db.prepare("SELECT ledger_offset FROM card_sources WHERE home = ?").get(home) as
-      | { ledger_offset: number }
-      | undefined;
-    const { records, next } = readLedger(
-      path.join(home, "state", "fleet-ledger.jsonl"),
-      src?.ledger_offset ?? 0,
-    );
+    const src = db
+      .prepare("SELECT ledger_offset, fleet_scanned FROM card_sources WHERE home = ?")
+      .get(home) as { ledger_offset: number; fleet_scanned: number } | undefined;
+    if (src && !src.fleet_scanned) scanFleet(db, home, ledger, src.ledger_offset);
+    const { records, next } = readLedger(ledger, src?.ledger_offset ?? 0);
     out.read = records.length;
-    for (const r of records) if (applyRecord(db, home, r)) out.applied++;
+    for (const r of records) {
+      if (applyRecord(db, home, r)) out.applied++;
+      fleetRecord(db, home, r);
+    }
     if (src && next !== src.ledger_offset)
       db.prepare("UPDATE card_sources SET ledger_offset = ? WHERE home = ?").run(next, home);
   });

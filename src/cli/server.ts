@@ -184,8 +184,10 @@ import type {
   ProjectActionResult,
   CardsResponse,
   CardAnswersResult,
+  ActivityResponse,
   ChatResponse,
   CardsResult,
+  CrewResponse,
   ProjectsResponse,
   PulseResponse,
   HubBoot,
@@ -220,6 +222,7 @@ import {
   syncOther,
   syncSource,
 } from "./firstmate.ts";
+import { fleetStamp, readActivity, readCrew } from "./fleet-view.ts";
 import { mergePull } from "./github.ts";
 import { CHAT_ID, MAX_CHAT_TEXT, readChat, sendChat } from "./chat.ts";
 import { primaryStamp } from "./primary-read.ts";
@@ -3798,10 +3801,15 @@ ${FAVICON_LINK}
     if (route === "pulse")
       return send(res, 200, {
         tick: `${pulseRun}.${await changes.read()}`,
-        // The first mate's conversation is a file of Claude Code's, not hub.db: only the First mate view follows it.
+        // The first mate's conversation is a file of Claude Code's, not hub.db: the First mate view and the Tasks panel follow it.
         chat: primaryStamp(listSources(hub.db).map((s) => s.home)),
+        // firstmate's ledgers are files too: the panels that read them follow their size.
+        fleet: fleetStamp(listSources(hub.db).map((s) => s.home)),
         run: pulseRun,
       } satisfies PulseResponse);
+    if (route === "activity")
+      return send(res, 200, readActivity(hub.db) satisfies ActivityResponse);
+    if (route === "crew") return send(res, 200, readCrew(hub.db) satisfies CrewResponse);
     if (route === "chat")
       return send(
         res,

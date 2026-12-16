@@ -75,6 +75,8 @@ async function ask(every: number, waited: number): Promise<void> {
     run = now.run;
     if (now.chat !== undefined && now.chat !== useHub.getState().chatTick)
       useHub.setState({ chatTick: now.chat });
+    if (now.fleet !== undefined && now.fleet !== useHub.getState().fleetTick)
+      useHub.setState({ fleetTick: now.fleet });
   } catch {
     // No answer (the server idled out, or was stopped) or a refusal (signed out): ask less and less often. A server
     // that comes back answers with another tick, and the lists are read again.

@@ -1,0 +1,319 @@
+// The crew (fleet.ts) and the rail's two reads (fleet-view.ts) over a home whose ledger and snapshot were recorded from
+// firstmate's real scripts: what each crewmate is kept as, what the panels are told, and that a quiet pass and a read
+// write nothing. The intent is the Activity and Tasks panels: "show the activity and the agents it is managing".
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import type * as sqlite from "node:sqlite";
+import { recordCrewmate, recordSent, syncInbox } from "../src/cli/card-thread.ts";
+import { writeSourceCard } from "../src/cli/cards.ts";
+import { ACTIVITY_LINES, fleetStamp, readActivity, readCrew } from "../src/cli/fleet-view.ts";
+import { fleetRow, type FleetRow } from "../src/cli/fleet.ts";
+import { addSource, syncSource, type Snapshot } from "../src/cli/firstmate.ts";
+import { openDatabase } from "../src/cli/hub.ts";
+import { crewHome } from "./crew-home.ts";
+
+// The first mate's session is looked for here, never in the real ~/.claude.
+process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "austere-fleet-claude-"));
+
+interface Fleet {
+  db: sqlite.DatabaseSync;
+  home: string;
+  snapshot: Snapshot;
+  /** One card pass: the ledger's new lines, then the snapshot. */
+  pass(): Promise<void>;
+  append(...records: object[]): void;
+  row(task: string): FleetRow | undefined;
+  writes(): number;
+  close(): void;
+}
+
+async function fleet(): Promise<Fleet> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "austere-fleet-"));
+  const home = crewHome(path.join(dir, "fm"));
+  const db = await openDatabase(":memory:");
+  addSource(db, home, 1);
+  const snapshot = JSON.parse(
+    fs.readFileSync(path.join(home, "snapshot.json"), "utf8"),
+  ) as Snapshot;
+  return {
+    db,
+    home,
+    snapshot,
+    async pass() {
+      const r = await syncSource(db, home, { take: async () => structuredClone(snapshot) });
+      assert.equal(r.error, null);
+    },
+    append(...records) {
+      fs.appendFileSync(
+        path.join(home, "state", "fleet-ledger.jsonl"),
+        records.map((r) => `${JSON.stringify(r)}\n`).join(""),
+      );
+    },
+    row: (task) => fleetRow(db, home, task),
+    writes: () => Number(db.prepare("SELECT total_changes() AS n").get()?.n),
+    close() {
+      db.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+test("each task is kept with its agent, last report and the snapshot's facts; a quiet pass writes nothing", async () => {
+  const f = await fleet();
+  try {
+    await f.pass();
+    const login = f.row("fix-login")!;
+    assert.deepEqual(
+      [login.live, login.kind, login.project, login.harness, login.model, login.title],
+      [1, "ship", "webapp", "claude", "opus", "Fix the login redirect"],
+    );
+    assert.deepEqual(
+      [login.report_state, login.report, login.report_at, login.dispatched_at],
+      ["working", "bug reproduced", 1797373924000, 1797373444000],
+    );
+    assert.deepEqual(
+      [login.state, login.branch, login.pr_url, login.endpoint, login.worktree],
+      [
+        "working",
+        "fm/fix-login",
+        "https://github.com/acme/webapp/pull/7",
+        "unknown",
+        "/srv/fleet/wt/fix-login",
+      ],
+    );
+    assert.equal(f.row("LDG-22")?.live, 0, "cleaned up");
+    const before = f.writes();
+    await f.pass();
+    assert.equal(f.writes(), before);
+  } finally {
+    f.close();
+  }
+});
+
+test("a repeated status line keeps its first time; a task id used again after cleanup starts over", async () => {
+  const f = await fleet();
+  try {
+    await f.pass();
+    const status = {
+      v: 1,
+      event: "task.status",
+      task: "fix-login",
+      state: "working",
+      key: null,
+      text: " bug reproduced",
+    };
+    f.append({ ...status, ts: 1797376000 });
+    await f.pass();
+    assert.equal(f.row("fix-login")?.report_at, 1797373924000);
+    // The snapshot can list the id again before its dispatch record is read: nothing of the old task shows.
+    f.snapshot.tasks!.push({ id: "LDG-22" });
+    await f.pass();
+    const early = f.row("LDG-22")!;
+    assert.deepEqual(
+      [early.live, early.report, early.pr_url, early.dispatched_at],
+      [1, null, null, null],
+    );
+    f.append({
+      v: 1,
+      ts: 1797376100,
+      event: "task.dispatched",
+      task: "LDG-22",
+      kind: "ship",
+      project: "ledger",
+      harness: "codex",
+      model: null,
+    });
+    await f.pass();
+    const again = f.row("LDG-22")!;
+    assert.deepEqual(
+      [again.live, again.harness, again.model, again.report, again.pr_url, again.dispatched_at],
+      [1, "codex", null, null, null, 1797376100000],
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test("a crewmate the snapshot no longer lists leaves the crew; one whose terminal is gone reads gone", async () => {
+  const f = await fleet();
+  try {
+    await f.pass();
+    f.snapshot.tasks = f.snapshot.tasks!.filter((t) => t.id !== "LDG-14");
+    f.snapshot.tasks.find((t) => t.id === "TRL-9")!.endpoint = { exists: false, status: "absent" };
+    await f.pass();
+    const crew = readCrew(f.db).crew;
+    assert.deepEqual(
+      crew.map((m) => `${m.task} ${m.state}`),
+      ["fix-login working", "pick-db parked", "flaky-ci failed", "TRL-9 gone"],
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test("a home whose cards had read the ledger before the crew was kept is scanned once", async () => {
+  const f = await fleet();
+  try {
+    // As a database of the schema before: the ledger read to its end, nothing of it kept for the crew.
+    const size = fs.statSync(path.join(f.home, "state", "fleet-ledger.jsonl")).size;
+    f.db.prepare("UPDATE card_sources SET ledger_offset = ?").run(size);
+    await syncSource(f.db, f.home, { snapshot: false });
+    assert.deepEqual(
+      [f.row("fix-login")?.model, f.row("fix-login")?.report, f.row("LDG-22")?.live],
+      ["opus", "bug reproduced", 0],
+    );
+    f.db.exec("DELETE FROM fleet_tasks");
+    await syncSource(f.db, f.home, { snapshot: false });
+    assert.equal(f.row("fix-login"), undefined, "not scanned again");
+  } finally {
+    f.close();
+  }
+});
+
+test(
+  "the crew read: the first mate's presence, each live crewmate's facts and its pull request's checks",
+  { skip: process.platform === "win32" && "firstmate's scripts are POSIX shell" },
+  async () => {
+    const f = await fleet();
+    try {
+      await f.pass();
+      await syncInbox(f.db, f.home);
+      writeSourceCard(
+        f.db,
+        "github",
+        "acme/webapp",
+        "#7",
+        {
+          title: "Checks running: #7 Fix the login redirect",
+          url: "https://github.com/acme/webapp/pull/7",
+        },
+        1,
+      );
+      const before = f.writes();
+      const read = readCrew(f.db);
+      assert.equal(f.writes(), before, "a read writes nothing");
+      assert.equal(read.mate, "ready");
+      assert.deepEqual(
+        read.crew.map((m) => m.task),
+        ["fix-login", "pick-db", "flaky-ci", "LDG-14", "TRL-9"],
+      );
+      const { card, home, ...login } = read.crew[0];
+      assert.ok(card);
+      assert.equal(home, f.home);
+      assert.deepEqual(login, {
+        task: "fix-login",
+        title: "Fix the login redirect",
+        project: "webapp",
+        harness: "claude",
+        model: "opus",
+        state: "working",
+        // firstmate's "harness busy (fm-spawn)" says nothing to the owner.
+        detail: null,
+        report: { state: "working", text: "bug reproduced", at: 1797373924000 },
+        pr: { url: "https://github.com/acme/webapp/pull/7", checks: "running" },
+        since: 1797373444000,
+      });
+    } finally {
+      f.close();
+    }
+  },
+);
+
+test("the activity read: one line per event and message, oldest first, repeats and torn lines left out", async () => {
+  const f = await fleet();
+  try {
+    await f.pass();
+    const card = String(f.db.prepare("SELECT id FROM cards WHERE task_key = 'pick-db'").get()?.id);
+    recordSent(f.db, {
+      ref: card,
+      home: f.home,
+      text: "Postgres.\nThe reporting queries need it.",
+      at: 1797376000000,
+      note: { id: "n1", requestId: "r1", announced: true, acknowledged: false },
+    });
+    // The first mate replied within the second, and the pass saw the note taken later.
+    f.db.prepare("UPDATE card_messages SET taken_at = 1797376099000").run();
+    f.db
+      .prepare(
+        "INSERT INTO card_messages (ref, home, note_id, who, text, at) VALUES (?, ?, 'n1', 'firstmate', 'Moving the schema now.', 1797376001000)",
+      )
+      .run(card, f.home);
+    recordCrewmate(f.db, card, f.home, "Schema moved.", 1797376002000);
+    recordSent(f.db, { ref: "chat", home: f.home, text: "How is it going?", at: 1797376003000 });
+    const failed = {
+      v: 1,
+      ts: 1797376050,
+      event: "task.status",
+      task: "flaky-ci",
+      state: "failed",
+      key: null,
+      text: " the test runner crashed twice",
+    };
+    f.append(failed, { v: 1, ts: 1797376060, event: "task.future_thing", task: "flaky-ci" });
+    fs.appendFileSync(path.join(f.home, "state", "fleet-ledger.jsonl"), 'not json\n{"v":1,"ts":17');
+    const before = f.writes();
+    const { lines } = readActivity(f.db);
+    assert.equal(f.writes(), before, "a read writes nothing");
+    assert.deepEqual(
+      lines.map((l) => `${l.kind} ${l.task ?? "-"} ${l.text}`),
+      [
+        "started fix-login Started · claude opus · webapp",
+        "started pick-db Started · claude · shop",
+        "started flaky-ci Started · claude opus · webapp",
+        "started LDG-14 Started · claude opus · ledger",
+        "started TRL-9 Started · claude · trail",
+        "started LDG-22 Started · claude sonnet · ledger",
+        "report LDG-22 reading the bank export format",
+        "report fix-login bug reproduced",
+        "report pick-db reading the schema",
+        "asks pick-db asks: Postgres or SQLite for the orders table?",
+        "report TRL-9 rebasing on main",
+        "report LDG-14 dropped bills from part 1",
+        "failed flaky-ci failed: the test runner crashed twice",
+        "pr_ready LDG-22 PR ready: #12",
+        "merged LDG-22 Merged #12",
+        "cleaned_up LDG-22 Cleaned up",
+        "answer pick-db You answered: Postgres.",
+        "taken pick-db The first mate took your answer",
+        "reply pick-db First mate: Moving the schema now.",
+        "reply pick-db Crewmate: Schema moved.",
+        "answer - You: How is it going?",
+      ],
+    );
+    const asked = lines.find((l) => l.kind === "asks")!;
+    assert.deepEqual([asked.at, asked.project, asked.card], [1797374164000, "shop", card]);
+    assert.equal(new Set(lines.map((l) => l.id)).size, lines.length);
+  } finally {
+    f.close();
+  }
+});
+
+test("the activity read keeps the newest lines, and a line keeps its id as the ledger grows", async () => {
+  const f = await fleet();
+  try {
+    const status = (i: number) => ({
+      v: 1,
+      ts: 1797376000 + i,
+      event: "task.status",
+      task: "TRL-9",
+      state: "working",
+      key: null,
+      text: `step ${i}`,
+    });
+    f.append(...Array.from({ length: 250 }, (_, i) => status(i)));
+    const first = readActivity(f.db).lines;
+    assert.equal(first.length, ACTIVITY_LINES);
+    assert.equal(first.at(-1)?.text, "step 249");
+    assert.equal(first[0].text, "step 50");
+    const stamp = fleetStamp([f.home]);
+    f.append(status(250));
+    assert.notEqual(fleetStamp([f.home]), stamp);
+    const next = readActivity(f.db).lines;
+    assert.equal(next[0].id, first[1].id);
+  } finally {
+    f.close();
+  }
+});

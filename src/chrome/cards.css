@@ -151,6 +151,10 @@
 }
 .cards-rail {
   position: sticky;
+  /* A long rail scrolls by itself. The room left out is the view's header and the filter bar above it, so its end
+     is on screen before the grid is scrolled too. */
+  max-height: calc(100dvh - 44px - var(--spacing) * 24);
+  overflow-y: auto;
   /* Under the view's 44px header, which stays too. */
   top: calc(44px + var(--spacing) * 4);
   display: flex;
@@ -158,6 +162,12 @@
   flex-direction: column;
   gap: calc(var(--spacing) * 3);
   min-width: 0;
+}
+/* Under the top bar the view is that much shorter than the window. */
+@media (width >= 1100px) {
+  .top-shell .cards-rail {
+    max-height: calc(100dvh - var(--topbar-h) - 44px - var(--spacing) * 22);
+  }
 }
 @media (width < 1100px) {
   .cards-body {
@@ -167,6 +177,7 @@
   .cards-rail {
     position: static;
     flex-basis: auto;
+    max-height: none;
   }
 }
 @media (width < 768px) {
@@ -668,6 +679,7 @@
 
 /* ── the rail's panels ── */
 .cards-panel {
+  flex: none;
   padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -766,8 +778,224 @@
 .tdot.working {
   background: var(--chart-4);
 }
-.tdot.done {
+.tdot.done,
+.tdot.idle,
+.tdot.offline {
   border: 1.5px solid var(--muted-foreground);
+}
+.tdot.stuck {
+  background: var(--destructive);
+}
+.tdot.ready {
+  background: var(--success);
+}
+.tdot.away {
+  background: var(--warning);
+}
+
+.crew-presence {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  margin: calc(var(--spacing) * 1.5) 0 0;
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+/* A long task key is cut, so the words beside it keep their room. */
+.trow .tkey,
+.aline .tkey {
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A crewmate's row: its title, and under it what it last reported and how long ago. */
+.trow.crew {
+  display: grid;
+  grid-template-columns: auto fit-content(45%) minmax(0, 1fr) auto;
+  column-gap: calc(var(--spacing) * 2);
+  height: auto;
+  padding-block: calc(var(--spacing) * 1);
+  text-align: left;
+}
+.trow.crew .tkey {
+  max-width: none;
+}
+.trow.crew .ttl {
+  grid-column: span 2;
+}
+.trow.crew .tline {
+  grid-column: 2 / span 2;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trow.crew .age {
+  grid-column: 4;
+  justify-self: end;
+}
+.age {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.crew-tip.crew-tip {
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
+  text-wrap: wrap;
+}
+.crew-sum {
+  overflow-wrap: anywhere;
+}
+.crew-sum-head {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  margin: 0 0 calc(var(--spacing) * 2);
+  font-weight: 500;
+}
+.crew-sum dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: calc(var(--spacing) * 1) calc(var(--spacing) * 3);
+  margin: 0;
+}
+.crew-sum dt {
+  color: var(--muted-foreground);
+}
+.crew-sum dd {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(var(--spacing) * 2);
+  margin: 0;
+}
+.crew-sum dl.crew-sum-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--spacing) * 2) calc(var(--spacing) * 5);
+  margin-top: calc(var(--spacing) * 2);
+  padding-top: calc(var(--spacing) * 2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* A long crew scrolls inside its own panel, so Activity stays on screen under it. */
+.cards-panel.tasks[open] {
+  flex: 0 1 auto;
+  min-height: 160px;
+  overflow-y: auto;
+}
+
+/* ── the Activity panel: one line each, the newest at the bottom ── */
+/* It takes the height the rail has left, so its newest line is on screen; on a short window the rail scrolls. */
+.cards-panel.activity[open] {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 220px;
+}
+.cards-panel.activity::details-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.activity-scroll {
+  min-height: 0;
+  max-height: 320px;
+  margin-top: calc(var(--spacing) * 2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.activity-scroll ol {
+  margin: 0 0 0 2px;
+  padding: 0;
+  border-left: 1px solid var(--border-subtle);
+  list-style: none;
+}
+.aline {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--spacing) * 2);
+  padding: calc(var(--spacing) * 0.75) 2px calc(var(--spacing) * 0.75) calc(var(--spacing) * 2.5);
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+}
+.aline:nth-last-child(-n + 5) {
+  color: var(--foreground);
+}
+.aline .words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aline:hover,
+.aline:focus-within {
+  color: var(--foreground);
+}
+.aline:hover .words,
+.aline:focus-within .words {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.aline .words:focus-visible,
+.aline button.tkey:focus-visible {
+  outline: 2px solid var(--primary-line);
+  outline-offset: 1px;
+  border-radius: var(--radius-sm);
+}
+.aline button.tkey {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+@media (width < 768px) {
+  .aline button.tkey {
+    min-height: 28px;
+  }
+}
+.adot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+}
+.a-report .adot {
+  background: var(--chart-4);
+}
+.a-asks .adot {
+  background: var(--primary);
+}
+.a-blocked .adot,
+.a-failed .adot {
+  background: var(--destructive);
+}
+.a-done .adot,
+.a-pr_ready .adot,
+.a-merged .adot {
+  background: var(--success);
+}
+.a-reply .adot {
+  background: var(--foreground);
+}
+.a-answer .adot {
+  border: 1.5px solid var(--primary);
+  background: none;
 }
 
 /* ── the sort menu: each choice with a line on what it does ── */

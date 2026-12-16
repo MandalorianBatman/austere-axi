@@ -1,7 +1,7 @@
 // The Cards view: every card in hub.db (GET /hub/api/cards) as a Keep-style grid, the cards that need the owner in full
 // colour and the rest dimmed, under the six groups when sorted by attention. Each card's body is drawn by the runtime in
 // a sandboxed frame (/hub/card/<id>, card density). The grid follows the pulse (useLoad), but never moves a card the
-// owner is looking at (cards-order.ts `hold`). Beside it the Tasks panel, built from the same cards.
+// owner is looking at (cards-order.ts `hold`). Beside it the Tasks and Activity panels (crew-panels.tsx).
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { ChevronDown, Check } from "lucide-react";
@@ -20,6 +20,7 @@ import {
   needsYou,
   unread,
 } from "./cards-order.ts";
+import { ActivityPanel, TasksPanel } from "./crew-panels.tsx";
 import type { CardSection, CardSort } from "./cards-order.ts";
 import { plural, since } from "./format.ts";
 import { get, query, send } from "./hub-http.ts";
@@ -238,55 +239,6 @@ function Card({ card: c, manual, onOpen, onLook, onMove, onStep }: CardProps): R
   );
 }
 
-/** The Tasks panel: the cards as tasks, Waiting on you, Working and Done, each with its status dot. */
-function TasksPanel({
-  cards,
-  open,
-  onOpen,
-}: {
-  cards: HubCard[];
-  open: boolean;
-  onOpen(c: HubCard): void;
-}): ReactElement {
-  const lists: { title: string; tone: string; cards: HubCard[] }[] = [
-    { title: "Waiting on you", tone: "waiting", cards: cards.filter(needsYou) },
-    {
-      title: "Working",
-      tone: "working",
-      cards: cards.filter((c) => c.state === "working" && !needsYou(c)),
-    },
-    { title: "Done", tone: "done", cards: cards.filter((c) => c.state === "done" && !needsYou(c)) },
-  ];
-  return (
-    <details className="cards-panel" open={open}>
-      <summary>
-        <span className="cards-panel-label">Tasks</span>
-        <span className="cards-panel-sum">
-          {lists[0].cards.length} waiting · {lists[1].cards.length} working
-        </span>
-      </summary>
-      {lists.map((l) => (
-        <section key={l.title} className="tgroup" aria-label={l.title}>
-          <h3>
-            {l.title} <span className="n">{l.cards.length}</span>
-          </h3>
-          <ul>
-            {l.cards.slice(0, l.tone === "done" ? 5 : 20).map((c) => (
-              <li key={c.id}>
-                <button type="button" className={`trow k-${c.kind}`} onClick={() => onOpen(c)}>
-                  <span className={`tdot ${l.tone}`} aria-hidden="true" />
-                  {c.task_key ? <span className="tkey">{c.task_key}</span> : null}
-                  <span className="ttl">{c.title}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-    </details>
-  );
-}
-
 function SortMenu({ sort, onSort }: { sort: CardSort; onSort(s: CardSort): void }): ReactElement {
   return (
     <DropdownMenu>
@@ -317,8 +269,12 @@ function SortMenu({ sort, onSort }: { sort: CardSort; onSort(s: CardSort): void 
   );
 }
 
-/** The answers not sent yet (this browser's, kept in localStorage), and sending them. `all`: the cards as last read. */
-export function useDrafts(all: HubCard[]): {
+/** The answers not sent yet (this browser's, kept in localStorage), and sending them. `shown`: the cards on screen as last read. */
+export function useDrafts(
+  shown: HubCard[],
+  /** Every card that can be open, `shown` or not: its answer sends. */
+  every: HubCard[] = shown,
+): {
   drafts: Record<string, Draft>;
   setDraft(c: HubCard, f: (d: Draft) => Draft | null): void;
   sendAnswers(ids: string[]): Promise<void>;
@@ -345,7 +301,9 @@ export function useDrafts(all: HubCard[]): {
   const sendAnswers = async (ids: string[]) => {
     const sent = draftsNow.current;
     // Only drafts for the card as it is now; one for an older version stays unsent.
-    const go = all.filter((c) => ids.includes(c.id) && isReady(draftFor(sent, c))).map((c) => c.id);
+    const go = every
+      .filter((c) => ids.includes(c.id) && isReady(draftFor(sent, c)))
+      .map((c) => c.id);
     if (!go.length) return;
     const r = await send<CardAnswersResult>("/hub/api/cards/answers", {
       answers: go.map((id) => ({ id, version: sent[id].version, answer: toAnswer(sent[id]) })),
@@ -362,7 +320,7 @@ export function useDrafts(all: HubCard[]): {
     putDrafts(next);
     reload();
   };
-  const readyIds = all.filter((c) => isReady(draftFor(drafts, c))).map((c) => c.id);
+  const readyIds = shown.filter((c) => isReady(draftFor(drafts, c))).map((c) => c.id);
   return { drafts, setDraft, sendAnswers, readyIds };
 }
 
@@ -391,8 +349,13 @@ export function OpenCard(p: {
   );
 }
 
-const loadCards = (a: { q: string }, signal: AbortSignal) =>
-  get<CardsResponse>(`/hub/api/cards${query({ q: a.q })}`, signal);
+// A search narrows the cards and the Tasks panel; Activity keeps every line, so it needs every task's card.
+// One load answers both, so neither is ever drawn against the other's older answer.
+const loadCards = async (a: { q: string }, signal: AbortSignal) => {
+  const read = (q: string) => get<CardsResponse>(`/hub/api/cards${query({ q })}`, signal);
+  const [shown, every] = await Promise.all([read(a.q), a.q ? read("") : null]);
+  return { shown, every: every ?? shown };
+};
 
 export function CardsView(): ReactElement {
   const [text, setText] = useState("");
@@ -414,7 +377,7 @@ export function CardsView(): ReactElement {
   const [open, setOpen] = useState<HubCard | null>(null);
   const phone = useIsMobile();
 
-  const data = result.loaded?.data ?? null;
+  const data = result.loaded?.data.shown ?? null;
   const next = useMemo(
     () => (data ? arrange(data, { project, kind }, sort, order) : []),
     [data, project, kind, sort, order],
@@ -431,12 +394,15 @@ export function CardsView(): ReactElement {
   const { sections, held } = looking ? hold(base, next, true) : { sections: next, held: 0 };
 
   const all = data ? data.groups.flatMap((g) => g.cards) : [];
-  const answers = useDrafts(all);
+  const every = result.loaded?.data.every.groups.flatMap((g) => g.cards) ?? [];
+  const answers = useDrafts(all, every);
   const inProject = all.filter((c) => !project || c.project === project);
   const projects = [...new Set(all.map((c) => c.project).filter((p): p is string => !!p))].sort();
   const shownIds = sections.flatMap((s) => s.cards.map((c) => c.id));
   // An open card shows its newest data.
-  const openCard = open ? (all.find((c) => c.id === open.id) ?? open) : null;
+  const openCard = open
+    ? (all.find((c) => c.id === open.id) ?? every.find((c) => c.id === open.id) ?? open)
+    : null;
 
   const setSort = (s: CardSort) => {
     setSortState(s);
@@ -569,13 +535,14 @@ export function CardsView(): ReactElement {
               </div>
               {/* On a phone the panels sit under the grid, folded. */}
               <aside className="cards-rail" aria-label="Panels" key={phone ? "phone" : "wide"}>
-                <TasksPanel cards={inProject} open={!phone} onOpen={openIt} />
-                <details className="cards-panel" open={!phone}>
-                  <summary>
-                    <span className="cards-panel-label">Panels</span>
-                  </summary>
-                  <p className="cards-panel-later">More panels come later.</p>
-                </details>
+                <TasksPanel
+                  cards={inProject}
+                  searching={!!q}
+                  project={project}
+                  open={!phone}
+                  onOpen={openIt}
+                />
+                <ActivityPanel all={every} project={project} open={!phone} onOpen={openIt} />
               </aside>
             </div>
             {openCard ? (

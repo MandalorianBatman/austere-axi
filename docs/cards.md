@@ -217,7 +217,21 @@ The hub opens on **Cards** (then on the last view you used): every card as a gri
 - **Filter:** the chips under the header narrow to a project or a kind; the pill counts the cards that need you and the ones being worked on. **Search cards** finds words in the title or text.
 - **Open a card** (click it, or Enter on it) to answer it; it counts as seen. **Done** (on the card, or open) puts it away. See [The focused card](#the-focused-card).
 - **Live:** the grid reads the cards again when the hub's pulse moves. A card under the pointer, focused, or open never moves: what changed waits ("2 new") until you look away.
-- **Tasks**, beside the grid (under it on a narrow screen, folded on a phone): the cards as tasks, waiting on you, working and done.
+- **Tasks** and **Activity**, beside the grid (under it on a narrow screen, folded on a phone): see [The crew](#the-crew).
+
+### The crew
+
+Two panels show the first mate and the crewmates it manages, from the files and commands firstmate already has.
+
+**Tasks** is the cards as tasks: waiting on you, working and done. A search or a project filter narrows it as it does the cards.
+
+- Under its header, the first mate of the first home added: `ready`, `away` or `offline` (from `bin/fm-inbox.sh ready`) and, while it is busy and not offline, the tool call it is on. Nothing when that is unknown.
+- **Working** lists every crewmate not yet cleaned up, except those whose card waits on you: the task's backlog title, and under it the last status line it wrote and how long ago, led by its state when that is not `working` (`parked`, `failed`, `gone` once its terminal is). Other cards an agent is on follow.
+- Rest the pointer on a crewmate's row, or focus it, for its summary: state, task, project, what firstmate says it is doing now (when that says more than the report), last report, agent (harness and model), pull request and its checks, and how long ago it started. The checks are what a GitHub or no-mistakes card says of the same pull request, so they show for [repositories](#github) and [homes](#no-mistakes) austere reads. A click opens the task's card.
+
+**Activity** is one line for each thing that happened, the newest at the bottom (the newest 200, from every home added): a crewmate started, what it reported, a question, a block or failure, a pull request ready or merged, a cleanup, and from the card threads your answers, when the first mate took them, and the first mate's and crewmates' replies. A status line that repeats the task's last one shows once. The panel stays at the newest line until you scroll up. A line shows whole under the pointer or on focus, its task key opens the card, and the project filter narrows it (messages of the First mate view, which have no task, stay); a search does not.
+
+States come from the snapshot austere takes once a minute, so they can be that old. Activity shows a new ledger line within a few seconds; a crewmate's row has it after the next pass over the ledger, up to 15 s later. The model and a pull request's checks are shown when known. firstmate is only read.
 
 ### The focused card
 
@@ -267,6 +281,8 @@ The owner's hub reads cards from the server, with the owner's cookie like every 
 | Route | What it does |
 |---|---|
 | `GET /hub/api/cards` | Every group in order with its cards, most urgent first. Filters: `group`, `kind`, `project`, `source`, `q` (words in the title or text); `sort=attention` (default), `newest` or `oldest` |
+| `GET /hub/api/activity` | The newest 200 lines of every firstmate home, oldest first (`ActivityResponse`): when, kind, words, task, project and card |
+| `GET /hub/api/crew` | The first mate (`mate`, `working`) and every live crewmate (`CrewResponse`, `CrewMember`): state, last report, agent, pull request and checks, since when |
 | `POST /hub/api/cards/seen` | `{"ids": [...]}` or `{"all": true}`: mark cards seen |
 | `POST /hub/api/cards/<id>/done` | Put a card away |
 | `POST /hub/api/cards/answers` | `{"answers": [{"id", "version", "answer": {action, values, reply, notes}}]}`: send one or several answers, in order (`version` is the card's `updated_at` the answer was written for; another version is refused); each result says `sent` and `via`, or the `error` (the card is left as it was) |
@@ -274,4 +290,4 @@ The owner's hub reads cards from the server, with the owner's cookie like every 
 | `POST /hub/api/chat` | `{"id", "text"}`: send the first mate your words through firstmate's inbox (`id` is the message's own, the same on a retry) |
 | `GET /hub/card/<id>` | The card's body as a page (the worker's program, or the plain title and text), with the runtime: for a sandboxed frame, like an artifact. Add `#austere-density=card` to fit a card; the page posts its height (`size`). A card with pictures redirects to `/hub/card/<id>/a/<token>/`, where the page and its pictures (`<token>/<name>`) load without the cookie ([Security](security.md#card-pictures)) |
 
-For live updates the dashboard follows the hub's pulse (`GET /hub/api/pulse`): its `tick` moves whenever a card is written, by the server or by a `card` command, and the dashboard reads the cards again. Its `chat` moves when the first mate's session file grows, and only the First mate view reads again.
+For live updates the dashboard follows the hub's pulse (`GET /hub/api/pulse`): its `tick` moves whenever a card is written, by the server or by a `card` command, and the dashboard reads the cards again. Its `chat` moves when the first mate's session file grows, and the First mate view and the Tasks panel read again. Its `fleet` moves when a firstmate home's ledger grows, and the Tasks and Activity panels read again.

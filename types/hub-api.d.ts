@@ -257,9 +257,14 @@ export type SidebarProjectMoreResponse = SidebarProjectPage;
 export interface PulseResponse {
   /**
    * Compare for equality only. Moves as the first mate's conversation (a file of Claude Code's, not hub.db) grows: the
-   * First mate view reads it again. Absent where there is none (austere cloud).
+   * First mate view and the Tasks panel read again. Absent where there is none (austere cloud).
    */
   chat?: string;
+  /**
+   * Compare for equality only. Moves as a firstmate home's ledger (a file of firstmate's) grows: the Activity and Tasks
+   * panels read again. Absent where there is none (austere cloud).
+   */
+  fleet?: string;
   /**
    * Compare for equality only. Moves when hub.db is written, by the server or by another process (`check`, `patch`,
    * a run), and when the server restarts; a read moves nothing.
@@ -438,6 +443,75 @@ export interface ChatResponse {
   /** Older turns were left out (only the end of a long session is read). */
   more: boolean;
   error?: string;
+}
+
+/** What a line of the Activity panel says happened. */
+export type ActivityKind =
+  | "started"
+  | "report"
+  | "asks"
+  | "blocked"
+  | "failed"
+  | "done"
+  | "pr_ready"
+  | "merged"
+  | "cleaned_up"
+  | "answer"
+  | "taken"
+  | "reply";
+
+/** One thing that happened in a firstmate home: a line of its ledger, or of a card's thread. */
+export interface ActivityLine {
+  /** Stable between reads. */
+  id: string;
+  /** When (ms). */
+  at: number;
+  kind: ActivityKind;
+  text: string;
+  /** The firstmate task; null for a message of the First mate view. */
+  task: string | null;
+  project: string | null;
+  /** The task's card, when it has one. */
+  card: string | null;
+}
+
+/** GET /hub/api/activity: the newest 200 lines of every firstmate home, oldest first. */
+export interface ActivityResponse {
+  lines: ActivityLine[];
+}
+
+/** One crewmate a firstmate home has not cleaned up yet. Times are ms. */
+export interface CrewMember {
+  home: string;
+  task: string;
+  card: string | null;
+  /** The task's title in the home's backlog. */
+  title: string | null;
+  project: string | null;
+  harness: string | null;
+  model: string | null;
+  /** firstmate's `current_state.state` at the last snapshot (`working`, `parked`, `done`, `blocked`, `paused`, `failed`, `unknown`), or `gone` once its terminal is; null before the first snapshot. */
+  state: string | null;
+  /** `current_state.detail`, when it says more than the last report. */
+  detail: string | null;
+  /** The last status line it wrote. */
+  report: { state: string | null; text: string | null; at: number } | null;
+  /** Its pull request, and what GitHub or no-mistakes last said of it (null: neither is read for it). */
+  pr: {
+    url: string;
+    checks: "passing" | "failing" | "running" | "conflicts" | "merged" | "closed" | null;
+  } | null;
+  /** When it was started; null when the ledger never said. */
+  since: number | null;
+}
+
+/** GET /hub/api/crew: the first mate (of the first home added) and every home's live crewmates, oldest first. */
+export interface CrewResponse {
+  /** `unknown` also where no firstmate home is added. */
+  mate: "ready" | "away" | "offline" | "unknown";
+  /** What the first mate is doing now, as the First mate view says it. */
+  working: ChatResponse["working"];
+  crew: CrewMember[];
 }
 
 /** POST /hub/api/chat {id, text}: send the owner's words to the first mate. `id` is the page's own for the message, the same on a retry. */
