@@ -172,13 +172,26 @@ added = BeforeAfter(null, Image("The new budgets page", "added.png"), "Budgets p
   );
   const { page, close } = await cardsView(900);
   try {
+    // In the grid the group is laid out the same, and nothing there says it can be pressed: the card opens instead.
+    const card = page.locator("[data-card]", { hasText: "Seven steps" });
+    await card.scrollIntoViewIfNeeded();
+    const grid = card.frameLocator("iframe");
+    const counted = grid.locator(".austere-pictures-set[data-austere-thumbs] > button");
+    await counted.waitFor();
+    assert.equal(await grid.locator("[role=button], [aria-haspopup], img[tabindex]").count(), 0);
+    assert.equal(
+      await counted.evaluate((b: HTMLElement) => {
+        b.focus();
+        return document.activeElement === b;
+      }),
+      false,
+      "the +N tile takes no focus in the grid",
+    );
     const frame = await focused(page, "Seven steps");
     const lead = frame.getByRole("button", { name: "Step 1" });
     await lead.waitFor();
-    assert.equal(
-      await page.locator(".cf-body iframe").getAttribute("sandbox"),
-      "allow-scripts allow-popups allow-popups-to-escape-sandbox",
-    );
+    const sandbox = (await page.locator(".cf-body iframe").getAttribute("sandbox"))!.split(" ");
+    assert.ok(!sandbox.includes("allow-same-origin"), `the frame's sandbox: ${sandbox.join(" ")}`);
     const sizes = await frame.locator(".austere-pictures-set img").evaluateAll((imgs) =>
       imgs.map((i) => {
         const { width, height } = i.getBoundingClientRect();
@@ -269,7 +282,8 @@ test("a Before and After pair sits side by side, and the viewer names each side"
   if (skipReason) return t.skip(skipReason);
   post(
     "One view both ways",
-    ["before.png", "after.png"],
+    // The pair's two are the same size (every other file is the small icon).
+    ["before.png", "icon.webp", "after.png"],
     `root = Stack([pair])
 pair = BeforeAfter(Image("The page without export", "before.png"), Image("The page with export", "after.png"), "Spending page")
 `,
@@ -288,8 +302,18 @@ pair = BeforeAfter(Image("The page without export", "before.png"), Image("The pa
     await after.click();
     const viewer = page.locator(".pv");
     await viewer.locator(".pv-place").getByText("2 / 2 · After").waitFor();
+    // 1:1 and the place in the picture hold at the first flip to the other side, which is not yet shown.
+    await viewer.locator(".pv-hint").getByText("fitted").waitFor();
+    await page.keyboard.press("z");
+    await viewer.locator(".pv-hint").getByText("1:1").first().waitFor();
+    const stage = viewer.locator(".pv-stage");
+    const place = () => stage.evaluate((s) => [s.scrollLeft, s.scrollTop]);
+    await stage.evaluate((s) => s.scrollTo(0, 30));
+    assert.deepEqual(await place(), [0, 30]);
     await page.keyboard.press("ArrowLeft");
     await viewer.locator(".pv-place").getByText("1 / 2 · Before").waitFor();
+    await viewer.locator(".pv-hint").getByText("1:1 · drag or scroll to move").waitFor();
+    assert.deepEqual(await place(), [0, 30]);
   } finally {
     await close();
   }

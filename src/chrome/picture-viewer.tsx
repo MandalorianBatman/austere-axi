@@ -1,6 +1,6 @@
 // A card's picture read large: over the whole window, never inside the card, whose frame is only as big as its body.
 // It pages every picture of the card, fits the one shown to the window or draws it 1:1, and closes on Esc.
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent, ReactElement, RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
@@ -71,6 +71,18 @@ function PictureViewer({
   const button = useRef<HTMLButtonElement>(null);
   const pressedBeside = useRef(false);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  // Every size up front: a flip keeps 1:1 only when the next picture's size is already known.
+  useEffect(() => {
+    for (const { src } of pictures) {
+      const img = new Image();
+      img.onload = () =>
+        setSizes((s) => ({
+          ...s,
+          [src]: { width: img.naturalWidth, height: img.naturalHeight },
+        }));
+      img.src = src;
+    }
+  }, [pictures]);
   const picture = pictures[index]!;
   const size = sizes[picture.src];
   // Fitted: the whole picture inside the stage, never larger than its own pixels.
@@ -215,10 +227,6 @@ function PictureViewer({
                       }
                     : { visibility: "hidden", width: 0, height: 0 }
                 }
-                onLoad={(e) => {
-                  const { naturalWidth: width, naturalHeight: height } = e.currentTarget;
-                  setSizes((s) => ({ ...s, [picture.src]: { width, height } }));
-                }}
               />
             </button>
           </div>
