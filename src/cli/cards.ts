@@ -477,14 +477,17 @@ export function writeSourceCard(
 }
 
 /** What `card_events` keeps of a source's view: its stamp, then the view's digest. */
-function patchHash(patch: CardPatch, stamp: string): string {
-  return `${stamp}:${crypto.createHash("sha256").update(JSON.stringify(patch)).digest("hex")}`;
+function patchHash(patch: CardPatch, stamp: string, unshown?: string[]): string {
+  // The view alone when nothing is unshown: another digest would make every card a source wrote before new again.
+  const view = JSON.stringify(unshown ? [patch, unshown] : patch);
+  return `${stamp}:${crypto.createHash("sha256").update(view).digest("hex")}`;
 }
 
 /**
  * Write a source's view of a card only when it differs from the view it wrote last (kept in `card_events` as
  * `<stamp>:<hash>`): a card the owner answered or put away stays so until the source has news. `stamp` is a fact the
- * source reads back later (GitHub's head commit). Returns whether it wrote.
+ * source reads back later (GitHub's head commit). `unshown` is what is news though the card's columns do not show
+ * it (GitHub's checks and review, which the status line draws). Returns whether it wrote.
  */
 export function writeIfNew(
   db: sqlite.DatabaseSync,
@@ -494,8 +497,9 @@ export function writeIfNew(
   patch: CardPatch,
   at: number,
   stamp = "",
+  unshown?: string[],
 ): boolean {
-  const hash = patchHash(patch, stamp);
+  const hash = patchHash(patch, stamp, unshown);
   const last = db
     .prepare("SELECT hash FROM card_events WHERE source_ref = ? AND task_key = ?")
     .get(ref, key) as { hash: string } | undefined;
@@ -510,6 +514,9 @@ export function writeIfNew(
   // version before (a merge at an older head) is then refused.
   const next = old ? Math.max(at, old.updated_at + 1) : at;
   writeSourceCard(db, source, ref, key, ask ? { ...patch, answer: null } : patch, next, old);
+  // News only in `unshown` changes no column: the card is a new version all the same.
+  if (old && unshown)
+    db.prepare("UPDATE cards SET updated_at = MAX(updated_at, ?) WHERE id = ?").run(next, old.id);
   return true;
 }
 
@@ -522,6 +529,7 @@ export function adoptFormat(
   old: CardRow,
   patch: CardPatch,
   stamp: string,
+  unshown?: string[],
 ): boolean {
   const ref = [old.source_ref, old.task_key];
   const last = db
@@ -535,7 +543,7 @@ export function adoptFormat(
     old.id,
   );
   db.prepare("UPDATE card_events SET hash = ? WHERE source_ref = ? AND task_key = ?").run(
-    patchHash(patch, stamp),
+    patchHash(patch, stamp, unshown),
     ...ref,
   );
   return true;

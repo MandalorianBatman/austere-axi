@@ -119,6 +119,20 @@ function checkPassed(c: GhCheck): boolean | null {
   return c.state === "PENDING" || c.state === "EXPECTED" ? null : c.state === "SUCCESS";
 }
 
+/** What is news of a PR though its card leaves it to the status line: each check's result, and a review still owed. */
+function newsOf(pr: GhPull, kind: string | undefined): string[] {
+  const checks = pr.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? [];
+  // A review asked of the owner and an ended PR do not wait on anyone else's review.
+  const owed =
+    kind !== "decision" &&
+    pr.state === "OPEN" &&
+    (pr.reviewDecision === "CHANGES_REQUESTED" || pr.reviewDecision === "REVIEW_REQUIRED");
+  return [
+    ...checks.map((c) => `${checkName(c)} ${checkPassed(c)}`),
+    ...(owed ? [pr.reviewDecision!] : []),
+  ];
+}
+
 /** What a PR's card shows of its checks, review and size, which the hub draws as its status line. */
 export function factsOf(
   pr: Pick<GhPull, "state" | "reviewDecision" | "commits" | "additions" | "deletions">,
@@ -244,7 +258,8 @@ export function pullPatch(pr: GhPull, viewer: string, method: string | null): Ca
 /**
  * One pass over a repository. A PR that ended (merged, closed) makes a card only when it had one, or is the owner's or a bot's
  * and ended after the repository was added; an open PR that no longer makes a card (a review given, a PR handed on) puts its card away.
- * Each card is written only when what it shows changes (`writeIfNew`), with the head it shows, for `mergePull`.
+ * Each card is written only when what it shows, its checks or its review change (`writeIfNew`), with the head it
+ * shows, for `mergePull`.
  */
 export async function syncGithub(
   db: sqlite.DatabaseSync,
@@ -283,10 +298,15 @@ export async function syncGithub(
         (old ? { state: "done", stopped: 0 } : null);
       if (!patch) continue;
       const view = { project: r.nameWithOwner.split("/")[1], ...patch };
+      // A card only being put away (no body) has nothing of its PR to say.
+      const unshown = patch.body ? newsOf(pr, patch.kind) : undefined;
       // A body that lists the checks is in the older format: rewriting it is not news to the owner.
-      if (old?.body?.includes("= CheckedFacts(") && adoptFormat(db, old, view, pr.headRefOid))
+      if (
+        old?.body?.includes("= CheckedFacts(") &&
+        adoptFormat(db, old, view, pr.headRefOid, unshown)
+      )
         continue;
-      writeIfNew(db, "github", repo, key, view, now, pr.headRefOid);
+      writeIfNew(db, "github", repo, key, view, now, pr.headRefOid, unshown);
     }
     // Facts only for the pull requests some card names: the rest would never be shown.
     const named = new Set(

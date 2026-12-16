@@ -604,6 +604,37 @@ test(
   },
 );
 
+test("a review or a check result at the same head is news: the card comes back, or is new again", async () => {
+  const db = await hubDb();
+  try {
+    addSource(db, "acme/shop", Date.parse("2025-12-15T10:00:00Z"), "github");
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW });
+    const failing = byTitle(db).get("Checks failing: #14 Retry the flaky upload test")!.id;
+    const ready = byTitle(db).get("Ready to merge: #12 Export spending as CSV")!.id;
+    markDone(db, failing, NOW + 1);
+    const before = getCard(db, ready)!;
+    const next = structuredClone(PULLS);
+    const pull = (n: number) => next.data.repository!.open.nodes.find((p) => p.number === n)!;
+    // Another check of #14 finishes, and a reviewer of #12 asks for changes: same heads, same titles.
+    const rollup = pull(14).commits.nodes[0]!.commit.statusCheckRollup!;
+    const lint = rollup.contexts.nodes.push({ __typename: "CheckRun", name: "lint" }) - 1;
+    Object.assign(rollup.contexts.nodes[lint]!, { status: "COMPLETED", conclusion: "SUCCESS" });
+    pull(12).reviewDecision = "CHANGES_REQUESTED";
+    await syncGithub(db, "acme/shop", { fetch: async () => next, now: NOW + 2 });
+    assert.equal(getCard(db, failing)!.state, "open");
+    const after = getCard(db, ready)!;
+    assert.ok(after.updated_at > before.updated_at, "the merge card is a new version");
+    assert.equal(after.body, before.body);
+    // The same answer again is no news.
+    markDone(db, failing, NOW + 3);
+    await syncGithub(db, "acme/shop", { fetch: async () => next, now: NOW + 4 });
+    assert.equal(getCard(db, failing)!.state, "done");
+    assert.equal(getCard(db, ready)!.updated_at, after.updated_at);
+  } finally {
+    db.close();
+  }
+});
+
 test("an upgrade rewrites a GitHub card's older body without bringing back a card put away", async () => {
   const db = await hubDb();
   try {
@@ -626,6 +657,8 @@ test("an upgrade rewrites a GitHub card's older body without bringing back a car
     assert.equal(now.state, "done");
     assert.equal(now.updated_at, put.updated_at);
     assert.doesNotMatch(now.body, /CheckedFacts/);
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW + 2 });
+    assert.equal(getCard(db, id)!.state, "done", "nor on the pass after");
     // A new commit is news all the same.
     const moved = structuredClone(PULLS);
     moved.data.repository!.open.nodes.find((p) => p.number === 14)!.headRefOid = "ab".repeat(20);
