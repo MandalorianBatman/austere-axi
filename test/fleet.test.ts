@@ -275,6 +275,60 @@ test("a crewmate's own session: its newest tool call, its turn's state and the m
   }
 });
 
+/** A crewmate's session with `records` appended, then fix-login's crew read. */
+async function readAfter(records: object[]) {
+  const f = await fleet();
+  try {
+    await f.pass();
+    const file = writeSession("/srv/fleet/wt/fix-login", "session.jsonl");
+    for (const r of records) fs.appendFileSync(file, `${JSON.stringify(r)}\n`);
+    return readCrew(f.db).crew.find((m) => m.task === "fix-login")!;
+  } finally {
+    f.close();
+  }
+}
+
+test("a record Claude Code writes itself, such as an API error, does not replace the crewmate's model", async () => {
+  // The shape Claude Code writes when its sign-in runs out: no model answered, so the name is a placeholder.
+  const login = await readAfter([
+    {
+      type: "assistant",
+      uuid: "u-error",
+      timestamp: "2026-12-15T22:54:00.000Z",
+      isApiErrorMessage: true,
+      error: "authentication_failed",
+      message: {
+        role: "assistant",
+        model: "<synthetic>",
+        stop_reason: "stop_sequence",
+        content: [{ type: "text", text: "Failed to authenticate: OAuth session expired" }],
+      },
+    },
+  ]);
+  assert.equal(login.model, "claude-opus-5-5");
+  assert.equal(login.state, "idle");
+});
+
+test("a session whose read window holds no record of the conversation changes nothing", async () => {
+  // A picture a tool read is one line longer than the 256 KB window; Claude Code's own notes may follow it.
+  const login = await readAfter([
+    {
+      type: "user",
+      uuid: "u-picture",
+      timestamp: "2026-12-15T22:54:00.000Z",
+      message: {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "t1", content: "A".repeat(340_000) }],
+      },
+    },
+    { type: "last-prompt", lastPrompt: "carry on" },
+  ]);
+  // The snapshot's working, the ledger's model and the last report stand, rather than a false idle.
+  assert.equal(login.state, "working");
+  assert.equal(login.model, "opus");
+  assert.deepEqual(login.now, { text: "bug reproduced", at: 1797373924000, live: false });
+});
+
 test("a crewmate whose turn is done reads idle, and its last report is the Now line when that is newer", async () => {
   const f = await fleet();
   try {

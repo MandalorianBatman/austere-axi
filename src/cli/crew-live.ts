@@ -18,12 +18,14 @@ export interface CrewLive {
 
 /**
  * A crewmate's own session: what it is doing now, whether its turn runs, and the model it used.
- * Null when the worktree holds no session file: no Claude Code session was ever started there.
+ * Null when the worktree holds no session file (no Claude Code session was ever started there), and when the file's
+ * end holds no record of the conversation, as when it falls inside one long line such as a picture a tool read.
  */
 export function crewLive(worktree: string, now = Date.now()): CrewLive | null {
   const session = currentSession(worktree);
   if (!session) return null;
   const { text } = readTail(session.file, session.size, TAIL_BYTES);
   const parsed = parseSession(text, session.mtimeMs, now);
+  if (!parsed.read) return null;
   return { tool: parsed.lastTool, running: parsed.working !== null, model: parsed.model };
 }

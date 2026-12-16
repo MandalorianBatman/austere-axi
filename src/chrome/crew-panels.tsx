@@ -1,6 +1,6 @@
 // The Cards view's rail: the Tasks panel (the cards as tasks, with the first mate's presence and every live crewmate)
 // and the Activity panel (what happened in each firstmate home, newest last). Both read what the server works out from
-// firstmate's records (fleet-view.ts) and follow the ledgers as they grow (the pulse's `fleet`).
+// firstmate's records (fleet-view.ts) and follow the ledgers and the crewmates' session files as they grow (the pulse's `fleet`).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import type {
@@ -17,7 +17,7 @@ import { useLoad } from "./hub-load.ts";
 import { useHub } from "./hub-store.ts";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/chrome/ui/tooltip";
 
-// The ledgers and the first mate's session are files: the pulse says when they grow.
+// The ledgers and the sessions of the first mate and the crewmates are files: the pulse says when they grow.
 const loadActivity = (_: { fleet: string }, signal: AbortSignal) =>
   get<ActivityResponse>("/hub/api/activity", signal);
 const loadCrew = (_: { fleet: string; chat: string }, signal: AbortSignal) =>

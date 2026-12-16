@@ -260,8 +260,8 @@ export interface PulseResponse {
    */
   chat?: string;
   /**
-   * Compare for equality only. Moves as a firstmate home's ledger (a file of firstmate's) grows: the Activity and Tasks
-   * panels read again. Absent where there is none (austere cloud).
+   * Compare for equality only. Moves as a firstmate home's ledger (a file of firstmate's) or a crewmate's own session
+   * file grows: the Activity and Tasks panels read again. Absent where there is none (austere cloud).
    */
   fleet?: string;
   /**
