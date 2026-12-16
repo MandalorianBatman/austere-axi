@@ -80,11 +80,12 @@ The hub keeps itself current: a few seconds after an agent opens or changes a pa
   - The app belongs to the address it was installed from. A server on another port is another app.
   - As with notifications, a browser installs it only from `http://127.0.0.1:4388` or `localhost`, or over HTTPS.
 
-How it works: while a tab or the window is open, the app asks `GET /hub/api/pulse` every 5 seconds (`AUSTERE_AXI_PULSE_MS`; `0` turns it off) and reads its lists again when the answer's `tick` has moved. The tick moves when `hub.db` is written, by the server or by a command that writes it without the server (`check`, `patch`), and when the server restarts. The answer's `run` moves only when the server restarts.
+How it works: while the hub is on screen, the server pushes its pulse over an event stream (`GET /hub/api/events`), and the app reads its lists again when the pulse's `tick` has moved. The server looks for a change every 250 ms while a stream is open, so what an agent writes shows in well under a second. The tick moves when `hub.db` is written, by the server or by a command that writes it without the server (`check`, `patch`, `card post`), and when the server restarts. The pulse's `run` moves only when the server restarts.
 
-- Asking is not use: a tab left open does not keep an idle server up. Reading the lists after a change is use, as any read of the hub is.
+- A hidden tab, a review page and a tab whose stream is down ask `GET /hub/api/pulse` every 5 seconds instead (`AUSTERE_AXI_PULSE_MS`; `0` turns both asking and the stream off), and take up the stream again when the hub is on screen. A browser has six connections to one address, and each review page's tab already holds one.
+- Neither the stream nor asking is use: a tab left open does not keep an idle server up. Reading the lists after a change is use, as any read of the hub is.
 - The top bar and the open view follow, except Settings: it is read when you open it, after a change you make there and when the server restarts (its version and the service's line are then another server's), so nothing moves under a form you are filling in. The count of people waiting for access, on the gear, does follow.
-- A read of the lists that fails is tried again at the next answer, then after 2, 4, 8, 16 and 32 more: six tries, so a change is shown late, not lost. After them the lists are read at the next change, or when you come back to the tab. A read that works ends the failure: the next one has its six tries again.
+- A read of the lists that fails is tried again after 5 seconds, then after 2, 4, 8, 16 and 32 times as long again (counting answers, while the app is asking): six tries, so a change is shown late, not lost. After them the lists are read at the next change, or when you come back to the tab. A read that works ends the failure: the next one has its six tries again.
 - A hidden tab asks less often, as the browser slows its timers (Chrome: about once a minute after five minutes in the background), so the count and a notification can come up to a minute late. A minimised window of the installed app is slowed the same way.
 - While the server is stopped the app asks less and less often, up to once a minute, and reads the lists again when the server is back.
 
@@ -121,7 +122,7 @@ With [cloud features](hosted-pages.md#cloud-switch) on and this machine signed i
 
 ### What the hub sends
 
-The hub is an app over `/hub/api/` (`projects`, `pages`, `inbox`, `sidebar`, `sidebar/project/<id>?after=`, `search`, `page/<copy id>`, `notes`, `runs`, `cloud/pages`, `page/<copy id>/archive|unarchive`, `page/<copy id>/pin|unpin`, `page/<copy id>/move`, `pins/order`, `page/<copy id>/hosted`, `page/<copy id>/publish`, `page/<copy id>/hosted/revoke`, `pulse`). Every hub route needs the owner's cookie from the same site: loopback alone, a reviewer's device, another site's page, or a host not on the allowlist get 403.
+The hub is an app over `/hub/api/` (`projects`, `pages`, `inbox`, `sidebar`, `sidebar/project/<id>?after=`, `search`, `page/<copy id>`, `notes`, `runs`, `cloud/pages`, `page/<copy id>/archive|unarchive`, `page/<copy id>/pin|unpin`, `page/<copy id>/move`, `pins/order`, `page/<copy id>/hosted`, `page/<copy id>/publish`, `page/<copy id>/hosted/revoke`, `pulse`, `events`). Every hub route needs the owner's cookie from the same site: loopback alone, a reviewer's device, another site's page, or a host not on the allowlist get 403.
 
 `GET /manifest.webmanifest` is what makes the hub installable: the app's name, `display: standalone`, a start at `/` and two icons. A browser asks for it without the cookie, so it needs none; only the owner's documents link it, and it names nothing but the app. On the local-network listener it answers 403, as every owner route does.
 
@@ -251,7 +252,7 @@ austere-axi server uninstall    # stop it and remove the unit
 - `austere-axi stop` stops the server; the next command that needs one starts the service again. `server uninstall` removes the service for good.
 - A server started any other way is replaced by a newer CLI, which says so on stderr (`replaced server 0.11.0 (pid N) with 0.12.0 from <path>`) and starts the new one where the old one listened, with `--persist` if it had it and the old one's `AUSTERE_AXI_LINK_URL`, `AUSTERE_AXI_LINK_HOST` and `AUSTERE_AXI_ALLOWED_HOSTS`. `AUSTERE_AXI_PERSIST=1` equals `--persist`.
 - While a non-service server holds the service's port, the service cannot start; `server status` and every command say: ``the service cannot start: pid N holds port P and was not started by the service. Run `austere-axi stop`.`` The unit stops trying after 5 failed starts in 2 minutes (`failed` in `systemctl --user status`); after `austere-axi stop`, the next CLI command resets and starts it.
-- Health checks do not count as use: an ordinary server still idles out while probed. Nor does an open hub tab's pulse ([While you are not looking](#while-you-are-not-looking)).
+- Health checks do not count as use: an ordinary server still idles out while probed. Nor does an open hub tab's pulse or event stream ([While you are not looking](#while-you-are-not-looking)).
 
 ### Tailscale
 

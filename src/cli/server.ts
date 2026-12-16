@@ -571,10 +571,18 @@ type ReviewerViewer = {
 type Viewer = OwnerViewer | ReviewerViewer;
 
 /** A browser's event stream. `stalledSince`: when its socket backed up. */
-interface SseClient {
+interface SseStream {
   res: http.ServerResponse;
-  viewer: Viewer;
   stalledSince?: number;
+}
+
+interface SseClient extends SseStream {
+  viewer: Viewer;
+}
+
+/** An open GET /hub/api/events, with the pulse it was sent last. */
+interface HubStream extends SseStream {
+  sent: string;
 }
 
 /** An agent's poll waiting for notes. */
@@ -670,6 +678,8 @@ const SSE_MAX_BUFFER = 1 << 20;
 const SSE_STALL_MS = 5_000;
 const SSE_HARD_MAX = 32 << 20;
 const SSE_MAX_PER_REVIEWER = 4;
+/** How often the hub's event streams are checked for a change, while one is open. */
+const HUB_CHECK_MS = 250;
 const MAX_HELD_PER_REVIEWER = 200;
 const SSE_MAX_PER_SESSION = 16;
 // How often a waiting project poll re-reads which pages it covers, to keep their hosted connections right.
@@ -758,6 +768,10 @@ export async function runServer({
   const changes = new ChangeCounter();
   const pulseRun = crypto.randomBytes(4).toString("hex");
   const pulseMs = msEnv("AUSTERE_AXI_PULSE_MS", 5000);
+  const hubStreams = new Set<HubStream>();
+  /** Runs only while a hub stream is open: hub.db and the first mate's files have no change event to wait for. */
+  let hubCheck: NodeJS.Timeout | null = null;
+  let hubChecking = false;
   // The account's pages on austere cloud, for the hub's list: asked with the account's token, which stays here.
   const cloudPages = cloudPagesReader(log);
   const devices = new DeviceStore(store.db);
@@ -1889,7 +1903,7 @@ export async function runServer({
    * A backlog over SSE_MAX_BUFFER is forgiven for SSE_STALL_MS (one large event, and the small ones right after it,
    * must not cut off a viewer that is reading); past SSE_HARD_MAX the client is dropped at once.
    */
-  function sseWrite(set: Set<SseClient>, c: SseClient, msg: string): void {
+  function sseWrite<C extends SseStream>(set: Set<C>, c: C, msg: string): void {
     const queued = c.res.writableLength;
     if (
       queued > SSE_HARD_MAX ||
@@ -3653,6 +3667,7 @@ ${FAVICON_LINK}
       sep: path.sep,
       theme: requests.theme(),
       pulse: pulseMs,
+      events: true,
       run: pulseRun,
       ...(onOwnersComputer(req) && terminalLauncher() ? { terminal: true } : {}),
     } satisfies HubBoot;
@@ -3844,11 +3859,77 @@ ${FAVICON_LINK}
     return send(res, 200, { ok: true });
   }
 
+  /** What GET /hub/api/pulse answers now. */
+  async function pulseNow(): Promise<PulseResponse> {
+    const tick = `${pulseRun}.${await changes.read()}`;
+    const homes = listSources(hub.db).map((s) => s.home);
+    return {
+      tick,
+      // The first mate's conversation is a file of Claude Code's, not hub.db: the First mate view and the Tasks panel follow it.
+      chat: primaryStamp(homes),
+      // firstmate's ledgers are files too, and so are the crewmates' own sessions: the panels that read them follow their size.
+      fleet: fleetStamp(hub.db, homes),
+      run: pulseRun,
+    };
+  }
+
+  /** Send the pulse to every hub stream that was not sent this one. */
+  async function pushPulse(): Promise<void> {
+    const now = JSON.stringify(await pulseNow());
+    if (stopping) return;
+    for (const c of Array.from(hubStreams)) {
+      if (c.sent === now) continue;
+      c.sent = now;
+      sseWrite(hubStreams, c, `event: pulse\ndata: ${now}\n\n`);
+    }
+  }
+
+  function checkHub(): void {
+    // A stream dropped for its backlog leaves the set without this timer hearing of it.
+    if (!hubStreams.size) return stopHubCheck();
+    if (hubChecking) return;
+    hubChecking = true;
+    void pushPulse()
+      .catch((err: unknown) => log("events", err instanceof Error ? err.message : String(err)))
+      .finally(() => {
+        hubChecking = false;
+      });
+  }
+
+  function stopHubCheck(): void {
+    if (hubCheck) clearInterval(hubCheck);
+    hubCheck = null;
+  }
+
+  /**
+   * GET /hub/api/events: the pulse as a server-sent event, once now and again when it changes. It is not counted as
+   * use and is in no set the idle check reads: an open tab never keeps an idle server up.
+   */
+  async function hubEvents(res: http.ServerResponse): Promise<void> {
+    res.writeHead(200, {
+      "content-type": "text/event-stream",
+      "cache-control": "no-store",
+      connection: "keep-alive",
+      "x-accel-buffering": "no",
+    });
+    res.write("retry: 2000\n\n");
+    const c: HubStream = { res, sent: "" };
+    hubStreams.add(c);
+    const hb = setInterval(() => sseWrite(hubStreams, c, ": hb\n\n"), 20_000);
+    res.on("close", () => {
+      clearInterval(hb);
+      hubStreams.delete(c);
+      if (!hubStreams.size) stopHubCheck();
+    });
+    await pushPulse();
+    if (hubStreams.size && !stopping) hubCheck ??= setInterval(checkHub, HUB_CHECK_MS);
+  }
+
   /**
    * The hub shell's data, the owner's only: GET /hub/api/projects, /pages?project=&view=open|all|archived,
    * /inbox?project=, /sidebar, /sidebar/project/<id>?after=, /search?q=, /page/<copy id>, /notes?q=&status=&project=&author=&device=, /runs?project=,
    * /cloud/pages (the account's pages on austere cloud that are not pages here; cloud-pages.ts),
-   * /pulse (whether anything changed: the one route here that is not counted as use);
+   * /pulse (whether anything changed) and /events (the same, pushed): the two routes here that are not counted as use;
    * POST /hub/api/cards/<id>/terminal {version, command} (CardTerminalRequest; from this computer only);
    * POST /hub/api/page/<copy id>/archive (every open copy of the page) and /unarchive (every archived copy); with `{ids}`, exactly those copies of the page (Undo);
    * POST /hub/api/page/<copy id>/pin and /unpin, and /hub/api/pins/order {ids} (PinResult);
@@ -4004,19 +4085,13 @@ ${FAVICON_LINK}
     }
     if (req.method !== "GET" && req.method !== "HEAD")
       return send(res, 405, { error: "GET expected" });
-    // Asked every few seconds by a tab left open: `handle` does not count it as use.
-    if (route === "pulse")
-      return send(res, 200, {
-        tick: `${pulseRun}.${await changes.read()}`,
-        // The first mate's conversation is a file of Claude Code's, not hub.db: the First mate view and the Tasks panel follow it.
-        chat: primaryStamp(listSources(hub.db).map((s) => s.home)),
-        // firstmate's ledgers are files too, and so are the crewmates' own sessions: the panels that read them follow their size.
-        fleet: fleetStamp(
-          hub.db,
-          listSources(hub.db).map((s) => s.home),
-        ),
-        run: pulseRun,
-      } satisfies PulseResponse);
+    // A tab left open asks or follows these two: `handle` does not count them as use.
+    if (route === "pulse") return send(res, 200, await pulseNow());
+    if (route === "events") {
+      if (req.method === "GET") await hubEvents(res);
+      else res.end();
+      return;
+    }
     if (route === "activity")
       return send(res, 200, readActivity(hub.db) satisfies ActivityResponse);
     if (route === "crew") return send(res, 200, readCrew(hub.db) satisfies CrewResponse);
@@ -4858,8 +4933,10 @@ ${FAVICON_LINK}
     )
       return send(res, 405, "method not allowed", { allow: "GET, HEAD" });
     // Owner browsing the hub keeps the server up. The app's own pulse is not browsing: a tab left open asks every few
-    // seconds, and must not keep an idle server up (as a health probe and a waiting session's wake poll do not).
-    if (ownerOnly && url.pathname !== "/hub/api/pulse") activity();
+    // seconds or holds its stream, and must not keep an idle server up (as a health probe and a waiting session's wake
+    // poll do not).
+    if (ownerOnly && url.pathname !== "/hub/api/pulse" && url.pathname !== "/hub/api/events")
+      activity();
     if (url.pathname === "/")
       return send(res, 200, hubShell(req), { "content-type": "text/html; charset=utf-8" });
     // The Notes view moved into the shell; its old links (People's per-device link among them) keep their filters.
@@ -5640,6 +5717,10 @@ ${FAVICON_LINK}
       }
       clients.delete(id);
     }
+    // Before hub.db closes: a check after that would read a closed database.
+    stopHubCheck();
+    for (const c of hubStreams) c.res.end();
+    hubStreams.clear();
     for (const [id, poll] of polls) {
       const s = store.get(id);
       if (s && !poll.done) finishPoll(s, poll, { status: "interrupted", reason });

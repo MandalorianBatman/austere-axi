@@ -1634,3 +1634,23 @@ test("a long task name is cut with an ellipsis; the project, unread dot and time
     await close();
   }
 });
+
+// The task's intent: what an agent posts shows in an open hub tab at once, at the default pulse setting.
+test("a card posted by another process while Cards is open shows within a second", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await cardsTab(1440);
+  await bodiesDrawn(page);
+  await page.mouse.move(2, 2);
+  const fresh = post([
+    "--title",
+    "Rotate the export key?",
+    "--project",
+    "ledger",
+    "--priority",
+    "0",
+  ]);
+  // From the command's exit: its write is committed by then.
+  await page.locator(`[data-card="${fresh}"]`).waitFor({ timeout: 1000 });
+  assert.deepEqual(problems, []);
+  await close();
+});

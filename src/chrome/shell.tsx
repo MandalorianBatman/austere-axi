@@ -679,7 +679,11 @@ function shareSide(s: ReturnType<typeof useHub.getState>): void {
 
 startTheme(BOOT.theme);
 // Before the lists are first read (start): its first ask is then the older of the two.
-startWatch({ open: (href) => openInApp(href), shown: () => pageIn(location.pathname) });
+startWatch({
+  open: (href) => openInApp(href),
+  shown: () => pageIn(location.pathname),
+  onMove: (moved) => void router.subscribe("onResolved", moved),
+});
 // The local server writes the route's class on <html>; austere cloud's hub document may come without one.
 if (CLOUD && !pageIn(location.pathname)) document.documentElement.classList.add("route-hub");
 // Before the router reads the address: the hub's own address is put in its full form first.

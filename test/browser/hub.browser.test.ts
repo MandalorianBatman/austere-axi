@@ -2665,15 +2665,28 @@ type WatchWindow = Window & {
 
 /**
  * Before a tab's first document: the pulse every 150 ms (or `pulse` ms) instead of every 5 s, and a browser whose
- * notifications and app badge are recorded instead of shown. `permission` is what the browser starts with, `answer`
+ * notifications and app badge are recorded instead of shown. `stream: "down"` gives the tab an events stream that
+ * ends at once and is not retried within the test, so the app asks the pulse, which the test can answer itself. `permission` is what the browser starts with, `answer`
  * what it says when asked, `on` whether the owner had switched notifications on in this browser. `run`, when given,
  * is the server run the document says it came from.
  */
 function watching(
   context: BrowserContext,
-  opts: { permission: string; answer: string; on: boolean; pulse?: number; run?: string },
+  opts: {
+    permission: string;
+    answer: string;
+    on: boolean;
+    pulse?: number;
+    run?: string;
+    stream?: "down";
+  },
 ): Promise<unknown> {
-  return context.addInitScript(({ permission, answer, on, pulse, run }) => {
+  const down =
+    opts.stream &&
+    context.route("**/hub/api/events", (route) =>
+      route.fulfill({ contentType: "text/event-stream", body: "retry: 600000\n\n" }),
+    );
+  const scripted = context.addInitScript(({ permission, answer, on, pulse, run }) => {
     // The server writes the boot object: this keeps all of it but the interval (and the run, when given).
     let boot: object | undefined;
     Object.defineProperty(window, "__AUSTERE_HUB__", {
@@ -2728,6 +2741,7 @@ function watching(
       // a document without storage (about:blank, the sandboxed frame)
     }
   }, opts);
+  return Promise.all([down, scripted]);
 }
 
 /** Pages of their own for a watch test, each with a teammate whose notes wait for the owner: a note makes its page need them. */
@@ -2964,8 +2978,8 @@ test("the hub follows changes while its tab is hidden: the list and the title's 
     await group(page, "Needs you").locator(".row-title", { hasText: "Watch A" }).waitFor();
     await waitForCount(page, base + 4);
     await readSince(from);
-    pulses.length = 0;
-    while (pulses.length < 4) await page.waitForTimeout(50);
+    // Several of the server's checks of its stream, for a pulse the writes may have moved.
+    await page.waitForTimeout(1000);
     assert.equal((await raised()).length, 3, "none for what the owner did themselves");
     assert.deepEqual(problems, []);
   } finally {
@@ -2992,6 +3006,7 @@ test("a read of the lists that worked gives the next failure all its tries, even
       on: false,
       pulse: 40,
       run: "t",
+      stream: "down",
     });
     await context.route("**/hub/api/pulse", async (route) => {
       if (held) asksHeld++;
@@ -3088,6 +3103,7 @@ test("a restart before the pulse's first answer is still a restart: Settings and
       answer: "granted",
       on: false,
       run: "an-earlier-run",
+      stream: "down",
     });
     await context.route("**/hub/api/pulse", async (route) => {
       await gate;
@@ -3138,9 +3154,9 @@ test("Settings → Notifications: off until the owner switches it on, the browse
       asked: (window as unknown as WatchWindow).__asked,
       kept: localStorage.getItem("austere:hub:notify"),
     }));
-  // A browser that was never asked.
+  // A browser that was never asked. The restart below is one the test makes the pulse tell of.
   const { page, context, problems } = await ownerTab(1280, (context) =>
-    watching(context, { permission: "default", answer: "granted", on: false }),
+    watching(context, { permission: "default", answer: "granted", on: false, stream: "down" }),
   );
   try {
     await page.goto(`http://127.0.0.1:${port}/?view=settings`);
@@ -3217,6 +3233,60 @@ test("Settings → Notifications: off until the owner switches it on, the browse
   }
 });
 
+// The task's intent: the hub on screen holds the server's stream; a hidden tab or a review page holds none, since a
+// browser has six connections to one address and each review page's tab already holds one.
+test("the hub holds its events stream only while it is on screen, and reads what it missed when it is again", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { ids: made, heldNote } = await watched(["ev"]);
+  await heldNote("ev", "before the tab opened");
+  type Streams = Window & { __streams: EventSource[] };
+  const { page, context, problems } = await ownerTab(1280, (context) =>
+    context.addInitScript(() => {
+      const w = window as unknown as Streams;
+      w.__streams = [];
+      window.EventSource = class extends EventSource {
+        constructor(url: string | URL, options?: EventSourceInit) {
+          super(url, options);
+          if (String(url) === "/hub/api/events") w.__streams.push(this);
+        }
+      };
+    }),
+  );
+  const open = (): Promise<number> =>
+    page.evaluate(
+      () =>
+        (window as unknown as Streams).__streams.filter((s) => s.readyState !== EventSource.CLOSED)
+          .length,
+    );
+  const streams = (want: number): Promise<unknown> =>
+    page.waitForFunction(
+      (n) =>
+        (window as unknown as Streams).__streams.filter((s) => s.readyState !== EventSource.CLOSED)
+          .length === n,
+      want,
+      { timeout: 5000 },
+    );
+  try {
+    await group(page, "Needs you").locator(".row-title", { hasText: "Watch EV" }).waitFor();
+    await streams(1);
+    await showTab(page, "hidden");
+    assert.equal(await open(), 0, "a hidden tab holds no stream");
+    await showTab(page, "visible");
+    assert.equal(await open(), 1);
+    // A review page in the same app: its own stream is its one connection.
+    await group(page, "Needs you").locator(".row-title", { hasText: "Watch EV" }).click();
+    await page.waitForURL(`**/s/${made.ev}`);
+    await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
+    await streams(0);
+    await barLink(page, "inbox").click();
+    await page.waitForURL(/view=inbox/);
+    await streams(1);
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("an open hub tab lets the server idle out, says nothing while it is gone, and reads its lists again once it is back", async (t) => {
   if (skipReason) return t.skip(skipReason);
   // A server of its own: it idles out after 1.5 s without use, and its tabs ask the pulse every 200 ms.
@@ -3261,7 +3331,7 @@ test("an open hub tab lets the server idle out, says nothing while it is gone, a
     await page.goto(`http://127.0.0.1:${idlePort}/?view=inbox&login=${code}`);
     await page.locator(".row-title", { hasText: "First page" }).waitFor();
 
-    // The tab stays open and keeps asking; with no work left, the server stops all the same.
+    // The tab stays open, holding the server's stream; with no work left, the server stops all the same.
     const asked: number[] = [];
     page.on("request", (r) => {
       if (new URL(r.url()).pathname === "/hub/api/pulse") asked.push(Date.now());
@@ -3270,9 +3340,7 @@ test("an open hub tab lets the server idle out, says nothing while it is gone, a
     db.exec("UPDATE attach_settings SET state = 'off'");
     await Promise.race([exited, new Promise((r) => setTimeout(r, 30_000))]);
     assert.notEqual(child.exitCode, null, "the server did not idle out while a hub tab was open");
-    assert.ok(asked.length >= 3, `the tab asked the pulse meanwhile: ${asked.length} times`);
-
-    // With the server gone the tab keeps its lists, shows no error, and asks less and less often.
+    // With the server gone the tab keeps its lists, shows no error, and asks the pulse less and less often.
     asked.length = 0;
     await page.waitForTimeout(4000);
     assert.ok(asked.length >= 1 && asked.length <= 8, `backing off: ${asked.length} asks in 4 s`);
@@ -3286,6 +3354,13 @@ test("an open hub tab lets the server idle out, says nothing while it is gone, a
       file: writePage(path.join(WORK, "idle", "second.html"), "Second page", "after"),
     });
     await page.locator(".row-title", { hasText: "Second page" }).waitFor({ timeout: 20_000 });
+    // And the tab is back on the stream: it stops asking.
+    await until(
+      page,
+      () => asked.length > 0 && Date.now() - asked[asked.length - 1] > 1500,
+      20_000,
+      () => `the asks to stop (${asked.length} so far)`,
+    );
     assert.deepEqual(failed, []);
   } finally {
     await context.close();
