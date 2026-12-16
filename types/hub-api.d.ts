@@ -356,7 +356,6 @@ export interface CardPr {
   facts: PrFacts | null;
 }
 
-/** A card as the hub lists it. Times are ms since the epoch. */
 /** A file attached to a card (`card post --file`); its bytes are at `/hub/card/<id>/file/<name>` (`?save` to download). */
 export interface CardFile {
   name: string;
@@ -366,6 +365,7 @@ export interface CardFile {
   view: boolean;
 }
 
+/** A card as the hub lists it. Times are ms since the epoch. */
 export interface HubCard {
   id: string;
   /** `agent` (card post) or the tool it came from (`firstmate`). */

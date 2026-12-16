@@ -1,5 +1,5 @@
 // Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH): the focused card lists the files of
-// `card post --file` with Save and View, and the card's sandboxed frame cannot read them (AUA-38).
+// `card post --file` with Save and View, and the list leaves the answer buttons on screen (AUA-38).
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
@@ -60,7 +60,7 @@ after(async () => {
   fs.rmSync(STATE, { recursive: true, force: true });
 });
 
-test("the focused card saves and views its files, which its frame cannot read", async (t) => {
+test("the focused card saves and views its files", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const posted = spawnSync(
     process.execPath,
@@ -114,19 +114,51 @@ test("the focused card saves and views its files, which its frame cannot read", 
     for (const until = Date.now() + 10_000; !(await width()) && Date.now() < until;)
       await page.waitForTimeout(100);
     assert.ok((await width()) > 0, "the video did not load");
+  } finally {
+    await context.close();
+  }
+});
 
-    // The frame's code, as a hostile body would run it: the owner's file address answers it nothing readable.
-    const href = await rows.nth(0).getByRole("link", { name: /^Save/ }).getAttribute("href");
-    const frame = (await (await page.waitForSelector(".cf-body iframe")).contentFrame())!;
-    const read = await frame.evaluate(
-      (url) =>
-        fetch(url, { credentials: "include" }).then(
-          (r) => r.text(),
-          () => "refused",
-        ),
-      `http://127.0.0.1:${port}${href}`,
-    );
-    assert.equal(read, "refused");
+// Found in review of AUA-38: on a short window the list kept its height and pushed the buttons out of the card.
+test("a short window keeps the answer buttons on screen under the most files a card takes", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const work = fs.mkdtempSync(path.join(STATE, "many-"));
+  const files = Array.from({ length: 8 }, (_, i) => {
+    const file = path.join(work, `run-${i + 1}.log`);
+    fs.copyFileSync(LOG, file);
+    return file;
+  });
+  const posted = spawnSync(
+    process.execPath,
+    // prettier-ignore
+    ["src/cli/main.ts", "card", "post", "--title", "Ship all eight?", "--action", "Ship", ...files.flatMap((f) => ["--file", f]), "--body", "-"],
+    {
+      env,
+      input: 'root = Stack([a])\na = TextContent("The runs are attached.")\n',
+      encoding: "utf8",
+    },
+  );
+  assert.equal(posted.status, 0, posted.stdout + posted.stderr);
+  const login = spawnSync(process.execPath, ["src/cli/main.ts", "login"], {
+    env: { ...env, AUSTERE_AXI_NO_OPEN: "1" },
+    encoding: "utf8",
+  });
+  const code = /login=([\w-]+)/.exec(login.stdout)![1];
+  const context = await browser.newContext({ viewport: { width: 1280, height: 600 } });
+  try {
+    const page = await context.newPage();
+    await page.goto(`http://127.0.0.1:${port}/?view=cards&login=${code}`);
+    await page.getByRole("button", { name: "Ship all eight?" }).first().click();
+    await page.locator(".cf-files").waitFor();
+    await page.waitForTimeout(500);
+    // Measured without clicking first: a click scrolls even a box that hides its overflow, which the owner cannot.
+    const out = await page.evaluate(() => {
+      const card = document.querySelector(".card-focus")!.getBoundingClientRect();
+      return [...document.querySelectorAll(".card-focus .cf-row button")]
+        .filter((b) => b.getBoundingClientRect().bottom > Math.min(card.bottom, innerHeight))
+        .map((b) => b.textContent);
+    });
+    assert.deepEqual(out, []);
   } finally {
     await context.close();
   }

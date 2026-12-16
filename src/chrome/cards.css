@@ -570,7 +570,9 @@
 .cf-files {
   display: flex;
   flex-direction: column;
-  flex-shrink: 0;
+  /* Gives way to the buttons on a short window, and scrolls: two rows stay. */
+  flex: 0 1 auto;
+  min-height: 4.5rem;
   max-height: 12rem;
   margin: 0;
   padding: 0;

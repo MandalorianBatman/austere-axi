@@ -89,6 +89,7 @@ The focused card lists each file under its body with its name and size. **Save**
 - A file that cannot be read, or is too big, refuses the whole post.
 - The card keeps its own copy in `hub.db`, on this machine only, so editing or deleting the source changes nothing on the card. The same content is kept once, however many cards hold it.
 - Only the owner can open one ([Security](security.md#card-files)). The body's frame cannot.
+- Where the cards on one pull request show as one, it lists one card's files: its own, else those of the first card behind it that has any.
 - Files go when the body goes, like pictures: each post replaces them, and firstmate ending the question clears a task card's ([When the body goes](#cards-from-workers)).
 
 ## firstmate
@@ -162,7 +163,7 @@ The body is OpenUI Lang (the austere-cards skill, or `austere-axi components sho
 - Stuck on something only the captain can do: YourSteps, with a YourStep(step, command, why only them, where, done when) per step. Buttons: Done, It failed, Not now. On the captain's own computer a step's command also has Run in Terminal, and exit status 0 on every step answers Done for them: give only commands that are safe to run as written, with no placeholder to fill in, and name another computer in where.
 
 Each screenshot goes in with `--picture <file>`, and the body draws it by its file name: `Image("<alt>", "after.png")`.
-To give the captain a report, log or recording to open or keep, add `--file <path>` (repeatable).
+To give the captain a report, log or recording to open or keep, add `--file <path>` (repeatable); the files go when the question ends or the task is done.
 
 Keep the answer, figures and questions open. Fold reasons, evidence, a builder's spec and paths under titles that name them: `Accordion([why, checks], "closed")`, `why = AccordionItem("why", "Why this one", [text])`.
 

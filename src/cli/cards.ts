@@ -299,7 +299,8 @@ export function onePerPr(cards: Card[]): Card[] {
     // A GitHub body with no detail line (`text`) only names its head commit: not worth lending.
     const body = ranked.find((c) => !c.body_default && (c.source !== "github" || c.text));
     const lender = ranked[0].body_default ? body : undefined;
-    // A card with files may have no body of its own: they are lent too, so that no card's files are hidden.
+    // A card with files may have no body of its own, so they are lent apart from the body, by the first card that
+    // has any. As with bodies, one card's files are listed, never two cards' merged.
     const filed = ranked[0].files ? undefined : ranked.find((c) => c.files);
     if (lender || filed) {
       const lent = {
