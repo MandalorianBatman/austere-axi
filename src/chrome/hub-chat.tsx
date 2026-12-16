@@ -231,22 +231,25 @@ export function ChatView(): ReactElement {
     atEnd.current = true;
     setUnseen(0);
   };
-  // A frame takes its height only once on screen (the browser runs nothing in an off-screen sandboxed one), so a card
-  // grows after the view has scrolled to it. An owner reading the end stays there; one reading further up keeps what is
-  // below the card where it is. The browser's scroll anchoring does that only for a card above the turn it anchored on,
-  // not inside it, so the view does it where the browser has not moved.
+  // A frame takes its height only once on screen (an off-screen sandboxed one runs its scripts, but no layout
+  // callbacks to measure itself), so a card grows after the view has scrolled to it. An owner reading the end stays
+  // there. Further up, a card whose head is on screen grows downwards, and what is below a card that starts above the
+  // view stays where it is: the browser's scroll anchoring does that only for a card above the turn it anchored on, not
+  // inside it, so the view does it where the browser has not moved.
   const onCardResize = useCallback<OnResize>(
     (card, grew) => {
       const el = scroller(phone);
       if (!el) return;
-      const bottom = phone ? window.innerHeight : el.getBoundingClientRect().bottom;
+      const view = phone ? { top: 0, bottom: window.innerHeight } : el.getBoundingClientRect();
+      const box = card.getBoundingClientRect();
       if (atEnd.current) {
         el.scrollTop = el.scrollHeight;
         lastTop.current = el.scrollTop;
       } else if (
         grew &&
         Math.abs(el.scrollTop - lastTop.current) < 1 &&
-        card.getBoundingClientRect().bottom - grew < bottom
+        box.top < view.top &&
+        box.bottom - grew < view.bottom
       ) {
         el.scrollTop += grew;
         lastTop.current = el.scrollTop;

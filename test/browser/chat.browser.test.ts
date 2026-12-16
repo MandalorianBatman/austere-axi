@@ -500,13 +500,37 @@ test("a card's frame loads once scrolled into view, and reading up past it never
     // Read up to the top, a step at a time: what was being read, below the cards, moves by the step alone.
     const step = 100;
     const below = page.locator(".chat-turn", { hasText: "Left to do." }).last();
-    const top = () => below.evaluate((e) => e.getBoundingClientRect().top);
+    // Read as a resize observer newer than the cards' own, so after the view has answered any card that just grew:
+    // a plain read in between would see the growth before its correction.
+    const top = () =>
+      below.evaluate(
+        (e) =>
+          new Promise<number>((resolve) => {
+            const ro = new ResizeObserver(() => {
+              ro.disconnect();
+              resolve(e.getBoundingClientRect().top);
+            });
+            ro.observe(e);
+          }),
+      );
     const scrolled = () =>
       page.evaluate(
         (phone) =>
           (phone ? document.scrollingElement! : document.getElementById("content")!).scrollTop,
         width < 768,
       );
+    // Every card on screen has drawn: a card still loading at the next step would have its head on screen by then.
+    const drawnOnScreen = () =>
+      page.waitForFunction((phone) => {
+        const view = phone
+          ? { top: 0, bottom: window.innerHeight }
+          : document.getElementById("content")!.getBoundingClientRect();
+        return [...document.querySelectorAll(".chat-drawn .cc-body")].every((body) => {
+          const box = body.getBoundingClientRect();
+          if (box.bottom <= view.top + 1 || box.top >= view.bottom - 1) return true;
+          return (body.querySelector("iframe")?.offsetHeight ?? 0) > 96;
+        });
+      }, width < 768);
     while ((await scrolled()) > step) {
       const was = await top();
       await page.evaluate(
@@ -515,7 +539,7 @@ test("a card's frame loads once scrolled into view, and reading up past it never
             by as number),
         [width < 768, step] as const,
       );
-      await page.waitForTimeout(250);
+      await drawnOnScreen();
       const moved = (await top()) - was;
       assert.ok(
         Math.abs(moved - step) < 2,
@@ -525,6 +549,22 @@ test("a card's frame loads once scrolled into view, and reading up past it never
     const card = page.locator(`[data-card="${drawn["LDG-22"]}"]`);
     await card.frameLocator("iframe").getByText("needs your bank key").waitFor();
     assert.ok(loaded.includes(drawn["LDG-22"]));
+    // Straight to the top: the cards there start below the words being read and grow away from them.
+    await page.reload();
+    await page.locator(".chat-drawn").nth(1).waitFor();
+    await page.waitForTimeout(300);
+    await page.evaluate(
+      (phone) =>
+        ((phone ? document.scrollingElement! : document.getElementById("content")!).scrollTop = 0),
+      width < 768,
+    );
+    await page.waitForFunction(
+      (id) =>
+        (document.querySelector<HTMLElement>(`[data-card="${id}"] iframe`)?.offsetHeight ?? 0) > 96,
+      drawn["LDG-22"],
+    );
+    await page.waitForTimeout(300);
+    assert.equal(await scrolled(), 0, `${width}: the view left the top`);
     await context.close();
   }
 });
