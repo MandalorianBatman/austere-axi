@@ -69,7 +69,7 @@ function readFragment(): void {
     void loadHostedPages(page.signal).then(() => page.live() && !hostedLocked() && openPublish());
 }
 
-/** The owner's page only. A link of a sidebar row to this very page changes only the fragment: that is heard too. */
+/** The owner's page only. A link from a row's menu to this very page changes only the fragment: that is heard too. */
 export function startNav(): () => void {
   readFragment();
   window.addEventListener("hashchange", readFragment);

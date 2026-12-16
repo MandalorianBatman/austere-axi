@@ -122,7 +122,7 @@ const decode = (s: string): string =>
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, "&");
 
-/** The austere-axi mark, as the hub's sidebar draws it: the crowned a on a tile. Decorative: the name beside it is the text. */
+/** The austere-axi mark, as the hub's top bar draws it: the crowned a on a tile. Decorative: the name beside it is the text. */
 const LOGO = markTile(16, "logo");
 /** The wordmark (site/wordmark.svg, the name in outlines with the crowned a), inline so it takes the text colour. */
 const WORDMARK = fs

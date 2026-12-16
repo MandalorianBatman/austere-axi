@@ -1,28 +1,15 @@
-// The owner's sidebar on the review page: the hub's own (projects-sidebar.tsx AppSidebar: name, search, views, projects
-// and pages) with this page marked. The owner on the local server, or a hosted viewer signed in to an account (then the
-// cloud's views and its own pages, as the cloud hub draws them): /hub/api/* answers nobody else. Open or closed is side-state.ts's.
+// The sidebar beside a hosted page opened by a signed-in account with access: austere cloud's own (projects-sidebar.tsx
+// AppSidebar), with this page marked. Also how a review page's menus speak (REVIEW_IO), which the local owner's share.
 import { useEffect } from "react";
 import type { ReactElement } from "react";
-import { useHostedPages } from "./hosted-state.ts";
-import { savePinOrder, sidebarPageMenu } from "./page-actions.ts";
 import type { PageIO, Undo } from "./page-actions.ts";
-import type { PageMenuItems } from "./page-menu.tsx";
-import type { SidebarRow } from "../shared/hub-api.ts";
 import { AppSidebar, SearchField } from "./projects-sidebar.tsx";
 import { copyText } from "./review-clipboard.ts";
 import { bannerText, showBanner } from "./review-banner.ts";
 import { ACCOUNT, SID } from "./review-env.ts";
 import { AccountFooter, pageHref } from "./cloud-views.tsx";
 import { openUrl } from "./review-nav.ts";
-import {
-  SHARED,
-  loadMoreProject,
-  loadSide,
-  setPinOrder,
-  toggleClosed,
-  toggleSection,
-  useSide,
-} from "./review-side.ts";
+import { SHARED, loadSide, toggleClosed, useSide } from "./review-side.ts";
 import { serviceKeepsTheme } from "./theme.ts";
 import { CLOUD_VIEWS } from "./views.ts";
 
@@ -66,28 +53,8 @@ export function SideData(): null {
 export function ReviewSidebar(): ReactElement {
   const projects = useSide((s) => s.projects);
   const pages = useSide((s) => s.pages);
-  const inbox = useSide((s) => s.inbox);
   const closed = useSide((s) => s.closed);
   const status = useSide((s) => s.status);
-  const sideProjects = useSide((s) => s.sideProjects);
-  const closedSections = useSide((s) => s.closedSections);
-  const pins = useSide((s) => s.pins);
-  const pinned = new Set(pins.map((r) => r.id));
-  const hostedPages = useHostedPages((s) => s.on);
-  const rowMenu = (row: SidebarRow): PageMenuItems =>
-    sidebarPageMenu(
-      pages.find((p) => p.id === row.id) ?? row,
-      (p) => openUrl(p.open_id),
-      REVIEW_IO,
-      pinned.has(row.id),
-      projects,
-      hostedPages !== false,
-    );
-  const waiting = useSide((s) => s.waiting);
-  // A page's row opens one of its copies: this page is the row whose page has the open session among its copies.
-  const here = pages.find(
-    (p) => p.id === SID || p.open_id === SID || p.copies.some((c) => c.id === SID),
-  )?.id;
   return (
     <AppSidebar
       themeSwitch={
@@ -95,76 +62,16 @@ export function ReviewSidebar(): ReactElement {
       }
       version=""
       view=""
-      {...(ACCOUNT
-        ? {
-            views: CLOUD_VIEWS,
-            phoneViews: true,
-            brand: { name: "austere cloud", href: "/" },
-            footer: <AccountFooter account={ACCOUNT} />,
-          }
-        : {})}
+      views={CLOUD_VIEWS}
+      phoneViews
+      footer={ACCOUNT ? <AccountFooter account={ACCOUNT} /> : undefined}
       viewHref={(v) => `/?view=${v}`}
-      counts={{ inbox: projects.reduce((n, p) => n + p.needs_you, 0), settings: waiting }}
       search={
         // The hub's search is a page of the hub: this form goes there.
         <form className="search" role="search" action="/" method="get">
           <input type="hidden" name="view" value="search" />
           <SearchField />
         </form>
-      }
-      inbox={
-        inbox
-          ? {
-              inbox,
-              needsYou: projects.reduce((n, p) => n + p.needs_you, 0),
-              pageHref: (p) => openUrl(p.open_id),
-              pageMenu: ACCOUNT ? undefined : rowMenu,
-              inboxHref: "/?view=inbox",
-              archivedHref: "/?view=pages&archived=1",
-              currentId: here,
-              collapsed: closedSections.includes("inbox"),
-              onToggle: () => toggleSection("inbox"),
-            }
-          : undefined
-      }
-      local={
-        ACCOUNT
-          ? undefined
-          : {
-              cards: { href: "/?view=cards" },
-              chat: { href: "/?view=chat" },
-              allPages: { count: inbox?.total, href: "/?view=pages" },
-              pinned: {
-                rows: pins,
-                pageHref: (p) => openUrl(p.open_id),
-                pageMenu: rowMenu,
-                currentId: here,
-                collapsed: closedSections.includes("pinned"),
-                onToggle: () => toggleSection("pinned"),
-                onReorder: (ids) => {
-                  setPinOrder(ids);
-                  void savePinOrder(ids, REVIEW_IO);
-                },
-              },
-              settings: { href: "/?view=settings" },
-              projects: {
-                projects: sideProjects,
-                status,
-                onRetry: () => void loadSide(new AbortController().signal),
-                collapsed: closedSections.includes("projects"),
-                onToggle: () => toggleSection("projects"),
-                closed,
-                onToggleProject: toggleClosed,
-                selected: "",
-                projectHref: (id) => `/?project=${encodeURIComponent(id)}`,
-                onSelect: () => {},
-                allHref: "/?view=pages",
-                onMore: loadMoreProject,
-                pageMenu: rowMenu,
-                pageHref: (p) => openUrl(p.open_id),
-                currentId: here,
-              },
-            }
       }
       projects={{
         projects,
@@ -178,29 +85,13 @@ export function ReviewSidebar(): ReactElement {
         allHref: "/?view=pages",
         onSelect: () => {},
         onToggle: toggleClosed,
-        pageHref: (p) => openUrl(p.open_id),
-        pageMenu: ACCOUNT
-          ? undefined
-          : (p) =>
-              sidebarPageMenu(
-                p,
-                (q) => openUrl(q.open_id),
-                REVIEW_IO,
-                pinned.has(p.id),
-                projects,
-                hostedPages !== false,
-              ),
         currentId: SID,
         status,
         onRetry: () => void loadSide(new AbortController().signal),
-        ...(ACCOUNT
-          ? {
-              pageHref,
-              service: "austere cloud",
-              // A reviewer has no pages of their own to publish: no command here.
-              empty: <>No pages yet.</>,
-            }
-          : {}),
+        pageHref,
+        service: "austere cloud",
+        // A reviewer has no pages of their own to publish: no command here.
+        empty: <>No pages yet.</>,
       }}
     />
   );

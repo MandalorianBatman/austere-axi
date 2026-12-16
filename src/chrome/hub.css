@@ -1,6 +1,6 @@
-/* The hub shell (shell.tsx), after the redesign's Hub artboards: the sidebar on the page background, the view a card
-   beside it (8px in, a 1px line, 12px corners) with a 44px header; Inbox · Pages · Notes · Runs; the phone's top bar and
-   tab bar. Theme variables from src/theme/. review.css shares the document (shell.css): a rule here that would reach
+/* The hub shell (shell.tsx), after the redesign's Hub artboards: the top bar (top-bar.css) or austere cloud's sidebar
+   on the page background, the view a card under or beside it (8px in, a 1px line, 12px corners) with a 44px header;
+   Inbox · Pages · Notes · Runs; the phone's header and tab bar. Theme variables from src/theme/. review.css shares the document (shell.css): a rule here that would reach
    the review page's markup starts with :where(html:not(.route-page)), which adds no specificity. */
 :root {
   --content-w: 980px; /* a view's list column */
@@ -53,7 +53,7 @@ em.gone {
 }
 
 /* ── the frame ── */
-/* The sidebar sits on the page background with no rule beside it; the drawer (a phone) is 300px with an edge. */
+/* austere cloud's sidebar sits on the page background with no rule beside it; the drawer (a phone) is 300px with an edge. */
 :where(html:not(.route-page)) [data-slot="sidebar-inner"],
 :where(html:not(.route-page)) [data-sidebar="sidebar"][data-mobile="true"] {
   background: var(--page);
@@ -599,6 +599,14 @@ p.same code {
   visibility: visible;
 }
 
+/* A line at the edge of a pinned row where the dragged one would land. */
+.pinned-group .prow[data-drop="before"] {
+  box-shadow: inset 0 2px 0 var(--primary);
+}
+.pinned-group .prow[data-drop="after"] {
+  box-shadow: inset 0 -2px 0 var(--primary);
+}
+
 /* ── a Pages row: one 36px line. Status icon · title, unseen dot, unanswered notes · project · time (⋯ on hover). ── */
 .colh,
 .prow {
@@ -1049,7 +1057,7 @@ p.same code {
     margin-inline: auto;
   }
 }
-/* Centred on the view card, not the window, while the sidebar is open beside it (Main): half the sidebar, less the
+/* Centred on the view card, not the window, while austere cloud's sidebar is open beside it (Main): half the sidebar, less the
    card's 8px right margin. No wider than the card, less 8px a side, so a narrow window keeps it on screen. */
 @media (width >= 768px) {
   .hub:has([data-slot="sidebar"][data-state="expanded"])
@@ -1109,7 +1117,8 @@ p.same code {
     padding: 0 calc(var(--spacing) * 1);
   }
   .view-h .side-toggle,
-  .view-h .phone-search {
+  .view-h .phone-search,
+  .view-h .phone-theme {
     width: var(--touch);
     height: var(--touch);
     margin: calc(var(--spacing) * 1) 0;
@@ -1117,7 +1126,8 @@ p.same code {
     color: var(--secondary-foreground);
   }
   .view-h .side-toggle svg,
-  .view-h .phone-search svg {
+  .view-h .phone-search svg,
+  .view-h .phone-theme svg {
     width: 20px;
     height: 20px;
   }
@@ -1133,6 +1143,14 @@ p.same code {
   }
   .view-h .phone-search {
     order: 2;
+  }
+  .view-h .phone-theme {
+    display: grid;
+    place-items: center;
+    order: 2;
+    padding: 0;
+    border: 0;
+    background: transparent;
   }
   .view-h .sum,
   .view-h .grow,

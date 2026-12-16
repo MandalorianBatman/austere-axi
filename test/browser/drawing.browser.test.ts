@@ -680,6 +680,8 @@ test("a Drawing's click layer: the innermost part wins, lines along their length
 
     // A drawing cut in its half of a row offers Expand. The dialog shows it whole, and closing it
     // gives focus back to the button (which a cut measured in the dialog once unmounted).
+    // At 1024 the frame beside the panel is narrow enough to cut the drawing.
+    await page.setViewportSize({ width: 1024, height: 900 });
     const expand = frame.locator('[data-oui-id="n1"] .austere-diagram-expand');
     await expand.scrollIntoViewIfNeeded();
     await expand.click();

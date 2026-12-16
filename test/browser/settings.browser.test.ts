@@ -224,7 +224,10 @@ test("settings: every section loads; a request is approved; a link is made; the 
     }
     assert.equal(
       (
-        await page.locator(".settings-foot").locator('.count [aria-hidden="true"]').innerText()
+        await page
+          .locator("#topbar .tb-settings")
+          .locator('.tb-count [aria-hidden="true"]')
+          .innerText()
       ).trim(),
       "1",
       "one person waits",
@@ -335,7 +338,7 @@ test("settings: every section loads; a request is approved; a link is made; the 
     await page.locator("[data-sonner-toast]", { hasText: "Bo is in: project shop" }).waitFor();
     await device(page, "Bo").waitFor();
     assert.equal(
-      await page.locator(".settings-foot").locator(".count").count(),
+      await page.locator("#topbar .tb-settings .tb-count").count(),
       0,
       "nobody waits now",
     );
@@ -496,7 +499,10 @@ test("settings: revoke a device, rename a project; a reviewer gets 403; another 
     await part(page, "projects").getByRole("button", { name: "Rename shop" }).click();
     await answer(page, "storefront");
     await page.locator("[data-sonner-toast]", { hasText: "Renamed shop to storefront." }).waitFor();
-    await page.locator(".proj-link", { hasText: "storefront" }).waitFor();
+    // The new name reaches the app's other lists: Pages' project filter offers it.
+    await page.locator("#topbar a[data-view=pages]").click();
+    await page.locator(".view-h .filter").click();
+    await page.getByRole("menuitemradio", { name: /storefront/ }).waitFor();
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -756,7 +762,7 @@ async function notesDefault() {
       await read;
     },
     /**
-     * Let the reads through until the page shows the one that says `says`. A save starts the sidebar's read at once
+     * Let the reads through until the page shows the one that says `says`. A save starts the top bar's read at once
      * and the view's after a render, so that one can come to the route later, under load after this is called.
      */
     land: async (says: string) => {
@@ -865,7 +871,7 @@ test("settings: the notes default chosen while a save runs, or just before leavi
 
     const left = answered("auto");
     await auto.check();
-    await page.locator("[data-slot=sidebar] a[data-view=pages]").click();
+    await page.locator("#topbar a[data-view=pages]").click();
     await left;
     assert.equal(await stored(), "auto", "leaving inside the pause saves the choice");
     assert.deepEqual(problems, []);

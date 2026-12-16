@@ -356,7 +356,7 @@ test("theme: a door page follows the browser's setting", async (t) => {
   }
 });
 
-test("theme: the sidebar's switch goes light ↔ dark at once, is kept, and Settings → Appearance shows it", async (t) => {
+test("theme: the top bar's switch goes light ↔ dark at once, is kept, and Settings → Appearance shows it", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab("/?view=settings", "light");
   // What the server holds, read again until it is `want` (the switch saves without a pause).
@@ -381,7 +381,7 @@ test("theme: the sidebar's switch goes light ↔ dark at once, is kept, and Sett
     await page.reload();
     await page.locator("#set-appearance").waitFor();
     const toLight = page
-      .locator(".side")
+      .locator("#topbar")
       .getByRole("button", { name: "Switch to the light theme" });
     await toLight.waitFor();
     assert.equal((await colours(page)).theme, "dark");
@@ -393,7 +393,9 @@ test("theme: the sidebar's switch goes light ↔ dark at once, is kept, and Sett
       "Settings shows the choice",
     );
     await saved("light");
-    const toDark = page.locator(".side").getByRole("button", { name: "Switch to the dark theme" });
+    const toDark = page
+      .locator("#topbar")
+      .getByRole("button", { name: "Switch to the dark theme" });
     await toDark.click();
     assert.equal((await colours(page)).theme, "dark");
     assert.ok(await page.getByRole("radio", { name: "Dark" }).isChecked());
@@ -408,11 +410,11 @@ test("theme: the sidebar's switch goes light ↔ dark at once, is kept, and Sett
     await context.close();
   }
 
-  // The review page's sidebar has the switch too.
+  // The review page's top bar has the switch too.
   const review = await ownerTab(`/s/${pageId}`, "dark");
   try {
     await review.page
-      .locator(".side")
+      .locator("#topbar")
       .getByRole("button", { name: "Switch to the light theme" })
       .waitFor();
     assert.deepEqual(review.problems, []);
@@ -440,12 +442,12 @@ test("theme: on the review page, a save the server refuses puts the theme back a
     assert.equal(await setTheme(page, "dark"), 200);
     await page.reload();
     const toLight = page
-      .locator(".side")
+      .locator("#topbar")
       .getByRole("button", { name: "Switch to the light theme" });
     await toLight.waitFor();
     assert.equal((await colours(page)).theme, "dark");
-    // The server stops taking it: the click shows light, the refusal brings dark back and says so where the sidebar
-    // speaks (the app's toast: the sidebar is the same on the hub and on a page).
+    // The server stops taking it: the click shows light, the refusal brings dark back and says so where the top bar
+    // speaks (the app's toast: the bar is the same on the hub and on a page).
     await page.route("**/hub/api/settings/appearance", (route) =>
       route.fulfill({
         status: 500,
@@ -472,8 +474,8 @@ test("theme: a pick in Settings is kept when the owner leaves Settings before th
     await page.reload();
     await page.locator("#set-appearance").waitFor();
     await page.getByRole("radio", { name: "Light" }).click();
-    // Straight to All pages, inside Settings' 400ms pause: Settings goes away, the pick still goes out.
-    await page.locator(".all-pages").click();
+    // Straight to the Pages tab, inside Settings' 400ms pause: Settings goes away, the pick still goes out.
+    await page.locator("#topbar a[data-view=pages]").click();
     await page.locator("#set-appearance").waitFor({ state: "detached" });
     await page.waitForFunction(
       () =>
@@ -484,7 +486,7 @@ test("theme: a pick in Settings is kept when the owner leaves Settings before th
       { polling: 100, timeout: 5000 },
     );
     await page.reload();
-    await page.locator(".all-pages").waitFor();
+    await page.locator("#topbar").waitFor();
     assert.equal((await colours(page)).theme, "light", "kept: the next load starts light");
     assert.deepEqual(problems, []);
   } finally {
@@ -530,7 +532,7 @@ async function appearance(from: string) {
     pause: () => page.clock.runFor(400),
     radio: (name: string) => page.getByRole("radio", { name }),
     switchTo: (theme: string) =>
-      page.locator(".side").getByRole("button", { name: `Switch to the ${theme} theme` }),
+      page.locator("#topbar").getByRole("button", { name: `Switch to the ${theme} theme` }),
     /** The page sends this theme. */
     sends: (theme: string) => page.waitForRequest(isSave(theme)),
     /** The server's answer to a save of this theme. */
@@ -597,7 +599,7 @@ test("theme: the theme picked last in Settings is the one shown and kept, though
   }
 });
 
-test("theme: the sidebar's switch and Settings save one at a time, so the theme picked last is the one kept", async (t) => {
+test("theme: the top bar's switch and Settings save one at a time, so the theme picked last is the one kept", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems, sent, hold, pause, radio, switchTo, sends, answered, stored } =
     await appearance("system");
@@ -660,7 +662,7 @@ test("theme: a boot theme that is no choice falls back to the page's data-theme"
       },
     );
     await page.reload();
-    await page.locator(".side").waitFor();
+    await page.locator("#topbar").waitFor();
     assert.ok(rewritten, "the boot carried the owner's light, rewritten to an unknown value");
     assert.equal(
       (await colours(page)).theme,

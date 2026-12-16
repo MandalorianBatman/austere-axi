@@ -110,7 +110,7 @@ let read: ShellPage[] | null = null;
 let needed: Map<string, boolean[]> | null = null;
 
 function follow(s: ReturnType<typeof useHub.getState>, app: WatchApp): void {
-  // The number beside Inbox in the sidebar.
+  // The number beside Inbox, in the top bar or the sidebar.
   const count = needsYou(s);
   if (count !== counted) {
     counted = count;

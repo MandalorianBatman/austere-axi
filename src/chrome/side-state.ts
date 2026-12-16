@@ -1,12 +1,10 @@
-// What the hub and the review page share about the projects sidebar: whether it is open (Ctrl/Cmd+B, the trigger)
-// and which projects are folded. Both live in localStorage under one key each, so a choice made on one page holds
+// What austere cloud's hub and review pages share about the projects sidebar: whether it is open (Ctrl/Cmd+B, the
+// trigger) and which projects are folded. Both live in localStorage under one key each, so a choice made on one page holds
 // on the other. (shadcn's own `sidebar_state` cookie is gone: ui/sidebar.tsx does not write it.)
 import { useCallback, useState } from "react";
 
 export const SIDEBAR_OPEN = "austere:sidebar-open";
 export const CLOSED_PROJECTS = "austere:hub:closed-projects";
-/** The sidebar's sections the owner folded ("inbox", "projects"). */
-export const CLOSED_SECTIONS = "austere:hub:closed-sections";
 
 export function stored<T>(key: string, fallback: T): T {
   try {

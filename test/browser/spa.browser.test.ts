@@ -1,5 +1,5 @@
 // Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH): the owner's app is one document. Moving
-// between review pages and the hub swaps only the page: the document is never reloaded, the sidebar stays the same
+// between review pages and the hub swaps only the page: the document is never reloaded, the top bar stays the same
 // element, Back and Forward work, a note goes to the page it was written on, a hub link to a part opens the page at
 // it, and each route's stylesheet rules stay off the other route's markup.
 import assert from "node:assert/strict";
@@ -128,9 +128,9 @@ async function openApp(name: string, colorScheme: "dark" | "light" = "dark"): Pr
   await page.goto(`http://127.0.0.1:${port}/s/${ids[name]}?login=${code}`);
   await shows(page, name);
   await page.evaluate(() => {
-    const w = window as Window & { __sameDocument?: boolean; __side?: Element | null };
+    const w = window as Window & { __sameDocument?: boolean; __bar?: Element | null };
     w.__sameDocument = true;
-    w.__side = document.querySelector("#side");
+    w.__bar = document.querySelector("#topbar");
   });
   return page;
 }
@@ -139,23 +139,36 @@ async function openApp(name: string, colorScheme: "dark" | "light" = "dark"): Pr
 const shows = (page: Page, name: string) =>
   page.frameLocator(".frame").getByText(`This is page ${name}`).waitFor({ timeout: 15_000 });
 
-/** Still the document first opened, with the same sidebar element. */
-async function sameDocument(page: Page): Promise<void> {
-  const kept = await page.evaluate(() => {
-    const w = window as Window & { __sameDocument?: boolean; __side?: Element | null };
-    return {
-      doc: w.__sameDocument === true,
-      side: !!w.__side && w.__side === document.querySelector("#side"),
-    };
-  });
-  assert.deepEqual(kept, { doc: true, side: true });
+/** Opens page `name` from a review page, as the owner does: the switcher (Ctrl K), by its title. */
+async function switchTo(page: Page, name: string): Promise<void> {
+  await page.keyboard.press("Control+k");
+  await page.getByRole("dialog", { name: "Go to page" }).getByRole("combobox").fill(`Page ${name}`);
+  await page.locator(`[cmdk-item][data-value^="page:"][data-value$="/${ids[name]}"]`).click();
 }
 
-test("review pages switch in one document: the sidebar stays, the frame shows the new page, Back and Forward return", async (t) => {
+/** The link to page `id` in the hub's Pages view, which the Pages tab opens. */
+async function pagesRow(page: Page, id: string) {
+  await page.locator("#topbar a[data-view=pages]").click();
+  return page.locator(`#content a[href$="/${id}"]`).first();
+}
+
+/** Still the document first opened, with the same top bar element. */
+async function sameDocument(page: Page): Promise<void> {
+  const kept = await page.evaluate(() => {
+    const w = window as Window & { __sameDocument?: boolean; __bar?: Element | null };
+    return {
+      doc: w.__sameDocument === true,
+      bar: !!w.__bar && w.__bar === document.querySelector("#topbar"),
+    };
+  });
+  assert.deepEqual(kept, { doc: true, bar: true });
+}
+
+test("review pages switch in one document: the top bar stays, the frame shows the new page, Back and Forward return", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const page = await openApp("A");
   try {
-    await page.locator(`#side a[href$="/${ids.B}"]`).first().click();
+    await switchTo(page, "B");
     await shows(page, "B");
     assert.equal(new URL(page.url()).pathname, `/s/${ids.B}`);
     assert.equal(await page.title(), "Page B · austere");
@@ -184,7 +197,6 @@ test("review pages switch in one document: the sidebar stays, the frame shows th
 test("a page whose link the pointer rests on is drawn ahead, and the click shows that same frame, its form as it was left", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const page = await openApp("B");
-  const link = (name: string) => page.locator(`#side a[href$="/${ids[name]}"]`).first();
   const ahead = page.frameLocator("iframe:not(.frame)");
   let loads = 0;
   page.on("request", (r) => {
@@ -196,12 +208,11 @@ test("a page whose link the pointer rests on is drawn ahead, and the click shows
       (key) => sessionStorage.getItem(key)?.includes("42"),
       `austere:form:${ids.B}`,
     );
-    await link("A").click();
-    await shows(page, "A");
-    await link("B").hover();
+    const link = await pagesRow(page, ids.B as string);
+    await link.hover();
     await ahead.getByText("This is page B").waitFor({ state: "attached", timeout: 15_000 });
-    assert.equal(new URL(page.url()).pathname, `/s/${ids.A}`, "a hover opens nothing");
-    await link("B").click();
+    assert.equal(new URL(page.url()).pathname, "/", "a hover opens nothing");
+    await link.click();
     await shows(page, "B");
     assert.equal(loads, 1, "the frame drawn ahead is the one shown: nothing loads again");
     assert.equal(await page.frameLocator(".frame").getByPlaceholder("7").inputValue(), "42");
@@ -221,7 +232,7 @@ test("a page that changes after it was drawn ahead opens as it is now", async (t
   const file = path.join(WORK, "C.html");
   const was = fs.readFileSync(file, "utf8");
   try {
-    const link = page.locator(`#side a[href$="/${ids.C}"]`).first();
+    const link = await pagesRow(page, ids.C as string);
     await link.hover();
     await page
       .frameLocator("iframe:not(.frame)")
@@ -247,12 +258,13 @@ test("a page with code of its own is not drawn ahead: a hover runs none of it", 
   const { session } = await api<{ session: { id: string } }>("/api/open", { file });
   const page = await openApp("A");
   try {
-    const link = page.locator(`#side a[href$="/${session.id}"]`).first();
+    const link = await pagesRow(page, session.id);
     const read = page.waitForResponse((r) => r.url().includes(`/s/${session.id}/boot?preload=1`));
     await link.hover();
     await read;
     await page.waitForTimeout(300);
-    assert.equal(await page.locator("iframe").count(), 1);
+    // The hub shows no frame, so any here would be one drawn ahead.
+    assert.equal(await page.locator("iframe").count(), 0);
     await link.click();
     await shows(page, "Own");
   } finally {
@@ -264,13 +276,13 @@ test("a note goes to the page it was written on, and the next page does not show
   if (skipReason) return t.skip(skipReason);
   const page = await openApp("A");
   try {
-    await page.locator(`#side a[href$="/${ids.C}"]`).first().click();
+    await switchTo(page, "C");
     await shows(page, "C");
     const note = "Only for page C";
     await page.locator(".composer-input").fill(note);
     await page.locator(".composer-input").press("Enter");
     await page.locator(".panel").getByText(note).first().waitFor({ timeout: 10_000 });
-    await page.locator(`#side a[href$="/${ids.A}"]`).first().click();
+    await switchTo(page, "A");
     await shows(page, "A");
     await page.locator(".attach-pill").waitFor();
     assert.equal(
@@ -278,7 +290,7 @@ test("a note goes to the page it was written on, and the next page does not show
       0,
       "page A shows no note of C",
     );
-    await page.locator(`#side a[href$="/${ids.C}"]`).first().click();
+    await switchTo(page, "C");
     await shows(page, "C");
     await page.locator(".panel").getByText(note).first().waitFor({ timeout: 10_000 });
     await sameDocument(page);
@@ -291,7 +303,7 @@ test("the hub and a page are one document; a hub link to a part opens the page w
   if (skipReason) return t.skip(skipReason);
   const page = await openApp("A");
   try {
-    await page.locator("#side .brand a").click();
+    await page.locator("#topbar .tb-brand").click();
     await page.waitForURL(/\/\?view=cards/);
     await page.locator(".hub").waitFor();
     assert.equal(
@@ -331,18 +343,18 @@ test("a fragment command for the page already open still acts; a hub search keep
     await page.evaluate((id) => {
       const a = document.createElement("a");
       a.href = `/hub/open/${id}#share`;
-      document.querySelector("#side")?.append(a);
+      document.querySelector("#topbar")?.append(a);
       a.click();
     }, ids.A);
     await page.waitForFunction(() => document.activeElement?.id === "panel-share");
     assert.equal(new URL(page.url()).pathname, `/s/${ids.A}`);
     await sameDocument(page);
     // The hub's query is its own format: a search for 0.30 stays "0.30" (not the number 0.3).
-    await page.locator("#side .search input").fill("0.30");
+    await page.locator("#topbar .search input").fill("0.30");
     await page.waitForURL(/view=search/);
     assert.equal(new URL(page.url()).searchParams.get("q"), "0.30");
     await page.waitForTimeout(300);
-    assert.equal(await page.locator("#side .search input").inputValue(), "0.30");
+    assert.equal(await page.locator("#topbar .search input").inputValue(), "0.30");
     await sameDocument(page);
   } finally {
     await page.context().close();
@@ -364,9 +376,9 @@ test("each route's rules stay on its own markup; a frame that names no colour sc
       main: getComputedStyle(document.querySelector(".app .main") as Element).display,
     }));
     assert.deepEqual(review, { overflow: "hidden", main: "grid" });
-    await page.locator("#side .brand a").click();
+    await page.locator("#topbar .tb-brand").click();
     await page.locator(".hub").waitFor();
-    // The hub's .main is its sidebar inset, never the review page's grid.
+    // The hub's .main is the column under the bar, never the review page's grid.
     const main = await page.evaluate(
       () => getComputedStyle(document.querySelector(".hub .main") as Element).display,
     );

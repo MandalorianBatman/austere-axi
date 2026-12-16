@@ -173,7 +173,7 @@ export type SidebarReason =
   | "nobody"
   | "quiet";
 
-/** One inbox row of the sidebar. Later tickets add fields; a client ignores the ones it does not know. */
+/** One inbox row of `GET /hub/api/sidebar`. Later tickets add fields; a client ignores the ones it does not know. */
 export interface SidebarRow {
   /** The page's id. */
   id: string;
@@ -235,13 +235,14 @@ export interface SidebarProjects {
 }
 
 /**
- * GET /hub/api/sidebar : everything the owner's sidebar shows. Each section is one key; keys are only ever added.
+ * GET /hub/api/sidebar : the owner's frame reads its counts and pinned pages here. Each section is one key; keys are only
+ * ever added.
  * The All pages count is `inbox.total` (the pages open for review); the pending access requests are `waiting.length` of GET /hub/api/people/requests.
  */
 export interface SidebarResponse {
   inbox: SidebarInbox;
   projects: SidebarProjects;
-  /** The pinned pages, in the owner's order: every one, as rows like the inbox's. Empty: the Pinned section is hidden. A pinned page that is archived (it is unpinned then) or gone is not here. */
+  /** The pinned pages, in the owner's order: every one, as rows like the inbox's. Empty: there is no Pinned group. A pinned page that is archived (it is unpinned then) or gone is not here. */
   pins: SidebarRow[];
 }
 

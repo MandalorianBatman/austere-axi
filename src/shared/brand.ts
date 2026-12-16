@@ -14,7 +14,7 @@ export const MARK_PATH =
 export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><style>.t{fill:#0b0b0d}.g{fill:#f5f3ee}@media (prefers-color-scheme:dark){.t{fill:#f5f3ee}.g{fill:#0b0b0d}}</style><rect class="t" width="20" height="20" rx="4.4"/><path class="g" d="${MARK_PATH}"/></svg>`;
 
 /**
- * The mark a little inside the tile, for a tile beside text (the sidebar, the review bar, the door pages): the
+ * The mark a little inside the tile, for a tile beside text (the top bar, the sidebar, the review bar, the door pages): the
  * favicon fills its tile to be read at 16px; next to a name the mark wants more room.
  */
 export const TILE_INSET = "translate(.65 .65) scale(.935)";

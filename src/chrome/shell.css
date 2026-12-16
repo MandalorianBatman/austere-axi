@@ -8,10 +8,12 @@
 @import "./chat.css";
 @import "./settings.css";
 @import "./review.css";
+@import "./top-bar.css";
 
 /* Moving to a review page (shell.tsx, openInApp): the old page holds until the new frame has drawn, then the two
-   crossfade, quickly. The sidebar is the same on both sides: it is not faded, it is simply the new one. */
-[data-slot="sidebar-container"] {
+   crossfade, quickly. The top bar or sidebar is the same on both sides: it is not faded, it is simply the new one. */
+[data-slot="sidebar-container"],
+#topbar {
   view-transition-name: austere-side;
 }
 ::view-transition-old(austere-side) {

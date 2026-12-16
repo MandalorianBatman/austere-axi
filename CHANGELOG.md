@@ -4,6 +4,10 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ## Unreleased
 
+### Changed
+
+- The local hub and your own review pages have a top bar in place of the left sidebar: the views as tabs (Cards, First mate, Inbox with its count, Pages), search, the theme switch and Settings. Pinned pages are a group at the top of Pages → Open, and projects are Pages' filter. Gone with the sidebar: the list of each project's pages, folding it (Ctrl+B) and dragging a page onto a project (**Move to project…** in the ⋯ menu stays). austere cloud keeps its sidebar.
+
 ### Added
 
 - Card threads, through firstmate's own inbox. An answer to a firstmate card now goes in as `fm-inbox.sh note --request-id <id> --json -` with the words on stdin (exit 3, saved but not woken, still counts as sent and is announced on a later pass). Every 15 s austere reads `receipts` and `ready`: the focused card lists your answers, whether the first mate took each, and the first mate's replies (`fm-inbox.sh reply <note id> -`) and its crewmate's (`card reply --task`, MCP `card_reply`); a grid card shows the last reply's first line and the unread dot. A reply never moves a card or changes `updated_at`. The First mate view shows taken on your turns and ready, away or offline. `hub.db` schema 16 adds `card_messages`; `HubCard` gains `thread`, `answers_next`, `unread_reply` and `mate` (`ready`, `away`, `offline` or `unknown`; firstmate cards only) ([Cards](docs/cards.md#the-thread)).

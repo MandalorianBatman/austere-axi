@@ -1,20 +1,30 @@
 // The local hub's "On austere cloud" group in Pages: the account's pages on austere cloud that are not pages of this
-// hub (hub-store.ts `cloudPages`, GET /hub/api/cloud/pages), under the local list. The sidebar's section of the same
-// name (projects-sidebar.tsx CloudSection) shows the first of them. A row is a Pages row that opens on the service in a
-// new tab; it says when the page expires and nothing about notes, which the service does not count.
+// hub (hub-store.ts `cloudPages`, GET /hub/api/cloud/pages), under the local list. A row is a Pages row that opens on
+// the service in a new tab; it says when the page expires and nothing about notes, which the service does not count.
 import type { ReactElement } from "react";
 import { Cloud, ExternalLink } from "lucide-react";
-import type { CloudPage } from "../shared/hub-api.ts";
+import type { CloudPage, CloudPagesResponse } from "../shared/hub-api.ts";
 import { Expiry, NEVER } from "./expiry.tsx";
 import { Empty, usePhone } from "./hub-parts.tsx";
 import { useHub } from "./hub-store.ts";
-import {
-  CLOUD_GROUP,
-  CLOUD_OPENS,
-  CLOUD_UNREACHABLE,
-  cloudShown,
-  cloudTitle,
-} from "./projects-sidebar.tsx";
+
+const CLOUD_GROUP = "On austere cloud";
+
+/** A cloud page's name in a row. */
+const cloudTitle = (p: Pick<CloudPage, "title">): string => p.title?.trim() || "Untitled page";
+
+/** What a cloud page's link says of itself to a screen reader, after its title: it leaves the hub. */
+const CLOUD_OPENS = "opens on austere cloud, in a new tab";
+
+/**
+ * Whether the group is drawn. Not while cloud features are off or this machine is signed out, and not when the account
+ * has no page besides the ones here. A state this build does not know is drawn as the service not reached.
+ */
+const cloudShown = (c: CloudPagesResponse | null): c is CloudPagesResponse =>
+  !!c && c.state !== "off" && c.state !== "signed_out" && (c.state !== "ok" || c.pages.length > 0);
+
+/** The group's one plain line when the service did not answer. */
+const CLOUD_UNREACHABLE = "Could not reach austere cloud.";
 
 /** `phone`: no header names the last cell, so the cell says what its date is. */
 function CloudOnlyRow({ p, phone }: { p: CloudPage; phone: boolean }): ReactElement {

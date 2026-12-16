@@ -1,0 +1,218 @@
+/* The local owner's top bar (top-bar.tsx) and the frame under it, on the hub and on a review page (shell.tsx). The rules
+   are not held to one route: the bar is on both. */
+:root {
+  --topbar-h: calc(var(--spacing) * 12);
+}
+.topbar {
+  position: relative;
+  z-index: 6; /* over a view's sticky header */
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  height: var(--topbar-h);
+  padding: 0 calc(var(--spacing) * 3);
+  background: var(--page);
+  font: var(--fs)/1.45 var(--font-sans);
+}
+.topbar .tb-brand,
+.topbar .tb-tab,
+.topbar .tb-btn {
+  flex: none;
+  border-radius: var(--radius-md);
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-hover) ease,
+    color var(--dur-hover) ease;
+}
+.topbar .tb-brand {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  height: calc(var(--spacing) * 8);
+  padding: 0 var(--spacing);
+  color: var(--foreground);
+  font-size: var(--fs-title);
+  font-weight: 600;
+}
+.tb-tabs {
+  display: flex;
+  gap: 2px;
+  margin-left: calc(var(--spacing) * 3);
+}
+.topbar .tb-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 1.5);
+  height: calc(var(--spacing) * 8);
+  padding: 0 calc(var(--spacing) * 2.5);
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+.tb-tab svg,
+.topbar .tb-btn svg {
+  width: 16px;
+  height: 16px;
+}
+.topbar .tb-tab:hover,
+.topbar .tb-tab[aria-current="page"],
+.topbar .tb-btn:hover,
+.topbar .tb-btn[aria-current="page"] {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+.tb-search {
+  flex: 0 1 280px;
+  min-width: 0;
+  margin-left: auto;
+}
+.topbar .tb-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(var(--spacing) * 8);
+  height: calc(var(--spacing) * 8);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.tb-count {
+  padding: 0 calc(var(--spacing) * 1.5);
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary-hover);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.tb-settings .tb-count {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+}
+
+/* The view's tab names it: its h1 is for screen readers. A phone has no tab bar at the top, so there it is the title. */
+@media (width > 480px) {
+  .top-shell .view-h h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* The hub's view fills what the bar leaves. It is a column so .content is the part that scrolls, and positioned so that
+   what a control places out of flow (a select's hidden native one) cannot make the document scroll. */
+.top-shell.hub {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+}
+.top-shell.hub > .main {
+  position: relative;
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  background: var(--background);
+}
+@media (width >= 768px) {
+  .top-shell.hub > .main {
+    flex: none;
+    height: calc(100svh - var(--topbar-h) - var(--spacing) * 2);
+    margin: 0 calc(var(--spacing) * 2) calc(var(--spacing) * 2);
+  }
+}
+/* A narrow window's page scrolls as a whole, under a bar that stays. */
+@media (480px < width < 768px) {
+  .top-shell.hub > .topbar {
+    position: sticky;
+    top: 0;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .top-shell .view-h {
+    top: var(--topbar-h);
+  }
+}
+/* Settings has no header of its own up here: a section jumped to keeps only its gap, and the bar's height where the bar
+   lies over the page. */
+@media (width >= 768px) {
+  .top-shell section.set {
+    scroll-margin-top: calc(var(--spacing) * 3);
+  }
+}
+@media (480px < width < 768px) {
+  .top-shell section.set {
+    scroll-margin-top: calc(var(--topbar-h) + var(--spacing) * 3);
+  }
+}
+/* As the window narrows the bar drops words before the search box gets too small to type in: the name, then the tabs'
+   names (each keeps its icon, and its name for a screen reader). */
+@media (width < 900px) {
+  .tb-name {
+    display: none;
+  }
+  .tb-tabs {
+    margin-left: 0;
+  }
+}
+@media (width < 640px) {
+  .tb-tab .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .tb-search kbd {
+    display: none;
+  }
+}
+
+/* A phone has the views in the hub's tab bar: the bar is only the search box, over the view's header while asked for. */
+@media (width <= 480px) {
+  .topbar {
+    display: none;
+  }
+  .top-shell.hub > .topbar[data-search] {
+    position: fixed;
+    inset: 0 0 auto;
+    display: flex;
+    height: 52px;
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--background);
+  }
+  .topbar[data-search] > :not(.tb-search) {
+    display: none;
+  }
+  .topbar[data-search] .tb-search {
+    flex: 1;
+  }
+  .topbar[data-search] .search input {
+    height: calc(var(--spacing) * 9);
+  }
+}
+
+/* A review page under the bar: the two fill the window, the page's card inset from it as the hub's view is. */
+.top-shell.review-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  background: var(--page);
+}
+.top-shell.review-shell > .app {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+@media (width > 860px) {
+  .top-shell.review-shell > .app {
+    height: auto;
+    margin: 0 8px 8px;
+  }
+}

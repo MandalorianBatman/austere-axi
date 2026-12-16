@@ -1400,7 +1400,7 @@ function NotifyBlock() {
   );
 }
 
-/** Saves the theme on screen, in turn with the sidebar's switch (theme.ts); refused, the toast says why. */
+/** Saves the theme on screen, in turn with the quick switch (theme.ts); refused, the toast says why. */
 function saveTheme(): void {
   void saveThemeChoice((theme) =>
     run<ProjectActionResult>("/hub/api/settings/appearance", { theme }, (d) => d.message),
@@ -1411,7 +1411,7 @@ function saveTheme(): void {
 
 /**
  * Settings → Appearance: the theme shows the moment it is picked; the server's answer keeps it (the hub and the
- * owner's review pages start in it). Not taken: the saved one comes back. The sidebar's switch picks too, and this
+ * owner's review pages start in it). Not taken: the saved one comes back. The quick switch picks too, and this
  * shows its choice.
  */
 function ThemeMode() {
@@ -1605,7 +1605,7 @@ async function loadSettings(_: null, signal: AbortSignal): Promise<Loaded> {
 
 export function SettingsView(): ReactElement {
   // Not on the pulse: Settings is forms under the owner's hands, and reading it has the server ask Tailscale again.
-  // The people waiting for access are counted on the sidebar's gear, which does follow the pulse. A restart is read
+  // The people waiting for access are counted on the frame's gear, which does follow the pulse. A restart is read
   // (reloadForPulse): this server's version and the service's line describe another server then.
   const { loaded, error } = useLoad(null, loadSettings, { pulse: false });
   if (!loaded && !error) return <ViewSkeleton title="Settings" />;
