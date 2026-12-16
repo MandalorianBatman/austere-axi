@@ -1071,7 +1071,7 @@ test("card post --picture: keeps what the body names, and a refused post changes
     );
     assert.equal(ok.status, 0, ok.stdout);
     assert.doesNotMatch(ok.stdout, /warnings/);
-    const id = /^id: ([a-f0-9]{12})$/m.exec(ok.stdout)![1];
+    const id = /^id: "?([a-f0-9]{12})"?$/m.exec(ok.stdout)![1];
     const all = ["hub-192.png image/png", "hub.jpg image/jpeg", "hub.webp image/webp"];
     const db = await openDatabase(path.join(state, "hub.db"));
     try {

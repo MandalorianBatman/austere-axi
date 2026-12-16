@@ -852,7 +852,7 @@ test("cards: an attached file is served to the owner only, by its own token, in 
       },
     );
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    return /^id: (\w+)$/m.exec(r.stdout)![1];
+    return /^id: "?([a-f0-9]{12})"?$/m.exec(r.stdout)![1];
   };
   const id = post(
     "Ship it?",

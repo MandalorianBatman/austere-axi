@@ -311,7 +311,7 @@ test("card_post checks the body like card post; card_answer reads the answer", a
   assert.match(text, /kind: decision/);
   assert.match(text, /actions: "Ship \| --not-a-flag"/, "an action is a value, never a flag");
   assert.match(text, /code: orphaned/, "warnings come back; the card is posted");
-  const id = /^id: ([a-f0-9]{12})$/m.exec(text)![1];
+  const id = /^id: "?([a-f0-9]{12})"?$/m.exec(text)![1];
   const none = await call("card_answer", { id });
   assert.equal(none.isError, false);
   assert.match(none.content[0].text, /answer: none yet/);
