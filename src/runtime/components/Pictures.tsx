@@ -119,7 +119,7 @@ export default [
     tier: "extended",
     props: compareProps,
     description:
-      'One view before and after a change: two Images side by side, labelled Before and After. Give null for before when the view is new; it is marked New. On a hub card each opens in a viewer. A note on one reaches the agent as "before picture", "after picture" or "new picture".',
+      'One view before and after a change: two Images side by side, labelled Before and After. Give null for before when the view is new; it is marked New. On a hub card each opens in a viewer.',
     renderer: BeforeAfterView,
     keywords: ["before after", "screenshot", "compare", "visual change", "new", "merge"],
     example: [
