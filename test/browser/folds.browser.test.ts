@@ -29,7 +29,8 @@ let browser: Browser;
 let skipReason: string | undefined;
 let env: NodeJS.ProcessEnv;
 
-const program = (verdict: string) => `root = Stack([answer, more, plain], "column", "l")
+const program = (verdict: string) => `root = Stack([answer, more, plain, twins], "column", "l")
+twins = Stack([Accordion([AccordionItem("same", "Evidence A", [TextContent("Body A.")])], "closed"), Accordion([AccordionItem("same", "Evidence B", [TextContent("Body B.")])], "closed")])
 answer = TextContent(${JSON.stringify(verdict)})
 more = Accordion([why, paths], "closed")
 why = AccordionItem("why", "Why this one", [reason])
@@ -162,6 +163,35 @@ test("folds on a review page start closed, open side by side, survive a live upd
     assert.equal(await expanded(frame, "Last plain"), "true");
     assert.equal(await expanded(frame, "First plain"), "false");
     await shot(page, "folds-page-closed");
+
+    // Two unnamed folds that share an item value stay two folds.
+    await trigger(frame, "Evidence A").click();
+    assert.equal(await expanded(frame, "Evidence A"), "true");
+    assert.equal(await expanded(frame, "Evidence B"), "false");
+
+    // A note on a statement inside a closed fold is read by pointing at the fold.
+    await page.evaluate(() =>
+      (document.querySelector("iframe.frame") as HTMLIFrameElement).contentWindow?.postMessage(
+        {
+          austere: 1,
+          type: "notes",
+          notes: [{ id: "n1", target: "reason", status: "sent", note: "Which deploy?" }],
+        },
+        "*",
+      ),
+    );
+    await frame.locator(".austere-note-outline").waitFor({ timeout: 5_000 });
+    await trigger(frame, "Why this one").hover();
+    await frame.locator(".austere-callout", { hasText: "Which deploy?" }).waitFor({
+      timeout: 5_000,
+    });
+    await page.evaluate(() =>
+      (document.querySelector("iframe.frame") as HTMLIFrameElement).contentWindow?.postMessage(
+        { austere: 1, type: "notes", notes: [] },
+        "*",
+      ),
+    );
+    await frame.locator(".austere-callout").waitFor({ state: "hidden" });
 
     await trigger(frame, "Why this one").click();
     await trigger(frame, "Files it changes").click();

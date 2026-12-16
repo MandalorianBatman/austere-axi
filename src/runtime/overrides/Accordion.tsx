@@ -37,7 +37,7 @@ function Fold({
   const open = React.useSyncExternalStore(onFolds, () => isFoldOpen(id));
   const bodyRef = React.useRef<HTMLDivElement>(null);
   const bodyId = React.useId();
-  const title = String(item.props.trigger ?? item.props.value);
+  const title = String(item.props.trigger || item.props.value);
 
   // React only writes hidden as a boolean, so "until-found" is set by hand. The browser
   // removes it on a find-in-page match and fires beforematch, which opens the fold.
@@ -89,6 +89,13 @@ function Fold({
   );
 }
 
+/** FNV-1a: enough to tell one inline fold from another in the short list a host keeps. */
+function hash(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+}
+
 // Without `start` the stock Accordion is untouched (it opens the newest item and keeps one open).
 // With "closed" every item is a fold of its own: its body stays in the DOM as
 // hidden="until-found", so find-in-page and the annotation layer's reveal open it, and what the
@@ -98,10 +105,19 @@ export function AccordionRenderer(all: ComponentRenderProps<AccordionProps>) {
   if (props.start !== "closed") return <StockAccordion {...all} />;
   const items = (props.items ?? []).filter((i): i is ItemNode => i?.props?.value != null);
   if (!items.length) return null;
+  // A named item or Accordion says which fold this is. Inline ones have no name, and two
+  // of them may share a value, so those go by their title and content too.
+  const seen = new Map<string, number>();
   return (
     <div className="openui-accordion openui-accordion-clear austere-folds">
       {items.map((item) => {
-        const id = `${item.statementId ?? statementId}:${item.props.value}`;
+        const owner = item.statementId ?? statementId;
+        const name = owner
+          ? `${owner}:${item.props.value}`
+          : `~${item.props.value}:${hash(JSON.stringify([item.props.trigger, item.props.content]))}`;
+        const nth = seen.get(name) ?? 0;
+        seen.set(name, nth + 1);
+        const id = nth ? `${name}:${nth}` : name;
         return <Fold key={id} id={id} item={item} renderNode={renderNode} />;
       })}
     </div>
