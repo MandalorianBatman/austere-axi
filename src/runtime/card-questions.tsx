@@ -1,7 +1,7 @@
 // How a choice question behaves in a card body (the server marks the page `data-austere-card`): a
 // required one arrives unpicked with the author's default tagged, every one ends with a "Something
 // else" row, and the page tells the hub where each question stands. Review pages keep the stock fields.
-import React, { useEffect, useId, useRef } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import {
   useFormName,
   useGetFieldValue,
@@ -162,8 +162,12 @@ export function useCardQuestion(spec: QuestionSpec, node: () => Element | null):
   const other = meta.on ? meta.text : "";
   const stale = meta.t && held.some((v) => !known.includes(v) && v !== other);
   const hydrate = !meta.t && !required && proposal.length > 0 && held.length === 0;
+  // The Renderer restores a page's saved values in an effect of its own, which runs after this field's
+  // first one. A write before then reports a form without them, and the hub would keep that as the draft.
+  const [restored, setRestored] = useState(false);
+  useEffect(() => setRestored(true), []);
   useEffect(() => {
-    if (streaming) return;
+    if (streaming || !restored) return;
     if (stale) save(picks, { ...meta, t: picks.length > 0 || meta.on });
     // Untouched, an optional question's default is what a skip sends.
     else if (hydrate) {

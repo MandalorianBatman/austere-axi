@@ -816,6 +816,14 @@ test("card questions: unpicked, stepped through, waited for, and answered one wo
     out,
   );
   assert.doesNotMatch(out, /Current settings/);
+  // The card was left and came back before sending: every value still goes, and still shows afterwards.
+  const sent = (await cards()).groups.flatMap((g) => g.cards).find((c) => c.id === id);
+  assert.equal(sent?.answer?.values?.invite, "link");
+  assert.equal(sent?.answer?.values?.currency, "Swiss franc");
+  await page.reload();
+  const again = await openCard(page, id);
+  await again.dialog.getByText("5 of 6 picked · 1 default · 2 changed", { exact: true }).waitFor();
+  assert.ok(await again.body.getByRole("radio", { name: /Anyone with the link/ }).isChecked());
   assert.deepEqual(problems, []);
   await close();
 });
