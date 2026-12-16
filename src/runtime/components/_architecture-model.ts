@@ -3,7 +3,7 @@
 // (test/components.test.ts). Never throws on agent input.
 import dagre from "@dagrejs/dagre";
 import type { EdgeLabel, NodeLabel } from "@dagrejs/dagre";
-import { lanesPlanWidth, runLanes, runStackedLanes } from "./_architecture-lanes.ts";
+import { lanesPlanWidth, runLanes } from "./_architecture-lanes.ts";
 
 // Vocabulary borrowed from archify's JSON IR, so agents that know it feel at home.
 export const NODE_KINDS = [
@@ -155,13 +155,11 @@ export const SIZES = {
   tagRow: 17,
 };
 
-// Width the page column gives a diagram on desktop; the renderer passes the
-// real width of its container when it knows it.
+// Width the page column gives a diagram on desktop: what `check` measures a
+// layout against when it says whether the diagram will scroll.
 export const DEFAULT_TARGET_WIDTH = 900;
 // A laptop (1280px window) on a page with a lanes diagram, which widens.
 export const LANES_TARGET_WIDTH = 1180;
-// From this width up, lanes too wide to fit scroll as columns rather than stack.
-export const LANES_SCROLL_WIDTH = 1000;
 
 /**
  * Approximate advance width of text at a font size. Deterministic (no DOM) and
@@ -641,33 +639,18 @@ export function scaleAt(layout: { width: number }, targetWidth = DEFAULT_TARGET_
 }
 
 /**
- * Lay out a model. direction "right" or "down" forces it. "auto" keeps
- * left-to-right while its text stays legible at `targetWidth`, otherwise
- * top-to-bottom (a long page is cheap to scroll; shrunken text is not), and
- * when neither is legible, top-to-bottom unless left-to-right shrinks clearly
- * less. So the same diagram can run across on a desktop and down on a phone.
+ * Lay out a model. direction "down" runs it top to bottom, "lanes" makes each
+ * top-level Group a column, and "right" and "auto" run it left to right. The
+ * layout never depends on the width of the screen: the frame shrinks the
+ * drawing to the legible scale and scrolls it sideways when it is wider than
+ * its box, so a phone shows the diagram a desktop shows.
  */
-export function layoutModel(model: Model, targetWidth = DEFAULT_TARGET_WIDTH): Layout | null {
+export function layoutModel(model: Model): Layout | null {
   if (!model.nodes.length) return null;
-  if (model.direction === "right") return runLayout(model, "LR");
   if (model.direction === "down") return runLayout(model, "TB");
-  // Lanes: columns on a desktop (shrunk to the legible scale, then scrolled);
-  // on a narrow screen that cannot hold them, the same lanes stacked as bands.
-  // Decided from the unrouted width, so a phone never routes the columns.
-  const planned = model.direction === "lanes" ? lanesPlanWidth(model) : 0;
-  if (planned) {
-    if (planned * LEGIBLE_SCALE <= targetWidth || targetWidth >= LANES_SCROLL_WIDTH)
-      return runLanes(model);
-    return runStackedLanes(model, targetWidth);
-  }
-  const lr = runLayout(model, "LR");
-  if (scaleAt(lr, targetWidth) >= LEGIBLE_SCALE) return lr;
-  const tb = runLayout(model, "TB");
-  if (scaleAt(tb, targetWidth) >= LEGIBLE_SCALE) return tb;
-  // Neither fits: top-to-bottom unless left-to-right is clearly larger. Down
-  // keeps each group in fewer ranks, so zones stay compact instead of
-  // stretching into bands across the diagram.
-  return scaleAt(lr, targetWidth) > scaleAt(tb, targetWidth) * 1.1 ? lr : tb;
+  // Without Groups there are no lanes: the usual layout is used.
+  if (model.direction === "lanes" && lanesPlanWidth(model)) return runLanes(model);
+  return runLayout(model, "LR");
 }
 
 /**
@@ -690,22 +673,21 @@ export function architectureNotes(props: ArchitectureInput | null | undefined): 
       );
     else if (scaleAt(lanes, LANES_TARGET_WIDTH) < LEGIBLE_SCALE)
       layoutNote(
-        `These lanes need about ${lanes.width}px; a laptop page gives about ${LANES_TARGET_WIDTH}px, so they scroll sideways there (narrow screens stack them as bands). To fit: fewer lanes, fewer boxes side by side, shorter edge labels.`,
+        `These lanes need about ${lanes.width}px; a laptop page gives about ${LANES_TARGET_WIDTH}px, so they scroll sideways. To fit: fewer lanes, fewer boxes side by side, shorter edge labels.`,
       );
   } else {
-    // Not lanes and not empty: always a dagre layout.
-    const l = layoutModel(model, DEFAULT_TARGET_WIDTH) as Layout;
-    if (scaleAt(l, DEFAULT_TARGET_WIDTH) < LEGIBLE_SCALE) {
-      const forced = model.direction === "right" || model.direction === "down";
-      const auto = forced
-        ? (layoutModel({ ...model, direction: "auto" }, DEFAULT_TARGET_WIDTH) as Layout)
-        : l;
+    // Not lanes and not empty: always a dagre layout. Only a direction the author forced is
+    // held against the page width; auto runs across and scrolls, which is what it says it does.
+    const forced = model.direction === "right" || model.direction === "down";
+    const l = layoutModel(model) as Layout;
+    if (forced && scaleAt(l, DEFAULT_TARGET_WIDTH) < LEGIBLE_SCALE) {
+      const auto = layoutModel({ ...model, direction: "auto" }) as Layout;
       const advice =
-        forced && scaleAt(auto, DEFAULT_TARGET_WIDTH) >= LEGIBLE_SCALE
+        scaleAt(auto, DEFAULT_TARGET_WIDTH) >= LEGIBLE_SCALE
           ? "Leave direction out (auto) to fit the page."
           : 'To fit: split it into smaller diagrams, or use direction "lanes" if it divides into owners or tiers.';
       layoutNote(
-        `${forced ? `direction "${model.direction}" makes this` : "This diagram is"} about ${l.width}px wide, more than the page gives (about ${DEFAULT_TARGET_WIDTH}px), so it scrolls sideways. ${advice}`,
+        `direction "${model.direction}" makes this about ${l.width}px wide, more than the page gives (about ${DEFAULT_TARGET_WIDTH}px), so it scrolls sideways. ${advice}`,
       );
     }
   }

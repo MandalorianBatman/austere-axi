@@ -223,8 +223,12 @@ test("check suggests auto only when auto fits, and warns once for a diagram show
     Array.from({ length: n - 1 }, (_, i) => `e${i} = Edge(n${i}, n${i + 1})`);
   const diagram = (n: number, label: string, direction: string) =>
     `d = Architecture([${Array.from({ length: n }, (_, i) => `n${i}`)}], [${Array.from({ length: n - 1 }, (_, i) => `e${i}`)}], null, "${direction}")\n${[...chain(n, label), ...steps(n)].join("\n")}`;
-  // Forced across, but auto (down) fits: suggest auto.
-  const fits = checkHtml(page(`root = Stack([d])\n${diagram(9, "Step", "right")}`)).warnings.find(
+  // One node fanning out to twelve: forced down it is far too wide, and auto (across) fits.
+  const idsOfFan = ["hub", ...Array.from({ length: 12 }, (_, i) => `f${i}`)];
+  const fanDefs = idsOfFan.map((id) => `${id} = Node("Service ${id} with a long name")`);
+  const fanLinks = idsOfFan.slice(1).map((id, i) => `k${i} = Edge(hub, ${id})`);
+  const fan = `d = Architecture([${idsOfFan}], [${fanLinks.map((l) => l.split(" ")[0])}], null, "down")\n${fanDefs.join("\n")}\n${fanLinks.join("\n")}`;
+  const fits = checkHtml(page(`root = Stack([d])\n${fan}`)).warnings.find(
     (w) => w.code === "architecture-layout",
   );
   assert.match(fits?.message ?? "", /Leave direction out/);

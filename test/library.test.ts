@@ -22,7 +22,9 @@ import { compareSignatures, readSnapshot, signaturesOf } from "../scripts/lib/si
 // with `components search|show`), ~6550 → ~5765 tokens.
 // 5800 → 5950: the shadcn pack's names join the slot unions and the "Also in"
 // lines (~5765 → ~5905 tokens).
-const PROMPT_BUDGET_TOKENS = 5950;
+// 5950 → 5960: Architecture's description says that a diagram wider than the
+// page scrolls sideways instead of restacking (~5949 → ~5955 tokens).
+const PROMPT_BUDGET_TOKENS = 5960;
 const DESCRIPTION_MAX_CHARS = 280;
 // Every agent reads `--help` once per session, before spec. 1100: one loop, owner-only rows
 // in `help all` (~1418 → ~1083 tokens). 1160: step 0, `find`, and the

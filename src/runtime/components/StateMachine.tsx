@@ -74,7 +74,7 @@ export const StateMachine = austereComponent({
     direction: z.enum(FLOW_DIRECTIONS).optional(),
   }),
   description:
-    "States and the transitions between them, laid out automatically: write no coordinates. Each State and Transition is its own statement and click target. direction auto (default) runs across when that fits the page legibly, else down.",
+    "States and the transitions between them, laid out automatically: write no coordinates. Each State and Transition is its own statement and click target. direction auto (default) runs across, scrolling sideways when too wide; down runs top to bottom.",
   renderer: StateMachineView,
   example: [
     `lock = StateMachine([lkStart, lkIdle, lkHeld], [lkFirst, lkAcquire, lkRelease])

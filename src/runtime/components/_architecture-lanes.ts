@@ -157,8 +157,8 @@ export function runLanes(model: Model): Layout | null {
 }
 
 /**
- * Width the columns need before any routing (cheap): what decides between
- * columns and stacked bands, and whether the page should widen.
+ * Width the columns need before any routing (cheap): what decides whether the
+ * page should widen for them.
  */
 export function lanesPlanWidth(model: Model): number {
   return planColumns(model)?.width ?? 0;
@@ -205,33 +205,6 @@ function planColumns(model: Model): Plan | null {
   return plan;
 }
 
-/**
- * The same lanes stacked as bands, one above the other, for a narrow screen:
- * boxes take the width, lines run down channels on either side.
- */
-export function runStackedLanes(model: Model, targetWidth: number): Layout | null {
-  const lanes = prepareLanes(model);
-  if (!lanes) return null;
-  // Same order as the columns, pins included: top to bottom by row.
-  assignGlobalRows(lanes, model.edges);
-  for (const lane of lanes) lane.rows.sort((a, b) => a.g - b.g);
-  const byId = new Map(model.nodes.map((n) => [n.id, n]));
-  const sizes = new Map<string, number>([
-    ["left", 22],
-    ["right", 22],
-  ]);
-  const layout = routeWithGrowth(
-    model,
-    sizes,
-    () => placeBands(lanes, byId, sizes, model, targetWidth),
-    STACKED_MAX_CHANNEL,
-  );
-  if (layout) layout.rankdir = "stacked";
-  return layout;
-}
-
-const STACKED_MAX_CHANNEL = 22 + 6 * 9;
-
 function prepareLanes(model: Model): Lane[] | null {
   const lanes = assignLanes(model);
   if (!lanes) return null;
@@ -241,12 +214,7 @@ function prepareLanes(model: Model): Lane[] | null {
 }
 
 /** Route, then widen any channel that ran out of tracks and route again. */
-function routeWithGrowth(
-  model: Model,
-  sizes: Map<string, number>,
-  place: () => Geometry,
-  maxSize = Infinity,
-): Layout {
+function routeWithGrowth(model: Model, sizes: Map<string, number>, place: () => Geometry): Layout {
   let result: { geo: Geometry; routed: Map<string, Point[]> } | null = null;
   for (let pass = 0; pass < 2; pass++) {
     const geo = place();
@@ -255,7 +223,7 @@ function routeWithGrowth(
     const grow = channelShortfall(geo, routed);
     let changed = false;
     for (const [key, need] of grow) {
-      const next = Math.min(maxSize, Math.max(sizes.get(key) || 0, need));
+      const next = Math.max(sizes.get(key) || 0, need);
       if (next > (sizes.get(key) || 0)) {
         sizes.set(key, next);
         changed = true;
@@ -653,101 +621,6 @@ function placeColumns(
     if (b.rowIndex > a.rowIndex) return ["bottom", "top"];
     if (b.rowIndex < a.rowIndex) return ["top", "bottom"];
     return b.x > a.x ? ["right", "left"] : ["left", "right"];
-  };
-  return { lanes, boxes, channels, frameLines, sides, width, height };
-}
-
-function placeBands(
-  lanes: Lane[],
-  byId: Map<string, ModelNode>,
-  sizes: Map<string, number>,
-  model: Model,
-  targetWidth: number,
-): Geometry {
-  const L = LANES;
-  const left = known(sizes, "left");
-  const right = known(sizes, "right");
-  // Fit the width it is given: it may shrink to the legible scale, never scroll.
-  const target = (targetWidth || 360) / 0.85;
-  const room = Math.max(180, Math.min(720, target - left - right - L.lanePad * 2 - 4));
-  sizeLaneHeads(lanes, () => room);
-  const boxes = new Map<string, Box>();
-  const channels: Channel[] = [];
-  const x0 = left + L.lanePad;
-  let y = L.margin;
-  let seq = 0;
-  let prevBottom: number | null = null;
-  let prevLine: string[] = [];
-  const nested = model.groups.some((g) => g.parent);
-  for (const lane of lanes) {
-    const top = y;
-    y += (lane.headLine ? L.head : 0) + (nested ? 16 : 0) + L.lanePad;
-    if (prevBottom !== null)
-      channels.push({ key: `band${lane.index}`, axis: "y", lo: prevBottom, hi: top, fixed: true });
-    let first = true;
-    for (const row of lane.rows) {
-      // Side by side only when the boxes fit; otherwise one per row.
-      const natural = row.ids.map((id) => sizeNode(known(byId, id)));
-      const fits =
-        natural.reduce((sum, n) => sum + n.width, 0) + L.colGap * (row.ids.length - 1) <= room;
-      const lines = fits ? [row.ids] : row.ids.map((id) => [id]);
-      for (const ids of lines) {
-        if (!first) {
-          let gap = sizes.get(`s${seq}`) ?? 30;
-          for (const e of model.edges) {
-            const lb = sizeEdgeLabel(e.label);
-            if (!lb) continue;
-            const pair = (p: string, q: string) => prevLine.includes(p) && ids.includes(q);
-            if (pair(e.from, e.to) || pair(e.to, e.from)) gap = Math.max(gap, lb.height + 30);
-          }
-          channels.push({ key: `s${seq}`, axis: "y", lo: y, hi: y + gap });
-          y += gap;
-        }
-        first = false;
-        const w = (room - L.colGap * (ids.length - 1)) / ids.length;
-        const sized = ids.map((id) => sizeNode(known(byId, id), Math.floor(w)));
-        const h = Math.max(...sized.map((b) => b.height));
-        let bx = x0;
-        ids.forEach((id, k) => {
-          boxes.set(id, {
-            ...sized[k],
-            x: bx,
-            y: Math.round(y + (h - sized[k].height) / 2),
-            rowIndex: seq,
-            laneIndex: lane.index,
-          });
-          bx += sized[k].width + L.colGap;
-        });
-        y += h;
-        seq++;
-        prevLine = ids;
-      }
-    }
-    y += L.lanePad;
-    lane.frame = { x: left, y: top, w: room + L.lanePad * 2, h: y - top };
-    prevBottom = y;
-    y += 26;
-  }
-  const width = left + room + L.lanePad * 2 + right;
-  // Every model with lanes has at least one lane.
-  const height = (prevBottom as number) + L.margin;
-  channels.push(
-    { key: "left", axis: "x", lo: 0, hi: left },
-    { key: "right", axis: "x", lo: width - right, hi: width },
-  );
-  const frameLines = {
-    xs: [left, width - right],
-    ys: lanes.flatMap((l) => [l.frame.y, l.frame.y + l.frame.h]),
-  };
-  // Down the right side going forward, up the left going back; the next box
-  // directly below gets a straight drop.
-  const sides = (e: ModelEdge): [Side, Side] => {
-    const a = known(boxes, e.from);
-    const b = known(boxes, e.to);
-    if (a.rowIndex === b.rowIndex) return b.x > a.x ? ["right", "left"] : ["left", "right"];
-    if (b.rowIndex === a.rowIndex + 1 && b.x < a.x + a.width && a.x < b.x + b.width)
-      return ["bottom", "top"];
-    return b.rowIndex > a.rowIndex ? ["right", "right"] : ["left", "left"];
   };
   return { lanes, boxes, channels, frameLines, sides, width, height };
 }

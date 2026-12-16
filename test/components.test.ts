@@ -414,17 +414,17 @@ test("Architecture layout: nodes never overlap, groups contain their members, se
     }
 });
 
-test("Architecture layout: auto runs across with room and down on a phone", () => {
+test("Architecture layout: auto runs across, and down only when the author asks for it", () => {
   const chain = ["a", "b", "c", "d", "e", "f"].map((id) => N(id, `${id} service`));
   const edges = chain.slice(1).map((n, i) => E(`e${i}`, chain[i], n));
   const model = buildModel({ nodes: chain, edges });
-  assert.equal(laid(model, 2000).rankdir, "LR");
-  assert.equal(laid(model, 360).rankdir, "TB");
-  assert.equal(laid(buildModel({ nodes: chain, edges, direction: "right" }), 360).rankdir, "LR");
+  assert.equal(laid(model).rankdir, "LR");
+  assert.equal(laid(buildModel({ nodes: chain, edges, direction: "right" })).rankdir, "LR");
+  assert.equal(laid(buildModel({ nodes: chain, edges, direction: "down" })).rankdir, "TB");
   assert.equal(layoutModel(buildModel({ nodes: [], edges: [] })), null);
 });
 
-test("Architecture layout: when neither direction is legible, auto prefers down unless across is clearly larger", () => {
+test("Architecture layout: across too wide for the page still runs across, so the block scrolls", () => {
   // The cold-start author's notification-service diagram, verbatim: three zones, long edge labels.
   const app = N("app", "Web and mobile apps", "frontend");
   const monolith = N("monolith", "Monolith", "backend", "orders, accounts");
@@ -458,12 +458,10 @@ test("Architecture layout: when neither direction is legible, auto prefers down 
       G("providers", "Third-party providers", [ses, fcm], "region"),
     ],
   });
-  const lr = laid({ ...model, direction: "right" });
-  const tb = laid({ ...model, direction: "down" });
-  const auto = laid(model, 900);
-  // Across does not fit legibly at page width, and it is not clearly bigger than down.
-  assert.ok(900 / lr.width < 0.85, `lr=${lr.width}`);
-  assert.equal(auto.rankdir, "TB", `lr=${lr.width} tb=${tb.width}`);
+  const auto = laid(model);
+  // Across does not fit legibly at page width: the frame scrolls it rather than the layout turning down.
+  assert.ok(900 / auto.width < 0.85, `lr=${auto.width}`);
+  assert.equal(auto.rankdir, "LR");
 });
 
 test("Architecture text: wrapping keeps lines within width and marks a cut", () => {
@@ -673,7 +671,7 @@ function laneProblems(l: Layout): string[] {
 }
 
 test("Architecture lanes: groups become columns in order, rows line up, every line is right-angled and clear of boxes", () => {
-  const l = laid(treasury(), 1300);
+  const l = laid(treasury());
   assert.equal(l.rankdir, "lanes");
   assert.deepEqual(laneProblems(l), []);
   const lanes = l.groups.filter((g) => g.lane);
@@ -707,22 +705,34 @@ test("Architecture lanes: groups become columns in order, rows line up, every li
   assert.equal(l.edges.find((e) => e.id === "abn")?.tone, "danger");
 });
 
-test("Architecture lanes: a narrow screen gets the lanes stacked as bands that fit the width", () => {
-  const l = laid(treasury(), 360);
-  assert.equal(l.rankdir, "stacked");
+test("Architecture lanes: however many lanes, they stay columns side by side", () => {
+  // Seven lanes need more than a page column gives: the frame scrolls them; they never turn into bands.
+  const nodes = Array.from({ length: 7 }, (_, i) =>
+    N(`n${i}`, `Service number ${i} with a name`, "backend", "detail"),
+  );
+  const edges = nodes.slice(1).map((n, i) => E(`e${i}`, nodes[i], n, "a label of some length"));
+  const l = laid(
+    buildModel({
+      nodes,
+      edges,
+      groups: nodes.map((n, i) => G(`g${i}`, `TEAM ${i}`, [n])),
+      direction: "lanes",
+    }),
+  );
+  assert.equal(l.rankdir, "lanes");
   assert.deepEqual(laneProblems(l), []);
-  // It may shrink to the legible scale to fit, but never scroll.
-  assert.ok(l.width <= 360 / 0.85 + 1, `stacked width ${l.width}`);
+  assert.ok(l.width > 900 / 0.85, `seven lanes fit a page column: ${l.width}`);
   const lanes = l.groups.filter((g) => g.lane);
+  assert.equal(lanes.length, 7);
   for (let i = 1; i < lanes.length; i++)
     assert.ok(
-      lanes[i].y >= lanes[i - 1].y + lanes[i - 1].height,
+      lanes[i].x >= lanes[i - 1].x + lanes[i - 1].width,
       `${lanes[i].id} starts inside ${lanes[i - 1].id}`,
     );
 });
 
 test("Architecture lanes: a pinned row is exact, and two pins on one row sit side by side", () => {
-  const l = laid(treasury("lanes", { cli: 1, factory: 1, slack: 9 }), 1600);
+  const l = laid(treasury("lanes", { cli: 1, factory: 1, slack: 9 }));
   assert.deepEqual(laneProblems(l), []);
   const at = (id: string) => l.nodes.find((n) => n.id === id) ?? assert.fail(id);
   assert.equal(at("cli").y, at("factory").y);
@@ -730,14 +740,6 @@ test("Architecture lanes: a pinned row is exact, and two pins on one row sit sid
   assert.ok(
     at("slack").y > Math.max(...["crypto", "torstone", "fx"].map((id) => at(id).y)),
     "slack pinned below the rest",
-  );
-  // On a phone the bands keep the pinned order too.
-  const phone = laid(treasury("lanes", { cli: 3, factory: 1, adapters: 2 }), 360);
-  const ph = (id: string) => phone.nodes.find((n) => n.id === id) ?? assert.fail(id);
-  assert.equal(phone.rankdir, "stacked");
-  assert.ok(
-    ph("factory").y < ph("adapters").y && ph("adapters").y < ph("cli").y,
-    "pinned order on a phone",
   );
   // Without groups there are no lanes: the usual layout is used.
   const plain = buildModel({
@@ -784,12 +786,10 @@ test("Architecture lanes: random diagrams lay out without throwing, overlapping 
       ),
     );
     const model = buildModel({ nodes, edges, groups, direction: "lanes" });
-    for (const width of [1300, 360]) {
-      const l = layoutModel(model, width);
-      if (!l || !["lanes", "stacked"].includes(l.rankdir)) continue; // no groups: the usual layout
-      const problems = laneProblems(l);
-      assert.deepEqual(problems, [], `round ${round} at ${width}: ${problems.join("; ")}`);
-    }
+    const l = layoutModel(model);
+    if (!l || l.rankdir !== "lanes") continue; // no groups: the usual layout
+    const problems = laneProblems(l);
+    assert.deepEqual(problems, [], `round ${round}: ${problems.join("; ")}`);
   }
   assert.ok(performance.now() - t0 < 20000, `took ${Math.round(performance.now() - t0)} ms`);
 });
@@ -804,7 +804,6 @@ test("Architecture lanes: a fork of three or more stacks in its column; two sit 
       groups: [G("lane", "Lane", [src, ...outs.slice(0, 2)])],
       direction: "lanes",
     }),
-    1300,
   );
   const twoAt = (id: string) => two.nodes.find((n) => n.id === id) ?? assert.fail(id);
   assert.equal(twoAt("a").y, twoAt("b").y);
@@ -815,14 +814,13 @@ test("Architecture lanes: a fork of three or more stacks in its column; two sit 
       groups: [G("lane", "Lane", [src, ...outs])],
       direction: "lanes",
     }),
-    1300,
   );
   const xs = new Set(three.nodes.map((n) => n.x));
   assert.equal(xs.size, 1, "one column");
   assert.deepEqual(laneProblems(three), []);
 });
 
-test("Architecture lanes: too wide for the page, columns scroll on a desktop and stack on a narrower screen; the page widens only when needed", () => {
+test("Architecture lanes: the page widens only when the lanes need more than the column gives", () => {
   const lanesOf = (count: number) => {
     const nodes = Array.from({ length: count }, (_, i) =>
       N(`n${i}`, `Service number ${i} with a name`, "backend", "detail"),
@@ -836,11 +834,10 @@ test("Architecture lanes: too wide for the page, columns scroll on a desktop and
     });
   };
   const seven = lanesOf(7);
-  assert.equal(laid(seven, 1180).rankdir, "lanes");
-  assert.equal(laid(seven, 900).rankdir, "stacked");
+  assert.equal(laid(seven).rankdir, "lanes");
   assert.equal(wantsWidePage(seven), true);
   const three = lanesOf(3);
-  assert.equal(laid(three, 900).rankdir, "lanes");
+  assert.equal(laid(three).rankdir, "lanes");
   assert.equal(wantsWidePage(three), false);
 });
 
@@ -861,7 +858,7 @@ test("Architecture lanes: a long path-like label wraps at its separators instead
     ],
     direction: "lanes",
   });
-  const l = laid(model, 1180);
+  const l = laid(model);
   assert.equal(l.rankdir, "lanes");
   assert.deepEqual(laneProblems(l), []);
 });
@@ -1514,51 +1511,50 @@ test("ClassDiagram: a multiplicity stays clear of every link label, box and othe
   ];
   type Rect = { x0: number; y0: number; x1: number; y1: number };
   const meet = (p: Rect, q: Rect) => p.x0 < q.x1 && q.x0 < p.x1 && p.y0 < q.y1 && q.y0 < p.y1;
-  for (const direction of ["down", "right", "auto"])
-    for (const width of [900, 375]) {
-      const layout = layoutFlow(buildFlow({ classes, links, direction }, CLASS_DIAGRAM), width);
-      assert.ok(layout);
-      const taken: [string, Rect][] = [
-        ...layout.nodes.map((n): [string, Rect] => [
-          n.id,
-          { x0: n.x, y0: n.y, x1: n.x + n.width, y1: n.y + n.height },
-        ]),
-        ...layout.edges.flatMap(({ id, labelBox: l }): [string, Rect][] =>
-          l
-            ? [
-                [
-                  `the label of ${id}`,
-                  {
-                    x0: l.cx - l.width / 2,
-                    y0: l.cy - l.height / 2,
-                    x1: l.cx + l.width / 2,
-                    y1: l.cy + l.height / 2,
-                  },
-                ],
-              ]
-            : [],
-        ),
-      ];
-      let texts = 0;
-      for (const e of layout.edges)
-        for (const [text, at] of [
-          [e.ends?.fromText, e.fromTextAt],
-          [e.ends?.toText, e.toTextAt],
-        ] as const) {
-          if (!text) continue;
-          const where = `${direction} at ${width}: "${text}" of ${e.id}`;
-          assert.ok(at, `${where} is placed`);
-          const r = endTextBox(text, at.x, at.y);
-          assert.ok(
-            r.x0 >= 0 && r.y0 >= 0 && r.x1 <= layout.width && r.y1 <= layout.height,
-            `${where} is inside the diagram`,
-          );
-          for (const [what, q] of taken) assert.ok(!meet(r, q), `${where} meets ${what}`);
-          taken.push([`"${text}" of ${e.id}`, r]);
-          texts++;
-        }
-      assert.equal(texts, 6);
-    }
+  for (const direction of ["down", "right", "auto"]) {
+    const layout = layoutFlow(buildFlow({ classes, links, direction }, CLASS_DIAGRAM));
+    assert.ok(layout);
+    const taken: [string, Rect][] = [
+      ...layout.nodes.map((n): [string, Rect] => [
+        n.id,
+        { x0: n.x, y0: n.y, x1: n.x + n.width, y1: n.y + n.height },
+      ]),
+      ...layout.edges.flatMap(({ id, labelBox: l }): [string, Rect][] =>
+        l
+          ? [
+              [
+                `the label of ${id}`,
+                {
+                  x0: l.cx - l.width / 2,
+                  y0: l.cy - l.height / 2,
+                  x1: l.cx + l.width / 2,
+                  y1: l.cy + l.height / 2,
+                },
+              ],
+            ]
+          : [],
+      ),
+    ];
+    let texts = 0;
+    for (const e of layout.edges)
+      for (const [text, at] of [
+        [e.ends?.fromText, e.fromTextAt],
+        [e.ends?.toText, e.toTextAt],
+      ] as const) {
+        if (!text) continue;
+        const where = `${direction}: "${text}" of ${e.id}`;
+        assert.ok(at, `${where} is placed`);
+        const r = endTextBox(text, at.x, at.y);
+        assert.ok(
+          r.x0 >= 0 && r.y0 >= 0 && r.x1 <= layout.width && r.y1 <= layout.height,
+          `${where} is inside the diagram`,
+        );
+        for (const [what, q] of taken) assert.ok(!meet(r, q), `${where} meets ${what}`);
+        taken.push([`"${text}" of ${e.id}`, r]);
+        texts++;
+      }
+    assert.equal(texts, 6);
+  }
 });
 
 test("ClassDiagram notes: members over 5, accessors, bare associations, and a class diagram that is a data model", () => {
