@@ -112,7 +112,7 @@ test("the focused card saves and views its files", async (t) => {
     const video = await view(2);
     // Asked from out here: in its sandboxed document no script of the page runs, so none can poll.
     const width = () => video.evaluate(() => document.querySelector("video")?.videoWidth ?? 0);
-    // As long as Playwright's own waits: a busy machine takes more than a few seconds to bring the video in.
+    // As long as Playwright's own waits.
     for (const until = Date.now() + 30_000; !(await width()) && Date.now() < until;)
       await page.waitForTimeout(100);
     assert.ok((await width()) > 0, "the video did not load");

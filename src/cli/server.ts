@@ -3496,8 +3496,15 @@ export async function runServer({
       "accept-ranges": "bytes",
       "cache-control": "private, no-cache",
       "x-content-type-options": "nosniff",
-      // Chrome draws no PDF in a sandboxed document; its viewer gives the PDF no access to this origin.
-      ...(file.type === "application/pdf" ? {} : { "content-security-policy": "sandbox" }),
+      // Chrome draws no PDF in a sandboxed document; its viewer gives the PDF no access to this origin. Chrome 158
+      // loads no video into a sandboxed document of an opaque origin. Neither sandbox lets a script run.
+      ...(file.type === "application/pdf"
+        ? {}
+        : {
+            "content-security-policy": file.type.startsWith("video/")
+              ? "sandbox allow-same-origin"
+              : "sandbox",
+          }),
     };
     const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ""));
     if (range && (range[1] || range[2])) {
