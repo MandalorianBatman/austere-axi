@@ -359,6 +359,61 @@
 .cc .cc-body iframe {
   pointer-events: none;
 }
+/* The pull request's status line (pr-line.tsx). */
+.pr-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--spacing) * 1) calc(var(--spacing) * 3);
+  min-width: 0;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+}
+.pr-state {
+  --dot: var(--muted-foreground);
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.pr-state::before {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dot);
+  content: "";
+}
+.pr-state.is-passed,
+.pr-state.is-approved {
+  --dot: var(--success);
+}
+.pr-state.is-running,
+.pr-state.is-needed {
+  --dot: var(--warning);
+}
+.pr-state.is-failed,
+.pr-state.is-changes {
+  --dot: var(--destructive);
+}
+.pr-line a {
+  position: relative;
+  z-index: 2;
+  color: var(--primary);
+}
+.pr-diff {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+.pr-added {
+  color: var(--success);
+}
+.pr-removed {
+  color: var(--destructive);
+}
+
 .cc-foot {
   display: flex;
   align-items: center;

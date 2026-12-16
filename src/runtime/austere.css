@@ -2256,7 +2256,8 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   vertical-align: 1px;
 }
 
-/* RiskRadar: a 44px radar at the right; hover or focus shows the legend under it. */
+/* RiskRadar: where there is room, a 128px radar at the top right whose dots open notes; else a 44px radar at the
+   right, whose hover or focus shows the legend under it. */
 .austere-risk {
   position: relative;
   display: flex;
@@ -2305,6 +2306,88 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
 }
 .austere-risk-dot.is-high {
   fill: var(--austere-theme-destructive);
+}
+.austere-risk-unrated {
+  fill: none;
+  stroke: var(--austere-faint);
+}
+.austere-risk-chart {
+  position: relative;
+  width: 128px;
+  height: 128px;
+}
+.austere-risk-hit {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  cursor: help;
+}
+.austere-risk-hit:hover,
+.austere-risk-hit:focus-visible {
+  outline: 2px solid var(--austere-accent-line);
+  outline-offset: -1px;
+}
+.austere-risk-note {
+  display: none;
+  position: absolute;
+  z-index: 20;
+  right: calc(100% + 8px);
+  width: 236px;
+  padding: 8px 10px;
+  border: 1px solid var(--austere-line-3);
+  border-radius: var(--austere-theme-radius-md);
+  background: var(--austere-pop);
+  box-shadow: var(--austere-shadow-pop);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.austere-risk-note b {
+  margin-inline-end: 8px;
+  font-weight: 500;
+}
+.austere-risk-note .austere-risk-why {
+  display: block;
+  margin-top: 4px;
+}
+.austere-risk-hit:hover + .austere-risk-note,
+.austere-risk-hit:focus + .austere-risk-note {
+  display: block;
+}
+/* One note at a time: the dot under the pointer wins over a focused one, so the two never overlap. */
+.austere-risk-chart:has(.austere-risk-hit:hover)
+  .austere-risk-hit:focus:not(:hover)
+  + .austere-risk-note {
+  display: none;
+}
+/* The large radar sits beside the first blocks of the Stack that holds it. The third row takes the radar's extra
+   height, so the blocks beside it keep their own spacing. */
+.austere-page [style*="flex-direction: column"]:has(> .austere-node > .austere-risk.is-large) {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto 1fr;
+  column-gap: 16px;
+}
+.austere-page
+  [style*="flex-direction: column"]:has(> .austere-node > .austere-risk.is-large)
+  > *
+  > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.austere-page
+  [style*="flex-direction: column"]:has(> .austere-node > .austere-risk.is-large)
+  > :nth-child(-n + 3)
+  > * {
+  grid-column: 1;
+}
+.austere-page
+  [style*="flex-direction: column"]:has(> .austere-node > .austere-risk.is-large)
+  > .austere-node
+  > .austere-risk.is-large {
+  grid-column: 2;
+  grid-row: 1 / 4;
+  align-self: start;
 }
 .austere-risk-label {
   fill: var(--austere-muted);

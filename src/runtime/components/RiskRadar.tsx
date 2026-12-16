@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useId, useMemo, useSyncExternalStore } from "react";
 import { z } from "zod";
 import type { RendererArgs } from "../../../types/pack.d.ts";
 import { austereComponent } from "../define.ts";
@@ -8,24 +8,29 @@ import type { RiskRating } from "./_card-parse.ts";
 
 const riskProps = z.object({ risks: z.array(z.string()) });
 
+/** A point `d` out from the centre `c` along spoke `i` of `n`, the first pointing up. */
+function spoke(c: number, d: number, i: number, n: number): [number, number] {
+  const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+  return [c + d * Math.cos(a), c + d * Math.sin(a)];
+}
+
 /** The radar: one spoke per dimension, a dot per rated one at its level, the shape filled in the worst level's tone. */
 function Radar({
   ratings,
   size,
   labels,
+  large,
 }: {
   ratings: RiskRating[];
   size: number;
   labels?: boolean;
+  large?: boolean;
 }) {
-  const pad = labels ? 62 : 3;
+  const pad = labels ? 62 : large ? 8 : 3;
   const c = size / 2;
   const r = c - pad;
   const n = ratings.length;
-  const at = (i: number, d: number) => {
-    const a = -Math.PI / 2 + (i * 2 * Math.PI) / n;
-    return [c + d * Math.cos(a), c + d * Math.sin(a)];
-  };
+  const at = (i: number, d: number) => spoke(c, d, i, n);
   const ring = (f: number) => ratings.map((_, i) => at(i, r * f).join(",")).join(" ");
   const rated = ratings.filter((x) => x.level);
   const shape = ratings.map((x, i) => at(i, (r * riskStep(x.level)) / 3).join(",")).join(" ");
@@ -42,14 +47,20 @@ function Radar({
       })}
       {rated.length > 1 ? <polygon points={shape} className="austere-risk-shape" /> : null}
       {ratings.map((x, i) => {
-        if (!x.level) return null;
+        if (!x.level) {
+          if (!large) return null;
+          const [ux, uy] = at(i, r);
+          return (
+            <circle key={x.axis.key} cx={ux} cy={uy} r={3.5} className="austere-risk-unrated" />
+          );
+        }
         const [dx, dy] = at(i, (r * riskStep(x.level)) / 3);
         return (
           <circle
             key={x.axis.key}
             cx={dx}
             cy={dy}
-            r={labels ? 3.5 : 2}
+            r={large ? 4.5 : labels ? 3.5 : 2}
             className={`austere-risk-dot is-${x.level}`}
           />
         );
@@ -75,9 +86,81 @@ function Radar({
   );
 }
 
+const LARGE = 128;
+/** Half a dot's hover and focus target. */
+const TARGET = 9;
+/** The narrowest page with room for the large radar and a note beside it. */
+const WIDE = "(min-width: 520px)";
+
+/** Room for the large radar: a wide page that is not drawn inside a small card (card density). */
+function useRoom(): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      const q = window.matchMedia(WIDE);
+      q.addEventListener("change", changed);
+      return () => q.removeEventListener("change", changed);
+    },
+    () =>
+      window.matchMedia(WIDE).matches && document.documentElement.dataset.austereDensity !== "card",
+  );
+}
+
+/** The large radar: each dot is its own target, with its note beside the chart on hover or focus. */
+function Chart({ ratings, summary }: { ratings: RiskRating[]; summary: string }) {
+  const id = useId();
+  const c = LARGE / 2;
+  return (
+    <div className="austere-risk-chart" role="group" aria-label={summary}>
+      <Radar ratings={ratings} size={LARGE} large />
+      {ratings.map((x, i) => {
+        const [dx, dy] = spoke(
+          c,
+          ((c - 8) * (x.level ? riskStep(x.level) : 3)) / 3,
+          i,
+          ratings.length,
+        );
+        const level = x.level ?? "not rated";
+        const why = x.why || (x.level ? x.axis.levels[x.level] : "");
+        return (
+          <React.Fragment key={x.axis.key}>
+            {/* Not a button: a click on a control is the control's own, and this one is a part to annotate. */}
+            <span
+              role="img"
+              tabIndex={0}
+              className="austere-risk-hit"
+              style={{ left: dx - TARGET, top: dy - TARGET }}
+              aria-label={`${x.axis.label}: ${level}`}
+              aria-describedby={`${id}-${x.axis.key}`}
+              data-austere-part={x.axis.label}
+              onKeyDown={(e) => {
+                // Esc lets the note go and nothing under it, such as the focused card around the frame.
+                if (e.key !== "Escape") return;
+                e.preventDefault();
+                e.stopPropagation();
+                e.currentTarget.blur();
+              }}
+            />
+            <div
+              id={`${id}-${x.axis.key}`}
+              role="tooltip"
+              className="austere-risk-note"
+              style={{ top: Math.min(Math.max(dy - 24, 0), 48) }}
+            >
+              <b>{x.axis.label}</b>
+              <span className={`austere-risk-level is-${x.level ?? "none"}`}>{level}</span>
+              {why ? <span className="austere-risk-why">{why}</span> : null}
+            </div>
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
 function RiskRadarView({ props, statementId }: RendererArgs<z.infer<typeof riskProps>>) {
   const { ratings, problems } = useMemo(() => parseRisks(props.risks), [props.risks]);
   const worst = worstRisk(ratings);
+  const room = useRoom();
   React.useEffect(() => {
     if (!worst && problems.length)
       reportRuntimeError({
@@ -89,6 +172,12 @@ function RiskRadarView({ props, statementId }: RendererArgs<z.infer<typeof riskP
   }, [worst, problems, statementId]);
   if (!worst) return <div className="austere-render-error">RiskRadar: {problems.join(" ")}</div>;
   const summary = `Risk: worst is ${worst}`;
+  if (room)
+    return (
+      <div className={`austere-risk is-large is-${worst}`} data-austere-part="risk">
+        <Chart ratings={ratings} summary={summary} />
+      </div>
+    );
   return (
     <div className={`austere-risk is-${worst}`}>
       {/* Focus shows the legend as hover does; the radar itself is a picture of the rows under it. */}
@@ -128,7 +217,7 @@ export default austereComponent({
   tier: "extended",
   props: riskProps,
   description:
-    'A merge\'s risk on seven dimensions, drawn small at the top right; hover or focus shows the legend. One line each: "<dimension>: low|medium|high - why", dimensions Blast radius, Behavior, Undo, Evidence, Sensitivity, Novelty, Dependencies. Notes name the dimension.',
+    'A merge\'s risk on seven dimensions, drawn at the top right (small where narrow); hover or focus for notes. One line each: "<dimension>: low|medium|high - why", dimensions Blast radius, Behavior, Undo, Evidence, Sensitivity, Novelty, Dependencies. Notes name the dimension.',
   renderer: RiskRadarView,
   keywords: ["risk", "merge", "radar", "blast radius", "pull request", "review"],
   example: `mergeRisk = RiskRadar(["Blast radius: low - one new button on one page", "Behavior: low - nothing that worked before changes", "Undo: low - reverting removes the button; no saved data moves", "Evidence: low - the export ran on real November data", "Sensitivity: medium - the file holds your spending", "Novelty: low - uses the download helper the app has", "Dependencies: low - no new libraries"])`,

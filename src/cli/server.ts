@@ -223,7 +223,7 @@ import {
   syncSource,
 } from "./firstmate.ts";
 import { fleetStamp, readActivity, readCrew } from "./fleet-view.ts";
-import { mergePull } from "./github.ts";
+import { mergePull, syncCardPrs } from "./github.ts";
 import { CHAT_ID, MAX_CHAT_TEXT, readChat, sendChat } from "./chat.ts";
 import { primaryStamp } from "./primary-read.ts";
 import { Peer } from "./peer.ts";
@@ -5500,6 +5500,8 @@ ${FAVICON_LINK}
           cardWait.set(s.home, Date.now() + wait);
           if (error !== s.error) log("cards", s.home, error);
         }
+      // The status line of every card that names a pull request; a failed read is logged once per wait.
+      for (const e of await syncCardPrs(store.db, { every: 12 * pollMs })) log("cards", e);
     })()
       .catch((err: unknown) => log("cards", err instanceof Error ? err.message : String(err)))
       .finally(() => {

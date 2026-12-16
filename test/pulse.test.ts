@@ -53,6 +53,8 @@ async function startServer(extra: Record<string, string> = {}, state?: string): 
     AUSTERE_AXI_STATE_DIR: dir,
     AUSTERE_AXI_PORT: String(port),
     AUSTERE_AXI_NO_TAILSCALE: "1",
+    // Cards here name made-up pull requests: never ask the real gh about them.
+    AUSTERE_AXI_NO_PR_STATUS: "1",
     AUSTERE_AXI_NO_OPEN: "1",
     AUSTERE_AXI_PERSIST: "",
     OPENUI_TELEMETRY_DISABLED: "1",

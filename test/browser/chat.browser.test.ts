@@ -111,6 +111,8 @@ before(async () => {
     AUSTERE_AXI_STATE_DIR: STATE,
     AUSTERE_AXI_PORT: String(port),
     AUSTERE_AXI_NO_TAILSCALE: "1",
+    // Cards here name made-up pull requests: never ask the real gh about them.
+    AUSTERE_AXI_NO_PR_STATUS: "1",
     AUSTERE_AXI_LINK_HOST: "127.0.0.1",
     AUSTERE_AXI_CLOUD_URL: "http://127.0.0.1:9",
     AUSTERE_AXI_NO_OPEN: "1",

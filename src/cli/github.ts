@@ -4,11 +4,15 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type * as sqlite from "node:sqlite";
-import { factsBody, prUrl, sourceCard, writeIfNew } from "./cards.ts";
+import { dropPrFacts, prFacts, writePrFacts } from "./card-prs.ts";
+import { prUrl, sourceCard, writeIfNew } from "./cards.ts";
 import type { CardPatch } from "./cards.ts";
+import { programFile } from "./programs.ts";
 import { inTransaction } from "./projects.ts";
+import type { PrFacts } from "../shared/hub-api.ts";
 
 const PR_FIELDS = `number title url state isDraft updatedAt mergedAt closedAt mergeable reviewDecision headRefOid
+  additions deletions
   author { __typename login }
   reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } } } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes {
@@ -44,6 +48,8 @@ export interface GhPull {
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
   reviewDecision: string | null;
   headRefOid: string;
+  additions: number;
+  deletions: number;
   author: { __typename: string; login: string } | null;
   reviewRequests: { nodes: { requestedReviewer: { login?: string } | null }[] };
   commits: {
@@ -113,19 +119,36 @@ function checkPassed(c: GhCheck): boolean | null {
   return c.state === "PENDING" || c.state === "EXPECTED" ? null : c.state === "SUCCESS";
 }
 
-function checksBody(detail: string | null | undefined, pr: GhPull, extra: string[]): string {
+/** What a PR's card shows of its checks, review and size, which the hub draws as its status line. */
+export function factsOf(
+  pr: Pick<GhPull, "state" | "reviewDecision" | "commits" | "additions" | "deletions">,
+): PrFacts {
   const rollup = pr.commits.nodes[0]?.commit.statusCheckRollup;
   const checks = rollup?.contexts.nodes ?? [];
-  const facts = checks.filter((c) => checkPassed(c) === true).map((c) => `${checkName(c)} passed.`);
-  const notDone = [
-    ...checks
-      .filter((c) => checkPassed(c) !== true)
-      .map((c) => `${checkName(c)} ${checkPassed(c) === false ? "failed" : "still running"}.`),
-    ...extra,
-  ];
-  if (!checks.length) notDone.unshift("No checks ran on this commit.");
-  const how = `GitHub's checks on \`${pr.headRefOid.slice(0, 7)}\`, the PR's head when austere last asked.`;
-  return factsBody(detail, facts, how, notDone);
+  const failed = checks.filter((c) => checkPassed(c) === false).map(checkName);
+  // The rollup decides: the names are only the first 100 contexts.
+  const state = rollup?.state;
+  return {
+    state: pr.state === "MERGED" ? "merged" : pr.state === "CLOSED" ? "closed" : "open",
+    checks: !state
+      ? "none"
+      : state === "FAILURE" || state === "ERROR"
+        ? "failed"
+        : state === "SUCCESS"
+          ? "passed"
+          : "running",
+    failed,
+    review:
+      pr.reviewDecision === "CHANGES_REQUESTED"
+        ? "changes"
+        : pr.reviewDecision === "REVIEW_REQUIRED"
+          ? "needed"
+          : pr.reviewDecision === "APPROVED"
+            ? "approved"
+            : null,
+    additions: pr.additions,
+    deletions: pr.deletions,
+  };
 }
 
 /** The owner's own PR, or a bot's (an agent's or a dependency bot's). */
@@ -142,11 +165,10 @@ export function pullPatch(pr: GhPull, viewer: string, method: string | null): Ca
   const url = prUrl(pr.url) ?? pr.url;
   const name = `#${pr.number} ${pr.title}`.slice(0, 200);
   const base: CardPatch = { url, text: null, priority: null, holds: 0, actions: "[]" };
-  const card = (p: CardPatch & { title: string }, extra: string[] = []): CardPatch => ({
-    ...base,
-    ...p,
-    body: checksBody(p.text, pr, extra),
-  });
+  // The body names only the commit: the hub's status line says the checks and review. A new commit rewrites it, so
+  // an answer to the commit before (a Merge) is refused.
+  const body = `root = Stack([at])\nat = TextContent("Head commit \`${pr.headRefOid.slice(0, 7)}\`.", "small")\n`;
+  const card = (p: CardPatch & { title: string }): CardPatch => ({ ...base, body, ...p });
   if (pr.state === "MERGED")
     return card({
       kind: "note",
@@ -178,52 +200,32 @@ export function pullPatch(pr: GhPull, viewer: string, method: string | null): Ca
     });
   if (!isOurs(pr, viewer)) return null;
   const rollup = pr.commits.nodes[0]?.commit.statusCheckRollup?.state ?? null;
-  const review =
-    pr.reviewDecision === "CHANGES_REQUESTED"
-      ? ["A reviewer asked for changes."]
-      : pr.reviewDecision === "REVIEW_REQUIRED"
-        ? ["It still needs an approving review."]
-        : [];
-  if (rollup === "FAILURE" || rollup === "ERROR") {
-    const failed = (pr.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? [])
-      .filter((c) => checkPassed(c) === false)
-      .map(checkName);
-    return card(
-      {
-        kind: "attention",
-        raised_by: "app",
-        state: "open",
-        stopped: 1,
-        title: `Checks failing: ${name}`,
-        text: failed.length ? `Failed: ${failed.join(", ")}.` : null,
-      },
-      review,
-    );
-  }
+  if (rollup === "FAILURE" || rollup === "ERROR")
+    return card({
+      kind: "attention",
+      raised_by: "app",
+      state: "open",
+      stopped: 1,
+      title: `Checks failing: ${name}`,
+    });
   if (pr.mergeable === "CONFLICTING")
-    return card(
-      {
-        kind: "attention",
-        raised_by: "app",
-        state: "open",
-        stopped: 1,
-        title: `Conflicts: ${name}`,
-        text: "It no longer merges cleanly into its base.",
-      },
-      review,
-    );
+    return card({
+      kind: "attention",
+      raised_by: "app",
+      state: "open",
+      stopped: 1,
+      title: `Conflicts: ${name}`,
+      text: "It no longer merges cleanly into its base.",
+    });
   if (!pr.isDraft && rollup === "SUCCESS" && pr.mergeable === "MERGEABLE" && method)
-    return card(
-      {
-        kind: "merge",
-        raised_by: "agent",
-        state: "open",
-        stopped: 0,
-        title: `Ready to merge: ${name}`,
-        actions: JSON.stringify([{ label: mergeLabel(method) }]),
-      },
-      review,
-    );
+    return card({
+      kind: "merge",
+      raised_by: "agent",
+      state: "open",
+      stopped: 0,
+      title: `Ready to merge: ${name}`,
+      actions: JSON.stringify([{ label: mergeLabel(method) }]),
+    });
   return card({
     kind: "note",
     raised_by: "agent",
@@ -259,6 +261,11 @@ export async function syncGithub(
   inTransaction(db, () => {
     for (const pr of [...r.open.nodes, ...r.ended.nodes]) {
       const key = `#${pr.number}`;
+      const url = prUrl(pr.url);
+      if (url) {
+        writePrFacts(db, url, factsOf(pr));
+        readsOf(db).set(url, { next: now + PR_EVERY_MS, wait: PR_EVERY_MS });
+      }
       const old = sourceCard(db, "github", repo, key);
       const ended = pr.state !== "OPEN";
       // An ended PR makes a card only when it had one, or it is the owner's (or a bot's) and ended since the add.
@@ -285,6 +292,91 @@ export async function syncGithub(
     }
   });
   return { pulls: r.open.nodes.length + r.ended.nodes.length };
+}
+
+const PULL_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${PR_FIELDS} } }
+}`;
+
+/** `gh api graphql` for one pull request, by its URL in prUrl's spelling. */
+export async function fetchPull(url: string): Promise<GhPull> {
+  const [, , , owner, name, , number] = url.split("/");
+  // By its full path on Windows: the server's folder is a project's, and may hold a gh.exe of its own.
+  const gh = programFile("gh");
+  if (!gh) throw new Error("gh is not on PATH");
+  const { stdout } = await promisify(execFile)(
+    gh,
+    [
+      ...["api", "graphql", "-f", `query=${PULL_QUERY}`],
+      ...["-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`],
+    ],
+    { timeout: 30_000, maxBuffer: 4 << 20 },
+  );
+  const pr = (JSON.parse(stdout) as { data: { repository: { pullRequest: GhPull | null } | null } })
+    .data.repository?.pullRequest;
+  if (!pr) throw new Error("no such pull request, or this gh login cannot see it");
+  return pr;
+}
+
+/** How often an open card's pull request is read again. */
+const PR_EVERY_MS = 3 * 60_000;
+/** A card untouched this long no longer has its pull request read. */
+const PR_FRESH_MS = 14 * 24 * 60 * 60_000;
+/** At most this many pull requests a pass, the most recently changed cards first. */
+const PR_PER_PASS = 20;
+
+/** When each URL may be read again, per open database; memory only, so a quiet pass writes nothing. */
+const reads = new WeakMap<sqlite.DatabaseSync, Map<string, { next: number; wait: number }>>();
+function readsOf(db: sqlite.DatabaseSync): Map<string, { next: number; wait: number }> {
+  let m = reads.get(db);
+  if (!m) reads.set(db, (m = new Map()));
+  return m;
+}
+
+/**
+ * Read the pull requests cards name, whichever source posted them, for the hub's status line: those not merged, on
+ * cards changed in the last 14 days, each at most every `every` ms (after a failure it waits twice as long each
+ * time, up to an hour, and its old facts go). Returns what failed, one line each.
+ */
+export async function syncCardPrs(
+  db: sqlite.DatabaseSync,
+  {
+    fetch = fetchPull,
+    now = Date.now(),
+    every = PR_EVERY_MS,
+  }: { fetch?: (url: string) => Promise<GhPull>; now?: number; every?: number } = {},
+): Promise<string[]> {
+  if (process.env.AUSTERE_AXI_NO_PR_STATUS === "1") return [];
+  const facts = prFacts(db);
+  const state = readsOf(db);
+  const rows = db
+    .prepare(
+      "SELECT url FROM cards WHERE url IS NOT NULL AND updated_at > ? ORDER BY updated_at DESC",
+    )
+    .all(now - PR_FRESH_MS) as { url: string }[];
+  const due = [...new Set(rows.map((r) => prUrl(r.url)))]
+    .filter((u): u is string => !!u)
+    .filter((u) => facts.get(u)?.state !== "merged" && (state.get(u)?.next ?? 0) <= now)
+    .slice(0, PR_PER_PASS);
+  const errors: string[] = [];
+  for (const url of due) {
+    try {
+      writePrFacts(db, url, factsOf(await fetch(url)));
+      state.set(url, { next: now + every, wait: every });
+    } catch (err) {
+      const wait = Math.min(60 * 60_000, (state.get(url)?.wait ?? every) * 2);
+      state.set(url, { next: now + wait, wait });
+      dropPrFacts(db, url);
+      const why = (err as { stderr?: unknown }).stderr;
+      errors.push(
+        `${url}: ${(typeof why === "string" && why.trim()) || (err instanceof Error ? err.message : String(err))}`.slice(
+          0,
+          300,
+        ),
+      );
+    }
+  }
+  return errors;
 }
 
 /**

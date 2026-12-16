@@ -12,6 +12,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
+import type { GhPulls } from "../../src/cli/github.ts";
 import type { CardsResponse, HubCard } from "../../src/shared/hub-api.ts";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { ownerHeaders } from "../owner.ts";
@@ -92,9 +93,15 @@ before(async () => {
   ).run(shift, shift, shift);
   nm.close();
   fs.mkdirSync(BIN);
+  // A read of one PR (an agent's card names it) answers with the recorded #14.
+  const pulls = path.join(FIX, "github", "pulls.json");
+  const recorded = JSON.parse(fs.readFileSync(pulls, "utf8")) as GhPulls;
+  const one = path.join(STATE, "one-pull.json");
+  const pullRequest = recorded.data.repository!.open.nodes.find((p) => p.number === 14);
+  fs.writeFileSync(one, JSON.stringify({ data: { repository: { pullRequest } } }));
   fs.writeFileSync(
     path.join(BIN, "gh"),
-    `#!/bin/sh\nif [ "$1" = api ]; then cat ${JSON.stringify(path.join(FIX, "github", "pulls.json"))}; else echo "$@" >> ${JSON.stringify(GH_CALLS)}; fi\n`,
+    `#!/bin/sh\ncase "$*" in\n  api*number=*) cat ${JSON.stringify(one)} ;;\n  api*) cat ${JSON.stringify(pulls)} ;;\n  *) echo "$@" >> ${JSON.stringify(GH_CALLS)} ;;\nesac\n`,
     { mode: 0o755 },
   );
   port = await freePort();
@@ -108,6 +115,7 @@ before(async () => {
     AUSTERE_AXI_LINK_HOST: "127.0.0.1",
     AUSTERE_AXI_CLOUD_URL: "http://127.0.0.1:9",
     AUSTERE_AXI_NO_OPEN: "1",
+    AUSTERE_AXI_CARD_POLL_MS: "200",
     OPENUI_TELEMETRY_DISABLED: "1",
     CLAUDE_CONFIG_DIR: path.join(STATE, "claude"),
   };
@@ -137,6 +145,43 @@ test("one card per PR across no-mistakes and GitHub", async (t) => {
   assert.equal(on12.length, 1);
   assert.equal(on12[0].source, "github");
   assert.ok(all.some((c) => c.source === "no-mistakes" && c.title === "fix-login: Tests failed"));
+});
+
+test("every card that names a PR has its status line, an agent's included", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  cli([
+    "card",
+    "post",
+    "--title",
+    "Upload retry ready",
+    "--url",
+    "https://github.com/acme/other/pull/3",
+  ]);
+  const { page, problems, close } = await cardsTab(1440, "light");
+  const line = async (title: string) => {
+    const c = (await cards()).find((x) => x.title === title)!;
+    return page.locator(`[data-card="${c.id}"] .pr-line`);
+  };
+  const failing = "Checks failed: test (node 22)";
+  const agent = await line("Upload retry ready");
+  // The server reads it on its next pass, and the open tab follows the pulse.
+  await agent.getByText(failing).waitFor();
+  assert.equal(
+    await agent.getByRole("link").getAttribute("href"),
+    "https://github.com/acme/other/pull/3",
+  );
+  const ready = await line("Ready to merge: #12 Export spending as CSV");
+  assert.deepEqual(await ready.locator(":scope > *").allTextContents(), [
+    "Checks passed",
+    "Approved",
+    "PR #12",
+    "+214 lines added −9 lines removed",
+  ]);
+  const review = await line("Review: #15 Add a dark theme");
+  await review.getByText("Checks running").waitFor();
+  await review.getByText("Review needed").waitFor();
+  assert.deepEqual(problems, []);
+  await close();
 });
 
 /** A tab on the Cards view, signed in as the owner. */

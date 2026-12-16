@@ -332,6 +332,26 @@ export interface CardMessage {
   taken_at?: number | null;
 }
 
+/** A pull request as its host last said it stands. */
+export interface PrFacts {
+  state: "open" | "merged" | "closed";
+  /** `none`: no check ran on its head commit. */
+  checks: "passed" | "failed" | "running" | "none";
+  /** The names of the failed checks, at most the first 100 the host lists. */
+  failed: string[];
+  /** `null`: the repository asks for no review. */
+  review: "needed" | "approved" | "changes" | null;
+  additions: number;
+  deletions: number;
+}
+
+/** The pull request a card names; `facts` is null while the server has not read it, or could not. */
+export interface CardPr {
+  url: string;
+  number: number;
+  facts: PrFacts | null;
+}
+
 /** A card as the hub lists it. Times are ms since the epoch. */
 export interface HubCard {
   id: string;
@@ -354,6 +374,8 @@ export interface HubCard {
   /** Plain text: a status line, a hold reason. */
   text: string | null;
   url: string | null;
+  /** Set when `url` is a GitHub pull request. */
+  pr: CardPr | null;
   actions: CardAction[];
   state: CardState;
   created_at: number;
