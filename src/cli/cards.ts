@@ -483,6 +483,9 @@ function patchHash(patch: CardPatch, stamp: string, unshown?: string[]): string 
   return `${stamp}:${crypto.createHash("sha256").update(view).digest("hex")}`;
 }
 
+/** The view a source writes to put its card away, when what the card was about no longer makes one. */
+export const PUT_AWAY: CardPatch = { state: "done", stopped: 0 };
+
 /**
  * Write a source's view of a card only when it differs from the view it wrote last (kept in `card_events` as
  * `<stamp>:<hash>`): a card the owner answered or put away stays so until the source has news. `stamp` is a fact the
@@ -522,7 +525,8 @@ export function writeIfNew(
 
 /**
  * Rewrite a source card's body and detail line in place when only their format changed (same `stamp`, kind and
- * title as last written): no news, so it keeps its state, answer and version. False when it is news after all.
+ * title as last written): no news, so it keeps its state, answer and version. False when it is news after all, as
+ * it is for a card the source itself put away: its kind and title are then older than what was last written.
  */
 export function adoptFormat(
   db: sqlite.DatabaseSync,
@@ -537,6 +541,7 @@ export function adoptFormat(
     .get(...ref) as { hash: string } | undefined;
   if (!last?.hash.startsWith(`${stamp}:`)) return false;
   if (patch.kind !== old.kind || patch.title !== old.title) return false;
+  if (last.hash === patchHash({ project: patch.project, ...PUT_AWAY }, stamp)) return false;
   db.prepare("UPDATE cards SET body = ?, text = ? WHERE id = ?").run(
     patch.body ?? null,
     patch.text ?? null,

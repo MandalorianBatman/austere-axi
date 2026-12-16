@@ -669,6 +669,28 @@ test("an upgrade rewrites a GitHub card's older body without bringing back a car
   }
 });
 
+test("a review asked again after an upgrade comes back, its card still in the older format", async () => {
+  const db = await hubDb();
+  try {
+    addSource(db, "acme/shop", Date.parse("2025-12-15T10:00:00Z"), "github");
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW });
+    const id = byTitle(db).get("Review: #15 Add a dark theme")!.id;
+    const given = structuredClone(PULLS);
+    given.data.repository!.open.nodes.find((p) => p.number === 15)!.reviewRequests.nodes = [];
+    await syncGithub(db, "acme/shop", { fetch: async () => given, now: NOW + 1 });
+    assert.equal(getCard(db, id)!.state, "done");
+    // As an earlier version left it: put away by the source, its body still listing the checks.
+    db.prepare("UPDATE cards SET body = ? WHERE id = ?").run(
+      factsBody("sam asked for your review.", [], "GitHub's checks.", []),
+      id,
+    );
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW + 2 });
+    assert.equal(getCard(db, id)!.state, "open");
+  } finally {
+    db.close();
+  }
+});
+
 test(
   "CLI: card github and card no-mistakes add, read, list and stop their sources",
   POSIX,

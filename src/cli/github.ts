@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type * as sqlite from "node:sqlite";
 import { dropPrFacts, prFacts, writePrFacts } from "./card-prs.ts";
-import { adoptFormat, prUrl, sourceCard, writeIfNew } from "./cards.ts";
+import { PUT_AWAY, adoptFormat, prUrl, sourceCard, writeIfNew } from "./cards.ts";
 import type { CardPatch } from "./cards.ts";
 import { programFile } from "./programs.ts";
 import { inTransaction } from "./projects.ts";
@@ -293,9 +293,7 @@ export async function syncGithub(
           !isOurs(pr, res.data.viewer.login))
       )
         continue;
-      const patch =
-        pullPatch(pr, res.data.viewer.login, method) ??
-        (old ? { state: "done", stopped: 0 } : null);
+      const patch = pullPatch(pr, res.data.viewer.login, method) ?? (old ? PUT_AWAY : null);
       if (!patch) continue;
       const view = { project: r.nameWithOwner.split("/")[1], ...patch };
       // A card only being put away (no body) has nothing of its PR to say.
