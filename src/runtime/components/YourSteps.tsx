@@ -111,24 +111,28 @@ function YourStepsView({ props }: RendererArgs<z.infer<typeof stepsProps>>) {
           >
             {/* The part sits inside the statement's element, so a note names both. */}
             <div className="austere-yoursteps-row" data-austere-part={`step ${i + 1}`}>
-              <input
-                type="checkbox"
-                aria-label={`Done: step ${i + 1}`}
-                checked={done.has(i)}
-                onChange={() =>
-                  setDone((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(i)) next.delete(i);
-                    else next.add(i);
-                    return next;
-                  })
-                }
-              />
+              <label className="austere-yoursteps-tick">
+                <input
+                  type="checkbox"
+                  aria-label={`Done: step ${i + 1}`}
+                  checked={done.has(i)}
+                  onChange={() =>
+                    setDone((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(i)) next.delete(i);
+                      else next.add(i);
+                      return next;
+                    })
+                  }
+                />
+              </label>
               <span className="austere-yoursteps-n" data-n={`${i + 1}.`} aria-hidden="true" />
               <div className="austere-yoursteps-text">
-                <div className="austere-yoursteps-what">
-                  <Inline text={s.text} />
-                </div>
+                {s.text ? (
+                  <div className="austere-yoursteps-what">
+                    <Inline text={s.text} />
+                  </div>
+                ) : null}
                 <Fact label="Why only you: " text={s.why} />
                 {s.command ? (
                   <Command

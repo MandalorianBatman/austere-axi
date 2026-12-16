@@ -2594,6 +2594,7 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
 
 /* YourSteps: steps only the reader can do, in the warning tone. */
 .austere-yoursteps {
+  min-width: 0;
   padding: 10px 14px;
   border: 1px solid color-mix(in srgb, var(--austere-theme-warning) 45%, transparent);
   border-radius: var(--austere-theme-radius-md);
@@ -2616,8 +2617,15 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   color: var(--austere-text);
   line-height: 1.5;
 }
-.austere-yoursteps-row input {
+/* The tick box's hit area reaches past it without moving anything. */
+.austere-yoursteps-tick {
   flex: none;
+  margin: -8px;
+  padding: 8px;
+  cursor: pointer;
+}
+.austere-yoursteps-tick input {
+  display: block;
   margin: 4px 0 0;
   accent-color: var(--austere-theme-warning);
 }
@@ -2639,6 +2647,10 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   margin-top: 4px;
   color: var(--austere-text-2);
 }
+/* A step with no title: its command starts level with the number. */
+.austere-yoursteps-text > .austere-yoursteps-command:first-child {
+  margin-top: -6px;
+}
 .austere-yoursteps-label::before {
   content: attr(data-label);
   color: var(--austere-muted);
@@ -2657,7 +2669,7 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   background: var(--austere-raised);
 }
 .austere-yoursteps-command pre {
-  flex: 1 1 24ch;
+  flex: 1 1 auto;
   min-width: 0;
   margin: 0;
   padding: 3px 0;
@@ -2670,7 +2682,7 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
 .austere-yoursteps-command button {
   flex: none;
   min-width: 68px;
-  min-height: 26px;
+  min-height: 28px;
   border: 1px solid var(--austere-line-2);
   border-radius: var(--austere-theme-radius-sm);
   background: var(--austere-bg);
