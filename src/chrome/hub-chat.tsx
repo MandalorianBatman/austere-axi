@@ -91,9 +91,11 @@ function CardLink({ card, onOpen }: { card: HubCard; onOpen(c: HubCard): void })
   );
 }
 
+type OnResize = (card: HTMLElement, grew: number) => void;
+
 /**
  * A raised card that has a body, drawn whole as the grid draws it; its frame loads once scrolled into view.
- * `onResize`: it took its place or changed height.
+ * `onResize`: it took its place (`grew` 0) or changed height by `grew` px.
  */
 function DrawnCard({
   card: c,
@@ -102,13 +104,19 @@ function DrawnCard({
 }: {
   card: HubCard;
   onOpen(c: HubCard): void;
-  onResize(): void;
+  onResize: OnResize;
 }): ReactElement {
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!ref.current) return;
-    const ro = new ResizeObserver(onResize);
-    ro.observe(ref.current);
+    const el = ref.current;
+    if (!el) return;
+    let height: number | null = null;
+    const ro = new ResizeObserver(() => {
+      const grew = height === null ? 0 : el.offsetHeight - height;
+      height = el.offsetHeight;
+      onResize(el, grew);
+    });
+    ro.observe(el);
     return () => ro.disconnect();
   }, [onResize]);
   const words = standing(c);
@@ -137,7 +145,7 @@ function Turn({
   turn: ChatTurn;
   cards: Map<string, HubCard>;
   onOpen(c: HubCard): void;
-  onResize(): void;
+  onResize: OnResize;
 }): ReactElement {
   return (
     <article className={`chat-turn ${t.who === "you" ? "you" : "mate"}`} data-turn={t.id}>
@@ -197,14 +205,14 @@ export function ChatView(): ReactElement {
   const [picked, setPicked] = useState<{ text: string; x: number; y: number } | null>(null);
   const [unseen, setUnseen] = useState(0);
   const box = useRef<HTMLTextAreaElement>(null);
-  const [list, setList] = useState<HTMLDivElement | null>(null);
+  const list = useRef<HTMLDivElement>(null);
   const seenTurns = useRef<number | null>(null);
   // The view's height when it was last measured, and whether the next turns are followed whatever the scroll (a send).
   const height = useRef(0);
+  const follow = useRef(false);
   // Whether the owner is reading the end, and where they were at the last scroll.
   const atEnd = useRef(true);
   const lastTop = useRef(0);
-  const follow = useRef(false);
   const id = useRef<string | null>(null);
 
   const chat = result.loaded?.data ?? null;
@@ -223,16 +231,30 @@ export function ChatView(): ReactElement {
     atEnd.current = true;
     setUnseen(0);
   };
-  // A drawn card takes its height after the view has scrolled: an owner reading the end stays there.
-  const onCardResize = useCallback(() => {
-    const el = scroller(phone);
-    if (!el) return;
-    if (atEnd.current) {
-      el.scrollTop = el.scrollHeight;
-      lastTop.current = el.scrollTop;
-    }
-    height.current = el.scrollHeight;
-  }, [phone]);
+  // A frame takes its height only once on screen (the browser runs nothing in an off-screen sandboxed one), so a card
+  // grows after the view has scrolled to it. An owner reading the end stays there; one reading further up keeps what is
+  // below the card where it is. The browser's scroll anchoring does that only for a card above the turn it anchored on,
+  // not inside it, so the view does it where the browser has not moved.
+  const onCardResize = useCallback<OnResize>(
+    (card, grew) => {
+      const el = scroller(phone);
+      if (!el) return;
+      const bottom = phone ? window.innerHeight : el.getBoundingClientRect().bottom;
+      if (atEnd.current) {
+        el.scrollTop = el.scrollHeight;
+        lastTop.current = el.scrollTop;
+      } else if (
+        grew &&
+        Math.abs(el.scrollTop - lastTop.current) < 1 &&
+        card.getBoundingClientRect().bottom - grew < bottom
+      ) {
+        el.scrollTop += grew;
+        lastTop.current = el.scrollTop;
+      }
+      height.current = el.scrollHeight;
+    },
+    [phone],
+  );
   // Reading the end: follow it. Scrolled up: count what came in instead ("N new").
   // Measured here, before the browser paints: where the owner was reading against the height before these turns.
   useLayoutEffect(() => {
@@ -273,7 +295,7 @@ export function ChatView(): ReactElement {
         const node = sel?.anchorNode;
         const inTurn =
           node && (node instanceof Element ? node : node.parentElement)?.closest(".chat-turn");
-        if (!words || !inTurn || !list?.contains(inTurn) || !sel?.rangeCount)
+        if (!words || !inTurn || !list.current?.contains(inTurn) || !sel?.rangeCount)
           return setPicked(null);
         const r = sel.getRangeAt(0).getBoundingClientRect();
         setPicked({ text: words, x: r.left + r.width / 2, y: r.top });
@@ -281,7 +303,7 @@ export function ChatView(): ReactElement {
     // However the words were selected: the pointer, the keyboard, or a double click.
     document.addEventListener("selectionchange", onUp);
     return () => document.removeEventListener("selectionchange", onUp);
-  }, [list]);
+  }, []);
 
   // Other words are another message: a retry keeps its id only while the words and the quote stay as they were.
   useEffect(() => {
@@ -360,7 +382,7 @@ export function ChatView(): ReactElement {
             ) : (
               <div
                 className="chat-col"
-                ref={setList}
+                ref={list}
                 onClick={(e) => {
                   if (!annotating) return;
                   const t = (e.target as HTMLElement).closest<HTMLElement>(".chat-turn");

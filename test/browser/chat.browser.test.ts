@@ -471,30 +471,60 @@ test("a raised card with a body draws whole in its turn, and a click or Enter op
   }
 });
 
-test("a card's frame loads once scrolled into view", async (t) => {
+test("a card's frame loads once scrolled into view, and reading up past it never moves the words", async (t) => {
   if (skipReason) return t.skip(skipReason);
   // A turn longer than the screen after the cards: at the end, none of them is in view.
   fs.appendFileSync(session, line("12:26:00", "user", "What is left to do?"));
   fs.appendFileSync(
     session,
     line("12:26:05", "assistant", [
-      { type: "text", text: `Left to do.\n\n${"One more thing to check.\n\n".repeat(60)}` },
+      { type: "text", text: `Left to do.\n\n${"One more thing to check.\n\n".repeat(90)}` },
     ]),
   );
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  const page = await context.newPage();
-  const loaded: string[] = [];
-  page.on("request", (r) => {
-    const id = /\/hub\/card\/([a-f0-9]+)\?/.exec(r.url())?.[1];
-    if (id) loaded.push(id);
-  });
-  await page.goto(`http://127.0.0.1:${port}/?view=chat&login=${await login()}`);
-  await page.locator(".chat-drawn").nth(1).waitFor();
-  await page.waitForTimeout(500);
-  assert.equal(loaded.length, 0, "no frame for a card out of view");
-  const card = page.locator(`[data-card="${drawn["LDG-22"]}"]`);
-  await card.scrollIntoViewIfNeeded();
-  await card.frameLocator("iframe").getByText("needs your bank key").waitFor();
-  assert.ok(loaded.includes(drawn["LDG-22"]));
-  await context.close();
+  // Wide, the view scrolls in #content; on a phone, the document does.
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ]) {
+    const context = await browser.newContext({ viewport: { width, height } });
+    const page = await context.newPage();
+    const loaded: string[] = [];
+    page.on("request", (r) => {
+      const id = /\/hub\/card\/([a-f0-9]+)\?/.exec(r.url())?.[1];
+      if (id) loaded.push(id);
+    });
+    await page.goto(`http://127.0.0.1:${port}/?view=chat&login=${await login()}`);
+    await page.locator(".chat-drawn").nth(1).waitFor();
+    await page.waitForTimeout(500);
+    assert.equal(loaded.length, 0, "no frame for a card out of view");
+    // Read up to the top, a step at a time: what was being read, below the cards, moves by the step alone.
+    const step = 100;
+    const below = page.locator(".chat-turn", { hasText: "Left to do." }).last();
+    const top = () => below.evaluate((e) => e.getBoundingClientRect().top);
+    const scrolled = () =>
+      page.evaluate(
+        (phone) =>
+          (phone ? document.scrollingElement! : document.getElementById("content")!).scrollTop,
+        width < 768,
+      );
+    while ((await scrolled()) > step) {
+      const was = await top();
+      await page.evaluate(
+        ([phone, by]) =>
+          ((phone ? document.scrollingElement! : document.getElementById("content")!).scrollTop -=
+            by as number),
+        [width < 768, step] as const,
+      );
+      await page.waitForTimeout(250);
+      const moved = (await top()) - was;
+      assert.ok(
+        Math.abs(moved - step) < 2,
+        `${width}: a ${step}px step moved the words ${moved}px`,
+      );
+    }
+    const card = page.locator(`[data-card="${drawn["LDG-22"]}"]`);
+    await card.frameLocator("iframe").getByText("needs your bank key").waitFor();
+    assert.ok(loaded.includes(drawn["LDG-22"]));
+    await context.close();
+  }
 });
