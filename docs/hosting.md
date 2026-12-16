@@ -59,6 +59,8 @@ A host that shows a page in a small frame (a card on a dashboard) adds `austere-
 
 In card density a framed page also tells its parent how tall it is, each time that changes: `{austere: 1, type: "size", height}` (CSS pixels) by `postMessage`, so the host can size the frame to the page (the hub's card grid does). `austere-fit` in the fragment asks for the same at normal density (the hub's focused card: `#austere-fit&austere-theme=dark`). In a frame that sizes itself this way, a picture is at most 560 px tall instead of a share of the screen, which the frame does not have.
 
+A framed page also sends `{austere: 1, type: "folds", open}` when the reader opens or closes a fold (`Accordion(items, "closed")`). A host that reloads the frame for a new version passes the last `open` list back as `folds` in its `init` message, and those folds start open.
+
 ## Versions
 
 The two sides of a hosted page ship separately. A feature that needs both is switched on by what the other side says it can do: [Versioning and compatibility](sync-protocol.md#versioning-and-compatibility).

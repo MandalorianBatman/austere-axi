@@ -33,6 +33,7 @@ austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body card.txt 
 - Every question has a default: your pick, already selected. The owner changes only what they disagree with.
 - Say what each choice costs. Never a bare question.
 - No headings, no "Summary": the card's kind and title already say what it is.
+- Open: the answer, the figures and the questions. Folded, under a title that names what is inside: reasons, evidence, a builder's spec, file paths. `Accordion(items, "closed")` keeps every item shut until the owner opens it, several at once. Without `"closed"` an Accordion opens its last item.
 
 ## One example per kind
 
@@ -50,15 +51,20 @@ sqlite = TradeoffOption("SQLite", 3, 1)
 
 `--title "Postgres or SQLite for orders?" --action "Go with it"`
 
-**Plan**: a PlanStrip; tick `careful` on a part that needs a second look.
+**Plan**: a PlanStrip; tick `careful` on a part that needs a second look. The reasons and the builder's spec fold.
 
 ```
-root = Stack([why, plan])
+root = Stack([why, plan, more])
 why = TextContent("Three parts, each its own pull request. Part 2 touches sign-in, so a second crewmate checks it.")
 plan = PlanStrip([p1, p2, p3])
 p1 = PlanPart("The budgets table", [], false)
 p2 = PlanPart("Invite Sam with their own sign-in", [1], true, "It touches sign-in.")
 p3 = PlanPart("Split a bill between you", [1, 2], false)
+more = Accordion([reasons, spec], "closed")
+reasons = AccordionItem("reasons", "Why the table comes first", [first])
+first = TextContent("Invites and split bills both read a budget, so both wait for its table.")
+spec = AccordionItem("spec", "The builder's spec and files", [files])
+files = MarkDownRenderer("- `db/budgets.sql`: one row per budget and month.\n- `src/auth/invite.ts`: Sam signs in by email link.")
 ```
 
 `--kind plan --title "Plan: shared budgets" --action Approve --action "Change it"`

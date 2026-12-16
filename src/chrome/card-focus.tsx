@@ -45,6 +45,8 @@ function FocusFrame({
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
   const phone = useIsMobile();
+  // What the reader has unfolded: a new version of the card, or a sent answer, loads the frame again.
+  const folds = useRef<string[]>([]);
   // The handlers change every render; the listener reads the newest through this.
   const live = useRef({ onState, onNote, onAction, onKey, onToggle, openUrl, draft, annotating });
   live.current = { onState, onNote, onAction, onKey, onToggle, openUrl, draft, annotating };
@@ -64,9 +66,12 @@ function FocusFrame({
           scrollY: 0,
           readOnly: false,
           cardKeys: true,
+          folds: folds.current,
         });
       else if (d.type === "size" && typeof d.height === "number" && d.height > 0)
         setHeight(Math.ceil(d.height));
+      else if (d.type === "folds" && Array.isArray(d.open))
+        folds.current = d.open.filter((id): id is string => typeof id === "string").slice(0, 500);
       else if (d.type === "state" && d.state && typeof d.state === "object")
         h.onState(
           d.state as Record<string, unknown>,

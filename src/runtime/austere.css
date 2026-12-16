@@ -219,6 +219,33 @@ html[data-austere-density="card"] .austere-page:has(.austere-diagram-box.is-wide
   }
 }
 
+/* ── Folds ── */
+/* Accordion(items, "closed") (overrides/Accordion.tsx): the stock accordion's look, with a
+   body that stays in the DOM while closed. */
+.austere-page .austere-fold .openui-accordion-trigger {
+  gap: var(--openui-space-s, 8px);
+  text-align: start;
+}
+.austere-page .austere-fold .openui-accordion-trigger-content {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.austere-page .austere-fold .openui-accordion-trigger-icon {
+  flex: none;
+}
+/* Without content-visibility (Safari < 18, Firefox < 125) a closed body must not render. */
+@supports not (content-visibility: hidden) {
+  .austere-page .austere-fold > .openui-accordion-content[hidden] {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .austere-page .austere-fold .openui-accordion-trigger {
+    min-height: 44px;
+  }
+}
+
 /* Stock table cells never wrap (chat tables are short); review tables carry
    sentences, so let them wrap and keep a sane minimum column width. */
 .austere-page .openui-table-cell {

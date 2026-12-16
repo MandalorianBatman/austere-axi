@@ -30,6 +30,8 @@ The body is OpenUI Lang (the austere-cards skill, or \`austere-axi components sh
 
 Each screenshot goes in with \`--picture <file>\`, and the body draws it by its file name: \`Image("<alt>", "after.png")\`.
 
+Keep the answer, figures and questions open. Fold reasons, evidence, a builder's spec and paths under titles that name them: \`Accordion([why, checks], "closed")\`, \`why = AccordionItem("why", "Why this one", [text])\`.
+
 Plain words, one fact per sentence, a default for every question. A body with errors is refused with them; fix it and post again. \`austere-axi card answer <id> --wait 30m\` waits for the captain's answer when you need it to go on. To say something in the card's thread (what you did with their answer), \`austere-axi card reply --task "$FM_TASK_ID" --body -\` with your words on stdin.`;
 
 const SECTION = `${BEGIN}\n${BRIEF_TEXT}\n${END}`;
@@ -121,6 +123,8 @@ The body is OpenUI Lang (the austere-cards skill, or \`austere-axi components sh
 - How something works: Drawing, Flowchart or Architecture.
 - Changed wording: WordingChange.
 - A screen: give each screenshot with --picture and draw it with \`Image("<alt>", "<file name>")\`.
+
+Keep the answer, figures and questions open. Fold reasons, evidence and paths under titles that name them: \`Accordion([why], "closed")\`.
 
 A body with errors is refused with them; fix it and post again. Then hold the task, and in your chat reply name the card in one line.`;
 }
