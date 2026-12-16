@@ -270,6 +270,8 @@ added = BeforeAfter(null, Image("The new budgets page", "added.png"), "Budgets p
 
     // While annotating, a press on a picture is a note's, not the viewer's.
     await page.getByRole("button", { name: /^Annotate/ }).click();
+    // The mode reaches the frame by message: a press before it lands is still a pointer's.
+    await frame.locator("html.austere-annotating").waitFor();
     await lead.click();
     await frame.locator("[data-austere-ui] textarea").waitFor();
     assert.equal(await viewer.count(), 0);
