@@ -1,5 +1,6 @@
 // The Activity and Tasks panels' reads, which write nothing: the newest lines of each firstmate home's ledger with the
-// cards' threads (`readActivity`), and each live crewmate's facts (`readCrew`, from fleet.ts's table).
+// cards' threads (`readActivity`), and each live crewmate's facts (`readCrew`, from fleet.ts's table). A Claude Code
+// crewmate's own session (crew-live.ts) says what it is doing now.
 import fs from "node:fs";
 import path from "node:path";
 import type * as sqlite from "node:sqlite";
@@ -8,30 +9,50 @@ import type {
   ActivityLine,
   ActivityResponse,
   CrewMember,
+  CrewNow,
   CrewResponse,
 } from "../shared/hub-api.ts";
 import { CHAT_REF, readyOf } from "./card-thread.ts";
 import { prUrl } from "./cards.ts";
+import { crewLive, type CrewLive } from "./crew-live.ts";
 import { mateState } from "./firstmate-inbox.ts";
 import { ledgerFile, listSources, readLedger, recordKey, type LedgerRecord } from "./firstmate.ts";
 import { projectName, type FleetRow } from "./fleet.ts";
-import { readPrimary } from "./primary-read.ts";
+import { currentSession, readPrimary } from "./primary-read.ts";
 
 export const ACTIVITY_LINES = 200;
 /** The end of each ledger the feed reads: far more than 200 records. */
 const TAIL_BYTES = 256 * 1024;
 
-/** Compare for equality only: the ledgers' sizes. */
-export function fleetStamp(homes: string[]): string {
-  return homes
-    .map((home) => {
-      try {
-        return String(fs.statSync(ledgerFile(home)).size);
-      } catch {
-        return "-";
-      }
-    })
-    .join(",");
+/** Claude Code is the harness that leaves a session file of its own; the others keep their report line. */
+const isClaude = (harness: string | null): boolean => !!harness && harness.startsWith("claude");
+
+/** The worktrees of the live crewmates that keep a session file of their own. */
+function crewWorktrees(db: sqlite.DatabaseSync): string[] {
+  const rows = db.prepare("SELECT harness, worktree FROM fleet_tasks WHERE live = 1").all() as {
+    harness: string | null;
+    worktree: string | null;
+  }[];
+  return rows.filter((r) => r.worktree && isClaude(r.harness)).map((r) => r.worktree as string);
+}
+
+/**
+ * What moves when the crew changes: the ledgers' sizes and the crewmates' session files'. The panels read again when
+ * either grows, so a crewmate's own line keeps up with its work.
+ */
+export function fleetStamp(db: sqlite.DatabaseSync, homes: string[]): string {
+  const ledgers = homes.map((home) => {
+    try {
+      return String(fs.statSync(ledgerFile(home)).size);
+    } catch {
+      return "-";
+    }
+  });
+  const sessions = crewWorktrees(db).map((worktree) => {
+    const s = currentSession(worktree);
+    return s ? `${path.basename(s.file)}:${s.size}` : "-";
+  });
+  return [...ledgers, ...sessions].join(",");
 }
 
 interface CardRef {
@@ -260,10 +281,41 @@ export function prChecks(
   return out;
 }
 
+/**
+ * A crewmate's own session, when its harness keeps one and its worktree is recorded: what it is doing now.
+ */
+function liveOf(t: FleetRow, now: number): CrewLive | null {
+  if (!t.worktree || !isClaude(t.harness)) return null;
+  return crewLive(t.worktree, now);
+}
+
+/**
+ * What it is doing now: its newest tool call, or its last report when that one is newer. A crewmate in another
+ * harness, or one with no session yet, keeps its report line.
+ */
+function nowLine(t: FleetRow, live: CrewLive | null): CrewNow | null {
+  const report =
+    t.report && t.report_at != null ? { text: t.report, at: t.report_at, live: false } : null;
+  const tool = live?.tool ? { text: live.tool.line, at: live.tool.at, live: true } : null;
+  if (tool && (!report || tool.at >= report.at)) return tool;
+  return report;
+}
+
+/**
+ * The state a live reading gives: a running turn reads working and a finished one idle, in place of the snapshot's
+ * plain working. firstmate's own states (parked, blocked, failed, done) stay: a session cannot know them.
+ */
+function liveState(snapshot: string | null, live: CrewLive | null): string | null {
+  if (!live) return snapshot;
+  if (snapshot && snapshot !== "working") return snapshot;
+  return live.running ? "working" : "idle";
+}
+
 function crewMember(
   t: FleetRow,
   card: CardRef | undefined,
   checks: Map<string, NonNullable<CrewMember["pr"]>["checks"]>,
+  live: CrewLive | null,
 ): CrewMember {
   const gone = t.endpoint === "absent" || t.endpoint === "dead";
   // firstmate's words for its own reading of the terminal ("harness busy (...)") say nothing to the owner, and a
@@ -279,9 +331,11 @@ function crewMember(
     title: t.title,
     project: card?.project ?? t.project,
     harness: t.harness,
-    model: t.model,
-    state: gone ? "gone" : t.state,
+    // The model the crewmate's own session names, in place of the one the ledger asked for.
+    model: live?.model ?? t.model,
+    state: gone ? "gone" : liveState(t.state, live),
     detail: gone ? null : detail,
+    now: nowLine(t, live),
     report: t.report_at == null ? null : { state: t.report_state, text: t.report, at: t.report_at },
     pr: t.pr_url ? { url: t.pr_url, checks: checks.get(prUrl(t.pr_url) ?? "") ?? null } : null,
     since: t.dispatched_at,
@@ -303,6 +357,8 @@ export function readCrew(db: sqlite.DatabaseSync, now = Date.now()): CrewRespons
     mate: mateState(ready),
     // A free session lock means nobody is working (as in the First mate view).
     working: ready?.lock.state === "free" ? null : readPrimary(home, now).working,
-    crew: rows.map((t) => crewMember(t, cards.byTask.get(taskId(t.home, t.task)), checks)),
+    crew: rows.map((t) =>
+      crewMember(t, cards.byTask.get(taskId(t.home, t.task)), checks, liveOf(t, now)),
+    ),
   };
 }

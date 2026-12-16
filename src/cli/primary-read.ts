@@ -79,6 +79,10 @@ export interface ParsedChat {
   turns: ChatTurn[];
   /** Busy since when (ms), and the tool call it is on; null when the first mate is waiting for the owner. */
   working: { since: number; doing: string | null } | null;
+  /** Its newest tool call, with when it was written: what it did last, even after its turn ended. */
+  lastTool: { line: string; at: number } | null;
+  /** The model its last reply names. */
+  model: string | null;
 }
 
 /**
@@ -91,6 +95,8 @@ export function parseSession(text: string, mtimeMs: number, now = Date.now()): P
   let mate: ChatTurn | null = null;
   let busySince: number | null = null;
   let doing: string | null = null;
+  let lastTool: { line: string; at: number } | null = null;
+  let model: string | null = null;
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let r: Record<string, unknown>;
@@ -136,18 +142,23 @@ export function parseSession(text: string, mtimeMs: number, now = Date.now()): P
       turns.push({ id, who: "you", at, text: words.trim() });
       continue;
     }
+    // The model its last reply names: Claude Code writes it on the assistant record, not on the user's.
+    const saidModel = (r.message as { model?: unknown } | undefined)?.model;
     let said = false;
     for (const b of blocks) {
       if (b.type === "text" && typeof b.text === "string" && b.text.trim()) {
         if (!mate) turns.push((mate = { id, who: "mate", at, text: "", tools: [] }));
         mate.text = mate.text ? `${mate.text}\n\n${b.text.trim()}` : b.text.trim();
         said = true;
+        if (typeof saidModel === "string" && saidModel.trim()) model = saidModel.trim();
       } else if (b.type === "tool_use" && typeof b.name === "string") {
         if (!mate) turns.push((mate = { id, who: "mate", at, text: "", tools: [] }));
         doing = toolLine(b.name, b.input);
         mate.tools!.push(doing);
+        lastTool = { line: doing, at };
         said = false;
         busySince ??= at;
+        if (typeof saidModel === "string" && saidModel.trim()) model = saidModel.trim();
       }
     }
     // Its words with no tool call after them end its turn: it waits for the owner.
@@ -158,15 +169,19 @@ export function parseSession(text: string, mtimeMs: number, now = Date.now()): P
   }
   const working =
     busySince !== null && now - mtimeMs < STALE_MS ? { since: busySince, doing } : null;
-  return { turns, working };
+  return { turns, working, lastTool, model };
 }
 
-/** The end of a session file: at most TAIL_BYTES, and whether there was more before it. */
-export function readTail(file: string, size: number): { text: string; more: boolean } {
+/** The end of a session file: at most `bytes` of it, and whether there was more before it. */
+export function readTail(
+  file: string,
+  size: number,
+  bytes = TAIL_BYTES,
+): { text: string; more: boolean } {
   const fd = fs.openSync(file, "r");
   try {
     // shortcut: only the last 4 MB is read (older turns are not shown); read backwards by turn if owners ask for them.
-    const start = Math.max(0, size - TAIL_BYTES);
+    const start = Math.max(0, size - bytes);
     const buf = Buffer.alloc(size - start);
     fs.readSync(fd, buf, 0, buf.length, start);
     return { text: buf.toString("utf8"), more: start > 0 };
@@ -185,6 +200,8 @@ export function readPrimary(
     return {
       turns: [],
       working: null,
+      lastTool: null,
+      model: null,
       more: false,
       error: "no Claude Code session in this firstmate home yet",
     };

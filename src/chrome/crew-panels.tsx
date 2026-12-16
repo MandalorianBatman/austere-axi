@@ -39,6 +39,7 @@ const ROWS = 20;
 
 const STATE_WORD: Record<string, string> = {
   working: "Working",
+  idle: "Idle",
   parked: "Parked",
   done: "Done",
   blocked: "Blocked",
@@ -71,6 +72,13 @@ const CHECKS_WORD: Record<NonNullable<NonNullable<CrewMember["pr"]>["checks"]>, 
 
 const prNumber = (url: string): string => /\/pull\/(\d+)/.exec(url)?.[1] ?? "";
 
+/** The agent as one line: the harness and the model, without repeating the harness in the model's own name. */
+function agentLine(m: CrewMember): string {
+  const model = m.model ?? "";
+  if (m.harness && model.startsWith(`${m.harness}-`)) return model;
+  return joinText([m.harness, model]);
+}
+
 function CrewSummary({
   m,
   title,
@@ -80,7 +88,7 @@ function CrewSummary({
   title: string;
   now: number;
 }): ReactElement {
-  const agent = joinText([m.harness, m.model]);
+  const agent = agentLine(m);
   return (
     <div className="crew-sum">
       <p className="crew-sum-head">
@@ -97,19 +105,32 @@ function CrewSummary({
             <dd>{basename(m.project)}</dd>
           </>
         ) : null}
-        {m.detail ? (
+        {m.now ? (
           <>
             <dt>Now</dt>
-            <dd>{m.detail}</dd>
+            <dd>
+              <span>
+                {m.now.live
+                  ? m.now.text
+                  : [reportLead(m.report?.state ?? null), m.now.text].filter(Boolean).join(": ")}
+              </span>
+              <span className="age">{since(m.now.at, now)}</span>
+            </dd>
           </>
         ) : null}
-        {m.report ? (
+        {m.now?.live && m.report ? (
           <>
             <dt>Report</dt>
             <dd>
               <span>{[reportLead(m.report.state), m.report.text].filter(Boolean).join(": ")}</span>
               <span className="age">{since(m.report.at, now)}</span>
             </dd>
+          </>
+        ) : null}
+        {m.detail ? (
+          <>
+            <dt>Status</dt>
+            <dd>{m.detail}</dd>
           </>
         ) : null}
       </dl>
@@ -157,7 +178,7 @@ function CrewRow({
 }): ReactElement {
   const title = m.title ?? card?.title ?? m.task;
   const state = m.state === null || m.state === "working" ? null : stateWord(m).toLowerCase();
-  const words = joinText([state, m.report?.text]) || "no report yet";
+  const words = joinText([state, m.now?.text]) || "no report yet";
   return (
     <li>
       {/* Read only, so it closes as the pointer leaves the row. */}
@@ -174,7 +195,7 @@ function CrewRow({
             </span>
             <span className="ttl">{title}</span>
             <span className="tline">{words}</span>
-            <span className="age">{m.report ? since(m.report.at, now) : ""}</span>
+            <span className="age">{m.now ? since(m.now.at, now) : ""}</span>
           </button>
         </TooltipTrigger>
         <TooltipContent side="left" align="start" className="crew-tip">

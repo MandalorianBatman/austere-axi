@@ -1,7 +1,8 @@
 // Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH): the Cards view's rail over a firstmate home
 // with a crew at work (test/crew-home.ts, recorded from firstmate's scripts). The intent is the Activity and Tasks
 // panels, "show the activity and the agents it is managing": presence and every live crewmate under Tasks with its
-// summary, and one line per event under Activity, followed until the reader scrolls up.
+// summary, and one line per event under Activity, followed until the reader scrolls up. A crewmate of Claude Code
+// also says what it is doing now, from its own session. Set HUB_SHOTS to a folder to keep screenshots.
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
@@ -42,6 +43,19 @@ before(async () => {
   }
   browser = launched.browser;
   home = crewHome(path.join(WORK, "fm"));
+  // The session a Claude Code crewmate leaves in its worktree, as Claude Code keeps it: in its projects folder, named
+  // after the worktree's path (primary-read.ts's sessionDir).
+  const session = path.join(
+    WORK,
+    "claude",
+    "projects",
+    path.resolve("/srv/fleet/wt/TRL-9").replace(/[^a-zA-Z0-9]/g, "-"),
+  );
+  fs.mkdirSync(session, { recursive: true });
+  fs.copyFileSync(
+    path.join(import.meta.dirname, "..", "fixtures", "firstmate", "crew-session", "session.jsonl"),
+    path.join(session, "session.jsonl"),
+  );
   port = await freePort();
   const env = {
     ...process.env,
@@ -101,6 +115,13 @@ async function cardsTab(
 const texts = async (l: Locator): Promise<string[]> =>
   (await l.allInnerTexts()).map((s) => s.replace(/\s+/g, " ").trim());
 
+/** Keep a screenshot, when HUB_SHOTS names a folder. */
+async function shot(page: Page, name: string): Promise<void> {
+  if (!process.env.HUB_SHOTS) return;
+  fs.mkdirSync(process.env.HUB_SHOTS, { recursive: true });
+  await page.screenshot({ path: path.join(process.env.HUB_SHOTS, `${name}.png`) });
+}
+
 const keys = (page: Page, list: string): Promise<string[]> =>
   page.locator(`.tgroup[aria-label="${list}"] .tkey`).allInnerTexts();
 
@@ -135,7 +156,7 @@ test("Tasks: the first mate's presence, every live crewmate not waiting on you, 
     /fix-login Working/,
     /Task Fix the login redirect/,
     /Project webapp/,
-    /Report bug reproduced \d+\w/,
+    /Now bug reproduced \d+\w/,
     /Agent claude · opus/,
     /Pull request #7/,
     /Since \d+\w/,
@@ -163,6 +184,58 @@ test("Tasks: the first mate's presence, every live crewmate not waiting on you, 
   await page.locator(".aline button.tkey", { hasText: "fix-login" }).first().click();
   await page.getByRole("dialog").locator(".cf-title", { hasText: "bug reproduced" }).waitFor();
   assert.deepEqual(problems, []);
+  await close();
+});
+
+test("Tasks: a Claude Code crewmate's own session gives its row a live line and its summary the model it used", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await cardsTab(1440);
+  const row = page.locator(".trow.crew", { hasText: "TRL-9" });
+  await row.waitFor();
+  // Its newest tool call, as one line, in place of the report it wrote before it.
+  assert.match((await texts(row))[0], /^TRL-9 Calendar sync Read: firstmate\.ts \d+\w$/);
+  await row.hover();
+  const summary = page.locator('[data-slot="tooltip-content"] .crew-sum');
+  await summary.waitFor();
+  const said = (await texts(summary))[0];
+  for (const part of [
+    /TRL-9 Working/,
+    /Now Read: firstmate\.ts \d+\w/,
+    /Report rebasing on main \d+\w/,
+    /Agent claude-opus-5-5/,
+  ])
+    assert.match(said, part);
+  await page.mouse.move(2, 2);
+  await summary.waitFor({ state: "detached" });
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+test("the rail with a crewmate's own line, in both themes", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, close } = await cardsTab(1440);
+  const row = page.locator(".trow.crew", { hasText: "TRL-9" });
+  await row.waitFor();
+  await shot(page, "crew-rail-dark");
+  await row.hover();
+  const summary = page.locator('[data-slot="tooltip-content"] .crew-sum');
+  await summary.waitFor();
+  await shot(page, "crew-summary-dark");
+  await page.mouse.move(2, 2);
+  // Light, as Settings → Appearance has it.
+  await page.evaluate(() =>
+    fetch("/hub/api/settings/appearance", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ theme: "light" }),
+    }),
+  );
+  await page.reload();
+  await row.waitFor();
+  await shot(page, "crew-rail-light");
+  await row.hover();
+  await summary.waitFor();
+  await shot(page, "crew-summary-light");
   await close();
 });
 

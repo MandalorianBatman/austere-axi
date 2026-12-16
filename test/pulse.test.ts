@@ -17,12 +17,14 @@ import type {
   CardAnswersResult,
   CardsResponse,
   ChatResponse,
+  CrewResponse,
   HubBoot,
   PulseResponse,
 } from "../src/shared/hub-api.ts";
 import { waitForHealth } from "./health.ts";
 import { ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
+import { crewHome } from "./crew-home.ts";
 
 interface Server {
   port: number;
@@ -618,6 +620,66 @@ test(
       ).status,
       403,
     );
+    await stop(srv);
+  },
+);
+
+test(
+  "crew: a crewmate's own session gives the crew read a live line, and reading it writes nothing",
+  { skip: process.platform === "win32" && "firstmate's scripts are POSIX shell" },
+  async () => {
+    const home = crewHome(path.join(WORK, "fm-crew"));
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-pulse-state-"));
+    const env = { ...process.env, AUSTERE_AXI_STATE_DIR: state };
+    assert.equal(
+      spawnSync(process.execPath, ["src/cli/main.ts", "card", "firstmate", home], { env }).status,
+      0,
+    );
+    const srv = await startServer({ AUSTERE_AXI_CARD_POLL_MS: "100" }, state);
+    // Where Claude Code keeps the session of a crewmate that works in a worktree (primary-read.ts's sessionDir),
+    // under the server's CLAUDE_CONFIG_DIR.
+    const dir = path.join(
+      state,
+      "claude",
+      "projects",
+      path.resolve("/srv/fleet/wt/TRL-9").replace(/[^a-zA-Z0-9]/g, "-"),
+    );
+    fs.mkdirSync(dir, { recursive: true });
+    const session = path.join(dir, "session.jsonl");
+    fs.copyFileSync(
+      path.join(import.meta.dirname, "fixtures", "firstmate", "crew-session", "session.jsonl"),
+      session,
+    );
+    const crew = async (): Promise<CrewResponse> => {
+      const r = await call(srv, "GET", "/hub/api/crew");
+      assert.equal(r.status, 200, r.data);
+      return JSON.parse(r.data) as CrewResponse;
+    };
+    // The card pass reads the home's snapshot first; the crew appears once it has.
+    let trail: CrewResponse["crew"][number] | undefined;
+    for (let i = 0; i < 100 && !trail; i++) {
+      trail = (await crew()).crew.find((m) => m.task === "TRL-9");
+      if (!trail) await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.ok(trail, "the crewmate is in the crew");
+    const before = await tick(srv);
+    const read = await crew();
+    assert.equal(await tick(srv), before, "reading the crew writes nothing");
+    const live = read.crew.find((m) => m.task === "TRL-9")!;
+    assert.deepEqual(live.now, {
+      text: "Read: firstmate.ts",
+      at: Date.parse("2026-12-15T22:53:21.227Z"),
+      live: true,
+    });
+    assert.equal(live.state, "working");
+    assert.equal(live.model, "claude-opus-5-5");
+    // The pulse follows the session file's size, so the panels read the crew again.
+    const fleet = (await pulse(srv)).fleet;
+    fs.appendFileSync(
+      session,
+      `${JSON.stringify({ type: "assistant", uuid: "u-late", timestamp: "2026-12-15T22:54:00.000Z", message: { role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: "Reading the poller now." }] } })}\n`,
+    );
+    assert.notEqual((await pulse(srv)).fleet, fleet, "the session grew");
     await stop(srv);
   },
 );

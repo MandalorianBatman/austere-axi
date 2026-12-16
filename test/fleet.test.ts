@@ -13,10 +13,22 @@ import { ACTIVITY_LINES, fleetStamp, readActivity, readCrew } from "../src/cli/f
 import { fleetRow, type FleetRow } from "../src/cli/fleet.ts";
 import { addSource, syncSource, type Snapshot } from "../src/cli/firstmate.ts";
 import { openDatabase } from "../src/cli/hub.ts";
+import { sessionDir } from "../src/cli/primary-read.ts";
 import { crewHome } from "./crew-home.ts";
 
 // The first mate's session is looked for here, never in the real ~/.claude.
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "austere-fleet-claude-"));
+
+const FIXTURES = path.resolve(import.meta.dirname, "fixtures", "firstmate");
+
+/** A crewmate's own session file, copied from the recorded fixture (test/fixtures/firstmate/crew-session). */
+function writeSession(worktree: string, recorded: string): string {
+  const dir = sessionDir(worktree);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "session.jsonl");
+  fs.copyFileSync(path.join(FIXTURES, "crew-session", recorded), file);
+  return file;
+}
 
 interface Fleet {
   db: sqlite.DatabaseSync;
@@ -212,6 +224,8 @@ test(
         state: "working",
         // firstmate's "harness busy (fm-spawn)" says nothing to the owner.
         detail: null,
+        // No session of its own yet: the Now line is its last report.
+        now: { text: "bug reproduced", at: 1797373924000, live: false },
         report: { state: "working", text: "bug reproduced", at: 1797373924000 },
         pr: { url: "https://github.com/acme/webapp/pull/7", checks: "running" },
         since: 1797373444000,
@@ -221,6 +235,115 @@ test(
     }
   },
 );
+
+test("a crewmate's own session: its newest tool call, its turn's state and the model it used", async () => {
+  const f = await fleet();
+  try {
+    await f.pass();
+    const file = writeSession("/srv/fleet/wt/fix-login", "session.jsonl");
+    const before = f.writes();
+    const crew = readCrew(f.db).crew;
+    assert.equal(f.writes(), before, "a read writes nothing");
+    const login = crew.find((m) => m.task === "fix-login")!;
+    // The tool call it made last, as one line, and when it made it.
+    assert.deepEqual(login.now, {
+      text: "Read: firstmate.ts",
+      at: Date.parse("2026-12-15T22:53:21.227Z"),
+      live: true,
+    });
+    // Its turn runs, so it reads working, and the model its last reply names replaces the one the ledger asked for.
+    assert.equal(login.state, "working");
+    assert.equal(login.model, "claude-opus-5-5");
+    // The pulse follows the session file's size, so the panels read again when the crewmate works.
+    const stamp = fleetStamp(f.db, [f.home]);
+    fs.appendFileSync(
+      file,
+      `${JSON.stringify({
+        type: "assistant",
+        uuid: "u-late",
+        timestamp: "2026-12-15T22:54:00.000Z",
+        message: {
+          role: "assistant",
+          model: "claude-opus-5-5",
+          content: [{ type: "text", text: "Reading the poller now." }],
+        },
+      })}\n`,
+    );
+    assert.notEqual(fleetStamp(f.db, [f.home]), stamp, "the session grew");
+  } finally {
+    f.close();
+  }
+});
+
+test("a crewmate whose turn is done reads idle, and its last report is the Now line when that is newer", async () => {
+  const f = await fleet();
+  try {
+    await f.pass();
+    writeSession("/srv/fleet/wt/TRL-9", "session-done.jsonl");
+    writeSession("/srv/fleet/wt/flaky-ci", "session.jsonl");
+    const crew = readCrew(f.db).crew;
+    const trail = crew.find((m) => m.task === "TRL-9")!;
+    // Its turn ended with its words: idle, and its newest tool call is the Now line.
+    assert.equal(trail.state, "idle");
+    assert.deepEqual(trail.now, {
+      text: "Read: cards.ts",
+      at: Date.parse("2026-12-15T22:53:19.888Z"),
+      live: true,
+    });
+    // flaky-ci reported after that tool call: the report is the Now line, and firstmate's own state stays.
+    const flaky = crew.find((m) => m.task === "flaky-ci")!;
+    assert.deepEqual(flaky.now, {
+      text: "the test runner crashed twice",
+      at: Date.parse("2026-12-15T22:57:04.000Z"),
+      live: false,
+    });
+    assert.equal(flaky.state, "failed");
+  } finally {
+    f.close();
+  }
+});
+
+test("a session untouched for a quarter of an hour reads idle, whatever its last line says", async () => {
+  const f = await fleet();
+  try {
+    await f.pass();
+    const file = writeSession("/srv/fleet/wt/fix-login", "session.jsonl");
+    // Its last write was a quarter of an hour ago: the crewmate is not working now.
+    const old = new Date(Date.now() - 16 * 60_000);
+    fs.utimesSync(file, old, old);
+    const login = readCrew(f.db).crew.find((m) => m.task === "fix-login")!;
+    assert.equal(login.state, "idle");
+    // What it did last is still what it did last.
+    assert.deepEqual(login.now, {
+      text: "Read: firstmate.ts",
+      at: Date.parse("2026-12-15T22:53:21.227Z"),
+      live: true,
+    });
+  } finally {
+    f.close();
+  }
+});
+
+test("a crewmate in another harness keeps its report line", async () => {
+  const f = await fleet();
+  try {
+    // firstmate's own row says another harness for this one.
+    f.snapshot.tasks!.find((t) => t.id === "TRL-9")!.harness = "codex";
+    await f.pass();
+    writeSession("/srv/fleet/wt/TRL-9", "session.jsonl");
+    const trail = readCrew(f.db).crew.find((m) => m.task === "TRL-9")!;
+    assert.equal(trail.harness, "codex");
+    assert.deepEqual(trail.now, {
+      text: "rebasing on main",
+      at: Date.parse("2026-12-15T22:46:04.000Z"),
+      live: false,
+    });
+    assert.equal(trail.state, "working");
+    assert.equal(trail.model, null, "the model the ledger asked for, which was none");
+  } finally {
+    f.close();
+  }
+});
 
 test("the activity read: one line per event and message, oldest first, repeats and torn lines left out", async () => {
   const f = await fleet();
@@ -308,9 +431,9 @@ test("the activity read keeps the newest lines, and a line keeps its id as the l
     assert.equal(first.length, ACTIVITY_LINES);
     assert.equal(first.at(-1)?.text, "step 249");
     assert.equal(first[0].text, "step 50");
-    const stamp = fleetStamp([f.home]);
+    const stamp = fleetStamp(f.db, [f.home]);
     f.append(status(250));
-    assert.notEqual(fleetStamp([f.home]), stamp);
+    assert.notEqual(fleetStamp(f.db, [f.home]), stamp);
     const next = readActivity(f.db).lines;
     assert.equal(next[0].id, first[1].id);
   } finally {

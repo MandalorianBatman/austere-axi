@@ -3803,8 +3803,11 @@ ${FAVICON_LINK}
         tick: `${pulseRun}.${await changes.read()}`,
         // The first mate's conversation is a file of Claude Code's, not hub.db: the First mate view and the Tasks panel follow it.
         chat: primaryStamp(listSources(hub.db).map((s) => s.home)),
-        // firstmate's ledgers are files too: the panels that read them follow their size.
-        fleet: fleetStamp(listSources(hub.db).map((s) => s.home)),
+        // firstmate's ledgers are files too, and so are the crewmates' own sessions: the panels that read them follow their size.
+        fleet: fleetStamp(
+          hub.db,
+          listSources(hub.db).map((s) => s.home),
+        ),
         run: pulseRun,
       } satisfies PulseResponse);
     if (route === "activity")
