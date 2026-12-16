@@ -180,6 +180,24 @@ test("every card that names a PR has its status line, an agent's included", asyn
   const review = await line("Review: #15 Add a dark theme");
   await review.getByText("Checks running").waitFor();
   await review.getByText("Review needed").waitFor();
+  // The focused card: the status line stands in for a link to the PR itself, a link deeper into it keeps its own.
+  const deeper = "https://github.com/acme/other/pull/4#issuecomment-1";
+  cli(["card", "post", "--title", "A comment on the upload retry", "--url", deeper]);
+  const links = async (title: string): Promise<(string | null)[]> => {
+    await (await line(title)).waitFor();
+    const { id } = (await cards()).find((c) => c.title === title)!;
+    await page.locator(`[data-card="${id}"] .cc-open`).click();
+    const focus = page.locator(".card-focus");
+    await focus.locator(".pr-line").waitFor();
+    const hrefs = await focus
+      .locator(".cf-standing a")
+      .evaluateAll((all) => all.map((a) => a.getAttribute("href")));
+    await page.keyboard.press("Escape");
+    await focus.waitFor({ state: "detached" });
+    return hrefs;
+  };
+  assert.deepEqual(await links("Upload retry ready"), []);
+  assert.deepEqual(await links("A comment on the upload retry"), [deeper]);
   assert.deepEqual(problems, []);
   await close();
 });
