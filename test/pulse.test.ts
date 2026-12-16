@@ -377,6 +377,39 @@ test("the events stream: the owner's only; the pulse on connect, then what anoth
   }
 });
 
+// The ledger and the first mate's session are files, not hub.db: the stream is sent when only one of them moves.
+test(
+  "the events stream: a firstmate file that grows is sent with no write to hub.db",
+  { skip: process.platform === "win32" && "firstmate's scripts are POSIX shell" },
+  async () => {
+    const home = path.join(WORK, "fm-events");
+    fs.cpSync(path.join(import.meta.dirname, "fixtures", "firstmate", "home"), home, {
+      recursive: true,
+    });
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-pulse-state-"));
+    const add = spawnSync(process.execPath, ["src/cli/main.ts", "card", "firstmate", home], {
+      env: { ...process.env, AUSTERE_AXI_STATE_DIR: state },
+      encoding: "utf8",
+    });
+    assert.equal(add.status, 0, add.stdout + add.stderr);
+    // No pass over the home within the test: the server writes nothing of its own.
+    const srv = await startServer({ AUSTERE_AXI_CARD_POLL_MS: "3600000" }, state);
+    const stream = await events(srv);
+    try {
+      const first = stream.heard[0];
+      const pushed = stream.next((p) => p.fleet !== first.fleet);
+      fs.appendFileSync(
+        path.join(home, "state", "fleet-ledger.jsonl"),
+        '{"v":1,"ts":1790134000,"event":"task.pr_ready","task":"docs","pr":"https://github.com/acme/shop/pull/3"}\n',
+      );
+      assert.equal((await pushed).tick, first.tick, "only the ledger moved");
+    } finally {
+      stream.close();
+    }
+    await stop(srv);
+  },
+);
+
 test("a tab that only asks the pulse does not keep an idle server up; reading the hub's lists does", async () => {
   // An agent is attached somewhere while the server starts, so a slow start cannot let it idle out before the test
   // reaches it (a health probe is not use); the test then detaches it, and only requests keep the server up.
@@ -903,8 +936,6 @@ test(
     const c0 = (await pulse(srv)).chat;
     await chat();
     assert.equal(await tick(srv), t0, "a read writes nothing");
-    const stream = await events(srv);
-    const pushed = stream.next((p) => p.chat !== c0);
     fs.appendFileSync(
       session,
       `${JSON.stringify({ type: "assistant", uuid: "u-last", timestamp: "2026-12-14T12:25:00.000Z", message: { role: "assistant", content: [{ type: "text", text: "TRL-9 is stuck on a rebase." }] } })}\n`,
@@ -912,9 +943,6 @@ test(
     const p1 = await pulse(srv);
     assert.notEqual(p1.chat, c0, "the session grew");
     assert.equal(p1.tick, t0, "only the chat moved");
-    // A file, not hub.db: the stream hears of it too.
-    assert.equal((await pushed).chat, p1.chat);
-    stream.close();
     c = await chat();
     assert.equal(c.working, null, "it said its last words");
     // Sending: firstmate's inbox note, with the message's id as the request id; a retry lands once.

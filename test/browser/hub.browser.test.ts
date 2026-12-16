@@ -3278,7 +3278,7 @@ test("while the events stream is up, a read of the lists that failed is tried ag
 
 test("the hub holds its events stream only while it is on screen, and reads what it missed when it is again", async (t) => {
   if (skipReason) return t.skip(skipReason);
-  const { ids: made, heldNote } = await watched(["ev", "evmissed"]);
+  const { ids: made, heldNote } = await watched(["ev", "away"]);
   await heldNote("ev", "before the tab opened");
   type Streams = Window & { __streams: EventSource[] };
   const { page, context, problems } = await ownerTab(1280, (context) =>
@@ -3313,10 +3313,10 @@ test("the hub holds its events stream only while it is on screen, and reads what
     await showTab(page, "hidden");
     assert.equal(await open(), 0, "a hidden tab holds no stream");
     // Sooner than the tab's first ask, 5 seconds after it hid: showing it is what reads.
-    await heldNote("evmissed", "while the tab was hidden");
+    await heldNote("away", "while the tab was hidden");
     await showTab(page, "visible");
     await group(page, "Needs you")
-      .locator(".row-title", { hasText: "Watch EVMISSED" })
+      .locator(".row-title", { hasText: "Watch AWAY" })
       .waitFor({ timeout: 3000 });
     assert.equal(await open(), 1);
     // A review page in the same app: its own stream is its one connection.
