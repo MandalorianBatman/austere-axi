@@ -163,6 +163,12 @@
   gap: calc(var(--spacing) * 3);
   min-width: 0;
 }
+/* Under the top bar the view is that much shorter than the window. */
+@media (width >= 1100px) {
+  .top-shell .cards-rail {
+    max-height: calc(100dvh - var(--topbar-h) - 44px - var(--spacing) * 22);
+  }
+}
 @media (width < 1100px) {
   .cards-body {
     flex-direction: column;

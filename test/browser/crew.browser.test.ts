@@ -175,6 +175,12 @@ test("Activity: lines oldest first, followed until scrolled up, read whole, narr
   assert.match(all[0], /^fix-login Started · claude opus · webapp /);
   assert.match(all.at(-1)!, /^LDG-22 Cleaned up /);
   assert.ok((await scrolled(page)).toEnd < 8, "opens at the newest line");
+  // The newest line is on screen before anything is scrolled: the rail ends inside the view.
+  const ends = await page.evaluate(() => {
+    const end = (s: string): number => document.querySelector(s)!.getBoundingClientRect().bottom;
+    return { rail: end(".cards-rail"), view: end(".top-shell > .main") };
+  });
+  assert.ok(ends.rail <= ends.view, `the rail ends inside the view (${ends.rail} <= ${ends.view})`);
   const words = "rebased, and now running the whole test suite once more before the push";
   report(words);
   await lines.filter({ hasText: words }).waitFor();
