@@ -6,6 +6,8 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ### Changed
 
+- A firstmate status line changes its card within half a second instead of up to 15 s: the server reads a home's ledger as soon as its size changes, and the Tasks panel's crewmate rows follow. The snapshot (once a minute) and the inbox read (every 15 s) keep their pace, and a snapshot no longer overrides a task whose line arrived while it was being taken. An open hub shows the change at its next read, a few seconds later ([Cards](docs/cards.md#firstmate)).
+
 - Diagrams keep their shape on every screen. A diagram that runs across (`Architecture`, `Flowchart`, `StateMachine`, `Tree`, `OrgChart`, `ERDiagram` and `ClassDiagram` with direction `auto`) stays across, and lanes stay columns, on a phone too: one wider than its block shrinks to a legible size and scrolls sideways inside the block instead of being restacked top to bottom. Direction `down` still runs a diagram top to bottom, and **Expand** is unchanged ([Components and packs](docs/components-and-packs.md)).
 - RiskRadar draws large, about 128 px, at the card's top right: seven dots coloured by level, each with its own note on hover and focus. It keeps its small mark where space is short (a card in the grid, a narrow screen).
 - A GitHub card's body no longer lists the checks and review; they are in the new status line.

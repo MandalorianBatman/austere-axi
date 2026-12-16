@@ -672,6 +672,8 @@ const MAX_HELD_PER_REVIEWER = 200;
 const SSE_MAX_PER_SESSION = 16;
 // How often a waiting project poll re-reads which pages it covers, to keep their hosted connections right.
 const PROJECT_REFRESH_MS = 30_000;
+/** How often each firstmate home's ledger size is looked at. */
+const LEDGER_MS = 500;
 // How long a page poll's unacknowledged batch keeps its page out of the project poll. An agent that never acknowledges loses the page after this.
 const PAGE_HOLD_MS = 10 * 60_000;
 /**
@@ -5582,8 +5584,8 @@ ${FAVICON_LINK}
   }
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
-  // Cards: each firstmate home `card firstmate` added, its ledger every 15 s and its snapshot every fourth pass. While
-  // one is added the server stays up: it is the daemon that reads them.
+  // Cards: each firstmate home `card firstmate` added, its ledger and inbox every 15 s and its snapshot every fourth
+  // pass. While one is added the server stays up: it is the daemon that reads them.
   let cardPass = 0;
   let cardBusy = false;
   let prBusy = false;
@@ -5638,6 +5640,22 @@ ${FAVICON_LINK}
         cardBusy = false;
       });
   }, pollMs).unref();
+  // A status line changes its card at once: a home's ledger is also read as soon as its size changes. Only the
+  // ledger: the snapshot and the inbox run firstmate's scripts, and stay on the pass above. A read that fails is
+  // not tried again here; that pass reads the same lines.
+  const ledgerSizes = new Map<string, string>();
+  setInterval(() => {
+    if (stopping) return;
+    for (const s of listSources(store.db)) {
+      const size = fleetStamp([s.home]);
+      if (ledgerSizes.get(s.home) === size) continue;
+      ledgerSizes.set(s.home, size);
+      // Without a snapshot the whole read runs before this returns, so two ticks never overlap.
+      syncSource(store.db, s.home, { snapshot: false }).catch((err: unknown) =>
+        log("cards", s.home, err instanceof Error ? err.message : String(err)),
+      );
+    }
+  }, LEDGER_MS).unref();
   // A run that ended while no server ran is read now.
   watchRuns();
   log("started", `v${VERSION}`, `pid=${process.pid}`);
