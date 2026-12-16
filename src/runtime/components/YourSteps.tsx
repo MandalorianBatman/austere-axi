@@ -65,9 +65,8 @@ function Command({
   };
   return (
     <div className="austere-yoursteps-command">
-      <pre ref={pre} data-austere-part={`step ${n} command`}>
-        {text}
-      </pre>
+      {/* No part of its own: a note on the command is a note on its step. */}
+      <pre ref={pre}>{text}</pre>
       <button
         type="button"
         data-label={label}
