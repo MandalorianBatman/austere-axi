@@ -170,6 +170,7 @@ run = YourStep("Run it", ${command})`),
   // As the page's source spells them: escaped, then not.
   assert.deepEqual(codes(String.raw`"C:\\tools\\run.exe"`), []);
   assert.deepEqual(codes(String.raw`"git commit -m \"fix\"\ngit push"`), []);
+  assert.deepEqual(codes(String.raw`"curl -d \"{\\\"name\\\":\\\"x\\\"}\" localhost"`), []);
   assert.deepEqual(codes(String.raw`"C:\tools\run.exe"`), ["step-command"]);
   assert.deepEqual(codes(String.raw`"grep \"a\.b\" notes"`), ["step-command"]);
 });

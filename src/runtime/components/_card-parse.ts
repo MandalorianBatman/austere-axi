@@ -390,7 +390,10 @@ export function commandText(value: unknown): string {
 export function stepNotes(props: Record<string, unknown>): { code: string; message: string }[] {
   const command = typeof props.command === "string" ? props.command.replace(/\r\n/g, "\n") : "";
   // A lone \t, \r or \b in a path becomes a control character; one unknown escape keeps them all as typed.
-  if (!/[\u0000-\u0009\u000b-\u001f]|\\"/.test(command)) return [];
+  // Kept as typed, a string has no bare quote: one beside \" means the escapes were read, and the
+  // backslash is the shell's own.
+  const asTyped = command.includes('\\"') && !/(^|[^\\])"/.test(command);
+  if (!asTyped && !/[\u0000-\u0009\u000b-\u001f]/.test(command)) return [];
   return [
     {
       code: "step-command",
