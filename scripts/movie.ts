@@ -123,8 +123,12 @@ async function record(): Promise<boolean> {
     fs.mkdirSync(framesDir, { recursive: true });
     const cdp = await page.context().newCDPSession(page);
     const times: number[] = [];
+    // Frames the browser had queued can still arrive after stopScreencast is sent; they are dropped
+    // once the capture ends, so none is written after the frames folder is removed.
+    let capturing = true;
     cdp.on("Page.screencastFrame", (f) => {
       cdp.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {});
+      if (!capturing) return;
       const t = f.metadata.timestamp!;
       if (times.length && t - times[times.length - 1] < 1 / FPS - 0.004) return;
       fs.writeFileSync(
@@ -454,6 +458,7 @@ async function record(): Promise<boolean> {
       await pause(2500);
     });
 
+    capturing = false;
     await cdp.send("Page.stopScreencast").catch(() => {});
     if (problems.length) console.warn(`page errors:\n${problems.join("\n")}`);
     // The marks as seconds into the master, whose first frame is the first one drawn.
