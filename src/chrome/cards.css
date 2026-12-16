@@ -883,7 +883,7 @@
 }
 
 /* A long crew scrolls inside its own panel, so Activity stays on screen under it. */
-.cards-panel.tasks {
+.cards-panel.tasks[open] {
   flex: 0 1 auto;
   min-height: 160px;
   overflow-y: auto;

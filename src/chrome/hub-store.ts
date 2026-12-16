@@ -119,7 +119,7 @@ interface Hub {
   version: number;
   /** Moves when the pulse found a change: the views that follow it read again (hub-load.ts), Settings does not. */
   pulses: number;
-  /** The pulse's `chat`: moves as the first mate's conversation grows; only the First mate view follows it. */
+  /** The pulse's `chat`: moves as the first mate's conversation grows; the First mate view and the Tasks panel follow it. */
   chatTick: string;
   /** The pulse's `fleet`: moves as a firstmate home's ledger grows; only the Cards view's rail follows it. */
   fleetTick: string;

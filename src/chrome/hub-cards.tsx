@@ -270,7 +270,11 @@ function SortMenu({ sort, onSort }: { sort: CardSort; onSort(s: CardSort): void 
 }
 
 /** The answers not sent yet (this browser's, kept in localStorage), and sending them. `all`: the cards as last read. */
-export function useDrafts(all: HubCard[]): {
+export function useDrafts(
+  shown: HubCard[],
+  /** Every card that can be open, `shown` or not: its answer sends. */
+  every: HubCard[] = shown,
+): {
   drafts: Record<string, Draft>;
   setDraft(c: HubCard, f: (d: Draft) => Draft | null): void;
   sendAnswers(ids: string[]): Promise<void>;
@@ -297,7 +301,9 @@ export function useDrafts(all: HubCard[]): {
   const sendAnswers = async (ids: string[]) => {
     const sent = draftsNow.current;
     // Only drafts for the card as it is now; one for an older version stays unsent.
-    const go = all.filter((c) => ids.includes(c.id) && isReady(draftFor(sent, c))).map((c) => c.id);
+    const go = every
+      .filter((c) => ids.includes(c.id) && isReady(draftFor(sent, c)))
+      .map((c) => c.id);
     if (!go.length) return;
     const r = await send<CardAnswersResult>("/hub/api/cards/answers", {
       answers: go.map((id) => ({ id, version: sent[id].version, answer: toAnswer(sent[id]) })),
@@ -314,7 +320,7 @@ export function useDrafts(all: HubCard[]): {
     putDrafts(next);
     reload();
   };
-  const readyIds = all.filter((c) => isReady(draftFor(drafts, c))).map((c) => c.id);
+  const readyIds = shown.filter((c) => isReady(draftFor(drafts, c))).map((c) => c.id);
   return { drafts, setDraft, sendAnswers, readyIds };
 }
 
@@ -388,8 +394,8 @@ export function CardsView(): ReactElement {
   const { sections, held } = looking ? hold(base, next, true) : { sections: next, held: 0 };
 
   const all = data ? data.groups.flatMap((g) => g.cards) : [];
-  const answers = useDrafts(all);
   const every = result.loaded?.data.every.groups.flatMap((g) => g.cards) ?? [];
+  const answers = useDrafts(all, every);
   const inProject = all.filter((c) => !project || c.project === project);
   const projects = [...new Set(all.map((c) => c.project).filter((p): p is string => !!p))].sort();
   const shownIds = sections.flatMap((s) => s.cards.map((c) => c.id));

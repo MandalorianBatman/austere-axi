@@ -257,7 +257,7 @@ export type SidebarProjectMoreResponse = SidebarProjectPage;
 export interface PulseResponse {
   /**
    * Compare for equality only. Moves as the first mate's conversation (a file of Claude Code's, not hub.db) grows: the
-   * First mate view reads it again. Absent where there is none (austere cloud).
+   * First mate view and the Tasks panel read again. Absent where there is none (austere cloud).
    */
   chat?: string;
   /**

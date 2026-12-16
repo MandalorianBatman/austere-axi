@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import type { Browser, Locator, Page } from "playwright-core";
+import type { CardAnswersResult } from "../../src/shared/hub-api.ts";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { crewHome } from "../crew-home.ts";
 import { ownerHeaders } from "../owner.ts";
@@ -228,6 +229,28 @@ test("a phone: the panels folded under the grid, a row keeps its second line, a 
   assert.ok(width <= 390, `no sideways scroll (${width})`);
   await row.click();
   await page.getByRole("dialog").locator(".cf-title", { hasText: "dropped bills" }).waitFor();
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+// Last: it answers a card, which the server the tests share keeps.
+test("a card opened from Activity during a search that hides it still sends its answer", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await cardsTab(1440);
+  await page.locator(".cards-search").fill("dropped bills");
+  await page.locator('.tgroup[aria-label="Waiting on you"] .trow').first().waitFor({
+    state: "detached",
+  });
+  await page.locator(".aline button.tkey", { hasText: "pick-db" }).first().click();
+  const open = page.getByRole("dialog");
+  await open.getByRole("textbox").fill("Postgres.");
+  const sent = page.waitForResponse(/\/hub\/api\/cards\/answers$/, { timeout: 5000 });
+  await open.getByRole("button", { name: /Send now/ }).click();
+  const { results } = (await (await sent).json()) as CardAnswersResult;
+  assert.deepEqual(
+    results.map((r) => r.sent),
+    [true],
+  );
   assert.deepEqual(problems, []);
   await close();
 });
