@@ -881,6 +881,60 @@ test("card questions: a reply carries the picks as context, and a re-posted card
   await close();
 });
 
+const SHOWN_DEFAULTS = (items: string) => `root = Stack([plan])
+plan = Form("share", btns, [q1, q2, q3, q4])
+btns = Buttons([])
+q1 = FormControl("Who can Sam invite?", invite)
+invite = RadioGroup("invite", [${items}], "household")
+r1 = RadioItem("People in your household", "", "household")
+r2 = RadioItem("Anyone with the link", "", "link")
+r3 = RadioItem("Only people you name", "", "named")
+q2 = FormControl("Budgets per page", Slider("size", "discrete", 1, 10, 1, [3]))
+q3 = FormControl("Tell Sam", SwitchGroup("tell", [s1]))
+s1 = SwitchItem("By email", "", "email", true)
+q4 = FormControl("Parts", PlanStrip([p1], "careful"))
+p1 = PlanPart("The budgets table", [], true)`;
+
+// Only the choice pick is kept across a re-post, so the form is restored without the other fields.
+test("card questions: a re-posted card still sends the defaults its other fields show", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const args = [
+    "--title",
+    "Invites",
+    "--project",
+    "ledger",
+    "--task",
+    "LDG-21",
+    "--action",
+    "Build",
+  ];
+  const id = post(args, SHOWN_DEFAULTS("r1, r2"));
+  const { page, problems, close } = await cardsTab(1440);
+  let { dialog, body } = await openCard(page, id);
+  await tick(body.getByRole("radio", { name: /Anyone with the link/ }));
+  await dialog.getByText("1 of 4 picked · 3 defaults · 1 changed").waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  post(args, SHOWN_DEFAULTS("r1, r2, r3"));
+  await page.reload();
+  await page.locator(".cards-grid").first().waitFor();
+  ({ dialog, body } = await openCard(page, id));
+  // The next pick reports the whole form, the defaults stored again included.
+  await tick(body.getByRole("radio", { name: /Only people you name/ }));
+  await dialog.getByText("1 of 4 picked · 3 defaults · 1 changed").waitFor();
+  await dialog.getByRole("button", { name: /Send now/ }).click();
+  await (await answered(page)).first().waitFor();
+  const sent = (await cards()).groups.flatMap((g) => g.cards).find((c) => c.id === id);
+  assert.deepEqual(sent?.answer?.values, {
+    invite: "named",
+    size: [3],
+    tell: { email: true },
+    careful: ["1"],
+  });
+  assert.deepEqual(problems, []);
+  await close();
+});
+
 test("card questions: a decision is declined or refused by its own no, never put away", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const args = ["--project", "ledger", "--action", "Build"];

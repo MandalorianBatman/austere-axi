@@ -77,11 +77,12 @@ function PageTradeoff({ props }: { props: Props }) {
   const field = props.name;
   const def = defaultOf(props);
   const stored = getFieldValue(formName, field);
-  // Untouched, the default is what the form sends, as OptionCards does.
+  // Untouched, the default is what the form sends, as OptionCards does. No dependency list: a restore of
+  // saved values can drop it in the pass that stored it.
   useEffect(() => {
     if (!streaming && field && def && getFieldValue(formName, field) === undefined)
       setFieldValue(formName, "TradeoffChart", field, def, false);
-  }, [streaming, field, def, formName, getFieldValue, setFieldValue]);
+  });
   return (
     <Chart
       props={props}

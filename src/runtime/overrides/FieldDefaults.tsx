@@ -67,7 +67,8 @@ export function storingShownDefault<P>(
     const field = typeof props.name === "string" ? props.name : undefined;
     // Arguments are positional, so an unbound field's `value` is null when a later argument is given.
     const value = field && props.value == null ? shown(props) : undefined;
-    const key = JSON.stringify(value);
+    // No dependency list: restoring saved values replaces each form whole, which can drop a default in the
+    // same pass that stored it, so every commit looks again.
     React.useEffect(() => {
       if (
         isStreaming ||
@@ -78,8 +79,7 @@ export function storingShownDefault<P>(
         return;
       // false: not a reviewer edit, so nothing is saved for a reload (the page shows the default again).
       setFieldValue(formName, name, field, value, false);
-      // key stands for value, which is a new array or object on every render
-    }, [isStreaming, field, key, formName, getFieldValue, setFieldValue]);
+    });
     return React.createElement(Stock, render);
   }
   StoresDefault.displayName = `StoresDefault(${name})`;
