@@ -304,7 +304,7 @@ html[data-austere-density="card"] .austere-page:has(.austere-diagram-box.is-wide
   align-items: flex-start;
   gap: 8px;
 }
-/* Whole pictures, one under the other: what a page shows where nothing can open one large. */
+/* Whole pictures, at most the column wide, wrapping: what a page shows where nothing can open one large. */
 .austere-page .austere-pictures-set > img {
   display: block;
   max-width: 100%;
@@ -315,12 +315,12 @@ html[data-austere-density="card"] .austere-page:has(.austere-diagram-box.is-wide
   display: none;
 }
 /* A lead over a row of thumbnails; a card too narrow for them at full size keeps three to a row, smaller. */
-[data-austere-pictures] .austere-page .austere-pictures-set {
+.austere-page .austere-pictures-set[data-austere-thumbs] {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(88px, 30%), 1fr));
   justify-items: start;
 }
-[data-austere-pictures] .austere-page .austere-pictures-set > img:first-child {
+.austere-page .austere-pictures-set[data-austere-thumbs] > img:first-child {
   grid-column: 1 / -1;
   width: 100%;
   max-height: 360px;
@@ -328,7 +328,7 @@ html[data-austere-density="card"] .austere-page:has(.austere-diagram-box.is-wide
   border-radius: 6px;
   background: var(--austere-theme-muted);
 }
-[data-austere-pictures] .austere-page .austere-pictures-set > img:nth-child(n + 2) {
+.austere-page .austere-pictures-set[data-austere-thumbs] > img:nth-child(n + 2) {
   box-sizing: border-box;
   width: 100%;
   max-width: 88px;
@@ -340,14 +340,14 @@ html[data-austere-density="card"] .austere-page:has(.austere-diagram-box.is-wide
   border-radius: 6px;
 }
 /* Past the thumbnails: not drawn, still read by a screen reader and paged by the viewer. */
-[data-austere-pictures] .austere-page .austere-pictures-set > img[data-austere-rest] {
+.austere-page .austere-pictures-set[data-austere-thumbs] > img[data-austere-rest] {
   position: absolute;
   width: 1px;
   height: 1px;
   border: 0;
   clip-path: inset(50%);
 }
-[data-austere-pictures] .austere-pictures-more {
+.austere-pictures-set[data-austere-thumbs] > .austere-pictures-more {
   display: flex;
   align-items: center;
   justify-content: center;

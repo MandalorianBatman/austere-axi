@@ -32,8 +32,8 @@ function shot(node: unknown): Shot | null {
   return { src: p.src, alt: typeof p.alt === "string" ? p.alt : "" };
 }
 
-// The layout is the stylesheet's (austere.css): a lead and thumbnails only where the host can open a picture large.
-// Anywhere else every picture shows whole, one under the other, so none is out of reach.
+// The layout is the stylesheet's (austere.css): a lead and thumbnails only where the host can open every one large
+// (pictures.ts). Anywhere else every picture shows whole, so none is out of reach.
 function PictureGroupView({ props }: RendererArgs<z.infer<typeof groupProps>>) {
   const shots = (Array.isArray(props.pictures) ? props.pictures : [])
     .map(shot)

@@ -111,7 +111,7 @@ spending = BeforeAfter(Image("The page before", "before.png"), Image("The page a
 added = BeforeAfter(null, Image("The new budgets page", "budgets.png"))
 ```
 
-- `PictureGroup` draws the first picture large, up to five more as thumbnails, a `+N` tile for the rest, and one caption.
+- `PictureGroup` draws the first picture large, up to five more as thumbnails, a `+N` tile for the rest, and one caption. If one of them cannot open (`data:` or `https:`), every picture shows whole instead.
 - `BeforeAfter` draws one view side by side, labelled Before and After (stacked in a narrow card). With `null` for before, the picture is marked New.
 
 ### The picture viewer

@@ -294,3 +294,34 @@ pair = BeforeAfter(Image("The page without export", "before.png"), Image("The pa
     await close();
   }
 });
+
+test("a group with a picture that cannot open shows every picture whole", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const names = [1, 2, 3, 4, 5, 6, 7].map((n) => `shot-${n}.png`);
+  const inline = `data:image/webp;base64,${fs.readFileSync(PICTURES[1]!).toString("base64")}`;
+  post(
+    "One from elsewhere",
+    names,
+    `root = Stack([g])
+g = PictureGroup([${names.map((_, i) => `p${i}`).join(", ")}, last])
+${names.map((n, i) => `p${i} = Image("Shot ${i + 1}", "${n}")`).join("\n")}
+last = Image("The inline one", "${inline}")
+`,
+  );
+  const { page, close } = await cardsView(900);
+  try {
+    const frame = await focused(page, "One from elsewhere");
+    const widths = await frame
+      .locator(".austere-pictures-set img")
+      .evaluateAll((imgs) => imgs.map((i) => Math.round(i.getBoundingClientRect().width)));
+    // The small icons at their own size at least: none a thumbnail, none clipped away.
+    assert.equal(widths.length, 8);
+    assert.ok(
+      widths.every((w) => w >= 192),
+      `widths ${widths.join(" ")}`,
+    );
+    assert.ok(!(await frame.locator(".austere-pictures-more").isVisible()));
+  } finally {
+    await close();
+  }
+});

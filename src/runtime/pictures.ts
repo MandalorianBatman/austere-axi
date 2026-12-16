@@ -32,14 +32,25 @@ function placeOf(img: HTMLImageElement): string | undefined {
   return words?.trim().slice(0, 60) || undefined;
 }
 
+/**
+ * A group is drawn as a lead and thumbnails only if a press can show each of its pictures whole; with one that cannot
+ * open, every picture stays whole.
+ */
+function markThumbnails(all: HTMLImageElement[]): void {
+  for (const set of document.querySelectorAll(".austere-pictures-set"))
+    set.toggleAttribute(
+      "data-austere-thumbs",
+      [...set.querySelectorAll("img")].every((img) => all.includes(img)),
+    );
+}
+
 export function setupPictures(post: (msg: PictureMessage) => void): {
   focus(index: number): void;
 } {
-  // The stylesheet lays groups out as a lead and thumbnails only now that a press can show each whole.
-  document.documentElement.dataset.austerePictures = "";
-
   const tag = () => {
-    for (const img of openable()) {
+    const all = openable();
+    markThumbnails(all);
+    for (const img of all) {
       if (img.hasAttribute("data-austere-picture")) continue;
       img.setAttribute("data-austere-picture", "");
       img.setAttribute("role", "button");
@@ -78,7 +89,6 @@ export function setupPictures(post: (msg: PictureMessage) => void): {
     return target.closest<HTMLImageElement>("img[data-austere-picture]");
   };
   const selecting = () => !window.getSelection()?.isCollapsed;
-
   // Bubbling, so the annotator's capture listener takes a click first while the owner is annotating.
   document.addEventListener("click", (e) => {
     if (e.defaultPrevented || e.button !== 0 || selecting()) return;
