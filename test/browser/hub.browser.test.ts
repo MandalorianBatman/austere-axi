@@ -3233,8 +3233,6 @@ test("Settings → Notifications: off until the owner switches it on, the browse
   }
 });
 
-// The task's intent: the hub on screen holds the server's stream; a hidden tab or a review page holds none, since a
-// browser has six connections to one address and each review page's tab already holds one.
 // The task's intent: a failed read of the lists keeps its tries while the stream, which says nothing between changes,
 // is up.
 test("while the events stream is up, a read of the lists that failed is tried again with nothing new to hear", async (t) => {
@@ -3276,6 +3274,8 @@ test("while the events stream is up, a read of the lists that failed is tried ag
   }
 });
 
+// The task's intent: the hub on screen holds the server's stream; a hidden tab or a review page holds none, since a
+// browser has six connections to one address and each review page's tab already holds one.
 test("the hub holds its events stream only while it is on screen, and reads what it missed when it is again", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { ids: made, heldNote } = await watched(["ev", "away"]);
