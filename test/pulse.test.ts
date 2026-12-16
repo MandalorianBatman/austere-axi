@@ -424,11 +424,17 @@ test("an open events stream does not keep an idle server up", async () => {
     const stream = await events(srv);
     const exited = once(srv.child, "exit");
     db.exec("UPDATE attach_settings SET state = 'off'");
-    const late = setTimeout(() => stream.close(), 20_000);
+    // A server the stream keeps up would idle out too once the test let go of it: it must be the server that ends.
+    let gaveUp = false;
+    const late = setTimeout(() => {
+      gaveUp = true;
+      stream.close();
+    }, 20_000);
     await stream.ended;
     clearTimeout(late);
+    assert.equal(gaveUp, false, "the server did not idle out while the stream was open");
     await exited;
-    assert.equal(srv.child.exitCode, 0, "the server idled out with the stream open");
+    assert.equal(srv.child.exitCode, 0, "it stopped as an idle server does");
   } finally {
     db.close();
   }

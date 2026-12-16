@@ -42,21 +42,21 @@ let tick: string | null = null;
 let run: string | null = BOOT.run ?? null;
 
 /**
- * The lists' last read failed while the server answers the pulse: they are read again after `retryIn` more answers,
- * then twice as many, RETRIES tries in all. After that they wait for the next change, or for the owner (coming back to
- * the tab reads them again). A read that fails for good must not be asked for at every pulse: each try is use, and
- * would keep an idle server up. A read that lands, whoever asked for it, ends the failure: the next one has all its
+ * The lists' last read failed while the server is there: they are read again after `retryIn` more beats, then twice as
+ * many, RETRIES tries in all. A beat is an answer of the pulse while the app asks, and `HubBoot.pulse` ms while the
+ * stream is up. After that they wait for the next change, or for the owner (coming back to the tab reads them again).
+ * A read that fails for good must not be asked for at every beat: each try is use, and would keep an idle server up. A read that lands, whoever asked for it, ends the failure: the next one has all its
  * tries (startWatch).
  */
 const RETRIES = 6;
 let retryIn = 1;
-let answersSinceFailure = 0;
+let beatsSinceFailure = 0;
 let tries = 0;
 
-/** Whether the failed read of the lists is due another try at this answer of the pulse. */
+/** Whether the failed read of the lists is due another try at this beat. */
 function retryDue(): boolean {
-  if (tries >= RETRIES || ++answersSinceFailure < retryIn) return false;
-  answersSinceFailure = 0;
+  if (tries >= RETRIES || ++beatsSinceFailure < retryIn) return false;
+  beatsSinceFailure = 0;
   retryIn *= 2;
   tries++;
   return true;
@@ -207,7 +207,7 @@ export function startWatch(app: WatchApp): void {
     // Only a read that lands sets "ready": whoever asked for it (the pulse, a try, the owner), the failure is over.
     if (s.sideStatus === "ready") {
       retryIn = 1;
-      answersSinceFailure = tries = 0;
+      beatsSinceFailure = tries = 0;
     }
     notifyNews(s, app);
   });

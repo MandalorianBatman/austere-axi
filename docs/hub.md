@@ -87,7 +87,7 @@ How it works: while the hub is on screen, the server pushes its pulse over an ev
 - The top bar and the open view follow, except Settings: it is read when you open it, after a change you make there and when the server restarts (its version and the service's line are then another server's), so nothing moves under a form you are filling in. The count of people waiting for access, on the gear, does follow.
 - A read of the lists that fails is tried again after 5 seconds, then after 2, 4, 8, 16 and 32 times as long again (counting answers, while the app is asking): six tries, so a change is shown late, not lost. After them the lists are read at the next change, or when you come back to the tab. A read that works ends the failure: the next one has its six tries again.
 - A hidden tab asks less often, as the browser slows its timers (Chrome: about once a minute after five minutes in the background), so the count and a notification can come up to a minute late. A minimised window of the installed app is slowed the same way.
-- While the server is stopped the app asks less and less often, up to once a minute, and reads the lists again when the server is back.
+- While the server is stopped the app asks less and less often, up to once a minute (a hub on screen also tries its event stream again every 2 seconds), and reads the lists again when the server is back.
 
 ### Settings
 

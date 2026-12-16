@@ -3235,9 +3235,50 @@ test("Settings → Notifications: off until the owner switches it on, the browse
 
 // The task's intent: the hub on screen holds the server's stream; a hidden tab or a review page holds none, since a
 // browser has six connections to one address and each review page's tab already holds one.
+// The task's intent: a failed read of the lists keeps its tries while the stream, which says nothing between changes,
+// is up.
+test("while the events stream is up, a read of the lists that failed is tried again with nothing new to hear", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { heldNote } = await watched(["su0", "su"]);
+  // So that the title has a count, which the lists' read draws.
+  await heldNote("su0", "before the tab opened");
+  const { page, context, problems } = await ownerTab(1280, (context) =>
+    watching(context, { permission: "granted", answer: "granted", on: false }),
+  );
+  let asks = 0;
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/hub/api/pulse") asks++;
+  });
+  try {
+    await page.waitForFunction(() => /^\(\d+\) /.test(document.title));
+    // What the load's own reads write has been heard.
+    await page.waitForTimeout(1000);
+    const base = await countIn(page);
+    const asked = asks;
+    await page.route("**/hub/api/sidebar", (route) => route.abort());
+    const failed = page.waitForEvent("requestfailed", {
+      predicate: (r) => new URL(r.url()).pathname === "/hub/api/sidebar",
+    });
+    await heldNote("su", "while the stream was up");
+    await failed;
+    // Every pulse the note's writes move has been heard by now, and its read has failed.
+    await page.waitForTimeout(1000);
+    assert.equal(await countIn(page), base, "no read of the lists has worked yet");
+    await page.unroute("**/hub/api/sidebar");
+    await waitForCount(page, base + 1);
+    assert.equal(asks, asked, "the stream was up: the app asked no pulse");
+    assert.deepEqual(
+      problems.filter((p) => !p.includes("Failed to load resource: net::ERR_FAILED")),
+      [],
+    );
+  } finally {
+    await context.close();
+  }
+});
+
 test("the hub holds its events stream only while it is on screen, and reads what it missed when it is again", async (t) => {
   if (skipReason) return t.skip(skipReason);
-  const { ids: made, heldNote } = await watched(["ev"]);
+  const { ids: made, heldNote } = await watched(["ev", "evmissed"]);
   await heldNote("ev", "before the tab opened");
   type Streams = Window & { __streams: EventSource[] };
   const { page, context, problems } = await ownerTab(1280, (context) =>
@@ -3271,7 +3312,12 @@ test("the hub holds its events stream only while it is on screen, and reads what
     await streams(1);
     await showTab(page, "hidden");
     assert.equal(await open(), 0, "a hidden tab holds no stream");
+    // Sooner than the tab's first ask, 5 seconds after it hid: showing it is what reads.
+    await heldNote("evmissed", "while the tab was hidden");
     await showTab(page, "visible");
+    await group(page, "Needs you")
+      .locator(".row-title", { hasText: "Watch EVMISSED" })
+      .waitFor({ timeout: 3000 });
     assert.equal(await open(), 1);
     // A review page in the same app: its own stream is its one connection.
     await group(page, "Needs you").locator(".row-title", { hasText: "Watch EV" }).click();
