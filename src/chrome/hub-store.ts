@@ -121,7 +121,7 @@ interface Hub {
   pulses: number;
   /** The pulse's `chat`: moves as the first mate's conversation grows; the First mate view and the Tasks panel follow it. */
   chatTick: string;
-  /** The pulse's `fleet`: moves as a firstmate home's ledger grows; only the Cards view's rail follows it. */
+  /** The pulse's `fleet`: moves as a firstmate home's ledger or a crewmate's session grows; only the Cards view's rail follows it. */
   fleetTick: string;
 }
 

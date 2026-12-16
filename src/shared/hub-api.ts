@@ -260,8 +260,8 @@ export interface PulseResponse {
    */
   chat?: string;
   /**
-   * Compare for equality only. Moves as a firstmate home's ledger (a file of firstmate's) grows: the Activity and Tasks
-   * panels read again. Absent where there is none (austere cloud).
+   * Compare for equality only. Moves as a firstmate home's ledger (a file of firstmate's) or a crewmate's own session
+   * file grows: the Activity and Tasks panels read again. Absent where there is none (austere cloud).
    */
   fleet?: string;
   /**
@@ -479,6 +479,16 @@ export interface ActivityResponse {
   lines: ActivityLine[];
 }
 
+/** What a crewmate is doing now: its newest tool call, or its last report when that one is newer. */
+export interface CrewNow {
+  /** The line: one tool call, or the report's words. */
+  text: string;
+  /** When it was written (ms). */
+  at: number;
+  /** Whether it came from its own session (a live tool call) or from its last report. */
+  live: boolean;
+}
+
 /** One crewmate a firstmate home has not cleaned up yet. Times are ms. */
 export interface CrewMember {
   home: string;
@@ -488,11 +498,14 @@ export interface CrewMember {
   title: string | null;
   project: string | null;
   harness: string | null;
+  /** The model it uses: the one its last reply names, else the one the ledger asked for. */
   model: string | null;
-  /** firstmate's `current_state.state` at the last snapshot (`working`, `parked`, `done`, `blocked`, `paused`, `failed`, `unknown`), or `gone` once its terminal is; null before the first snapshot. */
+  /** firstmate's `current_state.state` at the last snapshot (`working`, `parked`, `done`, `blocked`, `paused`, `failed`, `unknown`), or `gone` once its terminal is; null before the first snapshot. A Claude Code crewmate's own session replaces the snapshot's plain `working` with `working` or `idle`. */
   state: string | null;
   /** `current_state.detail`, when it says more than the last report. */
   detail: string | null;
+  /** What it is doing now; null when it has neither a tool call nor a report. */
+  now: CrewNow | null;
   /** The last status line it wrote. */
   report: { state: string | null; text: string | null; at: number } | null;
   /** Its pull request, and what GitHub or no-mistakes last said of it (null: neither is read for it). */

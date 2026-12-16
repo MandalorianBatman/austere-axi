@@ -1,15 +1,16 @@
-// Reading the primary agent's conversation: the one seam for it, so another primary agent can replace firstmate's.
-// firstmate's first mate is a Claude Code session started in the firstmate home; Claude Code keeps that session as an
-// append-only JSONL file of its own, and this module only reads it. firstmate is never changed.
+// Reading Claude Code's session files: the one seam for them, so another agent can replace Claude Code. firstmate's
+// first mate is a Claude Code session started in the firstmate home, and a crewmate's may be one started in its
+// worktree (crew-live.ts). Claude Code keeps each as an append-only JSONL file of its own, and this module only reads
+// them. firstmate is never changed.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ChatTurn } from "../shared/hub-api.ts";
 
-/** How much of the session file's end is read. */
+/** How much of the first mate's session file's end is read. */
 const TAIL_BYTES = 4 * 1024 * 1024;
 
-/** A session untouched this long is not working, whatever its last line says (the first mate quit or crashed). */
+/** A session untouched this long is not working, whatever its last line says (its agent quit or crashed). */
 const STALE_MS = 15 * 60_000;
 
 /** Where Claude Code keeps the sessions started in `home`: its projects folder, named after the folder. */
@@ -19,8 +20,9 @@ export function sessionDir(home: string): string {
 }
 
 /**
- * The first mate's session: the session file in the home's folder written last.
- * shortcut: the newest file wins; another Claude Code session started in the home itself would be read instead, so
+ * The session of the agent working in `home` (the first mate's home, or a crewmate's worktree): the session file in
+ * that folder written last.
+ * shortcut: the newest file wins; another Claude Code session started in the same folder would be read instead, so
  * read the session id firstmate's lock records if that ever happens.
  */
 export function currentSession(
@@ -77,8 +79,14 @@ function ownerText(t: string): boolean {
 
 export interface ParsedChat {
   turns: ChatTurn[];
-  /** Busy since when (ms), and the tool call it is on; null when the first mate is waiting for the owner. */
+  /** Busy since when (ms), and the tool call it is on; null when its turn is not running. */
   working: { since: number; doing: string | null } | null;
+  /** Its newest tool call, with when it was written: what it did last, even after its turn ended. */
+  lastTool: { line: string; at: number } | null;
+  /** The model its last reply names. */
+  model: string | null;
+  /** Whether the lines held any record of the conversation: without one they say nothing about its turn. */
+  read: boolean;
 }
 
 /**
@@ -91,6 +99,9 @@ export function parseSession(text: string, mtimeMs: number, now = Date.now()): P
   let mate: ChatTurn | null = null;
   let busySince: number | null = null;
   let doing: string | null = null;
+  let lastTool: { line: string; at: number } | null = null;
+  let model: string | null = null;
+  let read = false;
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let r: Record<string, unknown>;
@@ -108,6 +119,7 @@ export function parseSession(text: string, mtimeMs: number, now = Date.now()): P
       r.isVisibleInTranscriptOnly
     )
       continue;
+    read = true;
     const at = Date.parse(String(r.timestamp ?? "")) || 0;
     const id = typeof r.uuid === "string" ? r.uuid : `${turns.length}`;
     const content = (r.message as { content?: unknown } | undefined)?.content;
@@ -136,6 +148,10 @@ export function parseSession(text: string, mtimeMs: number, now = Date.now()): P
       turns.push({ id, who: "you", at, text: words.trim() });
       continue;
     }
+    // Claude Code names a placeholder in angle brackets ("<synthetic>") on the records it writes itself, such as an
+    // API error or a usage limit: the last real model stays.
+    const named = (r.message as { model?: unknown } | undefined)?.model;
+    if (typeof named === "string" && named.trim() && !named.startsWith("<")) model = named.trim();
     let said = false;
     for (const b of blocks) {
       if (b.type === "text" && typeof b.text === "string" && b.text.trim()) {
@@ -146,6 +162,7 @@ export function parseSession(text: string, mtimeMs: number, now = Date.now()): P
         if (!mate) turns.push((mate = { id, who: "mate", at, text: "", tools: [] }));
         doing = toolLine(b.name, b.input);
         mate.tools!.push(doing);
+        lastTool = { line: doing, at };
         said = false;
         busySince ??= at;
       }
@@ -158,15 +175,20 @@ export function parseSession(text: string, mtimeMs: number, now = Date.now()): P
   }
   const working =
     busySince !== null && now - mtimeMs < STALE_MS ? { since: busySince, doing } : null;
-  return { turns, working };
+  return { turns, working, lastTool, model, read };
 }
 
-/** The end of a session file: at most TAIL_BYTES, and whether there was more before it. */
-export function readTail(file: string, size: number): { text: string; more: boolean } {
+/** The end of a session file: at most `bytes` of it, and whether there was more before it. */
+export function readTail(
+  file: string,
+  size: number,
+  bytes = TAIL_BYTES,
+): { text: string; more: boolean } {
   const fd = fs.openSync(file, "r");
   try {
-    // shortcut: only the last 4 MB is read (older turns are not shown); read backwards by turn if owners ask for them.
-    const start = Math.max(0, size - TAIL_BYTES);
+    // shortcut: the first mate's view reads only TAIL_BYTES (older turns are not shown); read backwards by turn if
+    // owners ask for them.
+    const start = Math.max(0, size - bytes);
     const buf = Buffer.alloc(size - start);
     fs.readSync(fd, buf, 0, buf.length, start);
     return { text: buf.toString("utf8"), more: start > 0 };
@@ -185,6 +207,9 @@ export function readPrimary(
     return {
       turns: [],
       working: null,
+      lastTool: null,
+      model: null,
+      read: false,
       more: false,
       error: "no Claude Code session in this firstmate home yet",
     };
