@@ -5,14 +5,17 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { test } from "node:test";
 import type * as sqlite from "node:sqlite";
 import { openDatabase } from "../src/cli/hub.ts";
+import { getFile, MAX_FILE_BYTES } from "../src/cli/card-files.ts";
 import {
   answerText,
   bodyCardId,
   cleanAnswer,
   defaultBody,
+  filesCardId,
   inlineProgram,
   getCard,
   groupOf,
@@ -1174,6 +1177,173 @@ test("a card showing another's body on the same PR draws that card's pictures", 
   assert.equal(shown.source, "firstmate");
   assert.match(shown.body, /hub-192\.png/);
   assert.equal(bodyCardId(getCard(db, shown.id)!), posted.id);
+  db.close();
+});
+
+/** How many contents hub.db keeps for attached files. */
+const contents = (db: sqlite.DatabaseSync): number =>
+  Number(db.prepare("SELECT COUNT(*) AS n FROM card_file_data").get()?.n);
+
+// Task goal (AUA-38): `card post --file` keeps a copy by content, a refused post posts nothing, files go with the body.
+test("card post --file: the card keeps its own copy of each file, once for each content", async () => {
+  const state = tmp();
+  const env: NodeJS.ProcessEnv = { ...process.env, AUSTERE_AXI_STATE_DIR: state };
+  delete env.FM_HOME;
+  const post = (task: string, files: string[]) =>
+    spawnSync(
+      process.execPath,
+      [
+        path.join(ROOT, "src/cli/main.ts"),
+        "card",
+        "post",
+        "--title",
+        "Ship the release?",
+        "--project",
+        "shop",
+        "--task",
+        task,
+        ...files.flatMap((f) => ["--file", f]),
+      ],
+      { env, encoding: "utf8" },
+    );
+  const work = tmp();
+  const put = (name: string, data: Buffer | string): string => {
+    const file = path.join(work, name);
+    fs.writeFileSync(file, data);
+    return file;
+  };
+  const changelog = fs.readFileSync(path.join(ROOT, "CHANGELOG.md"));
+  const log = put("release run.log", changelog);
+  const files = [
+    log,
+    put("report.pdf", fs.readFileSync(path.join(ROOT, "test/fixtures/cards/report.pdf"))),
+    put("walkthrough.webm", fs.readFileSync(path.join(ROOT, "docs/demo.webm"))),
+    put("walkthrough.mp4", fs.readFileSync(path.join(ROOT, "docs/demo.mp4"))),
+    put("hub.webp", fs.readFileSync(path.join(ROOT, "test/fixtures/cards/hub.webp"))),
+    // Named like a picture, but its bytes are a gzip archive: the type comes from the bytes.
+    put("export.png", zlib.gzipSync(changelog)),
+  ];
+  const posted = post("release", files);
+  assert.equal(posted.status, 0, posted.stdout + posted.stderr);
+  // The source changes and goes: the card's copy does not.
+  fs.appendFileSync(log, "written after the post\n");
+  fs.rmSync(files[1]);
+
+  const db = await openDatabase(path.join(state, "hub.db"));
+  try {
+    const [card] = listCards(db);
+    const size = (f: string) => fs.statSync(f).size;
+    assert.deepEqual(card.files, [
+      { name: "release run.log", size: changelog.length, view: true },
+      {
+        name: "report.pdf",
+        size: size(path.join(ROOT, "test/fixtures/cards/report.pdf")),
+        view: true,
+      },
+      { name: "walkthrough.webm", size: size(files[2]), view: true },
+      { name: "walkthrough.mp4", size: size(files[3]), view: true },
+      { name: "hub.webp", size: size(files[4]), view: true },
+      { name: "export.png", size: size(files[5]), view: false },
+    ]);
+    assert.ok(Buffer.from(getFile(db, card.id, "release run.log")!.data).equals(changelog));
+    assert.equal(getFile(db, card.id, "release run.log")!.type, "text/plain");
+
+    // Another card with the same content shares it.
+    assert.equal(post("notes", [put("CHANGELOG.md", changelog)]).status, 0);
+    assert.equal(contents(db), 6);
+
+    const big = put("big.log", Buffer.alloc(MAX_FILE_BYTES + 1, "a"));
+    const elsewhere = path.join(tmp(), "report.pdf");
+    fs.writeFileSync(elsewhere, "%PDF-1.7\n");
+    const report = put("report.pdf", "%PDF-1.7\n");
+    const refused: [string[], RegExp][] = [
+      [[log, big], /is over 8 MB/],
+      [[log, path.join(work, "gone.log")], /cannot read the file/],
+      [[log, work], /not a file/],
+      [[report, elsewhere], /two --file files are named report\.pdf/],
+      [Array.from({ length: 9 }, () => log), /at most 8 --file files/],
+    ];
+    const before = listCards(db).map((c) => [c.task_key, c.updated_at, c.files]);
+    for (const [given, why] of refused) {
+      const r = post("release", given);
+      assert.equal(r.status, 1, r.stdout);
+      assert.match(r.stdout, why);
+      assert.deepEqual(
+        listCards(db).map((c) => [c.task_key, c.updated_at, c.files]),
+        before,
+        "a refused post changes nothing",
+      );
+    }
+
+    // A post without files drops them; what another card still holds stays.
+    assert.equal(post("release", []).status, 0);
+    assert.equal(byTask(db).get("release")!.files, undefined);
+    assert.equal(contents(db), 1);
+    assert.ok(
+      Buffer.from(getFile(db, byTask(db).get("notes")!.id, "CHANGELOG.md")!.data).equals(changelog),
+    );
+  } finally {
+    db.close();
+  }
+});
+
+// AUA-38: files go when the card's body goes, also when the post had files and no body.
+test("files go when firstmate ends the question, and new files are a new card", async () => {
+  const db = await openDatabase(":memory:");
+  const status = (state: string, ts: number) =>
+    applyRecord(db, "/fm", { ts, event: "task.status", task: "export", state, text: state });
+  const post = (name: string, at: number) =>
+    postToTask(
+      db,
+      "/fm",
+      "export",
+      {
+        title: "Which export?",
+        text: null,
+        url: null,
+        body: null,
+        files: [{ name, type: "text/plain", data: fs.readFileSync(path.join(ROOT, "LICENSE")) }],
+        actions: [],
+        plan: false,
+      },
+      at,
+    );
+  status("needs-decision", 1);
+  const id = post("LICENSE", 2000);
+  const updated = () => getCard(db, id)!.updated_at;
+  const first = updated();
+  post("LICENSE", 3000);
+  assert.equal(updated(), first, "the same files again are no news");
+  post("LICENSE.txt", 4000);
+  assert.ok(updated() > first);
+  status("needs-decision", 5);
+  assert.equal(getCard(db, id)!.files?.length, 1, "the question still stands");
+  status("working", 6);
+  assert.equal(getCard(db, id)!.files, undefined);
+  assert.equal(contents(db), 0);
+  db.close();
+});
+
+// AUA-38: one card shows for a pull request, so it must not hide the files of the card behind it.
+test("a card showing another's body on the same PR lists that card's files", async () => {
+  const db = await openDatabase(":memory:");
+  const url = "https://github.com/acme/shop/pull/7";
+  applyRecord(db, "/fm", { ts: 1, event: "task.pr_ready", task: "export", pr: url });
+  const posted = postCard(db, {
+    title: "Ready: Export CSV",
+    url,
+    files: [
+      { name: "LICENSE", type: "text/plain", data: fs.readFileSync(path.join(ROOT, "LICENSE")) },
+    ],
+  });
+  const [shown, ...rest] = listCards(db);
+  assert.deepEqual(rest, []);
+  assert.equal(shown.source, "firstmate");
+  assert.deepEqual(
+    shown.files?.map((f) => f.name),
+    ["LICENSE"],
+  );
+  assert.equal(filesCardId(getCard(db, shown.id)!), posted.id);
   db.close();
 });
 

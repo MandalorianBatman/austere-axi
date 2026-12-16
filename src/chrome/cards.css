@@ -567,6 +567,42 @@
   border-color: color-mix(in srgb, var(--primary-foreground) 40%, transparent);
   color: inherit;
 }
+.cf-files {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  max-height: 12rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  list-style: none;
+}
+.cf-files li {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2.5);
+  font-size: var(--fs-sm);
+}
+.cf-files li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+.cf-file-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cf-file-size {
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cf-files a {
+  text-decoration: none;
+}
 .cf-notes {
   display: flex;
   flex-direction: column;

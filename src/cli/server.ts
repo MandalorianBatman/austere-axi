@@ -204,6 +204,7 @@ import {
   CARD_GROUPS,
   bodyCardId,
   cleanAnswer,
+  filesCardId,
   getCard,
   inlineProgram,
   listCards,
@@ -212,6 +213,7 @@ import {
   saveAnswer,
 } from "./cards.ts";
 import type { Card, CardAnswer, CardFilter } from "./cards.ts";
+import { getFile, viewable } from "./card-files.ts";
 import { getPicture, hasPictures } from "./card-pictures.ts";
 import { recordSent, recordTerminal, syncInbox } from "./card-thread.ts";
 import {
@@ -3453,6 +3455,70 @@ export async function runServer({
     res.end(picture.data);
   }
 
+  /** Its own label: the card frame knows the frame token in its address, which must not open the files. */
+  function cardFileToken(id: string): string {
+    return crypto
+      .createHmac("sha256", ownerToken)
+      .update(`austere-axi card file\0${id}`)
+      .digest("base64url");
+  }
+
+  /**
+   * One attached file: shown in the browser when it can be, downloaded with `?save` or when it cannot. Byte ranges
+   * are answered because a video seeks by them, and Safari plays none without.
+   */
+  function serveCardFile(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    url: URL,
+    id: string,
+    encoded: string,
+  ) {
+    let name: string;
+    try {
+      name = decodeURIComponent(encoded);
+    } catch {
+      return send(res, 400, "bad path");
+    }
+    const card = getCard(hub.db, id);
+    const file = card && getFile(hub.db, filesCardId(card), name);
+    if (!file) return send(res, 404, "not found");
+    const inline = viewable(file.type) && !url.searchParams.has("save");
+    const size = file.data.byteLength;
+    // RFC 5987: encodeURIComponent leaves ' ( ) * which the syntax reserves.
+    const utf8 = encodeURIComponent(file.name).replace(
+      /['()*]/g,
+      (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
+    const headers: http.OutgoingHttpHeaders = {
+      "content-type": file.type === "text/plain" ? "text/plain; charset=utf-8" : file.type,
+      "content-disposition": `${inline ? "inline" : "attachment"}; filename="${file.name.replace(/[^ !#-[\]-~]/g, "_")}"; filename*=UTF-8''${utf8}`,
+      "accept-ranges": "bytes",
+      "cache-control": "private, no-cache",
+      "x-content-type-options": "nosniff",
+      // Chrome draws no PDF in a sandboxed document; its viewer gives the PDF no access to this origin.
+      ...(file.type === "application/pdf" ? {} : { "content-security-policy": "sandbox" }),
+    };
+    const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ""));
+    if (range && (range[1] || range[2])) {
+      // `-n` is the last n bytes.
+      const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+      if (start > end) {
+        res.writeHead(416, { "content-range": `bytes */${size}` });
+        return res.end();
+      }
+      res.writeHead(206, {
+        ...headers,
+        "content-length": end - start + 1,
+        "content-range": `bytes ${start}-${end}/${size}`,
+      });
+      return res.end(file.data.subarray(start, end + 1));
+    }
+    res.writeHead(200, { ...headers, "content-length": size });
+    res.end(file.data);
+  }
+
   function serveArtifact(
     req: http.IncomingMessage,
     res: http.ServerResponse,
@@ -4730,6 +4796,16 @@ ${FAVICON_LINK}
       safeEqual(cardAsset[2], cardToken(cardAsset[1]))
     )
       return serveCardAsset(res, cardAsset[1], cardAsset[3]);
+    // A file's own address, as a picture's: a sandboxed document (a video being viewed) sends no cookie.
+    const cardFile = /^\/hub\/card\/([a-f0-9]{12})\/f\/([A-Za-z0-9_-]{43})\/([^/]+)$/.exec(
+      url.pathname,
+    );
+    if (
+      cardFile &&
+      (req.method === "GET" || req.method === "HEAD") &&
+      safeEqual(cardFile[2], cardFileToken(cardFile[1]))
+    )
+      return serveCardFile(req, res, url, cardFile[1], cardFile[3]);
     // The hub lists every page and every note: the owner's only.
     const ownerOnly =
       url.pathname === "/" || url.pathname === "/notes" || url.pathname.startsWith("/hub/");
@@ -4778,6 +4854,14 @@ ${FAVICON_LINK}
       // The browser keeps the fragment (density, theme) over the redirect.
       res.writeHead(302, {
         location: `/hub/card/${card.id}/a/${cardToken(card.id)}/${url.search}`,
+        "cache-control": "no-store",
+      });
+      return res.end();
+    }
+    const fileLink = /^\/hub\/card\/([a-f0-9]{12})\/file\/([^/]+)$/.exec(url.pathname);
+    if (fileLink) {
+      res.writeHead(302, {
+        location: `/hub/card/${fileLink[1]}/f/${cardFileToken(fileLink[1])}/${fileLink[2]}${url.search}`,
         "cache-control": "no-store",
       });
       return res.end();

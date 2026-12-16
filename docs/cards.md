@@ -51,7 +51,7 @@ austere-axi card post --title "Pick a database for orders" --project shop --task
 
 `--body <file>` (or `-` for stdin) gives the card an OpenUI Lang program instead of the plain title and detail, at most 64 KB. It is checked like a page (`austere-axi check`): a body with errors is refused with them and nothing is posted; a body with only warnings is posted, and the warnings are printed with it. With `--task`, a later post for the same project and task replaces the card and makes it new again.
 
-Agents without a shell post with the MCP tools `card_post`, `card_answer` and `card_reply` (`austere-axi mcp`), which run the same commands with the same checks (`card_post` takes the files as `pictures`). The `austere-cards` skill (`skills/austere-cards`) shows an agent how to write a body: one example per kind, the copy rules, and the check step.
+Agents without a shell post with the MCP tools `card_post`, `card_answer` and `card_reply` (`austere-axi mcp`), which run the same commands with the same checks (`card_post` takes them as `pictures` and `files`). The `austere-cards` skill (`skills/austere-cards`) shows an agent how to write a body: one example per kind, the copy rules, and the check step.
 
 ### Pictures
 
@@ -73,6 +73,23 @@ b = Image("The page after", "after.png")
 - austere-axi keeps a copy in `hub.db`, on this machine only, so the files may be deleted after posting. Cards are never published.
 - Pictures go when the body goes: each post replaces them (post again without `--picture` and they are gone), and firstmate ending the question clears a task card's ([When the body goes](#cards-from-workers)).
 - A picture is drawn as wide as the card's body, and at most 560 px tall.
+
+### Files
+
+A card can also carry files to read or keep, such as a report, a log or a recording. `--file <path>`, repeated for more, attaches one:
+
+```sh
+austere-axi card post --title "Ship the release?" --action "Ship it" \
+  --file report.pdf --file test-run.log
+```
+
+The focused card lists each file under its body with its name and size. **Save** downloads it. **View** opens it in a new tab, and is offered for a PDF, a PNG, JPEG, WebP or GIF picture, an MP4 or WebM video, and any UTF-8 text such as a log (HTML and SVG show as their source). The body does not name files, and `--file` needs no `--body`.
+
+- At most 8 files a card, 8 MB each. Any kind of file; what it is comes from its bytes, not its name. Two files on one card may not share a name.
+- A file that cannot be read, or is too big, refuses the whole post.
+- The card keeps its own copy in `hub.db`, on this machine only, so editing or deleting the source changes nothing on the card. The same content is kept once, however many cards hold it.
+- Only the owner can open one ([Security](security.md#card-files)). The body's frame cannot.
+- Files go when the body goes, like pictures: each post replaces them, and firstmate ending the question clears a task card's ([When the body goes](#cards-from-workers)).
 
 ## firstmate
 
@@ -112,7 +129,7 @@ A step only you can do can carry its command (a mono block with a Copy button), 
 - **Matching.** A `card post --task <key>` belongs to firstmate task `<key>` of the home named by `--firstmate <home>`, or else by `FM_HOME` (firstmate gives each crewmate `FM_HOME` and `FM_TASK_ID`). That home must be one austere-axi reads. With no home, a `--project` in which exactly one read home has a card for that task matches it. Anything else is an agent's own card, as before.
 - **One card.** The post becomes that task's card (made now when firstmate's ledger has not named the task yet), never a second one.
 - **Who owns what.** The crewmate owns the body and the buttons, and posting clears an earlier answer. Its title, detail and link stand until firstmate's next status line writes its own. firstmate's ledger and snapshot own the kind, the state, the group and done. Only one exception goes the other way: `--kind plan` keeps the card a plan (violet) while firstmate calls it a decision.
-- **When the body goes.** The body answers one question. The body, its pictures and the buttons go, and the card shows its plain default until the next post, when firstmate ends that question: the task is back at work after an open or answered card, or it is done or merged. They also go when an answered card is asked a new question with no new post; that answer goes with them. A ledger line older than the crewmate's last post never removes it (austere-axi reads the ledger after it is written, much later once the server was down). A snapshot reconcile that changes nothing else keeps them. At most four buttons; `--priority`, `--project` and `--kind merge` are firstmate's on its cards and are ignored, and the output says so.
+- **When the body goes.** The body answers one question. The body, its pictures, the files and the buttons go, and the card shows its plain default until the next post, when firstmate ends that question: the task is back at work after an open or answered card, or it is done or merged. They also go when an answered card is asked a new question with no new post; that answer goes with them. A ledger line older than the crewmate's last post never removes it (austere-axi reads the ledger after it is written, much later once the server was down). A snapshot reconcile that changes nothing else keeps them. At most four buttons; `--priority`, `--project` and `--kind merge` are firstmate's on its cards and are ignored, and the output says so.
 - **The answer** goes back through firstmate's commands as for any firstmate card, and `card answer <id> --wait` returns it to the crewmate too.
 
 #### Run in Terminal
@@ -145,6 +162,7 @@ The body is OpenUI Lang (the austere-cards skill, or `austere-axi components sho
 - Stuck on something only the captain can do: YourSteps, with a YourStep(step, command, why only them, where, done when) per step. Buttons: Done, It failed, Not now. On the captain's own computer a step's command also has Run in Terminal, and exit status 0 on every step answers Done for them: give only commands that are safe to run as written, with no placeholder to fill in, and name another computer in where.
 
 Each screenshot goes in with `--picture <file>`, and the body draws it by its file name: `Image("<alt>", "after.png")`.
+To give the captain a report, log or recording to open or keep, add `--file <path>` (repeatable).
 
 Keep the answer, figures and questions open. Fold reasons, evidence, a builder's spec and paths under titles that name them: `Accordion([why, checks], "closed")`, `why = AccordionItem("why", "Why this one", [text])`.
 
@@ -322,5 +340,6 @@ The owner's hub reads cards from the server, with the owner's cookie like every 
 | `GET /hub/api/chat` | The conversation with the first mate (`ChatResponse`): its turns (`ChatTurn`: who, when, text, folded tool calls, the cards raised; for a turn sent from the hub, `taken_at` and `unwoken`; the first mate's published replies as turns with `via: "reply"`), whether it is working (never while its lock is free), `mate` (`ready`, `away`, `offline` or `unknown`, from `ready`), `told` (`current`, `outdated` or `missing`: whether the first mate was told to post cards), and whether older turns were left out |
 | `POST /hub/api/chat` | `{"id", "text"}`: send the first mate your words through firstmate's inbox (`id` is the message's own, the same on a retry) |
 | `GET /hub/card/<id>` | The card's body as a page (the worker's program, or the plain title and text), with the runtime: for a sandboxed frame, like an artifact. Add `#austere-density=card` to fit a card; the page posts its height (`size`). A card with pictures redirects to `/hub/card/<id>/a/<token>/`, where the page and its pictures (`<token>/<name>`) load without the cookie ([Security](security.md#card-pictures)) |
+| `GET /hub/card/<id>/file/<name>` | A file attached to the card (the cards list them as `files`), by a redirect to its own token address. Shown in the browser when it can be, downloaded with `?save` or when it cannot; byte ranges are answered ([Security](security.md#card-files)) |
 
 For live updates the dashboard follows the hub's pulse (`GET /hub/api/pulse`): its `tick` moves whenever a card is written, by the server or by a `card` command, and the dashboard reads the cards again. Its `chat` moves when the first mate's session file grows, and the First mate view and the Tasks panel read again. Its `fleet` moves when a firstmate home's ledger grows, and when a crewmate's own session file grows, and the Tasks and Activity panels read again.

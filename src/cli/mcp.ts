@@ -70,6 +70,7 @@ type ToolArgs = {
   body?: string;
   kind?: string;
   pictures?: string[];
+  files?: string[];
   actions?: string[];
   task?: string;
   firstmate?: string;
@@ -718,6 +719,12 @@ const TOOLS: Record<string, Tool> = {
         description:
           'Screenshot files for the body to draw, PNG, JPEG or WebP, at most 8 of 8 MB each. Use absolute paths. The body names each by its file name: Image("alt", "before.png"). Each post replaces them.',
       },
+      files: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Files to attach, any kind, at most 8 of 8 MB each. Use absolute paths. The owner saves them from the card, or views a PDF, picture, video or text log. Each post replaces them.",
+      },
       detail: { type: "string", description: "Plain text under the title when there is no body." },
       url: { type: "string", description: "A link the card points at, such as a PR." },
       priority: { type: "integer", minimum: 0, description: "0 urgent to 3 low." },
@@ -745,6 +752,7 @@ const TOOLS: Record<string, Tool> = {
           ...(a.priority !== undefined ? ["--priority", String(a.priority)] : []),
           ...(a.actions ?? []).flatMap((label) => ["--action", label]),
           ...(a.pictures ?? []).flatMap((file) => ["--picture", file]),
+          ...(a.files ?? []).flatMap((file) => ["--file", file]),
           ...(a.body !== undefined ? ["--body", "-"] : []),
         ],
         stdin: a.body,

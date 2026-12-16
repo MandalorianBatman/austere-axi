@@ -284,6 +284,15 @@ test("card_post passes pictures to card post", async () => {
   assert.match(refused.content[0].text, /unknown-picture/);
 });
 
+test("card_post passes files to card post", async () => {
+  const posted = await call("card_post", {
+    title: "Read the licence?",
+    files: [path.resolve("LICENSE")],
+  });
+  assert.equal(posted.isError, false, posted.content[0].text);
+  assert.match(posted.content[0].text, /files\[1\]: LICENSE|files: .*LICENSE/);
+});
+
 test("card_post checks the body like card post; card_answer reads the answer", async () => {
   const bad = await call("card_post", { title: "x", body: 'root = Stack([a])\na = Nope("x")\n' });
   assert.equal(bad.isError, true);

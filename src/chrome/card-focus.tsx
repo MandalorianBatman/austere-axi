@@ -10,7 +10,7 @@ import { cardKey, draftFor, formCount, isReady, withState } from "./card-answer.
 import type { CardCommand, Draft } from "./card-answer.ts";
 import { unread } from "./cards-order.ts";
 import { PrLine } from "./pr-line.tsx";
-import { plural, since } from "./format.ts";
+import { fileSize, plural, since } from "./format.ts";
 import { currentTheme, onTheme } from "./theme.ts";
 import { Markdown } from "./review-markdown.tsx";
 import type { FrameMessage } from "./review-types.ts";
@@ -232,6 +232,32 @@ function Thread({ card }: { card: HubCard }): ReactElement {
   );
 }
 
+/** The card's attached files. The links are the app's own, outside the body's frame, which cannot open them. */
+function Files({ card }: { card: HubCard }): ReactElement | null {
+  if (!card.files?.length) return null;
+  return (
+    <ul className="cf-files" aria-label="Files">
+      {card.files.map((f) => {
+        const href = `/hub/card/${card.id}/file/${encodeURIComponent(f.name)}`;
+        return (
+          <li key={f.name}>
+            <span className="cf-file-name">{f.name}</span>
+            <span className="cf-file-size">{fileSize(f.size)}</span>
+            {f.view ? (
+              <a className="btn sm" href={href} target="_blank" rel="noopener noreferrer">
+                View<span className="sr-only"> {f.name}</span>
+              </a>
+            ) : null}
+            <a className="btn sm" href={`${href}?save`} download={f.name}>
+              Save<span className="sr-only"> {f.name}</span>
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export interface FocusProps {
   /** The cards in the grid's order (its sort and filter): the pager walks them. */
   cards: HubCard[];
@@ -444,6 +470,7 @@ export function CardFocus(p: FocusProps): ReactElement {
               </span>
             </div>
           )}
+          <Files card={c} />
           {draft.notes.length ? (
             <ul className="cf-notes" aria-label="Your notes">
               {draft.notes.map((n, i) => (

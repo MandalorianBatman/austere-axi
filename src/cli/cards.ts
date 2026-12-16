@@ -3,6 +3,13 @@
 // attention score are worked out when it is read, never stored, so they cannot go stale.
 import crypto from "node:crypto";
 import type * as sqlite from "node:sqlite";
+import {
+  CARD_FILES_SCHEMA,
+  dropFiles,
+  filesOf,
+  setFiles,
+  type AttachedFile,
+} from "./card-files.ts";
 import { CARD_PICTURES_SCHEMA, dropPictures, setPictures, type Picture } from "./card-pictures.ts";
 import { CARD_PRS_SCHEMA, prFacts } from "./card-prs.ts";
 import { answersNext, readyOf, threadsOf, unreadReply } from "./card-thread.ts";
@@ -11,6 +18,7 @@ import { inTransaction } from "./projects.ts";
 import type {
   CardAction,
   CardAnswer,
+  CardFile,
   CardGroup,
   CardKind,
   CardNote,
@@ -39,6 +47,7 @@ export interface CardRow extends Omit<
   | "score"
   | "body"
   | "body_default"
+  | "files"
   | "answer"
   | "thread"
   | "pr"
@@ -91,7 +100,7 @@ CREATE TABLE IF NOT EXISTS card_sources (
   added_at INTEGER NOT NULL,
   error TEXT
 );
-${CARD_PICTURES_SCHEMA}${CARD_PRS_SCHEMA}`;
+${CARD_PICTURES_SCHEMA}${CARD_PRS_SCHEMA}${CARD_FILES_SCHEMA}`;
 
 /** The kind of a card an agent posts: plan and merge as hinted; else a decision when it has actions, a note when not. Attention is only ever raised by a source. */
 export function postedKind(hint: string | undefined, actions: CardAction[]): CardKind {
@@ -191,6 +200,7 @@ function toCard(
   facts: Map<string, PrFacts>,
   thread: HubCard["thread"] = [],
   mate: MateState = "unknown",
+  files?: CardFile[],
 ): Card {
   let actions = parsed<CardAction[]>(r.actions, []);
   if (!actions.length && r.source === "firstmate")
@@ -204,6 +214,7 @@ function toCard(
     score: scoreOf(r),
     body: r.body ?? defaultBody(r.title, r.text),
     body_default: r.body == null,
+    ...(files ? { files } : {}),
     thread,
     mate,
     answers_next: answersNext(thread, r.state),
@@ -252,10 +263,16 @@ function prRank(c: Card): number[] {
 }
 
 const bodyFrom = new WeakMap<Card, string>();
+const filesFrom = new WeakMap<Card, string>();
 
 /** The id of the card whose body `c` shows, and so whose pictures it draws: its own, unless `onePerPr` lent it another's. */
 export function bodyCardId(c: Card): string {
   return bodyFrom.get(c) ?? c.id;
+}
+
+/** The id of the card whose files `c` lists, lent like a body. */
+export function filesCardId(c: Card): string {
+  return filesFrom.get(c) ?? c.id;
 }
 
 /**
@@ -281,9 +298,17 @@ export function onePerPr(cards: Card[]): Card[] {
     for (const c of ranked.slice(1)) hidden.add(c);
     // A GitHub body with no detail line (`text`) only names its head commit: not worth lending.
     const body = ranked.find((c) => !c.body_default && (c.source !== "github" || c.text));
-    if (ranked[0].body_default && body) {
-      const lent = { ...ranked[0], body: body.body, body_default: false };
-      bodyFrom.set(lent, body.id);
+    const lender = ranked[0].body_default ? body : undefined;
+    // A card with files may have no body of its own: they are lent too, so that no card's files are hidden.
+    const filed = ranked[0].files ? undefined : ranked.find((c) => c.files);
+    if (lender || filed) {
+      const lent = {
+        ...ranked[0],
+        ...(lender ? { body: lender.body, body_default: false } : {}),
+        ...(filed ? { files: filed.files } : {}),
+      };
+      if (lender) bodyFrom.set(lent, lender.id);
+      if (filed) filesFrom.set(lent, filed.id);
       shown.set(ranked[0], lent);
     }
   }
@@ -303,9 +328,10 @@ export function listCards(db: sqlite.DatabaseSync, f: CardFilter = {}): Card[] {
   const threads = threadsOf(db);
   const mates = mateReader(db);
   const facts = prFacts(db);
+  const files = filesOf(db);
   return onePerPr(
     (db.prepare("SELECT * FROM cards").all() as unknown as CardRow[]).map((r) =>
-      toCard(r, facts, threads.get(r.id), mates(r)),
+      toCard(r, facts, threads.get(r.id), mates(r), files.get(r.id)),
     ),
   )
     .filter(
@@ -337,7 +363,7 @@ export function getCard(db: sqlite.DatabaseSync, id: string): Card | null {
   const pr = prUrl(r.url);
   const mates = mateReader(db);
   const facts = prFacts(db);
-  if (!pr) return toCard(r, facts, threadsOf(db, [id]).get(id), mates(r));
+  if (!pr) return toCard(r, facts, threadsOf(db, [id]).get(id), mates(r), filesOf(db, [id]).get(id));
   const rows = (
     db.prepare("SELECT * FROM cards WHERE url IS NOT NULL").all() as unknown as CardRow[]
   ).filter((x) => prUrl(x.url) === pr);
@@ -345,10 +371,14 @@ export function getCard(db: sqlite.DatabaseSync, id: string): Card | null {
     db,
     rows.map((x) => x.id),
   );
+  const files = filesOf(
+    db,
+    rows.map((x) => x.id),
+  );
   return (
-    onePerPr(rows.map((x) => toCard(x, facts, threads.get(x.id), mates(x)))).find(
+    onePerPr(rows.map((x) => toCard(x, facts, threads.get(x.id), mates(x), files.get(x.id)))).find(
       (c) => c.id === id,
-    ) ?? toCard(r, facts, threads.get(id), mates(r))
+    ) ?? toCard(r, facts, threads.get(id), mates(r), files.get(id))
   );
 }
 
@@ -467,8 +497,11 @@ export function writeSourceCard(
   }
   const changed = (Object.keys(patch) as (keyof CardPatch)[]).filter((k) => patch[k] !== old[k]);
   if (!changed.length) return;
-  // Pictures belong to one body: any other body, or none, leaves without them.
-  if (changed.includes("body")) dropPictures(db, old.id);
+  // Pictures and files belong to one body: any other body, or none, leaves without them.
+  if (changed.includes("body")) {
+    dropPictures(db, old.id);
+    dropFiles(db, old.id);
+  }
   // Holds and priority are bookkeeping: they move the card in its group, not to New.
   const news = changed.some((k) => k !== "holds" && k !== "priority");
   db.prepare(
@@ -580,6 +613,7 @@ export interface PostInput {
   body?: string | null;
   /** The pictures the body names. */
   pictures?: Picture[];
+  files?: AttachedFile[];
   text?: string | null;
   url?: string | null;
   actions?: CardAction[];
@@ -626,6 +660,7 @@ export function postCard(
       at,
     );
     setPictures(db, id, p.pictures ?? []);
+    setFiles(db, id, p.files ?? []);
     return { id, replaced: !!old };
   });
 }

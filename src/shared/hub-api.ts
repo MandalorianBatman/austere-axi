@@ -356,6 +356,15 @@ export interface CardPr {
 }
 
 /** A card as the hub lists it. Times are ms since the epoch. */
+/** A file attached to a card (`card post --file`); its bytes are at `/hub/card/<id>/file/<name>` (`?save` to download). */
+export interface CardFile {
+  name: string;
+  /** Bytes. */
+  size: number;
+  /** A PDF, picture, video or text: a browser can show it. */
+  view: boolean;
+}
+
 export interface HubCard {
   id: string;
   /** `agent` (card post) or the tool it came from (`firstmate`). */
@@ -390,6 +399,8 @@ export interface HubCard {
   /** OpenUI Lang to render: the worker's, or a plain one made from the title and text (`body_default`). */
   body: string;
   body_default: boolean;
+  /** The files attached to the card, in the order posted; absent when there are none. */
+  files?: CardFile[];
   /** The owner's last answer, or null. Posting the card again clears it. */
   answer: CardAnswer | null;
   /** The thread, oldest first: your answers, whether they were taken, and the replies. Posting the card again keeps it. */
