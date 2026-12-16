@@ -198,7 +198,7 @@ austere-axi card github acme/site --off       # stop reading one
 Each pass is one GraphQL query per repository (`gh api graphql`, 1 point of the 5,000 GitHub gives an hour). After a failure, a rate limit among them, that repository waits twice as long each time, up to an hour. Of each repository's 50 most recently changed open PRs and 20 most recently ended ones:
 
 - A PR that **asks for your review** is a decision (blue), linked to the PR.
-- **Yours or a bot's** PR is a merge card when its checks are green and it merges cleanly; attention when a check fails or it conflicts with its base; a working note while it is a draft or its checks run. Its body names only the head commit: the [status line](#the-pull-requests-status-line) says the checks and the review.
+- **Yours or a bot's** PR is a merge card when its checks are green and it merges cleanly; attention when a check fails or it conflicts with its base; a working note while it is a draft or its checks run. Its body says who asked or why it stopped, and names the head commit: the [status line](#the-pull-requests-status-line) says the checks and the review.
 - A PR merged or closed is a note, done: only when it had a card, or is yours or a bot's and ended after you added the repository.
 - Anyone else's PR makes no card. A PR that stops making one (you gave the review) puts its card away.
 
@@ -297,7 +297,7 @@ With several firstmate homes added, the page shows the first one's.
 
 ## The dashboard's API
 
-The owner's hub reads cards from the server, with the owner's cookie like every `/hub/api` route (types in `austere-axi/hub-api`: `CardsResponse`, `HubCard` with its `thread` (`CardMessage`), `answers_next`, `unread_reply` and `mate` (`ready`, `away`, `offline` or `unknown`; read from the home's `ready`, so `unknown` on a card that is not firstmate's), `CardAnswer`, `CardAnswersResult`):
+The owner's hub reads cards from the server, with the owner's cookie like every `/hub/api` route (types in `austere-axi/hub-api`: `CardsResponse`, `HubCard` with its `thread` (`CardMessage`), `answers_next`, `unread_reply` and `mate` (`ready`, `away`, `offline` or `unknown`; read from the home's `ready`, so `unknown` on a card that is not firstmate's), and `pr` (`CardPr`: the URL, the number and `PrFacts`, null until read; null on a card that names no pull request), `CardAnswer`, `CardAnswersResult`):
 
 | Route | What it does |
 |---|---|

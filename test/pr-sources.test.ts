@@ -236,6 +236,18 @@ test("github: review requests, merges, failures, conflicts and merges after the 
     const review = cards.get("Review: #15 Add a dark theme")!;
     assert.equal(review.kind, "decision");
     assert.equal(review.text, "sam asked for your review.");
+    assert.match(review.body, /sam asked for your review\./);
+    assert.match(
+      cards.get("Conflicts: #17 Rename the billing tables")!.body,
+      /It no longer merges cleanly into its base\./,
+    );
+    // Facts are kept only for pull requests a card names.
+    assert.deepEqual(
+      (db.prepare("SELECT url FROM card_prs ORDER BY url").all() as { url: string }[]).map(
+        (r) => r.url,
+      ),
+      [12, 14, 15, 16, 17, 9].map((n) => `https://github.com/acme/shop/pull/${n}`).sort(),
+    );
     assert.equal(review.pr!.facts!.checks, "running");
     assert.equal(review.pr!.facts!.review, "needed");
     assert.equal(cards.get("Merged: #9 Dark mode for charts")!.state, "done");
@@ -408,6 +420,15 @@ test("one card per PR: firstmate's wins, then the most urgent, then GitHub's; it
       /Gate typecheck passed\./,
       "the card's own page shows the same body",
     );
+    // A GitHub body with a detail line is still lent, ahead of the run's.
+    applyRecord(db, "/fm", {
+      ts: NOW / 1000 + 11,
+      event: "task.pr_ready",
+      task: "billing",
+      pr: "https://github.com/acme/shop/pull/17",
+    });
+    assert.equal(on(17)[0].source, "firstmate");
+    assert.match(on(17)[0].body, /It no longer merges cleanly into its base\./);
     // Put away, every card on the PR goes with it.
     markDone(db, fm.id, NOW + 20_000);
     assert.equal(on(12).length, 1);
@@ -498,6 +519,90 @@ test("a card naming a PR gets its status line, whichever source posted it; a qui
     db.close();
   }
 });
+
+test("a PR read with its repository is not read again on its own until that pass is due", async () => {
+  const db = await hubDb();
+  try {
+    addSource(db, "acme/shop", Date.parse("2025-12-15T10:00:00Z"), "github");
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW, every: 600_000 });
+    const asked: string[] = [];
+    const read = async (u: string) => {
+      asked.push(u);
+      return recordedPull(14);
+    };
+    await syncCardPrs(db, { fetch: read, now: NOW + 599_999 });
+    assert.equal(asked.length, 0);
+    await syncCardPrs(db, { fetch: read, now: NOW + 600_000 });
+    assert.ok(asked.includes("https://github.com/acme/shop/pull/12"));
+  } finally {
+    db.close();
+  }
+});
+
+test(
+  "the server: a gh that hangs on a card's pull request never holds back the next pass",
+  POSIX,
+  async () => {
+    const state = tmp();
+    const home = await nmHomeFixture(Math.floor(Date.now() / 1000) - NOW / 1000);
+    const bin = path.join(state, "bin");
+    fs.mkdirSync(bin);
+    // Hangs while the state dir stands, so nothing is left running after the test.
+    const asked = path.join(state, "asked");
+    fs.writeFileSync(
+      path.join(bin, "gh"),
+      `#!/bin/sh\ntouch ${JSON.stringify(asked)}\nwhile [ -e ${JSON.stringify(asked)} ]; do sleep 0.2; done\n`,
+      { mode: 0o755 },
+    );
+    const port = await freePort();
+    const env = {
+      ...process.env,
+      AUSTERE_AXI_STATE_DIR: state,
+      AUSTERE_AXI_PORT: String(port),
+      AUSTERE_AXI_NO_TAILSCALE: "1",
+      AUSTERE_AXI_NO_OPEN: "1",
+      AUSTERE_AXI_CLOUD_URL: "http://127.0.0.1:9",
+      AUSTERE_AXI_CARD_POLL_MS: "100",
+      OPENUI_TELEMETRY_DISABLED: "1",
+      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+      NM_HOME: home,
+    };
+    const main = path.join(ROOT, "src", "cli", "main.ts");
+    assert.equal(spawnSync(process.execPath, [main, "card", "no-mistakes"], { env }).status, 0);
+    const server = spawn(process.execPath, [main, "server", "--port", String(port)], {
+      env,
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    const until = async (done: () => boolean) => {
+      const end = Date.now() + 10_000;
+      while (!done() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+    };
+    try {
+      await waitForHealth(port, server);
+      await until(() => fs.existsSync(asked));
+      assert.ok(fs.existsSync(asked), "the server is waiting on gh");
+      const DatabaseSync = await loadSqlite();
+      const nm = new DatabaseSync(path.join(home, "state.sqlite"));
+      nm.exec("PRAGMA busy_timeout = 5000");
+      nm.exec(
+        "UPDATE step_results SET status = 'failed', error = 'lint: 2 problems' WHERE id = 'a4'; UPDATE step_results SET status = 'completed' WHERE id = 'a3'; UPDATE runs SET updated_at = updated_at + 1 WHERE id = 'run-a'",
+      );
+      nm.close();
+      const list = () =>
+        spawnSync(process.execPath, [main, "card", "list"], { env, encoding: "utf8" }).stdout;
+      await until(() => list().includes("fix-login: Lint failed"));
+      assert.match(list(), /fix-login: Lint failed/);
+    } finally {
+      if (server.exitCode === null) {
+        const exited = new Promise((r) => server.once("exit", r));
+        server.kill();
+        await exited;
+      }
+      for (const dir of [state, path.dirname(home)])
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    }
+  },
+);
 
 test(
   "CLI: card github and card no-mistakes add, read, list and stop their sources",

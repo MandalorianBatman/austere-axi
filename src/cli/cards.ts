@@ -279,8 +279,8 @@ export function onePerPr(cards: Card[]): Card[] {
       return i < 0 ? b.updated_at - a.updated_at : x[i] - y[i];
     });
     for (const c of ranked.slice(1)) hidden.add(c);
-    // GitHub's own body only names its head commit: not worth lending.
-    const body = ranked.find((c) => !c.body_default && c.source !== "github");
+    // A GitHub body with no detail line (`text`) only names its head commit: not worth lending.
+    const body = ranked.find((c) => !c.body_default && (c.source !== "github" || c.text));
     if (ranked[0].body_default && body) {
       const lent = { ...ranked[0], body: body.body, body_default: false };
       bodyFrom.set(lent, body.id);

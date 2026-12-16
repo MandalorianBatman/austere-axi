@@ -8,7 +8,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 - Diagrams keep their shape on every screen. A diagram that runs across (`Architecture`, `Flowchart`, `StateMachine`, `Tree`, `OrgChart`, `ERDiagram` and `ClassDiagram` with direction `auto`) stays across, and lanes stay columns, on a phone too: one wider than its block shrinks to a legible size and scrolls sideways inside the block instead of being restacked top to bottom. Direction `down` still runs a diagram top to bottom, and **Expand** is unchanged ([Components and packs](docs/components-and-packs.md)).
 - RiskRadar draws large, about 128 px, at the card's top right: seven dots coloured by level, each with its own note on hover and focus. It keeps its small mark where space is short (a card in the grid, a narrow screen).
-- A GitHub card's body names only its head commit; the checks and review are in the new status line.
+- A GitHub card's body no longer lists the checks and review; they are in the new status line.
 - The local hub and your own review pages have a top bar in place of the left sidebar: the views as tabs (Cards, First mate, Inbox with its count, Pages), search, the theme switch and Settings. Pinned pages are a group at the top of Pages → Open, and projects are Pages' filter. Gone with the sidebar: the list of each project's pages, folding it (Ctrl+B) and dragging a page onto a project (**Move to project…** in the ⋯ menu stays). austere cloud keeps its sidebar.
 
 ### Added

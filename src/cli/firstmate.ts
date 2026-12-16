@@ -556,10 +556,11 @@ export async function syncOther(
   db: sqlite.DatabaseSync,
   kind: "no-mistakes" | "github",
   home: string,
+  every?: number,
 ): Promise<string | null> {
   let error: string | null = null;
   try {
-    if (kind === "github") await syncGithub(db, home);
+    if (kind === "github") await syncGithub(db, home, { every });
     else await syncNoMistakes(db, home);
   } catch (err) {
     const why = (err as { stderr?: unknown }).stderr;

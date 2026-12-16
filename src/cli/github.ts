@@ -165,10 +165,16 @@ export function pullPatch(pr: GhPull, viewer: string, method: string | null): Ca
   const url = prUrl(pr.url) ?? pr.url;
   const name = `#${pr.number} ${pr.title}`.slice(0, 200);
   const base: CardPatch = { url, text: null, priority: null, holds: 0, actions: "[]" };
-  // The body names only the commit: the hub's status line says the checks and review. A new commit rewrites it, so
-  // an answer to the commit before (a Merge) is refused.
-  const body = `root = Stack([at])\nat = TextContent("Head commit \`${pr.headRefOid.slice(0, 7)}\`.", "small")\n`;
-  const card = (p: CardPatch & { title: string }): CardPatch => ({ ...base, body, ...p });
+  // The body holds the card's detail line (who asked, why it stopped) and the commit; the checks and review are the
+  // hub's status line's to say.
+  const at = `at = TextContent("Head commit \`${pr.headRefOid.slice(0, 7)}\`.", "small")\n`;
+  const card = (p: CardPatch & { title: string }): CardPatch => ({
+    ...base,
+    body: p.text
+      ? `root = Stack([detail, at])\ndetail = TextContent(${JSON.stringify(p.text)})\n${at}`
+      : `root = Stack([at])\n${at}`,
+    ...p,
+  });
   if (pr.state === "MERGED")
     return card({
       kind: "note",
@@ -246,7 +252,8 @@ export async function syncGithub(
   {
     fetch = fetchPulls,
     now = Date.now(),
-  }: { fetch?: (repo: string) => Promise<GhPulls>; now?: number } = {},
+    every = PR_EVERY_MS,
+  }: { fetch?: (repo: string) => Promise<GhPulls>; now?: number; every?: number } = {},
 ): Promise<{ pulls: number }> {
   const res = await fetch(repo);
   const r = res.data.repository;
@@ -261,11 +268,6 @@ export async function syncGithub(
   inTransaction(db, () => {
     for (const pr of [...r.open.nodes, ...r.ended.nodes]) {
       const key = `#${pr.number}`;
-      const url = prUrl(pr.url);
-      if (url) {
-        writePrFacts(db, url, factsOf(pr));
-        readsOf(db).set(url, { next: now + PR_EVERY_MS, wait: PR_EVERY_MS });
-      }
       const old = sourceCard(db, "github", repo, key);
       const ended = pr.state !== "OPEN";
       // An ended PR makes a card only when it had one, or it is the owner's (or a bot's) and ended since the add.
@@ -289,6 +291,19 @@ export async function syncGithub(
         now,
         pr.headRefOid,
       );
+    }
+    // Facts only for the pull requests some card names: the rest would never be shown.
+    const named = new Set(
+      (db.prepare("SELECT url FROM cards WHERE url IS NOT NULL").all() as { url: string }[]).map(
+        (c) => prUrl(c.url),
+      ),
+    );
+    for (const pr of [...r.open.nodes, ...r.ended.nodes]) {
+      const url = prUrl(pr.url);
+      if (!url || !named.has(url)) continue;
+      writePrFacts(db, url, factsOf(pr));
+      // Read with its repository: not again on its own until the repository's next pass is due.
+      readsOf(db).set(url, { next: now + every, wait: PR_EVERY_MS });
     }
   });
   return { pulls: r.open.nodes.length + r.ended.nodes.length };
