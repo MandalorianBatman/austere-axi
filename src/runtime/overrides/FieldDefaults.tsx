@@ -65,7 +65,8 @@ export function storingShownDefault<P>(
     const setFieldValue = useSetFieldValue();
     const isStreaming = useIsStreaming();
     const field = typeof props.name === "string" ? props.name : undefined;
-    const value = field && props.value === undefined ? shown(props) : undefined;
+    // Arguments are positional, so an unbound field's `value` is null when a later argument is given.
+    const value = field && props.value == null ? shown(props) : undefined;
     const key = JSON.stringify(value);
     React.useEffect(() => {
       if (

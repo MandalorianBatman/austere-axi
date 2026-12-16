@@ -127,6 +127,9 @@ test("card questions: the counter; the default button alone waits for required a
     defaults: 1,
     changed: 0,
   });
+  // "Something else" picked with nothing typed yet is no answer, so nothing has changed.
+  const emptyElse = question("invite", { touched: true, how: "changed" });
+  assert.equal(formCount(asked([emptyElse], ""))?.changed, 0);
   assert.ok(!isReady({ ...open, action: "Build it" }, CARD));
   assert.ok(isReady({ ...open, action: "Critique" }, CARD));
   assert.ok(isReady({ ...open, reply: "ask me tomorrow" }, CARD));

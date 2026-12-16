@@ -142,8 +142,11 @@ export function formCount(d: Draft): FormCount | null {
     total,
     picked: used + questions.filter((q) => q.answered).length,
     defaults: others.length - used + questions.filter((q) => q.defaulted).length,
-    changed: questions.filter((q) => q.touched && (q.how === "changed" || q.how === "written"))
-      .length,
+    // A required question left empty (a bare "Something else") has no answer to call changed.
+    changed: questions.filter(
+      (q) =>
+        q.touched && (q.answered || !q.required) && (q.how === "changed" || q.how === "written"),
+    ).length,
   };
 }
 

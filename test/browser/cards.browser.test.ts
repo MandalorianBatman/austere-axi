@@ -992,6 +992,8 @@ test("card questions are a card's: the same program on a review page arrives pic
   await page.addScriptTag({ path: path.resolve("dist", "austere.js") });
   await page.getByRole("radio", { name: /People in your household/ }).waitFor();
   assert.ok(await page.getByRole("radio", { name: /People in your household/ }).isChecked());
+  // The Select's defaultValue sits after a null `value`, which must not read as a binding.
+  assert.equal((await page.getByRole("combobox").innerText()).trim(), "Euro");
   assert.equal(await page.getByText("Something else").count(), 1, "the TradeoffChart's, as before");
   assert.equal(await page.getByText("Recommended").count(), 0);
   await context.close();
