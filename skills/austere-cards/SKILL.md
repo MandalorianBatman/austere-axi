@@ -63,7 +63,7 @@ p3 = PlanPart("Split a bill between you", [1, 2], false)
 
 `--kind plan --title "Plan: shared budgets" --action Approve --action "Change it"`
 
-**Merge**: RiskRadar, CheckedFacts, and WordingChange when instructions, prompts or help text changed.
+**Merge**: RiskRadar, CheckedFacts, and WordingChange when instructions, prompts or help text changed. When the change shows on a screen, add Before and After pictures (`--picture`).
 
 ```
 root = Stack([what, risk, facts, help])

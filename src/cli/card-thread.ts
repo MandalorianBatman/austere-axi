@@ -196,7 +196,7 @@ function refOf(
     .prepare("SELECT ref FROM card_messages WHERE home = ? AND note_id = ? AND who = 'you'")
     .get(home, noteId) as { ref: string } | undefined;
   if (known) return known.ref;
-  const m = /^austere-([a-f0-9]{12}|chat)-/.exec(requestId ?? "");
+  const m = /^austere-([a-f0-9]{12}|chat|mate)-/.exec(requestId ?? "");
   return m ? m[1] : null;
 }
 

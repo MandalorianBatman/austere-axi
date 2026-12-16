@@ -4,6 +4,7 @@
 import type sqlite from "node:sqlite";
 import type { ChatResponse, ChatTurn } from "../shared/hub-api.ts";
 import { CHAT_REF, chatNotes, chatReplies, readyOf, recordSent } from "./card-thread.ts";
+import { mateTold } from "./firstmate-brief.ts";
 import { mateState, type InboxRunner } from "./firstmate-inbox.ts";
 import { readPrimary } from "./primary-read.ts";
 import { sendPrimary } from "./primary-send.ts";
@@ -76,6 +77,7 @@ export function readChat(
     // A free session lock means nobody is working: a session file's last line may be older than its end.
     working: ready?.lock.state === "free" ? null : working,
     mate: mateState(ready),
+    told: mateTold(db, home),
     more,
     ...(error ? { error } : {}),
   };

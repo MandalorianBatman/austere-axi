@@ -329,6 +329,14 @@ export function ChatView(): ReactElement {
                     <ArrowDown aria-hidden="true" /> {unseen} new
                   </button>
                 ) : null}
+                {data.told && data.told !== "current" ? (
+                  <p className="chat-untold">
+                    {data.told === "missing"
+                      ? "Your first mate is not told to post its decisions as cards: run "
+                      : "Your first mate has older card instructions: run "}
+                    <code>austere-axi card firstmate {data.home} --brief</code>
+                  </p>
+                ) : null}
                 {quote ? (
                   <div className="chat-quote">
                     <blockquote>{quote}</blockquote>
