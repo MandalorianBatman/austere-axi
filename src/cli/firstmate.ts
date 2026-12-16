@@ -294,6 +294,17 @@ export function ledgerFile(home: string): string {
   return path.join(home, "state", "fleet-ledger.jsonl");
 }
 
+/** The tasks of every whole line from `offset` on. One `readLedger` stops at its cap, so it is read on to the end. */
+function tasksFrom(file: string, offset: number): Set<string> {
+  const tasks = new Set<string>();
+  for (;;) {
+    const { records, next } = readLedger(file, offset);
+    for (const r of records) tasks.add(r.task);
+    if (next === offset) return tasks;
+    offset = next;
+  }
+}
+
 /** Once per home: what `fleet_tasks` needs from the lines the cards had already read, `upTo` bytes of the ledger. */
 function scanFleet(db: sqlite.DatabaseSync, home: string, file: string, upTo: number): void {
   for (let offset = 0; offset < upTo;) {
@@ -351,9 +362,7 @@ export function reconcile(
     // Another pass reads the ledger while the snapshot is taken. A line past `since` is newer than the snapshot, so
     // what the snapshot says of that task waits for the next one. Read here, under the write lock, so that no line
     // is applied between this and the writes below.
-    const newer = new Set(
-      since === undefined ? [] : readLedger(ledgerFile(home), since).records.map((r) => r.task),
-    );
+    const newer = since === undefined ? new Set<string>() : tasksFrom(ledgerFile(home), since);
     for (const r of records) {
       if (newer.has(r.id)) continue;
       const card = taskCard(db, home, r.id);

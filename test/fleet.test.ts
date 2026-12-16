@@ -195,6 +195,17 @@ test("a snapshot taken before a newer ledger line leaves that line's card and cr
     const r = await syncSource(f.db, f.home, {
       // The recorded snapshot: fix-login at work with no open decision, and no new-crew.
       take: async () => {
+        // Delivered again and again, past the 1 MiB one read of the ledger takes: the two lines below lie beyond it.
+        const repeated = {
+          v: 1,
+          ts: 1797375900,
+          event: "task.status",
+          task: "TRL-9",
+          state: "working",
+          key: null,
+          text: " rebasing on main",
+        };
+        f.append(...Array.from({ length: 10_000 }, () => repeated));
         f.append(
           {
             v: 1,
@@ -216,6 +227,7 @@ test("a snapshot taken before a newer ledger line leaves that line's card and cr
             model: "opus",
           },
         );
+        await syncSource(f.db, f.home, { snapshot: false });
         await syncSource(f.db, f.home, { snapshot: false });
         postToTask(f.db, f.home, "fix-login", {
           title: "Keep the old redirect?",
