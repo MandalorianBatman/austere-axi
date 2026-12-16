@@ -152,5 +152,6 @@
   "WardleyPart": {"props":["name","stage","visibility","needs","evolving"],"required":["name","stage","visibility"]},
   "Waterfall": {"props":["labels","values","unit","focus","subtotal"],"required":["labels","values"]},
   "WordingChange": {"props":["before","after","where"],"required":["before","after"]},
+  "YourStep": {"props":["step","command","why","where","done"],"required":["step"]},
   "YourSteps": {"props":["steps","title"],"required":["steps"]}
 }

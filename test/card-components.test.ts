@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   afterOf,
+  commandText,
+  ownerSteps,
   parseRisks,
   planNotes,
   planSlots,
@@ -137,6 +139,35 @@ test("TradeoffChart warns about two options in a cell, places off the grid and a
   assert.deepEqual(
     tradeoffNotes({ options: [option("A", "nowhere", 1)] }).map((n) => n.code),
     ["tradeoff-position", "tradeoff-options"],
+  );
+});
+
+// The owner pastes a step's command after reading it: the text shown and copied must be one.
+test("YourSteps copies a command as it reads: no quoting, prompt, trailing newline or unseen characters", () => {
+  assert.equal(commandText("`sudo apt install ffmpeg`"), "sudo apt install ffmpeg");
+  assert.equal(
+    commandText("```sh\nsudo apt update\nsudo apt install ffmpeg\n```\n"),
+    "sudo apt update\nsudo apt install ffmpeg",
+  );
+  assert.equal(commandText("$ cd ~/trail\r\n$ git push\n"), "cd ~/trail\ngit push");
+  // A "$" that is part of the command stays.
+  assert.equal(commandText('echo "$HOME"\n'), 'echo "$HOME"');
+  assert.equal(commandText("rm -r ./build\u202e\u001b\r"), "rm -r ./build");
+});
+
+test("YourSteps takes plain and detailed steps in one list and drops empty ones", () => {
+  const install = {
+    statementId: "install",
+    props: { step: "2. Install ffmpeg", why: "Password." },
+  };
+  assert.deepEqual(
+    ownerSteps(["- Sign in", "", install, null, { statementId: "none", props: { step: " " } }]).map(
+      (s) => [s.id, s.text, s.why],
+    ),
+    [
+      [undefined, "Sign in", ""],
+      ["install", "Install ffmpeg", "Password."],
+    ],
   );
 });
 

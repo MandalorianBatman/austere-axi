@@ -1,4 +1,5 @@
 // Copying text, and the agent prompt the owner can hand to an agent.
+import { copyLegacy } from "../shared/copy-legacy.ts";
 import { onPageLeave, thisPage } from "./review-env.ts";
 import { flash, showBanner } from "./review-banner.ts";
 
@@ -31,27 +32,6 @@ export function loadAgentPrompt(): Promise<string> {
     },
   );
   return p;
-}
-
-/** Copies through a hidden textarea. Works where `navigator.clipboard` does not exist, but only while a click is being handled. */
-function copyLegacy(text: string): boolean {
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.setAttribute("readonly", "");
-  ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
-  // A modal dialog makes everything outside it inert: copy from inside the open one.
-  (document.querySelector("dialog[open], [role=dialog][data-state=open]") ?? document.body).append(
-    ta,
-  );
-  ta.select();
-  let ok = false;
-  try {
-    ok = document.execCommand("copy");
-  } catch {
-    // refused
-  }
-  ta.remove();
-  return ok;
 }
 
 /**

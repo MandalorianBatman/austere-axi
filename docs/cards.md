@@ -106,6 +106,8 @@ Each firstmate card has a thread, kept in the hub's database (`card_messages`): 
 
 The crewmate doing the work writes the task's card: a decision with a TradeoffChart and its default, a plan with a PlanStrip, a merge with RiskRadar, CheckedFacts and WordingChange, a stuck task with YourSteps.
 
+A step only you can do can carry its command (a mono block with a Copy button), why only you can do it, which computer it is for and when it counts as done.
+
 - **Matching.** A `card post --task <key>` belongs to firstmate task `<key>` of the home named by `--firstmate <home>`, or else by `FM_HOME` (firstmate gives each crewmate `FM_HOME` and `FM_TASK_ID`). That home must be one austere-axi reads. With no home, a `--project` in which exactly one read home has a card for that task matches it. Anything else is an agent's own card, as before.
 - **One card.** The post becomes that task's card (made now when firstmate's ledger has not named the task yet), never a second one.
 - **Who owns what.** The crewmate owns the body and the buttons, and posting clears an earlier answer. Its title, detail and link stand until firstmate's next status line writes its own. firstmate's ledger and snapshot own the kind, the state, the group and done. Only one exception goes the other way: `--kind plan` keeps the card a plan (violet) while firstmate calls it a decision.
@@ -129,7 +131,7 @@ The body is OpenUI Lang (the austere-cards skill, or `austere-axi components sho
 - Decision: TradeoffChart, with your default picked.
 - Plan to approve (`--kind plan`): PlanStrip.
 - PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts. When the PR changes a screen, add Before and After pictures.
-- Stuck on something only the captain can do: YourSteps.
+- Stuck on something only the captain can do: YourSteps, a YourStep per step (command, why only them, where, done when). Buttons: Done, It failed, Not now.
 
 Each screenshot goes in with `--picture <file>`, and the body draws it by its file name: `Image("<alt>", "after.png")`.
 

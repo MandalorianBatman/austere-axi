@@ -338,3 +338,59 @@ function merge(pieces: WordPiece[]): WordPiece[] {
 }
 
 const clip = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+// ── YourSteps ──
+
+export interface OwnerStep {
+  /** The YourStep statement's name; a plain string step has none. */
+  id?: string;
+  text: string;
+  command: string;
+  why: string;
+  where: string;
+  done: string;
+}
+
+const line = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+
+// Control and bidirectional-override characters: they can make a command read differently from
+// what pasting it runs.
+const UNSEEN =
+  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u2028-\u202e\u2060\u2066-\u2069\ufeff]/g;
+
+/**
+ * The command as it is both shown and copied, so the owner pastes what they read. Markdown quoting
+ * and a copied-along "$ " prompt go; no trailing newline, which would run the line on paste.
+ */
+export function commandText(value: unknown): string {
+  if (typeof value !== "string") return "";
+  let text = value
+    .replace(/\r\n?/g, "\n")
+    .replace(UNSEEN, "")
+    .trim()
+    .replace(/^```[\w-]*\n([\s\S]*?)\n?```$/, "$1")
+    .replace(/^`([^`]*)`$/, "$1");
+  const lines = text.split("\n").filter((l) => l.trim());
+  if (lines.length && lines.every((l) => /^\s*\$ /.test(l))) text = text.replace(/^\s*\$ /gm, "");
+  return text.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+}
+
+/** YourSteps' list: plain strings and YourStep statements, in order; empty ones dropped. */
+export function ownerSteps(steps: unknown): OwnerStep[] {
+  if (!Array.isArray(steps)) return [];
+  return steps.flatMap((s: unknown) => {
+    const node =
+      typeof s === "object" && s ? (s as { statementId?: unknown; props?: unknown }) : null;
+    const props = (node?.props ?? {}) as Record<string, unknown>;
+    const step: OwnerStep = {
+      // The list numbers the steps itself: a number or bullet the agent wrote goes.
+      text: line(node ? props.step : s).replace(/^(?:\d+[.)]|[-*•])\s+/, ""),
+      command: commandText(props.command),
+      why: line(props.why),
+      where: line(props.where),
+      done: line(props.done),
+    };
+    if (typeof node?.statementId === "string") step.id = node.statementId;
+    return step.text || step.command ? [step] : [];
+  });
+}
