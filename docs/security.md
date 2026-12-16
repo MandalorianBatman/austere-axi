@@ -64,6 +64,8 @@ The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus o
 
 The pictures of a card (`card post --picture`, [Cards](cards.md#pictures)) are copied into `hub.db`, under the state dir's permissions, and are never published. A card body is drawn in a sandboxed frame without same-origin access, which sends no cookie, so the frame of a card with pictures is addressed by a token: `/hub/card/<id>/a/<token>/`, derived from the owner key and the card's id. Only the owner's signed-in browser is given it (by a redirect from `/hub/card/<id>`). It opens that card's page and, by name, the pictures of the body that page shows, nothing else: where the cards on one pull request show as one and the shown card borrows another's body, they are that other card's pictures. A name is looked up in the database, never read as a path, and is served as PNG, JPEG or WebP with `nosniff`. The token is fixed for a card, as a page's frame token is for a page: whoever has the address can read the card's page and pictures, those of later posts included, for as long as the card and the owner key last; the local-network listener refuses it like the rest of the hub.
 
+The picture viewer is the hub's own, outside the frame. A frame only names the pictures; the hub opens an address it names only when it is on this server and under that card's own `/hub/card/<id>/a/<token>/`, so a body cannot make the hub's page load anything else.
+
 ## Run in Terminal
 
 A card's step can carry a command an agent wrote. [Run in Terminal](cards.md#run-in-terminal) lets the owner run it, so read it first: it runs as you, with your shell's rights, and Return in the terminal is the last check.

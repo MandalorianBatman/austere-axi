@@ -103,6 +103,27 @@ b = Image("The page after", "after.png")
 - Pictures go when the body goes: each post replaces them (post again without `--picture` and they are gone), and firstmate ending the question clears a task card's ([When the body goes](#cards-from-workers)).
 - A picture is drawn as wide as the card's body, and at most 560 px tall.
 
+Two components lay pictures out, each from `Image` elements:
+
+```
+shots = PictureGroup([Image("The export button", "button.png"), Image("The saved file", "file.png")], "The export, step by step")
+spending = BeforeAfter(Image("The page before", "before.png"), Image("The page after", "after.png"), "Spending page")
+added = BeforeAfter(null, Image("The new budgets page", "budgets.png"))
+```
+
+- `PictureGroup` draws the first picture large, up to five more as thumbnails, a `+N` tile for the rest, and one caption.
+- `BeforeAfter` draws one view side by side, labelled Before and After (stacked in a narrow card). With `null` for before, the picture is marked New.
+
+### The picture viewer
+
+In the focused card, a click on a picture, or Enter on it, opens it large over the whole window.
+
+- It pages every picture of the card (the arrow keys, Home and End), and shows where each one is: `2 / 4 · After`. The place is Before, After or New in a `BeforeAfter`, else the heading above the picture. The caption is the picture's alt.
+- A large picture opens fitted to the window. A click on it, `Z`, `Enter` or `Space` draws it 1:1, where you drag or scroll to move; paging to a picture of the same size keeps the zoom and place.
+- `Esc` closes it and goes back to the picture you opened.
+- Only pictures given with `--picture` open. A `data:` or `https:` picture stays in the card.
+- While you are annotating, a click on a picture notes it instead.
+
 ### Files
 
 A card can also carry files to read or keep, such as a report, a log or a recording. `--file <path>`, repeated for more, attaches one:
@@ -201,7 +222,7 @@ The captain answers you on austere-axi's card dashboard. When you need a decisio
 The body is OpenUI Lang (the austere-cards skill, or `austere-axi components show <Name>`). Per kind:
 - Decision: TradeoffChart, with your default named. A third quality draws a radar per option; give each option a few words per quality, and tag what the project does now (As built).
 - Plan to approve (`--kind plan`): PlanStrip. A PlanPart may be kind "answer" (finds something out, ships nothing, no careful tick), carry an only-if ("question=value"), a waits-for event and a goal; the owner's own steps go in its steps list. The owner's approval lists the parts for you to file as tasks.
-- PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts. When the PR changes a screen, add Before and After pictures. The hub shows the PR's checks, review, link and size: leave them out.
+- PR ready: the headings Why, What changed, Before, After; RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts. When the PR changes a screen, add Before and After pictures; BeforeAfter shows one view both ways. The hub shows the PR's checks, review, link and size: leave them out.
 - Stuck on something only the captain can do: YourSteps, with a YourStep(step, command, why only them, where, done when) per step. Buttons: --action Done, --action "It failed" and --no "Not now". On the captain's own computer a step's command also has Run in Terminal, and exit status 0 on every step answers Done for them: give only commands that are safe to run as written, with no placeholder to fill in, and name another computer in where.
 
 Each screenshot goes in with `--picture <file>`, and the body draws it by its file name: `Image("<alt>", "after.png")`.

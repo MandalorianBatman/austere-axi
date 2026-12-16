@@ -71,6 +71,8 @@ const WORKERS: { task: string; kind: string; args: string[]; body: string }[] = 
       "Ready: Export CSV",
       "--url",
       "https://github.com/acme/ledger/pull/31",
+      // The example's Before and After pictures.
+      ...["before.png", "after.png"].flatMap((name) => ["--picture", path.join(STATE, name)]),
     ],
     body: SKILL[2],
   },
@@ -162,6 +164,8 @@ before(async () => {
     `${JSON.stringify({ v: 1, ts, event: "task.dispatched", task: "export-csv", kind: "ship", project: "ledger" })}\n${JSON.stringify({ v: 1, ts, event: "task.pr_ready", task: "export-csv", pr: "https://github.com/acme/ledger/pull/31" })}\n`,
   );
   cli(["card", "firstmate", HOME]);
+  for (const name of ["before.png", "after.png"])
+    fs.copyFileSync(path.join("docs", "social-preview.png"), path.join(STATE, name));
   // Each crewmate posts from its own pane: FM_HOME and FM_TASK_ID set, as firstmate sets them.
   for (const w of WORKERS)
     cli(["card", "post", "--task", w.task, ...w.args, "--body", "-"], w.body, {

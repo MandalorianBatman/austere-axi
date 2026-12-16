@@ -28,6 +28,7 @@ import { bytes } from "./review-format.ts";
 import { currentTheme, onTheme } from "./theme.ts";
 import { Markdown } from "./review-markdown.tsx";
 import type { FrameMessage } from "./review-types.ts";
+import { usePictureViewer } from "./picture-viewer.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/chrome/ui/dialog";
 import { useIsMobile } from "@/chrome/hooks/use-mobile";
 import { BOOT } from "./hub-env.ts";
@@ -90,6 +91,7 @@ function FocusFrame({
   const phone = useIsMobile();
   // What the reader has unfolded: a new version of the card, or a sent answer, loads the frame again.
   const folds = useRef<string[]>([]);
+  const { show, viewer } = usePictureViewer(card, ref);
   // The handlers change every render; the listener reads the newest through this.
   const handlers = {
     onState,
@@ -102,6 +104,7 @@ function FocusFrame({
     onQuestions,
     draft,
     annotating,
+    show,
   };
   const live = useRef(handlers);
   live.current = handlers;
@@ -126,8 +129,10 @@ function FocusFrame({
           cardKeys: true,
           folds: folds.current,
           terminal: BOOT.terminal === true,
+          pictures: true,
         });
       else if (d.type === "ready") post({ type: "highlight", ids: marked.current, scroll: false });
+      else if (d.type === "picture") h.show(d);
       else if (d.type === "size" && typeof d.height === "number" && d.height > 0)
         setHeight(Math.ceil(d.height));
       else if (d.type === "show" && typeof d.top === "number" && typeof d.height === "number") {
@@ -211,6 +216,7 @@ function FocusFrame({
         allow="focus-without-user-activation *"
         style={{ height: height || 160 }}
       />
+      {viewer}
     </div>
   );
 }
@@ -537,6 +543,8 @@ export function CardFocus(p: FocusProps): ReactElement {
   };
   const onKeyDown = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement;
+    // The picture viewer is over the card, outside it on the page: its keys are its own.
+    if (!e.currentTarget.contains(t)) return;
     const typing = !!t.closest(
       "textarea, select, [contenteditable], input:not([type=radio], [type=checkbox], [type=button])",
     );
