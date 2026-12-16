@@ -588,7 +588,7 @@ p.same code {
   outline: 1px dashed var(--border-strong);
   outline-offset: -1px;
 }
-/* It keeps its time and shows no hover controls (HubMove), though the browser keeps it hovered during the drag. */
+/* It keeps its time and shows no hover controls, though the browser keeps it hovered during the drag. */
 .page-row[data-lifted][data-lifted] .archive {
   display: none;
 }
