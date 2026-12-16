@@ -44,12 +44,22 @@ function markThumbnails(all: HTMLImageElement[]): void {
     );
 }
 
-export function setupPictures(post: (msg: PictureMessage) => void): {
-  focus(index: number): void;
-} {
+/**
+ * `opens`: the host answers a press with its viewer. Without it the card is only drawn as that one is, so nothing here
+ * may say it is a button.
+ */
+export function setupPictures(
+  post: (msg: PictureMessage) => void,
+  opens: boolean,
+): { focus(index: number): void } {
   const tag = () => {
     const all = openable();
     markThumbnails(all);
+    if (!opens) {
+      for (const more of document.querySelectorAll<HTMLElement>("[data-austere-more]"))
+        more.inert = true;
+      return;
+    }
     for (const img of all) {
       if (img.hasAttribute("data-austere-picture")) continue;
       img.setAttribute("data-austere-picture", "");
@@ -89,6 +99,9 @@ export function setupPictures(post: (msg: PictureMessage) => void): {
     return target.closest<HTMLImageElement>("img[data-austere-picture]");
   };
   const selecting = () => !window.getSelection()?.isCollapsed;
+
+  if (!opens) return { focus() {} };
+
   // Bubbling, so the annotator's capture listener takes a click first while the owner is annotating.
   document.addEventListener("click", (e) => {
     if (e.defaultPrevented || e.button !== 0 || selecting()) return;

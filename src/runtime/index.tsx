@@ -92,7 +92,7 @@ export type ChromeToFrame =
       folds?: unknown;
       /** The host can open a terminal on this computer for a step's command (`terminal`). */
       terminal?: unknown;
-      /** The hub's card frames: its pictures open in the hub's viewer. */
+      /** The hub's card frames. `true`: its pictures open in the hub's viewer; `"layout"`: drawn the same, opening nothing. */
       pictures?: unknown;
     }
   | { type: "focus-picture"; index: unknown }
@@ -754,7 +754,8 @@ function boot() {
     ann.setCardKeys(d.cardKeys === true);
     restoreFolds(d.folds);
     if (d.terminal === true) offerTerminal((command) => bridge.send({ type: "terminal", command }));
-    if (d.pictures === true) pictures ||= setupPictures(bridge.send);
+    if (d.pictures === true || d.pictures === "layout")
+      pictures ||= setupPictures(bridge.send, d.pictures === true);
     // "ready" only once rendering has started: the chrome sends live updates after it.
     await render(d.state || undefined);
     if (d.scrollY > 0) {
