@@ -27,8 +27,8 @@ let server: ChildProcess;
 let browser: Browser;
 let skipReason: string | undefined;
 let session: string;
-/** The fixture's times move by this much: its last line lands 40 s ago. */
 let env: NodeJS.ProcessEnv;
+/** The fixture's times move by this much: its last line lands 40 s ago. */
 let shift: number;
 
 function login(): Promise<string> {

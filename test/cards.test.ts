@@ -809,6 +809,31 @@ test(
         reconcile(db, home, released, 6_000_000_000_000);
         assert.equal(byTask(db).get("pricing")!.state, "done");
       }
+      // A stuck task's card posted as a plan is the app's and a plan too, but no hold: the answer is a note.
+      applyRecord(db, home, {
+        ts: 7_000_000_000,
+        event: "task.status",
+        task: "exports",
+        state: "failed",
+        text: "failed: the export job died",
+      });
+      postToTask(db, home, "exports", {
+        title: "Retry the export",
+        text: null,
+        url: null,
+        body,
+        actions: [{ label: "Approve" }],
+        plan: true,
+      });
+      const stuck = byTask(db).get("exports")!;
+      assert.deepEqual([stuck.kind, stuck.raised_by], ["plan", "app"]);
+      const note = await deliverAnswer(home, stuck, {
+        action: "Approve",
+        values: null,
+        reply: "",
+        notes: [],
+      });
+      assert.equal(note.via, "fm-inbox.sh note");
     } finally {
       db.close();
       fs.rmSync(path.dirname(home), { recursive: true, force: true });

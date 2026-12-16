@@ -292,9 +292,14 @@ export function priorityOf(p: string | null | undefined): number | null {
   );
 }
 
-/** Whether the card is a captain hold's: the app raised its decision, which `card post --kind plan` draws as a plan. */
-export function onHold(card: Pick<CardRow, "kind" | "raised_by">): boolean {
-  return (card.kind === "decision" || card.kind === "plan") && card.raised_by === "app";
+/**
+ * Whether the card is a captain hold's: the app raised its decision, which `card post --kind plan` draws as a plan.
+ * A hold is never stopped; a stuck task's card is, and posting it as a plan leaves it so.
+ */
+export function onHold(card: Pick<CardRow, "kind" | "raised_by" | "stopped">): boolean {
+  return (
+    (card.kind === "decision" || card.kind === "plan") && card.raised_by === "app" && !card.stopped
+  );
 }
 
 /** Bring the home's cards in line with a snapshot: holds, priority, captain holds, and decisions the ledger has not caught up with. */
@@ -335,7 +340,7 @@ export function reconcile(
             },
             at,
           );
-      } else if (card?.state === "open" && onHold(card) && !card.stopped) {
+      } else if (card?.state === "open" && onHold(card)) {
         // Only a captain hold makes an app decision or plan: the hold is gone.
         writeTask(db, home, r.id, { state: r.state === "done" ? "done" : "working" }, at);
       }
@@ -617,7 +622,10 @@ export const REPLY_LINE =
  */
 export async function deliverAnswer(
   home: string,
-  card: Pick<CardRow, "id" | "kind" | "raised_by" | "task_key" | "title" | "updated_at">,
+  card: Pick<
+    CardRow,
+    "id" | "kind" | "raised_by" | "stopped" | "task_key" | "title" | "updated_at"
+  >,
   answer: CardAnswer,
   run?: InboxRunner,
 ): Promise<Delivered> {
