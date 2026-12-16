@@ -596,7 +596,7 @@ function demoGif(): { width: number; height: number } | null {
 function heroHtml(example: Example, gif: ReturnType<typeof demoGif>): string {
   if (gif) {
     return `<figure class="shot">
-        <div class="shot-frame"><img src="{{root}}assets/demo.gif" width="${gif.width}" height="${gif.height}" alt="Demo: an agent writes a page, the reviewer points at parts of it and sends notes, and the agent patches only those parts while the page updates in place."></div>
+        <div class="shot-frame"><img src="{{root}}assets/demo.gif" width="${gif.width}" height="${gif.height}" alt="Demo: an agent writes a page, the reviewer points at parts of it and sends notes, and the agent patches only those parts while the page updates in place. Then the agent asks a question as a card and the reviewer answers it from the Cards view."></div>
         <figcaption>Recorded with the real CLI and review page. Or <a href="{{root}}play/">try it in your browser</a>.</figcaption>
       </figure>`;
   }
