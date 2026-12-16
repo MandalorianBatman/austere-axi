@@ -432,6 +432,8 @@ export interface ChatResponse {
   working: { since: number; doing: string | null } | null;
   /** From firstmate's `ready`: `ready` (a session is there), `away`, `offline`, or `unknown` (shown as nothing). */
   mate: "ready" | "away" | "offline" | "unknown";
+  /** Whether `card firstmate <home> --brief` told the first mate to post its decisions as cards (absent without a home). */
+  told?: "current" | "outdated" | "missing";
   /** Older turns were left out (only the end of a long session is read). */
   more: boolean;
   error?: string;

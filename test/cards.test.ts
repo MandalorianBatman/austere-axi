@@ -36,7 +36,16 @@ import {
   syncSource,
   taskHome,
 } from "../src/cli/firstmate.ts";
-import { BRIEF_TEXT, briefState, removeBrief, writeBrief } from "../src/cli/firstmate-brief.ts";
+import {
+  BRIEF_TEXT,
+  briefState,
+  mateText,
+  mateTold,
+  removeBrief,
+  tellMate,
+  untellMate,
+  writeBrief,
+} from "../src/cli/firstmate-brief.ts";
 import type { Snapshot } from "../src/cli/firstmate.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -680,6 +689,175 @@ test("firstmate: --brief writes, updates and removes only austere-axi's section 
   }
 });
 
+// Intent: the plan part "tell the first mate": one inbox note, sent again only when the wording changes, taken back by
+// --off, each state reported; austere never writes data/captain.md (the owner's mate_channel answer).
+test(
+  "firstmate: the first mate is told once by an inbox note, again only for new wording, and asked to drop it",
+  { skip: process.platform === "win32" && "firstmate's scripts are POSIX shell" },
+  async () => {
+    const home = homeCopy();
+    const db = await openDatabase(path.join(tmp(), "hub.db"));
+    const captain = path.join(home, "data", "captain.md");
+    const mine = "# Captain preferences\n\n## Shipping\n- Squash merges only.\n";
+    fs.mkdirSync(path.dirname(captain));
+    fs.writeFileSync(captain, mine);
+    const sent = () => {
+      const log = path.join(home, "state", "answers.log");
+      const text = fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "";
+      return [...text.matchAll(/^fm-inbox\.sh note --request-id (\S+) --json -$/gm)].map(
+        (m) => m[1],
+      );
+    };
+    try {
+      assert.equal(mateTold(db, home), "missing");
+      assert.equal(await untellMate(db, home), null, "nothing to take back");
+
+      // A note the inbox refused is not recorded as told, and its retry keeps the request id.
+      fs.writeFileSync(path.join(home, "FAIL_NOTE"), "");
+      await assert.rejects(tellMate(db, home), /refusing/);
+      assert.equal(mateTold(db, home), "missing");
+      fs.rmSync(path.join(home, "FAIL_NOTE"));
+      assert.deepEqual(await tellMate(db, home), { sent: true, announced: true });
+      assert.equal(sent()[0], sent()[1]);
+      assert.equal(mateTold(db, home), "current");
+      assert.ok(
+        fs.readFileSync(path.join(home, "state", "answers.log"), "utf8").includes(mateText(home)),
+      );
+      assert.deepEqual(await tellMate(db, home), { sent: false, announced: true });
+      assert.equal(sent().length, 2);
+
+      // What an older austere-axi sent: outdated, and told again.
+      db.prepare("UPDATE card_messages SET text = 'older wording' WHERE ref = 'mate'").run();
+      assert.equal(mateTold(db, home), "outdated");
+      assert.equal((await tellMate(db, home)).sent, true);
+      assert.equal(mateTold(db, home), "current");
+
+      assert.deepEqual(await untellMate(db, home), { announced: true });
+      assert.equal(mateTold(db, home), "missing");
+      // Told again after that: a new note, not a replay of the first one.
+      assert.equal((await tellMate(db, home)).sent, true);
+      assert.equal(new Set(sent()).size, 4);
+      assert.equal(fs.readFileSync(captain, "utf8"), mine);
+
+      // A removal saved without a wake: asking again wakes it, sending no other note.
+      fs.writeFileSync(path.join(home, "UNWOKEN"), "");
+      assert.deepEqual(await untellMate(db, home), { announced: false });
+      const removal = sent().length;
+      assert.deepEqual(await untellMate(db, home), { announced: false });
+      fs.rmSync(path.join(home, "UNWOKEN"));
+      assert.deepEqual(await untellMate(db, home), { announced: true });
+      assert.equal(await untellMate(db, home), null);
+      assert.equal(sent().length, removal);
+      assert.equal((await tellMate(db, home)).sent, true);
+
+      // Saved without a wake: said so, and the next run wakes it without another note.
+      await untellMate(db, home);
+      fs.writeFileSync(path.join(home, "UNWOKEN"), "");
+      assert.deepEqual(await tellMate(db, home), { sent: true, announced: false });
+      assert.deepEqual(await tellMate(db, home), { sent: false, announced: false });
+      fs.rmSync(path.join(home, "UNWOKEN"));
+      const before = sent().length;
+      assert.deepEqual(await tellMate(db, home), { sent: false, announced: true });
+      assert.equal(sent().length, before);
+
+      // The command the first mate runs names this home as one shell word.
+      assert.ok(mateText("/srv/fm").includes("card post --firstmate /srv/fm --task <id> "));
+      assert.ok(mateText("/srv/my fleet").includes("--firstmate '/srv/my fleet' --task"));
+      assert.ok(
+        fs
+          .readFileSync(path.join(ROOT, "docs", "cards.md"), "utf8")
+          .includes(mateText("/h").replace("--firstmate /h ", "--firstmate <home> ")),
+        "docs/cards.md quotes the note as it is",
+      );
+    } finally {
+      db.close();
+      fs.rmSync(path.dirname(home), { recursive: true, force: true });
+    }
+  },
+);
+
+// Intent: the plan part's edge cases: the first mate posts before it holds, and a plan-kind card on a hold still
+// leaves once the hold is answered.
+test(
+  "firstmate: a card posted before the hold draws the hold; a plan on a hold is answered and leaves as one",
+  { skip: process.platform === "win32" && "firstmate's scripts are POSIX shell" },
+  async () => {
+    const home = homeCopy();
+    const db = await openDatabase(path.join(tmp(), "hub.db"));
+    const released: Snapshot = {
+      ...SNAPSHOT,
+      backlog: {
+        ...SNAPSHOT.backlog,
+        records: (SNAPSHOT.backlog?.records ?? []).map((r) =>
+          r.id === "pricing" ? { ...r, state: "done", captain_actionable: false } : r,
+        ),
+      },
+    };
+    const body = 'root = Stack([a])\na = TextContent("Two prices")';
+    try {
+      for (const plan of [false, true]) {
+        postToTask(
+          db,
+          home,
+          "pricing",
+          { title: "Price", text: null, url: null, body, actions: [{ label: "Approve" }], plan },
+          4_000_000_000_000,
+        );
+        reconcile(db, home, SNAPSHOT, 5_000_000_000_000);
+        const held = byTask(db).get("pricing")!;
+        assert.deepEqual(
+          [held.kind, held.state, held.raised_by, held.body, held.actions.length],
+          [plan ? "plan" : "decision", "open", "app", body, 1],
+        );
+        const sent = await deliverAnswer(home, held, {
+          action: "Approve",
+          values: null,
+          reply: "",
+          notes: [],
+        });
+        assert.equal(sent.via, "fm-captain-hold.sh answer");
+        // Answered elsewhere (firstmate's terminal): the hold is gone, so the card leaves.
+        reconcile(db, home, released, 6_000_000_000_000);
+        const gone = byTask(db).get("pricing")!;
+        assert.equal(gone.state, "done");
+        // A late reply on the plan goes as a note: the hold command refuses a task that is not held.
+        if (plan) {
+          const late = { action: null, values: null, reply: "One more thing", notes: [] };
+          assert.equal((await deliverAnswer(home, gone, late)).via, "fm-inbox.sh note");
+        }
+      }
+      // A stuck task's card posted as a plan is the app's and a plan too, but no hold: the answer is a note.
+      applyRecord(db, home, {
+        ts: 7_000_000_000,
+        event: "task.status",
+        task: "exports",
+        state: "failed",
+        text: "failed: the export job died",
+      });
+      postToTask(db, home, "exports", {
+        title: "Retry the export",
+        text: null,
+        url: null,
+        body,
+        actions: [{ label: "Approve" }],
+        plan: true,
+      });
+      const stuck = byTask(db).get("exports")!;
+      assert.deepEqual([stuck.kind, stuck.raised_by], ["plan", "app"]);
+      const note = await deliverAnswer(home, stuck, {
+        action: "Approve",
+        values: null,
+        reply: "",
+        notes: [],
+      });
+      assert.equal(note.via, "fm-inbox.sh note");
+    } finally {
+      db.close();
+      fs.rmSync(path.dirname(home), { recursive: true, force: true });
+    }
+  },
+);
+
 test("firstmate: a line still being written waits for the next pass", () => {
   const dir = homeCopy();
   const ledger = path.join(dir, "state", "fleet-ledger.jsonl");
@@ -702,7 +880,9 @@ test(
   POSIX,
   () => {
     const state = tmp();
-    const home = homeCopy();
+    // A space in the path: the commands printed back have to keep it one shell word.
+    const home = `${homeCopy()} two`;
+    fs.renameSync(home.slice(0, -" two".length), home);
     const env = { ...process.env, AUSTERE_AXI_STATE_DIR: state };
     const cli = (args: string[], input?: string) =>
       spawnSync(process.execPath, [path.join(ROOT, "src", "cli", "main.ts"), ...args], {
@@ -807,9 +987,40 @@ test(
         cli(["card", "firstmate", home]).stdout,
         /brief: "missing: crewmates are not told/,
       );
-      assert.match(cli(["card", "firstmate", home, "--brief"]).stdout, /brief: added/);
-      assert.match(cli(["card", "firstmate", home]).stdout, /brief: current/);
-      assert.match(cli(["card", "firstmate", home, "--brief", "--off"]).stdout, /brief: removed/);
+      assert.match(
+        cli(["card", "firstmate", home]).stdout,
+        /first_mate: "missing: the first mate is not told/,
+      );
+      const told = cli(["card", "firstmate", home, "--brief"]);
+      assert.equal(told.status, 0, told.stdout);
+      assert.match(told.stdout, /brief: added/);
+      assert.match(told.stdout, /first_mate: "told: one inbox note/);
+      const after = cli(["card", "firstmate", home]).stdout;
+      assert.match(after, /brief: current/);
+      assert.match(after, /first_mate: current/);
+      assert.match(cli(["card", "firstmate"]).stdout, /brief: current\n.*first_mate: current/);
+      // The first mate (no FM_TASK_ID for the task) posts before it holds; the task's crewmate keeps its status line.
+      const post = (task: string, extra: NodeJS.ProcessEnv) =>
+        spawnSync(
+          process.execPath,
+          [
+            path.join(ROOT, "src", "cli", "main.ts"),
+            "card",
+            "post",
+            "--title",
+            "x",
+            "--task",
+            task,
+          ].concat(["--firstmate", home]),
+          { env: { ...env, ...extra }, encoding: "utf8" },
+        ).stdout;
+      assert.match(post("new-call", { FM_TASK_ID: "" }), /fm-captain-hold\.sh hold new-call /);
+      assert.match(post("new-call", { FM_TASK_ID: "new-call" }), /Write your status line/);
+      assert.match(post("pricing", { FM_TASK_ID: "pricing" }), /fm-captain-hold\.sh hold pricing /);
+      const off = cli(["card", "firstmate", home, "--brief", "--off"]).stdout;
+      assert.match(off, /brief: removed/);
+      assert.ok(off.includes(`card firstmate '${home}' --brief`), off);
+      assert.match(off, /first_mate: one inbox note asks it to drop/);
       assert.ok(!fs.existsSync(path.join(home, "config", "brief-include.md")));
       assert.match(cli(["card", "firstmate", home, "--off"]).stdout, /stopped:/);
       assert.match(cli(["card", "firstmate"]).stdout, /firstmate: none/);

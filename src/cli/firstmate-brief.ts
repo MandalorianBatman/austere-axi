@@ -1,8 +1,15 @@
-// Telling firstmate's crewmates to post cards, without changing firstmate: its own extension point,
+// Telling firstmate to post cards, without changing firstmate. Its crewmates: its own extension point,
 // config/brief-include.md, which bin/fm-brief.sh appends verbatim as the last section of every ship and scout brief
 // ("# Home brief additions", below every other section). austere-axi writes only its own marked section there.
+// Its first mate, which reads no brief: one inbox note (fm-inbox.sh) asking it to keep the instructions as a captain
+// preference, so austere-axi never writes the home's data/captain.md. What was sent is a `card_messages` row.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import type * as sqlite from "node:sqlite";
+import { recordSent } from "./card-thread.ts";
+import { announceNote, sendNote, type InboxRunner } from "./firstmate-inbox.ts";
+import { shellWord } from "../shared/shell-word.ts";
 
 const BEGIN =
   "<!-- austere-axi cards: begin. `austere-axi card firstmate <home> --brief` rewrites what is between these lines -->";
@@ -13,13 +20,15 @@ export const BRIEF_TEXT = `## Cards for the captain
 
 The captain answers you on austere-axi's card dashboard. When you need a decision, when your PR is ready to merge, or when you are stuck, post a card for your task first, then write your status line as this brief says:
 
-    austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body <file> [--action "<choice>"]... [--kind plan]
+    austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body <file> [--picture <file>]... [--action "<choice>"]... [--kind plan]
 
 The body is OpenUI Lang (the austere-cards skill, or \`austere-axi components show <Name>\`). Per kind:
 - Decision: TradeoffChart, with your default picked.
 - Plan to approve (\`--kind plan\`): PlanStrip.
-- PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts.
+- PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts. When the PR changes a screen, add Before and After pictures.
 - Stuck on something only the captain can do: YourSteps.
+
+Each screenshot goes in with \`--picture <file>\`, and the body draws it by its file name: \`Image("<alt>", "after.png")\`.
 
 Plain words, one fact per sentence, a default for every question. A body with errors is refused with them; fix it and post again. \`austere-axi card answer <id> --wait 30m\` waits for the captain's answer when you need it to go on. To say something in the card's thread (what you did with their answer), \`austere-axi card reply --task "$FM_TASK_ID" --body -\` with your words on stdin.`;
 
@@ -89,4 +98,112 @@ export function removeBrief(home: string): boolean {
   if (rest.trim()) fs.writeFileSync(briefFile(home), rest);
   else fs.rmSync(briefFile(home));
   return true;
+}
+
+/** The `card_messages` thread of what austere-axi told the first mate. */
+const MATE_REF = "mate";
+/** How the note that takes the instructions back begins, in every version of it. */
+const MATE_OFF = "austere-axi, for the captain: please drop a captain preference.";
+const MATE_HEADING = "## Decisions on austere-axi cards";
+
+/** The note that tells the first mate of `home` to post a held decision's card. */
+export function mateText(home: string): string {
+  return `austere-axi, for the captain: please keep this as a captain preference. Put the section below in data/captain.md, in place of any earlier one with the same heading, then acknowledge this note.
+
+${MATE_HEADING}
+
+The captain reads your decisions as cards on austere-axi's dashboard. Before you hold a decision for the captain (\`bin/fm-captain-hold.sh hold <id>\`), post that task's card:
+
+    austere-axi card post --firstmate ${shellWord(home)} --task <id> --title "<one line>" --body <file> [--picture <file>]... [--action "<choice>"]...
+
+The body is OpenUI Lang (the austere-cards skill, or \`austere-axi components show <Name>\`):
+- A choice: TradeoffChart, with your recommended option picked.
+- How something works: Drawing, Flowchart or Architecture.
+- Changed wording: WordingChange.
+- A screen: give each screenshot with --picture and draw it with \`Image("<alt>", "<file name>")\`.
+
+A body with errors is refused with them; fix it and post again. Then hold the task, and in your chat reply name the card in one line.`;
+}
+
+const MATE_OFF_TEXT = `${MATE_OFF} Remove the section "${MATE_HEADING.slice(3)}" from data/captain.md if you kept it, then acknowledge this note.`;
+
+interface Told {
+  id: number;
+  text: string;
+  note_id: string | null;
+  announced: number;
+}
+
+function lastTold(db: sqlite.DatabaseSync, home: string): Told | undefined {
+  return db
+    .prepare(
+      "SELECT id, text, note_id, announced FROM card_messages WHERE ref = ? AND home = ? AND who = 'you' ORDER BY id DESC LIMIT 1",
+    )
+    .get(MATE_REF, home) as Told | undefined;
+}
+
+export type ToldState = "current" | "outdated" | "missing";
+
+/** Whether the home's first mate was told: current, outdated (other wording) or missing (never, or taken back). */
+export function mateTold(db: sqlite.DatabaseSync, home: string): ToldState {
+  const last = lastTold(db, home);
+  if (!last || last.text.startsWith(MATE_OFF)) return "missing";
+  return last.text === mateText(home) ? "current" : "outdated";
+}
+
+/** Send `text` to the first mate and record it; a send that saved nothing throws and records nothing. */
+async function tell(
+  db: sqlite.DatabaseSync,
+  home: string,
+  text: string,
+  run: InboxRunner | undefined,
+): Promise<{ announced: boolean }> {
+  // The inbox answers a request id it has seen with the old note: the count makes a later send of the same words
+  // (after --off) a new note, while a retry of a send that saved nothing keeps its id.
+  const { n } = db
+    .prepare("SELECT COUNT(*) AS n FROM card_messages WHERE ref = ? AND home = ?")
+    .get(MATE_REF, home) as { n: number };
+  const hash = crypto.createHash("sha256").update(text).digest("hex").slice(0, 12);
+  const requestId = `austere-${MATE_REF}-${hash}-${n}`;
+  const note = await sendNote(home, requestId, text, run);
+  recordSent(db, { ref: MATE_REF, home, text, at: Date.now(), note: { ...note, requestId } });
+  return { announced: note.announced || note.acknowledged };
+}
+
+/** Wake the first mate for a note that was saved without it; true once it is woken. */
+async function wake(
+  db: sqlite.DatabaseSync,
+  home: string,
+  last: Told,
+  run: InboxRunner | undefined,
+): Promise<boolean> {
+  if (last.announced || !last.note_id) return true;
+  if (!(await announceNote(home, last.note_id, run))) return false;
+  db.prepare("UPDATE card_messages SET announced = 1 WHERE id = ?").run(last.id);
+  return true;
+}
+
+/** Tell the first mate, once for each wording. `announced` false: the note is saved and the first mate not woken. */
+export async function tellMate(
+  db: sqlite.DatabaseSync,
+  home: string,
+  run?: InboxRunner,
+): Promise<{ sent: boolean; announced: boolean }> {
+  if (mateTold(db, home) === "current")
+    return { sent: false, announced: await wake(db, home, lastTold(db, home)!, run) };
+  return { sent: true, ...(await tell(db, home, mateText(home), run)) };
+}
+
+/** Ask the first mate to drop the instructions; null when it was not told. */
+export async function untellMate(
+  db: sqlite.DatabaseSync,
+  home: string,
+  run?: InboxRunner,
+): Promise<{ announced: boolean } | null> {
+  if (mateTold(db, home) === "missing") {
+    const last = lastTold(db, home);
+    // A removal saved without a wake: asking again wakes the first mate for it.
+    return last && !last.announced ? { announced: await wake(db, home, last, run) } : null;
+  }
+  return tell(db, home, MATE_OFF_TEXT, run);
 }

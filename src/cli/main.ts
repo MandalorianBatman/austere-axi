@@ -41,6 +41,7 @@ import {
   firstmateHome,
   ledgerOn,
   listSources,
+  onHold,
   removeSource,
   postToTask,
   syncOther,
@@ -50,7 +51,15 @@ import {
 import type { SourceKind } from "./firstmate.ts";
 import { repoName } from "./github.ts";
 import { nmHome } from "./nomistakes.ts";
-import { briefFile, briefState, removeBrief, writeBrief } from "./firstmate-brief.ts";
+import {
+  briefFile,
+  briefState,
+  mateTold,
+  removeBrief,
+  tellMate,
+  untellMate,
+  writeBrief,
+} from "./firstmate-brief.ts";
 import { flagConflict, publishFile } from "./publish.ts";
 import type { PublishFlags } from "./publish.ts";
 import type { ArchiveCopy, ArchivePlan, HubCounts, HubNoteRow, HubPage } from "./hub.ts";
@@ -662,7 +671,7 @@ const COMMANDS: Record<string, CommandSpec> = {
     usage:
       "card post --title <t> [--kind plan|merge] [--project p] [--task k [--firstmate <home>]] [--body <file>|-] [--picture <file>]... [--detail <text>] [--url u] [--action <label>]... [--priority 0-3] | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card reply --task k [--firstmate <home>] [--project p] (<words> | --body <file>|-) | card done <id> | card answer <id> [--wait <duration>] | card firstmate [<home> [--off] [--brief [--off]]] | card no-mistakes [<home>] [--off] | card github [<owner/repo>...] [--off] | card sync",
     summary:
-      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API). post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). The owner answers in the hub: the button they pressed, the body's form values, a reply and notes on parts of the body; answer prints it (--wait waits for it), and posting the card again clears it. list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. A crewmate of a firstmate home that austere-axi reads posts with --task <its task id> (its home from --firstmate or FM_HOME; else the only home with that task in --project): the post becomes that task's card, whose body and buttons are the crewmate's while firstmate's status lines keep its kind and state. --body is at most 64 KB; warnings are printed, errors refuse it. --picture (repeatable, at most 8 files of 8 MB, PNG, JPEG or WebP) keeps a screenshot with the card, on this machine only; the body draws it by its file name, Image(\"alt\", \"before.png\"); a body naming a picture it was not given is refused, a picture it never names is a warning, and each post replaces them. reply --task <its task id> adds the crewmate's words to that card's thread (the owner's answers, whether the first mate took them, and its replies); it changes nothing else and is at most 8000 characters. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file) now and every 15 s while the server runs, and the owner's answers on its cards go back through firstmate's own commands (fm-captain-hold.sh answer for a captain hold, else fm-inbox.sh note); --brief writes (or updates) a marked section in the home's config/brief-include.md, which firstmate adds to every crewmate brief, telling crewmates how to post their own cards, and --brief --off takes it out; nothing else in the home is written. no-mistakes reads the runs no-mistakes records (its state.sqlite, read-only; home default NM_HOME or ~/.no-mistakes) now and every minute: a failed run, or a gate nobody has answered for 10 minutes, is an attention card with its steps; a run whose PR passed its checks is a merge card. github reads the named repositories' pull requests with your own gh login (no token is kept) now and every 3 minutes: a PR asking for your review is a decision; yours or a bot's is a merge card when its checks are green and it merges cleanly (its Merge button runs gh pr merge with the repository's method, only at the commit the card showed), attention when checks fail or it conflicts; a merged PR is a note. The cards on one PR (firstmate's, no-mistakes', GitHub's) show as one. sync reads every source once now",
+      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API). post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). The owner answers in the hub: the button they pressed, the body's form values, a reply and notes on parts of the body; answer prints it (--wait waits for it), and posting the card again clears it. list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. A crewmate of a firstmate home that austere-axi reads posts with --task <its task id> (its home from --firstmate or FM_HOME; else the only home with that task in --project): the post becomes that task's card, whose body and buttons are the crewmate's while firstmate's status lines keep its kind and state. --body is at most 64 KB; warnings are printed, errors refuse it. --picture (repeatable, at most 8 files of 8 MB, PNG, JPEG or WebP) keeps a screenshot with the card, on this machine only; the body draws it by its file name, Image(\"alt\", \"before.png\"); a body naming a picture it was not given is refused, a picture it never names is a warning, and each post replaces them. reply --task <its task id> adds the crewmate's words to that card's thread (the owner's answers, whether the first mate took them, and its replies); it changes nothing else and is at most 8000 characters. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file) now and every 15 s while the server runs, and the owner's answers on its cards go back through firstmate's own commands (fm-captain-hold.sh answer for a captain hold, else fm-inbox.sh note); --brief writes (or updates) a marked section in the home's config/brief-include.md, which firstmate adds to every crewmate brief, telling crewmates how to post their own cards, and sends the first mate one inbox note (fm-inbox.sh note) asking it to keep, as a captain preference, that it posts a card before it holds a decision for the captain; a second run sends nothing until that wording changes, and --brief --off takes the section out and asks the first mate to drop the preference. firstmate <home> says whether each is current, outdated or missing. austere-axi writes no other file in the home. card post on a captain hold, or by the first mate, says to hold the task instead of writing a status line. no-mistakes reads the runs no-mistakes records (its state.sqlite, read-only; home default NM_HOME or ~/.no-mistakes) now and every minute: a failed run, or a gate nobody has answered for 10 minutes, is an attention card with its steps; a run whose PR passed its checks is a merge card. github reads the named repositories' pull requests with your own gh login (no token is kept) now and every 3 minutes: a PR asking for your review is a decision; yours or a bot's is a merge card when its checks are green and it merges cleanly (its Merge button runs gh pr merge with the repository's method, only at the commit the card showed), attention when checks fail or it conflicts; a merged PR is a note. The cards on one PR (firstmate's, no-mistakes', GitHub's) show as one. sync reads every source once now",
     flags: {
       title: "the card's title (post)",
       kind: "post: plan or merge (else worked out); list: only this kind",
@@ -684,7 +693,7 @@ const COMMANDS: Record<string, CommandSpec> = {
       firstmate:
         "the firstmate home whose --task this card is (default: FM_HOME, which firstmate gives its crewmates) (post)",
       brief:
-        "write or update austere-axi's section in the home's config/brief-include.md, telling crewmates how to post cards (firstmate)",
+        "tell the home to post cards: the section in config/brief-include.md for crewmates, and one inbox note to the first mate (firstmate)",
     },
     example:
       'card post --title "Pick a database" --project shop --action Postgres --action SQLite   |   card firstmate ~/fm   |   card github acme/shop   |   card list --group "Waiting on you"',
@@ -2923,6 +2932,54 @@ function cardOut(c: Card): Printed {
   };
 }
 
+/** `card firstmate <home> --brief [--off]`: tell, or stop telling, the crewmates and the first mate to post cards. */
+async function cardBrief(home: string, named: string, off: boolean): Promise<void> {
+  let brief: string;
+  try {
+    brief = off ? (removeBrief(home) ? "removed" : "there was none") : writeBrief(home);
+  } catch (err) {
+    return fail(messageOf(err));
+  }
+  let hub: Hub;
+  try {
+    hub = await openHubDirect({ write: true });
+  } catch (err) {
+    return fail(`${hubDbFile()} cannot be opened: ${messageOf(err)}`);
+  }
+  try {
+    let mate: string;
+    let failed = false;
+    try {
+      if (off) {
+        const asked = await untellMate(hub.db, home);
+        mate = !asked
+          ? "it was not told"
+          : `one inbox note asks it to drop the preference${asked.announced ? "" : "; saved, and the first mate is not woken yet"}`;
+      } else {
+        const r = await tellMate(hub.db, home);
+        mate = `${r.sent ? "told: one inbox note asks it to keep the instructions in data/captain.md" : "already told: nothing sent"}${r.announced ? "" : "; saved, and the first mate is not woken yet"}`;
+      }
+    } catch (err) {
+      failed = true;
+      const why = (err as { stderr?: unknown }).stderr;
+      mate = `not sent: ${(typeof why === "string" && why.trim()) || messageOf(err)}`.slice(0, 500);
+    }
+    const read = listSources(hub.db).some((s) => s.home === home);
+    print({
+      status: failed ? "error" : "ok",
+      brief,
+      file: briefFile(home),
+      first_mate: mate,
+      next: off
+        ? `\`${BIN} card firstmate ${shellWord(named)} --brief\` tells them again`
+        : `firstmate puts the section at the end of every crewmate brief it scaffolds from now on; \`${BIN} card firstmate ${shellWord(named)} --brief --off\` takes it back.${read ? "" : ` Cards of this home are not read yet: \`${BIN} card firstmate ${shellWord(named)}\` adds it.`}`,
+    });
+    if (failed) process.exitCode = 1;
+  } finally {
+    hub.close();
+  }
+}
+
 /** The no-mistakes home `--off` stops reading when none is named. */
 function nmHomeOff(): string {
   return process.env.NM_HOME || path.join(os.homedir(), ".no-mistakes");
@@ -3025,7 +3082,16 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
               ? `${ignored.join(", ")}: firstmate sets these on its task's card`
               : undefined,
             warnings: warnings.length ? warnings : undefined,
-            next: `Write your status line as your brief says; the card shows the owner your body. \`${BIN} card answer ${id} --wait 30m\` waits for their answer. Post again for the task's next question.`,
+            next: `${
+              // A captain hold's card, or one posted by someone other than the task's crewmate (firstmate gives each
+              // its FM_TASK_ID) with no worker waiting on it: the first mate's, which holds the task.
+              c &&
+              !c.stopped &&
+              c.kind !== "merge" &&
+              (onHold(c) || process.env.FM_TASK_ID !== task)
+                ? `Hold the task for the captain if it is not held yet (\`bin/fm-captain-hold.sh hold ${quote(task)} --reason "<why>"\` in the home); no status line is needed, and your reply names this card in one line. The card shows the owner your body.`
+                : "Write your status line as your brief says; the card shows the owner your body."
+            } \`${BIN} card answer ${id} --wait 30m\` waits for their answer. Post again for the task's next question.`,
           });
         }
         const r = postCard(hub.db, {
@@ -3177,6 +3243,8 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
                       ? "on"
                       : "off: create config/fleet-ledger in the home to turn it on",
                     read: `${s.ledger_offset} bytes`,
+                    brief: briefState(s.home),
+                    first_mate: mateTold(hub.db, s.home),
                     error: s.error ?? undefined,
                   })),
                 }
@@ -3192,22 +3260,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
       } catch (err) {
         return fail(messageOf(err));
       }
-      if (flags.brief) {
-        try {
-          if (flags.off)
-            return removeBrief(home)
-              ? print({ status: "ok", brief: "removed", file: briefFile(home) })
-              : print({ status: "ok", brief: "there was none", file: briefFile(home) });
-          return print({
-            status: "ok",
-            brief: writeBrief(home),
-            file: briefFile(home),
-            next: `firstmate puts it at the end of every crewmate brief it scaffolds from now on; \`${BIN} card firstmate ${args[0]} --brief --off\` takes it out`,
-          });
-        } catch (err) {
-          return fail(messageOf(err));
-        }
-      }
+      if (flags.brief) return cardBrief(home, args[0], !!flags.off);
       if (flags.off) {
         let gone = false;
         await withHub(true, (hub) => {
@@ -3225,6 +3278,11 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
         const added = addSource(hub.db, home);
         const r = await syncSource(hub.db, home);
         const brief = briefState(home);
+        const told = mateTold(hub.db, home);
+        const missing = [
+          ...(brief === "current" ? [] : ["crewmates"]),
+          ...(told === "current" ? [] : ["the first mate"]),
+        ];
         print({
           status: r.error ? "error" : "ok",
           home,
@@ -3235,7 +3293,9 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
           applied: r.applied,
           error: r.error ?? undefined,
           brief: brief === "current" ? brief : `${brief}: crewmates are not told to post cards`,
-          next: `The server reads it every 15 s while it runs (\`${BIN} server install\` keeps one running); \`${BIN} card list\` shows the cards.${brief === "current" ? "" : ` \`${BIN} card firstmate ${args[0]} --brief\` adds a short section to the home's config/brief-include.md (firstmate puts it in every crewmate's brief) telling them how to post their own cards.`}`,
+          first_mate:
+            told === "current" ? told : `${told}: the first mate is not told to post cards`,
+          next: `The server reads it every 15 s while it runs (\`${BIN} server install\` keeps one running); \`${BIN} card list\` shows the cards.${missing.length ? ` \`${BIN} card firstmate ${shellWord(args[0])} --brief\` tells ${missing.join(" and ")} to post cards: a short section in the home's config/brief-include.md (firstmate puts it in every crewmate's brief) and one inbox note to the first mate.` : ""}`,
         });
         if (r.error) process.exitCode = 1;
       } finally {

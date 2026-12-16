@@ -56,6 +56,7 @@ austere-axi card list|seen|done   cards by group, most urgent first   list [--gr
 austere-axi card answer <id>   the owner's answer to a card: action, form values, reply, notes   [--wait 30m] waits for it
 austere-axi card reply --task k        say something in a card's thread (a crewmate's words; never changes the card)   (--body file|- | words)
 austere-axi card firstmate [<home>] [--off]   read a firstmate home's fleet ledger; no home: the homes read; card sync reads them all now
+austere-axi card firstmate <home> --brief [--off]   tell its crewmates and its first mate to post cards, or take that back
 
 # Sharing (tailnet)
 austere-axi share <file> --as "<name>"   link for one teammate's device, claimed once   [--project <p> | --all] [--auto | --hold] [--expires <dur>]

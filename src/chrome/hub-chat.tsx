@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { ArrowDown, ArrowRight, X } from "lucide-react";
 import type { CardsResponse, ChatResponse, ChatTurn, HubCard } from "../shared/hub-api.ts";
+import { shellWord } from "../shared/shell-word.ts";
 import { markSeen, OpenCard, KIND_LABEL, useDrafts } from "./hub-cards.tsx";
 import { plural, since } from "./format.ts";
 import { get, send } from "./hub-http.ts";
@@ -328,6 +329,14 @@ export function ChatView(): ReactElement {
                   <button type="button" className="chat-new" onClick={toEnd}>
                     <ArrowDown aria-hidden="true" /> {unseen} new
                   </button>
+                ) : null}
+                {data.told && data.told !== "current" ? (
+                  <p className="chat-untold">
+                    {data.told === "missing"
+                      ? "Your first mate is not told to post its decisions as cards: run "
+                      : "Your first mate has older card instructions: run "}
+                    <code>austere-axi card firstmate {shellWord(data.home)} --brief</code>
+                  </p>
                 ) : null}
                 {quote ? (
                   <div className="chat-quote">

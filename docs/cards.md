@@ -76,7 +76,7 @@ b = Image("The page after", "after.png")
 
 ## firstmate
 
-austere-axi can read a [firstmate](https://github.com/kunchenguid/firstmate) home (MIT, by Kun Chen); it writes in the home only through firstmate's own commands, to send an answer:
+austere-axi can read a [firstmate](https://github.com/kunchenguid/firstmate) home (MIT, by Kun Chen); it writes in the home only through firstmate's own commands, to send an answer or a message, and, when you ask it with `--brief`, its own marked section of one config file:
 
 ```sh
 touch ~/fm/config/fleet-ledger     # in firstmate: turn its fleet ledger on
@@ -87,7 +87,7 @@ Each task gets one card. The ledger's status lines (`state/fleet-ledger.jsonl`) 
 
 Answers go back through firstmate's own commands, run in the home (firstmate is never changed):
 
-- A **captain hold** (the decision a hold makes) with `bin/fm-captain-hold.sh answer <task> --decision-file <file>`: it records the owner's words on the task and closes the hold.
+- A **captain hold** (the decision a hold makes, a plan card among them) with `bin/fm-captain-hold.sh answer <task> --decision-file <file>`: it records the owner's words on the task and closes the hold.
 - **Anything else** (a worker's question, a stuck task, a merge) as an inbox note, `bin/fm-inbox.sh note --request-id <id> --json -` with the words on stdin: firstmate reads it at its next turn and acts on it. The request id is the card's version and the words, so a retried send lands once. Exit 0 is saved and the first mate woken; exit 3 is saved but not woken (the card still counts as sent, and a later pass runs `announce <note id>`); exit 1 saved nothing, so the answer stays a draft. The note ends with one line asking the first mate to publish its answer with `bin/fm-inbox.sh reply <note id> -`. The hub also refuses an answer written for an older version of a card (posted again since, or already answered).
 
 firstmate sends no buttons, so its cards get their kind's: **Merge it** and **Hold off** on a merge, **Nudge it**, **Back to the backlog** and **Drop it** on a stuck task; a decision is answered in words. If the command fails, nothing is sent: the card stays where it was and the answer stays as a draft. A card in Sent stays there while firstmate's snapshot still shows the question; firstmate's next status line moves it.
@@ -112,23 +112,51 @@ The crewmate doing the work writes the task's card: a decision with a TradeoffCh
 - **When the body goes.** The body answers one question. The body, its pictures and the buttons go, and the card shows its plain default until the next post, when firstmate ends that question: the task is back at work after an open or answered card, or it is done or merged. They also go when an answered card is asked a new question with no new post; that answer goes with them. A ledger line older than the crewmate's last post never removes it (austere-axi reads the ledger up to 15 s late). A snapshot reconcile that changes nothing else keeps them. At most four buttons; `--priority`, `--project` and `--kind merge` are firstmate's on its cards and are ignored, and the output says so.
 - **The answer** goes back through firstmate's commands as for any firstmate card, and `card answer <id> --wait` returns it to the crewmate too.
 
-Telling crewmates, without changing firstmate: `austere-axi card firstmate <home> --brief` writes a marked section into the home's `config/brief-include.md`. That file is firstmate's own extension point: its `bin/fm-brief.sh` adds it, verbatim, as the last section ("Home brief additions") of every ship and scout brief it scaffolds, below every other section, and never to a secondmate's charter. Run it again after an update to refresh the section. `--brief --off` takes the section out (and the file, when nothing else is in it). Nothing outside the marked lines is touched, and nothing else in the home is written. `card firstmate <home>` says whether the section is there. The section:
+### Telling firstmate to post cards
+
+`austere-axi card firstmate <home> --brief` tells both the crewmates and the first mate, without changing firstmate; `--brief --off` takes both back. `card firstmate` and `card firstmate <home>` report each as `current`, `outdated` (an older austere-axi's wording) or `missing`, and the First mate view says so in one line while its home's first mate is not told. Run `--brief` again after an update: the section is refreshed, and a new note goes only when the first mate's wording changed.
+
+**Crewmates.** It writes a marked section into the home's `config/brief-include.md`. That file is firstmate's own extension point: its `bin/fm-brief.sh` adds it, verbatim, as the last section ("Home brief additions") of every ship and scout brief it scaffolds, below every other section, and never to a secondmate's charter. Run it again after an update to refresh the section. `--brief --off` takes the section out (and the file, when nothing else is in it). Nothing outside the marked lines is touched. The section:
 
 ```markdown
 ## Cards for the captain
 
 The captain answers you on austere-axi's card dashboard. When you need a decision, when your PR is ready to merge, or when you are stuck, post a card for your task first, then write your status line as this brief says:
 
-    austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body <file> [--action "<choice>"]... [--kind plan]
+    austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body <file> [--picture <file>]... [--action "<choice>"]... [--kind plan]
 
 The body is OpenUI Lang (the austere-cards skill, or `austere-axi components show <Name>`). Per kind:
 - Decision: TradeoffChart, with your default picked.
 - Plan to approve (`--kind plan`): PlanStrip.
-- PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts.
+- PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts. When the PR changes a screen, add Before and After pictures.
 - Stuck on something only the captain can do: YourSteps.
+
+Each screenshot goes in with `--picture <file>`, and the body draws it by its file name: `Image("<alt>", "after.png")`.
 
 Plain words, one fact per sentence, a default for every question. A body with errors is refused with them; fix it and post again. `austere-axi card answer <id> --wait 30m` waits for the captain's answer when you need it to go on. To say something in the card's thread (what you did with their answer), `austere-axi card reply --task "$FM_TASK_ID" --body -` with your words on stdin.
 ```
+
+**The first mate.** It reads no brief, so `--brief` hands it one inbox note, `bin/fm-inbox.sh note`, asking it to keep the instructions as a captain preference in the home's `data/captain.md`, which firstmate prints at every first-mate session start. austere-axi never writes that file: the first mate does, when it reads the note, and whether it then posts cards is its own call. So `current` means the note with this wording was sent, not that the first mate kept it. `--brief --off` sends a second note asking it to drop the section. A note saved without a wake is woken by the server's next pass over a home it reads, or by running the command that sent it again (`--brief`, or `--brief --off` for the removal note). The note, with `<home>` standing for the home's own path:
+
+````markdown
+austere-axi, for the captain: please keep this as a captain preference. Put the section below in data/captain.md, in place of any earlier one with the same heading, then acknowledge this note.
+
+## Decisions on austere-axi cards
+
+The captain reads your decisions as cards on austere-axi's dashboard. Before you hold a decision for the captain (`bin/fm-captain-hold.sh hold <id>`), post that task's card:
+
+    austere-axi card post --firstmate <home> --task <id> --title "<one line>" --body <file> [--picture <file>]... [--action "<choice>"]...
+
+The body is OpenUI Lang (the austere-cards skill, or `austere-axi components show <Name>`):
+- A choice: TradeoffChart, with your recommended option picked.
+- How something works: Drawing, Flowchart or Architecture.
+- Changed wording: WordingChange.
+- A screen: give each screenshot with --picture and draw it with `Image("<alt>", "<file name>")`.
+
+A body with errors is refused with them; fix it and post again. Then hold the task, and in your chat reply name the card in one line.
+````
+
+A card the first mate posts before the hold exists becomes the hold's decision card at the next snapshot, with its body and buttons; `card post` tells it to hold the task, not to write a status line. A `--kind plan` card on a hold is answered through `fm-captain-hold.sh` like any hold, and leaves with it.
 
 `austere-axi card firstmate` lists the homes read; `--off` stops reading one (its cards stay). `card sync` reads every source (firstmate, no-mistakes, GitHub) once now.
 
@@ -221,6 +249,7 @@ Design credit: the card dashboard follows Kun Chen's Infinitary (MIT) in layout 
 - The cards firstmate raised during a turn show under it as one-line links; one opens the focused card, and its pager walks the conversation's cards.
 - A "working" line, with the tool call it is on, while the first mate is busy; none while firstmate's session lock is free. The summary line says whether the first mate is `ready` (a session is there and can be woken), `away` or `offline`, from `bin/fm-inbox.sh ready`; nothing when that is unknown.
 - Your hub-sent turns say "taken" once the first mate has the note, and "saved, not woken yet" while it is saved without a wake. What the first mate publishes against such a note (`fm-inbox.sh reply`) shows as its turn.
+- While the home's first mate is not told to post its decisions as cards (or has older wording), one line says so, with the command ([Telling firstmate](#telling-firstmate-to-post-cards)).
 - The box at the foot: Enter sends, Shift+Enter starts a new line. Select words in a turn and press **Quote in reply**, or turn on **Annotate** and click a turn, to quote it above your words; Esc drops the quote.
 - It follows the pulse. A new turn scrolls into view while you read the end; while you read further up the page stays put and shows "N new".
 
@@ -241,7 +270,7 @@ The owner's hub reads cards from the server, with the owner's cookie like every 
 | `POST /hub/api/cards/seen` | `{"ids": [...]}` or `{"all": true}`: mark cards seen |
 | `POST /hub/api/cards/<id>/done` | Put a card away |
 | `POST /hub/api/cards/answers` | `{"answers": [{"id", "version", "answer": {action, values, reply, notes}}]}`: send one or several answers, in order (`version` is the card's `updated_at` the answer was written for; another version is refused); each result says `sent` and `via`, or the `error` (the card is left as it was) |
-| `GET /hub/api/chat` | The conversation with the first mate (`ChatResponse`): its turns (`ChatTurn`: who, when, text, folded tool calls, the cards raised; for a turn sent from the hub, `taken_at` and `unwoken`; the first mate's published replies as turns with `via: "reply"`), whether it is working (never while its lock is free), `mate` (`ready`, `away`, `offline` or `unknown`, from `ready`), and whether older turns were left out |
+| `GET /hub/api/chat` | The conversation with the first mate (`ChatResponse`): its turns (`ChatTurn`: who, when, text, folded tool calls, the cards raised; for a turn sent from the hub, `taken_at` and `unwoken`; the first mate's published replies as turns with `via: "reply"`), whether it is working (never while its lock is free), `mate` (`ready`, `away`, `offline` or `unknown`, from `ready`), `told` (`current`, `outdated` or `missing`: whether the first mate was told to post cards), and whether older turns were left out |
 | `POST /hub/api/chat` | `{"id", "text"}`: send the first mate your words through firstmate's inbox (`id` is the message's own, the same on a retry) |
 | `GET /hub/card/<id>` | The card's body as a page (the worker's program, or the plain title and text), with the runtime: for a sandboxed frame, like an artifact. Add `#austere-density=card` to fit a card; the page posts its height (`size`). A card with pictures redirects to `/hub/card/<id>/a/<token>/`, where the page and its pictures (`<token>/<name>`) load without the cookie ([Security](security.md#card-pictures)) |
 

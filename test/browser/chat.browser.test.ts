@@ -18,7 +18,8 @@ import { freePort } from "../port.ts";
 import { waitForHealth } from "../health.ts";
 
 const STATE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-chat-browser-")));
-const HOME = path.join(STATE, "..", `${path.basename(STATE)}-fm`);
+// A space in the path: the command the view shows has to stay one shell word.
+const HOME = path.join(STATE, "..", `${path.basename(STATE)} fm`);
 const CLAUDE = path.join(STATE, "claude");
 const CLI = path.resolve("src/cli/main.ts");
 const FIXTURE = path.join("test", "fixtures", "firstmate", "claude", "session.jsonl");
@@ -27,6 +28,7 @@ let server: ChildProcess;
 let browser: Browser;
 let skipReason: string | undefined;
 let session: string;
+let env: NodeJS.ProcessEnv;
 /** The fixture's times move by this much: its last line lands 40 s ago. */
 let shift: number;
 
@@ -104,7 +106,7 @@ before(async () => {
   }
   browser = launched.browser;
   port = await freePort();
-  const env = {
+  env = {
     ...process.env,
     AUSTERE_AXI_STATE_DIR: STATE,
     AUSTERE_AXI_PORT: String(port),
@@ -254,6 +256,40 @@ test("the conversation: turns, tool calls folded, cards as links that open the f
   await dialog.waitFor({ state: "hidden" });
   assert.deepEqual(problems, []);
   await close();
+});
+
+// Intent: the plan part "tell the first mate": the view says in one line when its home's first mate is not told.
+test("one line says the first mate is not told, with the command, until card firstmate --brief", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const dir = process.env.CHAT_SHOTS;
+  const tabs = [];
+  for (const width of [1440, 390])
+    for (const scheme of ["light", "dark"] as const) {
+      const tab = await chatTab(width, scheme);
+      const line = tab.page.locator(".chat-untold");
+      await line.waitFor();
+      assert.equal(
+        await line.textContent(),
+        `Your first mate is not told to post its decisions as cards: run austere-axi card firstmate '${fs.realpathSync(HOME)}' --brief`,
+      );
+      const sideways = await tab.page.evaluate(() => document.documentElement.scrollWidth);
+      assert.ok(sideways <= width, `no sideways scroll (${sideways})`);
+      // The view opens at its end: the line has to be there, not above the conversation.
+      const box = await line.boundingBox();
+      assert.ok(box && box.y > 0 && box.y + box.height <= (width > 500 ? 900 : 844), "in view");
+      if (dir) await tab.page.screenshot({ path: path.join(dir, `untold-${width}-${scheme}.png`) });
+      tabs.push(tab);
+    }
+  assert.equal(
+    spawnSync(process.execPath, [CLI, "card", "firstmate", HOME, "--brief"], { env }).status,
+    0,
+  );
+  // The open tabs follow the hub: the line goes without a reload.
+  for (const { page, problems, close } of tabs) {
+    await page.locator(".chat-untold").waitFor({ state: "detached" });
+    assert.deepEqual(problems, []);
+    await close();
+  }
 });
 
 test("writing: Enter sends through fm-inbox.sh note, Shift+Enter is a new line; a quote goes above the words", async (t) => {

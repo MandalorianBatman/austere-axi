@@ -292,6 +292,16 @@ export function priorityOf(p: string | null | undefined): number | null {
   );
 }
 
+/**
+ * Whether the card is a captain hold's: the app raised its decision, which `card post --kind plan` draws as a plan.
+ * A hold is never stopped; a stuck task's card is, and posting it as a plan leaves it so.
+ */
+export function onHold(card: Pick<CardRow, "kind" | "raised_by" | "stopped">): boolean {
+  return (
+    (card.kind === "decision" || card.kind === "plan") && card.raised_by === "app" && !card.stopped
+  );
+}
+
 /** Bring the home's cards in line with a snapshot: holds, priority, captain holds, and decisions the ledger has not caught up with. */
 export function reconcile(
   db: sqlite.DatabaseSync,
@@ -330,13 +340,8 @@ export function reconcile(
             },
             at,
           );
-      } else if (
-        card?.state === "open" &&
-        card.kind === "decision" &&
-        card.raised_by === "app" &&
-        !card.stopped
-      ) {
-        // Only a captain hold makes an app decision: the hold is gone.
+      } else if (card?.state === "open" && onHold(card)) {
+        // Only a captain hold makes an app decision or plan: the hold is gone.
         writeTask(db, home, r.id, { state: r.state === "done" ? "done" : "working" }, at);
       }
     }
@@ -610,20 +615,24 @@ export const REPLY_LINE =
   "To answer the captain on this card, run `bin/fm-inbox.sh reply <this note's id> -` with your words on stdin.";
 
 /**
- * Hand the owner's answer to firstmate through its own commands. A captain hold (an app decision: reconcile makes one
- * only from a hold) is answered with `fm-captain-hold.sh answer`, which records the words and closes the hold. Any
+ * Hand the owner's answer to firstmate through its own commands. A captain hold (`onHold`: reconcile makes one only
+ * from a hold) is answered with `fm-captain-hold.sh answer`, which records the words and closes the hold. Any
  * other card (a worker's question, a stuck task, a merge) goes in as an inbox note, `fm-inbox.sh note`, which firstmate
  * reads at its next turn. The request id makes a retry of the same answer land once.
  */
 export async function deliverAnswer(
   home: string,
-  card: Pick<CardRow, "id" | "kind" | "raised_by" | "task_key" | "title" | "updated_at">,
+  card: Pick<
+    CardRow,
+    "id" | "kind" | "raised_by" | "stopped" | "state" | "task_key" | "title" | "updated_at"
+  >,
   answer: CardAnswer,
   run?: InboxRunner,
 ): Promise<Delivered> {
   if (!card.task_key) throw new Error("the card names no firstmate task");
   const words = answerText(answer);
-  if (card.kind === "decision" && card.raised_by === "app") {
+  // A plan card keeps its kind after its hold ends, and the hold command refuses a task that is not held.
+  if (onHold(card) && (card.kind === "decision" || card.state === "open")) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "austere-answer-"));
     const file = path.join(dir, "decision.txt");
     try {
