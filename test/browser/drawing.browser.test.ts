@@ -680,6 +680,8 @@ test("a Drawing's click layer: the innermost part wins, lines along their length
 
     // A drawing cut in its half of a row offers Expand. The dialog shows it whole, and closing it
     // gives focus back to the button (which a cut measured in the dialog once unmounted).
+    // At 1024 the frame beside the panel is narrow enough to cut the drawing.
+    await page.setViewportSize({ width: 1024, height: 900 });
     const expand = frame.locator('[data-oui-id="n1"] .austere-diagram-expand');
     await expand.scrollIntoViewIfNeeded();
     await expand.click();
@@ -690,8 +692,10 @@ test("a Drawing's click layer: the innermost part wins, lines along their length
       "the dialog shows the drawing whole",
     );
     await page.keyboard.press("Escape");
+    // The bar, not the open attribute: the Close button shares Expand's class, and it outlives the
+    // attribute until the render that follows the close event.
     await frame
-      .locator(".austere-diagram-dialog[open]")
+      .locator(".austere-diagram-dialog-bar")
       .waitFor({ state: "detached", timeout: 3000 });
     await frame.waitForFunction(
       () => document.activeElement?.closest('[data-oui-id="n1"]') !== null,

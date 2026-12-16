@@ -13,24 +13,28 @@ Values, rules and guidance only. No third-party UI code, no CSS, no icons, no lo
 
 ## Layout rules
 
+### Top bar
+
+The local hub and the owner's review pages: 48px on `--page`, no line under it. The mark and name, then the views as 32px tabs (icon and word; the current one on `--secondary`, the rest `--muted-foreground`), then at the right the search box, the theme switch and the Settings gear. Counts are `--primary-soft` pills. Narrower than 900px the name goes, narrower than 640px the tabs' words; on a phone the views are in the tab bar at the foot, and the bar is only the search box while the owner searches.
+
 ### Rows
 
-Sidebar rows use one shape:
+Rows use one shape (austere cloud's sidebar draws its pages this way):
 
 - Status icon at the left, 16px square, in a state color (`--primary`, `--success`, `--warning`, `--destructive`).
 - Title: one line, `--fs`, `--foreground`. A long title is cut short with an ellipsis. It never wraps.
 - Time at the right: `--fs-xs`, `--muted-foreground`.
 - Rows sit 29px apart: 29px from the top of one row to the top of the next.
-- A page that is only on austere cloud (the local hub's On austere cloud section and group) has a 16px cloud in `--muted-foreground` where the status icon goes, since the service tells no state, and a 12px `--faint-foreground` out-link mark: it opens in a new tab. It has no time and no ⋯; in Pages its last cell is the expiry (amber from 3 days out), which stays on hover, under an "Expires" label in the group's header. On a phone, where no header shows, the cell says it: "Expires in 6 days".
+- A page that is only on austere cloud (the local hub's On austere cloud group) has a 16px cloud in `--muted-foreground` where the status icon goes, since the service tells no state, and a 12px `--faint-foreground` out-link mark: it opens in a new tab. It has no time and no ⋯; in Pages its last cell is the expiry (amber from 3 days out), which stays on hover, under an "Expires" label in the group's header. On a phone, where no header shows, the cell says it: "Expires in 6 days".
 
 Inbox rows (the hub's Inbox and Search) have two lines: the same icon, a `--fs-title` 500 title with the project and the time, then one `--fs` line in `--muted-foreground` on why the page is there. Pages rows are one 36px line under a column header.
 
-On hover a Pages or sidebar row swaps its time for ⋯. An Inbox row keeps its time and shows the next step and Archive beside it, with no ⋯: its menu opens on a right-click, and Tab or a phone shows the ⋯.
+On hover a Pages row swaps its time for ⋯. An Inbox row keeps its time and shows the next step and Archive beside it, with no ⋯: its menu opens on a right-click, and Tab or a phone shows the ⋯.
 
 ### Lines
 
 - A line is 1px of `--border-subtle`.
-- Lines separate regions (sidebar, list, side panel). A line boxes only the view (a `--radius-lg` card 8px in from the window, beside the sidebar) and Settings' cards; other cards have no border.
+- Lines separate regions (list, side panel). A line boxes only the view (a `--radius-lg` card 8px in from the window, under the top bar or beside austere cloud's sidebar) and Settings' cards; other cards have no border.
 - Between stacked cards, one line runs only as wide as the text: it starts at the left edge of the text and stops at its right edge, not at the card edge.
 
 ### Panels
@@ -47,14 +51,11 @@ On hover a Pages or sidebar row swaps its time for ⋯. An Inbox row keeps its t
 ### Dragging
 
 - The row being dragged stays where it is, lifted: 40% opacity, on `--secondary` with a dashed 1px `--border-strong` outline.
-- A project the page can move to lights up while the page is over it: `--primary-wash` with a 1px inset `--primary-line` edge. The page's own project does not light up, since dropping there is no move.
 - Reordering Pinned: a static 2px `--primary` line, inset at the edge of the row where the dragged row will land (its top when the row comes from below, its bottom when from above). The other rows do not move until the drop.
 
 ### Density
 
-- The sidebar shows up to 10 inbox rows.
-- Each project in the sidebar shows up to 5 pages.
-- The sidebar's On austere cloud section shows up to 5 pages, then the rest on request.
+- Each project in austere cloud's sidebar shows up to 5 pages.
 
 ## The theme
 
@@ -212,7 +213,7 @@ Notes:
 
 ## Themes
 
-The theme choice is System (follow the OS, the default), Dark or Light: the owner's in Settings → Appearance or with the sidebar's quick switch (top row, beside the fold button: a sun on dark, a moon on light; one click goes to the other and is saved), a hosted visitor's from austere-cloud's boot object (`docs/sync-protocol.md`, "Chrome boot object").
+The theme choice is System (follow the OS, the default), Dark or Light: the owner's in Settings → Appearance or with the quick switch in the top bar or austere cloud's sidebar (a sun on dark, a moon on light; one click goes to the other and is saved), a hosted visitor's from austere-cloud's boot object (`docs/sync-protocol.md`, "Chrome boot object").
 
 - The server writes the choice on `<html data-theme="system|dark|light">`. The theme's CSS (`chromeCss`) puts dark on `:root`, light on `:root[data-theme="light"]` and the same light values under `@media (prefers-color-scheme: light)` for `data-theme="system"`, so the first paint is right with no script.
 - `src/chrome/theme.ts` then sets the resolved `dark` or `light` on `<html data-theme>` and follows the OS live while the choice is System. Style for a theme with `:root[data-theme="light"]` (in `review.css`, `hub.css` and `settings.css` a top-level rule of that exact selector also gets the System copy, `chromeThemePlugin`) or Tailwind's `dark:`.

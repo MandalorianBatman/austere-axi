@@ -40,7 +40,7 @@ import type { Item } from "./review-nav.ts";
 const kbd = "rounded-sm border px-1.5 font-mono text-2xs leading-normal text-muted-foreground";
 
 /** The breadcrumb `project › ` before the title (nothing before it on a page with no project). A phone shows only the
- * title (PhoneReview): the hub is in the sidebar drawer. */
+ * title (PhoneReview): the way to the hub is beside it (the owner's home button, or the cloud sidebar's drawer). */
 export function Crumbs(): ReactElement {
   const local = useNav((s) => s.page?.project);
   const listed = useSide((s) => s.pages.find((p) => p.id === SID && p.project_id !== SHARED));

@@ -1,4 +1,4 @@
-// What a page's ⋯ menu does on a sidebar row, for the hub and the review page alike. Each surface says how it speaks
+// What a page's ⋯ menu does on a list's row, for the hub and the review page alike. Each surface says how it speaks
 // (the hub a toast, the review page its banner), how it copies and how it reads its lists again.
 import type {
   ArchiveResult,
@@ -29,7 +29,7 @@ export interface PageIO {
   copy(text: string, what: string): void;
 }
 
-/** What a menu needs of a page: a sidebar row has the first four, a page of the lists has copies too. */
+/** What a menu needs of a page: a pinned or sidebar row has the first four, a page of the lists has copies too. */
 export type MenuPage = Pick<ShellPage, "id" | "open_id" | "title" | "rel_path"> & {
   copies?: ShellCopy[];
   /** The project the page is in now; absent on a row that does not know it. */
@@ -217,7 +217,7 @@ export const publishItem = (href: string, locked: boolean): PageMenuItem =>
         href: `${href}#publish`,
       };
 
-/** The items that apply to a page of the sidebar's lists, owner only. `projects`: where Move to project… offers to go (the hub's rows only). `hostedPages`: the Hosted pages setting; Share… and Publish are offered only when it is given (the local owner's menus). */
+/** The items that apply to a page of the owner's lists. `projects`: where Move to project… offers to go (the hub's rows only). `hostedPages`: the Hosted pages setting; Share… and Publish are offered only when it is given (the local owner's menus). */
 export function sidebarPageMenu(
   p: MenuPage,
   pageHref: (page: { open_id: string }) => string,

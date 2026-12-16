@@ -14,23 +14,21 @@ austere-axi hub notes   # every note, for an agent: [words] [--project p] [--una
 
 ## Views
 
-**Sidebar**, top to bottom:
+**Top bar**, on the hub and above your review pages, left to right:
 
-- **Top row:** the name (its tooltip is the version), the sun or moon that switches the theme (see [Appearance](#settings)), and the button that folds the sidebar.
+- **The mark and name** (its tooltip is the version): opens the Cards view.
+- **Cards**, **First mate**, **Inbox** and **Pages**, the views as tabs ([Cards](cards.md#the-dashboard)). The Inbox tab counts the pages that need you.
 - **Search** (see below).
-- **Cards:** opens the Cards view ([Cards](cards.md#the-dashboard)).
-- **Inbox:** the first 10 pages of the Inbox view (needs you, then waiting on the agent, then quiet), each row with a status icon (red alert: last run failed; filled circle: needs you; spinning ring: a run is active; half circle: waiting on the agent; hollow: quiet), the title, an accent dot for a version you have not opened, and the time since its last activity. Hover the icon for the reason. The header counts the pages that need you; "Show N more" opens the Inbox view; the header's archive button opens Pages → Archived.
-- **Pinned:** the pages you pinned with ⋯ → Pin, in the same rows, in your order (drag a row, or Alt+ArrowUp / Alt+ArrowDown on it). Not drawn when nothing is pinned. A pinned page stays in its project and the Inbox; archiving it unpins it.
-- **Projects:** each project with the count of its open pages; clicking one narrows the view to it. Its open pages show in the same rows, 5 at first, then "Load more" for the next 5. Projects with no open page are left out; "All N projects" ends the list and opens Pages.
-- **All pages**, with the number of pages open for review: opens Pages.
-- **On austere cloud:** your account's pages on austere cloud that are not pages of this hub, 5 at first, then "Show N more". Each opens on the service in a new tab. Drawn only with cloud features on, this machine signed in, and at least one such page: see [Pages on austere cloud](#pages-on-austere-cloud).
-- **Settings**, in a footer that stays in view while the lists scroll, with the count of people waiting for access.
+- **The sun or moon** that switches the theme (see [Appearance](#settings)).
+- **The gear**: opens Settings, with the count of people waiting for access.
 
-A project's chevron folds it, and the Inbox, Pinned, Projects and On austere cloud headers fold their sections; the hub remembers each fold in the browser. Notes and Runs have no sidebar link or tab (open them with `/?view=notes` and `/?view=runs`). Under 768 px the sidebar is a drawer; on a phone a tab bar at the foot holds Cards, Inbox, Pages and Settings.
+Notes and Runs have no tab (open them with `/?view=notes` and `/?view=runs`). A narrower window drops the name, then the tabs' words, and keeps their icons. On a phone a tab bar at the foot holds Cards, First mate, Inbox, Pages and Settings; the search and theme buttons are in each view's header.
 
-**Moving a page:** drag any page row (Inbox, Pages, search, a sidebar row, a Pinned row) onto a project in the sidebar, or choose Move to project… in its ⋯ menu (on a review page, also **Move** beside the panel's Project). The project lights up under the page (not the one it is already in, which is no move); a toast (on a review page, the banner) says where the page went and offers Undo. Moving is for the local hub only, not austere cloud.
+A row's status icon says where the page stands: a red alert when the last run failed, a filled circle when it needs you, a spinning ring when a run is active, a half circle when it waits on the agent, hollow when it is quiet. Hover it for the reason.
 
-**Page menu (⋯):** every page has one menu, the same on a sidebar row, a list row and in the review page's top bar. On a row, hovering swaps the time for ⋯ (on a narrow screen it is always there); a right-click (or the Menu key) opens it too. It lists only what applies, in this order:
+**Moving a page:** choose **Move to project…** in its ⋯ menu (on a review page, also **Move** beside the panel's Project). A toast (on a review page, the banner) says where the page went and offers Undo. Moving is for the local hub only, not austere cloud.
+
+**Page menu (⋯):** every page has one menu, the same on a list row and in the review page's header. On a row, hovering swaps the time for ⋯ (on a narrow screen it is always there); a right-click (or the Menu key) opens it too. It lists only what applies, in this order:
 
 - **Open**, **Open a copy** (the page has copies in other worktrees), **Copy link**.
 - **Share…**: opens the review page at its Share section. **Publish**: opens the review page with the Publish form (invite only, unlisted or public); grey with a lock while [Hosted pages](#settings) is off.
@@ -50,29 +48,29 @@ All of these are the local owner's. austere cloud's list rows have only **Open**
     - **nobody is taking them**, with a **Turn agent on** link to the page's Agent popover.
   - **Quiet:** the rest.
   - A row shows the status icon (hover for the reason), the title (opens the page; hover for the file path), the unseen dot, the project, and copies, `missing`, `archived`, `checked` or `agent listening` when they apply. At the right: the next step (**Review changes**, **Open held notes**, **Open run** or **Turn agent on**), **Archive** (an icon, on hover) and the last activity. Under it, one line: a failed or running agent run, the newest note (who · what), and why the page is in its group. **Archive** puts every open copy away (notes kept); **Undo** right after restores exactly those copies. The row's ⋯ menu shows on hover, or on a right-click.
-- **Pages:** one list, newest activity first, no grouping by project. A row shows the status icon (hover for the reason), the title (hover for the file path), the unseen dot, the number of unanswered notes when there are any, the project in muted text (it filters the list to that project), the time, and **⋯** on hover (right-click works too). **Open** (open for review, not archived), **Everything** and **Archived** show their counts; an empty view names the non-empty ones. In **Archived**, the menu's **Unarchive** brings a page back. With every project shown, **Open** and **Everything** end with an **On austere cloud** group ([Pages on austere cloud](#pages-on-austere-cloud)).
+- **Pages:** one list, newest activity first, no grouping by project. In **Open**, the pages you pinned with ⋯ → Pin come first, in a **Pinned** group in your order (drag a row, or Alt+ArrowUp / Alt+ArrowDown on its title); the rest follow under **Other pages**. A pinned page stays in its project and the Inbox; archiving it unpins it. The project filter in the header narrows the list to one project. A row shows the status icon (hover for the reason), the title (hover for the file path), the unseen dot, the number of unanswered notes when there are any, the project in muted text (it filters the list to that project), the time, and **⋯** on hover (right-click works too). **Open** (open for review, not archived), **Everything** and **Archived** show their counts; an empty view names the non-empty ones. In **Archived**, the menu's **Unarchive** brings a page back. With every project shown, **Open** and **Everything** end with an **On austere cloud** group ([Pages on austere cloud](#pages-on-austere-cloud)).
 - **Notes:** every note, newest first, with project and copy; search, status (unanswered, answered) and author filters. Authors are you, each reviewer, and each agent session that sent a note with `note` (`Agent (<harness> <short id>)`). `/notes` (and its old links with filters) opens this view.
 - **Runs:** the newest 100 agent runs: state, page, reason, harness and mode, start and duration.
 - **Settings:** see [Settings](#settings).
 
-**Search** (top of sidebar, **Ctrl+K** / **⌘K**; under 768 px, the search button in the top bar) finds pages by title, path or project, and **parts**: statements whose text matches (the `find` index). A part opens its page with that part outlined.
+**Search** (the box in the top bar, **Ctrl+K** / **⌘K**; on a phone, the search button in the view's header) finds pages by title, path or project, and **parts**: statements whose text matches (the `find` index). A part opens its page with that part outlined.
 
 Every view and filter is in the address (`/?view=pages&project=shop`), so back and bookmarks work.
 
 ### From a review page
 
-Owner only; a reviewer's page and a hosted page have none of this (a hosted page opened with an account has its own sidebar: [Hosted pages](hosted-pages.md#accounts)). Your review pages are part of the hub's app: `/s/<id>` opens the app at that page, and opening another page (from the hub, the sidebar or the quick switcher) swaps only the page, without a reload. A reviewer opening the same address gets the review page alone.
+Owner only; a reviewer's page and a hosted page have none of this (a hosted page opened with an account has austere cloud's sidebar: [Hosted pages](hosted-pages.md#accounts)). Your review pages are part of the hub's app: `/s/<id>` opens the app at that page, and opening another page (from the hub or the quick switcher) swaps only the page, without a reload. A reviewer opening the same address gets the review page alone.
 
 - **Breadcrumb** (**project ›** title): back to the hub, filtered to that project. A page with no project shows only its title, and so does a phone. A page's other copies are in `⋯` → **Open a copy**.
 - **Quick switcher:** **Ctrl+K** (**⌘K**; anywhere, including the composer and the page) or **Go to page…** in `⋯`. Recent pages first, then type to find pages and parts; **Open the hub** at its foot.
 - **Next page with unanswered notes** (`⋯`): the next inbox page with unanswered notes, at the copy that has them.
-- **Projects sidebar** beside the page: the hub's sidebar (search, Inbox, Pinned, Projects, All pages, On austere cloud, Settings) with this page marked; click a row to open another page. Its rows have the same ⋯ menu, and Pinned rows reorder as on the hub; dragging a row onto a project works on the hub only. Fold it with the button in its header, open it with the button in the top bar, or press **Ctrl+B** (**⌘B**; the page too). Starts open at 1100 px and wider, as on the hub; the choice is kept in the browser and shared with the hub. Narrower, it opens over the page.
+- **Top bar:** the hub's, above the page, with no tab marked; its search box opens the hub's search. On a phone the page's header has the mark, which opens Cards, and a search button, which opens the quick switcher.
 
 ### While you are not looking
 
 The hub keeps itself current: a few seconds after an agent opens or changes a page, a note arrives or a run ends, the lists show it, with no reload. This is the local hub only; austere cloud's hub has no "needs you".
 
-- **The count.** The tab's title starts with the number of pages that need you, the same number as beside Inbox: `(2) Inbox · austere-axi hub`. On a review page too: `(2) Checkout plan · austere`.
+- **The count.** The tab's title starts with the number of pages that need you, the same number as on the Inbox tab: `(2) Inbox · austere-axi hub`. On a review page too: `(2) Checkout plan · austere`.
 - **Notifications**, off until you switch them on: **Settings → Notifications → Notify me when a page needs me**. The browser asks for its permission from that switch and from nowhere else.
   - One notification when a page starts to need you, or needs you for something more (the agent changed it since you looked, a note is held for you, or a run failed); not one per note, and none when one of those goes away and another stays. A click opens the page.
   - None when the hub first loads, for a change you made yourself (an Undo that brings a page back, say), or for the page you are looking at.
@@ -85,14 +83,14 @@ The hub keeps itself current: a few seconds after an agent opens or changes a pa
 How it works: while a tab or the window is open, the app asks `GET /hub/api/pulse` every 5 seconds (`AUSTERE_AXI_PULSE_MS`; `0` turns it off) and reads its lists again when the answer's `tick` has moved. The tick moves when `hub.db` is written, by the server or by a command that writes it without the server (`check`, `patch`), and when the server restarts. The answer's `run` moves only when the server restarts.
 
 - Asking is not use: a tab left open does not keep an idle server up. Reading the lists after a change is use, as any read of the hub is.
-- The sidebar and the open view follow, except Settings: it is read when you open it, after a change you make there and when the server restarts (its version and the service's line are then another server's), so nothing moves under a form you are filling in. The count of people waiting for access, on the gear, does follow.
+- The top bar and the open view follow, except Settings: it is read when you open it, after a change you make there and when the server restarts (its version and the service's line are then another server's), so nothing moves under a form you are filling in. The count of people waiting for access, on the gear, does follow.
 - A read of the lists that fails is tried again at the next answer, then after 2, 4, 8, 16 and 32 more: six tries, so a change is shown late, not lost. After them the lists are read at the next change, or when you come back to the tab. A read that works ends the failure: the next one has its six tries again.
 - A hidden tab asks less often, as the browser slows its timers (Chrome: about once a minute after five minutes in the background), so the count and a notification can come up to a minute late. A minimised window of the installed app is slowed the same way.
 - While the server is stopped the app asks less and less often, up to once a minute, and reads the lists again when the server is back.
 
 ### Settings
 
-**Settings** (`/?view=settings`) is the owner's page for this local server (hosted pages keep their own invites: `publish --invite`). Its sidebar count (on the gear in the footer) is the people waiting for access. Every setting but Hosted pages, Notifications and Appearance has a terminal form, named on the page; commands that run things (`server install`, `adapter set`, `trigger add`) stay at a terminal.
+**Settings** (`/?view=settings`) is the owner's page for this local server (hosted pages keep their own invites: `publish --invite`). The count on its gear is the people waiting for access. Every setting but Hosted pages, Notifications and Appearance has a terminal form, named on the page; commands that run things (`server install`, `adapter set`, `trigger add`) stay at a terminal.
 
 | Section | What it does | Terminal |
 |---|---|---|
@@ -102,7 +100,7 @@ How it works: while a tab or the window is open, the app asks `GET /hub/api/puls
 | **Review defaults** | Where a new reviewer's notes go unless a share or approval says otherwise: **Hold notes for me** (default) or **Send notes straight to the agent**. Existing reviewers keep theirs. **On pages now:** who has which page open. | `share default hold\|auto`; `share --hold\|--auto` per share |
 | **Projects** | Each project's folders and open-page count, **Rename**, **Merge into** an older project of the same repository, **Forget** a folder (offered when a project has several folders or one is gone; a gone folder's pages are archived, notes kept), **Archive missing pages** (shown when a page's file is gone). | `project rename\|merge\|forget-root`, `archive --missing` |
 | **Notifications** | **Notify me when a page needs me:** off by default; this browser's own switch and permission. Under it, how to install the hub as a window of its own. See [While you are not looking](#while-you-are-not-looking). | none: kept in the browser |
-| **Appearance** | **Theme:** **System** (default: light or dark as the computer is set, and it switches when the computer does), **Dark** or **Light**, for the hub and your own review pages, and the pages inside them (a third-party pack's own colours stay as it sets them). It shows as you pick it. The sun or moon beside the sidebar's fold button switches between Light and Dark in one click and keeps it the same way (austere-cloud's hub and hosted pages have it too, and keep the choice for the signed-in visitor). Reviewers' browsers follow their own system setting; hosted pages take the visitor's choice from the service. | none: a look, not a behaviour |
+| **Appearance** | **Theme:** **System** (default: light or dark as the computer is set, and it switches when the computer does), **Dark** or **Light**, for the hub and your own review pages, and the pages inside them (a third-party pack's own colours stay as it sets them). It shows as you pick it. The sun or moon in the top bar switches between Light and Dark in one click and keeps it the same way (austere-cloud's hub and hosted pages have it too, and keep the choice for the signed-in visitor). Reviewers' browsers follow their own system setting; hosted pages take the visitor's choice from the service. | none: a look, not a behaviour |
 | **About** | Version, state folder, port; a note when the terminal's austere-axi is newer than the server. **Cloud features**, **off by default**: `publish`, `clone`, `cloud login\|whoami`, hosted-page sync. Off: only local features; nothing reaches the hosted service; published pages stay up but do not sync; turning off asks first if there are any. Shows the service, signed-in account and published-page count, from `cloud.json` (no request). See [Hosted pages](hosted-pages.md#cloud-switch). | `server restart`, `cloud on\|off\|status` |
 
 Routes: reads `/hub/api/settings`, `/hub/api/people`, `/hub/api/people/requests`; changes via `POST /hub/api/settings/review`, `/hub/api/settings/network` (`server lan`), `/hub/api/settings/cloud`, `/hub/api/settings/appearance` (`{theme: "system" | "dark" | "light"}`; `appearance.theme` in the read), `/hub/api/settings/hosted-pages` (whether the hub's Publish may publish; stored, first value on when this machine holds a cloud account; the CLI's `publish` ignores it), `/hub/api/people/…`, `/hub/api/projects/…`.
@@ -111,14 +109,14 @@ Routes: reads `/hub/api/settings`, `/hub/api/people`, `/hub/api/people/requests`
 
 With [cloud features](hosted-pages.md#cloud-switch) on and this machine signed in (`cloud login`), the hub also lists the pages your account has on austere cloud, so one list on this machine covers both.
 
-- **Where:** an **On austere cloud** section at the foot of the sidebar (5 rows, then "Show N more"), and a group of the same name under the Pages list (**Open** and **Everything**, with every project shown). A Pages row has the title, **Public** when the page is public, and when it expires.
+- **Where:** an **On austere cloud** group under the Pages list (**Open** and **Everything**, with every project shown). A Pages row has the title, **Public** when the page is public, and when it expires.
 - **What it lists:** your account's own pages that are not pages of this hub: published from another machine, or from a file this hub has never opened or checked. A page published from a file the hub knows is listed once, as that local page (open, archived or only checked), with its notes as before.
 - **Opening one:** a row is a link to the page on the service (`<service>/p/<id>`) and opens in a new tab; sign in to austere cloud there if that browser has not. The hub never shows the service in a frame. To work on a page here, `austere-axi clone <id> <file>` ([Accounts](hosted-pages.md#accounts)), then open the file (`austere-axi <file>`): from then on it is a local page.
 - **What it leaves out:**
   - Pages other accounts shared with yours. They are on the service's own hub, under Shared.
   - Any status, and any count of notes, unread or unanswered: the service keeps none. A row has a cloud where a local page has its status icon, and these pages are never in the Inbox or in its "needs you" count. Notes on a page published from this machine still arrive here as before.
   - Search, pins, projects and the ⋯ menu, which are for local pages.
-- **When there is nothing to show:** with cloud features off, this machine signed out (or its session ended), or no such page, there is no section and no group; in the first two cases the service is not asked. When the service does not answer, the section and the group show one line, "Could not reach austere cloud.", and the rest of the hub is as it was.
+- **When there is nothing to show:** with cloud features off, this machine signed out (or its session ended), or no such page, there is no group; in the first two cases the service is not asked. When the service does not answer, the group shows one line, "Could not reach austere cloud.", and the rest of the hub is as it was.
 - **How it asks:** the hub asks the local server (`GET /hub/api/cloud/pages`), and the server asks the service with the account's token, which never reaches the browser. The hub's own lists do not wait for it. The server makes one request at a time, waits 4 s at most, and keeps an answer for 30 s and a failure for 10 s, so reading the lists again (after every change, and when you come back to the tab) does not ask the service each time. A read the hub makes by itself, because something changed on this machine ([While you are not looking](#while-you-are-not-looking)), does not ask for the cloud list at all: a tab in the background never has the server call the service.
 
 ### What the hub sends

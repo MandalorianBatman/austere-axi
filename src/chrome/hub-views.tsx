@@ -1,6 +1,6 @@
 // The hub's views: Inbox · Pages · Notes · Runs · Search. Each reads its own data (/hub/api) in an effect
 // and draws it; the URL's filters come from the store.
-import type { ReactElement, ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import type {
   HubRunsResponse,
   InboxPage,
@@ -30,8 +30,11 @@ import {
   ViewHeader,
   ViewLink,
   ViewSkeleton,
+  hubReorderPins,
   joined,
 } from "./hub-parts.tsx";
+import { usePinReorder } from "./pin-reorder.ts";
+import type { RowDrag } from "./pin-reorder.ts";
 import { Icon } from "./icon.tsx";
 import { Alert, AlertDescription, AlertTitle } from "@/chrome/ui/alert";
 import { Button } from "@/chrome/ui/button";
@@ -234,17 +237,20 @@ function PagesRow({
   p,
   archived,
   menuOffset,
+  drag,
 }: {
   p: ShellPage;
   archived: boolean;
   menuOffset?: { side: number; align: number };
+  /** A pinned row's place (pin-reorder.ts). */
+  drag?: { row: RowDrag; title: ComponentProps<"a"> };
 }) {
   const main = p.copies.find((c) => c.id === p.open_id) ?? p.copies[0];
   const waiting = plural(p.unanswered, "unanswered note");
   return (
-    <ListRow p={p} archived={archived} className="prow" menuOffset={menuOffset}>
+    <ListRow p={p} archived={archived} className="prow" menuOffset={menuOffset} drag={drag?.row}>
       <PageStatus p={p} />
-      <a className="row-title" href={openLink(p.open_id)} title={main?.file ?? ""}>
+      <a className="row-title" href={openLink(p.open_id)} title={main?.file ?? ""} {...drag?.title}>
         {titleOf(p)}
       </a>
       {p.changed ? (
@@ -272,10 +278,45 @@ function PagesRow({
   );
 }
 
+/** The pinned pages, in the owner's order, above the rest of the Open list. */
+function PinnedGroup({
+  pins,
+  shown,
+  menuOffset,
+}: {
+  /** Every pinned page's id, in order: a project filter shows a part of them. */
+  pins: readonly string[];
+  shown: readonly ShellPage[];
+  menuOffset?: { side: number; align: number };
+}): ReactElement {
+  const { said, dragOf } = usePinReorder(shown, (ids) => {
+    // A move among the rows shown leaves the hidden pins in their places.
+    const moved = [...ids];
+    const on = new Set(ids);
+    hubReorderPins(pins.map((id) => (on.has(id) ? moved.shift()! : id)));
+  });
+  return (
+    <section className="grp pinned-group" aria-labelledby="h-pinned">
+      <h2 id="h-pinned">
+        Pinned<span className="n">{shown.length}</span>
+      </h2>
+      <p role="status" aria-live="polite" className="sr-only">
+        {said}
+      </p>
+      <ul className="rows pages-list" aria-label="Pinned pages">
+        {shown.map((p, i) => (
+          <PagesRow key={p.id} p={p} archived={false} menuOffset={menuOffset} drag={dragOf(p, i)} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function PagesView(): ReactElement {
   const narrow = useIsMobile();
   const project = useHub((s) => s.state.project);
   const pagesView = useHub((s) => s.state.pagesView);
+  const pins = useHub((s) => s.sidePins);
   const result = useLoad({ project, pagesView }, (a, signal) =>
     get<PagesResponse>(`/hub/api/pages${query({ project: a.project, view: a.pagesView })}`, signal),
   );
@@ -357,6 +398,25 @@ export function PagesView(): ReactElement {
             );
           return wrap(<Empty>{body}</Empty>);
         }
+        // Every pinned page has a copy open for review (Hub.pins), so the Open list holds each one the filter keeps.
+        const pinned =
+          a.pagesView === "open"
+            ? pins.flatMap((pin) => data.pages.find((p) => p.id === pin.id) ?? [])
+            : [];
+        const rest = pinned.length ? data.pages.filter((p) => !pinned.includes(p)) : data.pages;
+        const menuOffset = narrow ? undefined : PAGES_MENU_OFFSET;
+        const list = (): ReactElement => (
+          <ul className="rows pages-list" aria-label="Pages">
+            {rest.map((p) => (
+              <PagesRow
+                key={p.id}
+                p={p}
+                archived={a.pagesView === "archived"}
+                menuOffset={menuOffset}
+              />
+            ))}
+          </ul>
+        );
         return wrap(
           <>
             <div className="colh" aria-hidden="true">
@@ -365,16 +425,21 @@ export function PagesView(): ReactElement {
               <span className="pj-cell">Project</span>
               <span className="c-tm">Updated</span>
             </div>
-            <ul className="rows pages-list" aria-label="Pages">
-              {data.pages.map((p) => (
-                <PagesRow
-                  key={p.id}
-                  p={p}
-                  archived={a.pagesView === "archived"}
-                  menuOffset={narrow ? undefined : PAGES_MENU_OFFSET}
-                />
-              ))}
-            </ul>
+            {pinned.length ? (
+              <>
+                <PinnedGroup pins={pins.map((r) => r.id)} shown={pinned} menuOffset={menuOffset} />
+                {rest.length ? (
+                  <section className="grp" aria-labelledby="h-other-pages">
+                    <h2 id="h-other-pages">
+                      Other pages<span className="n">{rest.length}</span>
+                    </h2>
+                    {list()}
+                  </section>
+                ) : null}
+              </>
+            ) : (
+              list()
+            )}
             {a.pagesView === "open" && counts.checked ? (
               <p className="foot">
                 {plural(counts.checked, "more page was", "more pages were")} checked but never

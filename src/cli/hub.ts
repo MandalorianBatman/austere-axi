@@ -198,7 +198,7 @@ export async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * triggers: `trigger_state` and `runs.trigger_id`. 7 adds push delivery:
  * `notes.seen_by`, the harness a wake handed a note to. 8 ends guessed folder projects: their roots, and the projects
  * left with none, are dropped (`dropFolderProjects`); a page outside git and `project add` has no project. 9 adds pins:
- * `pins`, the pages the owner keeps at the top of the sidebar, in order. 10 adds moves: `page_moves`, the project the owner
+ * `pins`, the pages the owner keeps at the top of the lists, in order. 10 adds moves: `page_moves`, the project the owner
  * moved a page to (null: "No project"), which wins over the folder rules. 11 adds
  * `attach_settings.remote`, the permissions of a run that hosted notes started (`page` or `full`). 12 adds
  * `notes.sender`, the agent session that sent a note with `note` (kept off entries). 13 adds cards (cards.ts):
@@ -701,7 +701,7 @@ export class Hub {
     });
   }
 
-  /** The pinned pages' ids, in the owner's order: only pages with a copy open for review, as the sidebar lists them. Pin results, reorder and the sidebar all read this list. */
+  /** The pinned pages' ids, in the owner's order: only pages with a copy open for review, as `/hub/api/sidebar` lists them. Pin results, reorder and that route all read this list. */
   pins(): string[] {
     return (
       this.db
@@ -714,7 +714,7 @@ export class Hub {
 
   /**
    * Pin the page that holds copy `id`, last. Pinned already: nothing changes (it keeps its place). `unknown`: the hub does not
-   * know the copy; `closed`: the page has no copy open for review (archived, or only checked), as the sidebar does not list it.
+   * know the copy; `closed`: the page has no copy open for review (archived, or only checked), so the owner's lists leave it out.
    */
   pin(id: string, at = Date.now()): "ok" | "unknown" | "closed" {
     return inTransaction(this.db, () => {

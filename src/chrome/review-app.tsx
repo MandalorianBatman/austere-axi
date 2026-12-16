@@ -3,8 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { ReactElement } from "react";
-import { Menu, PanelLeft } from "lucide-react";
-import { NAV, OWNER, enterPage, leavePage, shortcut } from "./review-env.ts";
+import { Menu, PanelLeft, Search } from "lucide-react";
+import { HOSTED, NAV, OWNER, enterPage, leavePage, shortcut } from "./review-env.ts";
 import { startPage } from "./review-start.ts";
 import type { Boot } from "./review-types.ts";
 import { useAttachFeed } from "./review-attach.ts";
@@ -22,6 +22,7 @@ import { LogoMark } from "./logo-mark.tsx";
 import { useNarrow, useRootClass } from "./review-hooks.ts";
 import { Log } from "./review-log.tsx";
 import { OwnerNav } from "./review-nav.tsx";
+import { openSwitcher } from "./review-nav.ts";
 import { setViewers } from "./review-presence.ts";
 import { Queue } from "./review-queue.tsx";
 import { PanelHead, SheetToggle, useCovered } from "./review-tabs.tsx";
@@ -124,12 +125,36 @@ function SideToggle(): ReactElement | null {
   );
 }
 
+/**
+ * The local owner's way home and to the search on a phone, where the top bar is not drawn over a page: the mark, and a
+ * button for the quick switcher.
+ */
+function PhoneNav(): ReactElement {
+  return (
+    <>
+      <a className="bar-home flex-none" href="/?view=cards" aria-label="Cards">
+        <LogoMark size={20} />
+      </a>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="bar-search icon-btn flex-none"
+        aria-label="Search pages and parts"
+        onClick={() => openSwitcher()}
+      >
+        <Search aria-hidden="true" />
+      </Button>
+    </>
+  );
+}
+
 /** The review header needs about 900 px of its own: under this width the sidebar is a sheet over the page, not a column. */
 export const SHEET_BELOW = 1100;
 
-/** The page of the owner, or of a viewer signed in to the cloud, sits beside the projects sidebar (wide: it pushes the page; narrow: a sheet over it). */
+/** The page of a viewer signed in to the cloud sits beside the projects sidebar (wide: it pushes the page; narrow: a sheet over it). */
 function WithSidebar({ children }: { children: ReactElement }): ReactElement {
-  // Open on a wide screen, so the owner moves between pages without the hub; a sheet starts closed. A stored choice wins.
+  // Open on a wide screen, so the viewer moves between pages without the hub; a sheet starts closed. A stored choice wins.
   const side = useSidebarOpen(window.innerWidth >= SHEET_BELOW);
   return (
     <SidebarProvider className="review-shell min-h-0" breakpoint={SHEET_BELOW} {...side}>
@@ -201,8 +226,8 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
       <div className="app">
         <header className="bar">
           <div className="bar-start">
-            {NAV ? <SideToggle /> : null}
-            {/* The owner's sidebar carries the name; a reviewer's page, which has none, starts with the mark. */}
+            {NAV ? HOSTED ? <SideToggle /> : <PhoneNav /> : null}
+            {/* The owner's bar or sidebar carries the name; a reviewer's page, which has neither, starts with the mark. */}
             {NAV ? null : (
               <span className="bar-mark flex-none" aria-hidden="true">
                 <LogoMark size={18} />
@@ -290,7 +315,7 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
       </div>
     </>
   );
-  // In the owner's app the shell draws the sidebar and the skip link.
+  // In the owner's app the shell draws the bar or sidebar and the skip link.
   if (inApp) return <TooltipProvider>{page}</TooltipProvider>;
   return (
     <TooltipProvider>

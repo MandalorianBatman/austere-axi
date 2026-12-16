@@ -32,7 +32,7 @@ import {
   DropdownMenuTrigger,
 } from "@/chrome/ui/dropdown-menu";
 
-/** The sidebar's row for this page (the owner's): the page's id is what the pins are listed by. */
+/** The owner's lists' row for this page: the page's id is what the pins are listed by. */
 export function useHere(): ShellPage | undefined {
   const pages = useSide((s) => s.pages);
   return OWNER

@@ -46,8 +46,8 @@ html {
   flex-direction: column;
   height: 100dvh;
 }
-/* A wide screen: the bar, the page and the panel are one card, inset 8px from the window and flush with the
-   projects sidebar's column (which has its own 8px). A phone's page is full-bleed. */
+/* A wide screen: the bar, the page and the panel are one card, inset 8px from the window and flush with austere cloud's
+   sidebar column (which has its own 8px), or under the owner's top bar (top-bar.css). A phone's page is full-bleed. */
 @media (width > 860px) {
   html:where(:not(.route-hub)),
   :where(html:not(.route-hub)) body {
@@ -89,7 +89,7 @@ html {
   gap: 6px;
   min-width: 0;
 }
-/* A reviewer's bar starts with the mark, the sidebar's crowned-a tile (the owner's sidebar carries the name). */
+/* A reviewer's bar starts with the mark, the crowned-a tile (the owner's top bar or sidebar carries the name). */
 .bar-mark {
   display: inline-flex;
 }
@@ -111,7 +111,12 @@ html {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* The sidebar's toggle, there while the sidebar is folded or a sheet: its icon where the hub's sits. */
+/* The owner's way home and to the search where a phone draws no top bar over the page (review-app.tsx PhoneNav). */
+.bar .bar-home,
+.bar .bar-search {
+  display: none;
+}
+/* The cloud sidebar's toggle, there while the sidebar is folded or a sheet: its icon where the hub's sits. */
 .bar .side-toggle {
   margin-left: -8px;
 }
@@ -2257,7 +2262,8 @@ button.item-quote:hover {
   .bar .side-toggle {
     margin-left: 0;
   }
-  /* A reviewer's bar has no sidebar toggle, and the mark goes at this width: the title keeps the page's 16px edge. */
+  /* A reviewer's bar, and the local owner's, has no sidebar toggle, and a reviewer's mark goes at this width: the title
+     keeps the page's 16px edge. */
   .bar-start:not(:has(.side-toggle)) {
     padding-left: 8px;
   }
@@ -2513,7 +2519,7 @@ button.item-quote:hover {
   }
 }
 
-/* A phone (PhoneReview): the bar is the sidebar's menu button, the title (a public page's byline under the title), ⋯
+/* A phone (PhoneReview): the bar is the sidebar's menu button (the local owner's: home and search), the title (a public page's byline under the title), ⋯
    and the panel toggle, which opens the notes sheet (the mode switch is at its top). The breadcrumb leaves the bar
    (the hub is in the drawer), as the presence did at 860 px (the sheet's first line says it). Every control is a
    44 px target. */
@@ -2552,6 +2558,15 @@ button.item-quote:hover {
   .bar-start,
   .bar-right {
     gap: 2px;
+  }
+  .bar .bar-home,
+  .bar .bar-search {
+    display: grid;
+    place-items: center;
+  }
+  .bar .bar-home {
+    width: var(--touch);
+    height: var(--touch);
   }
   .changes .changes-word {
     position: absolute;

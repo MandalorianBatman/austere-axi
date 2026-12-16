@@ -1,4 +1,4 @@
-// The hub's views, and how the projects sidebar's lists stand: shared by the hub and the review page's sidebar.
+// The hub's views, and how the lists behind the top bar or austere cloud's sidebar stand: shared with the review page.
 import type { IconName } from "./icons.ts";
 
 export type View =
@@ -33,5 +33,5 @@ export const CLOUD_VIEWS: typeof VIEWS = [
 export const isView = (v: string | null, views: typeof VIEWS = VIEWS): v is NavView =>
   views.some((x) => x.id === v);
 
-/** Whether the sidebar's lists are on their way, read, or could not be read. */
+/** Whether the lists behind the top bar or the sidebar are on their way, read, or could not be read. */
 export type SideStatus = "loading" | "ready" | "error";

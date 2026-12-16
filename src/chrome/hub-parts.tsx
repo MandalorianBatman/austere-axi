@@ -12,12 +12,15 @@ import { CLOUD, tilde } from "./hub-env.ts";
 import { openLink } from "./hub-http.ts";
 import { go, reload, setPinOrder, toUrl, useHub } from "./hub-store.ts";
 import { clearSay, fail, say } from "./hub-toast.ts";
-import { flipPage, movePage, savePinOrder, sidebarPageMenu } from "./page-actions.ts";
-import type { MenuPage, MoveTarget, PageIO } from "./page-actions.ts";
-import { pageDrag } from "./page-drag.ts";
+import { flipPage, savePinOrder, sidebarPageMenu } from "./page-actions.ts";
+import type { MenuPage, PageIO } from "./page-actions.ts";
+import type { RowDrag } from "./pin-reorder.ts";
 import { MenuRow } from "./page-menu.tsx";
 import type { PageMenuItems } from "./page-menu.tsx";
 import { StatusIcon } from "./projects-sidebar.tsx";
+import { serviceKeepsTheme } from "./theme.ts";
+import { ThemeSwitch } from "./theme-switch.tsx";
+import { openPhoneSearch } from "./top-bar.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -100,7 +103,7 @@ export function Section({
   );
 }
 
-/** Set by the header's search button on a narrow screen: the sidebar's search takes focus once the drawer has drawn it. */
+/** Set by the header's search button on austere cloud's narrow screens: the sidebar's search takes focus once the drawer has drawn it. */
 let focusSearchNext = false;
 
 /** The sidebar's search box takes focus the next time it is drawn (the drawer opening). */
@@ -189,10 +192,25 @@ function PhoneSearch(): ReactElement | null {
   );
 }
 
-/**
- * A view's 44px header: the title, what it holds in a few words, its tabs, the project filter. On a phone it is the top
- * bar (the sidebar's toggle, the title, search) and the summary moves below it.
- */
+/** The local hub's phone header buttons: the search box, and the theme switch the bar has on wider screens. */
+function BarButtons(): ReactElement {
+  return (
+    <>
+      <button
+        type="button"
+        className="phone-search icon-btn"
+        aria-label="Search pages and parts"
+        onClick={openPhoneSearch}
+      >
+        <Search aria-hidden="true" />
+      </button>
+      {serviceKeepsTheme() ? (
+        <ThemeSwitch className="phone-theme icon-btn" onFail={(text) => void fail(text)} />
+      ) : null}
+    </>
+  );
+}
+
 /** The phone layout (tailwind.css `max-xs`): the header is a top bar and the summary drops under it. */
 const PHONE = "(width <= 480px)";
 const onPhoneChange = (done: () => void): (() => void) => {
@@ -203,6 +221,11 @@ const onPhoneChange = (done: () => void): (() => void) => {
 export const usePhone = (): boolean =>
   useSyncExternalStore(onPhoneChange, () => window.matchMedia(PHONE).matches);
 
+/**
+ * A view's 44px header: the title, what it holds in a few words, its tabs, the project filter. The local hub's title is
+ * for screen readers, the top bar's tab naming the view (hub.css), and a header with nothing else is not drawn. On a
+ * phone it is the top bar (the title, search, the theme switch) and the summary moves below it.
+ */
 export function ViewHeader({
   title,
   summary,
@@ -216,16 +239,17 @@ export function ViewHeader({
 }): ReactElement {
   // One summary: in the header's row, or under the top bar on a phone.
   const phone = usePhone();
+  if (!CLOUD && !phone && !summary && !tabs && !filter) return <h1 className="sr-only">{title}</h1>;
   return (
     <>
       <header className="view-h">
-        <SideToggle />
+        {CLOUD ? <SideToggle /> : null}
         <h1>{title}</h1>
         {tabs}
         {summary && !phone ? <p className="summary sum">{summary}</p> : null}
         <span className="grow" aria-hidden="true" />
         {filter}
-        <PhoneSearch />
+        {CLOUD ? <PhoneSearch /> : phone ? <BarButtons /> : null}
       </header>
       {summary && phone ? <p className="summary sum sum-phone">{summary}</p> : null}
     </>
@@ -468,7 +492,7 @@ export const HUB_IO: PageIO = {
 
 export const hubPageHref = (p: { open_id: string }): string => openLink(p.open_id);
 
-/** The ⋯ menu's items for a page in the hub's sidebar and lists; Move to project… lists every project the hub knows. `archived`: Unarchive replaces Archive and Pin is omitted. */
+/** The ⋯ menu's items for a page in the hub's lists and the cloud's sidebar; Move to project… lists every project the hub knows. `archived`: Unarchive replaces Archive and Pin is omitted. */
 export const hubPageMenu = (
   p: MenuPage,
   pageHref: (page: { open_id: string }) => string,
@@ -497,14 +521,11 @@ export const hubPageMenu = (
   };
 };
 
-/** The Pinned section's drag or Alt+arrow: show the new order now, keep it on the server. */
+/** The Pinned group's drag or Alt+arrow: show the new order now, keep it on the server. */
 export function hubReorderPins(ids: string[]): void {
   setPinOrder(ids);
   void savePinOrder(ids, HUB_IO);
 }
-
-/** A page was dropped on a project of the sidebar. */
-export const hubMovePage = (p: MenuPage, to: MoveTarget): void => void movePage(p, to, HUB_IO);
 
 /** A plain `li` for `MenuRow`. */
 export const Li = (props: ComponentProps<"li">): ReactElement => <li {...props} />;
@@ -515,6 +536,7 @@ export function ListRow({
   archived = false,
   className,
   menuOffset,
+  drag,
   children,
 }: {
   p: ShellPage;
@@ -522,6 +544,8 @@ export function ListRow({
   className?: string;
   /** Where the ⋯ menu hangs from its button (`MenuRow`). */
   menuOffset?: { side: number; align: number };
+  /** A pinned row's drag (pin-reorder.ts). */
+  drag?: RowDrag;
   children: ReactNode;
 }): ReactElement {
   const pinned = useHub((s) => s.sidePins.some((r) => r.id === p.id));
@@ -531,8 +555,8 @@ export function ListRow({
       data-page={p.id}
       name={titleOf(p)}
       items={hubPageMenu(p, hubPageHref, pinned, archived)}
-      drag={CLOUD ? undefined : pageDrag(p)}
       menuOffset={menuOffset}
+      drag={drag}
       className={cn(`row page-row ${p.group}`, className)}
     >
       {children}

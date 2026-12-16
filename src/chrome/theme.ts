@@ -27,7 +27,7 @@ let resolved: Theme = "dark";
 const listeners = new Set<(theme: Theme) => void>();
 const choiceListeners = new Set<() => void>();
 let watching = false;
-// The boot named the viewer's theme: the page's service keeps one, so the sidebar's switch can save to it.
+// The boot named the viewer's theme: the page's service keeps one, so the quick switch can save to it.
 let named = false;
 
 function systemTheme(): Theme {
@@ -74,13 +74,13 @@ export function startTheme(fromBoot: unknown): void {
 
 /**
  * Whether the page's service keeps the viewer's theme: its boot named one (the local server always does; austere-cloud
- * once it keeps the visitor's choice). Only then does the sidebar show the switch, which saves to that service.
+ * once it keeps the visitor's choice). Only then does the app show the switch, which saves to that service.
  */
 export function serviceKeepsTheme(): boolean {
   return named;
 }
 
-/** The owner picked another theme (Settings → Appearance, the sidebar's switch): it shows now, before the server answers. */
+/** The owner picked another theme (Settings → Appearance, the quick switch): it shows now, before the server answers. */
 export function setThemeChoice(next: ThemeChoice): void {
   choice = next;
   apply();
@@ -92,7 +92,7 @@ export function getThemeChoice(): ThemeChoice {
 }
 
 /**
- * Saves the choice on screen once the saves before it are done, whether Settings or the sidebar's switch picked it, so
+ * Saves the choice on screen once the saves before it are done, whether Settings or the quick switch picked it, so
  * the choice picked last is the last the server takes. `post` sends it: null when the server took it, else its error. A
  * choice the server holds already is not sent. Resolves to the error when the server refused the choice still on
  * screen, and the kept one is back on screen.

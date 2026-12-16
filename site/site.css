@@ -182,7 +182,7 @@ pre code {
   stroke-linejoin: round;
 }
 
-/* The mark: the hub sidebar's tile, the crowned a (markTile in src/shared/brand.ts). */
+/* The mark: the tile in the hub's top bar, the crowned a (markTile in src/shared/brand.ts). */
 .logo {
   display: block;
   flex: none;

@@ -215,7 +215,7 @@ Design credit: the card dashboard follows Kun Chen's Infinitary (MIT) in layout 
 
 ## The first mate
 
-**First mate**, under Cards in the sidebar (a tab on a phone), is your conversation with firstmate's first mate as one page, so you can read it and talk to it without its terminal:
+**First mate**, the tab after Cards, is your conversation with firstmate's first mate as one page, so you can read it and talk to it without its terminal:
 
 - Your turns and the first mate's, by day. The first mate's words are drawn as markdown; its tool calls fold into one line ("3 tool calls · Bash ×2, Read"), which opens to list them. Its thinking, the tools' results and side conversations (subagents) are not shown.
 - The cards firstmate raised during a turn show under it as one-line links; one opens the focused card, and its pager walks the conversation's cards.

@@ -11,7 +11,7 @@
 // (dist/cli.mjs) and the real review page driven by Playwright. The terminal pane
 // is a small HTML terminal that prints what those CLI commands actually returned.
 // The page lives in a git checkout (`auth-service`), beside three pages opened off
-// screen, so the projects sidebar shows projects and an Inbox as it does in use.
+// screen, so the hub holds projects and pages as it does in use.
 //
 // Outputs (default docs/): demo.gif (< 5 MB; its first frame is the finished review), demo.mp4, demo.webm.
 // Needs: Chrome or CHROME_PATH (as `npm run shot`), ffmpeg and git on PATH, `npm run build`.
@@ -53,9 +53,9 @@ const value = (name: string, fallback: string): string => {
 const OUT = path.resolve(ROOT, value("out", "docs"));
 const W = 1706;
 const H = 720;
-// The review page as a laptop browser shows it: the projects sidebar is open from 1100px, and at
-// 1296 the artifact frame beside it and the panel is 648px wide, so the note box opens beside the
-// part (under 640 it is a bottom sheet) and the diagram runs left to right.
+// The review page as a laptop browser shows it: at 1296 the artifact frame beside the panel is
+// wide enough that the note box opens beside the part (under 640 it is a bottom sheet) and the
+// diagram runs left to right.
 const REVIEW_W = 1296;
 const TERM_W = W - REVIEW_W;
 // Terminal columns: 12.5px JetBrains Mono advances 7.5px; the card is 8px in from the edge, with a
@@ -97,7 +97,7 @@ const NOTES = [
   { target: { node: "pg" }, text: "Add a read replica for failover" },
 ];
 const REPLY = "Effort is 3 days; Postgres now has a replica.";
-/** Pages opened before the recording, so the sidebar is not empty: [project folder, file, title, text]. */
+/** Pages opened before the recording, so the hub is not empty: [project folder, file, title, text]. */
 const OTHER_PAGES = [
   ["web-app", "checkout.html", "Checkout redesign", "One page checkout, guest first."],
   [

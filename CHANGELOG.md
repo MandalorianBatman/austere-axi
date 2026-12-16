@@ -4,6 +4,10 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ## Unreleased
 
+### Changed
+
+- The local hub and your own review pages have a top bar in place of the left sidebar: the views as tabs (Cards, First mate, Inbox with its count, Pages), search, the theme switch and Settings. Pinned pages are a group at the top of Pages → Open, and projects are Pages' filter. Gone with the sidebar: the list of each project's pages, folding it (Ctrl+B) and dragging a page onto a project (**Move to project…** in the ⋯ menu stays). austere cloud keeps its sidebar.
+
 ### Added
 
 - Screenshots on cards. `card post --picture <file>` (repeatable, at most 8 PNG, JPEG or WebP files of 8 MB; MCP `card_post` takes `pictures`) keeps the files with the card, and the body draws one by its file name, `Image("alt", "before.png")`. A body naming a picture it was not given is refused; an unnamed picture is a warning. They stay on this machine, load into the card's sandboxed frame through a per-card token address, and go when the body goes. `hub.db` schema 18 adds `card_pictures` ([Cards](docs/cards.md#pictures)).

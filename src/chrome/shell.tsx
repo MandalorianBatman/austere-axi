@@ -1,13 +1,14 @@
 // The owner's app: the hub and the review pages, in one document (the local server serves it at / and at /s/<id> to the
-// owner; austere-cloud at / and, with HubBoot.pageApp, at /p/<id> to an account with access to the page). A sidebar of
-// projects and their pages stays drawn while the router swaps what is beside it:
+// owner; austere-cloud at / and, with HubBoot.pageApp, at /p/<id> to an account with access to the page). The local
+// server's has a top bar (top-bar.tsx), austere cloud's a sidebar of projects and their pages; it stays drawn while the
+// router swaps what is under or beside it:
 // the hub's views Inbox (default) · Pages · Notes · Runs · Settings (settings.tsx) and search over /hub/api
 // (src/cli/hub-api.ts), or a review page (review-app.tsx's ReviewPage, with its own data from /s/<id>/boot).
-// React over one store (hub-store.ts), shadcn's Sidebar for the frame, toasts for what a change says. The server
+// React over one store (hub-store.ts), shadcn's Sidebar for austere cloud's frame, toasts for what a change says. The server
 // answers only the owner (the cookie); this page holds no secret of its own.
 import "./zod-jitless.ts";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties, ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { CSSProperties, ReactElement, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Outlet,
@@ -30,24 +31,15 @@ import type { Boot } from "./review-types.ts";
 import { InboxView, NotesView, PagesView, RunsView, SearchView } from "./hub-views.tsx";
 import { CardsView } from "./hub-cards.tsx";
 import { ChatView } from "./hub-chat.tsx";
-import type { ProjectSummary, ShellPage, SidebarRow } from "../shared/hub-api.ts";
-import type { PageMenuItems } from "./page-menu.tsx";
-import {
-  hubMovePage,
-  hubPageHref,
-  hubPageMenu,
-  hubReorderPins,
-  askSearchFocus,
-  focusView,
-  takeSearchFocus,
-} from "./hub-parts.tsx";
+import type { ProjectSummary, ShellPage } from "../shared/hub-api.ts";
+import { askSearchFocus, focusView, takeSearchFocus } from "./hub-parts.tsx";
 import { AppSidebar, SearchField, TabBar } from "./projects-sidebar.tsx";
+import { TopBar, closePhoneSearch, openPhoneSearch } from "./top-bar.tsx";
 import { SettingsView } from "./settings.tsx";
 import { useSidebarOpen } from "./side-state.ts";
 import {
   followUrl,
   go,
-  loadMoreProject,
   loadSide,
   needsYou as needsYouCount,
   reload,
@@ -55,7 +47,6 @@ import {
   start,
   toUrl,
   toggleProject,
-  toggleSection,
   useHub,
 } from "./hub-store.ts";
 import { CLOUD_VIEWS, TAB_VIEWS, VIEWS } from "./views.ts";
@@ -70,22 +61,20 @@ import {
 import { fail } from "./hub-toast.ts";
 import { Toaster } from "@/chrome/ui/sonner";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/chrome/ui/sidebar";
+import { TooltipProvider } from "@/chrome/ui/tooltip";
 import { HubDialogs } from "./hub-dialog.tsx";
 import { serviceKeepsTheme, startTheme } from "./theme.ts";
 import { startWatch } from "./hub-watch.ts";
 import { nameTab } from "./tab-title.ts";
 
-/** The views listed: the local hub's, or on austere-cloud the ones D1 can fill. */
+/** The views there are: the local hub's, or on austere-cloud the ones D1 can fill. */
 const SHELL_VIEWS = CLOUD ? CLOUD_VIEWS : VIEWS;
 
-function useCounts(): { needsYou: number; waiting: number } {
-  const needsYou = useHub(needsYouCount);
-  const waiting = useHub((s) => s.waitingPeople);
-  return { needsYou, waiting };
-}
-
-/** The sidebar's search: a pause in typing searches; emptying the box goes back to the view before it. Ctrl+K (⌘K) focuses it. */
-function SearchBox(): ReactElement {
+/**
+ * The search box: a pause in typing searches; emptying it goes back to the view before it. Ctrl+K (⌘K) focuses it, or
+ * asks `reveal` to show it first where it is not drawn (false: there is nothing to do).
+ */
+function SearchBox({ reveal }: { reveal(): boolean }): ReactElement {
   // Searching is the hub's search view on screen: on a review page the box starts empty and a search opens the view.
   const onHub = useRouterState({ select: (s) => s.location.pathname === "/" });
   const searching = useHub((s) => s.state.view === "search") && onHub;
@@ -100,29 +89,30 @@ function SearchBox(): ReactElement {
     setText(shown);
   }
   useEffect(() => () => clearTimeout(timer.current), []);
-  const { isMobile, setOpenMobile } = useSidebar();
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key.toLowerCase() !== "k" || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey)
         return;
       // A review page has its own Ctrl/Cmd+K: the switcher (review-nav.tsx).
       if (location.pathname !== "/") return;
-      e.preventDefault();
-      const box = document.querySelector<HTMLInputElement>("#side .search input");
-      if (box) return box.select();
-      // On a narrow screen the box is in the drawer: open it, and the box takes focus once drawn.
-      if (isMobile) {
-        askSearchFocus();
-        setOpenMobile(true);
+      const box = document.querySelector<HTMLInputElement>(".search input[name=q]");
+      if (box?.checkVisibility()) {
+        e.preventDefault();
+        return box.select();
       }
+      if (reveal()) e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isMobile, setOpenMobile]);
+  }, [reveal]);
   return (
     <form
       className="search"
       role="search"
+      onKeyDown={(e) => {
+        // A phone's box covers the header it was opened from: Escape puts it away.
+        if (e.key === "Escape" && !text) closePhoneSearch();
+      }}
       onSubmit={(e) => {
         e.preventDefault();
         clearTimeout(timer.current);
@@ -155,6 +145,24 @@ function SearchBox(): ReactElement {
   );
 }
 
+/** austere cloud's box is in the drawer on a narrow screen: it opens, and the box takes focus once drawn. */
+function DrawerSearchBox(): ReactElement {
+  const { isMobile, setOpenMobile } = useSidebar();
+  const reveal = useCallback(() => {
+    if (!isMobile) return false;
+    askSearchFocus();
+    setOpenMobile(true);
+    return true;
+  }, [isMobile, setOpenMobile]);
+  return <SearchBox reveal={reveal} />;
+}
+
+/** The local bar's box is out of sight on a phone only. */
+const revealBarSearch = (): boolean => {
+  openPhoneSearch();
+  return true;
+};
+
 function Content(): ReactElement | null {
   const view = useHub((s) => s.state.view);
   switch (view) {
@@ -179,6 +187,119 @@ function Content(): ReactElement | null {
   }
 }
 
+/** The review page drawn, or null on the hub: what the router shows, not an address still loading. */
+const usePageId = (): string | null =>
+  useRouterState({
+    select: (s) =>
+      (s.matches.find((m) => m.routeId === pageRoute.id)?.params as { id?: string })?.id ?? null,
+  });
+
+/** What both frames say and set as the view or the page changes; the status line a screen reader hears. */
+function useFrame(pageId: string | null): ReactNode {
+  const view = useHub((s) => s.state.view);
+  const pageTitle = useRouterState({
+    select: (s) =>
+      (s.matches.find((m) => m.routeId === pageRoute.id)?.loaderData as Boot | undefined)?.title ??
+      "",
+  });
+  // A move inside the app is no page load: a screen reader hears what is now shown (not on the first load).
+  const said = useRef<HTMLParagraphElement>(null);
+  const first = useRef(true);
+  useEffect(() => {
+    const label = view === "search" ? "Search" : SHELL_VIEWS.find((v) => v.id === view)?.label;
+    // A review page names itself (review-viewer.tsx).
+    if (!pageId) nameTab(`${label} · ${CLOUD ? "austere cloud" : "austere-axi hub"}`);
+    if (first.current) first.current = false;
+    else if (said.current) said.current.textContent = (pageId ? pageTitle : label) ?? "";
+  }, [view, pageId, pageTitle]);
+
+  // The stylesheet keeps each route's rules to its own markup (review.css, hub.css): set before the first paint.
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle("route-page", !!pageId);
+    document.documentElement.classList.toggle("route-hub", !pageId);
+  }, [pageId]);
+  return (
+    <>
+      <a className="skip-link" href="#content">
+        {pageId ? "Skip to the page" : "Skip to content"}
+      </a>
+      <p ref={said} role="status" aria-live="polite" aria-atomic="true" className="sr-only" />
+    </>
+  );
+}
+
+/** A hub view under either frame, with the phone's tab bar. */
+function HubView({ counts }: { counts: { inbox: number; settings: number } }): ReactElement {
+  const state = useHub((s) => s.state);
+  return (
+    <>
+      <div className="content" id="content" tabIndex={-1}>
+        <Outlet />
+      </div>
+      <TabBar
+        view={state.view}
+        viewHref={(v) => toUrl({ ...state, view: v })}
+        onView={(e, v) => go(e, { view: v })}
+        counts={counts}
+        views={CLOUD ? CLOUD_VIEWS : TAB_VIEWS}
+      />
+    </>
+  );
+}
+
+function Overlays(): ReactElement {
+  return (
+    <>
+      <Toaster
+        position="bottom-center"
+        offset={{ bottom: 28 }}
+        mobileOffset={{ bottom: "calc(var(--tabbar-h) + var(--spacing) * 3)" }}
+        toastOptions={{ classNames: { toast: "hub-toast", actionButton: "hub-toast-undo" } }}
+      />
+      <HubDialogs />
+      {CLOUD ? <PeopleDialog /> : null}
+    </>
+  );
+}
+
+const themeSwitch = () =>
+  serviceKeepsTheme() ? { onFail: (text: string) => void fail(text) } : undefined;
+
+/** The local server's frame: the top bar over the hub's view or the review page. */
+function LocalShell(): ReactElement {
+  const pageId = usePageId();
+  const state = useHub((s) => s.state);
+  const needsYou = useHub(needsYouCount);
+  const waiting = useHub((s) => s.waitingPeople);
+  const said = useFrame(pageId);
+  const counts = { inbox: needsYou, settings: waiting };
+  return (
+    <TooltipProvider delayDuration={0}>
+      <div className={`top-shell ${pageId ? "review-shell" : "hub"}`}>
+        {said}
+        <TopBar
+          version={BOOT.version}
+          view={pageId ? "" : state.view}
+          viewHref={(v) => toUrl({ ...state, view: v, project: "" })}
+          onView={(e, v) => go(e, { view: v, project: "" })}
+          counts={counts}
+          search={<SearchBox reveal={revealBarSearch} />}
+          themeSwitch={themeSwitch()}
+        />
+        {/* A review page lays itself out under the bar (review-app.tsx). */}
+        {pageId ? (
+          <Outlet />
+        ) : (
+          <main className="main">
+            <HubView counts={counts} />
+          </main>
+        )}
+        <Overlays />
+      </div>
+    </TooltipProvider>
+  );
+}
+
 /** The drawer closes on every move the router starts, a tap on the address already shown too. (Focus goes back to the toggle: ui/sidebar.tsx.) */
 function DrawerWatch(): null {
   const { setOpenMobile } = useSidebar();
@@ -189,61 +310,25 @@ function DrawerWatch(): null {
   return null;
 }
 
-function Shell(): ReactElement {
-  // The review page drawn, or null on the hub: what the router shows, not an address still loading.
-  const pageId = useRouterState({
-    select: (s) =>
-      (s.matches.find((m) => m.routeId === pageRoute.id)?.params as { id?: string })?.id ?? null,
-  });
+/** austere cloud's frame: the sidebar beside the hub's view or the review page. */
+function CloudShell(): ReactElement {
+  const pageId = usePageId();
   const state = useHub((s) => s.state);
   const projects = useHub((s) => s.projects);
   const sidePages = useHub((s) => s.sidePages);
-  const sideInbox = useHub((s) => s.sideInbox);
-  const sideProjects = useHub((s) => s.sideProjects);
   const closedProjects = useHub((s) => s.closedProjects);
-  const closedSections = useHub((s) => s.closedSections);
   const sideStatus = useHub((s) => s.sideStatus);
-  const sidePins = useHub((s) => s.sidePins);
-  const cloudPages = useHub((s) => s.cloudPages);
-  // austere cloud: the pages shared with this account, a group of their own under the account's projects.
+  // The pages shared with this account, a group of their own under the account's projects.
   const sharedPages = useHub((s) => s.sharedPages);
-  const pinned = new Set(sidePins.map((r) => r.id));
-  const rowMenu = (row: SidebarRow): PageMenuItems =>
-    hubPageMenu(sidePages.find((p) => p.id === row.id) ?? row, hubPageHref, pinned.has(row.id));
-  const counts = useCounts();
   const side = useSidebarOpen(true);
+  const said = useFrame(pageId);
   // On a review page no view is current; its row is: the page whose copies hold the one open.
   const view = pageId ? "" : state.view;
-  const selected = pageId ? "" : state.project;
   const currentId = pageId
     ? (sidePages.find(
         (p) => p.id === pageId || p.open_id === pageId || p.copies.some((c) => c.id === pageId),
       )?.id ?? pageId)
     : undefined;
-
-  const pageTitle = useRouterState({
-    select: (s) =>
-      (s.matches.find((m) => m.routeId === pageRoute.id)?.loaderData as Boot | undefined)?.title ??
-      "",
-  });
-  // A move inside the app is no page load: a screen reader hears what is now shown (not on the first load).
-  const said = useRef<HTMLParagraphElement>(null);
-  const first = useRef(true);
-  useEffect(() => {
-    const label =
-      state.view === "search" ? "Search" : SHELL_VIEWS.find((v) => v.id === state.view)?.label;
-    // A review page names itself (review-viewer.tsx).
-    if (!pageId) nameTab(`${label} · ${CLOUD ? "austere cloud" : "austere-axi hub"}`);
-    if (first.current) first.current = false;
-    else if (said.current) said.current.textContent = (pageId ? pageTitle : label) ?? "";
-  }, [state.view, pageId, pageTitle]);
-
-  // The stylesheet keeps each route's rules to its own markup (review.css, hub.css): set before the first paint.
-  useLayoutEffect(() => {
-    document.documentElement.classList.toggle("route-page", !!pageId);
-    document.documentElement.classList.toggle("route-hub", !pageId);
-  }, [pageId]);
-
   return (
     <SidebarProvider
       className={pageId ? "review-shell min-h-0" : "hub"}
@@ -252,110 +337,27 @@ function Shell(): ReactElement {
       breakpoint={pageId ? SHEET_BELOW : undefined}
       {...side}
     >
-      <a className="skip-link" href="#content">
-        {pageId ? "Skip to the page" : "Skip to content"}
-      </a>
-      <p ref={said} role="status" aria-live="polite" aria-atomic="true" className="sr-only" />
+      {said}
       <AppSidebar
-        themeSwitch={serviceKeepsTheme() ? { onFail: (text) => void fail(text) } : undefined}
+        themeSwitch={themeSwitch()}
         version={BOOT.version}
         view={view}
+        views={CLOUD_VIEWS}
         viewHref={(v) => toUrl({ ...state, view: v })}
         onView={(e, v) => go(e, { view: v })}
-        counts={{ inbox: counts.needsYou, settings: counts.waiting }}
-        search={<SearchBox />}
-        views={SHELL_VIEWS}
-        brand={CLOUD ? { name: "austere cloud", href: "/" } : undefined}
-        footer={CLOUD ? <AccountFooter /> : undefined}
+        search={<DrawerSearchBox />}
+        footer={<AccountFooter />}
         // A cloud page has no tab bar under it: on a phone its views are in the sidebar, as on the page's own document.
-        phoneViews={CLOUD && !!pageId}
-        inbox={
-          sideInbox
-            ? {
-                inbox: sideInbox,
-                needsYou: counts.needsYou,
-                inboxHref: toUrl({ ...state, view: "inbox", project: "" }),
-                archivedHref: toUrl({
-                  ...state,
-                  view: "pages",
-                  pagesView: "archived",
-                  project: "",
-                }),
-                onInbox: (e) => go(e, { view: "inbox", project: "" }),
-                onArchived: (e) => go(e, { view: "pages", pagesView: "archived", project: "" }),
-                // austere cloud's pages are not the owner's to archive from here.
-                pageMenu: CLOUD ? undefined : rowMenu,
-                movable: !CLOUD,
-                currentId,
-                collapsed: closedSections.includes("inbox"),
-                onToggle: () => toggleSection("inbox"),
-              }
-            : undefined
-        }
-        local={
-          CLOUD
-            ? undefined
-            : {
-                cards: {
-                  href: toUrl({ ...state, view: "cards", project: "" }),
-                  onClick: (e) => go(e, { view: "cards", project: "" }),
-                },
-                chat: {
-                  href: toUrl({ ...state, view: "chat", project: "" }),
-                  onClick: (e) => go(e, { view: "chat", project: "" }),
-                },
-                allPages: {
-                  count: sideInbox?.total,
-                  href: toUrl({ ...state, view: "pages", pagesView: "open", project: "" }),
-                  onClick: (e) => go(e, { view: "pages", pagesView: "open", project: "" }),
-                },
-                pinned: {
-                  rows: sidePins,
-                  pageMenu: rowMenu,
-                  collapsed: closedSections.includes("pinned"),
-                  onToggle: () => toggleSection("pinned"),
-                  onReorder: hubReorderPins,
-                  movable: true,
-                  currentId,
-                },
-                settings: {
-                  href: toUrl({ ...state, view: "settings" }),
-                  onClick: (e) => go(e, { view: "settings" }),
-                },
-                projects: {
-                  projects: sideProjects,
-                  status: sideStatus,
-                  onRetry: () => void loadSide(),
-                  collapsed: closedSections.includes("projects"),
-                  onToggle: () => toggleSection("projects"),
-                  closed: closedProjects,
-                  onToggleProject: toggleProject,
-                  selected,
-                  projectHref: (id) => toUrl({ ...state, project: id }),
-                  onSelect: (e, id) => go(e, { project: id }),
-                  allHref: toUrl({ ...state, view: "pages", pagesView: "open", project: "" }),
-                  onAll: (e) => go(e, { view: "pages", pagesView: "open", project: "" }),
-                  onMore: loadMoreProject,
-                  pageMenu: rowMenu,
-                  onDropPage: hubMovePage,
-                  currentId,
-                },
-                cloud: {
-                  cloud: cloudPages,
-                  collapsed: closedSections.includes("cloud"),
-                  onToggle: () => toggleSection("cloud"),
-                },
-              }
-        }
+        phoneViews={!!pageId}
         projects={{
-          projects: CLOUD ? [...projects, ...sharedGroup(sharedPages.length)] : projects,
-          pages: CLOUD ? [...sidePages, ...sharedPages] : sidePages,
+          projects: [...projects, ...sharedGroup(sharedPages.length)],
+          pages: [...sidePages, ...sharedPages],
           // Only Pages is by project here: on Shared or Search no project is the current one.
-          selected: state.view === "pages" ? selected : "",
+          selected: view === "pages" ? state.project : "",
           currentId,
           collapsed: closedProjects,
-          // Drawn only in cloud mode (the local hub's are `local.projects`), where Pages is the one view by project:
-          // a project, or All projects, opens it from Shared or Search too. The Shared group opens the Shared view.
+          // Pages is the one view by project: a project, or All projects, opens it from Shared or Search too. The
+          // Shared group opens the Shared view.
           projectHref: (id) =>
             id === SHARED
               ? toUrl({ ...state, view: "shared", project: "" })
@@ -368,18 +370,13 @@ function Shell(): ReactElement {
           onToggle: toggleProject,
           status: sideStatus,
           onRetry: () => void loadSide(),
-          pageMenu: CLOUD ? undefined : (p) => hubPageMenu(p, hubPageHref, pinned.has(p.id)),
-          ...(CLOUD
-            ? {
-                pageHref,
-                service: "austere cloud",
-                empty: (
-                  <>
-                    No pages yet. Run <code>austere-axi publish &lt;file&gt;</code>.
-                  </>
-                ),
-              }
-            : {}),
+          pageHref,
+          service: "austere cloud",
+          empty: (
+            <>
+              No pages yet. Run <code>austere-axi publish &lt;file&gt;</code>.
+            </>
+          ),
         }}
       />
       <DrawerWatch />
@@ -388,26 +385,10 @@ function Shell(): ReactElement {
         <Outlet />
       ) : (
         <SidebarInset className="main">
-          <div className="content" id="content" tabIndex={-1}>
-            <Outlet />
-          </div>
-          <TabBar
-            view={state.view}
-            viewHref={(v) => toUrl({ ...state, view: v })}
-            onView={(e, v) => go(e, { view: v })}
-            counts={{ inbox: counts.needsYou, settings: counts.waiting }}
-            views={CLOUD ? CLOUD_VIEWS : TAB_VIEWS}
-          />
+          <HubView counts={{ inbox: 0, settings: 0 }} />
         </SidebarInset>
       )}
-      <Toaster
-        position="bottom-center"
-        offset={{ bottom: 28 }}
-        mobileOffset={{ bottom: "calc(var(--tabbar-h) + var(--spacing) * 3)" }}
-        toastOptions={{ classNames: { toast: "hub-toast", actionButton: "hub-toast-undo" } }}
-      />
-      <HubDialogs />
-      {CLOUD ? <PeopleDialog /> : null}
+      <Overlays />
     </SidebarProvider>
   );
 }
@@ -512,7 +493,7 @@ function PageError(): ReactElement {
   );
 }
 
-const rootRoute = createRootRoute({ component: Shell });
+const rootRoute = createRootRoute({ component: CLOUD ? CloudShell : LocalShell });
 const hubRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: Content });
 const pageRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -674,7 +655,7 @@ let sideFrom: {
   lists: { projects: ProjectSummary[]; pages: ShellPage[] };
 } = { projects: null, pages: null, shared: null, lists: { projects: [], pages: [] } };
 
-/** The review page reads the sidebar's lists from review-side.ts (its ⋯ menu, Move, the crumb): here they are the hub's. */
+/** The review page reads these lists from review-side.ts (its ⋯ menu, Move, the crumb): here they are the hub's. */
 function shareSide(s: ReturnType<typeof useHub.getState>): void {
   // The lists are built again only when one they come from changed: the page's readers redraw for nothing else.
   if (
@@ -693,14 +674,7 @@ function shareSide(s: ReturnType<typeof useHub.getState>): void {
       },
     };
   }
-  useSide.setState({
-    ...sideFrom.lists,
-    inbox: s.sideInbox,
-    sideProjects: s.sideProjects,
-    pins: s.sidePins,
-    waiting: s.waitingPeople,
-    status: s.sideStatus,
-  });
+  useSide.setState({ ...sideFrom.lists, pins: s.sidePins, status: s.sideStatus });
 }
 
 startTheme(BOOT.theme);
@@ -726,12 +700,12 @@ router.subscribe("onRendered", (e) => {
   const had = document.activeElement;
   if (!had || had === document.body || !had.isConnected) focusView();
 });
-// The page's crumb finds its project in the sidebar's lists (the cloud's Shared group included).
+// The page's crumb finds its project in these lists (the cloud's Shared group included).
 if (!CLOUD || PAGE_APP) {
   shareSide(useHub.getState());
   useHub.subscribe(shareSide);
 }
-// A change made from the review page's ⋯ menu reads the one sidebar again.
+// A change made from the review page's ⋯ menu reads the hub's lists again.
 if (!CLOUD) REVIEW_IO.reload = reload;
 // The rows, crumbs, switcher and banners are plain links: every one opens in the app, none reloads the document.
 document.addEventListener("click", (e) => {
