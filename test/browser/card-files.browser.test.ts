@@ -84,6 +84,7 @@ test("the focused card saves and views its files", async (t) => {
     await page.goto(`http://127.0.0.1:${port}/?view=cards&login=${code}`);
     await page.locator("[data-card]").click({ position: { x: 20, y: 14 } });
     const rows = page.getByRole("list", { name: "Files" }).getByRole("listitem");
+    await rows.nth(2).waitFor();
     assert.deepEqual(await rows.allInnerTexts().then((all) => all.map((r) => r.split(/\s+/)[0])), [
       "LICENSE",
       "report.pdf",
@@ -111,7 +112,8 @@ test("the focused card saves and views its files", async (t) => {
     const video = await view(2);
     // Asked from out here: in its sandboxed document no script of the page runs, so none can poll.
     const width = () => video.evaluate(() => document.querySelector("video")?.videoWidth ?? 0);
-    for (const until = Date.now() + 10_000; !(await width()) && Date.now() < until;)
+    // As long as Playwright's own waits: a busy machine takes more than a few seconds to bring the video in.
+    for (const until = Date.now() + 30_000; !(await width()) && Date.now() < until;)
       await page.waitForTimeout(100);
     assert.ok((await width()) > 0, "the video did not load");
   } finally {
@@ -150,7 +152,8 @@ test("a short window keeps the answer buttons on screen under the most files a c
     await page.goto(`http://127.0.0.1:${port}/?view=cards&login=${code}`);
     await page.getByRole("button", { name: "Ship all eight?" }).first().click();
     await page.locator(".cf-files").waitFor();
-    await page.waitForTimeout(500);
+    // The body has said how tall it is, so the card has its final layout.
+    await page.locator('.cf-body iframe:not([style*="height: 160px"])').waitFor();
     // Measured without clicking first: a click scrolls even a box that hides its overflow, which the owner cannot.
     const out = await page.evaluate(() => {
       const card = document.querySelector(".card-focus")!.getBoundingClientRect();
