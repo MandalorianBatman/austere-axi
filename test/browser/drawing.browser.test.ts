@@ -692,8 +692,10 @@ test("a Drawing's click layer: the innermost part wins, lines along their length
       "the dialog shows the drawing whole",
     );
     await page.keyboard.press("Escape");
+    // The bar, not the open attribute: the Close button shares Expand's class, and it outlives the
+    // attribute until the render that follows the close event.
     await frame
-      .locator(".austere-diagram-dialog[open]")
+      .locator(".austere-diagram-dialog-bar")
       .waitFor({ state: "detached", timeout: 3000 });
     await frame.waitForFunction(
       () => document.activeElement?.closest('[data-oui-id="n1"]') !== null,

@@ -8,7 +8,7 @@ import { titleOf } from "./format.ts";
 export type RowDrag = Pick<
   ComponentProps<"li">,
   "draggable" | "onDragStart" | "onDragOver" | "onDragLeave" | "onDrop" | "onDragEnd"
-> & { "data-drop"?: "before" | "after" };
+> & { "data-drop"?: "before" | "after"; "data-lifted"?: "" };
 
 export interface PinReorder {
   /** What the last move says to a screen reader. */
@@ -26,6 +26,12 @@ export function usePinReorder(
   // Where a drop would land: the row, and which edge the line shows on.
   const [over, setOver] = useState<{ id: string; edge: "before" | "after" } | null>(null);
   const [said, setSaid] = useState("");
+  const [lifted, setLifted] = useState<string | null>(null);
+  const settle = (): void => {
+    from.current = null;
+    setOver(null);
+    setLifted(null);
+  };
   const move = (id: string, to: number): void => {
     const ids = rows.map((r) => r.id);
     const i = ids.indexOf(id);
@@ -40,10 +46,15 @@ export function usePinReorder(
       draggable: true,
       // A static line at the slot the dragged row takes: above when it comes from below, below when from above.
       ...(over?.id === r.id ? { "data-drop": over.edge } : {}),
+      ...(lifted === r.id ? { "data-lifted": "" } : {}),
       onDragStart: (e: DragEvent) => {
         from.current = r.id;
         e.dataTransfer.effectAllowed = "move";
         e.dataTransfer.setData("text/plain", r.id);
+        // A frame later, so the image the browser drags is of the row as it was.
+        requestAnimationFrame(() => {
+          if (from.current === r.id) setLifted(r.id);
+        });
       },
       onDragOver: (e: DragEvent) => {
         if (!from.current) return;
@@ -61,14 +72,11 @@ export function usePinReorder(
       onDrop: (e: DragEvent) => {
         e.preventDefault();
         const id = from.current;
-        from.current = null;
-        setOver(null);
+        // Here as well as on drag end: the move takes the dragged node out and back, and its drag end may not come.
+        settle();
         if (id) move(id, i);
       },
-      onDragEnd: () => {
-        from.current = null;
-        setOver(null);
-      },
+      onDragEnd: settle,
     },
     title: {
       "aria-keyshortcuts": "Alt+ArrowUp Alt+ArrowDown",

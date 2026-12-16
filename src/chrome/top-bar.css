@@ -154,8 +154,13 @@
 /* As the window narrows the bar drops words before the search box gets too small to type in: the name, then the tabs'
    names (each keeps its icon, and its name for a screen reader). */
 @media (width < 900px) {
+  /* Out of sight, not out of the tree: the name is all that names the mark's link. */
   .tb-name {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .tb-tabs {
     margin-left: 0;

@@ -421,7 +421,14 @@ test("top bar: the mark and the tabs open their views, the Inbox tab counts the 
     await page.goto(`http://127.0.0.1:${port}/?view=inbox`);
     for (const width of [800, 600, 481]) {
       await page.setViewportSize({ width, height: 800 });
-      for (const name of [/^Cards/, /^First mate/, /^Inbox/, /^Pages/, /^Settings/])
+      for (const name of [
+        /^austere-axi$/,
+        /^Cards/,
+        /^First mate/,
+        /^Inbox/,
+        /^Pages/,
+        /^Settings/,
+      ])
         assert.ok(await bar.getByRole("link", { name }).isVisible(), `${name} at ${width}px`);
       const box = (await bar.locator(".search input").boundingBox())!;
       assert.ok(box.width >= 120, `the search box at ${width}px: ${box.width}px`);
@@ -1648,7 +1655,16 @@ test("Pages' Pinned group: the pinned pages come first in the owner's order, dra
     assert.deepEqual(await titles(), ["Quiet page", "Waiting page", "Changed page"]);
 
     // Drag the last row onto the first; the order is kept through a reload.
-    await pinned.nth(2).dragTo(pinned.nth(0));
+    // Held over the first row, the dragged one looks lifted until the drop.
+    const lifted = page.locator('ul[aria-label="Pinned pages"] [data-lifted] .row-title');
+    await pinned.nth(2).hover();
+    await page.mouse.down();
+    await pinned.nth(0).hover();
+    await pinned.nth(0).hover();
+    await lifted.waitFor();
+    assert.equal(await lifted.textContent(), "Changed page");
+    await page.mouse.up();
+    await lifted.waitFor({ state: "detached" });
     await page.waitForFunction(
       () =>
         document.querySelector('ul[aria-label="Pinned pages"] .row-title')?.textContent ===

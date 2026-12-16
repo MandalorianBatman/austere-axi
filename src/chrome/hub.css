@@ -535,7 +535,7 @@ p.same code {
     display: inline-grid;
   }
 }
-/* A Pages row's ⋯ takes the time's place on hover (the same swap as a sidebar row). */
+/* A Pages row's ⋯ takes the time's place on hover. */
 .irow .row-menu-btn,
 .prow .row-menu-btn {
   right: calc(var(--spacing) * 2);
@@ -581,7 +581,7 @@ p.same code {
 .prow:has([data-state="open"]) {
   background: var(--secondary);
 }
-/* The row being dragged onto a project. */
+/* The pinned row being dragged. */
 .page-row[data-lifted] {
   background: var(--secondary);
   opacity: 0.4;

@@ -107,7 +107,7 @@ interface Hub {
    * Pages. Null until the server has answered (and on austere cloud itself, whose own lists these are).
    */
   cloudPages: CloudPagesResponse | null;
-  /** Whether the sidebar's lists have been read, are on their way, or could not be. */
+  /** Whether the lists behind the top bar or the sidebar have been read, are on their way, or could not be. */
   sideStatus: SideStatus;
   /** Whose read the lists on screen came from. */
   sideCause: ReadCause;
@@ -190,7 +190,7 @@ export function setPinOrder(ids: string[]): void {
 let cloudLoad: AbortController | null = null;
 
 /**
- * The account's pages on austere cloud. Read apart from the sidebar's lists: the server waits a few seconds on the
+ * The account's pages on austere cloud. Read apart from the other lists: the server waits a few seconds on the
  * service, and nothing else waits with it. A read that fails (the local server is gone, or is an older one with no
  * such route) keeps what is shown.
  */

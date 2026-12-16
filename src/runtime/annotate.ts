@@ -55,7 +55,7 @@ export type AnnotatorMessage =
   | { type: "edit"; item: EditItem }
   // Ctrl/Cmd+K inside the frame, for the owner's quick switcher (only after init said the chrome has one).
   | { type: "quick-switch" }
-  // Ctrl/Cmd+B inside the frame, for the owner's projects sidebar (same condition).
+  // Ctrl/Cmd+B inside the frame, for austere cloud's sidebar (same condition); the local hub's top bar has nothing to toggle.
   | { type: "toggle-sidebar" }
   // A key the hub's focused card answers (only after init asked for them): Ctrl/Cmd+1-4 (Alt/Option+1-4 come as these) and Ctrl/Cmd+Enter, and J, K,
   // R and Esc when nothing on the page takes them.
@@ -193,7 +193,7 @@ export interface AnnotatorOptions {
 export interface Annotator {
   /** `readOnly`: the viewer can no longer write, so a note being typed joins the queue instead of going away. */
   setMode(next: unknown, readOnly?: boolean): void;
-  /** Whether Ctrl/Cmd+K and Ctrl/Cmd+B in the frame go to the chrome (the owner's quick switcher and sidebar) instead of the browser. */
+  /** Whether Ctrl/Cmd+K and Ctrl/Cmd+B in the frame go to the chrome (the owner's quick switcher, austere cloud's sidebar) instead of the browser. */
   setQuickSwitch(on: boolean): void;
   /** Whether the hub's focused card keys go to the chrome (`card-key`). */
   setCardKeys(on: boolean): void;

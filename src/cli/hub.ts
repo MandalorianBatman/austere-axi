@@ -700,7 +700,7 @@ export class Hub {
     });
   }
 
-  /** The pinned pages' ids, in the owner's order: only pages with a copy open for review, as the sidebar lists them. Pin results, reorder and the sidebar all read this list. */
+  /** The pinned pages' ids, in the owner's order: only pages with a copy open for review, as `/hub/api/sidebar` lists them. Pin results, reorder and that route all read this list. */
   pins(): string[] {
     return (
       this.db

@@ -100,7 +100,7 @@ export let VIEWER = DOC.viewer || OWNER_VIEWER;
 export let OWNER = !HOSTED && VIEWER.role === "owner";
 /** The signed-in account behind a hosted page, when the viewer has one and access. */
 export let ACCOUNT = HOSTED ? (DOC.account ?? null) : null;
-/** The projects sidebar, the Go to page switcher and the link home: the local owner's, and a hosted viewer signed in to an account. */
+/** The Go to page switcher and the link home: the local owner's, and a hosted viewer signed in to an account. */
 export let NAV = OWNER || !!ACCOUNT;
 export const NAME_MAX = LIMITS.nameChars;
 export const LS = {
