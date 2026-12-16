@@ -24,6 +24,7 @@ import {
 import { CONTENT_SLOTS } from "./define.ts";
 import { CORE_DETAILS } from "./guides/index.ts";
 import { storingShownDefault } from "./overrides/FieldDefaults.tsx";
+import { CARD, cardChoice } from "./card-questions.tsx";
 import { dataTableRenderer } from "./overrides/Table.tsx";
 import { oneLight, vscDarkPlus } from "./highlighter-styles.ts";
 import { useTheme } from "./theme.ts";
@@ -363,7 +364,10 @@ export function buildLibrary(
             : c.name in CHART_STYLE
               ? styledChart(c.component, CHART_STYLE[c.name])
               : c.component);
-    const renderer = storingShownDefault(c.name, stock);
+    // A card's choice question draws itself and stores nothing until the owner picks (required) or
+    // the author's default (optional), so it goes without the stock field's stored default.
+    const card = CARD ? cardChoice(c.name, stock) : stock;
+    const renderer = card !== stock ? card : storingShownDefault(c.name, stock);
     if (untagged.has(c.name) && renderer === c.component && !(c.name in STOCK_PROPS)) return [];
     const component = untagged.has(c.name) ? renderer : tagged(renderer, c.name);
     const own = (

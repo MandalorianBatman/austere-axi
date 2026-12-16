@@ -33,7 +33,20 @@ Seeing a card does not answer it: a decision stays in Waiting on you until it is
 
 ## Answers
 
-An answer is the button the owner pressed, the values of the forms in the card's body, a reply, and notes on parts of the body; any of them may be empty, but not all. Sending one moves the card to Sent. Where it goes depends on where the card came from:
+An answer is the button the owner pressed, the values of the forms in the card's body, a reply, and notes on parts of the body; any of them may be empty, but not all. Sending one moves the card to Sent.
+
+Each [choice question](#questions) the body asks also gets a line of its own, with the picked label, its value and how it stands against the author's default:
+
+```
+- invite: "Anyone with the link" (link), changed
+- tell: "A budget goes over" (over), "A bill is split" (split), as proposed
+- currency: "Swiss franc", written in
+- colour: skipped, default "Teal" (teal), as proposed
+```
+
+`card answer` prints them under `answers`, and a firstmate note carries them. A required question the owner left alone has no line. A reply sent without a button carries them under "Current settings (context, not permission):": they inform the reply and approve nothing. Decline is `declined: none of these`.
+
+Where an answer goes depends on where the card came from:
 
 - **A posted card** keeps it. The agent reads it with `austere-axi card answer <id>`, or waits for it with `--wait` (a duration such as `30m`): the command returns as soon as the answer is there. Posting the card again (same project and task) clears the answer, so a new question waits for a new one.
 - **A firstmate card** hands it to firstmate through firstmate's own commands; see [firstmate](#firstmate).
@@ -52,6 +65,20 @@ austere-axi card post --title "Pick a database for orders" --project shop --task
 `--body <file>` (or `-` for stdin) gives the card an OpenUI Lang program instead of the plain title and detail, at most 64 KB. It is checked like a page (`austere-axi check`): a body with errors is refused with them and nothing is posted; a body with only warnings is posted, and the warnings are printed with it. With `--task`, a later post for the same project and task replaces the card and makes it new again.
 
 Agents without a shell post with the MCP tools `card_post`, `card_answer` and `card_reply` (`austere-axi mcp`), which run the same commands with the same checks (`card_post` takes them as `pictures` and `files`). The `austere-cards` skill (`skills/austere-cards`) shows an agent how to write a body: one example per kind, the copy rules, and the check step.
+
+### Questions
+
+`card post` refuses a choice question inside `Tabs` or `Accordion`, which a reader can leave closed.
+
+A card draws its choice questions (RadioGroup, CheckBoxGroup, Select, OptionCards and TradeoffChart) its own way; a review page does not.
+
+- A question is **required** unless it says `rules = {required: false}`. It arrives unpicked, and your `defaultValue` (or `defaultChecked`) shows as a **Recommended** tag.
+- An **optional** question keeps its default picked, tagged **Default**: skipped, it sends that. Press a picked radio again to clear it.
+- Every one ends with a **Something else** row. Picking it opens a text field, and the words typed there are the answer.
+- `card post` refuses a required question whose `value` already holds a pick, and warns about Chips, which has no Something else row.
+- The first `--action` is the card's default button. It waits for the required answers: pressed early, it goes to the first empty question. Other buttons and a reply in words do not wait.
+- A decision that is still waiting ends with an answer, so it has no Done. Give it your own no with `--no "Not now"`; without one the hub adds **Decline**, which answers "none of these". `--no` counts among the four buttons.
+- Posting the card again keeps the owner's picks for questions whose name and options are still there. It does not send them: the button, the reply and the notes start over.
 
 ### Pictures
 
@@ -154,10 +181,10 @@ In a browser on the computer austere-axi runs on, a card's step with a command a
 
 The captain answers you on austere-axi's card dashboard. When you need a decision, when your PR is ready to merge, or when you are stuck, post a card for your task first, then write your status line as this brief says:
 
-    austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body <file> [--picture <file>]... [--action "<choice>"]... [--kind plan]
+    austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body <file> [--picture <file>]... [--action "<choice>"]... [--no "<refusal>"] [--kind plan]
 
 The body is OpenUI Lang (the austere-cards skill, or `austere-axi components show <Name>`). Per kind:
-- Decision: TradeoffChart, with your default picked.
+- Decision: TradeoffChart, with your default named.
 - Plan to approve (`--kind plan`): PlanStrip.
 - PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts. When the PR changes a screen, add Before and After pictures. The hub shows the PR's checks, review, link and size: leave them out.
 - Stuck on something only the captain can do: YourSteps, with a YourStep(step, command, why only them, where, done when) per step. Buttons: Done, It failed, Not now. On the captain's own computer a step's command also has Run in Terminal, and exit status 0 on every step answers Done for them: give only commands that are safe to run as written, with no placeholder to fill in, and name another computer in where.
@@ -167,7 +194,7 @@ To give the captain a report, log or recording to open or keep, add `--file <pat
 
 Keep the answer, figures and questions open. Fold reasons, evidence, a builder's spec and paths under titles that name them: `Accordion([why, checks], "closed")`, `why = AccordionItem("why", "Why this one", [text])`.
 
-Plain words, one fact per sentence, a default for every question. A body with errors is refused with them; fix it and post again. `austere-axi card answer <id> --wait 30m` waits for the captain's answer when you need it to go on. To say something in the card's thread (what you did with their answer), `austere-axi card reply --task "$FM_TASK_ID" --body -` with your words on stdin.
+Plain words, one fact per sentence, a default for every question. The captain sees your default tagged Recommended and picks; add rules {required: false} to a question they may skip. Put the choice you recommend first: it waits for their answers. A body with errors is refused with them; fix it and post again. `austere-axi card answer <id> --wait 30m` waits for the captain's answer when you need it to go on. To say something in the card's thread (what you did with their answer), `austere-axi card reply --task "$FM_TASK_ID" --body -` with your words on stdin.
 ```
 
 **The first mate.** It reads no brief, so `--brief` hands it one inbox note, `bin/fm-inbox.sh note`, asking it to keep the instructions as a captain preference in the home's `data/captain.md`, which firstmate prints at every first-mate session start. austere-axi never writes that file: the first mate does, when it reads the note, and whether it then posts cards is its own call. So `current` means the note with this wording was sent, not that the first mate kept it. `--brief --off` sends a second note asking it to drop the section. A note saved without a wake is woken by the server's next pass over a home it reads, or by running the command that sent it again (`--brief`, or `--brief --off` for the removal note). The note, with `<home>` standing for the home's own path:
@@ -263,7 +290,7 @@ The hub opens on **Cards** (then on the last view you used): every card as a gri
 
 - **Sort:** Attention (the groups as headers with their counts, an empty group left out), Project, Type, or Manual: drag a card where you want it, or Alt+arrow keys on a focused card. The sort and your manual order are kept in this browser (local storage); a card new to the manual order comes first.
 - **Filter:** the chips under the header narrow to a project or a kind; the pill counts the cards that need you and the ones being worked on. **Search cards** finds words in the title or text.
-- **Open a card** (click it, or Enter on it) to answer it; it counts as seen. **Done** (on the card, or open) puts it away. See [The focused card](#the-focused-card).
+- **Open a card** (click it, or Enter on it) to answer it; it counts as seen. **Done** (on the card, or open) puts it away; a waiting decision has [Decline or your own no](#questions) instead. See [The focused card](#the-focused-card).
 - **Live:** the grid reads the cards again when the hub's pulse moves. A card under the pointer, focused, or open never moves: what changed waits ("2 new") until you look away.
 - **Tasks** and **Activity**, beside the grid (under it on a narrow screen, folded on a phone): see [The crew](#the-crew).
 
@@ -288,7 +315,7 @@ States come from the snapshot austere takes once a minute, so they can be that o
 An open card fills the middle of the screen over the grid: its kind, task and project, its body at full size (the runtime's page at normal density), the status line of its pull request, a reply field, and its buttons (the card's actions, at most four). Under it the pager says where it is in the grid's current sort and filter ("4 / 8") and how many cards are new.
 
 - **Folds:** a body's `Accordion(items, "closed")` shows each item's title, all closed. Open as many as you like; they stay open when the card is posted again or your answer is sent, until you leave the card. A card drawn but not open shows them closed; open it to unfold one.
-- **Forms in the body** (a TradeoffChart, tick boxes, a PlanStrip) are answered in place; the footer counts them: "1 of 3 picked · 2 defaults". The answer sends every value, the defaults too.
+- **Forms in the body** (a TradeoffChart, tick boxes, a PlanStrip) are answered in place; the footer counts them: "1 to answer · 2 of 3 picked · 2 defaults · 1 changed", and its arrows step from one [question](#questions) to the next. The answer sends every value, the defaults too.
 - **Notes:** select text in the body and press **Annotate** under it, or turn on the **Annotate** tool (Ctrl/Cmd+I) and click a part. Notes are listed under the body and go with the answer.
 - **Drafts:** pressing a button picks it (and moves on to the next card); the pick, the form values, the reply and the notes are kept in this browser as a draft while you move between cards, and come back when you return to the card.
 - **Sending:** **Send now** (Ctrl/Cmd+Enter) sends this card's answer. The bar at the foot ("3 answers ready", over the grid too) sends every ready answer at once. A sent card moves to Sent; one that could not be sent keeps its draft and says why.
@@ -336,7 +363,7 @@ The owner's hub reads cards from the server, with the owner's cookie like every 
 | `GET /hub/api/crew` | The first mate (`mate`, `working`) and every live crewmate (`CrewResponse`, `CrewMember`): state, what it is doing now (`now`: the line, when, and whether it came from its own session), last report, agent, pull request and checks, since when |
 | `POST /hub/api/cards/seen` | `{"ids": [...]}` or `{"all": true}`: mark cards seen |
 | `POST /hub/api/cards/<id>/done` | Put a card away |
-| `POST /hub/api/cards/answers` | `{"answers": [{"id", "version", "answer": {action, values, reply, notes}}]}`: send one or several answers, in order (`version` is the card's `updated_at` the answer was written for; another version is refused); each result says `sent` and `via`, or the `error` (the card is left as it was) |
+| `POST /hub/api/cards/answers` | `{"answers": [{"id", "version", "answer": {action, values, reply, notes, questions?, declined?}}]}`: send one or several answers, in order (`version` is the card's `updated_at` the answer was written for; another version is refused); each result says `sent` and `via`, or the `error` (the card is left as it was) |
 | `POST /hub/api/cards/<id>/terminal` | `{"version", "command"}`: [run a step's command](#run-in-terminal) in a terminal on this computer. Only the owner on loopback, with an `Origin`; `command` must be one the card of that `version` shows |
 | `GET /hub/api/chat` | The conversation with the first mate (`ChatResponse`): its turns (`ChatTurn`: who, when, text, folded tool calls, the cards raised; for a turn sent from the hub, `taken_at` and `unwoken`; the first mate's published replies as turns with `via: "reply"`), whether it is working (never while its lock is free), `mate` (`ready`, `away`, `offline` or `unknown`, from `ready`), `told` (`current`, `outdated` or `missing`: whether the first mate was told to post cards), and whether older turns were left out |
 | `POST /hub/api/chat` | `{"id", "text"}`: send the first mate your words through firstmate's inbox (`id` is the message's own, the same on a retry) |

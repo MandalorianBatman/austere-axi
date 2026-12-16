@@ -26,6 +26,8 @@ import type {
   HubCard,
   PrFacts,
 } from "../shared/hub-api.ts";
+import { REPLY_SETTINGS_HEAD, questionLines } from "../shared/card-questions.ts";
+import type { CardAnswerQuestion } from "../shared/card-questions.ts";
 
 export type { CardAction, CardAnswer, CardGroup, CardKind, CardState };
 
@@ -53,6 +55,7 @@ export interface CardRow extends Omit<
   | "pr"
   | "answers_next"
   | "mate"
+  | "unanswerable"
   | "unread_reply"
 > {
   body: string | null;
@@ -705,17 +708,54 @@ export function cleanAnswer(raw: unknown): CardAnswer | string {
     if (note) notes.push({ note, ...(quote ? { quote } : {}), ...(part ? { part } : {}) });
   }
   if (notes.length > MAX_NOTES) return `at most ${MAX_NOTES} notes`;
-  if (!action && !reply && !values && !notes.length) return "the answer is empty";
-  return { action, values, reply, notes };
+  // Decline says no to the whole card, so no pick goes with it.
+  if (a.declined === true) return { action: null, values: null, reply, notes, declined: true };
+  const questions = cleanQuestions(a.questions);
+  if (typeof questions === "string") return questions;
+  if (!action && !reply && !values && !notes.length && !questions.length)
+    return "the answer is empty";
+  return { action, values, reply, notes, ...(questions.length ? { questions } : {}) };
+}
+
+const HOWS: readonly unknown[] = ["changed", "proposed", "skipped", "written"];
+
+function cleanQuestions(raw: unknown): CardAnswerQuestion[] | string {
+  if (raw == null) return [];
+  if (!Array.isArray(raw)) return "questions must be an array";
+  if (JSON.stringify(raw).length > 2 * MAX_TEXT) return "questions are too large";
+  const words = (v: unknown): v is string[] =>
+    Array.isArray(v) && v.every((x) => typeof x === "string");
+  const out: CardAnswerQuestion[] = [];
+  for (const q of raw as unknown[]) {
+    const o = (q && typeof q === "object" ? q : {}) as Record<string, unknown>;
+    if (typeof o.name !== "string" || !words(o.values) || !words(o.labels) || !HOWS.includes(o.how))
+      return "a question needs name, values, labels and how";
+    out.push({
+      name: o.name,
+      values: o.values,
+      labels: o.labels,
+      how: o.how as CardAnswerQuestion["how"],
+      ...(typeof o.written === "string" && o.written ? { written: o.written } : {}),
+    });
+  }
+  return out;
 }
 
 /** An answer as plain words: what firstmate is handed, and what `card answer` prints for a person. */
 export function answerText(a: CardAnswer): string {
   const lines: string[] = [];
+  if (a.declined) lines.push("Decline: none of these");
   if (a.action) lines.push(a.action);
   if (a.reply) lines.push(a.reply);
+  const questions = a.questions ?? [];
+  if (questions.length) {
+    // Picks sent with words alone inform them; they approve nothing.
+    if (a.reply && !a.action) lines.push(REPLY_SETTINGS_HEAD);
+    lines.push(...questionLines(questions));
+  }
+  const worded = new Set(questions.map((q) => q.name));
   for (const [k, v] of Object.entries(a.values ?? {}))
-    lines.push(`${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
+    if (!worded.has(k)) lines.push(`${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
   for (const n of a.notes) lines.push(`Note${n.quote ? ` on "${n.quote}"` : ""}: ${n.note}`);
   return lines.join("\n");
 }

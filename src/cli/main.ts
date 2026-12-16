@@ -37,6 +37,8 @@ import type { Card, CardFilter } from "./cards.ts";
 import { readFiles } from "./card-files.ts";
 import { matchPictures, readPictures } from "./card-pictures.ts";
 import { MAX_REPLY_TEXT, recordCrewmate } from "./card-thread.ts";
+import { REPLY_SETTINGS_HEAD, questionLines } from "../shared/card-questions.ts";
+import type { CardAction } from "../shared/hub-api.ts";
 import {
   addSource,
   firstmateHome,
@@ -671,9 +673,9 @@ const COMMANDS: Record<string, CommandSpec> = {
   },
   card: {
     usage:
-      "card post --title <t> [--kind plan|merge] [--project p] [--task k [--firstmate <home>]] [--body <file>|-] [--picture <file>]... [--file <path>]... [--detail <text>] [--url u] [--action <label>]... [--priority 0-3] | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card reply --task k [--firstmate <home>] [--project p] (<words> | --body <file>|-) | card done <id> | card answer <id> [--wait <duration>] | card firstmate [<home> [--off] [--brief [--off]]] | card no-mistakes [<home>] [--off] | card github [<owner/repo>...] [--off] | card sync",
+      "card post --title <t> [--kind plan|merge] [--project p] [--task k [--firstmate <home>]] [--body <file>|-] [--picture <file>]... [--file <path>]... [--detail <text>] [--url u] [--action <label>]... [--no <label>] [--priority 0-3] | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card reply --task k [--firstmate <home>] [--project p] (<words> | --body <file>|-) | card done <id> | card answer <id> [--wait <duration>] | card firstmate [<home> [--off] [--brief [--off]]] | card no-mistakes [<home>] [--off] | card github [<owner/repo>...] [--off] | card sync",
     summary:
-      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API). post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). The owner answers in the hub: the button they pressed, the body's form values, a reply and notes on parts of the body; answer prints it (--wait waits for it), and posting the card again clears it. list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. A crewmate of a firstmate home that austere-axi reads posts with --task <its task id> (its home from --firstmate or FM_HOME; else the only home with that task in --project): the post becomes that task's card, whose body and buttons are the crewmate's while firstmate's status lines keep its kind and state. --body is at most 64 KB; warnings are printed, errors refuse it. --picture (repeatable, at most 8 files of 8 MB, PNG, JPEG or WebP) keeps a screenshot with the card, on this machine only; the body draws it by its file name, Image(\"alt\", \"before.png\"); a body naming a picture it was not given is refused, a picture it never names is a warning, and each post replaces them. --file (repeatable, at most 8 files of 8 MB, any kind) attaches a file the focused card lists with its name and size, a Save button and, for a PDF, picture, video or text log, View; the card keeps a copy on this machine, only the owner can open it, and each post replaces them. reply --task <its task id> adds the crewmate's words to that card's thread (the owner's answers, whether the first mate took them, and its replies); it changes nothing else and is at most 8000 characters. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file) now, and each new line within half a second while the server runs, and the owner's answers on its cards go back through firstmate's own commands (fm-captain-hold.sh answer for a captain hold, else fm-inbox.sh note); --brief writes (or updates) a marked section in the home's config/brief-include.md, which firstmate adds to every crewmate brief, telling crewmates how to post their own cards, and sends the first mate one inbox note (fm-inbox.sh note) asking it to keep, as a captain preference, that it posts a card before it holds a decision for the captain; a second run sends nothing until that wording changes, and --brief --off takes the section out and asks the first mate to drop the preference. firstmate <home> says whether each is current, outdated or missing. austere-axi writes no other file in the home. card post on a captain hold, or by the first mate, says to hold the task instead of writing a status line. no-mistakes reads the runs no-mistakes records (its state.sqlite, read-only; home default NM_HOME or ~/.no-mistakes) now and every minute: a failed run, or a gate nobody has answered for 10 minutes, is an attention card with its steps; a run whose PR passed its checks is a merge card. github reads the named repositories' pull requests with your own gh login (no token is kept) now and every 3 minutes: a PR asking for your review is a decision; yours or a bot's is a merge card when its checks are green and it merges cleanly (its Merge button runs gh pr merge with the repository's method, only at the commit the card showed), attention when checks fail or it conflicts; a merged PR is a note. The cards on one PR (firstmate's, no-mistakes', GitHub's) show as one. sync reads every source once now",
+      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API). post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). The body's choice questions (RadioGroup, CheckBoxGroup, Select, OptionCards, TradeoffChart) arrive unpicked with your default tagged Recommended and a Something else row; one with rules {required: false} keeps its default, tagged Default. A card with actions waits for required answers on its first action, so put the one you recommend first. The owner answers in the hub: the button they pressed, the body's form values, a reply and notes on parts of the body; answer prints it, with one line per question under answers (- name: \"Label\" (value), changed | as proposed | skipped | written in) (--wait waits for it), and posting the card again clears it. list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. A crewmate of a firstmate home that austere-axi reads posts with --task <its task id> (its home from --firstmate or FM_HOME; else the only home with that task in --project): the post becomes that task's card, whose body and buttons are the crewmate's while firstmate's status lines keep its kind and state. --body is at most 64 KB; warnings are printed, errors refuse it. --picture (repeatable, at most 8 files of 8 MB, PNG, JPEG or WebP) keeps a screenshot with the card, on this machine only; the body draws it by its file name, Image(\"alt\", \"before.png\"); a body naming a picture it was not given is refused, a picture it never names is a warning, and each post replaces them. --file (repeatable, at most 8 files of 8 MB, any kind) attaches a file the focused card lists with its name and size, a Save button and, for a PDF, picture, video or text log, View; the card keeps a copy on this machine, only the owner can open it, and each post replaces them. reply --task <its task id> adds the crewmate's words to that card's thread (the owner's answers, whether the first mate took them, and its replies); it changes nothing else and is at most 8000 characters. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file) now, and each new line within half a second while the server runs, and the owner's answers on its cards go back through firstmate's own commands (fm-captain-hold.sh answer for a captain hold, else fm-inbox.sh note); --brief writes (or updates) a marked section in the home's config/brief-include.md, which firstmate adds to every crewmate brief, telling crewmates how to post their own cards, and sends the first mate one inbox note (fm-inbox.sh note) asking it to keep, as a captain preference, that it posts a card before it holds a decision for the captain; a second run sends nothing until that wording changes, and --brief --off takes the section out and asks the first mate to drop the preference. firstmate <home> says whether each is current, outdated or missing. austere-axi writes no other file in the home. card post on a captain hold, or by the first mate, says to hold the task instead of writing a status line. no-mistakes reads the runs no-mistakes records (its state.sqlite, read-only; home default NM_HOME or ~/.no-mistakes) now and every minute: a failed run, or a gate nobody has answered for 10 minutes, is an attention card with its steps; a run whose PR passed its checks is a merge card. github reads the named repositories' pull requests with your own gh login (no token is kept) now and every 3 minutes: a PR asking for your review is a decision; yours or a bot's is a merge card when its checks are green and it merges cleanly (its Merge button runs gh pr merge with the repository's method, only at the commit the card showed), attention when checks fail or it conflicts; a merged PR is a note. The cards on one PR (firstmate's, no-mistakes', GitHub's) show as one. sync reads every source once now",
     flags: {
       title: "the card's title (post)",
       kind: "post: plan or merge (else worked out); list: only this kind",
@@ -687,6 +689,7 @@ const COMMANDS: Record<string, CommandSpec> = {
       url: "a link the card points at, such as a PR (post)",
       action:
         "a choice to offer the owner; repeat for more; a card with actions is a decision; `card answer` gives their pick (post)",
+      no: 'the card\'s own "no" button, such as "Not now"; a waiting decision without one gets the hub\'s Decline, which answers "none of these" (post)',
       wait: "wait up to this long for the answer, such as 30s, 10m or 2h; without it answer prints what is there now (answer)",
       priority: "0 urgent to 3 low (post)",
       group: "only this group (list)",
@@ -819,6 +822,7 @@ const VALUE_FLAGS = new Set([
   "detail",
   "url",
   "action",
+  "no",
   "picture",
   "file",
   "priority",
@@ -3046,6 +3050,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
           );
         const result = checkHtml(`<script type="text/openui">${body}\n</script>`, {
           file: bodyFile === "-" ? "<stdin>" : quote(bodyFile),
+          card: true,
         });
         warnings = result.warnings.filter((w) => w.code !== "no-runtime-tag");
         if (!result.ok)
@@ -3070,11 +3075,14 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
           })),
         ];
       }
-      const actions = (flags.action ?? [])
+      const actions: CardAction[] = (flags.action ?? [])
         .map((label) => ({ label: label.trim() }))
         .filter((a) => a.label);
+      // The author's own no: the hub then adds no Decline of its own.
+      const no = str("no")?.trim();
+      if (no) actions.push({ label: no, declines: true });
       if (actions.length > 4)
-        return usage("at most four --action buttons: the focused card shows four", "card");
+        return usage("at most four --action and --no buttons: the focused card shows four", "card");
       const task = str("task") ?? null;
       // A firstmate crewmate's pane carries its home (FM_HOME); --firstmate names one by hand.
       const fmFlag = str("firstmate");
@@ -3244,7 +3252,16 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
               title: c.title,
               answered: shortDate(c.answer.sent_at ?? c.updated_at),
               action: c.answer.action ?? undefined,
+              declined: c.answer.declined ? "none of these" : undefined,
               reply: c.answer.reply ?? undefined,
+              // One block, so each line reads as it was worded.
+              answers: c.answer.questions?.length
+                ? `${[
+                    // Picks sent with words alone inform them; they approve nothing.
+                    ...(c.answer.reply && !c.answer.action ? [REPLY_SETTINGS_HEAD] : []),
+                    ...questionLines(c.answer.questions),
+                  ].join("\n")}\n`
+                : undefined,
               values: c.answer.values ?? undefined,
               notes: c.answer.notes.length ? c.answer.notes : undefined,
               next: `Post again with the same --project and --task to ask a follow-up; \`${BIN} card done ${c.id}\` when finished.`,

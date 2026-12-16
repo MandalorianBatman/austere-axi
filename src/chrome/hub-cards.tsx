@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { ChevronDown, Check } from "lucide-react";
 import type { CardAnswersResult, CardKind, CardsResponse, HubCard } from "../shared/hub-api.ts";
-import { draftFor, isReady, toAnswer } from "./card-answer.ts";
+import { EMPTY_DRAFT, draftFor, isReady, toAnswer, waitingDecision } from "./card-answer.ts";
 import type { Draft } from "./card-answer.ts";
 import { CardFocus, SendBar } from "./card-focus.tsx";
 import {
@@ -229,7 +229,7 @@ function Card({ card: c, manual, onOpen, onLook, onMove, onStep }: CardProps): R
         {words || c.state !== "done" ? (
           <div className="cc-foot">
             <span className="cc-state">{words}</span>
-            {c.state !== "done" ? (
+            {c.state !== "done" && !waitingDecision(c) ? (
               <button type="button" className="btn sm cc-done" onClick={() => void markDone(c.id)}>
                 Done
               </button>
@@ -304,25 +304,34 @@ export function useDrafts(
     const sent = draftsNow.current;
     // Only drafts for the card as it is now; one for an older version stays unsent.
     const go = every
-      .filter((c) => ids.includes(c.id) && isReady(draftFor(sent, c)))
-      .map((c) => ({ id: c.id, draft: draftFor(sent, c) }));
+      .filter((c) => ids.includes(c.id) && isReady(draftFor(sent, c), c))
+      .map((c) => ({ card: c, draft: draftFor(sent, c) }));
     if (!go.length) return;
     const r = await send<CardAnswersResult>("/hub/api/cards/answers", {
-      answers: go.map(({ id, draft }) => ({ id, version: draft.version, answer: toAnswer(draft) })),
+      answers: go.map(({ card, draft }) => ({
+        id: card.id,
+        version: draft.version,
+        answer: toAnswer(draft, card),
+      })),
     });
     if (!r.ok) return void fail(r.error);
     const next = { ...draftsNow.current };
     for (const x of r.data.results) {
       // A draft changed while it was sending keeps the change, to send again.
-      if (x.sent && next[x.id] === sent[x.id]) delete next[x.id];
-      else if (x.sent && next[x.id] && x.version)
+      if (x.sent && next[x.id] === sent[x.id]) {
+        // The sent card still shows what was picked: a required question stores no default to fall back on.
+        const { state, questions } = sent[x.id];
+        if (questions?.length && x.version)
+          next[x.id] = { ...EMPTY_DRAFT, state, version: x.version };
+        else delete next[x.id];
+      } else if (x.sent && next[x.id] && x.version)
         next[x.id] = { ...next[x.id], version: x.version };
       else if (!x.sent) void fail(`Not sent: ${x.error ?? "refused"}`);
     }
     putDrafts(next);
     reload();
   };
-  const readyIds = shown.filter((c) => isReady(draftFor(drafts, c))).map((c) => c.id);
+  const readyIds = shown.filter((c) => isReady(draftFor(drafts, c), c)).map((c) => c.id);
   return { drafts, setDraft, sendAnswers, readyIds };
 }
 

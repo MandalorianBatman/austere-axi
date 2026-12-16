@@ -6,8 +6,21 @@ import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { CardMessage, CardTerminalRequest, HubCard } from "../shared/hub-api.ts";
-import { cardKey, draftFor, formCount, isReady, withState } from "./card-answer.ts";
-import type { CardCommand, Draft } from "./card-answer.ts";
+import {
+  DECLINE,
+  cardKey,
+  defaultAction,
+  draftFor,
+  firstEmpty,
+  formCount,
+  frameQuestions,
+  isReady,
+  offersDecline,
+  waitingDecision,
+  withState,
+} from "./card-answer.ts";
+import type { CardCommand, Draft, FormCount } from "./card-answer.ts";
+import type { CardQuestion } from "../shared/card-questions.ts";
 import { unread } from "./cards-order.ts";
 import { PrLine } from "./pr-line.tsx";
 import { plural, since } from "./format.ts";
@@ -36,6 +49,8 @@ function FocusFrame({
   onToggle,
   onTerminal,
   openUrl,
+  onQuestions,
+  focusRef,
 }: {
   card: HubCard;
   draft: Draft;
@@ -47,6 +62,9 @@ function FocusFrame({
   onToggle(): void;
   onTerminal(command: string): void;
   openUrl(url: unknown): void;
+  onQuestions(questions: CardQuestion[]): void;
+  /** Filled with a way to put the keyboard on one of the body's questions. */
+  focusRef: { current: ((key: string) => void) | null };
 }): ReactElement {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
@@ -62,6 +80,7 @@ function FocusFrame({
     onToggle,
     onTerminal,
     openUrl,
+    onQuestions,
     draft,
     annotating,
   };
@@ -95,6 +114,7 @@ function FocusFrame({
           d.state as Record<string, unknown>,
           typeof d.field === "string" ? d.field : undefined,
         );
+      else if (d.type === "questions") h.onQuestions(frameQuestions(d.questions));
       else if (d.type === "annotate") {
         // Frame data is untrusted: strings only.
         const it = (d.item ?? {}) as Record<string, unknown>;
@@ -128,6 +148,16 @@ function FocusFrame({
   useEffect(() => {
     post({ type: "mode", mode: annotating ? "annotate" : "pointer", readOnly: false });
   }, [annotating]);
+  useEffect(() => {
+    focusRef.current = (key) => {
+      // The frame takes the focus first: the page inside it cannot take it from the hub.
+      ref.current?.focus();
+      post({ type: "focus-question", key });
+    };
+    return () => {
+      focusRef.current = null;
+    };
+  }, [focusRef]);
   return (
     <div className="cf-body">
       <iframe
@@ -142,12 +172,61 @@ function FocusFrame({
   );
 }
 
+/** "1 to answer · 2 of 3 picked · 2 defaults · 1 changed". */
+function countLine(n: FormCount): string {
+  return [
+    n.toAnswer ? `${n.toAnswer} to answer` : "",
+    `${n.picked} of ${n.total} picked`,
+    n.defaults ? plural(n.defaults, "default") : "",
+    n.changed ? `${n.changed} changed` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** The footer's count, with a step through the body's questions when there are several. */
+function Count({
+  count,
+  keys,
+  onStep,
+}: {
+  count: FormCount | null;
+  keys: string[];
+  onStep(key: string): void;
+}): ReactElement {
+  const at = useRef(-1);
+  const step = (by: -1 | 1) => {
+    at.current =
+      at.current < 0 && by < 0 ? keys.length - 1 : (at.current + by + keys.length) % keys.length;
+    onStep(keys[at.current]);
+  };
+  return (
+    <span className="cf-count">
+      {count && keys.length > 1 ? (
+        <button type="button" aria-label="Previous question" onClick={() => step(-1)}>
+          <ChevronLeft aria-hidden="true" />
+        </button>
+      ) : null}
+      <span role="status">{count ? countLine(count) : ""}</span>
+      {count && keys.length > 1 ? (
+        <button type="button" aria-label="Next question" onClick={() => step(1)}>
+          <ChevronRight aria-hidden="true" />
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
 /** "Sent 5m ago to firstmate: Merge it"; a GitHub merge says "to GitHub". */
 function sentLine(c: HubCard): string {
   const a = c.answer;
   if (!a) return "";
   const ago = since(a.sent_at ?? c.updated_at);
-  const what = a.action ?? a.reply ?? (a.notes.length ? plural(a.notes.length, "note") : "");
+  const what =
+    (a.declined ? DECLINE : null) ??
+    a.action ??
+    a.reply ??
+    (a.notes.length ? plural(a.notes.length, "note") : "");
   return `Sent ${ago === "now" ? "just now" : `${ago} ago`}${a.via?.startsWith("gh ") ? " to GitHub" : a.via && a.via !== "card answer" ? " to firstmate" : ""}${what ? `: ${what.length > 120 ? `${what.slice(0, 119)}…` : what}` : ""}`;
 }
 
@@ -288,7 +367,8 @@ export function CardFocus(p: FocusProps): ReactElement {
   const content = useRef<HTMLDivElement>(null);
   const at = p.cards.findIndex((x) => x.id === c.id);
   const fresh = p.cards.filter(unread).length;
-  const ready = p.cards.filter((x) => isReady(draftFor(p.drafts, x))).map((x) => x.id);
+  const ready = p.cards.filter((x) => isReady(draftFor(p.drafts, x), x)).map((x) => x.id);
+  const focusQuestion = useRef<((key: string) => void) | null>(null);
   const count = formCount(draft);
   const actions = c.actions.slice(0, 4);
   const asks = c.kind !== "note";
@@ -330,13 +410,25 @@ export function CardFocus(p: FocusProps): ReactElement {
         : `No terminal opened: ${r.error}`,
     });
   };
-  const press = (i: number) => {
-    const label = actions[i]?.label;
-    if (!label) return;
+  const pick = (label: string) => {
     const on = draft.action !== label;
     update({ action: on ? label : null });
     // A pick answers this card: on to the next one, the answer kept as a draft until Send.
     if (on && p.cards[at + 1]) go(1);
+  };
+  // The default button waits for required answers, so for the body to say what it asks.
+  const loading = !c.body_default && !draft.questions;
+  const waits = (label: string) => label === defaultAction(c)?.label && draft.action !== label;
+  const press = (i: number) => {
+    const label = actions[i]?.label;
+    if (!label) return;
+    // It takes the owner to the first required answer missing.
+    if (waits(label)) {
+      if (loading) return;
+      const empty = firstEmpty(draft);
+      if (empty) return focusQuestion.current?.(empty.key);
+    }
+    pick(label);
   };
   const run = (cmd: CardCommand) => {
     switch (cmd.kind) {
@@ -450,6 +542,8 @@ export function CardFocus(p: FocusProps): ReactElement {
               onToggle={() => setAnnotating((a) => !a)}
               onTerminal={(command) => void openTerminal(command)}
               openUrl={p.openUrl}
+              onQuestions={(questions) => p.setDraft(c, (d) => ({ ...d, questions }))}
+              focusRef={focusQuestion}
             />
           )}
           {c.pr ? <PrLine pr={c.pr} /> : null}
@@ -514,13 +608,23 @@ export function CardFocus(p: FocusProps): ReactElement {
               </label>
             ) : null}
             <div className="cf-row">
-              <span className="cf-count" role="status">
-                {count
-                  ? `${count.picked} of ${count.total} picked · ${plural(count.defaults, "default")}`
-                  : ""}
-              </span>
+              <Count
+                key={c.id}
+                count={count}
+                keys={draft.questions?.map((q) => q.key) ?? []}
+                onStep={(key) => focusQuestion.current?.(key)}
+              />
               <span className="grow" />
-              {c.state !== "done" ? (
+              {offersDecline(c) ? (
+                <button
+                  type="button"
+                  className="btn sm"
+                  aria-pressed={draft.action === DECLINE}
+                  onClick={() => pick(DECLINE)}
+                >
+                  {DECLINE}
+                </button>
+              ) : c.state !== "done" && !waitingDecision(c) ? (
                 // Put away without answering.
                 <button
                   type="button"
@@ -543,6 +647,7 @@ export function CardFocus(p: FocusProps): ReactElement {
                     className={`btn sm cf-act${i === 0 ? " first" : ""}`}
                     aria-pressed={draft.action === a.label}
                     aria-keyshortcuts={`${MAC ? "Meta" : "Control"}+${i + 1} Alt+${i + 1}`}
+                    disabled={loading && waits(a.label)}
                     onClick={() => press(i)}
                   >
                     {a.label}{" "}
@@ -557,7 +662,7 @@ export function CardFocus(p: FocusProps): ReactElement {
                 <button
                   type="button"
                   className="btn sm ink"
-                  disabled={!isReady(draft) || sending}
+                  disabled={!isReady(draft, c) || sending}
                   aria-keyshortcuts={MAC ? "Meta+Enter" : "Control+Enter"}
                   onClick={() => void sendNow()}
                 >

@@ -37,6 +37,8 @@ function checkedDefault({ items }: FieldProps): Record<string, boolean> | undefi
 const SHOWN_DEFAULT: Record<string, (props: FieldProps) => unknown> = {
   RadioGroup: ({ defaultValue }) =>
     typeof defaultValue === "string" && defaultValue ? defaultValue : undefined,
+  Select: ({ defaultValue }) =>
+    typeof defaultValue === "string" && defaultValue ? defaultValue : undefined,
   Slider: ({ defaultValue }) =>
     Array.isArray(defaultValue) && defaultValue.length ? defaultValue : undefined,
   CheckBoxGroup: checkedDefault,

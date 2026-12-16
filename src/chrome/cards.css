@@ -537,6 +537,7 @@
   gap: calc(var(--spacing) * 2);
 }
 .cf-tools .btn[aria-pressed="true"],
+.cf-row .btn[aria-pressed="true"],
 .cf-act[aria-pressed="true"] {
   border-color: var(--tone);
   background: color-mix(in srgb, var(--tone) 16%, transparent);
@@ -1186,4 +1187,29 @@
 }
 .cf-msg-state.waiting {
   color: var(--primary);
+}
+.cf-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.cf-count button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.cf-count button:hover {
+  color: var(--foreground);
+  background: var(--muted);
+}
+.cf-count button svg {
+  width: 14px;
+  height: 14px;
 }

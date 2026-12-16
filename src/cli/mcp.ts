@@ -72,6 +72,7 @@ type ToolArgs = {
   pictures?: string[];
   files?: string[];
   actions?: string[];
+  no?: string;
   task?: string;
   firstmate?: string;
   detail?: string;
@@ -700,7 +701,12 @@ const TOOLS: Record<string, Tool> = {
         type: "array",
         items: { type: "string" },
         description:
-          "Buttons for the owner, at most four; the one they press comes back in card_answer.",
+          "Buttons for the owner, at most four; the one they press comes back in card_answer. Put the one you recommend first: it waits for the body's required answers.",
+      },
+      no: {
+        type: "string",
+        description:
+          'The card\'s own "no" button, such as "Not now"; it counts in the four. A waiting decision without one gets the hub\'s Decline.',
       },
       project: { type: "string", description: "The project the card is about." },
       task: {
@@ -751,6 +757,7 @@ const TOOLS: Record<string, Tool> = {
           ...(a.url ? ["--url", a.url] : []),
           ...(a.priority !== undefined ? ["--priority", String(a.priority)] : []),
           ...(a.actions ?? []).flatMap((label) => ["--action", label]),
+          ...(a.no ? ["--no", a.no] : []),
           ...(a.pictures ?? []).flatMap((file) => ["--picture", file]),
           ...(a.files ?? []).flatMap((file) => ["--file", file]),
           ...(a.body !== undefined ? ["--body", "-"] : []),
@@ -794,7 +801,7 @@ const TOOLS: Record<string, Tool> = {
   card_answer: {
     title: "Read the owner's answer to a card",
     description:
-      "The owner's answer to a card you posted: the button they pressed, the body's form values, their reply and notes on parts of the body; `answer: none yet` until they send it. wait_seconds waits for it (call again to keep waiting).",
+      "The owner's answer to a card you posted: the button they pressed (or declined), one line per choice question under answers (changed, as proposed, skipped or written in), the body's form values, their reply and notes on parts of the body; `answer: none yet` until they send it. wait_seconds waits for it (call again to keep waiting).",
     readOnly: true,
     properties: {
       id: { type: "string", description: "The card's id, as card_post returned it." },

@@ -3,6 +3,8 @@
 // owner's hub (src/chrome/shell.tsx) and the owner's review header (src/chrome/review-nav.ts). Types only:
 // every route is the owner's, behind the owner cookie.
 
+import type { CardAnswerQuestion } from "./card-questions.ts";
+
 /** Who takes a page's unanswered notes: an agent polling it, the attached agent (in a run, or from the owner's next note), or nobody yet. */
 export type Taker = "listening" | "attach_on" | "nobody";
 
@@ -295,6 +297,8 @@ export type CardGroup =
 /** A button on a card. */
 export interface CardAction {
   label: string;
+  /** The author's own "no" to the question, so the hub adds no Decline of its own. */
+  declines?: true;
 }
 
 /** A note the owner left on a part of a card's body (select-to-annotate, or the Annotate tool). */
@@ -312,6 +316,10 @@ export interface CardAnswer {
   values: Record<string, unknown> | null;
   reply: string | null;
   notes: CardNote[];
+  /** The body's choice questions, each with how it stands against the author's default. */
+  questions?: CardAnswerQuestion[];
+  /** The owner pressed the hub's own Decline: none of what the card offered. */
+  declined?: true;
   /** When it was sent (ms since the epoch); set by the server. */
   sent_at?: number;
   /** How it reached the card's source: `card answer` (an agent's card) or the firstmate command that took it. */
@@ -408,6 +416,8 @@ export interface HubCard {
   thread: CardMessage[];
   /** Who owes the next word: the first mate, while the card is Sent and your last answer went in as an inbox note with no reply yet; else null. */
   answers_next: "firstmate" | null;
+  /** No answer can reach whoever asked, such as a firstmate home no longer read: the card can only be put away. */
+  unanswerable?: true;
   /** A firstmate card's first mate, from `ready` as the card pass last read it (`unknown`: never read, or not a firstmate card). */
   mate: "ready" | "away" | "offline" | "unknown";
   /** A reply came after you last saw the card. A reply never moves the card between groups. */

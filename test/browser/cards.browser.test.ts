@@ -10,7 +10,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import type { Browser, Page } from "playwright-core";
+import type { Browser, Locator, FrameLocator, Page } from "playwright-core";
 import type { CardsResponse } from "../../src/shared/hub-api.ts";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { ownerHeaders } from "../owner.ts";
@@ -375,15 +375,15 @@ test("a card being looked at holds still while a new card arrives; looking away 
 test("opening a card marks it seen and shows it full size; Done puts it away", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, problems, close } = await cardsTab(1440);
-  const card = page.locator(`[data-card="${ids.wording}"]`);
+  const card = page.locator(`[data-card="${ids.report}"]`);
   assert.equal(await card.locator(".cc-dot").count(), 1, "unread");
   await card.locator(".cc-open").click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByText("Rename the help text for adding a book?").waitFor();
-  await dialog.frameLocator("iframe").getByText("shelf --help").waitFor();
+  await dialog.getByText("November spending export checked").waitFor();
+  await dialog.frameLocator("iframe").getByText("214 rows for November.").waitFor();
   await dialog.getByRole("button", { name: "Done" }).click();
   // Done moves on to the next card; Esc goes back to the grid.
-  await dialog.locator(".cf-title", { hasNotText: "Rename the help text" }).waitFor();
+  await dialog.locator(".cf-title", { hasNotText: "November spending" }).waitFor();
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
   // Back on the grid the focus is on the card last shown, which holds the grid still: look away.
@@ -392,9 +392,9 @@ test("opening a card marks it seen and shows it full size; Done puts it away", a
   await page.mouse.move(2, 2);
   await page
     .locator(".cards-group", { has: page.locator("h2", { hasText: "Quiet" }) })
-    .locator(`[data-card="${ids.wording}"]`)
+    .locator(`[data-card="${ids.report}"]`)
     .waitFor();
-  const after = (await cards()).groups.flatMap((g) => g.cards).find((c) => c.id === ids.wording);
+  const after = (await cards()).groups.flatMap((g) => g.cards).find((c) => c.id === ids.report);
   assert.equal(after?.state, "done");
   assert.ok(after?.seen_at, "seen");
   assert.deepEqual(problems, []);
@@ -482,11 +482,11 @@ test("the focused card on screen: decision, merge and attention cards, light and
             .getByRole("dialog")
             .locator('.cf-body iframe:not([style*="height: 160px"])')
             .waitFor();
-          await page
-            .getByRole("dialog")
-            .frameLocator(".cf-body iframe")
-            .getByText("Everything, both ways")
-            .click();
+          const body = page.getByRole("dialog").frameLocator(".cf-body iframe");
+          // Dispatched, not clicked: a pointer click right after the dialog grows in or scrolls can miss the body's
+          // sandboxed frame, and these picks only set up what the screenshot shows.
+          await body.getByRole("radio", { name: /^Everything, both ways/ }).dispatchEvent("click");
+          await body.getByRole("checkbox", { name: /A budget goes over/ }).dispatchEvent("click");
         }
         await focusShot(page, `${name}-${width}-${scheme}`);
         if (name === "decision") {
@@ -521,12 +521,18 @@ test("the focused card: the pager, forms answered in place, drafts kept while mo
   for (let i = 0; ; i++) {
     await body.getByText("Everything, both ways").click();
     try {
-      await dialog.getByText("1 of 3 picked · 2 defaults").waitFor({ timeout: 1000 });
+      // The checklist is required and unpicked; the plan's ticks are no question and keep their defaults.
+      await dialog
+        .getByText("1 to answer · 1 of 3 picked · 1 default · 1 changed")
+        .waitFor({ timeout: 1000 });
       break;
     } catch (err) {
       if (i === 9) throw err;
     }
   }
+  await tick(body.getByRole("checkbox", { name: /A budget goes over/ }));
+  await tick(body.getByRole("checkbox", { name: /A bill is split/ }));
+  await dialog.getByText("2 of 3 picked · 1 default · 1 changed").waitFor();
   // R from inside the body: the reply field.
   await page.keyboard.press("r");
   // From the body's frame, R reaches the chrome as a message: type once the reply field has the focus.
@@ -542,7 +548,7 @@ test("the focused card: the pager, forms answered in place, drafts kept while mo
   await page.keyboard.press("ArrowLeft");
   await dialog.locator(".cf-title", { hasText: "Shared budgets with Sam" }).waitFor();
   assert.equal(await dialog.locator(".cf-reply textarea").inputValue(), "Start with part 1 only");
-  await dialog.getByText("1 of 3 picked · 2 defaults").waitFor();
+  await dialog.getByText("2 of 3 picked · 1 default · 1 changed").waitFor();
   assert.ok(
     await body.getByRole("radio", { name: /Everything, both ways/ }).isChecked(),
     "the body's pick is put back",
@@ -595,6 +601,20 @@ test("the focused card: the pager, forms answered in place, drafts kept while mo
         tell: { over: true, split: true, every: false },
         parts: ["2"],
       },
+      questions: [
+        {
+          name: "sharing",
+          values: ["Everything, both ways"],
+          labels: ["Everything, both ways"],
+          how: "changed",
+        },
+        {
+          name: "tell",
+          values: ["over", "split"],
+          labels: ["A budget goes over", "A bill is split"],
+          how: "proposed",
+        },
+      ],
       reply: "Start with part 1 only",
       notes: [
         {
@@ -665,3 +685,314 @@ test(
     await close();
   },
 );
+
+// The owner asked for Infinitary's answering on cards: required choices unpicked with the author's
+// pick tagged, a "Something else" row, a worded line per question, and a default button that waits.
+const SHARING = `root = Stack([plan])
+plan = Form("share", btns, [q1, q2, q3, q4, q5, q6])
+btns = Buttons([])
+q1 = FormControl("Who can Sam invite?", invite)
+invite = RadioGroup("invite", [r1, r2], "household")
+r1 = RadioItem("People in your household", "They see shared budgets only", "household")
+r2 = RadioItem("Anyone with the link", "Easier, and less private", "link")
+q2 = FormControl("Tell Sam when", tell)
+tell = CheckBoxGroup("tell", [c1, c2])
+c1 = CheckBoxItem("A budget goes over", "", "over", true)
+c2 = CheckBoxItem("A bill is split", "", "split", true)
+q3 = FormControl("Currency of shared totals", currency)
+currency = Select("currency", [s1, s2], "Pick a currency", null, null, null, "eur")
+s1 = SelectItem("eur", "Euro")
+s2 = SelectItem("usd", "US dollar")
+q4 = FormControl("Where the split shows", place)
+place = OptionCards("place", "single", [o1, o2], null, "bill")
+o1 = OptionCard("bill", "On the bill", "Each bill shows both shares")
+o2 = OptionCard("month", "Month end", "One summary per month")
+q5 = FormControl("What does Sam see?", sharing)
+sharing = TradeoffChart("sharing", "Easy to set up", "Privacy", [t1, t2], "Shared budgets only")
+t1 = TradeoffOption("Shared budgets only", 2, 3)
+t2 = TradeoffOption("Everything, both ways", 3, 1)
+q6 = FormControl("Colour for Sam's entries", colour)
+colour = RadioGroup("colour", [k1, k2], "teal", {required: false})
+k1 = RadioItem("Teal", "", "teal")
+k2 = RadioItem("Plum", "", "plum")`;
+
+async function openCard(page: Page, id: string) {
+  await page.locator(`[data-card="${id}"] .cc-open`).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator('.cf-body iframe:not([style*="height: 160px"])').waitFor();
+  return { dialog, body: dialog.frameLocator(".cf-body iframe") };
+}
+
+/** Picks in a card body by keyboard: a pointer click into its sandboxed frame right after the dialog moves or
+ * resizes can be dropped by the browser, and a key press goes to the focused field. */
+const tick = async (field: Locator) => {
+  await field.press(" ");
+  assert.ok(await field.isChecked(), "picked");
+};
+
+/** The question the keyboard is on inside the card's body, as form.name. */
+const focused = (body: FrameLocator) =>
+  body
+    .locator("[data-austere-field] :focus")
+    .first()
+    .evaluate((el) => el.closest<HTMLElement>("[data-austere-field]")?.dataset.austereField);
+
+const answered = async (page: Page) =>
+  page.getByRole("dialog").locator(".cf-sent, .cf-thread, .cf-standing", { hasText: /Sent|Taken/ });
+
+test("card questions: unpicked, stepped through, waited for, and answered one worded line each", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const id = post(
+    ["--title", "Budgets sharing: how should it work?", "--project", "ledger", "--action", "Build"],
+    SHARING,
+  );
+  const { page, problems, close } = await cardsTab(1440);
+  const { dialog, body } = await openCard(page, id);
+  const count = dialog.locator(".cf-count [role=status]");
+  await count.getByText("5 to answer · 0 of 6 picked · 1 default", { exact: true }).waitFor();
+  for (const name of [/People in your household/, /A budget goes over/, /On the bill/])
+    assert.ok(
+      !(await body
+        .getByRole(/goes/.test(String(name)) ? "checkbox" : "radio", { name })
+        .isChecked()),
+      String(name),
+    );
+  assert.match(
+    (await body
+      .getByRole("radio", { name: /People in/ })
+      .locator("..")
+      .innerText()) ?? "",
+    /Recommended/,
+  );
+  assert.ok(await body.getByRole("radio", { name: /Teal/ }).isChecked(), "optional keeps its pick");
+  assert.match(
+    (await body.getByRole("radio", { name: /Teal/ }).locator("..").innerText()) ?? "",
+    /Default/,
+  );
+  assert.equal(await dialog.getByRole("button", { name: "Done" }).count(), 0);
+  await dialog.getByRole("button", { name: "Decline" }).waitFor();
+  // The default button does not take the press; it puts the keyboard on the first empty question.
+  const build = dialog.getByRole("button", { name: /^Build/ });
+  await build.click();
+  assert.equal(await build.getAttribute("aria-pressed"), "false");
+  assert.equal(await focused(body), "share.invite");
+  await tick(body.getByRole("radio", { name: /Anyone with the link/ }));
+  await build.click();
+  assert.equal(await focused(body), "share.tell");
+  await tick(body.getByRole("checkbox", { name: /A budget goes over/ }));
+  await tick(body.getByRole("checkbox", { name: /A bill is split/ }));
+  // Something else opens a field and has the keyboard; empty, it is no answer yet.
+  await body.getByRole("combobox").selectOption("Something else");
+  await body.getByRole("textbox", { name: "Something else" }).and(body.locator(":focus")).waitFor();
+  await count.getByText(/^3 to answer ·/).waitFor();
+  await page.keyboard.type("Swiss franc");
+  await tick(body.getByRole("radio", { name: /On the bill/ }));
+  await tick(body.getByRole("radio", { name: /^Shared budgets only/ }));
+  await count.getByText("5 of 6 picked · 1 default · 2 changed", { exact: true }).waitFor();
+  await dialog.getByRole("button", { name: "Next question" }).click();
+  assert.equal(await focused(body), "share.invite");
+  await dialog.getByRole("button", { name: "Previous question" }).click();
+  assert.equal(await focused(body), "share.colour");
+  // The pick goes on to the next card; back to see it taken.
+  await build.click();
+  await dialog.getByText("1 answer ready").waitFor();
+  await page.keyboard.press("k");
+  await dialog.locator(".cf-title", { hasText: "Budgets sharing: how should it work?" }).waitFor();
+  assert.equal(await build.getAttribute("aria-pressed"), "true");
+  await dialog.getByRole("button", { name: /Send now/ }).click();
+  await (await answered(page)).first().waitFor();
+  const out = cli(["card", "answer", id]);
+  assert.ok(
+    out.includes(
+      [
+        '  - invite: "Anyone with the link" (link), changed',
+        '  - tell: "A budget goes over" (over), "A bill is split" (split), as proposed',
+        '  - currency: "Swiss franc", written in',
+        '  - place: "On the bill" (bill), as proposed',
+        '  - sharing: "Shared budgets only", as proposed',
+        '  - colour: skipped, default "Teal" (teal), as proposed',
+      ].join("\n"),
+    ),
+    out,
+  );
+  assert.doesNotMatch(out, /Current settings/);
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+const INVITE = (items: string) => `root = Stack([q1, q2])
+q1 = FormControl("Who can Sam invite?", invite)
+invite = RadioGroup("invite", [${items}], "household")
+r1 = RadioItem("People in your household", "", "household")
+r2 = RadioItem("Anyone with the link", "", "link")
+r3 = RadioItem("Only people you name", "", "named")
+q2 = FormControl("Tell Sam when", tell)
+tell = CheckBoxGroup("tell", [c1])
+c1 = CheckBoxItem("A budget goes over", "", "over")`;
+
+test("card questions: a reply carries the picks as context, and a re-posted card keeps them", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const args = [
+    "--title",
+    "Invites",
+    "--project",
+    "ledger",
+    "--task",
+    "LDG-20",
+    "--action",
+    "Build",
+  ];
+  const id = post(args, INVITE("r1, r2"));
+  const { page, problems, close } = await cardsTab(1440);
+  let { dialog, body } = await openCard(page, id);
+  await tick(body.getByRole("radio", { name: /Anyone with the link/ }));
+  await tick(body.getByRole("checkbox", { name: /A budget goes over/ }));
+  await dialog.getByText("2 of 2 picked · 2 changed").waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  // The new version has another option and no checkbox of the old name.
+  post(args, INVITE("r1, r2, r3").replace('"over")', '"late")'));
+  await page.reload();
+  await page.locator(".cards-grid").first().waitFor();
+  ({ dialog, body } = await openCard(page, id));
+  assert.ok(await body.getByRole("radio", { name: /Anyone with the link/ }).isChecked(), "kept");
+  assert.ok(!(await body.getByRole("checkbox", { name: /A budget goes over/ }).isChecked()));
+  await dialog.getByText("1 to answer · 1 of 2 picked · 1 changed").waitFor();
+  assert.ok(await dialog.getByRole("button", { name: /Send now/ }).isDisabled(), "not by itself");
+  await dialog.locator(".cf-reply textarea").fill("Which of these is safer?");
+  await dialog.getByRole("button", { name: /Send now/ }).click();
+  await (await answered(page)).first().waitFor();
+  const out = cli(["card", "answer", id]);
+  assert.match(out, /reply: Which of these is safer\?/);
+  assert.match(
+    out,
+    /answers: \|\n {2}Current settings \(context, not permission\):\n {2}- invite: "Anyone with the link" \(link\), changed\n/,
+  );
+  assert.doesNotMatch(out, /action:/);
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+test("card questions: a decision is declined or refused by its own no, never put away", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const args = ["--project", "ledger", "--action", "Build"];
+  const own = post(["--title", "Ship the invite link?", ...args, "--no", "Not now"]);
+  const id = post(["--title", "Ship the invite email?", ...args]);
+  const { page, problems, close } = await cardsTab(1440);
+  assert.equal(await page.locator(`[data-card="${id}"] .cc-done`).count(), 0);
+  await page.locator(`[data-card="${own}"] .cc-open`).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /Not now/ }).waitFor();
+  assert.equal(await dialog.getByRole("button", { name: /^(Decline|Done)$/ }).count(), 0);
+  // No questions, no count.
+  assert.equal(await dialog.locator(".cf-count").innerText(), "");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await page.locator(`[data-card="${id}"] .cc-open`).click();
+  await dialog.getByRole("button", { name: "Decline" }).click();
+  await page.locator(".cards-send").getByRole("button", { name: /^Send/ }).first().click();
+  await page.locator(".cards-send").waitFor({ state: "hidden" });
+  assert.match(cli(["card", "answer", id]), /declined: none of these/);
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+test(
+  "card questions: a firstmate card's answer reaches firstmate worded",
+  { skip: process.platform === "win32" && "firstmate's scripts are POSIX shell" },
+  async (t) => {
+    if (skipReason) return t.skip(skipReason);
+    const id = post(
+      [
+        "--title",
+        "Which sign-in first?",
+        "--task",
+        "sso",
+        "--firstmate",
+        HOME,
+        "--action",
+        "Build",
+      ],
+      INVITE("r1, r2"),
+    );
+    const { page, problems, close } = await cardsTab(1440);
+    const { dialog, body } = await openCard(page, id);
+    await tick(body.getByRole("radio", { name: /People in your household/ }));
+    await tick(body.getByRole("checkbox", { name: /A budget goes over/ }));
+    await dialog.getByText("2 of 2 picked · 1 changed").waitFor();
+    await dialog.getByRole("button", { name: /^Build/ }).click();
+    await page.locator(".cards-send").getByRole("button", { name: /^Send/ }).first().click();
+    await page.locator(".cards-send").waitFor({ state: "hidden" });
+    const log = fs.readFileSync(path.join(HOME, "state", "answers.log"), "utf8");
+    assert.ok(
+      log.includes(
+        'Build\n- invite: "People in your household" (household), as proposed\n- tell: "A budget goes over" (over), changed\n',
+      ),
+      log,
+    );
+    assert.deepEqual(problems, []);
+    await close();
+  },
+);
+
+const CONDITIONAL = `$who = "link"
+$more = "no"
+root = Stack([q1, q2, extra])
+q1 = FormControl("Who can Sam invite?", invite)
+invite = RadioGroup("invite", [r1, r2], null, {required: false}, $who)
+r1 = RadioItem("People in your household", "", "household")
+r2 = RadioItem("Anyone with the link", "", "link")
+q2 = FormControl("Set a limit?", limit)
+limit = RadioGroup("limit", [n, y], null, null, $more)
+n = RadioItem("No limit", "", "off")
+y = RadioItem("A monthly limit", "", "on")
+extra = $more == "on" ? q3 : null
+q3 = FormControl("How much?", amount)
+amount = RadioGroup("amount", [a1, a2])
+a1 = RadioItem("100", "", "100")
+a2 = RadioItem("500", "", "500")`;
+
+test("card questions: a preset optional answer shows as its default, and a question shown by another is asked only while shown", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const id = post(
+    ["--title", "Limits", "--project", "ledger", "--action", "Build"],
+    // Required, so it may not arrive picked: the card starts it empty.
+    CONDITIONAL.replace('$more = "no"', '$more = ""'),
+  );
+  const { page, problems, close } = await cardsTab(1440);
+  const { dialog, body } = await openCard(page, id);
+  const count = dialog.locator(".cf-count [role=status]");
+  await count.getByText("1 to answer · 0 of 2 picked · 1 default", { exact: true }).waitFor();
+  assert.ok(await body.getByRole("radio", { name: /Anyone with the link/ }).isChecked());
+  await tick(body.getByRole("radio", { name: /A monthly limit/ }));
+  await count.getByText(/^1 to answer · 1 of 3 picked/).waitFor();
+  await tick(body.getByRole("radio", { name: /No limit/ }));
+  await count.getByText("1 of 2 picked · 1 default · 1 changed", { exact: true }).waitFor();
+  await dialog.getByRole("button", { name: /^Build/ }).click();
+  await dialog.getByText("1 answer ready").waitFor();
+  await page.keyboard.press("k");
+  await dialog.locator(".cf-title", { hasText: "Limits" }).waitFor();
+  await dialog.getByRole("button", { name: /Send now/ }).click();
+  await (await answered(page)).first().waitFor();
+  const out = cli(["card", "answer", id]);
+  assert.match(out, /- invite: skipped, default "Anyone with the link" \(link\), as proposed/);
+  assert.match(out, /- limit: "No limit" \(off\), changed/);
+  assert.doesNotMatch(out, /amount/);
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+test("card questions are a card's: the same program on a review page arrives picked, as before", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.setContent(
+    `<!doctype html><html><head></head><body><script type="text/openui">\n${SHARING}\n</script></body></html>`,
+  );
+  await page.addScriptTag({ path: path.resolve("dist", "austere.js") });
+  await page.getByRole("radio", { name: /People in your household/ }).waitFor();
+  assert.ok(await page.getByRole("radio", { name: /People in your household/ }).isChecked());
+  assert.equal(await page.getByText("Something else").count(), 1, "the TradeoffChart's, as before");
+  assert.equal(await page.getByText("Recommended").count(), 0);
+  await context.close();
+});

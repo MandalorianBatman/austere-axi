@@ -48,6 +48,8 @@ export interface CheckProgramOptions {
   limits?: Record<string, ComponentLimit[]>;
   /** A page written section by section: a name not defined yet is pending, not an error. */
   draft?: boolean;
+  /** A card body, whose choice questions follow the card rules (runtime/card-questions.tsx). */
+  card?: boolean;
 }
 
 /** Every rendered element of a component, found by walking from the root. */
@@ -65,6 +67,70 @@ export function elementsOf(root: unknown, typeName: string): ElementNode[] {
     for (const child of Array.isArray(v) ? v : Object.values(node.props || {})) stack.push(child);
   }
   return out;
+}
+
+const CARD_CHOICES = [
+  "RadioGroup",
+  "CheckBoxGroup",
+  "Select",
+  "OptionCards",
+  "TradeoffChart",
+  "Chips",
+];
+
+/** Whether a field's `value` already holds a pick: a word, a list, or a ticked box. */
+function holdsPick(value: unknown): boolean {
+  if (typeof value === "string") return value !== "";
+  if (Array.isArray(value)) return value.length > 0;
+  return !!value && typeof value === "object" && Object.values(value).some((v) => v === true);
+}
+
+/** What a card body's choice questions get wrong: the card draws them itself, and only those it knows. */
+function cardNotes(parsed: ParseResult, lineOf: (id: string | undefined) => number | undefined) {
+  const errors: CheckEntry[] = [];
+  const warnings: CheckEntry[] = [];
+  // Tabs and Accordion do not mount what is closed, so the hub would never hear of the question.
+  for (const container of ["Tabs", "Accordion"]) {
+    for (const box of elementsOf(parsed.root, container)) {
+      for (const component of CARD_CHOICES.filter((c) => c !== "Chips")) {
+        for (const el of elementsOf(box, component)) {
+          errors.push({
+            code: "hidden-question",
+            statement: el.statementId,
+            line: lineOf(el.statementId),
+            component,
+            message: `${component} "${String((el.props as Record<string, unknown>).name)}" is inside ${container}, which can be closed: the owner could send the card without seeing it. Put choice questions outside Tabs and Accordion.`,
+          });
+        }
+      }
+    }
+  }
+  for (const component of CARD_CHOICES) {
+    for (const el of elementsOf(parsed.root, component)) {
+      const props: Record<string, unknown> = el.props;
+      const at = { statement: el.statementId, line: lineOf(el.statementId), component };
+      if (component === "Chips") {
+        warnings.push({
+          code: "no-something-else",
+          ...at,
+          message:
+            'Chips has no "Something else" row, so the owner cannot answer in their own words. Use RadioGroup, CheckBoxGroup, Select or OptionCards on a card.',
+        });
+        continue;
+      }
+      if ((props.rules as { required?: unknown } | null | undefined)?.required === false) continue;
+      const bound = props.value as { k?: unknown; n?: unknown } | undefined;
+      const held =
+        bound?.k === "StateRef" ? parsed.stateDeclarations?.[String(bound.n)] : props.value;
+      if (holdsPick(held))
+        errors.push({
+          code: "pre-picked-choice",
+          ...at,
+          message: `${component} "${String(props.name)}" is required and its value is already picked. A card's required choice arrives unpicked: name your pick as the default (shown as Recommended), or make the question optional with rules {required: false}.`,
+        });
+    }
+  }
+  return { errors, warnings };
 }
 
 /** A State of kind "initial" or "final" is drawn as a dot: a detail (and a real state's label) never shows. */
@@ -110,6 +176,7 @@ export function checkProgram(
     decorate = (entry) => entry,
     limits = {},
     draft = false,
+    card = false,
   }: CheckProgramOptions,
 ): CheckResult {
   const errors: CheckEntry[] = [];
@@ -243,6 +310,11 @@ export function checkProgram(
         });
       }
     }
+  }
+  if (card) {
+    const notes = cardNotes(parsed, lineOf);
+    errors.push(...notes.errors);
+    warnings.push(...notes.warnings);
   }
   const dupes = new Map<string, number>();
   for (const s of statements) dupes.set(s.id, (dupes.get(s.id) || 0) + 1);

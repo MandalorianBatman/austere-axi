@@ -8,10 +8,14 @@ import {
   draftFor,
   fieldsOf,
   formCount,
+  frameQuestions,
   isReady,
+  offersDecline,
   toAnswer,
+  waitingDecision,
   withState,
 } from "../src/chrome/card-answer.ts";
+import type { CardQuestion } from "../src/shared/card-questions.ts";
 
 const STATE = {
   plan: {
@@ -39,7 +43,7 @@ test("drafts: a form change counts as picked once; the counter; ready; the answe
   let d = withState(EMPTY_DRAFT, STATE, "plan.sharing");
   d = withState(d, STATE, "plan.sharing");
   assert.deepEqual(d.picked, ["plan.sharing"]);
-  assert.deepEqual(formCount(d), { total: 4, picked: 1, defaults: 3 });
+  assert.deepEqual(formCount(d), { toAnswer: 0, total: 4, picked: 1, defaults: 3, changed: 0 });
   assert.ok(isReady(d), "a changed field is an answer");
   // Defaults alone are not: the owner did nothing yet.
   assert.ok(!isReady(withState(EMPTY_DRAFT, STATE)));
@@ -70,6 +74,169 @@ test("drafts: one for an older version of the card (posted again since) is not u
   // Done given by Run in Terminal is no new question: what was begun before it is still there to send.
   const answer = { action: "Done", values: null, reply: null, notes: [], ran_on: 5 };
   assert.deepEqual(draftFor({ a: d }, { id: "a", updated_at: 9, answer }), { ...d, version: 9 });
+});
+
+// The owner's ask: a card's choice questions are answered as Infinitary's were (required ones
+// unpicked, each answer worded, the default button waiting). What a frame reports for one:
+const question = (name: string, over: Partial<CardQuestion> = {}): CardQuestion => ({
+  key: `plan.${name}`,
+  name,
+  required: true,
+  answered: false,
+  touched: false,
+  defaulted: false,
+  how: null,
+  values: [],
+  labels: [],
+  ...over,
+});
+const picked = (value: string, label: string): Partial<CardQuestion> => ({
+  answered: true,
+  touched: true,
+  how: "changed",
+  values: [value],
+  labels: [label],
+});
+const skipped: Partial<CardQuestion> = {
+  required: false,
+  defaulted: true,
+  how: "skipped",
+  values: ["teal"],
+  labels: ["Teal"],
+};
+const CARD = { actions: [{ label: "Build it" }, { label: "Critique" }] };
+const asked = (questions: CardQuestion[], value: string) => ({
+  ...EMPTY_DRAFT,
+  state: {
+    plan: {
+      invite: { value },
+      "invite~card": { value: { t: !!value, on: false, text: "" } },
+      colour: { value: "teal" },
+    },
+  },
+  questions,
+});
+
+test("card questions: the counter; the default button alone waits for required answers", () => {
+  const open = asked([question("invite"), question("colour", skipped)], "");
+  assert.deepEqual(formCount(open), {
+    toAnswer: 1,
+    total: 2,
+    picked: 0,
+    defaults: 1,
+    changed: 0,
+  });
+  assert.ok(!isReady({ ...open, action: "Build it" }, CARD));
+  assert.ok(isReady({ ...open, action: "Critique" }, CARD));
+  assert.ok(isReady({ ...open, reply: "ask me tomorrow" }, CARD));
+  // A card with --no and no --action: saying no needs no answers.
+  assert.ok(
+    isReady(
+      { ...open, action: "Not now" },
+      { actions: [{ label: "Not now", declines: true as const }] },
+    ),
+  );
+  const done = asked(
+    [question("invite", picked("link", "Anyone with the link")), question("colour", skipped)],
+    "link",
+  );
+  assert.deepEqual(formCount(done), {
+    toAnswer: 0,
+    total: 2,
+    picked: 1,
+    defaults: 1,
+    changed: 1,
+  });
+  assert.ok(isReady({ ...done, action: "Build it" }, CARD));
+});
+
+test("card questions: the answer words each question, a skip with its default, an empty one not at all", () => {
+  const d = asked([question("invite"), question("colour", skipped)], "");
+  assert.deepEqual(toAnswer({ ...d, reply: "which is safer?" }, CARD), {
+    action: null,
+    values: { colour: "teal" },
+    reply: "which is safer?",
+    notes: [],
+    questions: [{ name: "colour", values: ["teal"], labels: ["Teal"], how: "skipped" }],
+  });
+});
+
+test("card questions: a new version of the card keeps the owner's picks and nothing that would send", () => {
+  const d = {
+    ...asked([question("invite", picked("link", "Anyone with the link"))], "link"),
+    action: "Build it",
+    reply: "go",
+    notes: [{ note: "why?" }],
+    picked: ["plan.invite"],
+    version: 5,
+  };
+  const next = draftFor({ a: d }, { id: "a", updated_at: 9 });
+  assert.deepEqual(next, {
+    ...EMPTY_DRAFT,
+    version: 9,
+    // The untouched default (colour) comes from the new card, not the old draft.
+    state: {
+      plan: {
+        invite: { value: "link" },
+        "invite~card": { value: { t: true, on: false, text: "" } },
+      },
+    },
+  });
+  assert.ok(!isReady(next, CARD));
+});
+
+test("a waiting decision ends with an answer: Decline unless the card says no itself", () => {
+  const card = {
+    kind: "decision",
+    state: "open",
+    source: "agent",
+    actions: [{ label: "Build it" }],
+  } as const;
+  const withNo = {
+    ...card,
+    actions: [...card.actions, { label: "Not now", declines: true as const }],
+  };
+  assert.ok(waitingDecision(card) && offersDecline({ ...card, actions: [...card.actions] }));
+  assert.ok(!offersDecline({ ...withNo }));
+  for (const other of [
+    { ...card, kind: "note" },
+    { ...card, state: "sent" },
+    { ...card, unanswerable: true },
+    { ...card, source: "github" },
+  ] as const)
+    assert.ok(!waitingDecision(other), JSON.stringify(other));
+  assert.deepEqual(
+    toAnswer(
+      { ...asked([question("invite", picked("link", "Link"))], "link"), action: "Decline" },
+      CARD,
+    ),
+    { action: null, values: null, reply: null, notes: [], declined: true },
+  );
+  // A button the author named Decline is theirs.
+  assert.equal(
+    toAnswer({ ...EMPTY_DRAFT, action: "Decline" }, { actions: [{ label: "Decline" }] }).action,
+    "Decline",
+  );
+});
+
+test("card questions: a frame's report is read as data; an entry that is not a question is dropped", () => {
+  assert.deepEqual(frameQuestions("nope"), []);
+  assert.deepEqual(
+    frameQuestions([null, { key: 1 }, { key: "plan.x", name: "x", how: "evil", values: [1, "a"] }]),
+    [
+      {
+        key: "plan.x",
+        name: "x",
+        required: false,
+        answered: false,
+        touched: false,
+        defaulted: false,
+        how: null,
+        values: ["a"],
+        labels: [],
+      },
+    ],
+  );
 });
 
 test("keys: J K and arrows move, Ctrl/Cmd or Alt+1-4 press, Ctrl/Cmd+Enter sends, R replies, Esc closes or leaves a field", () => {

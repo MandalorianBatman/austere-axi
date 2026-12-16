@@ -1,6 +1,11 @@
 // The focused card's answers, pure: a draft per card (kept in this browser while the owner moves between cards), what
 // makes one ready to send, the answer it sends, the form counter, and the focused card's keys.
 import type { CardAnswer, CardNote, HubCard } from "../shared/hub-api.ts";
+import { isMetaKey, metaKey } from "../shared/card-questions.ts";
+import type { CardAnswerQuestion, CardQuestion } from "../shared/card-questions.ts";
+
+/** The hub's own "no" on a waiting decision whose author gave none. */
+export const DECLINE = "Decline";
 
 /** What the owner has given a card so far. `state` is the body's form state as the frame sent it (put back on return). */
 export interface Draft {
@@ -10,6 +15,8 @@ export interface Draft {
   state: Record<string, unknown> | null;
   /** The form fields the owner changed (form.name); the rest keep their defaults. */
   picked: string[];
+  /** The body's choice questions as its frame last reported them; unset until it has. */
+  questions?: CardQuestion[];
   /** The card's `updated_at` when the owner started: an answer to that version only. */
   version: number;
 }
@@ -34,7 +41,36 @@ export function draftFor(
   const d = drafts[c.id];
   if (d && d.version === c.updated_at) return d;
   if (d && d.version === c.answer?.ran_on) return { ...d, version: c.updated_at };
-  return { ...EMPTY_DRAFT, version: c.updated_at };
+  // The owner's picks carry to the new version (the body drops those whose option is gone); the
+  // button, the reply and the notes answered the old one, so the new card is not ready by itself.
+  const state = d ? touchedOnly(d.state) : null;
+  return { ...EMPTY_DRAFT, state, version: c.updated_at };
+}
+
+type Fields = Record<string, unknown>;
+const record = (v: unknown): Fields | null =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Fields) : null;
+
+/** A form state cut to the questions the owner picked or wrote in, with their marks. */
+function touchedOnly(state: Draft["state"]): Draft["state"] {
+  const keep = (fields: Fields) => {
+    const out: Fields = {};
+    for (const [name, mark] of Object.entries(fields)) {
+      if (!isMetaKey(name) || record(record(mark)?.value)?.t !== true) continue;
+      const field = name.slice(0, -metaKey("").length);
+      out[name] = mark;
+      if (field in fields) out[field] = fields[field];
+    }
+    return out;
+  };
+  const out = keep(state ?? {});
+  for (const [form, fields] of Object.entries(state ?? {})) {
+    const inner = record(fields);
+    if (!inner || "value" in inner) continue;
+    const kept = keep(inner);
+    if (Object.keys(kept).length) out[form] = kept;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 /** The form fields in a frame's state, as [form.name, value]: `{form: {field: {value}}}`, or a field outside a form. */
@@ -43,43 +79,150 @@ export function fieldsOf(state: Record<string, unknown> | null): [string, unknow
   const isField = (v: unknown): v is { value: unknown } =>
     !!v && typeof v === "object" && !Array.isArray(v) && "value" in v;
   for (const [k, v] of Object.entries(state ?? {})) {
-    if (k.startsWith("$")) continue;
+    if (k.startsWith("$") || isMetaKey(k)) continue;
     if (isField(v)) out.push([k, v.value]);
     else if (v && typeof v === "object" && !Array.isArray(v))
-      for (const [f, fv] of Object.entries(v)) if (isField(fv)) out.push([`${k}.${f}`, fv.value]);
+      for (const [f, fv] of Object.entries(v))
+        if (isField(fv) && !isMetaKey(f)) out.push([`${k}.${f}`, fv.value]);
   }
   return out;
 }
 
-/** "1 of 3 picked · 2 defaults", as numbers; null before the body has sent its form. */
-export function formCount(d: Draft): { total: number; picked: number; defaults: number } | null {
-  const keys = fieldsOf(d.state).map(([k]) => k);
-  if (!keys.length) return null;
-  const picked = keys.filter((k) => d.picked.includes(k)).length;
-  return { total: keys.length, picked, defaults: keys.length - picked };
+export interface FormCount {
+  /** Required questions with no answer yet. */
+  toAnswer: number;
+  total: number;
+  picked: number;
+  /** Untouched and sending the author's default. */
+  defaults: number;
+  changed: number;
 }
 
-/** Ready to send: the owner did something (pressed a button, wrote, noted, or changed a form field). */
-export function isReady(d: Draft | undefined): boolean {
-  return !!d && (!!d.action || !!d.reply.trim() || d.notes.length > 0 || d.picked.length > 0);
+/** Fields (form.name) of choice questions the body no longer shows, such as behind a condition. */
+function hiddenQuestions(d: Draft): Set<string> {
+  if (!d.questions) return new Set();
+  const asked = new Set(d.questions.map((q) => q.key));
+  const marked: string[] = [];
+  for (const [k, v] of Object.entries(d.state ?? {})) {
+    if (isMetaKey(k)) marked.push(k);
+    else for (const f of Object.keys(record(v) ?? {})) if (isMetaKey(f)) marked.push(`${k}.${f}`);
+  }
+  const fields = marked.map((k) => k.slice(0, -metaKey("").length));
+  return new Set(fields.filter((k) => !asked.has(k)));
+}
+
+/** The footer's "1 to answer · 2 of 3 picked · 2 defaults · 1 changed"; null before the body has sent its form. */
+export function formCount(d: Draft): FormCount | null {
+  const questions = d.questions ?? [];
+  const asked = new Set(questions.map((q) => q.key));
+  // Fields that are no choice question (a text box, a plan's ticks): untouched, they send what they show.
+  const hidden = hiddenQuestions(d);
+  const others = fieldsOf(d.state)
+    .map(([k]) => k)
+    .filter((k) => !asked.has(k) && !hidden.has(k));
+  const total = questions.length + others.length;
+  if (!total) return null;
+  const used = others.filter((k) => d.picked.includes(k)).length;
+  return {
+    toAnswer: questions.filter((q) => q.required && !q.answered).length,
+    total,
+    picked: used + questions.filter((q) => q.answered).length,
+    defaults: others.length - used + questions.filter((q) => q.defaulted).length,
+    changed: questions.filter((q) => q.touched && (q.how === "changed" || q.how === "written"))
+      .length,
+  };
+}
+
+/** The first required question still empty: the default button waits for it. */
+export const firstEmpty = (d: Draft): CardQuestion | undefined =>
+  d.questions?.find((q) => q.required && !q.answered);
+
+/** A decision the owner has not answered: it ends with an answer, so it has no Done. */
+export const waitingDecision = (
+  c: Pick<HubCard, "kind" | "state" | "source" | "unanswerable">,
+): boolean =>
+  !c.unanswerable &&
+  c.kind === "decision" &&
+  c.state === "open" &&
+  (c.source === "agent" || c.source === "firstmate");
+
+/** Whether the hub adds its own Decline to the card's buttons. */
+export const offersDecline = (
+  c: Pick<HubCard, "kind" | "state" | "source" | "unanswerable" | "actions">,
+): boolean => waitingDecision(c) && !c.actions.some((a) => a.declines || a.label === DECLINE);
+
+/** The button that waits for required answers: the first one, unless it is the card's "no" (given without any choice). */
+export const defaultAction = (c: Pick<HubCard, "actions">) =>
+  c.actions[0]?.declines ? undefined : c.actions[0];
+
+/** Ready to send: the owner did something, and a pick of the card's default button has its required answers. */
+export function isReady(d: Draft | undefined, c?: Pick<HubCard, "actions">): boolean {
+  if (!d) return false;
+  if (c && d.action && d.action === defaultAction(c)?.label && firstEmpty(d)) return false;
+  return !!d.action || !!d.reply.trim() || d.notes.length > 0 || d.picked.length > 0;
 }
 
 /** The answer a draft sends: every form value (defaults too, the owner accepted them), each under its field's name. */
-export function toAnswer(d: Draft): CardAnswer {
-  const fields = fieldsOf(d.state);
+export function toAnswer(d: Draft, c?: Pick<HubCard, "actions">): CardAnswer {
+  const reply = d.reply.trim() || null;
+  // The hub's own Decline, not a button the author named so.
+  if (c && d.action === DECLINE && !c.actions.some((a) => a.label === DECLINE))
+    return { action: null, values: null, reply, notes: d.notes, declined: true };
+  const questions = d.questions ?? [];
+  const empty = new Set(questions.filter((q) => q.required && !q.answered).map((q) => q.key));
+  const hidden = hiddenQuestions(d);
+  const fields = fieldsOf(d.state).filter(([k]) => !empty.has(k) && !hidden.has(k));
   const short = (k: string) => k.slice(k.lastIndexOf(".") + 1);
-  const values = Object.fromEntries(
-    fields.map(([k, v]) => [
-      fields.filter(([o]) => short(o) === short(k)).length > 1 ? k : short(k),
-      v,
-    ]),
+  const all = [...new Set([...fields.map(([k]) => k), ...questions.map((q) => q.key)])];
+  const named = (k: string) => (all.filter((o) => short(o) === short(k)).length > 1 ? k : short(k));
+  const values = Object.fromEntries(fields.map(([k, v]) => [named(k), v]));
+  const answered: CardAnswerQuestion[] = questions.flatMap((q) =>
+    // An untouched required question has nothing to say, nor has one left empty.
+    q.how === null || empty.has(q.key)
+      ? []
+      : [
+          {
+            name: named(q.key),
+            values: q.values,
+            labels: q.labels,
+            how: q.how,
+            ...(q.written ? { written: q.written } : {}),
+          },
+        ],
   );
   return {
     action: d.action,
     values: fields.length ? values : null,
-    reply: d.reply.trim() || null,
+    reply,
     notes: d.notes,
+    ...(answered.length ? { questions: answered } : {}),
   };
+}
+
+/** The questions a frame reports. The frame runs the card's program: only well-formed entries count. */
+export function frameQuestions(raw: unknown): CardQuestion[] {
+  if (!Array.isArray(raw)) return [];
+  const words = (v: unknown): string[] =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  const hows: readonly unknown[] = ["changed", "proposed", "skipped", "written"];
+  return raw.flatMap((entry) => {
+    const q = record(entry);
+    if (!q || typeof q.key !== "string" || typeof q.name !== "string") return [];
+    return [
+      {
+        key: q.key,
+        name: q.name,
+        required: q.required === true,
+        answered: q.answered === true,
+        touched: q.touched === true,
+        defaulted: q.defaulted === true,
+        how: hows.includes(q.how) ? (q.how as CardQuestion["how"]) : null,
+        values: words(q.values),
+        labels: words(q.labels),
+        ...(typeof q.written === "string" ? { written: q.written } : {}),
+      },
+    ];
+  });
 }
 
 /** A new form state from the frame: `field` is the one the owner just used. */
