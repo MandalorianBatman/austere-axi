@@ -570,9 +570,7 @@
 .cf-files {
   display: flex;
   flex-direction: column;
-  /* Gives way to the buttons on a short window, and scrolls: two rows stay. */
-  flex: 0 1 auto;
-  min-height: 4.5rem;
+  flex: 0 0 auto;
   max-height: 12rem;
   margin: 0;
   padding: 0;
@@ -581,6 +579,11 @@
   border-radius: var(--radius-md);
   background: var(--background);
   list-style: none;
+}
+/* A longer list gives way to the buttons on a short window, and scrolls: two rows stay. A lone row keeps its size. */
+.cf-files:has(> li + li) {
+  flex-shrink: 1;
+  min-height: 4.5rem;
 }
 .cf-files li {
   display: flex;

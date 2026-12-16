@@ -1,5 +1,5 @@
 // Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH): the focused card lists the files of
-// `card post --file` with Save and View, and the list leaves the answer buttons on screen (AUA-38).
+// `card post --file` with Save and View, and the list leaves the answer buttons on screen.
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
@@ -89,8 +89,8 @@ test("the focused card saves and views its files", async (t) => {
       "report.pdf",
       "demo.mp4",
     ]);
-    assert.match(await rows.nth(0).innerText(), /1 KB/);
-    assert.match(await rows.nth(2).innerText(), /1\.0 MB/);
+    // 13,924 bytes: the committed PDF, unlike the recorded demo, stays as it is.
+    assert.match(await rows.nth(1).innerText(), /14 KB/);
 
     for (const [i, file] of [LOG, PDF, VIDEO].entries()) {
       const download = page.waitForEvent("download");
@@ -119,7 +119,7 @@ test("the focused card saves and views its files", async (t) => {
   }
 });
 
-// Found in review of AUA-38: on a short window the list kept its height and pushed the buttons out of the card.
+// A list that keeps its height on a short window pushes the buttons out of the card.
 test("a short window keeps the answer buttons on screen under the most files a card takes", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const work = fs.mkdtempSync(path.join(STATE, "many-"));

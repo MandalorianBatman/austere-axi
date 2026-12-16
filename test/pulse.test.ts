@@ -834,7 +834,7 @@ test(
   },
 );
 
-// AUA-38: attached files are the owner's alone, and no address the card's frame knows opens one.
+// Attached files are the owner's alone, and no address the card's frame knows opens one.
 test("cards: an attached file is served to the owner only, by its own token, in ranges, and never to the card frame", async () => {
   const srv = await startServer({ AUSTERE_AXI_PERSIST: "1" });
   const changelog = fs.readFileSync("CHANGELOG.md");

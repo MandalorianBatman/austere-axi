@@ -1184,7 +1184,7 @@ test("a card showing another's body on the same PR draws that card's pictures", 
 const contents = (db: sqlite.DatabaseSync): number =>
   Number(db.prepare("SELECT COUNT(*) AS n FROM card_file_data").get()?.n);
 
-// Task goal (AUA-38): `card post --file` keeps a copy by content, a refused post posts nothing, files go with the body.
+// `card post --file` keeps a copy by content, a refused post posts nothing, and files go with the body.
 test("card post --file: the card keeps its own copy of each file, once for each content", async () => {
   const state = tmp();
   const env: NodeJS.ProcessEnv = { ...process.env, AUSTERE_AXI_STATE_DIR: state };
@@ -1287,7 +1287,7 @@ test("card post --file: the card keeps its own copy of each file, once for each 
   }
 });
 
-// AUA-38: files go when the card's body goes, also when the post had files and no body.
+// Files go when the card's body goes, also when the post had files and no body.
 test("files go when firstmate ends the question, and new files are a new card", async () => {
   const db = await openDatabase(":memory:");
   const status = (state: string, ts: number) =>
@@ -1324,7 +1324,7 @@ test("files go when firstmate ends the question, and new files are a new card", 
   db.close();
 });
 
-// AUA-38: one card shows for a pull request, so it must not hide the files of the card behind it.
+// One card shows for a pull request, so it must not hide the files of the card behind it.
 test("a card showing another's body on the same PR lists that card's files", async () => {
   const db = await openDatabase(":memory:");
   const url = "https://github.com/acme/shop/pull/7";

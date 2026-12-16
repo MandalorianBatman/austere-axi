@@ -10,7 +10,8 @@ import { cardKey, draftFor, formCount, isReady, withState } from "./card-answer.
 import type { CardCommand, Draft } from "./card-answer.ts";
 import { unread } from "./cards-order.ts";
 import { PrLine } from "./pr-line.tsx";
-import { fileSize, plural, since } from "./format.ts";
+import { plural, since } from "./format.ts";
+import { bytes } from "./review-format.ts";
 import { currentTheme, onTheme } from "./theme.ts";
 import { Markdown } from "./review-markdown.tsx";
 import type { FrameMessage } from "./review-types.ts";
@@ -242,7 +243,7 @@ function Files({ card }: { card: HubCard }): ReactElement | null {
         return (
           <li key={f.name}>
             <span className="cf-file-name">{f.name}</span>
-            <span className="cf-file-size">{fileSize(f.size)}</span>
+            <span className="cf-file-size">{bytes(f.size)}</span>
             {f.view ? (
               <a className="btn sm" href={href} target="_blank" rel="noopener noreferrer">
                 View<span className="sr-only"> {f.name}</span>
