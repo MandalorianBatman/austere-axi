@@ -233,7 +233,7 @@ import {
   syncOther,
   syncSource,
 } from "./firstmate.ts";
-import { fleetStamp, readActivity, readCrew } from "./fleet-view.ts";
+import { fleetStamp, ledgerStamp, readActivity, readCrew } from "./fleet-view.ts";
 import { mergePull, syncCardPrs } from "./github.ts";
 import { CHAT_ID, MAX_CHAT_TEXT, readChat, sendChat } from "./chat.ts";
 import { primaryStamp } from "./primary-read.ts";
@@ -5647,7 +5647,7 @@ ${FAVICON_LINK}
   setInterval(() => {
     if (stopping) return;
     for (const s of listSources(store.db)) {
-      const size = fleetStamp([s.home]);
+      const size = ledgerStamp(s.home);
       if (ledgerSizes.get(s.home) === size) continue;
       ledgerSizes.set(s.home, size);
       // Without a snapshot the whole read runs before this returns, so two ticks never overlap.
