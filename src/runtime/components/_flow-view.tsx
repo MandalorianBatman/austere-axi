@@ -6,7 +6,7 @@ import React, { useEffect, useId, useMemo } from "react";
 import type { DiagramContent } from "../../../types/pack.d.ts";
 import { reportRuntimeError } from "../env.ts";
 import { DiagramFrame } from "./_diagram-frame.ts";
-import { DEFAULT_TARGET_WIDTH, edgePath } from "./_architecture-model.ts";
+import { edgePath } from "./_architecture-model.ts";
 import type { LaidOutEdge } from "./_architecture-model.ts";
 import { DOT_BOX, DOT_R, RING_R, buildFlow, layoutFlow } from "./_flow-model.ts";
 import type {
@@ -317,21 +317,19 @@ function errorText(err: unknown): string {
   return String(message || err);
 }
 
-// Layout is a pure function of the model and the width, and the frame asks for
-// the inline and the Expand view on every render: remember the answers.
+// Layout is a pure function of the model, and the frame asks for it on every
+// render (on the page and in the Expand dialog): remember the answer.
 type LayoutResult = { layout: FlowLayout | null; error: string | null };
-const layoutCache = new WeakMap<FlowModel, Map<number, LayoutResult>>();
-function layoutFor(model: FlowModel, width: number): LayoutResult {
-  let byWidth = layoutCache.get(model);
-  if (!byWidth) layoutCache.set(model, (byWidth = new Map()));
-  let hit = byWidth.get(width);
+const layoutCache = new WeakMap<FlowModel, LayoutResult>();
+function layoutFor(model: FlowModel): LayoutResult {
+  let hit = layoutCache.get(model);
   if (!hit) {
     try {
-      hit = { layout: layoutFlow(model, width), error: null };
+      hit = { layout: layoutFlow(model), error: null };
     } catch (err) {
       hit = { layout: null, error: errorText(err) };
     }
-    byWidth.set(width, hit);
+    layoutCache.set(model, hit);
   }
   return hit;
 }
@@ -383,8 +381,8 @@ export function FlowView({
 
   return (
     <DiagramFrame className="austere-arch austere-flow" name={kind.title}>
-      {({ room, full }) => {
-        const { layout, error } = layoutFor(model, room || DEFAULT_TARGET_WIDTH);
+      {() => {
+        const { layout, error } = layoutFor(model);
         if (error) {
           return {
             content: null,
@@ -393,10 +391,9 @@ export function FlowView({
             ),
           };
         }
-        if (!layout) return null;
-        // Expand: as wide as the diagram wants.
-        const shown = full ? layoutFor(model, Number.MAX_SAFE_INTEGER).layout : layout;
-        return shown ? drawing(shown, uid, kind) : null;
+        // One drawing for the page and for Expand: as wide as the diagram
+        // wants. The frame shrinks it to the legible scale, then scrolls.
+        return layout ? drawing(layout, uid, kind) : null;
       }}
     </DiagramFrame>
   );

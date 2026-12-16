@@ -9,7 +9,7 @@ The "before" picture of a modernization proposal: the present tools grouped by p
 - Who does each step of a process: ProcessMap.
 
 ## Limits
-- 2 to 4 lanes, up to 5 nodes in each. More lanes scroll sideways; phones stack them as bands.
+- 2 to 4 lanes, up to 5 nodes in each. More lanes scroll sideways, on a phone too.
 - Use `"danger"` for the few real pain points, not for every legacy tool.
 - A file hand-off is an edge label; there is no file icon.
 

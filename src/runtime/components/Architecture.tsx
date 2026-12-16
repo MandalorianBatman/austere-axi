@@ -155,21 +155,19 @@ function errorText(err: unknown): string {
   return String(message || err);
 }
 
-// Layout is a pure function of the model and the width, and the frame asks for
-// the inline and the Expand view on every render: remember the answers.
+// Layout is a pure function of the model, and the frame asks for it on every
+// render (on the page and in the Expand dialog): remember the answer.
 type LayoutResult = { layout: Layout | null; error: string | null };
-const layoutCache = new WeakMap<Model, Map<number, LayoutResult>>();
-function layoutFor(model: Model, width: number): LayoutResult {
-  let byWidth = layoutCache.get(model);
-  if (!byWidth) layoutCache.set(model, (byWidth = new Map()));
-  let hit = byWidth.get(width);
+const layoutCache = new WeakMap<Model, LayoutResult>();
+function layoutFor(model: Model): LayoutResult {
+  let hit = layoutCache.get(model);
   if (!hit) {
     try {
-      hit = { layout: layoutModel(model, width), error: null };
+      hit = { layout: layoutModel(model), error: null };
     } catch (err) {
       hit = { layout: null, error: errorText(err) };
     }
-    byWidth.set(width, hit);
+    layoutCache.set(model, hit);
   }
   return hit;
 }
@@ -219,16 +217,15 @@ function ArchitectureView({ props, statementId }: RendererArgs<ArchitectureInput
 
   return (
     <DiagramFrame className="austere-arch" name="Architecture diagram" wide={wide}>
-      {({ room, full }) => {
-        const { layout, error } = layoutFor(model, room);
+      {() => {
+        const { layout, error } = layoutFor(model);
         if (error) {
           return { content: null, error: <LayoutFailed error={error} statementId={statementId} /> };
         }
-        if (!layout) return null;
-        // As wide as the diagram wants: left-to-right, or lanes as columns.
-        const shown = full ? layoutFor(model, Number.MAX_SAFE_INTEGER).layout : layout;
-        if (!shown) return null;
-        return drawing(shown, uid);
+        // One drawing for the page and for Expand: as wide as the diagram
+        // wants (left to right, or lanes as columns). The frame shrinks it to
+        // the legible scale, then scrolls.
+        return layout ? drawing(layout, uid) : null;
       }}
     </DiagramFrame>
   );
@@ -508,7 +505,7 @@ const Architecture = austereComponent({
     direction: z.enum(DIRECTIONS).optional(),
   }),
   description:
-    "System diagram laid out automatically: write no coordinates. Every Node, Edge and Group is its own statement and click target. direction auto (default) runs right when that fits the page legibly, else down; lanes makes each top-level Group a column.",
+    "System diagram laid out automatically: write no coordinates. Every Node, Edge and Group is its own statement and click target. direction auto (default) and right run right, scrolling sideways when too wide; down runs top to bottom; lanes makes each top-level Group a column.",
   notes: [
     "- Architecture for systems: services, stores, queues, trust boundaries. Name every Node, Edge and Group. Over ~15 nodes, use lanes or split the diagram.",
     "- lanes: for systems split by owner, repo or tier. Groups are the columns, left to right as listed; put every node in one, in reading order (plain groups for a heading without a frame). About 4 columns fit a laptop; wider ones scroll (check warns). Pin row only to put boxes side by side or line them up.",
