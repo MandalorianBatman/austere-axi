@@ -36,10 +36,10 @@ function typeOf(data: Buffer): string | null {
   return null;
 }
 
-// A browser reads these in a relative src as a path, a query, a fragment, an escape or a scheme, so
-// the name would not come back as written.
+// A browser reads these in a relative src as a path, a query, a fragment, an escape or a scheme, and
+// strips a space at either end, so the name would not come back as written.
 // oxlint-disable-next-line no-control-regex
-const UNUSABLE_NAME = /^\.|[\\/#?%:\u0000-\u001f]/;
+const UNUSABLE_NAME = /^[. ]| $|[\\/#?%:\u0000-\u001f]/;
 
 /** The files of `--picture`, read and checked; a string says what is wrong with the first that is not. */
 export function readPictures(files: string[]): Picture[] | string {
@@ -48,7 +48,7 @@ export function readPictures(files: string[]): Picture[] | string {
   for (const file of files) {
     const name = path.basename(file);
     if (UNUSABLE_NAME.test(name))
-      return `${file}: a body cannot name ${JSON.stringify(name)}; rename it without a leading dot or \\ # ? % :`;
+      return `${file}: a body cannot name ${JSON.stringify(name)}; rename it without a leading dot or space, a trailing space, or \\ # ? % :`;
     if (pictures.some((p) => p.name === name))
       return `two --picture files are named ${name}; the body names a picture by its file name`;
     let data: Buffer;

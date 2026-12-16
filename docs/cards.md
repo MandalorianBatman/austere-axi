@@ -68,7 +68,7 @@ a = Image("The page before", "before.png")
 b = Image("The page after", "after.png")
 ```
 
-- At most 8 pictures a card, 8 MB each. The type is read from the file's bytes, not its name. A name may not start with a dot or hold `\ # ? % :`, and two files may not share one.
+- At most 8 pictures a card, 8 MB each. The type is read from the file's bytes, not its name. A name may not start with a dot, start or end with a space, or hold `\ # ? % :`, and two files may not share one.
 - A body naming a picture it was not given is refused; a picture the body never names is a warning. Addresses with a scheme (`https:`, `data:`) are left to the browser. `--picture` needs a `--body`.
 - austere-axi keeps a copy in `hub.db`, on this machine only, so the files may be deleted after posting. Cards are never published.
 - Pictures go when the body goes: each post replaces them (post again without `--picture` and they are gone), and firstmate ending the question clears a task card's ([When the body goes](#cards-from-workers)).

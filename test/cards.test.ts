@@ -868,6 +868,9 @@ test("card post --picture: keeps what the body names, and a refused post changes
       fs.truncateSync(big, 8 * 1024 * 1024 + 1);
       const hidden = path.join(state, ".shot.png");
       fs.copyFileSync(PNG, hidden);
+      // A browser strips these spaces from the address, so the picture would be asked for by another name.
+      const spaced = [" shot.png", "shot.png "].map((name) => path.join(state, name));
+      for (const f of spaced) fs.copyFileSync(PNG, f);
       const copy = path.join(state, "hub-192.png");
       fs.copyFileSync(PNG, copy);
       const nine = Array.from({ length: 9 }, (_, i) => {
@@ -882,6 +885,8 @@ test("card post --picture: keeps what the body names, and a refused post changes
         [[big], images("big.png"), /over 8 MB/],
         [[state], images("x.png"), /not a file/],
         [[hidden], images(".shot.png"), /cannot name/],
+        [[spaced[0]], images(" shot.png"), /cannot name/],
+        [[spaced[1]], images("shot.png "), /cannot name/],
         [[PNG, copy], images("hub-192.png"), /two --picture files are named hub-192\.png/],
         [nine, images("shot-0.png"), /at most 8/],
       ];
