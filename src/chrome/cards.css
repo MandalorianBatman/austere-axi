@@ -1349,13 +1349,17 @@
   color: var(--muted-foreground);
   font: var(--fs-xs) / 1.4 var(--font-mono);
 }
-/* A phone: the arrows sit over the picture, which takes the whole width. */
+/* A phone: the picture takes the whole width, so the arrows have a strip of their own under it, covering none of it. */
 @media (max-width: 640px) {
   .pv-row {
     padding: 0 calc(var(--spacing) * 2);
   }
+  .pv-row:has(.pv-prev) {
+    padding-bottom: 44px;
+  }
   .pv-prev,
   .pv-next {
-    background: color-mix(in srgb, var(--card) 80%, transparent);
+    top: auto;
+    bottom: 4px;
   }
 }

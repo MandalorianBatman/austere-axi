@@ -314,6 +314,17 @@ pair = BeforeAfter(Image("The page without export", "before.png"), Image("The pa
     await viewer.locator(".pv-place").getByText("1 / 2 · Before").waitFor();
     await viewer.locator(".pv-hint").getByText("1:1 · drag or scroll to move").waitFor();
     assert.deepEqual(await place(), [0, 30]);
+    // On a phone the arrows cover no part of the picture.
+    await page.keyboard.press("z");
+    await page.setViewportSize({ width: 390, height: 700 });
+    await viewer.locator(".pv-hint").getByText("fitted").waitFor();
+    const under = await viewer.evaluate((v) => {
+      const picture = v.querySelector(".pv-stage")!.getBoundingClientRect();
+      return [...v.querySelectorAll(".pv-prev, .pv-next")].map(
+        (b) => b.getBoundingClientRect().top >= picture.bottom,
+      );
+    });
+    assert.deepEqual(under, [true, true]);
   } finally {
     await close();
   }
