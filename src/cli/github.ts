@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type * as sqlite from "node:sqlite";
 import { dropPrFacts, prFacts, writePrFacts } from "./card-prs.ts";
-import { prUrl, sourceCard, writeIfNew } from "./cards.ts";
+import { adoptFormat, prUrl, sourceCard, writeIfNew } from "./cards.ts";
 import type { CardPatch } from "./cards.ts";
 import { programFile } from "./programs.ts";
 import { inTransaction } from "./projects.ts";
@@ -282,15 +282,11 @@ export async function syncGithub(
         pullPatch(pr, res.data.viewer.login, method) ??
         (old ? { state: "done", stopped: 0 } : null);
       if (!patch) continue;
-      writeIfNew(
-        db,
-        "github",
-        repo,
-        key,
-        { project: r.nameWithOwner.split("/")[1], ...patch },
-        now,
-        pr.headRefOid,
-      );
+      const view = { project: r.nameWithOwner.split("/")[1], ...patch };
+      // A body that lists the checks is in the older format: rewriting it is not news to the owner.
+      if (old?.body?.includes("= CheckedFacts(") && adoptFormat(db, old, view, pr.headRefOid))
+        continue;
+      writeIfNew(db, "github", repo, key, view, now, pr.headRefOid);
     }
     // Facts only for the pull requests some card names: the rest would never be shown.
     const named = new Set(
@@ -322,7 +318,7 @@ export async function fetchPull(url: string): Promise<GhPull> {
   const { stdout } = await promisify(execFile)(
     gh,
     [
-      ...["api", "graphql", "-f", `query=${PULL_QUERY}`],
+      ...["api", "graphql", "--hostname", "github.com", "-f", `query=${PULL_QUERY}`],
       ...["-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`],
     ],
     { timeout: 30_000, maxBuffer: 4 << 20 },

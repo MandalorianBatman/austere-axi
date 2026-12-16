@@ -8,7 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type * as sqlite from "node:sqlite";
 import { loadSqlite, openDatabase } from "../src/cli/hub.ts";
-import { getCard, listCards, markDone, prUrl, saveAnswer } from "../src/cli/cards.ts";
+import { factsBody, getCard, listCards, markDone, prUrl, saveAnswer } from "../src/cli/cards.ts";
 import type { Card } from "../src/cli/cards.ts";
 import { addSource, applyRecord } from "../src/cli/firstmate.ts";
 import { prChecks } from "../src/cli/fleet-view.ts";
@@ -603,6 +603,38 @@ test(
     }
   },
 );
+
+test("an upgrade rewrites a GitHub card's older body without bringing back a card put away", async () => {
+  const db = await hubDb();
+  try {
+    addSource(db, "acme/shop", Date.parse("2025-12-15T10:00:00Z"), "github");
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW });
+    const title = "Checks failing: #14 Retry the flaky upload test";
+    // As an earlier version left it: the checks listed in the body, under another digest of the same head.
+    const id = byTitle(db).get(title)!.id;
+    db.prepare("UPDATE cards SET body = ? WHERE id = ?").run(
+      factsBody("Failed: test (node 22).", ["build passed."], "GitHub's checks.", []),
+      id,
+    );
+    db.prepare("UPDATE card_events SET hash = ? WHERE task_key = '#14'").run(
+      `14${"f".repeat(38)}:earlier`,
+    );
+    markDone(db, id, NOW + 1);
+    const put = getCard(db, id)!;
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW + 2 });
+    const now = getCard(db, id)!;
+    assert.equal(now.state, "done");
+    assert.equal(now.updated_at, put.updated_at);
+    assert.doesNotMatch(now.body, /CheckedFacts/);
+    // A new commit is news all the same.
+    const moved = structuredClone(PULLS);
+    moved.data.repository!.open.nodes.find((p) => p.number === 14)!.headRefOid = "ab".repeat(20);
+    await syncGithub(db, "acme/shop", { fetch: async () => moved, now: NOW + 3 });
+    assert.equal(getCard(db, id)!.state, "open");
+  } finally {
+    db.close();
+  }
+});
 
 test(
   "CLI: card github and card no-mistakes add, read, list and stop their sources",

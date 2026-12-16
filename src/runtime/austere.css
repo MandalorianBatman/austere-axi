@@ -2311,6 +2311,14 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   fill: none;
   stroke: var(--austere-faint);
 }
+/* Only as wide as its chart, so a click on the blank beside it is not a click on the risk. */
+.austere-risk.is-large {
+  width: fit-content;
+  margin-inline-start: auto;
+}
+.austere-page [style*="flex-direction: row"] > .austere-node > .austere-risk.is-large {
+  margin-inline-start: 0;
+}
 .austere-risk-chart {
   position: relative;
   width: 128px;
@@ -2333,7 +2341,7 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   position: absolute;
   z-index: 20;
   right: calc(100% + 8px);
-  width: 236px;
+  width: min(236px, var(--note-room, 236px));
   padding: 8px 10px;
   border: 1px solid var(--austere-line-3);
   border-radius: var(--austere-theme-radius-md);
@@ -2341,6 +2349,10 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   box-shadow: var(--austere-shadow-pop);
   font-size: 13px;
   line-height: 1.4;
+}
+.austere-risk-chart.is-flipped .austere-risk-note {
+  right: auto;
+  left: calc(100% + 8px);
 }
 .austere-risk-note b {
   margin-inline-end: 8px;
@@ -2388,6 +2400,15 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   grid-column: 2;
   grid-row: 1 / 4;
   align-self: start;
+}
+/* Only the first large radar of a Stack takes that place; the rest stay in the flow, or they would cover it. */
+.austere-page
+  [style*="flex-direction: column"]:has(> .austere-node > .austere-risk.is-large)
+  > .austere-node:has(> .austere-risk.is-large)
+  ~ .austere-node
+  > .austere-risk.is-large {
+  grid-column: 1 / -1;
+  grid-row: auto;
 }
 .austere-risk-label {
   fill: var(--austere-muted);

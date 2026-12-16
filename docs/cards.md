@@ -213,7 +213,7 @@ firstmate's `task.pr_ready`, a no-mistakes run and a GitHub PR with the same PR 
 3. Else one still open (not put away), then the most urgent: attention, then decision, then merge, then a note.
 4. On a tie, **GitHub's** (its Merge button merges).
 
-The card shown keeps its own title, kind, state and buttons. When its body is the plain default (firstmate's merge card with no crewmate body), it shows the body of a no-mistakes card on that PR instead, when there is one. Putting the card away (Done) puts every card on that PR away; each comes back when its source has news.
+The card shown keeps its own title, kind, state and buttons. When its body is the plain default (firstmate's merge card with no crewmate body), it shows the body of the next card on that PR in that order that has one instead; a GitHub card's only when it has a detail line (who asked, or why it stopped). Putting the card away (Done) puts every card on that PR away; each comes back when its source has news.
 
 ## The pull request's status line
 

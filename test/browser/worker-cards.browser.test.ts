@@ -321,3 +321,28 @@ test("the merge card's risk radar: large with a note per dot when focused, its s
   assert.deepEqual(phone.problems, []);
   await phone.close();
 });
+
+test("two radars in a Stack never cover each other, and a radar at the left edge opens its note to the right", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const example = /RiskRadar\(.*\)/.exec(SKILL[2])![0];
+  const body = `root = Stack([row, first, second])\nrow = Stack([left, says], "row")\nleft = ${example}\nsays = TextContent("Option one")\nfirst = ${example}\nsecond = ${example}\n`;
+  cli(["card", "post", "--title", "Compare two options", "--body", "-"], body);
+  const id = [...(await byTask()).values()].find((c) => c.title === "Compare two options")!.id;
+  const { page, problems, close } = await cardsTab(1440, "light");
+  await page.locator(`[data-card="${id}"] .cc-open`).click();
+  const frame = page.frameLocator(".card-focus iframe");
+  const charts = frame.locator(".austere-risk-chart");
+  await charts.nth(2).waitFor();
+  const [left, one, two] = await Promise.all(
+    [0, 1, 2].map(async (i) => (await charts.nth(i).boundingBox())!),
+  );
+  assert.ok(
+    two.y >= one.y + one.height,
+    `second radar at ${two.y}, first ends ${one.y + one.height}`,
+  );
+  await charts.nth(0).getByRole("img", { name: "Sensitivity: medium" }).hover();
+  const note = (await frame.getByRole("tooltip").filter({ visible: true }).boundingBox())!;
+  assert.ok(note.x >= left.x + left.width, `note at ${note.x}, radar ends ${left.x + left.width}`);
+  assert.deepEqual(problems, []);
+  await close();
+});

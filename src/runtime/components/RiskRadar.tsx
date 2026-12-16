@@ -105,12 +105,31 @@ function useRoom(): boolean {
   );
 }
 
+/** A note's width, and the gap between it and the chart (austere.css). */
+const NOTE = 236;
+const GAP = 8;
+
+/** Open the notes on the side with room: a radar in a row or a narrow column is not at the right edge. */
+function placeNotes(chart: HTMLElement): void {
+  const r = chart.getBoundingClientRect();
+  const right = document.documentElement.clientWidth - r.right;
+  const flip = r.left < NOTE + GAP && right > r.left;
+  chart.classList.toggle("is-flipped", flip);
+  chart.style.setProperty("--note-room", `${(flip ? right : r.left) - GAP}px`);
+}
+
 /** The large radar: each dot is its own target, with its note beside the chart on hover or focus. */
 function Chart({ ratings, summary }: { ratings: RiskRating[]; summary: string }) {
   const id = useId();
   const c = LARGE / 2;
   return (
-    <div className="austere-risk-chart" role="group" aria-label={summary}>
+    <div
+      className="austere-risk-chart"
+      role="group"
+      aria-label={summary}
+      onPointerEnter={(e) => placeNotes(e.currentTarget)}
+      onFocus={(e) => placeNotes(e.currentTarget)}
+    >
       <Radar ratings={ratings} size={LARGE} large />
       {ratings.map((x, i) => {
         const [dx, dy] = spoke(

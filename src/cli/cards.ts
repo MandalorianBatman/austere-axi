@@ -476,6 +476,11 @@ export function writeSourceCard(
   ).run(...changed.map((k) => patch[k] ?? null), ...(news ? [at] : []), old.id);
 }
 
+/** What `card_events` keeps of a source's view: its stamp, then the view's digest. */
+function patchHash(patch: CardPatch, stamp: string): string {
+  return `${stamp}:${crypto.createHash("sha256").update(JSON.stringify(patch)).digest("hex")}`;
+}
+
 /**
  * Write a source's view of a card only when it differs from the view it wrote last (kept in `card_events` as
  * `<stamp>:<hash>`): a card the owner answered or put away stays so until the source has news. `stamp` is a fact the
@@ -490,7 +495,7 @@ export function writeIfNew(
   at: number,
   stamp = "",
 ): boolean {
-  const hash = `${stamp}:${crypto.createHash("sha256").update(JSON.stringify(patch)).digest("hex")}`;
+  const hash = patchHash(patch, stamp);
   const last = db
     .prepare("SELECT hash FROM card_events WHERE source_ref = ? AND task_key = ?")
     .get(ref, key) as { hash: string } | undefined;
@@ -505,6 +510,34 @@ export function writeIfNew(
   // version before (a merge at an older head) is then refused.
   const next = old ? Math.max(at, old.updated_at + 1) : at;
   writeSourceCard(db, source, ref, key, ask ? { ...patch, answer: null } : patch, next, old);
+  return true;
+}
+
+/**
+ * Rewrite a source card's body and detail line in place when only their format changed (same `stamp`, kind and
+ * title as last written): no news, so it keeps its state, answer and version. False when it is news after all.
+ */
+export function adoptFormat(
+  db: sqlite.DatabaseSync,
+  old: CardRow,
+  patch: CardPatch,
+  stamp: string,
+): boolean {
+  const ref = [old.source_ref, old.task_key];
+  const last = db
+    .prepare("SELECT hash FROM card_events WHERE source_ref = ? AND task_key = ?")
+    .get(...ref) as { hash: string } | undefined;
+  if (!last?.hash.startsWith(`${stamp}:`)) return false;
+  if (patch.kind !== old.kind || patch.title !== old.title) return false;
+  db.prepare("UPDATE cards SET body = ?, text = ? WHERE id = ?").run(
+    patch.body ?? null,
+    patch.text ?? null,
+    old.id,
+  );
+  db.prepare("UPDATE card_events SET hash = ? WHERE source_ref = ? AND task_key = ?").run(
+    patchHash(patch, stamp),
+    ...ref,
+  );
   return true;
 }
 

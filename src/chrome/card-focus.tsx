@@ -322,7 +322,8 @@ export function CardFocus(p: FocusProps): ReactElement {
             <DialogTitle className="cf-title">{c.title}</DialogTitle>
             <DialogDescription className="cf-standing">
               {mateLine(c) || p.standing(c) || p.kindLabel[c.kind]}
-              {c.url && !c.pr && /^(https?|mailto):/i.test(c.url) ? (
+              {/* The status line links the pull request itself; a link deeper into it keeps its own. */}
+              {c.url && c.url.toLowerCase() !== c.pr?.url && /^(https?|mailto):/i.test(c.url) ? (
                 <>
                   {" · "}
                   <a href={c.url} target="_blank" rel="noopener noreferrer">
