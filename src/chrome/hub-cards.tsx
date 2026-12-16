@@ -269,7 +269,7 @@ function SortMenu({ sort, onSort }: { sort: CardSort; onSort(s: CardSort): void 
   );
 }
 
-/** The answers not sent yet (this browser's, kept in localStorage), and sending them. `all`: the cards as last read. */
+/** The answers not sent yet (this browser's, kept in localStorage), and sending them. `shown`: the cards on screen as last read. */
 export function useDrafts(
   shown: HubCard[],
   /** Every card that can be open, `shown` or not: its answer sends. */
