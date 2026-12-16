@@ -1141,6 +1141,10 @@ p.same code {
     padding-left: 2px;
     font-size: var(--fs-md);
   }
+  /* With no drawer button before it (the local hub), the title starts where the list's headings do. */
+  .view-h h1:first-child {
+    padding-left: calc(var(--spacing) * 3);
+  }
   .view-h .phone-search {
     order: 2;
   }

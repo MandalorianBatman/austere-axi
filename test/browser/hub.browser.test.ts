@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
-import type { Browser, BrowserContext, Page } from "playwright-core";
+import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import type { CloudPage, CloudPagesResponse } from "../../src/shared/hub-api.ts";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { openDatabase } from "../../src/cli/hub.ts";
@@ -1016,6 +1016,17 @@ test("phone width: no top bar; a view's header opens the search box; the review 
     await group(page, "Quiet").waitFor();
     const bar = page.locator("#topbar");
     assert.equal(await bar.isVisible(), false, "the tab bar at the foot has the views");
+    // With no drawer button before it, the view's title starts where the list's headings do.
+    const textLeft = (l: Locator): Promise<number> =>
+      l.evaluate((el) => {
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        return Math.round(r.getBoundingClientRect().x);
+      });
+    assert.equal(
+      await textLeft(page.locator(".view-h h1")),
+      await textLeft(group(page, "Quiet").locator("h2")),
+    );
     // A row nobody takes ends its one line with Turn agent on, in place of the step button (PhoneInbox).
     const waiting = group(page, "Waiting on agent").locator(".row", { hasText: "Waiting page" });
     assert.match(
