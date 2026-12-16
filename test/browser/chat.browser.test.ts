@@ -18,7 +18,8 @@ import { freePort } from "../port.ts";
 import { waitForHealth } from "../health.ts";
 
 const STATE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-chat-browser-")));
-const HOME = path.join(STATE, "..", `${path.basename(STATE)}-fm`);
+// A space in the path: the command the view shows has to stay one shell word.
+const HOME = path.join(STATE, "..", `${path.basename(STATE)} fm`);
 const CLAUDE = path.join(STATE, "claude");
 const CLI = path.resolve("src/cli/main.ts");
 const FIXTURE = path.join("test", "fixtures", "firstmate", "claude", "session.jsonl");
@@ -267,9 +268,9 @@ test("one line says the first mate is not told, with the command, until card fir
       const tab = await chatTab(width, scheme);
       const line = tab.page.locator(".chat-untold");
       await line.waitFor();
-      assert.match(
-        (await line.textContent()) ?? "",
-        /^Your first mate is not told to post its decisions as cards: run austere-axi card firstmate \S+ --brief$/,
+      assert.equal(
+        await line.textContent(),
+        `Your first mate is not told to post its decisions as cards: run austere-axi card firstmate '${fs.realpathSync(HOME)}' --brief`,
       );
       const sideways = await tab.page.evaluate(() => document.documentElement.scrollWidth);
       assert.ok(sideways <= width, `no sideways scroll (${sideways})`);

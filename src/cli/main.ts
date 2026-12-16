@@ -2971,8 +2971,8 @@ async function cardBrief(home: string, named: string, off: boolean): Promise<voi
       file: briefFile(home),
       first_mate: mate,
       next: off
-        ? `\`${BIN} card firstmate ${named} --brief\` tells them again`
-        : `firstmate puts the section at the end of every crewmate brief it scaffolds from now on; \`${BIN} card firstmate ${named} --brief --off\` takes it back.${read ? "" : ` Cards of this home are not read yet: \`${BIN} card firstmate ${named}\` adds it.`}`,
+        ? `\`${BIN} card firstmate ${shellWord(named)} --brief\` tells them again`
+        : `firstmate puts the section at the end of every crewmate brief it scaffolds from now on; \`${BIN} card firstmate ${shellWord(named)} --brief --off\` takes it back.${read ? "" : ` Cards of this home are not read yet: \`${BIN} card firstmate ${shellWord(named)}\` adds it.`}`,
     });
     if (failed) process.exitCode = 1;
   } finally {
@@ -3295,7 +3295,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
           brief: brief === "current" ? brief : `${brief}: crewmates are not told to post cards`,
           first_mate:
             told === "current" ? told : `${told}: the first mate is not told to post cards`,
-          next: `The server reads it every 15 s while it runs (\`${BIN} server install\` keeps one running); \`${BIN} card list\` shows the cards.${missing.length ? ` \`${BIN} card firstmate ${args[0]} --brief\` tells ${missing.join(" and ")} to post cards: a short section in the home's config/brief-include.md (firstmate puts it in every crewmate's brief) and one inbox note to the first mate.` : ""}`,
+          next: `The server reads it every 15 s while it runs (\`${BIN} server install\` keeps one running); \`${BIN} card list\` shows the cards.${missing.length ? ` \`${BIN} card firstmate ${shellWord(args[0])} --brief\` tells ${missing.join(" and ")} to post cards: a short section in the home's config/brief-include.md (firstmate puts it in every crewmate's brief) and one inbox note to the first mate.` : ""}`,
         });
         if (r.error) process.exitCode = 1;
       } finally {

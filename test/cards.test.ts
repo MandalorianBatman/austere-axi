@@ -739,6 +739,17 @@ test(
       assert.equal(new Set(sent()).size, 4);
       assert.equal(fs.readFileSync(captain, "utf8"), mine);
 
+      // A removal saved without a wake: asking again wakes it, sending no other note.
+      fs.writeFileSync(path.join(home, "UNWOKEN"), "");
+      assert.deepEqual(await untellMate(db, home), { announced: false });
+      const removal = sent().length;
+      assert.deepEqual(await untellMate(db, home), { announced: false });
+      fs.rmSync(path.join(home, "UNWOKEN"));
+      assert.deepEqual(await untellMate(db, home), { announced: true });
+      assert.equal(await untellMate(db, home), null);
+      assert.equal(sent().length, removal);
+      assert.equal((await tellMate(db, home)).sent, true);
+
       // Saved without a wake: said so, and the next run wakes it without another note.
       await untellMate(db, home);
       fs.writeFileSync(path.join(home, "UNWOKEN"), "");
@@ -807,7 +818,13 @@ test(
         assert.equal(sent.via, "fm-captain-hold.sh answer");
         // Answered elsewhere (firstmate's terminal): the hold is gone, so the card leaves.
         reconcile(db, home, released, 6_000_000_000_000);
-        assert.equal(byTask(db).get("pricing")!.state, "done");
+        const gone = byTask(db).get("pricing")!;
+        assert.equal(gone.state, "done");
+        // A late reply on the plan goes as a note: the hold command refuses a task that is not held.
+        if (plan) {
+          const late = { action: null, values: null, reply: "One more thing", notes: [] };
+          assert.equal((await deliverAnswer(home, gone, late)).via, "fm-inbox.sh note");
+        }
       }
       // A stuck task's card posted as a plan is the app's and a plan too, but no hold: the answer is a note.
       applyRecord(db, home, {
@@ -863,7 +880,9 @@ test(
   POSIX,
   () => {
     const state = tmp();
-    const home = homeCopy();
+    // A space in the path: the commands printed back have to keep it one shell word.
+    const home = `${homeCopy()} two`;
+    fs.renameSync(home.slice(0, -" two".length), home);
     const env = { ...process.env, AUSTERE_AXI_STATE_DIR: state };
     const cli = (args: string[], input?: string) =>
       spawnSync(process.execPath, [path.join(ROOT, "src", "cli", "main.ts"), ...args], {
@@ -1000,6 +1019,7 @@ test(
       assert.match(post("pricing", { FM_TASK_ID: "pricing" }), /fm-captain-hold\.sh hold pricing /);
       const off = cli(["card", "firstmate", home, "--brief", "--off"]).stdout;
       assert.match(off, /brief: removed/);
+      assert.ok(off.includes(`card firstmate '${home}' --brief`), off);
       assert.match(off, /first_mate: one inbox note asks it to drop/);
       assert.ok(!fs.existsSync(path.join(home, "config", "brief-include.md")));
       assert.match(cli(["card", "firstmate", home, "--off"]).stdout, /stopped:/);

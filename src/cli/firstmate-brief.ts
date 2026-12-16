@@ -9,6 +9,7 @@ import path from "node:path";
 import type * as sqlite from "node:sqlite";
 import { recordSent } from "./card-thread.ts";
 import { announceNote, sendNote, type InboxRunner } from "./firstmate-inbox.ts";
+import { shellWord } from "../shared/shell-word.ts";
 
 const BEGIN =
   "<!-- austere-axi cards: begin. `austere-axi card firstmate <home> --brief` rewrites what is between these lines -->";
@@ -105,11 +106,6 @@ const MATE_REF = "mate";
 const MATE_OFF = "austere-axi, for the captain: please drop a captain preference.";
 const MATE_HEADING = "## Decisions on austere-axi cards";
 
-/** The home as one shell word: it goes into a command the first mate runs. */
-function shellWord(word: string): string {
-  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
-}
-
 /** The note that tells the first mate of `home` to post a held decision's card. */
 export function mateText(home: string): string {
   return `austere-axi, for the captain: please keep this as a captain preference. Put the section below in data/captain.md, in place of any earlier one with the same heading, then acknowledge this note.
@@ -204,6 +200,10 @@ export async function untellMate(
   home: string,
   run?: InboxRunner,
 ): Promise<{ announced: boolean } | null> {
-  if (mateTold(db, home) === "missing") return null;
+  if (mateTold(db, home) === "missing") {
+    const last = lastTold(db, home);
+    // A removal saved without a wake: asking again wakes the first mate for it.
+    return last && !last.announced ? { announced: await wake(db, home, last, run) } : null;
+  }
   return tell(db, home, MATE_OFF_TEXT, run);
 }

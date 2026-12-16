@@ -34,7 +34,7 @@
 .chat-untold {
   margin: 0 0 6px;
   padding-bottom: 6px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-subtle);
   color: var(--muted-foreground);
   font-size: 12px;
   overflow-wrap: anywhere;

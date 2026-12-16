@@ -624,14 +624,15 @@ export async function deliverAnswer(
   home: string,
   card: Pick<
     CardRow,
-    "id" | "kind" | "raised_by" | "stopped" | "task_key" | "title" | "updated_at"
+    "id" | "kind" | "raised_by" | "stopped" | "state" | "task_key" | "title" | "updated_at"
   >,
   answer: CardAnswer,
   run?: InboxRunner,
 ): Promise<Delivered> {
   if (!card.task_key) throw new Error("the card names no firstmate task");
   const words = answerText(answer);
-  if (onHold(card)) {
+  // A plan card keeps its kind after its hold ends, and the hold command refuses a task that is not held.
+  if (onHold(card) && (card.kind === "decision" || card.state === "open")) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "austere-answer-"));
     const file = path.join(dir, "decision.txt");
     try {
