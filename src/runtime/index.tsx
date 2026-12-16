@@ -590,10 +590,12 @@ function boot() {
   if (
     document.documentElement.dataset.austereDensity === "card" ||
     /(?:^#|&)austere-fit(?:&|$)/.test(location.hash)
-  )
+  ) {
+    document.documentElement.dataset.austereFitted = "";
     new ResizeObserver(() =>
       bridge.send({ type: "size", height: Math.ceil(mount.getBoundingClientRect().height) }),
     ).observe(mount);
+  }
 
   // The chrome's theme changed (Settings, or the OS while the choice is "system").
   bridge.on("theme", ({ theme }) => {

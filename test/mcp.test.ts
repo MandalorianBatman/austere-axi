@@ -270,6 +270,20 @@ test("check reports errors as a tool error and passes a valid page", async () =>
   assert.match(noFile.content[0].text, /file is required/);
 });
 
+test("card_post passes pictures to card post", async () => {
+  const body = 'root = Stack([a])\na = Image("The hub icon", "hub-192.png")\n';
+  const posted = await call("card_post", {
+    title: "New icon?",
+    body,
+    pictures: [path.resolve("src/chrome/icons/hub-192.png")],
+  });
+  assert.equal(posted.isError, false, posted.content[0].text);
+  assert.match(posted.content[0].text, /pictures\[1\]: hub-192\.png|pictures: .*hub-192\.png/);
+  const refused = await call("card_post", { title: "New icon?", body });
+  assert.equal(refused.isError, true);
+  assert.match(refused.content[0].text, /unknown-picture/);
+});
+
 test("card_post checks the body like card post; card_answer reads the answer", async () => {
   const bad = await call("card_post", { title: "x", body: 'root = Stack([a])\na = Nope("x")\n' });
   assert.equal(bad.isError, true);

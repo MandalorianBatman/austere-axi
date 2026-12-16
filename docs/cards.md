@@ -51,7 +51,28 @@ austere-axi card post --title "Pick a database for orders" --project shop --task
 
 `--body <file>` (or `-` for stdin) gives the card an OpenUI Lang program instead of the plain title and detail, at most 64 KB. It is checked like a page (`austere-axi check`): a body with errors is refused with them and nothing is posted; a body with only warnings is posted, and the warnings are printed with it. With `--task`, a later post for the same project and task replaces the card and makes it new again.
 
-Agents without a shell post with the MCP tools `card_post`, `card_answer` and `card_reply` (`austere-axi mcp`), which run the same commands with the same checks. The `austere-cards` skill (`skills/austere-cards`) shows an agent how to write a body: one example per kind, the copy rules, and the check step.
+Agents without a shell post with the MCP tools `card_post`, `card_answer` and `card_reply` (`austere-axi mcp`), which run the same commands with the same checks (`card_post` takes the files as `pictures`). The `austere-cards` skill (`skills/austere-cards`) shows an agent how to write a body: one example per kind, the copy rules, and the check step.
+
+### Pictures
+
+A card can carry screenshots. `--picture <file>`, repeated for more, gives the card a PNG, JPEG or WebP file, and the body draws it by its file name:
+
+```sh
+austere-axi card post --title "Ship the new layout?" --action "Ship it" \
+  --picture shots/before.png --picture shots/after.png --body card.txt
+```
+
+```
+root = Stack([a, b])
+a = Image("The page before", "before.png")
+b = Image("The page after", "after.png")
+```
+
+- At most 8 pictures a card, 8 MB each. The type is read from the file's bytes, not its name. A name may not start with a dot, start or end with a space, or hold `\ # ? % :`, and two files may not share one.
+- A body naming a picture it was not given is refused; a picture the body never names is a warning. Addresses with a scheme (`https:`, `data:`) are left to the browser. `--picture` needs a `--body`.
+- austere-axi keeps a copy in `hub.db`, on this machine only, so the files may be deleted after posting. Cards are never published.
+- Pictures go when the body goes: each post replaces them (post again without `--picture` and they are gone), and firstmate ending the question clears a task card's ([When the body goes](#cards-from-workers)).
+- A picture is drawn as wide as the card's body, and at most 560 px tall.
 
 ## firstmate
 
@@ -88,7 +109,7 @@ The crewmate doing the work writes the task's card: a decision with a TradeoffCh
 - **Matching.** A `card post --task <key>` belongs to firstmate task `<key>` of the home named by `--firstmate <home>`, or else by `FM_HOME` (firstmate gives each crewmate `FM_HOME` and `FM_TASK_ID`). That home must be one austere-axi reads. With no home, a `--project` in which exactly one read home has a card for that task matches it. Anything else is an agent's own card, as before.
 - **One card.** The post becomes that task's card (made now when firstmate's ledger has not named the task yet), never a second one.
 - **Who owns what.** The crewmate owns the body and the buttons, and posting clears an earlier answer. Its title, detail and link stand until firstmate's next status line writes its own. firstmate's ledger and snapshot own the kind, the state, the group and done. Only one exception goes the other way: `--kind plan` keeps the card a plan (violet) while firstmate calls it a decision.
-- **When the body goes.** The body answers one question. The body and buttons go, and the card shows its plain default until the next post, when firstmate ends that question: the task is back at work after an open or answered card, or it is done or merged. They also go when an answered card is asked a new question with no new post; that answer goes with them. A ledger line older than the crewmate's last post never removes it (austere-axi reads the ledger up to 15 s late). A snapshot reconcile that changes nothing else keeps them. At most four buttons; `--priority`, `--project` and `--kind merge` are firstmate's on its cards and are ignored, and the output says so.
+- **When the body goes.** The body answers one question. The body, its pictures and the buttons go, and the card shows its plain default until the next post, when firstmate ends that question: the task is back at work after an open or answered card, or it is done or merged. They also go when an answered card is asked a new question with no new post; that answer goes with them. A ledger line older than the crewmate's last post never removes it (austere-axi reads the ledger up to 15 s late). A snapshot reconcile that changes nothing else keeps them. At most four buttons; `--priority`, `--project` and `--kind merge` are firstmate's on its cards and are ignored, and the output says so.
 - **The answer** goes back through firstmate's commands as for any firstmate card, and `card answer <id> --wait` returns it to the crewmate too.
 
 Telling crewmates, without changing firstmate: `austere-axi card firstmate <home> --brief` writes a marked section into the home's `config/brief-include.md`. That file is firstmate's own extension point: its `bin/fm-brief.sh` adds it, verbatim, as the last section ("Home brief additions") of every ship and scout brief it scaffolds, below every other section, and never to a secondmate's charter. Run it again after an update to refresh the section. `--brief --off` takes the section out (and the file, when nothing else is in it). Nothing outside the marked lines is touched, and nothing else in the home is written. `card firstmate <home>` says whether the section is there. The section:
@@ -222,6 +243,6 @@ The owner's hub reads cards from the server, with the owner's cookie like every 
 | `POST /hub/api/cards/answers` | `{"answers": [{"id", "version", "answer": {action, values, reply, notes}}]}`: send one or several answers, in order (`version` is the card's `updated_at` the answer was written for; another version is refused); each result says `sent` and `via`, or the `error` (the card is left as it was) |
 | `GET /hub/api/chat` | The conversation with the first mate (`ChatResponse`): its turns (`ChatTurn`: who, when, text, folded tool calls, the cards raised; for a turn sent from the hub, `taken_at` and `unwoken`; the first mate's published replies as turns with `via: "reply"`), whether it is working (never while its lock is free), `mate` (`ready`, `away`, `offline` or `unknown`, from `ready`), and whether older turns were left out |
 | `POST /hub/api/chat` | `{"id", "text"}`: send the first mate your words through firstmate's inbox (`id` is the message's own, the same on a retry) |
-| `GET /hub/card/<id>` | The card's body as a page (the worker's program, or the plain title and text), with the runtime: for a sandboxed frame, like an artifact. Add `#austere-density=card` to fit a card; the page posts its height (`size`) |
+| `GET /hub/card/<id>` | The card's body as a page (the worker's program, or the plain title and text), with the runtime: for a sandboxed frame, like an artifact. Add `#austere-density=card` to fit a card; the page posts its height (`size`). A card with pictures redirects to `/hub/card/<id>/a/<token>/`, where the page and its pictures (`<token>/<name>`) load without the cookie ([Security](security.md#card-pictures)) |
 
 For live updates the dashboard follows the hub's pulse (`GET /hub/api/pulse`): its `tick` moves whenever a card is written, by the server or by a `card` command, and the dashboard reads the cards again. Its `chat` moves when the first mate's session file grows, and only the First mate view reads again.

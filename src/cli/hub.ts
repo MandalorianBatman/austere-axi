@@ -205,9 +205,10 @@ export async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * `cards`, `card_events` (each task's last applied ledger record) and `card_sources` (the firstmate homes read). 14 adds
  * `cards.answer`, the owner's answer to a card as JSON (`CardAnswer`). 15 adds `chat_sent` (chat.ts), the owner's
  * messages to the first mate sent from the hub. 16 adds card threads (card-thread.ts): `card_messages`, and
- * `card_sources.reply_cursor` and `ready`, what firstmate's inbox said last.
+ * `card_sources.reply_cursor` and `ready`, what firstmate's inbox said last. 18 adds `card_pictures`
+ * (card-pictures.ts), the pictures a card's body names.
  */
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 18;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {

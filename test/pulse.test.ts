@@ -34,7 +34,10 @@ interface Server {
 interface Res {
   status: number;
   data: string;
+  bytes: Buffer;
   type: string;
+  location: string;
+  headers: http.IncomingHttpHeaders;
 }
 
 const SERVERS: Server[] = [];
@@ -115,15 +118,19 @@ function call(
         },
       },
       (res) => {
-        let data = "";
-        res.on("data", (c) => (data += c));
-        res.on("end", () =>
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => {
+          const bytes = Buffer.concat(chunks);
           resolve({
             status: res.statusCode ?? 0,
-            data,
+            data: bytes.toString("utf8"),
+            bytes,
             type: String(res.headers["content-type"] ?? ""),
-          }),
-        );
+            location: String(res.headers.location ?? ""),
+            headers: res.headers,
+          });
+        });
       },
     );
     r.on("error", reject);
@@ -343,6 +350,66 @@ test("the app manifest: public on this computer, a standalone window at the hub,
   const icon = await call(srv, "GET", FAVICON_PATH, { as: "nobody" });
   assert.equal(icon.status, 200);
   assert.match(icon.type, /^image\/svg\+xml/);
+});
+
+test("cards: a card frame with pictures is served by the token in its address, to the owner who asked for it", async () => {
+  const srv = await startServer();
+  const shot = path.resolve("docs/social-preview.png");
+  const post = (title: string, task: string, picture: string) => {
+    const r = spawnSync(
+      process.execPath,
+      // prettier-ignore
+      ["src/cli/main.ts", "card", "post", "--title", title, "--project", "shop", "--task", task, "--picture", picture, "--body", "-"],
+      {
+        env: srv.env,
+        input: `root = Stack([a])\na = Image("The screen", "${path.basename(picture)}")\n`,
+        encoding: "utf8",
+      },
+    );
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return /^id: ([a-f0-9]{12})$/m.exec(r.stdout)![1];
+  };
+  const id = post("Ship it?", "export", shot);
+  const other = post("And this?", "import", path.resolve("src/chrome/icons/hub-192.png"));
+
+  // The owner's browser is sent to the frame's tokened address; nobody else learns it.
+  assert.equal((await call(srv, "GET", `/hub/card/${id}`, { as: "nobody" })).status, 403);
+  const tick = async () =>
+    (JSON.parse((await call(srv, "GET", "/hub/api/pulse")).data) as PulseResponse).tick;
+  const before = await tick();
+  const moved = await call(srv, "GET", `/hub/card/${id}?v=1`);
+  assert.equal(moved.status, 302);
+  const base = moved.location.replace(/\?v=1$/, "");
+  assert.match(base, new RegExp(`^/hub/card/${id}/a/[\\w-]{43}/$`));
+  const token = base.split("/")[5];
+
+  // The frame is sandboxed: everything under the token works without the cookie.
+  const page = await call(srv, "GET", base, { as: "nobody" });
+  assert.equal(page.status, 200);
+  assert.match(page.data, /Image\("The screen", "social-preview\.png"\)/);
+  const picture = await call(srv, "GET", `${base}social-preview.png`, { as: "nobody" });
+  assert.equal(picture.status, 200);
+  assert.equal(picture.type, "image/png");
+  assert.equal(picture.headers["x-content-type-options"], "nosniff");
+  assert.match(String(picture.headers["content-security-policy"]), /^sandbox /);
+  assert.ok(picture.bytes.equals(fs.readFileSync(shot)));
+  assert.equal(await tick(), before, "showing a card writes nothing");
+
+  const refused = async (route: string, status: number, method = "GET") => {
+    const r = await call(srv, method, route, { as: "nobody" });
+    assert.equal(r.status, status, `${method} ${route}`);
+    assert.doesNotMatch(r.type, /^image\//);
+  };
+  // Without the token, with a wrong one, or with another card's: the owner-only hub.
+  await refused(`/hub/card/${id}/social-preview.png`, 403);
+  await refused(`/hub/card/${id}/a/${"A".repeat(43)}/social-preview.png`, 403);
+  await refused(`/hub/card/${other}/a/${token}/hub-192.png`, 403);
+  await refused(`${base}social-preview.png`, 403, "POST");
+  // With it: only the names this card holds.
+  await refused(`${base}hub-192.png`, 404);
+  await refused(`${base}..%2F..%2Fowner.key`, 404);
+  await refused(`${base}a/social-preview.png`, 404);
+  await refused(`${base}%E0%A4%A`, 400);
 });
 
 test(

@@ -6,7 +6,12 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ### Added
 
+- Screenshots on cards. `card post --picture <file>` (repeatable, at most 8 PNG, JPEG or WebP files of 8 MB; MCP `card_post` takes `pictures`) keeps the files with the card, and the body draws one by its file name, `Image("alt", "before.png")`. A body naming a picture it was not given is refused; an unnamed picture is a warning. They stay on this machine, load into the card's sandboxed frame through a per-card token address, and go when the body goes. `hub.db` schema 18 adds `card_pictures` ([Cards](docs/cards.md#pictures)).
 - Card threads, through firstmate's own inbox. An answer to a firstmate card now goes in as `fm-inbox.sh note --request-id <id> --json -` with the words on stdin (exit 3, saved but not woken, still counts as sent and is announced on a later pass). Every 15 s austere reads `receipts` and `ready`: the focused card lists your answers, whether the first mate took each, and the first mate's replies (`fm-inbox.sh reply <note id> -`) and its crewmate's (`card reply --task`, MCP `card_reply`); a grid card shows the last reply's first line and the unread dot. A reply never moves a card or changes `updated_at`. The First mate view shows taken on your turns and ready, away or offline. `hub.db` schema 16 adds `card_messages`; `HubCard` gains `thread`, `answers_next`, `unread_reply` and `mate` (`ready`, `away`, `offline` or `unknown`; firstmate cards only) ([Cards](docs/cards.md#the-thread)).
+
+### Fixed
+
+- A picture in a framed page sized to its content (a card) was drawn small, because its height limit was a share of the frame's own height. It now takes the column's width, up to 560 px tall.
 
 ## 0.40.0 (2026-12-15)
 
