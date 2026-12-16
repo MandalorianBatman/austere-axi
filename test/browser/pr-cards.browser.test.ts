@@ -183,8 +183,9 @@ test("every card that names a PR has its status line, an agent's included", asyn
   // The focused card: the status line stands in for a link to the PR itself, a link deeper into it keeps its own.
   const deeper = "https://github.com/acme/other/pull/4#issuecomment-1";
   cli(["card", "post", "--title", "A comment on the upload retry", "--url", deeper]);
+  // Both drawn before either is opened: the grid holds back a card that arrives while the owner is on one.
+  await (await line("A comment on the upload retry")).waitFor();
   const links = async (title: string): Promise<(string | null)[]> => {
-    await (await line(title)).waitFor();
     const { id } = (await cards()).find((c) => c.title === title)!;
     await page.locator(`[data-card="${id}"] .cc-open`).click();
     const focus = page.locator(".card-focus");
