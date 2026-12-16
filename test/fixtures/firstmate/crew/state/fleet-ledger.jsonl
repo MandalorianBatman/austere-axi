@@ -1,0 +1,16 @@
+{"v":1,"ts":1797373444,"event":"task.dispatched","task":"fix-login","kind":"ship","project":"webapp","harness":"claude","model":"opus"}
+{"v":1,"ts":1797373504,"event":"task.dispatched","task":"pick-db","kind":"ship","project":"shop","harness":"claude","model":null}
+{"v":1,"ts":1797373564,"event":"task.dispatched","task":"flaky-ci","kind":"ship","project":"webapp","harness":"claude","model":"opus"}
+{"v":1,"ts":1797373624,"event":"task.dispatched","task":"LDG-14","kind":"ship","project":"ledger","harness":"claude","model":"opus"}
+{"v":1,"ts":1797373684,"event":"task.dispatched","task":"TRL-9","kind":"ship","project":"trail","harness":"claude","model":null}
+{"v":1,"ts":1797373744,"event":"task.dispatched","task":"LDG-22","kind":"ship","project":"ledger","harness":"claude","model":"sonnet"}
+{"v":1,"ts":1797373804,"event":"task.status","task":"LDG-22","state":"working","key":null,"text":" reading the bank export format"}
+{"v":1,"ts":1797373924,"event":"task.status","task":"fix-login","state":"working","key":null,"text":" bug reproduced"}
+{"v":1,"ts":1797374104,"event":"task.status","task":"pick-db","state":"working","key":null,"text":" reading the schema"}
+{"v":1,"ts":1797374164,"event":"task.status","task":"pick-db","state":"needs-decision","key":"db","text":" Postgres or SQLite for the orders table?"}
+{"v":1,"ts":1797374764,"event":"task.status","task":"TRL-9","state":"working","key":null,"text":" rebasing on main"}
+{"v":1,"ts":1797374884,"event":"task.status","task":"LDG-14","state":"working","key":null,"text":" dropped bills from part 1"}
+{"v":1,"ts":1797375424,"event":"task.status","task":"flaky-ci","state":"failed","key":null,"text":" the test runner crashed twice"}
+{"v":1,"ts":1797375604,"event":"task.pr_ready","task":"LDG-22","pr":"https://github.com/acme/ledger/pull/12"}
+{"v":1,"ts":1797375724,"event":"task.merged","task":"LDG-22","via":"pr","pr":"https://github.com/acme/ledger/pull/12"}
+{"v":1,"ts":1797375904,"event":"task.cleaned_up","task":"LDG-22"}

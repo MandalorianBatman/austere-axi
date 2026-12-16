@@ -1,0 +1,819 @@
+{
+  "schema": "fm-fleet-snapshot.v1",
+  "backlog": {
+    "records": [
+      {
+        "priority": "high",
+        "hold_age_days": null,
+        "since": null,
+        "body_lines": [],
+        "kind": null,
+        "blocked_by_ids": [],
+        "pr_url": null,
+        "hold_bucket": null,
+        "repo": "webapp",
+        "body_excerpt": null,
+        "structured": true,
+        "report_path": null,
+        "done": null,
+        "hold_set": null,
+        "blocked_reason": null,
+        "state": "in_flight",
+        "merged": null,
+        "hold_reason": null,
+        "hold_kind": null,
+        "links": [],
+        "title": "Fix the login redirect",
+        "captain_actionable": false,
+        "order": 1,
+        "completion": {
+          "verb": null,
+          "date": null
+        },
+        "requires_child_metadata": true,
+        "reported": null,
+        "unresolved_blocker_ids": [],
+        "blocked_by": null,
+        "local_note": null,
+        "hold_until": null,
+        "id": "fix-login",
+        "raw": "- [ ] fix-login - Fix the login redirect (repo: webapp) (priority: high)",
+        "current_role": "worker",
+        "checked": false
+      },
+      {
+        "repo": "shop",
+        "body_excerpt": null,
+        "report_path": null,
+        "structured": true,
+        "done": null,
+        "hold_set": null,
+        "blocked_reason": null,
+        "pr_url": null,
+        "hold_bucket": null,
+        "hold_kind": null,
+        "links": [],
+        "state": "in_flight",
+        "merged": null,
+        "hold_reason": null,
+        "since": null,
+        "body_lines": [],
+        "priority": null,
+        "hold_age_days": null,
+        "blocked_by_ids": [],
+        "kind": null,
+        "checked": false,
+        "current_role": "worker",
+        "raw": "- [ ] pick-db - Pick the orders database (repo: shop)",
+        "completion": {
+          "verb": null,
+          "date": null
+        },
+        "requires_child_metadata": true,
+        "reported": null,
+        "title": "Pick the orders database",
+        "captain_actionable": false,
+        "order": 2,
+        "hold_until": null,
+        "id": "pick-db",
+        "unresolved_blocker_ids": [],
+        "blocked_by": null,
+        "local_note": null
+      },
+      {
+        "blocked_by_ids": [],
+        "kind": null,
+        "since": null,
+        "body_lines": [],
+        "priority": null,
+        "hold_age_days": null,
+        "hold_kind": null,
+        "links": [],
+        "state": "in_flight",
+        "merged": null,
+        "hold_reason": null,
+        "repo": "webapp",
+        "body_excerpt": null,
+        "structured": true,
+        "report_path": null,
+        "done": null,
+        "hold_set": null,
+        "blocked_reason": null,
+        "pr_url": null,
+        "hold_bucket": null,
+        "hold_until": null,
+        "id": "flaky-ci",
+        "unresolved_blocker_ids": [],
+        "blocked_by": null,
+        "local_note": null,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "requires_child_metadata": true,
+        "reported": null,
+        "title": "Stop the flaky test run",
+        "captain_actionable": false,
+        "order": 3,
+        "raw": "- [ ] flaky-ci - Stop the flaky test run (repo: webapp)",
+        "current_role": "worker",
+        "checked": false
+      },
+      {
+        "requires_child_metadata": true,
+        "completion": {
+          "verb": null,
+          "date": null
+        },
+        "reported": null,
+        "title": "Shared budgets with Sam",
+        "captain_actionable": false,
+        "order": 4,
+        "hold_until": null,
+        "id": "LDG-14",
+        "unresolved_blocker_ids": [],
+        "blocked_by": null,
+        "local_note": null,
+        "raw": "- [ ] LDG-14 - Shared budgets with Sam (repo: ledger)",
+        "current_role": "worker",
+        "checked": false,
+        "since": null,
+        "body_lines": [],
+        "priority": null,
+        "hold_age_days": null,
+        "blocked_by_ids": [],
+        "kind": null,
+        "body_excerpt": null,
+        "repo": "ledger",
+        "structured": true,
+        "report_path": null,
+        "done": null,
+        "hold_set": null,
+        "blocked_reason": null,
+        "pr_url": null,
+        "hold_bucket": null,
+        "hold_kind": null,
+        "links": [],
+        "state": "in_flight",
+        "merged": null,
+        "hold_reason": null
+      },
+      {
+        "title": "Calendar sync",
+        "order": 5,
+        "captain_actionable": false,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "requires_child_metadata": true,
+        "reported": null,
+        "blocked_by": null,
+        "unresolved_blocker_ids": [],
+        "local_note": null,
+        "hold_until": null,
+        "id": "TRL-9",
+        "current_role": "worker",
+        "raw": "- [ ] TRL-9 - Calendar sync (repo: trail)",
+        "checked": false,
+        "priority": null,
+        "hold_age_days": null,
+        "body_lines": [],
+        "since": null,
+        "kind": null,
+        "blocked_by_ids": [],
+        "hold_bucket": null,
+        "pr_url": null,
+        "structured": true,
+        "report_path": null,
+        "body_excerpt": null,
+        "repo": "trail",
+        "blocked_reason": null,
+        "done": null,
+        "hold_set": null,
+        "merged": null,
+        "state": "in_flight",
+        "hold_reason": null,
+        "hold_kind": null,
+        "links": []
+      },
+      {
+        "pr_url": null,
+        "hold_bucket": null,
+        "repo": "ledger",
+        "body_excerpt": null,
+        "report_path": null,
+        "structured": true,
+        "hold_set": null,
+        "done": null,
+        "blocked_reason": null,
+        "state": "in_flight",
+        "merged": null,
+        "hold_reason": null,
+        "hold_kind": null,
+        "links": [],
+        "priority": null,
+        "hold_age_days": null,
+        "since": null,
+        "body_lines": [],
+        "kind": null,
+        "blocked_by_ids": [],
+        "raw": "- [ ] LDG-22 - Nightly bank import (repo: ledger)",
+        "current_role": "worker",
+        "checked": false,
+        "title": "Nightly bank import",
+        "captain_actionable": false,
+        "order": 6,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "requires_child_metadata": true,
+        "reported": null,
+        "unresolved_blocker_ids": [],
+        "blocked_by": null,
+        "local_note": null,
+        "hold_until": null,
+        "id": "LDG-22"
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "LDG-14",
+      "kind": "ship",
+      "harness": "claude",
+      "mode": "direct-pr",
+      "yolo": "",
+      "branch": "fm/LDG-14",
+      "project": "/srv/fleet/projects/ledger",
+      "spawn_gen": null,
+      "backend": "tmux",
+      "remote": null,
+      "paths": {
+        "meta": {
+          "path": "/srv/fleet/fm/state/LDG-14.meta",
+          "present": true
+        },
+        "status_log": {
+          "path": "/srv/fleet/fm/state/LDG-14.status",
+          "present": true,
+          "kind": "event_history",
+          "last_event": {
+            "state": "working",
+            "note": "dropped bills from part 1",
+            "raw": "working: dropped bills from part 1",
+            "age_seconds": null
+          }
+        },
+        "worktree": {
+          "path": "/srv/fleet/wt/LDG-14",
+          "present": true
+        },
+        "home": {
+          "path": null,
+          "present": false
+        },
+        "report": {
+          "path": "/srv/fleet/fm/data/LDG-14/report.md",
+          "present": false
+        }
+      },
+      "secondmate_projects": [],
+      "current_state": {
+        "state": "working",
+        "source": "pane",
+        "detail": "harness busy (fm-spawn)",
+        "raw": "state: working · source: pane · harness busy (fm-spawn)",
+        "observed_at": "2026-12-15T23:06:04Z",
+        "freshness": "fresh"
+      },
+      "endpoint": {
+        "target": "fm:fm-LDG-14",
+        "exists": true,
+        "agent_alive": "not_checked",
+        "status": "unknown",
+        "observed_at": "2026-12-15T23:06:04Z",
+        "freshness": "fresh"
+      },
+      "pr": {
+        "url": null,
+        "source": "absent",
+        "head": null
+      },
+      "hints": {
+        "pending_decision": false,
+        "blocked_event": false,
+        "open_decisions": [],
+        "scout_report_present": false,
+        "last_event_text": "working: dropped bills from part 1"
+      },
+      "actions": {
+        "watch": "bin/fm-peek.sh fm-LDG-14",
+        "steer": "bin/fm-send.sh fm-LDG-14 '<instruction>'",
+        "return_channel_note": null
+      },
+      "backlog": {
+        "requires_child_metadata": true,
+        "completion": {
+          "verb": null,
+          "date": null
+        },
+        "reported": null,
+        "title": "Shared budgets with Sam",
+        "captain_actionable": false,
+        "order": 4,
+        "hold_until": null,
+        "id": "LDG-14",
+        "unresolved_blocker_ids": [],
+        "blocked_by": null,
+        "local_note": null,
+        "raw": "- [ ] LDG-14 - Shared budgets with Sam (repo: ledger)",
+        "current_role": "worker",
+        "checked": false,
+        "since": null,
+        "body_lines": [],
+        "priority": null,
+        "hold_age_days": null,
+        "blocked_by_ids": [],
+        "kind": null,
+        "body_excerpt": null,
+        "repo": "ledger",
+        "structured": true,
+        "report_path": null,
+        "done": null,
+        "hold_set": null,
+        "blocked_reason": null,
+        "pr_url": null,
+        "hold_bucket": null,
+        "hold_kind": null,
+        "links": [],
+        "state": "in_flight",
+        "merged": null,
+        "hold_reason": null
+      }
+    },
+    {
+      "id": "TRL-9",
+      "kind": "ship",
+      "harness": "claude",
+      "mode": "direct-pr",
+      "yolo": "",
+      "branch": "fm/TRL-9",
+      "project": "/srv/fleet/projects/trail",
+      "spawn_gen": null,
+      "backend": "tmux",
+      "remote": null,
+      "paths": {
+        "meta": {
+          "path": "/srv/fleet/fm/state/TRL-9.meta",
+          "present": true
+        },
+        "status_log": {
+          "path": "/srv/fleet/fm/state/TRL-9.status",
+          "present": true,
+          "kind": "event_history",
+          "last_event": {
+            "state": "working",
+            "note": "rebasing on main",
+            "raw": "working: rebasing on main",
+            "age_seconds": null
+          }
+        },
+        "worktree": {
+          "path": "/srv/fleet/wt/TRL-9",
+          "present": true
+        },
+        "home": {
+          "path": null,
+          "present": false
+        },
+        "report": {
+          "path": "/srv/fleet/fm/data/TRL-9/report.md",
+          "present": false
+        }
+      },
+      "secondmate_projects": [],
+      "current_state": {
+        "state": "working",
+        "source": "status-log",
+        "detail": "rebasing on main",
+        "raw": "state: working · source: status-log · rebasing on main",
+        "observed_at": "2026-12-15T23:06:04Z",
+        "freshness": "fresh"
+      },
+      "endpoint": {
+        "target": "fm:fm-TRL-9",
+        "exists": true,
+        "agent_alive": "not_checked",
+        "status": "unknown",
+        "observed_at": "2026-12-15T23:06:04Z",
+        "freshness": "fresh"
+      },
+      "pr": {
+        "url": null,
+        "source": "absent",
+        "head": null
+      },
+      "hints": {
+        "pending_decision": false,
+        "blocked_event": false,
+        "open_decisions": [],
+        "scout_report_present": false,
+        "last_event_text": "working: rebasing on main"
+      },
+      "actions": {
+        "watch": "bin/fm-peek.sh fm-TRL-9",
+        "steer": "bin/fm-send.sh fm-TRL-9 '<instruction>'",
+        "return_channel_note": null
+      },
+      "backlog": {
+        "title": "Calendar sync",
+        "order": 5,
+        "captain_actionable": false,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "requires_child_metadata": true,
+        "reported": null,
+        "blocked_by": null,
+        "unresolved_blocker_ids": [],
+        "local_note": null,
+        "hold_until": null,
+        "id": "TRL-9",
+        "current_role": "worker",
+        "raw": "- [ ] TRL-9 - Calendar sync (repo: trail)",
+        "checked": false,
+        "priority": null,
+        "hold_age_days": null,
+        "body_lines": [],
+        "since": null,
+        "kind": null,
+        "blocked_by_ids": [],
+        "hold_bucket": null,
+        "pr_url": null,
+        "structured": true,
+        "report_path": null,
+        "body_excerpt": null,
+        "repo": "trail",
+        "blocked_reason": null,
+        "done": null,
+        "hold_set": null,
+        "merged": null,
+        "state": "in_flight",
+        "hold_reason": null,
+        "hold_kind": null,
+        "links": []
+      }
+    },
+    {
+      "id": "fix-login",
+      "kind": "ship",
+      "harness": "claude",
+      "mode": "direct-pr",
+      "yolo": "",
+      "branch": "fm/fix-login",
+      "project": "/srv/fleet/projects/webapp",
+      "spawn_gen": null,
+      "backend": "tmux",
+      "remote": null,
+      "paths": {
+        "meta": {
+          "path": "/srv/fleet/fm/state/fix-login.meta",
+          "present": true
+        },
+        "status_log": {
+          "path": "/srv/fleet/fm/state/fix-login.status",
+          "present": true,
+          "kind": "event_history",
+          "last_event": {
+            "state": "working",
+            "note": "bug reproduced",
+            "raw": "working: bug reproduced",
+            "age_seconds": null
+          }
+        },
+        "worktree": {
+          "path": "/srv/fleet/wt/fix-login",
+          "present": true
+        },
+        "home": {
+          "path": null,
+          "present": false
+        },
+        "report": {
+          "path": "/srv/fleet/fm/data/fix-login/report.md",
+          "present": false
+        }
+      },
+      "secondmate_projects": [],
+      "current_state": {
+        "state": "working",
+        "source": "pane",
+        "detail": "harness busy (fm-spawn)",
+        "raw": "state: working · source: pane · harness busy (fm-spawn)",
+        "observed_at": "2026-12-15T23:06:04Z",
+        "freshness": "fresh"
+      },
+      "endpoint": {
+        "target": "fm:fm-fix-login",
+        "exists": true,
+        "agent_alive": "not_checked",
+        "status": "unknown",
+        "observed_at": "2026-12-15T23:06:04Z",
+        "freshness": "fresh"
+      },
+      "pr": {
+        "url": "https://github.com/acme/webapp/pull/7",
+        "source": "meta",
+        "head": null
+      },
+      "hints": {
+        "pending_decision": false,
+        "blocked_event": false,
+        "open_decisions": [],
+        "scout_report_present": false,
+        "last_event_text": "working: bug reproduced"
+      },
+      "actions": {
+        "watch": "bin/fm-peek.sh fm-fix-login",
+        "steer": "bin/fm-send.sh fm-fix-login '<instruction>'",
+        "return_channel_note": null
+      },
+      "backlog": {
+        "priority": "high",
+        "hold_age_days": null,
+        "since": null,
+        "body_lines": [],
+        "kind": null,
+        "blocked_by_ids": [],
+        "pr_url": null,
+        "hold_bucket": null,
+        "repo": "webapp",
+        "body_excerpt": null,
+        "structured": true,
+        "report_path": null,
+        "done": null,
+        "hold_set": null,
+        "blocked_reason": null,
+        "state": "in_flight",
+        "merged": null,
+        "hold_reason": null,
+        "hold_kind": null,
+        "links": [],
+        "title": "Fix the login redirect",
+        "captain_actionable": false,
+        "order": 1,
+        "completion": {
+          "verb": null,
+          "date": null
+        },
+        "requires_child_metadata": true,
+        "reported": null,
+        "unresolved_blocker_ids": [],
+        "blocked_by": null,
+        "local_note": null,
+        "hold_until": null,
+        "id": "fix-login",
+        "raw": "- [ ] fix-login - Fix the login redirect (repo: webapp) (priority: high)",
+        "current_role": "worker",
+        "checked": false
+      }
+    },
+    {
+      "id": "flaky-ci",
+      "kind": "ship",
+      "harness": "claude",
+      "mode": "direct-pr",
+      "yolo": "",
+      "branch": "fm/flaky-ci",
+      "project": "/srv/fleet/projects/webapp",
+      "spawn_gen": null,
+      "backend": "tmux",
+      "remote": null,
+      "paths": {
+        "meta": {
+          "path": "/srv/fleet/fm/state/flaky-ci.meta",
+          "present": true
+        },
+        "status_log": {
+          "path": "/srv/fleet/fm/state/flaky-ci.status",
+          "present": true,
+          "kind": "event_history",
+          "last_event": {
+            "state": "failed",
+            "note": "the test runner crashed twice",
+            "raw": "failed: the test runner crashed twice",
+            "age_seconds": null
+          }
+        },
+        "worktree": {
+          "path": "/srv/fleet/wt/flaky-ci",
+          "present": true
+        },
+        "home": {
+          "path": null,
+          "present": false
+        },
+        "report": {
+          "path": "/srv/fleet/fm/data/flaky-ci/report.md",
+          "present": false
+        }
+      },
+      "secondmate_projects": [],
+      "current_state": {
+        "state": "failed",
+        "source": "status-log",
+        "detail": "the test runner crashed twice",
+        "raw": "state: failed · source: status-log · the test runner crashed twice",
+        "observed_at": "2026-12-15T23:06:04Z",
+        "freshness": "fresh"
+      },
+      "endpoint": {
+        "target": "fm:fm-flaky-ci",
+        "exists": true,
+        "agent_alive": "not_checked",
+        "status": "unknown",
+        "observed_at": "2026-12-15T23:06:04Z",
+        "freshness": "fresh"
+      },
+      "pr": {
+        "url": null,
+        "source": "absent",
+        "head": null
+      },
+      "hints": {
+        "pending_decision": false,
+        "blocked_event": false,
+        "open_decisions": [],
+        "scout_report_present": false,
+        "last_event_text": "failed: the test runner crashed twice"
+      },
+      "actions": {
+        "watch": "bin/fm-peek.sh fm-flaky-ci",
+        "steer": "bin/fm-send.sh fm-flaky-ci '<instruction>'",
+        "return_channel_note": null
+      },
+      "backlog": {
+        "blocked_by_ids": [],
+        "kind": null,
+        "since": null,
+        "body_lines": [],
+        "priority": null,
+        "hold_age_days": null,
+        "hold_kind": null,
+        "links": [],
+        "state": "in_flight",
+        "merged": null,
+        "hold_reason": null,
+        "repo": "webapp",
+        "body_excerpt": null,
+        "structured": true,
+        "report_path": null,
+        "done": null,
+        "hold_set": null,
+        "blocked_reason": null,
+        "pr_url": null,
+        "hold_bucket": null,
+        "hold_until": null,
+        "id": "flaky-ci",
+        "unresolved_blocker_ids": [],
+        "blocked_by": null,
+        "local_note": null,
+        "completion": {
+          "date": null,
+          "verb": null
+        },
+        "requires_child_metadata": true,
+        "reported": null,
+        "title": "Stop the flaky test run",
+        "captain_actionable": false,
+        "order": 3,
+        "raw": "- [ ] flaky-ci - Stop the flaky test run (repo: webapp)",
+        "current_role": "worker",
+        "checked": false
+      }
+    },
+    {
+      "id": "pick-db",
+      "kind": "ship",
+      "harness": "claude",
+      "mode": "direct-pr",
+      "yolo": "",
+      "branch": "fm/pick-db",
+      "project": "/srv/fleet/projects/shop",
+      "spawn_gen": null,
+      "backend": "tmux",
+      "remote": null,
+      "paths": {
+        "meta": {
+          "path": "/srv/fleet/fm/state/pick-db.meta",
+          "present": true
+        },
+        "status_log": {
+          "path": "/srv/fleet/fm/state/pick-db.status",
+          "present": true,
+          "kind": "event_history",
+          "last_event": {
+            "state": "needs-decision",
+            "note": "Postgres or SQLite for the orders table?",
+            "raw": "needs-decision [key=db]: Postgres or SQLite for the orders table?",
+            "age_seconds": null
+          }
+        },
+        "worktree": {
+          "path": "/srv/fleet/wt/pick-db",
+          "present": true
+        },
+        "home": {
+          "path": null,
+          "present": false
+        },
+        "report": {
+          "path": "/srv/fleet/fm/data/pick-db/report.md",
+          "present": false
+        }
+      },
+      "secondmate_projects": [],
+      "current_state": {
+        "state": "parked",
+        "source": "status-log",
+        "detail": "Postgres or SQLite for the orders table?",
+        "raw": "state: parked · source: status-log · Postgres or SQLite for the orders table?",
+        "observed_at": "2026-12-15T23:06:04Z",
+        "freshness": "fresh"
+      },
+      "endpoint": {
+        "target": "fm:fm-pick-db",
+        "exists": true,
+        "agent_alive": "not_checked",
+        "status": "unknown",
+        "observed_at": "2026-12-15T23:06:04Z",
+        "freshness": "fresh"
+      },
+      "pr": {
+        "url": null,
+        "source": "absent",
+        "head": null
+      },
+      "hints": {
+        "pending_decision": true,
+        "blocked_event": false,
+        "open_decisions": [
+          {
+            "key": "db",
+            "verb": "needs-decision",
+            "summary": "Postgres or SQLite for the orders table?"
+          }
+        ],
+        "scout_report_present": false,
+        "last_event_text": "needs-decision [key=db]: Postgres or SQLite for the orders table?"
+      },
+      "actions": {
+        "watch": "bin/fm-peek.sh fm-pick-db",
+        "steer": "bin/fm-send.sh fm-pick-db '<instruction>'",
+        "return_channel_note": null
+      },
+      "backlog": {
+        "repo": "shop",
+        "body_excerpt": null,
+        "report_path": null,
+        "structured": true,
+        "done": null,
+        "hold_set": null,
+        "blocked_reason": null,
+        "pr_url": null,
+        "hold_bucket": null,
+        "hold_kind": null,
+        "links": [],
+        "state": "in_flight",
+        "merged": null,
+        "hold_reason": null,
+        "since": null,
+        "body_lines": [],
+        "priority": null,
+        "hold_age_days": null,
+        "blocked_by_ids": [],
+        "kind": null,
+        "checked": false,
+        "current_role": "worker",
+        "raw": "- [ ] pick-db - Pick the orders database (repo: shop)",
+        "completion": {
+          "verb": null,
+          "date": null
+        },
+        "requires_child_metadata": true,
+        "reported": null,
+        "title": "Pick the orders database",
+        "captain_actionable": false,
+        "order": 2,
+        "hold_until": null,
+        "id": "pick-db",
+        "unresolved_blocker_ids": [],
+        "blocked_by": null,
+        "local_note": null
+      }
+    }
+  ]
+}

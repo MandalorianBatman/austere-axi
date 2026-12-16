@@ -16,6 +16,7 @@ import { ChangeCounter, openDatabase } from "../src/cli/hub.ts";
 import type {
   CardAnswersResult,
   CardsResponse,
+  CrewResponse,
   ChatResponse,
   HubBoot,
   PulseResponse,
@@ -181,6 +182,8 @@ const READS = [
   "/hub/api/search?q=plan",
   "/hub/api/cards",
   "/hub/api/chat",
+  "/hub/api/activity",
+  "/hub/api/crew",
   "/",
 ];
 
@@ -456,15 +459,26 @@ test(
     }
     assert.equal(mate, "ready");
     // A line firstmate appends shows up on the server's next pass.
+    // The Activity and Tasks panels follow the ledger's size, so they read a new line before the server's pass.
+    const ledger = (await pulse(srv)).fleet;
+    assert.ok(ledger);
     fs.appendFileSync(
       path.join(home, "state", "fleet-ledger.jsonl"),
       '{"v":1,"ts":1790134000,"event":"task.pr_ready","task":"docs","pr":"https://github.com/acme/shop/pull/3"}\n',
     );
+    assert.notEqual((await pulse(srv)).fleet, ledger);
+    for (const route of ["/hub/api/activity", "/hub/api/crew"])
+      assert.equal((await call(srv, "GET", route, { as: "nobody" })).status, 403, route);
+    // The server's first pass also records what `fm-inbox.sh ready` says, some time after it starts: a read below is
+    // held against the tick only once that write is in.
     let merge;
-    for (let i = 0; i < 100 && !merge; i++) {
+    let mate = "unknown";
+    for (let i = 0; i < 100 && (!merge || mate === "unknown"); i++) {
       merge = (await cards("?kind=merge")).groups.flatMap((g) => g.cards)[0];
-      if (!merge) await new Promise((r) => setTimeout(r, 50));
+      mate = (JSON.parse((await call(srv, "GET", "/hub/api/crew")).data) as CrewResponse).mate;
+      if (!merge || mate === "unknown") await new Promise((r) => setTimeout(r, 50));
     }
+    assert.equal(mate, "ready");
     assert.equal(merge?.task_key, "docs");
     assert.equal(merge?.group, "Waiting on you");
     const login = all.groups[3].cards[0];

@@ -121,6 +121,8 @@ interface Hub {
   pulses: number;
   /** The pulse's `chat`: moves as the first mate's conversation grows; only the First mate view follows it. */
   chatTick: string;
+  /** The pulse's `fleet`: moves as a firstmate home's ledger grows; only the Cards view's rail follows it. */
+  fleetTick: string;
 }
 
 const initial = fromUrl();
@@ -141,6 +143,7 @@ export const useHub = create<Hub>(() => ({
   version: 0,
   pulses: 0,
   chatTick: "",
+  fleetTick: "",
 }));
 
 const set = useHub.setState;

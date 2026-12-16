@@ -2395,6 +2395,8 @@ test("a schema 9 hub.db upgrades to 10: page_moves appears, data and pins stay, 
         assert.ok(cols("card_sources").includes("reply_cursor"), "card_sources.reply_cursor");
         assert.ok(cols("card_sources").includes("ready"), "card_sources.ready");
         assert.ok(cols("card_messages").includes("note_id"), "card_messages");
+        assert.ok(cols("card_sources").includes("fleet_scanned"), "card_sources.fleet_scanned");
+        assert.ok(cols("fleet_tasks").includes("harness"), "fleet_tasks");
         assert.ok(
           hub.db
             .prepare("PRAGMA table_info(attach_settings)")
