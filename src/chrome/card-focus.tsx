@@ -90,7 +90,7 @@ function FocusFrame({
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
   const phone = useIsMobile();
-  // What the reader has unfolded, put back when the frame loads again (new pictures, a restart, the density).
+  // What the reader has unfolded, put back when the frame loads again (new pictures, the density).
   const folds = useRef<string[]>([]);
   const { show, viewer } = usePictureViewer(card, ref);
   const loadKey = `${card.pictures ?? ""}|${phone ? "card" : "fit"}`;

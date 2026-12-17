@@ -361,7 +361,7 @@ interface AppProps {
 }
 
 function App({ programRef, initialLibrary, bridge, annotator, initialState }: AppProps) {
-  // `restart` remounts the form (see the "source" handler); `state` is what a mount starts from.
+  // `restart` remounts the whole body (see the "source" handler); `state` is what a mount starts from.
   const [view, setView] = useState({
     program: programRef.current,
     library: initialLibrary,
@@ -400,8 +400,9 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
         pendingFlash.current = changed;
         // A card's frame sends the owner's touched answers along with a new body (`state`, null for none). The
         // form keeps the values it stored for the old body, untouched defaults included, so a changed default
-        // would stay hidden: a form body starts again from those answers, as a reload would have.
-        const restart = "state" in rest && /\bForm\(/.test(next);
+        // would stay hidden (a card's questions need no Form: PlanStrip, TradeoffChart): the body starts again from those
+        // answers, as a reload would have.
+        const restart = "state" in rest;
         const state =
           rest.state && typeof rest.state === "object"
             ? (rest.state as Record<string, unknown>)

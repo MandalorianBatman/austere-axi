@@ -272,3 +272,43 @@ bar = Progress(64, "Rows migrated")
     await context.close();
   }
 });
+
+const PLAN = (careful: boolean) => `root = Stack([note, plan])
+note = TextContent("A plan whose careful mark changes.")
+plan = PlanStrip([p1])
+p1 = PlanPart("The only part", [], ${careful})
+`;
+
+// The cards skill puts PlanStrip and TradeoffChart straight in a body, with no Form around them.
+test("a card without a Form, posted again with another careful mark, shows it on a part nobody touched", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  post("live-plan", PLAN(false));
+  const page = await signedIn();
+  try {
+    const loaded = loads(page);
+    const card = page.locator("[data-card]", { hasText: "Live live-plan" });
+    const grid = card.frameLocator(".cc-body iframe");
+    await grid.getByRole("checkbox").waitFor();
+    await card.locator(".cc-open").click();
+    const open = page.getByRole("dialog").frameLocator(".cf-body iframe");
+    await open.getByRole("checkbox").waitFor();
+    assert.ok(!(await open.getByRole("checkbox").isChecked()), "starts without the careful mark");
+    const before = loaded();
+    post("live-plan", PLAN(true));
+    await pollFor(async () =>
+      open
+        .getByRole("checkbox")
+        .isChecked()
+        .catch(() => false),
+    );
+    await pollFor(async () =>
+      grid
+        .getByRole("checkbox")
+        .isChecked()
+        .catch(() => false),
+    );
+    assert.equal(loaded(), before, "no frame loaded again");
+  } finally {
+    await page.context().close();
+  }
+});
