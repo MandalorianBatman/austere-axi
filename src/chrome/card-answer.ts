@@ -125,6 +125,14 @@ function hiddenQuestions(d: Draft): Set<string> {
   return new Set(fields.filter((k) => !asked.has(k)));
 }
 
+/** The worded plan a PlanStrip writes beside its ticks: derived from the owner's picks, sent but never counted. */
+function isPlanWords(state: Record<string, unknown> | null, key: string): boolean {
+  if (!key.endsWith("_plan")) return false;
+  const dot = key.indexOf(".");
+  const entry = dot < 0 ? state?.[key] : record(state?.[key.slice(0, dot)])?.[key.slice(dot + 1)];
+  return record(entry)?.componentType === "PlanStrip";
+}
+
 /** The footer's "1 to answer · 2 of 3 picked · 2 defaults · 1 changed"; null before the body has sent its form. */
 export function formCount(d: Draft): FormCount | null {
   const questions = d.questions ?? [];
@@ -133,8 +141,7 @@ export function formCount(d: Draft): FormCount | null {
   const hidden = hiddenQuestions(d);
   const others = fieldsOf(d.state)
     .map(([k]) => k)
-    // The worded plan of a PlanStrip is derived from the owner's picks: sent, never counted.
-    .filter((k) => !asked.has(k) && !hidden.has(k) && !k.endsWith("_plan"));
+    .filter((k) => !asked.has(k) && !hidden.has(k) && !isPlanWords(d.state, k));
   const total = questions.length + others.length;
   if (!total) return null;
   const used = others.filter((k) => d.picked.includes(k)).length;
