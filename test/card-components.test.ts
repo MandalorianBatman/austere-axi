@@ -145,7 +145,7 @@ test("TradeoffChart warns about two options in a cell, places off the grid and a
   );
 });
 
-// Intent: a card's tradeoff compares options on three or more named qualities (AUA-21, part tradeoff).
+// Intent: a card's tradeoff compares options on three or more named qualities.
 test("TradeoffChart with three or more qualities reads levels and words in the order of the qualities", () => {
   assert.deepEqual(qualityNames({ x: "Easy to run", y: "Reports", more: ["Cost", " ", 7] }), [
     "Easy to run",

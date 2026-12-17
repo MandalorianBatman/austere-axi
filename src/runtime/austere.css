@@ -2980,6 +2980,9 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
 .austere-tradeoff-levels {
   display: none;
 }
+.austere-tradeoff-levels > span {
+  display: block;
+}
 /* Too narrow for three columns of words (a card in the grid): the options as a list, each with its two levels. */
 @container (max-width: 300px) {
   .austere-tradeoff-y,
@@ -3000,6 +3003,9 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
     display: block;
     font-size: 12px;
     color: var(--austere-muted);
+  }
+  .austere-tradeoff-words {
+    display: none;
   }
 }
 /* A card's "Recommended" tag does not fit a phone's column of the grid: list the options there too. */
@@ -3022,6 +3028,9 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
     display: block;
     font-size: 12px;
     color: var(--austere-muted);
+  }
+  .austere-q-tradeoff .austere-tradeoff-words {
+    display: none;
   }
 }
 @media (max-width: 640px) {

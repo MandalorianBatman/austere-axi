@@ -308,7 +308,12 @@ function Chart({ props, picked, disabled, pick, chip, card }: Picking & { props:
                         {o.label === def ? chip : null}
                         {/* Shown instead of the grid where it is too narrow (austere.css). */}
                         <span className="austere-tradeoff-levels">
-                          {props.y} {LEVEL_WORD[o.y]} · {props.x} {LEVEL_WORD[o.x]}
+                          <span>
+                            {props.y} {levelText(o.y, o.words[1])}
+                          </span>
+                          <span>
+                            {props.x} {levelText(o.x, o.words[0])}
+                          </span>
                         </span>
                         {o.words[0] || o.words[1] ? (
                           <span className="austere-tradeoff-words">

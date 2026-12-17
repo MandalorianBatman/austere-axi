@@ -317,7 +317,8 @@ test("the grid: the groups with counts, empty ones hidden, bodies drawn by the r
   await merge.locator("svg").first().waitFor();
   // A tile is too narrow for the TradeoffChart's 3x3 grid: its options are a list, each with its two levels.
   const form = page.frameLocator(`[data-card="${ids.form}"] iframe`);
-  await form.getByText("Privacy high · Easy to set up medium").waitFor();
+  await form.getByText("Privacy high", { exact: true }).waitFor();
+  await form.getByText("Easy to set up medium", { exact: true }).waitFor();
   assert.equal(
     await form.locator(".austere-tradeoff-grid").evaluate((g) => getComputedStyle(g).display),
     "flex",
@@ -747,9 +748,9 @@ sqlite = TradeoffOption("SQLite", 3, 1, [3], ["one file", "the report is rewritt
 files = TradeoffOption("Plain files", 3, 1, [3], ["nothing to run", "no report at all", "free"])`;
 
 // Intent: three or more qualities draw a radar per option, words beside each level, an As built tag, the mark picks
-// the option, and a phone gets one column with no sideways scroll (AUA-21, part tradeoff).
+// the option, and a phone gets one column with no sideways scroll.
 for (const width of [1440, 390]) {
-  test(`a tradeoff of four qualities draws a radar per option at ${width}px`, async (t) => {
+  test(`a tradeoff of three qualities draws a radar per option at ${width}px`, async (t) => {
     if (skipReason) return t.skip(skipReason);
     const id = post(["--title", `Which store? ${width}`, "--action", "Build"], RADAR_DECISION);
     const { page, problems, close } = await cardsTab(width);
@@ -791,6 +792,33 @@ for (const width of [1440, 390]) {
     await close();
   });
 }
+
+const WORDED_GRID = `root = Stack([pick])
+pick = TradeoffChart("sharing", "Easy to set up", "Privacy", [a, b], "Shared budgets only", {required: true})
+a = TradeoffOption("Shared budgets only", 2, 3, [], ["one switch", "Sam sees budgets, nothing else"], true)
+b = TradeoffOption("Everything, both ways", 3, 1)`;
+
+// Intent: where a two-quality chart is a list (a phone), each quality is one line with its words beside its level.
+test("a two-quality tradeoff on a phone lists each quality once, its words beside its level", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const id = post(["--title", "Worded grid", "--action", "Build"], WORDED_GRID);
+  const { page, problems, close } = await cardsTab(390);
+  const { body } = await openCard(page, id);
+  const first = body.locator(".austere-tradeoff-option").first();
+  await first.waitFor();
+  const grid = body.locator(".austere-tradeoff-grid");
+  assert.equal(await grid.evaluate((g) => getComputedStyle(g).display), "flex");
+  const text = await first.locator(".austere-tradeoff-levels").innerText();
+  assert.match(text, /Privacy high · Sam sees budgets, nothing else/);
+  assert.match(text, /Easy to set up medium · one switch/);
+  assert.equal(
+    await first.locator(".austere-tradeoff-words").evaluate((w) => getComputedStyle(w).display),
+    "none",
+  );
+  assert.equal((await first.innerText()).match(/Privacy/g)?.length, 1, "each quality named once");
+  assert.deepEqual(problems, []);
+  await close();
+});
 
 test("card questions: unpicked, stepped through, waited for, and answered one worded line each", async (t) => {
   if (skipReason) return t.skip(skipReason);
