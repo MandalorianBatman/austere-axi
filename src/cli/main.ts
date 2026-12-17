@@ -3110,6 +3110,13 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
             plan: kind === "plan",
           });
           const c = getCard(hub.db, id);
+          // A captain hold's card, or one posted by someone other than the task's crewmate (firstmate gives each its
+          // FM_TASK_ID) with no worker waiting on it: the first mate's, which holds the task.
+          const onFirstMates =
+            !!c &&
+            !c.stopped &&
+            c.kind !== "merge" &&
+            (onHold(c) || process.env.FM_TASK_ID !== task);
           return print({
             status: "ok",
             ...(c ? cardOut(c) : { id }),
@@ -3120,16 +3127,10 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
               ? `${ignored.join(", ")}: firstmate sets these on its task's card`
               : undefined,
             warnings: warnings.length ? warnings : undefined,
-            next: `${
-              // A captain hold's card, or one posted by someone other than the task's crewmate (firstmate gives each
-              // its FM_TASK_ID) with no worker waiting on it: the first mate's, which holds the task.
-              c &&
-              !c.stopped &&
-              c.kind !== "merge" &&
-              (onHold(c) || process.env.FM_TASK_ID !== task)
-                ? `Hold the task for the captain if it is not held yet (\`bin/fm-captain-hold.sh hold ${quote(task)} --reason "<why>"\` in the home); no status line is needed, and your reply names this card in one line. The card shows the owner your body.`
-                : "Write your status line as your brief says; the card shows the owner your body."
-            } \`${BIN} card answer ${id} --wait 30m\` waits for their answer. Post again for the task's next question.`,
+            next: onFirstMates
+              ? `Hold the task for the captain if it is not held yet (\`bin/fm-captain-hold.sh hold ${quote(task)} --reason "<why>"\` in the home); no status line is needed, and your reply names this card in one line. The card shows the owner your body. \`${BIN} card answer ${id} --wait 30m\` waits for their answer. Post again for the task's next question.`
+              : // The task's own crewmate does not wait: its answer arrives as a steering message, so waiting too would give it twice.
+                `Write your status line as your brief says, then end your turn: the card shows the owner your body, and their answer arrives in your steering inbox. Post again for the task's next question.`,
           });
         }
         const r = postCard(hub.db, {
@@ -3191,7 +3192,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
         print({
           status: "ok",
           id: card.id,
-          next: `The owner sees it in the card's thread. \`${BIN} card answer ${card.id} --wait 30m\` waits for their answer.`,
+          next: "The owner sees it in the card's thread. End your turn: their answer arrives in your steering inbox.",
         });
       });
     }

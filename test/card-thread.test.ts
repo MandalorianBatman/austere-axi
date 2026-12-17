@@ -346,13 +346,25 @@ test(
         input: "Going with Postgres, as you said.\n",
       });
     assert.equal(run("firstmate", h).status, 0);
-    assert.equal(
-      run("post", "--task", "t-1", "--title", "Pick a db", "--action", "Postgres", "--firstmate", h)
-        .status,
-      0,
+    const posted = run(
+      "post",
+      "--task",
+      "t-1",
+      "--title",
+      "Pick a db",
+      "--action",
+      "Postgres",
+      "--firstmate",
+      h,
     );
+    assert.equal(posted.status, 0);
+    // The task's own crewmate ends its turn: the answer reaches its steering inbox, so waiting too would give it twice.
+    assert.match(posted.stdout, /end your turn/);
+    assert.doesNotMatch(posted.stdout, /--wait/);
     const r = run("reply", "--task", "t-1", "--body", "-");
     assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.match(r.stdout, /steering inbox/);
+    assert.doesNotMatch(r.stdout, /--wait/);
     const miss = run("reply", "--task", "nope", "--body", "-");
     assert.notEqual(miss.status, 0);
     const db = await openDatabase(path.join(state, "hub.db"));
