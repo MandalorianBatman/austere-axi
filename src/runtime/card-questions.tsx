@@ -400,6 +400,9 @@ export function cardChoice<P>(name: string, Stock: ComponentRenderer<P>): Compon
         ref={box}
         className={`austere-q austere-q-${kind}`}
         data-austere-field={q.key}
+        // Without its statement's name here, a link or note for this question falls to the statement that holds it.
+        data-oui-id={render.statementId}
+        data-oui-c={render.statementId ? name : undefined}
         role={type === "radio" && kind !== "select" ? "radiogroup" : "group"}
       >
         {kind === "select" ? (

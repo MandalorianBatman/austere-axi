@@ -209,9 +209,10 @@ export async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * `card_sources.reply_cursor` and `ready`, what firstmate's inbox said last. 18 adds `card_pictures`
  * (card-pictures.ts), the pictures a card's body names. 19 adds the crew (fleet.ts): `fleet_tasks`,
  * one row per task of a firstmate home, and `card_sources.fleet_scanned`, set once the home's older ledger lines are in it. 20 adds `card_prs` (card-prs.ts), what the hub's status line shows for each pull request a card names.
- * 21 adds `card_files` and `card_file_data` (card-files.ts), the files attached to a card.
+ * 21 adds `card_files` and `card_file_data` (card-files.ts), the files attached to a card. 22 adds `card_revisions`
+ * (card-revisions.ts), every version of a card that was posted again.
  */
-export const SCHEMA_VERSION = 21;
+export const SCHEMA_VERSION = 22;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {

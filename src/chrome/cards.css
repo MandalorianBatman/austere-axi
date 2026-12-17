@@ -1140,6 +1140,19 @@
   justify-self: end;
   max-width: 90%;
 }
+.cf-msg.version {
+  justify-self: stretch;
+  background: var(--muted);
+}
+.cf-part {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
 .cf-msg.firstmate,
 .cf-msg.crewmate,
 .cf-msg.terminal {

@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 import type * as sqlite from "node:sqlite";
 import { dropFiles, hasFiles, setFiles, type AttachedFile } from "./card-files.ts";
 import { setPictures, type Picture } from "./card-pictures.ts";
-import { answerText, sourceCard, writeSourceCard } from "./cards.ts";
+import { answerText, keepPost, seedRevision, sourceCard, writeSourceCard } from "./cards.ts";
 import type { CardAction, CardAnswer, CardPatch, CardRow } from "./cards.ts";
 import { sendNote, type InboxRunner } from "./firstmate-inbox.ts";
 import { fleetRecord, fleetSnapshot } from "./fleet.ts";
@@ -469,6 +469,7 @@ export function postToTask(
 ): string {
   return inTransaction(db, () => {
     const old = taskCard(db, home, task);
+    if (old) seedRevision(db, old.id, old);
     writeTask(
       db,
       home,
@@ -494,6 +495,7 @@ export function postToTask(
         id,
         old.updated_at,
       );
+    keepPost(db, id);
     return id;
   });
 }

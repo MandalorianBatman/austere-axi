@@ -53,6 +53,8 @@ export type AnnotatorMessage =
   | { type: "history"; id: string }
   | { type: "note-action"; action: NoteAction; id: string }
   | { type: "edit"; item: EditItem }
+  // A part a link brought forward, at this page height: the chrome scrolls it into view when the frame is as tall as its page.
+  | { type: "show"; top: number; height: number }
   // Ctrl/Cmd+K inside the frame, for the owner's quick switcher (only after init said the chrome has one).
   | { type: "quick-switch" }
   // Ctrl/Cmd+B inside the frame, for austere cloud's sidebar (same condition); the local hub's top bar has nothing to toggle.
@@ -213,7 +215,8 @@ export interface Annotator {
   flash(ids: string[], tone?: string, map?: StatementMap, refsTo?: RefsTo): Element[];
   /** Scrolls to the statement and, unless `flash` is false, flashes it. */
   reveal(id: string, map?: StatementMap, refsTo?: RefsTo, flash?: boolean): boolean;
-  highlight(ids: string[], scroll?: boolean): number;
+  /** `card`: a link in the hub's focused card, which also opens the folds around a part and has the chrome scroll it into view. */
+  highlight(ids: string[], scroll?: boolean, card?: boolean): number;
   focus(marks: FocusMark[]): void;
 }
 
@@ -1399,18 +1402,22 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     return list;
   }
 
-  function reveal(id: string, map?: StatementMap, refsTo?: RefsTo, flashIt = true): boolean {
-    const els = elementsFor(id, map, refsTo);
-    if (!els.length) return false;
-    // Unfold what hides it, as find-in-page does: drop hidden, then fire beforematch.
+  /** Unfold what hides an element, as find-in-page does: drop hidden, then fire beforematch. */
+  function unfold(el: Element): void {
     for (
-      let fold = els[0].closest("[hidden='until-found']");
+      let fold = el.closest("[hidden='until-found']");
       fold;
-      fold = els[0].closest("[hidden='until-found']")
+      fold = el.closest("[hidden='until-found']")
     ) {
       fold.removeAttribute("hidden");
       fold.dispatchEvent(new Event("beforematch"));
     }
+  }
+
+  function reveal(id: string, map?: StatementMap, refsTo?: RefsTo, flashIt = true): boolean {
+    const els = elementsFor(id, map, refsTo);
+    if (!els.length) return false;
+    unfold(els[0]);
     const rect = boxOf(els[0]);
     const y = rect.top + window.scrollY - Math.max(24, (window.innerHeight - rect.height) / 3);
     window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
@@ -1714,8 +1721,13 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   });
 
   /** Mark ids until called again; an empty list clears. With scroll, bring the first mark into view if none is. */
-  function highlight(ids: string[], scroll = false): number {
+  function highlight(ids: string[], scroll = false, card = false): number {
     marked = ids.length ? ids : null;
+    // A card's link to a part reaches it inside a closed fold too; a review page's outline leaves folds as they are.
+    if (card && scroll && marked) {
+      const [map, refsTo]: [StatementMap?, RefsTo?] = lookup ? lookup() : [];
+      for (const el of outermost(marked, map, refsTo)) unfold(el);
+    }
     const list = drawMarks();
     if (scroll && list.length) {
       const boxes = list.map((el) => boxOf(shown(el)));
@@ -1723,6 +1735,12 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
         const r = boxes[0];
         const y = r.top + window.scrollY - Math.max(24, (window.innerHeight - r.height) / 3);
         window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+      }
+      // A frame as tall as its page (a card's) has nothing to scroll itself, and a browser does not scroll the page
+      // around a sandboxed frame for it: the chrome is told where the part is, and scrolls its own scroller.
+      if (card) {
+        const r = boxOf(list[0]);
+        post({ type: "show", top: r.top + window.scrollY, height: r.height });
       }
     }
     return list.length;

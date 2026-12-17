@@ -354,6 +354,15 @@ export interface CardMessage {
   taken_at?: number | null;
 }
 
+/** A later version of a card: when it was written, what changed in words, and the statements that changed. */
+export interface CardRevision {
+  rev: number;
+  at: number;
+  /** "Changed the text and the choices". */
+  summary: string;
+  changed: string[];
+}
+
 /** A pull request as its host last said it stands. */
 export interface PrFacts {
   state: "open" | "merged" | "closed";
@@ -424,6 +433,10 @@ export interface HubCard {
   answer: CardAnswer | null;
   /** The thread, oldest first: your answers, whether they were taken, and the replies. Posting the card again keeps it. */
   thread: CardMessage[];
+  /** Every version after the first, oldest first: the thread's "Changed the text" lines. */
+  revisions?: CardRevision[];
+  /** The statements that differ from the version you last saw (none when you have seen the newest, or never looked). */
+  since_changed?: string[];
   /** Who owes the next word: the first mate, while the card is Sent and your last answer went in as an inbox note with no reply yet; else null. */
   answers_next: "firstmate" | null;
   /** No answer can reach whoever asked, such as a firstmate home no longer read: the card can only be put away. */
