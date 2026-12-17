@@ -73,6 +73,10 @@ A card's step can carry a command an agent wrote. [Run in Terminal](cards.md#run
 - **No shell line is built from card text:** the server writes the command to a file in a new folder under the state dir (`terminal/<id>`, mode 0700), and a fixed script prints that file and runs it after Return. Keys typed before the prompt are thrown away.
 - **Output:** the last 200 lines go into `hub.db` as a line of the card's thread. A command that prints a secret leaves it there. The log file is deleted once read; the run's folder, which holds the command, is removed the next time runs are read after a day (at the latest when the server next starts).
 
+## Card files
+
+Files attached to a card (`card post --file`, [Cards](cards.md#files)) are copied into `hub.db` and never published. They are the owner's alone: `/hub/card/<id>/file/<name>` needs the owner's signed-in browser and redirects to `/hub/card/<id>/f/<token>/<name>`, which needs no cookie. That token is derived from the owner key and the card's id and differs from the frame token of the card's pictures, so a card body, which can read its own frame's address, cannot open a file. As with pictures, whoever has a file's address can read the card's files, those of later posts included, for as long as the card and the owner key last; the local-network listener refuses it. The type is read from the file's bytes and sent with `nosniff`: text is always `text/plain`, so HTML or script in a file never runs, everything but a PDF is sandboxed with scripts off (a video keeps the server's origin, without which Chrome does not load it), and a file of an unknown kind is only downloaded. A PDF is left to the browser's viewer, which gives the document no access to austere-axi.
+
 ## Packs
 
 Third-party packs need `--trust` unless your trust list names them. Installed packs must match their lockfile hash; CDN loads use Subresource Integrity.

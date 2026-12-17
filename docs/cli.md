@@ -51,7 +51,7 @@ austere-axi hub [list|notes|open|reindex] [words]   inbox, pages by project, not
 austere-axi project list|add|merge|rename|forget-root   projects: a name and its root folders (git repositories, folders added with add)   list [--roots]; add <dir> [--name n] [--yes]; forget-root <dir> [--drop]
 
 # Cards
-austere-axi card post --title <t>   a card for the owner's dashboard   [--kind plan|merge] [--project p] [--task k] [--body file|-] [--picture file]... [--detail text] [--url u] [--action label]... [--priority 0-3]
+austere-axi card post --title <t>   a card for the owner's dashboard   [--kind plan|merge] [--project p] [--task k] [--body file|-] [--picture file]... [--file path]... [--detail text] [--url u] [--action label]... [--priority 0-3]
 austere-axi card list|seen|done   cards by group, most urgent first   list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest]; seen <id>... | --all; done <id>
 austere-axi card answer <id>   the owner's answer to a card: action, form values, reply, notes   [--wait 30m] waits for it
 austere-axi card reply --task k        say something in a card's thread (a crewmate's words; never changes the card)   (--body file|- | words)

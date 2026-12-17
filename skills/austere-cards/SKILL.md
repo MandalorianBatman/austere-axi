@@ -11,14 +11,15 @@ A card is one thing you need from the owner. They see it in a grid with every ot
 ## Post it
 
 ```sh
-austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body card.txt [--action "<button>"]... [--kind plan|merge] [--url <PR>] [--picture <file>]...
+austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body card.txt [--action "<button>"]... [--kind plan|merge] [--url <PR>] [--picture <file>]... [--file <path>]...
 ```
 
 - A firstmate crewmate: `--task "$FM_TASK_ID"` makes it your task's card (firstmate gives you `FM_TASK_ID` and `FM_HOME`). Post it, then write your status line as your brief says.
 - Anyone else: `--project <name> --task <your own key>`; a later post with the same two replaces the card.
 - `--picture` adds a screenshot (PNG, JPEG or WebP; at most 8 of 8 MB each). The body draws it by file name: `Image("The page after", "after.png")`. A name the post was not given is refused.
+- `--file` attaches something to keep or read, such as a report, log or recording (any kind; at most 8 of 8 MB each). The owner saves it from the card, or views a PDF, picture, video or text file. The body does not name it; say in the body what it is for.
 - `--action` adds a button (at most four). The body's form fields (TradeoffChart, PlanStrip ticks) come back too.
-- No shell: the MCP tool `card_post` takes the same things, with `body` as text and the files as `pictures`.
+- No shell: the MCP tool `card_post` takes the same things, with `body` as text, the screenshots as `pictures` and the attachments as `files`.
 
 **The check step.** `card post` checks the body. A body with errors is not posted: the errors name each statement; fix those and post again. Warnings come back with the card: fix them in the next post. At most 64 KB.
 

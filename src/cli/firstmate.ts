@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type * as sqlite from "node:sqlite";
+import { dropFiles, hasFiles, setFiles, type AttachedFile } from "./card-files.ts";
 import { setPictures, type Picture } from "./card-pictures.ts";
 import { answerText, sourceCard, writeSourceCard } from "./cards.ts";
 import type { CardAction, CardAnswer, CardPatch, CardRow } from "./cards.ts";
@@ -185,7 +186,7 @@ function writeTask(
   at: number,
 ): void {
   const old = taskCard(db, home, task);
-  if (old && (old.body != null || old.actions !== "[]")) {
+  if (old && (old.body != null || old.actions !== "[]" || hasFiles(db, old.id))) {
     // The ledger is read after it is written, much later once the server was down: a line older than the card's last
     // change (the worker's newer post) ends nothing. A post clears the answer, so an answer on the card means the body belongs to the question answered.
     const answered = old.answer != null;
@@ -193,9 +194,11 @@ function writeTask(
       patch.state === "done" ||
       (patch.state === "working" && (old.state === "open" || old.state === "sent"));
     const asksAgain = patch.state === "open" && old.state === "sent";
-    if ((ends && (answered || at > old.updated_at)) || (asksAgain && answered))
+    if ((ends && (answered || at > old.updated_at)) || (asksAgain && answered)) {
       patch = { ...patch, body: null, actions: "[]", ...(asksAgain ? { answer: null } : {}) };
-    else if (old.kind === "plan" && patch.kind === "decision") patch = { ...patch, kind: "plan" };
+      // A post may have had files and no body, which the patch then does not change.
+      dropFiles(db, old.id);
+    } else if (old.kind === "plan" && patch.kind === "decision") patch = { ...patch, kind: "plan" };
   }
   writeSourceCard(db, "firstmate", home, task, patch, at, old);
 }
@@ -446,6 +449,7 @@ export interface WorkerPost {
   body: string | null;
   /** The pictures the body names. */
   pictures?: Picture[];
+  files?: AttachedFile[];
   actions: CardAction[];
   /** The worker asks for a plan's approval: the card is a plan while the ledger has it as a decision. */
   plan: boolean;
@@ -481,8 +485,10 @@ export function postToTask(
       at,
     );
     const id = taskCard(db, home, task)!.id;
-    // New pictures under an unchanged body are still a new card: its frame loads again only when updated_at moves.
-    if (setPictures(db, id, p.pictures ?? []) && old)
+    // New pictures or files under an unchanged body are still a new card: its frame loads again only when
+    // updated_at moves. Both are set whatever the other says.
+    const attached = [setPictures(db, id, p.pictures ?? []), setFiles(db, id, p.files ?? [])];
+    if (attached.includes(true) && old)
       db.prepare("UPDATE cards SET updated_at = ? WHERE id = ? AND updated_at = ?").run(
         Math.max(at, old.updated_at + 1),
         id,

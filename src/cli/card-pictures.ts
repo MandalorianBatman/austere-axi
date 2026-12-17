@@ -27,7 +27,7 @@ export interface Picture {
 }
 
 /** The type the bytes are, whatever the name says; null for anything but PNG, JPEG and WebP. */
-function typeOf(data: Buffer): string | null {
+export function pictureType(data: Buffer): string | null {
   if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])))
     return "image/png";
   if (data.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return "image/jpeg";
@@ -62,7 +62,7 @@ export function readPictures(files: string[]): Picture[] | string {
     } catch (err) {
       return `cannot read the picture ${file}: ${err instanceof Error ? err.message : String(err)}`;
     }
-    const type = typeOf(data);
+    const type = pictureType(data);
     if (!type) return `${file} is not a PNG, JPEG or WebP picture`;
     pictures.push({ name, type, data });
   }

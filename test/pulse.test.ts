@@ -833,3 +833,80 @@ test(
     assert.equal(card?.task_key, "docs");
   },
 );
+
+// Attached files are the owner's alone, and no address the card's frame knows opens one.
+test("cards: an attached file is served to the owner only, by its own token, in ranges, and never to the card frame", async () => {
+  const srv = await startServer({ AUSTERE_AXI_PERSIST: "1" });
+  const changelog = fs.readFileSync("CHANGELOG.md");
+  const log = path.join(WORK, "release run's (1).log");
+  fs.writeFileSync(log, changelog);
+  const shot = path.resolve("docs/social-preview.png");
+  const post = (title: string, args: string[], input?: string) => {
+    const r = spawnSync(
+      process.execPath,
+      ["src/cli/main.ts", "card", "post", "--title", title, ...args],
+      {
+        env: srv.env,
+        input,
+        encoding: "utf8",
+      },
+    );
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return /^id: "?([a-f0-9]{12})"?$/m.exec(r.stdout)![1];
+  };
+  const id = post(
+    "Ship it?",
+    ["--file", log, "--file", shot, "--picture", shot, "--body", "-"],
+    'root = Stack([a])\na = Image("The screen", "social-preview.png")\n',
+  );
+  const other = post("Ship that?", ["--file", shot]);
+  const name = encodeURIComponent("release run's (1).log");
+  const open = `/hub/card/${id}/file/${name}`;
+
+  assert.equal((await call(srv, "GET", open, { as: "nobody" })).status, 403);
+  const moved = await call(srv, "GET", `${open}?save`);
+  assert.equal(moved.status, 302);
+  const address = moved.location;
+  const token = new RegExp(`^/hub/card/${id}/f/([\\w-]{43})/`).exec(address)![1];
+  const before = await tick(srv);
+
+  const saved = await call(srv, "GET", address, { as: "nobody" });
+  assert.equal(saved.status, 200);
+  assert.ok(saved.bytes.equals(changelog));
+  assert.equal(
+    saved.headers["content-disposition"],
+    "attachment; filename=\"release run's (1).log\"; filename*=UTF-8''release%20run%27s%20%281%29.log",
+  );
+  const viewed = await call(srv, "GET", address.replace("?save", ""), { as: "nobody" });
+  assert.match(String(viewed.headers["content-disposition"]), /^inline; /);
+  assert.equal(viewed.type, "text/plain; charset=utf-8");
+  assert.equal(viewed.headers["x-content-type-options"], "nosniff");
+  assert.equal(viewed.headers["content-security-policy"], "sandbox");
+
+  const part = (range: string) => call(srv, "GET", address, { as: "nobody", headers: { range } });
+  const size = changelog.length;
+  for (const [range, from, to] of [
+    ["bytes=0-9", 0, 9],
+    ["bytes=10-", 10, size - 1],
+    ["bytes=-5", size - 5, size - 1],
+  ] as const) {
+    const r = await part(range);
+    assert.equal(r.status, 206, range);
+    assert.equal(r.headers["content-range"], `bytes ${from}-${to}/${size}`);
+    assert.ok(r.bytes.equals(changelog.subarray(from, to + 1)), range);
+  }
+  assert.equal((await part(`bytes=${size}-`)).status, 416);
+
+  // The card's frame knows the token in its own address: it opens the card's page and pictures, no file.
+  const frame = (await call(srv, "GET", `/hub/card/${id}`)).location;
+  const frameToken = /\/a\/([\w-]{43})\/$/.exec(frame)![1];
+  assert.equal((await call(srv, "GET", `${frame}${name}`, { as: "nobody" })).status, 404);
+  for (const refused of [
+    `/hub/card/${id}/f/${frameToken}/${name}`,
+    `/hub/card/${id}/f/${"A".repeat(43)}/${name}`,
+    `/hub/card/${other}/f/${token}/social-preview.png`,
+  ])
+    assert.equal((await call(srv, "GET", refused, { as: "nobody" })).status, 403, refused);
+  assert.equal((await call(srv, "GET", `/hub/card/${id}/f/${token}/gone.log`)).status, 404);
+  assert.equal(await tick(srv), before, "reading a file writes nothing");
+});
