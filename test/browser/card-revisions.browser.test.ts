@@ -157,3 +157,50 @@ test("a link to a statement inside a closed fold opens the fold and outlines it"
     await context.close();
   }
 });
+
+test("a changed choice outlines its question, not the unchanged text beside it", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const body = (options: string) =>
+    [
+      "root = Stack([why, pick])",
+      'why = TextContent("Ship on Friday?")',
+      `pick = RadioGroup("when", [${options.split(",").map((_, i) => `o${i}`)}])`,
+      ...options.split(",").map((o, i) => `o${i} = RadioItem("${o}", "", "${o}")`),
+    ].join("\n");
+  const post = (options: string) =>
+    cli(
+      ["card", "post", "--title", "Choose?", "--task", "T-3", "--action", "Ship", "--body", "-"],
+      body(options),
+    );
+  assert.equal(post("Friday,Monday").status, 0);
+  const login = spawnSync(process.execPath, ["src/cli/main.ts", "login"], {
+    env: { ...env, AUSTERE_AXI_NO_OPEN: "1" },
+    encoding: "utf8",
+  });
+  const code = /login=([\w-]+)/.exec(login.stdout)![1];
+  const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
+  try {
+    const page = await context.newPage();
+    await page.goto(`http://127.0.0.1:${port}/?view=cards&login=${code}`);
+    await page
+      .locator("[data-card]")
+      .filter({ hasText: "Choose?" })
+      .click({ position: { x: 20, y: 14 } });
+    const frame = page.getByRole("dialog", { name: "Choose?" }).frameLocator("iframe");
+    await frame.getByText("Ship on Friday?").waitFor();
+    assert.equal(post("Friday,Monday,Never").status, 0);
+    await frame.getByText("Never", { exact: true }).waitFor();
+    await frame.locator(".austere-mark").first().waitFor();
+    // Only the question is outlined: the box sits inside the choice field, and the unchanged text has none.
+    assert.equal(await frame.locator(".austere-mark").count(), 1);
+    const outlined = await frame.locator(".austere-mark").evaluate((m) => {
+      const text = [...document.querySelectorAll("*")].find(
+        (e) => !e.children.length && e.textContent === "Ship on Friday?",
+      )!;
+      return m.getBoundingClientRect().top >= text.getBoundingClientRect().bottom - 1;
+    });
+    assert.ok(outlined, "the outline starts below the unchanged text");
+  } finally {
+    await context.close();
+  }
+});
