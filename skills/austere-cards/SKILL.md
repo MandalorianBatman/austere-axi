@@ -69,7 +69,7 @@ files = MarkDownRenderer("- `db/budgets.sql`: one row per budget and month.\n- `
 
 `--kind plan --title "Plan: shared budgets" --action Approve --action "Change it"`
 
-**Merge**: RiskRadar, CheckedFacts, and WordingChange when instructions, prompts or help text changed. When the change shows on a screen, add Before and After pictures (`--picture`).
+**Merge**: RiskRadar, CheckedFacts, and WordingChange when instructions, prompts or help text changed. When the change shows on a screen, add Before and After pictures (`--picture`). Post it with the pull request's link (`--url`): the hub draws the checks, the review, the link and the lines added and removed under the card, so the body never repeats them.
 
 ```
 root = Stack([what, risk, facts, help])

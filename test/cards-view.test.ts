@@ -30,6 +30,7 @@ function card(id: string, group: CardGroup, kind: CardKind, project: string | nu
     title: id,
     text: null,
     url: null,
+    pr: null,
     actions: [],
     state: "open",
     created_at: 1,

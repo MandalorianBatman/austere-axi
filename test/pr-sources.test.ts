@@ -8,12 +8,12 @@ import path from "node:path";
 import { test } from "node:test";
 import type * as sqlite from "node:sqlite";
 import { loadSqlite, openDatabase } from "../src/cli/hub.ts";
-import { getCard, listCards, markDone, prUrl, saveAnswer } from "../src/cli/cards.ts";
+import { factsBody, getCard, listCards, markDone, prUrl, saveAnswer } from "../src/cli/cards.ts";
 import type { Card } from "../src/cli/cards.ts";
 import { addSource, applyRecord } from "../src/cli/firstmate.ts";
 import { prChecks } from "../src/cli/fleet-view.ts";
-import { mergePull, syncGithub } from "../src/cli/github.ts";
-import type { GhPulls } from "../src/cli/github.ts";
+import { factsOf, mergePull, syncCardPrs, syncGithub } from "../src/cli/github.ts";
+import type { GhPull, GhPulls } from "../src/cli/github.ts";
 import { syncNoMistakes } from "../src/cli/nomistakes.ts";
 import { checkHtml } from "../src/cli/check.ts";
 import { freePort } from "./port.ts";
@@ -215,15 +215,41 @@ test("github: review requests, merges, failures, conflicts and merges after the 
     const merge = cards.get("Ready to merge: #12 Export spending as CSV")!;
     assert.equal(merge.kind, "merge");
     assert.deepEqual(merge.actions, [{ label: "Merge (squash)" }]);
-    assert.match(merge.body, /build passed\./);
-    assert.match(merge.body, /coverage passed\./);
+    assert.match(merge.body, /Head commit `12fffff`/);
+    assert.deepEqual(merge.pr, {
+      url: "https://github.com/acme/shop/pull/12",
+      number: 12,
+      facts: {
+        state: "open",
+        checks: "passed",
+        failed: [],
+        review: "approved",
+        additions: 214,
+        deletions: 9,
+      },
+    });
     const failing = cards.get("Checks failing: #14 Retry the flaky upload test")!;
     assert.equal(failing.kind, "attention");
     assert.equal(failing.group, "Stopped on you");
-    assert.match(failing.body, /test \(node 22\) failed\./);
+    assert.equal(failing.pr!.facts!.checks, "failed");
+    assert.deepEqual(failing.pr!.facts!.failed, ["test (node 22)"]);
     const review = cards.get("Review: #15 Add a dark theme")!;
     assert.equal(review.kind, "decision");
     assert.equal(review.text, "sam asked for your review.");
+    assert.match(review.body, /sam asked for your review\./);
+    assert.match(
+      cards.get("Conflicts: #17 Rename the billing tables")!.body,
+      /It no longer merges cleanly into its base\./,
+    );
+    // Facts are kept only for pull requests a card names.
+    assert.deepEqual(
+      (db.prepare("SELECT url FROM card_prs ORDER BY url").all() as { url: string }[]).map(
+        (r) => r.url,
+      ),
+      [12, 14, 15, 16, 17, 9].map((n) => `https://github.com/acme/shop/pull/${n}`).sort(),
+    );
+    assert.equal(review.pr!.facts!.checks, "running");
+    assert.equal(review.pr!.facts!.review, "needed");
     assert.equal(cards.get("Merged: #9 Dark mode for charts")!.state, "done");
     for (const c of cards.values()) bodyChecks(c);
     // Merge runs gh at the head the card showed, with the repository's method; another label merges nothing.
@@ -339,7 +365,7 @@ test("one card per PR: firstmate's wins over no-mistakes'; its default body show
   }
 });
 
-test("one card per PR: firstmate's wins, then the most urgent, then GitHub's; its default body shows the checks", async () => {
+test("one card per PR: firstmate's wins, then the most urgent, then GitHub's; its status line shows GitHub's checks", async () => {
   const home = await nmHomeFixture();
   const db = await hubDb();
   try {
@@ -371,7 +397,8 @@ test("one card per PR: firstmate's wins, then the most urgent, then GitHub's; it
       listCards(db, { source: "no-mistakes" }).filter((c) => c.url?.endsWith("/12")).length,
       0,
     );
-    // firstmate's task opens the same PR: its card is the one, and its plain body shows GitHub's checks.
+    // firstmate's task opens the same PR: its card is the one, with GitHub's checks on its status line. Its plain
+    // body borrows the no-mistakes run's: GitHub's own body only names the commit.
     applyRecord(db, "/fm", {
       ts: NOW / 1000 + 10,
       event: "task.pr_ready",
@@ -386,12 +413,22 @@ test("one card per PR: firstmate's wins, then the most urgent, then GitHub's; it
       fm.actions.map((a) => a.label),
       ["Merge it", "Hold off"],
     );
-    assert.match(fm.body, /build passed\./);
+    assert.equal(fm.pr!.facts!.checks, "passed");
+    assert.match(fm.body, /Gate typecheck passed\./);
     assert.match(
       getCard(db, fm.id)!.body,
-      /build passed\./,
+      /Gate typecheck passed\./,
       "the card's own page shows the same body",
     );
+    // A GitHub body with a detail line is still lent, ahead of the run's.
+    applyRecord(db, "/fm", {
+      ts: NOW / 1000 + 11,
+      event: "task.pr_ready",
+      task: "billing",
+      pr: "https://github.com/acme/shop/pull/17",
+    });
+    assert.equal(on(17)[0].source, "firstmate");
+    assert.match(on(17)[0].body, /It no longer merges cleanly into its base\./);
     // Put away, every card on the PR goes with it.
     markDone(db, fm.id, NOW + 20_000);
     assert.equal(on(12).length, 1);
@@ -410,6 +447,247 @@ test("one card per PR: firstmate's wins, then the most urgent, then GitHub's; it
       maxRetries: 20,
       retryDelay: 100,
     });
+  }
+});
+
+/** The recorded pulls.json's open PR `number`, as the one-pull-request read answers it. */
+function recordedPull(number: number): GhPull {
+  return structuredClone(PULLS.data.repository!.open.nodes.find((p) => p.number === number)!);
+}
+
+test("a PR's status facts: checks from GitHub's rollup, the review it still wants, a merged state", () => {
+  const conflicting = recordedPull(17);
+  conflicting.reviewDecision = "CHANGES_REQUESTED";
+  conflicting.commits.nodes[0].commit.statusCheckRollup = null;
+  assert.equal(factsOf(conflicting).checks, "none");
+  assert.equal(factsOf(conflicting).review, "changes");
+  assert.equal(factsOf(recordedPull(14)).review, null);
+  assert.equal(factsOf({ ...recordedPull(12), state: "MERGED" }).state, "merged");
+  // More than 100 checks: the rollup still says failed when the names read are all green.
+  const many = recordedPull(12);
+  many.commits.nodes[0].commit.statusCheckRollup!.state = "ERROR";
+  assert.deepEqual([factsOf(many).checks, factsOf(many).failed], ["failed", []]);
+});
+
+test("a card naming a PR gets its status line, whichever source posted it; a quiet pass writes nothing", async () => {
+  const db = await hubDb();
+  const url = "https://github.com/acme/shop/pull/14";
+  try {
+    const at = Date.now();
+    applyRecord(db, "/fm", {
+      ts: at / 1000,
+      event: "task.pr_ready",
+      task: "flaky",
+      pr: "https://github.com/Acme/shop/pull/14",
+    });
+    const asked: string[] = [];
+    const read = async (u: string) => {
+      asked.push(u);
+      return recordedPull(14);
+    };
+    const card = () => listCards(db)[0];
+    assert.deepEqual(card().pr, { url, number: 14, facts: null });
+    const writes = () => (db.prepare("SELECT total_changes() AS n").get() as { n: number }).n;
+    assert.deepEqual(await syncCardPrs(db, { fetch: read, now: at, every: 1000 }), []);
+    assert.equal(card().pr!.facts!.checks, "failed");
+    // Not due yet: GitHub is not asked. Due with the same answer: nothing is written, so the hub's pulse stays.
+    await syncCardPrs(db, { fetch: read, now: at + 999, every: 1000 });
+    assert.deepEqual(asked, [url]);
+    const before = writes();
+    await syncCardPrs(db, { fetch: read, now: at + 1000, every: 1000 });
+    assert.deepEqual(asked, [url, url]);
+    assert.equal(writes(), before);
+    // A failed read drops the facts it can no longer vouch for, and waits twice as long.
+    const down = async () => {
+      throw Object.assign(new Error("exit 1"), { stderr: "HTTP 502\n" });
+    };
+    assert.deepEqual(await syncCardPrs(db, { fetch: down, now: at + 2000, every: 1000 }), [
+      `${url}: HTTP 502`,
+    ]);
+    assert.equal(card().pr!.facts, null);
+    await syncCardPrs(db, { fetch: read, now: at + 3999, every: 1000 });
+    assert.equal(asked.length, 2);
+    await syncCardPrs(db, { fetch: read, now: at + 4000, every: 1000 });
+    assert.equal(asked.length, 3);
+    // Merged: read once more, then never again.
+    const merged = async () => ({ ...recordedPull(14), state: "MERGED" as const });
+    await syncCardPrs(db, { fetch: merged, now: at + 5000, every: 1000 });
+    await syncCardPrs(db, { fetch: read, now: at + 9000, every: 1000 });
+    assert.equal(asked.length, 3);
+    assert.equal(card().pr!.facts!.state, "merged");
+  } finally {
+    db.close();
+  }
+});
+
+test("a PR read with its repository is not read again on its own until that pass is due", async () => {
+  const db = await hubDb();
+  try {
+    addSource(db, "acme/shop", Date.parse("2025-12-15T10:00:00Z"), "github");
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW, every: 600_000 });
+    const asked: string[] = [];
+    const read = async (u: string) => {
+      asked.push(u);
+      return recordedPull(14);
+    };
+    await syncCardPrs(db, { fetch: read, now: NOW + 599_999 });
+    assert.equal(asked.length, 0);
+    await syncCardPrs(db, { fetch: read, now: NOW + 600_000 });
+    assert.ok(asked.includes("https://github.com/acme/shop/pull/12"));
+  } finally {
+    db.close();
+  }
+});
+
+test(
+  "the server: a gh that hangs on a card's pull request never holds back the next pass",
+  POSIX,
+  async () => {
+    const state = tmp();
+    const home = await nmHomeFixture(Math.floor(Date.now() / 1000) - NOW / 1000);
+    const bin = path.join(state, "bin");
+    fs.mkdirSync(bin);
+    // Hangs while the state dir stands, so nothing is left running after the test.
+    const asked = path.join(state, "asked");
+    fs.writeFileSync(
+      path.join(bin, "gh"),
+      `#!/bin/sh\ntouch ${JSON.stringify(asked)}\nwhile [ -e ${JSON.stringify(asked)} ]; do sleep 0.2; done\n`,
+      { mode: 0o755 },
+    );
+    const port = await freePort();
+    const env = {
+      ...process.env,
+      AUSTERE_AXI_STATE_DIR: state,
+      AUSTERE_AXI_PORT: String(port),
+      AUSTERE_AXI_NO_TAILSCALE: "1",
+      AUSTERE_AXI_NO_OPEN: "1",
+      AUSTERE_AXI_CLOUD_URL: "http://127.0.0.1:9",
+      AUSTERE_AXI_CARD_POLL_MS: "100",
+      OPENUI_TELEMETRY_DISABLED: "1",
+      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+      NM_HOME: home,
+    };
+    const main = path.join(ROOT, "src", "cli", "main.ts");
+    assert.equal(spawnSync(process.execPath, [main, "card", "no-mistakes"], { env }).status, 0);
+    const server = spawn(process.execPath, [main, "server", "--port", String(port)], {
+      env,
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    const until = async (done: () => boolean) => {
+      const end = Date.now() + 10_000;
+      while (!done() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+    };
+    try {
+      await waitForHealth(port, server);
+      await until(() => fs.existsSync(asked));
+      assert.ok(fs.existsSync(asked), "the server is waiting on gh");
+      const DatabaseSync = await loadSqlite();
+      const nm = new DatabaseSync(path.join(home, "state.sqlite"));
+      nm.exec("PRAGMA busy_timeout = 5000");
+      nm.exec(
+        "UPDATE step_results SET status = 'failed', error = 'lint: 2 problems' WHERE id = 'a4'; UPDATE step_results SET status = 'completed' WHERE id = 'a3'; UPDATE runs SET updated_at = updated_at + 1 WHERE id = 'run-a'",
+      );
+      nm.close();
+      const list = () =>
+        spawnSync(process.execPath, [main, "card", "list"], { env, encoding: "utf8" }).stdout;
+      await until(() => list().includes("fix-login: Lint failed"));
+      assert.match(list(), /fix-login: Lint failed/);
+    } finally {
+      if (server.exitCode === null) {
+        const exited = new Promise((r) => server.once("exit", r));
+        server.kill();
+        await exited;
+      }
+      for (const dir of [state, path.dirname(home)])
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    }
+  },
+);
+
+test("a review or a check result at the same head is news: the card comes back, or is new again", async () => {
+  const db = await hubDb();
+  try {
+    addSource(db, "acme/shop", Date.parse("2025-12-15T10:00:00Z"), "github");
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW });
+    const failing = byTitle(db).get("Checks failing: #14 Retry the flaky upload test")!.id;
+    const ready = byTitle(db).get("Ready to merge: #12 Export spending as CSV")!.id;
+    markDone(db, failing, NOW + 1);
+    const before = getCard(db, ready)!;
+    const next = structuredClone(PULLS);
+    const pull = (n: number) => next.data.repository!.open.nodes.find((p) => p.number === n)!;
+    // Another check of #14 finishes, and a reviewer of #12 asks for changes: same heads, same titles.
+    const rollup = pull(14).commits.nodes[0]!.commit.statusCheckRollup!;
+    const lint = rollup.contexts.nodes.push({ __typename: "CheckRun", name: "lint" }) - 1;
+    Object.assign(rollup.contexts.nodes[lint]!, { status: "COMPLETED", conclusion: "SUCCESS" });
+    pull(12).reviewDecision = "CHANGES_REQUESTED";
+    await syncGithub(db, "acme/shop", { fetch: async () => next, now: NOW + 2 });
+    assert.equal(getCard(db, failing)!.state, "open");
+    const after = getCard(db, ready)!;
+    assert.ok(after.updated_at > before.updated_at, "the merge card is a new version");
+    assert.equal(after.body, before.body);
+    // The same answer again is no news.
+    markDone(db, failing, NOW + 3);
+    await syncGithub(db, "acme/shop", { fetch: async () => next, now: NOW + 4 });
+    assert.equal(getCard(db, failing)!.state, "done");
+    assert.equal(getCard(db, ready)!.updated_at, after.updated_at);
+  } finally {
+    db.close();
+  }
+});
+
+test("an upgrade rewrites a GitHub card's older body without bringing back a card put away", async () => {
+  const db = await hubDb();
+  try {
+    addSource(db, "acme/shop", Date.parse("2025-12-15T10:00:00Z"), "github");
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW });
+    const title = "Checks failing: #14 Retry the flaky upload test";
+    // As an earlier version left it: the checks listed in the body, under another digest of the same head.
+    const id = byTitle(db).get(title)!.id;
+    db.prepare("UPDATE cards SET body = ? WHERE id = ?").run(
+      factsBody("Failed: test (node 22).", ["build passed."], "GitHub's checks.", []),
+      id,
+    );
+    db.prepare("UPDATE card_events SET hash = ? WHERE task_key = '#14'").run(
+      `14${"f".repeat(38)}:earlier`,
+    );
+    markDone(db, id, NOW + 1);
+    const put = getCard(db, id)!;
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW + 2 });
+    const now = getCard(db, id)!;
+    assert.equal(now.state, "done");
+    assert.equal(now.updated_at, put.updated_at);
+    assert.doesNotMatch(now.body, /CheckedFacts/);
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW + 2 });
+    assert.equal(getCard(db, id)!.state, "done", "nor on the pass after");
+    // A new commit is news all the same.
+    const moved = structuredClone(PULLS);
+    moved.data.repository!.open.nodes.find((p) => p.number === 14)!.headRefOid = "ab".repeat(20);
+    await syncGithub(db, "acme/shop", { fetch: async () => moved, now: NOW + 3 });
+    assert.equal(getCard(db, id)!.state, "open");
+  } finally {
+    db.close();
+  }
+});
+
+test("a review asked again after an upgrade comes back, its card still in the older format", async () => {
+  const db = await hubDb();
+  try {
+    addSource(db, "acme/shop", Date.parse("2025-12-15T10:00:00Z"), "github");
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW });
+    const id = byTitle(db).get("Review: #15 Add a dark theme")!.id;
+    const given = structuredClone(PULLS);
+    given.data.repository!.open.nodes.find((p) => p.number === 15)!.reviewRequests.nodes = [];
+    await syncGithub(db, "acme/shop", { fetch: async () => given, now: NOW + 1 });
+    assert.equal(getCard(db, id)!.state, "done");
+    // As an earlier version left it: put away by the source, its body still listing the checks.
+    db.prepare("UPDATE cards SET body = ? WHERE id = ?").run(
+      factsBody("sam asked for your review.", [], "GitHub's checks.", []),
+      id,
+    );
+    await syncGithub(db, "acme/shop", { fetch: async () => PULLS, now: NOW + 2 });
+    assert.equal(getCard(db, id)!.state, "open");
+  } finally {
+    db.close();
   }
 });
 
@@ -476,6 +754,8 @@ test("the server: a no-mistakes home keeps it up past its idle time, and it read
     AUSTERE_AXI_STATE_DIR: state,
     AUSTERE_AXI_PORT: String(port),
     AUSTERE_AXI_NO_TAILSCALE: "1",
+    // Cards here name made-up pull requests: never ask the real gh about them.
+    AUSTERE_AXI_NO_PR_STATUS: "1",
     AUSTERE_AXI_NO_OPEN: "1",
     AUSTERE_AXI_CLOUD_URL: "http://127.0.0.1:9",
     AUSTERE_AXI_CARD_POLL_MS: "100",

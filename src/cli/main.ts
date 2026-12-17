@@ -49,7 +49,7 @@ import {
   taskHome,
 } from "./firstmate.ts";
 import type { SourceKind } from "./firstmate.ts";
-import { repoName } from "./github.ts";
+import { repoName, syncCardPrs } from "./github.ts";
 import { nmHome } from "./nomistakes.ts";
 import {
   briefFile,
@@ -117,7 +117,7 @@ import type {
   ShareListResponse,
   ShareResponse,
 } from "./server.ts";
-import type { CloudSettings, LocalNetwork } from "../shared/hub-api.ts";
+import type { CloudSettings, LocalNetwork, PrFacts } from "../shared/hub-api.ts";
 import * as cloud from "./cloud.ts";
 import { exportHtml } from "./export.ts";
 import { renderCheck } from "./render-check.ts";
@@ -341,7 +341,7 @@ NOTES
 
 ENV
   AUSTERE_AXI_PORT (the running server's, else the service's, else 4388)  AUSTERE_AXI_STATE_DIR (~/.austere-axi)  AUSTERE_AXI_NO_OPEN=1
-  AUSTERE_AXI_HOST  AUSTERE_AXI_NO_TAILSCALE=1
+  AUSTERE_AXI_HOST  AUSTERE_AXI_NO_TAILSCALE=1  AUSTERE_AXI_NO_PR_STATUS=1 (no gh reads for cards)
   AUSTERE_AXI_IDLE_TIMEOUT_MS (1800000)  AUSTERE_AXI_PERSIST=1  AUSTERE_AXI_ALLOWED_HOSTS  AUSTERE_AXI_LINK_URL
   AUSTERE_AXI_NPM_REGISTRY  CHROME_PATH (check --render)  AUSTERE_AXI_CLOUD_URL (https://austere.blundertech.com; used only with \`${BIN} cloud on\`)
   A scope's token variable (registry add --token-env), sent only to that scope's registry
@@ -2916,6 +2916,26 @@ async function cmdHub(sub: string | undefined, args: string[], flags: Flags): Pr
 
 // ── projects ──
 
+/** A PR's status line as words. */
+function prWords(f: PrFacts): string {
+  const checks =
+    f.checks === "failed" && f.failed.length ? `failed (${f.failed.join(", ")})` : f.checks;
+  const review =
+    f.review === "needed"
+      ? "review needed"
+      : f.review === "changes"
+        ? "changes requested"
+        : f.review;
+  return [
+    f.state === "open" ? null : f.state,
+    `checks ${checks}`,
+    review,
+    `+${f.additions} -${f.deletions}`,
+  ]
+    .filter(Boolean)
+    .join("; ");
+}
+
 /** One card as `card list` prints it. */
 function cardOut(c: Card): Printed {
   return {
@@ -2927,6 +2947,7 @@ function cardOut(c: Card): Printed {
     state: c.state,
     detail: c.text && c.text !== c.title ? c.text : undefined,
     url: c.url && c.url !== c.text ? c.url : undefined,
+    pr: c.pr?.facts ? prWords(c.pr.facts) : undefined,
     actions: c.actions.length ? c.actions.map((a) => a.label).join(" | ") : undefined,
     updated: shortDate(c.updated_at),
   };
@@ -3397,7 +3418,12 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
             out.push({ [kind === "github" ? "repo" : "home"]: s.home, error: error ?? undefined });
             if (error) process.exitCode = 1;
           }
-        print({ status: process.exitCode ? "error" : "ok", sources: out.length ? out : "none" });
+        const unread = await syncCardPrs(hub.db);
+        print({
+          status: process.exitCode ? "error" : "ok",
+          sources: out.length ? out : "none",
+          unread_prs: unread.length ? unread.join("\n") : undefined,
+        });
       } finally {
         hub.close();
       }

@@ -130,7 +130,7 @@ The captain answers you on austere-axi's card dashboard. When you need a decisio
 The body is OpenUI Lang (the austere-cards skill, or `austere-axi components show <Name>`). Per kind:
 - Decision: TradeoffChart, with your default picked.
 - Plan to approve (`--kind plan`): PlanStrip.
-- PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts. When the PR changes a screen, add Before and After pictures.
+- PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts. When the PR changes a screen, add Before and After pictures. The hub shows the PR's checks, review, link and size: leave them out.
 - Stuck on something only the captain can do: YourSteps, with a YourStep(step, command, why only them, where, done when) per step. Buttons: Done, It failed, Not now.
 
 Each screenshot goes in with `--picture <file>`, and the body draws it by its file name: `Image("<alt>", "after.png")`.
@@ -198,7 +198,7 @@ austere-axi card github acme/site --off       # stop reading one
 Each pass is one GraphQL query per repository (`gh api graphql`, 1 point of the 5,000 GitHub gives an hour). After a failure, a rate limit among them, that repository waits twice as long each time, up to an hour. Of each repository's 50 most recently changed open PRs and 20 most recently ended ones:
 
 - A PR that **asks for your review** is a decision (blue), linked to the PR.
-- **Yours or a bot's** PR is a merge card when its checks are green and it merges cleanly; attention when a check fails or it conflicts with its base; a working note while it is a draft or its checks run. Its body is CheckedFacts: each check that passed, and each that failed or still runs, with the review still needed.
+- **Yours or a bot's** PR is a merge card when its checks are green and it merges cleanly; attention when a check fails or it conflicts with its base; a working note while it is a draft or its checks run. Its body says who asked or why it stopped, and names the head commit: the [status line](#the-pull-requests-status-line) says the checks and the review.
 - A PR merged or closed is a note, done: only when it had a card, or is yours or a bot's and ended after you added the repository.
 - Anyone else's PR makes no card. A PR that stops making one (you gave the review) puts its card away.
 
@@ -213,11 +213,23 @@ firstmate's `task.pr_ready`, a no-mistakes run and a GitHub PR with the same PR 
 3. Else one still open (not put away), then the most urgent: attention, then decision, then merge, then a note.
 4. On a tie, **GitHub's** (its Merge button merges).
 
-The card shown keeps its own title, kind, state and buttons. When its body is the plain default (firstmate's merge card with no crewmate body), it shows the checks of the next card in that order instead. Putting the card away (Done) puts every card on that PR away; each comes back when its source has news.
+The card shown keeps its own title, kind, state and buttons. When its body is the plain default (firstmate's merge card with no crewmate body), it shows the body of the next card on that PR in that order that has one instead; a GitHub card's only when it has a detail line (who asked, or why it stopped). Putting the card away (Done) puts every card on that PR away; each comes back when its source has news.
+
+## The pull request's status line
+
+A card that names a pull request on github.com shows a line the hub draws under its body, whichever source posted it: a firstmate, agent, no-mistakes or GitHub card.
+
+- **Checks:** passed, failed (naming the failed checks, the first three) or running.
+- **Review:** needed, approved or changes requested; nothing when the repository asks for none.
+- **PR #N**, a link to it, and the lines added and removed.
+
+A merged or closed pull request says so in place of its checks and review. A body need not repeat any of this.
+
+austere-axi reads it with your own `gh` login: one GraphQL query per pull request (`gh api graphql`), at most every 3 minutes, for cards changed in the last 14 days, until the pull request is merged. A pull request in a repository added with `card github` is read with that repository. When a read fails (no `gh`, no access), the line keeps the link alone and the read waits twice as long each time, up to an hour; `card sync` reads now and lists what failed. `AUSTERE_AXI_NO_PR_STATUS=1` stops these reads.
 
 ## The dashboard
 
-The hub opens on **Cards** (then on the last view you used): every card as a grid, in reading order, each card as tall as its body. Its body is drawn by the runtime from the card's OpenUI Lang (the worker's, or the plain title and text), shrunk to fit a card; a tall body fades out at the foot. A card that needs you (the first four groups, an unread note too) is in full colour, red for attention, blue for a decision, violet for a plan, green for a merge, grey for a note; one in Sent or Quiet is dimmed. Each card shows its kind, task, project, how long ago it changed and a dot until you open it.
+The hub opens on **Cards** (then on the last view you used): every card as a grid, in reading order, each card as tall as its body. Its body is drawn by the runtime from the card's OpenUI Lang (the worker's, or the plain title and text), shrunk to fit a card; a tall body fades out at the foot. Under it is the [pull request's status line](#the-pull-requests-status-line). A card that needs you (the first four groups, an unread note too) is in full colour, red for attention, blue for a decision, violet for a plan, green for a merge, grey for a note; one in Sent or Quiet is dimmed. Each card shows its kind, task, project, how long ago it changed and a dot until you open it.
 
 - **Sort:** Attention (the groups as headers with their counts, an empty group left out), Project, Type, or Manual: drag a card where you want it, or Alt+arrow keys on a focused card. The sort and your manual order are kept in this browser (local storage); a card new to the manual order comes first.
 - **Filter:** the chips under the header narrow to a project or a kind; the pill counts the cards that need you and the ones being worked on. **Search cards** finds words in the title or text.
@@ -243,7 +255,7 @@ States come from the snapshot austere takes once a minute, so they can be that o
 
 ### The focused card
 
-An open card fills the middle of the screen over the grid: its kind, task and project, its body at full size (the runtime's page at normal density), a reply field, and its buttons (the card's actions, at most four). Under it the pager says where it is in the grid's current sort and filter ("4 / 8") and how many cards are new.
+An open card fills the middle of the screen over the grid: its kind, task and project, its body at full size (the runtime's page at normal density), the status line of its pull request, a reply field, and its buttons (the card's actions, at most four). Under it the pager says where it is in the grid's current sort and filter ("4 / 8") and how many cards are new.
 
 - **Folds:** a body's `Accordion(items, "closed")` shows each item's title, all closed. Open as many as you like; they stay open when the card is posted again or your answer is sent, until you leave the card. A card drawn but not open shows them closed; open it to unfold one.
 - **Forms in the body** (a TradeoffChart, tick boxes, a PlanStrip) are answered in place; the footer counts them: "1 of 3 picked · 2 defaults". The answer sends every value, the defaults too.
@@ -285,7 +297,7 @@ With several firstmate homes added, the page shows the first one's.
 
 ## The dashboard's API
 
-The owner's hub reads cards from the server, with the owner's cookie like every `/hub/api` route (types in `austere-axi/hub-api`: `CardsResponse`, `HubCard` with its `thread` (`CardMessage`), `answers_next`, `unread_reply` and `mate` (`ready`, `away`, `offline` or `unknown`; read from the home's `ready`, so `unknown` on a card that is not firstmate's), `CardAnswer`, `CardAnswersResult`):
+The owner's hub reads cards from the server, with the owner's cookie like every `/hub/api` route (types in `austere-axi/hub-api`: `CardsResponse`, `HubCard` with its `thread` (`CardMessage`), `answers_next`, `unread_reply` and `mate` (`ready`, `away`, `offline` or `unknown`; read from the home's `ready`, so `unknown` on a card that is not firstmate's), and `pr` (`CardPr`: the URL, the number and `PrFacts`, null until read; null on a card that names no pull request), `CardAnswer`, `CardAnswersResult`):
 
 | Route | What it does |
 |---|---|

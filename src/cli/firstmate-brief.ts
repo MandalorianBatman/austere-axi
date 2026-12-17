@@ -25,7 +25,7 @@ The captain answers you on austere-axi's card dashboard. When you need a decisio
 The body is OpenUI Lang (the austere-cards skill, or \`austere-axi components show <Name>\`). Per kind:
 - Decision: TradeoffChart, with your default picked.
 - Plan to approve (\`--kind plan\`): PlanStrip.
-- PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts. When the PR changes a screen, add Before and After pictures.
+- PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts. When the PR changes a screen, add Before and After pictures. The hub shows the PR's checks, review, link and size: leave them out.
 - Stuck on something only the captain can do: YourSteps, with a YourStep(step, command, why only them, where, done when) per step. Buttons: Done, It failed, Not now.
 
 Each screenshot goes in with \`--picture <file>\`, and the body draws it by its file name: \`Image("<alt>", "after.png")\`.

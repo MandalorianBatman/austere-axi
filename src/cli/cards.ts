@@ -4,6 +4,7 @@
 import crypto from "node:crypto";
 import type * as sqlite from "node:sqlite";
 import { CARD_PICTURES_SCHEMA, dropPictures, setPictures, type Picture } from "./card-pictures.ts";
+import { CARD_PRS_SCHEMA, prFacts } from "./card-prs.ts";
 import { answersNext, readyOf, threadsOf, unreadReply } from "./card-thread.ts";
 import { mateState, type MateState } from "./firstmate-inbox.ts";
 import { inTransaction } from "./projects.ts";
@@ -15,6 +16,7 @@ import type {
   CardNote,
   CardState,
   HubCard,
+  PrFacts,
 } from "../shared/hub-api.ts";
 
 export type { CardAction, CardAnswer, CardGroup, CardKind, CardState };
@@ -39,6 +41,7 @@ export interface CardRow extends Omit<
   | "body_default"
   | "answer"
   | "thread"
+  | "pr"
   | "answers_next"
   | "mate"
   | "unread_reply"
@@ -88,7 +91,7 @@ CREATE TABLE IF NOT EXISTS card_sources (
   added_at INTEGER NOT NULL,
   error TEXT
 );
-${CARD_PICTURES_SCHEMA}`;
+${CARD_PICTURES_SCHEMA}${CARD_PRS_SCHEMA}`;
 
 /** The kind of a card an agent posts: plan and merge as hinted; else a decision when it has actions, a note when not. Attention is only ever raised by a source. */
 export function postedKind(hint: string | undefined, actions: CardAction[]): CardKind {
@@ -177,12 +180,24 @@ function parsed<T>(json: string | null, fallback: T): T {
   }
 }
 
-function toCard(r: CardRow, thread: HubCard["thread"] = [], mate: MateState = "unknown"): Card {
+function cardPr(url: string | null, facts: Map<string, PrFacts>): HubCard["pr"] {
+  const pr = prUrl(url);
+  if (!pr) return null;
+  return { url: pr, number: Number(pr.split("/").pop()), facts: facts.get(pr) ?? null };
+}
+
+function toCard(
+  r: CardRow,
+  facts: Map<string, PrFacts>,
+  thread: HubCard["thread"] = [],
+  mate: MateState = "unknown",
+): Card {
   let actions = parsed<CardAction[]>(r.actions, []);
   if (!actions.length && r.source === "firstmate")
     actions = (FIRSTMATE_ACTIONS[r.kind] ?? []).map((label) => ({ label }));
   return {
     ...r,
+    pr: cardPr(r.url, facts),
     actions,
     answer: parsed<CardAnswer | null>(r.answer, null),
     group: groupOf(r),
@@ -264,7 +279,8 @@ export function onePerPr(cards: Card[]): Card[] {
       return i < 0 ? b.updated_at - a.updated_at : x[i] - y[i];
     });
     for (const c of ranked.slice(1)) hidden.add(c);
-    const body = ranked.find((c) => !c.body_default);
+    // A GitHub body with no detail line (`text`) only names its head commit: not worth lending.
+    const body = ranked.find((c) => !c.body_default && (c.source !== "github" || c.text));
     if (ranked[0].body_default && body) {
       const lent = { ...ranked[0], body: body.body, body_default: false };
       bodyFrom.set(lent, body.id);
@@ -286,9 +302,10 @@ export function listCards(db: sqlite.DatabaseSync, f: CardFilter = {}): Card[] {
   // Filtered after the cards on one PR are made one, so a filter never shows the one put behind another.
   const threads = threadsOf(db);
   const mates = mateReader(db);
+  const facts = prFacts(db);
   return onePerPr(
     (db.prepare("SELECT * FROM cards").all() as unknown as CardRow[]).map((r) =>
-      toCard(r, threads.get(r.id), mates(r)),
+      toCard(r, facts, threads.get(r.id), mates(r)),
     ),
   )
     .filter(
@@ -319,7 +336,8 @@ export function getCard(db: sqlite.DatabaseSync, id: string): Card | null {
   if (!r) return null;
   const pr = prUrl(r.url);
   const mates = mateReader(db);
-  if (!pr) return toCard(r, threadsOf(db, [id]).get(id), mates(r));
+  const facts = prFacts(db);
+  if (!pr) return toCard(r, facts, threadsOf(db, [id]).get(id), mates(r));
   const rows = (
     db.prepare("SELECT * FROM cards WHERE url IS NOT NULL").all() as unknown as CardRow[]
   ).filter((x) => prUrl(x.url) === pr);
@@ -328,8 +346,9 @@ export function getCard(db: sqlite.DatabaseSync, id: string): Card | null {
     rows.map((x) => x.id),
   );
   return (
-    onePerPr(rows.map((x) => toCard(x, threads.get(x.id), mates(x)))).find((c) => c.id === id) ??
-    toCard(r, threads.get(id), mates(r))
+    onePerPr(rows.map((x) => toCard(x, facts, threads.get(x.id), mates(x)))).find(
+      (c) => c.id === id,
+    ) ?? toCard(r, facts, threads.get(id), mates(r))
   );
 }
 
@@ -457,10 +476,21 @@ export function writeSourceCard(
   ).run(...changed.map((k) => patch[k] ?? null), ...(news ? [at] : []), old.id);
 }
 
+/** What `card_events` keeps of a source's view: its stamp, then the view's digest. */
+function patchHash(patch: CardPatch, stamp: string, unshown?: string[]): string {
+  // The view alone when nothing is unshown: another digest would make every card a source wrote before new again.
+  const view = JSON.stringify(unshown ? [patch, unshown] : patch);
+  return `${stamp}:${crypto.createHash("sha256").update(view).digest("hex")}`;
+}
+
+/** The view a source writes to put its card away, when what the card was about no longer makes one. */
+export const PUT_AWAY: CardPatch = { state: "done", stopped: 0 };
+
 /**
  * Write a source's view of a card only when it differs from the view it wrote last (kept in `card_events` as
  * `<stamp>:<hash>`): a card the owner answered or put away stays so until the source has news. `stamp` is a fact the
- * source reads back later (GitHub's head commit). Returns whether it wrote.
+ * source reads back later (GitHub's head commit). `unshown` is what is news though the card's columns do not show
+ * it (GitHub's checks and review, which the status line draws). Returns whether it wrote.
  */
 export function writeIfNew(
   db: sqlite.DatabaseSync,
@@ -470,8 +500,9 @@ export function writeIfNew(
   patch: CardPatch,
   at: number,
   stamp = "",
+  unshown?: string[],
 ): boolean {
-  const hash = `${stamp}:${crypto.createHash("sha256").update(JSON.stringify(patch)).digest("hex")}`;
+  const hash = patchHash(patch, stamp, unshown);
   const last = db
     .prepare("SELECT hash FROM card_events WHERE source_ref = ? AND task_key = ?")
     .get(ref, key) as { hash: string } | undefined;
@@ -486,6 +517,40 @@ export function writeIfNew(
   // version before (a merge at an older head) is then refused.
   const next = old ? Math.max(at, old.updated_at + 1) : at;
   writeSourceCard(db, source, ref, key, ask ? { ...patch, answer: null } : patch, next, old);
+  // News only in `unshown` changes no column: the card is a new version all the same.
+  if (old && unshown)
+    db.prepare("UPDATE cards SET updated_at = MAX(updated_at, ?) WHERE id = ?").run(next, old.id);
+  return true;
+}
+
+/**
+ * Rewrite a source card's body and detail line in place when only their format changed (same `stamp`, kind and
+ * title as last written): no news, so it keeps its state, answer and version. False when it is news after all, as
+ * it is for a card the source itself put away: its kind and title are then older than what was last written.
+ */
+export function adoptFormat(
+  db: sqlite.DatabaseSync,
+  old: CardRow,
+  patch: CardPatch,
+  stamp: string,
+  unshown?: string[],
+): boolean {
+  const ref = [old.source_ref, old.task_key];
+  const last = db
+    .prepare("SELECT hash FROM card_events WHERE source_ref = ? AND task_key = ?")
+    .get(...ref) as { hash: string } | undefined;
+  if (!last?.hash.startsWith(`${stamp}:`)) return false;
+  if (patch.kind !== old.kind || patch.title !== old.title) return false;
+  if (last.hash === patchHash({ project: patch.project, ...PUT_AWAY }, stamp)) return false;
+  db.prepare("UPDATE cards SET body = ?, text = ? WHERE id = ?").run(
+    patch.body ?? null,
+    patch.text ?? null,
+    old.id,
+  );
+  db.prepare("UPDATE card_events SET hash = ? WHERE source_ref = ? AND task_key = ?").run(
+    patchHash(patch, stamp, unshown),
+    ...ref,
+  );
   return true;
 }
 

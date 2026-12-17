@@ -9,6 +9,7 @@ import type { CardMessage, HubCard } from "../shared/hub-api.ts";
 import { cardKey, draftFor, formCount, isReady, withState } from "./card-answer.ts";
 import type { CardCommand, Draft } from "./card-answer.ts";
 import { unread } from "./cards-order.ts";
+import { PrLine } from "./pr-line.tsx";
 import { plural, since } from "./format.ts";
 import { currentTheme, onTheme } from "./theme.ts";
 import { Markdown } from "./review-markdown.tsx";
@@ -321,7 +322,8 @@ export function CardFocus(p: FocusProps): ReactElement {
             <DialogTitle className="cf-title">{c.title}</DialogTitle>
             <DialogDescription className="cf-standing">
               {mateLine(c) || p.standing(c) || p.kindLabel[c.kind]}
-              {c.url && /^(https?|mailto):/i.test(c.url) ? (
+              {/* The status line links the pull request itself; a link deeper into it keeps its own. */}
+              {c.url && c.url.toLowerCase() !== c.pr?.url && /^(https?|mailto):/i.test(c.url) ? (
                 <>
                   {" · "}
                   <a href={c.url} target="_blank" rel="noopener noreferrer">
@@ -356,6 +358,7 @@ export function CardFocus(p: FocusProps): ReactElement {
               openUrl={p.openUrl}
             />
           )}
+          {c.pr ? <PrLine pr={c.pr} /> : null}
           {c.body_default ? null : (
             <div className="cf-tools">
               <button

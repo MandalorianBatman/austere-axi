@@ -21,6 +21,8 @@
             "mergeable": "MERGEABLE",
             "reviewDecision": "APPROVED",
             "headRefOid": "12ffffffffffffffffffffffffffffffffffffff",
+            "additions": 214,
+            "deletions": 9,
             "author": {
               "__typename": "User",
               "login": "casey"
@@ -72,6 +74,8 @@
             "mergeable": "MERGEABLE",
             "reviewDecision": null,
             "headRefOid": "14ffffffffffffffffffffffffffffffffffffff",
+            "additions": 31,
+            "deletions": 6,
             "author": {
               "__typename": "User",
               "login": "casey"
@@ -118,6 +122,8 @@
             "mergeable": "MERGEABLE",
             "reviewDecision": "REVIEW_REQUIRED",
             "headRefOid": "15ffffffffffffffffffffffffffffffffffffff",
+            "additions": 402,
+            "deletions": 57,
             "author": {
               "__typename": "User",
               "login": "sam"
@@ -170,6 +176,8 @@
             "mergeable": "MERGEABLE",
             "reviewDecision": null,
             "headRefOid": "16ffffffffffffffffffffffffffffffffffffff",
+            "additions": 1,
+            "deletions": 1,
             "author": {
               "__typename": "Bot",
               "login": "renovate"
@@ -216,6 +224,8 @@
             "mergeable": "CONFLICTING",
             "reviewDecision": null,
             "headRefOid": "17ffffffffffffffffffffffffffffffffffffff",
+            "additions": 188,
+            "deletions": 173,
             "author": {
               "__typename": "User",
               "login": "casey"
@@ -267,6 +277,8 @@
             "mergeable": "MERGEABLE",
             "reviewDecision": null,
             "headRefOid": "18ffffffffffffffffffffffffffffffffffffff",
+            "additions": 24,
+            "deletions": 3,
             "author": {
               "__typename": "User",
               "login": "sam"
@@ -322,6 +334,8 @@
             "mergeable": "MERGEABLE",
             "reviewDecision": null,
             "headRefOid": "09ffffffffffffffffffffffffffffffffffffff",
+            "additions": 24,
+            "deletions": 3,
             "author": {
               "__typename": "User",
               "login": "casey"
@@ -373,6 +387,8 @@
             "mergeable": "MERGEABLE",
             "reviewDecision": null,
             "headRefOid": "05ffffffffffffffffffffffffffffffffffffff",
+            "additions": 24,
+            "deletions": 3,
             "author": {
               "__typename": "User",
               "login": "casey"

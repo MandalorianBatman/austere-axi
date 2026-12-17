@@ -144,6 +144,8 @@ before(async () => {
     AUSTERE_AXI_STATE_DIR: STATE,
     AUSTERE_AXI_PORT: String(port),
     AUSTERE_AXI_NO_TAILSCALE: "1",
+    // Cards here name made-up pull requests: never ask the real gh about them.
+    AUSTERE_AXI_NO_PR_STATUS: "1",
     AUSTERE_AXI_LINK_HOST: "127.0.0.1",
     AUSTERE_AXI_CLOUD_URL: "http://127.0.0.1:9",
     AUSTERE_AXI_NO_OPEN: "1",
@@ -277,4 +279,70 @@ test("the grid and each kind's focused card draw the crewmate's body, light and 
       assert.deepEqual(problems, []);
       await close();
     }
+});
+
+test("the merge card's risk radar: large with a note per dot when focused, its small mark in the grid and on a phone", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const id = (await byTask()).get("export-csv")!.id;
+  const wide = await cardsTab(1440, "light");
+  const inGrid = wide.page.frameLocator(`[data-card="${id}"] .cc-body iframe`);
+  await inGrid.locator(".austere-risk-mark").waitFor();
+  assert.equal(await inGrid.locator(".austere-risk-chart").count(), 0);
+  await wide.page.locator(`[data-card="${id}"] .cc-open`).click();
+  const body = wide.page.frameLocator(".card-focus iframe");
+  const chart = body.locator(".austere-risk-chart");
+  await chart.waitFor();
+  const box = (await chart.boundingBox())!;
+  assert.equal(Math.round(box.width), 128);
+  assert.equal(await chart.getByRole("img", { name: /: (low|medium|high)$/ }).count(), 7);
+  // Hover one dot, then reach the next by keyboard: each shows its own note, and only that one.
+  const notes = body.getByRole("tooltip");
+  await chart.getByRole("img", { name: "Sensitivity: medium" }).hover();
+  assert.deepEqual(await notes.filter({ visible: true }).allTextContents(), [
+    "Sensitivitymediumthe file holds your spending",
+  ]);
+  // The pointer rests on the card's text: a sandboxed frame keeps its hover when the pointer leaves it.
+  await body.getByText("The Spending page has an Export CSV button.").hover();
+  await chart.getByRole("img", { name: "Undo: low" }).focus();
+  assert.deepEqual(await notes.filter({ visible: true }).allTextContents(), [
+    "Undolowreverting removes the button",
+  ]);
+  // Esc lets the note go and leaves the card open.
+  await wide.page.keyboard.press("Escape");
+  await notes.filter({ visible: true }).waitFor({ state: "hidden" });
+  assert.equal(await wide.page.getByRole("dialog").isVisible(), true);
+  assert.deepEqual(wide.problems, []);
+  await wide.close();
+  const phone = await cardsTab(390, "light");
+  await phone.page.locator(`[data-card="${id}"] .cc-open`).click();
+  const small = phone.page.frameLocator(".card-focus iframe");
+  await small.locator(".austere-risk-mark").waitFor();
+  assert.equal(await small.locator(".austere-risk-chart").count(), 0);
+  assert.deepEqual(phone.problems, []);
+  await phone.close();
+});
+
+test("two radars in a Stack never cover each other, and a radar at the left edge opens its note to the right", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const example = /RiskRadar\(.*\)/.exec(SKILL[2])![0];
+  const body = `root = Stack([row, first, second])\nrow = Stack([left, says], "row")\nleft = ${example}\nsays = TextContent("Option one")\nfirst = ${example}\nsecond = ${example}\n`;
+  cli(["card", "post", "--title", "Compare two options", "--body", "-"], body);
+  const id = [...(await byTask()).values()].find((c) => c.title === "Compare two options")!.id;
+  const { page, problems, close } = await cardsTab(1440, "light");
+  await page.locator(`[data-card="${id}"] .cc-open`).click();
+  const frame = page.frameLocator(".card-focus iframe");
+  const charts = frame.locator(".austere-risk-chart");
+  await charts.nth(2).waitFor();
+  const [left, one, two] = await Promise.all(
+    [0, 1, 2].map(async (i) => (await charts.nth(i).boundingBox())!),
+  );
+  assert.ok(
+    two.y >= one.y + one.height,
+    `second radar at ${two.y}, first ends ${one.y + one.height}`,
+  );
+  await charts.nth(0).getByRole("img", { name: "Sensitivity: medium" }).hover();
+  const note = (await frame.getByRole("tooltip").filter({ visible: true }).boundingBox())!;
+  assert.ok(note.x >= left.x + left.width, `note at ${note.x}, radar ends ${left.x + left.width}`);
+  assert.deepEqual(problems, []);
+  await close();
 });

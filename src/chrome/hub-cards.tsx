@@ -25,6 +25,7 @@ import type { CardSection, CardSort } from "./cards-order.ts";
 import { plural, since } from "./format.ts";
 import { get, query, send } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
+import { PrLine } from "./pr-line.tsx";
 import { Empty, ViewHeader } from "./hub-parts.tsx";
 import { reload } from "./hub-store.ts";
 import { fail } from "./hub-toast.ts";
@@ -217,6 +218,7 @@ function Card({ card: c, manual, onOpen, onLook, onMove, onStep }: CardProps): R
         {/* The plain body says the title itself. */}
         {c.body_default ? null : <h3 className="cc-title">{c.title}</h3>}
         <CardFrame card={c} max={320} />
+        {c.pr ? <PrLine pr={c.pr} /> : null}
         {reply ? (
           <p className="cc-reply">
             <b>{reply.who === "crewmate" ? "Crewmate" : "First mate"}</b> {firstLine(reply.text)}
