@@ -134,15 +134,34 @@ async function cardsTab(
   return { page, problems, close: () => context.close() };
 }
 
-/** Every card's frame on screen has said how tall its page is (one off screen loads when scrolled to). */
+/**
+ * Every card's frame on screen has said how tall its page is (one off screen loads when scrolled to).
+ * A frame not yet heard from is 96px tall, and a body can measure 96px too, so no 96px frame
+ * left and no frame changing height for a second is the same answer.
+ */
 async function bodiesDrawn(page: Page): Promise<void> {
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll<HTMLIFrameElement>(".cc-body iframe")]
-      .filter(
-        (f) => f.getBoundingClientRect().top < innerHeight && f.getBoundingClientRect().bottom > 0,
-      )
-      .every((f) => f.style.height !== "96px"),
-  );
+  const heights = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll<HTMLIFrameElement>(".cc-body iframe")]
+        .filter(
+          (f) =>
+            f.getBoundingClientRect().top < innerHeight && f.getBoundingClientRect().bottom > 0,
+        )
+        .map((f) => `${f.closest("[data-card]")?.getAttribute("data-card")}:${f.style.height}`)
+        .join(),
+    );
+  let last = "";
+  let since = Date.now();
+  const end = Date.now() + 30_000;
+  while (Date.now() < end) {
+    const now = await heights();
+    if (now !== last) {
+      last = now;
+      since = Date.now();
+    } else if (!now.includes(":96px") || Date.now() - since >= 2000) return;
+    await page.waitForTimeout(100);
+  }
+  assert.fail("the card frames on screen never settled");
 }
 
 /**
