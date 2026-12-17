@@ -29,7 +29,7 @@ Ask an AI coding agent (Claude Code, Codex, Cursor and the like) for a plan, a c
 ## How you use it
 
 1. **Ask your agent for a page.** Say "show me this plan as a page", or type `/austere` and what you want to see. The page opens in your browser.
-2. **Click what you want changed and write a note.** A section, a table cell, a diagram box, a line of a code change, or selected text. Where the page offers choices, pick one or fill in the form. To fix wording yourself, switch to **Edit** (the pencil at the foot of the page) and type over the text.
+2. **Annotate what you want changed and write a note.** Turn on **Annotate** at the top of the page (or press **Ctrl+I** / **⌘I**) and click a section, a table cell, a diagram box or a line of a code change — or select some text and click **Annotate**. Where the page offers choices, pick one or fill in the form. To fix wording yourself, switch to **Edit text** at the top of the page and type over the text.
 3. **Press Send.** The agent gets each note tied to the part you clicked and changes only those parts. The page updates in place and highlights what changed.
 
 - Repeat until it is right, then press **Done** (or **Send & finish** with a last note) and carry on in the chat. The agent stops listening; a later note waits until an agent checks, or starts your agent if one is attached (below).
