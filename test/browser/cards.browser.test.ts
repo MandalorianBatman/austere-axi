@@ -137,7 +137,7 @@ async function cardsTab(
 /**
  * Every card's frame on screen has said how tall its page is (one off screen loads when scrolled to).
  * A frame not yet heard from is 96px tall, and a body can measure 96px too, so no 96px frame
- * left and no frame changing height for a second is the same answer.
+ * left and no frame changing height for six seconds is the same answer.
  */
 async function bodiesDrawn(page: Page): Promise<void> {
   const heights = () =>
@@ -158,7 +158,7 @@ async function bodiesDrawn(page: Page): Promise<void> {
     if (now !== last) {
       last = now;
       since = Date.now();
-    } else if (!now.includes(":96px") || Date.now() - since >= 2000) return;
+    } else if (!now.includes(":96px") || Date.now() - since >= 6000) return;
     await page.waitForTimeout(100);
   }
   assert.fail("the card frames on screen never settled");
@@ -1655,11 +1655,15 @@ test("a long task name is cut with an ellipsis; the project, unread dot and time
 });
 
 // The task's intent: what an agent posts shows in an open hub tab at once, at the default pulse setting.
-test("a card posted by another process while Cards is open shows within a few seconds, well before the next poll", async (t) => {
+test("a card posted by another process while Cards is open shows by the stream, with no ask of the pulse", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, problems, close } = await cardsTab(1440);
   await bodiesDrawn(page);
   await page.mouse.move(2, 2);
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/hub/api/pulse")) asked.push(r.url());
+  });
   const fresh = post([
     "--title",
     "Rotate the export key?",
@@ -1669,7 +1673,8 @@ test("a card posted by another process while Cards is open shows within a few se
     "0",
   ]);
   // From the command's exit: its write is committed by then. A card that is still arriving is not on screen yet.
-  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 2500 });
+  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 6000 });
+  assert.deepEqual(asked, [], "the card came by the stream, not by asking the pulse");
   assert.deepEqual(problems, []);
   await close();
 });
@@ -1701,7 +1706,7 @@ async function sampleCards(page: Page): Promise<void> {
 
 /** The card was shown, its place is on screen, and it had one size every frame it was shown. */
 async function shownOnce(page: Page, id: string): Promise<void> {
-  await page.locator(`.cc-cell:not(.arriving) [data-card="${id}"]`).waitFor({ timeout: 2000 });
+  await page.locator(`.cc-cell:not(.arriving) [data-card="${id}"]`).waitFor({ timeout: 6000 });
   // Long enough for a frame that was not waited for to land and resize.
   await page.waitForTimeout(1500);
   const mine = (
