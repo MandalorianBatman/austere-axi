@@ -21,12 +21,14 @@ process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "austere-f
 
 const FIXTURES = path.resolve(import.meta.dirname, "fixtures", "firstmate");
 
-/** A crewmate's own session file, copied from the recorded fixture (test/fixtures/firstmate/crew-session). */
+/** A crewmate's own session file, written now from the recorded fixture (test/fixtures/firstmate/crew-session). */
 function writeSession(worktree: string, recorded: string): string {
   const dir = sessionDir(worktree);
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "session.jsonl");
-  fs.copyFileSync(path.join(FIXTURES, "crew-session", recorded), file);
+  // Written, never copied: Windows' copy keeps the fixture's modified time, and a session last written a quarter of
+  // an hour ago reads idle (primary-read.ts STALE_MS), so a copy would fail in any checkout older than that.
+  fs.writeFileSync(file, fs.readFileSync(path.join(FIXTURES, "crew-session", recorded)));
   return file;
 }
 
