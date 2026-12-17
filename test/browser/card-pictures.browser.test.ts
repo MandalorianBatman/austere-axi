@@ -265,6 +265,8 @@ added = BeforeAfter(null, Image("The new budgets page", "added.png"), "Budgets p
     await viewer.getByRole("button", { name: "Close the viewer" }).click();
     await frame.getByRole("button", { name: "Step 3" }).press("Enter");
     await place.getByText("3 / 8", { exact: true }).waitFor();
+    // Keys go to the viewer only once it holds the focus; until then they reach the card's frame.
+    await viewer.locator(".pv-picture").and(page.locator(":focus")).waitFor();
     await page.keyboard.press("Escape");
     await viewer.waitFor({ state: "hidden" });
 
@@ -272,6 +274,9 @@ added = BeforeAfter(null, Image("The new budgets page", "added.png"), "Budgets p
     await page.getByRole("button", { name: /^Annotate/ }).click();
     // The mode reaches the frame by message: a press before it lands is still a pointer's.
     await frame.locator("html.austere-annotating").waitFor();
+    // The annotator outlines the part under the pointer once it is live and has found it: a press before that can miss.
+    await lead.hover();
+    await frame.locator(".austere-hover:not([hidden])").waitFor();
     await lead.click();
     await frame.locator("[data-austere-ui] textarea").waitFor();
     assert.equal(await viewer.count(), 0);

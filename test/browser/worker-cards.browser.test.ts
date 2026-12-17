@@ -241,6 +241,23 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(dir, `${name}.png`) });
 }
 
+/** Waits until each grid frame in view has its height (96px is the height it starts at). */
+async function framesInViewSized(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    // The browser does not render a frame scrolled out of the view, so such a frame says no height. On a wide
+    // screen the view is #content, which ends short of the window's bottom edge.
+    const view = document.getElementById("content")!.getBoundingClientRect();
+    const top = Math.max(0, view.top);
+    const bottom = Math.min(innerHeight, view.bottom);
+    return [...document.querySelectorAll<HTMLIFrameElement>(".cc-body iframe")]
+      .filter((f) => {
+        const r = f.getBoundingClientRect();
+        return r.bottom > top && r.top < bottom;
+      })
+      .every((f) => f.style.height !== "96px");
+  });
+}
+
 test("the grid and each kind's focused card draw the crewmate's body, light and dark, wide and phone", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const cards = await byTask();
@@ -249,26 +266,14 @@ test("the grid and each kind's focused card draw the crewmate's body, light and 
       const { page, problems, close } = await cardsTab(width, scheme);
       // Every body on screen has said how tall it is.
       await page.mouse.move(0, 0);
-      await page.waitForFunction(() =>
-        [...document.querySelectorAll<HTMLIFrameElement>(".cc-body iframe")]
-          .filter((f) => f.getBoundingClientRect().top < innerHeight)
-          .every((f) => f.style.height !== "96px"),
-      );
+      await framesInViewSized(page);
       await shot(page, `grid-${width}-${scheme}`);
       // The rest of the grid: the view scrolls in #content on a wide screen, the document on a phone.
       await page.evaluate(() => {
         document.getElementById("content")?.scrollTo(0, 1e6);
         window.scrollTo(0, 1e6);
       });
-      await page.waitForFunction(() =>
-        [...document.querySelectorAll<HTMLIFrameElement>(".cc-body iframe")]
-          // On screen only: a lazy frame below the fold (the grid grew after the scroll) never loads.
-          .filter(
-            (f) =>
-              f.getBoundingClientRect().bottom > 0 && f.getBoundingClientRect().top < innerHeight,
-          )
-          .every((f) => f.style.height !== "96px"),
-      );
+      await framesInViewSized(page);
       await shot(page, `grid-${width}-${scheme}-end`);
       for (const w of WORKERS) {
         const id = cards.get(w.task)!.id;
