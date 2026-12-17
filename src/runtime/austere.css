@@ -2783,6 +2783,12 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Together, so a narrow card moves both under the command or neither. */
+.austere-yoursteps-buttons {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
 .austere-yoursteps-command button {
   flex: none;
   min-width: 68px;

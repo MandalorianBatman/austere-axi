@@ -69,20 +69,22 @@ function Command({
     <div className="austere-yoursteps-command">
       {/* No part of its own: a note on the command is a note on its step. */}
       <pre ref={pre}>{text}</pre>
-      <button
-        type="button"
-        data-label={label}
-        aria-label={`${label}: command of step ${n}`}
-        onClick={() => void copy()}
-      />
-      {run ? (
+      <div className="austere-yoursteps-buttons">
         <button
           type="button"
-          data-label="Run in Terminal"
-          aria-label={`Run in Terminal: command of step ${n}`}
-          onClick={() => run(text)}
+          data-label={label}
+          aria-label={`${label}: command of step ${n}`}
+          onClick={() => void copy()}
         />
-      ) : null}
+        {run ? (
+          <button
+            type="button"
+            data-label="Run in Terminal"
+            aria-label={`Run in Terminal: command of step ${n}`}
+            onClick={() => run(text)}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }
