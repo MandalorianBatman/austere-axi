@@ -1,6 +1,6 @@
 // The page the demo's agent writes (PAGE), the two statements it patches (PATCH), and the theme and
-// fonts the two scripts draw their own parts in (THEME_CSS, FONTS_CSS). Shared by scripts/demo.ts and
-// scripts/social.ts.
+// fonts the scripts draw their own parts in (THEME_CSS, FONTS_CSS). Shared by scripts/demo.ts,
+// scripts/movie.ts (through scripts/lib/demo-stage.ts and movie-cut.ts) and scripts/social.ts.
 import { resolve } from "../../src/theme/theme.ts";
 import { fontFacesCss, themeWithFonts } from "./theme-fonts.ts";
 

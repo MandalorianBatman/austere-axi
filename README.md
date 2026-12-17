@@ -6,9 +6,9 @@
 
 **Review what your AI coding agent proposes on a page you can click, instead of in a wall of chat text.**
 
-![An agent writes a page, the reviewer clicks a table cell and a diagram box and sends two notes, and the page updates in place with the changed parts flashing](docs/demo.gif)
+![An agent writes a page; the reviewer turns on Annotate, clicks a table cell and a diagram box and sends two notes; the page updates in place with the changed parts flashing. Then the agent asks a question as a card, and the reviewer picks an option on it in the Cards view and sends the answer back](docs/demo.gif)
 
-<sub>A real review, about 30 seconds: [MP4](docs/demo.mp4) · [WebM](docs/demo.webm).</sub>
+<sub>A real review and a card, about a minute: [MP4](docs/demo.mp4) · [WebM](docs/demo.webm).</sub>
 
 **See it without installing anything:** [example pages](https://mandalorianbatman.github.io/austere-axi/gallery/) · [try it in your browser](https://mandalorianbatman.github.io/austere-axi/play/) · [website](https://mandalorianbatman.github.io/austere-axi/)
 
