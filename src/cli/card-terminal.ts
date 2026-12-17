@@ -138,8 +138,14 @@ if [ -t 0 ]; then
   dd bs=4096 count=64 >/dev/null 2>&1
   stty "$saved"
 fi
-printf 'Press Return to run it, or close this window to cancel. '
+printf 'Press Return to run it. Type anything else, or close this window, to cancel. '
 read -r answer || exit 130
+# Only a bare Return runs it: someone who types n to decline has not agreed.
+if [ -n "$answer" ]; then
+  printf 'Cancelled: nothing was run.\\nPress Return to close this window. '
+  read -r answer
+  exit 130
+fi
 printf '\\n'
 AUSTERE_RUN_DIR=$dir
 AUSTERE_SHELL=\${SHELL:-/bin/sh}
@@ -191,8 +197,16 @@ Write-Host ''
 Write-Host $command
 Write-Host ''
 if (-not [Console]::IsInputRedirected) { while ([Console]::KeyAvailable) { [void][Console]::ReadKey($true) } }
-Write-Host -NoNewline 'Press Return to run it, or close this window to cancel. '
-if ($null -eq [Console]::ReadLine()) { exit 130 }
+Write-Host -NoNewline 'Press Return to run it. Type anything else, or close this window, to cancel. '
+$answer = [Console]::ReadLine()
+if ($null -eq $answer) { exit 130 }
+# Only a bare Return runs it: someone who types n to decline has not agreed.
+if ($answer.Length -gt 0) {
+  Write-Host 'Cancelled: nothing was run.'
+  Write-Host -NoNewline 'Press Return to close this window. '
+  [void][Console]::ReadLine()
+  exit 130
+}
 Write-Host ''
 # A child process, so an \`exit\` in the command does not end this window.
 & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'inner.ps1')

@@ -60,6 +60,11 @@ test("the wrapper shows the command and runs it only after Return", () => {
   assert.equal(fs.existsSync(marker), false, "no Return, nothing runs");
   assert.deepEqual(closed.finished, []);
 
+  // Declining with n is not agreeing.
+  const declined = runWrapper(command, "n\n\n");
+  assert.equal(fs.existsSync(marker), false, declined.screen);
+  assert.deepEqual(declined.finished, []);
+
   const pressed = runWrapper(command, "\n\n");
   assert.equal(fs.existsSync(marker), true, pressed.screen);
   assert.equal(pressed.finished[0]?.status, 0);
