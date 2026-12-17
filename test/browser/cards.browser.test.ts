@@ -504,14 +504,20 @@ test("the focused card on screen: decision, merge and attention cards, light and
         }
         await focusShot(page, `${name}-${width}-${scheme}`);
         if (name === "decision") {
-          const title = page.getByRole("dialog").locator(".cf-title");
+          // Ctrl+1 presses Approve and build, and moves on only when a card follows this one in the grid's order (the
+          // tests before this one can change it); K then goes back one either way.
+          const dialog = page.getByRole("dialog");
+          const title = dialog.locator(".cf-title");
           await pressAway(page, "Control+1", () =>
-            title.filter({ hasNotText: "Shared budgets with Sam" }).waitFor(),
+            title
+              .filter({ hasNotText: "Shared budgets with Sam" })
+              .or(dialog.getByRole("button", { name: /Approve and build/, pressed: true }))
+              .first()
+              .waitFor(),
           );
-          await pressAway(page, "k", () =>
-            title.filter({ hasText: "Shared budgets with Sam" }).waitFor(),
-          );
-          await page.getByRole("dialog").getByText("1 answer ready").waitFor();
+          const picked = await title.innerText();
+          await pressAway(page, "k", () => title.filter({ hasNotText: picked }).waitFor());
+          await dialog.getByText("1 answer ready").waitFor();
           await focusShot(page, `send-${width}-${scheme}`);
         }
         await pressAway(page, "Escape", () =>

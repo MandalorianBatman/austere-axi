@@ -57,7 +57,7 @@
     "build": "node scripts/build.ts",
     "pretest": "node scripts/build.ts spec sync roles",
     "test": "node --test test/*.test.ts",
-    "test:browser": "node scripts/build.ts packs runtime spec chrome && node --test --test-timeout=180000 test/browser/*.test.ts",
+    "test:browser": "node scripts/build.ts packs runtime spec chrome && node scripts/test-browser.ts",
     "signatures": "node scripts/signatures.ts",
     "hub-api-types": "node scripts/hub-api-types.ts",
     "gallery": "node scripts/gallery.ts",
