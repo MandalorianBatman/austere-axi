@@ -1708,7 +1708,7 @@ const tall = (n: number) =>
 
 test("a card posted while Cards is open arrives whole: shown once its body is drawn, and never at a size it later leaves", async (t) => {
   if (skipReason) return t.skip(skipReason);
-  // A project of its own, so the new card lands high up on screen: a frame below the fold is not run, and says nothing.
+  // A project of its own, so the new card's place is on screen for shownOnce's check.
   post(
     ["--title", "Name the export", "--project", "arrival", "--task", "name"],
     'root = Stack([t])\nt = TextContent("Month and year.")',
@@ -1787,5 +1787,38 @@ test("a card posted while the owner looks at another arrives whole once they loo
   await page.mouse.move(2, 2);
   await shownOnce(page, fresh);
   assert.deepEqual(problems, []);
+  await close();
+});
+
+test("a card posted while the tab is hidden waits for the tab to be shown before it takes its place", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  post(
+    ["--title", "Name the export", "--project", "hiddenarr", "--task", "name"],
+    'root = Stack([t])\nt = TextContent("Month and year.")',
+  );
+  const { page, problems, close } = await cardsTab(1440);
+  await page.getByRole("button", { name: /^hiddenarr\b/ }).click();
+  await bodiesDrawn(page);
+  const visibility = (value: "hidden" | "visible") =>
+    page.evaluate((v) => {
+      Object.defineProperty(document, "visibilityState", { value: v, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, value);
+  await visibility("hidden");
+  // A hidden tab runs no frame; this stands in for that by letting no card page load.
+  await page.route("**/hub/card/**", (route) => route.abort());
+  const fresh = post(
+    ["--title", "Rotate the export key?", "--project", "hiddenarr", "--task", "rotate"],
+    'root = Stack([t])\nt = TextContent("Rotate it today.")',
+  );
+  await page.locator(".cc-cell.arriving").waitFor();
+  await page.waitForTimeout(2500);
+  assert.equal(await page.locator(".cc-cell.arriving").count(), 1, "still waiting while hidden");
+  await visibility("visible");
+  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 4000 });
+  assert.deepEqual(
+    problems.filter((p) => !/Failed to load resource/.test(p)),
+    [],
+  );
   await close();
 });

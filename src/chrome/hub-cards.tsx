@@ -249,10 +249,19 @@ function Card({
     li.style.width = /^[\d.]+px$/.test(column) ? column : "260px";
     // Unseen, so unreachable by keys and by screen readers too.
     li.inert = true;
-    const late = setTimeout(() => setArriving(false), ARRIVAL_WAIT_MS);
+    // A hidden tab draws no frame, so the wait starts when the tab is shown.
+    let late: ReturnType<typeof setTimeout> | undefined;
+    const wait = () => {
+      if (document.visibilityState === "hidden") return;
+      document.removeEventListener("visibilitychange", wait);
+      late = setTimeout(() => setArriving(false), ARRIVAL_WAIT_MS);
+    };
+    document.addEventListener("visibilitychange", wait);
+    wait();
     return () => {
       li.style.width = "";
       li.inert = false;
+      document.removeEventListener("visibilitychange", wait);
       clearTimeout(late);
     };
   }, [arriving]);
