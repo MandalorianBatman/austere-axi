@@ -146,7 +146,10 @@ test("a note on a card's step comes back from card answer as step 1", async (t) 
     await page.keyboard.press("Enter");
     await dialog.locator(".cf-notes li", { hasText: "Use the staging account" }).waitFor();
     await dialog.getByRole("button", { name: /Send now/ }).click();
-    await dialog.locator(".cf-sent, .cf-thread", { hasText: /Sent|Taken/ }).first().waitFor();
+    await dialog
+      .locator(".cf-sent, .cf-thread", { hasText: /Sent|Taken/ })
+      .first()
+      .waitFor();
     const read = spawnSync(process.execPath, ["src/cli/main.ts", "card", "answer", id], {
       env: { ...env, AUSTERE_AXI_FORMAT: "json" },
       encoding: "utf8",
