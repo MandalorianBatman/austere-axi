@@ -637,3 +637,11 @@ export async function cardsDrawn(review: FrameLocator): Promise<void> {
   }
   throw new Error("the card bodies in view did not draw within 15 s");
 }
+
+/**
+ * The focused card's line saying its answer went. The dialog also always holds an empty `.cf-sent`
+ * status for a step's terminal run (src/chrome/card-focus.tsx), and a locator's wait is strict, so
+ * a bare `.cf-sent` matches two and throws: this one reads the sent line by its words.
+ */
+export const sentLine = (dialog: Locator): Locator =>
+  dialog.locator(".cf-sent", { hasText: /^Sent / });

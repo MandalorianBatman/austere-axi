@@ -46,6 +46,7 @@ import {
   createDemoEnv,
   noteTarget,
   openStage,
+  sentLine,
   stageBox,
   statementHtml,
   terminalCols,
@@ -440,7 +441,7 @@ async function record(): Promise<boolean> {
     const sendNow = dialog.getByRole("button", { name: /^Send now/ });
     await pageShot("send", sendNow, 1000, async () => {
       await pointer.moveTo(sendNow, { click: true });
-      await dialog.locator(".cf-sent").waitFor({ timeout: 10_000 });
+      await sentLine(dialog).waitFor({ timeout: 10_000 });
       // On to the next card (J) while the sent card's body reloads: the hub keeps the sent card's picks,
       // so the reloaded form shows the answer that was sent.
       await pause(250);
