@@ -249,7 +249,8 @@ test("Tasks: on a phone and in a narrow window a crewmate's summary opens wholly
   }
 });
 
-// Under its row, a summary lies over the next rows: the pointer still reads the next one, and a click still opens it.
+// Under its row, a summary lies over the next rows: the pointer still reads the next one and comes straight back, and a
+// click still opens it.
 test("Tasks: in a narrow window the pointer goes from a crewmate's summary to the next row's, and a click opens it", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, problems, close } = await cardsTab(900);

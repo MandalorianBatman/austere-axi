@@ -958,6 +958,11 @@
 [data-radix-popper-content-wrapper]:has(> .crew-tip) {
   pointer-events: none;
 }
+/* Gone at once when it closes. Radix keeps a fading tooltip listening for another to open, so a summary reopened while
+   its last one still faded out (the pointer back on its row within 150ms) was closed again by that last one. */
+.crew-tip.crew-tip[data-state="closed"] {
+  animation: none;
+}
 .crew-sum {
   overflow-wrap: anywhere;
 }
