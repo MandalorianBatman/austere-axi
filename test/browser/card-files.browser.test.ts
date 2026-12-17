@@ -108,7 +108,10 @@ test("the focused card saves and views its files", async (t) => {
     };
     const log = await view(0);
     await log.waitForLoadState();
-    assert.equal(await log.locator("body").innerText(), fs.readFileSync(LOG, "utf8"));
+    // A CRLF checkout (Windows) shows LF: the browser's parser reads every CRLF of a text file as LF. Save, above,
+    // compares the bytes.
+    const shown = fs.readFileSync(LOG, "utf8").replaceAll("\r\n", "\n");
+    assert.equal(await log.locator("body").innerText(), shown);
     const video = await view(2);
     // Asked from out here: in its sandboxed document no script of the page runs, so none can poll.
     const width = () => video.evaluate(() => document.querySelector("video")?.videoWidth ?? 0);
