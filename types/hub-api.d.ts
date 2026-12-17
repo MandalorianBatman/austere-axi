@@ -304,7 +304,10 @@ export interface CardNote {
   note: string;
   /** The words selected, or the part's own text. */
   quote?: string;
-  /** The statement the note is on. */
+  /**
+   * What the note is on: the part clicked inside a statement, as its component names it (`step 1`, `fact 2`,
+   * `part 3`, `Blast radius`), else the statement's name.
+   */
   part?: string;
 }
 
