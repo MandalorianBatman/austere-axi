@@ -364,7 +364,8 @@ export function getCard(db: sqlite.DatabaseSync, id: string): Card | null {
   const pr = prUrl(r.url);
   const mates = mateReader(db);
   const facts = prFacts(db);
-  if (!pr) return toCard(r, facts, threadsOf(db, [id]).get(id), mates(r), filesOf(db, [id]).get(id));
+  if (!pr)
+    return toCard(r, facts, threadsOf(db, [id]).get(id), mates(r), filesOf(db, [id]).get(id));
   const rows = (
     db.prepare("SELECT * FROM cards WHERE url IS NOT NULL").all() as unknown as CardRow[]
   ).filter((x) => prUrl(x.url) === pr);
