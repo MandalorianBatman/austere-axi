@@ -498,25 +498,39 @@ test("the focused card on screen: decision, merge and attention cards, light and
             .waitFor();
           const body = page.getByRole("dialog").frameLocator(".cf-body iframe");
           // Dispatched, not clicked: a pointer click right after the dialog grows in or scrolls can miss the body's
-          // sandboxed frame, and these picks only set up what the screenshot shows.
-          await body.getByRole("radio", { name: /^Everything, both ways/ }).dispatchEvent("click");
-          await body.getByRole("checkbox", { name: /A budget goes over/ }).dispatchEvent("click");
+          // sandboxed frame, and these picks only set up what the screenshot shows. A pick in the moment between the
+          // body drawing and its form taking its defaults is undone by them: pick again until both count.
+          const count = page.getByRole("dialog").locator(".cf-count [role=status]");
+          for (let i = 0; ; i++) {
+            await body
+              .getByRole("radio", { name: /^Everything, both ways/ })
+              .dispatchEvent("click");
+            const over = body.getByRole("checkbox", { name: /A budget goes over/ });
+            if (!(await over.isChecked())) await over.dispatchEvent("click");
+            try {
+              await count.getByText(/^2 of 3 picked/).waitFor({ timeout: 1000 });
+              break;
+            } catch (err) {
+              if (i === 9) throw err;
+            }
+          }
         }
         await focusShot(page, `${name}-${width}-${scheme}`);
         if (name === "decision") {
-          // Ctrl+1 presses Approve and build, and moves on only when a card follows this one in the grid's order (the
-          // tests before this one can change it); K then goes back one either way.
+          // By its buttons: the keys have the pager's test. The pick moves on only when a card follows this one in
+          // the grid's order, which the tests before this one can change; Previous card comes back.
           const dialog = page.getByRole("dialog");
+          const approve = dialog.getByRole("button", { name: /Approve and build/ });
+          await approve.click();
           const title = dialog.locator(".cf-title");
-          await pressAway(page, "Control+1", () =>
-            title
-              .filter({ hasNotText: "Shared budgets with Sam" })
-              .or(dialog.getByRole("button", { name: /Approve and build/, pressed: true }))
-              .first()
-              .waitFor(),
-          );
-          const picked = await title.innerText();
-          await pressAway(page, "k", () => title.filter({ hasNotText: picked }).waitFor());
+          await title
+            .filter({ hasNotText: "Shared budgets with Sam" })
+            .or(dialog.getByRole("button", { name: /Approve and build/, pressed: true }))
+            .first()
+            .waitFor();
+          if (!(await approve.isVisible()))
+            await dialog.getByRole("button", { name: "Previous card" }).click();
+          await dialog.getByRole("button", { name: /Approve and build/, pressed: true }).waitFor();
           await dialog.getByText("1 answer ready").waitFor();
           await focusShot(page, `send-${width}-${scheme}`);
         }
