@@ -55,15 +55,15 @@ sqlite = TradeoffOption("SQLite", 3, 1, [3], ["one file", "the report is rewritt
 
 `--title "Postgres or SQLite for orders?" --action "Go with it"`
 
-**Plan**: a PlanStrip; tick `careful` on a part that needs a second look. The reasons and the builder's spec fold.
+**Plan**: a PlanStrip; tick `careful` on a part that needs a second look. A part of kind `"answer"` finds something out and ships nothing (no tick); `"question=value"` files a part only when that answer holds the value; give a goal, and a `steps` list for what only the owner can do. Approval lists the parts so the first mate files them as tasks. The reasons and the builder's spec fold.
 
 ```
 root = Stack([why, plan, more])
 why = TextContent("Three parts, each its own pull request. Part 2 touches sign-in, so a second crewmate checks it.")
 plan = PlanStrip([p1, p2, p3])
 p1 = PlanPart("The budgets table", [], false)
-p2 = PlanPart("Invite Sam with their own sign-in", [1], true, "It touches sign-in.")
-p3 = PlanPart("Split a bill between you", [1, 2], false)
+p2 = PlanPart("Invite Sam with their own sign-in", [1], true, "It touches sign-in.", 1, "change", null, null, "Sam signs in by email link.")
+p3 = PlanPart("Find out if Sam wants bills split", [], null, null, 1, "answer", null, null, "A yes or no from Sam.")
 more = Accordion([reasons, spec], "closed")
 reasons = AccordionItem("reasons", "Why the table comes first", [first])
 first = TextContent("Invites and split bills both read a budget, so both wait for its table.")

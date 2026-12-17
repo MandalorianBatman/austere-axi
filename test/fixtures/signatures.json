@@ -85,8 +85,8 @@
   "PermissionMatrix": {"props":["roles","rows"],"required":["roles","rows"]},
   "Person": {"props":["name","role","reportsTo","kind","dotted","tone"],"required":["name"]},
   "PieChart": {"props":["labels","values","variant","appearance"],"required":["labels","values"]},
-  "PlanPart": {"props":["title","after","careful","note","size"],"required":["title"]},
-  "PlanStrip": {"props":["parts","name"],"required":["parts"]},
+  "PlanPart": {"props":["title","after","careful","note","size","kind","onlyIf","waitsFor","goal"],"required":["title"]},
+  "PlanStrip": {"props":["parts","name","steps"],"required":["parts"]},
   "Point": {"props":["x","y","z"],"required":["x","y"]},
   "PolarChart": {"props":["labels","values","unit","focus","max"],"required":["labels","values"]},
   "Progress": {"props":["value","label","max"],"required":["value"]},
@@ -152,6 +152,6 @@
   "WardleyPart": {"props":["name","stage","visibility","needs","evolving"],"required":["name","stage","visibility"]},
   "Waterfall": {"props":["labels","values","unit","focus","subtotal"],"required":["labels","values"]},
   "WordingChange": {"props":["before","after","where"],"required":["before","after"]},
-  "YourStep": {"props":["step","command","why","where","done"],"required":["step"]},
+  "YourStep": {"props":["step","command","why","where","done","after"],"required":["step"]},
   "YourSteps": {"props":["steps","title"],"required":["steps"]}
 }

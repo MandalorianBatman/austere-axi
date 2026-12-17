@@ -17,9 +17,10 @@ const YourStep = austereComponent({
     why: z.string().optional(),
     where: z.string().optional(),
     done: z.string().optional(),
+    after: z.array(z.number()).optional(),
   }),
   description:
-    "One step of a YourSteps. command: mono block with Copy, and Run in Terminal on a card (exit 0 on every step, no two the same, answers Done: safe as written, no placeholder); write a backslash as \\\\. why: why only the reader. where: which computer. done: what shows it worked.",
+    "One step of a YourSteps. command: mono block with Copy, and Run in Terminal on a card (exit 0 on every step, no two the same, safe as written); backslash as \\\\. why: why only the reader. where: which computer. done: what shows it worked. after: PlanStrip parts.",
   renderer: () => null,
   slots: null,
   tagged: false,
