@@ -131,7 +131,6 @@ export function changedSince(
     .get(cardId) as { title: string; body: string; actions: string } | undefined;
   if (
     !newest ||
-    newest.title !== now.title ||
     newest.body !== now.body ||
     newest.actions !== now.actions
   )

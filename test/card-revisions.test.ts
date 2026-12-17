@@ -199,3 +199,13 @@ test("a card the ledger has cleared back to its plain form outlines nothing", as
   assert.equal(getCard(d, id)!.since_changed, undefined);
   d.close();
 });
+
+test("a status line that retitles the card after a re-post keeps the outline", async () => {
+  const d = await db();
+  const { id } = post(d, V1, 1000);
+  markSeen(d, [id], 1500);
+  post(d, TEXT, 2000);
+  d.prepare("UPDATE cards SET title = ? WHERE id = ?").run("Waiting on you: Release", id);
+  assert.deepEqual(getCard(d, id)!.since_changed, ["intro"]);
+  d.close();
+});
