@@ -369,16 +369,6 @@ function takeReceipts(
 export const ACTIVITY_LINES = 8;
 export const ACTIVITY_WINDOW_MS = 6 * 60 * 60 * 1000;
 
-/** What the first mate is told of the answers that went straight to crewmates: `next-turn` (default) at its next note, `wake` at once. */
-export type CopyMode = "next-turn" | "wake";
-
-export function copyModeOf(db: sqlite.DatabaseSync, home: string): CopyMode {
-  const r = db.prepare("SELECT copy_mode FROM card_sources WHERE home = ?").get(home) as
-    | { copy_mode: string | null }
-    | undefined;
-  return r?.copy_mode === "wake" ? "wake" : "next-turn";
-}
-
 function excerpt(text: string, max: number): string {
   const line = text.trim().split("\n")[0].replace(/\s+/g, " ");
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
@@ -455,13 +445,4 @@ export function takeCrewmateRecords(db: sqlite.DatabaseSync, home: string, now: 
     );
   }
   return changed;
-}
-
-/** The id of the newest message of a home. */
-export function newestMessage(db: sqlite.DatabaseSync, home: string): number {
-  return (
-    db.prepare("SELECT COALESCE(MAX(id), 0) AS n FROM card_messages WHERE home = ?").get(home) as {
-      n: number;
-    }
-  ).n;
 }

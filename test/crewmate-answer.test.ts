@@ -201,7 +201,7 @@ test("a retry never sends twice: a record with the request line already there, o
   }
 });
 
-test("a key the first mate closed already: sent again without --resolve-key, saying so; any other refusal goes to the first mate with the reason", async () => {
+test("a key closed already: sent again without --resolve-key, saying so; any other refusal goes to the first mate with the reason", async () => {
   const h = home();
   meta(h, "auth-api");
   const { db, card } = await setup(h);
@@ -216,7 +216,7 @@ test("a key the first mate closed already: sent again without --resolve-key, say
     );
     assert.match(
       closed.calls[1][closed.calls[1].length - 1],
-      /\(The first mate closed this decision already; the captain's words stand\.\)\naustere request /,
+      /\(This decision was closed already; the captain's words stand\.\)\naustere request /,
     );
     assert.equal(d.fallback, undefined);
 
@@ -399,39 +399,6 @@ test("next-turn: the next note to the first mate opens with up to 8 crewmate-thr
   }
 });
 
-test("wake: a note saying it was delivered and needs no relay goes at once, and its lines are not owed again", async () => {
-  const h = home();
-  meta(h, "auth-api");
-  const { db, card } = await setup(h);
-  try {
-    db.prepare(
-      "INSERT INTO card_sources (home, kind, added_at, copy_mode) VALUES (?, 'firstmate', 1, 'wake')",
-    ).run(h);
-    const c = card("auth-api");
-    const inbox = fmInbox();
-    const d = await deliverAnswer(h, c, ANSWER, { db, send: fmSend(h).run, run: inbox.run });
-    assert.equal(d.via, "fm-send.sh");
-    assert.equal(inbox.notes.length, 1);
-    assert.match(
-      inbox.notes[0],
-      /^The captain answered on auth-api \(.*\)\. It went straight to the crewmate and needs no relay\.$/,
-    );
-    assert.equal(d.copied, true);
-    // A refused copy leaves the crewmate's answer standing.
-    const failing: InboxRunner = async () => ({ code: 1, stdout: "", stderr: "refusing" });
-    const again = await deliverAnswer(h, { ...c, updated_at: c.updated_at + 1 }, ANSWER, {
-      db,
-      send: fmSend(h).run,
-      run: failing,
-    });
-    assert.equal(again.via, "fm-send.sh");
-    assert.ok(!again.copied);
-  } finally {
-    db.close();
-    fs.rmSync(h, { recursive: true, force: true });
-  }
-});
-
 test("a card the ledger moved on keeps no decision key; a plan the crewmate posted keeps its key", async () => {
   const h = home();
   const { db, card } = await setup(h);
@@ -471,6 +438,92 @@ test("activity bookkeeping: the cursor only moves forward", async () => {
   }
 });
 
+test('a decision written without a key is filed under firstmate\'s key "default" and closed by it', async () => {
+  const h = home();
+  meta(h, "auth-api");
+  const db = await openDatabase(":memory:");
+  try {
+    // The ledger blanks the default key to null (fm-fleet-ledger.sh); firstmate's open-decision fold names it "default".
+    applyRecord(
+      db,
+      h,
+      LEDGER("auth-api", "needs-decision", null, "needs-decision: which database?"),
+    );
+    const c = db
+      .prepare("SELECT * FROM cards WHERE task_key = 'auth-api'")
+      .get() as unknown as CardRow;
+    assert.equal(c.decision_key, "default");
+    const send = fmSend(h);
+    await deliverAnswer(h, c, ANSWER, { db, send: send.run });
+    assert.deepEqual(send.calls[0].slice(0, 3), ["auth-api", "--resolve-key", "default"]);
+    // A blocked line with no key is not a decision: nothing to close.
+    applyRecord(db, h, LEDGER("t2", "blocked", null, "blocked: waiting on CI"));
+    const b = db.prepare("SELECT * FROM cards WHERE task_key = 't2'").get() as unknown as CardRow;
+    assert.equal(b.decision_key, null);
+  } finally {
+    db.close();
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test("a second answer on the same card does not close the key again or claim the first mate closed it", async () => {
+  const h = home();
+  meta(h, "auth-api");
+  const { db, card } = await setup(h);
+  try {
+    const c = card("auth-api");
+    const send = fmSend(h);
+    await deliverAnswer(h, c, ANSWER, { db, send: send.run });
+    assert.equal(card("auth-api").decision_key, null, "the key is closed by the first send");
+    const later = { ...ANSWER, reply: "Also, rotate them daily" };
+    await deliverAnswer(h, { ...c, updated_at: c.updated_at + 1 }, later, {
+      db,
+      send: send.run,
+    });
+    assert.equal(send.calls.length, 2);
+    assert.ok(!send.calls[1].includes("--resolve-key"));
+    assert.doesNotMatch(send.calls[1][send.calls[1].length - 1], /closed/);
+  } finally {
+    db.close();
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test("the first-mate note's request id follows the card's words alone, not the thread lines or the refusal", async () => {
+  const h = home();
+  meta(h, "auth-api");
+  const { db, card } = await setup(h);
+  try {
+    const gone = { ...card("auth-api"), id: "bbbbbbbbbbbb", task_key: "nosuch" };
+    const ids: string[] = [];
+    const run: InboxRunner = async (_h, args): Promise<RunResult> => {
+      const req = args[args.indexOf("--request-id") + 1];
+      ids.push(req);
+      return {
+        code: 0,
+        stdout: recorded("note-sample.json").replace("austere-sample-3", req),
+        stderr: "",
+      };
+    };
+    await deliverAnswer(h, gone, ANSWER, { db, send: fmSend(h).run, run });
+    // A crewmate card's reply lands in between, so the retry's note would open with another line.
+    recordSent(db, {
+      ref: card("auth-api").id,
+      home: h,
+      text: "x",
+      at: Date.now() - 2_000,
+      crewmate: { record: null, requestId: "r", taken: false },
+    });
+    recordCrewmate(db, card("auth-api").id, h, "done it", Date.now() - 1_000);
+    await deliverAnswer(h, gone, ANSWER, { db, send: fmSend(h).run, run });
+    assert.equal(ids.length, 2);
+    assert.equal(ids[0], ids[1]);
+  } finally {
+    db.close();
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
 test("migration 22 is additive: a schema 21 hub.db keeps its cards and thread, gains the columns, and opens again unchanged", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "austere-mig-"));
   const file = path.join(dir, "hub.db");
@@ -488,7 +541,6 @@ test("migration 22 is additive: a schema 21 hub.db keeps its cards and thread, g
       ["card_messages", "recipient"],
       ["card_messages", "record"],
       ["card_messages", "fallback"],
-      ["card_sources", "copy_mode"],
       ["card_sources", "activity_cursor"],
     ])
       first.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
@@ -505,7 +557,6 @@ test("migration 22 is additive: a schema 21 hub.db keeps its cards and thread, g
       ["card_messages", "recipient"],
       ["card_messages", "record"],
       ["card_messages", "fallback"],
-      ["card_sources", "copy_mode"],
       ["card_sources", "activity_cursor"],
     ])
       assert.ok(has(table, column), `${table}.${column}`);

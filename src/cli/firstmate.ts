@@ -13,7 +13,7 @@ import { dropFiles, hasFiles, setFiles, type AttachedFile } from "./card-files.t
 import { setPictures, type Picture } from "./card-pictures.ts";
 import { answerText, keepPost, seedRevision, sourceCard, writeSourceCard } from "./cards.ts";
 import type { CardAction, CardAnswer, CardPatch, CardRow } from "./cards.ts";
-import { activitySeen, copyModeOf, crewmateActivity } from "./card-thread.ts";
+import { activitySeen, crewmateActivity } from "./card-thread.ts";
 import { sendNote, type InboxRunner } from "./firstmate-inbox.ts";
 import { requestLine, sendToCrewmate, type SendRunner } from "./firstmate-send.ts";
 import { fleetRecord, fleetSnapshot } from "./fleet.ts";
@@ -107,7 +107,8 @@ export function statusPatch(
     case "needs-decision":
       return {
         ...base,
-        decision_key: key || null,
+        // firstmate files a decision written without a key under "default"; fm-send closes it by that name.
+        decision_key: key || "default",
         kind: "decision",
         raised_by: "agent",
         state: "open",
@@ -683,8 +684,6 @@ export interface Delivered {
   crewmate?: { record: string | null; requestId: string; taken: boolean };
   /** Why an answer that belonged to the crewmate went to the first mate. */
   fallback?: string;
-  /** `wake`: the first mate was told at once, so the thread lines that note would carry later are not owed. */
-  copied?: boolean;
 }
 
 /** The line that ends a card-answer note: how the first mate puts its answer in the card's thread. */
@@ -775,9 +774,11 @@ export async function deliverAnswer(
     ? `\n\n(This answer belonged to the crewmate, but fm-send refused it: ${fallback}. Relay it to the crewmate yourself.)`
     : "";
   const activity = db ? crewmateActivity(db, home, now) : { head: "", upTo: 0 };
-  const note = `${activity.head ? `${activity.head}\n\n` : ""}The captain answered on ${card.task_key} ("${card.title}"):\n${words}${refused}\n\n${REPLY_LINE}`;
-  // The same answer to the same version of the card: a retry after a failure lands once.
-  const requestId = `austere-${card.id}-${card.updated_at}-${crypto.createHash("sha256").update(note).digest("hex").slice(0, 12)}`;
+  const answered = `The captain answered on ${card.task_key} ("${card.title}"):\n${words}`;
+  const note = `${activity.head ? `${activity.head}\n\n` : ""}${answered}${refused}\n\n${REPLY_LINE}`;
+  // The same answer to the same version of the card: a retry after a failure lands once, whatever the thread
+  // lines or the refusal words have become since.
+  const requestId = `austere-${card.id}-${card.updated_at}-${crypto.createHash("sha256").update(`${answered}\n\n${REPLY_LINE}`).digest("hex").slice(0, 12)}`;
   const sent = await sendNote(home, requestId, note, run);
   if (db && activity.upTo) activitySeen(db, home, activity.upTo);
   return {
@@ -814,28 +815,21 @@ async function answerCrewmate(
   // One request per answer to this version of the card: a retry finds the record it wrote.
   const requestId = `austere-${card.id}-${card.updated_at}-${crypto.createHash("sha256").update(body).digest("hex").slice(0, 12)}`;
   const text = `${body}\n${requestLine(requestId)}`;
-  let sent = await sendToCrewmate(home, task, decisionKey(db, card.id), text, requestId, send);
+  const key = decisionKey(db, card.id);
+  let sent = await sendToCrewmate(home, task, key, text, requestId, send);
   if (!sent.sent && sent.closed) {
-    // The first mate closed the decision already; the answer still goes, and says so.
-    const closedText = `${body}\n(The first mate closed this decision already; the captain's words stand.)\n${requestLine(requestId)}`;
+    // The decision is closed already; the answer still goes, and says so.
+    const closedText = `${body}\n(This decision was closed already; the captain's words stand.)\n${requestLine(requestId)}`;
     sent = await sendToCrewmate(home, task, null, closedText, requestId, send);
   }
   if (!sent.sent) return { why: sent.why };
+  // The key is closed now (by this send or before it): a later answer on the card has none to close.
+  if (db && key) db.prepare("UPDATE cards SET decision_key = NULL WHERE id = ?").run(card.id);
   const delivered: Delivered = {
     via: "fm-send.sh",
     text: words,
     note: null,
     crewmate: { record: sent.record, requestId, taken: sent.taken },
   };
-  // `wake`: the first mate hears of it now; `next-turn`: with its next note, which opens with the thread lines.
-  if (db && copyModeOf(db, home) === "wake") {
-    const copy = `The captain answered on ${task} ("${card.title}"). It went straight to the crewmate and needs no relay.`;
-    try {
-      const n = await sendNote(home, `austere-${card.id}-${card.updated_at}-copy`, copy, run);
-      delivered.copied = n.announced || n.acknowledged;
-    } catch {
-      // The crewmate has the answer; the copy is a courtesy and the next note carries the lines.
-    }
-  }
   return { delivered };
 }

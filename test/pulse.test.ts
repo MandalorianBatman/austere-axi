@@ -587,7 +587,7 @@ test(
       sent.results.map((r) => r.via ?? r.error),
       [
         "fm-captain-hold.sh answer",
-        "fm-inbox.sh note",
+        "fm-send.sh",
         "card answer",
         "the card changed since you answered it",
       ],
@@ -596,10 +596,16 @@ test(
       log(),
       /^fm-captain-hold\.sh answer pricing --decision-file \S+\nKeep the old price\n/,
     );
+    // auth-api's card is its crewmate's own: the answer goes to the crewmate, not into the first mate's inbox.
+    assert.doesNotMatch(log(), /auth-api/);
+    const sends = fs.readFileSync(path.join(home, "state", "sends.log"), "utf8");
+    assert.match(sends, /^fm-send\.sh auth-api /);
+    const record = fs.readFileSync(path.join(home, "state", "auth-api.inbox", "001.msg"), "utf8");
     assert.match(
-      log(),
-      /fm-inbox\.sh note --request-id austere-[a-f0-9]{12}-\d+-[a-f0-9]{12} --json -\nThe captain answered on auth-api \("JWT or opaque tokens\?"\):\nJWT\nNote on "tokens": short-lived/,
+      record,
+      /^The captain answered on your card "JWT or opaque tokens\?":\nJWT\nNote on "tokens": short-lived\n/,
     );
+    assert.match(record, /\naustere request austere-[a-f0-9]{12}-\d+-[a-f0-9]{12}$/);
     assert.notEqual(await tick(srv), t0, "an answer moves the pulse");
     const oddCard = (await cards()).groups.flatMap((g) => g.cards).find((c) => c.id === odd)!;
     assert.equal(

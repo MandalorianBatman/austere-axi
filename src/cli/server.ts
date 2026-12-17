@@ -215,13 +215,7 @@ import {
 import type { Card, CardAnswer, CardFilter } from "./cards.ts";
 import { getFile, viewable } from "./card-files.ts";
 import { getPicture, hasPictures } from "./card-pictures.ts";
-import {
-  activitySeen,
-  newestMessage,
-  recordSent,
-  recordTerminal,
-  syncInbox,
-} from "./card-thread.ts";
+import { recordSent, recordTerminal, syncInbox } from "./card-thread.ts";
 import {
   cardSteps,
   newestPending,
@@ -3736,14 +3730,7 @@ ${FAVICON_LINK}
         };
       }
     }
-    // A pass that wrote the card while the command ran (GitHub already says merged) has the newer state: keep it.
-    const now = getCard(hub.db, card.id);
-    if (now && now.updated_at !== card.updated_at) {
-      return { sent: true, via, version: now.updated_at };
-    }
-    const at = Math.max(Date.now(), card.updated_at + 1);
-    inTransaction(hub.db, () => {
-      saveAnswer(hub.db, card.id, { ...answer, via }, at);
+    const sentRow = (at: number) => {
       if (delivered)
         recordSent(hub.db, {
           ref: card.id,
@@ -3754,8 +3741,18 @@ ${FAVICON_LINK}
           crewmate: delivered.crewmate ?? null,
           fallback: delivered.fallback ?? null,
         });
-      if (delivered?.copied)
-        activitySeen(hub.db, card.source_ref, newestMessage(hub.db, card.source_ref));
+    };
+    // A pass that wrote the card while the command ran (GitHub already says merged; fm-send's own close, or the
+    // crewmate's first status line) has the newer state: keep it, and still put what was sent in the thread.
+    const now = getCard(hub.db, card.id);
+    if (now && now.updated_at !== card.updated_at) {
+      sentRow(Date.now());
+      return { sent: true, via, version: now.updated_at };
+    }
+    const at = Math.max(Date.now(), card.updated_at + 1);
+    inTransaction(hub.db, () => {
+      saveAnswer(hub.db, card.id, { ...answer, via }, at);
+      sentRow(at);
     });
     return { sent: true, via, version: at };
   }

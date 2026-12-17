@@ -213,7 +213,7 @@ export async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * (card-revisions.ts), every version of a card that was posted again. 23 adds `cards.decision_key`, the
  * ledger's key of a decision (what `fm-send --resolve-key` closes), `card_messages.recipient`, `record` and `fallback`
  * (an answer sent straight to a crewmate: its inbox record, or why it went to the first mate instead), and
- * `card_sources.copy_mode` and `activity_cursor` (what the first mate is told of those answers).
+ * `card_sources.activity_cursor` (how much of those answers the first mate has been told).
  */
 export const SCHEMA_VERSION = 23;
 
@@ -596,8 +596,6 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
       db.exec("ALTER TABLE card_messages ADD COLUMN record TEXT");
     if (!has("card_messages", "fallback"))
       db.exec("ALTER TABLE card_messages ADD COLUMN fallback TEXT");
-    if (!has("card_sources", "copy_mode"))
-      db.exec("ALTER TABLE card_sources ADD COLUMN copy_mode TEXT");
     if (!has("card_sources", "activity_cursor"))
       db.exec("ALTER TABLE card_sources ADD COLUMN activity_cursor INTEGER NOT NULL DEFAULT 0");
     if (!has("card_sources", "reply_cursor"))
