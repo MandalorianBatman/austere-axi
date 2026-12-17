@@ -313,6 +313,8 @@ test("the merge card's risk radar: large with a note per dot when focused, its s
   // The pointer rests on the card's text: a sandboxed frame keeps its hover when the pointer leaves it.
   await body.getByText("The Spending page has an Export CSV button.").hover();
   await chart.getByRole("img", { name: "Undo: low" }).focus();
+  // The note follows the focus by a message from the frame's page: read it once it has changed.
+  await notes.filter({ hasText: "reverting removes the button" }).waitFor();
   assert.deepEqual(await notes.filter({ visible: true }).allTextContents(), [
     "Undolowreverting removes the button",
   ]);
