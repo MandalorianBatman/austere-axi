@@ -102,6 +102,19 @@ export function recordCrewmate(
   ).run(ref, home, text, at);
 }
 
+/** What a step run in the owner's terminal brought back. */
+export function recordTerminal(
+  db: sqlite.DatabaseSync,
+  ref: string,
+  home: string,
+  text: string,
+  at = Date.now(),
+): void {
+  db.prepare(
+    "INSERT INTO card_messages (ref, home, who, text, at) VALUES (?, ?, 'terminal', ?, ?)",
+  ).run(ref, home, text, at);
+}
+
 /** The thread of each card, oldest first. */
 export function threadsOf(db: sqlite.DatabaseSync, refs?: string[]): Map<string, CardMessage[]> {
   const rows = refs
@@ -123,7 +136,7 @@ export function threadsOf(db: sqlite.DatabaseSync, refs?: string[]): Map<string,
  * holds, has no answer yet. A captain hold has no note and nothing to wait for.
  */
 export function answersNext(thread: CardMessage[], state: string): "firstmate" | null {
-  const last = thread[thread.length - 1];
+  const last = thread.findLast((m) => m.who !== "terminal");
   return state === "sent" && last?.who === "you" && last.announced !== undefined
     ? "firstmate"
     : null;

@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import type { CardMessage, HubCard } from "../shared/hub-api.ts";
+import type { CardMessage, CardTerminalRequest, HubCard } from "../shared/hub-api.ts";
 import { cardKey, draftFor, formCount, isReady, withState } from "./card-answer.ts";
 import type { CardCommand, Draft } from "./card-answer.ts";
 import { unread } from "./cards-order.ts";
@@ -16,6 +16,8 @@ import { Markdown } from "./review-markdown.tsx";
 import type { FrameMessage } from "./review-types.ts";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/chrome/ui/dialog";
 import { useIsMobile } from "@/chrome/hooks/use-mobile";
+import { BOOT } from "./hub-env.ts";
+import { send } from "./hub-http.ts";
 
 const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 const MOD = MAC ? "⌘" : "Ctrl+";
@@ -31,6 +33,7 @@ function FocusFrame({
   onAction,
   onKey,
   onToggle,
+  onTerminal,
   openUrl,
 }: {
   card: HubCard;
@@ -41,6 +44,7 @@ function FocusFrame({
   onAction(label: string): void;
   onKey(key: string, mod: boolean): void;
   onToggle(): void;
+  onTerminal(command: string): void;
   openUrl(url: unknown): void;
 }): ReactElement {
   const ref = useRef<HTMLIFrameElement>(null);
@@ -49,8 +53,19 @@ function FocusFrame({
   // What the reader has unfolded: a new version of the card, or a sent answer, loads the frame again.
   const folds = useRef<string[]>([]);
   // The handlers change every render; the listener reads the newest through this.
-  const live = useRef({ onState, onNote, onAction, onKey, onToggle, openUrl, draft, annotating });
-  live.current = { onState, onNote, onAction, onKey, onToggle, openUrl, draft, annotating };
+  const handlers = {
+    onState,
+    onNote,
+    onAction,
+    onKey,
+    onToggle,
+    onTerminal,
+    openUrl,
+    draft,
+    annotating,
+  };
+  const live = useRef(handlers);
+  live.current = handlers;
   const post = (msg: object) =>
     ref.current?.contentWindow?.postMessage({ austere: 1, ...msg }, "*");
   useEffect(() => {
@@ -68,6 +83,7 @@ function FocusFrame({
           readOnly: false,
           cardKeys: true,
           folds: folds.current,
+          terminal: BOOT.terminal === true,
         });
       else if (d.type === "size" && typeof d.height === "number" && d.height > 0)
         setHeight(Math.ceil(d.height));
@@ -93,6 +109,10 @@ function FocusFrame({
       } else if (d.type === "action") {
         const it = (d.item ?? {}) as Record<string, unknown>;
         if (typeof it.message === "string" && it.message.trim()) h.onAction(it.message.trim());
+      } else if (d.type === "terminal") {
+        // Opening a terminal takes the owner's own click: the frame could post this by itself.
+        if (typeof d.command === "string" && navigator.userActivation?.isActive)
+          h.onTerminal(d.command);
       } else if (d.type === "card-key" && typeof d.key === "string") h.onKey(d.key, d.mod === true);
       else if (d.type === "toggle-mode") h.onToggle();
       else if (d.type === "open-url") h.openUrl(d.url);
@@ -130,7 +150,7 @@ function sentLine(c: HubCard): string {
   return `Sent ${ago === "now" ? "just now" : `${ago} ago`}${a.via?.startsWith("gh ") ? " to GitHub" : a.via && a.via !== "card answer" ? " to firstmate" : ""}${what ? `: ${what.length > 120 ? `${what.slice(0, 119)}…` : what}` : ""}`;
 }
 
-const WHO = { you: "You", firstmate: "First mate", crewmate: "Crewmate" };
+const WHO = { you: "You", firstmate: "First mate", crewmate: "Crewmate", terminal: "Terminal" };
 
 const ago = (at: number): string => (since(at) === "now" ? "just now" : `${since(at)} ago`);
 
@@ -147,13 +167,30 @@ function noteState(m: CardMessage): { text: string; waiting: boolean } | null {
 /** The line under a sent card's title: where its last answer stands with the first mate. */
 function mateLine(c: HubCard): string {
   if (c.state !== "sent") return "";
-  const last = c.thread[c.thread.length - 1];
+  const last = c.thread.findLast((m) => m.who !== "terminal");
   if (last?.who === "you" && last.announced === undefined) return "Recorded on the task";
   if (!c.answers_next) return "";
   if (last?.taken_at) return `The first mate took it ${ago(last.taken_at)}`;
   return c.mate === "offline"
     ? "The first mate is offline; its inbox keeps your answer"
     : "Waiting for the first mate";
+}
+
+const results = (c: HubCard): number => c.thread.filter((m) => m.who === "terminal").length;
+
+/** A terminal's message: the line with its exit status, then its output as it was printed. */
+function TerminalResult({ text }: { text: string }): ReactElement {
+  const at = text.indexOf("\n");
+  return (
+    <>
+      <p>{at < 0 ? text : text.slice(0, at)}</p>
+      {at < 0 ? null : (
+        <pre tabIndex={0} aria-label="Terminal output">
+          {text.slice(at + 1)}
+        </pre>
+      )}
+    </>
+  );
 }
 
 /** The card's thread: your answers, whether the first mate took them, and what it and the crewmate wrote back. */
@@ -169,7 +206,13 @@ function Thread({ card }: { card: HubCard }): ReactElement {
                 {WHO[m.who]} · {ago(m.at)}
               </span>
               <div className="cf-msg-text">
-                {m.who === "you" ? <p>{m.text}</p> : <Markdown source={m.text} />}
+                {m.who === "terminal" ? (
+                  <TerminalResult text={m.text} />
+                ) : m.who === "you" ? (
+                  <p>{m.text}</p>
+                ) : (
+                  <Markdown source={m.text} />
+                )}
               </div>
               {st ? (
                 <span className={`cf-msg-state cf-tip${st.waiting ? " waiting" : ""}`}>
@@ -211,6 +254,10 @@ export function CardFocus(p: FocusProps): ReactElement {
   const [annotating, setAnnotating] = useState(false);
   const [sending, setSending] = useState(false);
   const reply = useRef<HTMLTextAreaElement>(null);
+  // What the last Run in Terminal did, on which card, and how many results its thread held then: the line is
+  // over once another result arrives.
+  const [terminal, setTerminal] = useState<{ id: string; text: string; had: number } | null>(null);
+  const running = useRef(false);
   const content = useRef<HTMLDivElement>(null);
   const at = p.cards.findIndex((x) => x.id === c.id);
   const fresh = p.cards.filter(unread).length;
@@ -236,6 +283,25 @@ export function CardFocus(p: FocusProps): ReactElement {
     setSending(true);
     await p.onSend([c.id]);
     setSending(false);
+  };
+  const openTerminal = async (command: string) => {
+    // One window for a double click.
+    if (running.current) return;
+    running.current = true;
+    const had = results(c);
+    setTerminal({ id: c.id, text: "Opening a terminal…", had });
+    const r = await send(`/hub/api/cards/${c.id}/terminal`, {
+      version: c.updated_at,
+      command,
+    } satisfies CardTerminalRequest);
+    running.current = false;
+    setTerminal({
+      id: c.id,
+      had,
+      text: r.ok
+        ? "A terminal opened on this computer. Press Return there to run the command."
+        : `No terminal opened: ${r.error}`,
+    });
   };
   const press = (i: number) => {
     const label = actions[i]?.label;
@@ -355,10 +421,14 @@ export function CardFocus(p: FocusProps): ReactElement {
                 if (cmd && (pressed || (cmd.kind !== "press" && cmd.kind !== "send"))) run(cmd);
               }}
               onToggle={() => setAnnotating((a) => !a)}
+              onTerminal={(command) => void openTerminal(command)}
               openUrl={p.openUrl}
             />
           )}
           {c.pr ? <PrLine pr={c.pr} /> : null}
+          <p className="cf-sent" role="status">
+            {terminal?.id === c.id && results(c) === terminal.had ? terminal.text : ""}
+          </p>
           {c.body_default ? null : (
             <div className="cf-tools">
               <button
@@ -391,9 +461,8 @@ export function CardFocus(p: FocusProps): ReactElement {
               ))}
             </ul>
           ) : null}
-          {c.thread.length ? (
-            <Thread card={c} />
-          ) : sentAnswer ? (
+          {c.thread.length ? <Thread card={c} /> : null}
+          {sentAnswer && c.thread.every((m) => m.who === "terminal") ? (
             <p className="cf-sent" role="status">
               {sentLine(c)}
             </p>

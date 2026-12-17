@@ -23,13 +23,18 @@ export const EMPTY_DRAFT: Draft = {
   version: 0,
 };
 
-/** A card's draft, or a new one when there is none or it answers an older version of the card (posted again since). */
+/**
+ * A card's draft, or a new one when there is none or it answers an older version of the card (posted again since).
+ * Done given by Run in Terminal is not a new question: a draft begun before it carries over.
+ */
 export function draftFor(
   drafts: Record<string, Draft>,
-  c: Pick<HubCard, "id" | "updated_at">,
+  c: Pick<HubCard, "id" | "updated_at"> & { answer?: HubCard["answer"] },
 ): Draft {
   const d = drafts[c.id];
-  return d && d.version === c.updated_at ? d : { ...EMPTY_DRAFT, version: c.updated_at };
+  if (d && d.version === c.updated_at) return d;
+  if (d && d.version === c.answer?.ran_on) return { ...d, version: c.updated_at };
+  return { ...EMPTY_DRAFT, version: c.updated_at };
 }
 
 /** The form fields in a frame's state, as [form.name, value]: `{form: {field: {value}}}`, or a field outside a form. */

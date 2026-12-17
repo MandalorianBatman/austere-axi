@@ -1099,7 +1099,8 @@
   max-width: 90%;
 }
 .cf-msg.firstmate,
-.cf-msg.crewmate {
+.cf-msg.crewmate,
+.cf-msg.terminal {
   justify-self: start;
   max-width: 90%;
   background: var(--muted);
@@ -1121,6 +1122,23 @@
 }
 .cf-msg-text > :last-child {
   margin-bottom: 0;
+}
+.cf-msg.terminal .cf-msg-text p {
+  margin: 0;
+}
+.cf-msg.terminal {
+  justify-self: stretch;
+  max-width: 100%;
+}
+.cf-msg.terminal pre {
+  max-height: 14em;
+  margin: 4px 0 0;
+  overflow: auto;
+  font: 12px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+}
+.cf-sent:empty {
+  display: none;
 }
 .cf-msg-state {
   font-size: var(--fs-xs, 0.75rem);

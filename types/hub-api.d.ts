@@ -316,6 +316,8 @@ export interface CardAnswer {
   sent_at?: number;
   /** How it reached the card's source: `card answer` (an agent's card) or the firstmate command that took it. */
   via?: string;
+  /** Set when Run in Terminal answered Done: the version it answered, so what the owner had begun on it is kept. Set by the server. */
+  ran_on?: number;
 }
 
 /**
@@ -324,7 +326,8 @@ export interface CardAnswer {
  */
 export interface CardMessage {
   id: number;
-  who: "you" | "firstmate" | "crewmate";
+  /** `terminal`: what Run in Terminal on a step brought back: a line with its exit status, then its last output lines. */
+  who: "you" | "firstmate" | "crewmate" | "terminal";
   text: string;
   at: number;
   /** `you` only, for an answer that went in as an inbox note: false while the note is saved in the first mate's inbox but the first mate is not woken yet. */
@@ -983,6 +986,17 @@ export interface HubBoot {
    * answer with it: what the document and its first reads showed may be a server's that restarted before that answer.
    */
   run?: string;
+  /**
+   * This browser is the owner's, on the computer the server runs on, which has a terminal to open: a card's step
+   * gets Run in Terminal beside Copy (`POST /hub/api/cards/<id>/terminal`). Absent: Copy only.
+   */
+  terminal?: boolean;
+}
+
+/** `POST /hub/api/cards/<id>/terminal`: `version` is the card's `updated_at`; `command` one of its steps' commands. */
+export interface CardTerminalRequest {
+  version: number;
+  command: string;
 }
 
 /** What `ShellPage.cloud` carries. */

@@ -26,6 +26,7 @@ import { placeholderCss, withPlaceholders } from "./placeholders.ts";
 import type { Annotator, AnnotatorMessage, FocusMark, NoteMark, RefsTo } from "./annotate.ts";
 import { onRuntimeError, reportRuntimeError } from "./env.ts";
 import { onFolds, openFolds, restoreFolds } from "./folds.ts";
+import { offerTerminal } from "./terminal.ts";
 import type { RuntimeErrorEntry } from "./env.ts";
 import { registeredPacks } from "./pack-api.ts";
 import {
@@ -84,6 +85,8 @@ export type ChromeToFrame =
       readOnly?: unknown;
       /** The folds that were open in this card's frame before its reload (`folds`). */
       folds?: unknown;
+      /** The host can open a terminal on this computer for a step's command (`terminal`). */
+      terminal?: unknown;
     }
   | { type: "mode"; mode: unknown; readOnly?: unknown }
   | { type: "theme"; theme: unknown };
@@ -103,6 +106,8 @@ export type FrameToChrome =
   | { type: "scroll"; y: number }
   /** The folds now open, for a host that reloads the frame and hands them back in `init`. */
   | { type: "folds"; open: string[] }
+  /** Run in Terminal was pressed on a step; only after `init` offered it. */
+  | { type: "terminal"; command: string }
   /** In card density or with `#austere-fit` only: the page's height, so the host can size its frame to it. */
   | { type: "size"; height: number };
 
@@ -729,6 +734,7 @@ function boot() {
     ann.setQuickSwitch(d.quickSwitch === true);
     ann.setCardKeys(d.cardKeys === true);
     restoreFolds(d.folds);
+    if (d.terminal === true) offerTerminal((command) => bridge.send({ type: "terminal", command }));
     // "ready" only once rendering has started: the chrome sends live updates after it.
     await render(d.state || undefined);
     if (d.scrollY > 0) {

@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { RendererArgs } from "../../../types/pack.d.ts";
 import { copyLegacy } from "../../shared/copy-legacy.ts";
 import { austereComponent } from "../define.ts";
+import { useTerminal } from "../terminal.ts";
 import { ownerSteps } from "./_card-parse.ts";
 import { Inline } from "./_card-view.tsx";
 
@@ -18,7 +19,7 @@ const YourStep = austereComponent({
     done: z.string().optional(),
   }),
   description:
-    "One step of a YourSteps. command: shown in a mono block with a Copy button, exactly as it is pasted (write a backslash as \\\\). why: why only the reader can do it. where: which computer or site. done: what shows that it worked.",
+    "One step of a YourSteps. command: mono block with Copy, and Run in Terminal on a card (exit 0 on every step, no two the same, answers Done: safe as written, no placeholder); write a backslash as \\\\. why: why only the reader. where: which computer. done: what shows it worked.",
   renderer: () => null,
   slots: null,
   tagged: false,
@@ -35,7 +36,7 @@ interface Copied {
   ok: boolean;
 }
 
-/** The command and its Copy button. */
+/** The command, its Copy button and, where the host offers it, Run in Terminal. */
 function Command({
   n,
   text,
@@ -49,6 +50,7 @@ function Command({
   onCopy: (copied: Copied) => void;
 }) {
   const pre = useRef<HTMLPreElement>(null);
+  const run = useTerminal();
   const label = !state ? "Copy" : state.ok ? "Copied" : "Selected";
   const copy = async () => {
     // First, while the click still counts: the card's frame is sandboxed and may refuse the other way.
@@ -67,12 +69,22 @@ function Command({
     <div className="austere-yoursteps-command">
       {/* No part of its own: a note on the command is a note on its step. */}
       <pre ref={pre}>{text}</pre>
-      <button
-        type="button"
-        data-label={label}
-        aria-label={`${label}: command of step ${n}`}
-        onClick={() => void copy()}
-      />
+      <div className="austere-yoursteps-buttons">
+        <button
+          type="button"
+          data-label={label}
+          aria-label={`${label}: command of step ${n}`}
+          onClick={() => void copy()}
+        />
+        {run ? (
+          <button
+            type="button"
+            data-label="Run in Terminal"
+            aria-label={`Run in Terminal: command of step ${n}`}
+            onClick={() => run(text)}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }

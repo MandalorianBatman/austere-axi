@@ -93,6 +93,8 @@ export type FrameMessage = { austere: 1 } & (
   /** A card's frame (`#austere-density=card` or `#austere-fit`): its page's height (the hub's cards). */
   | { type: "size"; height?: unknown }
   | { type: "folds"; open?: unknown }
+  /** The hub's focused card: Run in Terminal pressed on a step (after init's `terminal`). */
+  | { type: "terminal"; command?: unknown }
   /** The hub's focused card: a key pressed inside its frame (after init's `cardKeys`). */
   | { type: "card-key"; key?: unknown; mod?: unknown }
   | { type: "changes"; ids?: unknown }

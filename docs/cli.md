@@ -364,6 +364,7 @@ austere-axi attach inherit <file>                        page reverts to project
 | `AUSTERE_AXI_PORT` | port in the state dir's `server.lock` while running, else the installed service's, else `4388` | server port |
 | `AUSTERE_AXI_STATE_DIR` | `~/.austere-axi` | pages and notes (`hub.db`), owner key, server log (mode 0700 on macOS and Linux) |
 | `AUSTERE_AXI_NO_OPEN` | | `1` = never open a browser |
+| `TERMINAL` | | Linux: the terminal [Run in Terminal](cards.md#run-in-terminal) opens, read by the server |
 | `AUSTERE_AXI_HOST` | | extra bind address, in place of the Tailscale one (`0.0.0.0`, `::` and `*` are ignored) |
 | `AUSTERE_AXI_NO_TAILSCALE` | | `1` = ignore Tailscale (no tailnet listener, no `tailscale whois`) |
 | `AUSTERE_AXI_FORMAT` | | `json` = one JSON line per command instead of YAML (same fields) |

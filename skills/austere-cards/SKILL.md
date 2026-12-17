@@ -81,7 +81,7 @@ help = WordingChange("Export your spending.", "Export your spending as a CSV fil
 
 `--kind merge --url <PR> --title "Ready: Export CSV" --action "Merge it" --action "Hold off"`
 
-**Stuck**: YourSteps, only the steps the owner must do: what you cannot do yourself, such as entering a password, signing in or approving a payment. A YourStep adds, in order, the command (shown with a Copy button), why only they can do it, where (which computer) and when it counts as done. In the command, write a quote as `\"` and every backslash as `\\` (a Windows path too).
+**Stuck**: YourSteps, only the steps the owner must do: what you cannot do yourself, such as entering a password, signing in or approving a payment. A YourStep adds, in order, the command (shown with a Copy button), why only they can do it, where (which computer) and when it counts as done. In the command, write a quote as `\"` and every backslash as `\\` (a Windows path too). On the owner's own computer the step also has Run in Terminal: an exit status of 0 on every step answers the card Done by itself, so give only commands that are safe to run as written, with no placeholder to fill in. It runs on the computer austere-axi runs on: when a command is meant for another one, say which in `where`.
 
 ```
 root = Stack([why, steps])
