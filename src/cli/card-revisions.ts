@@ -1,4 +1,4 @@
-// Every version of a card, kept when it is posted again or its source rewrites it (`card_revisions`), so the hub can say
+// Every version of a card, kept when it is posted again (`card_revisions`; a source's own rewrites are not versions), so the hub can say
 // what changed and outline what the owner has not seen. Written only on a write path, never when the hub reads.
 import type * as sqlite from "node:sqlite";
 import { changedStatementIds, statementMap } from "../shared/statements.ts";
@@ -114,19 +114,32 @@ export function revisionLines(
 
 /**
  * The statements that differ from the version the owner last saw: the newest revision made at or before `seenAt`,
- * against the card's body now. None for a card never seen, or one whose newest version they have seen.
+ * against the card's body now. None for a card never seen, one whose newest version they have seen, or one that is
+ * no longer its newest post (the ledger cleared the post, so the card is the plain one: all of it would count).
  */
 export function changedSince(
   db: sqlite.DatabaseSync,
   cardId: string,
   seenAt: number | null,
-  body: string,
+  now: { title: string; body: string; actions: string },
 ): string[] {
   if (seenAt == null) return [];
+  const newest = db
+    .prepare(
+      "SELECT title, body, actions FROM card_revisions WHERE card_id = ? ORDER BY rev DESC LIMIT 1",
+    )
+    .get(cardId) as { title: string; body: string; actions: string } | undefined;
+  if (
+    !newest ||
+    newest.title !== now.title ||
+    newest.body !== now.body ||
+    newest.actions !== now.actions
+  )
+    return [];
   const seen = db
     .prepare(
       "SELECT body FROM card_revisions WHERE card_id = ? AND at <= ? ORDER BY rev DESC LIMIT 1",
     )
     .get(cardId, seenAt) as { body: string } | undefined;
-  return seen ? changedStatementIds(seen.body, body).slice(0, 100) : [];
+  return seen ? changedStatementIds(seen.body, now.body).slice(0, 100) : [];
 }

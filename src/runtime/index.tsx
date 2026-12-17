@@ -73,7 +73,7 @@ export interface ReportedError {
 export type ChromeToFrame =
   | { type: "source"; program: unknown }
   | { type: "reveal"; id: string }
-  | { type: "highlight"; ids: unknown; scroll: unknown }
+  | { type: "highlight"; ids: unknown; scroll: unknown; card?: unknown }
   | { type: "presence"; marks: unknown }
   | { type: "history-counts"; counts: unknown }
   | { type: "notes"; notes: unknown }
@@ -636,10 +636,11 @@ function boot() {
   const ann = createAnnotator({ post: (msg) => bridge.send(msg), lookup });
   annotator = ann;
   // Registered here, not in App: the chrome may send it as soon as the frame is ready.
-  bridge.on("highlight", ({ ids, scroll }) => {
+  bridge.on("highlight", ({ ids, scroll, card }) => {
     ann.highlight(
       Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [],
       !!scroll,
+      card === true,
     );
   });
   // The owner's history: how many revisions changed each statement.

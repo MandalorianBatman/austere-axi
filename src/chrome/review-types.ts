@@ -126,7 +126,7 @@ export type ChromeMessage =
   | { type: "reveal"; id: string | undefined }
   | { type: "mode"; mode: Mode | "read"; readOnly?: boolean }
   | { type: "theme"; theme: "dark" | "light" }
-  | { type: "highlight"; ids: string[]; scroll: boolean }
+  | { type: "highlight"; ids: string[]; scroll: boolean; card?: boolean }
   | { type: "presence"; marks: { statement: string; name: string; colour: string }[] }
   | { type: "history-counts"; counts: Record<string, number> }
   | { type: "notes"; notes: NoteMark[] }

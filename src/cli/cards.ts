@@ -226,7 +226,7 @@ function toCard(
   // Only a card the owner has not caught up with can differ from what they saw.
   const sinceChanged =
     rv && r.seen_at != null && r.seen_at < r.updated_at
-      ? changedSince(rv.db, r.id, r.seen_at, body)
+      ? changedSince(rv.db, r.id, r.seen_at, versionOf(r))
       : [];
   let actions = parsed<CardAction[]>(r.actions, []);
   if (!actions.length && r.source === "firstmate")

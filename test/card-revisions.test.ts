@@ -187,3 +187,15 @@ test("a change to an option or a wrapped choice reads as the choices, not the te
   assert.equal(getCard(d, second)!.revisions?.[0].summary, "Changed the choices");
   d.close();
 });
+
+test("a card the ledger has cleared back to its plain form outlines nothing", async () => {
+  const d = await db();
+  const { id } = post(d, V1, 1000);
+  markSeen(d, [id], 1500);
+  post(d, TEXT, 2000);
+  assert.deepEqual(getCard(d, id)!.since_changed, ["intro"]);
+  // firstmate ends the question: the post goes and the card is the plain one made from its title.
+  d.prepare("UPDATE cards SET body = NULL, actions = '[]' WHERE id = ?").run(id);
+  assert.equal(getCard(d, id)!.since_changed, undefined);
+  d.close();
+});

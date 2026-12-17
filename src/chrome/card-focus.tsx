@@ -180,7 +180,7 @@ function FocusFrame({
     post({ type: "highlight", ids: marked.current, scroll: false });
   }, [outlineKey]);
   useEffect(() => {
-    outlineRef.current = (ids) => post({ type: "highlight", ids, scroll: true });
+    outlineRef.current = (ids) => post({ type: "highlight", ids, scroll: true, card: true });
     return () => {
       outlineRef.current = null;
     };

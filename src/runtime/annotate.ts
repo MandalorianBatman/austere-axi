@@ -215,7 +215,8 @@ export interface Annotator {
   flash(ids: string[], tone?: string, map?: StatementMap, refsTo?: RefsTo): Element[];
   /** Scrolls to the statement and, unless `flash` is false, flashes it. */
   reveal(id: string, map?: StatementMap, refsTo?: RefsTo, flash?: boolean): boolean;
-  highlight(ids: string[], scroll?: boolean): number;
+  /** `card`: a link in the hub's focused card, which also opens the folds around a part and has the chrome scroll it into view. */
+  highlight(ids: string[], scroll?: boolean, card?: boolean): number;
   focus(marks: FocusMark[]): void;
 }
 
@@ -1720,10 +1721,10 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   });
 
   /** Mark ids until called again; an empty list clears. With scroll, bring the first mark into view if none is. */
-  function highlight(ids: string[], scroll = false): number {
+  function highlight(ids: string[], scroll = false, card = false): number {
     marked = ids.length ? ids : null;
-    // A link to a part reaches it inside a closed fold too.
-    if (scroll && marked) {
+    // A card's link to a part reaches it inside a closed fold too; a review page's outline leaves folds as they are.
+    if (card && scroll && marked) {
       const [map, refsTo]: [StatementMap?, RefsTo?] = lookup ? lookup() : [];
       for (const el of outermost(marked, map, refsTo)) unfold(el);
     }
@@ -1737,8 +1738,10 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       }
       // A frame as tall as its page (a card's) has nothing to scroll itself, and a browser does not scroll the page
       // around a sandboxed frame for it: the chrome is told where the part is, and scrolls its own scroller.
-      const r = boxOf(list[0]);
-      post({ type: "show", top: r.top + window.scrollY, height: r.height });
+      if (card) {
+        const r = boxOf(list[0]);
+        post({ type: "show", top: r.top + window.scrollY, height: r.height });
+      }
     }
     return list.length;
   }
