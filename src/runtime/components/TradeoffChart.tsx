@@ -172,7 +172,7 @@ function PageTradeoff({ props }: { props: Props }) {
 }
 
 /** In a card body: a card question (card-questions.tsx). */
-function CardTradeoff({ props, statementId }: { props: Props; statementId?: string }) {
+function CardTradeoff({ props }: { props: Props }) {
   const box = React.useRef<HTMLDivElement>(null);
   const def = defaultOf(props);
   const q = useCardQuestion(
@@ -186,13 +186,7 @@ function CardTradeoff({ props, statementId }: { props: Props; statementId?: stri
     () => box.current,
   );
   return (
-    <div
-      ref={box}
-      className="austere-q-tradeoff"
-      data-austere-field={q.key}
-      data-oui-id={statementId}
-      data-oui-c={statementId ? "TradeoffChart" : undefined}
-    >
+    <div ref={box} className="austere-q-tradeoff" data-austere-field={q.key}>
       <Chart
         props={props}
         picked={q.other ? OTHER : q.picks[0]}
@@ -205,12 +199,8 @@ function CardTradeoff({ props, statementId }: { props: Props; statementId?: stri
   );
 }
 
-function TradeoffChartView({ props, statementId }: RendererArgs<z.infer<typeof tradeoffProps>>) {
-  return CARD ? (
-    <CardTradeoff props={props} statementId={statementId} />
-  ) : (
-    <PageTradeoff props={props} />
-  );
+function TradeoffChartView({ props }: { props: Props }) {
+  return CARD ? <CardTradeoff props={props} /> : <PageTradeoff props={props} />;
 }
 
 function Chart({ props, picked, disabled, pick, chip, card }: Picking & { props: Props }) {
