@@ -17,7 +17,7 @@ austere-axi hub notes   # every note, for an agent: [words] [--project p] [--una
 **Top bar**, on the hub and above your review pages, left to right:
 
 - **The mark and name** (its tooltip is the version): opens the Cards view.
-- **Cards**, **Mothership**, **Inbox** and **Pages**, the views as tabs ([Cards](cards.md#the-dashboard)). The Inbox tab counts the pages that need you.
+- **Cards**, **Mothership** ([firstmate's first mate](cards.md#the-mothership)), **Inbox** and **Pages**, the views as tabs ([Cards](cards.md#the-dashboard)). The Inbox tab counts the pages that need you.
 - **Search** (see below).
 - **The sun or moon** that switches the theme (see [Appearance](#settings)).
 - **The gear**: opens Settings, with the count of people waiting for access.

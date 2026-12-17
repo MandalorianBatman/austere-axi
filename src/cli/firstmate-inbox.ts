@@ -1,5 +1,6 @@
-// firstmate's inbox, driven through its own commands (`bin/fm-inbox.sh`): the one seam austere sends to the first
-// mate and reads its answers through, so another primary agent can replace firstmate's. firstmate is never changed.
+// firstmate's inbox, driven through its own commands (`bin/fm-inbox.sh`): the one seam austere sends to the
+// Mothership and reads its answers through, so another primary agent can replace firstmate's. firstmate is never
+// changed.
 import { execFile } from "node:child_process";
 import path from "node:path";
 

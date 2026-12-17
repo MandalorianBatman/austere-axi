@@ -1,8 +1,8 @@
 // The Mothership view: the conversation with the Mothership (firstmate's first mate) as one page
 // (GET /hub/api/chat), live with the pulse. The owner's turns and the Mothership's, its tool calls folded into one
-// line, the cards it raised as links that open the focused card, a "working" line while it is busy, and the box to write in (POST /hub/api/chat, which
-// goes in through firstmate's inbox). Selecting words in a turn, or clicking one with the Annotate tool, quotes it in
-// the reply.
+// line, the cards it raised as links that open the focused card, a "working" line while it is busy, and the box to
+// write in (POST /hub/api/chat, which goes in through firstmate's inbox). Selecting words in a turn, or clicking one
+// with the Annotate tool, quotes it in the reply.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { ArrowDown, ArrowRight, X } from "lucide-react";
