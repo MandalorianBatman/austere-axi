@@ -167,7 +167,7 @@ function FocusFrame({
         src={`/hub/card/${card.id}?v=${card.updated_at}#austere-fit${phone ? "&austere-density=card" : ""}&austere-theme=${currentTheme()}`}
         sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
         // The stepper and the default button move focus into a question from here, a click the frame never
-        // sees; a newer Chrome refuses that in a cross-origin frame unless the page delegates it.
+        // sees; a newer Chrome logs a permissions policy violation for each such move unless the page delegates it.
         allow="focus-without-user-activation *"
         style={{ height: height || 160 }}
       />
