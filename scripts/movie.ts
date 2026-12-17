@@ -422,8 +422,8 @@ async function record(): Promise<boolean> {
 
     // ── V. The answer: the other option over the agent's default, sent alone; the agent goes on ──
     await pageShot("pick", body.getByText(CARD_PICK), 1000, async () => {
-      // A click in the moment between the body drawing and its form taking its defaults is undone by
-      // them: click again until the dialog counts the pick.
+      // A click in the moment between the body drawing and its form restoring saved values can be
+      // lost: click again until the dialog counts the pick.
       for (let i = 0; ; i++) {
         await pointer.moveTo(body.getByText(CARD_PICK), { click: true });
         try {
@@ -441,8 +441,8 @@ async function record(): Promise<boolean> {
     await pageShot("send", sendNow, 1000, async () => {
       await pointer.moveTo(sendNow, { click: true });
       await dialog.locator(".cf-sent").waitFor({ timeout: 10_000 });
-      // On to the next card (J) while the sent card's body reloads: the hub does not put the sent pick
-      // back, so its form would show the default again, as if that were the answer.
+      // On to the next card (J) while the sent card's body reloads: the hub keeps the sent card's picks,
+      // so the reloaded form shows the answer that was sent.
       await pause(250);
       await dialog.press("j");
       await dialog
