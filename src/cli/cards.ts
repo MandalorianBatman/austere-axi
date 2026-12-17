@@ -11,6 +11,12 @@ import {
   type AttachedFile,
 } from "./card-files.ts";
 import { CARD_PICTURES_SCHEMA, dropPictures, setPictures, type Picture } from "./card-pictures.ts";
+import {
+  CARD_REVISIONS_SCHEMA,
+  changedSince,
+  keepRevision,
+  revisionLines,
+} from "./card-revisions.ts";
 import { CARD_PRS_SCHEMA, prFacts } from "./card-prs.ts";
 import { answersNext, readyOf, threadsOf, unreadReply } from "./card-thread.ts";
 import { mateState, type MateState } from "./firstmate-inbox.ts";
@@ -22,6 +28,7 @@ import type {
   CardGroup,
   CardKind,
   CardNote,
+  CardRevision,
   CardState,
   HubCard,
   PrFacts,
@@ -50,6 +57,8 @@ export interface CardRow extends Omit<
   | "body"
   | "body_default"
   | "files"
+  | "revisions"
+  | "since_changed"
   | "answer"
   | "thread"
   | "pr"
@@ -103,7 +112,7 @@ CREATE TABLE IF NOT EXISTS card_sources (
   added_at INTEGER NOT NULL,
   error TEXT
 );
-${CARD_PICTURES_SCHEMA}${CARD_PRS_SCHEMA}${CARD_FILES_SCHEMA}`;
+${CARD_PICTURES_SCHEMA}${CARD_PRS_SCHEMA}${CARD_FILES_SCHEMA}${CARD_REVISIONS_SCHEMA}`;
 
 /** The kind of a card an agent posts: plan and merge as hinted; else a decision when it has actions, a note when not. Attention is only ever raised by a source. */
 export function postedKind(hint: string | undefined, actions: CardAction[]): CardKind {
@@ -198,13 +207,27 @@ function cardPr(url: string | null, facts: Map<string, PrFacts>): HubCard["pr"] 
   return { url: pr, number: Number(pr.split("/").pop()), facts: facts.get(pr) ?? null };
 }
 
+/** What a read of the hub needs to say what changed: every card's later versions, and the database to compare against. */
+interface Revisions {
+  db: sqlite.DatabaseSync;
+  lines: Map<string, CardRevision[]>;
+}
+
 function toCard(
   r: CardRow,
   facts: Map<string, PrFacts>,
   thread: HubCard["thread"] = [],
   mate: MateState = "unknown",
   files?: CardFile[],
+  rv?: Revisions,
 ): Card {
+  const body = r.body ?? defaultBody(r.title, r.text);
+  const revisions = rv?.lines.get(r.id);
+  // Only a card the owner has not caught up with can differ from what they saw.
+  const sinceChanged =
+    rv && r.seen_at != null && r.seen_at < r.updated_at
+      ? changedSince(rv.db, r.id, r.seen_at, body)
+      : [];
   let actions = parsed<CardAction[]>(r.actions, []);
   if (!actions.length && r.source === "firstmate")
     actions = (FIRSTMATE_ACTIONS[r.kind] ?? []).map((label) => ({ label }));
@@ -215,9 +238,11 @@ function toCard(
     answer: parsed<CardAnswer | null>(r.answer, null),
     group: groupOf(r),
     score: scoreOf(r),
-    body: r.body ?? defaultBody(r.title, r.text),
+    body,
     body_default: r.body == null,
     ...(files ? { files } : {}),
+    ...(revisions?.length ? { revisions } : {}),
+    ...(sinceChanged.length ? { since_changed: sinceChanged } : {}),
     thread,
     mate,
     answers_next: answersNext(thread, r.state),
@@ -333,9 +358,10 @@ export function listCards(db: sqlite.DatabaseSync, f: CardFilter = {}): Card[] {
   const mates = mateReader(db);
   const facts = prFacts(db);
   const files = filesOf(db);
+  const rv = { db, lines: revisionLines(db) };
   return onePerPr(
     (db.prepare("SELECT * FROM cards").all() as unknown as CardRow[]).map((r) =>
-      toCard(r, facts, threads.get(r.id), mates(r), files.get(r.id)),
+      toCard(r, facts, threads.get(r.id), mates(r), files.get(r.id), rv),
     ),
   )
     .filter(
@@ -368,7 +394,10 @@ export function getCard(db: sqlite.DatabaseSync, id: string): Card | null {
   const mates = mateReader(db);
   const facts = prFacts(db);
   if (!pr)
-    return toCard(r, facts, threadsOf(db, [id]).get(id), mates(r), filesOf(db, [id]).get(id));
+    return toCard(r, facts, threadsOf(db, [id]).get(id), mates(r), filesOf(db, [id]).get(id), {
+      db,
+      lines: revisionLines(db, [id]),
+    });
   const rows = (
     db.prepare("SELECT * FROM cards WHERE url IS NOT NULL").all() as unknown as CardRow[]
   ).filter((x) => prUrl(x.url) === pr);
@@ -380,10 +409,17 @@ export function getCard(db: sqlite.DatabaseSync, id: string): Card | null {
     db,
     rows.map((x) => x.id),
   );
+  const rv = {
+    db,
+    lines: revisionLines(
+      db,
+      rows.map((x) => x.id),
+    ),
+  };
   return (
-    onePerPr(rows.map((x) => toCard(x, facts, threads.get(x.id), mates(x), files.get(x.id)))).find(
-      (c) => c.id === id,
-    ) ?? toCard(r, facts, threads.get(id), mates(r), files.get(id))
+    onePerPr(
+      rows.map((x) => toCard(x, facts, threads.get(x.id), mates(x), files.get(x.id), rv)),
+    ).find((c) => c.id === id) ?? toCard(r, facts, threads.get(id), mates(r), files.get(id), rv)
   );
 }
 
@@ -435,6 +471,15 @@ export function markDone(db: sqlite.DatabaseSync, id: string, at = Date.now()): 
   return true;
 }
 
+/** What a card's version is: the parts a thread line can say changed. A card with no body of its own is the plain one made from its title and text. */
+function versionOf(r: Pick<CardRow, "title" | "body" | "text" | "actions">): {
+  title: string;
+  body: string;
+  actions: string;
+} {
+  return { title: r.title, body: r.body ?? defaultBody(r.title, r.text), actions: r.actions };
+}
+
 /** What a source writes to its card: any column but the card's identity. */
 export type CardPatch = Partial<
   Omit<CardRow, "id" | "source" | "source_ref" | "task_key" | "created_at">
@@ -475,11 +520,12 @@ export function writeSourceCard(
       holds: 0,
       ...patch,
     };
+    const id = crypto.randomBytes(6).toString("hex");
     db.prepare(
       `INSERT INTO cards (id, source, source_ref, project, task_key, kind, raised_by, stopped, holds, priority, title, body, text, url, actions, state, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
-      crypto.randomBytes(6).toString("hex"),
+      id,
       source,
       ref,
       row.project ?? null,
@@ -498,10 +544,22 @@ export function writeSourceCard(
       at,
       at,
     );
+    keepRevision(
+      db,
+      id,
+      versionOf({
+        title: row.title,
+        body: row.body ?? null,
+        text: row.text ?? null,
+        actions: row.actions ?? "[]",
+      }),
+      at,
+    );
     return;
   }
   const changed = (Object.keys(patch) as (keyof CardPatch)[]).filter((k) => patch[k] !== old[k]);
   if (!changed.length) return;
+  keepRevision(db, old.id, versionOf(old), old.updated_at);
   // Pictures and files belong to one body: any other body, or none, leaves without them.
   if (changed.includes("body")) {
     dropPictures(db, old.id);
@@ -512,6 +570,8 @@ export function writeSourceCard(
   db.prepare(
     `UPDATE cards SET ${changed.map((k) => `${k} = ?`).join(", ")}${news ? ", updated_at = MAX(updated_at, ?)" : ""} WHERE id = ?`,
   ).run(...changed.map((k) => patch[k] ?? null), ...(news ? [at] : []), old.id);
+  const now = sourceCard(db, source, ref, key);
+  if (now && news) keepRevision(db, old.id, versionOf(now), now.updated_at);
 }
 
 /** What `card_events` keeps of a source's view: its stamp, then the view's digest. */
@@ -643,6 +703,11 @@ export function postCard(
           .get(ref, p.task) as { id: string } | undefined)
       : undefined;
     const id = old?.id ?? crypto.randomBytes(6).toString("hex");
+    // A card made before versions were kept has its earlier one saved now, before it is replaced.
+    const before = old
+      ? (db.prepare("SELECT * FROM cards WHERE id = ?").get(id) as unknown as CardRow)
+      : null;
+    if (before) keepRevision(db, id, versionOf(before), before.updated_at);
     db.prepare(
       `INSERT INTO cards (id, source, source_ref, project, task_key, kind, raised_by, priority, title, body, text, url, actions, state, created_at, updated_at)
        VALUES (?, 'agent', ?, ?, ?, ?, 'agent', ?, ?, ?, ?, ?, ?, 'open', ?, ?)
@@ -666,6 +731,17 @@ export function postCard(
     );
     setPictures(db, id, p.pictures ?? []);
     setFiles(db, id, p.files ?? []);
+    keepRevision(
+      db,
+      id,
+      versionOf({
+        title: p.title,
+        body: p.body ?? null,
+        text: p.text ?? null,
+        actions: JSON.stringify(actions),
+      }),
+      at,
+    );
     return { id, replaced: !!old };
   });
 }

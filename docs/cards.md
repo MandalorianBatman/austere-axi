@@ -80,6 +80,7 @@ A card draws its choice questions (RadioGroup, CheckBoxGroup, Select, OptionCard
 - The first `--action` is the card's default button. It waits for the required answers: pressed early, it goes to the first empty question. Other buttons and a reply in words do not wait.
 - A decision that is still waiting ends with an answer, so it has no Done. Give it your own no with `--no "Not now"`; without one the hub adds **Decline**, which answers "none of these". `--no` counts among the four buttons.
 - Posting the card again keeps the owner's picks for questions whose name and options are still there. It does not send them: the button, the reply and the notes start over.
+- The hub keeps every version of a card that is posted again (or that its source rewrites). The card's thread gets a line such as "Version 2: Changed the text and the choices", with a link to each statement that changed (up to six; a link outlines it in the body and scrolls to it). If you had looked at the card before it changed, the statements that differ from what you saw are outlined in the body, by the same comparison a review page's "what changed" outline uses. A card you have not looked at yet outlines nothing.
 
 ### Pictures
 

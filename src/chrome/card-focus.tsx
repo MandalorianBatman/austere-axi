@@ -37,6 +37,19 @@ const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator
 const MOD = MAC ? "⌘" : "Ctrl+";
 const ALT = MAC ? "⌥" : "Alt+";
 
+/**
+ * The statements that changed since the owner last saw each card, kept for as long as that version is shown: the hub
+ * marks a card seen when it opens, so the next list no longer says what they had not seen.
+ */
+const outlined = new Map<string, { version: number; ids: string[] }>();
+
+function outlineOf(c: HubCard): string[] {
+  const kept = outlined.get(c.id);
+  if (c.since_changed?.length) outlined.set(c.id, { version: c.updated_at, ids: c.since_changed });
+  else if (kept && kept.version !== c.updated_at) outlined.delete(c.id);
+  return outlined.get(c.id)?.ids ?? [];
+}
+
 /** The body's page: pointer mode (select text to annotate), its form state put back, its keys sent up. */
 function FocusFrame({
   card,
@@ -51,6 +64,8 @@ function FocusFrame({
   openUrl,
   onQuestions,
   focusRef,
+  outline,
+  outlineRef,
 }: {
   card: HubCard;
   draft: Draft;
@@ -65,6 +80,10 @@ function FocusFrame({
   onQuestions(questions: CardQuestion[]): void;
   /** Filled with a way to put the keyboard on one of the body's questions. */
   focusRef: { current: ((key: string) => void) | null };
+  /** The statements to outline in the body: what changed since the owner last saw it. */
+  outline: string[];
+  /** Filled with a way to outline some statements and bring them into view (the thread's links). */
+  outlineRef: { current: ((ids: string[]) => void) | null };
 }): ReactElement {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
@@ -86,6 +105,9 @@ function FocusFrame({
   };
   const live = useRef(handlers);
   live.current = handlers;
+  const marked = useRef(outline);
+  marked.current = outline;
+  const outlineKey = outline.join("\0");
   const post = (msg: object) =>
     ref.current?.contentWindow?.postMessage({ austere: 1, ...msg }, "*");
   useEffect(() => {
@@ -105,6 +127,7 @@ function FocusFrame({
           folds: folds.current,
           terminal: BOOT.terminal === true,
         });
+      else if (d.type === "ready") post({ type: "highlight", ids: marked.current, scroll: false });
       else if (d.type === "size" && typeof d.height === "number" && d.height > 0)
         setHeight(Math.ceil(d.height));
       else if (d.type === "folds" && Array.isArray(d.open))
@@ -145,6 +168,15 @@ function FocusFrame({
       off();
     };
   }, []);
+  useEffect(() => {
+    post({ type: "highlight", ids: marked.current, scroll: false });
+  }, [outlineKey]);
+  useEffect(() => {
+    outlineRef.current = (ids) => post({ type: "highlight", ids, scroll: true });
+    return () => {
+      outlineRef.current = null;
+    };
+  }, [outlineRef]);
   useEffect(() => {
     post({ type: "mode", mode: annotating ? "annotate" : "pointer", readOnly: false });
   }, [annotating]);
@@ -277,11 +309,51 @@ function TerminalResult({ text }: { text: string }): ReactElement {
 }
 
 /** The card's thread: your answers, whether the first mate took them, and what it and the crewmate wrote back. */
-function Thread({ card }: { card: HubCard }): ReactElement {
+function Thread({ card, onParts }: { card: HubCard; onParts(ids: string[]): void }): ReactElement {
+  // A new version of the card is a line of its own, between the messages around it by time.
+  const lines = [
+    ...card.thread.map((m) => ({ at: m.at, m, rev: null })),
+    ...(card.revisions ?? []).map((rev) => ({ at: rev.at, m: null, rev })),
+  ].sort((a, b) => a.at - b.at);
   return (
     <>
       <ol className="cf-thread" aria-label="Thread">
-        {card.thread.map((m) => {
+        {lines.map(({ m, rev }) => {
+          if (rev)
+            return (
+              <li key={`v${rev.rev}`} className="cf-msg version">
+                <span className="cf-msg-who cf-tip">
+                  Version {rev.rev} · {ago(rev.at)}
+                </span>
+                <div className="cf-msg-text">
+                  <p>
+                    {rev.summary || "Changed the card"}
+                    {rev.changed.length ? ": " : ""}
+                    {rev.changed.slice(0, 6).map((id, i) => (
+                      <span key={id}>
+                        {i ? ", " : ""}
+                        <button type="button" className="cf-part" onClick={() => onParts([id])}>
+                          <code>{id}</code>
+                        </button>
+                      </span>
+                    ))}
+                    {rev.changed.length > 6 ? (
+                      <>
+                        {" "}
+                        <button
+                          type="button"
+                          className="cf-part"
+                          onClick={() => onParts(rev.changed)}
+                        >
+                          all {rev.changed.length}
+                        </button>
+                      </>
+                    ) : null}
+                  </p>
+                </div>
+              </li>
+            );
+          if (!m) return null;
           const st = noteState(m);
           return (
             <li key={m.id} className={`cf-msg ${m.who}`}>
@@ -372,6 +444,7 @@ export function CardFocus(p: FocusProps): ReactElement {
   const fresh = p.cards.filter(unread).length;
   const ready = p.cards.filter((x) => isReady(draftFor(p.drafts, x), x)).map((x) => x.id);
   const focusQuestion = useRef<((key: string) => void) | null>(null);
+  const outlineParts = useRef<((ids: string[]) => void) | null>(null);
   const count = formCount(draft);
   const actions = c.actions.slice(0, 4);
   const asks = c.kind !== "note";
@@ -547,6 +620,8 @@ export function CardFocus(p: FocusProps): ReactElement {
               openUrl={p.openUrl}
               onQuestions={(questions) => p.setDraft(c, (d) => ({ ...d, questions }))}
               focusRef={focusQuestion}
+              outline={outlineOf(c)}
+              outlineRef={outlineParts}
             />
           )}
           {c.pr ? <PrLine pr={c.pr} /> : null}
@@ -586,7 +661,9 @@ export function CardFocus(p: FocusProps): ReactElement {
               ))}
             </ul>
           ) : null}
-          {c.thread.length ? <Thread card={c} /> : null}
+          {c.thread.length || c.revisions?.length ? (
+            <Thread card={c} onParts={(ids) => outlineParts.current?.(ids)} />
+          ) : null}
           {sentAnswer && c.thread.every((m) => m.who === "terminal") ? (
             <p className="cf-sent" role="status">
               {sentLine(c)}
