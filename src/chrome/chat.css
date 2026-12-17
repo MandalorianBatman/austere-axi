@@ -1,4 +1,4 @@
-/* The First mate view (hub-chat.tsx): the conversation in one column, the owner's turns and the first mate's side by
+/* The Mothership view (hub-chat.tsx): the conversation in one column, the owner's turns and the Mothership's side by
    side with who and when in a gutter, the cards it raised as one-line links, and the box to write in at the foot. */
 .chat-view {
   --chat-col: 760px;

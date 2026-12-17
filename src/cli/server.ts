@@ -5792,7 +5792,7 @@ ${FAVICON_LINK}
       for (const s of listSources(store.db)) {
         const r = await syncSource(store.db, s.home, { snapshot });
         if (r.error && r.error !== s.error) log("cards", s.home, r.error);
-        // The thread: what the first mate took and replied since the last pass.
+        // The thread: what the Mothership took and replied since the last pass.
         await syncInbox(store.db, s.home);
       }
       // no-mistakes every minute (a local read); GitHub every 3 minutes, and after a failure (a rate limit) the

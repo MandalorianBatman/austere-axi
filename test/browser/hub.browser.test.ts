@@ -372,7 +372,7 @@ test("top bar: the mark and the tabs open their views, the Inbox tab counts the 
     assert.equal(Math.round((await bar.boundingBox())!.height), 48);
     assert.deepEqual(
       (await bar.locator("nav .label").allInnerTexts()).map((s) => s.trim()),
-      ["Cards", "First mate", "Inbox", "Pages"],
+      ["Cards", "Mothership", "Inbox", "Pages"],
     );
     // Left to right: the mark, the tabs, the search box, the theme switch, the gear.
     const lefts = await Promise.all(
@@ -399,7 +399,7 @@ test("top bar: the mark and the tabs open their views, the Inbox tab counts the 
     for (const [view, title] of [
       ["pages", "Pages"],
       ["settings", "Settings"],
-      ["chat", "First mate"],
+      ["chat", "Mothership"],
       ["cards", "Cards"],
     ]) {
       await barLink(page, view).click();
@@ -424,7 +424,7 @@ test("top bar: the mark and the tabs open their views, the Inbox tab counts the 
       for (const name of [
         /^austere-axi$/,
         /^Cards/,
-        /^First mate/,
+        /^Mothership/,
         /^Inbox/,
         /^Pages/,
         /^Settings/,
@@ -1579,7 +1579,7 @@ test("Pages' project filter lists each project, narrows the list to one, and ope
   }
 });
 
-test("Notes and Runs have no link in the top bar or the phone's tab bar, but their links still open; the tab bar is Cards, First mate, Inbox, Pages, Settings", async (t) => {
+test("Notes and Runs have no link in the top bar or the phone's tab bar, but their links still open; the tab bar is Cards, Mothership, Inbox, Pages, Settings", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab(1280);
   try {
@@ -1618,7 +1618,7 @@ test("Notes and Runs have no link in the top bar or the phone's tab bar, but the
     await bar.waitFor();
     assert.deepEqual(
       (await bar.getByRole("link").allInnerTexts()).map((s) => s.trim().split("\n")[0]),
-      ["Cards", "First mate", "Inbox", "Pages", "Settings"],
+      ["Cards", "Mothership", "Inbox", "Pages", "Settings"],
     );
     // The count comes with the (mocked) requests answer, a moment after the bar.
     await bar

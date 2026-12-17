@@ -137,13 +137,13 @@ interface MessageRow {
   taken_at: number | null;
   /** `crewmate`: the answer went straight to the crewmate that wrote the card. */
   recipient: string | null;
-  /** When the first mate first replied to this note. */
+  /** When the Mothership first replied to this note. */
   replied_at: number | null;
 }
 
 const rank = (l: ActivityLine): number => (l.kind === "reply" ? 1 : 0);
 
-/** The thread's lines: what you sent, when the first mate took it, and who replied. */
+/** The thread's lines: what you sent, when the Mothership took it, and who replied. */
 function messageLines(m: MessageRow, card: CardRef | undefined): ActivityLine[] {
   const chat = m.ref === CHAT_REF;
   const base = {
@@ -159,7 +159,7 @@ function messageLines(m: MessageRow, card: CardRef | undefined): ActivityLine[] 
         id: `m${m.id}`,
         at: m.at,
         kind: "reply",
-        text: `${m.who === "crewmate" ? "Crewmate" : m.who === "terminal" ? "Terminal" : "First mate"}: ${words}`,
+        text: `${m.who === "crewmate" ? "Crewmate" : m.who === "terminal" ? "Terminal" : "Mothership"}: ${words}`,
       },
     ];
   const out: ActivityLine[] = [
@@ -178,7 +178,7 @@ function messageLines(m: MessageRow, card: CardRef | undefined): ActivityLine[] 
       // A reply proves the note was read, and the pass may have noticed the taking after it.
       at: Math.min(m.taken_at, m.replied_at ?? m.taken_at),
       kind: "taken",
-      text: `The ${m.recipient === "crewmate" ? "crewmate" : "first mate"} took your ${chat ? "message" : "answer"}`,
+      text: `The ${m.recipient === "crewmate" ? "crewmate" : "Mothership"} took your ${chat ? "message" : "answer"}`,
     });
   return out;
 }
@@ -360,7 +360,7 @@ export function readCrew(db: sqlite.DatabaseSync, now = Date.now()): CrewRespons
   const ready = readyOf(db, home);
   return {
     mate: mateState(ready),
-    // A free session lock means nobody is working (as in the First mate view).
+    // A free session lock means nobody is working (as in the Mothership view).
     working: ready?.lock.state === "free" ? null : readPrimary(home, now).working,
     crew: rows.map((t) =>
       crewMember(t, cards.byTask.get(taskId(t.home, t.task)), checks, liveOf(t, now)),

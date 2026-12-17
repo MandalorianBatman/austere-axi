@@ -769,7 +769,7 @@ const TOOLS: Record<string, Tool> = {
   card_reply: {
     title: "Reply in a card's thread",
     description:
-      "Say something in the thread of a card you wrote: plain words the owner reads beside their answers and the first mate's replies, such as what you did with their answer. Never changes the card or moves it. A firstmate crewmate passes its task id (FM_TASK_ID) as task.",
+      "Say something in the thread of a card you wrote: plain words the owner reads beside their answers and the replies of the Mothership (firstmate's first mate), such as what you did with their answer. Never changes the card or moves it. A firstmate crewmate passes its task id (FM_TASK_ID) as task.",
     properties: {
       text: { type: "string", description: "Your words, at most 8000 characters." },
       task: {

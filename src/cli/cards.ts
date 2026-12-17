@@ -396,7 +396,7 @@ export function listCards(db: sqlite.DatabaseSync, f: CardFilter = {}): Card[] {
     .sort((a, b) => CARD_GROUPS.indexOf(a.group) - CARD_GROUPS.indexOf(b.group) || by(a, b));
 }
 
-/** The first mate of a firstmate card's home, as `ready` last read it; read once per home. */
+/** The Mothership of a firstmate card's home, as `ready` last read it; read once per home. */
 function mateReader(db: sqlite.DatabaseSync): (r: CardRow) => MateState {
   const seen = new Map<string, MateState>();
   return (r) => {

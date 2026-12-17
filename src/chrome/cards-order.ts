@@ -31,7 +31,7 @@ export const needsYou = (c: Pick<HubCard, "group">): boolean => NEEDS.includes(c
 export const unread = (c: Pick<HubCard, "seen_at" | "updated_at" | "unread_reply">): boolean =>
   c.seen_at == null || c.seen_at < c.updated_at || c.unread_reply;
 
-/** The last reply in a card's thread (the first mate's or its crewmate's), or null. */
+/** The last reply in a card's thread (the Mothership's or its crewmate's), or null. */
 export const lastReply = (c: Pick<HubCard, "thread">): HubCard["thread"][number] | null =>
   c.thread.findLast((m) => m.who === "firstmate" || m.who === "crewmate") ?? null;
 

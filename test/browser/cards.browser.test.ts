@@ -228,7 +228,7 @@ before(async () => {
     AUSTERE_AXI_NO_OPEN: "1",
     AUSTERE_AXI_CARD_POLL_MS: "100",
     OPENUI_TELEMETRY_DISABLED: "1",
-    // The first mate's session is looked for here (the pulse reads it), never in the real ~/.claude.
+    // The Mothership's session is looked for here (the pulse reads it), never in the real ~/.claude.
     CLAUDE_CONFIG_DIR: path.join(STATE, "claude"),
   };
   if (process.platform !== "win32") {
@@ -743,9 +743,9 @@ test(
     const thread = dialog.getByRole("list", { name: "Thread" });
     await thread.getByText("Back to the backlog").first().waitFor();
     // The stub's receipts list nothing pending, so a card pass may already have read the note as taken.
-    await thread.getByText(/^(Sent, not taken yet|Taken by the first mate)/).waitFor();
+    await thread.getByText(/^(Sent, not taken yet|Taken by the Mothership)/).waitFor();
     await dialog
-      .locator(".cf-standing", { hasText: /^(Waiting for|The first mate took)/ })
+      .locator(".cf-standing", { hasText: /^(Waiting for|The Mothership took)/ })
       .waitFor();
     const log = fs.readFileSync(path.join(HOME, "state", "answers.log"), "utf8");
     assert.match(
