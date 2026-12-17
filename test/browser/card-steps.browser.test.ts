@@ -100,9 +100,12 @@ test("Copy on a card's step puts its command on the clipboard", async (t) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.evaluate(() => navigator.clipboard.writeText("before the click"));
     await frame.getByRole("button", { name: "Copy: command of step 1" }).click();
+    // Chrome on Windows turns each line break into CRLF on the clipboard, whichever way a page copies.
     assert.equal(
       await page.evaluate(() => navigator.clipboard.readText()),
-      "sudo apt update\nsudo apt install ffmpeg",
+      process.platform === "win32"
+        ? "sudo apt update\r\nsudo apt install ffmpeg"
+        : "sudo apt update\nsudo apt install ffmpeg",
     );
   } finally {
     await context.close();
