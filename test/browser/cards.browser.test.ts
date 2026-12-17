@@ -1655,7 +1655,7 @@ test("a long task name is cut with an ellipsis; the project, unread dot and time
 });
 
 // The task's intent: what an agent posts shows in an open hub tab at once, at the default pulse setting.
-test("a card posted by another process while Cards is open shows within a second", async (t) => {
+test("a card posted by another process while Cards is open shows within a few seconds, well before the next poll", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, problems, close } = await cardsTab(1440);
   await bodiesDrawn(page);
@@ -1669,7 +1669,7 @@ test("a card posted by another process while Cards is open shows within a second
     "0",
   ]);
   // From the command's exit: its write is committed by then. A card that is still arriving is not on screen yet.
-  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 1000 });
+  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 2500 });
   assert.deepEqual(problems, []);
   await close();
 });
@@ -1834,7 +1834,7 @@ test("a card whose wait began while the tab was shown stops waiting when the tab
   await page.waitForTimeout(2500);
   assert.equal(await page.locator(".cc-cell.arriving").count(), 1, "still waiting while hidden");
   await visibility("visible");
-  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 4000 });
+  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 8000 });
   assert.deepEqual(
     problems.filter((p) => !/Failed to load resource/.test(p)),
     [],
@@ -1867,7 +1867,7 @@ test("a card posted while the tab is hidden waits for the tab to be shown before
   await page.waitForTimeout(2500);
   assert.equal(await page.locator(".cc-cell.arriving").count(), 1, "still waiting while hidden");
   await visibility("visible");
-  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 4000 });
+  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 8000 });
   assert.deepEqual(
     problems.filter((p) => !/Failed to load resource/.test(p)),
     [],

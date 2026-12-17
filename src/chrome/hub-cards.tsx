@@ -68,9 +68,10 @@ const GAP = 12;
 /**
  * A card posted while the grid is on screen is drawn off to the side, unseen, and takes its place in one step once its
  * body has said how tall it is: no empty frame, no card that shrinks as its body lands, and no animation. A card that
- * never says (a frame that did not load) shows after ARRIVAL_WAIT_MS all the same.
+ * never says (a frame that did not load) shows after ARRIVAL_WAIT_MS all the same. Long enough that a busy machine's
+ * slow frame still lands first: a card that is shown at the placeholder's height and then resizes is the flash itself.
  */
-const ARRIVAL_WAIT_MS = 1500;
+const ARRIVAL_WAIT_MS = 4000;
 /** The ids in this view's first read of the cards (none, if it had none), null until that read: a card not in it arrives. */
 let known: Set<string> | null = null;
 
