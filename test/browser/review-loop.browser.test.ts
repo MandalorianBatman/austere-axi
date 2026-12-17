@@ -249,7 +249,8 @@ test("two diagrams with the same title get different region names", async (t) =>
   }
 });
 
-test("every component part is annotatable end to end", async (t) => {
+// It clicks every part of every component: about two minutes on CI, near the suite's 3-minute per-test limit.
+test("every component part is annotatable end to end", { timeout: 600_000 }, async (t) => {
   if (skipReason) return t.skip(skipReason);
   const gallery = pages()[0];
   const { context, page, frame, problems } = await openReview(gallery.file, VIEWPORTS[0]);

@@ -145,6 +145,20 @@ async function bodiesDrawn(page: Page): Promise<void> {
   );
 }
 
+/**
+ * Presses `keys` (named as for page.keyboard.press: "Alt+1") and lets go of them once `shown` resolves. A key that
+ * moves to another card or closes the focused one takes the card's body frame away. When the keyboard is in that
+ * frame, Chrome can drop the key-up it sends to the frame being removed, and page.keyboard.press, which has no
+ * timeout, then never returns. Released after the screen has changed, as a person's key is, the key-up goes to
+ * whatever has the keyboard by then.
+ */
+async function pressAway(page: Page, keys: string, shown: () => Promise<unknown>): Promise<void> {
+  const held = keys.split("+");
+  for (const key of held) await page.keyboard.down(key);
+  await shown();
+  for (const key of held.reverse()) await page.keyboard.up(key);
+}
+
 const cardBox = (page: Page, id: string) => page.locator(`[data-card="${id}"]`).boundingBox();
 
 /** The view at its top, and scrolled to its end (the dimmed cards, the panels): `<name>.png`, `<name>-end.png`. */
@@ -385,8 +399,7 @@ test("opening a card marks it seen and shows it full size; Done puts it away", a
   await dialog.getByRole("button", { name: "Done" }).click();
   // Done moves on to the next card; Esc goes back to the grid.
   await dialog.locator(".cf-title", { hasNotText: "November spending" }).waitFor();
-  await page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "hidden" });
+  await pressAway(page, "Escape", () => dialog.waitFor({ state: "hidden" }));
   // Back on the grid the focus is on the card last shown, which holds the grid still: look away.
   await page.waitForFunction(() => document.activeElement?.classList.contains("cc-open"));
   await page.locator(".cards-search").focus();
@@ -491,13 +504,19 @@ test("the focused card on screen: decision, merge and attention cards, light and
         }
         await focusShot(page, `${name}-${width}-${scheme}`);
         if (name === "decision") {
-          await page.keyboard.press("Control+1");
-          await page.keyboard.press("k");
+          const title = page.getByRole("dialog").locator(".cf-title");
+          await pressAway(page, "Control+1", () =>
+            title.filter({ hasNotText: "Shared budgets with Sam" }).waitFor(),
+          );
+          await pressAway(page, "k", () =>
+            title.filter({ hasText: "Shared budgets with Sam" }).waitFor(),
+          );
           await page.getByRole("dialog").getByText("1 answer ready").waitFor();
           await focusShot(page, `send-${width}-${scheme}`);
         }
-        await page.keyboard.press("Escape");
-        await page.getByRole("dialog").waitFor({ state: "hidden" });
+        await pressAway(page, "Escape", () =>
+          page.getByRole("dialog").waitFor({ state: "hidden" }),
+        );
       }
       assert.deepEqual(problems, []);
       await close();
@@ -544,10 +563,12 @@ test("the focused card: the pager, forms answered in place, drafts kept while mo
     if (document.activeElement === el) throw new Error("Esc leaves the field");
   });
   // Away and back: the draft (the pick, the reply) is still there, the body's form too.
-  await page.keyboard.press("j");
-  await dialog.locator(".cf-title", { hasNotText: "Shared budgets with Sam" }).waitFor();
-  await page.keyboard.press("ArrowLeft");
-  await dialog.locator(".cf-title", { hasText: "Shared budgets with Sam" }).waitFor();
+  await pressAway(page, "j", () =>
+    dialog.locator(".cf-title", { hasNotText: "Shared budgets with Sam" }).waitFor(),
+  );
+  await pressAway(page, "ArrowLeft", () =>
+    dialog.locator(".cf-title", { hasText: "Shared budgets with Sam" }).waitFor(),
+  );
   assert.equal(await dialog.locator(".cf-reply textarea").inputValue(), "Start with part 1 only");
   await dialog.getByText("2 of 3 picked · 1 default · 1 changed").waitFor();
   assert.ok(
@@ -572,9 +593,12 @@ test("the focused card: the pager, forms answered in place, drafts kept while mo
   // Alt+1 (like Ctrl+1) presses the first button: picked, and on to the next card. Pressed in the body's frame, so
   // the chrome takes it only as the owner's own keypress.
   assert.equal(await page.evaluate(() => document.activeElement?.tagName), "IFRAME");
-  await page.keyboard.press("Alt+1");
-  await dialog.locator(".cf-title", { hasNotText: "Shared budgets with Sam" }).waitFor();
-  await page.keyboard.press("k");
+  await pressAway(page, "Alt+1", () =>
+    dialog.locator(".cf-title", { hasNotText: "Shared budgets with Sam" }).waitFor(),
+  );
+  await pressAway(page, "k", () =>
+    dialog.locator(".cf-title", { hasText: "Shared budgets with Sam" }).waitFor(),
+  );
   assert.equal(
     await dialog.getByRole("button", { name: /Approve and build/ }).getAttribute("aria-pressed"),
     "true",
@@ -582,8 +606,7 @@ test("the focused card: the pager, forms answered in place, drafts kept while mo
   const bar = dialog.locator(".cards-send");
   await bar.getByText("1 answer ready").waitFor();
   // Esc goes back to the grid at this card; the bar stays over it.
-  await page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "hidden" });
+  await pressAway(page, "Escape", () => dialog.waitFor({ state: "hidden" }));
   await page.waitForFunction(
     (id) =>
       (document.activeElement?.closest("[data-card]") as HTMLElement | null)?.dataset.card === id,
@@ -652,22 +675,28 @@ test(
     await page.keyboard.type("It can wait until Monday");
     // Ctrl+2 while typing still presses the button, and moves on; K comes back. Alt+3 (a browser tab keeps Ctrl+1-4)
     // presses another; Alt+2 presses Back to the backlog again.
-    await page.keyboard.press("Control+2");
-    await dialog.locator(".cf-title", { hasNotText: flaky.title }).waitFor();
-    await page.keyboard.press("k");
-    await dialog.locator(".cf-title", { hasText: flaky.title }).waitFor();
-    await page.keyboard.press("Alt+3");
-    await dialog.locator(".cf-title", { hasNotText: flaky.title }).waitFor();
-    await page.keyboard.press("k");
-    await dialog.locator(".cf-title", { hasText: flaky.title }).waitFor();
+    await pressAway(page, "Control+2", () =>
+      dialog.locator(".cf-title", { hasNotText: flaky.title }).waitFor(),
+    );
+    await pressAway(page, "k", () =>
+      dialog.locator(".cf-title", { hasText: flaky.title }).waitFor(),
+    );
+    await pressAway(page, "Alt+3", () =>
+      dialog.locator(".cf-title", { hasNotText: flaky.title }).waitFor(),
+    );
+    await pressAway(page, "k", () =>
+      dialog.locator(".cf-title", { hasText: flaky.title }).waitFor(),
+    );
     assert.equal(
       await dialog.getByRole("button", { name: /Drop it/ }).getAttribute("aria-pressed"),
       "true",
     );
-    await page.keyboard.press("Alt+2");
-    await dialog.locator(".cf-title", { hasNotText: flaky.title }).waitFor();
-    await page.keyboard.press("k");
-    await dialog.locator(".cf-title", { hasText: flaky.title }).waitFor();
+    await pressAway(page, "Alt+2", () =>
+      dialog.locator(".cf-title", { hasNotText: flaky.title }).waitFor(),
+    );
+    await pressAway(page, "k", () =>
+      dialog.locator(".cf-title", { hasText: flaky.title }).waitFor(),
+    );
     await page.keyboard.press("Control+Enter");
     // The thread replaces the one Sent line: the note you sent, where it stands, and who answers next.
     const thread = dialog.getByRole("list", { name: "Thread" });
@@ -882,8 +911,9 @@ test("card questions: unpicked, stepped through, waited for, and answered one wo
   // The pick goes on to the next card; back to see it taken.
   await build.click();
   await dialog.getByText("1 answer ready").waitFor();
-  await page.keyboard.press("k");
-  await dialog.locator(".cf-title", { hasText: "Budgets sharing: how should it work?" }).waitFor();
+  await pressAway(page, "k", () =>
+    dialog.locator(".cf-title", { hasText: "Budgets sharing: how should it work?" }).waitFor(),
+  );
   assert.equal(await build.getAttribute("aria-pressed"), "true");
   await dialog.getByRole("button", { name: /Send now/ }).click();
   await (await answered(page)).first().waitFor();
@@ -942,8 +972,7 @@ test("card questions: a reply carries the picks as context, and a re-posted card
   await tick(body.getByRole("radio", { name: /Anyone with the link/ }));
   await tick(body.getByRole("checkbox", { name: /A budget goes over/ }));
   await dialog.getByText("2 of 2 picked · 2 changed").waitFor();
-  await page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "hidden" });
+  await pressAway(page, "Escape", () => dialog.waitFor({ state: "hidden" }));
   // The new version has another option and no checkbox of the old name.
   post(args, INVITE("r1, r2, r3").replace('"over")', '"late")'));
   await page.reload();
@@ -1002,8 +1031,7 @@ test("card questions: a re-posted card still sends the defaults its other fields
   let { dialog, body } = await openCard(page, id);
   await tick(body.getByRole("radio", { name: /Anyone with the link/ }));
   await dialog.getByText("1 of 5 picked · 4 defaults · 1 changed").waitFor();
-  await page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "hidden" });
+  await pressAway(page, "Escape", () => dialog.waitFor({ state: "hidden" }));
   post(args, SHOWN_DEFAULTS("r1, r2, r3"));
   await page.reload();
   await page.locator(".cards-grid").first().waitFor();
@@ -1159,8 +1187,7 @@ test("card questions: a decision is declined or refused by its own no, never put
   assert.equal(await dialog.getByRole("button", { name: /^(Decline|Done)$/ }).count(), 0);
   // No questions, no count.
   assert.equal(await dialog.locator(".cf-count").innerText(), "");
-  await page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "hidden" });
+  await pressAway(page, "Escape", () => dialog.waitFor({ state: "hidden" }));
   await page.locator(`[data-card="${id}"] .cc-open`).click();
   await dialog.getByRole("button", { name: "Decline" }).click();
   await page.locator(".cards-send").getByRole("button", { name: /^Send/ }).first().click();
@@ -1243,8 +1270,7 @@ test("card questions: a preset optional answer shows as its default, and a quest
   await count.getByText("1 of 2 picked · 1 default · 1 changed", { exact: true }).waitFor();
   await dialog.getByRole("button", { name: /^Build/ }).click();
   await dialog.getByText("1 answer ready").waitFor();
-  await page.keyboard.press("k");
-  await dialog.locator(".cf-title", { hasText: "Limits" }).waitFor();
+  await pressAway(page, "k", () => dialog.locator(".cf-title", { hasText: "Limits" }).waitFor());
   await dialog.getByRole("button", { name: /Send now/ }).click();
   await (await answered(page)).first().waitFor();
   const out = cli(["card", "answer", id]);
