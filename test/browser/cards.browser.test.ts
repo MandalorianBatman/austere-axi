@@ -1130,7 +1130,8 @@ s1 = YourStep("Add Sam's sign-in key in settings", null, null, null, null, [1])`
     4,
     "three parts and the owner step in one timeline",
   );
-  if (process.env.PLAN_SHOT) await body.locator(".austere-plan").screenshot({ path: process.env.PLAN_SHOT });
+  if (process.env.PLAN_SHOT)
+    await body.locator(".austere-plan").screenshot({ path: process.env.PLAN_SHOT });
   await dialog.getByRole("button", { name: /Approve/ }).click();
   await page.getByRole("button", { name: /^Send it$/ }).click();
   let sent = (await cards()).groups.flatMap((g) => g.cards).find((c) => c.id === id);
