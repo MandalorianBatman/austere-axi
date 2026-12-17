@@ -71,6 +71,8 @@ const WORKERS: { task: string; kind: string; args: string[]; body: string }[] = 
       "Ready: Export CSV",
       "--url",
       "https://github.com/acme/ledger/pull/31",
+      // The example's Before and After pictures.
+      ...["before.png", "after.png"].flatMap((name) => ["--picture", path.join(STATE, name)]),
     ],
     body: SKILL[2],
   },
@@ -162,6 +164,8 @@ before(async () => {
     `${JSON.stringify({ v: 1, ts, event: "task.dispatched", task: "export-csv", kind: "ship", project: "ledger" })}\n${JSON.stringify({ v: 1, ts, event: "task.pr_ready", task: "export-csv", pr: "https://github.com/acme/ledger/pull/31" })}\n`,
   );
   cli(["card", "firstmate", HOME]);
+  for (const name of ["before.png", "after.png"])
+    fs.copyFileSync(path.join("docs", "social-preview.png"), path.join(STATE, name));
   // Each crewmate posts from its own pane: FM_HOME and FM_TASK_ID set, as firstmate sets them.
   for (const w of WORKERS)
     cli(["card", "post", "--task", w.task, ...w.args, "--body", "-"], w.body, {
@@ -237,6 +241,23 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(dir, `${name}.png`) });
 }
 
+/** Waits until each grid frame in view has its height (96px is the height it starts at). */
+async function framesInViewSized(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    // The browser does not render a frame scrolled out of the view, so such a frame says no height. On a wide
+    // screen the view is #content, which ends short of the window's bottom edge.
+    const view = document.getElementById("content")!.getBoundingClientRect();
+    const top = Math.max(0, view.top);
+    const bottom = Math.min(innerHeight, view.bottom);
+    return [...document.querySelectorAll<HTMLIFrameElement>(".cc-body iframe")]
+      .filter((f) => {
+        const r = f.getBoundingClientRect();
+        return r.bottom > top && r.top < bottom;
+      })
+      .every((f) => f.style.height !== "96px");
+  });
+}
+
 test("the grid and each kind's focused card draw the crewmate's body, light and dark, wide and phone", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const cards = await byTask();
@@ -245,26 +266,14 @@ test("the grid and each kind's focused card draw the crewmate's body, light and 
       const { page, problems, close } = await cardsTab(width, scheme);
       // Every body on screen has said how tall it is.
       await page.mouse.move(0, 0);
-      await page.waitForFunction(() =>
-        [...document.querySelectorAll<HTMLIFrameElement>(".cc-body iframe")]
-          .filter((f) => f.getBoundingClientRect().top < innerHeight)
-          .every((f) => f.style.height !== "96px"),
-      );
+      await framesInViewSized(page);
       await shot(page, `grid-${width}-${scheme}`);
       // The rest of the grid: the view scrolls in #content on a wide screen, the document on a phone.
       await page.evaluate(() => {
         document.getElementById("content")?.scrollTo(0, 1e6);
         window.scrollTo(0, 1e6);
       });
-      await page.waitForFunction(() =>
-        [...document.querySelectorAll<HTMLIFrameElement>(".cc-body iframe")]
-          // On screen only: a lazy frame below the fold (the grid grew after the scroll) never loads.
-          .filter(
-            (f) =>
-              f.getBoundingClientRect().bottom > 0 && f.getBoundingClientRect().top < innerHeight,
-          )
-          .every((f) => f.style.height !== "96px"),
-      );
+      await framesInViewSized(page);
       await shot(page, `grid-${width}-${scheme}-end`);
       for (const w of WORKERS) {
         const id = cards.get(w.task)!.id;
@@ -304,6 +313,8 @@ test("the merge card's risk radar: large with a note per dot when focused, its s
   // The pointer rests on the card's text: a sandboxed frame keeps its hover when the pointer leaves it.
   await body.getByText("The Spending page has an Export CSV button.").hover();
   await chart.getByRole("img", { name: "Undo: low" }).focus();
+  // The note follows the focus by a message from the frame's page: read it once it has changed.
+  await notes.filter({ hasText: "reverting removes the button" }).waitFor();
   assert.deepEqual(await notes.filter({ visible: true }).allTextContents(), [
     "Undolowreverting removes the button",
   ]);

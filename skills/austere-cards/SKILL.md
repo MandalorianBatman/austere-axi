@@ -16,7 +16,7 @@ austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body card.txt 
 
 - A firstmate crewmate: `--task "$FM_TASK_ID"` makes it your task's card (firstmate gives you `FM_TASK_ID` and `FM_HOME`). Post it, then write your status line as your brief says.
 - Anyone else: `--project <name> --task <your own key>`; a later post with the same two replaces the card.
-- `--picture` adds a screenshot (PNG, JPEG or WebP; at most 8 of 8 MB each). The body draws it by file name: `Image("The page after", "after.png")`. A name the post was not given is refused.
+- `--picture` adds a screenshot (PNG, JPEG or WebP; at most 8 of 8 MB each). The body draws it by file name: `Image("The page after", "after.png")`. A name the post was not given is refused. The owner opens any of them large, so give each an alt that says what it shows: it is the caption there.
 - `--file` attaches something to keep or read, such as a report, log or recording (any kind; at most 8 of 8 MB each). The owner saves it from the card, or views a PDF, picture, video or text file. The body does not name it; say in the body what it is for.
 - `--action` adds a button (at most four). Put the one you recommend first: it waits until the required questions are answered. The body's form fields (TradeoffChart, PlanStrip ticks) come back too.
 - `--no "Not now"` adds your own refusal (one of the four). Without one, a decision gets the hub's Decline, which answers "none of these".
@@ -36,12 +36,12 @@ austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body card.txt 
 - For a question they may skip, pass `{required: false}` as its rules argument (arguments are by position), as in `RadioGroup("colour", [k1, k2], "teal", {required: false})`: your pick is then selected, and is what a skip sends.
 - Every choice question already ends with "Something else"; do not add your own.
 - Say what each choice costs. Never a bare question.
-- No headings, no "Summary": the card's kind and title already say what it is.
+- No headings, no "Summary": the card's kind and title already say what it is. A merge card is the exception: its four headings are below.
 - Open: the answer, the figures and the questions. Folded, under a title that names what is inside: reasons, evidence, a builder's spec, file paths. `Accordion(items, "closed")` keeps every item shut until the owner opens it, several at once. Without `"closed"` an Accordion opens its last item.
 
 ## One example per kind
 
-Components: `austere-axi components show TradeoffChart` (and PlanStrip, RiskRadar, CheckedFacts, WordingChange, YourSteps, YourStep) prints the signature.
+Components: `austere-axi components show TradeoffChart` (and PlanStrip, RiskRadar, CheckedFacts, WordingChange, YourSteps, YourStep, PictureGroup, BeforeAfter) prints the signature.
 
 **Decision**: a TradeoffChart naming your default. Two qualities draw a 3x3 grid. Three or more (`more`, after `rules`) draw a radar per option, the outer ring high. Name each quality so high is better. Each option gives a level per quality (x, y, then `more`) and a few words per quality; `true` last tags the option that is what the project does now (As built).
 
@@ -73,17 +73,30 @@ files = MarkDownRenderer("- `db/budgets.sql`: one row per budget and month.\n- `
 
 `--kind plan --title "Plan: shared budgets" --action Approve --action "Change it"`
 
-**Merge**: RiskRadar, CheckedFacts, and WordingChange when instructions, prompts or help text changed. When the change shows on a screen, add Before and After pictures (`--picture`). Post it with the pull request's link (`--url`): the hub draws the checks, the review, the link and the lines added and removed under the card, so the body never repeats them.
+**Merge**: four headings, in this order: Why, What changed, Before, After. Before and After hold one sentence each and, when the change shows on a screen, a picture of the view (`--picture`). Under After, RiskRadar, CheckedFacts, and WordingChange when instructions, prompts or help text changed. Post it with the pull request's link (`--url`): the hub draws the checks, the review, the link and the lines added and removed under the card, so the body never repeats them.
 
 ```
-root = Stack([what, risk, facts, help])
-what = TextContent("The Spending page has an Export CSV button.")
+root = Stack([why, whyText, what, whatText, before, beforeText, beforeShot, after, afterText, afterShot, risk, facts, help])
+why = TextContent("### Why")
+whyText = TextContent("You asked to get your spending out of the app.")
+what = TextContent("### What changed")
+whatText = TextContent("The Spending page has an Export CSV button.")
+before = TextContent("### Before")
+beforeText = TextContent("The rows could only be read on the page.")
+beforeShot = Image("The Spending page with no export button", "before.png")
+after = TextContent("### After")
+afterText = TextContent("One press saves the rows as a file.")
+afterShot = Image("The Spending page with the Export CSV button above the table", "after.png")
 risk = RiskRadar(["Blast radius: low - one new button on one page", "Behavior: low - nothing that worked before changes", "Undo: low - reverting removes the button", "Evidence: low - ran on real November data", "Sensitivity: medium - the file holds your spending", "Novelty: low - uses the app's download helper", "Dependencies: low - no new libraries"])
 facts = CheckedFacts(["The file opens in Numbers and Excel.", "November gives 214 rows, the same as the page."], "Exported November from the dev database.\n\nRan `npm test`: 412 pass.", ["No custom date range yet."])
 help = WordingChange("Export your spending.", "Export your spending as a CSV file.", "Spending page tooltip")
 ```
 
-`--kind merge --url <PR> --title "Ready: Export CSV" --action "Merge it" --action "Hold off"`
+`--kind merge --url <PR> --title "Ready: Export CSV" --picture before.png --picture after.png --action "Merge it" --action "Hold off"`
+
+- A change nobody can see takes no picture: say so in one sentence under After.
+- One view side by side instead of under two headings: `BeforeAfter(Image("...", "before.png"), Image("...", "after.png"), "Spending page")`. A view with no Before is `BeforeAfter(null, Image("...", "new.png"))`, which marks it New.
+- Several pictures of one thing: `PictureGroup([Image("...", "a.png"), Image("...", "b.png")], "one caption")`.
 
 **Stuck**: YourSteps, only the steps the owner must do: what you cannot do yourself, such as entering a password, signing in or approving a payment. A YourStep adds, in order, the command (shown with a Copy button), why only they can do it, where (which computer) and when it counts as done. In the command, write a quote as `\"` and every backslash as `\\` (a Windows path too). On the owner's own computer the step also has Run in Terminal: an exit status of 0 on every step answers the card Done by itself, so give only commands that are safe to run as written, with no placeholder to fill in. It runs on the computer austere-axi runs on: when a command is meant for another one, say which in `where`.
 

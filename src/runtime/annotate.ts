@@ -332,7 +332,8 @@ const INTERACTIVE = [
   "summary",
   "[contenteditable='']",
   "[contenteditable='true']",
-  "[role=button]",
+  // A card's openable picture (pictures.ts) is a button, and still a part to note.
+  "[role=button]:not([data-austere-picture])",
   "[role=checkbox]",
   "[role=radio]",
   "[role=tab]",

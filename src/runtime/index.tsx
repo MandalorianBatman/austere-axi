@@ -22,6 +22,8 @@ import austereCss from "./austere.css";
 import fontCss from "austere:frame-fonts.css";
 import { austereLibrary, buildLibrary } from "./library.tsx";
 import { boxOf, createAnnotator } from "./annotate.ts";
+import { setupPictures } from "./pictures.ts";
+import type { PictureMessage } from "./pictures.ts";
 import { placeholderCss, withPlaceholders } from "./placeholders.ts";
 import type { Annotator, AnnotatorMessage, FocusMark, NoteMark, RefsTo } from "./annotate.ts";
 import { onRuntimeError, reportRuntimeError } from "./env.ts";
@@ -90,7 +92,10 @@ export type ChromeToFrame =
       folds?: unknown;
       /** The host can open a terminal on this computer for a step's command (`terminal`). */
       terminal?: unknown;
+      /** The hub's card frames. `true`: its pictures open in the hub's viewer; `"layout"`: drawn the same, opening nothing. */
+      pictures?: unknown;
     }
+  | { type: "focus-picture"; index: unknown }
   | { type: "mode"; mode: unknown; readOnly?: unknown }
   | { type: "theme"; theme: unknown }
   /** The hub's focused card: put the keyboard on this question. */
@@ -99,6 +104,7 @@ export type ChromeToFrame =
 /** What the frame posts to the chrome, sent as { austere: 1, ...message }. */
 export type FrameToChrome =
   | AnnotatorMessage
+  | PictureMessage
   | { type: "open-url"; url: string }
   | { type: "changes"; ids: string[] }
   | { type: "action"; item: ActionItem }
@@ -748,6 +754,8 @@ function boot() {
     ann.setCardKeys(d.cardKeys === true);
     restoreFolds(d.folds);
     if (d.terminal === true) offerTerminal((command) => bridge.send({ type: "terminal", command }));
+    if (d.pictures === true || d.pictures === "layout")
+      pictures ||= setupPictures(bridge.send, d.pictures === true);
     // "ready" only once rendering has started: the chrome sends live updates after it.
     await render(d.state || undefined);
     if (d.scrollY > 0) {
@@ -763,6 +771,10 @@ function boot() {
   });
   bridge.on("focus-question", (d) => {
     if (typeof d.key === "string") focusQuestion(d.key);
+  });
+  let pictures: ReturnType<typeof setupPictures> | null = null;
+  bridge.on("focus-picture", ({ index }) => {
+    if (typeof index === "number") pictures?.focus(index);
   });
   bridge.on("mode", (d) => {
     bridge.readOnly = d.readOnly === true;

@@ -285,6 +285,124 @@ html[data-austere-density="card"] .austere-page:has(.austere-diagram-box.is-wide
   object-fit: cover;
 }
 
+/* ── Pictures (PictureGroup, BeforeAfter) ── */
+.austere-pictures,
+.austere-compare {
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+}
+.austere-pictures figcaption,
+.austere-compare figcaption {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--austere-muted);
+}
+.austere-pictures-set {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+/* Whole pictures, at most the column wide, wrapping: what a page shows where nothing can open one large. */
+.austere-page .austere-pictures-set > img {
+  display: block;
+  max-width: 100%;
+  max-height: 560px;
+  height: auto;
+}
+.austere-pictures-more {
+  display: none;
+}
+/* A lead over a row of thumbnails; a card too narrow for them at full size keeps three to a row, smaller. */
+.austere-page .austere-pictures-set[data-austere-thumbs] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(88px, 30%), 1fr));
+  justify-items: start;
+}
+.austere-page .austere-pictures-set[data-austere-thumbs] > img:first-child {
+  grid-column: 1 / -1;
+  width: 100%;
+  max-height: 360px;
+  object-fit: scale-down;
+  border-radius: 6px;
+  background: var(--austere-theme-muted);
+}
+.austere-page .austere-pictures-set[data-austere-thumbs] > img:nth-child(n + 2) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 88px;
+  height: auto;
+  aspect-ratio: 88 / 60;
+  object-fit: cover;
+  object-position: left top;
+  border: 1px solid var(--austere-theme-border);
+  border-radius: 6px;
+}
+/* Past the thumbnails: not drawn, still read by a screen reader and paged by the viewer. */
+.austere-page .austere-pictures-set[data-austere-thumbs] > img[data-austere-rest] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  border: 0;
+  clip-path: inset(50%);
+}
+.austere-pictures-set[data-austere-thumbs] > .austere-pictures-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 88px;
+  aspect-ratio: 88 / 60;
+  padding: 0;
+  border: 1px solid var(--austere-theme-border);
+  border-radius: 6px;
+  background: var(--austere-theme-muted);
+  color: var(--austere-text);
+  font-family: var(--austere-font-mono);
+  font-size: 13px;
+  cursor: zoom-in;
+}
+.austere-pictures-more::after {
+  content: attr(data-count);
+}
+.austere-compare-set {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+/* Side by side while each has room to be read, stacked in a narrow card. */
+.austere-compare-side {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.austere-compare-label {
+  display: block;
+  margin-bottom: 4px;
+  font-family: var(--austere-font-mono);
+  font-size: 11px;
+  color: var(--austere-muted);
+}
+.austere-page .austere-compare-side > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 560px;
+  object-fit: scale-down;
+  object-position: top;
+  border: 1px solid var(--austere-theme-border);
+  border-radius: 6px;
+}
+img[data-austere-picture] {
+  cursor: zoom-in;
+}
+img[data-austere-picture]:focus-visible,
+.austere-pictures-more:focus-visible {
+  outline: 2px solid var(--austere-theme-ring);
+  outline-offset: 2px;
+}
+
 /* ── Diff ── */
 .austere-diff {
   width: 100%;

@@ -1226,3 +1226,140 @@
   width: 14px;
   height: 14px;
 }
+
+/* ── the picture viewer (picture-viewer.tsx): a card's picture over the whole window ── */
+.pv {
+  background: var(--background);
+  color: var(--foreground);
+}
+.pv-head {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 3);
+  min-height: 52px;
+  padding: 0 calc(var(--spacing) * 3);
+}
+.pv-title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-title);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv-place {
+  min-width: 6ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted-foreground);
+  font: var(--fs-xs) / 1.4 var(--font-mono);
+  white-space: nowrap;
+}
+/* At the end of the head, whatever the words before it take. */
+.pv-head .pv-btn {
+  margin-left: auto;
+}
+.pv-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--foreground);
+  cursor: pointer;
+}
+.pv-btn svg {
+  width: 18px;
+  height: 18px;
+}
+.pv-btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+.pv-btn:focus-visible,
+.pv-picture:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.pv-row {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 0 calc(var(--spacing) * 14);
+}
+.pv-stage {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+/* The auto margin centres a picture that fits and leaves every edge of a larger one reachable by scrolling. */
+.pv-picture {
+  display: block;
+  flex: none;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  cursor: default;
+}
+.pv-picture.zoomable {
+  cursor: zoom-in;
+}
+.pv-picture.whole {
+  cursor: grab;
+}
+.pv-picture img {
+  display: block;
+  max-width: none;
+  border-radius: inherit;
+}
+.pv-prev,
+.pv-next {
+  position: absolute;
+  top: calc(50% - 18px);
+}
+.pv-prev {
+  left: calc(var(--spacing) * 3);
+}
+.pv-next {
+  right: calc(var(--spacing) * 3);
+}
+.pv-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing);
+  padding: calc(var(--spacing) * 3);
+  text-align: center;
+}
+.pv-caption {
+  max-width: 70ch;
+  /* A long one scrolls, so the picture keeps the window. */
+  max-height: 6lh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.pv-hint {
+  min-height: 1.4em;
+  color: var(--muted-foreground);
+  font: var(--fs-xs) / 1.4 var(--font-mono);
+}
+/* A phone: the picture takes the whole width, so the arrows have a strip of their own under it, covering none of it. */
+@media (max-width: 640px) {
+  .pv-row {
+    padding: 0 calc(var(--spacing) * 2);
+  }
+  .pv-row:has(.pv-prev) {
+    padding-bottom: 44px;
+  }
+  .pv-prev,
+  .pv-next {
+    top: auto;
+    bottom: 4px;
+  }
+}

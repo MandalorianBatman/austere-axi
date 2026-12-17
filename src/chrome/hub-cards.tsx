@@ -111,7 +111,9 @@ function CardFrame({ card, max }: { card: HubCard; max?: number }): ReactElement
       if (!ref.current || e.source !== ref.current.contentWindow) return;
       const d = e.data as FrameMessage | null | undefined;
       if (d?.austere !== 1) return;
-      if (d.type === "hello") post({ type: "init", mode: "read", scrollY: 0, readOnly: true });
+      if (d.type === "hello")
+        // "layout": a group draws here as the focused card draws it, but a press on the grid's card opens the card.
+        post({ type: "init", mode: "read", scrollY: 0, readOnly: true, pictures: "layout" });
       else if (d.type === "size" && typeof d.height === "number" && d.height > 0)
         setHeight(Math.ceil(d.height));
       else if (d.type === "open-url") openExternal(d.url);

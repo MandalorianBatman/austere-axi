@@ -110,6 +110,8 @@ export type FrameMessage = { austere: 1 } & (
   | { type: "history"; id?: unknown }
   | { type: "note-action"; action?: unknown; id?: unknown }
   | { type: "edit"; item?: unknown }
+  /** A hub card's frame (after init's `pictures`): a picture pressed. */
+  | { type: "picture"; index?: unknown; pictures?: unknown }
 );
 
 /** Messages the chrome posts to the frame. */
