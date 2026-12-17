@@ -521,6 +521,36 @@ test("the first-mate note's request id follows the card's words alone, not the t
   }
 });
 
+test("fm-send's resolved line does not turn the answered card's title into the answer text", async () => {
+  const h = home();
+  const db = await openDatabase(":memory:");
+  try {
+    applyRecord(
+      db,
+      h,
+      LEDGER("auth-api", "needs-decision", "tokens", "needs-decision: JWT or opaque tokens?"),
+    );
+    applyRecord(
+      db,
+      h,
+      LEDGER(
+        "auth-api",
+        "resolved",
+        "tokens",
+        'answered: The captain answered on your card "JWT or opaque tokens?": JWT',
+      ),
+    );
+    const c = db
+      .prepare("SELECT * FROM cards WHERE task_key = 'auth-api'")
+      .get() as unknown as CardRow;
+    assert.equal(c.state, "working");
+    assert.equal(c.title, "auth-api is working on your answer");
+  } finally {
+    db.close();
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
 test("migration 22 is additive: a schema 21 hub.db keeps its cards and thread, gains the columns, and opens again unchanged", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "austere-mig-"));
   const file = path.join(dir, "hub.db");

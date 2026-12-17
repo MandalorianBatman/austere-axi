@@ -160,7 +160,8 @@ export function statusPatch(
         raised_by: "agent",
         state: "working",
         stopped: 0,
-        title: title(task),
+        // fm-send's own `resolved` line echoes the whole answer: the card keeps a plain title instead of becoming it.
+        title: state === "resolved" ? `${task} is working on your answer` : title(task),
       };
   }
 }
