@@ -287,7 +287,7 @@ function sentLine(c: HubCard): string {
     a.action ??
     a.reply ??
     (a.notes.length ? plural(a.notes.length, "note") : "");
-  return `Sent ${ago === "now" ? "just now" : `${ago} ago`}${a.via?.startsWith("gh ") ? " to GitHub" : a.via && a.via !== "card answer" ? " to firstmate" : ""}${what ? `: ${what.length > 120 ? `${what.slice(0, 119)}…` : what}` : ""}`;
+  return `Sent ${ago === "now" ? "just now" : `${ago} ago`}${a.via?.startsWith("gh ") ? " to GitHub" : a.via === "fm-send.sh" ? " to the crewmate" : a.via && a.via !== "card answer" ? " to firstmate" : ""}${what ? `: ${what.length > 120 ? `${what.slice(0, 119)}…` : what}` : ""}`;
 }
 
 const WHO = { you: "You", firstmate: "First mate", crewmate: "Crewmate", terminal: "Terminal" };
@@ -298,9 +298,18 @@ const ago = (at: number): string => (since(at) === "now" ? "just now" : `${since
 function noteState(m: CardMessage): { text: string; waiting: boolean } | null {
   if (m.who !== "you") return null;
   if (m.announced === undefined) return { text: "Recorded on the task", waiting: false };
+  if (m.to === "crewmate")
+    return m.taken_at
+      ? { text: `Taken by the crewmate ${ago(m.taken_at)}`, waiting: false }
+      : { text: "Sent to the crewmate, not taken yet", waiting: true };
   if (m.taken_at) return { text: `Taken by the first mate ${ago(m.taken_at)}`, waiting: false };
   return m.announced
-    ? { text: "Sent, not taken yet", waiting: true }
+    ? {
+        text: m.fallback
+          ? `Sent to the first mate, not taken yet (${m.fallback})`
+          : "Sent, not taken yet",
+        waiting: true,
+      }
     : { text: "Saved, the first mate is not woken yet", waiting: true };
 }
 
@@ -310,6 +319,10 @@ function mateLine(c: HubCard): string {
   const last = c.thread.findLast((m) => m.who !== "terminal");
   if (last?.who === "you" && last.announced === undefined) return "Recorded on the task";
   if (!c.answers_next) return "";
+  if (c.answers_next === "crewmate")
+    return last?.taken_at
+      ? `The crewmate took it ${ago(last.taken_at)}`
+      : "Waiting for the crewmate";
   if (last?.taken_at) return `The first mate took it ${ago(last.taken_at)}`;
   return c.mate === "offline"
     ? "The first mate is offline; its inbox keeps your answer"
@@ -405,7 +418,7 @@ function Thread({ card, onParts }: { card: HubCard; onParts(ids: string[]): void
       </ol>
       {card.answers_next ? (
         <p className="cf-sent" role="status">
-          Waiting for the first mate to answer
+          Waiting for the {card.answers_next === "crewmate" ? "crewmate" : "first mate"} to answer
         </p>
       ) : null}
     </>

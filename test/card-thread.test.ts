@@ -58,9 +58,10 @@ test(
     const h = home();
     const c = {
       id: "aaaaaaaaaaaa",
-      kind: "decision" as const,
-      raised_by: "agent" as const,
-      stopped: 0,
+      // A stuck task is the first mate's to answer; a crewmate's own card goes straight to the crewmate.
+      kind: "attention" as const,
+      raised_by: "app" as const,
+      stopped: 1,
       state: "open" as const,
       task_key: "t-1",
       title: "Pick a db",
@@ -116,9 +117,9 @@ test(
         h,
         {
           id,
-          kind: "decision",
-          raised_by: "agent",
-          stopped: 0,
+          kind: "attention",
+          raised_by: "app",
+          stopped: 1,
           state: "open" as const,
           task_key: "t-1",
           title: "Pick a db",
@@ -138,9 +139,9 @@ test(
         h,
         {
           id,
-          kind: "decision",
-          raised_by: "agent",
-          stopped: 0,
+          kind: "attention",
+          raised_by: "app",
+          stopped: 1,
           state: "open" as const,
           task_key: "t-1",
           title: "Pick a db",

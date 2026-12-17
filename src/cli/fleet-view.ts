@@ -135,6 +135,8 @@ interface MessageRow {
   text: string;
   at: number;
   taken_at: number | null;
+  /** `crewmate`: the answer went straight to the crewmate that wrote the card. */
+  recipient: string | null;
   /** When the first mate first replied to this note. */
   replied_at: number | null;
 }
@@ -176,7 +178,7 @@ function messageLines(m: MessageRow, card: CardRef | undefined): ActivityLine[] 
       // A reply proves the note was read, and the pass may have noticed the taking after it.
       at: Math.min(m.taken_at, m.replied_at ?? m.taken_at),
       kind: "taken",
-      text: `The first mate took your ${chat ? "message" : "answer"}`,
+      text: `The ${m.recipient === "crewmate" ? "crewmate" : "first mate"} took your ${chat ? "message" : "answer"}`,
     });
   return out;
 }
@@ -231,7 +233,7 @@ export function readActivity(db: sqlite.DatabaseSync): ActivityResponse {
   const listed = new Set(homes);
   const messages = db
     .prepare(
-      `SELECT id, ref, home, who, text, at, taken_at,
+      `SELECT id, ref, home, who, text, at, taken_at, recipient,
          (SELECT MIN(r.at) FROM card_messages r WHERE r.home = m.home AND r.note_id = m.note_id AND r.who = 'firstmate') AS replied_at
        FROM card_messages m ORDER BY MAX(at, COALESCE(taken_at, 0)) DESC LIMIT ?`,
     )

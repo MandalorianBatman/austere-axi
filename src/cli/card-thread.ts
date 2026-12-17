@@ -13,6 +13,7 @@ import {
   type Receipts,
   type Ready,
 } from "./firstmate-inbox.ts";
+import { recordHandled } from "./firstmate-send.ts";
 import { inTransaction } from "./projects.ts";
 
 export const CARD_THREAD_SCHEMA = `
@@ -26,7 +27,10 @@ CREATE TABLE IF NOT EXISTS card_messages (
   text TEXT NOT NULL,
   at INTEGER NOT NULL,
   announced INTEGER NOT NULL DEFAULT 1,
-  taken_at INTEGER
+  taken_at INTEGER,
+  recipient TEXT,
+  record TEXT,
+  fallback TEXT
 );
 CREATE INDEX IF NOT EXISTS card_messages_ref ON card_messages(ref, at);
 CREATE UNIQUE INDEX IF NOT EXISTS card_messages_note ON card_messages(home, note_id, who) WHERE note_id IS NOT NULL;
@@ -49,6 +53,9 @@ interface MessageRow {
   note_id: string | null;
   announced: number;
   taken_at: number | null;
+  recipient: string | null;
+  record: string | null;
+  fallback: string | null;
 }
 
 function toMessage(r: MessageRow): CardMessage {
@@ -57,7 +64,11 @@ function toMessage(r: MessageRow): CardMessage {
     who: r.who,
     text: r.text,
     at: r.at,
-    ...(r.who === "you" && r.note_id ? { announced: r.announced === 1, taken_at: r.taken_at } : {}),
+    ...(r.who === "you" && (r.note_id || r.record || r.recipient === "crewmate")
+      ? { announced: r.announced === 1, taken_at: r.taken_at }
+      : {}),
+    ...(r.who === "you" && r.recipient === "crewmate" ? { to: "crewmate" as const } : {}),
+    ...(r.who === "you" && r.fallback ? { fallback: r.fallback } : {}),
   };
 }
 
@@ -70,19 +81,26 @@ export function recordSent(
     text: string;
     at: number;
     note?: { id: string; requestId: string; announced: boolean; acknowledged: boolean } | null;
+    /** Sent straight to the crewmate: its steering record (a file name in its inbox; null when fm-send's record cannot be followed) and the request id in it; `taken`: the record was already in handled/. */
+    crewmate?: { record: string | null; requestId: string; taken: boolean } | null;
+    /** Why this answer, which belonged to the crewmate, went to the first mate. */
+    fallback?: string | null;
   },
 ): void {
   db.prepare(
-    "INSERT OR IGNORE INTO card_messages (ref, home, note_id, request_id, who, text, at, announced, taken_at) VALUES (?, ?, ?, ?, 'you', ?, ?, ?, ?)",
+    "INSERT OR IGNORE INTO card_messages (ref, home, note_id, request_id, who, text, at, announced, taken_at, recipient, record, fallback) VALUES (?, ?, ?, ?, 'you', ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     m.ref,
     m.home,
     m.note?.id ?? null,
-    m.note?.requestId ?? null,
+    m.crewmate?.requestId ?? m.note?.requestId ?? null,
     m.text,
     m.at,
     m.note ? (m.note.announced || m.note.acknowledged ? 1 : 0) : 1,
-    m.note?.acknowledged ? m.at : null,
+    m.note?.acknowledged || m.crewmate?.taken ? m.at : null,
+    m.crewmate ? "crewmate" : m.note ? "firstmate" : null,
+    m.crewmate?.record ?? null,
+    m.fallback ?? null,
   );
 }
 
@@ -100,6 +118,10 @@ export function recordCrewmate(
   db.prepare(
     "INSERT INTO card_messages (ref, home, who, text, at) VALUES (?, ?, 'crewmate', ?, ?)",
   ).run(ref, home, text, at);
+  // A reply is proof the crewmate read what was sent to it.
+  db.prepare(
+    "UPDATE card_messages SET taken_at = ? WHERE ref = ? AND home = ? AND who = 'you' AND recipient = 'crewmate' AND taken_at IS NULL AND at <= ?",
+  ).run(at, ref, home, at);
 }
 
 /** What a step run in the owner's terminal brought back. */
@@ -132,14 +154,14 @@ export function threadsOf(db: sqlite.DatabaseSync, refs?: string[]): Map<string,
 }
 
 /**
- * Who a card waits on next: the first mate, while the card is sent and the owner's last word, a note the first mate
- * holds, has no answer yet. A captain hold has no note and nothing to wait for.
+ * Who a card waits on next: the crewmate, while the card is sent and the owner's last word went straight to it; the
+ * first mate, while that word is a note the first mate holds. Either has no answer yet. A captain hold has no note
+ * and nothing to wait for.
  */
-export function answersNext(thread: CardMessage[], state: string): "firstmate" | null {
+export function answersNext(thread: CardMessage[], state: string): "firstmate" | "crewmate" | null {
   const last = thread.findLast((m) => m.who !== "terminal");
-  return state === "sent" && last?.who === "you" && last.announced !== undefined
-    ? "firstmate"
-    : null;
+  if (state !== "sent" || last?.who !== "you" || last.announced === undefined) return null;
+  return last.to === "crewmate" ? "crewmate" : "firstmate";
 }
 
 /** Whether a reply arrived after the owner last saw the card. */
@@ -229,7 +251,7 @@ export async function syncInbox(
   run: InboxRunner = runInbox,
   now = Date.now(),
 ): Promise<InboxPass> {
-  let changed = 0;
+  let changed = takeCrewmateRecords(db, home, now);
   const unannounced = db
     .prepare(
       "SELECT id, note_id FROM card_messages WHERE home = ? AND who = 'you' AND announced = 0 AND note_id IS NOT NULL",
@@ -341,4 +363,105 @@ function takeReceipts(
       );
   });
   return changed;
+}
+
+/** Most thread lines the first mate's next note carries, and how far back they may reach. */
+export const ACTIVITY_LINES = 8;
+export const ACTIVITY_WINDOW_MS = 6 * 60 * 60 * 1000;
+
+/** What the first mate is told of the answers that went straight to crewmates: `next-turn` (default) at its next note, `wake` at once. */
+export type CopyMode = "next-turn" | "wake";
+
+export function copyModeOf(db: sqlite.DatabaseSync, home: string): CopyMode {
+  const r = db.prepare("SELECT copy_mode FROM card_sources WHERE home = ?").get(home) as
+    | { copy_mode: string | null }
+    | undefined;
+  return r?.copy_mode === "wake" ? "wake" : "next-turn";
+}
+
+function excerpt(text: string, max: number): string {
+  const line = text.trim().split("\n")[0].replace(/\s+/g, " ");
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+/**
+ * The lines that open austere's next note to the first mate: the answers that went straight to crewmates and what
+ * the crewmates said back in those cards' threads since the last note, newest eight within six hours. `upTo` is the
+ * newest message the lines account for; `activitySeen` moves the cursor there once the note is saved, so no line comes
+ * twice. Empty `head` when there is nothing to tell.
+ */
+export function crewmateActivity(
+  db: sqlite.DatabaseSync,
+  home: string,
+  now = Date.now(),
+): { head: string; upTo: number } {
+  const cursor =
+    (
+      db.prepare("SELECT activity_cursor FROM card_sources WHERE home = ?").get(home) as
+        | { activity_cursor: number }
+        | undefined
+    )?.activity_cursor ?? 0;
+  const rows = db
+    .prepare(
+      `SELECT m.id, m.who, m.text, c.task_key, c.title FROM card_messages m JOIN cards c ON c.id = m.ref
+       WHERE m.home = ? AND m.id > ? AND m.at >= ?
+         AND ((m.who = 'you' AND m.recipient = 'crewmate')
+           OR (m.who = 'crewmate' AND EXISTS (SELECT 1 FROM card_messages y WHERE y.ref = m.ref AND y.who = 'you' AND y.recipient = 'crewmate')))
+       ORDER BY m.id DESC`,
+    )
+    .all(home, cursor, now - ACTIVITY_WINDOW_MS) as {
+    id: number;
+    who: string;
+    text: string;
+    task_key: string | null;
+    title: string;
+  }[];
+  if (!rows.length) return { head: "", upTo: cursor };
+  const shown = rows.slice(0, ACTIVITY_LINES).reverse();
+  const lines = shown.map(
+    (r) =>
+      `- ${r.task_key ?? "?"} ("${excerpt(r.title, 50)}"): ${r.who === "you" ? "the captain's answer went straight to the crewmate" : "the crewmate replied"}: ${excerpt(r.text, 120)}`,
+  );
+  const more = rows.length - shown.length;
+  const head = [
+    "Card threads with crewmates since austere's last note (their answers went straight to the crewmates; nothing here needs relaying):",
+    ...lines,
+    ...(more > 0 ? [`- and ${more} earlier`] : []),
+  ].join("\n");
+  return { head, upTo: rows[0].id };
+}
+
+/** The note that carried `upTo`'s lines is saved: the next one starts after it. */
+export function activitySeen(db: sqlite.DatabaseSync, home: string, upTo: number): void {
+  db.prepare(
+    "UPDATE card_sources SET activity_cursor = ? WHERE home = ? AND activity_cursor < ?",
+  ).run(upTo, home, upTo);
+}
+
+/** Crewmate answers whose steering record moved into handled/ were taken; the record is `<task>.inbox/<name>`. */
+export function takeCrewmateRecords(db: sqlite.DatabaseSync, home: string, now: number): number {
+  const open = db
+    .prepare(
+      "SELECT id, record FROM card_messages WHERE home = ? AND who = 'you' AND recipient = 'crewmate' AND record IS NOT NULL AND taken_at IS NULL",
+    )
+    .all(home) as { id: number; record: string }[];
+  let changed = 0;
+  for (const m of open) {
+    if (!recordHandled(home, m.record)) continue;
+    changed += Number(
+      db
+        .prepare("UPDATE card_messages SET taken_at = ? WHERE id = ? AND taken_at IS NULL")
+        .run(now, m.id).changes,
+    );
+  }
+  return changed;
+}
+
+/** The id of the newest message of a home. */
+export function newestMessage(db: sqlite.DatabaseSync, home: string): number {
+  return (
+    db.prepare("SELECT COALESCE(MAX(id), 0) AS n FROM card_messages WHERE home = ?").get(home) as {
+      n: number;
+    }
+  ).n;
 }

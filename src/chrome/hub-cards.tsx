@@ -283,7 +283,13 @@ function Card({ card: c, manual, onOpen, onLook, onMove, onStep }: CardProps): R
             <b>{reply.who === "crewmate" ? "Crewmate" : "First mate"}</b> {firstLine(reply.text)}
           </p>
         ) : c.answers_next ? (
-          <p className="cc-reply waiting">Waiting for the first mate</p>
+          <p className="cc-reply waiting">
+            {c.answers_next === "crewmate"
+              ? c.thread.findLast((m) => m.who === "you")?.taken_at
+                ? "The crewmate took it"
+                : "Waiting for the crewmate"
+              : "Waiting for the first mate"}
+          </p>
         ) : null}
         {words || c.state !== "done" ? (
           <div className="cc-foot">

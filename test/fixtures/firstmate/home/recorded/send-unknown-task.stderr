@@ -1,0 +1,2 @@
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+error: target 'nosuch' is not resolvable (tried meta=@HOME@/state/nosuch.meta; metadata window/terminal lookup; backend=none). Use fm-nosuch for a recorded task/lane, or pass a well-formed explicit backend target such as session:window.

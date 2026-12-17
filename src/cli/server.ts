@@ -215,7 +215,13 @@ import {
 import type { Card, CardAnswer, CardFilter } from "./cards.ts";
 import { getFile, viewable } from "./card-files.ts";
 import { getPicture, hasPictures } from "./card-pictures.ts";
-import { recordSent, recordTerminal, syncInbox } from "./card-thread.ts";
+import {
+  activitySeen,
+  newestMessage,
+  recordSent,
+  recordTerminal,
+  syncInbox,
+} from "./card-thread.ts";
 import {
   cardSteps,
   newestPending,
@@ -3716,7 +3722,7 @@ ${FAVICON_LINK}
         return { sent: false, error: "that firstmate home is no longer read" };
       }
       try {
-        delivered = await deliverAnswer(card.source_ref, card, answer);
+        delivered = await deliverAnswer(card.source_ref, card, answer, { db: hub.db });
         via = delivered.via;
       } catch (err) {
         const why = (err as { stderr?: unknown }).stderr;
@@ -3745,7 +3751,11 @@ ${FAVICON_LINK}
           text: delivered.text,
           at,
           note: delivered.note,
+          crewmate: delivered.crewmate ?? null,
+          fallback: delivered.fallback ?? null,
         });
+      if (delivered?.copied)
+        activitySeen(hub.db, card.source_ref, newestMessage(hub.db, card.source_ref));
     });
     return { sent: true, via, version: at };
   }

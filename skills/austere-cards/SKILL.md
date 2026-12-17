@@ -26,7 +26,7 @@ austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body card.txt 
 
 **The answer.** `austere-axi card answer <id> --wait 30m` (MCP: `card_answer`) returns the button, one line per question (`- database: "SQLite", changed`; also `as proposed`, `skipped`, `written in`), the form values, the owner's reply and their notes on parts of the body (`fact 2`, `step 1`, `part 3`, `Blast radius`).
 
-**The thread.** Their answers, whether the first mate took them, and the first mate's replies show under the card. To add your own words (what you did with their answer), `austere-axi card reply --task "$FM_TASK_ID" --body -` with the words on stdin (MCP: `card_reply`). It never changes the card.
+**The thread.** Their answers, whether you or the first mate took them, and the replies show under the card. When a firstmate crewmate posted the card, the owner's answer (a button, form values, a reply, notes) arrives in your steering inbox, not through the first mate: read the message, do the work, and answer once in the thread. To add your own words (what you did with their answer), `austere-axi card reply --task "$FM_TASK_ID" --body -` with the words on stdin (MCP: `card_reply`). It never changes the card.
 
 ## Copy rules
 

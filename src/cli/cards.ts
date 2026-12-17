@@ -77,6 +77,8 @@ export interface CardRow extends Omit<
   body: string | null;
   actions: string;
   answer: string | null;
+  /** The ledger's key of the decision this card asks (what `fm-send --resolve-key` closes); null when it has none. */
+  decision_key: string | null;
 }
 
 /** A card as the list gives it: actions parsed, the body to show, and its group and score. */
@@ -102,7 +104,8 @@ CREATE TABLE IF NOT EXISTS cards (
   state TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  seen_at INTEGER
+  seen_at INTEGER,
+  decision_key TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS cards_task ON cards(source, source_ref, task_key) WHERE task_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS cards_updated ON cards(updated_at);
@@ -236,11 +239,12 @@ function toCard(
     rv && r.seen_at != null && r.seen_at < r.updated_at
       ? changedSince(rv.db, r.id, r.seen_at, versionOf(r))
       : [];
+  const { decision_key: _key, ...row } = r;
   let actions = parsed<CardAction[]>(r.actions, []);
   if (!actions.length && r.source === "firstmate")
     actions = (FIRSTMATE_ACTIONS[r.kind] ?? []).map((label) => ({ label }));
   return {
-    ...r,
+    ...row,
     pr: cardPr(r.url, facts),
     actions,
     answer: parsed<CardAnswer | null>(r.answer, null),
@@ -572,8 +576,8 @@ export function writeSourceCard(
     };
     const id = crypto.randomBytes(6).toString("hex");
     db.prepare(
-      `INSERT INTO cards (id, source, source_ref, project, task_key, kind, raised_by, stopped, holds, priority, title, body, text, url, actions, state, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO cards (id, source, source_ref, project, task_key, kind, raised_by, stopped, holds, priority, title, body, text, url, actions, state, created_at, updated_at, decision_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       source,
@@ -593,6 +597,7 @@ export function writeSourceCard(
       row.state,
       at,
       at,
+      row.decision_key ?? null,
     );
     return;
   }
