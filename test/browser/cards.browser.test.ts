@@ -882,7 +882,7 @@ test("card questions: a reply carries the picks as context, and a re-posted card
 });
 
 const SHOWN_DEFAULTS = (items: string) => `root = Stack([plan])
-plan = Form("share", btns, [q1, q2, q3, q4])
+plan = Form("share", btns, [q1, q2, q3, q4, q5])
 btns = Buttons([])
 q1 = FormControl("Who can Sam invite?", invite)
 invite = RadioGroup("invite", [${items}], "household")
@@ -893,7 +893,10 @@ q2 = FormControl("Budgets per page", Slider("size", "discrete", 1, 10, 1, [3]))
 q3 = FormControl("Tell Sam", SwitchGroup("tell", [s1]))
 s1 = SwitchItem("By email", "", "email", true)
 q4 = FormControl("Parts", PlanStrip([p1], "careful"))
-p1 = PlanPart("The budgets table", [], true)`;
+p1 = PlanPart("The budgets table", [], true)
+q5 = FormControl("Remind Sam on", Chips("day", "single", [d1, d2], null, "mon"))
+d1 = ChipItem("mon", "Monday")
+d2 = ChipItem("fri", "Friday")`;
 
 // Only the choice pick is kept across a re-post, so the form is restored without the other fields.
 test("card questions: a re-posted card still sends the defaults its other fields show", async (t) => {
@@ -912,7 +915,7 @@ test("card questions: a re-posted card still sends the defaults its other fields
   const { page, problems, close } = await cardsTab(1440);
   let { dialog, body } = await openCard(page, id);
   await tick(body.getByRole("radio", { name: /Anyone with the link/ }));
-  await dialog.getByText("1 of 4 picked · 3 defaults · 1 changed").waitFor();
+  await dialog.getByText("1 of 5 picked · 4 defaults · 1 changed").waitFor();
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
   post(args, SHOWN_DEFAULTS("r1, r2, r3"));
@@ -921,7 +924,7 @@ test("card questions: a re-posted card still sends the defaults its other fields
   ({ dialog, body } = await openCard(page, id));
   // The next pick reports the whole form, the defaults stored again included.
   await tick(body.getByRole("radio", { name: /Only people you name/ }));
-  await dialog.getByText("1 of 4 picked · 3 defaults · 1 changed").waitFor();
+  await dialog.getByText("1 of 5 picked · 4 defaults · 1 changed").waitFor();
   await dialog.getByRole("button", { name: /Send now/ }).click();
   await (await answered(page)).first().waitFor();
   const sent = (await cards()).groups.flatMap((g) => g.cards).find((c) => c.id === id);
@@ -930,6 +933,7 @@ test("card questions: a re-posted card still sends the defaults its other fields
     size: [3],
     tell: { email: true },
     careful: ["1"],
+    day: "mon",
   });
   assert.deepEqual(problems, []);
   await close();

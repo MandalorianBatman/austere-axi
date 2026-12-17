@@ -12,6 +12,7 @@ interface FieldProps {
   name?: unknown;
   defaultValue?: unknown;
   items?: unknown;
+  type?: unknown;
   value?: unknown;
 }
 
@@ -30,10 +31,17 @@ function checkedDefault({ items }: FieldProps): Record<string, boolean> | undefi
   return out;
 }
 
-// Stock fields that show a default but store nothing until the reviewer changes them, so a
-// Form's button sent only the answers the reviewer touched. Each entry gives the value the
-// field shows untouched, in the shape the field itself stores. OptionCards and Chips store
-// their default already.
+/** What a single or multiple choice shows untouched: a string, or a list of strings. */
+function choiceDefault(type: unknown, value: unknown): string | string[] | undefined {
+  const list = (Array.isArray(value) ? value : [value]).filter((v) => typeof v === "string");
+  if (type === "single") return list[0] || undefined;
+  return Array.isArray(value) || list[0] ? list : undefined;
+}
+
+// Stock fields whose shown default has to be stored here, so that a Form's button sends it
+// and not only the answers the reviewer touched. Each entry gives the value the field shows
+// untouched, in the shape the field itself stores. OptionCards and Chips store theirs once,
+// on mount, which a restore of saved values can undo without them looking again.
 const SHOWN_DEFAULT: Record<string, (props: FieldProps) => unknown> = {
   RadioGroup: ({ defaultValue }) =>
     typeof defaultValue === "string" && defaultValue ? defaultValue : undefined,
@@ -43,11 +51,13 @@ const SHOWN_DEFAULT: Record<string, (props: FieldProps) => unknown> = {
     Array.isArray(defaultValue) && defaultValue.length ? defaultValue : undefined,
   CheckBoxGroup: checkedDefault,
   SwitchGroup: checkedDefault,
+  OptionCards: ({ type, defaultValue }) => choiceDefault(type ?? "single", defaultValue),
+  Chips: ({ type, defaultValue }) => choiceDefault(type ?? "multiple", defaultValue),
 };
 
 /**
  * The stock renderer, plus: once the page has streamed in, a field with nothing stored yet
- * stores the default it shows, as OptionCards does. A stored value is never replaced: it may
+ * stores the default it shows. A stored value is never replaced: it may
  * be the reviewer's answer, and the field shows what is stored, so what is sent is what the
  * reviewer sees. A field bound to a $variable keeps its binding. Any other component's
  * renderer comes back as it was.
