@@ -169,6 +169,7 @@
     max-height: calc(100dvh - var(--topbar-h) - 44px - var(--spacing) * 22);
   }
 }
+/* The rail goes full width under the grid; a crewmate's summary then opens under its row (RAIL_BESIDE, crew-panels.tsx). */
 @media (width < 1100px) {
   .cards-body {
     flex-direction: column;
@@ -950,6 +951,17 @@
   max-width: calc(100vw - 16px);
   padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
   text-wrap: wrap;
+}
+/* Read only, and under its row on a narrow window it lies over the next rows: the pointer goes through it, and through
+   Radix's wrapper round it, to them, also while it fades out. */
+.crew-tip.crew-tip,
+[data-radix-popper-content-wrapper]:has(> .crew-tip) {
+  pointer-events: none;
+}
+/* Gone at once when it closes. Radix keeps a fading tooltip listening for another to open, so a summary reopened while
+   its last one still faded out (the pointer back on its row within 150ms) was closed again by that last one. */
+.crew-tip.crew-tip[data-state="closed"] {
+  animation: none;
 }
 .crew-sum {
   overflow-wrap: anywhere;

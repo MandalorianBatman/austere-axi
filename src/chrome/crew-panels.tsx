@@ -15,6 +15,7 @@ import { basename, joinText, since } from "./format.ts";
 import { get } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
 import { useHub } from "./hub-store.ts";
+import { useIsMobile } from "@/chrome/hooks/use-mobile";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/chrome/ui/tooltip";
 
 // The ledgers and the sessions of the first mate and the crewmates are files: the pulse says when they grow.
@@ -69,6 +70,12 @@ const CHECKS_WORD: Record<NonNullable<NonNullable<CrewMember["pr"]>["checks"]>, 
   merged: "merged",
   closed: "closed",
 };
+
+/**
+ * The rail stands beside the grid from this width (cards.css), with the grid's room to its left for a summary. Below it
+ * the rail is the window's full width, with no room beside a row.
+ */
+const RAIL_BESIDE = 1100;
 
 const prNumber = (url: string): string => /\/pull\/(\d+)/.exec(url)?.[1] ?? "";
 
@@ -177,6 +184,8 @@ function CrewRow({
   onOpen(c: HubCard): void;
 }): ReactElement {
   const title = m.title ?? card?.title ?? m.task;
+  // Under its row on a full-width rail (above it, when the window ends first).
+  const side = useIsMobile(RAIL_BESIDE) ? "bottom" : "left";
   const state = m.state === null || m.state === "working" ? null : stateWord(m).toLowerCase();
   const words = joinText([state, m.now?.text]) || "no report yet";
   return (
@@ -198,7 +207,7 @@ function CrewRow({
             <span className="age">{m.now ? since(m.now.at, now) : ""}</span>
           </button>
         </TooltipTrigger>
-        <TooltipContent side="left" align="start" className="crew-tip">
+        <TooltipContent side={side} align="start" className="crew-tip">
           <CrewSummary m={m} title={title} now={now} />
         </TooltipContent>
       </Tooltip>
