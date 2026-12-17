@@ -221,34 +221,36 @@ Write-Host -NoNewline 'Press Return to close this window. '
 `;
 
 // One statement at a time, so the first that fails ends the run. A program's own stderr lines arrive as
-// NativeCommandError records and are not failures: its exit code says that. Dot-sourcing a script block keeps
-// variables between statements; Invoke-Expression would drop a native program's stderr in Windows PowerShell 5.1.
+// NativeCommandError records and are not failures: its exit code says that. Each statement is dot-sourced as a
+// script block, never Invoke-Expression, which drops a native program's stderr in Windows PowerShell 5.1. It runs
+// in this scope so variables carry on, so the wrapper's own names are prefixed: a command assigning $austereLog
+// or $austereFailed is not likely, one assigning $log or $failed is.
 const PS_INNER = `$ErrorActionPreference = 'Continue'
 $utf8 = New-Object System.Text.UTF8Encoding $false
-$log = New-Object System.IO.StreamWriter((Join-Path $PSScriptRoot 'output'), $false, $utf8)
-$log.AutoFlush = $true
-function Out-Both { process { Write-Host $_; $log.WriteLine($_) } }
+$austereLog = New-Object System.IO.StreamWriter((Join-Path $PSScriptRoot 'output'), $false, $utf8)
+$austereLog.AutoFlush = $true
+function Out-Austere { process { Write-Host $_; $austereLog.WriteLine($_) } }
 $text = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'command'))
 $tokens = $null
 $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$errors)
-if ($errors.Count) { $errors | ForEach-Object { $_.Message } | Out-Both; exit 1 }
+if ($errors.Count) { $errors | ForEach-Object { $_.Message } | Out-Austere; exit 1 }
 foreach ($statement in $ast.EndBlock.Statements) {
   $global:LASTEXITCODE = 0
-  $script:failed = $false
+  $script:austereFailed = $false
   try {
     . ([scriptblock]::Create($statement.Extent.Text)) 2>&1 | ForEach-Object {
       if ($_ -is [System.Management.Automation.ErrorRecord]) {
-        if ($_.FullyQualifiedErrorId -notlike 'NativeCommandError*') { $script:failed = $true }
+        if ($_.FullyQualifiedErrorId -notlike 'NativeCommandError*') { $script:austereFailed = $true }
         "$_"
       } else { $_ }
-    } | Out-String -Stream | Out-Both
+    } | Out-String -Stream | Out-Austere
   } catch {
-    "$_" | Out-Both
-    $script:failed = $true
+    "$_" | Out-Austere
+    $script:austereFailed = $true
   }
   if ($global:LASTEXITCODE -ne 0) { exit $global:LASTEXITCODE }
-  if ($script:failed) { exit 1 }
+  if ($script:austereFailed) { exit 1 }
 }
 exit 0
 `;
