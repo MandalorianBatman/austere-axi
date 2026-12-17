@@ -150,6 +150,19 @@ Each firstmate card has a thread, kept in the hub's database (`card_messages`): 
 - **The crewmate** that wrote the card speaks in the thread with `austere-axi card reply --task "$FM_TASK_ID" --body -` (the words on stdin; MCP: `card_reply`). It adds a line and nothing else.
 - Whether the first mate replies to each note is its own call; the plumbing is austere's, firstmate is never changed.
 
+### Plans
+
+A plan card's PlanStrip draws each part as a row with a bar on a time line. Beyond a title, what it waits on (`after`), a careful-review tick, a note and a size, a `PlanPart` takes:
+
+- **kind:** `"change"` (the default) ships a pull request; `"answer"` finds something out, ships nothing and has no careful tick. An answer part is tagged "Finds out, ships nothing".
+- **onlyIf:** `"question=value"`, such as `"terminal=run"`: the part is filed only when that question's answer holds the value. On a card the row gives the option's own words, `Only if you choose "Run in Terminal"`; where the question is not drawn (a review page) it says "Only if: terminal is run". It adds "(not answered yet)" until the owner answers; a part the answer rules out is drawn faded.
+- **waitsFor:** an outside event it also waits for, drawn on its row ("Also waits for: ...").
+- **goal:** one line on what done looks like.
+
+PlanStrip's `steps` lists what only the owner can do, as strings or `YourStep`s (a `YourStep` takes `after`, the parts that must merge first). They are rows in the same time line, tagged "Only you can do this".
+
+A plan that uses kind, onlyIf, waitsFor or goal also sends the worded parts with the answer, as the form value `<name>_plan` (`careful_plan` by default): each part with its title, kind, goal, what it needs, its only-if outcome (filed, not filed, or waiting for the answer), its outside event and its careful tick, under a line telling the first mate to file each part as a task when the owner approved. austere-axi changes nothing in firstmate: the line reaches the first mate through the same inbox note as any answer.
+
 ### Cards from workers
 
 The crewmate doing the work writes the task's card: a decision with a TradeoffChart and its default, a plan with a PlanStrip, a merge with RiskRadar, CheckedFacts and WordingChange, a stuck task with YourSteps.
@@ -187,7 +200,7 @@ The captain answers you on austere-axi's card dashboard. When you need a decisio
 
 The body is OpenUI Lang (the austere-cards skill, or `austere-axi components show <Name>`). Per kind:
 - Decision: TradeoffChart, with your default named. A third quality draws a radar per option; give each option a few words per quality, and tag what the project does now (As built).
-- Plan to approve (`--kind plan`): PlanStrip.
+- Plan to approve (`--kind plan`): PlanStrip. A PlanPart may be kind "answer" (finds something out, ships nothing, no careful tick), carry an only-if ("question=value"), a waits-for event and a goal; the owner's own steps go in its steps list. The owner's approval lists the parts for you to file as tasks.
 - PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts. When the PR changes a screen, add Before and After pictures. The hub shows the PR's checks, review, link and size: leave them out.
 - Stuck on something only the captain can do: YourSteps, with a YourStep(step, command, why only them, where, done when) per step. Buttons: --action Done, --action "It failed" and --no "Not now". On the captain's own computer a step's command also has Run in Terminal, and exit status 0 on every step answers Done for them: give only commands that are safe to run as written, with no placeholder to fill in, and name another computer in where.
 

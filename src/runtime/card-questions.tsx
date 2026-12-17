@@ -59,7 +59,20 @@ export interface Question {
   clear(): void;
 }
 
-const registry = new Map<string, { node: () => Element | null; state: CardQuestion }>();
+const registry = new Map<
+  string,
+  { node: () => Element | null; state: CardQuestion; options: Choice[] }
+>();
+
+/** The words the card shows for an option of a question it asks, by question name and stored value. */
+export function optionWords(name: string, value: string): string | undefined {
+  for (const q of registry.values())
+    if (q.state.name === name) {
+      const found = q.options.find((o) => o.value === value)?.label;
+      if (found) return found;
+    }
+  return undefined;
+}
 const listeners = new Set<() => void>();
 let queued = false;
 
@@ -216,10 +229,15 @@ export function useCardQuestion(spec: QuestionSpec, node: () => Element | null):
   const nodeRef = useRef(node);
   nodeRef.current = node;
   const json = JSON.stringify(state);
+  const optionsJson = JSON.stringify(spec.options);
   useEffect(() => {
-    registry.set(id, { node: () => nodeRef.current(), state: JSON.parse(json) as CardQuestion });
+    registry.set(id, {
+      node: () => nodeRef.current(),
+      state: JSON.parse(json) as CardQuestion,
+      options: JSON.parse(optionsJson) as Choice[],
+    });
     changed();
-  }, [id, json]);
+  }, [id, json, optionsJson]);
   // A question the program stops showing is no longer asked.
   useEffect(
     () => () => {

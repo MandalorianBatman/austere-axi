@@ -112,10 +112,10 @@ export const TEXT_ROLES: Readonly<Record<string, readonly ArgRole[]>> = {
   RiskRadar: ["text"],
   TradeoffChart: ["option", "label", "label", "children", "option", "option", "label"],
   TradeoffOption: ["label", "data", "data", "data", "text", "option"],
-  PlanStrip: ["children", "option"],
-  PlanPart: ["label", "data", "option", "text", "data"],
+  PlanStrip: ["children", "option", "children"],
+  PlanPart: ["label", "data", "option", "text", "data", "option", "option", "text", "text"],
   YourSteps: ["children", "heading"],
-  YourStep: ["label", "code", "text", "label", "text"],
+  YourStep: ["label", "code", "text", "label", "text", "data"],
   WordingChange: ["text", "text", "label"],
   CheckedFacts: ["text", "text", "text"],
 

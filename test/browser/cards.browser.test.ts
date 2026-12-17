@@ -1025,6 +1025,127 @@ test("card questions: a re-posted card still sends the defaults its other fields
   await close();
 });
 
+// Source: the plan card's part 3: the approval lists each part with its only-if outcome and careful tick.
+test("a plan card's answer words each part: kind, goal, needs, the only-if outcome and the careful tick", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const id = post(
+    [
+      "--title",
+      "Plan: terminal",
+      "--project",
+      "ledger",
+      "--task",
+      "LDG-31",
+      "--kind",
+      "plan",
+      "--action",
+      "Approve",
+    ],
+    `root = Stack([plan])
+plan = Form("share", btns, [q1, q2])
+btns = Buttons([])
+q1 = FormControl("Run commands in a terminal?", RadioGroup("terminal", [r1, r2], null, {required: true}))
+r1 = RadioItem("Run in Terminal", "", "run")
+r2 = RadioItem("Copy only", "", "copy")
+q2 = FormControl("Parts", PlanStrip([p1, p2, p3]))
+p1 = PlanPart("Steps", [], true, null, 1, "change", null, null, "Steps carry commands.")
+p2 = PlanPart("Find out the shell", [1], true, null, 1, "answer", null, "a Windows release", "A shell list.")
+p3 = PlanPart("Terminal", [1], false, null, 1, "change", "terminal=run", null, "Run in Terminal.")`,
+  );
+  const { page, problems, close } = await cardsTab(1440);
+  const { dialog, body } = await openCard(page, id);
+  // The option's own words, as the card shows them, not the question's name and value.
+  await body.getByText('Only if you choose "Run in Terminal" (not answered yet)').waitFor();
+  assert.equal(await body.getByRole("checkbox").count(), 2, "an answer part takes no careful tick");
+  await tick(body.getByRole("radio", { name: /Run in Terminal/ }));
+  await body.getByText('Only if you choose "Run in Terminal"', { exact: true }).waitFor();
+  // The worded plan is sent but is no pick: two fields to answer (the question and the ticks), not three.
+  assert.match(await dialog.locator(".cf-count").innerText(), /of 2 picked/);
+  await dialog.getByRole("button", { name: /Approve/ }).click();
+  await page.getByRole("button", { name: /^Send it$/ }).click();
+  // Approve moves the dialog on to the next card, so the answer is read from the hub, not the dialog.
+  let sent = (await cards()).groups.flatMap((g) => g.cards).find((c) => c.id === id);
+  for (let i = 0; i < 40 && !sent?.answer; i++) {
+    await page.waitForTimeout(250);
+    sent = (await cards()).groups.flatMap((g) => g.cards).find((c) => c.id === id);
+  }
+  const plan = String((sent?.answer?.values as Record<string, unknown>)?.careful_plan);
+  assert.match(
+    plan,
+    /part 1: "Steps", kind: change; goal: Steps carry commands\.; needs: nothing; careful review: yes/,
+  );
+  assert.match(
+    plan,
+    /part 2: "Find out the shell", kind: answer; goal: A shell list\.; needs: part 1; waits for: a Windows release; careful review: not offered/,
+  );
+  assert.match(
+    plan,
+    /part 3: "Terminal", kind: change; goal: Run in Terminal\.; needs: part 1; only if terminal is run: filed; careful review: no/,
+  );
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+// Source: review of the plan card: a checkbox question's only-if, a part ruled out, and an owner step in the timeline.
+test("a plan card: a checkbox only-if files the ticked option and fades the other, and an owner step sits in the timeline", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const id = post(
+    [
+      "--title",
+      "Plan: shared budgets",
+      "--project",
+      "ledger",
+      "--task",
+      "LDG-32",
+      "--kind",
+      "plan",
+      "--action",
+      "Approve",
+    ],
+    `root = Stack([plan])
+plan = Form("share", btns, [q1, q2])
+btns = Buttons([])
+q1 = FormControl("What does Sam see?", CheckBoxGroup("categories", [c1, c2]))
+c1 = CheckBoxItem("Bills and utilities", "", "bills")
+c2 = CheckBoxItem("Groceries", "", "groceries")
+q2 = FormControl("Parts", PlanStrip([p1, p2, p3], "careful", [s1]))
+p1 = PlanPart("Bills view", [], false, null, 1, "change", "categories=bills", null, "Sam sees bills.")
+p2 = PlanPart("Groceries view", [], false, null, 1, "change", "categories=groceries", null, "Sam sees groceries.")
+p3 = PlanPart("Export", [1], false)
+s1 = YourStep("Add Sam's sign-in key in settings", null, null, null, null, [1])`,
+  );
+  const { page, problems, close } = await cardsTab(1440);
+  const { dialog, body } = await openCard(page, id);
+  await body.getByText('Only if you choose "Bills and utilities" (not answered yet)').waitFor();
+  await tick(body.getByRole("checkbox", { name: /Bills and utilities/ }));
+  await body.getByText('Only if you choose "Bills and utilities"', { exact: true }).waitFor();
+  assert.equal(
+    await body.locator(".austere-plan-bar.is-skipped").count(),
+    1,
+    "the ruled-out part is faded",
+  );
+  await body.getByText("Only you can do this").waitFor();
+  assert.equal(
+    await body.locator(".austere-plan-row").count(),
+    4,
+    "three parts and the owner step in one timeline",
+  );
+  if (process.env.PLAN_SHOT)
+    await body.locator(".austere-plan").screenshot({ path: process.env.PLAN_SHOT });
+  await dialog.getByRole("button", { name: /Approve/ }).click();
+  await page.getByRole("button", { name: /^Send it$/ }).click();
+  let sent = (await cards()).groups.flatMap((g) => g.cards).find((c) => c.id === id);
+  for (let i = 0; i < 40 && !sent?.answer; i++) {
+    await page.waitForTimeout(250);
+    sent = (await cards()).groups.flatMap((g) => g.cards).find((c) => c.id === id);
+  }
+  const plan = String((sent?.answer?.values as Record<string, unknown>)?.careful_plan);
+  assert.match(plan, /part 1: "Bills view".*only if categories is bills: filed/);
+  assert.match(plan, /part 2: "Groceries view".*only if categories is groceries: not filed/);
+  assert.deepEqual(problems, []);
+  await close();
+});
+
 test("card questions: a decision is declined or refused by its own no, never put away", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const args = ["--project", "ledger", "--action", "Build"];

@@ -2778,6 +2778,26 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   height: 21px;
   border-left: 1px dotted var(--austere-muted);
 }
+.austere-plan-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--austere-line-2);
+  border-radius: 999px;
+  font: 11px var(--austere-font-mono);
+  color: var(--austere-muted);
+  white-space: nowrap;
+}
+.austere-plan-goal {
+  color: var(--austere-text-2);
+  font-size: 13px;
+}
+.austere-plan-bar.is-skipped {
+  opacity: 0.35;
+}
+.austere-plan-bar.is-yours {
+  background: color-mix(in srgb, var(--austere-theme-chart-3) 60%, var(--austere-raised));
+}
 .austere-plan-key {
   padding-top: 6px;
   border-top: 1px solid var(--austere-line);

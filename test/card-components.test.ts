@@ -5,6 +5,11 @@ import test from "node:test";
 import {
   afterOf,
   commandText,
+  kindOf,
+  onlyIfOf,
+  onlyIfRow,
+  onlyIfState,
+  planAnswer,
   ownerSteps,
   parseRisks,
   planNotes,
@@ -123,6 +128,91 @@ test("PlanStrip starts a part where the parts it waits on end, and says so", () 
     planSlots([part([], 1000), part([], -3)]).slots.map((s) => s.end),
     [100, 1],
   );
+});
+
+// Source: the plan card's part 3 (kind, only-if, waits-for, goal; the approval answer lists the parts).
+test("PlanStrip words each part for the first mate: kind, goal, needs, only-if outcome and careful tick", () => {
+  assert.equal(kindOf("answer"), "answer");
+  assert.equal(kindOf(" Answer "), "answer");
+  assert.equal(kindOf("fix"), "change");
+  assert.equal(kindOf(undefined), "change");
+  assert.deepEqual(onlyIfOf("terminal=run"), { name: "terminal", value: "run" });
+  assert.deepEqual(onlyIfOf("terminal: run"), { name: "terminal", value: "run" });
+  assert.deepEqual(onlyIfOf("terminal is run"), { name: "terminal", value: "run" });
+  assert.equal(onlyIfOf("run"), null);
+  assert.equal(onlyIfOf("terminal="), null);
+  const cond = { name: "terminal", value: "run" };
+  // Source: the captain chose the option's own words for the only-if row; review pages, with no question drawn, keep name and value.
+  assert.equal(onlyIfRow(cond, "Run in Terminal"), 'Only if you choose "Run in Terminal"');
+  assert.equal(onlyIfRow(cond, undefined), "Only if: terminal is run");
+  assert.equal(onlyIfState(cond, "run"), "filed");
+  assert.equal(onlyIfState(cond, ["copy", "run"]), "filed");
+  assert.equal(onlyIfState(cond, "copy"), "not filed");
+  assert.equal(onlyIfState(cond, undefined), "waiting for the answer");
+  assert.equal(onlyIfState(cond, []), "waiting for the answer");
+  // A checkbox or switch group stores an object of ticked names; "Something else" is no name.
+  assert.equal(onlyIfState(cond, { run: true, copy: false }), "filed");
+  assert.equal(onlyIfState(cond, { copy: true, run: false }), "not filed");
+  assert.equal(onlyIfState(cond, { run: false, copy: false }), "not filed");
+  assert.equal(onlyIfState(cond, { "Something else": true }), "not filed");
+  assert.equal(onlyIfState({ name: "tell", value: "true" }, true), "filed");
+  const lines = planAnswer([
+    {
+      title: "Answering",
+      kind: "change",
+      goal: "Picks arrive unpicked.",
+      needs: [],
+      waitsFor: "",
+      onlyIf: "",
+      outcome: null,
+      careful: true,
+    },
+    {
+      title: "Find out",
+      kind: "answer",
+      goal: "",
+      needs: [1],
+      waitsFor: "",
+      onlyIf: "",
+      outcome: null,
+      careful: false,
+    },
+    {
+      title: "Terminal",
+      kind: "change",
+      goal: "Run in Terminal.",
+      needs: [1, 2],
+      waitsFor: "the 1.8 release",
+      onlyIf: "terminal is run",
+      outcome: "not filed",
+      careful: false,
+    },
+  ]).split("\n");
+  assert.equal(lines.length, 4);
+  assert.equal(
+    lines[1],
+    '- part 1: "Answering", kind: change; goal: Picks arrive unpicked.; needs: nothing; careful review: yes',
+  );
+  assert.equal(
+    lines[2],
+    '- part 2: "Find out", kind: answer; goal: none given; needs: part 1; careful review: not offered',
+  );
+  assert.equal(
+    lines[3],
+    '- part 3: "Terminal", kind: change; goal: Run in Terminal.; needs: part 1, part 2; waits for: the 1.8 release; only if terminal is run: not filed; careful review: no',
+  );
+  assert.deepEqual(
+    planNotes({ parts: [{ props: { kind: "fix", onlyIf: "oops" } }] }).map((n) => n.code),
+    ["plan-kind", "plan-only-if"],
+  );
+  // An answer is refused past 8,000 characters with its other values: a long goal or a long plan is a warning.
+  assert.deepEqual(planNotes({ parts: [{ props: { kind: "Answer" } }] }), []);
+  assert.deepEqual(
+    planNotes({ parts: [{ props: { goal: "x".repeat(201) } }] }).map((n) => n.code),
+    ["plan-goal"],
+  );
+  const long = Array.from({ length: 30 }, () => ({ props: { title: "T", goal: "g".repeat(200) } }));
+  assert.ok(planNotes({ parts: long }).some((n) => n.code === "plan-size"));
 });
 
 test("TradeoffChart warns about two options in a cell, places off the grid and a default that is no option", () => {

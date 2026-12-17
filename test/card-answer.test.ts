@@ -38,6 +38,26 @@ test("fields: each form's fields and a field outside a form; bindings left out",
   assert.deepEqual(fieldsOf(null), []);
 });
 
+// Source: review finding on the plan card's derived field: the owner answers only what they can pick.
+test("the footer leaves out a plan's derived worded field", () => {
+  const state = {
+    plan: {
+      careful: { value: ["1"], componentType: "PlanStrip" },
+      careful_plan: { value: "- part 1: ...", componentType: "PlanStrip" },
+      rollout_plan: { value: "Friday", componentType: "TextArea" },
+    },
+  };
+  assert.equal(fieldsOf(state).length, 3);
+  // An author's own field that ends in _plan is still a field to answer.
+  assert.deepEqual(formCount(withState(EMPTY_DRAFT, state)), {
+    toAnswer: 0,
+    total: 2,
+    picked: 0,
+    defaults: 2,
+    changed: 0,
+  });
+});
+
 test("drafts: a form change counts as picked once; the counter; ready; the answer", () => {
   assert.equal(formCount(EMPTY_DRAFT), null, "no form state yet");
   assert.ok(!isReady(EMPTY_DRAFT) && !isReady(undefined));
