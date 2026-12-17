@@ -40,6 +40,11 @@ const ENV: Record<CallerHarness, { id: string; file?: string } | null> = {
   codex: null,
 };
 
+/** A command whose environment holds none of these, and no `--session`, has no caller. */
+export const CALLER_ENV_VARS: readonly string[] = Object.values(ENV).flatMap((v) =>
+  !v ? [] : v.file ? [v.id, v.file] : [v.id],
+);
+
 /** A session id as harnesses mint them (UUIDs and the like): no spaces, no path separators, no `:`. */
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 

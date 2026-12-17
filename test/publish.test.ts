@@ -29,6 +29,7 @@ import {
 } from "../src/shared/sync.ts";
 import type { AclRow, MutationArgs, PageRow, ServerFrame, SyncError } from "../src/shared/sync.ts";
 import { format } from "../src/cli/output.ts";
+import { CALLER_ENV_VARS } from "../src/cli/caller.ts";
 
 const tmp = (p: string) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const STATE = tmp("austere-publish-state-");
@@ -39,7 +40,7 @@ process.env.AUSTERE_AXI_STATE_DIR = STATE;
 const { bundlePage } = await import("../src/cli/cloud.ts");
 const { VERSION } = await import("../src/cli/paths.ts");
 
-const BASE_ENV = {
+const BASE_ENV: NodeJS.ProcessEnv = {
   ...process.env,
   AUSTERE_AXI_NO_TAILSCALE: "1",
   AUSTERE_AXI_NO_OPEN: "1",
@@ -47,6 +48,9 @@ const BASE_ENV = {
   // Not a browser: `publish --public` goes on without a preview.
   CHROME_PATH: process.execPath,
 };
+// The test may itself run inside an agent harness, whose session would win over the one a test
+// sets (the nearest harness among the parents is the caller): only a test's own session may be one.
+for (const name of CALLER_ENV_VARS) delete BASE_ENV[name];
 const RUNTIME_TAG =
   '<script src="https://cdn.jsdelivr.net/npm/austere-axi@0/dist/austere.js"></script>';
 const page = (program: string, head = "") =>
