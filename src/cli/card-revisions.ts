@@ -121,20 +121,13 @@ export function changedSince(
   db: sqlite.DatabaseSync,
   cardId: string,
   seenAt: number | null,
-  now: { title: string; body: string; actions: string },
+  now: { body: string; actions: string },
 ): string[] {
   if (seenAt == null) return [];
   const newest = db
-    .prepare(
-      "SELECT title, body, actions FROM card_revisions WHERE card_id = ? ORDER BY rev DESC LIMIT 1",
-    )
-    .get(cardId) as { title: string; body: string; actions: string } | undefined;
-  if (
-    !newest ||
-    newest.body !== now.body ||
-    newest.actions !== now.actions
-  )
-    return [];
+    .prepare("SELECT body, actions FROM card_revisions WHERE card_id = ? ORDER BY rev DESC LIMIT 1")
+    .get(cardId) as { body: string; actions: string } | undefined;
+  if (!newest || newest.body !== now.body || newest.actions !== now.actions) return [];
   const seen = db
     .prepare(
       "SELECT body FROM card_revisions WHERE card_id = ? AND at <= ? ORDER BY rev DESC LIMIT 1",
