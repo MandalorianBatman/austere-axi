@@ -94,6 +94,6 @@ steps = YourSteps([install], "Only you can unstick this")
 install = YourStep("Install ffmpeg", "sudo apt install ffmpeg", "It asks for your password.", "The computer running the export", "`ffmpeg -version` prints a version.")
 ```
 
-`--title "Stuck: installing ffmpeg needs your password" --action Done --action "It failed" --action "Not now"`
+`--title "Stuck: installing ffmpeg needs your password" --action Done --action "It failed" --no "Not now"`
 
 A firstmate card turns red (attention) when your status line says `blocked:` with nothing to answer; firstmate's status lines set every card's kind and state.

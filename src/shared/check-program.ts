@@ -89,7 +89,7 @@ function holdsPick(value: unknown): boolean {
 function cardNotes(parsed: ParseResult, lineOf: (id: string | undefined) => number | undefined) {
   const errors: CheckEntry[] = [];
   const warnings: CheckEntry[] = [];
-  // Tabs and Accordion do not mount what is closed, so the hub would never hear of the question.
+  // A closed tab or fold hides the question (a tab is not mounted, a fold is mounted hidden), so the owner could send the card without seeing it.
   for (const container of ["Tabs", "Accordion"]) {
     for (const box of elementsOf(parsed.root, container)) {
       for (const component of CARD_CHOICES.filter((c) => c !== "Chips")) {

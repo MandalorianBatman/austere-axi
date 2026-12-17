@@ -187,7 +187,7 @@ The body is OpenUI Lang (the austere-cards skill, or `austere-axi components sho
 - Decision: TradeoffChart, with your default named.
 - Plan to approve (`--kind plan`): PlanStrip.
 - PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts. When the PR changes a screen, add Before and After pictures. The hub shows the PR's checks, review, link and size: leave them out.
-- Stuck on something only the captain can do: YourSteps, with a YourStep(step, command, why only them, where, done when) per step. Buttons: Done, It failed, Not now. On the captain's own computer a step's command also has Run in Terminal, and exit status 0 on every step answers Done for them: give only commands that are safe to run as written, with no placeholder to fill in, and name another computer in where.
+- Stuck on something only the captain can do: YourSteps, with a YourStep(step, command, why only them, where, done when) per step. Buttons: --action Done, --action "It failed" and --no "Not now". On the captain's own computer a step's command also has Run in Terminal, and exit status 0 on every step answers Done for them: give only commands that are safe to run as written, with no placeholder to fill in, and name another computer in where.
 
 Each screenshot goes in with `--picture <file>`, and the body draws it by its file name: `Image("<alt>", "after.png")`.
 To give the captain a report, log or recording to open or keep, add `--file <path>` (repeatable); the files go when the question ends or the task is done.
@@ -206,10 +206,10 @@ austere-axi, for the captain: please keep this as a captain preference. Put the 
 
 The captain reads your decisions as cards on austere-axi's dashboard. Before you hold a decision for the captain (`bin/fm-captain-hold.sh hold <id>`), post that task's card:
 
-    austere-axi card post --firstmate <home> --task <id> --title "<one line>" --body <file> [--picture <file>]... [--action "<choice>"]...
+    austere-axi card post --firstmate <home> --task <id> --title "<one line>" --body <file> [--picture <file>]... [--action "<choice>"]... [--no "<refusal>"]
 
 The body is OpenUI Lang (the austere-cards skill, or `austere-axi components show <Name>`):
-- A choice: TradeoffChart, with your recommended option picked.
+- A choice: TradeoffChart, with your default named.
 - How something works: Drawing, Flowchart or Architecture.
 - Changed wording: WordingChange.
 - A screen: give each screenshot with --picture and draw it with `Image("<alt>", "<file name>")`.
