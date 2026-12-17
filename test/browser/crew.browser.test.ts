@@ -249,6 +249,36 @@ test("Tasks: on a phone and in a narrow window a crewmate's summary opens wholly
   }
 });
 
+// Under its row, a summary lies over the next rows: the pointer still reads the next one, and a click still opens it.
+test("Tasks: in a narrow window the pointer goes from a crewmate's summary to the next row's, and a click opens it", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await cardsTab(900);
+  try {
+    const title = (task: string) => page.locator(".trow.crew", { hasText: task }).locator(".ttl");
+    const summary = (task: string) =>
+      page.locator('[data-slot="tooltip-content"] .crew-sum', { hasText: task });
+    // In the middle of the window, so the summary opens under its row (over the next) and not above it.
+    await title("fix-login").evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
+    const at = async (task: string): Promise<[number, number]> => {
+      const b = (await title(task).boundingBox())!;
+      return [b.x + 8, b.y + b.height / 2];
+    };
+    // One move each, as a quick flick of the mouse lands, onto the words a reader points at.
+    await page.mouse.move(...(await at("fix-login")));
+    await summary("fix-login").waitFor();
+    await page.mouse.move(...(await at("LDG-14")));
+    await summary("LDG-14").waitFor();
+    await page.mouse.move(...(await at("fix-login")));
+    await summary("fix-login").waitFor();
+    await page.mouse.click(...(await at("LDG-14")));
+    await page.getByRole("dialog").locator(".cf-title", { hasText: "dropped bills" }).waitFor();
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
 test("Tasks: the open view follows a crewmate's next tool call without a reload", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const recorded = fs.readFileSync(sessionFile);
