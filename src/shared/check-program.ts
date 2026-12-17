@@ -51,7 +51,7 @@ export interface CheckProgramOptions {
 }
 
 /** Every rendered element of a component, found by walking from the root. */
-function elementsOf(root: unknown, typeName: string): ElementNode[] {
+export function elementsOf(root: unknown, typeName: string): ElementNode[] {
   const out: ElementNode[] = [];
   const seen = new Set<object>();
   const stack: unknown[] = [root];

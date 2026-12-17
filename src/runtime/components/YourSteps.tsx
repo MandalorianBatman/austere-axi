@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { RendererArgs } from "../../../types/pack.d.ts";
 import { copyLegacy } from "../../shared/copy-legacy.ts";
 import { austereComponent } from "../define.ts";
+import { useTerminal } from "../terminal.ts";
 import { ownerSteps } from "./_card-parse.ts";
 import { Inline } from "./_card-view.tsx";
 
@@ -35,7 +36,7 @@ interface Copied {
   ok: boolean;
 }
 
-/** The command and its Copy button. */
+/** The command, its Copy button and, where the host offers it, Run in Terminal. */
 function Command({
   n,
   text,
@@ -49,6 +50,7 @@ function Command({
   onCopy: (copied: Copied) => void;
 }) {
   const pre = useRef<HTMLPreElement>(null);
+  const run = useTerminal();
   const label = !state ? "Copy" : state.ok ? "Copied" : "Selected";
   const copy = async () => {
     // First, while the click still counts: the card's frame is sandboxed and may refuse the other way.
@@ -73,6 +75,14 @@ function Command({
         aria-label={`${label}: command of step ${n}`}
         onClick={() => void copy()}
       />
+      {run ? (
+        <button
+          type="button"
+          data-label="Run in Terminal"
+          aria-label={`Run in Terminal: command of step ${n}`}
+          onClick={() => run(text)}
+        />
+      ) : null}
     </div>
   );
 }

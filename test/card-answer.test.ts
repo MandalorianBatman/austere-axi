@@ -67,6 +67,9 @@ test("drafts: one for an older version of the card (posted again since) is not u
   assert.equal(draftFor({ a: d }, { id: "a", updated_at: 5 }), d);
   assert.deepEqual(draftFor({ a: d }, { id: "a", updated_at: 9 }), { ...EMPTY_DRAFT, version: 9 });
   assert.deepEqual(draftFor({}, { id: "b", updated_at: 3 }), { ...EMPTY_DRAFT, version: 3 });
+  // Done given by Run in Terminal is no new question: what was begun before it is still there to send.
+  const answer = { action: "Done", values: null, reply: null, notes: [], ran_on: 5 };
+  assert.deepEqual(draftFor({ a: d }, { id: "a", updated_at: 9, answer }), { ...d, version: 9 });
 });
 
 test("keys: J K and arrows move, Ctrl/Cmd or Alt+1-4 press, Ctrl/Cmd+Enter sends, R replies, Esc closes or leaves a field", () => {

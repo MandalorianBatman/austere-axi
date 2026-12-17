@@ -305,10 +305,10 @@ export function useDrafts(
     // Only drafts for the card as it is now; one for an older version stays unsent.
     const go = every
       .filter((c) => ids.includes(c.id) && isReady(draftFor(sent, c)))
-      .map((c) => c.id);
+      .map((c) => ({ id: c.id, draft: draftFor(sent, c) }));
     if (!go.length) return;
     const r = await send<CardAnswersResult>("/hub/api/cards/answers", {
-      answers: go.map((id) => ({ id, version: sent[id].version, answer: toAnswer(sent[id]) })),
+      answers: go.map(({ id, draft }) => ({ id, version: draft.version, answer: toAnswer(draft) })),
     });
     if (!r.ok) return void fail(r.error);
     const next = { ...draftsNow.current };

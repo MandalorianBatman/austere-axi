@@ -64,6 +64,15 @@ The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus o
 
 The pictures of a card (`card post --picture`, [Cards](cards.md#pictures)) are copied into `hub.db`, under the state dir's permissions, and are never published. A card body is drawn in a sandboxed frame without same-origin access, which sends no cookie, so the frame of a card with pictures is addressed by a token: `/hub/card/<id>/a/<token>/`, derived from the owner key and the card's id. Only the owner's signed-in browser is given it (by a redirect from `/hub/card/<id>`). It opens that card's page and, by name, the pictures of the body that page shows, nothing else: where the cards on one pull request show as one and the shown card borrows another's body, they are that other card's pictures. A name is looked up in the database, never read as a path, and is served as PNG, JPEG or WebP with `nosniff`. The token is fixed for a card, as a page's frame token is for a page: whoever has the address can read the card's page and pictures, those of later posts included, for as long as the card and the owner key last; the local-network listener refuses it like the rest of the hub.
 
+## Run in Terminal
+
+A card's step can carry a command an agent wrote. [Run in Terminal](cards.md#run-in-terminal) lets the owner run it, so read it first: it runs as you, with your shell's rights, and Return in the terminal is the last check.
+
+- **Who can ask:** `POST /hub/api/cards/<id>/terminal` takes the owner's cookie, on a connection accepted on loopback, with a loopback `Host`, an `Origin` header of the server's own and no forwarding header. The local-network and Tailscale listeners refuse it. The card's sandboxed frame cannot call it: it asks the hub page, which acts only while your click is fresh.
+- **What can run:** only a command the card shows at that moment, sent with the card's version. Characters that draw as nothing or reorder text are stripped before it is shown, copied or run.
+- **No shell line is built from card text:** the server writes the command to a file in a new folder under the state dir (`terminal/<id>`, mode 0700), and a fixed script prints that file and runs it after Return. Keys typed before the prompt are thrown away.
+- **Output:** the last 200 lines go into `hub.db` as a line of the card's thread. A command that prints a secret leaves it there. The log file is deleted once read; the run's folder, which holds the command, is removed the next time runs are read after a day (at the latest when the server next starts).
+
 ## Packs
 
 Third-party packs need `--trust` unless your trust list names them. Installed packs must match their lockfile hash; CDN loads use Subresource Integrity.

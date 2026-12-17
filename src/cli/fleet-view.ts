@@ -154,7 +154,7 @@ function messageLines(m: MessageRow, card: CardRef | undefined): ActivityLine[] 
         id: `m${m.id}`,
         at: m.at,
         kind: "reply",
-        text: `${m.who === "crewmate" ? "Crewmate" : "First mate"}: ${words}`,
+        text: `${m.who === "crewmate" ? "Crewmate" : m.who === "terminal" ? "Terminal" : "First mate"}: ${words}`,
       },
     ];
   const out: ActivityLine[] = [
