@@ -3427,7 +3427,7 @@ export async function runServer({
     return send(
       res,
       200,
-      `<!doctype html>\n<html lang="en" data-austere-card>\n<head>\n<meta charset="utf-8">\n<title>${escapeHtml(card.title)}</title>\n<script src="/__austere/austere.js?v=${VERSION}"></script>\n</head>\n<body>\n<script type="text/openui">\n${program}\n</script>\n</body>\n</html>\n`,
+      `<!doctype html>\n<html lang="en" data-austere-card data-austere-served="${card.updated_at}">\n<head>\n<meta charset="utf-8">\n<title>${escapeHtml(card.title)}</title>\n<script src="/__austere/austere.js?v=${VERSION}"></script>\n</head>\n<body>\n<script type="text/openui">\n${program}\n</script>\n</body>\n</html>\n`,
       {
         "content-type": "text/html; charset=utf-8",
         "content-security-policy": ARTIFACT_CSP,

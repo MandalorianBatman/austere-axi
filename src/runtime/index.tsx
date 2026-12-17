@@ -115,7 +115,7 @@ export type FrameToChrome =
   | { type: "questions"; questions: CardQuestion[] }
   | { type: "runtime-error"; error: RuntimeErrorEntry }
   | { type: "hello"; title: string; version: string }
-  | { type: "ready"; title: string; version: string }
+  | { type: "ready"; title: string; version: string; served?: string }
   | { type: "scroll"; y: number }
   /** The folds now open, for a host that reloads the frame and hands them back in `init`. */
   | { type: "folds"; open: string[] }
@@ -789,7 +789,12 @@ function boot() {
       };
       setTimeout(restore, 30);
     }
-    bridge.send({ type: "ready", title: document.title, version: VERSION });
+    bridge.send({
+      type: "ready",
+      title: document.title,
+      version: VERSION,
+      served: document.documentElement.dataset.austereServed,
+    });
   });
   bridge.on("focus-question", (d) => {
     if (typeof d.key === "string") focusQuestion(d.key);

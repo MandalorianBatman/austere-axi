@@ -312,3 +312,61 @@ test("a card without a Form, posted again with another careful mark, shows it on
     await page.context().close();
   }
 });
+
+// inlineProgram escapes "</" in the page, so a frame's served copy differs from the card's body as text.
+test("a card whose body holds an HTML-like tag loads without a second draw or a changed outline", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  post(
+    "live-escape",
+    'root = Stack([note])\nnote = TextContent("Close it with </b> and <!-- x -->.")\n',
+  );
+  const page = await signedIn();
+  try {
+    const card = page.locator("[data-card]", { hasText: "Live live-escape" });
+    const grid = card.frameLocator(".cc-body iframe");
+    await grid.getByText("Close it with").waitFor();
+    // The outline lasts 2.4 s and would show within a moment of the frame saying ready.
+    for (let i = 0; i < 8; i++) {
+      assert.equal(await grid.locator(".austere-flash").count(), 0, "no changed outline on a load");
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  } finally {
+    await page.context().close();
+  }
+});
+
+const OTHER = `root = Stack([note, form])
+note = TextContent("Another question, with a default.")
+form = Form("ask2", Buttons([]), [q])
+q = FormControl("Which colour?", colour)
+colour = RadioGroup("colour", [a, b], "red", {required: false})
+a = RadioItem("Red", "", "red")
+b = RadioItem("Blue", "", "blue")
+`;
+
+test("a card posted again with other questions is not ready because of a pick in the old body", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  post("live-lastfield", ONE);
+  const page = await signedIn();
+  try {
+    const card = page.locator("[data-card]", { hasText: "Live live-lastfield" });
+    await card.locator(".cc-open").click();
+    const dialog = page.getByRole("dialog");
+    const body = dialog.frameLocator(".cf-body iframe");
+    const right = body.getByRole("radio", { name: /Right/ });
+    await right.waitFor();
+    await right.focus();
+    await right.press(" ");
+    await pollFor(async () => dialog.getByRole("button", { name: /Send now/ }).isEnabled());
+    post("live-lastfield", OTHER);
+    await body.getByText("Another question, with a default.").waitFor({ timeout: 8000 });
+    await body.getByRole("radio", { name: /Red/ }).waitFor();
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.ok(
+      await dialog.getByRole("button", { name: /Send now/ }).isDisabled(),
+      "nothing was picked in the new version, so nothing is ready to send",
+    );
+  } finally {
+    await page.context().close();
+  }
+});

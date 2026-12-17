@@ -6,16 +6,20 @@ import { useEffect, useRef } from "react";
  * `post` sends the frame a body; `loadKey` is everything the frame loads by address (its pictures, its density):
  * when it moves the frame is a new page, which `ready` then finds out about.
  * Returns what to call when the frame says ready, not hello: the runtime listens for a body only once it has begun
- * to render, and a body sent before is lost. A page that was still loading when the body changed is behind.
+ * to render, and a body sent before is lost. A page that was still loading when the body changed is behind: it says
+ * which version of the card it was served (`served`), and a different one gets the newest body.
  */
 export function useLiveBody(
   post: (program: string) => void,
   body: string,
   loadKey: string,
-): { ready(): void } {
+  version: number,
+): { ready(served?: string): void } {
   const ready = useRef(false);
   const newest = useRef(body);
   newest.current = body;
+  const current = useRef(version);
+  current.current = version;
   const send = useRef(post);
   send.current = post;
   useEffect(() => {
@@ -25,11 +29,11 @@ export function useLiveBody(
     if (ready.current) send.current(body);
   }, [body]);
   return {
-    ready() {
+    ready(served) {
       ready.current = true;
-      // The page is served with the body the server has when it loads, which the card may have left and
-      // come back to; the runtime ignores a body it already shows.
-      send.current(newest.current);
+      // Sent whenever the versions differ, never compared by text: the served copy is escaped for its page, so a
+      // body sent over it would restart a body that is current.
+      if (served !== String(current.current)) send.current(newest.current);
     },
   };
 }

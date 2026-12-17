@@ -84,7 +84,7 @@ export interface RenderIssue {
 /** Messages the frame posts over the review bridge. Frame code is untrusted. */
 export type FrameMessage = { austere: 1 } & (
   | { type: "hello" }
-  | { type: "ready"; title?: string }
+  | { type: "ready"; title?: string; served?: string }
   | { type: "annotate" | "action"; item: unknown }
   | { type: "errors"; errors?: RenderIssue[] }
   | { type: "runtime-error"; error?: RenderIssue }

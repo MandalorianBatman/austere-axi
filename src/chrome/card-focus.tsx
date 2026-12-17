@@ -120,6 +120,7 @@ function FocusFrame({
     (program) => post({ type: "source", program, state: live.current.draft.state }),
     card.body,
     loadKey,
+    card.updated_at,
   );
   const onReady = useRef(body.ready);
   onReady.current = body.ready;
@@ -142,7 +143,7 @@ function FocusFrame({
           pictures: true,
         });
       } else if (d.type === "ready") {
-        onReady.current();
+        onReady.current(d.served);
         post({ type: "highlight", ids: marked.current, scroll: false });
       } else if (d.type === "picture") h.show(d);
       else if (d.type === "size" && typeof d.height === "number" && d.height > 0)

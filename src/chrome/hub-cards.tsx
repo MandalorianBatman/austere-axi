@@ -116,6 +116,7 @@ function CardFrame({ card, max }: { card: HubCard; max?: number }): ReactElement
     (program) => post({ type: "source", program, state: null }),
     card.body,
     loadKey,
+    card.updated_at,
   );
   const onReady = useRef(live.ready);
   onReady.current = live.ready;
@@ -127,7 +128,7 @@ function CardFrame({ card, max }: { card: HubCard; max?: number }): ReactElement
       if (d.type === "hello") {
         // "layout": a group draws here as the focused card draws it, but a press on the grid's card opens the card.
         post({ type: "init", mode: "read", scrollY: 0, readOnly: true, pictures: "layout" });
-      } else if (d.type === "ready") onReady.current();
+      } else if (d.type === "ready") onReady.current(d.served);
       else if (d.type === "size" && typeof d.height === "number" && d.height > 0)
         setHeight(Math.ceil(d.height));
       else if (d.type === "open-url") openExternal(d.url);
