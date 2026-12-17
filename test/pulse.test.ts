@@ -462,7 +462,7 @@ test(
     }
     assert.equal(mate, "ready");
     // A line firstmate appends shows up on the server's next pass.
-    // The Activity and Tasks panels follow the ledger's size, so they read a new line before the server's pass.
+    // The Activity and Tasks panels follow the ledger's size, so they read again whether or not the server has.
     const ledger = (await pulse(srv)).fleet;
     assert.ok(ledger);
     fs.appendFileSync(
@@ -795,5 +795,41 @@ test(
       403,
     );
     await stop(srv);
+  },
+);
+
+// Intent (ledger-now): "Apply firstmate's status lines within half a second instead of up to 15 s".
+test(
+  "at the default poll setting, a line appended to firstmate's ledger reaches its card within 1 s",
+  { skip: process.platform === "win32" && "firstmate's scripts are POSIX shell" },
+  async () => {
+    const home = path.join(WORK, "fm-now");
+    fs.cpSync(path.join(import.meta.dirname, "fixtures", "firstmate", "home"), home, {
+      recursive: true,
+    });
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-pulse-state-"));
+    const add = spawnSync(process.execPath, ["src/cli/main.ts", "card", "firstmate", home], {
+      env: { ...process.env, AUSTERE_AXI_STATE_DIR: state },
+      encoding: "utf8",
+    });
+    assert.equal(add.status, 0, add.stdout + add.stderr);
+    // Empty is the default, whatever the shell running the tests has set.
+    const srv = await startServer({ AUSTERE_AXI_CARD_POLL_MS: "" }, state);
+    const merge = async () =>
+      (
+        JSON.parse((await call(srv, "GET", "/hub/api/cards?kind=merge")).data) as CardsResponse
+      ).groups.flatMap((g) => g.cards)[0];
+    assert.equal(await merge(), undefined);
+    fs.appendFileSync(
+      path.join(home, "state", "fleet-ledger.jsonl"),
+      '{"v":1,"ts":1790134000,"event":"task.pr_ready","task":"docs","pr":"https://github.com/acme/shop/pull/3"}\n',
+    );
+    const appended = performance.now();
+    let card = await merge();
+    while (!card && performance.now() - appended < 1000) {
+      await new Promise((r) => setTimeout(r, 25));
+      card = await merge();
+    }
+    assert.equal(card?.task_key, "docs");
   },
 );

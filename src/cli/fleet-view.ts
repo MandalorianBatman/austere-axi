@@ -36,18 +36,21 @@ function crewWorktrees(db: sqlite.DatabaseSync): string[] {
   return rows.filter((r) => r.worktree && isClaude(r.harness)).map((r) => r.worktree as string);
 }
 
+/** Compare for equality only: the size of a home's ledger, "-" without one. */
+export function ledgerStamp(home: string): string {
+  try {
+    return String(fs.statSync(ledgerFile(home)).size);
+  } catch {
+    return "-";
+  }
+}
+
 /**
  * What moves when the crew changes: the ledgers' sizes and the crewmates' session files'. The panels read again when
  * either grows, so a crewmate's own line keeps up with its work.
  */
 export function fleetStamp(db: sqlite.DatabaseSync, homes: string[]): string {
-  const ledgers = homes.map((home) => {
-    try {
-      return String(fs.statSync(ledgerFile(home)).size);
-    } catch {
-      return "-";
-    }
-  });
+  const ledgers = homes.map(ledgerStamp);
   const sessions = crewWorktrees(db).map((worktree) => {
     const s = currentSession(worktree);
     return s ? `${path.basename(s.file)}:${s.size}` : "-";

@@ -8,10 +8,10 @@ import path from "node:path";
 import { test } from "node:test";
 import type * as sqlite from "node:sqlite";
 import { recordCrewmate, recordSent, syncInbox } from "../src/cli/card-thread.ts";
-import { writeSourceCard } from "../src/cli/cards.ts";
+import { listCards, writeSourceCard } from "../src/cli/cards.ts";
 import { ACTIVITY_LINES, fleetStamp, readActivity, readCrew } from "../src/cli/fleet-view.ts";
 import { fleetRow, type FleetRow } from "../src/cli/fleet.ts";
-import { addSource, syncSource, type Snapshot } from "../src/cli/firstmate.ts";
+import { addSource, postToTask, syncSource, type Snapshot } from "../src/cli/firstmate.ts";
 import { openDatabase } from "../src/cli/hub.ts";
 import { sessionDir } from "../src/cli/primary-read.ts";
 import { crewHome } from "./crew-home.ts";
@@ -180,6 +180,71 @@ test("a home whose cards had read the ledger before the crew was kept is scanned
     f.db.exec("DELETE FROM fleet_tasks");
     await syncSource(f.db, f.home, { snapshot: false });
     assert.equal(f.row("fix-login"), undefined, "not scanned again");
+  } finally {
+    f.close();
+  }
+});
+
+// Intent (ledger-now): status lines are applied as they arrive, so one can be applied while a snapshot is still
+// being taken. That older snapshot must not undo it.
+test("a snapshot taken before a newer ledger line leaves that line's card and crewmate as they are", async () => {
+  const f = await fleet();
+  try {
+    await f.pass();
+    const card = () => listCards(f.db).find((c) => c.task_key === "fix-login")!;
+    const r = await syncSource(f.db, f.home, {
+      // The recorded snapshot: fix-login at work with no open decision, and no new-crew.
+      take: async () => {
+        // Delivered again and again, past the 1 MiB one read of the ledger takes: the two lines below lie beyond it.
+        const repeated = {
+          v: 1,
+          ts: 1797375900,
+          event: "task.status",
+          task: "TRL-9",
+          state: "working",
+          key: null,
+          text: " rebasing on main",
+        };
+        f.append(...Array.from({ length: 10_000 }, () => repeated));
+        f.append(
+          {
+            v: 1,
+            ts: 1797376000,
+            event: "task.status",
+            task: "fix-login",
+            state: "needs-decision",
+            key: null,
+            text: " keep the old redirect?",
+          },
+          {
+            v: 1,
+            ts: 1797376001,
+            event: "task.dispatched",
+            task: "new-crew",
+            kind: "ship",
+            project: "shop",
+            harness: "claude",
+            model: "opus",
+          },
+        );
+        await syncSource(f.db, f.home, { snapshot: false });
+        await syncSource(f.db, f.home, { snapshot: false });
+        postToTask(f.db, f.home, "fix-login", {
+          title: "Keep the old redirect?",
+          text: null,
+          url: null,
+          body: 'root = Stack([a])\na = TextContent("The old path still gets visits")\n',
+          actions: [{ label: "Keep" }],
+          plan: false,
+        });
+        return structuredClone(f.snapshot);
+      },
+    });
+    assert.equal(r.error, null);
+    assert.deepEqual(
+      [card().kind, card().state, card().actions.map((a) => a.label), f.row("new-crew")?.live],
+      ["decision", "open", ["Keep"], 1],
+    );
   } finally {
     f.close();
   }

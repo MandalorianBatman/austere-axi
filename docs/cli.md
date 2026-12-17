@@ -375,7 +375,7 @@ austere-axi attach inherit <file>                        page reverts to project
 | `AUSTERE_AXI_IDLE_TIMEOUT_MS` | `1800000` | idle shutdown; `0` disables |
 | `AUSTERE_AXI_PERSIST` | | `1` = never idle out (as `server --persist`) |
 | `AUSTERE_AXI_PULSE_MS` | `5000` | how often an open hub tab asks whether its lists changed ([Hub](hub.md#while-you-are-not-looking)); `0` = never |
-| `AUSTERE_AXI_CARD_POLL_MS` | `15000` | how often the server reads the firstmate homes added with `card firstmate` ([Cards](cards.md#firstmate)); the snapshot every fourth time |
+| `AUSTERE_AXI_CARD_POLL_MS` | `15000` | how often the server reads the firstmate homes added with `card firstmate` ([Cards](cards.md#firstmate)): the inbox each time, the snapshot every fourth. A ledger that changed size is also read within half a second, whatever this says |
 | `AUSTERE_AXI_NO_PR_STATUS` | | `1` = never ask `gh` about the pull requests cards name ([Cards](cards.md#the-pull-requests-status-line)) |
 | `AUSTERE_AXI_PROJECT_REFRESH_MS` | `30000` | how often a waiting project `poll` rechecks for pages joined from another process (`project merge`) |
 | `AUSTERE_AXI_PAGE_HOLD_MS` | `600000` | how long a page poll's unacknowledged batch keeps the page out of the project `poll`; `0` disables |

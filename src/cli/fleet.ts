@@ -151,14 +151,23 @@ export function fleetRecord(db: sqlite.DatabaseSync, home: string, r: LedgerReco
   }
 }
 
-/** Keep how a snapshot says each task is now. A snapshot without `tasks` says nothing of them. */
-export function fleetSnapshot(db: sqlite.DatabaseSync, home: string, snap: Snapshot): void {
+/**
+ * Keep how a snapshot says each task is now. A snapshot without `tasks` says nothing of them. `newer`: the tasks the
+ * ledger has said more of since the snapshot was taken, which are left as they are.
+ */
+export function fleetSnapshot(
+  db: sqlite.DatabaseSync,
+  home: string,
+  snap: Snapshot,
+  newer: ReadonlySet<string>,
+): void {
   if (!Array.isArray(snap.tasks)) return;
   const titles = new Map((snap.backlog?.records ?? []).map((r) => [r.id, r.title]));
   const listed = new Set<string>();
   for (const t of snap.tasks) {
     if (typeof t.id !== "string" || !t.id) continue;
     listed.add(t.id);
+    if (newer.has(t.id)) continue;
     const old = fleetRow(db, home, t.id);
     write(
       db,
@@ -186,6 +195,6 @@ export function fleetSnapshot(db: sqlite.DatabaseSync, home: string, snap: Snaps
     task: string;
   }[];
   for (const { task } of live)
-    if (!listed.has(task))
+    if (!listed.has(task) && !newer.has(task))
       db.prepare("UPDATE fleet_tasks SET live = 0 WHERE home = ? AND task = ?").run(home, task);
 }

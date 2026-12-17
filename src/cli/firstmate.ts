@@ -186,8 +186,8 @@ function writeTask(
 ): void {
   const old = taskCard(db, home, task);
   if (old && (old.body != null || old.actions !== "[]")) {
-    // The ledger is read up to 15 s late: a line older than the card's last change (the worker's newer post) ends
-    // nothing. A post clears the answer, so an answer on the card means the body belongs to the question answered.
+    // The ledger is read after it is written, much later once the server was down: a line older than the card's last
+    // change (the worker's newer post) ends nothing. A post clears the answer, so an answer on the card means the body belongs to the question answered.
     const answered = old.answer != null;
     const ends =
       patch.state === "done" ||
@@ -294,6 +294,17 @@ export function ledgerFile(home: string): string {
   return path.join(home, "state", "fleet-ledger.jsonl");
 }
 
+/** The tasks of every whole line from `offset` on. One `readLedger` stops at its cap, so it is read on to the end. */
+function tasksFrom(file: string, offset: number): Set<string> {
+  const tasks = new Set<string>();
+  for (;;) {
+    const { records, next } = readLedger(file, offset);
+    for (const r of records) tasks.add(r.task);
+    if (next === offset) return tasks;
+    offset = next;
+  }
+}
+
 /** Once per home: what `fleet_tasks` needs from the lines the cards had already read, `upTo` bytes of the ledger. */
 function scanFleet(db: sqlite.DatabaseSync, home: string, file: string, upTo: number): void {
   for (let offset = 0; offset < upTo;) {
@@ -334,6 +345,7 @@ export function reconcile(
   home: string,
   snap: Snapshot,
   at = Date.now(),
+  since?: number,
 ): void {
   if (snap.schema !== SNAPSHOT_SCHEMA)
     throw new Error(`snapshot schema ${snap.schema}, expected ${SNAPSHOT_SCHEMA}`);
@@ -347,7 +359,12 @@ export function reconcile(
   }
   const byId = new Map(records.map((r) => [r.id, r]));
   inTransaction(db, () => {
+    // Another pass reads the ledger while the snapshot is taken. A line past `since` is newer than the snapshot, so
+    // what the snapshot says of that task waits for the next one. Read here, under the write lock, so that no line
+    // is applied between this and the writes below.
+    const newer = since === undefined ? new Set<string>() : tasksFrom(ledgerFile(home), since);
     for (const r of records) {
+      if (newer.has(r.id)) continue;
       const card = taskCard(db, home, r.id);
       if (r.captain_actionable) {
         if (card?.state !== "open")
@@ -372,7 +389,7 @@ export function reconcile(
       }
     }
     for (const t of snap.tasks ?? []) {
-      if (typeof t.id !== "string") continue;
+      if (typeof t.id !== "string" || newer.has(t.id)) continue;
       const card = taskCard(db, home, t.id);
       const state = t.current_state?.state;
       const open = t.hints?.open_decisions ?? [];
@@ -397,7 +414,7 @@ export function reconcile(
       const priority = priorityOf(byId.get(card.task_key)?.priority) ?? card.priority;
       writeTask(db, home, card.task_key, { holds: holds.get(card.task_key) ?? 0, priority }, at);
     }
-    fleetSnapshot(db, home, snap);
+    fleetSnapshot(db, home, snap, newer);
   });
 }
 
@@ -606,6 +623,8 @@ export async function syncSource(
 ): Promise<SyncResult> {
   const out: SyncResult = { applied: 0, read: 0, reconciled: false, error: null };
   const ledger = ledgerFile(home);
+  /** How far into the ledger this pass read, before it takes the snapshot. */
+  let since = 0;
   inTransaction(db, () => {
     const src = db
       .prepare("SELECT ledger_offset, fleet_scanned FROM card_sources WHERE home = ?")
@@ -613,6 +632,7 @@ export async function syncSource(
     if (src && !src.fleet_scanned) scanFleet(db, home, ledger, src.ledger_offset);
     const { records, next } = readLedger(ledger, src?.ledger_offset ?? 0);
     out.read = records.length;
+    since = next;
     for (const r of records) {
       if (applyRecord(db, home, r)) out.applied++;
       fleetRecord(db, home, r);
@@ -622,7 +642,8 @@ export async function syncSource(
   });
   if (snapshot) {
     try {
-      reconcile(db, home, await take(home));
+      const snap = await take(home);
+      reconcile(db, home, snap, Date.now(), since);
       out.reconciled = true;
     } catch (err) {
       out.error = `snapshot: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500);
