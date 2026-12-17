@@ -165,7 +165,14 @@ export function useCardQuestion(spec: QuestionSpec, node: () => Element | null):
   // The Renderer restores a page's saved values in an effect of its own, which runs after this field's
   // first one. A write before then reports a form without them, and the hub would keep that as the draft.
   const [restored, setRestored] = useState(false);
-  useEffect(() => setRestored(true), []);
+  useEffect(() => {
+    // Deferred: setting state in the effect itself would be a synchronous cascade.
+    let live = true;
+    queueMicrotask(() => live && setRestored(true));
+    return () => {
+      live = false;
+    };
+  }, []);
   useEffect(() => {
     if (streaming || !restored) return;
     if (stale) save(picks, { ...meta, t: picks.length > 0 || meta.on });
