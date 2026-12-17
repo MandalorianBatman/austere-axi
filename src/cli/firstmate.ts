@@ -186,7 +186,7 @@ function writeTask(
   at: number,
 ): void {
   const old = taskCard(db, home, task);
-  if (old && (old.body != null || old.actions !== "[]")) {
+  if (old && (old.body != null || old.actions !== "[]" || hasFiles(db, old.id))) {
     // The ledger is read after it is written, much later once the server was down: a line older than the card's last
     // change (the worker's newer post) ends nothing. A post clears the answer, so an answer on the card means the body belongs to the question answered.
     const answered = old.answer != null;
