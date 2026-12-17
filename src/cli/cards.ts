@@ -199,7 +199,7 @@ const FIRSTMATE_ACTIONS: Partial<Record<CardKind, string[]>> = {
   attention: ["Nudge it", "Back to the backlog", "Drop it"],
 };
 
-function parsed<T>(json: string | null, fallback: T): T {
+export function parsed<T>(json: string | null, fallback: T): T {
   try {
     return json ? (JSON.parse(json) as T) : fallback;
   } catch {

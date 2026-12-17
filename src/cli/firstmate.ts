@@ -11,7 +11,14 @@ import { promisify } from "node:util";
 import type * as sqlite from "node:sqlite";
 import { dropFiles, hasFiles, setFiles, type AttachedFile } from "./card-files.ts";
 import { setPictures, type Picture } from "./card-pictures.ts";
-import { answerText, keepPost, seedRevision, sourceCard, writeSourceCard } from "./cards.ts";
+import {
+  answerText,
+  keepPost,
+  parsed,
+  seedRevision,
+  sourceCard,
+  writeSourceCard,
+} from "./cards.ts";
 import type { CardAction, CardAnswer, CardPatch, CardRow } from "./cards.ts";
 import { sendNote, type InboxRunner } from "./firstmate-inbox.ts";
 import { fleetRecord, fleetSnapshot } from "./fleet.ts";
@@ -342,6 +349,14 @@ export function onHold(card: Pick<CardRow, "kind" | "raised_by" | "stopped">): b
   );
 }
 
+/** How `deliverAnswer` names an answer it gave a captain hold: the command recorded it and closed the hold. */
+export const HOLD_ANSWER = "fm-captain-hold.sh answer";
+
+/** Whether the card waits in Sent on an answer that went to its captain hold, not to the first mate's inbox. */
+function answeredHold(card: Pick<CardRow, "state" | "answer">): boolean {
+  return card.state === "sent" && parsed<CardAnswer | null>(card.answer, null)?.via === HOLD_ANSWER;
+}
+
 /** Bring the home's cards in line with a snapshot: holds, priority, captain holds, and decisions the ledger has not caught up with. */
 export function reconcile(
   db: sqlite.DatabaseSync,
@@ -386,8 +401,9 @@ export function reconcile(
             },
             at,
           );
-      } else if (card?.state === "open" && onHold(card)) {
-        // Only a captain hold makes an app decision or plan: the hold is gone.
+      } else if (card && onHold(card) && (card.state === "open" || answeredHold(card))) {
+        // Only a captain hold makes an app decision or plan: the hold is gone. One answered from the hub went to Sent,
+        // and no status line follows a captain call to move it on, so it leaves here as an open one does.
         writeTask(db, home, r.id, { state: r.state === "done" ? "done" : "working" }, at);
       }
     }
@@ -704,7 +720,7 @@ export async function deliverAnswer(
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
-    return { via: "fm-captain-hold.sh answer", text: words, note: null };
+    return { via: HOLD_ANSWER, text: words, note: null };
   }
   const note = `The captain answered on ${card.task_key} ("${card.title}"):\n${words}\n\n${REPLY_LINE}`;
   // The same answer to the same version of the card: a retry after a failure lands once.
