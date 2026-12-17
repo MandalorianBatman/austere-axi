@@ -750,6 +750,12 @@ test("card questions: unpicked, stepped through, waited for, and answered one wo
   const { dialog, body } = await openCard(page, id);
   const count = dialog.locator(".cf-count [role=status]");
   await count.getByText("5 to answer · 0 of 6 picked · 1 default", { exact: true }).waitFor();
+  // The stepper's and the default button's focus reaches a question in the sandboxed frame only where the page
+  // delegates it; a newer Chrome logged a policy violation for each one without it.
+  assert.match(
+    (await dialog.locator(".cf-body iframe").first().getAttribute("allow")) ?? "",
+    /focus-without-user-activation \*/,
+  );
   for (const name of [/People in your household/, /A budget goes over/, /On the bill/])
     assert.ok(
       !(await body

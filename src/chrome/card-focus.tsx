@@ -166,6 +166,9 @@ function FocusFrame({
         // A phone's narrow card gets card density's thin margin, so the body keeps its width.
         src={`/hub/card/${card.id}?v=${card.updated_at}#austere-fit${phone ? "&austere-density=card" : ""}&austere-theme=${currentTheme()}`}
         sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+        // The stepper and the default button move focus into a question from here, a click the frame never
+        // sees; a newer Chrome refuses that in a cross-origin frame unless the page delegates it.
+        allow="focus-without-user-activation *"
         style={{ height: height || 160 }}
       />
     </div>
