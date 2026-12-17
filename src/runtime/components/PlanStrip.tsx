@@ -217,7 +217,7 @@ function PlanStripView({ props }: RendererArgs<z.infer<typeof planProps>>) {
               data-oui-id={st.node?.statementId}
               data-oui-c="YourStep"
             >
-              <span className="austere-plan-n" data-n="You" aria-hidden="true" />
+              <span className="austere-plan-n" data-n="◆" aria-hidden="true" />
               <div className="austere-plan-text">
                 <div className="austere-plan-title" data-austere-part={`your step ${i + 1}`}>
                   {st.text}
