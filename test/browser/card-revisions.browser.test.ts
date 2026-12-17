@@ -57,9 +57,15 @@ after(async () => {
   fs.rmSync(STATE, { recursive: true, force: true });
 });
 
-const V1 =
-  'root = Stack([intro, note])\nintro = TextContent("Ship on Friday?")\nnote = TextContent("Nothing else changed.")\n';
-const V2 = V1.replace("Friday", "Thursday");
+// Tall, so the last statement is below the card's visible part and a link to it has to scroll.
+const FILLER = Array.from({ length: 14 }, (_, i) => `f${i} = TextContent("Filler line ${i}.")`);
+const V1 = [
+  `root = Stack([intro, ${FILLER.map((_, i) => `f${i}`).join(", ")}, last])`,
+  'intro = TextContent("Ship on Friday?")',
+  ...FILLER,
+  'last = TextContent("Rollback plan: none.")',
+].join("\n");
+const V2 = V1.replace("Friday", "Thursday").replace("none", "revert the tag");
 
 const cli = (args: string[], input?: string) =>
   spawnSync(process.execPath, ["src/cli/main.ts", ...args], { env, input, encoding: "utf8" });
@@ -77,7 +83,7 @@ test("a card posted again outlines what changed since it was seen and names it i
     encoding: "utf8",
   });
   const code = /login=([\w-]+)/.exec(login.stdout)![1];
-  const context = await browser.newContext({ viewport: { width: 900, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 900, height: 560 } });
   try {
     const page = await context.newPage();
     await page.goto(`http://127.0.0.1:${port}/?view=cards&login=${code}`);
@@ -88,13 +94,64 @@ test("a card posted again outlines what changed since it was seen and names it i
 
     assert.equal(post(V2).status, 0);
     await frame.getByText("Ship on Thursday?").waitFor();
-    // The page sends "ready" and the chrome answers with the outline: only the statement that changed.
-    await frame.locator(".austere-mark").first().waitFor();
-    assert.equal(await frame.locator(".austere-mark").count(), 1);
+    // The page sends "ready" and the chrome answers with the outline: the two statements that changed, no others.
+    await frame.locator(".austere-mark").nth(1).waitFor();
+    assert.equal(await frame.locator(".austere-mark").count(), 2);
     const thread = page.getByRole("list", { name: "Thread" });
     await thread.getByText("Changed the text").waitFor();
     assert.match(await thread.innerText(), /Version 2/);
-    await thread.getByRole("button", { name: "intro" }).click();
+
+    // A link outlines only its statement and brings it into view in the card's own scroller.
+    const body = page.getByRole("dialog", { name: "Ship?" }).locator(".cf-body");
+    assert.equal(await body.evaluate((el) => el.scrollTop), 0);
+    await thread.getByRole("button", { name: "last" }).click();
+    await page.waitForFunction(
+      () => document.querySelector<HTMLElement>(".cf-body")!.scrollTop > 100,
+    );
+    assert.equal(await frame.locator(".austere-mark").count(), 1);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a link to a statement inside a closed fold opens the fold and outlines it", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const folded = (why: string) =>
+    [
+      "root = Stack([intro, folds])",
+      'intro = TextContent("Ship on Friday?")',
+      'folds = Accordion([item], "closed")',
+      'item = AccordionItem("why", "Why Friday", [reason])',
+      `reason = TextContent("${why}")`,
+    ].join("\n");
+  const post = (body: string) =>
+    cli(
+      ["card", "post", "--title", "Folded?", "--task", "T-2", "--action", "Ship", "--body", "-"],
+      body,
+    );
+  assert.equal(post(folded("Quiet week.")).status, 0);
+  const login = spawnSync(process.execPath, ["src/cli/main.ts", "login"], {
+    env: { ...env, AUSTERE_AXI_NO_OPEN: "1" },
+    encoding: "utf8",
+  });
+  const code = /login=([\w-]+)/.exec(login.stdout)![1];
+  const context = await browser.newContext({ viewport: { width: 900, height: 560 } });
+  try {
+    const page = await context.newPage();
+    await page.goto(`http://127.0.0.1:${port}/?view=cards&login=${code}`);
+    await page
+      .locator("[data-card]")
+      .filter({ hasText: "Folded?" })
+      .click({ position: { x: 20, y: 14 } });
+    const frame = page.getByRole("dialog", { name: "Folded?" }).frameLocator("iframe");
+    await frame.getByText("Ship on Friday?").waitFor();
+    assert.equal(post(folded("Release freeze.")).status, 0);
+    // The frame has loaded the new version (its text is in the page, still folded) before the link is pressed.
+    await frame.getByText("Release freeze.").waitFor({ state: "attached" });
+    const thread = page.getByRole("list", { name: "Thread" });
+    await thread.getByRole("button", { name: "reason" }).click();
+    await frame.getByText("Release freeze.").waitFor({ state: "visible" });
+    await frame.locator(".austere-mark").first().waitFor();
     assert.equal(await frame.locator(".austere-mark").count(), 1);
   } finally {
     await context.close();

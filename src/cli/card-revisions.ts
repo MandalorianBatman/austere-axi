@@ -1,7 +1,7 @@
 // Every version of a card, kept when it is posted again or its source rewrites it (`card_revisions`), so the hub can say
 // what changed and outline what the owner has not seen. Written only on a write path, never when the hub reads.
 import type * as sqlite from "node:sqlite";
-import { changedStatementIds } from "../shared/statements.ts";
+import { changedStatementIds, statementMap } from "../shared/statements.ts";
 import type { CardRevision } from "../shared/hub-api.ts";
 
 export const CARD_REVISIONS_SCHEMA = `
@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS card_revisions (
 `;
 
 /** A statement that asks the owner to choose, so a change to it is a change to the choices, not the text. */
-const CHOICE = /\b(RadioGroup|CheckBoxGroup|CheckBoxItem|Select|TradeoffChart)\s*\(/;
+const CHOICE =
+  /\b(RadioGroup|RadioItem|CheckBoxGroup|CheckBoxItem|Select|SelectItem|OptionCards|OptionCard|Chips|ChipItem|TradeoffChart)\s*\(/;
 
 /** "the text and the choices": what differs between two versions, in the words a thread line uses. */
 export function describeChange(
@@ -27,16 +28,14 @@ export function describeChange(
   next: { title: string; body: string; actions: string },
   changed: string[],
 ): string {
-  const map = new Map<string, string>();
-  for (const s of next.body.split("\n")) {
-    const m = /^([\w$]+)\s*=/.exec(s);
-    if (m && changed.includes(m[1])) map.set(m[1], s);
-  }
+  const map = statementMap(next.body);
+  // The right of the `=`: a statement's own name never counts.
+  const isChoice = (id: string): boolean =>
+    CHOICE.test((map.get(id)?.text ?? "").replace(/^[^=]*=/, ""));
   const parts: string[] = [];
   if (prev.title !== next.title) parts.push("title");
-  const choiceHit = changed.some((id) => CHOICE.test(map.get(id) ?? ""));
-  if (changed.some((id) => !CHOICE.test(map.get(id) ?? ""))) parts.push("text");
-  if (choiceHit || prev.actions !== next.actions) parts.push("choices");
+  if (changed.some((id) => !isChoice(id))) parts.push("text");
+  if (changed.some(isChoice) || prev.actions !== next.actions) parts.push("choices");
   if (!parts.length) return "Changed the card";
   const list = parts.map((p) => (p === "title" ? "the title" : `the ${p}`));
   return `Changed ${list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : list[0]}`;
@@ -88,13 +87,17 @@ export function revisionLines(
 ): Map<string, CardRevision[]> {
   const rows = db
     .prepare(
-      "SELECT card_id, rev, at, summary, changed FROM card_revisions WHERE rev > 1 ORDER BY card_id, rev",
+      `SELECT card_id, rev, at, summary, changed FROM card_revisions WHERE rev > 1${ids ? ` AND card_id IN (${ids.map(() => "?").join(", ")})` : ""} ORDER BY card_id, rev`,
     )
-    .all() as { card_id: string; rev: number; at: number; summary: string; changed: string }[];
-  const want = ids ? new Set(ids) : null;
+    .all(...(ids ?? [])) as {
+    card_id: string;
+    rev: number;
+    at: number;
+    summary: string;
+    changed: string;
+  }[];
   const out = new Map<string, CardRevision[]>();
   for (const r of rows) {
-    if (want && !want.has(r.card_id)) continue;
     let changed: string[] = [];
     try {
       const v: unknown = JSON.parse(r.changed);

@@ -130,7 +130,15 @@ function FocusFrame({
       else if (d.type === "ready") post({ type: "highlight", ids: marked.current, scroll: false });
       else if (d.type === "size" && typeof d.height === "number" && d.height > 0)
         setHeight(Math.ceil(d.height));
-      else if (d.type === "folds" && Array.isArray(d.open))
+      else if (d.type === "show" && typeof d.top === "number" && typeof d.height === "number") {
+        // The frame is as tall as its page, so the card's body scrolls, not the page inside.
+        const scroller = ref.current.parentElement;
+        const room = scroller ? scroller.clientHeight - d.height : 0;
+        scroller?.scrollTo({
+          top: Math.max(0, d.top - Math.max(24, room / 3)),
+          behavior: "smooth",
+        });
+      } else if (d.type === "folds" && Array.isArray(d.open))
         folds.current = d.open.filter((id): id is string => typeof id === "string").slice(0, 500);
       else if (d.type === "state" && d.state && typeof d.state === "object")
         h.onState(
@@ -327,7 +335,7 @@ function Thread({ card, onParts }: { card: HubCard; onParts(ids: string[]): void
                 </span>
                 <div className="cf-msg-text">
                   <p>
-                    {rev.summary || "Changed the card"}
+                    {rev.summary}
                     {rev.changed.length ? ": " : ""}
                     {rev.changed.slice(0, 6).map((id, i) => (
                       <span key={id}>

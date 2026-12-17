@@ -480,6 +480,27 @@ function versionOf(r: Pick<CardRow, "title" | "body" | "text" | "actions">): {
   return { title: r.title, body: r.body ?? defaultBody(r.title, r.text), actions: r.actions };
 }
 
+/**
+ * Keep the earlier version of a card that shows a post (its own body or buttons) and has no kept version: one posted
+ * before versions were kept. Call it before the card is rewritten.
+ */
+export function seedRevision(db: sqlite.DatabaseSync, id: string, before: CardRow): void {
+  if (db.prepare("SELECT 1 FROM card_revisions WHERE card_id = ?").get(id)) return;
+  if (before.body == null && before.actions === "[]") return;
+  keepRevision(db, id, versionOf(before), before.updated_at);
+}
+
+/**
+ * Keep the card's present version when it differs from the newest kept post. Only a post makes a version: a source's
+ * own rewrites (a status line, a retitle) are not kept, so the thread says only what a post changed.
+ */
+export function keepPost(db: sqlite.DatabaseSync, id: string): void {
+  const now = db.prepare("SELECT * FROM cards WHERE id = ?").get(id) as unknown as
+    | CardRow
+    | undefined;
+  if (now) keepRevision(db, id, versionOf(now), now.updated_at);
+}
+
 /** What a source writes to its card: any column but the card's identity. */
 export type CardPatch = Partial<
   Omit<CardRow, "id" | "source" | "source_ref" | "task_key" | "created_at">
@@ -544,22 +565,10 @@ export function writeSourceCard(
       at,
       at,
     );
-    keepRevision(
-      db,
-      id,
-      versionOf({
-        title: row.title,
-        body: row.body ?? null,
-        text: row.text ?? null,
-        actions: row.actions ?? "[]",
-      }),
-      at,
-    );
     return;
   }
   const changed = (Object.keys(patch) as (keyof CardPatch)[]).filter((k) => patch[k] !== old[k]);
   if (!changed.length) return;
-  keepRevision(db, old.id, versionOf(old), old.updated_at);
   // Pictures and files belong to one body: any other body, or none, leaves without them.
   if (changed.includes("body")) {
     dropPictures(db, old.id);
@@ -570,8 +579,6 @@ export function writeSourceCard(
   db.prepare(
     `UPDATE cards SET ${changed.map((k) => `${k} = ?`).join(", ")}${news ? ", updated_at = MAX(updated_at, ?)" : ""} WHERE id = ?`,
   ).run(...changed.map((k) => patch[k] ?? null), ...(news ? [at] : []), old.id);
-  const now = sourceCard(db, source, ref, key);
-  if (now && news) keepRevision(db, old.id, versionOf(now), now.updated_at);
 }
 
 /** What `card_events` keeps of a source's view: its stamp, then the view's digest. */
@@ -707,7 +714,7 @@ export function postCard(
     const before = old
       ? (db.prepare("SELECT * FROM cards WHERE id = ?").get(id) as unknown as CardRow)
       : null;
-    if (before) keepRevision(db, id, versionOf(before), before.updated_at);
+    if (before) seedRevision(db, id, before);
     db.prepare(
       `INSERT INTO cards (id, source, source_ref, project, task_key, kind, raised_by, priority, title, body, text, url, actions, state, created_at, updated_at)
        VALUES (?, 'agent', ?, ?, ?, ?, 'agent', ?, ?, ?, ?, ?, ?, 'open', ?, ?)
@@ -731,17 +738,7 @@ export function postCard(
     );
     setPictures(db, id, p.pictures ?? []);
     setFiles(db, id, p.files ?? []);
-    keepRevision(
-      db,
-      id,
-      versionOf({
-        title: p.title,
-        body: p.body ?? null,
-        text: p.text ?? null,
-        actions: JSON.stringify(actions),
-      }),
-      at,
-    );
+    keepPost(db, id);
     return { id, replaced: !!old };
   });
 }

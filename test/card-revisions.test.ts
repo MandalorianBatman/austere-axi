@@ -11,6 +11,7 @@ import {
   sourceCard,
   writeIfNew,
 } from "../src/cli/cards.ts";
+import { postToTask } from "../src/cli/firstmate.ts";
 import type { CardPatch } from "../src/cli/cards.ts";
 
 async function db() {
@@ -51,8 +52,20 @@ test("a card posted again keeps each version and names what changed", async () =
 test("a title, text and choices changed together read as one line", async () => {
   const d = await db();
   const { id } = post(d, V1, 1000);
-  post(d, TEXT.replace('"Monday"', '"Tuesday"'), 2000, []);
-  assert.equal(getCard(d, id)!.revisions?.[0].summary, "Changed the text and the choices");
+  postCard(
+    d,
+    {
+      title: "Release plan",
+      task: "T-1",
+      project: "p",
+      body: TEXT.replace('"Monday"', '"Tuesday"'),
+    },
+    2000,
+  );
+  assert.equal(
+    getCard(d, id)!.revisions?.[0].summary,
+    "Changed the title, the text and the choices",
+  );
   d.close();
 });
 
@@ -108,23 +121,69 @@ test("reading cards writes nothing", async () => {
   d.close();
 });
 
-test("a source that rewrites its card keeps each version too", async () => {
+test("a source's own rewrites are not versions, so a status line adds no thread line", async () => {
   const d = await db();
-  const patch = (body: string): CardPatch => ({
+  const patch = (body: string, title = "Plan"): CardPatch => ({
     kind: "decision",
     state: "open",
-    title: "Plan",
+    title,
     body,
   });
   writeIfNew(d, "firstmate", "/home", "AUA-1", patch(V1), 1000);
   const id = sourceCard(d, "firstmate", "/home", "AUA-1")!.id;
+  writeIfNew(d, "firstmate", "/home", "AUA-1", patch(TEXT, "Plan: now waiting"), 2000);
+  assert.equal(getCard(d, id)!.revisions, undefined);
+  assert.equal(d.prepare("SELECT COUNT(*) AS n FROM card_revisions").get()?.n, 0);
+  d.close();
+});
+
+test("a worker's posts on a task are versions; the first is version 1 and a status line between adds none", async () => {
+  const d = await db();
+  const worker = (body: string) => ({
+    title: "Postgres or SQLite?",
+    text: null,
+    url: null,
+    body,
+    actions: [{ label: "Go" }],
+    plan: false,
+  });
+  writeIfNew(
+    d,
+    "firstmate",
+    "/home",
+    "pick-db",
+    { kind: "note", state: "working", title: "pick-db" },
+    500,
+  );
+  const id = postToTask(d, "/home", "pick-db", worker(V1), 1000);
+  assert.equal(getCard(d, id)!.revisions, undefined, "a first post is not a change");
   markSeen(d, [id], 1500);
-  writeIfNew(d, "firstmate", "/home", "AUA-1", patch(TEXT), 2000);
+  writeIfNew(d, "firstmate", "/home", "pick-db", { title: "pick-db: still working" }, 1700);
+  postToTask(d, "/home", "pick-db", worker(TEXT), 2000);
   const c = getCard(d, id)!;
   assert.deepEqual(
-    c.revisions?.map((r) => r.summary),
-    ["Changed the text"],
+    c.revisions?.map((r) => [r.rev, r.summary]),
+    [[2, "Changed the text"]],
   );
   assert.deepEqual(c.since_changed, ["intro"]);
+  d.close();
+});
+
+test("a change to an option or a wrapped choice reads as the choices, not the text", async () => {
+  const d = await db();
+  const options = (label: string) =>
+    `root = Stack([intro, pick])\nintro = TextContent("Where?")\npick = RadioGroup("where", [a, b])\na = RadioItem("${label}", "a")\nb = RadioItem("Mars", "b")\n`;
+  const wrapped = (n: number) =>
+    `root = Stack([intro, pick])\nintro = TextContent("Where?")\npick = FormControl("Where?",\n  OptionCards("where", [${n === 1 ? '"x"' : '"x", "y"'}]))\n`;
+  const first = post(d, options("Moon"), 1000).id;
+  post(d, options("Earth"), 2000);
+  assert.equal(getCard(d, first)!.revisions?.[0].summary, "Changed the choices");
+  const second = postCard(
+    d,
+    { title: "Wrapped", task: "T-2", project: "p", body: wrapped(1) },
+    3000,
+  ).id;
+  postCard(d, { title: "Wrapped", task: "T-2", project: "p", body: wrapped(2) }, 4000);
+  assert.equal(getCard(d, second)!.revisions?.[0].summary, "Changed the choices");
   d.close();
 });
