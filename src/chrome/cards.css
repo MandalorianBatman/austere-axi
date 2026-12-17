@@ -212,7 +212,6 @@
 }
 /* Masonry in reading order: 4px rows, each cell spanning its card's height plus the gap (hub-cards.tsx). */
 .cards-grid {
-  position: relative;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   grid-auto-rows: 4px;
@@ -225,10 +224,11 @@
 .cc-cell {
   min-width: 0;
 }
-/* A card that has just been posted waits out of the grid's flow, unseen, until its body is drawn (hub-cards.tsx). Not
-   visibility: hidden: a browser does not run the page of a hidden frame, so it would never say how tall it is. */
+/* A card that has just been posted waits out of the grid's flow, unseen, until its body is drawn (hub-cards.tsx). Fixed
+   at the window's corner: a frame outside the window is not run, so it would never say how tall it is, and the
+   grid's own top may be scrolled out of it. Not visibility: hidden: that stops the page being run as well. */
 .cc-cell.arriving {
-  position: absolute;
+  position: fixed;
   top: 0;
   left: 0;
   opacity: 0;

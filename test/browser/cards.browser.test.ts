@@ -1655,21 +1655,11 @@ test("a card posted by another process while Cards is open shows within a second
   await close();
 });
 
-// The captain's words on this change: "Can we not add animations when the card is coming in? It currently flashes on
-// the screen." A card shows once, whole: not as an empty frame that then shrinks to its body.
-test("a card posted while Cards is open arrives whole: shown once its body is drawn, and never at a size it later leaves", async (t) => {
-  if (skipReason) return t.skip(skipReason);
-  // A project of its own, so the new card lands high up on screen: a frame below the fold is not run, and says nothing.
-  post(
-    ["--title", "Name the export", "--project", "arrival", "--task", "name"],
-    'root = Stack([t])\nt = TextContent("Month and year.")',
-  );
-  const { page, problems, close } = await cardsTab(1440);
-  await page.getByRole("button", { name: /^arrival\b/ }).click();
-  await bodiesDrawn(page);
-  await page.mouse.move(2, 2);
-  type Shown = { id: string; card: number; frame: number };
-  // Every animation frame: each card on screen (not waiting off to the side) and the heights it has.
+// The task's intent: a card shows once, whole, not as an empty frame that then shrinks to its body.
+type Shown = { id: string; card: number; frame: number };
+
+/** Every animation frame, the height of each card on screen (not waiting off to the side) and of its frame. */
+async function sampleCards(page: Page): Promise<void> {
   await page.evaluate(() => {
     const w = window as unknown as { __shown: Shown[] };
     w.__shown = [];
@@ -1688,16 +1678,16 @@ test("a card posted while Cards is open arrives whole: shown once its body is dr
     };
     tick();
   });
-  const fresh = post(
-    ["--title", "Rotate the export key?", "--project", "arrival", "--task", "rotate"],
-    'root = Stack([t])\nt = TextContent("Rotate it today.")',
-  );
-  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 1000 });
+}
+
+/** The card was shown, its place is on screen, and it had one size every frame it was shown. */
+async function shownOnce(page: Page, id: string): Promise<void> {
+  await page.locator(`.cc-cell:not(.arriving) [data-card="${id}"]`).waitFor({ timeout: 2000 });
   // Long enough for a frame that was not waited for to land and resize.
   await page.waitForTimeout(1500);
   const mine = (
     await page.evaluate(() => (window as unknown as { __shown: Shown[] }).__shown)
-  ).filter((s) => s.id === fresh);
+  ).filter((s) => s.id === id);
   const last = mine.at(-1);
   assert.ok(last, "the card was shown");
   assert.notEqual(last.frame, 96, "the body has a height of its own, not the placeholder's");
@@ -1706,6 +1696,96 @@ test("a card posted while Cards is open arrives whole: shown once its body is dr
     [`${last.card}/${last.frame}`],
     "every frame it was on screen, it had the size it keeps",
   );
+  const cell = page.locator(`.cc-cell:has([data-card="${id}"])`);
+  assert.equal(await cell.evaluate((li) => li.style.width), "", "it is left no width of its own");
+  const box = await cardBox(page, id);
+  assert.ok(box && box.y < 900 && box.y + box.height > 0, "its place is on screen");
+}
+
+const tall = (n: number) =>
+  `root = Stack([${Array.from({ length: n }, (_, i) => `t${i}`).join(", ")}])\n` +
+  Array.from({ length: n }, (_, i) => `t${i} = TextContent("Line ${i} of the card.")`).join("\n");
+
+test("a card posted while Cards is open arrives whole: shown once its body is drawn, and never at a size it later leaves", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  // A project of its own, so the new card lands high up on screen: a frame below the fold is not run, and says nothing.
+  post(
+    ["--title", "Name the export", "--project", "arrival", "--task", "name"],
+    'root = Stack([t])\nt = TextContent("Month and year.")',
+  );
+  const { page, problems, close } = await cardsTab(1440);
+  await page.getByRole("button", { name: /^arrival\b/ }).click();
+  await bodiesDrawn(page);
+  await page.mouse.move(2, 2);
+  await sampleCards(page);
+  const fresh = post(
+    ["--title", "Rotate the export key?", "--project", "arrival", "--task", "rotate"],
+    'root = Stack([t])\nt = TextContent("Rotate it today.")',
+  );
+  await shownOnce(page, fresh);
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+test("a card posted while the grid is scrolled arrives whole where its place is on screen", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  for (let i = 0; i < 6; i++)
+    post(["--title", `Scrolled ${i}`, "--project", "zzzy", "--task", `s${i}`], tall(20));
+  // By project, the new card of the last project is the last card; its row needs room for it.
+  const sorted = async (page: Page) => {
+    await page.getByRole("button", { name: /^Sort:/ }).click();
+    await page.getByRole("menuitemradio", { name: /^Project/ }).click();
+  };
+  const probe = await cardsTab(1440);
+  await sorted(probe.page);
+  const { count, columns } = await probe.page.evaluate(() => ({
+    count: document.querySelectorAll(".cc-cell").length,
+    columns: getComputedStyle(
+      document.querySelector(".cards-grid") as Element,
+    ).gridTemplateColumns.split(" ").length,
+  }));
+  await probe.close();
+  if (count % columns === 0)
+    post(["--title", "Scrolled filler", "--project", "zzzy", "--task", "fill"], tall(20));
+  const { page, problems, close } = await cardsTab(1440);
+  await sorted(page);
+  await bodiesDrawn(page);
+  // The grid's top is out of the window; the new card's place is not.
+  await page.evaluate(() => document.getElementById("content")?.scrollTo(0, 1e6));
+  await page.mouse.move(2, 2);
+  await bodiesDrawn(page);
+  const top = await page.locator(".cards-grid").first().boundingBox();
+  assert.ok(top && top.y < 0, "the grid's top is scrolled out of the window");
+  await sampleCards(page);
+  const fresh = post(
+    ["--title", "Rotate it", "--project", "zzzz", "--task", "late"],
+    'root = Stack([t])\nt = TextContent("Rotate it today.")',
+  );
+  await shownOnce(page, fresh);
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+test("a card posted while the owner looks at another arrives whole once they look away", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  post(
+    ["--title", "Name the export", "--project", "held", "--task", "name"],
+    'root = Stack([t])\nt = TextContent("Month and year.")',
+  );
+  const { page, problems, close } = await cardsTab(1440);
+  await page.getByRole("button", { name: /^held\b/ }).click();
+  await bodiesDrawn(page);
+  await page.locator("[data-card] .cc-open").first().hover();
+  const fresh = post(
+    ["--title", "Rotate the export key?", "--project", "held", "--task", "rotate"],
+    'root = Stack([t])\nt = TextContent("Rotate it today.")',
+  );
+  // The card waits while the pointer rests on another; nothing of it is drawn.
+  await page.waitForTimeout(2000);
+  assert.equal(await page.locator(`[data-card="${fresh}"]`).count(), 0, "held back");
+  await sampleCards(page);
+  await page.mouse.move(2, 2);
+  await shownOnce(page, fresh);
   assert.deepEqual(problems, []);
   await close();
 });

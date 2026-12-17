@@ -71,13 +71,8 @@ const GAP = 12;
  * never says (a frame that did not load) shows after ARRIVAL_WAIT_MS all the same.
  */
 const ARRIVAL_WAIT_MS = 1500;
-/** After its frame has loaded, how long a card arriving waits for the body's height: a plain card's page never says. */
-const ARRIVAL_LOAD_MS = 300;
-/** A card last written longer ago than this was not posted just now: a filter or sort showing it again is no arrival. */
-const ARRIVAL_AGE_MS = 10_000;
-/** The cards some grid has put on screen since the page loaded, and whether any has. */
-const placed = new Set<string>();
-let gridPlaced = false;
+/** The ids in this view's first read of the cards (none, if it had none), null until that read: a card not in it arrives. */
+let known: Set<string> | null = null;
 
 /** What a card's foot says about where it stands. */
 function standing(c: HubCard): string {
@@ -132,7 +127,7 @@ function CardFrame({
   max?: number;
   /** The frame loads now, not when it nears the screen: a card arriving is off to the side until it has. */
   eager?: boolean;
-  /** The frame has said how tall its page is, or has loaded and had time to. */
+  /** The frame has said how tall its page is. */
   onDrawn?: () => void;
 }): ReactElement {
   const ref = useRef<HTMLIFrameElement>(null);
@@ -214,7 +209,6 @@ function CardFrame({
         src={`/hub/card/${card.id}#austere-density=card&austere-theme=${currentTheme()}`}
         sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
         loading={eager ? "eager" : "lazy"}
-        onLoad={() => void setTimeout(() => drawn.current?.(), ARRIVAL_LOAD_MS)}
         // In the grid the card opens on a click anywhere: the body is a picture of it.
         tabIndex={max != null ? -1 : undefined}
         style={{ height: height ? Math.min(height, max ?? height) : 96 }}
@@ -225,7 +219,7 @@ function CardFrame({
 
 interface CardProps {
   card: HubCard;
-  /** No grid has shown it yet, though one is on screen (read once, when the card first shows). */
+  /** It was not in this view's first read of the cards (read once, when the card first shows). */
   unplaced?: boolean;
   manual: boolean;
   onOpen(c: HubCard): void;
@@ -245,7 +239,7 @@ function Card({
   onStep,
 }: CardProps): ReactElement {
   const cell = useRef<HTMLLIElement>(null);
-  const [arrived] = useState(() => !!unplaced && Date.now() - c.updated_at < ARRIVAL_AGE_MS);
+  const [arrived] = useState(!!unplaced);
   const [arriving, setArriving] = useState(arrived);
   // Off to the side at the width of a cell, so its body is laid out as it will be.
   useLayoutEffect(() => {
@@ -257,6 +251,7 @@ function Card({
     li.inert = true;
     const late = setTimeout(() => setArriving(false), ARRIVAL_WAIT_MS);
     return () => {
+      li.style.width = "";
       li.inert = false;
       clearTimeout(late);
     };
@@ -537,6 +532,16 @@ export function CardsView(): ReactElement {
   const all = data ? data.groups.flatMap((g) => g.cards) : [];
   const every = result.loaded?.data.every.groups.flatMap((g) => g.cards) ?? [];
   const answers = useDrafts(all, every);
+  const loaded = !!result.loaded;
+  useEffect(() => {
+    if (loaded && !known) known = new Set(every.map((c) => c.id));
+  });
+  useEffect(
+    () => () => {
+      known = null;
+    },
+    [],
+  );
   const inProject = all.filter((c) => !project || c.project === project);
   const projects = [...new Set(all.map((c) => c.project).filter((p): p is string => !!p))].sort();
   const shownIds = sections.flatMap((s) => s.cards.map((c) => c.id));
@@ -715,14 +720,10 @@ function CardGrid({
   section: s,
   ...card
 }: { section: CardSection } & Omit<CardProps, "card">): ReactElement {
-  useEffect(() => {
-    for (const c of s.cards) placed.add(c.id);
-    gridPlaced = true;
-  });
   const list = (
     <ul className="cards-grid">
       {s.cards.map((c) => (
-        <Card key={c.id} card={c} unplaced={gridPlaced && !placed.has(c.id)} {...card} />
+        <Card key={c.id} card={c} unplaced={known !== null && !known.has(c.id)} {...card} />
       ))}
     </ul>
   );
