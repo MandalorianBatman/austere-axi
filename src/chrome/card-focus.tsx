@@ -117,7 +117,12 @@ function FocusFrame({
     ref.current?.contentWindow?.postMessage({ austere: 1, ...msg }, "*");
   // The owner's touched answers go with the body: untouched fields take the new body's defaults, as a reload gave.
   const body = useLiveBody(
-    (program) => post({ type: "source", program, state: live.current.draft.state }),
+    (program) => {
+      post({ type: "source", program, state: live.current.draft.state });
+      // A body arriving clears the page's outlines, and the ids of what changed since the owner looked
+      // move only when other statements change, so a re-post of the same ones is outlined again here.
+      post({ type: "highlight", ids: marked.current, scroll: false });
+    },
     card.body,
     loadKey,
     card.updated_at,

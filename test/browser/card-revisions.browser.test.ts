@@ -94,17 +94,29 @@ test("a card posted again outlines what changed since it was seen and names it i
 
     assert.equal(post(V2).status, 0);
     await frame.getByText("Ship on Thursday?").waitFor();
-    // The page sends "ready" and the chrome answers with the outline: the two statements that changed, no others.
+    // The chrome sends the outline with the new body: the two statements that changed, no others.
     await frame.locator(".austere-mark").nth(1).waitFor();
     assert.equal(await frame.locator(".austere-mark").count(), 2);
+    // The same two statements change again while the card stays open: the outline stays, as after a load.
+    assert.equal(
+      post(V2.replace("Thursday", "Monday").replace("revert the tag", "revert")).status,
+      0,
+    );
+    await frame.getByText("Ship on Monday?").waitFor();
+    await new Promise((r) => setTimeout(r, 3000));
+    assert.equal(
+      await frame.locator(".austere-mark").count(),
+      2,
+      "still outlined after a second re-post",
+    );
     const thread = page.getByRole("list", { name: "Thread" });
-    await thread.getByText("Changed the text").waitFor();
+    await thread.getByText("Changed the text").first().waitFor();
     assert.match(await thread.innerText(), /Version 2/);
 
     // A link outlines only its statement and brings it into view in the card's own scroller.
     const body = page.getByRole("dialog", { name: "Ship?" }).locator(".cf-body");
     assert.equal(await body.evaluate((el) => el.scrollTop), 0);
-    await thread.getByRole("button", { name: "last" }).click();
+    await thread.getByRole("button", { name: "last" }).last().click();
     await page.waitForFunction(
       () => document.querySelector<HTMLElement>(".cf-body")!.scrollTop > 100,
     );
