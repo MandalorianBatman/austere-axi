@@ -1685,9 +1685,16 @@ type Shown = { id: string; card: number; frame: number };
 /** Every animation frame, the height of each card on screen (not waiting off to the side) and of its frame. */
 async function sampleCards(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const w = window as unknown as { __shown: Shown[] };
+    const w = window as unknown as { __shown: Shown[]; __late: string[] };
     w.__shown = [];
+    w.__late = [];
     const tick = () => {
+      // A body that has said its height ends the arrival in that same render; one still waiting after that sat out the fallback.
+      for (const li of document.querySelectorAll(".cc-cell.arriving")) {
+        const frame = li.querySelector("iframe");
+        if (frame && frame.style.height !== "96px")
+          w.__late.push(li.querySelector("[data-card]")?.getAttribute("data-card") ?? "");
+      }
       for (const li of document.querySelectorAll(".cc-cell:not(.arriving)")) {
         const card = li.querySelector("[data-card]");
         const frame = li.querySelector("iframe");
@@ -1714,6 +1721,11 @@ async function shownOnce(page: Page, id: string): Promise<void> {
   ).filter((s) => s.id === id);
   const last = mine.at(-1);
   assert.ok(last, "the card was shown");
+  const late = await page.evaluate(() => (window as unknown as { __late: string[] }).__late);
+  assert.ok(
+    !late.includes(id),
+    "the card was placed when its body was drawn, not when the wait ran out",
+  );
   assert.notEqual(last.frame, 96, "the body has a height of its own, not the placeholder's");
   assert.deepEqual(
     [...new Set(mine.map((s) => `${s.card}/${s.frame}`))],
@@ -1814,7 +1826,6 @@ test("a card posted while the owner looks at another arrives whole once they loo
   await close();
 });
 
-// A bot review on the pull request: the wait of a card that began while shown must stop on hiding.
 test("a card whose wait began while the tab was shown stops waiting when the tab is hidden", async (t) => {
   if (skipReason) return t.skip(skipReason);
   post(
@@ -1836,7 +1847,8 @@ test("a card whose wait began while the tab was shown stops waiting when the tab
   );
   await page.locator(".cc-cell.arriving").waitFor();
   await visibility("hidden");
-  await page.waitForTimeout(2500);
+  // Longer than the arrival's own wait, so only the tab being hidden can be what holds the card.
+  await page.waitForTimeout(5000);
   assert.equal(await page.locator(".cc-cell.arriving").count(), 1, "still waiting while hidden");
   await visibility("visible");
   await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 8000 });
@@ -1869,7 +1881,8 @@ test("a card posted while the tab is hidden waits for the tab to be shown before
     'root = Stack([t])\nt = TextContent("Rotate it today.")',
   );
   await page.locator(".cc-cell.arriving").waitFor();
-  await page.waitForTimeout(2500);
+  // Longer than the arrival's own wait, so only the tab being hidden can be what holds the card.
+  await page.waitForTimeout(5000);
   assert.equal(await page.locator(".cc-cell.arriving").count(), 1, "still waiting while hidden");
   await visibility("visible");
   await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 8000 });
