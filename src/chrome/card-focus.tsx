@@ -157,11 +157,15 @@ function FocusFrame({
         const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
         const note = str(it.note);
         const quote = str(it.selection) ?? str(it.excerpt);
+        const detail = (it.detail ?? {}) as Record<string, unknown>;
+        // The piece clicked inside the statement ("step 1", "fact 2", "Blast radius") is the name the card's
+        // components promise the agent; the statement's own name only when the note is on the whole of it.
+        const part = str(detail.part) ?? str(it.target);
         if (note)
           h.onNote({
             note,
             ...(quote ? { quote } : {}),
-            ...(str(it.target) ? { part: str(it.target) } : {}),
+            ...(part ? { part } : {}),
           });
       } else if (d.type === "action") {
         const it = (d.item ?? {}) as Record<string, unknown>;
