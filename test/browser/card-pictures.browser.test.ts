@@ -274,8 +274,13 @@ added = BeforeAfter(null, Image("The new budgets page", "added.png"), "Budgets p
     await page.getByRole("button", { name: /^Annotate/ }).click();
     // The mode reaches the frame by message: a press before it lands is still a pointer's.
     await frame.locator("html.austere-annotating").waitFor();
-    // The annotator outlines the part under the pointer once it is live and has found it: a press before that can miss.
-    await lead.hover();
+    // The browser sends a pointer into the sandboxed frame by hit-test data that lags a frame behind the frame's layout
+    // (the viewer has just closed): a single move can land on the frame's element and reach no one inside. A pointer
+    // that keeps moving gets there, and the annotator outlining the picture says it has.
+    await lead.scrollIntoViewIfNeeded();
+    const at = (await lead.boundingBox())!;
+    await page.mouse.move(at.x + 8, at.y + 8);
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2, { steps: 20 });
     await frame.locator(".austere-hover:not([hidden])").waitFor();
     await lead.click();
     await frame.locator("[data-austere-ui] textarea").waitFor();
