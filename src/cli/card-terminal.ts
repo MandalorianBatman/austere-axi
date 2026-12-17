@@ -223,8 +223,8 @@ Write-Host -NoNewline 'Press Return to close this window. '
 // One statement at a time, so the first that fails ends the run. A program's own stderr lines arrive as
 // NativeCommandError records and are not failures: its exit code says that. Each statement is dot-sourced as a
 // script block, never Invoke-Expression, which drops a native program's stderr in Windows PowerShell 5.1. It runs
-// in this scope so variables carry on, so the wrapper's own names are prefixed: a command assigning $austereLog
-// or $austereFailed is not likely, one assigning $log or $failed is.
+// in this scope so variables carry on, so the names the wrapper still reads after a statement runs are prefixed:
+// a command assigning $austereLog or $austereFailed is not likely, one assigning $log or $failed is.
 const PS_INNER = `$ErrorActionPreference = 'Continue'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 $austereLog = New-Object System.IO.StreamWriter((Join-Path $PSScriptRoot 'output'), $false, $utf8)
