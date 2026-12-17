@@ -740,6 +740,58 @@ const focused = (body: FrameLocator) =>
 const answered = async (page: Page) =>
   page.getByRole("dialog").locator(".cf-sent, .cf-thread, .cf-standing", { hasText: /Sent|Taken/ });
 
+const RADAR_DECISION = `root = Stack([pick])
+pick = TradeoffChart("store", "Easy to run", "Reports keep working", [postgres, sqlite, files], "Postgres", {required: true}, ["Low cost"])
+postgres = TradeoffOption("Postgres", 1, 3, [2], ["a server to run", "the monthly report as it is", "a small hosted plan"])
+sqlite = TradeoffOption("SQLite", 3, 1, [3], ["one file", "the report is rewritten", "free"], true)
+files = TradeoffOption("Plain files", 3, 1, [3], ["nothing to run", "no report at all", "free"])`;
+
+// Intent: three or more qualities draw a radar per option, words beside each level, an As built tag, the mark picks
+// the option, and a phone gets one column with no sideways scroll (AUA-21, part tradeoff).
+for (const width of [1440, 390]) {
+  test(`a tradeoff of four qualities draws a radar per option at ${width}px`, async (t) => {
+    if (skipReason) return t.skip(skipReason);
+    const id = post(["--title", `Which store? ${width}`, "--action", "Build"], RADAR_DECISION);
+    const { page, problems, close } = await cardsTab(width);
+    const { dialog, body } = await openCard(page, id);
+    const tiles = body.locator(".austere-tradeoff-tile");
+    await tiles.first().waitFor();
+    assert.equal(await tiles.count(), 3);
+    assert.equal(
+      await body.locator(".austere-tradeoff-grid").count(),
+      0,
+      "no grid beside the radars",
+    );
+    assert.equal(await body.locator(".austere-tradeoff-radar").count(), 3);
+    assert.equal(await body.locator(".austere-chip-current").count(), 1);
+    assert.match(await tiles.nth(1).innerText(), /SQLite\s*As built/);
+    assert.match(await tiles.nth(1).innerText(), /high · one file/);
+    const xs = await tiles.evaluateAll((els) => [
+      ...new Set(els.map((e) => Math.round(e.getBoundingClientRect().x))),
+    ]);
+    if (width < 500) assert.equal(xs.length, 1, "one column on a phone");
+    else assert.ok(xs.length > 1, "side by side where there is room");
+    const wide = await body
+      .locator("body")
+      .evaluate(
+        (b) =>
+          b.ownerDocument.documentElement.scrollWidth - b.ownerDocument.documentElement.clientWidth,
+      );
+    assert.ok(wide <= 0, `no sideways scroll (${wide})`);
+    // Pressing the radar itself picks the option.
+    await tiles.nth(2).locator(".austere-tradeoff-radar").click();
+    assert.ok(await body.getByRole("radio", { name: /Plain files/ }).isChecked());
+    await body.getByRole("button", { name: "The tradeoff as a table" }).click();
+    const table = body.locator(".austere-tradeoff-table table");
+    assert.match(await table.innerText(), /Low cost/);
+    assert.match(await table.innerText(), /SQLite \(As built\)/);
+    assert.match(await table.innerText(), /low · the report is rewritten/);
+    assert.deepEqual(problems, []);
+    void dialog;
+    await close();
+  });
+}
+
 test("card questions: unpicked, stepped through, waited for, and answered one worded line each", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const id = post(

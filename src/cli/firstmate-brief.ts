@@ -23,7 +23,7 @@ The captain answers you on austere-axi's card dashboard. When you need a decisio
     austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body <file> [--picture <file>]... [--action "<choice>"]... [--no "<refusal>"] [--kind plan]
 
 The body is OpenUI Lang (the austere-cards skill, or \`austere-axi components show <Name>\`). Per kind:
-- Decision: TradeoffChart, with your default named.
+- Decision: TradeoffChart, with your default named. A third quality draws a radar per option; give each option a few words per quality, and tag what the project does now (As built).
 - Plan to approve (\`--kind plan\`): PlanStrip.
 - PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts. When the PR changes a screen, add Before and After pictures. The hub shows the PR's checks, review, link and size: leave them out.
 - Stuck on something only the captain can do: YourSteps, with a YourStep(step, command, why only them, where, done when) per step. Buttons: --action Done, --action "It failed" and --no "Not now". On the captain's own computer a step's command also has Run in Terminal, and exit status 0 on every step answers Done for them: give only commands that are safe to run as written, with no placeholder to fill in, and name another computer in where.
@@ -120,7 +120,7 @@ The captain reads your decisions as cards on austere-axi's dashboard. Before you
     austere-axi card post --firstmate ${shellWord(home)} --task <id> --title "<one line>" --body <file> [--picture <file>]... [--action "<choice>"]... [--no "<refusal>"]
 
 The body is OpenUI Lang (the austere-cards skill, or \`austere-axi components show <Name>\`):
-- A choice: TradeoffChart, with your default named.
+- A choice: TradeoffChart, with your default named. A third quality draws a radar per option; give each option a few words per quality, and tag what the project does now (As built).
 - How something works: Drawing, Flowchart or Architecture.
 - Changed wording: WordingChange.
 - A screen: give each screenshot with --picture and draw it with \`Image("<alt>", "<file name>")\`.

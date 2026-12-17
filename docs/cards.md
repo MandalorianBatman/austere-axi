@@ -75,6 +75,7 @@ A card draws its choice questions (RadioGroup, CheckBoxGroup, Select, OptionCard
 - A question is **required** unless its rules argument is `{required: false}`, passed by position as in `RadioGroup("colour", [k1, k2], "teal", {required: false})`. It arrives unpicked, and your `defaultValue` (or `defaultChecked`) shows as a **Recommended** tag.
 - An **optional** question keeps its default picked, tagged **Default**: skipped, it sends that. Press a picked radio again to clear it.
 - Every one ends with a **Something else** row. Picking it opens a text field, and the words typed there are the answer.
+- A **TradeoffChart** compares options on named qualities. Two qualities draw a 3x3 grid. Three or more (`more`, the last argument, after `rules`) draw a small radar per option with its outer ring high; each option's `more` levels follow its x and y. Each option's `words` gives a few words per quality beside its level, in the chart and in "The tradeoff as a table". `current: true` (the last argument of `TradeoffOption`) tags the option that is what the project does now, **As built**. Pressing an option's radar picks it. On a narrow card the radars wrap to one column.
 - `card post` refuses a required question whose `value` already holds a pick, and warns about Chips, which has no Something else row.
 - The first `--action` is the card's default button. It waits for the required answers: pressed early, it goes to the first empty question. Other buttons and a reply in words do not wait.
 - A decision that is still waiting ends with an answer, so it has no Done. Give it your own no with `--no "Not now"`; without one the hub adds **Decline**, which answers "none of these". `--no` counts among the four buttons.
@@ -184,7 +185,7 @@ The captain answers you on austere-axi's card dashboard. When you need a decisio
     austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body <file> [--picture <file>]... [--action "<choice>"]... [--no "<refusal>"] [--kind plan]
 
 The body is OpenUI Lang (the austere-cards skill, or `austere-axi components show <Name>`). Per kind:
-- Decision: TradeoffChart, with your default named.
+- Decision: TradeoffChart, with your default named. A third quality draws a radar per option; give each option a few words per quality, and tag what the project does now (As built).
 - Plan to approve (`--kind plan`): PlanStrip.
 - PR ready: RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts. When the PR changes a screen, add Before and After pictures. The hub shows the PR's checks, review, link and size: leave them out.
 - Stuck on something only the captain can do: YourSteps, with a YourStep(step, command, why only them, where, done when) per step. Buttons: --action Done, --action "It failed" and --no "Not now". On the captain's own computer a step's command also has Run in Terminal, and exit status 0 on every step answers Done for them: give only commands that are safe to run as written, with no placeholder to fill in, and name another computer in where.
@@ -209,7 +210,7 @@ The captain reads your decisions as cards on austere-axi's dashboard. Before you
     austere-axi card post --firstmate <home> --task <id> --title "<one line>" --body <file> [--picture <file>]... [--action "<choice>"]... [--no "<refusal>"]
 
 The body is OpenUI Lang (the austere-cards skill, or `austere-axi components show <Name>`):
-- A choice: TradeoffChart, with your default named.
+- A choice: TradeoffChart, with your default named. A third quality draws a radar per option; give each option a few words per quality, and tag what the project does now (As built).
 - How something works: Drawing, Flowchart or Architecture.
 - Changed wording: WordingChange.
 - A screen: give each screenshot with --picture and draw it with `Image("<alt>", "<file name>")`.

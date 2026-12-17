@@ -43,14 +43,14 @@ austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body card.txt 
 
 Components: `austere-axi components show TradeoffChart` (and PlanStrip, RiskRadar, CheckedFacts, WordingChange, YourSteps, YourStep) prints the signature.
 
-**Decision**: a TradeoffChart naming your default.
+**Decision**: a TradeoffChart naming your default. Two qualities draw a 3x3 grid. Three or more (`more`, after `rules`) draw a radar per option, the outer ring high. Name each quality so high is better. Each option gives a level per quality (x, y, then `more`) and a few words per quality; `true` last tags the option that is what the project does now (As built).
 
 ```
 root = Stack([why, pick])
 why = TextContent("The orders table needs a database before checkout work starts. Postgres runs the monthly report as it is. SQLite keeps the app in one file.")
-pick = TradeoffChart("database", "Easy to run", "Reports keep working", [postgres, sqlite], "Postgres")
-postgres = TradeoffOption("Postgres", 1, 3)
-sqlite = TradeoffOption("SQLite", 3, 1)
+pick = TradeoffChart("database", "Easy to run", "Reports keep working", [postgres, sqlite], "Postgres", {required: true}, ["Low cost"])
+postgres = TradeoffOption("Postgres", 1, 3, [2], ["a server to run", "the monthly report as it is", "a small hosted plan"])
+sqlite = TradeoffOption("SQLite", 3, 1, [3], ["one file", "the report is rewritten", "free"], true)
 ```
 
 `--title "Postgres or SQLite for orders?" --action "Go with it"`
