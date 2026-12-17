@@ -23,7 +23,7 @@ import type { CardAction, CardAnswer, CardPatch, CardRow } from "./cards.ts";
 import { activitySeen, crewmateActivity } from "./card-thread.ts";
 import { sendNote, type InboxRunner } from "./firstmate-inbox.ts";
 import { requestLine, sendToCrewmate, type SendRunner } from "./firstmate-send.ts";
-import { fleetRecord, fleetSnapshot } from "./fleet.ts";
+import { fleetRecord, fleetSnapshot, projectName } from "./fleet.ts";
 import { syncGithub } from "./github.ts";
 import { syncNoMistakes } from "./nomistakes.ts";
 import { stateDir } from "./paths.ts";
@@ -451,7 +451,9 @@ export function reconcile(
           decision_key: null,
         };
       if (!card && state === "done") continue;
-      if (t.project && !card?.project) patch.project = t.project;
+      // The snapshot names the project by its full path, the dispatch record by its folder: one project is one name.
+      const project = projectName(t.project);
+      if (project && !card?.project) patch.project = project;
       if (card || Object.keys(patch).length) writeTask(db, home, t.id, patch, at);
     }
     for (const card of db
@@ -459,7 +461,16 @@ export function reconcile(
       .all(home) as unknown as CardRow[]) {
       if (!card.task_key) continue;
       const priority = priorityOf(byId.get(card.task_key)?.priority) ?? card.priority;
-      writeTask(db, home, card.task_key, { holds: holds.get(card.task_key) ?? 0, priority }, at);
+      // hub.db can still hold a snapshot's full path as a card's project, written before the snapshot's was named.
+      const project =
+        card.project && path.isAbsolute(card.project) ? projectName(card.project) : card.project;
+      writeTask(
+        db,
+        home,
+        card.task_key,
+        { holds: holds.get(card.task_key) ?? 0, priority, project },
+        at,
+      );
     }
     fleetSnapshot(db, home, snap, newer);
   });

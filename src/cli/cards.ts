@@ -608,8 +608,8 @@ export function writeSourceCard(
     dropPictures(db, old.id);
     dropFiles(db, old.id);
   }
-  // Holds and priority are bookkeeping: they move the card in its group, not to New.
-  const news = changed.some((k) => k !== "holds" && k !== "priority");
+  // Holds, priority and project are bookkeeping: they move the card in its group or filter, not to New.
+  const news = changed.some((k) => k !== "holds" && k !== "priority" && k !== "project");
   db.prepare(
     `UPDATE cards SET ${changed.map((k) => `${k} = ?`).join(", ")}${news ? ", updated_at = MAX(updated_at, ?)" : ""} WHERE id = ?`,
   ).run(...changed.map((k) => patch[k] ?? null), ...(news ? [at] : []), old.id);
