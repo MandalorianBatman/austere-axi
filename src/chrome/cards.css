@@ -952,6 +952,12 @@
   padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
   text-wrap: wrap;
 }
+/* Read only, and under its row on a narrow window it lies over the next rows: the pointer goes through it, and through
+   Radix's wrapper round it, to them, also while it fades out. */
+.crew-tip.crew-tip,
+[data-radix-popper-content-wrapper]:has(> .crew-tip) {
+  pointer-events: none;
+}
 .crew-sum {
   overflow-wrap: anywhere;
 }
