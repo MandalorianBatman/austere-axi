@@ -14,14 +14,12 @@ export function useLiveBody(
   loadKey: string,
 ): { ready(): void } {
   const ready = useRef(false);
-  const loaded = useRef(body);
   const newest = useRef(body);
   newest.current = body;
   const send = useRef(post);
   send.current = post;
   useEffect(() => {
     ready.current = false;
-    loaded.current = newest.current;
   }, [loadKey]);
   useEffect(() => {
     if (ready.current) send.current(body);
@@ -29,8 +27,9 @@ export function useLiveBody(
   return {
     ready() {
       ready.current = true;
-      // The page was served with the body the card had when it loaded; a later one is sent now.
-      if (newest.current !== loaded.current) send.current(newest.current);
+      // The page is served with the body the server has when it loads, which the card may have left and
+      // come back to; the runtime ignores a body it already shows.
+      send.current(newest.current);
     },
   };
 }

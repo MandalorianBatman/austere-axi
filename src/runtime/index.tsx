@@ -403,6 +403,8 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
         // would stay hidden (a card's questions need no Form: PlanStrip, TradeoffChart): the body starts again from those
         // answers, as a reload would have.
         const restart = "state" in rest;
+        // The restarted body has had no owner action; a field used in the old one is not a pick in it.
+        if (restart) lastField = undefined;
         const state =
           rest.state && typeof rest.state === "object"
             ? (rest.state as Record<string, unknown>)
