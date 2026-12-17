@@ -292,11 +292,24 @@ export type OnlyIfState = "filed" | "not filed" | "waiting for the answer";
 
 /** Whether a part with an only-if is filed, from what the owner has picked (a value or a list of values). */
 export function onlyIfState(cond: { name: string; value: string }, stored: unknown): OnlyIfState {
-  const picked = Array.isArray(stored)
-    ? stored
-    : typeof stored === "string" && stored
-      ? [stored]
-      : [];
+  // A choice stores a value or a list; a checkbox or switch group an object of ticked names ("Something else" is no name).
+  const ticked =
+    stored && typeof stored === "object" && !Array.isArray(stored)
+      ? Object.entries(stored).flatMap(([k, v]) =>
+          v === true && k !== "Something else" ? [k] : [],
+        )
+      : null;
+  // An untouched checkbox group is an object with nothing ticked: that is an answer, not a wait.
+  if (ticked && !ticked.length) return "not filed";
+  const picked =
+    ticked ??
+    (Array.isArray(stored)
+      ? stored
+      : typeof stored === "boolean"
+        ? [String(stored)]
+        : typeof stored === "string" && stored
+          ? [stored]
+          : []);
   if (!picked.length) return "waiting for the answer";
   return picked.includes(cond.value) ? "filed" : "not filed";
 }
@@ -382,7 +395,7 @@ export function planNotes(props: Record<string, unknown>): { code: string; messa
     : [];
   parts.forEach((p, i) => {
     const kind = p?.props?.kind;
-    if (typeof kind === "string" && kind !== "change" && kind !== "answer")
+    if (typeof kind === "string" && !["change", "answer"].includes(kind.trim().toLowerCase()))
       out.push({
         code: "plan-kind",
         message: `Part ${i + 1} has kind ${JSON.stringify(kind)}: use "change" or "answer". It is read as a change.`,
@@ -393,6 +406,12 @@ export function planNotes(props: Record<string, unknown>): { code: string; messa
         code: "plan-only-if",
         message: `Part ${i + 1}'s only-if ${JSON.stringify(only)} is not "question=value" (the question's name and the value that files it). It is ignored.`,
       });
+    const goal = (p?.props as { goal?: unknown } | undefined)?.goal;
+    if (typeof goal === "string" && goal.length > 200)
+      out.push({
+        code: "plan-goal",
+        message: `Part ${i + 1}'s goal is ${goal.length} characters: keep it to one line (200), because the approval carries every goal and is refused past 8,000 characters.`,
+      });
     const raw = p?.props?.after;
     const list = Array.isArray(raw) ? raw : raw === undefined || raw === null ? [] : [raw];
     for (const n of list)
@@ -402,6 +421,28 @@ export function planNotes(props: Record<string, unknown>): { code: string; messa
           message: `Part ${i + 1} waits on ${JSON.stringify(n)}: ${i ? `name an earlier part by its number (1 to ${i})` : "the first part waits on none"}. It is ignored.`,
         });
   });
+  const sent = planAnswer(
+    parts.map((p, i) => {
+      const q = p?.props as
+        | { title?: unknown; goal?: unknown; waitsFor?: unknown; kind?: unknown }
+        | undefined;
+      return {
+        title: oneLine(q?.title) || `Part ${i + 1}`,
+        kind: kindOf(q?.kind),
+        goal: oneLine(q?.goal),
+        needs: afterOf(p, i),
+        waitsFor: oneLine(q?.waitsFor),
+        onlyIf: "",
+        outcome: null,
+        careful: false,
+      };
+    }),
+  );
+  if (JSON.stringify(sent).length > 6000)
+    out.push({
+      code: "plan-size",
+      message: `The plan's worded parts run ${sent.length} characters; the owner's approval is refused past 8,000 with the other answers. Shorten the titles, goals and events.`,
+    });
   return out;
 }
 

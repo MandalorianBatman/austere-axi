@@ -254,7 +254,7 @@ const PlanStrip = austereComponent({
   props: planProps,
   slots: [...CONTENT_SLOTS, "FormControl.input"],
   description:
-    'A plan\'s numbered parts, when each starts, and a bar on a time line. Careful-review ticks are sent under name (default "careful"). steps: what only the owner does, in the same line. Parts using kind, onlyIf, waitsFor or goal also send the worded plan under name_plan.',
+    'A plan\'s numbered parts, when each starts, and a bar on a time line. Careful-review ticks are sent under name (default "careful"). steps: owner-only steps. kind, onlyIf, waitsFor or goal also send the worded plan as name_plan. Notes say "part N" or "your step N".',
   renderer: PlanStripView,
   keywords: [
     "plan",

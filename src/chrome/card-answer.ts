@@ -133,7 +133,8 @@ export function formCount(d: Draft): FormCount | null {
   const hidden = hiddenQuestions(d);
   const others = fieldsOf(d.state)
     .map(([k]) => k)
-    .filter((k) => !asked.has(k) && !hidden.has(k));
+    // The worded plan of a PlanStrip is derived from the owner's picks: sent, never counted.
+    .filter((k) => !asked.has(k) && !hidden.has(k) && !k.endsWith("_plan"));
   const total = questions.length + others.length;
   if (!total) return null;
   const used = others.filter((k) => d.picked.includes(k)).length;

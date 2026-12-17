@@ -59,14 +59,14 @@ sqlite = TradeoffOption("SQLite", 3, 1, [3], ["one file", "the report is rewritt
 
 ```
 root = Stack([why, plan, more])
-why = TextContent("Three parts, each its own pull request. Part 2 touches sign-in, so a second crewmate checks it.")
+why = TextContent("Two parts, each its own pull request, and one question for Sam. Part 2 touches sign-in, so a second crewmate checks it.")
 plan = PlanStrip([p1, p2, p3])
 p1 = PlanPart("The budgets table", [], false)
 p2 = PlanPart("Invite Sam with their own sign-in", [1], true, "It touches sign-in.", 1, "change", null, null, "Sam signs in by email link.")
 p3 = PlanPart("Find out if Sam wants bills split", [], null, null, 1, "answer", null, null, "A yes or no from Sam.")
 more = Accordion([reasons, spec], "closed")
 reasons = AccordionItem("reasons", "Why the table comes first", [first])
-first = TextContent("Invites and split bills both read a budget, so both wait for its table.")
+first = TextContent("The invite reads a budget, so it waits for its table. The question to Sam needs nothing.")
 spec = AccordionItem("spec", "The builder's spec and files", [files])
 files = MarkDownRenderer("- `db/budgets.sql`: one row per budget and month.\n- `src/auth/invite.ts`: Sam signs in by email link.")
 ```

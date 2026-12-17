@@ -146,6 +146,12 @@ test("PlanStrip words each part for the first mate: kind, goal, needs, only-if o
   assert.equal(onlyIfState(cond, "copy"), "not filed");
   assert.equal(onlyIfState(cond, undefined), "waiting for the answer");
   assert.equal(onlyIfState(cond, []), "waiting for the answer");
+  // A checkbox or switch group stores an object of ticked names; "Something else" is no name.
+  assert.equal(onlyIfState(cond, { run: true, copy: false }), "filed");
+  assert.equal(onlyIfState(cond, { copy: true, run: false }), "not filed");
+  assert.equal(onlyIfState(cond, { run: false, copy: false }), "not filed");
+  assert.equal(onlyIfState(cond, { "Something else": true }), "not filed");
+  assert.equal(onlyIfState({ name: "tell", value: "true" }, true), "filed");
   const lines = planAnswer([
     {
       title: "Answering",
@@ -195,6 +201,14 @@ test("PlanStrip words each part for the first mate: kind, goal, needs, only-if o
     planNotes({ parts: [{ props: { kind: "fix", onlyIf: "oops" } }] }).map((n) => n.code),
     ["plan-kind", "plan-only-if"],
   );
+  // An answer is refused past 8,000 characters with its other values: a long goal or a long plan is a warning.
+  assert.deepEqual(planNotes({ parts: [{ props: { kind: "Answer" } }] }), []);
+  assert.deepEqual(
+    planNotes({ parts: [{ props: { goal: "x".repeat(201) } }] }).map((n) => n.code),
+    ["plan-goal"],
+  );
+  const long = Array.from({ length: 30 }, () => ({ props: { title: "T", goal: "g".repeat(200) } }));
+  assert.ok(planNotes({ parts: long }).some((n) => n.code === "plan-size"));
 });
 
 test("TradeoffChart warns about two options in a cell, places off the grid and a default that is no option", () => {

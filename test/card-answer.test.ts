@@ -38,6 +38,22 @@ test("fields: each form's fields and a field outside a form; bindings left out",
   assert.deepEqual(fieldsOf(null), []);
 });
 
+// Source: review finding on the plan card's derived field: the owner answers only what they can pick.
+test("the footer leaves out a plan's derived worded field", () => {
+  const state = { plan: { careful: { value: ["1"] }, careful_plan: { value: "- part 1: ..." } } };
+  assert.deepEqual(
+    fieldsOf(state).map(([k]) => k),
+    ["plan.careful", "plan.careful_plan"],
+  );
+  assert.deepEqual(formCount(withState(EMPTY_DRAFT, state)), {
+    toAnswer: 0,
+    total: 1,
+    picked: 0,
+    defaults: 1,
+    changed: 0,
+  });
+});
+
 test("drafts: a form change counts as picked once; the counter; ready; the answer", () => {
   assert.equal(formCount(EMPTY_DRAFT), null, "no form state yet");
   assert.ok(!isReady(EMPTY_DRAFT) && !isReady(undefined));
