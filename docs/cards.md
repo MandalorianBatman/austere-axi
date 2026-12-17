@@ -155,7 +155,7 @@ Each firstmate card has a thread, kept in the hub's database (`card_messages`): 
 A plan card's PlanStrip draws each part as a row with a bar on a time line. Beyond a title, what it waits on (`after`), a careful-review tick, a note and a size, a `PlanPart` takes:
 
 - **kind:** `"change"` (the default) ships a pull request; `"answer"` finds something out, ships nothing and has no careful tick. An answer part is tagged "Finds out, ships nothing".
-- **onlyIf:** `"question=value"`, such as `"terminal=run"`: the part is filed only when that question's answer holds the value. The row says "Only if: terminal is run", and "(not answered yet)" until the owner answers; a part the answer rules out is drawn faded.
+- **onlyIf:** `"question=value"`, such as `"terminal=run"`: the part is filed only when that question's answer holds the value. On a card the row gives the option's own words, `Only if you choose "Run in Terminal"`; where the question is not drawn (a review page) it says "Only if: terminal is run". It adds "(not answered yet)" until the owner answers; a part the answer rules out is drawn faded.
 - **waitsFor:** an outside event it also waits for, drawn on its row ("Also waits for: ...").
 - **goal:** one line on what done looks like.
 
