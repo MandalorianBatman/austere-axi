@@ -328,7 +328,7 @@ The hub opens on **Cards** (then on the last view you used): every card as a gri
 - **Filter:** the chips under the header narrow to a project or a kind; the pill counts the cards that need you and the ones being worked on. **Search cards** finds words in the title or text.
 - **Open a card** (click it, or Enter on it) to answer it; it counts as seen. **Done** (on the card, or open) puts it away; a waiting decision has [Decline or your own no](#questions) instead. See [The focused card](#the-focused-card).
 - **Live:** the grid reads the cards again when the hub's pulse moves. A card under the pointer, focused, or open never moves: what changed waits ("2 new") until you look away.
-  A card posted again shows its new body in the frames already on screen, in place: the page is not loaded again, so a fold you opened stays open and the statements that changed are outlined for a moment. A frame loads again only when something it loads by address changed: the card's pictures, or the server after a restart (and, on a phone, the focused card's density).
+  A card posted again shows its new body in the frames already on screen, in place: the page is not loaded again, so a fold you opened stays open and the statements that changed are outlined for a moment. A frame loads again only when something it loads by address changed: the card's pictures (and, on a phone, the focused card's density). An answer you started stays, and a field you did not touch takes the new body's default.
 - **Tasks** and **Activity**, beside the grid (under it on a narrow screen, folded on a phone): see [The crew](#the-crew).
 
 ### The crew

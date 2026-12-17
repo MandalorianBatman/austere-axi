@@ -486,8 +486,8 @@ export function postToTask(
       at,
     );
     const id = taskCard(db, home, task)!.id;
-    // New pictures or files under an unchanged body are still a new card: its frame loads again only when
-    // updated_at moves. Both are set whatever the other says.
+    // New pictures or files under an unchanged body are still a new card: updated_at moves, so it shows as new
+    // and an answer is for this version. Both are set whatever the other says.
     const attached = [setPictures(db, id, p.pictures ?? []), setFiles(db, id, p.files ?? [])];
     if (attached.includes(true) && old)
       db.prepare("UPDATE cards SET updated_at = ? WHERE id = ? AND updated_at = ?").run(

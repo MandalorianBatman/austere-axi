@@ -88,7 +88,7 @@ async function signedIn(width = 1440): Promise<Page> {
 function loads(page: Page): () => number {
   let n = 0;
   page.on("framenavigated", (f) => {
-    if (f !== page.mainFrame() && /\/hub\/card\/[a-f0-9]{12}[/?]/.test(f.url())) n++;
+    if (f !== page.mainFrame() && /\/hub\/card\/[a-f0-9]{12}(?:[/?#]|$)/.test(f.url())) n++;
   });
   return () => n;
 }
@@ -176,6 +176,16 @@ test("a card posted again with a different picture loads its frame again and sho
     post("live-picture", body, [pic]);
     await pollFor(async () => (await width()) === 192);
     assert.ok(loaded() > first, "the frame loaded again");
+    // The focused card shows the new picture too.
+    await page.locator("[data-card]", { hasText: "Live live-picture" }).locator(".cc-open").click();
+    const focused = page.getByRole("dialog").frameLocator(".cf-body iframe");
+    await pollFor(
+      async () =>
+        (await focused
+          .locator("img")
+          .evaluate((i: HTMLImageElement) => i.naturalWidth)
+          .catch(() => 0)) === 192,
+    );
   } finally {
     await page.context().close();
   }
@@ -188,3 +198,77 @@ async function pollFor(ok: () => Promise<boolean>): Promise<void> {
   }
   assert.fail("not shown in 10 s");
 }
+
+// Optional (required: false): a required choice shows no pick, only its default tagged.
+const DEFAULT = (pick: string) => `root = Stack([note, form])
+note = TextContent("A default that changes.")
+form = Form("ask", Buttons([]), [q])
+q = FormControl("Which way?", way)
+way = RadioGroup("way", [a, b], "${pick}", {required: false})
+a = RadioItem("Left", "", "left")
+b = RadioItem("Right", "", "right")
+`;
+
+test("a card posted again with another default shows it on a field nobody touched, in the grid and focused", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  post("live-default", DEFAULT("left"));
+  const page = await signedIn();
+  try {
+    const loaded = loads(page);
+    const card = page.locator("[data-card]", { hasText: "Live live-default" });
+    const grid = card.frameLocator(".cc-body iframe");
+    await grid.getByRole("radio", { name: /Left/ }).waitFor();
+    await pollFor(async () => grid.getByRole("radio", { name: /Left/ }).isChecked());
+    await card.locator(".cc-open").click();
+    const open = page.getByRole("dialog").frameLocator(".cf-body iframe");
+    await open.getByRole("radio", { name: /Left/ }).waitFor();
+    const before = loaded();
+    post("live-default", DEFAULT("right"));
+    await pollFor(async () =>
+      open
+        .getByRole("radio", { name: /Right/ })
+        .isChecked()
+        .catch(() => false),
+    );
+    assert.equal(loaded(), before, "no frame loaded again");
+    assert.ok(!(await open.getByRole("radio", { name: /Left/ }).isChecked()), "Left is off");
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("a card posted again while a pack is still loading in its frame shows the new body", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  // Progress is in the shadcn pack, which a page loads when its program calls it.
+  const body = (text: string) => `root = Stack([note, bar])
+note = TextContent("${text}")
+bar = Progress(64, "Rows migrated")
+`;
+  post("live-pack", body("Pack card, first."));
+  const login = spawnSync(process.execPath, ["src/cli/main.ts", "login"], {
+    env: { ...env, AUSTERE_AXI_NO_OPEN: "1" },
+    encoding: "utf8",
+  });
+  const code = /login=([\w-]+)/.exec(login.stdout)![1];
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    // The pack arrives late: the frame has said hello but not ready when the card is posted again.
+    let held = 0;
+    await context.route(/\/packs\/[^/]+\/pack\.js/, async (route) => {
+      held++;
+      await new Promise((r) => setTimeout(r, 4000));
+      await route.continue();
+    });
+    const page = await context.newPage();
+    await page.goto(`http://127.0.0.1:${port}/?view=cards&login=${code}`);
+    await pollFor(async () => held > 0);
+    post("live-pack", body("Pack card, second."));
+    const card = page.locator("[data-card]", { hasText: "Live live-pack" });
+    await card
+      .frameLocator(".cc-body iframe")
+      .getByText("Pack card, second.")
+      .waitFor({ timeout: 15000 });
+  } finally {
+    await context.close();
+  }
+});

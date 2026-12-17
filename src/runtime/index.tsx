@@ -73,7 +73,7 @@ export interface ReportedError {
  * are `unknown`: the data crosses a postMessage boundary.
  */
 export type ChromeToFrame =
-  | { type: "source"; program: unknown }
+  | { type: "source"; program: unknown; state?: unknown }
   | { type: "reveal"; id: string }
   | { type: "highlight"; ids: unknown; scroll: unknown; card?: unknown }
   | { type: "presence"; marks: unknown }
@@ -361,7 +361,13 @@ interface AppProps {
 }
 
 function App({ programRef, initialLibrary, bridge, annotator, initialState }: AppProps) {
-  const [view, setView] = useState({ program: programRef.current, library: initialLibrary });
+  // `restart` remounts the form (see the "source" handler); `state` is what a mount starts from.
+  const [view, setView] = useState({
+    program: programRef.current,
+    library: initialLibrary,
+    restart: 0,
+    state: initialState,
+  });
   const theme = useTheme();
   const program = view.program;
   const pendingFlash = useRef<string[] | null>(null);
@@ -378,7 +384,7 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
 
   useEffect(
     () =>
-      bridge.on("source", async ({ program: next }) => {
+      bridge.on("source", async ({ program: next, ...rest }) => {
         if (typeof next !== "string" || next === programRef.current) return;
         const changed = changedStatementIds(programRef.current, next);
         const keepTyping = onlyAdds(programRef.current, next, changed, lastPlaceholders.current);
@@ -392,7 +398,19 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
         const library = await prepare(next);
         if (programRef.current !== next) return;
         pendingFlash.current = changed;
-        setView({ program: next, library });
+        // A card's frame sends the owner's touched answers along with a new body (`state`, null for none). The
+        // form keeps the values it stored for the old body, untouched defaults included, so a changed default
+        // would stay hidden: a form body starts again from those answers, as a reload would have.
+        const restart = "state" in rest && /\bForm\(/.test(next);
+        const state =
+          rest.state && typeof rest.state === "object"
+            ? (rest.state as Record<string, unknown>)
+            : undefined;
+        setView((v) =>
+          restart
+            ? { program: next, library, restart: v.restart + 1, state }
+            : { ...v, program: next, library },
+        );
       }),
     [bridge],
   );
@@ -564,12 +582,13 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
       <main className="austere-page">
         <Renderer
           response={drawn.response}
+          key={view.restart}
           library={view.library}
           isStreaming={false}
           onAction={onAction}
           onError={onError}
           onStateUpdate={onStateUpdate}
-          initialState={initialState}
+          initialState={view.state}
         />
       </main>
     </ThemeProvider>

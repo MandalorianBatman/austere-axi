@@ -3,15 +3,16 @@
 import { useEffect, useRef } from "react";
 
 /**
- * `post` sends a message to the frame; `loadKey` is everything the frame loads by address (its pictures, its
- * density, the server's run): when it moves the frame is a new page, which `hello` then finds out about.
- * Returns what to call when the frame says hello: a page that was still loading when the body changed is behind.
+ * `post` sends the frame a body; `loadKey` is everything the frame loads by address (its pictures, its density):
+ * when it moves the frame is a new page, which `ready` then finds out about.
+ * Returns what to call when the frame says ready, not hello: the runtime listens for a body only once it has begun
+ * to render, and a body sent before is lost. A page that was still loading when the body changed is behind.
  */
 export function useLiveBody(
-  post: (msg: object) => void,
+  post: (program: string) => void,
   body: string,
   loadKey: string,
-): { hello(): void } {
+): { ready(): void } {
   const ready = useRef(false);
   const loaded = useRef(body);
   const newest = useRef(body);
@@ -23,14 +24,13 @@ export function useLiveBody(
     loaded.current = newest.current;
   }, [loadKey]);
   useEffect(() => {
-    if (ready.current) send.current({ type: "source", program: body });
+    if (ready.current) send.current(body);
   }, [body]);
   return {
-    hello() {
+    ready() {
       ready.current = true;
       // The page was served with the body the card had when it loaded; a later one is sent now.
-      if (newest.current !== loaded.current)
-        send.current({ type: "source", program: newest.current });
+      if (newest.current !== loaded.current) send.current(newest.current);
     },
   };
 }

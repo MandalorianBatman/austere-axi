@@ -34,7 +34,7 @@ import { get, query, send } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
 import { PrLine } from "./pr-line.tsx";
 import { Empty, ViewHeader } from "./hub-parts.tsx";
-import { reload, useHub } from "./hub-store.ts";
+import { reload } from "./hub-store.ts";
 import { useLiveBody } from "./card-live.ts";
 import { fail } from "./hub-toast.ts";
 import { Loaded } from "./hub-views.tsx";
@@ -102,19 +102,23 @@ function openExternal(url: unknown): void {
  * A card's body, drawn by the runtime from /hub/card/<id> in card density; the frame takes the page's height (its
  * "size" message), up to `max` px. Read-only: no notes, no annotating. The page loads once: a new body of the card goes
  * to the frame as a "source" message, which the runtime draws in place (open folds stay open, what changed is outlined),
- * and a frame still loading gets the newest body on its hello. It loads again only when what it loads by address
- * changed: the card's pictures, or the server (a restart may bring another runtime). The density is the grid's, always.
+ * and a frame still loading gets the newest body when it says ready. It loads again only when what it loads by
+ * address changed: the card's pictures. The density is the grid's, always.
  */
 function CardFrame({ card, max }: { card: HubCard; max?: number }): ReactElement {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
-  const restarts = useHub((s) => s.restarts);
-  const loadKey = `${card.pictures ?? ""}|${restarts}`;
+  const loadKey = card.pictures ?? "";
   const post = (msg: object) =>
     ref.current?.contentWindow?.postMessage({ austere: 1, ...msg }, "*");
-  const live = useLiveBody(post, card.body, loadKey);
-  const onHello = useRef(live.hello);
-  onHello.current = live.hello;
+  // Read-only: no answer to keep, so the form starts from the new body's defaults.
+  const live = useLiveBody(
+    (program) => post({ type: "source", program, state: null }),
+    card.body,
+    loadKey,
+  );
+  const onReady = useRef(live.ready);
+  onReady.current = live.ready;
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (!ref.current || e.source !== ref.current.contentWindow) return;
@@ -123,8 +127,8 @@ function CardFrame({ card, max }: { card: HubCard; max?: number }): ReactElement
       if (d.type === "hello") {
         // "layout": a group draws here as the focused card draws it, but a press on the grid's card opens the card.
         post({ type: "init", mode: "read", scrollY: 0, readOnly: true, pictures: "layout" });
-        onHello.current();
-      } else if (d.type === "size" && typeof d.height === "number" && d.height > 0)
+      } else if (d.type === "ready") onReady.current();
+      else if (d.type === "size" && typeof d.height === "number" && d.height > 0)
         setHeight(Math.ceil(d.height));
       else if (d.type === "open-url") openExternal(d.url);
     };
@@ -142,7 +146,7 @@ function CardFrame({ card, max }: { card: HubCard; max?: number }): ReactElement
         key={loadKey}
         ref={ref}
         title={card.title}
-        src={`/hub/card/${card.id}?p=${encodeURIComponent(loadKey)}#austere-density=card&austere-theme=${currentTheme()}`}
+        src={`/hub/card/${card.id}#austere-density=card&austere-theme=${currentTheme()}`}
         sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
         loading="lazy"
         // In the grid the card opens on a click anywhere: the body is a picture of it.

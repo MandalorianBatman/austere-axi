@@ -1,6 +1,6 @@
 // Which folds (Accordion(items, "closed")) the reader has open, by statement name and item
 // value. Kept outside the components, so a live update that re-mounts them keeps it; a host
-// that reloads the frame for a new version (a card) gets the list and hands it back in `init`.
+// that loads the frame again (a card whose pictures changed) gets the list and hands it back in `init`.
 const open = new Set<string>();
 const listeners = new Set<() => void>();
 

@@ -1252,7 +1252,7 @@ test("pictures go when firstmate ends the question, and new pictures under one b
   post(PNG, 3000);
   assert.equal(updated(), first, "the same pictures again are no news");
   post(shot("src/chrome/icons/hub-512.png"), 4000);
-  assert.ok(updated() > first, "the frame loads again");
+  assert.ok(updated() > first, "new pictures make it a new card");
   assert.equal(stamp(), `hub-192.png:${fs.statSync(shot("src/chrome/icons/hub-512.png")).size}`);
   status("needs-decision", 5);
   assert.equal(held(db, id).length, 1, "the question still stands");
