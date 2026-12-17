@@ -92,6 +92,9 @@ export interface SourceRow {
 
 type Patch = CardPatch;
 
+/** How fm-send's `resolved` line opens when it closes the decision an austere answer carried (see answerCrewmate's body). */
+const FM_SEND_CLOSE = "answered: The captain answered on your card";
+
 /** The card a status line makes. needs-decision is a decision; blocked a decision when it carries a key, else attention; failed and stale attention; done a note. Anything else: the worker is on it. */
 export function statusPatch(
   task: string,
@@ -154,14 +157,26 @@ export function statusPatch(
         title: title(`${task} is done`),
       };
     default:
+      // fm-send closes austere's own message with a `resolved` line that carries a capped excerpt of the captain's words and
+      // the crewmate's instruction; the card keeps a plain title and no text instead of becoming that excerpt. A crewmate's
+      // own `resolved` line (a phase ended, a blocker cleared) is an ordinary status line and keeps its words.
+      if (state === "resolved" && line.startsWith(FM_SEND_CLOSE))
+        return {
+          ...base,
+          text: null,
+          kind: "note",
+          raised_by: "agent",
+          state: "working",
+          stopped: 0,
+          title: `${task} is working on your answer`,
+        };
       return {
         ...base,
         kind: "note",
         raised_by: "agent",
         state: "working",
         stopped: 0,
-        // fm-send's own `resolved` line echoes the whole answer: the card keeps a plain title instead of becoming it.
-        title: state === "resolved" ? `${task} is working on your answer` : title(task),
+        title: title(task),
       };
   }
 }

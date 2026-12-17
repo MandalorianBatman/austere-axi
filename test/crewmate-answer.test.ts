@@ -545,6 +545,28 @@ test("fm-send's resolved line does not turn the answered card's title into the a
       .get() as unknown as CardRow;
     assert.equal(c.state, "working");
     assert.equal(c.title, "auth-api is working on your answer");
+    assert.equal(c.text, null);
+  } finally {
+    db.close();
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test("a crewmate's own resolved line keeps its text and title", async () => {
+  const h = home();
+  const db = await openDatabase(":memory:");
+  try {
+    applyRecord(
+      db,
+      h,
+      LEDGER("auth-api", "needs-decision", "tokens", "needs-decision: JWT or opaque tokens?"),
+    );
+    applyRecord(db, h, LEDGER("auth-api", "resolved", "tokens", "phase 1 done, moving to tests"));
+    const c = db
+      .prepare("SELECT * FROM cards WHERE task_key = 'auth-api'")
+      .get() as unknown as CardRow;
+    assert.equal(c.title, "phase 1 done, moving to tests");
+    assert.equal(c.text, "phase 1 done, moving to tests");
   } finally {
     db.close();
     fs.rmSync(h, { recursive: true, force: true });
