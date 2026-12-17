@@ -70,6 +70,37 @@ test("the wrapper shows the command and runs it only after Return", () => {
   assert.equal(pressed.finished[0]?.status, 0);
 });
 
+// A real terminal: a Return typed after the prompt runs the command. The pipe tests above have no terminal to put back.
+const hasScript =
+  !windows && process.platform === "linux" && spawnSync("script", ["--version"]).status === 0;
+test(
+  "on a real terminal the wrapper waits at the prompt and runs after the Return typed there",
+  { skip: !hasScript && "needs script(1) on Linux" },
+  () => {
+    const marker = path.join(TMP, "pty-marker");
+    fs.rmSync(marker, { force: true });
+    const state = fs.mkdtempSync(path.join(TMP, "run-"));
+    const { script } = writeRun(state, {
+      card: "c",
+      version: 1,
+      command: `echo ran > "${marker}"`,
+      step: 1,
+    });
+    // The first Return comes after the wrapper has thrown away type-ahead, as a person's would.
+    const r = spawnSync(
+      "sh",
+      ["-c", `(sleep 2; echo; sleep 4; echo) | script -qec "$0" /dev/null`, script],
+      {
+        encoding: "utf8",
+        env: { ...process.env, SHELL: "/bin/sh", HOME: TMP },
+        timeout: 60_000,
+      },
+    );
+    assert.equal(fs.existsSync(marker), true, r.stdout + r.stderr);
+    assert.equal(takeFinished(state)[0]?.status, 0);
+  },
+);
+
 test("the wrapper stops at the first line that fails and hands back its status and output", () => {
   const { screen, finished } = runWrapper(
     "echo first-line\ngit --no-such-option\necho second-line",

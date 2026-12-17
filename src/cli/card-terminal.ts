@@ -125,6 +125,8 @@ function windowsTerminal(env: NodeJS.ProcessEnv): string | null {
 // Static text: nothing about a card is ever written into these.
 
 // Keys typed before the prompt are thrown away, so a Return meant for another window starts nothing.
+// The old settings come back by name, not by `stty -g`: uutils' stty (Ubuntu's default) rejects its own `-g` text, which
+// left the terminal reading nothing, so the window closed at once.
 const SH_RUN = `#!/bin/sh
 # austere-axi: shows the command in ./command and runs it after Return.
 dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
@@ -133,10 +135,9 @@ printf 'austere-axi: a card asks to run this command on this computer:\\n\\n'
 cat -- "$dir/command"
 printf '\\n\\n'
 if [ -t 0 ]; then
-  saved=$(stty -g)
   stty -icanon min 0 time 0
   dd bs=4096 count=64 >/dev/null 2>&1
-  stty "$saved"
+  stty icanon min 1 time 0
 fi
 printf 'Press Return to run it. Type anything else, or close this window, to cancel. '
 read -r answer || exit 130
