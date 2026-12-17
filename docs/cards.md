@@ -328,6 +328,7 @@ The hub opens on **Cards** (then on the last view you used): every card as a gri
 - **Filter:** the chips under the header narrow to a project or a kind; the pill counts the cards that need you and the ones being worked on. **Search cards** finds words in the title or text.
 - **Open a card** (click it, or Enter on it) to answer it; it counts as seen. **Done** (on the card, or open) puts it away; a waiting decision has [Decline or your own no](#questions) instead. See [The focused card](#the-focused-card).
 - **Live:** the grid reads the cards again when the hub's pulse moves. A card under the pointer, focused, or open never moves: what changed waits ("2 new") until you look away.
+  A card posted again shows its new body in the frames already on screen, in place: the page is not loaded again, so a fold you opened stays open and the statements that changed are outlined for a moment. A frame loads again only when something it loads by address changed: the card's pictures, or the server after a restart (and, on a phone, the focused card's density).
 - **Tasks** and **Activity**, beside the grid (under it on a narrow screen, folded on a phone): see [The crew](#the-crew).
 
 ### The crew
@@ -350,7 +351,7 @@ States come from the snapshot austere takes once a minute, so they can be that o
 
 An open card fills the middle of the screen over the grid: its kind, task and project, its body at full size (the runtime's page at normal density), the status line of its pull request, a reply field, and its buttons (the card's actions, at most four). Under it the pager says where it is in the grid's current sort and filter ("4 / 8") and how many cards are new.
 
-- **Folds:** a body's `Accordion(items, "closed")` shows each item's title, all closed. Open as many as you like; they stay open when the card is posted again or your answer is sent, until you leave the card. A card drawn but not open shows them closed; open it to unfold one.
+- **Folds:** a body's `Accordion(items, "closed")` shows each item's title, all closed. Open as many as you like; they stay open when the card is posted again (its body is drawn in place) or your answer is sent, until you leave the card. A choice you picked stays picked too. A card drawn but not open shows them closed; open it to unfold one.
 - **Forms in the body** (a TradeoffChart, tick boxes, a PlanStrip) are answered in place; the footer counts them: "1 to answer · 2 of 3 picked · 2 defaults · 1 changed", and its arrows step from one [question](#questions) to the next. The answer sends every value, an untouched default included; a required question left empty sends nothing.
 - **Notes:** select text in the body and press **Annotate** under it, or turn on the **Annotate** tool (Ctrl/Cmd+I) and click a part. Notes are listed under the body and go with the answer.
 - **Drafts:** pressing a button picks it (and moves on to the next card); the pick, the form values, the reply and the notes are kept in this browser as a draft while you move between cards, and come back when you return to the card.

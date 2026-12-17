@@ -1238,15 +1238,22 @@ test("pictures go when firstmate ends the question, and new pictures under one b
       at,
     );
   const updated = () => listCards(db)[0].updated_at;
+  const stamp = () => listCards(db)[0].pictures;
   const status = (state: string, ts: number) =>
     applyRecord(db, home, { ts, event: "task.status", task: "pick-db", state, text: state });
   status("needs-decision", 1);
   const id = post(PNG, 2000);
   const first = updated();
+  assert.equal(
+    stamp(),
+    `hub-192.png:${fs.statSync(PNG).size}`,
+    "the stamp names each picture and its size",
+  );
   post(PNG, 3000);
   assert.equal(updated(), first, "the same pictures again are no news");
   post(shot("src/chrome/icons/hub-512.png"), 4000);
   assert.ok(updated() > first, "the frame loads again");
+  assert.equal(stamp(), `hub-192.png:${fs.statSync(shot("src/chrome/icons/hub-512.png")).size}`);
   status("needs-decision", 5);
   assert.equal(held(db, id).length, 1, "the question still stands");
   status("working", 6);
@@ -1268,6 +1275,7 @@ test("a card showing another's body on the same PR draws that card's pictures", 
   assert.deepEqual(rest, []);
   assert.equal(shown.source, "firstmate");
   assert.match(shown.body, /hub-192\.png/);
+  assert.equal(shown.pictures, `hub-192.png:${fs.statSync(PNG).size}`, "the lent body's pictures");
   assert.equal(bodyCardId(getCard(db, shown.id)!), posted.id);
   db.close();
 });

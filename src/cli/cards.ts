@@ -10,7 +10,13 @@ import {
   setFiles,
   type AttachedFile,
 } from "./card-files.ts";
-import { CARD_PICTURES_SCHEMA, dropPictures, setPictures, type Picture } from "./card-pictures.ts";
+import {
+  CARD_PICTURES_SCHEMA,
+  dropPictures,
+  picturesOf,
+  setPictures,
+  type Picture,
+} from "./card-pictures.ts";
 import {
   CARD_REVISIONS_SCHEMA,
   changedSince,
@@ -59,6 +65,7 @@ export interface CardRow extends Omit<
   | "files"
   | "revisions"
   | "since_changed"
+  | "pictures"
   | "answer"
   | "thread"
   | "pr"
@@ -220,6 +227,7 @@ function toCard(
   mate: MateState = "unknown",
   files?: CardFile[],
   rv?: Revisions,
+  pictures?: string,
 ): Card {
   const body = r.body ?? defaultBody(r.title, r.text);
   const revisions = rv?.lines.get(r.id);
@@ -243,6 +251,7 @@ function toCard(
     ...(files ? { files } : {}),
     ...(revisions?.length ? { revisions } : {}),
     ...(sinceChanged.length ? { since_changed: sinceChanged } : {}),
+    ...(pictures ? { pictures } : {}),
     thread,
     mate,
     answers_next: answersNext(thread, r.state),
@@ -331,9 +340,16 @@ export function onePerPr(cards: Card[]): Card[] {
     // has any. As with bodies, one card's files are listed, never two cards' merged.
     const filed = ranked[0].files ? undefined : ranked.find((c) => c.files);
     if (lender || filed) {
+      // A card on its default body has no pictures of its own to override the lender's.
       const lent = {
         ...ranked[0],
-        ...(lender ? { body: lender.body, body_default: false } : {}),
+        ...(lender
+          ? {
+              body: lender.body,
+              body_default: false,
+              ...(lender.pictures ? { pictures: lender.pictures } : {}),
+            }
+          : {}),
         ...(filed ? { files: filed.files } : {}),
       };
       if (lender) bodyFrom.set(lent, lender.id);
@@ -359,9 +375,10 @@ export function listCards(db: sqlite.DatabaseSync, f: CardFilter = {}): Card[] {
   const facts = prFacts(db);
   const files = filesOf(db);
   const rv = { db, lines: revisionLines(db) };
+  const pictures = picturesOf(db);
   return onePerPr(
     (db.prepare("SELECT * FROM cards").all() as unknown as CardRow[]).map((r) =>
-      toCard(r, facts, threads.get(r.id), mates(r), files.get(r.id), rv),
+      toCard(r, facts, threads.get(r.id), mates(r), files.get(r.id), rv, pictures.get(r.id)),
     ),
   )
     .filter(
@@ -394,10 +411,15 @@ export function getCard(db: sqlite.DatabaseSync, id: string): Card | null {
   const mates = mateReader(db);
   const facts = prFacts(db);
   if (!pr)
-    return toCard(r, facts, threadsOf(db, [id]).get(id), mates(r), filesOf(db, [id]).get(id), {
-      db,
-      lines: revisionLines(db, [id]),
-    });
+    return toCard(
+      r,
+      facts,
+      threadsOf(db, [id]).get(id),
+      mates(r),
+      filesOf(db, [id]).get(id),
+      { db, lines: revisionLines(db, [id]) },
+      picturesOf(db, [id]).get(id),
+    );
   const rows = (
     db.prepare("SELECT * FROM cards WHERE url IS NOT NULL").all() as unknown as CardRow[]
   ).filter((x) => prUrl(x.url) === pr);
@@ -416,10 +438,17 @@ export function getCard(db: sqlite.DatabaseSync, id: string): Card | null {
       rows.map((x) => x.id),
     ),
   };
+  const pictures = picturesOf(
+    db,
+    rows.map((x) => x.id),
+  );
   return (
     onePerPr(
-      rows.map((x) => toCard(x, facts, threads.get(x.id), mates(x), files.get(x.id), rv)),
-    ).find((c) => c.id === id) ?? toCard(r, facts, threads.get(id), mates(r), files.get(id), rv)
+      rows.map((x) =>
+        toCard(x, facts, threads.get(x.id), mates(x), files.get(x.id), rv, pictures.get(x.id)),
+      ),
+    ).find((c) => c.id === id) ??
+    toCard(r, facts, threads.get(id), mates(r), files.get(id), rv, pictures.get(id))
   );
 }
 

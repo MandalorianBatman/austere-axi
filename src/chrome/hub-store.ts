@@ -119,6 +119,8 @@ interface Hub {
   version: number;
   /** Moves when the pulse found a change: the views that follow it read again (hub-load.ts), Settings does not. */
   pulses: number;
+  /** Moves when the server restarted: a card's frame loads its page again, as the runtime may be another version. */
+  restarts: number;
   /** The pulse's `chat`: moves as the first mate's conversation grows; the First mate view and the Tasks panel follow it. */
   chatTick: string;
   /** The pulse's `fleet`: moves as a firstmate home's ledger or a crewmate's session grows; only the Cards view's rail follows it. */
@@ -142,6 +144,7 @@ export const useHub = create<Hub>(() => ({
   closedProjects: stored<string[]>(CLOSED_PROJECTS, []),
   version: 0,
   pulses: 0,
+  restarts: 0,
   chatTick: "",
   fleetTick: "",
 }));
@@ -280,7 +283,9 @@ export function reload(): void {
  */
 export function reloadForPulse(restarted = false): void {
   set((s) =>
-    restarted ? { pulses: s.pulses + 1, version: s.version + 1 } : { pulses: s.pulses + 1 },
+    restarted
+      ? { pulses: s.pulses + 1, version: s.version + 1, restarts: s.restarts + 1 }
+      : { pulses: s.pulses + 1 },
   );
   void loadSide("pulse");
 }

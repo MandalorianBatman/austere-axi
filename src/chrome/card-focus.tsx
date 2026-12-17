@@ -32,6 +32,8 @@ import { usePictureViewer } from "./picture-viewer.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/chrome/ui/dialog";
 import { useIsMobile } from "@/chrome/hooks/use-mobile";
 import { BOOT } from "./hub-env.ts";
+import { useHub } from "./hub-store.ts";
+import { useLiveBody } from "./card-live.ts";
 import { send } from "./hub-http.ts";
 
 const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -89,9 +91,11 @@ function FocusFrame({
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
   const phone = useIsMobile();
-  // What the reader has unfolded: a new version of the card, or a sent answer, loads the frame again.
+  // What the reader has unfolded, put back when the frame loads again (new pictures, a restart, the density).
   const folds = useRef<string[]>([]);
   const { show, viewer } = usePictureViewer(card, ref);
+  const restarts = useHub((s) => s.restarts);
+  const loadKey = `${card.pictures ?? ""}|${restarts}|${phone ? "card" : "fit"}`;
   // The handlers change every render; the listener reads the newest through this.
   const handlers = {
     onState,
@@ -113,13 +117,16 @@ function FocusFrame({
   const outlineKey = outline.join("\0");
   const post = (msg: object) =>
     ref.current?.contentWindow?.postMessage({ austere: 1, ...msg }, "*");
+  const body = useLiveBody(post, card.body, loadKey);
+  const onHello = useRef(body.hello);
+  onHello.current = body.hello;
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (!ref.current || e.source !== ref.current.contentWindow) return;
       const d = e.data as FrameMessage | null | undefined;
       if (d?.austere !== 1) return;
       const h = live.current;
-      if (d.type === "hello")
+      if (d.type === "hello") {
         post({
           type: "init",
           mode: h.annotating ? "annotate" : "pointer",
@@ -131,7 +138,8 @@ function FocusFrame({
           terminal: BOOT.terminal === true,
           pictures: true,
         });
-      else if (d.type === "ready") post({ type: "highlight", ids: marked.current, scroll: false });
+        onHello.current();
+      } else if (d.type === "ready") post({ type: "highlight", ids: marked.current, scroll: false });
       else if (d.type === "picture") h.show(d);
       else if (d.type === "size" && typeof d.height === "number" && d.height > 0)
         setHeight(Math.ceil(d.height));
@@ -206,10 +214,11 @@ function FocusFrame({
   return (
     <div className="cf-body">
       <iframe
+        key={loadKey}
         ref={ref}
         title={card.title}
         // A phone's narrow card gets card density's thin margin, so the body keeps its width.
-        src={`/hub/card/${card.id}?v=${card.updated_at}#austere-fit${phone ? "&austere-density=card" : ""}&austere-theme=${currentTheme()}`}
+        src={`/hub/card/${card.id}?p=${encodeURIComponent(loadKey)}#austere-fit${phone ? "&austere-density=card" : ""}&austere-theme=${currentTheme()}`}
         sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
         // The stepper and the default button move focus into a question from here, a click the frame never
         // sees; a newer Chrome logs a permissions policy violation for each such move unless the page delegates it.
