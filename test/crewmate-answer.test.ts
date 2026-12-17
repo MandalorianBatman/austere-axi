@@ -366,10 +366,7 @@ test("next-turn: the next note to the first mate opens with up to 8 crewmate-thr
     const lines = first.head.split("\n");
     assert.match(lines[0], /^Card threads with crewmates since austere's last note/);
     assert.equal(lines.length - 1 - 1, 8, "eight lines and the count of the earlier ones");
-    assert.match(
-      lines[lines.length - 2],
-      /^- t1 \("needs-decision: question 1"\): the crewmate replied: Done, thanks\.$/,
-    );
+    assert.match(lines[lines.length - 2], /^- t1: the crewmate replied: Done, thanks\.$/);
     assert.equal(lines[lines.length - 1], "- and 3 earlier");
     assert.ok(!first.head.includes("too old"));
     const inbox = fmInbox();

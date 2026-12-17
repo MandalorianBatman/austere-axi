@@ -393,7 +393,7 @@ export function crewmateActivity(
     )?.activity_cursor ?? 0;
   const rows = db
     .prepare(
-      `SELECT m.id, m.who, m.text, c.task_key, c.title FROM card_messages m JOIN cards c ON c.id = m.ref
+      `SELECT m.id, m.who, m.text, c.task_key FROM card_messages m JOIN cards c ON c.id = m.ref
        WHERE m.home = ? AND m.id > ? AND m.at >= ?
          AND ((m.who = 'you' AND m.recipient = 'crewmate')
            OR (m.who = 'crewmate' AND EXISTS (SELECT 1 FROM card_messages y WHERE y.ref = m.ref AND y.who = 'you' AND y.recipient = 'crewmate')))
@@ -404,13 +404,12 @@ export function crewmateActivity(
     who: string;
     text: string;
     task_key: string | null;
-    title: string;
   }[];
   if (!rows.length) return { head: "", upTo: cursor };
   const shown = rows.slice(0, ACTIVITY_LINES).reverse();
   const lines = shown.map(
     (r) =>
-      `- ${r.task_key ?? "?"} ("${excerpt(r.title, 50)}"): ${r.who === "you" ? "the captain's answer went straight to the crewmate" : "the crewmate replied"}: ${excerpt(r.text, 120)}`,
+      `- ${r.task_key ?? "?"}: ${r.who === "you" ? "the captain's answer went straight to the crewmate" : "the crewmate replied"}: ${excerpt(r.text, 120)}`,
   );
   const more = rows.length - shown.length;
   const head = [
