@@ -169,6 +169,7 @@
     max-height: calc(100dvh - var(--topbar-h) - 44px - var(--spacing) * 22);
   }
 }
+/* The rail goes full width under the grid; a crewmate's summary then opens under its row (RAIL_BESIDE, crew-panels.tsx). */
 @media (width < 1100px) {
   .cards-body {
     flex-direction: column;
