@@ -593,8 +593,9 @@ test("the focused card: the pager, forms answered in place, drafts kept while mo
   await page.locator(".cards-send").waitFor({ state: "hidden" });
   const sent = (await cards()).groups.flatMap((g) => g.cards).find((c) => c.id === ids.form);
   assert.equal(`${sent?.state} ${sent?.group}`, "sent Sent");
+  // The hub keeps the form to draw the sent card again; the last test in this file checks it.
   assert.deepEqual(
-    { ...sent?.answer, sent_at: undefined },
+    { ...sent?.answer, sent_at: undefined, form: undefined },
     {
       action: "Approve and build",
       values: {
@@ -627,6 +628,7 @@ test("the focused card: the pager, forms answered in place, drafts kept while mo
       ],
       via: "card answer",
       sent_at: undefined,
+      form: undefined,
     },
   );
   assert.match(cli(["card", "answer", ids.form]), /action: Approve and build/);
@@ -1270,4 +1272,91 @@ test("card questions are a card's: the same program on a review page arrives pic
   assert.equal(await page.getByText("Something else").count(), 1, "the TradeoffChart's, as before");
   assert.equal(await page.getByText("Recommended").count(), 0);
   await context.close();
+});
+
+const REPLICA = `root = Stack([why, pick])
+why = TextContent("Postgres gets a read replica. Where it runs decides what a failover survives.")
+pick = TradeoffChart("replica", "Low latency", "Survives a region outage", [same, second], "Same region")
+same = TradeoffOption("Same region", 3, 1)
+second = TradeoffOption("Second region", 2, 3)`;
+
+const INVITE_LINE = `root = Stack([f])
+f = Form("invite", btns, [q1])
+btns = Buttons([])
+q1 = FormControl("A line for the invite", text)
+text = TextArea("line", "Write a line")`;
+
+/** A card's body frame in the grid, scrolled to (one below the fold loads only then) and drawn. */
+async function tileFrame(page: Page, id: string): Promise<Locator> {
+  const tile = page.locator(`[data-card="${id}"]`);
+  await tile.scrollIntoViewIfNeeded();
+  const frame = tile.locator(".cc-body iframe");
+  await tile.locator('.cc-body iframe:not([style*="height: 96px"])').waitFor();
+  return frame;
+}
+
+/** Waits until the line field in a card's body frame holds `words` (the frame has a note box too). */
+async function fieldHolds(frame: Locator, words: string): Promise<void> {
+  const inside = await (await frame.elementHandle())?.contentFrame();
+  assert.ok(inside, "the body's frame");
+  await inside.waitForFunction(
+    (w) => document.querySelector<HTMLTextAreaElement>('textarea[name="line"]')?.value === w,
+    words,
+  );
+}
+
+// The owner's ask: after Send now or the Send bar, the open card and its grid tile show the values that were sent,
+// not the form's defaults, and so does a sent card opened in another browser.
+test("a sent card shows what was sent: open, in the grid, and in another browser", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const replica = post(
+    ["--title", "Where should the replica run?", "--action", "Go with it"],
+    REPLICA,
+  );
+  const line = post(
+    ["--title", "A line for the invite", "--action", "Send the invite"],
+    INVITE_LINE,
+  );
+  const words = "Welcome to the shared budgets";
+  const second = { name: /Second region/, checked: true };
+  {
+    const { page, problems, close } = await cardsTab(1440);
+    // Send now on the open card: the choice made over the default.
+    const { dialog, body } = await openCard(page, replica);
+    await tick(body.getByRole("radio", { name: /Second region/ }));
+    await dialog.getByRole("button", { name: /Send now/ }).click();
+    await (await answered(page)).first().waitFor();
+    const sent = (await cards()).groups.flatMap((g) => g.cards).find((c) => c.id === replica);
+    assert.deepEqual(sent?.answer?.values, { replica: "Second region" });
+    await body.getByRole("radio", second).waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await (await tileFrame(page, replica)).contentFrame().getByRole("radio", second).waitFor();
+    // The Send bar, from the grid: words typed in the body's form, and the card's button.
+    const open = await openCard(page, line);
+    await open.body.getByRole("textbox").fill(words);
+    await dialog.getByRole("button", { name: /Send the invite/ }).click();
+    await dialog.locator(".cf-back").click();
+    await dialog.waitFor({ state: "hidden" });
+    await page.locator(".cards-send").getByRole("button", { name: "Send it" }).click();
+    await page.locator(".cards-send").waitFor({ state: "hidden" });
+    // Read again as sent, the card has moved to Sent.
+    await page.locator(`[data-card="${line}"]`, { hasText: "Sent" }).waitFor();
+    await fieldHolds(await tileFrame(page, line), words);
+    assert.deepEqual(problems, []);
+    await close();
+  }
+  // Another browser has no drafts: the sent cards still show what was sent, and nothing is ready to send again.
+  const { page, problems, close } = await cardsTab(1440);
+  await (await tileFrame(page, replica)).contentFrame().getByRole("radio", second).waitFor();
+  await fieldHolds(await tileFrame(page, line), words);
+  const { dialog, body } = await openCard(page, replica);
+  await body.getByRole("radio", second).waitFor();
+  assert.ok(await dialog.getByRole("button", { name: /Send now/ }).isDisabled(), "nothing to send");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await openCard(page, line);
+  await fieldHolds(dialog.locator(".cf-body iframe"), words);
+  assert.deepEqual(problems, []);
+  await close();
 });

@@ -340,6 +340,12 @@ export interface CardAnswer {
   via?: string;
   /** Set when Run in Terminal answered Done: the version it answered, so what the owner had begun on it is kept. Set by the server. */
   ran_on?: number;
+  /**
+   * The body's form state as the owner sent it, so the card draws their picks again wherever it is opened. The hub's
+   * alone: `card answer` and firstmate get `values` and `questions`. Absent for a decline, a body with no form, or one
+   * too large to keep.
+   */
+  form?: Record<string, unknown>;
 }
 
 /**

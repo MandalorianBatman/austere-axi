@@ -103,7 +103,9 @@ function openExternal(url: unknown): void {
  * "size" message), up to `max` px. Read-only: no notes, no annotating. The page loads once: a new body of the card goes
  * to the frame as a "source" message, which the runtime draws in place (open folds stay open, what changed is outlined),
  * and a frame still loading gets the newest body when it says ready. It loads again only when what it loads by
- * address changed: the card's pictures. The density is the grid's, always.
+ * address changed: the card's pictures. The density is the grid's, always. Its form shows the owner's sent answer
+ * (`answer.form`), or the body's defaults when there is none; an answer sent while it is on screen restarts the body
+ * from it in place.
  */
 function CardFrame({ card, max }: { card: HubCard; max?: number }): ReactElement {
   const ref = useRef<HTMLIFrameElement>(null);
@@ -111,15 +113,33 @@ function CardFrame({ card, max }: { card: HubCard; max?: number }): ReactElement
   const loadKey = card.pictures ?? "";
   const post = (msg: object) =>
     ref.current?.contentWindow?.postMessage({ austere: 1, ...msg }, "*");
-  // Read-only: no answer to keep, so the form starts from the new body's defaults.
+  const form = card.answer?.form ?? null;
+  const formKey = form ? JSON.stringify(form) : "";
+  const sent = useRef({ form, key: formKey });
+  sent.current = { form, key: formKey };
+  // The form the frame was last handed, and whether it listens yet: one posted before its first render is lost.
+  const given = useRef<string | null>(null);
+  const listening = useRef(false);
+  const give = () => {
+    given.current = sent.current.key;
+    return sent.current.form;
+  };
   const live = useLiveBody(
-    (program) => post({ type: "source", program, state: null }),
+    (program) => post({ type: "source", program, state: give() }),
     card.body,
     loadKey,
     card.updated_at,
   );
   const onReady = useRef(live.ready);
   onReady.current = live.ready;
+  const catchUp = () => {
+    if (listening.current && given.current !== sent.current.key)
+      post({ type: "form", state: give() });
+  };
+  useEffect(() => {
+    listening.current = false;
+  }, [loadKey]);
+  useEffect(catchUp, [formKey]);
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (!ref.current || e.source !== ref.current.contentWindow) return;
@@ -127,9 +147,23 @@ function CardFrame({ card, max }: { card: HubCard; max?: number }): ReactElement
       if (d?.austere !== 1) return;
       if (d.type === "hello") {
         // "layout": a group draws here as the focused card draws it, but a press on the grid's card opens the card.
-        post({ type: "init", mode: "read", scrollY: 0, readOnly: true, pictures: "layout" });
-      } else if (d.type === "ready") onReady.current(d.served);
-      else if (d.type === "size" && typeof d.height === "number" && d.height > 0)
+        post({
+          type: "init",
+          mode: "read",
+          state: give(),
+          scrollY: 0,
+          readOnly: true,
+          pictures: "layout",
+        });
+      } else if (d.type === "ready") {
+        listening.current = true;
+        const drawn = given.current;
+        onReady.current(d.served);
+        // A body sent to catch up may be the one already drawn, which the frame ignores, form and all: what it
+        // draws is still init's form.
+        given.current = drawn;
+        catchUp();
+      } else if (d.type === "size" && typeof d.height === "number" && d.height > 0)
         setHeight(Math.ceil(d.height));
       else if (d.type === "open-url") openExternal(d.url);
     };
@@ -338,7 +372,8 @@ export function useDrafts(
       answers: go.map(({ card, draft }) => ({
         id: card.id,
         version: draft.version,
-        answer: toAnswer(draft, card),
+        // The form as the body shows it goes along, so the sent card shows it again (CardAnswer.form).
+        answer: { ...toAnswer(draft, card), ...(draft.state ? { form: draft.state } : {}) },
       })),
     });
     if (!r.ok) return void fail(r.error);

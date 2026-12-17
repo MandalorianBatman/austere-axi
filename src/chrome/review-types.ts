@@ -132,7 +132,8 @@ export type ChromeMessage =
   | { type: "presence"; marks: { statement: string; name: string; colour: string }[] }
   | { type: "history-counts"; counts: Record<string, number> }
   | { type: "notes"; notes: NoteMark[] }
-  | { type: "source"; program: string; state?: Record<string, unknown> | null };
+  | { type: "source"; program: string; state?: Record<string, unknown> | null }
+  | { type: "form"; state: Record<string, unknown> | null };
 
 /** Where a note stands. `done` and `discarded` notes are not outlined on the page. */
 export type NoteStatus =

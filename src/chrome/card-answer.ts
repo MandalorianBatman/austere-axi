@@ -42,9 +42,10 @@ export function draftFor(
   const d = drafts[c.id];
   if (d && d.version === c.updated_at) return d;
   if (d && d.version === c.answer?.ran_on) return { ...d, version: c.updated_at };
-  // The owner's picks carry to the new version (the body drops those whose option is gone); the
-  // button, the reply and the notes answered the old one, so the new card is not ready by itself.
-  const state = d ? touchedOnly(d.state) : null;
+  // A sent card shows the form as it was sent, in any browser. Else the owner's picks carry to the new version (the
+  // body drops those whose option is gone); the button, the reply and the notes answered the old one, so the new card
+  // is not ready by itself.
+  const state = c.answer?.form ?? (d ? touchedOnly(d.state) : null);
   return { ...EMPTY_DRAFT, state, version: c.updated_at };
 }
 
