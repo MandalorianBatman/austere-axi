@@ -220,6 +220,35 @@ test("Tasks: a Claude Code crewmate's own session gives its row a live line and 
   }
 });
 
+// A crewmate's summary is read whole on a phone and in a narrow window too, where the rail is the window's full width.
+test("Tasks: on a phone and in a narrow window a crewmate's summary opens wholly inside the window", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  for (const width of [390, 900]) {
+    const { page, problems, close } = await cardsTab(width);
+    try {
+      if (width < 768) await page.locator(".cards-rail summary", { hasText: "Tasks" }).click();
+      const row = page.locator(".trow.crew", { hasText: "fix-login" });
+      // The rail is under the grid. Scrolled to first, as a reader would: a tooltip closes when its row scrolls, and
+      // the scroll's event comes a frame after it.
+      await row.scrollIntoViewIfNeeded();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
+      await row.focus();
+      const summary = page.locator('[data-slot="tooltip-content"]');
+      await summary.locator(".crew-sum").waitFor();
+      // Measured where its entrance ends, not part way through.
+      await summary.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+      const box = (await summary.boundingBox())!;
+      const height = page.viewportSize()!.height;
+      const at = `${width}px: x ${box.x}..${box.x + box.width}, y ${box.y}..${box.y + box.height}`;
+      assert.ok(box.x >= 0 && box.x + box.width <= width, `across the window (${at})`);
+      assert.ok(box.y >= 0 && box.y + box.height <= height, `down the window (${at})`);
+      assert.deepEqual(problems, []);
+    } finally {
+      await close();
+    }
+  }
+});
+
 test("Tasks: the open view follows a crewmate's next tool call without a reload", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const recorded = fs.readFileSync(sessionFile);
