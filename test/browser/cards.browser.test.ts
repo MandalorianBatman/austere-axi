@@ -1649,8 +1649,63 @@ test("a card posted by another process while Cards is open shows within a second
     "--priority",
     "0",
   ]);
-  // From the command's exit: its write is committed by then.
-  await page.locator(`[data-card="${fresh}"]`).waitFor({ timeout: 1000 });
+  // From the command's exit: its write is committed by then. A card that is still arriving is not on screen yet.
+  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 1000 });
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+// The captain's words on this change: "Can we not add animations when the card is coming in? It currently flashes on
+// the screen." A card shows once, whole: not as an empty frame that then shrinks to its body.
+test("a card posted while Cards is open arrives whole: shown once its body is drawn, and never at a size it later leaves", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  // A project of its own, so the new card lands high up on screen: a frame below the fold is not run, and says nothing.
+  post(
+    ["--title", "Name the export", "--project", "arrival", "--task", "name"],
+    'root = Stack([t])\nt = TextContent("Month and year.")',
+  );
+  const { page, problems, close } = await cardsTab(1440);
+  await page.getByRole("button", { name: /^arrival\b/ }).click();
+  await bodiesDrawn(page);
+  await page.mouse.move(2, 2);
+  type Shown = { id: string; card: number; frame: number };
+  // Every animation frame: each card on screen (not waiting off to the side) and the heights it has.
+  await page.evaluate(() => {
+    const w = window as unknown as { __shown: Shown[] };
+    w.__shown = [];
+    const tick = () => {
+      for (const li of document.querySelectorAll(".cc-cell:not(.arriving)")) {
+        const card = li.querySelector("[data-card]");
+        const frame = li.querySelector("iframe");
+        if (card && frame)
+          w.__shown.push({
+            id: card.getAttribute("data-card") ?? "",
+            card: Math.round(card.getBoundingClientRect().height),
+            frame: Math.round(frame.getBoundingClientRect().height),
+          });
+      }
+      requestAnimationFrame(tick);
+    };
+    tick();
+  });
+  const fresh = post(
+    ["--title", "Rotate the export key?", "--project", "arrival", "--task", "rotate"],
+    'root = Stack([t])\nt = TextContent("Rotate it today.")',
+  );
+  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 1000 });
+  // Long enough for a frame that was not waited for to land and resize.
+  await page.waitForTimeout(1500);
+  const mine = (
+    await page.evaluate(() => (window as unknown as { __shown: Shown[] }).__shown)
+  ).filter((s) => s.id === fresh);
+  const last = mine.at(-1);
+  assert.ok(last, "the card was shown");
+  assert.notEqual(last.frame, 96, "the body has a height of its own, not the placeholder's");
+  assert.deepEqual(
+    [...new Set(mine.map((s) => `${s.card}/${s.frame}`))],
+    [`${last.card}/${last.frame}`],
+    "every frame it was on screen, it had the size it keeps",
+  );
   assert.deepEqual(problems, []);
   await close();
 });
