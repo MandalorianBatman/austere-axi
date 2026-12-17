@@ -396,6 +396,54 @@ test("next-turn: the next note to the first mate opens with up to 8 crewmate-thr
   }
 });
 
+test("a note that failed to send keeps its crewmate lines for the next one; only a saved note moves the cursor", async () => {
+  const h = home();
+  const { db } = await setup(h);
+  try {
+    db.prepare("INSERT INTO card_sources (home, kind, added_at) VALUES (?, 'firstmate', 1)").run(h);
+    applyRecord(db, h, LEDGER("t1", "needs-decision", "k1", "needs-decision: question 1"));
+    const id = (db.prepare("SELECT id FROM cards WHERE task_key = 't1'").get() as { id: string })
+      .id;
+    recordSent(db, {
+      ref: id,
+      home: h,
+      text: "answer 1",
+      at: 1000,
+      crewmate: { record: null, requestId: "r1", taken: false },
+    });
+    const stuck = {
+      id: "cccccccccccc",
+      kind: "attention" as const,
+      raised_by: "app" as const,
+      stopped: 1,
+      state: "open" as const,
+      task_key: "x",
+      title: "X failed",
+      updated_at: 5,
+    };
+    const failing: InboxRunner = async () => ({
+      code: 1,
+      stdout: "",
+      stderr: "fm-inbox: python3 is required",
+    });
+    await assert.rejects(
+      deliverAnswer(
+        h,
+        stuck,
+        { action: "Nudge it", values: null, reply: null, notes: [] },
+        { db, run: failing, now: 2000 },
+      ),
+    );
+    assert.match(
+      crewmateActivity(db, h, 2000).head,
+      /t1: the captain's answer went straight to the crewmate: answer 1/,
+    );
+  } finally {
+    db.close();
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
 test("a card the ledger moved on keeps no decision key; a plan the crewmate posted keeps its key", async () => {
   const h = home();
   const { db, card } = await setup(h);
