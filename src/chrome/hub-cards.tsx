@@ -249,11 +249,11 @@ function Card({
     li.style.width = /^[\d.]+px$/.test(column) ? column : "260px";
     // Unseen, so unreachable by keys and by screen readers too.
     li.inert = true;
-    // A hidden tab draws no frame, so the wait starts when the tab is shown.
+    // A hidden tab draws no frame, so the wait runs only while the tab is shown and starts over on each showing.
     let late: ReturnType<typeof setTimeout> | undefined;
     const wait = () => {
+      clearTimeout(late);
       if (document.visibilityState === "hidden") return;
-      document.removeEventListener("visibilitychange", wait);
       late = setTimeout(() => setArriving(false), ARRIVAL_WAIT_MS);
     };
     document.addEventListener("visibilitychange", wait);

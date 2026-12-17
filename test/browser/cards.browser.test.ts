@@ -1809,6 +1809,39 @@ test("a card posted while the owner looks at another arrives whole once they loo
   await close();
 });
 
+// A bot review on the pull request: the wait of a card that began while shown must stop on hiding.
+test("a card whose wait began while the tab was shown stops waiting when the tab is hidden", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  post(
+    ["--title", "Name the export", "--project", "shownthenhid", "--task", "name"],
+    'root = Stack([t])\nt = TextContent("Month and year.")',
+  );
+  const { page, problems, close } = await cardsTab(1440);
+  await page.getByRole("button", { name: /^shownthenhid\b/ }).click();
+  await bodiesDrawn(page);
+  const visibility = (value: "hidden" | "visible") =>
+    page.evaluate((v) => {
+      Object.defineProperty(document, "visibilityState", { value: v, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, value);
+  await page.route("**/hub/card/**", (route) => route.abort());
+  const fresh = post(
+    ["--title", "Rotate the export key?", "--project", "shownthenhid", "--task", "rotate"],
+    'root = Stack([t])\nt = TextContent("Rotate it today.")',
+  );
+  await page.locator(".cc-cell.arriving").waitFor();
+  await visibility("hidden");
+  await page.waitForTimeout(2500);
+  assert.equal(await page.locator(".cc-cell.arriving").count(), 1, "still waiting while hidden");
+  await visibility("visible");
+  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 4000 });
+  assert.deepEqual(
+    problems.filter((p) => !/Failed to load resource/.test(p)),
+    [],
+  );
+  await close();
+});
+
 test("a card posted while the tab is hidden waits for the tab to be shown before it takes its place", async (t) => {
   if (skipReason) return t.skip(skipReason);
   post(
