@@ -545,7 +545,8 @@ test("firstmate: a task with no dispatch record is filed under its project's nam
       "TRL-9",
     );
     const at = trail().updated_at;
-    assert.equal((await pass()).error, null);
+    // A day later, so that a rename counted as news would move updated_at.
+    reconcile(db, home, structuredClone(snapshot), at + 86_400_000);
     assert.equal(trail().project, "trail");
     assert.equal(trail().updated_at, at);
   } finally {
