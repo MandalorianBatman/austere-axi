@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { z } from "zod";
 import {
   useFormName,
@@ -7,12 +7,14 @@ import {
   useSetFieldValue,
 } from "@openuidev/react-lang";
 import type { RendererArgs } from "../../../types/pack.d.ts";
+import { onQuestions, optionWords } from "../card-questions.tsx";
 import { CONTENT_SLOTS, austereComponent } from "../define.ts";
 import yourSteps from "./YourSteps.tsx";
 import {
   afterOf,
   kindOf,
   onlyIfOf,
+  onlyIfRow,
   onlyIfState,
   planAnswer,
   planLine,
@@ -82,6 +84,9 @@ function PlanStripView({ props }: RendererArgs<z.infer<typeof planProps>>) {
   const setFieldValue = useSetFieldValue();
   const streaming = useIsStreaming();
   const field = props.name || "careful";
+  // The question the only-if names reports its option words once it is drawn: draw them again then.
+  const [, setAsked] = useState(0);
+  useEffect(() => onQuestions(() => setAsked((n) => n + 1)), []);
   const parts = (props.parts ?? []) as PartNode[];
   const steps = ((props.steps ?? []) as (StepNode | string)[]).flatMap((s) => {
     const text = planLine(typeof s === "string" ? s : s?.props?.step);
@@ -112,6 +117,7 @@ function PlanStripView({ props }: RendererArgs<z.infer<typeof planProps>>) {
       needs: afterOf(p, i),
       waitsFor: planLine(p?.props?.waitsFor),
       onlyIf: cond ? `${cond.name} is ${cond.value}` : "",
+      onlyIfRow: cond ? onlyIfRow(cond, optionWords(cond.name, cond.value)) : "",
       outcome: cond ? onlyIfState(cond, getFieldValue(formName, cond.name)) : null,
       careful: careful1(p) && careful.includes(String(i + 1)),
     };
@@ -174,7 +180,7 @@ function PlanStripView({ props }: RendererArgs<z.infer<typeof planProps>>) {
                 ) : null}
                 {f.onlyIf ? (
                   <div className="austere-plan-starts">
-                    Only if: {f.onlyIf}
+                    {f.onlyIfRow}
                     {f.outcome === "waiting for the answer" ? " (not answered yet)" : ""}
                   </div>
                 ) : null}

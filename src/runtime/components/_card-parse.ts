@@ -288,6 +288,14 @@ export function onlyIfOf(raw: unknown): { name: string; value: string } | null {
   return m && m[2].trim() ? { name: m[1], value: m[2].trim() } : null;
 }
 
+/** The only-if row: the option's own words when the card shows them, else the question's name and value. */
+export function onlyIfRow(
+  cond: { name: string; value: string },
+  label: string | undefined,
+): string {
+  return label ? `Only if you choose "${label}"` : `Only if: ${cond.name} is ${cond.value}`;
+}
+
 export type OnlyIfState = "filed" | "not filed" | "waiting for the answer";
 
 /** Whether a part with an only-if is filed, from what the owner has picked (a value or a list of values). */
@@ -353,6 +361,8 @@ export interface PlanPartFacts {
   needs: number[];
   waitsFor: string;
   onlyIf: string;
+  /** The row as drawn: what the owner reads. */
+  onlyIfRow?: string;
   /** Null when the part has no only-if. */
   outcome: OnlyIfState | null;
   careful: boolean;

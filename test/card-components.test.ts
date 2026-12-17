@@ -7,6 +7,7 @@ import {
   commandText,
   kindOf,
   onlyIfOf,
+  onlyIfRow,
   onlyIfState,
   planAnswer,
   ownerSteps,
@@ -141,6 +142,9 @@ test("PlanStrip words each part for the first mate: kind, goal, needs, only-if o
   assert.equal(onlyIfOf("run"), null);
   assert.equal(onlyIfOf("terminal="), null);
   const cond = { name: "terminal", value: "run" };
+  // Source: the captain chose the option's own words for the only-if row; review pages, with no question drawn, keep name and value.
+  assert.equal(onlyIfRow(cond, "Run in Terminal"), 'Only if you choose "Run in Terminal"');
+  assert.equal(onlyIfRow(cond, undefined), "Only if: terminal is run");
   assert.equal(onlyIfState(cond, "run"), "filed");
   assert.equal(onlyIfState(cond, ["copy", "run"]), "filed");
   assert.equal(onlyIfState(cond, "copy"), "not filed");

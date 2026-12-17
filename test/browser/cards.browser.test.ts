@@ -1054,10 +1054,11 @@ p3 = PlanPart("Terminal", [1], false, null, 1, "change", "terminal=run", null, "
   );
   const { page, problems, close } = await cardsTab(1440);
   const { dialog, body } = await openCard(page, id);
-  await body.getByText("Only if: terminal is run (not answered yet)").waitFor();
+  // The option's own words, as the card shows them, not the question's name and value.
+  await body.getByText('Only if you choose "Run in Terminal" (not answered yet)').waitFor();
   assert.equal(await body.getByRole("checkbox").count(), 2, "an answer part takes no careful tick");
   await tick(body.getByRole("radio", { name: /Run in Terminal/ }));
-  await body.getByText("Only if: terminal is run", { exact: true }).waitFor();
+  await body.getByText('Only if you choose "Run in Terminal"', { exact: true }).waitFor();
   // The worded plan is sent but is no pick: two fields to answer (the question and the ticks), not three.
   assert.match(await dialog.locator(".cf-count").innerText(), /of 2 picked/);
   await dialog.getByRole("button", { name: /Approve/ }).click();
