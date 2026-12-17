@@ -80,11 +80,21 @@ export function repoName(s: string): string | null {
   return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
 }
 
+/**
+ * The `gh` to start, by its full path on Windows: the server's folder is a project's, and Windows would start a gh.exe
+ * there before the one PATH names, with the owner's GitHub login.
+ */
+function ghFile(): string {
+  const file = programFile("gh");
+  if (!file) throw new Error("gh is not on PATH");
+  return file;
+}
+
 /** `gh api graphql` for one repository: the owner's `gh` login does the asking. */
 export async function fetchPulls(repo: string): Promise<GhPulls> {
   const [owner, name] = repo.split("/");
   const { stdout } = await promisify(execFile)(
-    "gh",
+    ghFile(),
     ["api", "graphql", "-f", `query=${PULLS_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`],
     { timeout: 60_000, maxBuffer: 16 << 20 },
   );
@@ -330,11 +340,8 @@ const PULL_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
 /** `gh api graphql` for one pull request, by its URL in prUrl's spelling. */
 export async function fetchPull(url: string): Promise<GhPull> {
   const [, , , owner, name, , number] = url.split("/");
-  // By its full path on Windows: the server's folder is a project's, and may hold a gh.exe of its own.
-  const gh = programFile("gh");
-  if (!gh) throw new Error("gh is not on PATH");
   const { stdout } = await promisify(execFile)(
-    gh,
+    ghFile(),
     [
       ...["api", "graphql", "--hostname", "github.com", "-f", `query=${PULL_QUERY}`],
       ...["-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`],
@@ -417,7 +424,7 @@ export async function mergePull(
   card: { source_ref: string; task_key: string | null; url: string | null },
   label: string,
   run: (args: string[]) => Promise<unknown> = (args) =>
-    promisify(execFile)("gh", args, { timeout: 120_000 }),
+    promisify(execFile)(ghFile(), args, { timeout: 120_000 }),
 ): Promise<string> {
   const method = /^Merge \((squash|merge|rebase)\)$/.exec(label)?.[1];
   if (!method || !card.task_key || !card.url) throw new Error("not a merge button");
