@@ -140,7 +140,7 @@ if [ -t 0 ]; then
   stty icanon min 1 time 0
 fi
 printf 'Press Return to run it. Type anything else, or close this window, to cancel. '
-read -r answer || exit 130
+IFS= read -r answer || exit 130
 # Only a bare Return runs it: someone who types n to decline has not agreed.
 if [ -n "$answer" ]; then
   printf 'Cancelled: nothing was run.\\nPress Return to close this window. '
@@ -184,7 +184,8 @@ if ! pipes "$shell" && command -v bash >/dev/null 2>&1; then shell=bash; fi
 if pipes "$shell"; then
   "$shell" -e -o pipefail "$AUSTERE_RUN_DIR/command"
 else
-  "$shell" -e "$AUSTERE_RUN_DIR/command"
+  printf 'No shell here supports pipefail, so a failed stage of a pipeline could not be told from success. Nothing was run.\\n'
+  false
 fi
 printf '%s' "$?" >"$AUSTERE_RUN_DIR/status.tmp"
 `;
@@ -235,6 +236,11 @@ $tokens = $null
 $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$errors)
 if ($errors.Count) { $errors | ForEach-Object { $_.Message } | Out-Austere; exit 1 }
+# Only the statements of the script body run below; a param or begin block would be skipped and still end in exit 0.
+if ($ast.ParamBlock -or $ast.BeginBlock -or $ast.ProcessBlock -or $ast.DynamicParamBlock -or $ast.CleanBlock) {
+  'A param, begin, process, dynamicparam or clean block cannot be run here. Nothing was run.' | Out-Austere
+  exit 1
+}
 foreach ($statement in $ast.EndBlock.Statements) {
   $global:LASTEXITCODE = 0
   $script:austereFailed = $false
@@ -330,10 +336,32 @@ const MAX_OUTPUT_CHARS = 32_000;
 /** As much of a long log as is read: its last lines are all that is kept. */
 const MAX_LOG_BYTES = 1024 * 1024;
 
+/**
+ * Operating-system-command sequences (ESC ] ... BEL or ESC \\) cut out. One scan forward: a regex retries every
+ * unterminated opener against the whole rest of the log, which a long run of them turns quadratic.
+ */
+function withoutOsc(text: string): string {
+  let out = "";
+  let pos = 0;
+  let bel = -2;
+  let st = -2;
+  for (;;) {
+    const open = text.indexOf("\x1b]", pos);
+    if (open < 0) break;
+    // -1 is remembered: no terminator is left in the rest of the text for any later opener either.
+    if (bel !== -1 && bel < open + 2) bel = text.indexOf("\x07", open + 2);
+    if (st !== -1 && st < open + 2) st = text.indexOf("\x1b\\", open + 2);
+    if (bel < 0 && st < 0) break;
+    const useBel = st < 0 || (bel >= 0 && bel < st);
+    out += text.slice(pos, open);
+    pos = useBel ? bel + 1 : st + 2;
+  }
+  return out + text.slice(pos);
+}
+
 /** A terminal's log as plain text: no escape sequences, a line redrawn with \\r as it ended, the last 200 lines. */
 export function plainOutput(log: string): string {
-  const lines = log
-    .replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, "")
+  const lines = withoutOsc(log)
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
     .replace(/\x1b[ -/]*[0-~]/g, "")
     .split("\n")
@@ -351,7 +379,9 @@ export function plainOutput(log: string): string {
     });
   // The header and trailer util-linux's script writes around what ran.
   if (lines[0]?.startsWith("Script started on ")) lines.shift();
-  while (lines.length && !lines[0].trim()) lines.shift();
+  let first = 0;
+  while (first < lines.length && !lines[first].trim()) first++;
+  lines.splice(0, first);
   while (lines.length && !lines.at(-1)!.trim()) lines.pop();
   if (lines.at(-1)?.startsWith("Script done on ")) lines.pop();
   while (lines.length && !lines.at(-1)!.trim()) lines.pop();
@@ -399,7 +429,14 @@ const KEEP_MS = 24 * 60 * 60 * 1000;
 
 /** The runs that have ended since the last call, each given once; old runs are removed. */
 export function takeFinished(state: string, now = Date.now()): FinishedRun[] {
-  const out: FinishedRun[] = [];
+  return [...claimFinished(state, now)];
+}
+
+/**
+ * Like `takeFinished`, but a run is claimed only when the caller asks for it, so one still waiting in the folder
+ * when the server stops is found again at the next start, not lost with the runs claimed before it.
+ */
+export function* claimFinished(state: string, now = Date.now()): Generator<FinishedRun> {
   for (const run of runs(state)) {
     const file = (name: string) => path.join(run.dir, name);
     let status: number | null = null;
@@ -411,12 +448,26 @@ export function takeFinished(state: string, now = Date.now()): FinishedRun[] {
       // not ended yet
     }
     if (status !== null && Number.isInteger(status)) {
-      out.push({ ...run, status, output: plainOutput(readTail(file("output"))) });
-      // The output is in the thread now; it may hold what the owner would not keep twice.
+      const output = plainOutput(readTail(file("output")));
+      // The output is not kept once read: it may hold what the owner would not keep twice.
       fs.rmSync(file("output"), { force: true });
+      yield { ...run, status, output };
     } else if (now - run.at > KEEP_MS) fs.rmSync(run.dir, { recursive: true, force: true });
   }
-  return out;
+}
+
+/**
+ * Whether the commands in `ran` are every step a card's body shows, and the body asks nothing else. A body with no
+ * step has nothing run for it: a result from an earlier body must not answer it, which a card that `onePerPr` lent
+ * another's body can meet when that body is replaced and its own version has not moved.
+ */
+export function stepsAllRan(body: string, ran: ReadonlySet<string>): boolean {
+  const { steps, asks } = cardSteps(body);
+  // One run cannot speak for two steps with the same command, which may be meant for two computers.
+  const distinct = new Set(steps.map((s) => s.command)).size === steps.length;
+  return (
+    !asks && distinct && steps.length > 0 && steps.every((s) => s.command && ran.has(s.command))
+  );
 }
 
 /** When the newest run still waiting for its result was opened, or null when none is. */

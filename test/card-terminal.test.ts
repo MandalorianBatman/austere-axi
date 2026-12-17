@@ -1,4 +1,4 @@
-// Run in Terminal on a card's step (AUA-21's part "Terminal"): the owner's terminal on the server's computer shows
+// Run in Terminal on a card's step: the owner's terminal on the server's computer shows
 // the command and runs it only after Return, and its exit status and last lines come back to the card's thread.
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -11,7 +11,9 @@ import { after, test } from "node:test";
 import {
   MAX_OUTPUT_LINES,
   cardSteps,
+  claimFinished,
   plainOutput,
+  stepsAllRan,
   takeFinished,
   terminalLauncher,
   writeRun,
@@ -59,6 +61,11 @@ test("the wrapper shows the command and runs it only after Return", () => {
   assert.ok(closed.screen.includes(command), closed.screen);
   assert.equal(fs.existsSync(marker), false, "no Return, nothing runs");
   assert.deepEqual(closed.finished, []);
+
+  // A space or tab and Return is not the bare Return the prompt asks for.
+  const blank = runWrapper(command, " \t\n\n");
+  assert.equal(fs.existsSync(marker), false, blank.screen);
+  assert.deepEqual(blank.finished, []);
 
   // Declining with n is not agreeing.
   const declined = runWrapper(command, "n\n\n");
@@ -135,6 +142,45 @@ test("output comes back as the last 200 lines of plain text", () => {
   assert.equal(lines.length, MAX_OUTPUT_LINES);
   assert.equal(lines[0], "line 53");
   assert.deepEqual(lines.slice(-2), ["green done", "100%"]);
+});
+
+test("a very long log is cleaned in linear time, with its unterminated or blank-heavy parts intact", () => {
+  const start = Date.now();
+  // Quadratic before: a regex retried every ESC ] opener against the rest of the log.
+  const openers = plainOutput("\x1b]".repeat(131_072) + "\nlast line\n");
+  const blanks = plainOutput("\n".repeat(1_000_000) + "last line\n");
+  assert.ok(Date.now() - start < 3000, `took ${Date.now() - start} ms`);
+  assert.match(openers, /last line$/);
+  assert.equal(blanks, "last line");
+  // Terminated by BEL or by ESC \\, whichever ends first; an opener with no end is left to the rest of the cleaning.
+  assert.equal(plainOutput("a\x1b]0;t\x07b\x1b]2;u\x1b\\c\n"), "abc");
+  assert.equal(plainOutput("a\x1b]0;t\x1b\\b\x07c\n"), "abc");
+  assert.equal(plainOutput("a\x1b]0;no end\n"), "a0;no end");
+});
+
+test("a result is claimed only when asked for, so runs still waiting survive a stop", () => {
+  const state = fs.mkdtempSync(path.join(TMP, "run-"));
+  const dirs = [1, 2].map(
+    (step) => writeRun(state, { card: "c", version: 1, command: "true", step }).dir,
+  );
+  for (const dir of dirs) fs.writeFileSync(path.join(dir, "status"), "0");
+  const claimed = claimFinished(state);
+  assert.equal(claimed.next().value?.status, 0);
+  // The generator is stopped here, as a server that shut down would be.
+  const left = dirs.filter((d) => fs.existsSync(path.join(d, "status")));
+  assert.equal(left.length, 1);
+  assert.equal(takeFinished(state).length, 1);
+});
+
+test("a card's steps all ran only when it shows some, they differ, and it asks nothing else", () => {
+  const body = (...commands: string[]) =>
+    `root = Stack([steps])\nsteps = YourSteps([${commands.map((_, i) => `s${i}`).join(", ")}])\n` +
+    commands.map((c, i) => `s${i} = YourStep("Step", ${JSON.stringify(c)})`).join("\n");
+  assert.equal(stepsAllRan(body("echo a", "echo b"), new Set(["echo a", "echo b"])), true);
+  assert.equal(stepsAllRan(body("echo a", "echo b"), new Set(["echo a"])), false);
+  assert.equal(stepsAllRan(body("echo a", "echo a"), new Set(["echo a"])), false);
+  // A replaced body with no step had nothing run for it.
+  assert.equal(stepsAllRan("root = Stack([])", new Set(["echo a"])), false);
 });
 
 test("a card's commands are read as they are shown, with whether it asks anything else", () => {

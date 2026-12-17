@@ -219,7 +219,8 @@ import {
   newestPending,
   openTerminal,
   succeededCommands,
-  takeFinished,
+  claimFinished,
+  stepsAllRan,
   terminalLauncher,
   writeRun,
   type FinishedRun,
@@ -3671,7 +3672,7 @@ ${FAVICON_LINK}
 
   /** Runs opened from a card's step that have ended: their output goes to the thread, and may answer Done. */
   async function finishRuns() {
-    for (const run of takeFinished(stateDir())) {
+    for (const run of claimFinished(stateDir())) {
       try {
         await finishRun(run);
       } catch (err) {
@@ -3690,11 +3691,7 @@ ${FAVICON_LINK}
     // nothing else, is answered for them.
     if (run.status !== 0 || card.updated_at !== run.version || card.state !== "open") return;
     if (!card.actions.some((a) => a.label === "Done")) return;
-    const { steps, asks } = cardSteps(card.body);
-    const ran = succeededCommands(stateDir(), card.id, run.version);
-    // One run cannot speak for two steps with the same command, which may be meant for two computers.
-    const distinct = new Set(steps.map((s) => s.command)).size === steps.length;
-    if (asks || !distinct || !steps.every((s) => s.command && ran.has(s.command))) return;
+    if (!stepsAllRan(card.body, succeededCommands(stateDir(), card.id, run.version))) return;
     const sent = await answerCard(card, {
       action: "Done",
       values: null,

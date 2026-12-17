@@ -19,7 +19,7 @@ const YourStep = austereComponent({
     done: z.string().optional(),
   }),
   description:
-    "One step of a YourSteps. command: mono block with Copy, and Run in Terminal on a card (exit 0 on every step answers Done: safe as written, no placeholder); write a backslash as \\\\. why: why only the reader. where: which computer. done: what shows it worked.",
+    "One step of a YourSteps. command: mono block with Copy, and Run in Terminal on a card (exit 0 on every step, each a different command, answers Done: safe as written, no placeholder); write a backslash as \\\\. why: why only the reader. where: which computer. done: what shows it worked.",
   renderer: () => null,
   slots: null,
   tagged: false,
