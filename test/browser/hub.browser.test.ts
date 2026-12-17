@@ -2978,8 +2978,11 @@ test("the hub follows changes while its tab is hidden: the list and the title's 
     await group(page, "Needs you").locator(".row-title", { hasText: "Watch A" }).waitFor();
     await waitForCount(page, base + 4);
     await readSince(from);
-    // Several of the server's checks of its stream, for a pulse the writes may have moved.
+    // Several of the server's checks of its stream, for a pulse the writes may have moved. The tab is on screen with
+    // the stream up, so it asks no more; without one it would ask every 150 ms.
+    const asks = pulses.length;
     await page.waitForTimeout(1000);
+    assert.equal(pulses.length, asks, "no ask while the stream is up");
     assert.equal((await raised()).length, 3, "none for what the owner did themselves");
     assert.deepEqual(problems, []);
   } finally {
@@ -3394,19 +3397,18 @@ test("an open hub tab lets the server idle out, says nothing while it is gone, a
     assert.equal(await page.getByRole("alert").count(), 0, "no error while the server is stopped");
 
     // The server is back, with a page the tab has not seen: the next ask finds another tick, and the list follows.
+    const streamBack = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === "/hub/api/events" && r.ok(),
+      { timeout: 30_000 },
+    );
     child = start({ AUSTERE_AXI_PERSIST: "1" });
     await waitForHealth(idlePort, child);
     await asCli("/api/open", {
       file: writePage(path.join(WORK, "idle", "second.html"), "Second page", "after"),
     });
     await page.locator(".row-title", { hasText: "Second page" }).waitFor({ timeout: 20_000 });
-    // And the tab is back on the stream: it stops asking.
-    await until(
-      page,
-      () => asked.length > 0 && Date.now() - asked[asked.length - 1] > 1500,
-      20_000,
-      () => `the asks to stop (${asked.length} so far)`,
-    );
+    // And the tab is back on the stream.
+    await streamBack;
     assert.deepEqual(failed, []);
   } finally {
     await context.close();
