@@ -24,7 +24,9 @@ import { compareSignatures, readSnapshot, signaturesOf } from "../scripts/lib/si
 // lines (~5765 → ~5905 tokens).
 // 5950 → 5960: Architecture's description says that a diagram wider than the
 // page scrolls sideways instead of restacking (~5949 → ~5955 tokens).
-const PROMPT_BUDGET_TOKENS = 5960;
+// 5960 → 6020: the card rules for choice fields (unpicked, Recommended, "Something else",
+// rules {required: false}), Select's defaultValue and TradeoffChart's rules.
+const PROMPT_BUDGET_TOKENS = 6020;
 const DESCRIPTION_MAX_CHARS = 280;
 // Every agent reads `--help` once per session, before spec. 1100: one loop, owner-only rows
 // in `help all` (~1418 → ~1083 tokens). 1160: step 0, `find`, and the

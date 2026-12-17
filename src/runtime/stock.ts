@@ -21,6 +21,7 @@ import {
   OverviewBlockRenderer,
 } from "./overrides/Metric.tsx";
 import type { MetricInline, OverviewBlockProps } from "./overrides/Metric.tsx";
+import { SELECT_DESCRIPTION, SelectProps } from "./overrides/Select.ts";
 import { GROUP_NAMES } from "./groups.ts";
 
 // Stock components that do not earn their prompt tokens in review artifacts
@@ -99,6 +100,7 @@ export const STOCK_PROPS = {
     props: () => MetricInlineProps,
     description: METRIC_INLINE_DESCRIPTION,
   },
+  Select: { props: () => SelectProps, description: SELECT_DESCRIPTION },
 } as const;
 
 // Value-only components are read by their parent (never rendered as DOM on
@@ -246,6 +248,7 @@ export const STOCK_GROUPS = [
       '- To ask the reviewer to decide: OptionCards or RadioGroup inside a Form whose button is Button("Send decision", @ToAssistant("Decision: rollout strategy"), "primary"). The values arrive with that message as form: {<formName>: {<fieldName>: value}}; no context needed. Reviewers can always annotate and message, so add a notes field only when it belongs with the decision.',
       '- OptionCards("pick", "single", [OptionCard("a", "Option A", "why", Icon("zap")), OptionCard("b", "Option B")], {required: true}, "a") — the last argument pre-selects.',
       "- rules: {required: true, minLength: 10, ...}; the renderer shows the messages.",
+      '- On cards (card post) choice fields arrive unpicked, the default tagged Recommended, plus "Something else"; as rules, {required: false} keeps it picked.',
     ],
   },
   {

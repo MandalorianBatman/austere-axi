@@ -294,6 +294,8 @@ export type CardGroup =
 /** A button on a card. */
 export interface CardAction {
   label: string;
+  /** The author's own "no" to the question, so the hub adds no Decline of its own. */
+  declines?: true;
 }
 
 /** A note the owner left on a part of a card's body (select-to-annotate, or the Annotate tool). */
@@ -305,12 +307,29 @@ export interface CardNote {
   part?: string;
 }
 
+/** How an answer stands against the author's default. */
+export type CardAnswerHow = "changed" | "proposed" | "skipped" | "written";
+
+export interface CardAnswerQuestion {
+  name: string;
+  /** The values picked among the question's options, and their labels. */
+  values: string[];
+  labels: string[];
+  how: CardAnswerHow;
+  /** What was written under "Something else". */
+  written?: string;
+}
+
 /** The owner's answer to a card: the button pressed, the body's form values, the reply and the notes; any may be empty. */
 export interface CardAnswer {
   action: string | null;
   values: Record<string, unknown> | null;
   reply: string | null;
   notes: CardNote[];
+  /** The body's choice questions, each with how it stands against the author's default. */
+  questions?: CardAnswerQuestion[];
+  /** The owner pressed the hub's own Decline: none of what the card offered. */
+  declined?: true;
   /** When it was sent (ms since the epoch); set by the server. */
   sent_at?: number;
   /** How it reached the card's source: `card answer` (an agent's card) or the firstmate command that took it. */
@@ -407,6 +426,8 @@ export interface HubCard {
   thread: CardMessage[];
   /** Who owes the next word: the first mate, while the card is Sent and your last answer went in as an inbox note with no reply yet; else null. */
   answers_next: "firstmate" | null;
+  /** No answer can reach whoever asked, such as a firstmate home no longer read: the card can only be put away. */
+  unanswerable?: true;
   /** A firstmate card's first mate, from `ready` as the card pass last read it (`unknown`: never read, or not a firstmate card). */
   mate: "ready" | "away" | "offline" | "unknown";
   /** A reply came after you last saw the card. A reply never moves the card between groups. */

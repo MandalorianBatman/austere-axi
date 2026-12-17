@@ -11,19 +11,20 @@ A card is one thing you need from the owner. They see it in a grid with every ot
 ## Post it
 
 ```sh
-austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body card.txt [--action "<button>"]... [--kind plan|merge] [--url <PR>] [--picture <file>]... [--file <path>]...
+austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body card.txt [--action "<button>"]... [--no "<refusal>"] [--kind plan|merge] [--url <PR>] [--picture <file>]... [--file <path>]...
 ```
 
 - A firstmate crewmate: `--task "$FM_TASK_ID"` makes it your task's card (firstmate gives you `FM_TASK_ID` and `FM_HOME`). Post it, then write your status line as your brief says.
 - Anyone else: `--project <name> --task <your own key>`; a later post with the same two replaces the card.
 - `--picture` adds a screenshot (PNG, JPEG or WebP; at most 8 of 8 MB each). The body draws it by file name: `Image("The page after", "after.png")`. A name the post was not given is refused.
 - `--file` attaches something to keep or read, such as a report, log or recording (any kind; at most 8 of 8 MB each). The owner saves it from the card, or views a PDF, picture, video or text file. The body does not name it; say in the body what it is for.
-- `--action` adds a button (at most four). The body's form fields (TradeoffChart, PlanStrip ticks) come back too.
+- `--action` adds a button (at most four). Put the one you recommend first: it waits until the required questions are answered. The body's form fields (TradeoffChart, PlanStrip ticks) come back too.
+- `--no "Not now"` adds your own refusal (one of the four). Without one, a decision gets the hub's Decline, which answers "none of these".
 - No shell: the MCP tool `card_post` takes the same things, with `body` as text, the screenshots as `pictures` and the attachments as `files`.
 
 **The check step.** `card post` checks the body. A body with errors is not posted: the errors name each statement; fix those and post again. Warnings come back with the card: fix them in the next post. At most 64 KB.
 
-**The answer.** `austere-axi card answer <id> --wait 30m` (MCP: `card_answer`) returns the button, the form values, the owner's reply and their notes on parts of the body (`fact 2`, `step 1`, `part 3`, `Blast radius`).
+**The answer.** `austere-axi card answer <id> --wait 30m` (MCP: `card_answer`) returns the button, one line per question (`- database: "SQLite", changed`; also `as proposed`, `skipped`, `written in`), the form values, the owner's reply and their notes on parts of the body (`fact 2`, `step 1`, `part 3`, `Blast radius`).
 
 **The thread.** Their answers, whether the first mate took them, and the first mate's replies show under the card. To add your own words (what you did with their answer), `austere-axi card reply --task "$FM_TASK_ID" --body -` with the words on stdin (MCP: `card_reply`). It never changes the card.
 
@@ -31,7 +32,9 @@ austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body card.txt 
 
 - One fact per sentence. Plain words, no internal names the owner has to look up.
 - The first line says what you need. Then only what they need to decide.
-- Every question has a default: your pick, already selected. The owner changes only what they disagree with.
+- Every question has a default: your pick. Name it as `defaultValue` (or `defaultChecked`); the owner sees it tagged Recommended and picks. Never preset a `value`: the post is refused.
+- For a question they may skip, pass `{required: false}` as its rules argument (arguments are by position), as in `RadioGroup("colour", [k1, k2], "teal", {required: false})`: your pick is then selected, and is what a skip sends.
+- Every choice question already ends with "Something else"; do not add your own.
 - Say what each choice costs. Never a bare question.
 - No headings, no "Summary": the card's kind and title already say what it is.
 - Open: the answer, the figures and the questions. Folded, under a title that names what is inside: reasons, evidence, a builder's spec, file paths. `Accordion(items, "closed")` keeps every item shut until the owner opens it, several at once. Without `"closed"` an Accordion opens its last item.
@@ -40,7 +43,7 @@ austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body card.txt 
 
 Components: `austere-axi components show TradeoffChart` (and PlanStrip, RiskRadar, CheckedFacts, WordingChange, YourSteps, YourStep) prints the signature.
 
-**Decision**: a TradeoffChart with your default.
+**Decision**: a TradeoffChart naming your default.
 
 ```
 root = Stack([why, pick])
@@ -91,6 +94,6 @@ steps = YourSteps([install], "Only you can unstick this")
 install = YourStep("Install ffmpeg", "sudo apt install ffmpeg", "It asks for your password.", "The computer running the export", "`ffmpeg -version` prints a version.")
 ```
 
-`--title "Stuck: installing ffmpeg needs your password" --action Done --action "It failed" --action "Not now"`
+`--title "Stuck: installing ffmpeg needs your password" --action Done --action "It failed" --no "Not now"`
 
 A firstmate card turns red (attention) when your status line says `blocked:` with nothing to answer; firstmate's status lines set every card's kind and state.

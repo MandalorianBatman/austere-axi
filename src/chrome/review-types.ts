@@ -89,6 +89,7 @@ export type FrameMessage = { austere: 1 } & (
   | { type: "errors"; errors?: RenderIssue[] }
   | { type: "runtime-error"; error?: RenderIssue }
   | { type: "state"; state: unknown; field?: unknown }
+  | { type: "questions"; questions?: unknown }
   | { type: "scroll"; y?: number }
   /** A card's frame (`#austere-density=card` or `#austere-fit`): its page's height (the hub's cards). */
   | { type: "size"; height?: unknown }

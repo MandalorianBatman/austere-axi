@@ -8,10 +8,10 @@ import {
 } from "@openuidev/react-lang";
 import type { RendererArgs } from "../../../types/pack.d.ts";
 import { CONTENT_SLOTS, austereComponent } from "../define.ts";
+import { CARD, Chip, OtherText, useCardQuestion } from "../card-questions.tsx";
+import type { Question } from "../card-questions.tsx";
+import { OTHER } from "../../shared/card-questions.ts";
 import { LEVEL_WORD, cell } from "./_card-parse.ts";
-
-/** The answer a reviewer gives with "Something else": what they want goes in a note or message. */
-const ELSE = "Something else";
 
 const position = z.union([z.number(), z.string()]);
 
@@ -33,6 +33,7 @@ const tradeoffProps = z.object({
   y: z.string(),
   options: z.array(TradeoffOption.definition.ref),
   defaultValue: z.string().optional(),
+  rules: z.object({ required: z.boolean().optional() }).optional(),
 });
 
 interface OptionNode {
@@ -40,15 +41,21 @@ interface OptionNode {
   props?: { label?: unknown; x?: unknown; y?: unknown };
 }
 
-function TradeoffChartView({ props }: RendererArgs<z.infer<typeof tradeoffProps>>) {
-  const formName = useFormName();
-  const getFieldValue = useGetFieldValue();
-  const setFieldValue = useSetFieldValue();
-  const streaming = useIsStreaming();
-  const group = useId();
-  const [table, setTable] = useState(false);
-  const field = props.name;
-  const options = ((props.options ?? []) as OptionNode[])
+type Props = RendererArgs<z.infer<typeof tradeoffProps>>["props"];
+
+/** The pick as the chart draws it, whichever way the page keeps it. */
+interface Picking {
+  picked: string | undefined;
+  disabled: boolean;
+  pick(label: string): void;
+  /** The tag on the author's default. */
+  chip: React.ReactNode;
+  /** A card's question: its "Something else" opens a field, and an optional pick clears. */
+  card?: Question;
+}
+
+function optionsOf(props: Props) {
+  return ((props.options ?? []) as OptionNode[])
     .map((o) => ({
       id: o?.statementId,
       label: typeof o?.props?.label === "string" ? o.props.label : "",
@@ -56,27 +63,91 @@ function TradeoffChartView({ props }: RendererArgs<z.infer<typeof tradeoffProps>
       y: cell(o?.props?.y) ?? 2,
     }))
     .filter((o) => o.label);
-  const cells = new Map<string, typeof options>();
-  for (const o of options) cells.set(`${o.x},${o.y}`, [...(cells.get(`${o.x},${o.y}`) ?? []), o]);
-  const def = options.some((o) => o.label === props.defaultValue) ? props.defaultValue : undefined;
+}
+
+const defaultOf = (props: Props) =>
+  optionsOf(props).some((o) => o.label === props.defaultValue) ? props.defaultValue : undefined;
+
+/** On a review page: the default is picked on arrival, and "Something else" is a plain option. */
+function PageTradeoff({ props }: { props: Props }) {
+  const formName = useFormName();
+  const getFieldValue = useGetFieldValue();
+  const setFieldValue = useSetFieldValue();
+  const streaming = useIsStreaming();
+  const field = props.name;
+  const def = defaultOf(props);
   const stored = getFieldValue(formName, field);
-  const picked = typeof stored === "string" ? stored : def;
-  // Untouched, the default is what the form sends, as OptionCards does.
+  // Untouched, the default is what the form sends, as OptionCards does. No dependency list: a restore of
+  // saved values can drop it in the pass that stored it.
   useEffect(() => {
     if (!streaming && field && def && getFieldValue(formName, field) === undefined)
       setFieldValue(formName, "TradeoffChart", field, def, false);
-  }, [streaming, field, def, formName, getFieldValue, setFieldValue]);
-  const pick = (label: string) => {
-    if (!streaming) setFieldValue(formName, "TradeoffChart", field, label, true);
-  };
+  });
+  return (
+    <Chart
+      props={props}
+      picked={typeof stored === "string" ? stored : def}
+      disabled={streaming}
+      pick={(label) => {
+        if (!streaming) setFieldValue(formName, "TradeoffChart", field, label, true);
+      }}
+      chip={<span className="austere-chip-default">Default</span>}
+    />
+  );
+}
+
+/** In a card body: a card question (card-questions.tsx). */
+function CardTradeoff({ props }: { props: Props }) {
+  const box = React.useRef<HTMLDivElement>(null);
+  const def = defaultOf(props);
+  const q = useCardQuestion(
+    {
+      name: props.name,
+      shape: "single",
+      rules: props.rules,
+      proposal: def ? [def] : [],
+      options: optionsOf(props).map((o) => ({ value: o.label, label: o.label })),
+    },
+    () => box.current,
+  );
+  return (
+    <div ref={box} className="austere-q-tradeoff" data-austere-field={q.key}>
+      <Chart
+        props={props}
+        picked={q.other ? OTHER : q.picks[0]}
+        disabled={false}
+        pick={(label) => (label === OTHER ? q.setOther(true) : q.toggle(label))}
+        chip={<Chip required={q.required} />}
+        card={q}
+      />
+    </div>
+  );
+}
+
+function TradeoffChartView({ props }: { props: Props }) {
+  return CARD ? <CardTradeoff props={props} /> : <PageTradeoff props={props} />;
+}
+
+function Chart({ props, picked, disabled, pick, chip, card }: Picking & { props: Props }) {
+  const group = useId();
+  const [table, setTable] = useState(false);
+  const field = props.name;
+  const options = optionsOf(props);
+  const cells = new Map<string, typeof options>();
+  for (const o of options) cells.set(`${o.x},${o.y}`, [...(cells.get(`${o.x},${o.y}`) ?? []), o]);
+  const def = defaultOf(props);
   const radio = (label: string, extra?: React.ReactNode) => (
     <label className="austere-tradeoff-pick">
       <input
         type="radio"
         name={`${group}-${field}`}
         checked={picked === label}
-        disabled={streaming}
+        disabled={disabled}
         onChange={() => pick(label)}
+        // A radio fires no change when the picked one is pressed again: an optional one clears.
+        onClick={() => {
+          if (card && !card.required && picked === label && label !== OTHER) card.clear();
+        }}
       />
       <span>
         {label}
@@ -111,7 +182,7 @@ function TradeoffChartView({ props }: RendererArgs<z.infer<typeof tradeoffProps>
                 {radio(
                   o.label,
                   <>
-                    {o.label === def ? <span className="austere-chip-default">Default</span> : null}
+                    {o.label === def ? chip : null}
                     {/* Shown instead of the grid where it is too narrow (austere.css). */}
                     <span className="austere-tradeoff-levels">
                       {props.y} {LEVEL_WORD[o.y]} · {props.x} {LEVEL_WORD[o.x]}
@@ -126,7 +197,10 @@ function TradeoffChartView({ props }: RendererArgs<z.infer<typeof tradeoffProps>
       <div className="austere-tradeoff-x" aria-hidden="true">
         {props.x} →
       </div>
-      <div className="austere-tradeoff-else">{radio(ELSE)}</div>
+      <div className="austere-tradeoff-else">
+        {radio(OTHER)}
+        {card ? <OtherText q={card} /> : null}
+      </div>
       <div className="austere-tradeoff-table">
         <button type="button" aria-expanded={table} onClick={() => setTable(!table)}>
           The tradeoff as a table
@@ -164,7 +238,7 @@ const TradeoffChart = austereComponent({
   // A form field: it sits in a FormControl like OptionCards, or on its own.
   slots: [...CONTENT_SLOTS, "FormControl.input"],
   description:
-    'A form field for one question: options placed on a 3x3 grid of two qualities x and y, both named so high is better ("Privacy", "Easy to set up"), plus "Something else" and the grid as a table. The picked label is sent with the form; defaultValue pre-picks and shows Default.',
+    'A form field for one question: options placed on a 3x3 grid of two qualities x and y, both named so high is better ("Privacy", "Easy to set up"), plus "Something else" and the grid as a table. The picked label is sent with the form; defaultValue is your pick (see Forms).',
   renderer: TradeoffChartView,
   keywords: ["tradeoff", "trade-off", "decision", "choice", "two qualities", "grid", "question"],
   example: `sharing = TradeoffChart("sharing", "Easy to set up", "Privacy", [budgetsOnly, withTotal, everything], "Shared budgets only")

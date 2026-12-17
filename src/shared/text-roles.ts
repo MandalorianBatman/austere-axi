@@ -52,7 +52,7 @@ export const TEXT_ROLES: Readonly<Record<string, readonly ArgRole[]>> = {
   Label: ["label"],
   Input: ["option", "label", "option", "option", "option"],
   TextArea: ["option", "label", "option", "option", "option"],
-  Select: ["option", "children", "label", "option", "option", "option"],
+  Select: ["option", "children", "label", "option", "option", "option", "option"],
   SelectItem: ["option", "label"],
   Slider: ["option", "option", "option", "option", "option", "option", "label", "option", "option"],
   CheckBoxGroup: ["option", "children", "option", "option"],
@@ -110,7 +110,7 @@ export const TEXT_ROLES: Readonly<Record<string, readonly ArgRole[]>> = {
   TreeNode: ["label", "ref", "text", "option"],
   // Card components
   RiskRadar: ["text"],
-  TradeoffChart: ["option", "label", "label", "children", "option"],
+  TradeoffChart: ["option", "label", "label", "children", "option", "option"],
   TradeoffOption: ["label", "data", "data"],
   PlanStrip: ["children", "option"],
   PlanPart: ["label", "data", "option", "text", "data"],

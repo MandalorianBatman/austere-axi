@@ -3427,7 +3427,7 @@ export async function runServer({
     return send(
       res,
       200,
-      `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>${escapeHtml(card.title)}</title>\n<script src="/__austere/austere.js?v=${VERSION}"></script>\n</head>\n<body>\n<script type="text/openui">\n${program}\n</script>\n</body>\n</html>\n`,
+      `<!doctype html>\n<html lang="en" data-austere-card>\n<head>\n<meta charset="utf-8">\n<title>${escapeHtml(card.title)}</title>\n<script src="/__austere/austere.js?v=${VERSION}"></script>\n</head>\n<body>\n<script type="text/openui">\n${program}\n</script>\n</body>\n</html>\n`,
       { "content-type": "text/html; charset=utf-8", "content-security-policy": ARTIFACT_CSP },
     );
   }
@@ -4030,8 +4030,15 @@ ${FAVICON_LINK}
         q: p("q"),
         sort: sort as CardFilter["sort"],
       });
+      // An answer to a home no longer read is refused (below), so the hub keeps a way to put its card away.
+      const homes = new Set(listSources(hub.db).map((s) => s.home));
+      const shown = cards.map((c) =>
+        c.source === "firstmate" && !homes.has(c.source_ref)
+          ? { ...c, unanswerable: true as const }
+          : c,
+      );
       return send(res, 200, {
-        groups: CARD_GROUPS.map((g) => ({ group: g, cards: cards.filter((c) => c.group === g) })),
+        groups: CARD_GROUPS.map((g) => ({ group: g, cards: shown.filter((c) => c.group === g) })),
       } satisfies CardsResponse);
     }
     const project = projectParam(url);

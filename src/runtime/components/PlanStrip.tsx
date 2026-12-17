@@ -55,13 +55,12 @@ function PlanStripView({ props }: RendererArgs<z.infer<typeof planProps>>) {
   const careful: string[] = Array.isArray(stored)
     ? stored.filter((v): v is string => typeof v === "string")
     : shown;
-  const shownKey = shown.join();
+  // No dependency list: a restore of saved values can drop the default in the pass that stored it.
   useEffect(() => {
     const offered = parts.some((p) => typeof p?.props?.careful === "boolean");
     if (!streaming && offered && getFieldValue(formName, field) === undefined)
-      setFieldValue(formName, "PlanStrip", field, shownKey ? shownKey.split(",") : [], false);
-    // shownKey stands for the parts' careful flags
-  }, [streaming, field, shownKey, formName, getFieldValue, setFieldValue]);
+      setFieldValue(formName, "PlanStrip", field, shown, false);
+  });
   const toggle = (n: string) => {
     if (streaming) return;
     const next = careful.includes(n) ? careful.filter((v) => v !== n) : [...careful, n].sort();

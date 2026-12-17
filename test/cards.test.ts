@@ -1046,6 +1046,98 @@ const held = (db: sqlite.DatabaseSync, id: string): string[] =>
     }[]
   ).map((p) => `${p.name} ${p.type}`);
 
+// The owner's ask: an answer names each question's label, value and whether it was changed, kept as
+// proposed, skipped or written in, and a reply carries the picks as context.
+test("answers: one worded line per choice question; a reply's picks are context; Decline is none", () => {
+  const answer = cleanAnswer({
+    values: { invite: "link", tell: { over: true }, currency: "Swiss franc", note: "soon" },
+    questions: [
+      { name: "invite", values: ["link"], labels: ["Anyone with the link"], how: "changed" },
+      { name: "tell", values: ["over"], labels: ["A budget goes over"], how: "proposed" },
+      { name: "currency", values: [], labels: [], how: "written", written: "Swiss franc" },
+      { name: "colour", values: ["teal"], labels: ["Teal"], how: "skipped" },
+      { name: "extra", values: [], labels: [], how: "skipped" },
+      { name: "when", values: ["now"], labels: ["now"], how: "changed" },
+    ],
+  });
+  assert.ok(typeof answer !== "string", String(answer));
+  const lines = [
+    '- invite: "Anyone with the link" (link), changed',
+    '- tell: "A budget goes over" (over), as proposed',
+    '- currency: "Swiss franc", written in',
+    '- colour: skipped, default "Teal" (teal), as proposed',
+    "- extra: skipped",
+    '- when: "now", changed',
+    "note: soon",
+  ];
+  assert.equal(answerText(answer), lines.join("\n"));
+  assert.equal(
+    answerText({ ...answer, reply: "which is safer?" }),
+    ["which is safer?", "Current settings (context, not permission):", ...lines].join("\n"),
+  );
+  // With a button the picks are the answer, not context.
+  assert.equal(
+    answerText({ ...answer, action: "Build it", reply: "go" }),
+    ["Build it", "go", ...lines].join("\n"),
+  );
+  const declined = cleanAnswer({ declined: true, values: { invite: "link" } });
+  assert.ok(typeof declined !== "string");
+  assert.equal(declined.values, null);
+  assert.equal(answerText(declined), "Decline: none of these");
+  assert.equal(cleanAnswer({ questions: {} }), "questions must be an array");
+  assert.equal(
+    cleanAnswer({ questions: [{ name: "x", values: ["a"], labels: ["A"], how: "guessed" }] }),
+    "a question needs name, values, labels and how",
+  );
+});
+
+test("card post: refuses a required choice that arrives picked, warns where no Something else is", () => {
+  const state = tmp();
+  const env: NodeJS.ProcessEnv = { ...process.env, AUSTERE_AXI_STATE_DIR: state };
+  delete env.FM_HOME;
+  const post = (body: string) =>
+    spawnSync(
+      process.execPath,
+      [
+        path.join(ROOT, "src", "cli", "main.ts"),
+        ...["card", "post", "--title", "Who can Sam invite?", "--project", "ledger"],
+        ...["--action", "Build it", "--no", "Not now", "--body", "-"],
+      ],
+      { env, input: body, encoding: "utf8" },
+    );
+  const program = (field: string) =>
+    `$who = "household"\nroot = Stack([q])\nq = FormControl("Who can Sam invite?", f)\nf = ${field}\na = RadioItem("People in your household", "", "household")\nb = RadioItem("Anyone with the link", "", "link")\n`;
+  try {
+    const picked = post(program('RadioGroup("invite", [a, b], null, null, $who)'));
+    assert.equal(picked.status, 1, picked.stdout);
+    assert.match(picked.stdout, /pre-picked-choice/);
+    // The same binding on an optional question, and a default on a required one, are how a card says its pick.
+    for (const field of [
+      'RadioGroup("invite", [a, b], null, {required: false}, $who)',
+      'RadioGroup("invite", [a, b], "household")',
+    ]) {
+      const ok = post(program(field));
+      assert.equal(ok.status, 0, ok.stdout);
+      assert.doesNotMatch(ok.stdout, /pre-picked|warnings/);
+    }
+    // A closed tab is not mounted, so the hub would not wait for its question or send its answer.
+    const tabbed = post(
+      program('RadioGroup("invite", [a, b], "household")').replace(
+        "root = Stack([q])",
+        'root = Stack([t])\nt = Tabs([one])\none = TabItem("one", "Invites", [q])',
+      ),
+    );
+    assert.equal(tabbed.status, 1, tabbed.stdout);
+    assert.match(tabbed.stdout, /hidden-question/);
+    const chips = post('root = Stack([f])\nf = Chips("when", [c])\nc = ChipItem("Now", "now")\n');
+    assert.equal(chips.status, 0, chips.stdout);
+    assert.match(chips.stdout, /no-something-else/);
+    assert.match(chips.stdout, /actions: "Build it \| Not now"/);
+  } finally {
+    fs.rmSync(state, { recursive: true, force: true });
+  }
+});
+
 test("card post --picture: keeps what the body names, and a refused post changes nothing", async () => {
   const state = tmp();
   const env: NodeJS.ProcessEnv = { ...process.env, AUSTERE_AXI_STATE_DIR: state };

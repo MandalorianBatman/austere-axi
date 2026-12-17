@@ -30,6 +30,8 @@ export interface CheckOptions {
   limits?: Record<string, ComponentLimit[]>;
   /** A page written section by section: a name not defined yet is pending, not an error. */
   draft?: boolean;
+  /** A card body (`card post`): its choice questions are checked by the card rules. */
+  card?: boolean;
 }
 
 /** The list limits the catalog entries declare, by component name. */
@@ -140,7 +142,7 @@ export function statementLines(html: string): Map<string, { line: number; text: 
 
 export function checkHtml(
   html: string,
-  { schema, file = "<file>", limits, draft = false }: CheckOptions = {},
+  { schema, file = "<file>", limits, draft = false, card = false }: CheckOptions = {},
 ): CheckResult {
   const art = readArtifact(html);
   const packs: PagePacks = schema
@@ -206,6 +208,7 @@ export function checkHtml(
         ...packs.installed.flatMap((p) => p.catalog.components),
       ]),
     draft,
+    card,
   });
   result.statements = core.statements;
   result.pending = core.pending;

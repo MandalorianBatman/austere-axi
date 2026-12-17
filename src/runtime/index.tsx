@@ -28,6 +28,9 @@ import { onRuntimeError, reportRuntimeError } from "./env.ts";
 import { onFolds, openFolds, restoreFolds } from "./folds.ts";
 import { offerTerminal } from "./terminal.ts";
 import type { RuntimeErrorEntry } from "./env.ts";
+import { CARD, focusQuestion, onQuestions, questionList } from "./card-questions.tsx";
+import { isMetaKey } from "../shared/card-questions.ts";
+import type { CardQuestion } from "../shared/card-questions.ts";
 import { registeredPacks } from "./pack-api.ts";
 import {
   bundledFirst,
@@ -89,7 +92,9 @@ export type ChromeToFrame =
       terminal?: unknown;
     }
   | { type: "mode"; mode: unknown; readOnly?: unknown }
-  | { type: "theme"; theme: unknown };
+  | { type: "theme"; theme: unknown }
+  /** The hub's focused card: put the keyboard on this question. */
+  | { type: "focus-question"; key: unknown };
 
 /** What the frame posts to the chrome, sent as { austere: 1, ...message }. */
 export type FrameToChrome =
@@ -100,6 +105,8 @@ export type FrameToChrome =
   | { type: "errors"; errors: ReportedError[] }
   /** The form values; `field` is the one the reader last used (form.name), when one was. */
   | { type: "state"; state: Record<string, unknown>; field?: string }
+  /** A card body's choice questions, in page order, each time one of them changes. */
+  | { type: "questions"; questions: CardQuestion[] }
   | { type: "runtime-error"; error: RuntimeErrorEntry }
   | { type: "hello"; title: string; version: string }
   | { type: "ready"; title: string; version: string }
@@ -175,7 +182,7 @@ function plainForm(state: unknown): Record<string, unknown> | undefined {
   const out: Record<string, unknown> = {};
   const entries: [string, unknown][] = Object.entries(state);
   for (const [k, v] of entries) {
-    if (k.startsWith("$")) continue;
+    if (k.startsWith("$") || isMetaKey(k)) continue;
     if (v && typeof v === "object" && !Array.isArray(v)) {
       if ("value" in v && Object.keys(v).length <= 3) out[k] = v.value;
       else {
@@ -537,6 +544,11 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
     [bridge],
   );
 
+  useEffect(() => {
+    if (CARD)
+      return onQuestions(() => bridge.send({ type: "questions", questions: questionList() }));
+  }, [bridge]);
+
   // OpenUI in the page theme: one object for the mode now on <html> (its chart palette is that mode's).
   const ui = openuiTheme(theme);
 
@@ -747,6 +759,9 @@ function boot() {
       setTimeout(restore, 30);
     }
     bridge.send({ type: "ready", title: document.title, version: VERSION });
+  });
+  bridge.on("focus-question", (d) => {
+    if (typeof d.key === "string") focusQuestion(d.key);
   });
   bridge.on("mode", (d) => {
     bridge.readOnly = d.readOnly === true;

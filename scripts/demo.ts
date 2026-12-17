@@ -370,8 +370,8 @@ try {
   // says it was sent), then goes on to the next card; the agent's wait returns the answer.
   await step(5);
   await pause(300);
-  // A click in the moment between the body drawing and its form taking its defaults is undone by
-  // them: click again until the dialog counts the pick.
+  // A click in the moment between the body drawing and its form restoring saved values can be
+  // lost: click again until the dialog counts the pick.
   for (let i = 0; ; i++) {
     await moveTo(body.getByText(CARD_PICK), { click: true });
     try {
@@ -384,8 +384,8 @@ try {
   await pause(700);
   await moveTo(dialog.getByRole("button", { name: /^Send now/ }), { click: true });
   await dialog.locator(".cf-sent").waitFor({ timeout: 10_000 });
-  // On to the next card (J) while the sent card's body reloads: the hub does not put the sent pick
-  // back, so its form would show the default again, as if that were the answer.
+  // On to the next card (J) while the sent card's body reloads: the hub keeps the sent card's picks,
+  // so the reloaded form shows the answer that was sent.
   await pause(250);
   await dialog.press("j");
   await dialog.locator(".cf-title", { hasText: OTHER_CARDS[0][2] }).waitFor({ timeout: 10_000 });

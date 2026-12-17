@@ -12,6 +12,7 @@ interface FieldProps {
   name?: unknown;
   defaultValue?: unknown;
   items?: unknown;
+  type?: unknown;
   value?: unknown;
 }
 
@@ -30,22 +31,33 @@ function checkedDefault({ items }: FieldProps): Record<string, boolean> | undefi
   return out;
 }
 
-// Stock fields that show a default but store nothing until the reviewer changes them, so a
-// Form's button sent only the answers the reviewer touched. Each entry gives the value the
-// field shows untouched, in the shape the field itself stores. OptionCards and Chips store
-// their default already.
+/** What a single or multiple choice shows untouched: a string, or a list of strings. */
+function choiceDefault(type: unknown, value: unknown): string | string[] | undefined {
+  const list = (Array.isArray(value) ? value : [value]).filter((v) => typeof v === "string");
+  if (type === "single") return list[0] || undefined;
+  return Array.isArray(value) || list[0] ? list : undefined;
+}
+
+// Stock fields whose shown default has to be stored here, so that a Form's button sends it
+// and not only the answers the reviewer touched. Each entry gives the value the field shows
+// untouched, in the shape the field itself stores. OptionCards and Chips store theirs once,
+// on mount, which a restore of saved values can undo without them looking again.
 const SHOWN_DEFAULT: Record<string, (props: FieldProps) => unknown> = {
   RadioGroup: ({ defaultValue }) =>
+    typeof defaultValue === "string" && defaultValue ? defaultValue : undefined,
+  Select: ({ defaultValue }) =>
     typeof defaultValue === "string" && defaultValue ? defaultValue : undefined,
   Slider: ({ defaultValue }) =>
     Array.isArray(defaultValue) && defaultValue.length ? defaultValue : undefined,
   CheckBoxGroup: checkedDefault,
   SwitchGroup: checkedDefault,
+  OptionCards: ({ type, defaultValue }) => choiceDefault(type ?? "single", defaultValue),
+  Chips: ({ type, defaultValue }) => choiceDefault(type ?? "multiple", defaultValue),
 };
 
 /**
  * The stock renderer, plus: once the page has streamed in, a field with nothing stored yet
- * stores the default it shows, as OptionCards does. A stored value is never replaced: it may
+ * stores the default it shows. A stored value is never replaced: it may
  * be the reviewer's answer, and the field shows what is stored, so what is sent is what the
  * reviewer sees. A field bound to a $variable keeps its binding. Any other component's
  * renderer comes back as it was.
@@ -63,8 +75,10 @@ export function storingShownDefault<P>(
     const setFieldValue = useSetFieldValue();
     const isStreaming = useIsStreaming();
     const field = typeof props.name === "string" ? props.name : undefined;
-    const value = field && props.value === undefined ? shown(props) : undefined;
-    const key = JSON.stringify(value);
+    // Arguments are positional, so an unbound field's `value` is null when a later argument is given.
+    const value = field && props.value == null ? shown(props) : undefined;
+    // No dependency list: restoring saved values replaces each form whole, which can drop a default in the
+    // same pass that stored it, so every commit looks again.
     React.useEffect(() => {
       if (
         isStreaming ||
@@ -75,8 +89,7 @@ export function storingShownDefault<P>(
         return;
       // false: not a reviewer edit, so nothing is saved for a reload (the page shows the default again).
       setFieldValue(formName, name, field, value, false);
-      // key stands for value, which is a new array or object on every render
-    }, [isStreaming, field, key, formName, getFieldValue, setFieldValue]);
+    });
     return React.createElement(Stock, render);
   }
   StoresDefault.displayName = `StoresDefault(${name})`;
