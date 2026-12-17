@@ -10,7 +10,10 @@ import {
   planNotes,
   planSlots,
   startsLine,
+  levelsOf,
+  qualityNames,
   tradeoffNotes,
+  wordsOf,
   wordDiff,
   worstRisk,
 } from "../src/runtime/components/_card-parse.ts";
@@ -139,6 +142,38 @@ test("TradeoffChart warns about two options in a cell, places off the grid and a
   assert.deepEqual(
     tradeoffNotes({ options: [option("A", "nowhere", 1)] }).map((n) => n.code),
     ["tradeoff-position", "tradeoff-options"],
+  );
+});
+
+// Intent: a card's tradeoff compares options on three or more named qualities.
+test("TradeoffChart with three or more qualities reads levels and words in the order of the qualities", () => {
+  assert.deepEqual(qualityNames({ x: "Easy to run", y: "Reports", more: ["Cost", " ", 7] }), [
+    "Easy to run",
+    "Reports",
+    "Cost",
+  ]);
+  assert.deepEqual(levelsOf({ x: 1, y: "high", more: [3, "low"] }, 4), [1, 3, 3, 1]);
+  assert.deepEqual(levelsOf({ x: 1, y: 2 }, 3), [1, 2, 2], "a missing level reads as medium");
+  assert.deepEqual(wordsOf(["one file", 4, "free"], 4), ["one file", "", "free", ""]);
+  const option = (label: string, x: unknown, y: unknown, more?: unknown, words?: unknown) => ({
+    props: { label, x, y, more, words },
+  });
+  const chart = { x: "A", y: "B", more: ["C"] };
+  // Two options may share x and y once there is a third quality: no grid cell is taken.
+  assert.deepEqual(
+    tradeoffNotes({
+      ...chart,
+      options: [option("P", 1, 1, [3]), option("Q", 1, 1, [1])],
+      defaultValue: "P",
+    }),
+    [],
+  );
+  assert.deepEqual(
+    tradeoffNotes({
+      ...chart,
+      options: [option("P", 1, 1), option("Q", 1, 1, [9], ["a", "b", "c", "d"])],
+    }).map((n) => n.code),
+    ["tradeoff-position", "tradeoff-position", "tradeoff-words"],
   );
 });
 

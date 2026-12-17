@@ -172,38 +172,78 @@ export function cell(v: unknown): 1 | 2 | 3 | null {
 export const LEVEL_WORD = ["", "low", "medium", "high"] as const;
 
 interface OptionLike {
-  props?: { label?: unknown; x?: unknown; y?: unknown };
+  props?: { label?: unknown; x?: unknown; y?: unknown; more?: unknown; words?: unknown };
+}
+
+/** The qualities a chart compares, in order: x, y, then the appended ones. Two draw the grid, three or more a radar. */
+export function qualityNames(props: { x?: unknown; y?: unknown; more?: unknown }): string[] {
+  const more = Array.isArray(props.more)
+    ? props.more.filter((m): m is string => typeof m === "string" && m.trim() !== "")
+    : [];
+  return [String(props.x ?? ""), String(props.y ?? ""), ...more];
+}
+
+/** An option's level on each quality, in the order of qualityNames; a missing or unreadable one reads as 2 (medium). */
+export function levelsOf(
+  props: { x?: unknown; y?: unknown; more?: unknown } | undefined,
+  count: number,
+): (1 | 2 | 3)[] {
+  const raw = [props?.x, props?.y, ...(Array.isArray(props?.more) ? props.more : [])];
+  return Array.from({ length: count }, (_, i) => cell(raw[i]) ?? 2);
+}
+
+/** The few words an option carries beside each level, in the order of qualityNames; "" where it gives none. */
+export function wordsOf(words: unknown, count: number): string[] {
+  const list = Array.isArray(words) ? words : [];
+  return Array.from({ length: count }, (_, i) =>
+    typeof list[i] === "string" ? list[i].trim() : "",
+  );
 }
 
 /** What `check` says about a TradeoffChart: options off the grid, two in one cell, a default that is no option. */
 export function tradeoffNotes(props: Record<string, unknown>): { code: string; message: string }[] {
   const out: { code: string; message: string }[] = [];
   const options: OptionLike[] = Array.isArray(props.options) ? props.options : [];
+  const names = qualityNames(props);
+  const radar = names.length >= 3;
   const cells = new Map<string, string>();
   const labels: string[] = [];
   for (const o of options) {
     const label = typeof o?.props?.label === "string" ? o.props.label : "";
     labels.push(label);
-    const [x, y] = [o?.props?.x, o?.props?.y];
-    const [cx, cy] = [cell(x), cell(y)];
-    if (cx === null || cy === null) {
+    const raw = [o?.props?.x, o?.props?.y, ...(Array.isArray(o?.props?.more) ? o.props.more : [])];
+    const drawn = raw.map(cell);
+    const bad = names.findIndex((_, i) => drawn[i] === undefined || drawn[i] === null);
+    if (bad !== -1) {
       out.push({
         code: "tradeoff-position",
-        message: `"${clip(label)}" has no place on the grid: x and y are 1 (low) to 3 (high).`,
+        message: radar
+          ? `"${clip(label)}" has no level for "${clip(names[bad])}": give each of the ${names.length} qualities 1 (low) to 3 (high), in order.`
+          : `"${clip(label)}" has no place on the grid: x and y are 1 (low) to 3 (high).`,
       });
       continue;
     }
-    if (typeof x === "number" && (x < 1 || x > 3 || !Number.isInteger(x)))
+    names.forEach((q, i) => {
+      const v = raw[i];
+      if (typeof v === "number" && (v < 1 || v > 3 || !Number.isInteger(v)))
+        out.push({
+          code: "tradeoff-position",
+          message: `"${clip(label)}": ${radar ? clip(q) : i === 0 ? "x" : "y"} ${v} is drawn at ${drawn[i]}; use 1, 2 or 3.`,
+        });
+    });
+    if (raw.length > names.length)
       out.push({
         code: "tradeoff-position",
-        message: `"${clip(label)}": x ${x} is drawn at ${cx}; use 1, 2 or 3.`,
+        message: `"${clip(label)}" has ${raw.length} levels for ${names.length} qualities; name each extra quality in the chart's more.`,
       });
-    if (typeof y === "number" && (y < 1 || y > 3 || !Number.isInteger(y)))
+    const w = o?.props?.words;
+    if (Array.isArray(w) && w.length > names.length)
       out.push({
-        code: "tradeoff-position",
-        message: `"${clip(label)}": y ${y} is drawn at ${cy}; use 1, 2 or 3.`,
+        code: "tradeoff-words",
+        message: `"${clip(label)}" has ${w.length} phrases for ${names.length} qualities; the extra ones are not shown.`,
       });
-    const key = `${cx},${cy}`;
+    if (radar) continue;
+    const key = `${drawn[0]},${drawn[1]}`;
     const other = cells.get(key);
     if (other !== undefined)
       out.push({

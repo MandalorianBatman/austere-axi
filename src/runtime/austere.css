@@ -2245,7 +2245,8 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   text-transform: uppercase;
   color: var(--austere-muted);
 }
-.austere-chip-default {
+.austere-chip-default,
+.austere-chip-current {
   display: inline-block;
   margin-inline-start: 6px;
   padding: 0 5px;
@@ -2254,6 +2255,12 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   color: var(--austere-theme-success);
   font: 500 10.5px/16px var(--austere-font-mono);
   vertical-align: 1px;
+}
+.austere-chip-current {
+  background: var(--austere-pop);
+  border: 1px solid var(--austere-line-3);
+  color: var(--austere-muted);
+  line-height: 14px;
 }
 
 /* RiskRadar: where there is room, a 128px radar at the top right whose dots open notes; else a 44px radar at the
@@ -2594,6 +2601,88 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   font-weight: 500;
 }
 
+/* TradeoffChart with three or more qualities: a radar per option, the outer ring high. Tiles wrap to one column
+   where the container is narrow, so nothing scrolls sideways. */
+.austere-tradeoff-radars {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: 8px;
+}
+.austere-tradeoff-tile .austere-tradeoff-pick {
+  height: 100%;
+}
+.austere-tradeoff-tilebody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.austere-tradeoff-radar {
+  display: block;
+  width: 100%;
+  max-width: 150px;
+  height: auto;
+  align-self: center;
+}
+.austere-tradeoff-ring {
+  fill: none;
+  stroke: var(--austere-line-2);
+  stroke-width: 0.8;
+}
+.austere-tradeoff-ring.is-high {
+  stroke: var(--austere-muted);
+}
+.austere-tradeoff-spoke {
+  stroke: var(--austere-line-2);
+  stroke-width: 0.8;
+}
+.austere-tradeoff-axis {
+  fill: var(--austere-muted);
+  font: 500 11px var(--austere-font-mono);
+}
+.austere-tradeoff-shape {
+  fill: color-mix(in srgb, var(--austere-accent) 22%, transparent);
+  stroke: var(--austere-accent);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.austere-tradeoff-name {
+  font-weight: 500;
+}
+.austere-tradeoff-levelist {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: q;
+  font-size: 12px;
+  color: var(--austere-muted);
+  overflow-wrap: anywhere;
+}
+.austere-tradeoff-levelist li {
+  counter-increment: q;
+}
+.austere-tradeoff-levelist li::before {
+  content: counter(q) ". ";
+  font-family: var(--austere-font-mono);
+}
+.austere-tradeoff-q {
+  color: var(--austere-text);
+}
+.austere-tradeoff-words {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--austere-muted);
+  overflow-wrap: anywhere;
+}
+.austere-tradeoff-words > span {
+  display: block;
+}
+
 /* PlanStrip: numbered parts beside a time line; a part's bar starts where the parts it waits on end. */
 .austere-plan {
   padding: 10px 14px 8px;
@@ -2891,6 +2980,9 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
 .austere-tradeoff-levels {
   display: none;
 }
+.austere-tradeoff-levels > span {
+  display: block;
+}
 /* Too narrow for three columns of words (a card in the grid): the options as a list, each with its two levels. */
 @container (max-width: 300px) {
   .austere-tradeoff-y,
@@ -2911,6 +3003,9 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
     display: block;
     font-size: 12px;
     color: var(--austere-muted);
+  }
+  .austere-tradeoff-words {
+    display: none;
   }
 }
 /* A card's "Recommended" tag does not fit a phone's column of the grid: list the options there too. */
@@ -2933,6 +3028,9 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
     display: block;
     font-size: 12px;
     color: var(--austere-muted);
+  }
+  .austere-q-tradeoff .austere-tradeoff-words {
+    display: none;
   }
 }
 @media (max-width: 640px) {
