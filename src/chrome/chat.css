@@ -273,6 +273,13 @@
     display: none;
   }
 }
+/* A phone's tab bar (hub.css --tabbar-h) is fixed at the foot of the window, where 18px would put the box over it.
+   Its height plus the view's 14px foot is where the box sits at the end, so it stays put as the owner reads up. */
+@media (width <= 480px) {
+  .chat-input {
+    bottom: calc(var(--tabbar-h) + 14px);
+  }
+}
 .chat-taken {
   display: block;
   color: var(--muted-foreground);
