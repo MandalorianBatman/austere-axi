@@ -56,13 +56,14 @@ const value = (name: string, fallback: string): string => {
   return i >= 0 && args[i + 1] && !args[i + 1].startsWith("--") ? args[i + 1] : fallback;
 };
 const OUT = path.resolve(ROOT, value("out", "docs"));
-// The stage in CSS pixels. Headless Chrome's screencast sends frames at this size whatever the
-// device scale (the browser still draws at SCALE), so the encode scales them by SCALE: a 1920x1080
-// video (16:9, the size a social feed serves at full quality), its type a quarter larger than 1x.
-const SIZE = { W: 1536, H: 864, REVIEW_W: 1088, CAP_H: 78, VW: 1536, VH: 864 };
-const SCALE = 1.25;
-const OUT_W = Math.round(SIZE.W * SCALE);
-const OUT_H = Math.round(SIZE.H * SCALE);
+// The stage in CSS pixels, drawn at device scale 1 in a 1920x1080 viewport (16:9, the size a social
+// feed serves at full quality): the camera's resting zoom (VW / W) scales it by 1.25, so its type is
+// a quarter larger than 1x. Not a device scale of 1.25: with it, Chrome 159 lays the page's frame
+// (sandboxed, an origin of its own) out at 1/1.25 of its box, and a click on the page stops at the
+// frame element, so no note box opens.
+const SIZE = { W: 1536, H: 864, REVIEW_W: 1088, CAP_H: 78, VW: 1920, VH: 1080 };
+const OUT_W = SIZE.VW;
+const OUT_H = SIZE.VH;
 // The review page as a laptop browser shows it: at 1088 the artifact frame beside the panel is
 // wide enough that the note box opens beside the part (under 640 it is a bottom sheet) and the
 // diagram runs left to right, and the Cards view (under 1100) lays its grid three cards across.
@@ -201,7 +202,7 @@ try {
   const { page, review, artifact, T, pointer, problems, opened } = await openStage(
     browser,
     SIZE,
-    SCALE,
+    1,
     env,
   );
   const stop = await startRecording(page);
