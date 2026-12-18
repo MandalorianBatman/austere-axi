@@ -171,23 +171,118 @@ test("an approved plan's parts go to the first mate as their own note, once, bes
   meta(h, "auth-api");
   const { db, card } = await setup(h);
   try {
+    db.prepare("UPDATE cards SET kind = 'plan', actions = ? WHERE task_key = 'auth-api'").run(
+      JSON.stringify([
+        { label: "Approve" },
+        { label: "Change it" },
+        { label: "Not now", declines: true },
+      ]),
+    );
     const c = card("auth-api");
-    const plan =
-      "careful_plan: If they approved, file each part as a task.\n1. Build the API (implement)";
-    const answer = { ...ANSWER, values: { careful_plan: plan.replace("careful_plan: ", "") } };
+    const parts = "If they approved, file each part as a task.\n1. Build the API (implement)";
+    const press = (action: string | null, reply: string | null = null) => ({
+      action,
+      values: { careful_plan: parts },
+      reply,
+      notes: [],
+    });
     const send = fmSend(h);
     const inbox = fmInbox();
-    const d = await deliverAnswer(h, c, answer, { db, send: send.run, run: inbox.run });
+    const d = await deliverAnswer(h, c, press("Approve", "Go ahead"), {
+      db,
+      send: send.run,
+      run: inbox.run,
+    });
     assert.equal(d.via, "fm-send.sh", "the answer itself still goes to the crewmate");
     assert.equal(d.note, null, "the thread row follows the crewmate's record");
     assert.equal(send.calls.length, 1);
     assert.equal(inbox.notes.length, 1, "one note for the first mate: the parts");
-    assert.ok(inbox.notes[0].includes(plan), "the worded parts reach the first mate whole");
-    assert.match(inbox.notes[0], /which cannot start tasks; the plan's parts are yours to file/);
+    assert.ok(
+      inbox.notes[0].includes(`careful_plan: ${parts}`),
+      "the worded parts reach the first mate whole",
+    );
+    assert.match(
+      inbox.notes[0],
+      /^The captain answered on auth-api \("needs-decision: JWT or opaque tokens\?"\):\nApprove\nGo ahead\n\n/,
+    );
+    assert.match(
+      inbox.notes[0],
+      /which cannot start tasks\. If the captain approved, the plan's parts are yours to file/,
+    );
+    assert.equal(inbox.notes[0].split("Build the API").length, 2, "the parts appear once");
+
+    // Change it, the card's own decline, a decline that is not first, and words alone approve nothing.
+    for (const [action, reply] of [
+      ["Change it", "Smaller"],
+      ["Not now", null],
+      [null, "A question"],
+    ] as const) {
+      const none = fmInbox();
+      const c2 = { ...c, updated_at: c.updated_at + 1 };
+      await deliverAnswer(h, c2, press(action, reply), { db, send: send.run, run: none.run });
+      assert.deepEqual(none.notes, [], `no parts note for ${action ?? "words alone"}`);
+    }
     // Without a plan value nothing goes to the first mate.
     const none = fmInbox();
     await deliverAnswer(h, c, ANSWER, { db, send: send.run, run: none.run });
     assert.deepEqual(none.notes, []);
+    // A first button that declines approves nothing.
+    db.prepare("UPDATE cards SET actions = ? WHERE task_key = 'auth-api'").run(
+      JSON.stringify([{ label: "Not now", declines: true }, { label: "Approve" }]),
+    );
+    const declined = fmInbox();
+    await deliverAnswer(h, c, press("Not now"), { db, send: send.run, run: declined.run });
+    assert.deepEqual(declined.notes, []);
+  } finally {
+    db.close();
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test("a parts note that fails sends nothing to the crewmate, and the retry lands each message once; when fm-send refuses, the fallback note does not repeat the parts", async () => {
+  const h = home();
+  meta(h, "auth-api");
+  const { db, card } = await setup(h);
+  try {
+    db.prepare("UPDATE cards SET kind = 'plan', actions = ? WHERE task_key = 'auth-api'").run(
+      JSON.stringify([{ label: "Approve" }]),
+    );
+    const c = card("auth-api");
+    const answer = {
+      action: "Approve",
+      values: { careful_plan: "1. Build the API" },
+      reply: null,
+      notes: [],
+    };
+    const send = fmSend(h);
+    const failing: InboxRunner = async () => ({
+      code: 1,
+      stdout: "",
+      stderr: "fm-inbox: python3 is required",
+    });
+    await assert.rejects(
+      deliverAnswer(h, c, answer, { db, send: send.run, run: failing }),
+      /python3/,
+    );
+    assert.equal(send.calls.length, 0, "nothing reached the crewmate");
+    const inbox = fmInbox();
+    const d = await deliverAnswer(h, c, answer, { db, send: send.run, run: inbox.run });
+    assert.equal(d.via, "fm-send.sh");
+    assert.equal(send.calls.length, 1);
+    assert.equal(inbox.notes.length, 1);
+
+    // fm-send refuses an unknown task: the first mate's note carries the answer without the parts.
+    const gone = { ...c, task_key: "gone-task" };
+    const refused = fmInbox();
+    const g = await deliverAnswer(h, gone, answer, { db, send: send.run, run: refused.run });
+    assert.equal(g.via, "fm-inbox.sh note");
+    assert.equal(refused.notes.length, 2, "the parts note, then the fallback note");
+    assert.ok(refused.notes[0].includes("1. Build the API"));
+    assert.ok(
+      !refused.notes[1].includes("Build the API"),
+      "the fallback note leaves the parts to the first note",
+    );
+    assert.match(refused.notes[1], /fm-send refused it/);
   } finally {
     db.close();
     fs.rmSync(h, { recursive: true, force: true });

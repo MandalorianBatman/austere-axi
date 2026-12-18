@@ -781,19 +781,21 @@ export async function deliverAnswer(
     return { via: "fm-captain-hold.sh answer", text: words, note: null };
   }
   let fallback: string | undefined;
+  let partsSent = false;
   if (forCrewmate(card, answer)) {
+    // Before the crewmate's copy: a failed note then leaves nothing delivered, and the retry of this version lands once.
+    partsSent = await sendPlanParts(home, card, answer, db, run);
     const sent = await answerCrewmate(home, card, words, { db, run, send, now });
-    if ("delivered" in sent) {
-      await sendPlanParts(home, card, answer, run);
-      return sent.delivered;
-    }
+    if ("delivered" in sent) return sent.delivered;
     fallback = sent.why;
   }
   const refused = fallback
     ? `\n\n(This answer belonged to the crewmate, but fm-send refused it: ${fallback}. Relay it to the crewmate yourself.)`
     : "";
   const activity = db ? crewmateActivity(db, home, now) : { head: "", upTo: 0 };
-  const answered = `The captain answered on ${card.task_key} ("${card.title}"):\n${words}`;
+  // The parts went in a note of their own already: this one keeps the rest of the answer.
+  const said = partsSent ? answerText({ ...answer, values: withoutParts(answer.values) }) : words;
+  const answered = `The captain answered on ${card.task_key} ("${card.title}"):\n${said}`;
   const note = `${activity.head ? `${activity.head}\n\n` : ""}${answered}${refused}\n\n${REPLY_LINE}`;
   // The same answer to the same version of the card: a retry after a failure lands once, whatever the thread
   // lines or the refusal words have become since.
@@ -808,24 +810,52 @@ export async function deliverAnswer(
   };
 }
 
+const isParts = (k: string, v: unknown): v is string =>
+  k.endsWith("_plan") && typeof v === "string" && v.trim() !== "";
+
+function withoutParts(values: CardAnswer["values"]): CardAnswer["values"] {
+  if (!values) return values;
+  const rest = Object.fromEntries(Object.entries(values).filter(([k, v]) => !isParts(k, v)));
+  return Object.keys(rest).length ? rest : null;
+}
+
+/** Whether the owner pressed the card's approving button: its first, unless that one declines. */
+function approved(db: sqlite.DatabaseSync | undefined, id: string, answer: CardAnswer): boolean {
+  if (!db || !answer.action) return false;
+  const r = db.prepare("SELECT actions FROM cards WHERE id = ?").get(id) as
+    | { actions: string }
+    | undefined;
+  let first: { label?: unknown; declines?: unknown } | undefined;
+  try {
+    first = (JSON.parse(r?.actions ?? "[]") as (typeof first)[])[0];
+  } catch {
+    return false;
+  }
+  return !!first && !first.declines && first.label === answer.action;
+}
+
 /**
  * An approved plan's worded parts (the `<name>_plan` form values) are work for the first mate to file as tasks: a
- * crewmate cannot start tasks. The answer itself went to the crewmate, so the parts go to the first mate as their own
- * inbox note. A failed send throws; the retry finds the crewmate's record and lands each message once.
+ * crewmate cannot start tasks. The answer itself goes to the crewmate, so the parts go to the first mate as their own
+ * inbox note, only when the owner pressed the approving button; words, Change it and a decline send none. The request
+ * id is the card's version and the note's words, so a retry lands once. A failed send throws before anything is sent.
  */
 async function sendPlanParts(
   home: string,
   card: Pick<CardRow, "id" | "title" | "task_key" | "updated_at">,
   answer: CardAnswer,
+  db: sqlite.DatabaseSync | undefined,
   run?: InboxRunner,
-): Promise<void> {
+): Promise<boolean> {
   const parts = Object.entries(answer.values ?? {})
-    .filter(([k, v]) => k.endsWith("_plan") && typeof v === "string" && v.trim())
+    .filter(([k, v]) => isParts(k, v))
     .map(([k, v]) => `${k}: ${v}`);
-  if (!parts.length) return;
-  const body = `The captain answered on ${card.task_key} ("${card.title}"). The answer went straight to the crewmate, which cannot start tasks; the plan's parts are yours to file:\n${parts.join("\n")}`;
+  if (!parts.length || !approved(db, card.id, answer)) return false;
+  const rest = answerText({ ...answer, values: withoutParts(answer.values) });
+  const body = `The captain answered on ${card.task_key} ("${card.title}"):\n${rest}\n\nThe answer went straight to the crewmate, which cannot start tasks. If the captain approved, the plan's parts are yours to file:\n${parts.join("\n")}`;
   const requestId = `austere-plan-${card.id}-${card.updated_at}-${crypto.createHash("sha256").update(body).digest("hex").slice(0, 12)}`;
   await sendNote(home, requestId, body, run);
+  return true;
 }
 
 /** The decision key the card asks, as the ledger gave it. */
