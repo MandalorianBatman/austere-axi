@@ -74,6 +74,8 @@ export interface ReportedError {
  */
 export type ChromeToFrame =
   | { type: "source"; program: unknown; state?: unknown }
+  /** A card's frame: the body starts again from this form state (the owner's sent answer), on the same program. */
+  | { type: "form"; state: unknown }
   | { type: "reveal"; id: string }
   | { type: "highlight"; ids: unknown; scroll: unknown; card?: unknown }
   | { type: "presence"; marks: unknown }
@@ -414,6 +416,20 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
             ? { program: next, library, restart: v.restart + 1, state }
             : { ...v, program: next, library },
         );
+      }),
+    [bridge],
+  );
+
+  useEffect(
+    () =>
+      bridge.on("form", ({ state }) => {
+        // As for a new body: a field used before the restart is not a pick in it.
+        lastField = undefined;
+        const start =
+          state && typeof state === "object" && !Array.isArray(state)
+            ? (state as Record<string, unknown>)
+            : undefined;
+        setView((v) => ({ ...v, restart: v.restart + 1, state: start }));
       }),
     [bridge],
   );

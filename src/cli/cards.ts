@@ -774,6 +774,8 @@ export function postCard(
 
 const MAX_TEXT = 8000;
 const MAX_NOTES = 50;
+/** Characters of a sent form's JSON: its values (at most MAX_TEXT) with the runtime's marks beside them. */
+const MAX_FORM = 2 * MAX_TEXT;
 
 /** An answer from the hub, checked and trimmed; a string says what is wrong. */
 export function cleanAnswer(raw: unknown): CardAnswer | string {
@@ -816,7 +818,22 @@ export function cleanAnswer(raw: unknown): CardAnswer | string {
   if (typeof questions === "string") return questions;
   if (!action && !reply && !values && !notes.length && !questions.length)
     return "the answer is empty";
-  return { action, values, reply, notes, ...(questions.length ? { questions } : {}) };
+  // The form only draws the sent card again: one too large to keep is left out, never a reason to refuse the answer.
+  const form =
+    a.form &&
+    typeof a.form === "object" &&
+    !Array.isArray(a.form) &&
+    JSON.stringify(a.form).length <= MAX_FORM
+      ? (a.form as Record<string, unknown>)
+      : null;
+  return {
+    action,
+    values,
+    reply,
+    notes,
+    ...(questions.length ? { questions } : {}),
+    ...(form ? { form } : {}),
+  };
 }
 
 const HOWS: readonly unknown[] = ["changed", "proposed", "skipped", "written"];

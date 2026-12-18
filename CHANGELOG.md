@@ -35,6 +35,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 ### Fixed
 
 - A note on a part of a card's body (a step, a checked fact, a plan part, a risk) now comes back from `card answer` naming that part (`step 1`, `fact 2`, `part 3`, `Blast radius`), as the `austere-cards` skill says. It named only the statement around it, so the agent had to work the part out from the quoted words.
+- A sent card shows what you sent. Its grid tile, and the card opened again in another browser, showed the body's form at its defaults (a choice unpicked, a text box empty) instead. The hub now keeps the body's form with the answer and draws both from it; a tile on screen takes it in place, without reloading. A form put back this way, or from a draft, no longer moves the keyboard into a "Something else" field; only picking that row does. `CardAnswer` gains `form`, in the `austere-axi/hub-api` types; `card answer` and firstmate still get the values and the question lines only ([Cards](docs/cards.md#answers)).
 - A picture in a framed page sized to its content (a card) was drawn small, because its height limit was a share of the frame's own height. It now takes the column's width, up to 560 px tall.
 
 ## 0.40.0 (2026-12-15)

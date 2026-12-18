@@ -37,6 +37,8 @@ An answer is the button the owner pressed, the values of the forms in the card's
 
 Each note carries the owner's words, the words it quotes, and the part it is on: the part they clicked inside a statement, as its component names it (`step 1`, `fact 2`, `part 3`, `your step 1`, `Blast radius`), else the statement's name. A part named by long words, such as a long passage `WordingChange` strikes out, is cut to 200 characters.
 
+A sent card shows its body's form as it was sent, open and in the grid, in any browser: the hub keeps the form with the answer (`form` in `CardAnswer`; one over 16,000 characters is not kept, and the answer still goes). The agent and firstmate get the values and the lines below, never the form.
+
 Each [choice question](#questions) the body asks also gets a line of its own, with the picked label, its value and how it stands against the author's default:
 
 ```
