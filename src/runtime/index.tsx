@@ -457,7 +457,7 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
   const drawn = useMemo(() => {
     const normalized = normalizeProgram(program);
     return connected
-      ? withPlaceholders(normalized, view.library, CARD)
+      ? withPlaceholders(normalized, view.library)
       : { response: normalized, names: [] };
   }, [program, view.library, connected]);
   const placeholders = drawn.names;
@@ -599,7 +599,7 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
 
   return (
     <ThemeProvider mode={theme} lightTheme={ui} darkTheme={ui}>
-      {placeholders.length ? <style>{placeholderCss(placeholders, CARD)}</style> : null}
+      {placeholders.length ? <style>{placeholderCss(placeholders)}</style> : null}
       <main className="austere-page">
         <Renderer
           response={drawn.response}
