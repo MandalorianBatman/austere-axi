@@ -407,7 +407,8 @@ test('live: a new turn shows at the end while the owner reads it, and as "N new"
 });
 
 // Intent: on a phone the box to write in never covers the tab bar while the owner reads further up the conversation
-// (it is sticky to the foot of the window, and the tab bar is fixed there).
+// (it is sticky to the foot of the window, and the tab bar is fixed there), and the words read past do not show cut
+// off in the gap between the two.
 test("phone: read further up, the box to write in stays above the tab bar and every tab takes a tap", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const dir = process.env.CHAT_SHOTS;
@@ -441,12 +442,19 @@ test("phone: read further up, the box to write in stays above the tab bar and ev
           const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
           return hit?.closest("a[data-view]") === tab ? [] : [tab.dataset.view];
         });
+        const boxFoot = document.querySelector(".chat-input")!.getBoundingClientRect().bottom;
+        const barTop = bar.getBoundingClientRect().top;
+        // Midway down the gap, at both sides and the middle: what is on top there is the box's own fill.
+        const showing = [1, el.clientWidth / 2, el.clientWidth - 1].filter(
+          (x) => !document.elementFromPoint(x, (boxFoot + barTop) / 2)?.closest(".chat-input"),
+        );
         return {
           below: el.scrollHeight - el.scrollTop - el.clientHeight,
-          boxFoot: document.querySelector(".chat-input")!.getBoundingClientRect().bottom,
-          barTop: bar.getBoundingClientRect().top,
+          boxFoot,
+          barTop,
           tabs: tabs.length,
           covered,
+          showing,
         };
       }, share);
       if (dir) await page.screenshot({ path: path.join(dir, `phone-${at}-${scheme}.png`) });
@@ -457,6 +465,7 @@ test("phone: read further up, the box to write in stays above the tab bar and ev
         seen.boxFoot <= seen.barTop,
         `${at}: the box ends at ${seen.boxFoot}, the tab bar starts at ${seen.barTop}`,
       );
+      assert.deepEqual(seen.showing, [], `${at}: the words read past show in the gap at these x`);
     }
     assert.deepEqual(problems, []);
     await close();
