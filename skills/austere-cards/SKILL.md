@@ -29,7 +29,7 @@ austere-axi card post --draft --task "$FM_TASK_ID" --title "<one line>" --body c
 austere-axi card patch --task "$FM_TASK_ID" --body -   # one section, with every statement it uses, on stdin
 ```
 
-- The draft's `root` names each section; the card shows "Not written yet" for each. Patch them top down; the output's `next:` says which is next.
+- The draft's `root` names each section; the card shows loading lines for each. Patch them top down; the output's `next:` says which is next.
 - `card patch <id>` works too; anyone else passes the same `--project` and `--task` as the post. `--picture` goes with the patch that names it.
 - While anything is pending the card says Writing and takes no answer. The last patch lands it as a new card; then write your status line. A draft not patched for 30 minutes says it stopped.
 - MCP: `card_post` with `draft`, then `card_patch`.

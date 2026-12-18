@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import type { Browser, Page } from "playwright-core";
+import type { Browser, FrameLocator, Page } from "playwright-core";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { openDatabase } from "../../src/cli/hub.ts";
 import { DRAFT_STALL_MS } from "../../src/shared/card-draft.ts";
@@ -95,6 +95,12 @@ async function signedIn(): Promise<Page> {
   return page;
 }
 
+/** The body's placeholders: the names the draft's root leaves unwritten, until their sections land. */
+const unwritten = (frame: FrameLocator) =>
+  frame
+    .locator('.austere-node:is([data-oui-id="why"], [data-oui-id="plan"])')
+    .filter({ hasNotText: /section landed/ });
+
 /** How many times a card's page has been loaded into a frame so far. */
 function loads(page: Page): () => number {
   let n = 0;
@@ -112,15 +118,27 @@ test("placeholders fill in with no frame reload, and the card is answerable only
     const loaded = loads(page);
     const item = page.locator(`[data-card="${id}"]`);
     const grid = item.frameLocator(".cc-body iframe");
-    await grid.getByText("Not written yet").first().waitFor();
-    assert.equal(await grid.getByText("Not written yet").count(), 2);
+    await unwritten(grid).first().waitFor();
+    assert.equal(await unwritten(grid).count(), 2);
     await item.getByText("Writing", { exact: true }).waitFor();
     assert.equal(await item.locator(".cc-dot").count(), 0, "not new while it is written");
 
     await item.locator(".cc-open").click();
     const dialog = page.getByRole("dialog");
     const body = dialog.frameLocator(".cf-body iframe");
-    await body.getByText("Not written yet").first().waitFor();
+    await unwritten(body).first().waitFor();
+    // Intent (owner's review of the card): a loading block with no card around it and no text.
+    const looks = await unwritten(body).evaluateAll((els) =>
+      els.map((el) => ({
+        text: (el as HTMLElement).innerText.trim(),
+        border: getComputedStyle(el).borderTopStyle,
+        lines: getComputedStyle(el).backgroundImage.split("linear-gradient(").length - 1,
+      })),
+    );
+    assert.deepEqual(looks, [
+      { text: "", border: "none", lines: 3 },
+      { text: "", border: "none", lines: 3 },
+    ]);
     await dialog.getByText("Writing", { exact: true }).waitFor();
     const ship = dialog.getByRole("button", { name: /^Ship/ });
     const sendNow = dialog.getByRole("button", { name: /Send now/ });
@@ -133,7 +151,7 @@ test("placeholders fill in with no frame reload, and the card is answerable only
     card(["patch", id, "--body", "-"], 'why = TextContent("First section landed.")\n');
     await body.getByText("First section landed.").waitFor({ timeout: 8000 });
     await grid.getByText("First section landed.").waitFor({ timeout: 8000 });
-    assert.equal(await body.getByText("Not written yet").count(), 1);
+    assert.equal(await unwritten(body).count(), 1);
     assert.ok(await ship.isDisabled(), "still being written");
 
     card(["patch", id, "--body", "-"], 'plan = TextContent("Second section landed.")\n');

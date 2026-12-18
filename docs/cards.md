@@ -79,7 +79,7 @@ austere-axi card post --draft --title "Plan: shared budgets" --project shop --ta
 austere-axi card patch --project shop --task budgets --body why.txt     # or: card patch <id> --body -
 ```
 
-`--draft` accepts a body whose root names sections not written yet: they are pending, not errors, and the card shows "Not written yet" for each. The output prints `check: ok so far`, `pending:` and `next:`. `card patch` merges statements into the body (a statement with the same name replaces it, `name = null` deletes one), checks the result, refuses one with errors or over 64 KB, and prints what is still pending. `--picture` adds pictures to the card's, replacing one of the same name; a picture the patched body stops naming is dropped. It takes `--task` with `--project` or `--firstmate` as the post did, or the card's id. Each patch shows in an open hub without reloading the card.
+`--draft` accepts a body whose root names sections not written yet: they are pending, not errors, and the card shows loading lines for each. The output prints `check: ok so far`, `pending:` and `next:`. `card patch` merges statements into the body (a statement with the same name replaces it, `name = null` deletes one), checks the result, refuses one with errors or over 64 KB, and prints what is still pending. `--picture` adds pictures to the card's, replacing one of the same name; a picture the patched body stops naming is dropped. It takes `--task` with `--project` or `--firstmate` as the post did, or the card's id. Each patch shows in an open hub without reloading the card.
 
 While anything is pending the card is being written:
 

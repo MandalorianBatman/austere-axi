@@ -1,12 +1,15 @@
-// Placeholders for a page opened before its sections exist (`open --draft`): each name the program
-// references but does not define yet is drawn as a quiet "Not written yet" block until a patch
-// defines it. Only the render input changes: the program on screen, the file and the statement map
-// the annotator reads stay as they are.
+// Placeholders for a page or card shown before its sections exist (`open --draft`, `card post
+// --draft`): each name the program references but does not define yet is drawn as a placeholder until
+// a patch defines it (a quiet "Not written yet" block on a page, bare loading lines on a card). Only
+// the render input changes: the program on screen, the file and the statement map the annotator reads
+// stay as they are.
 import { createParser } from "@openuidev/react-lang";
 import type { Library } from "@openuidev/react-lang";
 import { statementMap } from "../shared/statements.ts";
 
-const PLACEHOLDER = 'TextContent("Not written yet", "small")';
+const PAGE_PLACEHOLDER = 'TextContent("Not written yet", "small")';
+// A card says it is being written around its body, so the body's placeholders carry no words.
+const CARD_PLACEHOLDER = 'TextContent("", "small")';
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 // A bundle (`]]>openui:content`, `]]>openui:scripts`) is framed text: leave it alone.
 const BUNDLE = /^\]\]>openui:/m;
@@ -116,8 +119,8 @@ function placements(root: unknown, names: Set<string>, slots: Set<string>) {
   return { fit, misfit };
 }
 
-const define = (names: Iterable<string>) =>
-  [...names].map((n) => `${n} = ${PLACEHOLDER}\n`).join("");
+const define = (names: Iterable<string>, placeholder = PAGE_PLACEHOLDER) =>
+  [...names].map((n) => `${n} = ${placeholder}\n`).join("");
 
 function adds(errors: Set<string>, baseline: Set<string>) {
   for (const e of errors) if (!baseline.has(e)) return true;
@@ -132,6 +135,7 @@ function adds(errors: Set<string>, baseline: Set<string>) {
 export function withPlaceholders(
   program: string,
   library: Library,
+  card: boolean,
 ): { response: string; names: string[] } {
   const none = { response: program, names: [] };
   if (BUNDLE.test(program)) return none;
@@ -172,15 +176,17 @@ export function withPlaceholders(
   if (!names.size) return none;
   // In the order the program names them, so the first is the one being written next.
   const ordered = [...pending].filter((n) => names.has(n));
-  return { response: define(ordered) + program, names: ordered };
+  const placeholder = card ? CARD_PLACEHOLDER : PAGE_PLACEHOLDER;
+  return { response: define(ordered, placeholder) + program, names: ordered };
 }
 
 /**
- * How placeholders look: a quiet block with three grey bars and the muted "Not written yet"; the
- * first one (written next) pulses gently. Scoped to the placeholders' own wrappers, so a section that
- * lands in one's place is drawn as usual in the same commit. Names are plain identifiers (NAME).
+ * How placeholders look: three grey bars, on a page inside a quiet block with the muted "Not written
+ * yet", on a card on their own; the first one (written next) pulses gently. Scoped to the
+ * placeholders' own wrappers, so a section that lands in one's place is drawn as usual in the same
+ * commit. Names are plain identifiers (NAME).
  */
-export function placeholderCss(names: string[]): string {
+export function placeholderCss(names: string[], card: boolean): string {
   if (!names.length) return "";
   const of = (list: string[]) =>
     `.austere-node[data-oui-c="TextContent"]:is(${list.map((n) => `[data-oui-id="${n}"]`).join(",")})`;
@@ -189,25 +195,36 @@ export function placeholderCss(names: string[]): string {
   // No opacity on the box: it would fade the text and border with the bars. The text keeps the muted
   // colour, the border is muted at 40% (--austere-line is too faint for a box with no fill), and only
   // the bars change: the section being written next brightens rather than fades.
-  return `@property --austere-bar-a {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 30%;
-}
-${all} {
-  --austere-bar: color-mix(in srgb, var(--austere-muted) var(--austere-bar-a), transparent);
-  --austere-bar-x: 16px;
+  const bars = (x: string, top: number) =>
+    [58, 82, 40]
+      .map(
+        (width, i) =>
+          `linear-gradient(var(--austere-bar), var(--austere-bar)) ${x} ${top + i * 16}px / ${width}% 8px no-repeat`,
+      )
+      .join(",\n    ");
+  const shared = `--austere-bar: color-mix(in srgb, var(--austere-muted) var(--austere-bar-a), transparent);
   display: block;
+  user-select: none;`;
+  const box = card
+    ? `${all} {
+  ${shared}
+  min-height: 56px;
+  background:
+    ${bars("0", 8)};
+}
+${all} * {
+  margin: 0;
+}`
+    : `${all} {
+  ${shared}
+  --austere-bar-x: 16px;
   box-sizing: border-box;
   min-height: 96px;
   padding: 12px var(--austere-bar-x);
   border: 1px dashed color-mix(in srgb, var(--austere-muted) 40%, transparent);
   border-radius: var(--austere-radius, 10px);
   background:
-    linear-gradient(var(--austere-bar), var(--austere-bar)) var(--austere-bar-x) 44px / 58% 8px no-repeat,
-    linear-gradient(var(--austere-bar), var(--austere-bar)) var(--austere-bar-x) 60px / 82% 8px no-repeat,
-    linear-gradient(var(--austere-bar), var(--austere-bar)) var(--austere-bar-x) 76px / 40% 8px no-repeat;
-  user-select: none;
+    ${bars("var(--austere-bar-x)", 44)};
 }
 /* In a page column, out by a card's padding as a card is, so its text starts on the page's text edge,
    and a card's padding above and below, so placeholders keep the spacing of the sections they stand for. */
@@ -219,7 +236,13 @@ ${all} {
 ${all} * {
   margin: 0;
   color: var(--austere-muted) !important;
+}`;
+  return `@property --austere-bar-a {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 30%;
 }
+${box}
 ${first} {
   animation: austere-placeholder 1.8s ease-in-out infinite alternate;
 }
