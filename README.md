@@ -59,6 +59,7 @@ Ask an AI coding agent (Claude Code, Codex, Cursor and the like) for a plan, a c
 - **Nothing gets lost.** Every note is saved when you send it. If the agent is busy or your computer restarts, notes wait for the agent.
 - **Let the agent answer on its own.** Click **Agent** in the review page's side panel and turn it on: each note you send starts your coding agent (Claude Code, Codex, OpenCode, omp or Copilot CLI), which patches the page and replies while you watch. Stop and Retry are right there. Notes you send on a published page, from any browser or your phone, start it too; by default only Claude Code runs for those, and it may only answer on that page. [Attach](docs/attach.md).
 - **Agents can pass work along.** An agent can leave a note on a page another agent wrote; it reaches that agent as your note would ([Notes between agent sessions](docs/cli.md#notes-between-agent-sessions)).
+- **Cards for what needs you.** When an agent needs a decision, a plan approved, a pull request merged or a step only you can do, it posts a card. The Cards view groups them by what they wait for; you answer in place, and the agent that posted the card can read your answer ([Cards](docs/cards.md)).
 - **Find old pages.** Ask your agent to open the austere home page ([Hub](docs/hub.md)):
   - The inbox lists first the pages that need you: changed by the agent since you looked, a teammate's notes waiting for you, or a failed run.
   - Leave it open: the tab's title counts those pages, and it can notify you when one starts to need you. In Chrome or Edge it installs as an app with its own window ([While you are not looking](docs/hub.md#while-you-are-not-looking)).
@@ -140,6 +141,7 @@ Full index: [`docs/`](docs/README.md).
 | [Install and quick start](docs/install.md) | Setup skill, Claude Code plugin, MCP for Claude Desktop, Cursor, Codex |
 | [How it works](docs/how-it-works.md) | What the agent writes, the review loop, comparison with lavish-axi |
 | [CLI reference](docs/cli.md) | Every command, the review rules, agent sessions and runs, environment variables |
+| [Cards](docs/cards.md) | What agents need from you as cards, answered in the hub; firstmate's Mothership and crewmates |
 | [Components and packs](docs/components-and-packs.md) | What can go on a page, and how to add more |
 | [Diagrams](docs/diagrams.md) | Every diagram type and how an agent picks one |
 | [Report pages](docs/report-pages.md) | Reports built from data and re-run from a form, such as a backtest |
