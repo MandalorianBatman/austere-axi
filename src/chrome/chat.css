@@ -276,11 +276,15 @@
 /* A phone's tab bar (hub.css --tabbar-h) is fixed at the foot of the window, where 18px would put the box over it.
    Its height plus the view's 14px foot is where the box sits at the end, so it stays put as the owner reads up. */
 @media (width <= 480px) {
+  /* The gap down to the tab bar is the page's: words read past would show in it, cut off by the bar. The second shadow,
+     the box moved down by its corner radius, fills beside its rounded bottom corners; ::after fills the gap, from under
+     the box's 1px border, 15px past each side to reach the window's (the view's 14px padding and the border). */
   .chat-input {
     bottom: calc(var(--tabbar-h) + 14px);
+    box-shadow:
+      0 -12px 20px var(--background),
+      0 var(--radius-lg) 0 var(--background);
   }
-  /* The gap down to the tab bar is the page's: words read past would show in it, cut off by the bar. Starts under the
-     box's 1px border; 15px reaches the window's sides past the view's 14px padding and the border. */
   .chat-input::after {
     position: absolute;
     top: calc(100% + 1px);
