@@ -289,8 +289,9 @@ test("no child process in src/cli is started by a program name written in the ca
   // on macOS and the BSDs; service.ts's own `ps` starts nothing on Windows, tested above).
   // Anything else goes through programs.ts.
   const POSIX_ONLY = new Set(["ps", "systemctl", "launchctl"]);
+  // `\)?` also takes a call through a wrapper: `promisify(execFile)("gh", ...)`.
   const CALL =
-    /(?<![.\w])(spawn|spawnSync|execFile|execFileSync|exec|execSync)\(\s*(["'`])(.*?)\2/g;
+    /(?<![.\w])(spawn|spawnSync|execFile|execFileSync|exec|execSync)\)?\(\s*(["'`])(.*?)\2/g;
   const found: string[] = [];
   for (const file of sources(path.join(ROOT, "src", "cli"))) {
     const text = fs.readFileSync(file, "utf8");
