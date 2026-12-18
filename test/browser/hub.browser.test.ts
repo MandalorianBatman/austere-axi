@@ -1534,17 +1534,20 @@ test("a page outside git has no project: inbox and Pages show it bare, the bread
 // These run last: they add a second project (`big`, 7 pages) to the seeded state.
 const BIG = path.join(WORK, "big");
 
-/** Narrows Pages to a project, or to "All projects", from the header's picker. */
+/** Narrows Pages to a project, or to "All projects", from the header's picker, which one press opens. */
 async function pickProject(page: Page, name: string): Promise<void> {
-  // From the keyboard: after a pick, the first pointer press on the picker opens it and shuts it again.
-  await page.locator(".view-h .filter").press("Enter");
+  const picker = page.locator(".view-h .filter");
+  await picker.click();
+  // Before the item: a menu that just closed keeps its items in the page while it fades out, and they still take a click.
+  assert.equal(await picker.getAttribute("aria-expanded"), "true", "one press opens the picker");
   await page.getByRole("menuitemradio", { name }).click();
   if (name === "All projects") await page.waitForURL((u) => !u.search.includes("project="));
   else await page.waitForURL(/project=/);
 }
 
-// Pages' project filter is the way to one project's pages.
-test("Pages' project filter lists each project and narrows the list to one", async (t) => {
+// Pages' project filter is the way to one project's pages. A bug fixed: right after a pick, a press on the picker opened
+// its menu and shut it in the same moment, so changing the filter twice in a row took two presses.
+test("Pages' project filter lists each project, narrows the list to one, and opens with one press right after a pick", async (t) => {
   if (skipReason) return t.skip(skipReason);
   fs.mkdirSync(path.join(BIG, ".git"), { recursive: true });
   fs.writeFileSync(path.join(BIG, ".git", "HEAD"), "ref: refs/heads/main\n");
@@ -1553,10 +1556,21 @@ test("Pages' project filter lists each project and narrows the list to one", asy
   const { page, context, problems } = await ownerTab();
   try {
     await page.goto(`http://127.0.0.1:${port}/?view=pages`);
+    // A closing menu fades out for 10s here, not 150ms, so the second pick's press lands during the fade on any machine,
+    // as a quick press does.
+    await page.addStyleTag({
+      content:
+        '[data-slot="dropdown-menu-content"][data-state="closed"] { animation-duration: 10s !important; }',
+    });
     await pageRows(page).filter({ hasText: "Big page 7" }).waitFor();
     await pickProject(page, "big");
     await pageRows(page).filter({ hasText: "Quiet page" }).waitFor({ state: "detached" });
     assert.equal(await pageRows(page).count(), 7, "every open page of the project");
+    assert.equal(
+      await page.locator('[role="menu"][data-state="closed"]').count(),
+      1,
+      "the menu of the first pick is still fading out",
+    );
     await pickProject(page, "All projects");
     await pageRows(page).filter({ hasText: "Quiet page" }).waitFor();
     assert.deepEqual(problems, []);
