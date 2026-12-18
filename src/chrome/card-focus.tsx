@@ -18,6 +18,7 @@ import {
   isReady,
   offersDecline,
   waitingDecision,
+  withNote,
   withState,
 } from "./card-answer.ts";
 import type { CardCommand, Draft, FormCount } from "./card-answer.ts";
@@ -658,7 +659,7 @@ export function CardFocus(p: FocusProps): ReactElement {
               draft={draft}
               annotating={annotating}
               onState={(state, field) => p.setDraft(c, (d) => withState(d, state, field))}
-              onNote={(n) => p.setDraft(c, (d) => ({ ...d, notes: [...d.notes, n] }))}
+              onNote={(n) => p.setDraft(c, (d) => withNote(d, n, !!c.draft))}
               onAction={(label) => {
                 if (!writing) update({ action: label });
               }}

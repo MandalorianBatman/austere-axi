@@ -18,6 +18,8 @@ export interface Draft {
   picked: string[];
   /** The body's choice questions as its frame last reported them; unset until it has. */
   questions?: CardQuestion[];
+  /** A note was added while the card was being written: it stays through the patches that follow. */
+  held?: boolean;
   /** The card's `updated_at` when the owner started: an answer to that version only. */
   version: number;
 }
@@ -37,7 +39,7 @@ export const EMPTY_DRAFT: Draft = {
  */
 export function draftFor(
   drafts: Record<string, Draft>,
-  c: Pick<HubCard, "id" | "updated_at"> & { answer?: HubCard["answer"] },
+  c: Pick<HubCard, "id" | "updated_at"> & { answer?: HubCard["answer"]; draft?: HubCard["draft"] },
 ): Draft {
   const d = drafts[c.id];
   if (d && d.version === c.updated_at) return d;
@@ -46,7 +48,16 @@ export function draftFor(
   // body drops those whose option is gone); the button, the reply and the notes answered the old one, so the new card
   // is not ready by itself.
   const state = c.answer?.form ?? (d ? touchedOnly(d.state) : null);
-  return { ...EMPTY_DRAFT, state, version: c.updated_at };
+  const held = d?.held ? { notes: d.notes, ...(c.draft ? { held: true } : {}) } : {};
+  return { ...EMPTY_DRAFT, state, ...held, version: c.updated_at };
+}
+
+/**
+ * The draft with a note added. The frame queues a note being typed when its card starts being written: that one
+ * answers no older version, so the next patch must not drop it.
+ */
+export function withNote(d: Draft, note: CardNote, writing: boolean): Draft {
+  return { ...d, notes: [...d.notes, note], ...(writing ? { held: true } : {}) };
 }
 
 type Fields = Record<string, unknown>;

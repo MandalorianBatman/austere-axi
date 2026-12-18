@@ -180,6 +180,7 @@ test("Done puts a draft away, and the half-written card takes no answer", async 
   // The agent keeps writing: the card stays put away until it is whole, then comes back.
   cli(state, ["patch", id, "--body", "-"], 'why = TextContent("Because.")\n');
   assert.equal(getCard(db, id)!.state, "done");
+  assert.equal(getCard(db, id)!.group, "Quiet");
   cli(state, ["patch", id, "--body", "-"], 'plan = TextContent("This way.")\n');
   assert.equal(getCard(db, id)!.state, "open");
   db.close();

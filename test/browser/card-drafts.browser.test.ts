@@ -178,6 +178,35 @@ test("placeholders fill in with no frame reload, and the card is answerable only
   }
 });
 
+test("a note half typed when its card starts being written again is kept", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const id = draft("note");
+  card(
+    ["patch", id, "--body", "-"],
+    'why = TextContent("First.")\nplan = TextContent("Second.")\n',
+  );
+  const page = await signedIn();
+  try {
+    await page.locator(`[data-card="${id}"] .cc-open`).click();
+    const dialog = page.getByRole("dialog");
+    const body = dialog.frameLocator(".cf-body iframe");
+    await body.getByText("Two sections follow.").click({ clickCount: 3 });
+    await body.locator(".austere-selbtn").click();
+    await body.locator(".austere-pop textarea").fill("Shorter, please.");
+    assert.equal(draft("note"), id, "posted again as the same card");
+    const kept = dialog.getByRole("list", { name: "Your notes" }).getByText("Shorter, please.");
+    await kept.waitFor({ timeout: 8000 });
+    card(["patch", id, "--body", "-"], 'why = TextContent("First section landed.")\n');
+    await body.getByText("First section landed.").waitFor({ timeout: 8000 });
+    assert.ok(await kept.isVisible());
+    card(["patch", id, "--body", "-"], 'plan = TextContent("Second section landed.")\n');
+    await body.getByText("Second section landed.").waitFor({ timeout: 8000 });
+    assert.ok(await kept.isVisible());
+  } finally {
+    await page.context().close();
+  }
+});
+
 test("a draft not patched for half an hour says it stopped, and Done puts it away", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const id = draft("stalled");

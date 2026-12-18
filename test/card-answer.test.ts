@@ -14,6 +14,7 @@ import {
   keptDrafts,
   offersDecline,
   toAnswer,
+  withNote,
   waitingDecision,
   withState,
 } from "../src/chrome/card-answer.ts";
@@ -209,6 +210,18 @@ test("card questions: a new version of the card keeps the owner's picks and noth
     },
   });
   assert.ok(!isReady(next, CARD));
+});
+
+// Source: the pull request's review of card drafts: a note half typed when the card began to be written was lost.
+test("a note queued as a card begins to be written stays until the owner has the finished card", () => {
+  const writing = { pending: ["plan"], at: 1 };
+  const d = withNote({ ...EMPTY_DRAFT, version: 5 }, { note: "shorter" }, true);
+  const patched = draftFor({ a: d }, { id: "a", updated_at: 9, draft: writing });
+  assert.deepEqual(patched.notes, [{ note: "shorter" }]);
+  const finished = draftFor({ a: patched }, { id: "a", updated_at: 12 });
+  assert.deepEqual(finished.notes, [{ note: "shorter" }]);
+  // Seen on the finished card, it answers that version like any note.
+  assert.deepEqual(draftFor({ a: finished }, { id: "a", updated_at: 20 }).notes, []);
 });
 
 test("a waiting decision ends with an answer: Decline unless the card says no itself", () => {

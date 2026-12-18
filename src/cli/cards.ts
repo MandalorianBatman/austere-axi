@@ -261,7 +261,8 @@ function toCard(
     pr: cardPr(r.url, facts),
     actions,
     answer: parsed<CardAnswer | null>(r.answer, null),
-    group: (r.state !== "done" && draft?.group) || groupOf(r),
+    // Put away and still being written: each patch is a new version, which is not news until the card is whole.
+    group: draft ? (r.state === "done" ? "Quiet" : draft.group) : groupOf(r),
     score: scoreOf(r),
     body,
     body_default: r.body == null,
