@@ -377,6 +377,8 @@ The keys work with the focus in the body too (the page hands them to the hub), e
 
 Design credit: the card dashboard follows Kun Chen's Infinitary (MIT) in layout and behaviour, in austere's own theme.
 
+<a id="the-first-mate"></a>
+
 ## The Mothership
 
 **Mothership**, the tab after Cards, is your conversation with the Mothership as one page, so you can read it and talk to it without its terminal:
