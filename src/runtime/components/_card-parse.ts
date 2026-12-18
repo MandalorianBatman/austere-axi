@@ -370,7 +370,7 @@ export interface PlanPartFacts {
 
 const oneLine = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
 
-/** What the owner's approval tells the first mate: one line per part, worded so each can be filed as a task. */
+/** What the owner's approval tells the Mothership: one line per part, worded so each can be filed as a task. */
 export function planAnswer(parts: PlanPartFacts[]): string {
   const lines = parts.map((p, i) => {
     const bits = [

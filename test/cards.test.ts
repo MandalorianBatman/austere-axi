@@ -452,7 +452,7 @@ test("firstmate: reconcile adds holds, priority, captain holds and the decisions
 
 // Intent (a bug: a hold answered from the hub stayed in Sent after its task closed): the card leaves Sent once the
 // snapshot shows its task closed or released, as an open hold does; an answer that went in as an inbox note still
-// waits there for the first mate (docs/cards.md, The thread).
+// waits there for the Mothership (docs/cards.md, The thread).
 test("firstmate: a hold answered from the hub leaves Sent when its task closes or is released", async () => {
   const after = (state: string): Snapshot => ({
     ...SNAPSHOT,
@@ -506,7 +506,7 @@ test("firstmate: a hold answered from the hub leaves Sent when its task closes o
     assert.deepEqual([plan.kind, plan.state], ["plan", "done"]);
     saveAnswer(db, plan.id, { ...words, via: "fm-inbox.sh note" }, 7_000_000_000_000);
     reconcile(db, HOME, after("done"), 8_000_000_000_000);
-    assert.equal(byTask(db).get("pricing")!.state, "sent", "a note still waits for the first mate");
+    assert.equal(byTask(db).get("pricing")!.state, "sent", "a note still waits for the Mothership");
   } finally {
     db.close();
   }
@@ -805,7 +805,7 @@ test("firstmate: --brief writes, updates and removes only austere-axi's section 
 // Intent: the plan part "tell the first mate": one inbox note, sent again only when the wording changes, taken back by
 // --off, each state reported; austere never writes data/captain.md (the owner's mate_channel answer).
 test(
-  "firstmate: the first mate is told once by an inbox note, again only for new wording, and asked to drop it",
+  "firstmate: the Mothership is told once by an inbox note, again only for new wording, and asked to drop it",
   { skip: process.platform === "win32" && "firstmate's scripts are POSIX shell" },
   async () => {
     const home = homeCopy();
@@ -873,7 +873,7 @@ test(
       assert.deepEqual(await tellMate(db, home), { sent: false, announced: true });
       assert.equal(sent().length, before);
 
-      // The command the first mate runs names this home as one shell word.
+      // The command the Mothership runs names this home as one shell word.
       assert.ok(mateText("/srv/fm").includes("card post --firstmate /srv/fm --task <id> "));
       assert.ok(mateText("/srv/my fleet").includes("--firstmate '/srv/my fleet' --task"));
       assert.ok(
@@ -889,7 +889,7 @@ test(
   },
 );
 
-// Intent: the plan part's edge cases: the first mate posts before it holds, and a plan-kind card on a hold still
+// Intent: the plan part's edge cases: the Mothership posts before it holds, and a plan-kind card on a hold still
 // leaves once the hold is answered.
 test(
   "firstmate: a card posted before the hold draws the hold; a plan on a hold is answered and leaves as one",
@@ -1102,17 +1102,17 @@ test(
       );
       assert.match(
         cli(["card", "firstmate", home]).stdout,
-        /first_mate: "missing: the first mate is not told/,
+        /mothership: "missing: the Mothership is not told/,
       );
       const told = cli(["card", "firstmate", home, "--brief"]);
       assert.equal(told.status, 0, told.stdout);
       assert.match(told.stdout, /brief: added/);
-      assert.match(told.stdout, /first_mate: "told: one inbox note/);
+      assert.match(told.stdout, /mothership: "told: one inbox note/);
       const after = cli(["card", "firstmate", home]).stdout;
       assert.match(after, /brief: current/);
-      assert.match(after, /first_mate: current/);
-      assert.match(cli(["card", "firstmate"]).stdout, /brief: current\n.*first_mate: current/);
-      // The first mate (no FM_TASK_ID for the task) posts before it holds; the task's crewmate keeps its status line.
+      assert.match(after, /mothership: current/);
+      assert.match(cli(["card", "firstmate"]).stdout, /brief: current\n.*mothership: current/);
+      // The Mothership (no FM_TASK_ID for the task) posts before it holds; the task's crewmate keeps its status line.
       const post = (task: string, extra: NodeJS.ProcessEnv) =>
         spawnSync(
           process.execPath,
@@ -1133,7 +1133,7 @@ test(
       const off = cli(["card", "firstmate", home, "--brief", "--off"]).stdout;
       assert.match(off, /brief: removed/);
       assert.ok(off.includes(`card firstmate '${home}' --brief`), off);
-      assert.match(off, /first_mate: one inbox note asks it to drop/);
+      assert.match(off, /mothership: one inbox note asks it to drop/);
       assert.ok(!fs.existsSync(path.join(home, "config", "brief-include.md")));
       assert.match(cli(["card", "firstmate", home, "--off"]).stdout, /stopped:/);
       assert.match(cli(["card", "firstmate"]).stdout, /firstmate: none/);

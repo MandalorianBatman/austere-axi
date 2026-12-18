@@ -71,7 +71,7 @@ before(async () => {
     AUSTERE_AXI_CARD_POLL_MS: "100",
     AUSTERE_AXI_PULSE_MS: "200",
     OPENUI_TELEMETRY_DISABLED: "1",
-    // The first mate's session is looked for here, never in the real ~/.claude.
+    // The Mothership's session is looked for here, never in the real ~/.claude.
     CLAUDE_CONFIG_DIR: path.join(WORK, "claude"),
   };
   const add = spawnSync(process.execPath, [CLI, "card", "firstmate", home], {
@@ -144,10 +144,10 @@ function report(text: string): void {
   );
 }
 
-test("Tasks: the first mate's presence, every live crewmate not waiting on you, and its summary", async (t) => {
+test("Tasks: the Mothership's presence, every live crewmate not waiting on you, and its summary", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, problems, close } = await cardsTab(1440);
-  await page.locator(".crew-presence", { hasText: "first mate ready" }).waitFor();
+  await page.locator(".crew-presence", { hasText: "Mothership ready" }).waitFor();
   await page.locator(".trow.crew").nth(2).waitFor();
   assert.deepEqual(await keys(page, "Working"), ["fix-login", "LDG-14", "TRL-9"]);
   assert.deepEqual((await keys(page, "Waiting on you")).sort(), ["LDG-22", "flaky-ci", "pick-db"]);

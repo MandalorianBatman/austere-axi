@@ -769,7 +769,7 @@ export async function runServer({
   const pulseRun = crypto.randomBytes(4).toString("hex");
   const pulseMs = msEnv("AUSTERE_AXI_PULSE_MS", 5000);
   const hubStreams = new Set<HubStream>();
-  /** Runs only while a hub stream is open: hub.db and the first mate's files have no change event to wait for. */
+  /** Runs only while a hub stream is open: hub.db and the Mothership's files have no change event to wait for. */
   let hubCheck: NodeJS.Timeout | null = null;
   let hubChecking = false;
   // The account's pages on austere cloud, for the hub's list: asked with the account's token, which stays here.
@@ -3865,7 +3865,7 @@ ${FAVICON_LINK}
     const homes = listSources(hub.db).map((s) => s.home);
     return {
       tick,
-      // The first mate's conversation is a file of Claude Code's, not hub.db: the First mate view and the Tasks panel follow it.
+      // The Mothership's conversation is a file of Claude Code's, not hub.db: the Mothership view and the Tasks panel follow it.
       chat: primaryStamp(homes),
       // firstmate's ledgers are files too, and so are the crewmates' own sessions: the panels that read them follow their size.
       fleet: fleetStamp(hub.db, homes),
@@ -5792,7 +5792,7 @@ ${FAVICON_LINK}
       for (const s of listSources(store.db)) {
         const r = await syncSource(store.db, s.home, { snapshot });
         if (r.error && r.error !== s.error) log("cards", s.home, r.error);
-        // The thread: what the first mate took and replied since the last pass.
+        // The thread: what the Mothership took and replied since the last pass.
         await syncInbox(store.db, s.home);
       }
       // no-mistakes every minute (a local read); GitHub every 3 minutes, and after a failure (a rate limit) the

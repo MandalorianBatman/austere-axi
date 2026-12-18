@@ -291,7 +291,7 @@ function sentLine(c: HubCard): string {
   return `Sent ${ago === "now" ? "just now" : `${ago} ago`}${a.via?.startsWith("gh ") ? " to GitHub" : a.via === "fm-send.sh" ? " to the crewmate" : a.via && a.via !== "card answer" ? " to firstmate" : ""}${what ? `: ${what.length > 120 ? `${what.slice(0, 119)}…` : what}` : ""}`;
 }
 
-const WHO = { you: "You", firstmate: "First mate", crewmate: "Crewmate", terminal: "Terminal" };
+const WHO = { you: "You", firstmate: "Mothership", crewmate: "Crewmate", terminal: "Terminal" };
 
 const ago = (at: number): string => (since(at) === "now" ? "just now" : `${since(at)} ago`);
 
@@ -303,18 +303,18 @@ function noteState(m: CardMessage): { text: string; waiting: boolean } | null {
     return m.taken_at
       ? { text: `Taken by the crewmate ${ago(m.taken_at)}`, waiting: false }
       : { text: "Sent to the crewmate, not taken yet", waiting: true };
-  if (m.taken_at) return { text: `Taken by the first mate ${ago(m.taken_at)}`, waiting: false };
+  if (m.taken_at) return { text: `Taken by the Mothership ${ago(m.taken_at)}`, waiting: false };
   return m.announced
     ? {
         text: m.fallback
-          ? `Sent to the first mate, not taken yet (${m.fallback})`
+          ? `Sent to the Mothership, not taken yet (${m.fallback})`
           : "Sent, not taken yet",
         waiting: true,
       }
-    : { text: "Saved, the first mate is not woken yet", waiting: true };
+    : { text: "Saved, the Mothership is not woken yet", waiting: true };
 }
 
-/** The line under a sent card's title: where its last answer stands with the first mate. */
+/** The line under a sent card's title: where its last answer stands with the Mothership. */
 function mateLine(c: HubCard): string {
   if (c.state !== "sent") return "";
   const last = c.thread.findLast((m) => m.who !== "terminal");
@@ -324,10 +324,10 @@ function mateLine(c: HubCard): string {
     return last?.taken_at
       ? `The crewmate took it ${ago(last.taken_at)}`
       : "Waiting for the crewmate";
-  if (last?.taken_at) return `The first mate took it ${ago(last.taken_at)}`;
+  if (last?.taken_at) return `The Mothership took it ${ago(last.taken_at)}`;
   return c.mate === "offline"
-    ? "The first mate is offline; its inbox keeps your answer"
-    : "Waiting for the first mate";
+    ? "The Mothership is offline; its inbox keeps your answer"
+    : "Waiting for the Mothership";
 }
 
 const results = (c: HubCard): number => c.thread.filter((m) => m.who === "terminal").length;
@@ -347,7 +347,7 @@ function TerminalResult({ text }: { text: string }): ReactElement {
   );
 }
 
-/** The card's thread: your answers, whether the first mate took them, and what it and the crewmate wrote back. */
+/** The card's thread: your answers, whether the Mothership took them, and what it and the crewmate wrote back. */
 function Thread({ card, onParts }: { card: HubCard; onParts(ids: string[]): void }): ReactElement {
   // A new version of the card is a line of its own, between the messages around it by time.
   const lines = [
@@ -419,7 +419,7 @@ function Thread({ card, onParts }: { card: HubCard; onParts(ids: string[]): void
       </ol>
       {card.answers_next ? (
         <p className="cf-sent" role="status">
-          Waiting for the {card.answers_next === "crewmate" ? "crewmate" : "first mate"} to answer
+          Waiting for the {card.answers_next === "crewmate" ? "crewmate" : "Mothership"} to answer
         </p>
       ) : null}
     </>

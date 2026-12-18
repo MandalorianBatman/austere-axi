@@ -1,4 +1,4 @@
-// What the first mate's crew is doing, one row per task of a firstmate home (`fleet_tasks`): the ledger says who was
+// What the Mothership's crew is doing, one row per task of a firstmate home (`fleet_tasks`): the ledger says who was
 // started on what and what each last reported, a snapshot says how each is now. The card pass writes it
 // (firstmate.ts), only what changed, so a quiet pass leaves the hub's pulse still; fleet-view.ts reads it.
 import path from "node:path";

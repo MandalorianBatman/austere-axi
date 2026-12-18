@@ -1,4 +1,4 @@
-// The Cards view's rail: the Tasks panel (the cards as tasks, with the first mate's presence and every live crewmate)
+// The Cards view's rail: the Tasks panel (the cards as tasks, with the Mothership's presence and every live crewmate)
 // and the Activity panel (what happened in each firstmate home, newest last). Both read what the server works out from
 // firstmate's records (fleet-view.ts) and follow the ledgers and the crewmates' session files as they grow (the pulse's `fleet`).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -18,7 +18,7 @@ import { useHub } from "./hub-store.ts";
 import { useIsMobile } from "@/chrome/hooks/use-mobile";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/chrome/ui/tooltip";
 
-// The ledgers and the sessions of the first mate and the crewmates are files: the pulse says when they grow.
+// The ledgers and the sessions of the Mothership and the crewmates are files: the pulse says when they grow.
 const loadActivity = (_: { fleet: string }, signal: AbortSignal) =>
   get<ActivityResponse>("/hub/api/activity", signal);
 const loadCrew = (_: { fleet: string; chat: string }, signal: AbortSignal) =>
@@ -241,7 +241,7 @@ function Presence({ crew }: { crew: CrewResponse }): ReactElement | null {
   if (crew.mate === "unknown") return null;
   // Offline, a last tool step in the session would read as work going on.
   const doing = crew.mate === "offline" ? null : crew.working?.doing;
-  const words = joinText([`first mate ${PRESENCE[crew.mate]}`, doing]);
+  const words = joinText([`Mothership ${PRESENCE[crew.mate]}`, doing]);
   return (
     <p className="crew-presence" title={words}>
       <span className={`tdot ${crew.mate}`} aria-hidden="true" />
@@ -388,7 +388,7 @@ export function ActivityPanel({
   const fleet = useHub((s) => s.fleetTick);
   const { loaded, error } = useLoad({ fleet }, loadActivity);
   const now = useNow();
-  // A message of the First mate view has no task, so no project: it shows whatever the filter.
+  // A message of the Mothership view has no task, so no project: it shows whatever the filter.
   const lines = (loaded?.data.lines ?? []).filter(
     (l) => !project || l.task === null || l.project === project,
   );

@@ -16,7 +16,7 @@ import { openDatabase } from "../src/cli/hub.ts";
 import { sessionDir } from "../src/cli/primary-read.ts";
 import { crewHome } from "./crew-home.ts";
 
-// The first mate's session is looked for here, never in the real ~/.claude.
+// The Mothership's session is looked for here, never in the real ~/.claude.
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "austere-fleet-claude-"));
 
 const FIXTURES = path.resolve(import.meta.dirname, "fixtures", "firstmate");
@@ -253,7 +253,7 @@ test("a snapshot taken before a newer ledger line leaves that line's card and cr
 });
 
 test(
-  "the crew read: the first mate's presence, each live crewmate's facts and its pull request's checks",
+  "the crew read: the Mothership's presence, each live crewmate's facts and its pull request's checks",
   { skip: process.platform === "win32" && "firstmate's scripts are POSIX shell" },
   async () => {
     const f = await fleet();
@@ -478,7 +478,7 @@ test("the activity read: one line per event and message, oldest first, repeats a
       at: 1797376000000,
       note: { id: "n1", requestId: "r1", announced: true, acknowledged: false },
     });
-    // The first mate replied within the second, and the pass saw the note taken later.
+    // The Mothership replied within the second, and the pass saw the note taken later.
     f.db.prepare("UPDATE card_messages SET taken_at = 1797376099000").run();
     f.db
       .prepare(
@@ -521,8 +521,8 @@ test("the activity read: one line per event and message, oldest first, repeats a
         "merged LDG-22 Merged #12",
         "cleaned_up LDG-22 Cleaned up",
         "answer pick-db You answered: Postgres.",
-        "taken pick-db The first mate took your answer",
-        "reply pick-db First mate: Moving the schema now.",
+        "taken pick-db The Mothership took your answer",
+        "reply pick-db Mothership: Moving the schema now.",
         "reply pick-db Crewmate: Schema moved.",
         "answer - You: How is it going?",
       ],

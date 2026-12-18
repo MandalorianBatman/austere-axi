@@ -1,4 +1,4 @@
-// The first mate's conversation (src/cli/primary-read.ts): a Claude Code session file read as turns, and where it is looked
+// The Mothership's conversation (src/cli/primary-read.ts): a Claude Code session file read as turns, and where it is looked
 // for. The fixture is a trimmed session in Claude Code's own record format; no real session is read.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -12,7 +12,7 @@ const SESSION = fs.readFileSync(
 );
 const at = (s: string) => Date.parse(`2026-12-14T${s}Z`);
 
-test("a session's turns: the owner's typed words, the first mate's words and its tool calls one line each", () => {
+test("a session's turns: the owner's typed words, the Mothership's words and its tool calls one line each", () => {
   const { turns, working } = parseSession(SESSION, at("12:24:05"), at("12:25:00"));
   assert.deepEqual(
     turns.map((t) => ({ who: t.who, at: t.at, text: t.text, tools: t.tools })),
@@ -29,7 +29,7 @@ test("a session's turns: the owner's typed words, the first mate's words and its
         text: "Started **LDG-22**. It needs your bank key before the first run, so it will ask you:\n\n- the key stays on this machine\n- the import runs at 02:00",
         tools: ["Bash: Start LDG-22 for the nightly import"],
       },
-      // A wake (a task notification) starts the first mate's next turn and is not shown.
+      // A wake (a task notification) starts the Mothership's next turn and is not shown.
       {
         who: "mate",
         at: at("11:58:02"),
@@ -49,7 +49,7 @@ test("a session's turns: the owner's typed words, the first mate's words and its
   assert.deepEqual(working, { since: at("12:24:00"), doing: "Read: TRL-9.log" });
 });
 
-test("working: not after the first mate's last words, nor when the session has gone quiet", () => {
+test("working: not after the Mothership's last words, nor when the session has gone quiet", () => {
   const done = SESSION.split("\n").slice(0, 12).join("\n");
   assert.equal(parseSession(done, at("11:58:30"), at("11:59:00")).working, null);
   assert.equal(

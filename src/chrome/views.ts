@@ -14,7 +14,7 @@ export type View =
 export type NavView = Exclude<View, "search">;
 export const VIEWS: { id: NavView; label: string; icon: IconName }[] = [
   { id: "cards", label: "Cards", icon: "panel" },
-  { id: "chat", label: "First mate", icon: "message" },
+  { id: "chat", label: "Mothership", icon: "message" },
   { id: "inbox", label: "Inbox", icon: "inbox" },
   { id: "pages", label: "Pages", icon: "file" },
   { id: "notes", label: "Notes", icon: "message" },

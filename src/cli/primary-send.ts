@@ -1,5 +1,5 @@
 // Sending the primary agent a message: the one seam for it, so another primary agent can replace firstmate's. For
-// firstmate that is its own inbox, `bin/fm-inbox.sh note`, which saves the note and wakes the first mate; nothing types
+// firstmate that is its own inbox, `bin/fm-inbox.sh note`, which saves the note and wakes the Mothership; nothing types
 // into a terminal, and firstmate is never changed.
 import { sendNote, type InboxRunner, type SentNote } from "./firstmate-inbox.ts";
 

@@ -1,7 +1,7 @@
 // Telling firstmate to post cards, without changing firstmate. Its crewmates: its own extension point,
 // config/brief-include.md, which bin/fm-brief.sh appends verbatim as the last section of every ship and scout brief
 // ("# Home brief additions", below every other section). austere-axi writes only its own marked section there.
-// Its first mate, which reads no brief: one inbox note (fm-inbox.sh) asking it to keep the instructions as a captain
+// Its Mothership, which reads no brief: one inbox note (fm-inbox.sh) asking it to keep the instructions as a captain
 // preference, so austere-axi never writes the home's data/captain.md. What was sent is a `card_messages` row.
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -103,13 +103,13 @@ export function removeBrief(home: string): boolean {
   return true;
 }
 
-/** The `card_messages` thread of what austere-axi told the first mate. */
+/** The `card_messages` thread of what austere-axi told the Mothership. */
 const MATE_REF = "mate";
 /** How the note that takes the instructions back begins, in every version of it. */
 const MATE_OFF = "austere-axi, for the captain: please drop a captain preference.";
 const MATE_HEADING = "## Decisions on austere-axi cards";
 
-/** The note that tells the first mate of `home` to post a held decision's card. */
+/** The note that tells the Mothership of `home` to post a held decision's card. */
 export function mateText(home: string): string {
   return `austere-axi, for the captain: please keep this as a captain preference. Put the section below in data/captain.md, in place of any earlier one with the same heading, then acknowledge this note.
 
@@ -149,14 +149,14 @@ function lastTold(db: sqlite.DatabaseSync, home: string): Told | undefined {
 
 export type ToldState = "current" | "outdated" | "missing";
 
-/** Whether the home's first mate was told: current, outdated (other wording) or missing (never, or taken back). */
+/** Whether the home's Mothership was told: current, outdated (other wording) or missing (never, or taken back). */
 export function mateTold(db: sqlite.DatabaseSync, home: string): ToldState {
   const last = lastTold(db, home);
   if (!last || last.text.startsWith(MATE_OFF)) return "missing";
   return last.text === mateText(home) ? "current" : "outdated";
 }
 
-/** Send `text` to the first mate and record it; a send that saved nothing throws and records nothing. */
+/** Send `text` to the Mothership and record it; a send that saved nothing throws and records nothing. */
 async function tell(
   db: sqlite.DatabaseSync,
   home: string,
@@ -175,7 +175,7 @@ async function tell(
   return { announced: note.announced || note.acknowledged };
 }
 
-/** Wake the first mate for a note that was saved without it; true once it is woken. */
+/** Wake the Mothership for a note that was saved without it; true once it is woken. */
 async function wake(
   db: sqlite.DatabaseSync,
   home: string,
@@ -188,7 +188,7 @@ async function wake(
   return true;
 }
 
-/** Tell the first mate, once for each wording. `announced` false: the note is saved and the first mate not woken. */
+/** Tell the Mothership, once for each wording. `announced` false: the note is saved and the Mothership not woken. */
 export async function tellMate(
   db: sqlite.DatabaseSync,
   home: string,
@@ -199,7 +199,7 @@ export async function tellMate(
   return { sent: true, ...(await tell(db, home, mateText(home), run)) };
 }
 
-/** Ask the first mate to drop the instructions; null when it was not told. */
+/** Ask the Mothership to drop the instructions; null when it was not told. */
 export async function untellMate(
   db: sqlite.DatabaseSync,
   home: string,
@@ -207,7 +207,7 @@ export async function untellMate(
 ): Promise<{ announced: boolean } | null> {
   if (mateTold(db, home) === "missing") {
     const last = lastTold(db, home);
-    // A removal saved without a wake: asking again wakes the first mate for it.
+    // A removal saved without a wake: asking again wakes the Mothership for it.
     return last && !last.announced ? { announced: await wake(db, home, last, run) } : null;
   }
   return tell(db, home, MATE_OFF_TEXT, run);

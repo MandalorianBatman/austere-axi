@@ -26,7 +26,7 @@ export function closePhoneSearch(): void {
 
 const TABS = [
   { id: "cards", label: "Cards", Icon: LayoutGrid },
-  { id: "chat", label: "First mate", Icon: MessageSquare },
+  { id: "chat", label: "Mothership", Icon: MessageSquare },
   { id: "inbox", label: "Inbox", Icon: Inbox },
   { id: "pages", label: "Pages", Icon: Files },
 ] as const;

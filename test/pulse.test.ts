@@ -58,7 +58,7 @@ async function startServer(extra: Record<string, string> = {}, state?: string): 
     AUSTERE_AXI_NO_OPEN: "1",
     AUSTERE_AXI_PERSIST: "",
     OPENUI_TELEMETRY_DISABLED: "1",
-    // Claude Code's sessions (the first mate's chat) are looked for here, never in the real ~/.claude.
+    // Claude Code's sessions (the Mothership's chat) are looked for here, never in the real ~/.claude.
     CLAUDE_CONFIG_DIR: path.join(dir, "claude"),
     ...extra,
   };
@@ -861,7 +861,7 @@ test(
 );
 
 test(
-  "chat: the first mate's session read as turns with the cards raised meanwhile; a message goes in through fm-inbox.sh note; the pulse follows the session",
+  "chat: the Mothership's session read as turns with the cards raised meanwhile; a message goes in through fm-inbox.sh note; the pulse follows the session",
   { skip: process.platform === "win32" && "firstmate's scripts are POSIX shell" },
   async () => {
     const home = path.join(WORK, "fm-chat");
@@ -909,7 +909,7 @@ test(
       since: Date.parse("2026-12-14T12:24:00Z"),
       doing: "Read: TRL-9.log",
     });
-    // Each card firstmate raised goes with the first mate's turn it came during (from firstmate's own times).
+    // Each card firstmate raised goes with the Mothership's turn it came during (from firstmate's own times).
     const cards = (
       JSON.parse((await call(srv, "GET", "/hub/api/cards")).data) as CardsResponse
     ).groups.flatMap((g) => g.cards);

@@ -349,7 +349,7 @@ function Card({
         {c.pr ? <PrLine pr={c.pr} /> : null}
         {reply ? (
           <p className="cc-reply">
-            <b>{reply.who === "crewmate" ? "Crewmate" : "First mate"}</b> {firstLine(reply.text)}
+            <b>{reply.who === "crewmate" ? "Crewmate" : "Mothership"}</b> {firstLine(reply.text)}
           </p>
         ) : c.answers_next ? (
           <p className="cc-reply waiting">
@@ -357,7 +357,7 @@ function Card({
               ? c.thread.findLast((m) => m.who === "you")?.taken_at
                 ? "The crewmate took it"
                 : "Waiting for the crewmate"
-              : "Waiting for the first mate"}
+              : "Waiting for the Mothership"}
           </p>
         ) : null}
         {words || c.state !== "done" ? (

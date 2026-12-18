@@ -374,7 +374,7 @@ export function onHold(card: Pick<CardRow, "kind" | "raised_by" | "stopped">): b
 /** How `deliverAnswer` names an answer it gave a captain hold: the command recorded it and closed the hold. */
 export const HOLD_ANSWER = "fm-captain-hold.sh answer";
 
-/** Whether the card waits in Sent on an answer that went to its captain hold, not to the first mate's inbox. */
+/** Whether the card waits in Sent on an answer that went to its captain hold, not to the Mothership's inbox. */
 function answeredHold(card: Pick<CardRow, "state" | "answer">): boolean {
   return card.state === "sent" && parsed<CardAnswer | null>(card.answer, null)?.via === HOLD_ANSWER;
 }
@@ -721,15 +721,15 @@ export interface Delivered {
   via: string;
   /** The words as sent: the thread shows them. */
   text: string;
-  /** The inbox note the first mate holds for it. */
+  /** The inbox note the Mothership holds for it. */
   note: { id: string; requestId: string; announced: boolean; acknowledged: boolean } | null;
   /** Sent straight to the crewmate: its steering record (null when fm-send said sent and its record cannot be followed). */
   crewmate?: { record: string | null; requestId: string; taken: boolean };
-  /** Why an answer that belonged to the crewmate went to the first mate. */
+  /** Why an answer that belonged to the crewmate went to the Mothership. */
   fallback?: string;
 }
 
-/** The line that ends a card-answer note: how the first mate puts its answer in the card's thread. */
+/** The line that ends a card-answer note: how the Mothership puts its answer in the card's thread. */
 export const REPLY_LINE =
   "To answer the captain on this card, run `bin/fm-inbox.sh reply <this note's id> -` with your words on stdin.";
 
@@ -740,13 +740,13 @@ export const CREWMATE_REPLY_LINE =
 /**
  * Whether the card's crewmate is who an answer is for: a card the crewmate raised (its question, plan or merge ask, or
  * its working note) on a task still alive, and words alone on a merge card. A merge button (Merge it, Hold off) is the
- * first mate's to act on, as are a stuck task (the app raised it), a captain hold and a finished task.
+ * Mothership's to act on, as are a stuck task (the app raised it), a captain hold and a finished task.
  */
 export function forCrewmate(
   card: Pick<CardRow, "kind" | "raised_by" | "stopped" | "state" | "task_key">,
   answer: Pick<CardAnswer, "action">,
 ): boolean {
-  // The task id is an argument of fm-send: one that could read as a flag is the first mate's to sort out.
+  // The task id is an argument of fm-send: one that could read as a flag is the Mothership's to sort out.
   if (!card.task_key || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(card.task_key)) return false;
   if (card.raised_by !== "agent" || onHold(card)) return false;
   if (card.state === "done") return false;
@@ -756,7 +756,7 @@ export function forCrewmate(
 
 /** What deliverAnswer reads and writes besides the home's commands. */
 export interface DeliverDeps {
-  /** The hub's database: the card's decision key, and the crewmate activity the first mate's note opens with. */
+  /** The hub's database: the card's decision key, and the crewmate activity the Mothership's note opens with. */
   db?: sqlite.DatabaseSync;
   /** Runs `fm-inbox.sh`. */
   run?: InboxRunner;
@@ -768,7 +768,7 @@ export interface DeliverDeps {
 /**
  * Hand the owner's answer to where it belongs through firstmate's own commands. A card the crewmate raised
  * (`forCrewmate`) goes straight to the crewmate: `fm-send.sh <task> [--resolve-key <key>] <text>`, which also closes
- * the decision. If fm-send refuses, the first mate gets the answer as below and the thread says why. A captain hold
+ * the decision. If fm-send refuses, the Mothership gets the answer as below and the thread says why. A captain hold
  * (`onHold`: reconcile makes one only from a hold) is answered with `fm-captain-hold.sh answer`, which records the
  * words and closes the hold. Any other card (a stuck task, a merge button, a finished task) goes in as an inbox note,
  * `fm-inbox.sh note`, which firstmate reads at its next turn; the note opens with the crewmate thread lines since the
@@ -862,8 +862,8 @@ function approved(db: sqlite.DatabaseSync | undefined, id: string, answer: CardA
 }
 
 /**
- * An approved plan's worded parts (the `<name>_plan` form values) are work for the first mate to file as tasks: a
- * crewmate cannot start tasks. The answer itself goes to the crewmate, so the parts go to the first mate as their own
+ * An approved plan's worded parts (the `<name>_plan` form values) are work for the Mothership to file as tasks: a
+ * crewmate cannot start tasks. The answer itself goes to the crewmate, so the parts go to the Mothership as their own
  * inbox note, only when the owner pressed the approving button; words, Change it and a decline send none. The request
  * id is the card's version and the note's words, so a retry lands once. A failed send throws before anything is sent.
  */

@@ -1,6 +1,6 @@
-// The First mate view's data: the primary agent's conversation (primary-read.ts) with the owner's messages sent from
+// The Mothership view's data: the primary agent's conversation (primary-read.ts) with the owner's messages sent from
 // the hub (primary-send.ts hands them over; chat_sent keeps them, so the page shows them at once) and the cards
-// firstmate raised during each of the first mate's turns.
+// firstmate raised during each of the Mothership's turns.
 import type sqlite from "node:sqlite";
 import type { ChatResponse, ChatTurn } from "../shared/hub-api.ts";
 import {
@@ -30,7 +30,7 @@ CREATE INDEX IF NOT EXISTS chat_sent_home ON chat_sent(home, at);
 /** The longest message the owner may send (firstmate's note is a file; a page of words is plenty). */
 export const MAX_CHAT_TEXT = 8000;
 
-/** The conversation with the first mate of `home`: its session's turns, the owner's messages sent from the hub, and the cards firstmate raised during each of the first mate's turns. */
+/** The conversation with the Mothership of `home`: its session's turns, the owner's messages sent from the hub, and the cards firstmate raised during each of the Mothership's turns. */
 export function readChat(
   db: sqlite.DatabaseSync,
   home: string | null,
@@ -56,7 +56,7 @@ export function readChat(
         ...(note ? { taken_at: note.taken_at, ...(note.announced ? {} : { unwoken: true }) } : {}),
       };
     }),
-    // What the first mate published against a hub-sent note (`fm-inbox.sh reply`).
+    // What the Mothership published against a hub-sent note (`fm-inbox.sh reply`).
     ...chatReplies(db, home, from).map((m) => ({
       id: `reply-${m.id}`,
       who: "mate" as const,
@@ -65,7 +65,7 @@ export function readChat(
       via: "reply" as const,
     })),
   ].sort((a, b) => a.at - b.at);
-  // Each card firstmate raised goes with the first mate's turn it came during.
+  // Each card firstmate raised goes with the Mothership's turn it came during.
   const cards = db
     .prepare(
       "SELECT id, created_at FROM cards WHERE source = 'firstmate' AND source_ref = ? AND created_at >= ? ORDER BY created_at",
@@ -94,7 +94,7 @@ export function readChat(
 /** A message's id, as the page makes one: a retry of the same message sends the same id. */
 export const CHAT_ID = /^[a-z0-9-]{8,64}$/;
 
-/** Send the owner's words to the first mate, and keep the hub's own record of them so the page shows them at once. */
+/** Send the owner's words to the Mothership, and keep the hub's own record of them so the page shows them at once. */
 export async function sendChat(
   db: sqlite.DatabaseSync,
   home: string,
@@ -103,7 +103,7 @@ export async function sendChat(
   at = Date.now(),
   run?: InboxRunner,
 ): Promise<void> {
-  // The first mate's next note opens with the crewmate threads' news since the last one.
+  // The Mothership's next note opens with the crewmate threads' news since the last one.
   const activity = crewmateActivity(db, home, at);
   const sent = await sendPrimary(
     home,

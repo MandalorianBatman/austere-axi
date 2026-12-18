@@ -1,13 +1,13 @@
-// Reading Claude Code's session files: the one seam for them, so another agent can replace Claude Code. firstmate's
-// first mate is a Claude Code session started in the firstmate home, and a crewmate's may be one started in its
-// worktree (crew-live.ts). Claude Code keeps each as an append-only JSONL file of its own, and this module only reads
-// them. firstmate is never changed.
+// Reading Claude Code's session files: the one seam for them, so another agent can replace Claude Code. The
+// Mothership (firstmate's first mate) is a Claude Code session started in the firstmate home, and a crewmate's may be
+// one started in its worktree (crew-live.ts). Claude Code keeps each as an append-only JSONL file of its own, and this
+// module only reads them. firstmate is never changed.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ChatTurn } from "../shared/hub-api.ts";
 
-/** How much of the first mate's session file's end is read. */
+/** How much of the Mothership's session file's end is read. */
 const TAIL_BYTES = 4 * 1024 * 1024;
 
 /** A session untouched this long is not working, whatever its last line says (its agent quit or crashed). */
@@ -20,7 +20,7 @@ export function sessionDir(home: string): string {
 }
 
 /**
- * The session of the agent working in `home` (the first mate's home, or a crewmate's worktree): the session file in
+ * The session of the agent working in `home` (the Mothership's home, or a crewmate's worktree): the session file in
  * that folder written last.
  * shortcut: the newest file wins; another Claude Code session started in the same folder would be read instead, so
  * read the session id firstmate's lock records if that ever happens.
@@ -90,7 +90,7 @@ export interface ParsedChat {
 }
 
 /**
- * The turns in a session file's lines: the owner's (typed in the first mate's terminal) and the first mate's (its
+ * The turns in a session file's lines: the owner's (typed in the Mothership's terminal) and the Mothership's (its
  * words, and its tool calls folded into one line each). Thinking, tool results, side conversations (subagents) and
  * every other record are left out. A line that does not parse (the first, cut by reading the tail) is skipped.
  */
@@ -134,7 +134,7 @@ export function parseSession(text: string, mtimeMs: number, now = Date.now()): P
         .filter((b) => b.type === "text" && typeof b.text === "string")
         .map((b) => b.text as string)
         .join("\n");
-      // A new prompt (the owner's, or a wake firstmate hands it) starts the first mate's next turn.
+      // A new prompt (the owner's, or a wake firstmate hands it) starts the Mothership's next turn.
       mate = null;
       // The owner stopped it: it waits for them.
       if (words.trim().startsWith("[Request interrupted")) {
@@ -186,7 +186,7 @@ export function readTail(
 ): { text: string; more: boolean } {
   const fd = fs.openSync(file, "r");
   try {
-    // shortcut: the first mate's view reads only TAIL_BYTES (older turns are not shown); read backwards by turn if
+    // shortcut: the Mothership view reads only TAIL_BYTES (older turns are not shown); read backwards by turn if
     // owners ask for them.
     const start = Math.max(0, size - bytes);
     const buf = Buffer.alloc(size - start);
