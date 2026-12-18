@@ -166,6 +166,7 @@ test("initializes and lists the review tools", async () => {
       "run_log",
       "attach_status",
       "card_post",
+      "card_patch",
       "card_reply",
       "card_answer",
     ],

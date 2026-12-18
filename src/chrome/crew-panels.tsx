@@ -11,6 +11,7 @@ import type {
   HubCard,
 } from "../shared/hub-api.ts";
 import { needsYou } from "./cards-order.ts";
+import { draftStalled } from "../shared/card-draft.ts";
 import { basename, joinText, since } from "./format.ts";
 import { get } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
@@ -282,7 +283,9 @@ export function TasksPanel({
   });
   const crewCards = new Set(members.map((m) => m.card));
   const rest = cards.filter((c) => !needsYou(c) && !crewCards.has(c.id));
-  const others = rest.filter((c) => c.state === "working");
+  const others = rest.filter(
+    (c) => c.state === "working" || (c.draft && !draftStalled(c.draft.at, now)),
+  );
   const done = rest.filter((c) => c.state === "done");
   const working = members.length + others.length;
   return (

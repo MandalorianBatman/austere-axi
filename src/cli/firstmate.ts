@@ -13,6 +13,7 @@ import { dropFiles, hasFiles, setFiles, type AttachedFile } from "./card-files.t
 import { setPictures, type Picture } from "./card-pictures.ts";
 import {
   answerText,
+  draftColumn,
   keepPost,
   parsed,
   seedRevision,
@@ -508,6 +509,8 @@ export interface WorkerPost {
   actions: CardAction[];
   /** The worker asks for a plan's approval: the card is a plan while the ledger has it as a decision. */
   plan: boolean;
+  /** The names the body does not define yet (`card post --draft`). */
+  pending?: string[];
 }
 
 /**
@@ -525,6 +528,7 @@ export function postToTask(
   return inTransaction(db, () => {
     const old = taskCard(db, home, task);
     if (old) seedRevision(db, old.id, old);
+    const draft = draftColumn(old, p.pending, old ? Math.max(at, old.updated_at + 1) : at);
     writeTask(
       db,
       home,
@@ -535,6 +539,7 @@ export function postToTask(
         body: p.body,
         actions: JSON.stringify(p.actions),
         answer: null,
+        draft,
         ...(p.url ? { url: p.url } : {}),
         ...(p.plan ? { kind: "plan" } : {}),
       },

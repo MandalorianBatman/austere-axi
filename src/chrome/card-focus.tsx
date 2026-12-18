@@ -25,6 +25,7 @@ import type { CardQuestion } from "../shared/card-questions.ts";
 import { unread } from "./cards-order.ts";
 import { PrLine } from "./pr-line.tsx";
 import { TaskKey } from "./task-key.tsx";
+import { DraftTag } from "./draft-tag.tsx";
 import { plural, since } from "./format.ts";
 import { bytes } from "./review-format.ts";
 import { currentTheme, onTheme } from "./theme.ts";
@@ -108,6 +109,7 @@ function FocusFrame({
     onQuestions,
     draft,
     annotating,
+    writing: !!card.draft,
     show,
   };
   const live = useRef(handlers);
@@ -140,10 +142,10 @@ function FocusFrame({
       if (d.type === "hello") {
         post({
           type: "init",
-          mode: h.annotating ? "annotate" : "pointer",
+          mode: h.annotating && !h.writing ? "annotate" : "pointer",
           state: h.draft.state,
           scrollY: 0,
-          readOnly: false,
+          readOnly: h.writing,
           cardKeys: true,
           folds: folds.current,
           terminal: BOOT.terminal === true,
@@ -201,9 +203,14 @@ function FocusFrame({
       outlineRef.current = null;
     };
   }, [outlineRef]);
+  const writing = !!card.draft;
   useEffect(() => {
-    post({ type: "mode", mode: annotating ? "annotate" : "pointer", readOnly: false });
-  }, [annotating]);
+    post({
+      type: "mode",
+      mode: annotating && !writing ? "annotate" : "pointer",
+      readOnly: writing,
+    });
+  }, [annotating, writing]);
   useEffect(() => {
     focusRef.current = (key) => {
       // The frame takes the focus first: the page inside it cannot take it from the hub.
@@ -486,6 +493,8 @@ export function CardFocus(p: FocusProps): ReactElement {
   const outlineParts = useRef<((ids: string[]) => void) | null>(null);
   const count = formCount(draft);
   const actions = c.actions.slice(0, 4);
+  // Being written: nothing on it can be answered yet.
+  const writing = !!c.draft;
   const asks = c.kind !== "note";
   const update = (d: Partial<Draft>) => p.setDraft(c, (x) => ({ ...x, ...d }));
   // The card shown, ahead of a render: two keys in a row (Ctrl+1 then K) move from where the first one went.
@@ -536,7 +545,7 @@ export function CardFocus(p: FocusProps): ReactElement {
   const waits = (label: string) => label === defaultAction(c)?.label && draft.action !== label;
   const press = (i: number) => {
     const label = actions[i]?.label;
-    if (!label) return;
+    if (!label || writing) return;
     // It takes the owner to the first required answer missing.
     if (waits(label)) {
       if (loading) return;
@@ -618,6 +627,7 @@ export function CardFocus(p: FocusProps): ReactElement {
               <span className="cc-kind">{p.kindLabel[c.kind]}</span>
               {c.task_key ? <TaskKey name={c.task_key} /> : null}
               {c.project ? <span className="cc-proj">{c.project}</span> : null}
+              <DraftTag card={c} />
               <span className="grow" />
               <time dateTime={new Date(c.updated_at).toISOString()}>{since(c.updated_at)}</time>
             </div>
@@ -648,7 +658,9 @@ export function CardFocus(p: FocusProps): ReactElement {
               annotating={annotating}
               onState={(state, field) => p.setDraft(c, (d) => withState(d, state, field))}
               onNote={(n) => p.setDraft(c, (d) => ({ ...d, notes: [...d.notes, n] }))}
-              onAction={(label) => update({ action: label })}
+              onAction={(label) => {
+                if (!writing) update({ action: label });
+              }}
               onKey={(key, mod) => {
                 const cmd = cardKey({ key, mod }, false);
                 // The frame's code could post these keys itself: choosing or sending needs the owner's own keypress
@@ -674,13 +686,18 @@ export function CardFocus(p: FocusProps): ReactElement {
               <button
                 type="button"
                 className="btn sm"
-                aria-pressed={annotating}
+                aria-pressed={annotating && !writing}
+                disabled={writing}
                 onClick={() => setAnnotating((a) => !a)}
               >
                 Annotate <kbd>{MOD}I</kbd>
               </button>
               <span className="cf-tip">
-                {annotating ? "Click a part to note it. Esc stops." : "Or select text to note it."}
+                {writing
+                  ? "You can answer once it is written."
+                  : annotating
+                    ? "Click a part to note it. Esc stops."
+                    : "Or select text to note it."}
               </span>
             </div>
           )}
@@ -723,6 +740,7 @@ export function CardFocus(p: FocusProps): ReactElement {
                       : "Anything to add?"
                   }
                   value={draft.reply}
+                  disabled={writing}
                   onChange={(e) => update({ reply: e.target.value })}
                 />
                 <kbd aria-hidden="true">R</kbd>
@@ -768,7 +786,7 @@ export function CardFocus(p: FocusProps): ReactElement {
                     className={`btn sm cf-act${i === 0 ? " first" : ""}`}
                     aria-pressed={draft.action === a.label}
                     aria-keyshortcuts={`${MAC ? "Meta" : "Control"}+${i + 1} Alt+${i + 1}`}
-                    disabled={loading && waits(a.label)}
+                    disabled={writing || (loading && waits(a.label))}
                     onClick={() => press(i)}
                   >
                     {a.label}{" "}

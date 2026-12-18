@@ -26,10 +26,12 @@ const NEEDS: readonly CardGroup[] = [
   "Waiting on you",
   "New since you looked",
 ];
-export const needsYou = (c: Pick<HubCard, "group">): boolean => NEEDS.includes(c.group);
+export const needsYou = (c: Pick<HubCard, "group" | "draft">): boolean =>
+  !c.draft && NEEDS.includes(c.group);
 /** New or changed since you looked, or a reply in its thread came after (which never moves the card's group). */
-export const unread = (c: Pick<HubCard, "seen_at" | "updated_at" | "unread_reply">): boolean =>
-  c.seen_at == null || c.seen_at < c.updated_at || c.unread_reply;
+export const unread = (
+  c: Pick<HubCard, "seen_at" | "updated_at" | "unread_reply" | "draft">,
+): boolean => (!c.draft && (c.seen_at == null || c.seen_at < c.updated_at)) || c.unread_reply;
 
 /** The last reply in a card's thread (the Mothership's or its crewmate's), or null. */
 export const lastReply = (c: Pick<HubCard, "thread">): HubCard["thread"][number] | null =>

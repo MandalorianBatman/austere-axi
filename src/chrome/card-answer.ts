@@ -166,8 +166,9 @@ export const firstEmpty = (d: Draft): CardQuestion | undefined =>
 
 /** A decision the owner has not answered: it ends with an answer, so it has no Done. */
 export const waitingDecision = (
-  c: Pick<HubCard, "kind" | "state" | "source" | "unanswerable">,
+  c: Pick<HubCard, "kind" | "state" | "source" | "unanswerable" | "draft">,
 ): boolean =>
+  !c.draft &&
   !c.unanswerable &&
   c.kind === "decision" &&
   c.state === "open" &&
@@ -175,7 +176,7 @@ export const waitingDecision = (
 
 /** Whether the hub adds its own Decline to the card's buttons. */
 export const offersDecline = (
-  c: Pick<HubCard, "kind" | "state" | "source" | "unanswerable" | "actions">,
+  c: Pick<HubCard, "kind" | "state" | "source" | "unanswerable" | "actions" | "draft">,
 ): boolean => waitingDecision(c) && !c.actions.some((a) => a.declines || a.label === DECLINE);
 
 /** The button that waits for required answers: the first one, unless it is the card's "no" (given without any choice). */
@@ -183,8 +184,9 @@ export const defaultAction = (c: Pick<HubCard, "actions">) =>
   c.actions[0]?.declines ? undefined : c.actions[0];
 
 /** Ready to send: the owner did something, and a pick of the card's default button has its required answers. */
-export function isReady(d: Draft | undefined, c?: Pick<HubCard, "actions">): boolean {
-  if (!d) return false;
+export function isReady(d: Draft | undefined, c?: Pick<HubCard, "actions" | "draft">): boolean {
+  // A card being written takes no answer.
+  if (!d || c?.draft) return false;
   if (c && d.action && d.action === defaultAction(c)?.label && firstEmpty(d)) return false;
   return !!d.action || !!d.reply.trim() || d.notes.length > 0 || d.picked.length > 0;
 }

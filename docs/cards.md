@@ -68,7 +68,28 @@ austere-axi card post --title "Pick a database for orders" --project shop --task
 
 `--body <file>` (or `-` for stdin) gives the card an OpenUI Lang program instead of the plain title and detail, at most 64 KB. It is checked like a page (`austere-axi check`): a body with errors is refused with them and nothing is posted; a body with only warnings is posted, and the warnings are printed with it. With `--task`, a later post for the same project and task replaces the card and makes it new again.
 
-Agents without a shell post with the MCP tools `card_post`, `card_answer` and `card_reply` (`austere-axi mcp`), which run the same commands with the same checks (`card_post` takes them as `pictures` and `files`). The `austere-cards` skill (`skills/austere-cards`) shows an agent how to write a body: one example per kind, the copy rules, and the check step.
+Agents without a shell post with the MCP tools `card_post`, `card_patch`, `card_answer` and `card_reply` (`austere-axi mcp`), which run the same commands with the same checks (`card_post` takes them as `pictures` and `files`). The `austere-cards` skill (`skills/austere-cards`) shows an agent how to write a body: one example per kind, the copy rules, and the check step.
+
+### Drafts: a card that fills in
+
+A long card can show before it is written, as [`open --draft` and `patch`](cli.md) do for pages.
+
+```sh
+austere-axi card post --draft --title "Plan: shared budgets" --project shop --task budgets --action Approve --body card.txt   # card.txt: root = Stack([why, plan, more])
+austere-axi card patch --project shop --task budgets --body why.txt     # or: card patch <id> --body -
+```
+
+`--draft` accepts a body whose root names sections not written yet: they are pending, not errors, and the card shows "Not written yet" for each. The output prints `check: ok so far`, `pending:` and `next:`. `card patch` merges statements into the body (a statement with the same name replaces it, `name = null` deletes one), checks the result, refuses one with errors or over 64 KB, and prints what is still pending. `--picture` adds pictures to the card's, replacing one of the same name. It takes `--task` with `--project` or `--firstmate` as the post did, or the card's id. Each patch shows in an open hub without reloading the card.
+
+While anything is pending the card is being written:
+
+- it says Writing, its buttons, reply and Send are off, and an answer is refused; `card answer --wait` keeps waiting;
+- it does not count as waiting on you, and keeps the group it was in (a new card is Quiet);
+- it makes no version until it is finished.
+
+The patch that writes the last pending name lands the card as a normal post: new, any earlier answer cleared, in its group. A draft not patched for 30 minutes says it stopped, and Done puts it away. A firstmate task's card takes drafts and patches the same way; firstmate's status lines still set its kind and state.
+
+Use it for a card with three or more sections or pictures; a short card is one post.
 
 ### Questions
 
@@ -232,6 +253,7 @@ The body is OpenUI Lang (the austere-cards skill, or `austere-axi components sho
 - PR ready: the headings Why, What changed, Before, After; RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts. When the PR changes a screen, add Before and After pictures; BeforeAfter shows one view both ways. The hub shows the PR's checks, review, link and size: leave them out.
 - Stuck on something only the captain can do: YourSteps, with a YourStep(step, command, why only them, where, done when) per step. Buttons: --action Done, --action "It failed" and --no "Not now". On the captain's own computer a step's command also has Run in Terminal, and exit status 0 on every step answers Done for them: give only commands that are safe to run as written, with no placeholder to fill in, and name another computer in where.
 
+A card with three or more sections or pictures: post it early with `--draft`, its root naming the sections (`root = Stack([why, plan, more])`), then write one at a time with `austere-axi card patch --task "$FM_TASK_ID" --body -`, each with every statement it uses (and its `--picture`). The captain watches it fill in and can answer once nothing is pending, so write your status line after the last patch.
 Each screenshot goes in with `--picture <file>`, and the body draws it by its file name: `Image("<alt>", "after.png")`.
 To give the captain a report, log or recording to open or keep, add `--file <path>` (repeatable); the files go when the question ends or the task is done.
 

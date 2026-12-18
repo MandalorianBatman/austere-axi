@@ -28,6 +28,7 @@ The body is OpenUI Lang (the austere-cards skill, or \`austere-axi components sh
 - PR ready: the headings Why, What changed, Before, After; RiskRadar, CheckedFacts, and WordingChange for changed instructions or prompts. When the PR changes a screen, add Before and After pictures; BeforeAfter shows one view both ways. The hub shows the PR's checks, review, link and size: leave them out.
 - Stuck on something only the captain can do: YourSteps, with a YourStep(step, command, why only them, where, done when) per step. Buttons: --action Done, --action "It failed" and --no "Not now". On the captain's own computer a step's command also has Run in Terminal, and exit status 0 on every step answers Done for them: give only commands that are safe to run as written, with no placeholder to fill in, and name another computer in where.
 
+A card with three or more sections or pictures: post it early with \`--draft\`, its root naming the sections (\`root = Stack([why, plan, more])\`), then write one at a time with \`austere-axi card patch --task "$FM_TASK_ID" --body -\`, each with every statement it uses (and its \`--picture\`). The captain watches it fill in and can answer once nothing is pending, so write your status line after the last patch.
 Each screenshot goes in with \`--picture <file>\`, and the body draws it by its file name: \`Image("<alt>", "after.png")\`.
 To give the captain a report, log or recording to open or keep, add \`--file <path>\` (repeatable); the files go when the question ends or the task is done.
 

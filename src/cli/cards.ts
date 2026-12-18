@@ -62,6 +62,7 @@ export interface CardRow extends Omit<
   | "score"
   | "body"
   | "body_default"
+  | "draft"
   | "files"
   | "revisions"
   | "since_changed"
@@ -79,6 +80,15 @@ export interface CardRow extends Omit<
   answer: string | null;
   /** The ledger's key of the decision this card asks (what `fm-send --resolve-key` closes); null when it has none. */
   decision_key: string | null;
+  /** While the card is being written: JSON of a `Draft`, else null. */
+  draft: string | null;
+}
+
+/** What `cards.draft` holds: `group` is where the card was when it started, and stays until it is written. */
+interface Draft {
+  pending: string[];
+  at: number;
+  group: CardGroup;
 }
 
 /** A card as the list gives it: actions parsed, the body to show, and its group and score. */
@@ -105,7 +115,8 @@ CREATE TABLE IF NOT EXISTS cards (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   seen_at INTEGER,
-  decision_key TEXT
+  decision_key TEXT,
+  draft TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS cards_task ON cards(source, source_ref, task_key) WHERE task_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS cards_updated ON cards(updated_at);
@@ -233,22 +244,24 @@ function toCard(
   pictures?: string,
 ): Card {
   const body = r.body ?? defaultBody(r.title, r.text);
+  const draft = parsed<Draft | null>(r.draft, null);
   const revisions = rv?.lines.get(r.id);
   // Only a card the owner has not caught up with can differ from what they saw.
   const sinceChanged =
     rv && r.seen_at != null && r.seen_at < r.updated_at
       ? changedSince(rv.db, r.id, r.seen_at, versionOf(r))
       : [];
-  const { decision_key: _key, ...row } = r;
   let actions = parsed<CardAction[]>(r.actions, []);
   if (!actions.length && r.source === "firstmate")
     actions = (FIRSTMATE_ACTIONS[r.kind] ?? []).map((label) => ({ label }));
+  const { draft: _stored, decision_key: _key, ...row } = r;
   return {
     ...row,
+    ...(draft ? { draft: { pending: draft.pending, at: draft.at } } : {}),
     pr: cardPr(r.url, facts),
     actions,
     answer: parsed<CardAnswer | null>(r.answer, null),
-    group: groupOf(r),
+    group: draft?.group ?? groupOf(r),
     score: scoreOf(r),
     body,
     body_default: r.body == null,
@@ -338,7 +351,10 @@ export function onePerPr(cards: Card[]): Card[] {
     });
     for (const c of ranked.slice(1)) hidden.add(c);
     // A GitHub body with no detail line (`text`) only names its head commit: not worth lending.
-    const body = ranked.find((c) => !c.body_default && (c.source !== "github" || c.text));
+    // A body still being written is not lent: the card showing it would not say so, or refuse an answer.
+    const body = ranked.find(
+      (c) => !c.body_default && !c.draft && (c.source !== "github" || c.text),
+    );
     const lender = ranked[0].body_default ? body : undefined;
     // A card with files may have no body of its own, so they are lent apart from the body, by the first card that
     // has any. As with bodies, one card's files are listed, never two cards' merged.
@@ -496,7 +512,7 @@ export function markDone(db: sqlite.DatabaseSync, id: string, at = Date.now()): 
         .map((r) => r.id)
     : [id];
   const st = db.prepare(
-    "UPDATE cards SET state = 'done', updated_at = ?, seen_at = ? WHERE id = ?",
+    "UPDATE cards SET state = 'done', draft = NULL, updated_at = ?, seen_at = ? WHERE id = ?",
   );
   inTransaction(db, () => {
     for (const x of ids) st.run(at, at, x);
@@ -518,6 +534,8 @@ function versionOf(r: Pick<CardRow, "title" | "body" | "text" | "actions">): {
  * before versions were kept. Call it before the card is rewritten.
  */
 export function seedRevision(db: sqlite.DatabaseSync, id: string, before: CardRow): void {
+  // A half-written body is not a version.
+  if (before.draft) return;
   if (db.prepare("SELECT 1 FROM card_revisions WHERE card_id = ?").get(id)) return;
   if (before.body == null && before.actions === "[]") return;
   keepRevision(db, id, versionOf(before), before.updated_at);
@@ -531,7 +549,8 @@ export function keepPost(db: sqlite.DatabaseSync, id: string): void {
   const now = db.prepare("SELECT * FROM cards WHERE id = ?").get(id) as unknown as
     | CardRow
     | undefined;
-  if (now) keepRevision(db, id, versionOf(now), now.updated_at);
+  // A card being written makes one version, when it is finished.
+  if (now && !now.draft) keepRevision(db, id, versionOf(now), now.updated_at);
 }
 
 /** What a source writes to its card: any column but the card's identity. */
@@ -603,6 +622,8 @@ export function writeSourceCard(
   }
   const changed = (Object.keys(patch) as (keyof CardPatch)[]).filter((k) => patch[k] !== old[k]);
   if (!changed.length) return;
+  // Another body, or none, is not the one being written.
+  if (old.draft && changed.includes("body") && !changed.includes("draft")) changed.push("draft");
   // Pictures and files belong to one body: any other body, or none, leaves without them.
   if (changed.includes("body")) {
     dropPictures(db, old.id);
@@ -724,6 +745,46 @@ export interface PostInput {
   url?: string | null;
   actions?: CardAction[];
   priority?: number | null;
+  /** The names the body does not define yet (`card post --draft`): any makes the card a draft. */
+  pending?: string[];
+}
+
+/** The `draft` column of a card about to be written with `pending` names; `old` is the card as it was, if any. */
+export function draftColumn(
+  old: CardRow | null | undefined,
+  pending: string[] | undefined,
+  at: number,
+): string | null {
+  if (!pending?.length) return null;
+  const group = old ? (parsed<Draft | null>(old.draft, null)?.group ?? groupOf(old)) : "Quiet";
+  return JSON.stringify({ pending, at, group } satisfies Draft);
+}
+
+/**
+ * Write a patched body to a card (`card patch`). While names are pending it is being written; the patch that writes the
+ * last one lands it as a post: unseen, its answer cleared, one version kept. A firstmate card's kind and state stay
+ * the ledger's. `pictures`: all the card has from now on. Call it inside the transaction that read `old`.
+ */
+export function writePatch(
+  db: sqlite.DatabaseSync,
+  old: CardRow,
+  p: { body: string; pending: string[]; pictures?: Picture[] },
+  at = Date.now(),
+): void {
+  seedRevision(db, old.id, old);
+  // Each patch is a new version of the card: a frame and an answer go by `updated_at`.
+  const next = Math.max(at, old.updated_at + 1);
+  db.prepare(
+    `UPDATE cards SET body = ?, draft = ?, answer = NULL, state = ?, updated_at = ? WHERE id = ?`,
+  ).run(
+    p.body,
+    draftColumn(old, p.pending, next),
+    old.source === "agent" ? "open" : old.state,
+    next,
+    old.id,
+  );
+  if (p.pictures) setPictures(db, old.id, p.pictures);
+  keepPost(db, old.id);
 }
 
 /** An agent's card. With a task it replaces the card the same project's task posted before (unseen again). */
@@ -736,25 +797,17 @@ export function postCard(
   const kind = postedKind(p.kind, actions);
   const ref = p.project ?? "";
   return inTransaction(db, () => {
-    const old = p.task
-      ? (db
-          .prepare(
-            "SELECT id FROM cards WHERE source = 'agent' AND source_ref = ? AND task_key = ?",
-          )
-          .get(ref, p.task) as { id: string } | undefined)
-      : undefined;
+    const old = p.task ? sourceCard(db, "agent", ref, p.task) : undefined;
     const id = old?.id ?? crypto.randomBytes(6).toString("hex");
     // A card made before versions were kept has its earlier one saved now, before it is replaced.
-    const before = old
-      ? (db.prepare("SELECT * FROM cards WHERE id = ?").get(id) as unknown as CardRow)
-      : null;
-    if (before) seedRevision(db, id, before);
+    if (old) seedRevision(db, id, old);
+    const next = old ? Math.max(at, old.updated_at + 1) : at;
     db.prepare(
-      `INSERT INTO cards (id, source, source_ref, project, task_key, kind, raised_by, priority, title, body, text, url, actions, state, created_at, updated_at)
-       VALUES (?, 'agent', ?, ?, ?, ?, 'agent', ?, ?, ?, ?, ?, ?, 'open', ?, ?)
+      `INSERT INTO cards (id, source, source_ref, project, task_key, kind, raised_by, priority, title, body, text, url, actions, state, created_at, updated_at, draft)
+       VALUES (?, 'agent', ?, ?, ?, ?, 'agent', ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, priority = excluded.priority, title = excluded.title,
          body = excluded.body, text = excluded.text, url = excluded.url, actions = excluded.actions,
-         state = 'open', answer = NULL, updated_at = excluded.updated_at`,
+         state = 'open', answer = NULL, updated_at = excluded.updated_at, draft = excluded.draft`,
     ).run(
       id,
       ref,
@@ -768,7 +821,8 @@ export function postCard(
       p.url ?? null,
       JSON.stringify(actions),
       at,
-      at,
+      next,
+      draftColumn(old, p.pending, next),
     );
     setPictures(db, id, p.pictures ?? []);
     setFiles(db, id, p.files ?? []);
@@ -895,7 +949,7 @@ export function saveAnswer(
     Number(
       db
         .prepare(
-          "UPDATE cards SET answer = ?, state = 'sent', updated_at = ?, seen_at = ? WHERE id = ?",
+          "UPDATE cards SET answer = ?, state = 'sent', updated_at = ?, seen_at = ? WHERE id = ? AND draft IS NULL",
         )
         .run(JSON.stringify({ ...answer, sent_at: at }), at, at, id).changes,
     ) > 0

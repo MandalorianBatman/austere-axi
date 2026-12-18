@@ -336,6 +336,18 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.cc-draft {
+  flex: none;
+  padding: 0 7px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--secondary-foreground);
+  line-height: 18px;
+}
+.cc-draft.stopped {
+  border-style: solid;
+  color: var(--foreground);
+}
 .cc-dot {
   flex: none;
   width: 7px;

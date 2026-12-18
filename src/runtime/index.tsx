@@ -587,10 +587,12 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
     [bridge],
   );
 
+  // Said again after a restart: the hub starts the new body's draft without questions and waits for them, and a body
+  // that asks none would otherwise never say so.
   useEffect(() => {
     if (CARD)
       return onQuestions(() => bridge.send({ type: "questions", questions: questionList() }));
-  }, [bridge]);
+  }, [bridge, view.restart]);
 
   // OpenUI in the page theme: one object for the mode now on <html> (its chart palette is that mode's).
   const ui = openuiTheme(theme);

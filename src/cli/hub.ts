@@ -213,9 +213,10 @@ export async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * (card-revisions.ts), every version of a card that was posted again. 23 adds `cards.decision_key`, the
  * ledger's key of a decision (what `fm-send --resolve-key` closes), `card_messages.recipient`, `record` and `fallback`
  * (an answer sent straight to a crewmate: its inbox record, or why it went to the Mothership instead), and
- * `card_sources.activity_cursor` (how much of those answers the Mothership has been told).
+ * `card_sources.activity_cursor` (how much of those answers the Mothership has been told). 24 adds
+ * `cards.draft`, what a card being written (`card post --draft`) still lacks.
  */
-export const SCHEMA_VERSION = 23;
+export const SCHEMA_VERSION = 24;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {
@@ -587,6 +588,8 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     // Cards: what agents need from the owner, and the sources they come from.
     db.exec(CARDS_SCHEMA);
     if (!has("cards", "answer")) db.exec("ALTER TABLE cards ADD COLUMN answer TEXT");
+    // A card being written (`card post --draft`).
+    if (!has("cards", "draft")) db.exec("ALTER TABLE cards ADD COLUMN draft TEXT");
     db.exec(CHAT_SCHEMA);
     db.exec(CARD_THREAD_SCHEMA);
     if (!has("cards", "decision_key")) db.exec("ALTER TABLE cards ADD COLUMN decision_key TEXT");
