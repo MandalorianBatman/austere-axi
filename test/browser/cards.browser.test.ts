@@ -823,6 +823,7 @@ test("a two-quality tradeoff on a phone lists each quality once, its words besid
 });
 
 type Box = { x: number; y: number; width: number; height: number };
+type Watched = Window & { leastRoom?: number; watch?: ResizeObserver };
 
 /** `read()` once `ok` holds of it, or its last reading after five seconds, for the caller's assertion to name. */
 async function settled<T>(read: () => Promise<T>, ok: (v: T) => boolean): Promise<T> {
@@ -893,15 +894,36 @@ test("a phone: the small radar's legend opens whole on screen, first in a row or
   await legends.nth(0).waitFor({ state: "hidden" });
   assert.equal(await shrunk(), shut, "hover ended: the card back to its height");
   await marks.nth(1).focus();
+  await open(1);
+  const austerePage = body.locator(".austere-page");
+  // The page's least room under the focused legend, at each size it takes: when the page shrinks under it, the
+  // frame's resize places the legend again a moment later, and a reading after that would not see the card jump.
+  await austerePage.evaluate((main) => {
+    const legend = main.querySelectorAll(".austere-risk-legend")[1];
+    const room = () => main.getBoundingClientRect().bottom - legend.getBoundingClientRect().bottom;
+    const w = window as Watched;
+    w.leastRoom = room();
+    w.watch = new ResizeObserver(() => (w.leastRoom = Math.min(w.leastRoom!, room())));
+    w.watch.observe(main);
+  });
   await marks.nth(0).hover();
   await legends.nth(0).waitFor();
   await body.getByText("Option one").hover();
   await legends.nth(0).waitFor({ state: "hidden" });
-  const room = await body.locator(".austere-page").evaluate((main) => {
-    const legend = main.querySelectorAll(".austere-risk-legend")[1].getBoundingClientRect();
-    return main.getBoundingClientRect().bottom - legend.bottom;
-  });
-  assert.ok(room >= 0, `focused legend after the hovered one closed: ${room}px of page under it`);
+  // Two frames: the resize observer has reported the layout of the frame the hover ended in.
+  const least = await austerePage.evaluate(
+    () =>
+      new Promise<number>((done) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const w = window as Watched;
+            w.watch!.disconnect();
+            done(w.leastRoom!);
+          }),
+        ),
+      ),
+  );
+  assert.ok(least >= 0, `the last focused while the first opened and closed: ${least}px under it`);
   await page.setViewportSize({ width: 320, height: 844 });
   const narrowed = await open(1);
   assert.ok(
