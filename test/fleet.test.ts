@@ -10,7 +10,7 @@ import type * as sqlite from "node:sqlite";
 import { recordCrewmate, recordSent, syncInbox } from "../src/cli/card-thread.ts";
 import { listCards, writeSourceCard } from "../src/cli/cards.ts";
 import { ACTIVITY_LINES, fleetStamp, readActivity, readCrew } from "../src/cli/fleet-view.ts";
-import { fleetRow, type FleetRow } from "../src/cli/fleet.ts";
+import { fleetRow, projectName, type FleetRow } from "../src/cli/fleet.ts";
 import { addSource, postToTask, syncSource, type Snapshot } from "../src/cli/firstmate.ts";
 import { openDatabase } from "../src/cli/hub.ts";
 import { sessionDir } from "../src/cli/primary-read.ts";
@@ -560,4 +560,12 @@ test("the activity read keeps the newest lines, and a line keeps its id as the l
   } finally {
     f.close();
   }
+});
+
+// The bug (a review of the project-name fix): the path was cut to 500 characters before its folder was taken, so a
+// project deep in a long path was named after a parent folder, and its card left that project's filter chip.
+test("a project at the end of a path over 500 characters is named by its own folder", () => {
+  const deep = `/srv/fleet/${"projects-archive-2026/".repeat(30)}trail`;
+  assert.ok(deep.length > 500);
+  assert.equal(projectName(deep), "trail");
 });

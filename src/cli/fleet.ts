@@ -62,8 +62,8 @@ const text = (v: unknown): string | null =>
 
 /** The ledger names a project by its folder, the snapshot by its full path: the folder's name is what both mean. */
 export function projectName(v: unknown): string | null {
-  const s = text(v);
-  return s ? path.basename(s) : null;
+  // The folder's name first, then the cut: a path cut first would keep a parent folder's name.
+  return typeof v === "string" ? text(path.basename(v.trim())) : null;
 }
 
 export function fleetRow(

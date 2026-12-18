@@ -51,6 +51,7 @@ import {
   writeBrief,
 } from "../src/cli/firstmate-brief.ts";
 import type { Snapshot } from "../src/cli/firstmate.ts";
+import { crewHome } from "./crew-home.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const HOME = path.join(ROOT, "test", "fixtures", "firstmate", "home");
@@ -508,6 +509,49 @@ test("firstmate: a hold answered from the hub leaves Sent when its task closes o
     assert.equal(byTask(db).get("pricing")!.state, "sent", "a note still waits for the first mate");
   } finally {
     db.close();
+  }
+});
+
+// The bug: a task the ledger never dispatched took the snapshot's full path as its project, so the Cards view's
+// project filter offered that path beside the project's own chip, and the project's chip missed the card.
+test("firstmate: a task with no dispatch record is filed under its project's name, not the snapshot's path", async () => {
+  const dir = tmp();
+  const db = await openDatabase(":memory:");
+  try {
+    const home = crewHome(path.join(dir, "fm"));
+    const ledger = path.join(home, "state", "fleet-ledger.jsonl");
+    // TRL-9 was dispatched before firstmate kept a ledger: its status lines are there, its dispatch is not.
+    const lines = fs.readFileSync(ledger, "utf8").split("\n");
+    const dispatch = lines.findIndex((l) => l.includes('"task.dispatched","task":"TRL-9"'));
+    assert.notEqual(dispatch, -1);
+    lines.splice(dispatch, 1);
+    fs.writeFileSync(ledger, lines.join("\n"));
+    const snapshot = JSON.parse(
+      fs.readFileSync(path.join(home, "snapshot.json"), "utf8"),
+    ) as Snapshot;
+    addSource(db, home, 1);
+    const pass = () => syncSource(db, home, { take: async () => structuredClone(snapshot) });
+    assert.equal((await pass()).error, null);
+    const trail = () => byTask(db).get("TRL-9")!;
+    assert.equal(trail().project, "trail");
+    assert.deepEqual(
+      [...new Set(listCards(db).map((c) => c.project))].sort(),
+      ["ledger", "shop", "trail", "webapp"],
+      "one chip per project",
+    );
+    // A card an earlier version filed under the path is renamed, and the rename is not news.
+    db.prepare("UPDATE cards SET project = ? WHERE source = 'firstmate' AND task_key = ?").run(
+      "/srv/fleet/projects/trail",
+      "TRL-9",
+    );
+    const at = trail().updated_at;
+    // A day later, so that a rename counted as news would move updated_at.
+    reconcile(db, home, structuredClone(snapshot), at + 86_400_000);
+    assert.equal(trail().project, "trail");
+    assert.equal(trail().updated_at, at);
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
