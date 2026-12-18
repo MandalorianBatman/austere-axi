@@ -1802,6 +1802,32 @@ test("a card posted while the grid is scrolled arrives whole where its place is 
   await close();
 });
 
+test("a card that has arrived stays shown when the sort puts it in another section", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  post(
+    ["--title", "Name the export", "--project", "resorted", "--task", "name"],
+    'root = Stack([t])\nt = TextContent("Month and year.")',
+  );
+  const { page, problems, close } = await cardsTab(1440);
+  await page.getByRole("button", { name: /^resorted\b/ }).click();
+  await bodiesDrawn(page);
+  const fresh = post(
+    ["--title", "Rotate the export key?", "--project", "resorted", "--task", "rotate"],
+    'root = Stack([t])\nt = TextContent("Rotate it today.")',
+  );
+  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 6000 });
+  await page.getByRole("button", { name: /^Sort:/ }).click();
+  await page.getByRole("menuitemradio", { name: /^Project/ }).click();
+  await page.locator(`[data-card="${fresh}"]`).waitFor();
+  assert.equal(
+    await page.locator(".cc-cell.arriving").count(),
+    0,
+    "it does not arrive a second time",
+  );
+  assert.deepEqual(problems, []);
+  await close();
+});
+
 test("a card posted while the owner looks at another arrives whole once they look away", async (t) => {
   if (skipReason) return t.skip(skipReason);
   post(

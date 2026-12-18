@@ -242,6 +242,13 @@ function Card({
   const cell = useRef<HTMLLIElement>(null);
   const [arrived] = useState(!!unplaced);
   const [arriving, setArriving] = useState(arrived);
+  // Placed for good in this view: a sort that remounts the card in another section does not make it arrive again.
+  const place = () => {
+    known?.add(c.id);
+    setArriving(false);
+  };
+  const placed = useRef(place);
+  placed.current = place;
   // Off to the side at the width of a cell, so its body is laid out as it will be.
   useLayoutEffect(() => {
     const li = cell.current;
@@ -255,7 +262,7 @@ function Card({
     const wait = () => {
       clearTimeout(late);
       if (document.visibilityState === "hidden") return;
-      late = setTimeout(() => setArriving(false), ARRIVAL_WAIT_MS);
+      late = setTimeout(() => placed.current(), ARRIVAL_WAIT_MS);
     };
     document.addEventListener("visibilitychange", wait);
     wait();
@@ -338,12 +345,7 @@ function Card({
         </div>
         {/* The plain body says the title itself. */}
         {c.body_default ? null : <h3 className="cc-title">{c.title}</h3>}
-        <CardFrame
-          card={c}
-          max={320}
-          eager={arrived}
-          onDrawn={arriving ? () => setArriving(false) : undefined}
-        />
+        <CardFrame card={c} max={320} eager={arrived} onDrawn={arriving ? place : undefined} />
         {c.pr ? <PrLine pr={c.pr} /> : null}
         {reply ? (
           <p className="cc-reply">
