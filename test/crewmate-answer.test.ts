@@ -621,7 +621,7 @@ test("a crewmate's own resolved line keeps its text and title", async () => {
   }
 });
 
-test("migration 22 is additive: a schema 21 hub.db keeps its cards and thread, gains the columns, and opens again unchanged", async () => {
+test("migration 23 is additive: a schema 22 hub.db keeps its cards and thread, gains the columns, and opens again unchanged", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "austere-mig-"));
   const file = path.join(dir, "hub.db");
   try {
@@ -632,7 +632,7 @@ test("migration 22 is additive: a schema 21 hub.db keeps its cards and thread, g
       )
       .run();
     recordSent(first, { ref: "aaaaaaaaaaaa", home: "/h", text: "yes", at: 2 });
-    // The schema 21 shape: the columns this migration adds are not there.
+    // The schema 22 shape: the columns this migration adds are not there.
     for (const [table, column] of [
       ["cards", "decision_key"],
       ["card_messages", "recipient"],
@@ -641,7 +641,7 @@ test("migration 22 is additive: a schema 21 hub.db keeps its cards and thread, g
       ["card_sources", "activity_cursor"],
     ])
       first.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
-    first.exec("PRAGMA user_version = 21");
+    first.exec("PRAGMA user_version = 22");
     first.close();
     const db = await openDatabase(file);
     const has = (table: string, column: string): boolean =>
