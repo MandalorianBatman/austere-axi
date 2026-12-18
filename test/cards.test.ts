@@ -452,7 +452,7 @@ test("firstmate: reconcile adds holds, priority, captain holds and the decisions
 
 // Intent (a bug: a hold answered from the hub stayed in Sent after its task closed): the card leaves Sent once the
 // snapshot shows its task closed or released, as an open hold does; an answer that went in as an inbox note still
-// waits there for the first mate (docs/cards.md, The thread).
+// waits there for the Mothership (docs/cards.md, The thread).
 test("firstmate: a hold answered from the hub leaves Sent when its task closes or is released", async () => {
   const after = (state: string): Snapshot => ({
     ...SNAPSHOT,
@@ -506,7 +506,7 @@ test("firstmate: a hold answered from the hub leaves Sent when its task closes o
     assert.deepEqual([plan.kind, plan.state], ["plan", "done"]);
     saveAnswer(db, plan.id, { ...words, via: "fm-inbox.sh note" }, 7_000_000_000_000);
     reconcile(db, HOME, after("done"), 8_000_000_000_000);
-    assert.equal(byTask(db).get("pricing")!.state, "sent", "a note still waits for the first mate");
+    assert.equal(byTask(db).get("pricing")!.state, "sent", "a note still waits for the Mothership");
   } finally {
     db.close();
   }
