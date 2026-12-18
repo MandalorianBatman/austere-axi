@@ -202,11 +202,6 @@ ${all} {
     linear-gradient(var(--austere-bar), var(--austere-bar)) 0 40px / 40% 8px no-repeat;
   user-select: none;
 }
-/* In a page column, a card's padding above and below, so placeholders keep the spacing of the
-   sections they stand for. */
-.austere-page [style*="flex-direction: column"] > ${all}:not(.openui-card-card *) {
-  margin-block: var(--austere-card-pad-y);
-}
 ${all} * {
   margin: 0;
 }
