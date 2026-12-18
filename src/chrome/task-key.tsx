@@ -1,10 +1,10 @@
 // A card's task name, in the header of a grid card, a focused card and a card in the First mate view.
-import type { CSSProperties, ReactElement } from "react";
+import type { ReactElement } from "react";
 
-/** --n, the name's length, lets `.cc-key` (cards.css) cut a long name and never a short one; the title shows it whole. */
+/** A name of up to eight characters is short and never cut; a longer one gives way to eight (`.cc-key`, cards.css). */
 export function TaskKey({ name }: { name: string }): ReactElement {
   return (
-    <span className="cc-key" title={name} style={{ "--n": name.length } as CSSProperties}>
+    <span className={name.length > 8 ? "cc-key" : "cc-key short"} title={name}>
       {name}
     </span>
   );

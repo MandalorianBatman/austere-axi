@@ -1550,13 +1550,13 @@ async function headPieces(head: Locator) {
         .filter((el) => !el.classList.contains("grow"))
         .map((el) => {
           const box = el.getBoundingClientRect();
-          // Its width with nothing pressing on it: a fraction of a pixel less draws the ellipsis, and scrollWidth and
-          // clientWidth are whole pixels.
+          // Its width with nothing pressing on it; scrollWidth and clientWidth are whole pixels, so they miss a cut of
+          // less than one.
           (el as HTMLElement).style.flexShrink = "0";
           const own = el.getBoundingClientRect().width;
           (el as HTMLElement).style.flexShrink = "";
           return [
-            el.className || el.tagName.toLowerCase(),
+            el.classList[0] ?? el.tagName.toLowerCase(),
             {
               past: Math.round(box.right - edge),
               width: Math.round(box.width),
