@@ -8,6 +8,7 @@ import {
   draftFor,
   fieldsOf,
   formCount,
+  frameNote,
   frameQuestions,
   isReady,
   keptDrafts,
@@ -17,6 +18,7 @@ import {
   withState,
 } from "../src/chrome/card-answer.ts";
 import type { CardQuestion } from "../src/shared/card-questions.ts";
+import { cleanAnswer } from "../src/cli/cards.ts";
 
 const STATE = {
   plan: {
@@ -261,6 +263,32 @@ test("card questions: a frame's report is read as data; an entry that is not a q
       },
     ],
   );
+});
+
+test("card notes: a part named by the author's long words is cut, so the answer is not refused", () => {
+  // Review finding: a WordingChange names a clicked deletion by its whole text, and an answer refuses a part
+  // past 8000 characters, so one note on a long deletion stopped the whole answer.
+  const deleted =
+    "Before you merge, run the full test suite on every supported platform and paste the summary into the pull request. ".repeat(
+      70,
+    );
+  const note = frameNote({
+    kind: "annotation",
+    target: "help",
+    component: "WordingChange",
+    path: ["root", "help"],
+    note: "Keep this paragraph",
+    excerpt: deleted.slice(0, 199),
+    detail: { part: `removed: ${deleted.trim()}` },
+  });
+  const part = note?.part ?? "";
+  assert.ok(
+    part.startsWith("removed: Before you merge, run the full test suite"),
+    part.slice(0, 60),
+  );
+  assert.ok(part.length <= 201, `a part of ${part.length} characters`);
+  const answer = cleanAnswer({ notes: [note] });
+  assert.notEqual(typeof answer, "string", String(answer));
 });
 
 test("drafts: what is left to send is all kept; of the rest only the 30 last changed", () => {

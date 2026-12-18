@@ -1,6 +1,7 @@
 // Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH): a step's Copy button puts its
 // command on the clipboard from inside the card's sandboxed frame, where the clipboard API is refused. And its
-// Run in Terminal reaches the server from that frame, with a stand-in for $TERMINAL (Linux only).
+// Run in Terminal reaches the server from that frame, with a stand-in for $TERMINAL (Linux only). And a note on a
+// step comes back from `card answer` naming the step.
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
@@ -77,6 +78,7 @@ async function openStepCard(title: string, command: string) {
     },
   );
   assert.equal(posted.status, 0, posted.stdout + posted.stderr);
+  const id = /\b([a-f0-9]{12})\b/.exec(posted.stdout)![1];
   const login = spawnSync(process.execPath, ["src/cli/main.ts", "login"], {
     env: { ...env, AUSTERE_AXI_NO_OPEN: "1" },
     encoding: "utf8",
@@ -86,7 +88,7 @@ async function openStepCard(title: string, command: string) {
   const page = await context.newPage();
   await page.goto(`http://127.0.0.1:${port}/?view=cards&login=${code}`);
   await page.locator("[data-card]", { hasText: title }).click({ position: { x: 20, y: 14 } });
-  return { context, page, frame: page.frameLocator(".cf-body iframe") };
+  return { id, context, page, frame: page.frameLocator(".cf-body iframe") };
 }
 
 test("Copy on a card's step puts its command on the clipboard", async (t) => {
@@ -130,3 +132,35 @@ test(
     }
   },
 );
+
+test("a note on a card's step comes back from card answer as step 1", async (t) => {
+  // The austere-cards skill says an answer's notes name the part they are on, such as "step 1"; the
+  // statement's own name was all that came back.
+  if (skipReason) return t.skip(skipReason);
+  const { id, context, page, frame } = await openStepCard("Sign in to the bank", "bank login");
+  try {
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: /Annotate/ }).click();
+    await frame.getByText("Run it").click();
+    await page.keyboard.type("Use the staging account");
+    await page.keyboard.press("Enter");
+    await dialog.locator(".cf-notes li", { hasText: "Use the staging account" }).waitFor();
+    await dialog.getByRole("button", { name: /Send now/ }).click();
+    await dialog
+      .locator(".cf-sent, .cf-thread", { hasText: /Sent|Taken/ })
+      .first()
+      .waitFor();
+    const read = spawnSync(process.execPath, ["src/cli/main.ts", "card", "answer", id], {
+      env: { ...env, AUSTERE_AXI_FORMAT: "json" },
+      encoding: "utf8",
+    });
+    assert.equal(read.status, 0, read.stdout + read.stderr);
+    const notes = (JSON.parse(read.stdout) as { notes?: { note: string; part?: string }[] }).notes;
+    assert.deepEqual(
+      notes?.map((n) => `${n.part}: ${n.note}`),
+      ["step 1: Use the staging account"],
+    );
+  } finally {
+    await context.close();
+  }
+});

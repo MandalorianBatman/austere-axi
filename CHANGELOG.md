@@ -34,6 +34,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ### Fixed
 
+- A note on a part of a card's body (a step, a checked fact, a plan part, a risk) now comes back from `card answer` naming that part (`step 1`, `fact 2`, `part 3`, `Blast radius`), as the `austere-cards` skill says. It named only the statement around it, so the agent had to work the part out from the quoted words.
 - A picture in a framed page sized to its content (a card) was drawn small, because its height limit was a share of the frame's own height. It now takes the column's width, up to 560 px tall.
 
 ## 0.40.0 (2026-12-15)

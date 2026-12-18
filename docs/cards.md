@@ -35,6 +35,8 @@ Seeing a card does not answer it: a decision stays in Waiting on you until it is
 
 An answer is the button the owner pressed, the values of the forms in the card's body, a reply, and notes on parts of the body; any of them may be empty, but not all. Sending one moves the card to Sent.
 
+Each note carries the owner's words, the words it quotes, and the part it is on: the part they clicked inside a statement, as its component names it (`step 1`, `fact 2`, `part 3`, `your step 1`, `Blast radius`), else the statement's name. A part named by long words, such as a long passage `WordingChange` strikes out, is cut to 200 characters.
+
 Each [choice question](#questions) the body asks also gets a line of its own, with the picked label, its value and how it stands against the author's default:
 
 ```

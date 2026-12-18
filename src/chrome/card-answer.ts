@@ -3,6 +3,7 @@
 import type { CardAnswer, CardNote, HubCard } from "../shared/hub-api.ts";
 import { isMetaKey, metaKey } from "../shared/card-questions.ts";
 import type { CardAnswerQuestion, CardQuestion } from "../shared/card-questions.ts";
+import { clip } from "./note-batches.ts";
 
 /** The hub's own "no" on a waiting decision whose author gave none. */
 export const DECLINE = "Decline";
@@ -225,6 +226,23 @@ export function toAnswer(d: Draft, c?: Pick<HubCard, "actions">): CardAnswer {
     notes: d.notes,
     ...(answered.length ? { questions: answered } : {}),
   };
+}
+
+/** The longest part name a note keeps: as long as the runtime's excerpt of a clicked part. */
+const PART_MAX = 200;
+
+/** A note the frame queued, read as data (strings only); null without the owner's words. */
+export function frameNote(raw: unknown): CardNote | null {
+  const it = record(raw) ?? {};
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+  const note = str(it.note);
+  if (!note) return null;
+  const quote = str(it.selection) ?? str(it.excerpt);
+  // The piece clicked inside the statement ("step 1", "fact 2", "Blast radius") is the name the card's components
+  // promise the agent; the statement's own name only when the note is on the whole of it. A piece can be named by
+  // the author's own words (a WordingChange deletion), so it is cut: a part past the answer's limit refuses the answer.
+  const part = str(record(it.detail)?.part) ?? str(it.target);
+  return { note, ...(quote ? { quote } : {}), ...(part ? { part: clip(part, PART_MAX) } : {}) };
 }
 
 /** The questions a frame reports. The frame runs the card's program: only well-formed entries count. */

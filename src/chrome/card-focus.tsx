@@ -13,6 +13,7 @@ import {
   draftFor,
   firstEmpty,
   formCount,
+  frameNote,
   frameQuestions,
   isReady,
   offersDecline,
@@ -170,17 +171,8 @@ function FocusFrame({
         );
       else if (d.type === "questions") h.onQuestions(frameQuestions(d.questions));
       else if (d.type === "annotate") {
-        // Frame data is untrusted: strings only.
-        const it = (d.item ?? {}) as Record<string, unknown>;
-        const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
-        const note = str(it.note);
-        const quote = str(it.selection) ?? str(it.excerpt);
-        if (note)
-          h.onNote({
-            note,
-            ...(quote ? { quote } : {}),
-            ...(str(it.target) ? { part: str(it.target) } : {}),
-          });
+        const note = frameNote(d.item);
+        if (note) h.onNote(note);
       } else if (d.type === "action") {
         const it = (d.item ?? {}) as Record<string, unknown>;
         if (typeof it.message === "string" && it.message.trim()) h.onAction(it.message.trim());
