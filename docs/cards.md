@@ -87,7 +87,7 @@ While anything is pending the card is being written:
 - it does not count as waiting on you, and keeps the group it was in (a new card is Quiet);
 - it makes no version until it is finished.
 
-The patch that writes the last pending name lands the card as a normal post: new, any earlier answer cleared, in its group. A draft not patched for 30 minutes says it stopped, and Done puts it away. A firstmate task's card takes drafts and patches the same way; firstmate's status lines still set its kind and state, and one that stops the task (needs-decision, blocked, failed, stale) drops the unfinished body so the card shows the task's own buttons.
+The patch that writes the last pending name lands the card as a normal post: new, any earlier answer cleared, in its group. A draft not patched for 30 minutes says it stopped, and Done puts it away, where it stays until the last name is written. A firstmate task's card takes drafts and patches the same way; firstmate's status lines still set its kind and state, and one that stops the task (needs-decision, blocked, failed, stale) drops the unfinished body so the card shows the task's own buttons.
 
 Use it for a card with three or more sections or pictures; a short card is one post.
 

@@ -781,7 +781,8 @@ export function writePatch(
   ).run(
     p.body,
     draftColumn(old, p.pending, next),
-    old.source === "agent" ? "open" : old.state,
+    // Done holds until the last name is written: only a finished card comes back.
+    old.source === "agent" && !(old.state === "done" && p.pending.length) ? "open" : old.state,
     next,
     old.id,
   );

@@ -142,7 +142,8 @@ function FocusFrame({
       if (d.type === "hello") {
         post({
           type: "init",
-          mode: h.annotating && !h.writing ? "annotate" : "pointer",
+          // "read" offers no note on selected text: the next patch would drop it unsent.
+          mode: h.writing ? "read" : h.annotating ? "annotate" : "pointer",
           state: h.draft.state,
           scrollY: 0,
           readOnly: h.writing,
@@ -207,7 +208,7 @@ function FocusFrame({
   useEffect(() => {
     post({
       type: "mode",
-      mode: annotating && !writing ? "annotate" : "pointer",
+      mode: writing ? "read" : annotating ? "annotate" : "pointer",
       readOnly: writing,
     });
   }, [annotating, writing]);

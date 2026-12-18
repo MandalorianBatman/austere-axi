@@ -173,10 +173,16 @@ test("Done puts a draft away, and the half-written card takes no answer", async 
   markDone(db, id);
   const card = getCard(db, id)!;
   const taken = saveAnswer(db, id, { action: "Approve", values: null, reply: null, notes: [] });
-  db.close();
   assert.equal(card.state, "done");
   assert.equal(card.group, "Quiet");
   assert.equal(taken, false);
+
+  // The agent keeps writing: the card stays put away until it is whole, then comes back.
+  cli(state, ["patch", id, "--body", "-"], 'why = TextContent("Because.")\n');
+  assert.equal(getCard(db, id)!.state, "done");
+  cli(state, ["patch", id, "--body", "-"], 'plan = TextContent("This way.")\n');
+  assert.equal(getCard(db, id)!.state, "open");
+  db.close();
 });
 
 test("a patch drops the picture its body stops naming, and keeps the ones still waiting for a section", async () => {

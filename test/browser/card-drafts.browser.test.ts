@@ -147,6 +147,12 @@ test("placeholders fill in with no frame reload, and the card is answerable only
     assert.ok(await sendNow.isDisabled());
     assert.ok(await reply.isDisabled());
     const before = loaded();
+    // Intent: no answer is taken on a card being written; a note typed now would be dropped by the next patch.
+    const select = () => body.getByText("Two sections follow.").click({ clickCount: 3 });
+    const offer = body.locator(".austere-selbtn");
+    await select();
+    await page.waitForTimeout(300);
+    assert.ok(await offer.isHidden(), "no note on a card being written");
 
     card(["patch", id, "--body", "-"], 'why = TextContent("First section landed.")\n');
     await body.getByText("First section landed.").waitFor({ timeout: 8000 });
@@ -158,6 +164,9 @@ test("placeholders fill in with no frame reload, and the card is answerable only
     await body.getByText("Second section landed.").waitFor({ timeout: 8000 });
     await grid.getByText("Second section landed.").waitFor({ timeout: 8000 });
     assert.equal(loaded(), before, "no frame loaded again");
+    await dialog.getByText("Writing", { exact: true }).waitFor({ state: "detached" });
+    await select();
+    await offer.waitFor();
     await dialog.getByText("Writing", { exact: true }).waitFor({ state: "detached" });
     assert.ok(await ship.isEnabled());
     assert.ok(await reply.isEnabled());
