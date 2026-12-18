@@ -2,8 +2,8 @@
 // fixture home and a trimmed Claude Code session (test/fixtures/firstmate/claude), its times moved to end a minute
 // ago. The turns, tool calls folded, the cards raised during a turn as links that open the focused card, the working
 // line, Enter sending through the stand-in fm-inbox.sh, quoting a selection or a turn (the Annotate tool), and new
-// turns that never move the page while the owner reads further up. Set CHAT_SHOTS to a folder to keep screenshots
-// (1440x900 and 390 wide, light and dark).
+// turns that never move the page while the owner reads further up, and on a phone the box to write in clear of the tab
+// bar. Set CHAT_SHOTS to a folder to keep screenshots (1440x900 and 390 wide, light and dark).
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
@@ -404,4 +404,70 @@ test('live: a new turn shows at the end while the owner reads it, and as "N new"
   await page.locator(".chat-new").waitFor({ state: "hidden" });
   assert.deepEqual(problems, []);
   await close();
+});
+
+// Intent: on a phone the box to write in never covers the tab bar while the owner reads further up the conversation
+// (it is sticky to the foot of the window, and the tab bar is fixed there), and the words read past do not show cut
+// off in the gap between the two.
+test("phone: read further up, the box to write in stays above the tab bar and every tab takes a tap", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const dir = process.env.CHAT_SHOTS;
+  // Longer than the screen whatever ran before.
+  fs.appendFileSync(session, line("12:25:10", "user", "Where does the sync conflict start?"));
+  fs.appendFileSync(
+    session,
+    line("12:25:15", "assistant", [
+      {
+        type: "text",
+        text: `In the calendar sync.\n\n${"Both commits rename the same field in the event model. ".repeat(60)}`,
+      },
+    ]),
+  );
+  for (const scheme of ["light", "dark"] as const) {
+    const { page, problems, close } = await chatTab(390, scheme);
+    await page.locator(".chat-turn", { hasText: "Both commits rename" }).waitFor();
+    // Read from halfway, then from the top: the view opens at its end.
+    for (const [at, share] of [
+      ["halfway", 0.5],
+      ["top", 0],
+    ] as const) {
+      const seen = await page.evaluate((share) => {
+        const el = document.scrollingElement!;
+        el.scrollTop = (el.scrollHeight - el.clientHeight) * share;
+        // The phone's tab bar, not the top bar's tabs (also named Views, and not shown on a phone).
+        const bar = document.querySelector<HTMLElement>("nav.tabbar")!;
+        const tabs = [...bar.querySelectorAll<HTMLElement>("a[data-view]")];
+        const covered = tabs.flatMap((tab) => {
+          const r = tab.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return hit?.closest("a[data-view]") === tab ? [] : [tab.dataset.view];
+        });
+        const boxFoot = document.querySelector(".chat-input")!.getBoundingClientRect().bottom;
+        const barTop = bar.getBoundingClientRect().top;
+        // Midway down the gap, at both sides and the middle: what is on top there is the box's own fill.
+        const showing = [1, el.clientWidth / 2, el.clientWidth - 1].filter(
+          (x) => !document.elementFromPoint(x, (boxFoot + barTop) / 2)?.closest(".chat-input"),
+        );
+        return {
+          below: el.scrollHeight - el.scrollTop - el.clientHeight,
+          boxFoot,
+          barTop,
+          tabs: tabs.length,
+          covered,
+          showing,
+        };
+      }, share);
+      if (dir) await page.screenshot({ path: path.join(dir, `phone-${at}-${scheme}.png`) });
+      assert.ok(seen.below > 300, `${at}: further up than the end (${seen.below}px below)`);
+      assert.ok(seen.tabs > 0, `${at}: the tab bar has tabs`);
+      assert.deepEqual(seen.covered, [], `${at}: every tab is the one a tap reaches`);
+      assert.ok(
+        seen.boxFoot <= seen.barTop,
+        `${at}: the box ends at ${seen.boxFoot}, the tab bar starts at ${seen.barTop}`,
+      );
+      assert.deepEqual(seen.showing, [], `${at}: the words read past show in the gap at these x`);
+    }
+    assert.deepEqual(problems, []);
+    await close();
+  }
 });
