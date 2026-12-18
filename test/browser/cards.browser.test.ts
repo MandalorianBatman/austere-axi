@@ -1318,6 +1318,7 @@ test("a sent card shows what was sent: open, in the grid, and in another browser
     INVITE_LINE,
   );
   const words = "Welcome to the shared budgets";
+  const again = "Welcome, Sam";
   const second = { name: /Second region/, checked: true };
   {
     const { page, problems, close } = await cardsTab(1440);
@@ -1343,20 +1344,29 @@ test("a sent card shows what was sent: open, in the grid, and in another browser
     // Read again as sent, the card has moved to Sent.
     await page.locator(`[data-card="${line}"]`, { hasText: "Sent" }).waitFor();
     await fieldHolds(await tileFrame(page, line), words);
+    // Answered again, the card stays in Sent: its tile on screen takes the new answer in place.
+    const reopened = await openCard(page, line);
+    await reopened.body.getByRole("textbox").fill(again);
+    await dialog.getByRole("button", { name: /Send the invite/ }).click();
+    await dialog.locator(".cf-back").click();
+    await dialog.waitFor({ state: "hidden" });
+    await page.locator(".cards-send").getByRole("button", { name: "Send it" }).click();
+    await page.locator(".cards-send").waitFor({ state: "hidden" });
+    await fieldHolds(await tileFrame(page, line), again);
     assert.deepEqual(problems, []);
     await close();
   }
   // Another browser has no drafts: the sent cards still show what was sent, and nothing is ready to send again.
   const { page, problems, close } = await cardsTab(1440);
   await (await tileFrame(page, replica)).contentFrame().getByRole("radio", second).waitFor();
-  await fieldHolds(await tileFrame(page, line), words);
+  await fieldHolds(await tileFrame(page, line), again);
   const { dialog, body } = await openCard(page, replica);
   await body.getByRole("radio", second).waitFor();
   assert.ok(await dialog.getByRole("button", { name: /Send now/ }).isDisabled(), "nothing to send");
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
   await openCard(page, line);
-  await fieldHolds(dialog.locator(".cf-body iframe"), words);
+  await fieldHolds(dialog.locator(".cf-body iframe"), again);
   assert.deepEqual(problems, []);
   await close();
 });
