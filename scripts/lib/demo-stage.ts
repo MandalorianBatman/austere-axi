@@ -1,8 +1,8 @@
 // What the two demo recordings share: the page the agent writes and the notes it gets, the cards
 // other agents posted, an isolated server and CLI to run them against, and the stage both draw: the
 // real review page in a frame, a small terminal beside it that prints what the CLI really returned,
-// a scripted pointer, and a camera. scripts/demo.ts (the README demo) leaves the camera at the
-// stage's own size; scripts/movie.ts (the launch film) moves it from shot to shot.
+// a scripted pointer, and a camera. scripts/demo.ts (the README demo) leaves the camera at rest,
+// the whole stage in view; scripts/movie.ts (the launch film) moves it from shot to shot.
 import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess, SpawnSyncReturns } from "node:child_process";
 import fs from "node:fs";
@@ -115,7 +115,7 @@ export interface StageSize {
   REVIEW_W: number;
   /** The caption card's height above the terminal; 0 leaves the terminal the full height. */
   CAP_H: number;
-  /** The viewport the stage is drawn in: the stage's own size, or the film's frame (the camera scales the stage to it). */
+  /** The viewport the stage is drawn in; the camera scales the stage to it. */
   VW: number;
   VH: number;
 }
