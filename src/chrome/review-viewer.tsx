@@ -323,7 +323,7 @@ export function MoreMenu(): ReactElement {
           <ShapeIcon shapes={DOTS} size={16} />
         </Button>
       </DropdownMenuTrigger>
-      {/* No exit animation: the menu is gone when a choice is made, so a click on ⋯ right after a choice opens it again (during an exit animation the menu still counts that click as outside). */}
+      {/* No exit animation: the menu is gone the moment it closes, so a click right after lands on the live page behind it, not on a fading item that would still take it. */}
       <DropdownMenuContent
         align="end"
         className="min-w-55 data-[state=closed]:animate-none!"
