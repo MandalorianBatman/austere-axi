@@ -53,6 +53,8 @@ export interface Question {
   /** "Something else" is picked, and what is written there. */
   other: boolean;
   text: string;
+  /** How many times the owner picked "Something else" here. A form put back (a draft, a sent answer) picks nothing. */
+  otherPicks: number;
   toggle(value: string): void;
   setOther(on: boolean): void;
   write(text: string): void;
@@ -178,6 +180,7 @@ export function useCardQuestion(spec: QuestionSpec, node: () => Element | null):
   // The Renderer restores a page's saved values in an effect of its own, which runs after this field's
   // first one. A write before then reports a form without them, and the hub would keep that as the draft.
   const [restored, setRestored] = useState(false);
+  const [otherPicks, setOtherPicks] = useState(0);
   useEffect(() => {
     // Deferred: setting state in the effect itself would be a synchronous cascade.
     let live = true;
@@ -253,6 +256,7 @@ export function useCardQuestion(spec: QuestionSpec, node: () => Element | null):
     picks,
     other: meta.on,
     text: meta.text,
+    otherPicks,
     toggle(value) {
       if (spec.shape === "single") save([value], { t: true, on: false, text: meta.text });
       else
@@ -263,6 +267,7 @@ export function useCardQuestion(spec: QuestionSpec, node: () => Element | null):
     },
     setOther(on) {
       save(spec.shape === "single" && on ? [] : picks, { t: true, on, text: meta.text });
+      if (on) setOtherPicks((n) => n + 1);
     },
     write(text) {
       save(spec.shape === "single" ? [] : picks, { t: true, on: true, text });
@@ -277,14 +282,16 @@ export function Chip({ required }: { required: boolean }) {
   return <span className="austere-chip-default">{required ? "Recommended" : "Default"}</span>;
 }
 
-/** The field a picked "Something else" opens; picking the row puts the keyboard in it. */
+/**
+ * The field a picked "Something else" opens; the owner's pick of the row puts the keyboard in it. A form put back
+ * turns the row on after the first render, which is no pick: moving the keyboard then would take it from wherever the
+ * owner is, and a grid card's frame may not move it at all (Chrome logs a permissions policy violation).
+ */
 export function OtherText({ q }: { q: Question }) {
   const ref = useRef<HTMLInputElement>(null);
-  const was = useRef(q.other);
   useEffect(() => {
-    if (q.other && !was.current) ref.current?.focus();
-    was.current = q.other;
-  }, [q.other]);
+    if (q.otherPicks) ref.current?.focus();
+  }, [q.otherPicks]);
   if (!q.other) return null;
   return (
     <input
