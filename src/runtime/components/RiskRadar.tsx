@@ -124,6 +124,12 @@ const DROP = 4;
 const EDGE = 12;
 
 /**
+ * The radar whose open legend holds its card's page taller, and that page. Only it lets the page shrink back: with
+ * one legend open by hover and another by focus, the first to close would cut off the other.
+ */
+let holding: { risk: HTMLElement; main: HTMLElement } | null = null;
+
+/**
  * Open the legend on screen. It ends under the radar's right edge where there is room; a radar first in a row is
  * only as wide as its mark, at the page's left, so its legend moves right until it fits. A page sized to its frame
  * (a card) grows to hold the legend while it is open, or the frame would cut it off.
@@ -144,12 +150,14 @@ function placeLegend(risk: HTMLElement): void {
   const bottom = r.bottom + DROP + legend.offsetHeight + EDGE;
   legend.style.display = "";
   main.style.minHeight = `${Math.ceil(bottom - main.getBoundingClientRect().top)}px`;
+  holding = { risk, main };
 }
 
-/** The legend has closed: a page sized to its frame shrinks back. */
+/** The legend has closed, or its radar has gone (a redrawn card, a page now wide enough for the large radar). */
 function releaseLegend(risk: HTMLElement): void {
-  const main = risk.closest<HTMLElement>(".austere-page");
-  if (main) main.style.minHeight = "";
+  if (holding?.risk !== risk) return;
+  holding.main.style.minHeight = "";
+  holding = null;
 }
 
 /** The large radar: each dot is its own target, with its note beside the chart on hover or focus. */
@@ -214,6 +222,12 @@ function RiskRadarView({ props, statementId }: RendererArgs<z.infer<typeof riskP
   const { ratings, problems } = useMemo(() => parseRisks(props.risks), [props.risks]);
   const worst = worstRisk(ratings);
   const room = useRoom();
+  // React runs no blur or pointer-leave for an element it removes, so the small radar lets go when it is detached.
+  const smallRisk = React.useRef<HTMLElement | null>(null);
+  const smallRef = React.useCallback((el: HTMLDivElement | null) => {
+    if (!el && smallRisk.current) releaseLegend(smallRisk.current);
+    smallRisk.current = el;
+  }, []);
   React.useEffect(() => {
     if (!worst && problems.length)
       reportRuntimeError({
@@ -233,6 +247,7 @@ function RiskRadarView({ props, statementId }: RendererArgs<z.infer<typeof riskP
     );
   return (
     <div
+      ref={smallRef}
       className={`austere-risk is-${worst}`}
       onPointerEnter={(e) => placeLegend(e.currentTarget)}
       onFocus={(e) => placeLegend(e.currentTarget)}

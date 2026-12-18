@@ -836,12 +836,14 @@ async function settled<T>(read: () => Promise<T>, ok: (v: T) => boolean): Promis
 
 // Intent (a filed defect): on a narrow page the small radar's legend opens whole on screen wherever its mark sits.
 // First in a row the radar is only as wide as its mark, at the left; last in a card it is at the foot of a frame only
-// as tall as the card. The card goes back to its own height when the legend closes.
+// as tall as the card. The card goes back to its own height when the legend closes, or when the card is posted again
+// without the radar while its legend is open (a defect found in review).
 test("a phone: the small radar's legend opens whole on screen, first in a row or last in a card", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const radar = /RiskRadar\(.*\)/.exec(BODIES.merge)![0];
+  const card = ["--title", "Two options and their risk", "--task", "LEGEND-1"];
   const id = post(
-    ["--title", "Two options and their risk"],
+    card,
     `root = Stack([row, summary, last])\nrow = Stack([first, says], "row")\nfirst = ${radar}\nsays = TextContent("Option one")\nsummary = TextContent("The Spending page has an Export CSV button.")\nlast = ${radar}\n`,
   );
   const { page, problems, close } = await cardsTab(390);
@@ -889,6 +891,18 @@ test("a phone: the small radar's legend opens whole on screen, first in a row or
   await body.getByText("Option one").hover();
   await legends.nth(0).waitFor({ state: "hidden" });
   assert.equal(await shrunk(), shut, "hover ended: the card back to its height");
+  await marks.nth(1).focus();
+  await open(1);
+  post(
+    card,
+    `root = Stack([summary])\nsummary = TextContent("The Spending page has an Export CSV button.")\n`,
+  );
+  await body.getByText("Option one").waitFor({ state: "detached" });
+  const redrawn = await settled(
+    async () => (await frame.boundingBox())!.height,
+    (h) => h < shut,
+  );
+  assert.ok(redrawn < shut, `posted again without its radars: ${redrawn}px, ${shut}px before`);
   assert.deepEqual(problems, []);
   await close();
 });
