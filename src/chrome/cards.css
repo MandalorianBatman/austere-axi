@@ -725,6 +725,10 @@
 .cf-reply textarea::placeholder {
   color: var(--muted-foreground);
 }
+/* A card being written takes no reply: its field looks as off as its buttons. */
+.cf-reply:has(textarea:disabled) {
+  opacity: 0.45;
+}
 .cf-pager {
   display: flex;
   align-items: center;
