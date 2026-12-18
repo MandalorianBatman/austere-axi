@@ -2539,13 +2539,14 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   fill: var(--austere-muted);
   font: 10px var(--austere-font-mono);
 }
+/* RiskRadar.tsx sets its width and its right edge when it opens, so it stays on screen. */
 .austere-risk-legend {
   display: none;
   position: absolute;
   z-index: 20;
   top: calc(100% + 4px);
-  right: 0;
-  width: min(380px, calc(100vw - 24px));
+  right: var(--legend-right, 0px);
+  width: var(--legend-width, min(380px, calc(100vw - 24px)));
   padding: 10px 12px;
   border: 1px solid var(--austere-line-3);
   border-radius: var(--austere-theme-radius-md);

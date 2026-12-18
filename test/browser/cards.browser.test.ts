@@ -822,6 +822,77 @@ test("a two-quality tradeoff on a phone lists each quality once, its words besid
   await close();
 });
 
+type Box = { x: number; y: number; width: number; height: number };
+
+/** `read()` once `ok` holds of it, or its last reading after five seconds, for the caller's assertion to name. */
+async function settled<T>(read: () => Promise<T>, ok: (v: T) => boolean): Promise<T> {
+  let v = await read();
+  for (let i = 0; i < 50 && !ok(v); i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    v = await read();
+  }
+  return v;
+}
+
+// Intent (a filed defect): on a narrow page the small radar's legend opens whole on screen wherever its mark sits.
+// First in a row the radar is only as wide as its mark, at the left; last in a card it is at the foot of a frame only
+// as tall as the card. The card goes back to its own height when the legend closes.
+test("a phone: the small radar's legend opens whole on screen, first in a row or last in a card", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const radar = /RiskRadar\(.*\)/.exec(BODIES.merge)![0];
+  const id = post(
+    ["--title", "Two options and their risk"],
+    `root = Stack([row, summary, last])\nrow = Stack([first, says], "row")\nfirst = ${radar}\nsays = TextContent("Option one")\nsummary = TextContent("The Spending page has an Export CSV button.")\nlast = ${radar}\n`,
+  );
+  const { page, problems, close } = await cardsTab(390);
+  const { dialog, body } = await openCard(page, id);
+  // The dialog's fade has ended, so the frame holds still.
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => a.playState !== "running"),
+  );
+  const frame = dialog.locator(".cf-body iframe");
+  const shut = (await frame.boundingBox())!.height;
+  const marks = body.locator(".austere-risk-mark");
+  const legends = body.locator(".austere-risk-legend");
+  /** Inside the phone's width, and inside the card's frame, which the card's own scroll reaches. */
+  const inside = (legend: Box, frame: Box) =>
+    legend.x >= 0 &&
+    legend.x + legend.width <= 390 &&
+    legend.y >= frame.y &&
+    legend.y + legend.height <= frame.y + frame.height;
+  const open = (i: number) =>
+    settled(
+      async () => ({
+        legend: (await legends.nth(i).boundingBox())!,
+        frame: (await frame.boundingBox())!,
+      }),
+      ({ legend, frame }) => inside(legend, frame),
+    );
+  const shrunk = () =>
+    settled(
+      async () => (await frame.boundingBox())!.height,
+      (h) => h === shut,
+    );
+  for (const [i, where] of [
+    [0, "first in a row"],
+    [1, "last in the card"],
+  ] as const) {
+    await marks.nth(i).focus();
+    const seen = await open(i);
+    assert.ok(inside(seen.legend, seen.frame), `focused ${where}: ${JSON.stringify(seen)}`);
+    await marks.nth(i).evaluate((m) => (m as HTMLElement).blur());
+    assert.equal(await shrunk(), shut, `${where}: the card back to its height`);
+  }
+  await marks.nth(0).hover();
+  const hovered = await open(0);
+  assert.ok(inside(hovered.legend, hovered.frame), `hovered: ${JSON.stringify(hovered)}`);
+  await body.getByText("Option one").hover();
+  await legends.nth(0).waitFor({ state: "hidden" });
+  assert.equal(await shrunk(), shut, "hover ended: the card back to its height");
+  assert.deepEqual(problems, []);
+  await close();
+});
+
 test("card questions: unpicked, stepped through, waited for, and answered one worded line each", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const id = post(
