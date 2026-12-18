@@ -166,15 +166,37 @@ test("drafting a waiting card again keeps its group and adds one version", async
   );
 });
 
-test("Done puts a draft away, and it is no longer being written", async () => {
+test("Done puts a draft away, and the half-written card takes no answer", async () => {
   const state = tmp();
   const id = idOf(cli(state, ["post", "--draft", "--title", "T", "--body", "-"], SKELETON).out);
   const db = await openDatabase(path.join(state, "hub.db"));
   markDone(db, id);
   const card = getCard(db, id)!;
+  const taken = saveAnswer(db, id, { action: "Approve", values: null, reply: null, notes: [] });
   db.close();
   assert.equal(card.state, "done");
-  assert.equal(card.draft, undefined);
+  assert.equal(card.group, "Quiet");
+  assert.equal(taken, false);
+});
+
+test("a patch makes room among the card's pictures by dropping those the body no longer names", async () => {
+  const state = tmp();
+  const shots = tmp();
+  const shot = (name: string): string => {
+    const file = path.join(shots, name);
+    fs.copyFileSync(PICTURE, file);
+    return file;
+  };
+  const eight = [1, 2, 3, 4, 5, 6, 7, 8].flatMap((n) => ["--picture", shot(`${n}.png`)]);
+  const first = 'why = Image("Before", "1.png")\n';
+  // prettier-ignore
+  const post = cli(state, ["post", "--draft", "--title", "T", ...eight, "--body", "-"], `${SKELETON}${first}`);
+  assert.equal(post.status, 0, post.out);
+  const id = idOf(post.out);
+  // prettier-ignore
+  const retaken = cli(state, ["patch", id, "--picture", shot("9.png"), "--body", "-"], 'why = Image("After", "9.png")\n');
+  assert.equal(retaken.status, 0, retaken.out);
+  assert.match((await read(state, id)).pictures!, /^9\.png:\d+$/);
 });
 
 test("a firstmate task's card takes drafts and patches, and the ledger keeps its kind and state", async () => {
@@ -207,6 +229,37 @@ test("a firstmate task's card takes drafts and patches, and the ledger keeps its
   assert.deepEqual(card.draft?.pending, ["plan"]);
 
   const later = await openDatabase(path.join(state, "hub.db"));
+  // A worker that fails while writing leaves no half a card: the ledger's buttons answer.
+  postToTask(later, home, "failing-task", {
+    title: "T",
+    text: null,
+    url: null,
+    body: SKELETON,
+    actions: [{ label: "A" }],
+    plan: false,
+    pending: ["why", "plan"],
+  });
+  // The crewmate's post made this card: no status line came first.
+  const fresh = later.prepare("SELECT draft FROM cards WHERE task_key = 'failing-task'").get() as {
+    draft: string | null;
+  };
+  assert.match(fresh.draft ?? "", /"pending":\["why","plan"\]/);
+  applyRecord(later, home, {
+    event: "task.status",
+    task: "failing-task",
+    state: "failed",
+    ts: 4_000_000_000,
+  });
+  const failed = later.prepare("SELECT id FROM cards WHERE task_key = 'failing-task'").get() as {
+    id: string;
+  };
+  card = getCard(later, failed.id)!;
+  assert.equal(card.draft, undefined);
+  assert.equal(card.group, "Stopped on you");
+  assert.equal(
+    saveAnswer(later, card.id, { action: "Nudge it", values: null, reply: null, notes: [] }),
+    true,
+  );
   applyRecord(later, home, {
     event: "task.status",
     task: "draft-task",

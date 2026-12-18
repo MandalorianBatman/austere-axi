@@ -79,7 +79,7 @@ let known: Set<string> | null = null;
 
 /** What a card's foot says about where it stands. */
 function standing(c: HubCard): string {
-  if (c.draft)
+  if (c.draft && c.state !== "done")
     return draftStalled(c.draft.at) ? "Stopped before it was finished" : "Still being written";
   if (c.state === "done") return "Done";
   if (c.state === "working") return "Working";
@@ -309,7 +309,7 @@ function Card({
     <li ref={cell} className={arriving ? "cc-cell arriving" : "cc-cell"}>
       <article
         // A card being written is watched, so it is not dimmed as one that waits for nothing.
-        className={`cc k-${c.kind} ${needs ? "needs" : c.draft && !draftStalled(c.draft.at) ? "writing" : "idle"}`}
+        className={`cc k-${c.kind} ${needs ? "needs" : c.draft && c.state !== "done" && !draftStalled(c.draft.at) ? "writing" : "idle"}`}
         data-card={c.id}
         draggable={manual}
         onPointerEnter={() => onLook(c.id, true, "hover")}

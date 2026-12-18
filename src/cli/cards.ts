@@ -261,7 +261,7 @@ function toCard(
     pr: cardPr(r.url, facts),
     actions,
     answer: parsed<CardAnswer | null>(r.answer, null),
-    group: draft?.group ?? groupOf(r),
+    group: (r.state !== "done" && draft?.group) || groupOf(r),
     score: scoreOf(r),
     body,
     body_default: r.body == null,
@@ -512,7 +512,8 @@ export function markDone(db: sqlite.DatabaseSync, id: string, at = Date.now()): 
         .map((r) => r.id)
     : [id];
   const st = db.prepare(
-    "UPDATE cards SET state = 'done', draft = NULL, updated_at = ?, seen_at = ? WHERE id = ?",
+    // `draft` stays: a half-written card that was put away still takes no answer.
+    "UPDATE cards SET state = 'done', updated_at = ?, seen_at = ? WHERE id = ?",
   );
   inTransaction(db, () => {
     for (const x of ids) st.run(at, at, x);
@@ -595,8 +596,8 @@ export function writeSourceCard(
     };
     const id = crypto.randomBytes(6).toString("hex");
     db.prepare(
-      `INSERT INTO cards (id, source, source_ref, project, task_key, kind, raised_by, stopped, holds, priority, title, body, text, url, actions, state, created_at, updated_at, decision_key)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO cards (id, source, source_ref, project, task_key, kind, raised_by, stopped, holds, priority, title, body, text, url, actions, state, created_at, updated_at, decision_key, draft)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       source,
@@ -617,6 +618,7 @@ export function writeSourceCard(
       at,
       at,
       row.decision_key ?? null,
+      row.draft ?? null,
     );
     return;
   }

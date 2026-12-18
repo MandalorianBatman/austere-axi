@@ -3059,10 +3059,15 @@ async function cmdCardPatch(args: string[], flags: Flags): Promise<void> {
           errors: result.errors,
           warnings: warnings.length ? warnings : undefined,
         });
-      const pictures = [
+      let pictures = [
         ...keptPictures(hub.db, row.id).filter((k) => !added.some((a) => a.name === k.name)),
         ...added,
       ];
+      // Over the cap, the ones the body no longer names make room: screenshots retaken under new names.
+      if (pictures.length > MAX_PICTURES) {
+        const { unused } = matchPictures(merged, pictures);
+        pictures = pictures.filter((p) => added.includes(p) || !unused.includes(p.name));
+      }
       if (pictures.length > MAX_PICTURES)
         return refuse(`at most ${MAX_PICTURES} pictures on a card`);
       const { unknown, unused } = matchPictures(merged, pictures);

@@ -16,7 +16,7 @@ export function useDraftStall(card: HubCard): void {
 }
 
 export function DraftTag({ card }: { card: HubCard }): ReactElement | null {
-  if (!card.draft) return null;
+  if (!card.draft || card.state === "done") return null;
   const stopped = draftStalled(card.draft.at);
   return (
     <span className={stopped ? "cc-draft stopped" : "cc-draft"}>

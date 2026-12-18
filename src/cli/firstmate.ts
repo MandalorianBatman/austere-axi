@@ -229,6 +229,11 @@ function writeTask(
       // A post may have had files and no body, which the patch then does not change.
       dropFiles(db, old.id);
     } else if (old.kind === "plan" && patch.kind === "decision") patch = { ...patch, kind: "plan" };
+    // A task that stopped writes no more of its card, and a half-written one takes no answer: show the ledger's.
+    if (old.draft && patch.stopped && at > old.updated_at) {
+      patch = { ...patch, body: null, actions: "[]" };
+      dropFiles(db, old.id);
+    }
   }
   writeSourceCard(db, "firstmate", home, task, patch, at, old);
 }

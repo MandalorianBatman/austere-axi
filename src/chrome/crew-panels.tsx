@@ -284,7 +284,8 @@ export function TasksPanel({
   const crewCards = new Set(members.map((m) => m.card));
   const rest = cards.filter((c) => !needsYou(c) && !crewCards.has(c.id));
   const others = rest.filter(
-    (c) => c.state === "working" || (c.draft && !draftStalled(c.draft.at, now)),
+    (c) =>
+      c.state === "working" || (c.state !== "done" && c.draft && !draftStalled(c.draft.at, now)),
   );
   const done = rest.filter((c) => c.state === "done");
   const working = members.length + others.length;
