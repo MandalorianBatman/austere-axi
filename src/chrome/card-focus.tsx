@@ -24,6 +24,7 @@ import type { CardCommand, Draft, FormCount } from "./card-answer.ts";
 import type { CardQuestion } from "../shared/card-questions.ts";
 import { unread } from "./cards-order.ts";
 import { PrLine } from "./pr-line.tsx";
+import { TaskKey } from "./task-key.tsx";
 import { plural, since } from "./format.ts";
 import { bytes } from "./review-format.ts";
 import { currentTheme, onTheme } from "./theme.ts";
@@ -615,7 +616,7 @@ export function CardFocus(p: FocusProps): ReactElement {
           <header className="cf-head">
             <div className="cc-head">
               <span className="cc-kind">{p.kindLabel[c.kind]}</span>
-              {c.task_key ? <span className="cc-key">{c.task_key}</span> : null}
+              {c.task_key ? <TaskKey name={c.task_key} /> : null}
               {c.project ? <span className="cc-proj">{c.project}</span> : null}
               <span className="grow" />
               <time dateTime={new Date(c.updated_at).toISOString()}>{since(c.updated_at)}</time>

@@ -301,10 +301,24 @@
   background: var(--tone);
   content: "";
 }
+/* A task name can be a sentence and a project is mostly a word: the name gives way first, down to eight characters,
+   and only then the project. A name of up to eight characters is marked short (task-key.tsx) and never shrinks: a floor
+   of its own length in ch would not hold it, as the text measures a fraction of a pixel wider than that many ch.
+   Shrinking is shared by flex-shrink times width, and even a fraction of a pixel taken from the project draws its
+   ellipsis, so the name's factor is large enough to leave the project none. The kind, the dot and the time never
+   shrink. */
 .cc-key {
-  flex: none;
+  flex-shrink: 1000000;
+  min-width: 8ch;
+  overflow: hidden;
   color: var(--secondary-foreground);
   font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cc-key.short {
+  flex: none;
+  min-width: 0;
 }
 .cc-proj {
   min-width: 0;
