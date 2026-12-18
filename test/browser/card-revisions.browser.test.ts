@@ -205,11 +205,14 @@ test("a changed choice outlines its question, not the unchanged text beside it",
     await frame.locator(".austere-mark").first().waitFor();
     // Only the question is outlined: the box sits inside the choice field, and the unchanged text has none.
     assert.equal(await frame.locator(".austere-mark").count(), 1);
-    const outlined = await frame.locator(".austere-mark").evaluate((m) => {
+    // Found and measured in one call: the page draws its outlines anew on each layout pass, so a handle to one
+    // can point at an outline already removed, whose box is empty.
+    const outlined = await frame.locator("html").evaluate(() => {
+      const mark = document.querySelector(".austere-mark")!;
       const text = [...document.querySelectorAll("*")].find(
         (e) => !e.children.length && e.textContent === "Ship on Friday?",
       )!;
-      return m.getBoundingClientRect().top >= text.getBoundingClientRect().bottom - 1;
+      return mark.getBoundingClientRect().top >= text.getBoundingClientRect().bottom - 1;
     });
     assert.ok(outlined, "the outline starts below the unchanged text");
   } finally {
