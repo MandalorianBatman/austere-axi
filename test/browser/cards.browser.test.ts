@@ -1,8 +1,8 @@
 // Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH): the hub's Cards view on a seeded card set,
 // the firstmate fixture plus cards posted with component bodies. The groups as headers with counts, bodies drawn by the
 // runtime and sized to fit, a card being looked at holds still while new cards arrive, opening marks seen, Done puts a
-// card away, the manual order survives a reload, and a phone gets one column. Set CARDS_SHOTS to a folder to keep
-// screenshots (1440x900 and 390 wide, light and dark).
+// card away, the manual order survives a reload, a phone gets one column, and a long task name stays inside its card's
+// header. Set CARDS_SHOTS to a folder to keep screenshots (1440x900 and 390 wide, light and dark).
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
@@ -1539,4 +1539,83 @@ test("a sent card shows what was sent: open, in the grid, and in another browser
   await fieldHolds(dialog.locator(".cf-body iframe"), again);
   assert.deepEqual(problems, []);
   await close();
+});
+
+/** Each piece of a card header: how far it runs past the header's right edge (the card's inner edge), and if it is cut. */
+async function headPieces(head: Locator) {
+  return head.evaluate((h) => {
+    const edge = h.getBoundingClientRect().right;
+    return Object.fromEntries(
+      [...h.children]
+        .filter((el) => !el.classList.contains("grow"))
+        .map((el) => {
+          const box = el.getBoundingClientRect();
+          // Its width with nothing pressing on it: a fraction of a pixel less draws the ellipsis, and scrollWidth and
+          // clientWidth are whole pixels.
+          (el as HTMLElement).style.flexShrink = "0";
+          const own = el.getBoundingClientRect().width;
+          (el as HTMLElement).style.flexShrink = "";
+          return [
+            el.className || el.tagName.toLowerCase(),
+            {
+              past: Math.round(box.right - edge),
+              width: Math.round(box.width),
+              cut: own - box.width > 0.01,
+            },
+          ];
+        }),
+    );
+  });
+}
+
+// The bug fixed here: a task named with a sentence ran past its card, carrying the unread dot and the time out of it.
+test("a long task name is cut with an ellipsis; the project, unread dot and time stay inside the card", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const long = post([
+    "--title",
+    "Which database should the orders table use?",
+    "--project",
+    "ledger",
+    "--task",
+    "Move the orders table from SQLite to Postgres before the holiday sale",
+    "--action",
+    "Postgres",
+    "--action",
+    "SQLite",
+  ]);
+  for (const width of [1440, 1280, 390]) {
+    const { page, problems, close } = await cardsTab(width);
+    const card = page.locator(`[data-card="${long}"]`);
+    await card.waitFor();
+    const pieces = await headPieces(card.locator(".cc-head"));
+    assert.deepEqual(Object.keys(pieces), ["cc-kind", "cc-key", "cc-proj", "cc-dot", "time"]);
+    for (const [name, p] of Object.entries(pieces))
+      assert.ok(p.past <= 0, `${width}px: ${name} runs ${p.past}px past the card`);
+    assert.ok(pieces["cc-key"].cut, `${width}px: the name is cut`);
+    assert.equal(
+      await card.locator(".cc-key").evaluate((el) => getComputedStyle(el).textOverflow),
+      "ellipsis",
+    );
+    for (const name of ["cc-kind", "cc-proj", "cc-dot", "time"]) {
+      assert.ok(pieces[name].width > 0, `${width}px: ${name} is shown`);
+      assert.ok(!pieces[name].cut, `${width}px: ${name} is whole`);
+    }
+    // A short name is not cut.
+    const short = await headPieces(page.locator(`[data-card="${ids.form}"] .cc-head`));
+    assert.ok(!short["cc-key"].cut, `${width}px: LDG-14 is whole`);
+    assert.deepEqual(problems, []);
+    await close();
+  }
+  // The focused card's header is the same row (opening it marks it seen, so after the grid's dot was checked).
+  for (const width of [1440, 390]) {
+    const { page, problems, close } = await cardsTab(width);
+    await page.locator(`[data-card="${long}"] .cc-open`).click();
+    const head = page.getByRole("dialog").locator(".cf-head .cc-head");
+    await head.waitFor();
+    const focused = await headPieces(head);
+    for (const [name, p] of Object.entries(focused))
+      assert.ok(p.past <= 0, `${width}px focused: ${name} runs ${p.past}px past the card`);
+    assert.deepEqual(problems, []);
+    await close();
+  }
 });

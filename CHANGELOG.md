@@ -41,6 +41,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 - A firstmate captain hold answered from the hub stayed in Sent after `fm-captain-hold.sh answer` closed its task, because no status line follows a captain call. The next snapshot now moves it on as it does a hold answered in firstmate's terminal: done when the task was closed, working when the hold was lifted. An answer that went in as an inbox note still waits in Sent for the first mate ([Cards](docs/cards.md#firstmate)).
 - A menu pressed open again while it was still fading out from closing (within about 150 ms) opened and shut in the same moment. It now opens, so a quick second change of Pages' project filter takes one press.
 - On a phone, the First mate view's box to write in covered the tab bar while you read further up the conversation, so the tabs were hidden and hard to tap. It now stays above the tab bar.
+- A card whose task name is a sentence no longer runs past its card on the Cards view. The name ends in an ellipsis where it does not fit, giving way before the project, and the kind, the unread dot and the time stay inside the card. The focused card's header does the same.
 - A picture in a framed page sized to its content (a card) was drawn small, because its height limit was a share of the frame's own height. It now takes the column's width, up to 560 px tall.
 
 ## 0.40.0 (2026-12-15)
