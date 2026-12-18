@@ -443,6 +443,11 @@ export interface HubCard {
   /** OpenUI Lang to render: the worker's, or a plain one made from the title and text (`body_default`). */
   body: string;
   body_default: boolean;
+  /**
+   * Set while the card is being written (`card post --draft`): the names its body still lacks, and when it was last
+   * written. It takes no answer and does not count as needing you, and keeps the group it was in (a new one is Quiet).
+   */
+  draft?: { pending: string[]; at: number };
   /** The files attached to the card, in the order posted; absent when there are none. */
   files?: CardFile[];
   /**

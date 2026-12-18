@@ -22,6 +22,19 @@ austere-axi card post --task "$FM_TASK_ID" --title "<one line>" --body card.txt 
 - `--no "Not now"` adds your own refusal (one of the four). Without one, a decision gets the hub's Decline, which answers "none of these".
 - No shell: the MCP tool `card_post` takes the same things, with `body` as text, the screenshots as `pictures` and the attachments as `files`.
 
+**A long card: draft, then patch.** For a card with three or more sections or pictures, post it before the sections exist, so the owner watches it fill in:
+
+```sh
+austere-axi card post --draft --task "$FM_TASK_ID" --title "<one line>" --body card.txt   # card.txt: root = Stack([why, plan, more])
+austere-axi card patch --task "$FM_TASK_ID" --body -   # one section, with every statement it uses, on stdin
+```
+
+- The draft's `root` names each section; the card shows loading lines for each. Patch them top down; the output's `next:` says which is next.
+- `card patch <id>` works too; anyone else passes the same `--project` and `--task` as the post. `--picture` goes with the patch that names it.
+- While anything is pending the card says Writing and takes no answer. The last patch lands it as a new card; then write your status line. A draft not patched for 30 minutes says it stopped.
+- MCP: `card_post` with `draft`, then `card_patch`.
+- A short card is one plain post.
+
 **The check step.** `card post` checks the body. A body with errors is not posted: the errors name each statement; fix those and post again. Warnings come back with the card: fix them in the next post. At most 64 KB.
 
 **The answer.** `austere-axi card answer <id> --wait 30m` (MCP: `card_answer`) returns the button, one line per question (`- database: "SQLite", changed`; also `as proposed`, `skipped`, `written in`), the form values, the owner's reply and their notes on parts of the body (`fact 2`, `step 1`, `part 3`, `Blast radius`). A firstmate crewmate does not wait: it posts, writes its status line and ends its turn, and the answer reaches it as a steering message (see The thread); waiting as well would give it the answer twice.

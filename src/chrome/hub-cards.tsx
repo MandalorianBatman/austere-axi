@@ -11,11 +11,14 @@ import {
   draftFor,
   isReady,
   keptDrafts,
+  settleHeld,
   toAnswer,
   waitingDecision,
 } from "./card-answer.ts";
 import type { Draft } from "./card-answer.ts";
 import { CardFocus, SendBar } from "./card-focus.tsx";
+import { DraftTag, useDraftStall } from "./draft-tag.tsx";
+import { draftStalled } from "../shared/card-draft.ts";
 import {
   CARD_SORTS,
   KINDS,
@@ -77,6 +80,8 @@ let known: Set<string> | null = null;
 
 /** What a card's foot says about where it stands. */
 function standing(c: HubCard): string {
+  if (c.draft && c.state !== "done")
+    return draftStalled(c.draft.at) ? "Stopped before it was finished" : "Still being written";
   if (c.state === "done") return "Done";
   if (c.state === "working") return "Working";
   if (c.state === "sent") return "Sent";
@@ -283,6 +288,7 @@ function Card({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  useDraftStall(c);
   const needs = needsYou(c);
   const isNew = unread(c);
   const words = standing(c);
@@ -303,7 +309,8 @@ function Card({
   return (
     <li ref={cell} className={arriving ? "cc-cell arriving" : "cc-cell"}>
       <article
-        className={`cc k-${c.kind} ${needs ? "needs" : "idle"}`}
+        // A card being written is watched, so it is not dimmed as one that waits for nothing.
+        className={`cc k-${c.kind} ${needs ? "needs" : c.draft && c.state !== "done" && !draftStalled(c.draft.at) ? "writing" : "idle"}`}
         data-card={c.id}
         draggable={manual}
         onPointerEnter={() => onLook(c.id, true, "hover")}
@@ -339,6 +346,7 @@ function Card({
           <span className="cc-kind">{KIND_LABEL[c.kind]}</span>
           {c.task_key ? <TaskKey name={c.task_key} /> : null}
           {c.project ? <span className="cc-proj">{c.project}</span> : null}
+          <DraftTag card={c} />
           <span className="grow" />
           {isNew ? <span className="cc-dot" title="New since you looked" /> : null}
           <time dateTime={new Date(c.updated_at).toISOString()}>{since(c.updated_at)}</time>
@@ -426,6 +434,10 @@ export function useDrafts(
     store(DRAFTS_KEY, next);
     setDrafts(next);
   };
+  useEffect(() => {
+    const next = settleHeld(draftsNow.current, every);
+    if (next) putDrafts(next);
+  }, [every]);
   /** Change a card's draft from its newest one (`null` drops it). */
   const setDraft = (c: HubCard, f: (d: Draft) => Draft | null) => {
     const next = { ...draftsNow.current };
@@ -480,6 +492,7 @@ export function OpenCard(p: {
   onGo(c: HubCard): void;
   onClose(): void;
 }): ReactElement {
+  useDraftStall(p.card);
   return (
     <CardFocus
       cards={p.cards}

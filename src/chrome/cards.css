@@ -336,6 +336,18 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.cc-draft {
+  flex: none;
+  padding: 0 7px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--secondary-foreground);
+  line-height: 18px;
+}
+.cc-draft.stopped {
+  border-style: solid;
+  color: var(--foreground);
+}
 .cc-dot {
   flex: none;
   width: 7px;
@@ -712,6 +724,10 @@
 }
 .cf-reply textarea::placeholder {
   color: var(--muted-foreground);
+}
+/* A card being written takes no reply: its field looks as off as its buttons. */
+.cf-reply:has(textarea:disabled) {
+  opacity: 0.45;
 }
 .cf-pager {
   display: flex;

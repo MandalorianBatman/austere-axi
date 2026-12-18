@@ -18,6 +18,8 @@ export interface Draft {
   picked: string[];
   /** The body's choice questions as its frame last reported them; unset until it has. */
   questions?: CardQuestion[];
+  /** A note was added while the card was being written: it stays through the patches that follow. */
+  held?: boolean;
   /** The card's `updated_at` when the owner started: an answer to that version only. */
   version: number;
 }
@@ -37,7 +39,7 @@ export const EMPTY_DRAFT: Draft = {
  */
 export function draftFor(
   drafts: Record<string, Draft>,
-  c: Pick<HubCard, "id" | "updated_at"> & { answer?: HubCard["answer"] },
+  c: Pick<HubCard, "id" | "updated_at"> & { answer?: HubCard["answer"]; draft?: HubCard["draft"] },
 ): Draft {
   const d = drafts[c.id];
   if (d && d.version === c.updated_at) return d;
@@ -46,7 +48,31 @@ export function draftFor(
   // body drops those whose option is gone); the button, the reply and the notes answered the old one, so the new card
   // is not ready by itself.
   const state = c.answer?.form ?? (d ? touchedOnly(d.state) : null);
-  return { ...EMPTY_DRAFT, state, version: c.updated_at };
+  const held = d?.held ? { notes: d.notes, ...(c.draft ? { held: true } : {}) } : {};
+  return { ...EMPTY_DRAFT, state, ...held, version: c.updated_at };
+}
+
+/**
+ * The draft with a note added. The frame queues a note being typed when its card starts being written: that one
+ * answers no older version, so the next patch must not drop it.
+ */
+export function withNote(d: Draft, note: CardNote, writing: boolean): Draft {
+  return { ...d, notes: [...d.notes, note], ...(writing ? { held: true } : {}) };
+}
+
+/**
+ * The drafts with each held note stored against its now finished card, so the next ordinary version drops it like any
+ * note; null when none is waiting. `draftFor` alone only reads, and the grid shows a card without storing its draft.
+ */
+export function settleHeld(
+  drafts: Record<string, Draft>,
+  cards: Pick<HubCard, "id" | "updated_at" | "draft" | "answer">[],
+): Record<string, Draft> | null {
+  const done = cards.filter((c) => !c.draft && drafts[c.id]?.held);
+  if (!done.length) return null;
+  const next = { ...drafts };
+  for (const c of done) next[c.id] = draftFor(drafts, c);
+  return next;
 }
 
 type Fields = Record<string, unknown>;
@@ -166,8 +192,9 @@ export const firstEmpty = (d: Draft): CardQuestion | undefined =>
 
 /** A decision the owner has not answered: it ends with an answer, so it has no Done. */
 export const waitingDecision = (
-  c: Pick<HubCard, "kind" | "state" | "source" | "unanswerable">,
+  c: Pick<HubCard, "kind" | "state" | "source" | "unanswerable" | "draft">,
 ): boolean =>
+  !c.draft &&
   !c.unanswerable &&
   c.kind === "decision" &&
   c.state === "open" &&
@@ -175,7 +202,7 @@ export const waitingDecision = (
 
 /** Whether the hub adds its own Decline to the card's buttons. */
 export const offersDecline = (
-  c: Pick<HubCard, "kind" | "state" | "source" | "unanswerable" | "actions">,
+  c: Pick<HubCard, "kind" | "state" | "source" | "unanswerable" | "actions" | "draft">,
 ): boolean => waitingDecision(c) && !c.actions.some((a) => a.declines || a.label === DECLINE);
 
 /** The button that waits for required answers: the first one, unless it is the card's "no" (given without any choice). */
@@ -183,8 +210,9 @@ export const defaultAction = (c: Pick<HubCard, "actions">) =>
   c.actions[0]?.declines ? undefined : c.actions[0];
 
 /** Ready to send: the owner did something, and a pick of the card's default button has its required answers. */
-export function isReady(d: Draft | undefined, c?: Pick<HubCard, "actions">): boolean {
-  if (!d) return false;
+export function isReady(d: Draft | undefined, c?: Pick<HubCard, "actions" | "draft">): boolean {
+  // A card being written takes no answer.
+  if (!d || c?.draft) return false;
   if (c && d.action && d.action === defaultAction(c)?.label && firstEmpty(d)) return false;
   return !!d.action || !!d.reply.trim() || d.notes.length > 0 || d.picked.length > 0;
 }

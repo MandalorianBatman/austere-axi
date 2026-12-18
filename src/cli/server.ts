@@ -3839,6 +3839,7 @@ ${FAVICON_LINK}
     if (!card) return send(res, 404, { error: "no such card" });
     if (version !== card.updated_at)
       return send(res, 409, { error: "the card changed since you opened it" });
+    if (card.draft) return send(res, 409, { error: "the card is still being written" });
     const step = cardSteps(card.body).steps.find((s) => s.command && s.command === command);
     if (!step) return send(res, 409, { error: "that command is not on this card" });
     const launcher = terminalLauncher();
@@ -4039,6 +4040,10 @@ ${FAVICON_LINK}
         // nobody is asking now.
         if (x.version !== card.updated_at) {
           results.push({ id, sent: false, error: "the card changed since you answered it" });
+          continue;
+        }
+        if (card.draft) {
+          results.push({ id, sent: false, error: "the card is still being written" });
           continue;
         }
         const answer = cleanAnswer(x.answer);

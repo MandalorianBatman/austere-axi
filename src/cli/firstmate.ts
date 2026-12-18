@@ -13,6 +13,7 @@ import { dropFiles, hasFiles, setFiles, type AttachedFile } from "./card-files.t
 import { setPictures, type Picture } from "./card-pictures.ts";
 import {
   answerText,
+  draftColumn,
   keepPost,
   parsed,
   seedRevision,
@@ -228,6 +229,11 @@ function writeTask(
       // A post may have had files and no body, which the patch then does not change.
       dropFiles(db, old.id);
     } else if (old.kind === "plan" && patch.kind === "decision") patch = { ...patch, kind: "plan" };
+    // A task that stopped writes no more of its card, and a half-written one takes no answer: show the ledger's.
+    if (old.draft && patch.stopped && at > old.updated_at) {
+      patch = { ...patch, body: null, actions: "[]" };
+      dropFiles(db, old.id);
+    }
   }
   writeSourceCard(db, "firstmate", home, task, patch, at, old);
 }
@@ -508,6 +514,8 @@ export interface WorkerPost {
   actions: CardAction[];
   /** The worker asks for a plan's approval: the card is a plan while the ledger has it as a decision. */
   plan: boolean;
+  /** The names the body does not define yet (`card post --draft`). */
+  pending?: string[];
 }
 
 /**
@@ -525,6 +533,7 @@ export function postToTask(
   return inTransaction(db, () => {
     const old = taskCard(db, home, task);
     if (old) seedRevision(db, old.id, old);
+    const draft = draftColumn(old, p.pending, old ? Math.max(at, old.updated_at + 1) : at);
     writeTask(
       db,
       home,
@@ -535,6 +544,7 @@ export function postToTask(
         body: p.body,
         actions: JSON.stringify(p.actions),
         answer: null,
+        draft,
         ...(p.url ? { url: p.url } : {}),
         ...(p.plan ? { kind: "plan" } : {}),
       },

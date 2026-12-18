@@ -121,6 +121,13 @@ export function setPictures(db: sqlite.DatabaseSync, cardId: string, pictures: P
   return true;
 }
 
+/** Every picture the card keeps, for a patch that adds to them. */
+export function keptPictures(db: sqlite.DatabaseSync, cardId: string): Picture[] {
+  return db
+    .prepare("SELECT name, type, data FROM card_pictures WHERE card_id = ? ORDER BY name")
+    .all(cardId) as unknown as Picture[];
+}
+
 export function hasPictures(db: sqlite.DatabaseSync, cardId: string): boolean {
   return !!db.prepare("SELECT 1 FROM card_pictures WHERE card_id = ? LIMIT 1").get(cardId);
 }

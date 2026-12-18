@@ -1,12 +1,12 @@
-// Placeholders for a page opened before its sections exist (`open --draft`): each name the program
-// references but does not define yet is drawn as a quiet "Not written yet" block until a patch
-// defines it. Only the render input changes: the program on screen, the file and the statement map
+// Placeholders for a page or card shown before its sections exist (`open --draft`, `card post
+// --draft`): each name the program references but does not define yet is drawn as bare loading lines
+// until a patch defines it. Only the render input changes: the program on screen, the file and the statement map
 // the annotator reads stay as they are.
 import { createParser } from "@openuidev/react-lang";
 import type { Library } from "@openuidev/react-lang";
 import { statementMap } from "../shared/statements.ts";
 
-const PLACEHOLDER = 'TextContent("Not written yet", "small")';
+const PLACEHOLDER = 'TextContent("", "small")';
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 // A bundle (`]]>openui:content`, `]]>openui:scripts`) is framed text: leave it alone.
 const BUNDLE = /^\]\]>openui:/m;
@@ -176,9 +176,9 @@ export function withPlaceholders(
 }
 
 /**
- * How placeholders look: a quiet block with three grey bars and the muted "Not written yet"; the
- * first one (written next) pulses gently. Scoped to the placeholders' own wrappers, so a section that
- * lands in one's place is drawn as usual in the same commit. Names are plain identifiers (NAME).
+ * How placeholders look: three grey loading lines with no box and no text; the first one (written
+ * next) pulses gently. Scoped to the placeholders' own wrappers, so a section that lands in one's
+ * place is drawn as usual in the same commit. Names are plain identifiers (NAME).
  */
 export function placeholderCss(names: string[]): string {
   if (!names.length) return "";
@@ -186,9 +186,7 @@ export function placeholderCss(names: string[]): string {
     `.austere-node[data-oui-c="TextContent"]:is(${list.map((n) => `[data-oui-id="${n}"]`).join(",")})`;
   const all = of(names);
   const first = of(names.slice(0, 1));
-  // No opacity on the box: it would fade the text and border with the bars. The text keeps the muted
-  // colour, the border is muted at 40% (--austere-line is too faint for a box with no fill), and only
-  // the bars change: the section being written next brightens rather than fades.
+  // Only the colour changes, not the opacity: the section being written next brightens rather than fades.
   return `@property --austere-bar-a {
   syntax: "<percentage>";
   inherits: false;
@@ -196,29 +194,23 @@ export function placeholderCss(names: string[]): string {
 }
 ${all} {
   --austere-bar: color-mix(in srgb, var(--austere-muted) var(--austere-bar-a), transparent);
-  --austere-bar-x: 16px;
   display: block;
-  box-sizing: border-box;
-  min-height: 96px;
-  padding: 12px var(--austere-bar-x);
-  border: 1px dashed color-mix(in srgb, var(--austere-muted) 40%, transparent);
-  border-radius: var(--austere-radius, 10px);
+  /* It has no content to size it: without these, a row or an aligned column gives it no width, and
+     the lines, sized in percent, vanish. */
+  align-self: stretch;
+  min-width: 120px;
+  min-height: 56px;
   background:
-    linear-gradient(var(--austere-bar), var(--austere-bar)) var(--austere-bar-x) 44px / 58% 8px no-repeat,
-    linear-gradient(var(--austere-bar), var(--austere-bar)) var(--austere-bar-x) 60px / 82% 8px no-repeat,
-    linear-gradient(var(--austere-bar), var(--austere-bar)) var(--austere-bar-x) 76px / 40% 8px no-repeat;
+    linear-gradient(var(--austere-bar), var(--austere-bar)) 0 8px / 58% 8px no-repeat,
+    linear-gradient(var(--austere-bar), var(--austere-bar)) 0 24px / 82% 8px no-repeat,
+    linear-gradient(var(--austere-bar), var(--austere-bar)) 0 40px / 40% 8px no-repeat;
   user-select: none;
 }
-/* In a page column, out by a card's padding as a card is, so its text starts on the page's text edge,
-   and a card's padding above and below, so placeholders keep the spacing of the sections they stand for. */
-.austere-page [style*="flex-direction: column"] > ${all}:not(.openui-card-card *) {
-  --austere-bar-x: var(--austere-card-pad);
-  margin-inline: calc(-1 * var(--austere-card-pad));
-  margin-block: var(--austere-card-pad-y);
+[style*="flex-direction: row"] > ${all} {
+  flex: 1 1 0;
 }
 ${all} * {
   margin: 0;
-  color: var(--austere-muted) !important;
 }
 ${first} {
   animation: austere-placeholder 1.8s ease-in-out infinite alternate;

@@ -734,6 +734,11 @@ const TOOLS: Record<string, Tool> = {
       detail: { type: "string", description: "Plain text under the title when there is no body." },
       url: { type: "string", description: "A link the card points at, such as a PR." },
       priority: { type: "integer", minimum: 0, description: "0 urgent to 3 low." },
+      draft: {
+        type: "boolean",
+        description:
+          "Post before the sections exist, for a card with three or more sections or pictures: body's root names them and card_patch writes each. The owner watches them fill in and can answer once none is pending.",
+      },
     },
     required: ["title"],
     reject: (a) =>
@@ -741,12 +746,15 @@ const TOOLS: Record<string, Tool> = {
         ? "priority is 0 (urgent) to 3 (low)"
         : a.firstmate !== undefined && a.task === undefined
           ? "firstmate needs the task it belongs to"
-          : null,
+          : a.draft && a.body === undefined
+            ? "draft needs a body that names its sections"
+            : null,
     run: (a) => [
       {
         args: [
           "card",
           "post",
+          ...(a.draft ? ["--draft"] : []),
           "--title",
           a.title,
           ...(a.kind ? ["--kind", a.kind] : []),
@@ -761,6 +769,54 @@ const TOOLS: Record<string, Tool> = {
           ...(a.pictures ?? []).flatMap((file) => ["--picture", file]),
           ...(a.files ?? []).flatMap((file) => ["--file", file]),
           ...(a.body !== undefined ? ["--body", "-"] : []),
+        ],
+        stdin: a.body,
+      },
+    ],
+  },
+  card_patch: {
+    title: "Write part of a draft card",
+    description:
+      "Merge OpenUI Lang statements into a card's body, as `patch` does a page's: after card_post with draft, one section with every statement it uses per call, until nothing is pending. Name the card by id, or by task (with project or firstmate, as posted). Errors refuse the patch and leave the card as it was. The patch that writes the last pending name lands the card as a new post.",
+    properties: {
+      id: { type: "string", description: "The card's id, as card_post returned it." },
+      task: { type: "string", description: "Instead of id: the task the card is about." },
+      project: { type: "string", description: "With task: the project the card was posted with." },
+      firstmate: {
+        type: "string",
+        description:
+          "With task: the firstmate home it belongs to (default: FM_HOME from this server's environment).",
+      },
+      body: {
+        type: "string",
+        description: "The statements to merge in (`name = null` deletes one).",
+      },
+      pictures: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Screenshot files these statements draw, as for card_post; they are added to the card's, replacing one of the same name. Use absolute paths.",
+      },
+    },
+    required: ["body"],
+    reject: (a) =>
+      (a.id === undefined) === (a.task === undefined)
+        ? "pass one of id or task"
+        : a.id !== undefined && (a.project !== undefined || a.firstmate !== undefined)
+          ? "project and firstmate go with task"
+          : null,
+    run: (a) => [
+      {
+        args: [
+          "card",
+          "patch",
+          ...(a.task ? ["--task", a.task] : []),
+          ...(a.project ? ["--project", a.project] : []),
+          ...(a.firstmate ? ["--firstmate", a.firstmate] : []),
+          ...(a.pictures ?? []).flatMap((file) => ["--picture", file]),
+          "--body",
+          "-",
+          ...(a.id ? ["--", a.id] : []),
         ],
         stdin: a.body,
       },
