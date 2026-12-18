@@ -871,6 +871,130 @@ test("a two-quality tradeoff on a phone lists each quality once, its words besid
   await close();
 });
 
+type Box = { x: number; y: number; width: number; height: number };
+type Watched = Window & { leastRoom?: number; watch?: ResizeObserver };
+
+/** `read()` once `ok` holds of it, or its last reading after five seconds, for the caller's assertion to name. */
+async function settled<T>(read: () => Promise<T>, ok: (v: T) => boolean): Promise<T> {
+  let v = await read();
+  for (let i = 0; i < 50 && !ok(v); i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    v = await read();
+  }
+  return v;
+}
+
+// Intent (a filed defect): on a narrow page the small radar's legend opens whole on screen wherever its mark sits.
+// First in a row the radar is only as wide as its mark, at the left; last in a card it is at the foot of a frame only
+// as tall as the card. The card goes back to its own height when the legend closes, or when the card is posted again
+// without the radar while its legend is open. Defects found in review: a legend open by focus kept its room when one
+// open by hover closed, and an open legend is placed again when the screen narrows.
+test("a phone: the small radar's legend opens whole on screen, first in a row or last in a card", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const radar = /RiskRadar\(.*\)/.exec(BODIES.merge)![0];
+  const card = ["--title", "Two options and their risk", "--task", "LEGEND-1"];
+  const id = post(
+    card,
+    `root = Stack([row, summary, last])\nrow = Stack([first, says], "row")\nfirst = ${radar}\nsays = TextContent("Option one")\nsummary = TextContent("The Spending page has an Export CSV button.")\nlast = ${radar}\n`,
+  );
+  const { page, problems, close } = await cardsTab(390);
+  const { dialog, body } = await openCard(page, id);
+  // The dialog's fade has ended, so the frame holds still.
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => a.playState !== "running"),
+  );
+  const frame = dialog.locator(".cf-body iframe");
+  const shut = (await frame.boundingBox())!.height;
+  const marks = body.locator(".austere-risk-mark");
+  const legends = body.locator(".austere-risk-legend");
+  /** Inside the card's frame, which sits on the phone's screen and whose height the card's own scroll reaches. */
+  const inside = (legend: Box, frame: Box) =>
+    legend.x >= frame.x &&
+    legend.x + legend.width <= frame.x + frame.width &&
+    legend.y >= frame.y &&
+    legend.y + legend.height <= frame.y + frame.height;
+  const open = (i: number) =>
+    settled(
+      async () => ({
+        legend: (await legends.nth(i).boundingBox())!,
+        frame: (await frame.boundingBox())!,
+      }),
+      ({ legend, frame }) => inside(legend, frame),
+    );
+  const shrunk = () =>
+    settled(
+      async () => (await frame.boundingBox())!.height,
+      (h) => h === shut,
+    );
+  for (const [i, where] of [
+    [0, "first in a row"],
+    [1, "last in the card"],
+  ] as const) {
+    await marks.nth(i).focus();
+    const seen = await open(i);
+    assert.ok(inside(seen.legend, seen.frame), `focused ${where}: ${JSON.stringify(seen)}`);
+    await marks.nth(i).evaluate((m) => (m as HTMLElement).blur());
+    assert.equal(await shrunk(), shut, `${where}: the card back to its height`);
+  }
+  await marks.nth(0).hover();
+  const hovered = await open(0);
+  assert.ok(inside(hovered.legend, hovered.frame), `hovered: ${JSON.stringify(hovered)}`);
+  await body.getByText("Option one").hover();
+  await legends.nth(0).waitFor({ state: "hidden" });
+  assert.equal(await shrunk(), shut, "hover ended: the card back to its height");
+  await marks.nth(1).focus();
+  await open(1);
+  const austerePage = body.locator(".austere-page");
+  // The page's least room under the focused legend, at each size it takes: when the page shrinks under it, the
+  // frame's resize places the legend again a moment later, and a reading after that would not see the card jump.
+  await austerePage.evaluate((main) => {
+    const legend = main.querySelectorAll(".austere-risk-legend")[1];
+    const room = () => main.getBoundingClientRect().bottom - legend.getBoundingClientRect().bottom;
+    const w = window as Watched;
+    w.leastRoom = room();
+    w.watch = new ResizeObserver(() => (w.leastRoom = Math.min(w.leastRoom!, room())));
+    w.watch.observe(main);
+  });
+  await marks.nth(0).hover();
+  await legends.nth(0).waitFor();
+  await body.getByText("Option one").hover();
+  await legends.nth(0).waitFor({ state: "hidden" });
+  // Two frames: the resize observer has reported the layout of the frame the hover ended in.
+  const least = await austerePage.evaluate(
+    () =>
+      new Promise<number>((done) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            const w = window as Watched;
+            w.watch!.disconnect();
+            done(w.leastRoom!);
+          }),
+        ),
+      ),
+  );
+  assert.ok(least >= 0, `the last focused while the first opened and closed: ${least}px under it`);
+  await page.setViewportSize({ width: 320, height: 844 });
+  const narrowed = await open(1);
+  assert.ok(
+    inside(narrowed.legend, narrowed.frame),
+    `narrowed to 320: ${JSON.stringify(narrowed)}`,
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(1);
+  post(
+    card,
+    `root = Stack([summary])\nsummary = TextContent("The Spending page has an Export CSV button.")\n`,
+  );
+  await body.getByText("Option one").waitFor({ state: "detached" });
+  const redrawn = await settled(
+    async () => (await frame.boundingBox())!.height,
+    (h) => h < shut,
+  );
+  assert.ok(redrawn < shut, `posted again without its radars: ${redrawn}px, ${shut}px before`);
+  assert.deepEqual(problems, []);
+  await close();
+});
+
 test("card questions: unpicked, stepped through, waited for, and answered one worded line each", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const id = post(

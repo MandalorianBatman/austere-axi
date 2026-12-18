@@ -118,6 +118,67 @@ function placeNotes(chart: HTMLElement): void {
   chart.style.setProperty("--note-room", `${(flip ? right : r.left) - GAP}px`);
 }
 
+/** The legend's widest, its gap under the mark, and its least distance from the page's sides (austere.css). */
+const LEGEND = 380;
+const DROP = 4;
+const EDGE = 12;
+
+/**
+ * Each open legend's radar and, on a page sized to its frame (a card), that page and the height the legend needs it
+ * to be. Two can be open at once, one by hover and one by focus: the page holds the taller, and closing one keeps
+ * the other's.
+ */
+const open = new Map<HTMLElement, { main: HTMLElement | null; height: number }>();
+
+/** A card's page as tall as its tallest open legend needs, or its own height when none is open. */
+function fit(main: HTMLElement): void {
+  let most = 0;
+  for (const o of open.values()) if (o.main === main) most = Math.max(most, o.height);
+  main.style.minHeight = most ? `${most}px` : "";
+}
+
+/** The page narrowed or widened (a phone turned, a window resized) while a legend is open. */
+function placeOpen(): void {
+  for (const risk of [...open.keys()]) placeLegend(risk);
+}
+
+/**
+ * Open the legend on screen. It ends under the radar's right edge where there is room; a radar first in a row is
+ * only as wide as its mark, at the page's left, so its legend moves right until it fits. A page sized to its frame
+ * (a card) grows to hold the legend while it is open, or the frame would cut it off.
+ */
+function placeLegend(risk: HTMLElement): void {
+  const legend = risk.querySelector<HTMLElement>(".austere-risk-legend");
+  if (!legend) return;
+  const r = risk.getBoundingClientRect();
+  const page = document.documentElement.clientWidth;
+  const width = Math.min(LEGEND, page - 2 * EDGE);
+  const end = Math.min(Math.max(r.right, EDGE + width), page - EDGE);
+  risk.style.setProperty("--legend-width", `${width}px`);
+  risk.style.setProperty("--legend-right", `${r.right - end}px`);
+  if (!open.size) window.addEventListener("resize", placeOpen);
+  const main = risk.closest<HTMLElement>(".austere-page");
+  if (!main || !("austereFitted" in document.documentElement.dataset)) {
+    open.set(risk, { main: null, height: 0 });
+    return;
+  }
+  // Shown for the reading: the hover rule may not apply until after this event.
+  legend.style.display = "block";
+  const bottom = r.bottom + DROP + legend.offsetHeight + EDGE;
+  legend.style.display = "";
+  open.set(risk, { main, height: Math.ceil(bottom - main.getBoundingClientRect().top) });
+  fit(main);
+}
+
+/** The legend has closed, or its radar has gone (a redrawn card, a page now wide enough for the large radar). */
+function releaseLegend(risk: HTMLElement): void {
+  const was = open.get(risk);
+  if (!was) return;
+  open.delete(risk);
+  if (!open.size) window.removeEventListener("resize", placeOpen);
+  if (was.main) fit(was.main);
+}
+
 /** The large radar: each dot is its own target, with its note beside the chart on hover or focus. */
 function Chart({ ratings, summary }: { ratings: RiskRating[]; summary: string }) {
   const id = useId();
@@ -180,6 +241,12 @@ function RiskRadarView({ props, statementId }: RendererArgs<z.infer<typeof riskP
   const { ratings, problems } = useMemo(() => parseRisks(props.risks), [props.risks]);
   const worst = worstRisk(ratings);
   const room = useRoom();
+  // React runs no blur or pointer-leave for an element it removes, so the small radar lets go when it is detached.
+  const smallRisk = React.useRef<HTMLElement | null>(null);
+  const smallRef = React.useCallback((el: HTMLDivElement | null) => {
+    if (!el && smallRisk.current) releaseLegend(smallRisk.current);
+    smallRisk.current = el;
+  }, []);
   React.useEffect(() => {
     if (!worst && problems.length)
       reportRuntimeError({
@@ -198,7 +265,20 @@ function RiskRadarView({ props, statementId }: RendererArgs<z.infer<typeof riskP
       </div>
     );
   return (
-    <div className={`austere-risk is-${worst}`}>
+    <div
+      ref={smallRef}
+      className={`austere-risk is-${worst}`}
+      onPointerEnter={(e) => placeLegend(e.currentTarget)}
+      onFocus={(e) => placeLegend(e.currentTarget)}
+      // Open while hovered or focused, as the legend's rule shows it: the one that ends asks whether the other holds.
+      onPointerLeave={(e) => {
+        if (!e.currentTarget.matches(":focus-within")) releaseLegend(e.currentTarget);
+      }}
+      onBlur={(e) => {
+        const risk = e.currentTarget;
+        if (!risk.contains(e.relatedTarget) && !risk.matches(":hover")) releaseLegend(risk);
+      }}
+    >
       {/* Focus shows the legend as hover does; the radar itself is a picture of the rows under it. */}
       <div
         className="austere-risk-mark"
