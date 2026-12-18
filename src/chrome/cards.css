@@ -224,6 +224,16 @@
 .cc-cell {
   min-width: 0;
 }
+/* A card that has just been posted waits out of the grid's flow, unseen, until its body is drawn (hub-cards.tsx). Fixed
+   at the window's corner: a frame outside the window is not run, so it would never say how tall it is, and the
+   grid's own top may be scrolled out of it. Not visibility: hidden: that stops the page being run as well. */
+.cc-cell.arriving {
+  position: fixed;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  pointer-events: none;
+}
 
 /* ── a card ── */
 .cc {

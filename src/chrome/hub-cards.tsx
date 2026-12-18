@@ -2,7 +2,7 @@
 // colour and the rest dimmed, under the six groups when sorted by attention. Each card's body is drawn by the runtime in
 // a sandboxed frame (/hub/card/<id>, card density). The grid follows the pulse (useLoad), but never moves a card the
 // owner is looking at (cards-order.ts `hold`). Beside it the Tasks and Activity panels (crew-panels.tsx).
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { ChevronDown, Check } from "lucide-react";
 import type { CardAnswersResult, CardKind, CardsResponse, HubCard } from "../shared/hub-api.ts";
@@ -65,6 +65,16 @@ export const KIND_LABEL = Object.fromEntries(KINDS.map((k) => [k.id, k.label])) 
 const ROW = 4;
 const GAP = 12;
 
+/**
+ * A card posted while the grid is on screen is drawn off to the side, unseen, and takes its place in one step once its
+ * body has said how tall it is: no empty frame, no card that shrinks as its body lands, and no animation. A card that
+ * never says (a frame that did not load) shows after ARRIVAL_WAIT_MS all the same. Long enough that a busy machine's
+ * slow frame still lands first: a card that is shown at the placeholder's height and then resizes is the flash itself.
+ */
+const ARRIVAL_WAIT_MS = 4000;
+/** The ids in this view's first read of the cards (none, if it had none), null until that read: a card not in it arrives. */
+let known: Set<string> | null = null;
+
 /** What a card's foot says about where it stands. */
 function standing(c: HubCard): string {
   if (c.state === "done") return "Done";
@@ -108,7 +118,19 @@ function openExternal(url: unknown): void {
  * (`answer.form`), or the body's defaults when there is none; an answer sent while it is on screen restarts the body
  * from it in place.
  */
-function CardFrame({ card, max }: { card: HubCard; max?: number }): ReactElement {
+function CardFrame({
+  card,
+  max,
+  eager,
+  onDrawn,
+}: {
+  card: HubCard;
+  max?: number;
+  /** The frame loads now, not when it nears the screen: a card arriving is off to the side until it has. */
+  eager?: boolean;
+  /** The frame has said how tall its page is. */
+  onDrawn?: () => void;
+}): ReactElement {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
   const loadKey = card.pictures ?? "";
@@ -141,6 +163,8 @@ function CardFrame({ card, max }: { card: HubCard; max?: number }): ReactElement
     listening.current = false;
   }, [loadKey]);
   useEffect(catchUp, [formKey]);
+  const drawn = useRef(onDrawn);
+  drawn.current = onDrawn;
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (!ref.current || e.source !== ref.current.contentWindow) return;
@@ -164,9 +188,10 @@ function CardFrame({ card, max }: { card: HubCard; max?: number }): ReactElement
         // draws is still init's form.
         given.current = drawn;
         catchUp();
-      } else if (d.type === "size" && typeof d.height === "number" && d.height > 0)
+      } else if (d.type === "size" && typeof d.height === "number" && d.height > 0) {
         setHeight(Math.ceil(d.height));
-      else if (d.type === "open-url") openExternal(d.url);
+        drawn.current?.();
+      } else if (d.type === "open-url") openExternal(d.url);
     };
     window.addEventListener("message", onMessage);
     const off = onTheme((theme) => post({ type: "theme", theme }));
@@ -184,7 +209,7 @@ function CardFrame({ card, max }: { card: HubCard; max?: number }): ReactElement
         title={card.title}
         src={`/hub/card/${card.id}#austere-density=card&austere-theme=${currentTheme()}`}
         sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-        loading="lazy"
+        loading={eager ? "eager" : "lazy"}
         // In the grid the card opens on a click anywhere: the body is a picture of it.
         tabIndex={max != null ? -1 : undefined}
         style={{ height: height ? Math.min(height, max ?? height) : 96 }}
@@ -195,6 +220,8 @@ function CardFrame({ card, max }: { card: HubCard; max?: number }): ReactElement
 
 interface CardProps {
   card: HubCard;
+  /** It was not in this view's first read of the cards (read once, when the card first shows). */
+  unplaced?: boolean;
   manual: boolean;
   onOpen(c: HubCard): void;
   onLook(id: string, on: boolean, how: "hover" | "focus"): void;
@@ -203,8 +230,49 @@ interface CardProps {
 }
 
 /** One card in the grid; its cell spans as many grid rows as the card is tall. */
-function Card({ card: c, manual, onOpen, onLook, onMove, onStep }: CardProps): ReactElement {
+function Card({
+  card: c,
+  unplaced,
+  manual,
+  onOpen,
+  onLook,
+  onMove,
+  onStep,
+}: CardProps): ReactElement {
   const cell = useRef<HTMLLIElement>(null);
+  const [arrived] = useState(!!unplaced);
+  const [arriving, setArriving] = useState(arrived);
+  // Placed for good in this view: a sort that remounts the card in another section does not make it arrive again.
+  const place = () => {
+    known?.add(c.id);
+    setArriving(false);
+  };
+  const placed = useRef(place);
+  placed.current = place;
+  // Off to the side at the width of a cell, so its body is laid out as it will be.
+  useLayoutEffect(() => {
+    const li = cell.current;
+    if (!arriving || !li?.parentElement) return;
+    const column = getComputedStyle(li.parentElement).gridTemplateColumns.split(" ")[0];
+    li.style.width = /^[\d.]+px$/.test(column) ? column : "260px";
+    // Unseen, so unreachable by keys and by screen readers too.
+    li.inert = true;
+    // A hidden tab draws no frame, so the wait runs only while the tab is shown and starts over on each showing.
+    let late: ReturnType<typeof setTimeout> | undefined;
+    const wait = () => {
+      clearTimeout(late);
+      if (document.visibilityState === "hidden") return;
+      late = setTimeout(() => placed.current(), ARRIVAL_WAIT_MS);
+    };
+    document.addEventListener("visibilitychange", wait);
+    wait();
+    return () => {
+      li.style.width = "";
+      li.inert = false;
+      document.removeEventListener("visibilitychange", wait);
+      clearTimeout(late);
+    };
+  }, [arriving]);
   useEffect(() => {
     const li = cell.current;
     const el = li?.firstElementChild;
@@ -233,7 +301,7 @@ function Card({ card: c, manual, onOpen, onLook, onMove, onStep }: CardProps): R
     onStep(c.id, by);
   };
   return (
-    <li ref={cell} className="cc-cell">
+    <li ref={cell} className={arriving ? "cc-cell arriving" : "cc-cell"}>
       <article
         className={`cc k-${c.kind} ${needs ? "needs" : "idle"}`}
         data-card={c.id}
@@ -277,7 +345,7 @@ function Card({ card: c, manual, onOpen, onLook, onMove, onStep }: CardProps): R
         </div>
         {/* The plain body says the title itself. */}
         {c.body_default ? null : <h3 className="cc-title">{c.title}</h3>}
-        <CardFrame card={c} max={320} />
+        <CardFrame card={c} max={320} eager={arrived} onDrawn={arriving ? place : undefined} />
         {c.pr ? <PrLine pr={c.pr} /> : null}
         {reply ? (
           <p className="cc-reply">
@@ -476,6 +544,16 @@ export function CardsView(): ReactElement {
   const all = data ? data.groups.flatMap((g) => g.cards) : [];
   const every = result.loaded?.data.every.groups.flatMap((g) => g.cards) ?? [];
   const answers = useDrafts(all, every);
+  const loaded = !!result.loaded;
+  useEffect(() => {
+    if (loaded && !known) known = new Set(every.map((c) => c.id));
+  });
+  useEffect(
+    () => () => {
+      known = null;
+    },
+    [],
+  );
   const inProject = all.filter((c) => !project || c.project === project);
   const projects = [...new Set(all.map((c) => c.project).filter((p): p is string => !!p))].sort();
   const shownIds = sections.flatMap((s) => s.cards.map((c) => c.id));
@@ -657,7 +735,7 @@ function CardGrid({
   const list = (
     <ul className="cards-grid">
       {s.cards.map((c) => (
-        <Card key={c.id} card={c} {...card} />
+        <Card key={c.id} card={c} unplaced={known !== null && !known.has(c.id)} {...card} />
       ))}
     </ul>
   );

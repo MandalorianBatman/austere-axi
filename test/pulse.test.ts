@@ -1,5 +1,5 @@
-// The hub's pulse (GET /hub/api/pulse), which a tab left open asks every few seconds: a tick that moves when hub.db
-// is written, by the server or by another process, and not when it is read; asking never keeps an idle server up.
+// The hub's pulse, asked for (GET /hub/api/pulse) or pushed (GET /hub/api/events): a tick that moves when hub.db is
+// written, by the server or by another process, and not when it is read; neither way keeps an idle server up.
 // And the owner's app as an installable web app: its manifest and icons.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -190,6 +190,76 @@ const READS = [
   "/",
 ];
 
+interface Stream {
+  res: http.IncomingMessage;
+  /** The pulses heard, in order. */
+  heard: PulseResponse[];
+  /** Resolves once the server or the test ended the stream. */
+  ended: Promise<void>;
+  /** The first pulse heard from now on that `is` accepts. Fails after `ms`. */
+  next(is: (p: PulseResponse) => boolean, ms?: number): Promise<PulseResponse>;
+  close(): void;
+}
+
+/** The owner's GET /hub/api/events, as an EventSource holds it; resolves at its first pulse. */
+function events(srv: Server): Promise<Stream> {
+  const owner = ownerHeaders(srv.state);
+  return new Promise((resolve, reject) => {
+    const r = http.get(
+      {
+        host: "127.0.0.1",
+        port: srv.port,
+        path: "/hub/api/events",
+        agent: false,
+        headers: { host: `127.0.0.1:${srv.port}`, cookie: owner.cookie },
+      },
+      (res) => {
+        const heard: PulseResponse[] = [];
+        const waiting = new Set<() => void>();
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk: string) => {
+          text += chunk;
+          const blocks = text.split("\n\n");
+          text = blocks.pop() ?? "";
+          for (const block of blocks) {
+            const data = /^event: pulse\ndata: (.*)$/.exec(block)?.[1];
+            if (data) heard.push(JSON.parse(data) as PulseResponse);
+          }
+          for (const look of waiting) look();
+          if (heard.length) resolve(stream);
+        });
+        const ended = new Promise<void>((done) => res.on("close", done));
+        res.on("error", () => {});
+        const stream: Stream = {
+          res,
+          heard,
+          ended,
+          next(is, ms = 5000) {
+            const from = heard.length;
+            return new Promise((found, failed) => {
+              const timer = setTimeout(() => {
+                waiting.delete(look);
+                failed(new Error(`no such pulse in ${ms} ms: ${JSON.stringify(heard)}`));
+              }, ms);
+              const look = (): void => {
+                const hit = heard.slice(from).find(is);
+                if (!hit) return;
+                clearTimeout(timer);
+                waiting.delete(look);
+                found(hit);
+              };
+              waiting.add(look);
+            });
+          },
+          close: () => r.destroy(),
+        };
+      },
+    );
+    r.on("error", reject);
+  });
+}
+
 test("ChangeCounter: moves when another connection commits, not when one reads; 0 when there is no database", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "austere-pulse-db-"));
   const file = path.join(dir, "hub.db");
@@ -268,6 +338,78 @@ test("the pulse: the owner's only; its tick moves on a write by the server or by
   assert.notEqual((await pulse(again)).run, run, "a restart moves the run");
 });
 
+// The task's intent: a card posted by any process reaches the open hub at once, over a stream that is the owner's only.
+test("the events stream: the owner's only; the pulse on connect, then what another process wrote within a second; silent while nothing changes", async () => {
+  const srv = await startServer({ AUSTERE_AXI_PERSIST: "1" });
+  assert.equal((await call(srv, "GET", "/hub/api/events", { as: "nobody" })).status, 403);
+  assert.equal(
+    (await call(srv, "GET", "/hub/api/events", { headers: { origin: "http://evil.example" } }))
+      .status,
+    403,
+    "another site's page cannot listen",
+  );
+  assert.equal((await call(srv, "POST", "/hub/api/events", { body: {} })).status, 405);
+
+  for (const route of READS) assert.equal((await call(srv, "GET", route)).status, 200, route);
+  const asked = await pulse(srv);
+  const stream = await events(srv);
+  try {
+    assert.equal(stream.res.statusCode, 200);
+    assert.equal(stream.res.headers["content-type"], "text/event-stream");
+    assert.deepEqual(stream.heard, [asked], "what the pulse answers, once, on connect");
+    // Several of the server's checks later, nothing: following writes nothing.
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.equal(stream.heard.length, 1, "nothing changed, nothing sent");
+
+    const next = stream.next((p) => p.tick !== asked.tick, 10_000);
+    const posted = spawnSync(
+      process.execPath,
+      ["src/cli/main.ts", "card", "post", "--title", "Ship it?", "--detail", "d"],
+      { env: srv.env, encoding: "utf8" },
+    );
+    assert.equal(posted.status, 0, posted.stdout + posted.stderr);
+    // From the command's exit: its write is committed by then.
+    const exited = Date.now();
+    await next;
+    assert.ok(Date.now() - exited < 1000, `heard ${Date.now() - exited} ms after card post`);
+  } finally {
+    stream.close();
+  }
+});
+
+// The ledger and the first mate's session are files, not hub.db: the stream is sent when only one of them moves.
+test(
+  "the events stream: a firstmate file that grows is sent with no write to hub.db",
+  { skip: process.platform === "win32" && "firstmate's scripts are POSIX shell" },
+  async () => {
+    const home = path.join(WORK, "fm-events");
+    fs.cpSync(path.join(import.meta.dirname, "fixtures", "firstmate", "home"), home, {
+      recursive: true,
+    });
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-pulse-state-"));
+    const add = spawnSync(process.execPath, ["src/cli/main.ts", "card", "firstmate", home], {
+      env: { ...process.env, AUSTERE_AXI_STATE_DIR: state },
+      encoding: "utf8",
+    });
+    assert.equal(add.status, 0, add.stdout + add.stderr);
+    // No pass over the home within the test: the server writes nothing of its own.
+    const srv = await startServer({ AUSTERE_AXI_CARD_POLL_MS: "3600000" }, state);
+    const stream = await events(srv);
+    try {
+      const first = stream.heard[0];
+      const pushed = stream.next((p) => p.fleet !== first.fleet);
+      fs.appendFileSync(
+        path.join(home, "state", "fleet-ledger.jsonl"),
+        '{"v":1,"ts":1790134000,"event":"task.pr_ready","task":"docs","pr":"https://github.com/acme/shop/pull/3"}\n',
+      );
+      assert.equal((await pushed).tick, first.tick, "only the ledger moved");
+    } finally {
+      stream.close();
+    }
+    await stop(srv);
+  },
+);
+
 test("a tab that only asks the pulse does not keep an idle server up; reading the hub's lists does", async () => {
   // An agent is attached somewhere while the server starts, so a slow start cannot let it idle out before the test
   // reaches it (a health probe is not use); the test then detaches it, and only requests keep the server up.
@@ -300,6 +442,32 @@ test("a tab that only asks the pulse does not keep an idle server up; reading th
       null,
       "the server did not idle out while a tab asked the pulse",
     );
+  } finally {
+    db.close();
+  }
+});
+
+test("an open events stream does not keep an idle server up", async () => {
+  // Attached as above, until the stream is open.
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-pulse-state-"));
+  const db = await openDatabase(path.join(state, "hub.db"));
+  db.exec("INSERT INTO attach_settings (scope, scope_id, state) VALUES ('page', 'p1', 'on')");
+  try {
+    const srv = await startServer({ AUSTERE_AXI_IDLE_TIMEOUT_MS: "1000" }, state);
+    const stream = await events(srv);
+    const exited = once(srv.child, "exit");
+    db.exec("UPDATE attach_settings SET state = 'off'");
+    // A server the stream keeps up would idle out too once the test let go of it: it must be the server that ends.
+    let gaveUp = false;
+    const late = setTimeout(() => {
+      gaveUp = true;
+      stream.close();
+    }, 20_000);
+    await stream.ended;
+    clearTimeout(late);
+    assert.equal(gaveUp, false, "the server did not idle out while the stream was open");
+    await exited;
+    assert.equal(srv.child.exitCode, 0, "it stopped as an idle server does");
   } finally {
     db.close();
   }
@@ -345,7 +513,7 @@ test("the app manifest: public on this computer, a standalone window at the hub,
   const hub = await call(srv, "GET", "/", { headers: { accept: "text/html" } });
   assert.equal(hub.status, 200);
   assert.ok(hub.data.includes(`<link rel="manifest" href="${MANIFEST_PATH}">`));
-  assert.match(hub.data, /"pulse":5000/);
+  assert.match(hub.data, /"pulse":5000,"events":true/);
   const door = await call(srv, "GET", "/", { as: "nobody", headers: { accept: "text/html" } });
   assert.equal(door.status, 403);
   assert.doesNotMatch(door.data, /rel="manifest"/);

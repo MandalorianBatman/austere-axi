@@ -250,8 +250,10 @@ export interface SidebarResponse {
 export type SidebarProjectMoreResponse = SidebarProjectPage;
 
 /**
- * GET /hub/api/pulse : whether anything the hub lists may have changed. The owner's app asks every `HubBoot.pulse` ms
- * and reads its lists again when `tick` is not the one it saw last. Asking is not use: it never keeps an idle server up.
+ * GET /hub/api/pulse : whether anything the hub lists may have changed. The owner's app reads its lists again when
+ * `tick` is not the one it saw last. With `HubBoot.events` it is sent this as the `pulse` event of GET /hub/api/events,
+ * once on connect and again when any field changes, and asks every `HubBoot.pulse` ms only while it has no such stream.
+ * Neither asking nor the stream is use: they never keep an idle server up.
  */
 export interface PulseResponse {
   /**
@@ -1043,6 +1045,11 @@ export interface HubBoot {
    * route and the app does not ask (austere-cloud; the lists then follow the owner's own moves, as before).
    */
   pulse?: number;
+  /**
+   * The service has GET /hub/api/events, and the app follows it instead of asking the pulse, unless `pulse` is absent
+   * or 0. Absent: the app only asks.
+   */
+  events?: boolean;
   /**
    * The run of the server that wrote this document, as `PulseResponse.run` names it. The app compares the pulse's first
    * answer with it: what the document and its first reads showed may be a server's that restarted before that answer.

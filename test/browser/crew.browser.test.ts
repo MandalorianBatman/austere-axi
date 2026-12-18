@@ -303,7 +303,7 @@ test("Tasks: the open view follows a crewmate's next tool call without a reload"
         },
       })}\n`,
     );
-    // The pulse asks every few seconds: the row and its open summary change under the reader.
+    // The server pushes the pulse to the hub: the row and its open summary change under the reader.
     await row.filter({ hasText: "Grep: poller" }).waitFor({ timeout: 20_000 });
     await summary.filter({ hasText: "Grep: poller" }).waitFor({ timeout: 20_000 });
     assert.deepEqual(problems, []);

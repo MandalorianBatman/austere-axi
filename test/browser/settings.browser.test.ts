@@ -147,6 +147,8 @@ before(async () => {
     AUSTERE_AXI_CLOUD_URL: "http://127.0.0.1:9",
     AUSTERE_AXI_NO_OPEN: "1",
     OPENUI_TELEMETRY_DISABLED: "1",
+    // These tests count the settings reads on a paused page clock; a pushed change would read in real time, outside it.
+    AUSTERE_AXI_PULSE_MS: "0",
   };
   for (const name of [
     "PI_SESSION_ID",

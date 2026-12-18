@@ -134,15 +134,34 @@ async function cardsTab(
   return { page, problems, close: () => context.close() };
 }
 
-/** Every card's frame on screen has said how tall its page is (one off screen loads when scrolled to). */
+/**
+ * Every card's frame on screen has said how tall its page is (one off screen loads when scrolled to).
+ * A frame not yet heard from is 96px tall, and a body can measure 96px too, so no 96px frame
+ * left and no frame changing height for six seconds is the same answer.
+ */
 async function bodiesDrawn(page: Page): Promise<void> {
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll<HTMLIFrameElement>(".cc-body iframe")]
-      .filter(
-        (f) => f.getBoundingClientRect().top < innerHeight && f.getBoundingClientRect().bottom > 0,
-      )
-      .every((f) => f.style.height !== "96px"),
-  );
+  const heights = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll<HTMLIFrameElement>(".cc-body iframe")]
+        .filter(
+          (f) =>
+            f.getBoundingClientRect().top < innerHeight && f.getBoundingClientRect().bottom > 0,
+        )
+        .map((f) => `${f.closest("[data-card]")?.getAttribute("data-card")}:${f.style.height}`)
+        .join(),
+    );
+  let last = "";
+  let since = Date.now();
+  const end = Date.now() + 30_000;
+  while (Date.now() < end) {
+    const now = await heights();
+    if (now !== last) {
+      last = now;
+      since = Date.now();
+    } else if (!now.includes(":96px") || Date.now() - since >= 6000) return;
+    await page.waitForTimeout(100);
+  }
+  assert.fail("the card frames on screen never settled");
 }
 
 /**
@@ -1633,4 +1652,269 @@ test("a long task name is cut with an ellipsis; the project, unread dot and time
     assert.deepEqual(problems, []);
     await close();
   }
+});
+
+// The task's intent: what an agent posts shows in an open hub tab at once, at the default pulse setting.
+test("a card posted by another process while Cards is open shows by the stream, with no ask of the pulse", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await cardsTab(1440);
+  await bodiesDrawn(page);
+  await page.mouse.move(2, 2);
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/hub/api/pulse")) asked.push(r.url());
+  });
+  const fresh = post([
+    "--title",
+    "Rotate the export key?",
+    "--project",
+    "ledger",
+    "--priority",
+    "0",
+  ]);
+  // From the command's exit: its write is committed by then. A card that is still arriving is not on screen yet.
+  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 6000 });
+  assert.deepEqual(asked, [], "the card came by the stream, not by asking the pulse");
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+// The task's intent: a card shows once, whole, not as an empty frame that then shrinks to its body.
+type Shown = { id: string; card: number; frame: number };
+
+/** Every animation frame, the height of each card on screen (not waiting off to the side) and of its frame. */
+async function sampleCards(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __shown: Shown[]; __late: string[] };
+    w.__shown = [];
+    w.__late = [];
+    const tick = () => {
+      // A body that has said its height ends the arrival in that same render; one still waiting after that sat out the fallback.
+      for (const li of document.querySelectorAll(".cc-cell.arriving")) {
+        const frame = li.querySelector("iframe");
+        if (frame && frame.style.height !== "96px")
+          w.__late.push(li.querySelector("[data-card]")?.getAttribute("data-card") ?? "");
+      }
+      for (const li of document.querySelectorAll(".cc-cell:not(.arriving)")) {
+        const card = li.querySelector("[data-card]");
+        const frame = li.querySelector("iframe");
+        if (card && frame)
+          w.__shown.push({
+            id: card.getAttribute("data-card") ?? "",
+            card: Math.round(card.getBoundingClientRect().height),
+            frame: Math.round(frame.getBoundingClientRect().height),
+          });
+      }
+      requestAnimationFrame(tick);
+    };
+    tick();
+  });
+}
+
+/** The card was shown, its place is on screen, and it had one size every frame it was shown. */
+async function shownOnce(page: Page, id: string): Promise<void> {
+  await page.locator(`.cc-cell:not(.arriving) [data-card="${id}"]`).waitFor({ timeout: 6000 });
+  // Long enough for a frame that was not waited for to land and resize.
+  await page.waitForTimeout(1500);
+  const mine = (
+    await page.evaluate(() => (window as unknown as { __shown: Shown[] }).__shown)
+  ).filter((s) => s.id === id);
+  const last = mine.at(-1);
+  assert.ok(last, "the card was shown");
+  const late = await page.evaluate(() => (window as unknown as { __late: string[] }).__late);
+  assert.ok(
+    !late.includes(id),
+    "the card was placed when its body was drawn, not when the wait ran out",
+  );
+  assert.notEqual(last.frame, 96, "the body has a height of its own, not the placeholder's");
+  assert.deepEqual(
+    [...new Set(mine.map((s) => `${s.card}/${s.frame}`))],
+    [`${last.card}/${last.frame}`],
+    "every frame it was on screen, it had the size it keeps",
+  );
+  const cell = page.locator(`.cc-cell:has([data-card="${id}"])`);
+  assert.equal(await cell.evaluate((li) => li.style.width), "", "it is left no width of its own");
+  const box = await cardBox(page, id);
+  assert.ok(box && box.y < 900 && box.y + box.height > 0, "its place is on screen");
+}
+
+const tall = (n: number) =>
+  `root = Stack([${Array.from({ length: n }, (_, i) => `t${i}`).join(", ")}])\n` +
+  Array.from({ length: n }, (_, i) => `t${i} = TextContent("Line ${i} of the card.")`).join("\n");
+
+test("a card posted while Cards is open arrives whole: shown once its body is drawn, and never at a size it later leaves", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  // A project of its own, so the new card's place is on screen for shownOnce's check.
+  post(
+    ["--title", "Name the export", "--project", "arrival", "--task", "name"],
+    'root = Stack([t])\nt = TextContent("Month and year.")',
+  );
+  const { page, problems, close } = await cardsTab(1440);
+  await page.getByRole("button", { name: /^arrival\b/ }).click();
+  await bodiesDrawn(page);
+  await page.mouse.move(2, 2);
+  await sampleCards(page);
+  const fresh = post(
+    ["--title", "Rotate the export key?", "--project", "arrival", "--task", "rotate"],
+    'root = Stack([t])\nt = TextContent("Rotate it today.")',
+  );
+  await shownOnce(page, fresh);
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+test("a card posted while the grid is scrolled arrives whole where its place is on screen", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  for (let i = 0; i < 6; i++)
+    post(["--title", `Scrolled ${i}`, "--project", "zzzy", "--task", `s${i}`], tall(20));
+  // By project, the new card of the last project is the last card; its row needs room for it.
+  const sorted = async (page: Page) => {
+    await page.getByRole("button", { name: /^Sort:/ }).click();
+    await page.getByRole("menuitemradio", { name: /^Project/ }).click();
+  };
+  const probe = await cardsTab(1440);
+  await sorted(probe.page);
+  const { count, columns } = await probe.page.evaluate(() => ({
+    count: document.querySelectorAll(".cc-cell").length,
+    columns: getComputedStyle(
+      document.querySelector(".cards-grid") as Element,
+    ).gridTemplateColumns.split(" ").length,
+  }));
+  await probe.close();
+  if (count % columns === 0)
+    post(["--title", "Scrolled filler", "--project", "zzzy", "--task", "fill"], tall(20));
+  const { page, problems, close } = await cardsTab(1440);
+  await sorted(page);
+  await bodiesDrawn(page);
+  // The grid's top is out of the window; the new card's place is not.
+  await page.evaluate(() => document.getElementById("content")?.scrollTo(0, 1e6));
+  await page.mouse.move(2, 2);
+  await bodiesDrawn(page);
+  const top = await page.locator(".cards-grid").first().boundingBox();
+  assert.ok(top && top.y < 0, "the grid's top is scrolled out of the window");
+  await sampleCards(page);
+  const fresh = post(
+    ["--title", "Rotate it", "--project", "zzzz", "--task", "late"],
+    'root = Stack([t])\nt = TextContent("Rotate it today.")',
+  );
+  await shownOnce(page, fresh);
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+test("a card that has arrived stays shown when the sort puts it in another section", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  post(
+    ["--title", "Name the export", "--project", "resorted", "--task", "name"],
+    'root = Stack([t])\nt = TextContent("Month and year.")',
+  );
+  const { page, problems, close } = await cardsTab(1440);
+  await page.getByRole("button", { name: /^resorted\b/ }).click();
+  await bodiesDrawn(page);
+  const fresh = post(
+    ["--title", "Rotate the export key?", "--project", "resorted", "--task", "rotate"],
+    'root = Stack([t])\nt = TextContent("Rotate it today.")',
+  );
+  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 6000 });
+  await page.getByRole("button", { name: /^Sort:/ }).click();
+  await page.getByRole("menuitemradio", { name: /^Project/ }).click();
+  await page.locator(`[data-card="${fresh}"]`).waitFor();
+  assert.equal(
+    await page.locator(".cc-cell.arriving").count(),
+    0,
+    "it does not arrive a second time",
+  );
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+test("a card posted while the owner looks at another arrives whole once they look away", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  post(
+    ["--title", "Name the export", "--project", "held", "--task", "name"],
+    'root = Stack([t])\nt = TextContent("Month and year.")',
+  );
+  const { page, problems, close } = await cardsTab(1440);
+  await page.getByRole("button", { name: /^held\b/ }).click();
+  await bodiesDrawn(page);
+  await page.locator("[data-card] .cc-open").first().hover();
+  const fresh = post(
+    ["--title", "Rotate the export key?", "--project", "held", "--task", "rotate"],
+    'root = Stack([t])\nt = TextContent("Rotate it today.")',
+  );
+  // The card waits while the pointer rests on another; nothing of it is drawn.
+  await page.waitForTimeout(2000);
+  assert.equal(await page.locator(`[data-card="${fresh}"]`).count(), 0, "held back");
+  await sampleCards(page);
+  await page.mouse.move(2, 2);
+  await shownOnce(page, fresh);
+  assert.deepEqual(problems, []);
+  await close();
+});
+
+test("a card whose wait began while the tab was shown stops waiting when the tab is hidden", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  post(
+    ["--title", "Name the export", "--project", "shownthenhid", "--task", "name"],
+    'root = Stack([t])\nt = TextContent("Month and year.")',
+  );
+  const { page, problems, close } = await cardsTab(1440);
+  await page.getByRole("button", { name: /^shownthenhid\b/ }).click();
+  await bodiesDrawn(page);
+  const visibility = (value: "hidden" | "visible") =>
+    page.evaluate((v) => {
+      Object.defineProperty(document, "visibilityState", { value: v, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, value);
+  await page.route("**/hub/card/**", (route) => route.abort());
+  const fresh = post(
+    ["--title", "Rotate the export key?", "--project", "shownthenhid", "--task", "rotate"],
+    'root = Stack([t])\nt = TextContent("Rotate it today.")',
+  );
+  await page.locator(".cc-cell.arriving").waitFor();
+  await visibility("hidden");
+  // Longer than the arrival's own wait, so only the tab being hidden can be what holds the card.
+  await page.waitForTimeout(5000);
+  assert.equal(await page.locator(".cc-cell.arriving").count(), 1, "still waiting while hidden");
+  await visibility("visible");
+  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 8000 });
+  assert.deepEqual(
+    problems.filter((p) => !/Failed to load resource/.test(p)),
+    [],
+  );
+  await close();
+});
+
+test("a card posted while the tab is hidden waits for the tab to be shown before it takes its place", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  post(
+    ["--title", "Name the export", "--project", "hiddenarr", "--task", "name"],
+    'root = Stack([t])\nt = TextContent("Month and year.")',
+  );
+  const { page, problems, close } = await cardsTab(1440);
+  await page.getByRole("button", { name: /^hiddenarr\b/ }).click();
+  await bodiesDrawn(page);
+  const visibility = (value: "hidden" | "visible") =>
+    page.evaluate((v) => {
+      Object.defineProperty(document, "visibilityState", { value: v, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, value);
+  await visibility("hidden");
+  // A hidden tab runs no frame; this stands in for that by letting no card page load.
+  await page.route("**/hub/card/**", (route) => route.abort());
+  const fresh = post(
+    ["--title", "Rotate the export key?", "--project", "hiddenarr", "--task", "rotate"],
+    'root = Stack([t])\nt = TextContent("Rotate it today.")',
+  );
+  await page.locator(".cc-cell.arriving").waitFor();
+  // Longer than the arrival's own wait, so only the tab being hidden can be what holds the card.
+  await page.waitForTimeout(5000);
+  assert.equal(await page.locator(".cc-cell.arriving").count(), 1, "still waiting while hidden");
+  await visibility("visible");
+  await page.locator(`.cc-cell:not(.arriving) [data-card="${fresh}"]`).waitFor({ timeout: 8000 });
+  assert.deepEqual(
+    problems.filter((p) => !/Failed to load resource/.test(p)),
+    [],
+  );
+  await close();
 });
