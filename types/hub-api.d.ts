@@ -430,6 +430,11 @@ export interface HubCard {
   body_default: boolean;
   /** The files attached to the card, in the order posted; absent when there are none. */
   files?: CardFile[];
+  /**
+   * The names and byte sizes of the body's pictures ("a.png:1200,b.webp:340"); absent when it has none. Compare for
+   * equality only: a frame loads its pictures by address, so it loads again when this changes.
+   */
+  pictures?: string;
   /** The owner's last answer, or null. Posting the card again clears it. */
   answer: CardAnswer | null;
   /** The thread, oldest first: your answers, whether they were taken, and the replies. Posting the card again keeps it. */

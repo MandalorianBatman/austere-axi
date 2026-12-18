@@ -84,7 +84,7 @@ export interface RenderIssue {
 /** Messages the frame posts over the review bridge. Frame code is untrusted. */
 export type FrameMessage = { austere: 1 } & (
   | { type: "hello" }
-  | { type: "ready"; title?: string }
+  | { type: "ready"; title?: string; served?: string }
   | { type: "annotate" | "action"; item: unknown }
   | { type: "errors"; errors?: RenderIssue[] }
   | { type: "runtime-error"; error?: RenderIssue }
@@ -132,7 +132,7 @@ export type ChromeMessage =
   | { type: "presence"; marks: { statement: string; name: string; colour: string }[] }
   | { type: "history-counts"; counts: Record<string, number> }
   | { type: "notes"; notes: NoteMark[] }
-  | { type: "source"; program: string };
+  | { type: "source"; program: string; state?: Record<string, unknown> | null };
 
 /** Where a note stands. `done` and `discarded` notes are not outlined on the page. */
 export type NoteStatus =

@@ -134,3 +134,22 @@ export function getPicture(
     .prepare("SELECT name, type, data FROM card_pictures WHERE card_id = ? AND name = ?")
     .get(cardId, name) as Picture | undefined;
 }
+
+/**
+ * What the cards list of their pictures (of `ids`, or of every card), by card id: each name and byte size, in name
+ * order. A frame loads its pictures by address, so it loads again when this changes and not otherwise.
+ */
+export function picturesOf(db: sqlite.DatabaseSync, ids?: string[]): Map<string, string> {
+  const rows = db
+    .prepare(
+      `SELECT card_id, name, length(data) AS size FROM card_pictures
+       ${ids ? `WHERE card_id IN (${ids.map(() => "?").join(",")})` : ""} ORDER BY card_id, name`,
+    )
+    .all(...(ids ?? [])) as { card_id: string; name: string; size: number }[];
+  const out = new Map<string, string>();
+  for (const r of rows) {
+    const prev = out.get(r.card_id);
+    out.set(r.card_id, `${prev ? `${prev},` : ""}${encodeURIComponent(r.name)}:${r.size}`);
+  }
+  return out;
+}

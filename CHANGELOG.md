@@ -6,6 +6,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ### Changed
 
+- A card posted again shows its new body in the frames already on screen, in the grid and open, with no reload: a fold you opened stays open, a choice you picked stays picked, and what changed is outlined. A frame loads again only when the card's pictures or, for the open card on a phone, its density changed. `HubCard` gains `pictures`, a stamp of the picture names and sizes the frames follow, in the `austere-axi/hub-api` types ([Cards](docs/cards.md#the-dashboard)).
 - A firstmate status line changes its card within half a second instead of up to 15 s: the server reads a home's ledger as soon as its size changes, and the Tasks panel's crewmate rows follow. The snapshot (once a minute) and the inbox read (every 15 s) keep their pace, and a snapshot no longer overrides a task whose line arrived while it was being taken. An open hub shows the change at its next read, a few seconds later ([Cards](docs/cards.md#firstmate)).
 
 - Diagrams keep their shape on every screen. A diagram that runs across (`Architecture`, `Flowchart`, `StateMachine`, `Tree`, `OrgChart`, `ERDiagram` and `ClassDiagram` with direction `auto`) stays across, and lanes stay columns, on a phone too: one wider than its block shrinks to a legible size and scrolls sideways inside the block instead of being restacked top to bottom. Direction `down` still runs a diagram top to bottom, and **Expand** is unchanged ([Components and packs](docs/components-and-packs.md)).

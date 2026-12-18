@@ -73,7 +73,7 @@ export interface ReportedError {
  * are `unknown`: the data crosses a postMessage boundary.
  */
 export type ChromeToFrame =
-  | { type: "source"; program: unknown }
+  | { type: "source"; program: unknown; state?: unknown }
   | { type: "reveal"; id: string }
   | { type: "highlight"; ids: unknown; scroll: unknown; card?: unknown }
   | { type: "presence"; marks: unknown }
@@ -115,7 +115,7 @@ export type FrameToChrome =
   | { type: "questions"; questions: CardQuestion[] }
   | { type: "runtime-error"; error: RuntimeErrorEntry }
   | { type: "hello"; title: string; version: string }
-  | { type: "ready"; title: string; version: string }
+  | { type: "ready"; title: string; version: string; served?: string }
   | { type: "scroll"; y: number }
   /** The folds now open, for a host that reloads the frame and hands them back in `init`. */
   | { type: "folds"; open: string[] }
@@ -361,7 +361,13 @@ interface AppProps {
 }
 
 function App({ programRef, initialLibrary, bridge, annotator, initialState }: AppProps) {
-  const [view, setView] = useState({ program: programRef.current, library: initialLibrary });
+  // `restart` remounts the whole body (see the "source" handler); `state` is what a mount starts from.
+  const [view, setView] = useState({
+    program: programRef.current,
+    library: initialLibrary,
+    restart: 0,
+    state: initialState,
+  });
   const theme = useTheme();
   const program = view.program;
   const pendingFlash = useRef<string[] | null>(null);
@@ -378,7 +384,7 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
 
   useEffect(
     () =>
-      bridge.on("source", async ({ program: next }) => {
+      bridge.on("source", async ({ program: next, ...rest }) => {
         if (typeof next !== "string" || next === programRef.current) return;
         const changed = changedStatementIds(programRef.current, next);
         const keepTyping = onlyAdds(programRef.current, next, changed, lastPlaceholders.current);
@@ -392,7 +398,22 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
         const library = await prepare(next);
         if (programRef.current !== next) return;
         pendingFlash.current = changed;
-        setView({ program: next, library });
+        // A card's frame sends the owner's touched answers along with a new body (`state`, null for none). The
+        // form keeps the values it stored for the old body, untouched defaults included, so a changed default
+        // would stay hidden (a card's questions need no Form: PlanStrip, TradeoffChart): the body starts again from those
+        // answers, as a reload would have.
+        const restart = "state" in rest;
+        // The restarted body has had no owner action; a field used in the old one is not a pick in it.
+        if (restart) lastField = undefined;
+        const state =
+          rest.state && typeof rest.state === "object"
+            ? (rest.state as Record<string, unknown>)
+            : undefined;
+        setView((v) =>
+          restart
+            ? { program: next, library, restart: v.restart + 1, state }
+            : { ...v, program: next, library },
+        );
       }),
     [bridge],
   );
@@ -564,12 +585,13 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
       <main className="austere-page">
         <Renderer
           response={drawn.response}
+          key={view.restart}
           library={view.library}
           isStreaming={false}
           onAction={onAction}
           onError={onError}
           onStateUpdate={onStateUpdate}
-          initialState={initialState}
+          initialState={view.state}
         />
       </main>
     </ThemeProvider>
@@ -767,7 +789,12 @@ function boot() {
       };
       setTimeout(restore, 30);
     }
-    bridge.send({ type: "ready", title: document.title, version: VERSION });
+    bridge.send({
+      type: "ready",
+      title: document.title,
+      version: VERSION,
+      served: document.documentElement.dataset.austereServed,
+    });
   });
   bridge.on("focus-question", (d) => {
     if (typeof d.key === "string") focusQuestion(d.key);

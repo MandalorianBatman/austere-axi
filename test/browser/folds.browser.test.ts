@@ -294,11 +294,11 @@ test("a focused card's folds start closed, fit the frame as they open and stay o
       );
       await shot(page, `folds-card-open-${width}`);
 
-      // A new version of the card loads the frame again.
+      // A new version of the card is drawn in place: the frame's address stays and its folds were never closed.
       const version = await iframe.getAttribute("src");
       postCard(program(`Use Postgres, seen at ${width} wide.`));
       await frame.getByText(`Use Postgres, seen at ${width} wide.`).waitFor({ timeout: 15_000 });
-      assert.notEqual(await iframe.getAttribute("src"), version);
+      assert.equal(await iframe.getAttribute("src"), version);
       await frame.locator('[data-oui-id="reason"]').waitFor({ state: "visible" });
       assert.equal(await expanded(frame, "Why this one"), "true");
       assert.equal(await expanded(frame, "Files it changes"), "false");
