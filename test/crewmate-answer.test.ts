@@ -166,6 +166,34 @@ test("a keyed decision: fm-send --resolve-key with the card's title, the answer,
   }
 });
 
+test("an approved plan's parts go to the first mate as their own note, once, beside the answer that went to the crewmate (the captain's choice on the plan-parts question)", async () => {
+  const h = home();
+  meta(h, "auth-api");
+  const { db, card } = await setup(h);
+  try {
+    const c = card("auth-api");
+    const plan =
+      "careful_plan: If they approved, file each part as a task.\n1. Build the API (implement)";
+    const answer = { ...ANSWER, values: { careful_plan: plan.replace("careful_plan: ", "") } };
+    const send = fmSend(h);
+    const inbox = fmInbox();
+    const d = await deliverAnswer(h, c, answer, { db, send: send.run, run: inbox.run });
+    assert.equal(d.via, "fm-send.sh", "the answer itself still goes to the crewmate");
+    assert.equal(d.note, null, "the thread row follows the crewmate's record");
+    assert.equal(send.calls.length, 1);
+    assert.equal(inbox.notes.length, 1, "one note for the first mate: the parts");
+    assert.ok(inbox.notes[0].includes(plan), "the worded parts reach the first mate whole");
+    assert.match(inbox.notes[0], /which cannot start tasks; the plan's parts are yours to file/);
+    // Without a plan value nothing goes to the first mate.
+    const none = fmInbox();
+    await deliverAnswer(h, c, ANSWER, { db, send: send.run, run: none.run });
+    assert.deepEqual(none.notes, []);
+  } finally {
+    db.close();
+    fs.rmSync(h, { recursive: true, force: true });
+  }
+});
+
 test("a retry never sends twice: a record with the request line already there, or written before a nonzero exit, counts as sent", async () => {
   const h = home();
   meta(h, "auth-api");

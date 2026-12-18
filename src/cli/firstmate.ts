@@ -783,7 +783,10 @@ export async function deliverAnswer(
   let fallback: string | undefined;
   if (forCrewmate(card, answer)) {
     const sent = await answerCrewmate(home, card, words, { db, run, send, now });
-    if ("delivered" in sent) return sent.delivered;
+    if ("delivered" in sent) {
+      await sendPlanParts(home, card, answer, run);
+      return sent.delivered;
+    }
     fallback = sent.why;
   }
   const refused = fallback
@@ -803,6 +806,26 @@ export async function deliverAnswer(
     note: { id: sent.id, requestId, announced: sent.announced, acknowledged: sent.acknowledged },
     ...(fallback ? { fallback: `fm-send refused it: ${fallback}` } : {}),
   };
+}
+
+/**
+ * An approved plan's worded parts (the `<name>_plan` form values) are work for the first mate to file as tasks: a
+ * crewmate cannot start tasks. The answer itself went to the crewmate, so the parts go to the first mate as their own
+ * inbox note. A failed send throws; the retry finds the crewmate's record and lands each message once.
+ */
+async function sendPlanParts(
+  home: string,
+  card: Pick<CardRow, "id" | "title" | "task_key" | "updated_at">,
+  answer: CardAnswer,
+  run?: InboxRunner,
+): Promise<void> {
+  const parts = Object.entries(answer.values ?? {})
+    .filter(([k, v]) => k.endsWith("_plan") && typeof v === "string" && v.trim())
+    .map(([k, v]) => `${k}: ${v}`);
+  if (!parts.length) return;
+  const body = `The captain answered on ${card.task_key} ("${card.title}"). The answer went straight to the crewmate, which cannot start tasks; the plan's parts are yours to file:\n${parts.join("\n")}`;
+  const requestId = `austere-plan-${card.id}-${card.updated_at}-${crypto.createHash("sha256").update(body).digest("hex").slice(0, 12)}`;
+  await sendNote(home, requestId, body, run);
 }
 
 /** The decision key the card asks, as the ledger gave it. */
