@@ -3716,7 +3716,7 @@ ${FAVICON_LINK}
         return { sent: false, error: "that firstmate home is no longer read" };
       }
       try {
-        delivered = await deliverAnswer(card.source_ref, card, answer);
+        delivered = await deliverAnswer(card.source_ref, card, answer, { db: hub.db });
         via = delivered.via;
       } catch (err) {
         const why = (err as { stderr?: unknown }).stderr;
@@ -3730,14 +3730,7 @@ ${FAVICON_LINK}
         };
       }
     }
-    // A pass that wrote the card while the command ran (GitHub already says merged) has the newer state: keep it.
-    const now = getCard(hub.db, card.id);
-    if (now && now.updated_at !== card.updated_at) {
-      return { sent: true, via, version: now.updated_at };
-    }
-    const at = Math.max(Date.now(), card.updated_at + 1);
-    inTransaction(hub.db, () => {
-      saveAnswer(hub.db, card.id, { ...answer, via }, at);
+    const sentRow = (at: number) => {
       if (delivered)
         recordSent(hub.db, {
           ref: card.id,
@@ -3745,7 +3738,21 @@ ${FAVICON_LINK}
           text: delivered.text,
           at,
           note: delivered.note,
+          crewmate: delivered.crewmate ?? null,
+          fallback: delivered.fallback ?? null,
         });
+    };
+    // A pass that wrote the card while the command ran (GitHub already says merged; fm-send's own close, or the
+    // crewmate's first status line) has the newer state: keep it, and still put what was sent in the thread.
+    const now = getCard(hub.db, card.id);
+    if (now && now.updated_at !== card.updated_at) {
+      sentRow(Date.now());
+      return { sent: true, via, version: now.updated_at };
+    }
+    const at = Math.max(Date.now(), card.updated_at + 1);
+    inTransaction(hub.db, () => {
+      saveAnswer(hub.db, card.id, { ...answer, via }, at);
+      sentRow(at);
     });
     return { sent: true, via, version: at };
   }

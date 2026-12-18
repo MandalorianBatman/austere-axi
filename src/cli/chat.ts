@@ -3,7 +3,15 @@
 // firstmate raised during each of the first mate's turns.
 import type sqlite from "node:sqlite";
 import type { ChatResponse, ChatTurn } from "../shared/hub-api.ts";
-import { CHAT_REF, chatNotes, chatReplies, readyOf, recordSent } from "./card-thread.ts";
+import {
+  CHAT_REF,
+  activitySeen,
+  chatNotes,
+  chatReplies,
+  crewmateActivity,
+  readyOf,
+  recordSent,
+} from "./card-thread.ts";
 import { mateTold } from "./firstmate-brief.ts";
 import { mateState, type InboxRunner } from "./firstmate-inbox.ts";
 import { readPrimary } from "./primary-read.ts";
@@ -95,7 +103,15 @@ export async function sendChat(
   at = Date.now(),
   run?: InboxRunner,
 ): Promise<void> {
-  const sent = await sendPrimary(home, id, text, run);
+  // The first mate's next note opens with the crewmate threads' news since the last one.
+  const activity = crewmateActivity(db, home, at);
+  const sent = await sendPrimary(
+    home,
+    id,
+    activity.head ? `${activity.head}\n\n${text}` : text,
+    run,
+  );
+  if (activity.upTo) activitySeen(db, home, activity.upTo);
   db.prepare("INSERT OR IGNORE INTO chat_sent (id, home, text, at) VALUES (?, ?, ?, ?)").run(
     id,
     home,

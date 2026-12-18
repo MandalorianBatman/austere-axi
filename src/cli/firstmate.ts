@@ -20,7 +20,9 @@ import {
   writeSourceCard,
 } from "./cards.ts";
 import type { CardAction, CardAnswer, CardPatch, CardRow } from "./cards.ts";
+import { activitySeen, crewmateActivity } from "./card-thread.ts";
 import { sendNote, type InboxRunner } from "./firstmate-inbox.ts";
+import { requestLine, sendToCrewmate, type SendRunner } from "./firstmate-send.ts";
 import { fleetRecord, fleetSnapshot } from "./fleet.ts";
 import { syncGithub } from "./github.ts";
 import { syncNoMistakes } from "./nomistakes.ts";
@@ -97,6 +99,9 @@ export interface SourceRow {
 
 type Patch = CardPatch;
 
+/** How fm-send's `resolved` line opens when it closes the decision an austere answer carried (see answerCrewmate's body). */
+const FM_SEND_CLOSE = "answered: The captain answered on your card";
+
 /** The card a status line makes. needs-decision is a decision; blocked a decision when it carries a key, else attention; failed and stale attention; done a note. Anything else: the worker is on it. */
 export function statusPatch(
   task: string,
@@ -106,11 +111,14 @@ export function statusPatch(
 ): Patch {
   const line = (text ?? "").trim();
   const title = (fallback: string) => line.split("\n")[0].slice(0, 200) || fallback;
-  const base = { text: line || null };
+  // The key is what `fm-send --resolve-key` closes; only a decision has one.
+  const base = { text: line || null, decision_key: null as string | null };
   switch (state) {
     case "needs-decision":
       return {
         ...base,
+        // firstmate files a decision written without a key under "default"; fm-send closes it by that name.
+        decision_key: key || "default",
         kind: "decision",
         raised_by: "agent",
         state: "open",
@@ -121,6 +129,7 @@ export function statusPatch(
       return key
         ? {
             ...base,
+            decision_key: key,
             kind: "decision",
             raised_by: "agent",
             state: "open",
@@ -155,6 +164,19 @@ export function statusPatch(
         title: title(`${task} is done`),
       };
     default:
+      // fm-send closes austere's own message with a `resolved` line that carries a capped excerpt of the captain's words and
+      // the crewmate's instruction; the card keeps a plain title and no text instead of becoming that excerpt. A crewmate's
+      // own `resolved` line (a phase ended, a blocker cleared) is an ordinary status line and keeps its words.
+      if (state === "resolved" && line.startsWith(FM_SEND_CLOSE))
+        return {
+          ...base,
+          text: null,
+          kind: "note",
+          raised_by: "agent",
+          state: "working",
+          stopped: 0,
+          title: `${task} is working on your answer`,
+        };
       return {
         ...base,
         kind: "note",
@@ -421,7 +443,13 @@ export function reconcile(
       else if (state === "failed" && card?.kind !== "attention")
         patch = statusPatch(t.id, "failed", null, t.current_state?.detail);
       else if (!asks && state === "working" && card?.state === "open" && card.stopped)
-        patch = { state: "working", stopped: 0, kind: "note", raised_by: "agent" };
+        patch = {
+          state: "working",
+          stopped: 0,
+          kind: "note",
+          raised_by: "agent",
+          decision_key: null,
+        };
       if (!card && state === "done") continue;
       if (t.project && !card?.project) patch.project = t.project;
       if (card || Object.keys(patch).length) writeTask(db, home, t.id, patch, at);
@@ -677,23 +705,63 @@ export async function syncSource(
   return out;
 }
 
-/** How an answer reached firstmate: the command used, and the inbox note it became (none for a captain hold). */
+/** How an answer reached firstmate or its crewmate: the command used, and the record it became (none for a captain hold). */
 export interface Delivered {
   via: string;
   /** The words as sent: the thread shows them. */
   text: string;
+  /** The inbox note the first mate holds for it. */
   note: { id: string; requestId: string; announced: boolean; acknowledged: boolean } | null;
+  /** Sent straight to the crewmate: its steering record (null when fm-send said sent and its record cannot be followed). */
+  crewmate?: { record: string | null; requestId: string; taken: boolean };
+  /** Why an answer that belonged to the crewmate went to the first mate. */
+  fallback?: string;
 }
 
 /** The line that ends a card-answer note: how the first mate puts its answer in the card's thread. */
 export const REPLY_LINE =
   "To answer the captain on this card, run `bin/fm-inbox.sh reply <this note's id> -` with your words on stdin.";
 
+/** The line that ends an answer sent to a crewmate: how it answers in the card's thread. */
+export const CREWMATE_REPLY_LINE =
+  'Do the work, then answer once in the card\'s thread: run `austere-axi card reply --task "$FM_TASK_ID" --body -` with your words on stdin.';
+
 /**
- * Hand the owner's answer to firstmate through its own commands. A captain hold (`onHold`: reconcile makes one only
- * from a hold) is answered with `fm-captain-hold.sh answer`, which records the words and closes the hold. Any
- * other card (a worker's question, a stuck task, a merge) goes in as an inbox note, `fm-inbox.sh note`, which firstmate
- * reads at its next turn. The request id makes a retry of the same answer land once.
+ * Whether the card's crewmate is who an answer is for: a card the crewmate raised (its question, plan or merge ask, or
+ * its working note) on a task still alive, and words alone on a merge card. A merge button (Merge it, Hold off) is the
+ * first mate's to act on, as are a stuck task (the app raised it), a captain hold and a finished task.
+ */
+export function forCrewmate(
+  card: Pick<CardRow, "kind" | "raised_by" | "stopped" | "state" | "task_key">,
+  answer: Pick<CardAnswer, "action">,
+): boolean {
+  // The task id is an argument of fm-send: one that could read as a flag is the first mate's to sort out.
+  if (!card.task_key || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(card.task_key)) return false;
+  if (card.raised_by !== "agent" || onHold(card)) return false;
+  if (card.state === "done") return false;
+  if (card.kind === "merge") return !answer.action;
+  return card.kind === "decision" || card.kind === "plan" || card.kind === "note";
+}
+
+/** What deliverAnswer reads and writes besides the home's commands. */
+export interface DeliverDeps {
+  /** The hub's database: the card's decision key, and the crewmate activity the first mate's note opens with. */
+  db?: sqlite.DatabaseSync;
+  /** Runs `fm-inbox.sh`. */
+  run?: InboxRunner;
+  /** Runs `fm-send.sh`. */
+  send?: SendRunner;
+  now?: number;
+}
+
+/**
+ * Hand the owner's answer to where it belongs through firstmate's own commands. A card the crewmate raised
+ * (`forCrewmate`) goes straight to the crewmate: `fm-send.sh <task> [--resolve-key <key>] <text>`, which also closes
+ * the decision. If fm-send refuses, the first mate gets the answer as below and the thread says why. A captain hold
+ * (`onHold`: reconcile makes one only from a hold) is answered with `fm-captain-hold.sh answer`, which records the
+ * words and closes the hold. Any other card (a stuck task, a merge button, a finished task) goes in as an inbox note,
+ * `fm-inbox.sh note`, which firstmate reads at its next turn; the note opens with the crewmate thread lines since the
+ * last one. The request id makes a retry of the same answer land once.
  */
 export async function deliverAnswer(
   home: string,
@@ -702,8 +770,14 @@ export async function deliverAnswer(
     "id" | "kind" | "raised_by" | "stopped" | "state" | "task_key" | "title" | "updated_at"
   >,
   answer: CardAnswer,
-  run?: InboxRunner,
+  deps: DeliverDeps | InboxRunner = {},
 ): Promise<Delivered> {
+  const {
+    db,
+    run,
+    send,
+    now = Date.now(),
+  }: DeliverDeps = typeof deps === "function" ? { run: deps } : deps;
   if (!card.task_key) throw new Error("the card names no firstmate task");
   const words = answerText(answer);
   // A plan card keeps its kind after its hold ends, and the hold command refuses a task that is not held.
@@ -722,13 +796,125 @@ export async function deliverAnswer(
     }
     return { via: HOLD_ANSWER, text: words, note: null };
   }
-  const note = `The captain answered on ${card.task_key} ("${card.title}"):\n${words}\n\n${REPLY_LINE}`;
-  // The same answer to the same version of the card: a retry after a failure lands once.
-  const requestId = `austere-${card.id}-${card.updated_at}-${crypto.createHash("sha256").update(note).digest("hex").slice(0, 12)}`;
+  let fallback: string | undefined;
+  let partsSent = false;
+  if (forCrewmate(card, answer)) {
+    // Before the crewmate's copy: a failed note then leaves nothing delivered, and the retry of this version lands once.
+    partsSent = await sendPlanParts(home, card, answer, db, run);
+    const sent = await answerCrewmate(home, card, words, { db, run, send, now });
+    if ("delivered" in sent) return sent.delivered;
+    fallback = sent.why;
+  }
+  const refused = fallback
+    ? `\n\n(This answer belonged to the crewmate, but fm-send refused it: ${fallback}. Relay it to the crewmate yourself.)`
+    : "";
+  const activity = db ? crewmateActivity(db, home, now) : { head: "", upTo: 0 };
+  // The parts went in a note of their own already: this one keeps the rest of the answer.
+  const said = partsSent ? answerText({ ...answer, values: withoutParts(answer.values) }) : words;
+  const answered = `The captain answered on ${card.task_key} ("${card.title}"):\n${said}`;
+  const note = `${activity.head ? `${activity.head}\n\n` : ""}${answered}${refused}\n\n${REPLY_LINE}`;
+  // The same answer to the same version of the card: a retry after a failure lands once, whatever the thread
+  // lines or the refusal words have become since.
+  const requestId = `austere-${card.id}-${card.updated_at}-${crypto.createHash("sha256").update(`${answered}\n\n${REPLY_LINE}`).digest("hex").slice(0, 12)}`;
   const sent = await sendNote(home, requestId, note, run);
+  if (db && activity.upTo) activitySeen(db, home, activity.upTo);
   return {
     via: "fm-inbox.sh note",
     text: words,
     note: { id: sent.id, requestId, announced: sent.announced, acknowledged: sent.acknowledged },
+    ...(fallback ? { fallback: `fm-send refused it: ${fallback}` } : {}),
   };
+}
+
+const isParts = (k: string, v: unknown): v is string =>
+  k.endsWith("_plan") && typeof v === "string" && v.trim() !== "";
+
+function withoutParts(values: CardAnswer["values"]): CardAnswer["values"] {
+  if (!values) return values;
+  const rest = Object.fromEntries(Object.entries(values).filter(([k, v]) => !isParts(k, v)));
+  return Object.keys(rest).length ? rest : null;
+}
+
+/** Whether the owner pressed the card's approving button: its first, unless that one declines. */
+function approved(db: sqlite.DatabaseSync | undefined, id: string, answer: CardAnswer): boolean {
+  if (!db || !answer.action) return false;
+  const r = db.prepare("SELECT actions FROM cards WHERE id = ?").get(id) as
+    | { actions: string }
+    | undefined;
+  let first: { label?: unknown; declines?: unknown } | undefined;
+  try {
+    first = (JSON.parse(r?.actions ?? "[]") as (typeof first)[])[0];
+  } catch {
+    return false;
+  }
+  return !!first && !first.declines && first.label === answer.action;
+}
+
+/**
+ * An approved plan's worded parts (the `<name>_plan` form values) are work for the first mate to file as tasks: a
+ * crewmate cannot start tasks. The answer itself goes to the crewmate, so the parts go to the first mate as their own
+ * inbox note, only when the owner pressed the approving button; words, Change it and a decline send none. The request
+ * id is the card's version and the note's words, so a retry lands once. A failed send throws before anything is sent.
+ */
+async function sendPlanParts(
+  home: string,
+  card: Pick<CardRow, "id" | "title" | "task_key" | "updated_at">,
+  answer: CardAnswer,
+  db: sqlite.DatabaseSync | undefined,
+  run?: InboxRunner,
+): Promise<boolean> {
+  const parts = Object.entries(answer.values ?? {})
+    .filter(([k, v]) => isParts(k, v))
+    .map(([k, v]) => `${k}: ${v}`);
+  if (!parts.length || !approved(db, card.id, answer)) return false;
+  const rest = answerText({ ...answer, values: withoutParts(answer.values) });
+  const body = `The captain answered on ${card.task_key} ("${card.title}"):\n${rest}\n\nThe answer went straight to the crewmate, which cannot start tasks. If the captain approved, the plan's parts are yours to file:\n${parts.join("\n")}`;
+  const requestId = `austere-plan-${card.id}-${card.updated_at}-${crypto.createHash("sha256").update(body).digest("hex").slice(0, 12)}`;
+  await sendNote(home, requestId, body, run);
+  return true;
+}
+
+/** The decision key the card asks, as the ledger gave it. */
+function decisionKey(db: sqlite.DatabaseSync | undefined, id: string): string | null {
+  if (!db) return null;
+  const r = db.prepare("SELECT decision_key FROM cards WHERE id = ?").get(id) as
+    | { decision_key: string | null }
+    | undefined;
+  return r?.decision_key || null;
+}
+
+/** Steer the card's crewmate with the answer; `why` when fm-send refused (nothing was sent). */
+async function answerCrewmate(
+  home: string,
+  card: Pick<CardRow, "id" | "title" | "task_key" | "updated_at">,
+  words: string,
+  {
+    db,
+    run,
+    send,
+    now,
+  }: { db?: sqlite.DatabaseSync; run?: InboxRunner; send?: SendRunner; now: number },
+): Promise<{ delivered: Delivered } | { why: string }> {
+  const task = card.task_key!;
+  const body = `The captain answered on your card "${card.title}":\n${words}\n\n${CREWMATE_REPLY_LINE}`;
+  // One request per answer to this version of the card: a retry finds the record it wrote.
+  const requestId = `austere-${card.id}-${card.updated_at}-${crypto.createHash("sha256").update(body).digest("hex").slice(0, 12)}`;
+  const text = `${body}\n${requestLine(requestId)}`;
+  const key = decisionKey(db, card.id);
+  let sent = await sendToCrewmate(home, task, key, text, requestId, send);
+  if (!sent.sent && sent.closed) {
+    // The decision is closed already; the answer still goes, and says so.
+    const closedText = `${body}\n(This decision was closed already; the captain's words stand.)\n${requestLine(requestId)}`;
+    sent = await sendToCrewmate(home, task, null, closedText, requestId, send);
+  }
+  if (!sent.sent) return { why: sent.why };
+  // The key is closed now (by this send or before it): a later answer on the card has none to close.
+  if (db && key) db.prepare("UPDATE cards SET decision_key = NULL WHERE id = ?").run(card.id);
+  const delivered: Delivered = {
+    via: "fm-send.sh",
+    text: words,
+    note: null,
+    crewmate: { record: sent.record, requestId, taken: sent.taken },
+  };
+  return { delivered };
 }

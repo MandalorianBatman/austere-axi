@@ -357,10 +357,14 @@ export interface CardMessage {
   who: "you" | "firstmate" | "crewmate" | "terminal";
   text: string;
   at: number;
-  /** `you` only, for an answer that went in as an inbox note: false while the note is saved in the first mate's inbox but the first mate is not woken yet. */
+  /** `you` only, for an answer that went in as an inbox note: false while the note is saved in the first mate's inbox but the first mate is not woken yet. A crewmate's record is always written whole, so this is true. */
   announced?: boolean;
-  /** `you` only: when the first mate took the note; null before. */
+  /** `you` only: when the recipient took it (the first mate its note, the crewmate its record moved to handled/); null before. */
   taken_at?: number | null;
+  /** `you` only: who the answer went to. `crewmate`: straight to the crewmate that wrote the card, through firstmate's `fm-send.sh`; absent or `firstmate`: to the first mate. */
+  to?: "firstmate" | "crewmate";
+  /** `you` only: why an answer that belonged to the crewmate went to the first mate instead (fm-send refused it). */
+  fallback?: string;
 }
 
 /** A later version of a card: when it was written, what changed in words, and the statements that changed. */
@@ -451,8 +455,8 @@ export interface HubCard {
   revisions?: CardRevision[];
   /** The statements that differ from the version you last saw (none when you have seen the newest, or never looked). */
   since_changed?: string[];
-  /** Who owes the next word: the first mate, while the card is Sent and your last answer went in as an inbox note with no reply yet; else null. */
-  answers_next: "firstmate" | null;
+  /** Who owes the next word: the first mate, while the card is Sent and your last answer went in as an inbox note with no reply yet; the crewmate, while your last answer went straight to it (its steering record) and it has not replied; else null. */
+  answers_next: "firstmate" | "crewmate" | null;
   /** No answer can reach whoever asked, such as a firstmate home no longer read: the card can only be put away. */
   unanswerable?: true;
   /** A firstmate card's first mate, from `ready` as the card pass last read it (`unknown`: never read, or not a firstmate card). */

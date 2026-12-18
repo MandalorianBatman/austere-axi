@@ -1,0 +1,6 @@
+WARNING: watcher still down (same stale episode; last beat: never, grace 300s) - full banner already printed this episode.
+error: --resolve-key 'api-shape': no open decision or blocker with that key in @HOME@/state/t1.status, and no captain-held task 'api-shape' or 't1-decision-api-shape' still open (already closed or mistyped); nothing was sent.
+  no decision or blocker is open in @HOME@/state/t1.status.
+  resend, your message preserved:
+    FM_HOME=@HOME@ @FM@/bin/fm-send.sh t1 --resolve-key '<key>' again
+    FM_HOME=@HOME@ @FM@/bin/fm-send.sh t1 again   # deliver without closing anything
