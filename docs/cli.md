@@ -55,9 +55,12 @@ austere-axi card post --title <t>   a card for the owner's dashboard   [--kind p
 austere-axi card patch <id>|--task k   write sections of a draft card (see cards.md, Drafts)   [--project p | --firstmate <home>] --body file|- [--picture file]...
 austere-axi card list|seen|done   cards by group, most urgent first   list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest]; seen <id>... | --all; done <id>
 austere-axi card answer <id>   the owner's answer to a card: action, form values, reply, notes   [--wait 30m] waits for it
-austere-axi card reply --task k        say something in a card's thread (a crewmate's words; never changes the card)   (--body file|- | words)
-austere-axi card firstmate [<home>] [--off]   read a firstmate home's fleet ledger; no home: the homes read; card sync reads them all now
+austere-axi card reply --task k [--firstmate <home>] [--project p]   say something in a card's thread (a crewmate's words; never changes the card)   (--body file|- | words)
+austere-axi card firstmate [<home> [--off]]   read a firstmate home's fleet ledger; no home: the homes read; card sync reads them all now
 austere-axi card firstmate <home> --brief [--off]   tell its crewmates and its Mothership to post cards, or take that back
+austere-axi card no-mistakes [<home>] [--off]   read the runs no-mistakes records, now and every minute
+austere-axi card github [<owner/repo>...] [--off]   read the named repositories' pull requests with your gh login, now and every 3 minutes
+austere-axi card sync                  read every source once now
 
 # Sharing (tailnet)
 austere-axi share <file> --as "<name>"   link for one teammate's device, claimed once   [--project <p> | --all] [--auto | --hold] [--expires <dur>]
@@ -377,6 +380,7 @@ austere-axi attach inherit <file>                        page reverts to project
 | `AUSTERE_AXI_PERSIST` | | `1` = never idle out (as `server --persist`) |
 | `AUSTERE_AXI_PULSE_MS` | `5000` | how often the hub asks whether its lists changed while it has no event stream (a hidden tab, a review page); `0` = never, and no stream either ([Hub](hub.md#while-you-are-not-looking)) |
 | `AUSTERE_AXI_CARD_POLL_MS` | `15000` | how often the server reads the firstmate homes added with `card firstmate` ([Cards](cards.md#firstmate)): the inbox each time, the snapshot every fourth. A ledger that changed size is also read within half a second, whatever this says |
+| `AUSTERE_AXI_TRIGGER_POLL_MS` | `15000` | how often the server checks whether a project has gone quiet for a [trigger](#triggers) |
 | `AUSTERE_AXI_NO_PR_STATUS` | | `1` = never ask `gh` about the pull requests cards name ([Cards](cards.md#the-pull-requests-status-line)) |
 | `AUSTERE_AXI_PROJECT_REFRESH_MS` | `30000` | how often a waiting project `poll` rechecks for pages joined from another process (`project merge`) |
 | `AUSTERE_AXI_PAGE_HOLD_MS` | `600000` | how long a page poll's unacknowledged batch keeps the page out of the project `poll`; `0` disables |
