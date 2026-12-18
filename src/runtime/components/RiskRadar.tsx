@@ -124,10 +124,23 @@ const DROP = 4;
 const EDGE = 12;
 
 /**
- * The radar whose open legend holds its card's page taller, and that page. Only it lets the page shrink back: with
- * one legend open by hover and another by focus, the first to close would cut off the other.
+ * Each open legend's radar and, on a page sized to its frame (a card), that page and the height the legend needs it
+ * to be. Two can be open at once, one by hover and one by focus: the page holds the taller, and closing one keeps
+ * the other's.
  */
-let holding: { risk: HTMLElement; main: HTMLElement } | null = null;
+const open = new Map<HTMLElement, { main: HTMLElement | null; height: number }>();
+
+/** A card's page as tall as its tallest open legend needs, or its own height when none is open. */
+function fit(main: HTMLElement): void {
+  let most = 0;
+  for (const o of open.values()) if (o.main === main) most = Math.max(most, o.height);
+  main.style.minHeight = most ? `${most}px` : "";
+}
+
+/** The page narrowed or widened (a phone turned, a window resized) while a legend is open. */
+function placeOpen(): void {
+  for (const risk of [...open.keys()]) placeLegend(risk);
+}
 
 /**
  * Open the legend on screen. It ends under the radar's right edge where there is room; a radar first in a row is
@@ -143,21 +156,27 @@ function placeLegend(risk: HTMLElement): void {
   const end = Math.min(Math.max(r.right, EDGE + width), page - EDGE);
   risk.style.setProperty("--legend-width", `${width}px`);
   risk.style.setProperty("--legend-right", `${r.right - end}px`);
+  if (!open.size) window.addEventListener("resize", placeOpen);
   const main = risk.closest<HTMLElement>(".austere-page");
-  if (!main || !("austereFitted" in document.documentElement.dataset)) return;
+  if (!main || !("austereFitted" in document.documentElement.dataset)) {
+    open.set(risk, { main: null, height: 0 });
+    return;
+  }
   // Shown for the reading: the hover rule may not apply until after this event.
   legend.style.display = "block";
   const bottom = r.bottom + DROP + legend.offsetHeight + EDGE;
   legend.style.display = "";
-  main.style.minHeight = `${Math.ceil(bottom - main.getBoundingClientRect().top)}px`;
-  holding = { risk, main };
+  open.set(risk, { main, height: Math.ceil(bottom - main.getBoundingClientRect().top) });
+  fit(main);
 }
 
 /** The legend has closed, or its radar has gone (a redrawn card, a page now wide enough for the large radar). */
 function releaseLegend(risk: HTMLElement): void {
-  if (holding?.risk !== risk) return;
-  holding.main.style.minHeight = "";
-  holding = null;
+  const was = open.get(risk);
+  if (!was) return;
+  open.delete(risk);
+  if (!open.size) window.removeEventListener("resize", placeOpen);
+  if (was.main) fit(was.main);
 }
 
 /** The large radar: each dot is its own target, with its note beside the chart on hover or focus. */

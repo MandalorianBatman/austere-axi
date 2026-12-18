@@ -837,7 +837,8 @@ async function settled<T>(read: () => Promise<T>, ok: (v: T) => boolean): Promis
 // Intent (a filed defect): on a narrow page the small radar's legend opens whole on screen wherever its mark sits.
 // First in a row the radar is only as wide as its mark, at the left; last in a card it is at the foot of a frame only
 // as tall as the card. The card goes back to its own height when the legend closes, or when the card is posted again
-// without the radar while its legend is open (a defect found in review).
+// without the radar while its legend is open. Defects found in review: a legend open by focus kept its room when one
+// open by hover closed, and an open legend is placed again when the screen narrows.
 test("a phone: the small radar's legend opens whole on screen, first in a row or last in a card", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const radar = /RiskRadar\(.*\)/.exec(BODIES.merge)![0];
@@ -856,10 +857,10 @@ test("a phone: the small radar's legend opens whole on screen, first in a row or
   const shut = (await frame.boundingBox())!.height;
   const marks = body.locator(".austere-risk-mark");
   const legends = body.locator(".austere-risk-legend");
-  /** Inside the phone's width, and inside the card's frame, which the card's own scroll reaches. */
+  /** Inside the card's frame, which sits on the phone's screen and whose height the card's own scroll reaches. */
   const inside = (legend: Box, frame: Box) =>
-    legend.x >= 0 &&
-    legend.x + legend.width <= 390 &&
+    legend.x >= frame.x &&
+    legend.x + legend.width <= frame.x + frame.width &&
     legend.y >= frame.y &&
     legend.y + legend.height <= frame.y + frame.height;
   const open = (i: number) =>
@@ -892,6 +893,22 @@ test("a phone: the small radar's legend opens whole on screen, first in a row or
   await legends.nth(0).waitFor({ state: "hidden" });
   assert.equal(await shrunk(), shut, "hover ended: the card back to its height");
   await marks.nth(1).focus();
+  await marks.nth(0).hover();
+  await legends.nth(0).waitFor();
+  await body.getByText("Option one").hover();
+  await legends.nth(0).waitFor({ state: "hidden" });
+  const room = await body.locator(".austere-page").evaluate((main) => {
+    const legend = main.querySelectorAll(".austere-risk-legend")[1].getBoundingClientRect();
+    return main.getBoundingClientRect().bottom - legend.bottom;
+  });
+  assert.ok(room >= 0, `focused legend after the hovered one closed: ${room}px of page under it`);
+  await page.setViewportSize({ width: 320, height: 844 });
+  const narrowed = await open(1);
+  assert.ok(
+    inside(narrowed.legend, narrowed.frame),
+    `narrowed to 320: ${JSON.stringify(narrowed)}`,
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
   await open(1);
   post(
     card,
