@@ -1475,13 +1475,25 @@ btns = Buttons([])
 q1 = FormControl("A line for the invite", text)
 text = TextArea("line", "Write a line")`;
 
-/** A card's body frame in the grid, scrolled to (one below the fold loads only then) and drawn. */
+/**
+ * A card's body frame in the grid, drawn. A frame below the fold loads only once scrolled to, and Chrome holds back
+ * rendering (ResizeObserver included) in a cross-origin frame that is off screen, so a body says how tall it is only
+ * while its tile is on screen. The cards above it drawing their own bodies can push the tile back off screen after one
+ * scroll, so the tile is scrolled to again until its frame has its height.
+ */
 async function tileFrame(page: Page, id: string): Promise<Locator> {
-  const tile = page.locator(`[data-card="${id}"]`);
-  await tile.scrollIntoViewIfNeeded();
-  const frame = tile.locator(".cc-body iframe");
-  await tile.locator('.cc-body iframe:not([style*="height: 96px"])').waitFor();
-  return frame;
+  await page.waitForFunction(
+    (id) => {
+      const tile = document.querySelector(`[data-card="${id}"]`);
+      const frame = tile?.querySelector<HTMLIFrameElement>(".cc-body iframe");
+      if (frame && frame.style.height !== "96px") return true;
+      tile?.scrollIntoView({ block: "nearest" });
+      return false;
+    },
+    id,
+    { polling: 250 },
+  );
+  return page.locator(`[data-card="${id}"] .cc-body iframe`);
 }
 
 /** Waits until the line field in a card's body frame holds `words` (the frame has a note box too). */
