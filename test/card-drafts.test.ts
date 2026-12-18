@@ -179,7 +179,7 @@ test("Done puts a draft away, and the half-written card takes no answer", async 
   assert.equal(taken, false);
 });
 
-test("a patch makes room among the card's pictures by dropping those the body no longer names", async () => {
+test("a patch drops the picture its body stops naming, and keeps the ones still waiting for a section", async () => {
   const state = tmp();
   const shots = tmp();
   const shot = (name: string): string => {
@@ -196,7 +196,12 @@ test("a patch makes room among the card's pictures by dropping those the body no
   // prettier-ignore
   const retaken = cli(state, ["patch", id, "--picture", shot("9.png"), "--body", "-"], 'why = Image("After", "9.png")\n');
   assert.equal(retaken.status, 0, retaken.out);
-  assert.match((await read(state, id)).pictures!, /^9\.png:\d+$/);
+  // Eight were the cap, so the ninth fits only because 1.png left; 2 to 8 wait for `plan`.
+  const names = (await read(state, id)).pictures!.split(",").map((p) => p.split(":")[0]);
+  assert.deepEqual(
+    names.sort(),
+    [2, 3, 4, 5, 6, 7, 8, 9].map((n) => `${n}.png`),
+  );
 });
 
 test("a firstmate task's card takes drafts and patches, and the ledger keeps its kind and state", async () => {
@@ -278,6 +283,7 @@ test("a firstmate task's card takes drafts and patches, and the ledger keeps its
     plan: false,
     pending: ["why"],
   });
+  assert.deepEqual(getCard(later, id)!.draft?.pending, ["why"]);
   postToTask(later, home, "draft-task", {
     title: "T",
     text: null,

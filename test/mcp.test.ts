@@ -8,6 +8,8 @@ import path from "node:path";
 import readline from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { after, before, test } from "node:test";
+import { addSource } from "../src/cli/firstmate.ts";
+import { openDatabase } from "../src/cli/hub.ts";
 import { format } from "../src/cli/output.ts";
 import { ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
@@ -292,6 +294,41 @@ test("card_post passes files to card post", async () => {
   });
   assert.equal(posted.isError, false, posted.content[0].text);
   assert.match(posted.content[0].text, /files\[1\]: LICENSE|files: .*LICENSE/);
+});
+
+// Source: the task "Cards that fill in section by section while the agent writes": MCP card_post gains draft, and
+// card_patch maps to card patch's flags.
+test("card_post drafts a card and card_patch writes it, by task, by id and in a firstmate home", async () => {
+  const text = async (name: string, args: Record<string, unknown>) => {
+    const r = await call(name, args);
+    assert.equal(r.isError, false, r.content[0].text);
+    return r.content[0].text;
+  };
+  const body = "root = Stack([why, plan])\n";
+  const why = 'why = TextContent("The export ships behind a setting.")\n';
+  const plan = 'plan = Image("The hub icon", "hub-192.png")\n';
+  const icon = path.resolve("src/chrome/icons/hub-192.png");
+
+  const target = { task: "export-draft", project: "shop" };
+  const posted = await text("card_post", { ...target, title: "Plan", body, draft: true });
+  assert.match(posted, /pending: .*why, plan/);
+  const id = /^id: "?([a-f0-9]{12})"?$/m.exec(posted)![1];
+  assert.match(await text("card_patch", { ...target, body: why }), /pending: .*plan/);
+  const done = await text("card_patch", { id, body: plan, pictures: [icon] });
+  assert.match(done, /pictures.*hub-192\.png/);
+  assert.doesNotMatch(done, /pending:/);
+
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(WORK, "fm-")));
+  fs.cpSync(path.resolve("test/fixtures/firstmate/home"), home, { recursive: true });
+  const db = await openDatabase(path.join(STATE, "hub.db"));
+  addSource(db, home);
+  db.close();
+  const fm = { task: "mcp-draft", firstmate: home };
+  await text("card_post", { ...fm, title: "Plan", body, draft: true });
+  assert.match(await text("card_patch", { ...fm, body: why }), /pending: .*plan/);
+
+  const both = await call("card_patch", { id, ...fm, body: why });
+  assert.match(both.content[0].text, /pass one of id or task/);
 });
 
 test("card_post checks the body like card post; card_answer reads the answer", async () => {
