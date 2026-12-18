@@ -60,6 +60,21 @@ export function withNote(d: Draft, note: CardNote, writing: boolean): Draft {
   return { ...d, notes: [...d.notes, note], ...(writing ? { held: true } : {}) };
 }
 
+/**
+ * The drafts with each held note stored against its now finished card, so the next ordinary version drops it like any
+ * note; null when none is waiting. `draftFor` alone only reads, and the grid shows a card without storing its draft.
+ */
+export function settleHeld(
+  drafts: Record<string, Draft>,
+  cards: Pick<HubCard, "id" | "updated_at" | "draft" | "answer">[],
+): Record<string, Draft> | null {
+  const done = cards.filter((c) => !c.draft && drafts[c.id]?.held);
+  if (!done.length) return null;
+  const next = { ...drafts };
+  for (const c of done) next[c.id] = draftFor(drafts, c);
+  return next;
+}
+
 type Fields = Record<string, unknown>;
 const record = (v: unknown): Fields | null =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Fields) : null;

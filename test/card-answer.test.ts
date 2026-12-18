@@ -15,6 +15,7 @@ import {
   offersDecline,
   toAnswer,
   withNote,
+  settleHeld,
   waitingDecision,
   withState,
 } from "../src/chrome/card-answer.ts";
@@ -222,6 +223,14 @@ test("a note queued as a card begins to be written stays until the owner has the
   assert.deepEqual(finished.notes, [{ note: "shorter" }]);
   // Seen on the finished card, it answers that version like any note.
   assert.deepEqual(draftFor({ a: finished }, { id: "a", updated_at: 20 }).notes, []);
+  // Finished while its dialog was closed: the carried note is stored once, then ages like any other.
+  assert.equal(
+    settleHeld({ a: d }, [{ id: "a", updated_at: 9, draft: writing, answer: null }]),
+    null,
+  );
+  const settled = settleHeld({ a: d }, [{ id: "a", updated_at: 12, answer: null }])!;
+  assert.deepEqual(settled.a.notes, [{ note: "shorter" }]);
+  assert.deepEqual(draftFor(settled, { id: "a", updated_at: 20 }).notes, []);
 });
 
 test("a waiting decision ends with an answer: Decline unless the card says no itself", () => {

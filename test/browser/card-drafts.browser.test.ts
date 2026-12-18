@@ -199,9 +199,28 @@ test("a note half typed when its card starts being written again is kept", async
     card(["patch", id, "--body", "-"], 'why = TextContent("First section landed.")\n');
     await body.getByText("First section landed.").waitFor({ timeout: 8000 });
     assert.ok(await kept.isVisible());
+    // Closed before the last patch: the note is there on the finished card, and an ordinary repost still drops it.
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    const grid = page.locator(`[data-card="${id}"]`);
     card(["patch", id, "--body", "-"], 'plan = TextContent("Second section landed.")\n');
-    await body.getByText("Second section landed.").waitFor({ timeout: 8000 });
-    assert.ok(await kept.isVisible());
+    await grid.getByText("Writing", { exact: true }).waitFor({ state: "detached", timeout: 8000 });
+    await grid.locator(".cc-open").click();
+    await kept.waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    card(
+      // prettier-ignore
+      ["post", "--title", "Draft note", "--project", "live", "--task", "note", "--action", "Ship", "--body", "-"],
+      'root = Stack([intro])\nintro = TextContent("Posted whole.")\n',
+    );
+    await grid
+      .frameLocator(".cc-body iframe")
+      .getByText("Posted whole.")
+      .waitFor({ timeout: 8000 });
+    await grid.locator(".cc-open").click();
+    await body.getByText("Posted whole.").waitFor();
+    assert.equal(await kept.count(), 0);
   } finally {
     await page.context().close();
   }

@@ -11,6 +11,7 @@ import {
   draftFor,
   isReady,
   keptDrafts,
+  settleHeld,
   toAnswer,
   waitingDecision,
 } from "./card-answer.ts";
@@ -433,6 +434,10 @@ export function useDrafts(
     store(DRAFTS_KEY, next);
     setDrafts(next);
   };
+  useEffect(() => {
+    const next = settleHeld(draftsNow.current, every);
+    if (next) putDrafts(next);
+  }, [every]);
   /** Change a card's draft from its newest one (`null` drops it). */
   const setDraft = (c: HubCard, f: (d: Draft) => Draft | null) => {
     const next = { ...draftsNow.current };
