@@ -422,6 +422,37 @@ test("a pending name in a scalar or data prop gets no placeholder; one in a Stac
   }
 });
 
+// Intent (owner's review): a pending section keeps its loading lines, wherever the root puts it.
+test("loading lines have a width in a row and in an aligned column", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const file = path.join(WORK, "layouts.html");
+  fs.writeFileSync(
+    file,
+    htmlPage(
+      "Layouts",
+      [
+        `root = Stack([row, column])`,
+        `row = Stack([left, right], "row")`,
+        `column = Stack([centred], "column", "m", "center")`,
+      ].join("\n"),
+      CDN_RUNTIME_URL,
+    ),
+  );
+  const { page, frame } = await openPage(file);
+  try {
+    await waitFor(frame, ["left", "right", "centred"]);
+    const widths = await frame
+      .locator(PLACEHOLDER)
+      .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+    assert.ok(
+      widths.every((w) => w >= 120),
+      `widths ${widths.join(", ")}`,
+    );
+  } finally {
+    await page.context().close();
+  }
+});
+
 test("a page on its own draws no placeholders", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const page = await browser.newPage();

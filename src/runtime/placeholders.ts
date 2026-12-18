@@ -195,12 +195,19 @@ export function placeholderCss(names: string[]): string {
 ${all} {
   --austere-bar: color-mix(in srgb, var(--austere-muted) var(--austere-bar-a), transparent);
   display: block;
+  /* It has no content to size it: without these, a row or an aligned column gives it no width, and
+     the lines, sized in percent, vanish. */
+  align-self: stretch;
+  min-width: 120px;
   min-height: 56px;
   background:
     linear-gradient(var(--austere-bar), var(--austere-bar)) 0 8px / 58% 8px no-repeat,
     linear-gradient(var(--austere-bar), var(--austere-bar)) 0 24px / 82% 8px no-repeat,
     linear-gradient(var(--austere-bar), var(--austere-bar)) 0 40px / 40% 8px no-repeat;
   user-select: none;
+}
+[style*="flex-direction: row"] > ${all} {
+  flex: 1 1 0;
 }
 ${all} * {
   margin: 0;
