@@ -433,8 +433,10 @@ test("phone: read further up, the box to write in stays above the tab bar and ev
       const seen = await page.evaluate((share) => {
         const el = document.scrollingElement!;
         el.scrollTop = (el.scrollHeight - el.clientHeight) * share;
-        const bar = document.querySelector<HTMLElement>('nav[aria-label="Views"]')!;
-        const covered = [...bar.querySelectorAll<HTMLElement>("a[data-view]")].flatMap((tab) => {
+        // The phone's tab bar, not the top bar's tabs (also named Views, and not shown on a phone).
+        const bar = document.querySelector<HTMLElement>("nav.tabbar")!;
+        const tabs = [...bar.querySelectorAll<HTMLElement>("a[data-view]")];
+        const covered = tabs.flatMap((tab) => {
           const r = tab.getBoundingClientRect();
           const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
           return hit?.closest("a[data-view]") === tab ? [] : [tab.dataset.view];
@@ -443,11 +445,13 @@ test("phone: read further up, the box to write in stays above the tab bar and ev
           below: el.scrollHeight - el.scrollTop - el.clientHeight,
           boxFoot: document.querySelector(".chat-input")!.getBoundingClientRect().bottom,
           barTop: bar.getBoundingClientRect().top,
+          tabs: tabs.length,
           covered,
         };
       }, share);
       if (dir) await page.screenshot({ path: path.join(dir, `phone-${at}-${scheme}.png`) });
       assert.ok(seen.below > 300, `${at}: further up than the end (${seen.below}px below)`);
+      assert.ok(seen.tabs > 0, `${at}: the tab bar has tabs`);
       assert.deepEqual(seen.covered, [], `${at}: every tab is the one a tap reaches`);
       assert.ok(
         seen.boxFoot <= seen.barTop,
