@@ -59,7 +59,8 @@ austere-axi card reply --task k [--firstmate <home>] [--project p]   say somethi
 austere-axi card firstmate [<home> [--off]]   read a firstmate home's fleet ledger; no home: the homes read; card sync reads them all now
 austere-axi card firstmate <home> --brief [--off]   tell its crewmates and its Mothership to post cards, or take that back
 austere-axi card no-mistakes [<home>] [--off]   read the runs no-mistakes records, now and every minute
-austere-axi card github [<owner/repo>...] [--off]   read the named repositories' pull requests with your gh login, now and every 3 minutes
+austere-axi card github [<owner/repo>...]   read the named repositories' pull requests with your gh login, now and every 3 minutes
+austere-axi card github <owner/repo>... --off   stop reading the named repositories
 austere-axi card sync                  read every source once now
 
 # Sharing (tailnet)
