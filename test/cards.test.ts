@@ -32,6 +32,7 @@ import {
   addSource,
   applyRecord,
   deliverAnswer,
+  HOLD_ANSWER,
   postToTask,
   readLedger,
   reconcile,
@@ -440,6 +441,68 @@ test("firstmate: reconcile adds holds, priority, captain holds and the decisions
     assert.equal(cards.get("pricing")!.state, "working");
     assert.equal(cards.get("pricing")!.holds, 0);
     assert.throws(() => reconcile(db, HOME, { schema: "fm-fleet-snapshot.v2" }), /schema/);
+  } finally {
+    db.close();
+  }
+});
+
+// Intent (a bug: a hold answered from the hub stayed in Sent after its task closed): the card leaves Sent once the
+// snapshot shows its task closed or released, as an open hold does; an answer that went in as an inbox note still
+// waits there for the first mate (docs/cards.md, The thread).
+test("firstmate: a hold answered from the hub leaves Sent when its task closes or is released", async () => {
+  const after = (state: string): Snapshot => ({
+    ...SNAPSHOT,
+    backlog: {
+      ...SNAPSHOT.backlog,
+      records: (SNAPSHOT.backlog?.records ?? []).map((r) =>
+        r.id === "pricing"
+          ? { ...r, state, hold_kind: null, hold_reason: null, captain_actionable: false }
+          : r,
+      ),
+    },
+  });
+  const words = { action: null, values: null, reply: "Keep the old price", notes: [] };
+  for (const [state, leaves] of [
+    ["done", "done"],
+    ["queued", "working"],
+  ]) {
+    const db = await openDatabase(":memory:");
+    try {
+      reconcile(db, HOME, SNAPSHOT, 5_000_000_000_000);
+      const held = byTask(db).get("pricing")!;
+      // What the hub's answer route keeps once fm-captain-hold.sh answer has run.
+      saveAnswer(db, held.id, { ...words, via: HOLD_ANSWER }, 6_000_000_000_000);
+      assert.equal(byTask(db).get("pricing")!.state, "sent");
+      reconcile(db, HOME, after(state), 7_000_000_000_000);
+      assert.equal(byTask(db).get("pricing")!.state, leaves, `a hold whose task is ${state}`);
+    } finally {
+      db.close();
+    }
+  }
+  // A plan stays a plan after its hold ends, so a late answer on it goes to the inbox.
+  const db = await openDatabase(":memory:");
+  try {
+    postToTask(
+      db,
+      HOME,
+      "pricing",
+      {
+        title: "Price",
+        text: null,
+        url: null,
+        body: 'root = Stack([a])\na = TextContent("Two prices")',
+        actions: [{ label: "Approve" }],
+        plan: true,
+      },
+      4_000_000_000_000,
+    );
+    reconcile(db, HOME, SNAPSHOT, 5_000_000_000_000);
+    reconcile(db, HOME, after("done"), 6_000_000_000_000);
+    const plan = byTask(db).get("pricing")!;
+    assert.deepEqual([plan.kind, plan.state], ["plan", "done"]);
+    saveAnswer(db, plan.id, { ...words, via: "fm-inbox.sh note" }, 7_000_000_000_000);
+    reconcile(db, HOME, after("done"), 8_000_000_000_000);
+    assert.equal(byTask(db).get("pricing")!.state, "sent", "a note still waits for the first mate");
   } finally {
     db.close();
   }
