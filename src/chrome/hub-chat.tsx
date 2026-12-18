@@ -13,6 +13,7 @@ import { plural, since } from "./format.ts";
 import { get, send } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
 import { Empty, ViewHeader } from "./hub-parts.tsx";
+import { TaskKey } from "./task-key.tsx";
 import { reload, useHub } from "./hub-store.ts";
 import { fail } from "./hub-toast.ts";
 import { Loaded } from "./hub-views.tsx";
@@ -83,7 +84,7 @@ function CardLink({ card, onOpen }: { card: HubCard; onOpen(c: HubCard): void })
       onClick={() => onOpen(card)}
     >
       <span className="cc-kind">{KIND_LABEL[card.kind]}</span>
-      {card.task_key ? <span className="cc-key">{card.task_key}</span> : null}
+      {card.task_key ? <TaskKey name={card.task_key} /> : null}
       <span className="ttl">{card.title}</span>
       <span className="st">{state}</span>
       <ArrowRight className="go" aria-hidden="true" />

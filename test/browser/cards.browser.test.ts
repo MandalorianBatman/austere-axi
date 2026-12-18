@@ -1583,6 +1583,17 @@ test("a long task name is cut with an ellipsis; the project, unread dot and time
     "--action",
     "SQLite",
   ]);
+  // A short name beside a long project: the project gives way, the name stays whole.
+  const shortName = post([
+    "--title",
+    "Close November's books?",
+    "--project",
+    "household-payments-reconciliation",
+    "--task",
+    "LDG-15",
+    "--action",
+    "Close them",
+  ]);
   for (const width of [1440, 1280, 390]) {
     const { page, problems, close } = await cardsTab(width);
     const card = page.locator(`[data-card="${long}"]`);
@@ -1600,9 +1611,13 @@ test("a long task name is cut with an ellipsis; the project, unread dot and time
       assert.ok(pieces[name].width > 0, `${width}px: ${name} is shown`);
       assert.ok(!pieces[name].cut, `${width}px: ${name} is whole`);
     }
-    // A short name is not cut.
+    // A short name is not cut, beside a short project or a long one.
     const short = await headPieces(page.locator(`[data-card="${ids.form}"] .cc-head`));
     assert.ok(!short["cc-key"].cut, `${width}px: LDG-14 is whole`);
+    const beside = await headPieces(page.locator(`[data-card="${shortName}"] .cc-head`));
+    assert.ok(!beside["cc-key"].cut, `${width}px: LDG-15 is whole beside a long project`);
+    for (const [name, p] of Object.entries(beside))
+      assert.ok(p.past <= 0, `${width}px, long project: ${name} runs ${p.past}px past the card`);
     assert.deepEqual(problems, []);
     await close();
   }

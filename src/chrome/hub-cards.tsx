@@ -34,6 +34,7 @@ import { get, query, send } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
 import { PrLine } from "./pr-line.tsx";
 import { Empty, ViewHeader } from "./hub-parts.tsx";
+import { TaskKey } from "./task-key.tsx";
 import { reload } from "./hub-store.ts";
 import { useLiveBody } from "./card-live.ts";
 import { fail } from "./hub-toast.ts";
@@ -268,7 +269,7 @@ function Card({ card: c, manual, onOpen, onLook, onMove, onStep }: CardProps): R
         />
         <div className="cc-head">
           <span className="cc-kind">{KIND_LABEL[c.kind]}</span>
-          {c.task_key ? <span className="cc-key">{c.task_key}</span> : null}
+          {c.task_key ? <TaskKey name={c.task_key} /> : null}
           {c.project ? <span className="cc-proj">{c.project}</span> : null}
           <span className="grow" />
           {isNew ? <span className="cc-dot" title="New since you looked" /> : null}
