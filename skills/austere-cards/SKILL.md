@@ -55,7 +55,7 @@ sqlite = TradeoffOption("SQLite", 3, 1, [3], ["one file", "the report is rewritt
 
 `--title "Postgres or SQLite for orders?" --action "Go with it"`
 
-**Plan**: a PlanStrip; tick `careful` on a part that needs a second look. A part of kind `"answer"` finds something out and ships nothing (no tick); `"question=value"` files a part only when that answer holds the value; give a goal, and a `steps` list for what only the owner can do. Approval lists the parts so the first mate files them as tasks. The reasons and the builder's spec fold.
+**Plan**: a PlanStrip; tick `careful` on a part that needs a second look. A part of kind `"answer"` finds something out and ships nothing (no tick); `"question=value"` files a part only when that answer holds the value; give a goal, and a `steps` list for what only the owner can do. The first button approves (`--action Approve` first, then `--action "Change it"`): pressing it lists the parts so the first mate files them as tasks. The reasons and the builder's spec fold.
 
 ```
 root = Stack([why, plan, more])
