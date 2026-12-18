@@ -122,6 +122,10 @@ async function openPage(file: string, height = 800): Promise<{ page: Page; frame
   const { code } = await api("/api/login", {});
   await page.goto(`http://127.0.0.1:${port}/s/${session.id}?login=${code}`);
   const frame = (await (await page.waitForSelector("iframe.frame")).contentFrame()) as Frame;
+  // The frame starts on a blank document, which the page's own (/s/<id>/a/...) replaces once the server answers. An
+  // evaluate still running in the blank one fails ("Execution context was destroyed"); on a loaded machine the answer
+  // comes after the first placeholders() call.
+  await frame.waitForURL(/\/s\/[a-f0-9]{12}\/a\//, { waitUntil: "commit" });
   return { page, frame };
 }
 
