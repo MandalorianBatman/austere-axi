@@ -117,7 +117,7 @@ function Record({ id, onClose }: { id: string; onClose(): void }): ReactElement 
           <>
             <button
               type="button"
-              className="btn sm primary"
+              className="btn sm ink"
               disabled={busy || !steer.trim()}
               onClick={() =>
                 run(async () => {
@@ -142,7 +142,7 @@ function Record({ id, onClose }: { id: string; onClose(): void }): ReactElement 
         {start ? (
           <button
             type="button"
-            className="btn sm primary"
+            className="btn sm ink"
             disabled={busy}
             onClick={() => run(() => core("inf:task:run", task.id, start))}
           >

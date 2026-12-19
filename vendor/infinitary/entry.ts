@@ -1,6 +1,7 @@
 // The one door into the pinned Infinitary copy: scripts/build-core.ts bundles this against the
 // copy's sources (the @core and @shared aliases name them), and src/cli/core-host.ts loads the
 // result. Nothing else in austere-axi imports from the pinned copy.
+export { registerBunOAuthFlows as registerSignIns } from "@earendil-works/pi-ai/bun-oauth";
 export { startCore } from "@core/index";
 export { forkChildProcess } from "@core/sql/forkChildProcess";
 export { absentKeychain } from "@core/host";

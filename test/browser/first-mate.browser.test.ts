@@ -74,6 +74,21 @@ test("Settings shows the First mate running, with every section's chip in view",
   await shot("settings");
 });
 
+// Intent: the owner signs in to a subscription from Settings. The core loads each sign-in's code on
+// demand, which its bundle has to carry. Codex, because its code is the core's own: a Claude sign-in
+// runs the installed claude program, which opens a browser of its own.
+test("a browser sign-in starts from Settings and offers its page", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  await view("settings");
+  const row = page.locator(".core-list li", { hasText: "Codex" });
+  await row.getByRole("button", { name: "Sign in" }).click();
+  // The browser way: it only writes the page's address and waits, so nothing leaves this computer.
+  await page.getByRole("combobox", { name: /login method/ }).selectOption("browser");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("link", { name: "Open the sign-in page" }).waitFor();
+  await page.getByRole("button", { name: "Cancel sign-in" }).click();
+});
+
 test("a request in the First mate tab is merged from its card in Cards and reads done", async (t) => {
   if (skipReason) return t.skip(skipReason);
   await ask(`${world.spawnMarker} ${ASK_TITLE}`);
@@ -87,7 +102,7 @@ test("a request in the First mate tab is merged from its card in Cards and reads
   await card.frameLocator("iframe").getByText("The project had no shakedown note.").waitFor();
   await shot("cards");
   assert.ok(!fs.existsSync(path.join(world.project, NOTE_FILE)), "nothing lands before the click");
-  await card.locator("footer button.primary").click();
+  await card.locator("footer button.ink").click();
   await world.until("the work on main", () =>
     fs.existsSync(path.join(world.project, NOTE_FILE)) ? true : undefined,
   );

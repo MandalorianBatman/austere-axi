@@ -30,7 +30,7 @@ A task's work is merged only by your click on its card, unless you give a projec
 
 ## What it does not do yet
 
-No task browser, voice, device pairing, custom panels, custom API endpoints, knowledge, automation or usage views, or self-update.
+No task browser, voice, device pairing, custom panels, custom API endpoints, knowledge, automation or usage views, or self-update. Its cards raise no notification or badge: look at the Cards view.
 
 ## Safety
 

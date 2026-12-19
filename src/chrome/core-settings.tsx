@@ -82,7 +82,7 @@ function Question({ prompt }: { prompt: AuthPrompt }): ReactElement {
           />
         )}
       </label>
-      <button type="submit" className="btn sm primary">
+      <button type="submit" className="btn sm ink">
         Continue
       </button>
       <button type="button" className="btn sm ghost" onClick={() => answer(null)}>
@@ -294,7 +294,7 @@ export function FirstMateSettings(): ReactElement | null {
         </div>
         <button
           type="button"
-          className={`core-switch ${status.on ? "btn sm" : "btn sm primary"}`}
+          className={`core-switch ${status.on ? "btn sm" : "btn sm ink"}`}
           disabled={!status.on && !status.node.ok}
           onClick={() => void flip()}
         >

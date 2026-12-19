@@ -35,6 +35,8 @@ interface CoreModule extends FrameModule {
   memoryPressureStandIn(env: NodeJS.ProcessEnv, packaged: boolean): unknown;
   readResourceMemory(pressure: unknown, gate: unknown): Promise<unknown>;
   threadDiscovery(): () => unknown;
+  /** Hands the core the browser sign-ins its bundle cannot load by itself. */
+  registerSignIns(): void;
 }
 
 export class CoreRefusal extends Error {
@@ -211,6 +213,7 @@ export class FirstMate {
     }
     const dataDir = path.join(this.options.stateDir, "firstmate");
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    module.registerSignIns();
     return module.startCore(this.host(module, dataDir), { startedByCommand: true });
   }
 
@@ -242,10 +245,12 @@ export class FirstMate {
         sourceOnOwnData: true,
       },
       openExternal: async (url: string) => {
+        // With AUSTERE_AXI_NO_OPEN the sign-in's link in Settings is the way to it.
+        if (/^(1|true|yes)$/i.test(process.env.AUSTERE_AXI_NO_OPEN ?? "")) return;
         if (!openUrl(url)) this.options.log("first-mate", "no browser could be opened");
       },
       temporaryDir: () => os.tmpdir(),
-      // The core posts none for a first mate a command started; the hub tells the owner from its pushes.
+      // None: the core posts none for a first mate a command started, and the hub raises none for its cards.
       notifications: { supported: () => false, focused: () => false, show: () => {} },
       presence: {
         getStartAtLogin: () => false,

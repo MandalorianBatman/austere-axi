@@ -264,6 +264,8 @@ async function saveFile(cardId: string, file: { id: string; name: string }): Pro
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
+const WHO: Record<string, string> = { captain: "You", crewmate: "Crewmate" };
+
 function Thread({ card }: { card: CoreCard }): ReactElement | null {
   const { data } = useCore<{ messages: CoreMessage[] }>("inf:cards:thread", [card.id]);
   if (!data?.messages.length) return null;
@@ -271,7 +273,7 @@ function Thread({ card }: { card: CoreCard }): ReactElement | null {
     <ul className="core-thread">
       {data.messages.map((m) => (
         <li key={m.id}>
-          <b>{m.who === "captain" ? "You" : "First mate"}</b> {m.text}
+          <b>{WHO[m.who] ?? "First mate"}</b> {m.text}
         </li>
       ))}
     </ul>
@@ -284,6 +286,9 @@ const openSettings = () => {
   requestAnimationFrame(() => document.getElementById("set-first-mate-h")?.focus());
 };
 
+/** Words typed under a card and not sent, kept while the card's view is away. */
+const drafts = new Map<string, string>();
+
 export function CoreCardView({
   card,
   onLook,
@@ -292,7 +297,12 @@ export function CoreCardView({
   onLook(id: string, on: boolean, how: "hover" | "focus"): void;
 }): ReactElement {
   const frame = useRef<FrameHandle | null>(null);
-  const [reply, setReply] = useState("");
+  const draft = `${card.id} ${card.offerId ?? ""}`;
+  const [reply, setWords] = useState(() => drafts.get(draft) ?? "");
+  const setReply = (words: string) => {
+    drafts.set(draft, words);
+    setWords(words);
+  };
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
 
@@ -305,23 +315,28 @@ export function CoreCardView({
       value,
     );
     setRefusal(result.refusal ?? null);
+    // The core answers a refusal instead of throwing: nothing was taken.
+    if (result.refusal) return false;
     // Every place a card asks to open (settings, sign-ins, projects) is in the First mate section here.
     if (result.effect?.kind === "open" && result.effect.target !== "browser") openSettings();
+    return true;
   };
   const press = async (action: CoreAction) => {
     setBusy(true);
     try {
       const reading = await frame.current?.collect();
-      if (action.default && reading && reading.answered < reading.of)
+      // Without the frame's answers, a choice would reach the agent as if nothing were picked.
+      if (!reading) throw new Error("The card has not drawn yet. Try again in a moment.");
+      if (action.default && reading.answered < reading.of)
         throw new Error("Answer every question the card asks first.");
       // Words left in the box go with the choice.
       const written = reply.trim();
       const answers = [
-        ...(reading?.answers ?? []),
+        ...reading.answers,
         ...(written ? [{ name: "anything_else", values: [], changed: true, written }] : []),
       ];
-      await act(action.id, "chrome", answers.length ? { answers } : undefined);
-      setReply("");
+      const sent = await act(action.id, "chrome", answers.length ? { answers } : undefined);
+      if (sent) setReply("");
     } catch (error) {
       fail(errorText(error));
     } finally {
@@ -351,7 +366,13 @@ export function CoreCardView({
         <h3>{card.title}</h3>
         <span className="core-meta">{card.meta} · First mate</span>
       </header>
-      <CardBody card={card} handleRef={frame} onAction={(id, value) => act(id, "frame", value)} />
+      <CardBody
+        card={card}
+        handleRef={frame}
+        onAction={async (id, value) => {
+          if (!(await act(id, "frame", value))) throw new Error("The choice was refused.");
+        }}
+      />
       {card.risk ? <RiskChart risk={card.risk} /> : null}
       {card.afterMerge?.length ? (
         <ul className="core-steps" aria-label="After merge">
@@ -398,7 +419,7 @@ export function CoreCardView({
           if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
           e.preventDefault();
           const words = reply.trim();
-          if (words)
+          if (words && !busy)
             run(async () => {
               await core("inf:cards:reply", card.id, words);
               setReply("");
@@ -410,7 +431,7 @@ export function CoreCardView({
           <button
             key={a.id}
             type="button"
-            className={`btn sm${a.default ? " primary" : ""}${a.danger ? " danger" : ""}`}
+            className={`btn sm${a.default ? " ink" : ""}${a.danger ? " danger" : ""}`}
             disabled={busy || card.status !== "ready"}
             onClick={() => void press(a)}
           >

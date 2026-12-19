@@ -116,6 +116,23 @@
 }
 .core-record pre {
   white-space: pre-wrap;
+  font-size: var(--fs-sm);
+}
+.core-record details ul {
+  margin: calc(var(--spacing) * 3) 0 0;
+  padding-left: calc(var(--spacing) * 4);
+  font-size: var(--fs-sm);
+}
+/* Paths, addresses and task words have no place to break on a narrow screen. */
+.core-thread,
+.core-record,
+.core-list .core-meta {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.core-card .btn.danger,
+.core-record .btn.danger {
+  color: var(--destructive);
 }
 .core-card textarea,
 .core-record textarea,
@@ -132,7 +149,7 @@
 }
 .core-board button {
   display: grid;
-  grid-template-columns: 6rem 1fr auto;
+  grid-template-columns: max-content minmax(0, 1fr) auto;
   align-items: baseline;
   gap: calc(var(--spacing) * 3);
   width: 100%;

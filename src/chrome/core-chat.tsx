@@ -39,7 +39,9 @@ function RoundView({ round }: { round: Round }): ReactElement {
             <time dateTime={new Date(round.at).toISOString()}>{time(round.at)}</time>
           </div>
           <div className="t">
-            <p className="plain">{yours}</p>
+            <div className="chat-text">
+              <p className="plain">{yours}</p>
+            </div>
           </div>
         </article>
       ) : null}
