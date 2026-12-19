@@ -93,12 +93,28 @@ test("a request in the First mate tab is merged from its card in Cards and reads
   if (skipReason) return t.skip(skipReason);
   await ask(`${world.spawnMarker} ${ASK_TITLE}`);
   await shot("chat");
+  // A card that has not drawn waits off the grid, so nothing moves when it does.
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      for (const frame of document.querySelectorAll<HTMLIFrameElement>("iframe.core-frame"))
+        // Written once: the write is itself a change this observer sees.
+        if (
+          !document.documentElement.dataset.early &&
+          frame.style.opacity === "0" &&
+          !frame.closest(".cc-cell.arriving")
+        )
+          document.documentElement.dataset.early = "true";
+    }).observe(document, { subtree: true, childList: true, attributes: true });
+  });
   await view("cards");
   const card = page.locator("article.core-card", {
     has: page.getByRole("heading", { name: MERGE_TITLE }),
   });
   await card.waitFor({ timeout: 90_000 });
   await card.locator(".core-risk").waitFor();
+  assert.equal(await page.locator("html").getAttribute("data-early"), null, "placed undrawn");
+  const waiting = page.getByRole("region", { name: "Waiting on you" });
+  await waiting.getByRole("button", { name: MERGE_TITLE }).waitFor();
   await card.frameLocator("iframe").getByText("The project had no shakedown note.").waitFor();
   await shot("cards");
   assert.ok(!fs.existsSync(path.join(world.project, NOTE_FILE)), "nothing lands before the click");

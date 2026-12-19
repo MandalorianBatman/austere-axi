@@ -34,7 +34,7 @@ import {
   needsYou,
   unread,
 } from "./cards-order.ts";
-import { ActivityPanel, TasksPanel } from "./crew-panels.tsx";
+import { ActivityPanel, TasksPanel, type CoreRows } from "./crew-panels.tsx";
 import type { CardSection, CardSort, Placed } from "./cards-order.ts";
 import { plural, since } from "./format.ts";
 import { get, query, send } from "./hub-http.ts";
@@ -42,7 +42,7 @@ import { useLoad } from "./hub-load.ts";
 import { PrLine } from "./pr-line.tsx";
 import { Empty, ViewHeader } from "./hub-parts.tsx";
 import { TaskKey } from "./task-key.tsx";
-import { reload } from "./hub-store.ts";
+import { go, reload } from "./hub-store.ts";
 import { useLiveBody } from "./card-live.ts";
 import { fail } from "./hub-toast.ts";
 import { Loaded } from "./hub-views.tsx";
@@ -254,23 +254,91 @@ function useSpan(cell: { current: HTMLLIElement | null }): void {
 
 type CorePlaced = Placed & { card: CoreCard };
 
+/** First mate cards already placed in this view: a sort that remounts one does not make it arrive again. */
+const drawn = new Set<string>();
+
 function CoreCell({ card, onLook }: { card: CoreCard; onLook: CardProps["onLook"] }): ReactElement {
   const cell = useRef<HTMLLIElement>(null);
+  const [arriving, setArriving] = useState(() => !drawn.has(card.id));
+  const place = () => {
+    drawn.add(card.id);
+    setArriving(false);
+  };
+  const placed = useRef(place);
+  placed.current = place;
+  useArrivalHold(cell, arriving, placed);
   useSpan(cell);
   return (
-    <li ref={cell} className="cc-cell">
-      <CoreCardView card={card} onLook={onLook} />
+    <li ref={cell} className={arriving ? "cc-cell arriving" : "cc-cell"}>
+      <CoreCardView card={card} onLook={onLook} onDrawn={place} />
     </li>
   );
 }
 
+interface BoardTask {
+  id: string;
+  key: string;
+  projectId: string;
+  title: string;
+  kind: string;
+  status: string;
+}
+
+/** A First mate card as the Tasks panel lists it: waiting on the owner while it offers buttons. */
+function coreRows(
+  cards: CorePlaced[],
+  tasks: (BoardTask & { project: string | null })[],
+  project: string,
+): CoreRows {
+  const asking = cards.filter(
+    (c) => (!project || c.project === project) && c.card.actions.length > 0,
+  );
+  const show = (id: string) => () => {
+    const card = document.querySelector(`[data-core-card="${id}"]`);
+    card?.scrollIntoView({ block: "nearest" });
+    card?.querySelector("textarea")?.focus();
+  };
+  const listed = tasks.filter(
+    (t) => (!project || t.project === project) && !asking.some((c) => c.card.taskId === t.id),
+  );
+  const row = (t: BoardTask) => ({
+    id: t.id,
+    key: t.key,
+    title: t.title,
+    open: () => go(null, { view: "tasks" }),
+  });
+  return {
+    waiting: asking.map((c) => ({
+      id: c.id,
+      key: tasks.find((t) => t.id === c.card.taskId)?.key ?? null,
+      title: c.card.title,
+      open: show(c.id),
+    })),
+    // Operations are the First mate's own chores, not work the owner follows.
+    working: listed.filter((t) => t.status === "active" && t.kind !== "operation").map(row),
+    done: listed.filter((t) => t.status === "done" && t.kind === "work").map(row),
+  };
+}
+
 /** The First mate's cards with what the grid's filters ask of them. */
-function useCoreCards(): { cards: CorePlaced[]; error: string | null } {
+function useCoreCards(): {
+  cards: CorePlaced[];
+  tasks: (BoardTask & { project: string | null })[];
+  error: string | null;
+} {
   const list = useCore<CoreCard[]>("inf:cards:list");
   const board = useCore<{
     projects: { id: string; name: string }[];
-    tasks: { id: string; key: string; projectId: string }[];
+    tasks: BoardTask[];
   }>("inf:tasks:board");
+  const tasks = useMemo(
+    () =>
+      (board.data?.tasks ?? []).map((t) => ({
+        ...t,
+        project: board.data?.projects.find((p) => p.id === t.projectId)?.name ?? null,
+      })),
+    [board.data],
+  );
   const cards = useMemo(
     () =>
       (list.data ?? []).map((card) => {
@@ -287,7 +355,39 @@ function useCoreCards(): { cards: CorePlaced[]; error: string | null } {
       }),
     [list.data, board.data],
   );
-  return { cards, error: list.data ? null : list.error };
+  return { cards, tasks, error: list.data ? null : list.error };
+}
+
+/** Keeps an arriving card's cell off the grid until it has drawn, or has been waited on long enough. */
+function useArrivalHold(
+  cellRef: { current: HTMLLIElement | null },
+  arriving: boolean,
+  placedRef: { current: () => void },
+): void {
+  // Off to the side at the width of a cell, so its body is laid out as it will be.
+  useLayoutEffect(() => {
+    const li = cellRef.current;
+    if (!arriving || !li?.parentElement) return;
+    const column = getComputedStyle(li.parentElement).gridTemplateColumns.split(" ")[0];
+    li.style.width = /^[\d.]+px$/.test(column) ? column : "260px";
+    // Unseen, so unreachable by keys and by screen readers too.
+    li.inert = true;
+    // A hidden tab draws no frame, so the wait runs only while the tab is shown and starts over on each showing.
+    let late: ReturnType<typeof setTimeout> | undefined;
+    const wait = () => {
+      clearTimeout(late);
+      if (document.visibilityState === "hidden") return;
+      late = setTimeout(() => placedRef.current(), ARRIVAL_WAIT_MS);
+    };
+    document.addEventListener("visibilitychange", wait);
+    wait();
+    return () => {
+      li.style.width = "";
+      li.inert = false;
+      document.removeEventListener("visibilitychange", wait);
+      clearTimeout(late);
+    };
+  }, [arriving, cellRef, placedRef]);
 }
 
 /** One card in the grid; its cell spans as many grid rows as the card is tall. */
@@ -310,30 +410,7 @@ function Card({
   };
   const placed = useRef(place);
   placed.current = place;
-  // Off to the side at the width of a cell, so its body is laid out as it will be.
-  useLayoutEffect(() => {
-    const li = cell.current;
-    if (!arriving || !li?.parentElement) return;
-    const column = getComputedStyle(li.parentElement).gridTemplateColumns.split(" ")[0];
-    li.style.width = /^[\d.]+px$/.test(column) ? column : "260px";
-    // Unseen, so unreachable by keys and by screen readers too.
-    li.inert = true;
-    // A hidden tab draws no frame, so the wait runs only while the tab is shown and starts over on each showing.
-    let late: ReturnType<typeof setTimeout> | undefined;
-    const wait = () => {
-      clearTimeout(late);
-      if (document.visibilityState === "hidden") return;
-      late = setTimeout(() => placed.current(), ARRIVAL_WAIT_MS);
-    };
-    document.addEventListener("visibilitychange", wait);
-    wait();
-    return () => {
-      li.style.width = "";
-      li.inert = false;
-      document.removeEventListener("visibilitychange", wait);
-      clearTimeout(late);
-    };
-  }, [arriving]);
+  useArrivalHold(cell, arriving, placed);
   useSpan(cell);
   useDraftStall(c);
   const needs = needsYou(c);
@@ -619,6 +696,7 @@ export function CardsView(): ReactElement {
   useEffect(
     () => () => {
       known = null;
+      drawn.clear();
     },
     [],
   );
@@ -767,6 +845,7 @@ export function CardsView(): ReactElement {
               {/* On a phone the panels sit under the grid, folded. */}
               <aside className="cards-rail" aria-label="Panels" key={phone ? "phone" : "wide"}>
                 <TasksPanel
+                  firstMate={coreRows(coreNow, core.tasks, project)}
                   cards={inProject}
                   searching={!!q}
                   project={project}

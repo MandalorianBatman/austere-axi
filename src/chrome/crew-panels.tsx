@@ -251,18 +251,46 @@ function Presence({ crew }: { crew: CrewResponse }): ReactElement | null {
   );
 }
 
+/** The First mate's tasks, listed beside the hub's own. */
+export interface CoreRows {
+  waiting: CoreRow[];
+  working: CoreRow[];
+  done: CoreRow[];
+}
+
+interface CoreRow {
+  id: string;
+  key: string | null;
+  title: string;
+  open(): void;
+}
+
+function CoreRowButton({ r, tone }: { r: CoreRow; tone: string }): ReactElement {
+  return (
+    <li>
+      <button type="button" className="trow" onClick={r.open}>
+        <span className={`tdot ${tone}`} aria-hidden="true" />
+        {r.key ? <span className="tkey">{r.key}</span> : null}
+        <span className="ttl">{r.title}</span>
+      </button>
+    </li>
+  );
+}
+
 /**
  * The cards as tasks: Waiting on you, Working and Done. Working lists every live crewmate (but those waiting on you),
  * then the other cards an agent is on. `cards` and `project` are the view's filter; while `searching`, a crewmate is
  * listed only if its card is among them.
  */
 export function TasksPanel({
+  firstMate,
   cards,
   searching,
   project,
   open,
   onOpen,
 }: {
+  firstMate: CoreRows;
   cards: HubCard[];
   searching: boolean;
   project: string;
@@ -288,23 +316,27 @@ export function TasksPanel({
       c.state === "working" || (c.state !== "done" && c.draft && !draftStalled(c.draft.at, now)),
   );
   const done = rest.filter((c) => c.state === "done");
-  const working = members.length + others.length;
+  const working = members.length + others.length + firstMate.working.length;
+  const waits = waiting.length + firstMate.waiting.length;
   return (
     <details className="cards-panel tasks" open={open}>
       <summary>
         <span className="cards-panel-label">Tasks</span>
         <span className="cards-panel-sum">
-          {waiting.length} waiting · {working} working
+          {waits} waiting · {working} working
         </span>
       </summary>
       {crew ? <Presence crew={crew} /> : null}
       <section className="tgroup" aria-label="Waiting on you">
         <h3>
-          Waiting on you <span className="n">{waiting.length}</span>
+          Waiting on you <span className="n">{waits}</span>
         </h3>
         <ul>
           {waiting.slice(0, ROWS).map((c) => (
             <CardRowButton key={c.id} c={c} tone="waiting" onOpen={onOpen} />
+          ))}
+          {firstMate.waiting.slice(0, ROWS).map((r) => (
+            <CoreRowButton key={r.id} r={r} tone="waiting" />
           ))}
         </ul>
       </section>
@@ -326,16 +358,22 @@ export function TasksPanel({
             {others.slice(0, ROWS).map((c) => (
               <CardRowButton key={c.id} c={c} tone="working" onOpen={onOpen} />
             ))}
+            {firstMate.working.slice(0, ROWS).map((r) => (
+              <CoreRowButton key={r.id} r={r} tone="working" />
+            ))}
           </ul>
         </TooltipProvider>
       </section>
       <section className="tgroup" aria-label="Done">
         <h3>
-          Done <span className="n">{done.length}</span>
+          Done <span className="n">{done.length + firstMate.done.length}</span>
         </h3>
         <ul>
           {done.slice(0, DONE_ROWS).map((c) => (
             <CardRowButton key={c.id} c={c} tone="done" onOpen={onOpen} />
+          ))}
+          {firstMate.done.slice(0, DONE_ROWS).map((r) => (
+            <CoreRowButton key={r.id} r={r} tone="done" />
           ))}
         </ul>
       </section>

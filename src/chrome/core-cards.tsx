@@ -114,15 +114,22 @@ function CardBody({
   card,
   handleRef,
   onAction,
+  onDrawn,
 }: {
   card: CoreCard;
   handleRef: { current: FrameHandle | null };
+  onDrawn(): void;
   onAction(id: string, value: unknown): Promise<void>;
 }): ReactElement {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
   const act = useRef(onAction);
   act.current = onAction;
+  const drew = useRef(onDrawn);
+  drew.current = onDrawn;
+  useEffect(() => {
+    if (height) drew.current();
+  }, [height]);
   // The first theme rides the address, so the frame is born in it; later switches are posted.
   const [born] = useState(currentTheme);
   useEffect(() => {
@@ -292,8 +299,11 @@ const drafts = new Map<string, string>();
 export function CoreCardView({
   card,
   onLook,
+  onDrawn,
 }: {
   card: CoreCard;
+  /** The body's frame has drawn at its height. */
+  onDrawn(): void;
   onLook(id: string, on: boolean, how: "hover" | "focus"): void;
 }): ReactElement {
   const frame = useRef<FrameHandle | null>(null);
@@ -367,6 +377,7 @@ export function CoreCardView({
         <span className="core-meta">{card.meta} · First mate</span>
       </header>
       <CardBody
+        onDrawn={onDrawn}
         card={card}
         handleRef={frame}
         onAction={async (id, value) => {
