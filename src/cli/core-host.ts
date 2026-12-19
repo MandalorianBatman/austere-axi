@@ -34,14 +34,7 @@ interface CoreModule extends FrameModule {
   configureWindowsGit(git: unknown): void;
   memoryPressureStandIn(env: NodeJS.ProcessEnv, packaged: boolean): unknown;
   readResourceMemory(pressure: unknown, gate: unknown): Promise<unknown>;
-  DiscoveryProbes: new (
-    start: (
-      paths: unknown,
-      message: (value: unknown) => void,
-      exited: (code: number | null) => void,
-    ) => () => void,
-  ) => { discover: (paths: unknown) => unknown };
-  threadDiscovery(): unknown;
+  threadDiscovery(): () => unknown;
 }
 
 export class CoreRefusal extends Error {
@@ -61,6 +54,9 @@ export interface FirstMateOptions {
   onPush: (channel: string, payload: unknown) => void;
   onStatus: (status: FirstMateStatus) => void;
 }
+
+/** A card picture as a card's body names it. */
+const PICTURE = /app-frame:\/\/images\/([A-Za-z0-9_-]+\.(?:png|jpg|webp))/g;
 
 /** How long `stop` waits for the core to put its crew and database away. */
 const DISPOSE_MS = 10_000;
@@ -127,24 +123,22 @@ export class FirstMate {
   async cardFrame(id: string, theme: "light" | "dark"): Promise<CardFrame | null> {
     const { core, module } = this;
     if (!core || !module) return null;
-    const cards = (await core.dispatch("inf:cards:list", [])) as {
-      id: string;
-      body: string;
-      pictures?: { id: string }[];
-    }[];
+    const cards = (await core.dispatch("inf:cards:list", [])) as { id: string; body: string }[];
     const card = cards.find((c) => c.id === id);
     if (!card) return null;
     const pictures = new Map<string, string>();
-    for (const picture of card.pictures ?? []) {
-      const read = (await core.dispatch("inf:cards:picture", [picture.id])) as {
-        contentType: string;
-        data: string;
-      };
-      const extension = read.contentType === "image/jpeg" ? "jpg" : read.contentType.slice(6);
-      pictures.set(
-        `app-frame://images/${picture.id}.${extension}`,
-        `data:${read.contentType};base64,${read.data}`,
-      );
+    // The body names each picture by the file name the core reads it under.
+    for (const [url, name] of card.body.matchAll(PICTURE)) {
+      try {
+        const read = (await core.dispatch("inf:cards:picture", [name])) as {
+          contentType: string;
+          data: string;
+        };
+        pictures.set(url, `data:${read.contentType};base64,${read.data}`);
+      } catch (error) {
+        // A picture that is gone leaves the card and its form to be answered.
+        this.options.log("first-mate", `no card picture ${name}: ${String(error)}`);
+      }
     }
     return cardFrame(module, card.body, theme, pictures);
   }
@@ -235,13 +229,6 @@ export class FirstMate {
       choice: { kind: "flavor", flavor: "release", dir: dataDir },
       keychainFile: module.createProcessKeychainFile(keychainOptions),
     });
-    const probes = new module.DiscoveryProbes((paths, message, exited) => {
-      const child = fork(entry("diskVolumeProcess"), [], { execArgv: [], stdio: quiet });
-      child.on("message", message);
-      child.once("exit", exited);
-      child.once("spawn", () => child.send(paths as never));
-      return () => child.kill("SIGKILL");
-    });
     return {
       app: {
         version,
@@ -272,7 +259,9 @@ export class FirstMate {
       ...(secrets ? { secrets } : {}),
       resourceMemory: (gate: unknown) =>
         module.readResourceMemory(module.memoryPressureStandIn(process.env, false), gate),
-      diskDiscovery: Object.assign(probes.discover, { recheck: module.threadDiscovery() }),
+      // The pinned disk probe process listens only to Electron's utility parent, so disks are read
+      // on threads, as the core's own default does without Electron.
+      diskDiscovery: Object.assign(module.threadDiscovery(), { recheck: module.threadDiscovery() }),
       sqlProcess: spawner(entry("sqlProcess")),
       recordProcess: spawner(entry("recordProcess")),
       axiProcess: spawner(entry("axiProcess")),
@@ -299,6 +288,8 @@ function spawner(file: string) {
       const kill = () => {
         if (!exited) child.kill("SIGKILL");
       };
+      // A helper that cannot be started or written to ends; unheard, the error would end the server.
+      child.on("error", kill);
       child.once("exit", (code) => {
         exited = true;
         for (const listener of listeners) listener(code);

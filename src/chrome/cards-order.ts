@@ -43,6 +43,54 @@ export const firstLine = (text: string, max = 140): string => {
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 };
 
+/** The dashboard's groups, as the sections run. */
+const GROUP_ORDER: readonly CardGroup[] = [
+  "Stopped on you",
+  "Holding up work",
+  "Waiting on you",
+  "New since you looked",
+  "Sent",
+  "Quiet",
+];
+
+/** A First mate card, as far as placing it needs. */
+export interface Placed {
+  id: string;
+  group: CardGroup;
+  kind: CardKind;
+  project: string | null;
+  /** What a search reads: the title, the body's words and the task's key. */
+  words: string;
+}
+
+/**
+ * The sections with the First mate's cards in them: each joins its group (every sort but Attention has
+ * one section), ahead of the others there, and passes the same project, kind and search filters.
+ */
+export function join<T extends Placed>(
+  sections: CardSection[],
+  extra: readonly T[],
+  filter: CardFilter & { q: string },
+  sort: CardSort,
+): (CardSection & { extra: T[] })[] {
+  const q = filter.q.toLowerCase();
+  const kept = extra.filter(
+    (c) =>
+      (!filter.project || c.project === filter.project) &&
+      (!filter.kind || c.kind === filter.kind) &&
+      (!q || c.words.toLowerCase().includes(q)),
+  );
+  if (sort !== "attention") {
+    if (!sections.length && !kept.length) return [];
+    return [{ title: null, cards: sections.flatMap((s) => s.cards), extra: kept }];
+  }
+  return GROUP_ORDER.flatMap((title) => {
+    const cards = sections.find((s) => s.title === title)?.cards ?? [];
+    const mine = kept.filter((c) => c.group === title);
+    return cards.length || mine.length ? [{ title, cards, extra: mine }] : [];
+  });
+}
+
 /** A run of cards under a header (`title`), or with none (every sort but Attention). */
 export interface CardSection {
   title: CardGroup | null;

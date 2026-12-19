@@ -2,7 +2,7 @@
 // card being looked at never moves.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { arrange, hold, moveCard, needsYou } from "../src/chrome/cards-order.ts";
+import { arrange, hold, join, moveCard, needsYou } from "../src/chrome/cards-order.ts";
 import type { CardSection } from "../src/chrome/cards-order.ts";
 import type { CardGroup, CardKind, CardsResponse, HubCard } from "../src/shared/hub-api.ts";
 
@@ -135,4 +135,30 @@ test("hold: while the owner looks, nothing moves and new cards wait; looking awa
   assert.deepEqual(ids(hold(before, gone, true).sections), ids(before));
 
   assert.deepEqual(hold(before, after, false), { sections: after, held: 0 });
+});
+
+// Intent (the plan for the First mate's views): its cards join the same groups and pass the same
+// project, kind and search filters as the hub's own.
+test("a First mate card joins its group under one header and passes the same filters", () => {
+  const sections = arrange(response(CARDS), { project: "", kind: "" }, "attention", []);
+  const extra = [
+    {
+      id: "fm",
+      group: "Waiting on you" as const,
+      kind: "merge" as const,
+      project: "shop",
+      words: "Add the Shakedown note METE-2",
+    },
+  ];
+  const all = join(sections, extra, { project: "", kind: "", q: "" }, "attention");
+  assert.deepEqual(
+    all.filter((s) => s.title === "Waiting on you").map((s) => s.extra.map((c) => c.id)),
+    [["fm"]],
+  );
+  const shown = (filter: { project: string; kind: CardKind | ""; q: string }) =>
+    join([], extra, filter, "attention").flatMap((s) => s.extra.map((c) => c.id));
+  assert.deepEqual(shown({ project: "shop", kind: "merge", q: "shakedown" }), ["fm"]);
+  assert.deepEqual(shown({ project: "blog", kind: "", q: "" }), []);
+  assert.deepEqual(shown({ project: "", kind: "plan", q: "" }), []);
+  assert.deepEqual(shown({ project: "", kind: "", q: "absent" }), []);
 });

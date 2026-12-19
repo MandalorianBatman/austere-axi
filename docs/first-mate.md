@@ -23,7 +23,7 @@ While it is on, the server does not stop for being idle.
 ## Where things are
 
 - **First mate** tab: your conversation with it. With the First mate off, the tab shows a [firstmate](cards.md#the-first-mate) home as before.
-- **Cards**: its questions, plans and finished work, above the cards your agents post. Answer a card, press its buttons, or write under it.
+- **Cards**: its questions, plans and finished work, in the same groups as the cards your agents post, under the same search, project and kind filters. Answer a card, press its buttons, write under it, or save the files it carries.
 - **Tasks**: its board by project. Open a task to read its record and the crew's latest lines, and to steer, stop, run or close it.
 
 A task's work is merged only by your click on its card, unless you give a project more autonomy.
@@ -41,3 +41,5 @@ Its data is in `firstmate/` under the state directory (`~/.austere-axi`).
 ## Where the core comes from
 
 `vendor/infinitary/` names the release and commit, holds its license and notice, and holds the patches applied to it. `npm run build` on Node 24 fetches that source, checks its SHA-256, and bundles it into `dist/core`. `AUSTERE_AXI_NO_CORE=1` leaves it out.
+
+`npm run shakedown` (Node 24, after `npm run build`) runs one request from filing to landed work in a scratch project, against the core's own stand-in model, and fails if anything looks up or connects to its maker's addresses. CI runs it on Linux and macOS.

@@ -1,16 +1,9 @@
 /* The First mate's views: its cards, the Tasks board and the Settings section. */
-.core-cards,
 .core-tasks {
   display: flex;
   flex-direction: column;
   gap: calc(var(--spacing) * 4);
   min-width: 0;
-}
-.core-cards {
-  margin-bottom: calc(var(--spacing) * 4);
-}
-.core-cards h2 .core-meta {
-  margin-left: calc(var(--spacing) * 2);
 }
 .core-tasks h2 {
   margin: 0 0 calc(var(--spacing) * 2);
@@ -23,12 +16,6 @@
 }
 .core-switch {
   align-self: flex-start;
-}
-.core-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
-  align-items: start;
-  gap: calc(var(--spacing) * 3);
 }
 .core-card,
 .core-record {
@@ -54,6 +41,12 @@
   align-items: baseline;
   gap: calc(var(--spacing) * 3);
 }
+/* The card's line names its task, too long to stand beside the title. */
+.core-card header {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing);
+}
 .core-card footer,
 .core-record footer {
   display: flex;
@@ -78,24 +71,30 @@
   color: var(--destructive);
 }
 .core-risk {
-  display: flex;
-  flex-wrap: wrap;
-  gap: calc(var(--spacing) * 3);
-  margin: 0;
-  font-size: var(--fs-sm);
+  width: 100%;
+  max-width: 18rem;
+  align-self: flex-end;
 }
-.core-risk div {
-  display: flex;
-  gap: var(--spacing);
+.core-risk .ring {
+  fill: none;
+  stroke: var(--border);
 }
-.core-risk dt {
-  color: var(--muted-foreground);
+.core-risk .shape {
+  fill: color-mix(in oklab, var(--primary) 18%, transparent);
+  stroke: var(--primary);
 }
-.core-risk dd {
-  margin: 0;
+.core-risk text {
+  fill: var(--muted-foreground);
+  font-size: 11px;
 }
-.core-risk [data-level="high"] dd {
-  color: var(--destructive);
+.core-risk circle[data-level="low"] {
+  fill: var(--hue-tone-success);
+}
+.core-risk circle[data-level="medium"] {
+  fill: var(--drawing-amber-stroke);
+}
+.core-risk circle[data-level="high"] {
+  fill: var(--destructive);
 }
 .core-thread,
 .core-steps,

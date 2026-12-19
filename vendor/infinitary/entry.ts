@@ -14,4 +14,4 @@ export { frameCsp } from "@shared/plugins/containment";
 export { cardBodyMarkup } from "@shared/cardBodyMarkup";
 export { frameStylesheet } from "../../renderer/src/plugins/frames/frameStylesheet";
 export { memoryPressureStandIn, readResourceMemory } from "../../main/host/resourceMemory";
-export { DiscoveryProbes, threadDiscovery } from "@core/placed/diskVolumes";
+export { threadDiscovery } from "@core/placed/diskVolumes";

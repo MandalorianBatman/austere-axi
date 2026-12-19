@@ -71,7 +71,7 @@ import { Switch } from "@/chrome/ui/switch";
 
 /**
  * The parts of the page, in order: the anchors of its own small menu. The cloud card is named for what it does. The
- * labels are short (the cards keep their full titles): all eight fit the 760px column in one row, beside a waiting count.
+ * labels are short (the cards keep their full titles): all nine fit the 760px column in one row, beside a waiting count.
  */
 const PARTS = [
   { id: "first-mate", label: "First mate" },

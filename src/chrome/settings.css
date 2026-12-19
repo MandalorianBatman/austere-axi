@@ -73,7 +73,7 @@
 /* One row that scrolls sideways when the pills do not fit, so a pill never wraps alone onto a second row. */
 .set-nav {
   display: flex;
-  gap: calc(var(--spacing) * 2);
+  gap: var(--spacing);
   overflow-x: auto;
   padding: calc(var(--spacing) * 0.5);
   margin: calc(var(--spacing) * -0.5);
@@ -86,7 +86,7 @@
   align-items: center;
   gap: calc(var(--spacing) * 1.5);
   height: calc(var(--spacing) * 7);
-  padding: 0 calc(var(--spacing) * 2.5);
+  padding: 0 calc(var(--spacing) * 2);
   border: 1px solid var(--border-subtle);
   border-radius: var(--pill);
   color: var(--secondary-foreground);

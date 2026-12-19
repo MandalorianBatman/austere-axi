@@ -31,6 +31,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          AUSTERE_AXI_NO_CORE: "1"
       - id: review
         uses: ./action
         with:
@@ -68,6 +70,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          AUSTERE_AXI_NO_CORE: "1"
       - id: review
         uses: ./action
         continue-on-error: true

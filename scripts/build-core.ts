@@ -42,7 +42,6 @@ const EXTERNAL = [
 const HELPERS: Record<string, string> = {
   sqlProcess: "src/core/sql/sqlProcess.ts",
   recordProcess: "src/core/recordReads/recordProcess.ts",
-  diskVolumeProcess: "src/core/placed/diskVolumeProcess.ts",
   axiProcess: "src/core/axi/axiProcess.ts",
   programProcess: "src/core/program/programProcess.ts",
   panelProcess: "src/core/panels/panelProcess.ts",
@@ -186,12 +185,55 @@ const rawPlugin: esbuild.Plugin = {
   },
 };
 
-async function bundle(src: string, out: string): Promise<void> {
+const aliases = (src: string): Record<string, string> => ({
+  "@core": path.join(src, "src/core"),
+  "@shared": path.join(src, "src/shared"),
+  "@infinitary/contracts": path.join(src, "src/shared/personal/contracts.ts"),
+  "@firstmate/contracts": path.join(src, "src/shared/personal/contracts.ts"),
+});
+
+/** The names the pinned build config defines: the contract files by name, and telemetry off. */
+function defines(src: string): Record<string, string> {
   const listed = (dir: string) =>
     fs
       .readdirSync(path.join(src, dir))
       .filter((n) => n.endsWith(".md") && n !== "README.md")
       .sort();
+  return {
+    __FM_CONTRACT_REVISIONS__: JSON.stringify(listed("src/core/prompts/contract-revisions")),
+    __INF_CONTRACT_CHANGES__: JSON.stringify(listed("src/shared/contract-changes")),
+    // Empty keeps telemetry off (src/core/telemetry.ts in the pinned copy).
+    "process.env.INFINITARY_BUILD_UMAMI_HOST": '""',
+    "process.env.INFINITARY_BUILD_UMAMI_WEBSITE_ID": '""',
+  };
+}
+
+/**
+ * The pinned copy, prepared as the core is built from it, with its tests beside its sources
+ * (scripts/lib/stand-in.ts bundles the stand-in model from them). `out` is not part of the core.
+ */
+export async function prepareStandInSource(): Promise<{
+  src: string;
+  out: string;
+  alias: Record<string, string>;
+  define: Record<string, string>;
+}> {
+  fs.mkdirSync(CACHE, { recursive: true });
+  const work = path.join(CACHE, coreKey());
+  const src = await prepareSource(work);
+  const tests = path.join(src, "tests");
+  if (!fs.existsSync(tests)) {
+    const top = `${pin.repo.split("/")[1]}-${pin.commit}`;
+    const archive = await fetchArchive();
+    run("tar", ["-xzf", path.relative(src, archive), "--strip-components=1", `${top}/tests`], src);
+    renameTree(tests);
+  }
+  const out = path.join(work, "stand-in");
+  fs.mkdirSync(out, { recursive: true });
+  return { src, out, alias: aliases(src), define: defines(src) };
+}
+
+async function bundle(src: string, out: string): Promise<void> {
   fs.rmSync(out, { recursive: true, force: true });
   // The entry imports the copy by relative path, so it is bundled from inside the copy.
   const entryDir = path.join(src, "src", "austere", "entry");
@@ -217,19 +259,8 @@ async function bundle(src: string, out: string): Promise<void> {
     logLevel: "error",
     external: EXTERNAL,
     plugins: [rawPlugin],
-    define: {
-      __FM_CONTRACT_REVISIONS__: JSON.stringify(listed("src/core/prompts/contract-revisions")),
-      __INF_CONTRACT_CHANGES__: JSON.stringify(listed("src/shared/contract-changes")),
-      // Empty keeps telemetry off (src/core/telemetry.ts in the pinned copy).
-      "process.env.INFINITARY_BUILD_UMAMI_HOST": '""',
-      "process.env.INFINITARY_BUILD_UMAMI_WEBSITE_ID": '""',
-    },
-    alias: {
-      "@core": path.join(src, "src/core"),
-      "@shared": path.join(src, "src/shared"),
-      "@infinitary/contracts": path.join(src, "src/shared/personal/contracts.ts"),
-      "@firstmate/contracts": path.join(src, "src/shared/personal/contracts.ts"),
-    },
+    define: defines(src),
+    alias: aliases(src),
     loader: { ".md": "text", ".css": "text", ".html": "text", ".txt": "text" },
     banner: {
       js: "import{createRequire as __cr}from'node:module';import{fileURLToPath as __fu}from'node:url';import{dirname as __dn}from'node:path';const require=__cr(import.meta.url);const __filename=__fu(import.meta.url);const __dirname=__dn(__filename);",

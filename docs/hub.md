@@ -1,6 +1,6 @@
 # Hub
 
-The hub is the home page over `~/.austere-axi/hub.db` (SQLite): every page you open for review, `check` or `patch`, and its notes. It has no on/off switch; it is there whenever the server runs. The server starts when needed and stops after 30 idle minutes (to keep it running, see [Always on](#always-on)).
+The hub is the home page over `~/.austere-axi/hub.db` (SQLite): every page you open for review, `check` or `patch`, and its notes. It has no on/off switch; it is there whenever the server runs. The server starts when needed and stops after 30 idle minutes, unless the [First mate](first-mate.md) is on (to keep it running, see [Always on](#always-on)).
 
 ```sh
 austere-axi hub open    # http://127.0.0.1:4388/, signed in: inbox, pins, projects, pages, search, settings
@@ -17,12 +17,12 @@ austere-axi hub notes   # every note, for an agent: [words] [--project p] [--una
 **Top bar**, on the hub and above your review pages, left to right:
 
 - **The mark and name** (its tooltip is the version): opens the Cards view.
-- **Cards**, **First mate** ([firstmate's first mate](cards.md#the-first-mate)), **Inbox** and **Pages**, the views as tabs ([Cards](cards.md#the-dashboard)). The Inbox tab counts the pages that need you.
+- **Cards**, **First mate** ([firstmate's first mate](cards.md#the-first-mate)), **Tasks** ([the First mate's board](first-mate.md#where-things-are)), **Inbox** and **Pages**, the views as tabs ([Cards](cards.md#the-dashboard)). The Inbox tab counts the pages that need you.
 - **Search** (see below).
 - **The sun or moon** that switches the theme (see [Appearance](#settings)).
 - **The gear**: opens Settings, with the count of people waiting for access.
 
-Notes and Runs have no tab (open them with `/?view=notes` and `/?view=runs`). A narrower window drops the name, then the tabs' words, and keeps their icons. On a phone a tab bar at the foot holds Cards, First mate, Inbox, Pages and Settings; the search and theme buttons are in each view's header.
+Notes and Runs have no tab (open them with `/?view=notes` and `/?view=runs`). A narrower window drops the name, then the tabs' words, and keeps their icons. On a phone a tab bar at the foot holds Cards, First mate, Tasks, Inbox, Pages and Settings; the search and theme buttons are in each view's header.
 
 A row's status icon says where the page stands: a red alert when the last run failed, a filled circle when it needs you, a spinning ring when a run is active, a half circle when it waits on the agent, hollow when it is quiet. Hover it for the reason.
 
@@ -40,6 +40,7 @@ All of these are the local owner's. austere cloud's list rows have only **Open**
 **The views:**
 
 - **Cards** (shown first time; then the last view used): every card agents posted or a firstmate home raised, as a grid; see [The dashboard](cards.md#the-dashboard).
+- **Tasks:** the [First mate](first-mate.md)'s board and each task's record.
 - **Inbox:** pages open for review, newest activity first, in three groups:
   - **Needs you:** the agent changed the page since you last had it open (`Changed since you looked: 2 revisions`; a page never opened in a browser is not "changed"), a reviewer's notes wait for release, or the last agent run failed.
   - **Waiting on agent:** unanswered notes, with who takes them:
@@ -95,6 +96,7 @@ How it works: while the hub is on screen, the server pushes its pulse over an ev
 
 | Section | What it does | Terminal |
 |---|---|---|
+| **First mate** | **Turn on** or off; the Node.js version it needs; while it runs, **Sign-ins**, **Projects** and **Models**. See [First mate](first-mate.md). | none: the hub only |
 | **People and access** | Waiting requests: **Approve** asks what they reach (this page, its project, or every page) and where their notes go (held or sent to the agent); **Deny**; **Block** in the request's `⋯`. Where browsers without a link may ask (every page or per project; a project's own choice wins). **New link** for a page, its project or every page (as **New link** in a review page's Share section). Unopened links: **Copy link**, **Cancel link**, **Make single-use** (old-style links). Devices: how they got in, reach, where notes go, last seen (time, address), **Notes by**, new reach, **Rename**, **Revoke**. See [Team review](team-review.md). | `share`, `share list\|revoke`, `share requests`, `share approve\|deny\|block` |
 | **Network** | Addresses the server answers on (this computer, Tailscale, local network, one added at a terminal); the address to share and what set it; whether the server stays on (service, started to stay on, or stops after 30 idle minutes). **Names from Tailscale:** whether Tailscale names reviewers and lets a Tailscale login in without a link. **Local network:** switch, off by default, to also listen on one local-network address, for reviewers only; turning it on asks first, warns traffic is not encrypted, and picks the address. See [Team review](team-review.md#who-is-this-reviewer). | `server install`, `share tailscale`, `server lan` |
 | **Hosted pages** | **Publish from the browser:** whether the Publish button in the panel and in every page menu may publish (locked while off; the CLI's `publish` ignores it). The first time it is read, it starts on if this machine is signed in to the hosted service (`cloud login`), else off. See [Hosted pages](hosted-pages.md). | none: `publish` works either way |
@@ -195,7 +197,7 @@ One server runs per state dir; a second refuses to start. `server.lock` holds th
 
 ## Always on
 
-Without a service, a server a CLI command starts exits after 30 idle minutes. To keep one running, at a terminal:
+Without a service, a server a CLI command starts exits after 30 idle minutes (never while the [First mate](first-mate.md) is on). To keep one running, at a terminal:
 
 ```sh
 npm install -g austere-axi      # a stable path for the service; npx's cache is not one

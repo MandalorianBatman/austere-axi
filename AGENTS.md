@@ -26,6 +26,7 @@ npm test             # rebuilds spec, sync and text roles first; unit, server lo
 npm run typecheck    # tsc over every source, script and test (strict)
 npm run lint         # Oxlint (React and react-hooks rules on); config in .oxlintrc.json
 npm run format       # Oxfmt, in place; `npm run format:check` only checks (CI runs it); config in .oxfmtrc.json
+npm run shakedown    # the First mate from a request to landed work, on a stand-in model (Node 24, after build)
 npm run test:browser # real review loop in headless Chrome (one hover check also in Firefox): render checks + every part annotatable
 npm run signatures   # record new component signatures (refuses breaking changes)
 npm run gallery      # .dev/gallery.html with every custom component's example

@@ -28,6 +28,10 @@ interface TaskDetail extends BoardTask {
   brief: string;
   outcome: string | null;
   modelLabel: string | null;
+  /** Which of the core's lifecycle moves the task allows now. */
+  moves?: Partial<Record<"start-task" | "start-again" | "drop-task", { ok: boolean }>>;
+  /** What dropping never-started work touches; the drop sends back what was shown. */
+  dropEffects?: Record<"parts" | "waiting" | "underway", { key: string; title: string }[]>;
   events: { id?: number | string; at?: number; kind?: string; text?: string; summary?: string }[];
   activityLog: { id?: number | string; at?: number; text?: string; line?: string }[];
 }
@@ -44,6 +48,7 @@ function Record({ id, onClose }: { id: string; onClose(): void }): ReactElement 
   const { data: task, error } = useCore<TaskDetail>("inf:tasks:detail", [id]);
   const [steer, setSteer] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dropping, setDropping] = useState(false);
   const run = (work: () => Promise<unknown>) => {
     setBusy(true);
     work()
@@ -58,7 +63,13 @@ function Record({ id, onClose }: { id: string; onClose(): void }): ReactElement 
   if (!task) return <Empty>{error ?? "Reading the task."}</Empty>;
   const lines = [...task.activityLog].slice(-12);
   const live = task.status === "active";
-  const closed = task.status === "done" || task.status === "dropped";
+  const start = task.moves?.["start-task"]?.ok
+    ? "start-task"
+    : task.moves?.["start-again"]?.ok
+      ? "start-again"
+      : null;
+  const drop = task.moves?.["drop-task"]?.ok ? task.dropEffects : undefined;
+  const keys = (rows: { key: string }[]) => rows.map((r) => r.key).sort();
   return (
     <section className="core-record" aria-label={`Task ${task.key}`}>
       <header>
@@ -128,25 +139,56 @@ function Record({ id, onClose }: { id: string; onClose(): void }): ReactElement 
             </button>
           </>
         ) : null}
-        {task.status === "open" ? (
+        {start ? (
           <button
             type="button"
             className="btn sm primary"
             disabled={busy}
-            onClick={() => run(() => core("inf:task:run", task.id, "run"))}
+            onClick={() => run(() => core("inf:task:run", task.id, start))}
           >
             Run
           </button>
         ) : null}
-        {!closed ? (
+        {live ? (
           <button
             type="button"
             className="btn sm"
             disabled={busy}
-            onClick={() => run(() => core("inf:task:run", task.id, "drop"))}
+            onClick={() => run(() => core("inf:task:close-done", task.id))}
           >
             Close
           </button>
+        ) : drop && !dropping ? (
+          <button type="button" className="btn sm" onClick={() => setDropping(true)}>
+            Close
+          </button>
+        ) : null}
+        {drop && dropping ? (
+          <>
+            <span className="core-meta">
+              Drop {task.key}?
+              {drop.waiting.length ? ` Waiting on it: ${keys(drop.waiting).join(", ")}.` : ""}
+            </span>
+            <button
+              type="button"
+              className="btn sm danger"
+              disabled={busy}
+              onClick={() =>
+                run(() =>
+                  core("inf:task:run", task.id, "drop-task", {
+                    parts: keys(drop.parts),
+                    waiting: keys(drop.waiting),
+                    underway: keys(drop.underway),
+                  }),
+                )
+              }
+            >
+              Drop task
+            </button>
+            <button type="button" className="btn sm ghost" onClick={() => setDropping(false)}>
+              Keep
+            </button>
+          </>
         ) : null}
       </footer>
     </section>

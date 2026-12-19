@@ -147,14 +147,14 @@ function follow(every: number, app: WatchApp): void {
     const { channel, payload } = JSON.parse(e.data) as { channel: string; payload?: unknown };
     if (channel === "inf:auth:prompt") useHub.setState({ authPrompt: payload as AuthPrompt });
     else if (channel === "inf:auth:notice") useHub.setState({ authNotice: payload as AuthNotice });
-    else corePushed();
+    else corePushed(channel);
   });
   source.addEventListener("first-mate", (e: MessageEvent<string>) => {
     useHub.setState({ firstMate: JSON.parse(e.data) as FirstMateStatus });
     corePushed();
   });
   // A stream that opens (again) may have missed a push.
-  source.addEventListener("open", () => void readFirstMate().then(corePushed));
+  source.addEventListener("open", () => void readFirstMate().then(() => corePushed()));
   source.addEventListener("error", () => startAsking(every, every, app));
 }
 

@@ -1,7 +1,9 @@
 // The First mate's cards in the Cards view. Each body is the core's own HTML in a sandboxed frame
-// (GET /hub/api/core/card); the buttons, the thread and the reply box are the hub's.
+// (GET /hub/api/core/card); the buttons, the thread, the reply box and what the app draws beside a
+// body (risk, after-merge steps, files) are the hub's. They join the grid's own groups and filters.
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
+import type { CardGroup, CardKind } from "../shared/hub-api.ts";
 import { core, useCore } from "./core-client.ts";
 import { errorText } from "./hub-http.ts";
 import { fail } from "./hub-toast.ts";
@@ -14,11 +16,12 @@ interface CoreAction {
   default?: boolean;
   danger?: boolean;
   variant?: string;
-  effect?: { kind: string; target?: string };
+  effect?: { kind: string; target?: string; mode?: string };
 }
 
-interface CoreCard {
+export interface CoreCard {
   id: string;
+  taskId?: string;
   author: string;
   title: string;
   meta: string;
@@ -28,9 +31,11 @@ interface CoreCard {
   createdAt: number;
   actions: CoreAction[];
   noteDone?: { label: string };
-  risk?: Record<string, { level: string; why: string }>;
   requiredActions?: { id: string; title: string; whyOnlyYou?: string }[];
-  files?: { name?: string }[];
+  risk?: { declared: Record<string, { level: string; why: string }> };
+  afterMerge?: { title: string; goal?: string }[];
+  answerDone?: { taskId: string; label: string; restWords: string };
+  files?: { id: string; name: string; bytes: number }[];
 }
 
 interface CoreMessage {
@@ -52,13 +57,21 @@ interface Reading {
   answers: Answer[];
 }
 
-/** The groups core cards share with austere-axi's own, in the dashboard's order. */
-const GROUPS = ["Stopped on you", "Waiting on you", "New since you looked"] as const;
-
-function groupOf(card: CoreCard): (typeof GROUPS)[number] {
+/** The group a core card joins among austere-axi's own. */
+export function coreGroup(card: CoreCard): CardGroup {
   if (!card.actions.length) return "New since you looked";
   // The host's own decisions are what stopped the crew.
   return card.author === "host" ? "Stopped on you" : "Waiting on you";
+}
+
+/** The kind filter's answer for a core card. */
+export function coreKind(card: CoreCard): CardKind {
+  if (card.author === "host") return "attention";
+  const merges = card.actions.some(
+    (a) => a.effect?.kind === "merge" || (a.effect?.kind === "settle" && a.effect.mode === "merge"),
+  );
+  if (merges) return "merge";
+  return card.actions.length ? "decision" : "note";
 }
 
 /** The frame's tokens, from the hub's theme as it stands. */
@@ -125,6 +138,8 @@ function CardBody({
       if (d.type === "ready") {
         documentId = d.document as string;
         paint();
+        // The frame keeps its drawing back until the host has answered its birth.
+        post({ type: "initialize", document: documentId });
       } else if (d.type === "resize" && typeof d.height === "number") {
         setHeight(Math.ceil(d.height));
       } else if (d.type === "answers" && typeof d.seq === "number") {
@@ -172,10 +187,81 @@ function CardBody({
       className="core-frame"
       src={`/hub/api/core/card?id=${encodeURIComponent(card.id)}&theme=${born}&v=${encodeURIComponent(card.offerId ?? String(card.createdAt))}`}
       sandbox="allow-scripts"
-      // Kept out of sight until it has drawn at its own height, so nothing flashes or jumps.
-      style={{ height, visibility: height ? "visible" : "hidden" }}
+      // Kept clear until it has drawn at its own height, so nothing flashes or jumps. Not hidden or
+      // zero high: Chrome draws no frames for such a sandboxed frame, which then never reports.
+      style={{ height: height || 1, opacity: height ? 1 : 0 }}
     />
   );
+}
+
+/** The seven dimensions of a merge card's risk, in the app's order around the chart. */
+const RISK: [string, string][] = [
+  ["blast", "Blast radius"],
+  ["behavior", "Behavior"],
+  ["undo", "Undo"],
+  ["evidence", "Evidence"],
+  ["sensitivity", "Sensitivity"],
+  ["novelty", "Novelty"],
+  ["deps", "Dependencies"],
+];
+const LEVELS = ["low", "medium", "high"];
+
+function RiskChart({ risk }: { risk: NonNullable<CoreCard["risk"]> }): ReactElement {
+  const at = (i: number, r: number) => {
+    const t = ((i * 360) / RISK.length - 90) * (Math.PI / 180);
+    return [115 + r * Math.cos(t), 64 + r * Math.sin(t)];
+  };
+  const ring = (r: number) => RISK.map((_, i) => at(i, r).join(",")).join(" ");
+  const points = RISK.map(([key], i) => {
+    const rating = risk.declared[key];
+    return { rating, xy: at(i, (42 * (LEVELS.indexOf(rating?.level ?? "") + 1)) / 3) };
+  });
+  const said = RISK.map(([key, name]) => `${name} ${risk.declared[key]?.level}`).join(", ");
+  return (
+    <svg className="core-risk" viewBox="-20 0 270 132" role="img" aria-label={`Risk: ${said}`}>
+      {[14, 28, 42].map((r) => (
+        <polygon key={r} className="ring" points={ring(r)} />
+      ))}
+      <polygon className="shape" points={points.map((p) => p.xy.join(",")).join(" ")} />
+      {RISK.map(([key, name], i) => {
+        const [x, y] = at(i, 52);
+        const anchor = x > 120 ? "start" : x < 110 ? "end" : "middle";
+        return (
+          <text key={key} x={x} y={y + 4} textAnchor={anchor}>
+            {name}
+          </text>
+        );
+      })}
+      {points.map((p, i) => (
+        <circle key={RISK[i][0]} cx={p.xy[0]} cy={p.xy[1]} r={4} data-level={p.rating?.level}>
+          <title>{`${RISK[i][1]}, ${p.rating?.level}: ${p.rating?.why}`}</title>
+        </circle>
+      ))}
+    </svg>
+  );
+}
+
+/** Reads a card's file from the core in pieces and hands it to the browser as a download. */
+async function saveFile(cardId: string, file: { id: string; name: string }): Promise<void> {
+  const pieces: Uint8Array<ArrayBuffer>[] = [];
+  let offset = 0;
+  for (;;) {
+    const piece = await core<{ bytes: number; data: string }>(
+      "inf:cards:file",
+      cardId,
+      file.id,
+      offset,
+    );
+    const data = Uint8Array.from(atob(piece.data), (c) => c.charCodeAt(0));
+    pieces.push(data);
+    offset += data.length;
+    if (offset >= piece.bytes || !data.length) break;
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob(pieces, { type: "application/octet-stream" }));
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
 function Thread({ card }: { card: CoreCard }): ReactElement | null {
@@ -198,7 +284,13 @@ const openSettings = () => {
   requestAnimationFrame(() => document.getElementById("set-first-mate-h")?.focus());
 };
 
-function CoreCardView({ card }: { card: CoreCard }): ReactElement {
+export function CoreCardView({
+  card,
+  onLook,
+}: {
+  card: CoreCard;
+  onLook(id: string, on: boolean, how: "hover" | "focus"): void;
+}): ReactElement {
   const frame = useRef<FrameHandle | null>(null);
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
@@ -244,27 +336,52 @@ function CoreCardView({ card }: { card: CoreCard }): ReactElement {
   };
 
   return (
-    <article className="core-card" data-core-card={card.id}>
+    <article
+      className="core-card"
+      data-core-card={card.id}
+      onPointerEnter={() => onLook(card.id, true, "hover")}
+      onPointerLeave={() => onLook(card.id, false, "hover")}
+      onFocus={() => onLook(card.id, true, "focus")}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+          onLook(card.id, false, "focus");
+      }}
+    >
       <header>
         <h3>{card.title}</h3>
-        <span className="core-meta">{card.meta}</span>
+        <span className="core-meta">{card.meta} · First mate</span>
       </header>
       <CardBody card={card} handleRef={frame} onAction={(id, value) => act(id, "frame", value)} />
-      {card.risk ? (
-        <dl className="core-risk" aria-label="Risk">
-          {Object.entries(card.risk).map(([name, r]) => (
-            <div key={name} data-level={r.level} title={r.why}>
-              <dt>{name}</dt>
-              <dd>{r.level}</dd>
-            </div>
+      {card.risk ? <RiskChart risk={card.risk} /> : null}
+      {card.afterMerge?.length ? (
+        <ul className="core-steps" aria-label="After merge">
+          {card.afterMerge.map((s) => (
+            <li key={s.title}>
+              After merge: {s.title} {s.goal ? <span className="core-meta">{s.goal}</span> : null}
+            </li>
           ))}
-        </dl>
+        </ul>
       ) : null}
       {card.requiredActions?.length ? (
         <ul className="core-steps">
           {card.requiredActions.map((s) => (
             <li key={s.id}>
               {s.title} {s.whyOnlyYou ? <span className="core-meta">{s.whyOnlyYou}</span> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {card.files?.length ? (
+        <ul className="core-steps" aria-label="Files">
+          {card.files.map((f) => (
+            <li key={f.id}>
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => run(() => saveFile(card.id, f))}
+              >
+                Save {f.name}
+              </button>
             </li>
           ))}
         </ul>
@@ -300,6 +417,26 @@ function CoreCardView({ card }: { card: CoreCard }): ReactElement {
             {a.label}
           </button>
         ))}
+        {card.answerDone && !card.noteDone ? (
+          <button
+            type="button"
+            className="btn sm"
+            disabled={busy}
+            title={card.answerDone.restWords}
+            onClick={() =>
+              run(async () => {
+                const done = await core<{ ok: boolean; text?: string }>(
+                  "inf:task:run",
+                  card.answerDone?.taskId,
+                  "answer-done",
+                );
+                if (!done.ok) throw new Error(done.text);
+              })
+            }
+          >
+            {card.answerDone.label}
+          </button>
+        ) : null}
         {card.noteDone ? (
           <button
             type="button"
@@ -312,38 +449,5 @@ function CoreCardView({ card }: { card: CoreCard }): ReactElement {
         ) : null}
       </footer>
     </article>
-  );
-}
-
-/** How many core cards are up, and how many of them ask something: the view's header counts them too. */
-export function useCoreCardCount(): { all: number; asking: number } {
-  const { data } = useCore<CoreCard[]>("inf:cards:list");
-  return { all: data?.length ?? 0, asking: data?.filter((c) => c.actions.length).length ?? 0 };
-}
-
-export function CoreCards(): ReactElement | null {
-  const { data, error } = useCore<CoreCard[]>("inf:cards:list");
-  if (error && !data) return <p className="core-refusal">{error}</p>;
-  if (!data?.length) return null;
-  return (
-    <div className="core-cards">
-      {GROUPS.map((group) => {
-        const cards = data.filter((c) => groupOf(c) === group);
-        if (!cards.length) return null;
-        return (
-          <section key={group} className="cards-group" aria-label={`First mate, ${group}`}>
-            <h2>
-              {group} <span className="n">{cards.length}</span>
-              <span className="core-meta">from the First mate</span>
-            </h2>
-            <div className="core-grid">
-              {cards.map((c) => (
-                <CoreCardView key={c.id} card={c} />
-              ))}
-            </div>
-          </section>
-        );
-      })}
-    </div>
   );
 }

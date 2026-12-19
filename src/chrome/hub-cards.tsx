@@ -2,7 +2,9 @@
 // colour and the rest dimmed, under the six groups when sorted by attention. Each card's body is drawn by the runtime in
 // a sandboxed frame (/hub/card/<id>, card density). The grid follows the pulse (useLoad), but never moves a card the
 // owner is looking at (cards-order.ts `hold`). Beside it the Tasks and Activity panels (crew-panels.tsx).
-import { CoreCards, useCoreCardCount } from "./core-cards.tsx";
+import { CoreCardView, coreGroup, coreKind } from "./core-cards.tsx";
+import type { CoreCard } from "./core-cards.tsx";
+import { useCore } from "./core-client.ts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { ChevronDown, Check } from "lucide-react";
@@ -26,13 +28,14 @@ import {
   arrange,
   firstLine,
   hold,
+  join,
   lastReply,
   moveCard,
   needsYou,
   unread,
 } from "./cards-order.ts";
 import { ActivityPanel, TasksPanel } from "./crew-panels.tsx";
-import type { CardSection, CardSort } from "./cards-order.ts";
+import type { CardSection, CardSort, Placed } from "./cards-order.ts";
 import { plural, since } from "./format.ts";
 import { get, query, send } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
@@ -235,6 +238,58 @@ interface CardProps {
   onStep(id: string, by: -1 | 1): void;
 }
 
+/** Sets a cell's span from the height of the card in it. */
+function useSpan(cell: { current: HTMLLIElement | null }): void {
+  useEffect(() => {
+    const li = cell.current;
+    const el = li?.firstElementChild;
+    if (!li || !el) return;
+    const ro = new ResizeObserver(() => {
+      li.style.gridRowEnd = `span ${Math.ceil((el.getBoundingClientRect().height + GAP) / ROW)}`;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [cell]);
+}
+
+type CorePlaced = Placed & { card: CoreCard };
+
+function CoreCell({ card, onLook }: { card: CoreCard; onLook: CardProps["onLook"] }): ReactElement {
+  const cell = useRef<HTMLLIElement>(null);
+  useSpan(cell);
+  return (
+    <li ref={cell} className="cc-cell">
+      <CoreCardView card={card} onLook={onLook} />
+    </li>
+  );
+}
+
+/** The First mate's cards with what the grid's filters ask of them. */
+function useCoreCards(): { cards: CorePlaced[]; error: string | null } {
+  const list = useCore<CoreCard[]>("inf:cards:list");
+  const board = useCore<{
+    projects: { id: string; name: string }[];
+    tasks: { id: string; key: string; projectId: string }[];
+  }>("inf:tasks:board");
+  const cards = useMemo(
+    () =>
+      (list.data ?? []).map((card) => {
+        const task = board.data?.tasks.find((t) => t.id === card.taskId);
+        const text = new DOMParser().parseFromString(card.body, "text/html").body.textContent;
+        return {
+          card,
+          id: card.id,
+          group: coreGroup(card),
+          kind: coreKind(card),
+          project: board.data?.projects.find((p) => p.id === task?.projectId)?.name ?? null,
+          words: `${card.title} ${task?.key ?? ""} ${text}`,
+        };
+      }),
+    [list.data, board.data],
+  );
+  return { cards, error: list.data ? null : list.error };
+}
+
 /** One card in the grid; its cell spans as many grid rows as the card is tall. */
 function Card({
   card: c,
@@ -279,16 +334,7 @@ function Card({
       clearTimeout(late);
     };
   }, [arriving]);
-  useEffect(() => {
-    const li = cell.current;
-    const el = li?.firstElementChild;
-    if (!li || !el) return;
-    const ro = new ResizeObserver(() => {
-      li.style.gridRowEnd = `span ${Math.ceil((el.getBoundingClientRect().height + GAP) / ROW)}`;
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  useSpan(cell);
   useDraftStall(c);
   const needs = needsYou(c);
   const isNew = unread(c);
@@ -538,7 +584,7 @@ export function CardsView(): ReactElement {
   const [focus, setFocus] = useState<string | null>(null);
   const [open, setOpen] = useState<HubCard | null>(null);
   const phone = useIsMobile();
-  const core = useCoreCardCount();
+  const core = useCoreCards();
 
   const data = result.loaded?.data.shown ?? null;
   const next = useMemo(
@@ -555,6 +601,13 @@ export function CardsView(): ReactElement {
     [before, project, kind, sort, order],
   );
   const { sections, held } = looking ? hold(base, next, true) : { sections: next, held: 0 };
+  // A First mate card stays put while a card is looked at, too.
+  const [coreBefore, setCoreBefore] = useState(core.cards);
+  if (!looking && coreBefore !== core.cards) setCoreBefore(core.cards);
+  const coreNow = looking
+    ? coreBefore.map((c) => core.cards.find((n) => n.id === c.id) ?? c)
+    : core.cards;
+  const joined = join(sections, coreNow, { project, kind, q }, sort);
 
   const all = data ? data.groups.flatMap((g) => g.cards) : [];
   const every = result.loaded?.data.every.groups.flatMap((g) => g.cards) ?? [];
@@ -570,7 +623,9 @@ export function CardsView(): ReactElement {
     [],
   );
   const inProject = all.filter((c) => !project || c.project === project);
-  const projects = [...new Set(all.map((c) => c.project).filter((p): p is string => !!p))].sort();
+  const projects = [
+    ...new Set([...all, ...core.cards].map((c) => c.project).filter((p): p is string => !!p)),
+  ].sort();
   const shownIds = sections.flatMap((s) => s.cards.map((c) => c.id));
   // An open card shows its newest data.
   const openCard = open
@@ -607,13 +662,15 @@ export function CardsView(): ReactElement {
   return (
     <Loaded result={result} title="Cards">
       {() => {
-        const needing = inProject.filter(needsYou).length;
+        const mine = core.cards.filter((c) => !project || c.project === project);
+        const needing =
+          inProject.filter(needsYou).length + mine.filter((c) => c.card.actions.length).length;
         const working = inProject.filter((c) => c.state === "working").length;
         return (
           <>
             <ViewHeader
               title="Cards"
-              summary={`${plural(all.length + core.all, "card")} · ${needing + core.asking} need you`}
+              summary={`${plural(all.length + core.cards.length, "card")} · ${needing} need you`}
               filter={
                 <>
                   <span className="cards-break" aria-hidden="true" />
@@ -683,16 +740,16 @@ export function CardsView(): ReactElement {
             </div>
             <div className="cards-body">
               <div className="cards-main">
-                <CoreCards />
-                {!all.length && !q && !core.all ? (
+                {core.error ? <p className="core-refusal">{core.error}</p> : null}
+                {!all.length && !q && !core.cards.length ? (
                   <Empty>
                     No cards yet. Agents post them with <code>austere-axi card post</code>, and{" "}
                     <code>austere-axi card firstmate &lt;home&gt;</code> reads a firstmate home.
                   </Empty>
-                ) : !sections.length && !core.all ? (
+                ) : !joined.length ? (
                   <Empty>No card matches.</Empty>
                 ) : (
-                  sections.map((s) => (
+                  joined.map((s) => (
                     <CardGrid
                       key={s.title ?? "all"}
                       section={s}
@@ -747,9 +804,12 @@ export function CardsView(): ReactElement {
 function CardGrid({
   section: s,
   ...card
-}: { section: CardSection } & Omit<CardProps, "card">): ReactElement {
+}: { section: CardSection & { extra: CorePlaced[] } } & Omit<CardProps, "card">): ReactElement {
   const list = (
     <ul className="cards-grid">
+      {s.extra.map((c) => (
+        <CoreCell key={c.id} card={c.card} onLook={card.onLook} />
+      ))}
       {s.cards.map((c) => (
         <Card key={c.id} card={c} unplaced={known !== null && !known.has(c.id)} {...card} />
       ))}
@@ -760,7 +820,7 @@ function CardGrid({
   return (
     <section className="cards-group" aria-labelledby={id}>
       <h2 id={id}>
-        {s.title} <span className="n">{s.cards.length}</span>
+        {s.title} <span className="n">{s.cards.length + s.extra.length}</span>
       </h2>
       {list}
     </section>

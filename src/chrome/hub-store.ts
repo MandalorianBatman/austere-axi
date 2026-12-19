@@ -139,6 +139,8 @@ interface Hub {
   firstMate: FirstMateStatus | null;
   /** Moves when the core pushed: the views that read it read again (core-client.ts). */
   coreTick: number;
+  /** As `coreTick`, for the one request a push of the core's can have changed. */
+  coreTicks: Record<string, number>;
   /** The sign-in's open question and latest notice, pushed by the core. */
   authPrompt: AuthPrompt | null;
   authNotice: AuthNotice | null;
@@ -167,6 +169,7 @@ export const useHub = create<Hub>(() => ({
   pulses: 0,
   firstMate: null,
   coreTick: 0,
+  coreTicks: {},
   authPrompt: null,
   authNotice: null,
   chatTick: "",

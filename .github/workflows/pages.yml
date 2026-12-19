@@ -71,6 +71,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          AUSTERE_AXI_NO_CORE: "1"
       # `npm run site` checks every example, screenshots it, and fails on a render error.
       - shell: bash
         env:

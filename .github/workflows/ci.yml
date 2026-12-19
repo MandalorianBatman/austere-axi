@@ -34,7 +34,7 @@ jobs:
       # The pinned core's build, by what it is made from and the system it is for.
       - uses: actions/cache@v5
         with:
-          path: .dev/core-cache
+          path: .dev/core-cache/*/out
           key: core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/**', 'scripts/build-core.ts', 'scripts/lib/core-names.ts') }}
       - run: npm ci
       - run: npm run build
@@ -46,13 +46,40 @@ jobs:
       - if: matrix.os == 'ubuntu-latest' && matrix.node == 24
         run: npm run format:check
 
+  # The First mate from a request to landed work, against the core's own stand-in model, with no
+  # request to its maker's addresses (scripts/shakedown.ts). Windows is run by hand, with a real model.
+  first-mate:
+    name: first mate (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/cache@v5
+        with:
+          path: .dev/core-cache/*/out
+          key: core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/**', 'scripts/build-core.ts', 'scripts/lib/core-names.ts') }}
+      - run: npm ci
+      - run: npm run build
+      - run: npm run shakedown
+
   docker:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: docker build -t austere-axi:ci .
+      # This job only asks the server's health, so the image is built without the First mate core.
+      - run: docker build --build-arg AUSTERE_AXI_NO_CORE=1 -t austere-axi:ci .
       # The image's server answers on the host's loopback, as docs/docker.md runs it.
       - shell: bash
         run: |
@@ -81,6 +108,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - uses: actions/cache@v5
+        with:
+          path: .dev/core-cache/*/out
+          key: core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/**', 'scripts/build-core.ts', 'scripts/lib/core-names.ts') }}
       - run: npm ci
       # Firefox for the checks that differ by engine (hover box on SVG).
       - run: npx playwright-core install --with-deps firefox

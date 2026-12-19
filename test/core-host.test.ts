@@ -13,6 +13,7 @@ import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { cardFrame, scriptHashes, type FrameModule } from "../src/cli/core-frames.ts";
+import { FirstMate } from "../src/cli/core-host.ts";
 import { lanAddresses } from "../src/cli/net.ts";
 import { CORE_PROTOCOL_VERSION, HUB_CORE_CHANNELS } from "../src/shared/core-channels.ts";
 import type { CoreInvokeResult, FirstMateStatus } from "../src/shared/hub-api.ts";
@@ -58,6 +59,36 @@ test("a card's frame may run every script it carries", { skip: NO_CORE }, async 
     scripts.filter((hash) => !frame.csp.includes(`'${hash}'`)),
     [],
   );
+});
+
+// Intent: a card the core raises with a picture shows it in the hub. The core reads a picture by its
+// file name, so the body's address has to be asked for as that name.
+test("a card's frame carries the picture its body names", async () => {
+  const png = "iVBORw0KGgo=";
+  const firstMate = new FirstMate({
+    stateDir: os.tmpdir(),
+    log: () => {},
+    onPush: () => {},
+    onStatus: () => {},
+  });
+  Object.assign(firstMate, {
+    core: {
+      dispatch: async (channel: string, args: unknown[]) => {
+        if (channel === "inf:cards:list")
+          return [{ id: "card-1", body: '<img src="app-frame://images/a1b2.png" alt="Shot">' }];
+        assert.deepEqual([channel, args], ["inf:cards:picture", ["a1b2.png"]]);
+        return { contentType: "image/png", data: png };
+      },
+    },
+    module: {
+      cardBodyMarkup: (body: string) => ({ html: body }),
+      frameCsp: () => "",
+      buildFrameDocument: (parts: { html: string }) => parts.html,
+      frameStylesheet: () => "",
+    },
+  });
+  const frame = await firstMate.cardFrame("card-1", "dark");
+  assert.equal(frame?.html, `<img src="data:image/png;base64,${png}" alt="Shot">`);
 });
 
 describe("the hub's First mate routes", () => {

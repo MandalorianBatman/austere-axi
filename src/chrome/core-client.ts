@@ -26,11 +26,30 @@ export async function readFirstMate(): Promise<void> {
 /** A crewmate's turn pushes many times a second; the views read again at most this often. */
 const RELOAD_MS = 300;
 let reload: ReturnType<typeof setTimeout> | undefined;
+const due = new Set<HubCoreChannel>();
 
-export function corePushed(): void {
+/** What each of the core's pushes can change; a push on any other channel reads nothing again. */
+const CHANGES: Record<string, readonly HubCoreChannel[] | undefined> = {
+  "inf:cards": ["inf:cards:list", "inf:cards:thread"],
+  "inf:cards:thread": ["inf:cards:thread"],
+  "inf:event": ["inf:conversation:thread", "inf:conversation:state", "inf:tasks:detail"],
+  "inf:tasks": ["inf:tasks:board", "inf:tasks:detail", "inf:repos:list"],
+  "inf:tasks:delta": ["inf:tasks:board", "inf:tasks:detail"],
+  "inf:models:changed": ["inf:models:slots", "inf:accounts:list", "inf:auth:providers"],
+};
+
+/** A push on `channel`. With none, a push may have been missed, so everything reads again. */
+export function corePushed(channel?: string): void {
+  if (channel === undefined) return useHub.setState((s) => ({ coreTick: s.coreTick + 1 }));
+  const reads = CHANGES[channel];
+  if (!reads) return;
+  for (const read of reads) due.add(read);
   reload ??= setTimeout(() => {
     reload = undefined;
-    useHub.setState((s) => ({ coreTick: s.coreTick + 1 }));
+    const ticks = { ...useHub.getState().coreTicks };
+    for (const read of due) ticks[read] = (ticks[read] ?? 0) + 1;
+    due.clear();
+    useHub.setState({ coreTicks: ticks });
   }, RELOAD_MS);
 }
 
@@ -45,7 +64,7 @@ export function useCore<T>(
   args: unknown[] = [],
 ): { data: T | null; error: string | null } {
   const running = useCoreRunning();
-  const tick = useHub((s) => s.coreTick);
+  const tick = useHub((s) => `${s.coreTick}.${s.coreTicks[channel] ?? 0}`);
   const key = JSON.stringify([channel, args]);
   const [read, setRead] = useState<{ key: string; data: T } | null>(null);
   const [error, setError] = useState<string | null>(null);
