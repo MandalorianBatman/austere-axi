@@ -31,6 +31,9 @@ import type { Boot } from "./review-types.ts";
 import { InboxView, NotesView, PagesView, RunsView, SearchView } from "./hub-views.tsx";
 import { CardsView } from "./hub-cards.tsx";
 import { ChatView } from "./hub-chat.tsx";
+import { CoreChat } from "./core-chat.tsx";
+import { useCoreRunning } from "./core-client.ts";
+import { TasksView } from "./core-tasks.tsx";
 import type { ProjectSummary, ShellPage } from "../shared/hub-api.ts";
 import { askSearchFocus, focusView, takeSearchFocus } from "./hub-parts.tsx";
 import { AppSidebar, SearchField, TabBar } from "./projects-sidebar.tsx";
@@ -165,11 +168,15 @@ const revealBarSearch = (): boolean => {
 
 function Content(): ReactElement | null {
   const view = useHub((s) => s.state.view);
+  const coreRunning = useCoreRunning();
   switch (view) {
     case "cards":
       return <CardsView />;
     case "chat":
-      return <ChatView />;
+      // With the core off or absent, a firstmate home's chat shows as before.
+      return coreRunning ? <CoreChat /> : <ChatView />;
+    case "tasks":
+      return <TasksView />;
     case "inbox":
       return <InboxView />;
     case "pages":
@@ -231,6 +238,7 @@ function useFrame(pageId: string | null): ReactNode {
 /** A hub view under either frame, with the phone's tab bar. */
 function HubView({ counts }: { counts: { inbox: number; settings: number } }): ReactElement {
   const state = useHub((s) => s.state);
+  const firstMate = useHub((x) => !!x.firstMate?.on);
   return (
     <>
       <div className="content" id="content" tabIndex={-1}>
@@ -241,7 +249,7 @@ function HubView({ counts }: { counts: { inbox: number; settings: number } }): R
         viewHref={(v) => toUrl({ ...state, view: v })}
         onView={(e, v) => go(e, { view: v })}
         counts={counts}
-        views={CLOUD ? CLOUD_VIEWS : TAB_VIEWS}
+        views={CLOUD ? CLOUD_VIEWS : TAB_VIEWS.filter((v) => v.id !== "tasks" || firstMate)}
       />
     </>
   );

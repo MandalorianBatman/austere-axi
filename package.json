@@ -115,6 +115,10 @@
     "zod": "^4.6.7",
     "zustand": "^4.5.7"
   },
+  "optionalDependencies": {
+    "better-sqlite3": "13.0.3",
+    "koffi": "3.2.1"
+  },
   "engines": {
     "node": ">=22.18"
   },

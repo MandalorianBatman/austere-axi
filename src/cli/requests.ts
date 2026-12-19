@@ -271,6 +271,25 @@ export class RequestStore {
   }
 
   /**
+   * Settings → First mate: whether the server runs one, off until the owner turns it on. Kept in
+   * access_settings as the row (scope 'first_mate', scope_id ''): no schema change.
+   */
+  firstMate(): boolean {
+    const row = this.db
+      .prepare("SELECT requests FROM access_settings WHERE scope = 'first_mate' AND scope_id = ''")
+      .get() as { requests: number } | undefined;
+    return row?.requests === 1;
+  }
+
+  setFirstMate(on: boolean): void {
+    this.db
+      .prepare(
+        "INSERT INTO access_settings (scope, scope_id, requests) VALUES ('first_mate', '', ?) ON CONFLICT (scope, scope_id) DO UPDATE SET requests = excluded.requests",
+      )
+      .run(on ? 1 : 0);
+  }
+
+  /**
    * The local-network address the owner switched on in Settings → Network, or null (off, the
    * default). Kept in access_settings as the row (scope 'lan', scope_id the address): no schema change.
    */

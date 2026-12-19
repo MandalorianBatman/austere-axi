@@ -21,6 +21,8 @@ jobs:
         include:
           - os: windows-latest
             node: 24
+          - os: macos-latest
+            node: 24
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,6 +31,11 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+      # The pinned core's build, by what it is made from and the system it is for.
+      - uses: actions/cache@v5
+        with:
+          path: .dev/core-cache
+          key: core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('vendor/**', 'scripts/build-core.ts', 'scripts/lib/core-names.ts') }}
       - run: npm ci
       - run: npm run build
       - run: npm test

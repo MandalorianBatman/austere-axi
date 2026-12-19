@@ -1,4 +1,4 @@
-// A card's thread: the owner's answers go to the Mothership through fm-inbox.sh, what it took and replied is read back
+// A card's thread: the owner's answers go to the First mate through fm-inbox.sh, what it took and replied is read back
 // in the card pass. The fixture home's fm-inbox.sh replays outputs recorded from firstmate's real script
 // (test/fixtures/firstmate/home/recorded); the real script itself is proved in a scratch home by the task's validation.
 import assert from "node:assert/strict";
@@ -94,7 +94,7 @@ test(
 
     fs.writeFileSync(path.join(h, "UNWOKEN"), "");
     const unwoken = await deliverAnswer(h, { ...c, updated_at: 8 }, answer);
-    assert.equal(unwoken.note?.announced, false, "exit 3: saved, the Mothership not woken");
+    assert.equal(unwoken.note?.announced, false, "exit 3: saved, the First mate not woken");
 
     fs.writeFileSync(path.join(h, "FAIL_NOTE"), "");
     await assert.rejects(
@@ -134,7 +134,7 @@ test(
         { action: "Postgres", values: null, reply: null, notes: [], via: "fm-inbox.sh note" },
         200,
       );
-      // The unwoken one is the second answer's note: sent while the home cannot wake the Mothership.
+      // The unwoken one is the second answer's note: sent while the home cannot wake the First mate.
       const second = await deliverAnswer(
         h,
         {
@@ -180,7 +180,7 @@ test(
       // Still unwoken: announce is tried and refused (exit 3); the note stays unannounced.
       await syncInbox(db, h);
       assert.equal(getCard(db, id)!.thread[1].announced, false);
-      // The Mothership can be woken now.
+      // The First mate can be woken now.
       fs.rmSync(path.join(h, "UNWOKEN"));
       const t = Date.now();
       assert.equal((await syncInbox(db, h, undefined, t)).changed >= 1, true);
@@ -213,7 +213,7 @@ test(
       assert.equal(after.updated_at, updated, "a reply does not change updated_at");
       assert.equal(after.group, "Sent", "and never moves the card");
       assert.equal(after.unread_reply, true);
-      assert.equal(after.answers_next, null, "the last word is the Mothership's");
+      assert.equal(after.answers_next, null, "the last word is the First mate's");
       assert.equal(
         (
           db.prepare("SELECT reply_cursor FROM card_sources WHERE home = ?").get(h) as {
@@ -282,7 +282,7 @@ test(
   },
 );
 
-test("ready: what the Mothership's session is, read from the recorded output", () => {
+test("ready: what the First mate's session is, read from the recorded output", () => {
   const ready = JSON.parse(recorded("ready-sample.json"));
   assert.equal(mateState(ready), "offline", "a free lock cannot receive");
   assert.equal(mateState({ ...ready, can_receive: true }), "ready");
@@ -292,7 +292,7 @@ test("ready: what the Mothership's session is, read from the recorded output", (
 });
 
 test(
-  "the Mothership view: a hub-sent turn shows taken, the Mothership's reply is a turn, and a free session lock leaves no working line",
+  "the First mate view: a hub-sent turn shows taken, the First mate's reply is a turn, and a free session lock leaves no working line",
   posix,
   async () => {
     const h = home();
@@ -305,7 +305,7 @@ test(
         turns().map((t) => [t.via, t.taken_at]),
         [["hub", null]],
       );
-      // Receipts as the real script printed them: the note handled, with the Mothership's reply.
+      // Receipts as the real script printed them: the note handled, with the First mate's reply.
       fs.writeFileSync(
         path.join(h, "state", "receipts.json"),
         recorded("receipts-reply.json")

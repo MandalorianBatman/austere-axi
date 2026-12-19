@@ -54,6 +54,15 @@ The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus o
 - **What leaves the machine:** the device channel (one connection from this machine to your account, open while cloud features are on and you are signed in) tells the service a random id for this machine, its name (the computer's host name by default, which often holds your own name; shown only to you on your hosted pages; `name` in `device.json` in the state dir changes it: the CLI writes that file, with a random `id`, the first time the channel opens, and reads the name each time the channel opens, so edit it there and turn cloud features off and on again), the CLI's version, which of your published pages are attached, and whether it is online. Session ids, run logs and local notes do not.
 - **To stop it on this machine:** `austere-axi cloud off` (or Settings › About). Queued runs from hosted notes then do not start (hosted notes wait, and a run takes only your notes before the first of them) and no new hosted note comes in; a running one keeps going until it ends or you press Stop. Revoking this machine's device on the service closes only its device channel: pages you attached then fetch their notes over their own connection, so use `cloud off`.
 
+## First mate
+
+The [First mate](first-mate.md) is off until you turn it on. It adds the following:
+
+- **Rights.** Its crew are coding agents that run as you: they read and change files and run commands in your projects, and nothing sandboxes them.
+- **Sign-ins.** Subscription sign-ins and API keys are stored by the core under the state directory, sealed with the operating system's credential store where it has one.
+- **Who reaches it.** The hub asks it through one route, `POST /hub/api/core/invoke`, which the owner alone may call, from the hub's own origin, and only for a fixed list of requests. Reviewers and the local-network listener cannot.
+- **Its cards** draw in a sandboxed frame without `allow-same-origin`, under a policy that loads nothing from the network.
+
 ## Page sandbox
 
 - Pages (and their packs) run in a sandboxed iframe without same-origin access.

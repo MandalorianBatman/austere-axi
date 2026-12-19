@@ -1,3 +1,4 @@
+import type { FirstMateStatus } from "../shared/hub-api.ts";
 // The hub's view state in one store (zustand): which view and filters the URL names, the frame's lists, the
 // status line. URL sync is here too: `go` pushes the URL, `popstate` reads it back. Views load their own data
 // in effects (hub-load.ts) and read again when `version` moves, or `pulses` for a view that follows the pulse.
@@ -33,6 +34,21 @@ const LAST_VIEW = "austere:hub:view";
  */
 const HOME: View = CLOUD ? "pages" : "cards";
 const views = CLOUD ? CLOUD_VIEWS : undefined;
+
+export interface AuthPrompt {
+  promptId: string;
+  kind: "text" | "secret" | "select" | "manual_code";
+  message: string;
+  placeholder?: string;
+  value?: string;
+  options?: { id: string; label: string }[];
+}
+
+export interface AuthNotice {
+  message: string;
+  url?: string;
+  userCode?: string;
+}
 
 export interface State {
   view: View;
@@ -119,7 +135,14 @@ interface Hub {
   version: number;
   /** Moves when the pulse found a change: the views that follow it read again (hub-load.ts), Settings does not. */
   pulses: number;
-  /** The pulse's `chat`: moves as the Mothership's conversation grows; the Mothership view and the Tasks panel follow it. */
+  /** The First mate core's state, null until the server said (and on austere-cloud). */
+  firstMate: FirstMateStatus | null;
+  /** Moves when the core pushed: the views that read it read again (core-client.ts). */
+  coreTick: number;
+  /** The sign-in's open question and latest notice, pushed by the core. */
+  authPrompt: AuthPrompt | null;
+  authNotice: AuthNotice | null;
+  /** The pulse's `chat`: moves as the First mate's conversation grows; the First mate view and the Tasks panel follow it. */
   chatTick: string;
   /** The pulse's `fleet`: moves as a firstmate home's ledger or a crewmate's session grows; only the Cards view's rail follows it. */
   fleetTick: string;
@@ -142,6 +165,10 @@ export const useHub = create<Hub>(() => ({
   closedProjects: stored<string[]>(CLOSED_PROJECTS, []),
   version: 0,
   pulses: 0,
+  firstMate: null,
+  coreTick: 0,
+  authPrompt: null,
+  authNotice: null,
   chatTick: "",
   fleetTick: "",
 }));

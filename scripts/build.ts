@@ -321,4 +321,11 @@ if (want("spec")) await buildSpec();
 if (want("chrome") && fs.existsSync(path.join(ROOT, "src/chrome/chrome.ts"))) await buildChrome();
 if (want("cli") && fs.existsSync(path.join(ROOT, "src/cli/main.ts"))) await buildCli();
 if (want("harness")) await buildHarness();
+// The First mate's pinned core needs Node 24, as running it does. Without it the server says it is unavailable.
+if (want("core") && !process.env.AUSTERE_AXI_NO_CORE) {
+  if (Number(process.versions.node.split(".")[0]) >= 24)
+    await (await import("./build-core.ts")).buildCore(DIST);
+  else
+    console.log(`core     skipped: the First mate needs Node 24, this is ${process.versions.node}`);
+}
 writeHostAssets();

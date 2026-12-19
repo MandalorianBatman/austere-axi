@@ -49,6 +49,7 @@ import {
   whoIs,
 } from "./net.ts";
 import type { AddressSettings, Tailnet, TailscalePerson } from "./net.ts";
+import { CoreRefusal, FirstMate } from "./core-host.ts";
 import { ASSET_DIR, VERSION, canonicalFile, msEnv, stateDir, versionGt } from "./paths.ts";
 import { RENDER_CHECK_AUTHOR, SessionStore, newId, sessionId } from "./sessions.ts";
 import type {
@@ -198,6 +199,8 @@ import type {
   HostedResponse,
   PublishResult,
   RevokeInviteResult,
+  CoreInvokeResult,
+  FirstMateStatus,
 } from "../shared/hub-api.ts";
 import { splitSpec } from "../shared/packs-meta.ts";
 import {
@@ -769,13 +772,26 @@ export async function runServer({
   const pulseRun = crypto.randomBytes(4).toString("hex");
   const pulseMs = msEnv("AUSTERE_AXI_PULSE_MS", 5000);
   const hubStreams = new Set<HubStream>();
-  /** Runs only while a hub stream is open: hub.db and the Mothership's files have no change event to wait for. */
+  /** Runs only while a hub stream is open: hub.db and the First mate's files have no change event to wait for. */
   let hubCheck: NodeJS.Timeout | null = null;
   let hubChecking = false;
   // The account's pages on austere cloud, for the hub's list: asked with the account's token, which stays here.
   const cloudPages = cloudPagesReader(log);
   const devices = new DeviceStore(store.db);
   const requests = new RequestStore(store.db);
+  // The First mate's pushes and status go to the owner's open hub tabs, and write nothing to hub.db.
+  const tellHub = (event: string, data: unknown): void => {
+    const message = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const c of Array.from(hubStreams)) sseWrite(hubStreams, c, message);
+  };
+  const firstMate = new FirstMate({
+    stateDir: stateDir(),
+    log,
+    // Only a sign-in's push carries its payload: the views read everything else again.
+    onPush: (channel, payload) =>
+      tellHub("core", channel.startsWith("inf:auth:") ? { channel, payload } : { channel }),
+    onStatus: (status) => tellHub("first-mate", status),
+  });
   const ownerToken = ownerKey(stateDir());
   const ownerCookieValue = ownerCookie(ownerToken);
   // Named per key, so this server's sign-in and another's on the same host (cookies ignore the
@@ -3866,7 +3882,7 @@ ${FAVICON_LINK}
     const homes = listSources(hub.db).map((s) => s.home);
     return {
       tick,
-      // The Mothership's conversation is a file of Claude Code's, not hub.db: the Mothership view and the Tasks panel follow it.
+      // The First mate's conversation is a file of Claude Code's, not hub.db: the First mate view and the Tasks panel follow it.
       chat: primaryStamp(homes),
       // firstmate's ledgers are files too, and so are the crewmates' own sessions: the panels that read them follow their size.
       fleet: fleetStamp(hub.db, homes),
@@ -4088,10 +4104,26 @@ ${FAVICON_LINK}
         ? send(res, 200, { ok: true } satisfies CardsResult)
         : send(res, 404, { error: "no such card" });
     }
+    if (route === "core/invoke") return coreInvoke(req, res);
     if (req.method !== "GET" && req.method !== "HEAD")
       return send(res, 405, { error: "GET expected" });
     // A tab left open asks or follows these two: `handle` does not count them as use.
     if (route === "pulse") return send(res, 200, await pulseNow());
+    if (route === "core/status") {
+      if (req.method !== "GET" && req.method !== "HEAD")
+        return send(res, 405, { error: "GET expected" });
+      return send(res, 200, firstMate.status() satisfies FirstMateStatus);
+    }
+    if (route === "core/card") {
+      const theme = url.searchParams.get("theme") === "dark" ? "dark" : "light";
+      const frame = await firstMate.cardFrame(url.searchParams.get("id") ?? "", theme);
+      if (!frame) return send(res, 404, { error: "no such card" });
+      return send(res, 200, frame.html, {
+        "content-type": "text/html; charset=utf-8",
+        // Sandboxed however it is opened, so the body never acts as the hub's own origin.
+        "content-security-policy": `sandbox allow-scripts; ${frame.csp}`,
+      });
+    }
     if (route === "events") {
       if (req.method === "GET") await hubEvents(res);
       else res.end();
@@ -4484,6 +4516,24 @@ ${FAVICON_LINK}
   }
 
   /**
+   * POST /hub/api/core/invoke {channel, args}: one request of the First mate core's own, from the
+   * owner's hub. hubApi has refused a foreign Origin, and the router a caller who is not the owner
+   * and every request on the local-network listener.
+   */
+  async function coreInvoke(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
+    // Pictures and files given to a note travel in the arguments.
+    const body = await readBody(req, 48 * 1024 * 1024);
+    try {
+      const value = await firstMate.invoke(body.channel, body.args ?? []);
+      return send(res, 200, { ok: true, value } satisfies CoreInvokeResult);
+    } catch (error) {
+      const status = error instanceof CoreRefusal ? error.status : 400;
+      return send(res, status, { error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  /**
    * Settings, the owner's only: GET /hub/api/settings; POST /hub/api/settings/review {auto}; the
    * project commands (`project rename|merge|forget-root`, `archive --missing`), each as
    * the CLI does it: POST /hub/api/projects/<id>/rename {name}, /merge {from}, /forget-root {root, drop?}, and
@@ -4505,6 +4555,15 @@ ${FAVICON_LINK}
     const body = await readBody(req, 16 * 1024);
     const done = (message: string) =>
       send(res, 200, { ok: true, message } satisfies ProjectActionResult);
+    if (route === "settings/first-mate") {
+      if (typeof body.on !== "boolean")
+        return send(res, 400, { error: "on must be true or false" });
+      requests.setFirstMate(body.on);
+      log("settings-first-mate", body.on ? "on" : "off");
+      // Starting the core takes seconds: the hub hears how it went as a `first-mate` event.
+      void firstMate.set(body.on);
+      return done(body.on ? "Starting the First mate." : "Turning the First mate off.");
+    }
     if (route === "settings/review") {
       if (typeof body.auto !== "boolean")
         return send(res, 400, { error: "auto must be true or false" });
@@ -5739,7 +5798,7 @@ ${FAVICON_LINK}
     for (const server of listeners.values()) server.close();
     // The runs' process trees go first (dispatcher.close waits for them): until then a harness could
     // still write the page, so the lock stays. Everything else is on disk; then a replacement server can take the state dir.
-    void Promise.all([dispatcher.close(), triggers.close()]).finally(() => {
+    void Promise.all([dispatcher.close(), triggers.close(), firstMate.close()]).finally(() => {
       releaseLock();
       setTimeout(() => {
         changes.close();
@@ -5766,6 +5825,7 @@ ${FAVICON_LINK}
               projectPolls.size > 0 ||
               Array.from(clients.values()).some((set) => set.size > 0) ||
               working ||
+              requests.firstMate() ||
               triggersConfigured() ||
               hasSources(store.db);
             if (busy) activity();
@@ -5797,7 +5857,7 @@ ${FAVICON_LINK}
       for (const s of listSources(store.db)) {
         const r = await syncSource(store.db, s.home, { snapshot });
         if (r.error && r.error !== s.error) log("cards", s.home, r.error);
-        // The thread: what the Mothership took and replied since the last pass.
+        // The thread: what the First mate took and replied since the last pass.
         await syncInbox(store.db, s.home);
       }
       // no-mistakes every minute (a local read); GitHub every 3 minutes, and after a failure (a rate limit) the
@@ -5855,6 +5915,7 @@ ${FAVICON_LINK}
   // A run that ended while no server ran is read now.
   watchRuns();
   log("started", `v${VERSION}`, `pid=${process.pid}`);
+  if (requests.firstMate()) void firstMate.set(true);
   dispatcher.start();
   // After the dispatcher, which marks the runs a restart interrupted: the scheduler gives back what they consumed.
   triggers.start();

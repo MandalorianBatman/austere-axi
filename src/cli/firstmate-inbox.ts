@@ -1,5 +1,5 @@
 // firstmate's inbox, driven through its own commands (`bin/fm-inbox.sh`): the one seam austere sends to the
-// Mothership and reads its answers through, so another primary agent can replace firstmate's. firstmate is never
+// First mate and reads its answers through, so another primary agent can replace firstmate's. firstmate is never
 // changed.
 import { execFile } from "node:child_process";
 import path from "node:path";
@@ -8,9 +8,9 @@ import path from "node:path";
 export interface SentNote {
   /** The note's own id: the only key the read side matches a reply or a receipt with. */
   id: string;
-  /** False when the note is saved but the Mothership was not woken (exit 3): `announce` repairs that. */
+  /** False when the note is saved but the First mate was not woken (exit 3): `announce` repairs that. */
   announced: boolean;
-  /** The note was already taken when it was sent (a retry of one the Mothership had). */
+  /** The note was already taken when it was sent (a retry of one the First mate had). */
   acknowledged: boolean;
 }
 
@@ -91,8 +91,8 @@ function json<T>(what: string, r: RunResult): T {
 }
 
 /**
- * Hand `text` to the Mothership as a note. The words go on stdin, so a long answer never meets a command line's limit.
- * Exit 0 is saved and woken; exit 3 is saved but the Mothership was not woken (`announce` repairs it on a later pass);
+ * Hand `text` to the First mate as a note. The words go on stdin, so a long answer never meets a command line's limit.
+ * Exit 0 is saved and woken; exit 3 is saved but the First mate was not woken (`announce` repairs it on a later pass);
  * exit 1 is nothing saved, so the caller keeps its draft. `requestId` makes a retry land once.
  */
 export async function sendNote(
@@ -115,7 +115,7 @@ export async function sendNote(
   };
 }
 
-/** Wake the Mothership for a note that was saved without it; true once it is woken (or already taken). */
+/** Wake the First mate for a note that was saved without it; true once it is woken (or already taken). */
 export async function announceNote(
   home: string,
   id: string,

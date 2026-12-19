@@ -258,8 +258,8 @@ export type SidebarProjectMoreResponse = SidebarProjectPage;
  */
 export interface PulseResponse {
   /**
-   * Compare for equality only. Moves as the Mothership's conversation (a file of Claude Code's, not hub.db) grows: the
-   * Mothership view and the Tasks panel read again. Absent where there is none (austere cloud).
+   * Compare for equality only. Moves as the First mate's conversation (a file of Claude Code's, not hub.db) grows: the
+   * First mate view and the Tasks panel read again. Absent where there is none (austere cloud).
    */
   chat?: string;
   /**
@@ -351,7 +351,7 @@ export interface CardAnswer {
 }
 
 /**
- * One line of a card's thread. `you`: an answer you sent to the Mothership; `firstmate`: its reply; `crewmate`: the
+ * One line of a card's thread. `you`: an answer you sent to the First mate; `firstmate`: its reply; `crewmate`: the
  * crewmate that wrote the card. Times are ms.
  */
 export interface CardMessage {
@@ -360,13 +360,13 @@ export interface CardMessage {
   who: "you" | "firstmate" | "crewmate" | "terminal";
   text: string;
   at: number;
-  /** `you` only, for an answer that went in as an inbox note: false while the note is saved in the Mothership's inbox but the Mothership is not woken yet. A crewmate's record is always written whole, so this is true. */
+  /** `you` only, for an answer that went in as an inbox note: false while the note is saved in the First mate's inbox but the First mate is not woken yet. A crewmate's record is always written whole, so this is true. */
   announced?: boolean;
-  /** `you` only: when the recipient took it (the Mothership its note, the crewmate its record moved to handled/); null before. */
+  /** `you` only: when the recipient took it (the First mate its note, the crewmate its record moved to handled/); null before. */
   taken_at?: number | null;
-  /** `you` only: who the answer went to. `crewmate`: straight to the crewmate that wrote the card, through firstmate's `fm-send.sh`; absent or `firstmate`: to the Mothership. */
+  /** `you` only: who the answer went to. `crewmate`: straight to the crewmate that wrote the card, through firstmate's `fm-send.sh`; absent or `firstmate`: to the First mate. */
   to?: "firstmate" | "crewmate";
-  /** `you` only: why an answer that belonged to the crewmate went to the Mothership instead (fm-send refused it). */
+  /** `you` only: why an answer that belonged to the crewmate went to the First mate instead (fm-send refused it). */
   fallback?: string;
 }
 
@@ -463,11 +463,11 @@ export interface HubCard {
   revisions?: CardRevision[];
   /** The statements that differ from the version you last saw (none when you have seen the newest, or never looked). */
   since_changed?: string[];
-  /** Who owes the next word: the Mothership, while the card is Sent and your last answer went in as an inbox note with no reply yet; the crewmate, while your last answer went straight to it (its steering record) and it has not replied; else null. */
+  /** Who owes the next word: the First mate, while the card is Sent and your last answer went in as an inbox note with no reply yet; the crewmate, while your last answer went straight to it (its steering record) and it has not replied; else null. */
   answers_next: "firstmate" | "crewmate" | null;
   /** No answer can reach whoever asked, such as a firstmate home no longer read: the card can only be put away. */
   unanswerable?: true;
-  /** A firstmate card's Mothership, from `ready` as the card pass last read it (`unknown`: never read, or not a firstmate card). */
+  /** A firstmate card's First mate, from `ready` as the card pass last read it (`unknown`: never read, or not a firstmate card). */
   mate: "ready" | "away" | "offline" | "unknown";
   /** A reply came after you last saw the card. A reply never moves the card between groups. */
   unread_reply: boolean;
@@ -500,28 +500,28 @@ export interface CardAnswersResult {
   results: { id: string; sent: boolean; via?: string; version?: number; error?: string }[];
 }
 
-/** One turn of the Mothership's conversation. Times are ms since the epoch. */
+/** One turn of the First mate's conversation. Times are ms since the epoch. */
 export interface ChatTurn {
   id: string;
-  /** The owner's words, or the Mothership's. */
+  /** The owner's words, or the First mate's. */
   who: "you" | "mate";
   at: number;
-  /** As written: the Mothership's may be markdown. Empty for a turn of tool calls only. */
+  /** As written: the First mate's may be markdown. Empty for a turn of tool calls only. */
   text: string;
-  /** The Mothership's tool calls in this turn, one line each ("Bash: run the tests"); the page folds them. */
+  /** The First mate's tool calls in this turn, one line each ("Bash: run the tests"); the page folds them. */
   tools?: string[];
-  /** The ids of the cards firstmate raised during this turn of the Mothership's. */
+  /** The ids of the cards firstmate raised during this turn of the First mate's. */
   cards?: string[];
-  /** Sent from the hub, through firstmate's inbox (the rest of the owner's turns were typed in its terminal); or `reply`: the Mothership's published answer to such a message. */
+  /** Sent from the hub, through firstmate's inbox (the rest of the owner's turns were typed in its terminal); or `reply`: the First mate's published answer to such a message. */
   via?: "hub" | "reply";
-  /** A hub-sent turn: when the Mothership took the note, null while it has not; absent for other turns. */
+  /** A hub-sent turn: when the First mate took the note, null while it has not; absent for other turns. */
   taken_at?: number | null;
-  /** A hub-sent turn saved but without a wake (the Mothership was not woken yet). */
+  /** A hub-sent turn saved but without a wake (the First mate was not woken yet). */
   unwoken?: boolean;
 }
 
 /**
- * GET /hub/api/chat: the conversation with the Mothership of the firstmate home `card firstmate` added (the first,
+ * GET /hub/api/chat: the conversation with the First mate of the firstmate home `card firstmate` added (the first,
  * when there are several). Live: read it again when the pulse's `tick` moves, which it also does as the conversation
  * grows.
  */
@@ -533,7 +533,7 @@ export interface ChatResponse {
   working: { since: number; doing: string | null } | null;
   /** From firstmate's `ready`: `ready` (a session is there), `away`, `offline`, or `unknown` (shown as nothing). */
   mate: "ready" | "away" | "offline" | "unknown";
-  /** Whether `card firstmate <home> --brief` told the Mothership to post its decisions as cards (absent without a home). */
+  /** Whether `card firstmate <home> --brief` told the First mate to post its decisions as cards (absent without a home). */
   told?: "current" | "outdated" | "missing";
   /** Older turns were left out (only the end of a long session is read). */
   more: boolean;
@@ -563,7 +563,7 @@ export interface ActivityLine {
   at: number;
   kind: ActivityKind;
   text: string;
-  /** The firstmate task; null for a message of the Mothership view. */
+  /** The firstmate task; null for a message of the First mate view. */
   task: string | null;
   project: string | null;
   /** The task's card, when it has one. */
@@ -613,16 +613,16 @@ export interface CrewMember {
   since: number | null;
 }
 
-/** GET /hub/api/crew: the Mothership (of the first home added) and every home's live crewmates, oldest first. */
+/** GET /hub/api/crew: the First mate (of the first home added) and every home's live crewmates, oldest first. */
 export interface CrewResponse {
   /** `unknown` also where no firstmate home is added. */
   mate: "ready" | "away" | "offline" | "unknown";
-  /** What the Mothership is doing now, as the Mothership view says it. */
+  /** What the First mate is doing now, as the First mate view says it. */
   working: ChatResponse["working"];
   crew: CrewMember[];
 }
 
-/** POST /hub/api/chat {id, text}: send the owner's words to the Mothership. `id` is the page's own for the message, the same on a retry. */
+/** POST /hub/api/chat {id, text}: send the owner's words to the First mate. `id` is the page's own for the message, the same on a retry. */
 export interface ChatSendRequest {
   id: string;
   text: string;
@@ -1122,4 +1122,23 @@ export interface GrantsResponse {
  */
 export interface GrantResult extends GrantsResponse {
   status: "granted" | "exists" | "revoked";
+}
+
+/** GET /hub/api/core/status, also pushed on /hub/api/events as `first-mate`. */
+export interface FirstMateStatus {
+  on: boolean;
+  /** "unavailable": this Node cannot run the core, or this build ships none. */
+  state: "off" | "starting" | "running" | "stopping" | "failed" | "unavailable";
+  /** Why it is failed or unavailable, in words for the owner. */
+  reason: string | null;
+  node: { version: string; ok: boolean };
+}
+
+/**
+ * POST /hub/api/core/invoke {channel, args}: the First mate core's answer. The core's pushes
+ * arrive on /hub/api/events as `core` events of `{channel, payload}`.
+ */
+export interface CoreInvokeResult {
+  ok: true;
+  value: unknown;
 }

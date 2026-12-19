@@ -6,7 +6,9 @@
 //  - It keeps the count of pages that need the owner in the tab's title and, in an installed app, on the app's icon.
 //  - When the owner switched notifications on (Settings), it raises one for a page that newly needs them.
 // All of it reads the hub's lists (hub-store.ts): a review page's own connection is one visit's and knows one page.
-import type { PulseResponse, ShellPage } from "../shared/hub-api.ts";
+import type { AuthNotice, AuthPrompt } from "./hub-store.ts";
+import type { FirstMateStatus, PulseResponse, ShellPage } from "../shared/hub-api.ts";
+import { corePushed, readFirstMate } from "./core-client.ts";
 import { BOOT, CLOUD } from "./hub-env.ts";
 import { get } from "./hub-http.ts";
 import { notify, unnotify } from "./hub-notify.ts";
@@ -141,6 +143,18 @@ function follow(every: number, app: WatchApp): void {
     stopAsking(every);
     heard(JSON.parse(e.data) as PulseResponse, false);
   });
+  source.addEventListener("core", (e: MessageEvent<string>) => {
+    const { channel, payload } = JSON.parse(e.data) as { channel: string; payload?: unknown };
+    if (channel === "inf:auth:prompt") useHub.setState({ authPrompt: payload as AuthPrompt });
+    else if (channel === "inf:auth:notice") useHub.setState({ authNotice: payload as AuthNotice });
+    else corePushed();
+  });
+  source.addEventListener("first-mate", (e: MessageEvent<string>) => {
+    useHub.setState({ firstMate: JSON.parse(e.data) as FirstMateStatus });
+    corePushed();
+  });
+  // A stream that opens (again) may have missed a push.
+  source.addEventListener("open", () => void readFirstMate().then(corePushed));
   source.addEventListener("error", () => startAsking(every, every, app));
 }
 
@@ -203,6 +217,7 @@ function notifyNews(s: ReturnType<typeof useHub.getState>, app: WatchApp): void 
 /** Start watching. Call it before the lists are first read, so the first ask reaches the server before that read. */
 export function startWatch(app: WatchApp): void {
   if (CLOUD) return;
+  void readFirstMate();
   useHub.subscribe((s) => {
     // Only a read that lands sets "ready": whoever asked for it (the pulse, a try, the owner), the failure is over.
     if (s.sideStatus === "ready") {

@@ -39,7 +39,7 @@ austere-axi card patch --task "$FM_TASK_ID" --body -   # one section, with every
 
 **The answer.** `austere-axi card answer <id> --wait 30m` (MCP: `card_answer`) returns the button, one line per question (`- database: "SQLite", changed`; also `as proposed`, `skipped`, `written in`), the form values, the owner's reply and their notes on parts of the body (`fact 2`, `step 1`, `part 3`, `Blast radius`). A firstmate crewmate does not wait: it posts, writes its status line and ends its turn, and the answer reaches it as a steering message (see The thread); waiting as well would give it the answer twice.
 
-**The thread.** Their answers, whether you or the Mothership (firstmate's first mate) took them, and the replies show under the card. When a firstmate crewmate posted the card, the owner's answer (a button, form values, a reply, notes) arrives in your steering inbox, not through the Mothership: read the message, do the work, and answer once in the thread. To add your own words (what you did with their answer), `austere-axi card reply --task "$FM_TASK_ID" --body -` with the words on stdin (MCP: `card_reply`). It never changes the card.
+**The thread.** Their answers, whether you or the First mate (firstmate's first mate) took them, and the replies show under the card. When a firstmate crewmate posted the card, the owner's answer (a button, form values, a reply, notes) arrives in your steering inbox, not through the First mate: read the message, do the work, and answer once in the thread. To add your own words (what you did with their answer), `austere-axi card reply --task "$FM_TASK_ID" --body -` with the words on stdin (MCP: `card_reply`). It never changes the card.
 
 ## Copy rules
 
@@ -68,7 +68,7 @@ sqlite = TradeoffOption("SQLite", 3, 1, [3], ["one file", "the report is rewritt
 
 `--title "Postgres or SQLite for orders?" --action "Go with it"`
 
-**Plan**: a PlanStrip; tick `careful` on a part that needs a second look. A part of kind `"answer"` finds something out and ships nothing (no tick); `"question=value"` files a part only when that answer holds the value; give a goal, and a `steps` list for what only the owner can do. The first button approves (`--action Approve` first, then `--action "Change it"`): pressing it lists the parts so the Mothership files them as tasks. The reasons and the builder's spec fold.
+**Plan**: a PlanStrip; tick `careful` on a part that needs a second look. A part of kind `"answer"` finds something out and ships nothing (no tick); `"question=value"` files a part only when that answer holds the value; give a goal, and a `steps` list for what only the owner can do. The first button approves (`--action Approve` first, then `--action "Change it"`): pressing it lists the parts so the First mate files them as tasks. The reasons and the builder's spec fold.
 
 ```
 root = Stack([why, plan, more])

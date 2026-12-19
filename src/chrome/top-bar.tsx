@@ -5,7 +5,8 @@ import { useEffect } from "react";
 import type { MouseEvent, ReactElement, ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { create } from "zustand";
-import { Files, Inbox, LayoutGrid, MessageSquare, Settings } from "lucide-react";
+import { Files, Inbox, LayoutGrid, ListTodo, MessageSquare, Settings } from "lucide-react";
+import { useHub } from "./hub-store.ts";
 import { LogoMark } from "./logo-mark.tsx";
 import { ThemeSwitch } from "./theme-switch.tsx";
 import { plural } from "./format.ts";
@@ -26,7 +27,8 @@ export function closePhoneSearch(): void {
 
 const TABS = [
   { id: "cards", label: "Cards", Icon: LayoutGrid },
-  { id: "chat", label: "Mothership", Icon: MessageSquare },
+  { id: "chat", label: "First mate", Icon: MessageSquare },
+  { id: "tasks", label: "Tasks", Icon: ListTodo },
   { id: "inbox", label: "Inbox", Icon: Inbox },
   { id: "pages", label: "Pages", Icon: Files },
 ] as const;
@@ -54,6 +56,7 @@ export function TopBar({
   search,
   themeSwitch,
 }: TopBarProps): ReactElement {
+  const firstMate = useHub((s) => !!s.firstMate?.on);
   const asked = useBar((s) => s.search);
   const searching = asked || view === "search";
   // Another view ends the phone's search; typing moves to the search view and keeps it.
@@ -76,7 +79,7 @@ export function TopBar({
         </span>
       </a>
       <nav className="tb-tabs" aria-label="Views">
-        {TABS.map(({ id, label, Icon }) => (
+        {TABS.filter((t) => t.id !== "tasks" || firstMate).map(({ id, label, Icon }) => (
           <a key={id} className="tb-tab" {...link(id)}>
             <Icon aria-hidden="true" />
             <span className="label">{label}</span>

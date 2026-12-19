@@ -1,4 +1,4 @@
-// Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH): the hub's Mothership view on the firstmate
+// Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH): the hub's First mate view on the firstmate
 // fixture home and a trimmed Claude Code session (test/fixtures/firstmate/claude), its times moved to end a minute
 // ago. The turns, tool calls folded, the cards raised during a turn as links that open the focused card, the working
 // line, Enter sending through the stand-in fm-inbox.sh, quoting a selection or a turn (the Annotate tool), and new
@@ -137,7 +137,7 @@ before(async () => {
         (_, t: string) => `"timestamp":"${new Date(Date.parse(t) + shift).toISOString()}"`,
       ),
   );
-  // Cards firstmate raised during the Mothership's turns: a merge after the first, a decision after the second, the
+  // Cards firstmate raised during the First mate's turns: a merge after the first, a decision after the second, the
   // stuck task while it reads its log.
   const ts = (t: string) => Math.floor((Date.parse(`2026-12-14T${t}Z`) + shift) / 1000);
   fs.appendFileSync(
@@ -228,9 +228,9 @@ test("the conversation: turns, tool calls folded, cards as links that open the f
   assert.equal(await turns.count(), 5);
   assert.deepEqual(
     await turns.evaluateAll((els) => els.map((e) => e.querySelector(".g b")?.textContent)),
-    ["you", "Mothership", "Mothership", "you", "Mothership"],
+    ["you", "First mate", "First mate", "you", "First mate"],
   );
-  // The Mothership's words as markdown; its tool calls one folded line.
+  // The First mate's words as markdown; its tool calls one folded line.
   await turns.nth(1).locator("strong", { hasText: "LDG-22" }).waitFor();
   assert.equal(
     await turns.nth(2).locator(".chat-tools summary").textContent(),
@@ -260,8 +260,8 @@ test("the conversation: turns, tool calls folded, cards as links that open the f
   await close();
 });
 
-// Intent: the plan part "tell the first mate": the view says in one line when its home's Mothership is not told.
-test("one line says the Mothership is not told, with the command, until card firstmate --brief", async (t) => {
+// Intent: the plan part "tell the first mate": the view says in one line when its home's First mate is not told.
+test("one line says the First mate is not told, with the command, until card firstmate --brief", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const dir = process.env.CHAT_SHOTS;
   const tabs = [];
@@ -272,7 +272,7 @@ test("one line says the Mothership is not told, with the command, until card fir
       await line.waitFor();
       assert.equal(
         await line.textContent(),
-        `Your Mothership is not told to post its decisions as cards: run austere-axi card firstmate '${fs.realpathSync(HOME)}' --brief`,
+        `Your First mate is not told to post its decisions as cards: run austere-axi card firstmate '${fs.realpathSync(HOME)}' --brief`,
       );
       const sideways = await tab.page.evaluate(() => document.documentElement.scrollWidth);
       assert.ok(sideways <= width, `no sideways scroll (${sideways})`);
@@ -297,7 +297,7 @@ test("one line says the Mothership is not told, with the command, until card fir
 test("writing: Enter sends through fm-inbox.sh note, Shift+Enter is a new line; a quote goes above the words", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, problems, close } = await chatTab(1440);
-  const box = page.getByRole("textbox", { name: "Message to the Mothership" });
+  const box = page.getByRole("textbox", { name: "Message to the First mate" });
   await box.click();
   await page.keyboard.type("Drop bills from part 1.");
   await page.keyboard.press("Shift+Enter");
@@ -310,7 +310,7 @@ test("writing: Enter sends through fm-inbox.sh note, Shift+Enter is a new line; 
     answers(),
     /^fm-inbox\.sh note --request-id austere-chat-[a-f0-9-]+ --json -\nDrop bills from part 1\.$/m,
   );
-  // Select words in the Mothership's turn: Quote in reply puts them above the next message.
+  // Select words in the First mate's turn: Quote in reply puts them above the next message.
   const words = page.locator(".chat-turn.mate .chat-text p", { hasText: "I asked LDG-14" });
   await words.selectText();
   await page.getByRole("button", { name: "Quote in reply" }).click();

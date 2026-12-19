@@ -1,0 +1,9 @@
+{
+  "name": "Infinitary",
+  "repo": "infinitary-labs/infinitary-apps",
+  "version": "0.8.19",
+  "commit": "ac237236fd452c1b22ccb0dd37105cf15c59eef2",
+  "license": "MIT",
+  "archiveSha256": "25ef7f678ebf76d64243e6de1278d5f947011a792e0811685da91c5cb7cd2841",
+  "pnpm": "11.1.2"
+}

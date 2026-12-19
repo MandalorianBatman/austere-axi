@@ -16,6 +16,8 @@ austere-axi is a CLI, a local review server, and a browser runtime for agent rev
 - **Reviewing a change before committing:** follow `.agents/skills/review-change/SKILL.md`. It runs the checks and the agents in `.agents/agents/` (change-reviewer, visual-qa, cold-start-author).
 - **Chrome design system (hub and review page look):** `.agents/design-system/README.md`: the hub redesign's layout rules and the theme's name table. Values live in `src/theme/` (`tweakcn.css`, a tweakcn export; `derived.css`, built from it; see its README); change the table with the names. Chrome, runtime and pack CSS hold no literal colours, only theme variables (`test/no-literal-colours.test.ts`).
 
+- **The First mate's core:** Infinitary at the commit `vendor/infinitary/pin.json` names, built into `dist/core` by `scripts/build-core.ts`. Its source changes only through patches in `vendor/infinitary/patches/`; austere-axi's side is `src/cli/core-*.ts`, `src/chrome/core-*.tsx` and `src/shared/core-channels.ts`.
+
 ## Commands
 
 ```sh

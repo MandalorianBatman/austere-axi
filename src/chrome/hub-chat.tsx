@@ -1,5 +1,5 @@
-// The Mothership view: the conversation with the Mothership (firstmate's first mate) as one page
-// (GET /hub/api/chat), live with the pulse. The owner's turns and the Mothership's, its tool calls folded into one
+// The First mate view: the conversation with the First mate (firstmate's first mate) as one page
+// (GET /hub/api/chat), live with the pulse. The owner's turns and the First mate's, its tool calls folded into one
 // line, the cards it raised as links that open the focused card, a "working" line while it is busy, and the box to
 // write in (POST /hub/api/chat, which goes in through firstmate's inbox). Selecting words in a turn, or clicking one
 // with the Annotate tool, quotes it in the reply.
@@ -104,7 +104,7 @@ function Turn({
   return (
     <article className={`chat-turn ${t.who === "you" ? "you" : "mate"}`} data-turn={t.id}>
       <div className="g">
-        <b>{t.who === "you" ? "you" : "Mothership"}</b>
+        <b>{t.who === "you" ? "you" : "First mate"}</b>
         <time dateTime={new Date(t.at).toISOString()}>{time(t.at)}</time>
         {t.via === "hub" && t.taken_at !== undefined ? (
           <span className="chat-taken">
@@ -259,7 +259,7 @@ export function ChatView(): ReactElement {
   };
 
   return (
-    <Loaded result={result} title="the Mothership's conversation">
+    <Loaded result={result} title="the First mate's conversation">
       {(_, data) => {
         const summary = data.home
           ? data.working
@@ -272,7 +272,7 @@ export function ChatView(): ReactElement {
         return (
           <div className={`chat-view${annotating ? " annotating" : ""}`}>
             <ViewHeader
-              title="Mothership"
+              title="First mate"
               summary={summary}
               filter={
                 data.home ? (
@@ -290,7 +290,7 @@ export function ChatView(): ReactElement {
             {!data.home ? (
               <Empty>
                 No firstmate home is read yet. Add one with <code>austere-axi card firstmate</code>{" "}
-                and the Mothership&apos;s conversation shows here.
+                and the First mate&apos;s conversation shows here.
               </Empty>
             ) : (
               <div
@@ -334,8 +334,8 @@ export function ChatView(): ReactElement {
                 {data.told && data.told !== "current" ? (
                   <p className="chat-untold">
                     {data.told === "missing"
-                      ? "Your Mothership is not told to post its decisions as cards: run "
-                      : "Your Mothership has older card instructions: run "}
+                      ? "Your First mate is not told to post its decisions as cards: run "
+                      : "Your First mate has older card instructions: run "}
                     <code>austere-axi card firstmate {shellWord(data.home)} --brief</code>
                   </p>
                 ) : null}
@@ -357,8 +357,8 @@ export function ChatView(): ReactElement {
                   rows={1}
                   value={text}
                   disabled={sending}
-                  placeholder="Tell your Mothership"
-                  aria-label="Message to the Mothership"
+                  placeholder="Tell your First mate"
+                  aria-label="Message to the First mate"
                   onChange={(e) => setText(e.target.value)}
                   onKeyDown={onKey}
                 />

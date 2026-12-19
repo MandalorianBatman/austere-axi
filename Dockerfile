@@ -3,6 +3,8 @@
 ARG NODE_VERSION=24
 
 FROM node:${NODE_VERSION}-bookworm-slim AS build
+# git applies the pinned core's patches.
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund

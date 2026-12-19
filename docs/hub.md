@@ -17,12 +17,12 @@ austere-axi hub notes   # every note, for an agent: [words] [--project p] [--una
 **Top bar**, on the hub and above your review pages, left to right:
 
 - **The mark and name** (its tooltip is the version): opens the Cards view.
-- **Cards**, **Mothership** ([firstmate's first mate](cards.md#the-mothership)), **Inbox** and **Pages**, the views as tabs ([Cards](cards.md#the-dashboard)). The Inbox tab counts the pages that need you.
+- **Cards**, **First mate** ([firstmate's first mate](cards.md#the-first-mate)), **Inbox** and **Pages**, the views as tabs ([Cards](cards.md#the-dashboard)). The Inbox tab counts the pages that need you.
 - **Search** (see below).
 - **The sun or moon** that switches the theme (see [Appearance](#settings)).
 - **The gear**: opens Settings, with the count of people waiting for access.
 
-Notes and Runs have no tab (open them with `/?view=notes` and `/?view=runs`). A narrower window drops the name, then the tabs' words, and keeps their icons. On a phone a tab bar at the foot holds Cards, Mothership, Inbox, Pages and Settings; the search and theme buttons are in each view's header.
+Notes and Runs have no tab (open them with `/?view=notes` and `/?view=runs`). A narrower window drops the name, then the tabs' words, and keeps their icons. On a phone a tab bar at the foot holds Cards, First mate, Inbox, Pages and Settings; the search and theme buttons are in each view's header.
 
 A row's status icon says where the page stands: a red alert when the last run failed, a filled circle when it needs you, a spinning ring when a run is active, a half circle when it waits on the agent, hollow when it is quiet. Hover it for the reason.
 

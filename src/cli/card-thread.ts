@@ -1,5 +1,5 @@
-// A card's thread: the owner's answers sent to the Mothership, whether it took them, and what the Mothership or the
-// card's crewmate said back. One table, `card_messages`; the Mothership's side is read from firstmate's inbox
+// A card's thread: the owner's answers sent to the First mate, whether it took them, and what the First mate or the
+// card's crewmate said back. One table, `card_messages`; the First mate's side is read from firstmate's inbox
 // (firstmate-inbox.ts) in the card pass, and writes only when something changed, so a quiet pass leaves the hub's
 // pulse still. A message never changes a card's `updated_at`, so it never moves the card between groups.
 import type * as sqlite from "node:sqlite";
@@ -36,7 +36,7 @@ CREATE INDEX IF NOT EXISTS card_messages_ref ON card_messages(ref, at);
 CREATE UNIQUE INDEX IF NOT EXISTS card_messages_note ON card_messages(home, note_id, who) WHERE note_id IS NOT NULL;
 `;
 
-/** The thread id of the Mothership view's messages (a card's is its own id). */
+/** The thread id of the First mate view's messages (a card's is its own id). */
 export const CHAT_REF = "chat";
 
 /** The request id a card answer or a chat message is sent with: the read side matches a reply to its card by this prefix. */
@@ -72,7 +72,7 @@ function toMessage(r: MessageRow): CardMessage {
   };
 }
 
-/** Record what the owner sent: the words, and the note the Mothership holds for them (null: not a note, such as a captain hold). */
+/** Record what the owner sent: the words, and the note the First mate holds for them (null: not a note, such as a captain hold). */
 export function recordSent(
   db: sqlite.DatabaseSync,
   m: {
@@ -83,7 +83,7 @@ export function recordSent(
     note?: { id: string; requestId: string; announced: boolean; acknowledged: boolean } | null;
     /** Sent straight to the crewmate: its steering record (a file name in its inbox; null when fm-send's record cannot be followed) and the request id in it; `taken`: the record was already in handled/. */
     crewmate?: { record: string | null; requestId: string; taken: boolean } | null;
-    /** Why this answer, which belonged to the crewmate, went to the Mothership. */
+    /** Why this answer, which belonged to the crewmate, went to the First mate. */
     fallback?: string | null;
   },
 ): void {
@@ -155,7 +155,7 @@ export function threadsOf(db: sqlite.DatabaseSync, refs?: string[]): Map<string,
 
 /**
  * Who a card waits on next: the crewmate, while the card is sent and the owner's last word went straight to it; the
- * Mothership, while that word is a note the Mothership holds. Either has no answer yet. A captain hold has no note
+ * First mate, while that word is a note the First mate holds. Either has no answer yet. A captain hold has no note
  * and nothing to wait for.
  */
 export function answersNext(thread: CardMessage[], state: string): "firstmate" | "crewmate" | null {
@@ -171,7 +171,7 @@ export function unreadReply(thread: CardMessage[], seenAt: number | null): boole
   );
 }
 
-/** The Mothership's messages sent from the hub, by request id: whether it took each. */
+/** The First mate's messages sent from the hub, by request id: whether it took each. */
 export function chatNotes(
   db: sqlite.DatabaseSync,
   home: string,
@@ -195,7 +195,7 @@ export function chatNotes(
   return out;
 }
 
-/** The Mothership's replies to hub chat messages, as the Mothership view shows them. */
+/** The First mate's replies to hub chat messages, as the First mate view shows them. */
 export function chatReplies(
   db: sqlite.DatabaseSync,
   home: string,
@@ -208,7 +208,7 @@ export function chatReplies(
     .all(CHAT_REF, home, from) as { id: number; text: string; at: number }[];
 }
 
-/** What `ready` last said of a home's Mothership, stored by the card pass; null when it was never read. */
+/** What `ready` last said of a home's First mate, stored by the card pass; null when it was never read. */
 export function readyOf(db: sqlite.DatabaseSync, home: string): Ready | null {
   const r = db.prepare("SELECT ready FROM card_sources WHERE home = ?").get(home) as
     | { ready: string | null }
@@ -242,7 +242,7 @@ export interface InboxPass {
 
 /**
  * One pass over a home's inbox: wake the notes that were saved without it, take what `receipts` says (a note in
- * handled, or gone from the pending list, was taken; a reply becomes the Mothership's message) and keep `ready`.
+ * handled, or gone from the pending list, was taken; a reply becomes the First mate's message) and keep `ready`.
  * Writes only what changed.
  */
 export async function syncInbox(
@@ -293,7 +293,7 @@ export async function syncInbox(
   return { changed };
 }
 
-/** `ready` without what moves on every read (its observation time), so an unchanged Mothership writes nothing. */
+/** `ready` without what moves on every read (its observation time), so an unchanged First mate writes nothing. */
 function trimReady(r: Ready): Ready {
   return {
     lock: { state: r.lock?.state },
@@ -365,7 +365,7 @@ function takeReceipts(
   return changed;
 }
 
-/** Most thread lines the Mothership's next note carries, and how far back they may reach. */
+/** Most thread lines the First mate's next note carries, and how far back they may reach. */
 export const ACTIVITY_LINES = 8;
 export const ACTIVITY_WINDOW_MS = 6 * 60 * 60 * 1000;
 
@@ -375,7 +375,7 @@ function excerpt(text: string, max: number): string {
 }
 
 /**
- * The lines that open austere's next note to the Mothership: the answers that went straight to crewmates and what
+ * The lines that open austere's next note to the First mate: the answers that went straight to crewmates and what
  * the crewmates said back in those cards' threads since the last note, newest eight within six hours. `upTo` is the
  * newest message the lines account for; `activitySeen` moves the cursor there once the note is saved, so no line comes
  * twice. Empty `head` when there is nothing to tell.

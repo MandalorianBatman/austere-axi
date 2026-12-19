@@ -131,7 +131,7 @@ test("PlanStrip starts a part where the parts it waits on end, and says so", () 
 });
 
 // Source: the plan card's part 3 (kind, only-if, waits-for, goal; the approval answer lists the parts).
-test("PlanStrip words each part for the Mothership: kind, goal, needs, only-if outcome and careful tick", () => {
+test("PlanStrip words each part for the First mate: kind, goal, needs, only-if outcome and careful tick", () => {
   assert.equal(kindOf("answer"), "answer");
   assert.equal(kindOf(" Answer "), "answer");
   assert.equal(kindOf("fix"), "change");

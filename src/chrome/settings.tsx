@@ -30,6 +30,7 @@ import type {
   ShareListResponse,
   ShareResponse,
 } from "../cli/server.ts";
+import { FirstMateSettings } from "./core-settings.tsx";
 import { plural, when } from "./format.ts";
 import { setHostedPages } from "./hosted-state.ts";
 import { tilde } from "./hub-env.ts";
@@ -73,6 +74,7 @@ import { Switch } from "@/chrome/ui/switch";
  * labels are short (the cards keep their full titles): all eight fit the 760px column in one row, beside a waiting count.
  */
 const PARTS = [
+  { id: "first-mate", label: "First mate" },
   { id: "people", label: "People" },
   { id: "network", label: "Network" },
   { id: "cloud", label: "Hosted pages" },
@@ -1720,6 +1722,8 @@ function SettingsBody({
             );
           })}
         </nav>
+
+        <FirstMateSettings />
 
         <section id="set-people" className="set" aria-labelledby="set-people-h">
           <CardHead

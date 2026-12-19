@@ -2,6 +2,7 @@
 // colour and the rest dimmed, under the six groups when sorted by attention. Each card's body is drawn by the runtime in
 // a sandboxed frame (/hub/card/<id>, card density). The grid follows the pulse (useLoad), but never moves a card the
 // owner is looking at (cards-order.ts `hold`). Beside it the Tasks and Activity panels (crew-panels.tsx).
+import { CoreCards, useCoreCardCount } from "./core-cards.tsx";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { ChevronDown, Check } from "lucide-react";
@@ -357,7 +358,7 @@ function Card({
         {c.pr ? <PrLine pr={c.pr} /> : null}
         {reply ? (
           <p className="cc-reply">
-            <b>{reply.who === "crewmate" ? "Crewmate" : "Mothership"}</b> {firstLine(reply.text)}
+            <b>{reply.who === "crewmate" ? "Crewmate" : "First mate"}</b> {firstLine(reply.text)}
           </p>
         ) : c.answers_next ? (
           <p className="cc-reply waiting">
@@ -365,7 +366,7 @@ function Card({
               ? c.thread.findLast((m) => m.who === "you")?.taken_at
                 ? "The crewmate took it"
                 : "Waiting for the crewmate"
-              : "Waiting for the Mothership"}
+              : "Waiting for the First mate"}
           </p>
         ) : null}
         {words || c.state !== "done" ? (
@@ -537,6 +538,7 @@ export function CardsView(): ReactElement {
   const [focus, setFocus] = useState<string | null>(null);
   const [open, setOpen] = useState<HubCard | null>(null);
   const phone = useIsMobile();
+  const core = useCoreCardCount();
 
   const data = result.loaded?.data.shown ?? null;
   const next = useMemo(
@@ -611,7 +613,7 @@ export function CardsView(): ReactElement {
           <>
             <ViewHeader
               title="Cards"
-              summary={`${plural(all.length, "card")} · ${needing} need you`}
+              summary={`${plural(all.length + core.all, "card")} · ${needing + core.asking} need you`}
               filter={
                 <>
                   <span className="cards-break" aria-hidden="true" />
@@ -681,12 +683,13 @@ export function CardsView(): ReactElement {
             </div>
             <div className="cards-body">
               <div className="cards-main">
-                {!all.length && !q ? (
+                <CoreCards />
+                {!all.length && !q && !core.all ? (
                   <Empty>
                     No cards yet. Agents post them with <code>austere-axi card post</code>, and{" "}
                     <code>austere-axi card firstmate &lt;home&gt;</code> reads a firstmate home.
                   </Empty>
-                ) : !sections.length ? (
+                ) : !sections.length && !core.all ? (
                   <Empty>No card matches.</Empty>
                 ) : (
                   sections.map((s) => (

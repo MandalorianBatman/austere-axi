@@ -60,6 +60,7 @@ Ask an AI coding agent (Claude Code, Codex, Cursor and the like) for a plan, a c
 - **Let the agent answer on its own.** Click **Agent** in the review page's side panel and turn it on: each note you send starts your coding agent (Claude Code, Codex, OpenCode, omp or Copilot CLI), which patches the page and replies while you watch. Stop and Retry are right there. Notes you send on a published page, from any browser or your phone, start it too; by default only Claude Code runs for those, and it may only answer on that page. [Attach](docs/attach.md).
 - **Agents can pass work along.** An agent can leave a note on a page another agent wrote; it reaches that agent as your note would ([Notes between agent sessions](docs/cli.md#notes-between-agent-sessions)).
 - **Cards for what needs you.** When an agent needs a decision, a plan approved, a pull request merged or a step only you can do, it posts a card. The Cards view groups them by what they wait for; you answer in place, and the agent that posted the card can read your answer ([Cards](docs/cards.md)).
+- **A First mate in the hub.** Turn it on in **Settings** and tell it what you want done: it files tasks, sends crew agents to build them in your projects, and asks you on cards. It needs Node.js 24 ([First mate](docs/first-mate.md)).
 - **Find old pages.** Ask your agent to open the austere home page ([Hub](docs/hub.md)):
   - The inbox lists first the pages that need you: changed by the agent since you looked, a teammate's notes waiting for you, or a failed run.
   - Leave it open: the tab's title counts those pages, and it can notify you when one starts to need you. In Chrome or Edge it installs as an app with its own window ([While you are not looking](docs/hub.md#while-you-are-not-looking)).
@@ -119,6 +120,7 @@ What austere-axi adds: the local review server, the page you click to leave note
 ## Private by default
 
 - Runs on your own computer. Local review needs no account.
+- The First mate is off until you turn it on. It then talks to the model providers you sign in to.
 - Pages and notes stay on your computer unless you publish a page. Cloud features are off by default; until you turn them on (`austere-axi cloud on`, or **Cloud features** in the hub's **Settings › About**), nothing is sent to the hosted service.
 - A published page is invite-only unless you ask for an open link or make it public, so anyone can find it in search and read it. It expires 30 days after you last published it; a public page stays up until you take it down.
 - Publishing needs a sign-in: `austere-axi cloud login` makes you owner of all your hosted pages. Reviewers open their own invite link, or sign in with the email you granted the page to.
@@ -141,7 +143,8 @@ Full index: [`docs/`](docs/README.md).
 | [Install and quick start](docs/install.md) | Setup skill, Claude Code plugin, MCP for Claude Desktop, Cursor, Codex |
 | [How it works](docs/how-it-works.md) | What the agent writes, the review loop, comparison with lavish-axi |
 | [CLI reference](docs/cli.md) | Every command, the review rules, agent sessions and runs, environment variables |
-| [Cards](docs/cards.md) | What agents need from you as cards, answered in the hub; firstmate's Mothership and crewmates |
+| [First mate](docs/first-mate.md) | The hub's own agent and crew, run on your computer |
+| [Cards](docs/cards.md) | What agents need from you as cards, answered in the hub; firstmate's First mate and crewmates |
 | [Components and packs](docs/components-and-packs.md) | What can go on a page, and how to add more |
 | [Diagrams](docs/diagrams.md) | Every diagram type and how an agent picks one |
 | [Report pages](docs/report-pages.md) | Reports built from data and re-run from a form, such as a backtest |
@@ -163,3 +166,5 @@ Bug reports, examples, docs fixes and packs are welcome. See [CONTRIBUTING.md](C
 ## License
 
 MIT. Builds on [OpenUI](https://github.com/thesysdev/openui) (MIT). RiskRadar's seven risk dimensions and their wording, and the design of TradeoffChart and PlanStrip, come from Kun Chen's Infinitary (MIT). The card sources read Kun Chen's [firstmate](https://github.com/kunchenguid/firstmate) and [no-mistakes](https://github.com/kunchenguid/no-mistakes) (both MIT) through their own files and commands; the no-mistakes test fixture copies its table definitions.
+
+Every install also carries the core of [Infinitary](https://github.com/infinitary-labs/infinitary-apps), Copyright 2026 Infinitary Labs, Inc., under the MIT license; its license and notice are in `dist/core/`.

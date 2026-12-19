@@ -205,15 +205,15 @@ export async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * `notes.sender`, the agent session that sent a note with `note` (kept off entries). 13 adds cards (cards.ts):
  * `cards`, `card_events` (each task's last applied ledger record) and `card_sources` (the firstmate homes read). 14 adds
  * `cards.answer`, the owner's answer to a card as JSON (`CardAnswer`). 15 adds `chat_sent` (chat.ts), the owner's
- * messages to the Mothership sent from the hub. 16 adds card threads (card-thread.ts): `card_messages`, and
+ * messages to the First mate sent from the hub. 16 adds card threads (card-thread.ts): `card_messages`, and
  * `card_sources.reply_cursor` and `ready`, what firstmate's inbox said last. 18 adds `card_pictures`
  * (card-pictures.ts), the pictures a card's body names. 19 adds the crew (fleet.ts): `fleet_tasks`,
  * one row per task of a firstmate home, and `card_sources.fleet_scanned`, set once the home's older ledger lines are in it. 20 adds `card_prs` (card-prs.ts), what the hub's status line shows for each pull request a card names.
  * 21 adds `card_files` and `card_file_data` (card-files.ts), the files attached to a card. 22 adds `card_revisions`
  * (card-revisions.ts), every version of a card that was posted again. 23 adds `cards.decision_key`, the
  * ledger's key of a decision (what `fm-send --resolve-key` closes), `card_messages.recipient`, `record` and `fallback`
- * (an answer sent straight to a crewmate: its inbox record, or why it went to the Mothership instead), and
- * `card_sources.activity_cursor` (how much of those answers the Mothership has been told). 24 adds
+ * (an answer sent straight to a crewmate: its inbox record, or why it went to the First mate instead), and
+ * `card_sources.activity_cursor` (how much of those answers the First mate has been told). 24 adds
  * `cards.draft`, what a card being written (`card post --draft`) still lacks.
  */
 export const SCHEMA_VERSION = 24;

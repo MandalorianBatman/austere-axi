@@ -1,0 +1,179 @@
+/* The First mate's views: its cards, the Tasks board and the Settings section. */
+.core-cards,
+.core-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 4);
+  min-width: 0;
+}
+.core-cards {
+  margin-bottom: calc(var(--spacing) * 4);
+}
+.core-cards h2 .core-meta {
+  margin-left: calc(var(--spacing) * 2);
+}
+.core-tasks h2 {
+  margin: 0 0 calc(var(--spacing) * 2);
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.core-tasks {
+  padding: calc(var(--spacing) * 4) calc(var(--spacing) * 6);
+}
+.core-switch {
+  align-self: flex-start;
+}
+.core-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
+  align-items: start;
+  gap: calc(var(--spacing) * 3);
+}
+.core-card,
+.core-record {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 2);
+  min-width: 0;
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.core-card h3,
+.core-record h3 {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 500;
+}
+.core-card header,
+.core-record header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: calc(var(--spacing) * 3);
+}
+.core-card footer,
+.core-record footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--spacing) * 2);
+}
+.core-frame {
+  width: 100%;
+  border: 0;
+  background: transparent;
+}
+.core-meta {
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+}
+.core-key {
+  color: var(--faint-foreground);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+.core-refusal {
+  color: var(--destructive);
+}
+.core-risk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--spacing) * 3);
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.core-risk div {
+  display: flex;
+  gap: var(--spacing);
+}
+.core-risk dt {
+  color: var(--muted-foreground);
+}
+.core-risk dd {
+  margin: 0;
+}
+.core-risk [data-level="high"] dd {
+  color: var(--destructive);
+}
+.core-thread,
+.core-steps,
+.core-lines,
+.core-board,
+.core-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.core-thread,
+.core-steps,
+.core-lines {
+  font-size: var(--fs-sm);
+}
+.core-lines {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.core-record pre {
+  white-space: pre-wrap;
+}
+.core-card textarea,
+.core-record textarea,
+.core-ask input,
+.core-ask select {
+  min-width: 0;
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  resize: vertical;
+}
+.core-board button {
+  display: grid;
+  grid-template-columns: 6rem 1fr auto;
+  align-items: baseline;
+  gap: calc(var(--spacing) * 3);
+  width: 100%;
+  padding: calc(var(--spacing) * 2) 0;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.core-board button:hover {
+  background: var(--accent);
+}
+.core-list li,
+.core-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  padding: var(--spacing) 0;
+}
+.core-list .name {
+  color: var(--foreground);
+}
+.core-ask label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  min-width: 14rem;
+}
+.core-ask input,
+.core-ask select {
+  flex: 1;
+}
+.core-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing);
+  font-size: var(--fs-sm);
+}
