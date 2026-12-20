@@ -44,7 +44,9 @@ function runWrapper(command: string, keys: string) {
   const shell = windows
     ? { file: systemProgram("powershell.exe"), args: ["-NoProfile", "-ExecutionPolicy", "Bypass"] }
     : { file: "/bin/sh", args: [] };
-  const r = spawnSync(shell.file, [...shell.args, ...(windows ? ["-File"] : []), script], {
+  // Elsewhere the keys come down a pipe from cat: Node's own input is a socket, which macOS's script(1) refuses.
+  const argv = windows ? [...shell.args, "-File", script] : ["-c", 'cat | /bin/sh "$0"', script];
+  const r = spawnSync(shell.file, argv, {
     input: keys,
     encoding: "utf8",
     env: { ...process.env, SHELL: "/bin/sh", HOME: TMP },

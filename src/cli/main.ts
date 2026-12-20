@@ -37,6 +37,7 @@ import {
 } from "./cards.ts";
 import type { Card, CardFilter, CardRow } from "./cards.ts";
 import { readFiles } from "./card-files.ts";
+import { noteChatCard, stopHook } from "./summary-hook.ts";
 import { MAX_PICTURES, keptPictures, matchPictures, readPictures } from "./card-pictures.ts";
 import { MAX_REPLY_TEXT, recordCrewmate } from "./card-thread.ts";
 import { REPLY_SETTINGS_HEAD, questionLines } from "../shared/card-questions.ts";
@@ -801,6 +802,13 @@ const COMMANDS: Record<string, CommandSpec> = {
         "install, uninstall: go ahead although the installed unit runs another CLI or another state dir",
     },
     example: "server install --link-url https://austere.example.com",
+  },
+  chat: {
+    usage: "chat hook stop",
+    summary:
+      "the Claude Code plugin's Stop hook: reads the hook's JSON on stdin and, when the session's chat changed since its last stop, holds the turn once so the agent patches the chat's summary page. Silent, exit 0, when nothing changed or no server answers",
+    flags: {},
+    example: "chat hook stop",
   },
   mcp: {
     usage: "mcp",
@@ -3092,6 +3100,7 @@ async function cmdCardPatch(args: string[], flags: Flags): Promise<void> {
         pending: result.pending,
         ...(added.length || gone.length ? { pictures } : {}),
       });
+      noteChatCard(row.id);
       const c = getCard(hub.db, row.id);
       print({
         status: "patched",
@@ -3275,6 +3284,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
             plan: kind === "plan",
             pending,
           });
+          noteChatCard(id);
           const c = getCard(hub.db, id);
           return print({
             status: "ok",
@@ -3305,6 +3315,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
           priority: priority === undefined ? null : Number(priority),
           pending,
         });
+        noteChatCard(r.id);
         const c = getCard(hub.db, r.id);
         print({
           status: "ok",
@@ -5562,6 +5573,10 @@ async function main(): Promise<unknown> {
       return cmdProject(rest[0], rest.slice(1), flags);
     case "card":
       return cmdCard(rest[0], rest.slice(1), flags);
+    case "chat":
+      return rest[0] === "hook" && rest[1] === "stop"
+        ? stopHook()
+        : usage("chat takes: hook stop", "chat");
     case "archive":
       return cmdArchive(rest[0], true, flags);
     case "unarchive":

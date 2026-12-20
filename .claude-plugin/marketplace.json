@@ -6,7 +6,7 @@
     {
       "name": "austere",
       "source": "./",
-      "description": "Review pages the user annotates in the browser: the austere skills plus the austere-axi MCP server.",
+      "description": "Review pages the user annotates in the browser: the austere skills, the austere-axi MCP server and a Stop hook that keeps a summary page per chat.",
       "category": "productivity"
     }
   ]

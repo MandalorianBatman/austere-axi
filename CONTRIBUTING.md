@@ -72,7 +72,7 @@ With a coding agent, `.agents/skills/review-change/SKILL.md` runs these checks a
 | `src/harness/` | Extensions that wake an idle omp, Copilot CLI or OpenCode session, built to `dist/harness/` ([Wake an idle session](docs/cli.md#wake-an-idle-session)) |
 | `action/` | The [GitHub Action](docs/github-action.md) (not published to npm) |
 | `skills/` | Published skills: `austere`, `austere-setup`, `austere-cards` |
-| `.claude-plugin/` | Claude Code marketplace and plugin manifest (in git, not in the npm package) |
+| `.claude-plugin/`, `hooks/` | Claude Code marketplace, plugin manifest and hooks (in git, not in the npm package) |
 
 - **Maintainer guides** (not published): [`AGENTS.md`](AGENTS.md); [`.agents/skills/add-component`](.agents/skills/add-component/SKILL.md) to add a component; [`.agents/skills/review-change`](.agents/skills/review-change/SKILL.md) before committing.
 - **Tests enforce component rules:** every component has a group, `spec` stays in its token budget, released prop orders are append-only (`npm run signatures`), every example passes `check`, every component (core or in a bundled pack) has text roles in `src/shared/text-roles.ts`.
@@ -101,13 +101,13 @@ With a coding agent, `.agents/skills/review-change/SKILL.md` runs these checks a
 ### Benchmark, CI, release
 
 - **Benchmark** vs lavish-axi: `npm run bench` (needs model keys; see [docs/benchmark.md](docs/benchmark.md)). `npm run bench:report` rebuilds its tables from committed results.
-- **CI** builds and tests every push to `main` and every PR: Node 22, 24, 26 on Linux; Node 24 on Windows; browser suite; the Docker image answering on the host's loopback. `action.yml` runs the GitHub Action on fixture pages (`test/fixtures/action/`).
+- **CI** builds and tests every push to `main` and every PR: Node 22, 24, 26 on Linux; Node 24 on Windows and macOS; browser suite; the Docker image answering on the host's loopback. On a Mac, some tests need loopback aliases and a `TMPDIR` without links: the macOS step in `ci.yml`. `action.yml` runs the GitHub Action on fixture pages (`test/fixtures/action/`).
 - **Release:** bump `version` in `package.json`, date its entry in [`CHANGELOG.md`](CHANGELOG.md), push, and publish a GitHub Release whose notes are that entry. `publish.yml` tests again and publishes to npm with trusted publishing; `pages.yml` then redeploys the site.
 
 ## Pull requests
 
 - One change per PR, describing what changed and how you checked it. Visual change: attach screenshots at 1280 and 390 px wide (`npm run shot -- <page> --width 390`).
-- All CI (Node 22, 24, 26 on Linux, Node 24 on Windows, headless-Chrome suite, Docker image) must pass.
+- All CI (Node 22, 24, 26 on Linux, Node 24 on Windows and macOS, headless-Chrome suite, Docker image) must pass.
 - Keep commits focused; the maintainer squashes or rebases on merge.
 
 By contributing you agree your work is released under the [MIT License](LICENSE).

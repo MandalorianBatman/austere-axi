@@ -2,6 +2,12 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Added
+
+- The Claude Code plugin gains a Stop hook (`austere-axi chat hook stop`): each session keeps a summary page (Goal, Decided, Open, Next), and the agent is asked to patch it only after a turn that posted, patched or had answered a card, or changed the folder's git repository. A chat's first turn writes the page; after it, a turn that changed nothing ends as before, as does every turn with no server running ([Chat summary pages](docs/cli.md#chat-summary-pages)).
+
 ## 0.41.0 (2026-12-19)
 
 ### Changed
