@@ -247,7 +247,17 @@ async function gitFacts(
   const dirs = await git(cwd, ["rev-parse", "--absolute-git-dir", "--git-common-dir"]);
   if (dirs === null) return none;
   const [own, common] = dirs.split(/\r?\n/);
-  const worktree = path.resolve(cwd, own) !== path.resolve(cwd, common);
+  // The record's folder may be another name for the real one (a link, a Windows 8.3 short name): git answers with the
+  // real path for one of the two and relative to the folder for the other.
+  const real = (dir: string) => {
+    const full = path.resolve(cwd, dir);
+    try {
+      return fs.realpathSync.native(full);
+    } catch {
+      return full;
+    }
+  };
+  const worktree = real(own) !== real(common);
   // A branch name never starts with "-": one that does would read as an option.
   if (!branch || branch.startsWith("-")) return { worktree, ahead: null };
   for (const base of ["origin/HEAD", "origin/main", "origin/master", "main", "master"]) {

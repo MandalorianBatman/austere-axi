@@ -507,6 +507,10 @@ test("the owner API: cards in place, subagents nested, facts from the record and
   git("commit", "-q", "--allow-empty", "-m", "start");
   git("checkout", "-q", "-b", "feat/search");
   git("commit", "-q", "--allow-empty", "-m", "add search");
+  // The session works in the repository under another name, as a link or a Windows short name gives one: it is
+  // still not a linked worktree.
+  const folder = path.join(WORK, "api", "shop-link");
+  fs.symlinkSync(repo, folder, "junction");
 
   const file = transcript(h, "one");
   const agents = path.join(h.config, "projects", "shop", "one", "subagents");
@@ -515,13 +519,13 @@ test("the owner API: cards in place, subagents nested, facts from the record and
   const pr = "https://github.com/dev/shop/pull/7";
   fs.writeFileSync(
     file,
-    `${RECORD.replaceAll('"/home/dev/shop"', JSON.stringify(repo))}${JSON.stringify({ type: "pr-link", prUrl: pr })}\n`,
+    `${RECORD.replaceAll('"/home/dev/shop"', JSON.stringify(folder))}${JSON.stringify({ type: "pr-link", prUrl: pr })}\n`,
   );
   for (const name of ["agent-a1.jsonl", "agent-a1.meta.json"])
     fs.copyFileSync(path.join(FIXTURE, name), path.join(agents, name));
 
   const srv = await serve(h);
-  hook(h, "start", "one", { cwd: repo });
+  hook(h, "start", "one", { cwd: folder });
   const carded = "https://github.com/dev/shop/pull/8";
   const card = post(h, "one", "Pick a database", "--url", carded);
   await withDb(h, (db) => {
@@ -561,7 +565,7 @@ test("the owner API: cards in place, subagents nested, facts from the record and
       agents: chat.subagents.map((a) => [a.id, a.type, a.description, a.finished]),
     },
     {
-      cwd: repo,
+      cwd: folder,
       worktree: false,
       ahead: 1,
       model: "claude-haiku-5-5",
