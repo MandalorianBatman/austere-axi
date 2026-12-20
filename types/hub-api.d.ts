@@ -258,6 +258,11 @@ export type SidebarProjectMoreResponse = SidebarProjectPage;
  */
 export interface PulseResponse {
   /**
+   * Compare for equality only. Moves as a chat's session record (a file of Claude Code's) grows or its process ends:
+   * the Chats screen reads again. Absent where there is none (austere cloud).
+   */
+  chats?: string;
+  /**
    * Compare for equality only. Moves as the Mothership's conversation (a file of Claude Code's, not hub.db) grows: the
    * Mothership view and the Tasks panel read again. Absent where there is none (austere cloud).
    */
@@ -503,14 +508,18 @@ export interface CardAnswersResult {
 /** One turn of the Mothership's conversation. Times are ms since the epoch. */
 export interface ChatTurn {
   id: string;
-  /** The owner's words, or the Mothership's. */
-  who: "you" | "mate";
+  /** The owner's words, the agent's (the Mothership's, in its view), or `note`: what the summary hook had the agent do, as one line. */
+  who: "you" | "mate" | "note";
   at: number;
   /** As written: the Mothership's may be markdown. Empty for a turn of tool calls only. */
   text: string;
-  /** The Mothership's tool calls in this turn, one line each ("Bash: run the tests"); the page folds them. */
+  /** The agent's tool calls in this turn, one line each ("Bash: run the tests"); the page folds them. */
   tools?: string[];
-  /** The ids of the cards firstmate raised during this turn of the Mothership's. */
+  /** The agent's thinking in this turn, its first 4000 characters; the page folds it. */
+  thinking?: string;
+  /** `note` turns: what the agent said while doing it; the page folds it. */
+  detail?: string;
+  /** The ids of the cards posted during this turn, which ends where they were. */
   cards?: string[];
   /** Sent from the hub, through firstmate's inbox (the rest of the owner's turns were typed in its terminal); or `reply`: the Mothership's published answer to such a message. */
   via?: "hub" | "reply";
@@ -538,6 +547,69 @@ export interface ChatResponse {
   /** Older turns were left out (only the end of a long session is read). */
   more: boolean;
   error?: string;
+}
+
+/**
+ * `working`: its turn is running; `waiting`: a card it posted waits on the owner; `idle`: its Claude Code is open and
+ * neither; `ended`: that process is gone.
+ */
+export type ChatStatus = "working" | "waiting" | "idle" | "ended";
+
+/** A subagent of a chat: read only, nested under it. */
+export interface ChatAgent {
+  id: string;
+  /** Claude Code's agent type ("general-purpose"). */
+  type: string;
+  description: string;
+  finished: boolean;
+  updated_at: number;
+}
+
+/** A chat: a Claude Code session with austere-axi's plugin on, and those a `/clear` continued it in. */
+export interface ChatSummary {
+  /** The first session's id. */
+  id: string;
+  title: string;
+  status: ChatStatus;
+  cwd: string | null;
+  branch: string | null;
+  updated_at: number;
+  /** Cards it posted that wait on the owner. */
+  waiting: number;
+  subagents: ChatAgent[];
+}
+
+/** GET /hub/api/chats: every chat, the most recently active first. */
+export interface ChatsResponse {
+  chats: ChatSummary[];
+}
+
+/** GET /hub/api/chats/<id>: one chat's conversation, and the facts austere-axi reads about it. */
+export interface ChatDetailResponse extends ChatSummary {
+  turns: ChatTurn[];
+  working: { since: number; doing: string | null } | null;
+  /** Older turns were left out (only the end of a long session is read). */
+  more: boolean;
+  /** The sessions it spans, oldest first. */
+  sessions: string[];
+  /** Its folder is a linked git worktree. */
+  worktree: boolean;
+  /** Commits on its branch that the default branch does not have; null when git cannot say. */
+  ahead: number | null;
+  prs: CardPr[];
+  model: string | null;
+  /**
+   * Claude Code's estimate at API prices, over the chat's sessions that have one: it writes it when a session is
+   * cleared or ends, so a chat still in its first session has none.
+   */
+  spent: { usd: number; ms: number } | null;
+}
+
+/** GET /hub/api/chats/<id>?agent=<agent id>: one subagent's conversation. */
+export interface ChatAgentResponse {
+  agent: ChatAgent;
+  turns: ChatTurn[];
+  more: boolean;
 }
 
 /** What a line of the Activity panel says happened. */
