@@ -6,6 +6,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ### Added
 
+- **Chats.** The Claude Code plugin gains `SessionStart` and `UserPromptSubmit` hooks: each session with the plugin on is a chat the hub reads from Claude Code's own record, at no token cost, and the owner's card answers and page notes arrive with their next message. New owner reads `GET /hub/api/chats` and `/hub/api/chats/<id>`, the pulse gains `chats`, and `ChatTurn` in the `austere-axi/hub-api` types gains `thinking`, `detail` and the `note` speaker. The hooks need the `austere-axi` command ([Chats](docs/hub.md#chats)). `hub.db` schema 25 adds `chat_sessions` and `cards.session`, `session_at` and `answer_taken`.
 - The Claude Code plugin gains a Stop hook (`austere-axi chat hook stop`): each session keeps a summary page (Goal, Decided, Open, Next), and the agent is asked to patch it only after a turn that posted, patched or had answered a card, or changed the folder's git repository. A chat's first turn writes the page; after it, a turn that changed nothing ends as before, as does every turn with no server running ([Chat summary pages](docs/cli.md#chat-summary-pages)).
 
 ## 0.41.0 (2026-12-19)

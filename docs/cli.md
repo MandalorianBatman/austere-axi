@@ -87,7 +87,7 @@ austere-axi server [--port n] [--also-listen addr]... [--verbose]   options of a
 austere-axi server install|uninstall|status|restart   always-on per-user service (systemd, launchd, Task Scheduler)   [--port n] [--link-url u] [--adopt] [--force]
 austere-axi server lan [<address>|off]   also listen on one local-network address, for reviewers only; no address: list them (also Settings › Network)
 austere-axi mcp                  MCP server on stdio
-austere-axi chat hook stop       the Claude Code plugin's Stop hook: see Chat summary pages
+austere-axi chat hook start|prompt|stop   what the Claude Code plugin's hooks run (not for hand use): see Chats in Hub, and Chat summary pages
 austere-axi help [command|all]   the workflow, one command's help, or every command
 ```
 
