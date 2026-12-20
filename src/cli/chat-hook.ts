@@ -36,6 +36,8 @@ export function isChatHookEvent(v: unknown): v is ChatHookEvent {
 const DEADLINE_MS = 1500;
 /** Notes come from a server that may not answer: what is owed besides them must still get through. */
 const NOTES_MS = 900;
+/** Kept of the deadline to write what there is: opening hub.db already waited, if a hung server holds its port. */
+const WRITE_MS = 200;
 
 const CONTEXT = [
   "This session is shown as a chat in the owner's austere-axi hub.",
@@ -117,6 +119,7 @@ async function run(
   input: HookInput,
   env: NodeJS.ProcessEnv,
   describe: DescribeNotes,
+  deadline: number,
 ): Promise<void> {
   const session = chatId(input.session_id);
   const transcript = typeof input.transcript_path === "string" ? input.transcript_path : "";
@@ -160,7 +163,8 @@ async function run(
       }
       files = pagesWithUnreadNotes(hub.db, chat);
     }
-    if (files.length) {
+    const wait = Math.min(NOTES_MS, deadline - Date.now() - WRITE_MS);
+    if (files.length && wait > 0) {
       notes = await Promise.race([
         readNotes(
           files.map((file) => ({ file })),
@@ -168,7 +172,7 @@ async function run(
           caller,
           cwd ?? process.cwd(),
         ).catch(() => []),
-        new Promise<[]>((resolve) => setTimeout(resolve, NOTES_MS, []).unref()),
+        new Promise<[]>((resolve) => setTimeout(resolve, wait, []).unref()),
       ]);
       for (const { file, entries } of notes)
         context.push(
@@ -210,9 +214,10 @@ export async function chatHook(
 ): Promise<void> {
   // A dispatched run is not a chat the owner is in.
   if (env.AUSTERE_AXI_RUN_ID || env.AUSTERE_AXI_RUN_ISOLATED) return;
+  const deadline = Date.now() + DEADLINE_MS;
   setTimeout(() => process.exit(0), DEADLINE_MS).unref();
   try {
-    await run(event, JSON.parse(await stdin()) as HookInput, env, describe);
+    await run(event, JSON.parse(await stdin()) as HookInput, env, describe, deadline);
   } catch {
     // Claude Code shows a failed hook to the owner on every turn: a broken or missing hub is not worth that.
   }

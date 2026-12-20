@@ -456,12 +456,12 @@ test("a server that does not answer costs the notes, not the turn or the answers
     body: JSON.stringify({ items: [{ kind: "message", text: "unheard" }] }),
   });
   await stop(srv.child);
-  // Accepts and never replies, in this process: the hook is run without blocking it.
+  // A hung server: its port, which the state dir's lock still names, accepts and never replies. In this
+  // process, so the hook is run without blocking it.
   const open: net.Socket[] = [];
-  const silent = net.createServer((socket) => open.push(socket));
-  silent.listen(0, "127.0.0.1");
+  const silent = net.createServer((socket) => open.push(socket.on("error", () => {})));
+  silent.listen(srv.port, "127.0.0.1");
   await once(silent, "listening");
-  h.env.AUSTERE_AXI_PORT = String((silent.address() as net.AddressInfo).port);
   try {
     runs(h, "one");
     const started = Date.now();
