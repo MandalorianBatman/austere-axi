@@ -225,8 +225,8 @@ async function withDb<T>(
 }
 
 /** A card posted from the session, as its agent posts one. */
-function post(h: Home, session: string, title: string): string {
-  const out = cli(h, ["card", "post", "--title", title, "--action", "Yes"], "", {
+function post(h: Home, session: string, title: string, ...more: string[]): string {
+  const out = cli(h, ["card", "post", "--title", title, "--action", "Yes", ...more], "", {
     CLAUDE_CODE_SESSION_ID: session,
   });
   const id = /\bid: "?([a-f0-9]{12})/.exec(out)?.[1];
@@ -521,7 +521,8 @@ test("the owner API: cards in place, subagents nested, facts from the record and
 
   const srv = await serve(h);
   hook(h, "start", "one", { cwd: repo });
-  const card = post(h, "one", "Pick a database");
+  const carded = "https://github.com/dev/shop/pull/8";
+  const card = post(h, "one", "Pick a database", "--url", carded);
   await withDb(h, (db) => {
     // Posted now; the record is from when it was made.
     db.prepare("UPDATE cards SET session = NULL WHERE id = ?").run(card);
@@ -570,7 +571,7 @@ test("the owner API: cards in place, subagents nested, facts from the record and
   );
   assert.deepEqual(
     chat.prs.map((p) => p.url),
-    [pr],
+    [pr, carded],
   );
   const agent = await get<ChatAgentResponse>("/chats/one?agent=a1");
   assert.deepEqual(
