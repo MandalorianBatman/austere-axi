@@ -214,11 +214,11 @@ function hook(
 
 async function withDb<T>(
   h: Home,
-  use: (db: Awaited<ReturnType<typeof openDatabase>>) => T,
+  read: (db: Awaited<ReturnType<typeof openDatabase>>) => T,
 ): Promise<T> {
   const db = await openDatabase(path.join(h.state, "hub.db"));
   try {
-    return use(db);
+    return read(db);
   } finally {
     db.close();
   }
