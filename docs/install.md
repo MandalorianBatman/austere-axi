@@ -37,7 +37,7 @@ Then ask your agent to "set up austere-axi". The setup skill checks the CLI, off
 
 ### Claude Code plugin
 
-Bundles the `austere` skill (and `/austere`), the `austere-setup` skill and the MCP server:
+Bundles the `austere` skill (and `/austere`), the `austere-setup` skill, the MCP server and a Stop hook that keeps [a summary page per chat](cli.md#chat-summary-pages):
 
 ```sh
 claude plugin marketplace add MandalorianBatman/austere-axi
@@ -47,6 +47,7 @@ claude plugin install austere@austere-axi
 - In a session: `/plugin marketplace add MandalorianBatman/austere-axi`, then `/plugin install austere@austere-axi`.
 - The MCP server runs `npx -y austere-axi mcp` (needs Node 22.18+ and npm access), so the plugin works without a global install; the `austere` skill then uses its tools.
 - The setup skill needs the `austere-axi` command.
+- The Stop hook runs `npx -y austere-axi chat hook stop` when a turn ends. It does nothing unless an austere-axi server is running. To go without it, disable the plugin.
 - `claude plugin update austere` updates the skill text; the CLI comes from npm each time.
 
 ### MCP

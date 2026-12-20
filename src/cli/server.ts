@@ -7,6 +7,7 @@
 //   /__austere/installed-packs/<name@version>/pack.js  packs from `components add`
 import { spawn } from "node:child_process";
 import { resolveSibling } from "./assets.ts";
+import { chatStop, isChatId } from "./summary-hook.ts";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -2962,6 +2963,17 @@ export async function runServer({
           ? changeRequestSwitch(body)
           : decideRequest(body.id, route.slice("share/".length), body);
       return "error" in done ? send(res, done.status, { error: done.error }) : send(res, 200, done);
+    }
+    // `chat hook stop`: writes only files beside the chat's summary page.
+    if (route === "chat/stop") {
+      const { chat, git } = body;
+      if (!isChatId(chat) || !(git === undefined || git === null || typeof git === "string"))
+        return send(res, 400, { error: "chat (a session id) and git (a digest) are expected" });
+      return send(
+        res,
+        200,
+        chatStop(store.db, chat, git, () => !res.destroyed && !req.socket.destroyed),
+      );
     }
     // `attach on|off|inherit` at a terminal while this server runs: written here, so open owner tabs hear it.
     if (route === "attach") {

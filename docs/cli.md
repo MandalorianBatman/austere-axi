@@ -211,6 +211,18 @@ hub.db keeps every version of every page, whole, and every statement as plain te
 - **`sessions list [file]`:** harness, short id, role, last seen, liveness; no file: the current folder's project or `--project`. Reads hub.db; no server needed.
 - **Privacy:** session ids stay in `hub.db` and run logs (`<state>/runs/<id>.log`, which may name full ids, e.g. in `session_unknown`). Never in `publish`, `export`, hosted sync or printed links. Check run logs before sharing them.
 
+## Chat summary pages
+
+With the [Claude Code plugin](install.md#claude-code-plugin), each Claude Code session has a summary page at `<state dir>/chats/<session id>/summary.html`: Goal, Decided, Open and Next, written by the agent, and annotatable like any page.
+
+The plugin's Stop hook (`austere-axi chat hook stop`) holds a turn once, to have the agent write or patch that page, when since the last turn:
+
+- it is the session's first turn;
+- the session posted or patched a card (`card post`, `card patch`), or one of its cards was answered; or
+- the repository in the session's folder changed: HEAD, `git status`, the diff, or an untracked file.
+
+Otherwise the turn ends and costs nothing. It never holds a turn twice, and never a subagent or an [attached run](#runs). When no server is running, or it does not answer within 2 s, the turn ends and the change is picked up later. The hook starts no server. What it remembers is kept beside the page, not in the hub.
+
 ## Wake an idle session
 
 With the omp, Copilot CLI or OpenCode extension loaded, an owner's note starts the next turn of the session that wrote, edited or listened to the page, if open and idle. No poll needed. Never interrupts a running turn. `poll` and attach work unchanged.
