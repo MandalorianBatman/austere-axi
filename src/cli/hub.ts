@@ -215,7 +215,9 @@ export async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * ledger's key of a decision (what `fm-send --resolve-key` closes), `card_messages.recipient`, `record` and `fallback`
  * (an answer sent straight to a crewmate: its inbox record, or why it went to the Mothership instead), and
  * `card_sources.activity_cursor` (how much of those answers the Mothership has been told). 24 adds
- * `cards.draft`, what a card being written (`card post --draft`) still lacks.
+ * `cards.draft`, what a card being written (`card post --draft`) still lacks. 25 adds
+ * `chat_sessions` (chats.ts), the Claude Code sessions kept as chats, and `cards.session`, `session_at` and
+ * `answer_taken`: the session that posted a card, and whether its chat has been given the answer.
  */
 export const SCHEMA_VERSION = 25;
 

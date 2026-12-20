@@ -11,6 +11,7 @@ import { callerProcess, type Caller } from "./caller.ts";
 import {
   chatId,
   pagesWithUnreadNotes,
+  pruneChatSessions,
   registerChatSession,
   takeAnswer,
   untakenAnswers,
@@ -146,6 +147,7 @@ async function run(
       procStart,
       source: event === "start" ? source : undefined,
     });
+    if (event === "start") pruneChatSessions(hub.db);
     // A session whose SessionStart was missed (the plugin turned on in it, say) is told with its first message.
     if (event === "start" || !known) context.push(CONTEXT);
     const prompt = typeof input.prompt === "string" ? input.prompt : "";

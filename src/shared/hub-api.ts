@@ -504,7 +504,7 @@ export interface CardAnswersResult {
   results: { id: string; sent: boolean; via?: string; version?: number; error?: string }[];
 }
 
-/** One turn of the Mothership's conversation. Times are ms since the epoch. */
+/** One turn of a conversation: the Mothership's, or a chat's. Times are ms since the epoch. */
 export interface ChatTurn {
   id: string;
   /** The owner's words, the agent's (the Mothership's, in its view), or `note`: what the summary hook had the agent do, as one line. */

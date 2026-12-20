@@ -12,6 +12,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { ICON_SIZES, MANIFEST_PATH, webManifest } from "../src/cli/manifest.ts";
 import { FAVICON_INLINE_LINK, FAVICON_LINK, FAVICON_PATH } from "../src/shared/brand.ts";
+import { registerChatSession } from "../src/cli/chats.ts";
 import { ChangeCounter, openDatabase } from "../src/cli/hub.ts";
 import type {
   CardAnswersResult,
@@ -298,6 +299,20 @@ test("the pulse: the owner's only; its tick moves on a write by the server or by
   );
   assert.equal((await call(srv, "POST", "/hub/api/pulse", { body: {} })).status, 405);
 
+  // A chat to read, registered as the plugin's hooks do, from a recorded session.
+  const db = await openDatabase(path.join(srv.state, "hub.db"));
+  try {
+    registerChatSession(db, {
+      session: "seeded",
+      transcript: path.join(import.meta.dirname, "fixtures", "chats", "session.jsonl"),
+      cwd: null,
+      pid: null,
+      procStart: null,
+    });
+  } finally {
+    db.close();
+  }
+
   // The first read of Settings stores a default; after it, reading the hub writes nothing.
   for (const route of READS) assert.equal((await call(srv, "GET", route)).status, 200, route);
   const quiet = await tick(srv);
@@ -308,7 +323,8 @@ test("the pulse: the owner's only; its tick moves on a write by the server or by
   const boot = /window\.__AUSTERE_HUB__=(\{.*?\})<\/script>/.exec(doc.data);
   assert.ok(boot, "the document carries the boot object");
   assert.equal((JSON.parse(boot[1]) as HubBoot).run, run);
-  for (const route of READS) assert.equal((await call(srv, "GET", route)).status, 200, route);
+  for (const route of [...READS, "/hub/api/chats/seeded"])
+    assert.equal((await call(srv, "GET", route)).status, 200, route);
   assert.equal(await tick(srv), quiet, "reading the hub's lists and views does not move the tick");
   assert.equal(await tick(srv), quiet, "nor does asking");
 

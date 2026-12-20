@@ -356,8 +356,8 @@ export async function fetchPull(url: string): Promise<GhPull> {
 
 /** How often an open card's pull request is read again. */
 const PR_EVERY_MS = 3 * 60_000;
-/** A card untouched this long no longer has its pull request read. */
-const PR_FRESH_MS = 14 * 24 * 60 * 60_000;
+/** A card or chat untouched this long no longer has its pull request read. */
+export const PR_FRESH_MS = 14 * 24 * 60 * 60_000;
 /** At most this many pull requests a pass, the most recently changed cards first. */
 const PR_PER_PASS = 20;
 

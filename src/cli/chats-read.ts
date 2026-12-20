@@ -9,6 +9,7 @@ import type * as sqlite from "node:sqlite";
 import { prFacts } from "./card-prs.ts";
 import { cardPr, prUrl } from "./cards.ts";
 import { chatSessions, type ChatSessionRow } from "./chats.ts";
+import { PR_FRESH_MS } from "./github.ts";
 import { processAlive } from "./lock.ts";
 import { programFile } from "./programs.ts";
 import {
@@ -109,13 +110,13 @@ function cardsOf(db: sqlite.DatabaseSync, chat: string): Card[] {
 /** The session of the chat its Claude Code process is in now; null once that process is gone or moved on. */
 function liveSession(rows: ChatSessionRow[]): string | null {
   for (const r of [...rows].sort((a, b) => b.seen_at - a.seen_at)) {
-    if (!r.pid) continue;
+    // Asked first: it reads nothing, and most rows are of processes long gone.
+    if (!r.pid || !processAlive(r.pid)) continue;
     const rec = processRecord(configDir(r.transcript), r.pid);
     if (
       rec?.session &&
       (!rec.procStart || rec.procStart === r.proc_start) &&
-      rows.some((x) => x.session === rec.session) &&
-      processAlive(r.pid)
+      rows.some((x) => x.session === rec.session)
     )
       return rec.session;
   }
@@ -320,15 +321,23 @@ export function readChatAgent(
 }
 
 /** Pull requests Claude Code saw a chat's sessions work on: the hub reads their state along with the cards'. */
-export function chatPrUrls(db: sqlite.DatabaseSync): string[] {
+export function chatPrUrls(db: sqlite.DatabaseSync, now = Date.now()): string[] {
   const rows = db.prepare("SELECT transcript FROM chat_sessions ORDER BY seen_at DESC").all() as {
     transcript: string;
   }[];
-  return rows.flatMap((r) => readRecord(r.transcript)?.facts.prs ?? []);
+  return rows.flatMap((r) =>
+    (stat(r.transcript)?.mtimeMs ?? 0) > now - PR_FRESH_MS
+      ? (readRecord(r.transcript)?.facts.prs ?? [])
+      : [],
+  );
 }
 
-/** Moves when a chat's record or a subagent's grows, or its process ends. What hub.db holds moves the pulse's tick. */
-export function chatStamp(db: sqlite.DatabaseSync): string {
+/**
+ * Moves when a chat's record or a subagent's grows, or its process ends. What hub.db holds moves the pulse's tick.
+ * Asked several times a second, so the files of a chat that has ended are not looked at: only a session that starts
+ * again, which its hooks write to hub.db, can change them.
+ */
+export function chatStamp(db: sqlite.DatabaseSync, now = Date.now()): string {
   const hash = crypto.createHash("sha256");
   const size = (file: string) => {
     const s = stat(file);
@@ -336,7 +345,10 @@ export function chatStamp(db: sqlite.DatabaseSync): string {
   };
   for (const id of chatIds(db)) {
     const rows = chatSessions(db, id);
-    hash.update(`${id} ${liveSession(rows) ?? ""}\n`);
+    const live = liveSession(rows);
+    hash.update(`${id} ${live ?? ""}\n`);
+    // Just registered, its process may not be found yet.
+    if (!live && !rows.some((r) => now - r.seen_at < STALE_MS)) continue;
     for (const row of rows) {
       hash.update(`${size(row.transcript)}\n`);
       const dir = agentsDir(row.transcript);

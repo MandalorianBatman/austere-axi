@@ -2,6 +2,7 @@
 // session that posted them. A chat's id is its first session's id; a `/clear` continues it in a new session of the
 // same process. What a chat said is read from Claude Code's own records (chats-read.ts). Session ids stay on this
 // machine.
+import fs from "node:fs";
 import type * as sqlite from "node:sqlite";
 import { inTransaction } from "./projects.ts";
 
@@ -91,6 +92,24 @@ export function registerChatSession(
     ).run(r.session, chat, r.transcript, r.cwd, r.pid, r.procStart, at, at);
     return chat;
   });
+}
+
+/** Claude Code writes a session's record only once something is said in it. */
+const UNSAID_MS = 24 * 60 * 60_000;
+
+/**
+ * Forget the sessions with no record to read: never said anything, or cleaned up by Claude Code. One that posted a
+ * card stays, as the card's chat.
+ */
+export function pruneChatSessions(db: sqlite.DatabaseSync, now = Date.now()): void {
+  const rows = db
+    .prepare(
+      `SELECT session, transcript FROM chat_sessions WHERE seen_at < ?
+       AND session NOT IN (SELECT session FROM cards WHERE session IS NOT NULL)`,
+    )
+    .all(now - UNSAID_MS) as { session: string; transcript: string }[];
+  const forget = db.prepare("DELETE FROM chat_sessions WHERE session = ?");
+  for (const r of rows) if (!fs.existsSync(r.transcript)) forget.run(r.session);
 }
 
 /** The chat a session is in, or null for a session that is none's. */

@@ -120,7 +120,7 @@ export interface ParseOptions {
   cards?: { id: string; at: number }[];
 }
 
-/** The command of the summary hook (`austere-axi chat hook stop`), as the plugin's hooks.json spells it. */
+/** The summary hook is told from other Stop hooks by this in its command (`austere-axi chat hook stop`). */
 const SUMMARY_HOOK = /\bchat hook stop\b/;
 
 /** How much of one turn's thinking is kept: the screen folds it away. */

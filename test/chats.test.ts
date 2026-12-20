@@ -17,8 +17,9 @@ import os from "node:os";
 import path from "node:path";
 import { saveAnswer } from "../src/cli/cards.ts";
 import { setCardSession } from "../src/cli/chats.ts";
+import { chatPrUrls, chatStamp } from "../src/cli/chats-read.ts";
 import { openDatabase } from "../src/cli/hub.ts";
-import { parseSession, sessionFacts } from "../src/cli/primary-read.ts";
+import { parseSession, sessionFacts, STALE_MS } from "../src/cli/primary-read.ts";
 import type {
   ChatAgentResponse,
   ChatDetailResponse,
@@ -306,6 +307,22 @@ test("a session whose SessionStart was missed is told with its first message", (
   assert.equal(hook(h, "prompt", "one"), "");
 });
 
+test("a session with no record to read is forgotten after a day, unless it posted a card", async () => {
+  const h = home("pruned");
+  hook(h, "start", "unsaid");
+  hook(h, "start", "posted");
+  hook(h, "start", "said");
+  post(h, "posted", "Pick a database");
+  fs.mkdirSync(path.dirname(transcript(h, "said")), { recursive: true });
+  fs.writeFileSync(transcript(h, "said"), RECORD);
+  await withDb(h, (db) => db.prepare("UPDATE chat_sessions SET seen_at = 0").run());
+  hook(h, "start", "next");
+  assert.deepEqual(
+    (await chats(h)).map(([session]) => session),
+    ["posted", "said", "next"],
+  );
+});
+
 // ── never holding up a turn ──
 
 test("a hook with a broken state folder or unreadable input says nothing and succeeds", () => {
@@ -493,8 +510,12 @@ test("the owner API: cards in place, subagents nested, facts from the record and
   const file = transcript(h, "one");
   const agents = path.join(h.config, "projects", "shop", "one", "subagents");
   fs.mkdirSync(agents, { recursive: true });
-  // The recorded session, its folder moved to this repository.
-  fs.writeFileSync(file, RECORD.replaceAll('"/home/dev/shop"', JSON.stringify(repo)));
+  // The recorded session, its folder moved to this repository, with the line Claude Code adds for a pull request.
+  const pr = "https://github.com/dev/shop/pull/7";
+  fs.writeFileSync(
+    file,
+    `${RECORD.replaceAll('"/home/dev/shop"', JSON.stringify(repo))}${JSON.stringify({ type: "pr-link", prUrl: pr })}\n`,
+  );
   for (const name of ["agent-a1.jsonl", "agent-a1.meta.json"])
     fs.copyFileSync(path.join(FIXTURE, name), path.join(agents, name));
 
@@ -547,6 +568,10 @@ test("the owner API: cards in place, subagents nested, facts from the record and
       agents: [["a1", "general-purpose", "Count the files", true]],
     },
   );
+  assert.deepEqual(
+    chat.prs.map((p) => p.url),
+    [pr],
+  );
   const agent = await get<ChatAgentResponse>("/chats/one?agent=a1");
   assert.deepEqual(
     agent.turns.map((t) => [t.who, t.text]),
@@ -578,6 +603,18 @@ test("the owner API: cards in place, subagents nested, facts from the record and
   assert.notEqual((await get<PulseResponse>("/pulse")).chats, grown.chats);
   const ended = await get<ChatDetailResponse>("/chats/one");
   assert.deepEqual([ended.title, ended.status], ["Search", "ended"]);
+
+  // Once an ended chat is some minutes old its files are not looked at again; its pull request is read for two weeks.
+  await withDb(h, (db) => {
+    const later = Date.now() + STALE_MS;
+    const quiet = chatStamp(db, later);
+    const recent = chatStamp(db);
+    fs.appendFileSync(file, "{}\n");
+    assert.equal(chatStamp(db, later), quiet);
+    assert.notEqual(chatStamp(db), recent);
+    assert.deepEqual(chatPrUrls(db), [pr]);
+    assert.deepEqual(chatPrUrls(db, Date.now() + 15 * 24 * 60 * 60_000), []);
+  });
 });
 
 test("a note the hook gave up waiting for is not marked received: it comes with a later message", async () => {
