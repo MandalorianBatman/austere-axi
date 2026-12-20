@@ -124,7 +124,7 @@ test("the ticket's facts: folder, branch, Claude Code's title and its cost estim
     branch: "feat/search",
     title: "Probe chat",
     prs: [],
-    cost: { usd: 0.00028000000000000003, ms: sessionFacts(RECORD).cost?.ms },
+    cost: { usd: 0.00028000000000000003, ms: 96723 },
   });
 });
 
