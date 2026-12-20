@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y austere-axi chat hook stop || exit 0",
+            "command": "austere-axi chat hook stop || exit 0",
             "timeout": 10
           }
         ]
