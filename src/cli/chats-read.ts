@@ -360,7 +360,10 @@ export function chatStamp(db: sqlite.DatabaseSync, now = Date.now()): string {
     // Just registered, its process may not be found yet.
     if (!live && !rows.some((r) => now - r.seen_at < STALE_MS)) continue;
     for (const row of rows) {
-      hash.update(`${size(row.transcript)}\n`);
+      const s = stat(row.transcript);
+      // A session that stops writing mid-work changes state with no file changing (chatState's `working`).
+      const fresh = !!s && now - s.mtimeMs < STALE_MS;
+      hash.update(`${size(row.transcript)} ${fresh}\n`);
       const dir = agentsDir(row.transcript);
       let names: string[] = [];
       try {
