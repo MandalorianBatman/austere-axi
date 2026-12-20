@@ -146,9 +146,11 @@ interface Marker {
 
 /** What the chat's cards say: a post, a patch or an answer changes it; being seen or marked done does not. */
 function cardsDigest(db: sqlite.DatabaseSync, chat: string): string {
-  const ids = [...new Set(readText(cardsFile(chat)).split("\n").filter(Boolean))].sort();
+  const noted = readText(cardsFile(chat)).split("\n").filter(Boolean);
+  const ids = [...new Set(noted)].sort();
   const read = db.prepare("SELECT title, body, text, actions, answer FROM cards WHERE id = ?");
-  const hash = crypto.createHash("sha256");
+  // One line per post or patch: a repost that changes only what is not read below still counts.
+  const hash = crypto.createHash("sha256").update(`${noted.length}\0`);
   for (const id of ids) hash.update(JSON.stringify([id, read.get(id) ?? null]));
   return hash.digest("hex");
 }
@@ -170,9 +172,16 @@ ${heads.join("\n")}
 `;
 }
 
-/** What the held turn is told. The path takes forward slashes, which every shell reads on every system. */
+/** `file` as one word of a shell command. Forward slashes on Windows, where every shell reads them. */
+function shellPath(file: string): string {
+  const p = process.platform === "win32" ? file.replaceAll("\\", "/") : file;
+  // Double quotes are the form PowerShell and sh both read; only a name they would expand needs sh's single quotes.
+  return /[$`"\\]/.test(p) ? `'${p.replaceAll("'", "'\\''")}'` : `"${p}"`;
+}
+
+/** What the held turn is told. */
 function instruction(file: string, written: boolean): string {
-  const page = `"${file.replaceAll("\\", "/")}"`;
+  const page = shellPath(file);
   const names = SECTIONS.join(", ");
   return written
     ? `This chat changed since its summary page was last brought up to date. Patch only the statements (${names}) that are now wrong: \`austere-axi patch ${page}\` with them on stdin. Do not rewrite or re-read the file; \`austere-axi show ${page} ${SECTIONS.join(" ")}\` prints them if you no longer know what they say. If all four still hold, end without patching. Do not poll.`
@@ -202,11 +211,12 @@ export function chatStop(
     (fingerprint !== undefined && before.git !== undefined && before.git !== fingerprint);
   if (!live()) return { ask: null };
   fs.mkdirSync(chatDir(chat), { recursive: true, mode: 0o700 });
+  const file = summaryFile(chat);
+  // The page before the marker: a write that fails leaves the change news for the next stop.
+  if (changed && !fs.existsSync(file)) fs.writeFileSync(file, skeleton(chat), { mode: 0o600 });
   const marker: Marker = { git: fingerprint === undefined ? before?.git : fingerprint, cards };
   fs.writeFileSync(markerFile(chat), JSON.stringify(marker), { mode: 0o600 });
   if (!changed) return { ask: null };
-  const file = summaryFile(chat);
-  if (!fs.existsSync(file)) fs.writeFileSync(file, skeleton(chat), { mode: 0o600 });
   const text = readText(file);
   const written = SECTIONS.every((s) => new RegExp(`^${s}\\s*=`, "m").test(text));
   return { ask: instruction(file, written) };

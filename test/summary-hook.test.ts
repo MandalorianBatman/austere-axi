@@ -13,10 +13,12 @@ import type net from "node:net";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { checkHtml } from "../src/cli/check.ts";
 import { CALLER_ENV_VARS } from "../src/cli/caller.ts";
 import { ownerKey } from "../src/cli/invites.ts";
+import { chatStop } from "../src/cli/summary-hook.ts";
 import type { CardsResponse, HubCard, PulseResponse } from "../src/shared/hub-api.ts";
 import { waitForHealth } from "./health.ts";
 import { ownerHeaders } from "./owner.ts";
@@ -39,6 +41,27 @@ function git(...args: string[]): void {
     { cwd: REPO, encoding: "utf8" },
   );
   assert.equal(r.status, 0, r.stderr);
+}
+
+/** A hub.db with the card columns the stop reads, and no card. */
+function cards(): DatabaseSync {
+  const db = new DatabaseSync(":memory:");
+  db.exec(
+    "CREATE TABLE cards (id TEXT, title TEXT, body TEXT, text TEXT, actions TEXT, answer TEXT)",
+  );
+  return db;
+}
+
+/** Run `run` with this process's state dir set to `dir`. */
+function inState<T>(dir: string, run: () => T): T {
+  const before = process.env.AUSTERE_AXI_STATE_DIR;
+  process.env.AUSTERE_AXI_STATE_DIR = dir;
+  try {
+    return run();
+  } finally {
+    if (before === undefined) delete process.env.AUSTERE_AXI_STATE_DIR;
+    else process.env.AUSTERE_AXI_STATE_DIR = before;
+  }
 }
 
 async function serve(serverEnv: NodeJS.ProcessEnv): Promise<void> {
@@ -242,6 +265,17 @@ test("a card the chat posts, patches or has answered holds one turn; another cha
   assert.ok(await stop());
   assert.equal(await stop(), null);
 
+  // Reposted on its task with only another link: the card keeps its id and its words.
+  const repost = (url: string) =>
+    cli(["card", "post", "--task", "queue", "--title", "Which queue?", "--url", url], {
+      extra: mine,
+    });
+  assert.equal((await repost("https://example.com/pull/1")).code, 0);
+  assert.ok(await stop());
+  assert.equal((await repost("https://example.com/pull/2")).code, 0);
+  assert.ok(await stop());
+  assert.equal(await stop(), null);
+
   const other = await cli(["card", "post", "--title", "Pick a queue"], {
     extra: { CLAUDE_CODE_SESSION_ID: "a9d2e7b4-0c13-4a6e-8f2a-6b1f3e5d9c70" },
   });
@@ -330,4 +364,32 @@ test("a state dir inside the folder's repository holds no turn by itself", async
     await exited;
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
+});
+
+// The agent runs the commands as written, so the path must reach them unexpanded.
+test("the page's path reaches a shell as written, whatever the state folder is named", () => {
+  const state = path.join(STATE, "reviews-$AXI_NAME's");
+  const told = inState(state, () => chatStop(cards(), CHAT, null, () => true).ask) ?? "";
+  const quoted = /austere-axi open (.+?) --draft/.exec(told)?.[1];
+  assert.ok(quoted, told);
+  const read = spawnSync("sh", ["-c", `printf %s ${quoted}`], {
+    encoding: "utf8",
+    env: { ...process.env, AXI_NAME: "expanded" },
+  });
+  const file = path.join(state, "chats", CHAT, "summary.html");
+  assert.equal(read.stdout, process.platform === "win32" ? file.replaceAll("\\", "/") : file);
+});
+
+test("a page that could not be written is asked for at the next stop", (t) => {
+  const db = cards();
+  inState(path.join(STATE, "full-disk"), () => {
+    const write = fs.writeFileSync;
+    const full = t.mock.method(fs, "writeFileSync", (...args: Parameters<typeof write>) => {
+      if (String(args[0]).endsWith("summary.html")) throw new Error("ENOSPC");
+      write(...args);
+    });
+    assert.throws(() => chatStop(db, CHAT, null, () => true), /ENOSPC/);
+    full.mock.restore();
+    assert.ok(chatStop(db, CHAT, null, () => true).ask);
+  });
 });
