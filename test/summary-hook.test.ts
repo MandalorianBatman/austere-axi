@@ -29,7 +29,7 @@ const REPO = fs.mkdtempSync(path.join(os.tmpdir(), "austere-stop-repo-"));
 const CHAT = "3f1c9a62-5a0e-4f0b-9d55-2b7d1c0e8a41";
 
 let port = 0;
-let server: ChildProcess;
+const servers: ChildProcess[] = [];
 let env: NodeJS.ProcessEnv;
 
 function git(...args: string[]): void {
@@ -39,6 +39,16 @@ function git(...args: string[]): void {
     { cwd: REPO, encoding: "utf8" },
   );
   assert.equal(r.status, 0, r.stderr);
+}
+
+async function serve(serverEnv: NodeJS.ProcessEnv): Promise<void> {
+  const at = serverEnv.AUSTERE_AXI_PORT as string;
+  const child = spawn(process.execPath, [MAIN, "server", "--port", at], {
+    env: serverEnv,
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  servers.push(child);
+  await waitForHealth(Number(at), child);
 }
 
 before(async () => {
@@ -56,11 +66,7 @@ before(async () => {
   // The agent session running these tests is not the chat under test.
   for (const name of [...CALLER_ENV_VARS, "AUSTERE_AXI_RUN_ID", "AUSTERE_AXI_RUN_ISOLATED"])
     delete env[name];
-  server = spawn(process.execPath, [MAIN, "server", "--port", String(port)], {
-    env,
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-  await waitForHealth(port, server);
+  await serve(env);
   git("init", "-q");
   fs.writeFileSync(path.join(REPO, "session.ts"), "export const store = 'memory';\n");
   git("add", ".");
@@ -68,7 +74,8 @@ before(async () => {
 });
 
 after(async () => {
-  if (server.exitCode === null && server.signalCode === null) {
+  for (const server of servers) {
+    if (server.exitCode !== null || server.signalCode !== null) continue;
     const exited = once(server, "exit");
     server.kill();
     await exited;
@@ -252,8 +259,6 @@ test("never twice in one turn, and never for a subagent or an attached run", asy
 });
 
 test("no server, a refusing one and a silent one each let the turn end", async () => {
-  // The hook's own limit is 2 s; the rest is Node starting on a loaded runner.
-  const LIMIT_MS = 2000 + 3000;
   fs.writeFileSync(path.join(REPO, "session.ts"), "export const store = 'cockroach';\n");
   const input = JSON.stringify({ session_id: CHAT, cwd: REPO, stop_hook_active: false });
   const run = (at: number) =>
@@ -295,8 +300,34 @@ test("no server, a refusing one and a silent one each let the turn end", async (
   slowServer.close();
   assert.deepEqual([slow.code, slow.stdout], [0, ""]);
   assert.equal(asked, 1, "the hook asked the slow server");
-  assert.ok(slow.ms < LIMIT_MS, `${slow.ms} ms`);
+  // Over the no-server run, which is Node starting: the hook's 2 s, and room for a loaded runner.
+  assert.ok(slow.ms - none.ms < 3000, `${slow.ms} ms, ${none.ms} ms with no server`);
 
   // Nobody heard of the change, so it still holds the next turn.
   assert.ok(await stop());
+});
+
+// A home folder that is a git repository holds ~/.austere-axi: what the server writes there is not the folder's.
+test("a state dir inside the folder's repository holds no turn by itself", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "austere-stop-home-"));
+  const at = String(await freePort());
+  const extra = {
+    AUSTERE_AXI_STATE_DIR: path.join(home, ".austere-axi"),
+    AUSTERE_AXI_PORT: at,
+  };
+  assert.equal(spawnSync("git", ["init", "-q"], { cwd: home }).status, 0);
+  await serve({ ...env, ...extra });
+  try {
+    assert.ok(await stop({ cwd: home }, extra), "the first stop");
+    assert.equal(await stop({ cwd: home }, extra), null);
+    fs.writeFileSync(path.join(home, "notes.md"), "Cut reads over on Saturday\n");
+    assert.ok(await stop({ cwd: home }, extra));
+    assert.equal(await stop({ cwd: home }, extra), null);
+  } finally {
+    const server = servers.pop() as ChildProcess;
+    const exited = once(server, "exit");
+    server.kill();
+    await exited;
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
 });

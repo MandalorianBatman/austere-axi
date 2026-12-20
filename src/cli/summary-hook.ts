@@ -26,8 +26,8 @@ export const isChatId = (v: unknown): v is string => typeof v === "string" && CH
 const chatDir = (chat: string) => path.join(stateDir(), "chats", chat);
 export const summaryFile = (chat: string) => path.join(chatDir(chat), "summary.html");
 /** The ids of the cards the chat posted or patched, one a line. */
-const cardsFile = (chat: string) => path.join(chatDir(chat), "cards");
-/** A dot file: the artifact routes never serve one as the page's sibling. */
+const cardsFile = (chat: string) => path.join(chatDir(chat), ".cards");
+// Both are dot files: the artifact routes never serve one as the page's sibling.
 const markerFile = (chat: string) => path.join(chatDir(chat), ".stop.json");
 
 function readText(file: string): string {
@@ -85,6 +85,17 @@ async function gitText(cwd: string, args: string[], signal: AbortSignal) {
 }
 
 /**
+ * The pathspec that leaves the state dir out of the repository at `root`, when it is inside it. The server writes
+ * there on every stop, so counted as the folder's own it would make every turn a changed one.
+ */
+function withoutStateDir(root: string): string[] {
+  // Real paths: git names the repository by one, and a temp or home folder is often reached by a link or a short name.
+  const rel = path.relative(fs.realpathSync.native(root), fs.realpathSync.native(stateDir()));
+  if (!rel || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return [];
+  return ["--", `:(top,exclude,literal)${rel.split(path.sep).join("/")}`];
+}
+
+/**
  * A digest of HEAD, the status and the diff of the repository holding `cwd`; null when no repository does, and
  * undefined when git could not say (missing, or too slow): that is no news, not a change. An untracked file is in
  * neither the status's text nor the diff once listed, so its size and time are read too.
@@ -98,15 +109,16 @@ export async function gitFingerprint(
     if (top.code !== 0) return null;
     const root = top.text.trim();
     const head = await gitText(root, ["rev-parse", "--verify", "-q", "HEAD"], signal);
+    const paths = withoutStateDir(root);
     const diff = ["diff", "--no-ext-diff", "--no-textconv"];
     // Before the first commit there is no HEAD to diff against: the index and the working tree apart.
     const diffs = head.code === 0 ? [[...diff, "HEAD"]] : [[...diff, "--cached"], diff];
     // Together: the hook's time is short, and each git is a process to start.
     const [status, ...changes] = await Promise.all([
-      gitText(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], signal),
+      gitText(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all", ...paths], signal),
       ...diffs.map(async (args) => {
         const hash = crypto.createHash("sha256");
-        const code = await git(root, args, signal, (c) => hash.update(c));
+        const code = await git(root, [...args, ...paths], signal, (c) => hash.update(c));
         return { code, digest: hash.digest("hex") };
       }),
     ]);
