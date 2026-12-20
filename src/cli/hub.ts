@@ -14,6 +14,7 @@ import { CARDS_SCHEMA } from "./cards.ts";
 import { CARD_THREAD_SCHEMA } from "./card-thread.ts";
 import { FLEET_SCHEMA } from "./fleet.ts";
 import { CHAT_SCHEMA } from "./chat.ts";
+import { CHATS_SCHEMA } from "./chats.ts";
 import {
   backfillProjects,
   rekeyPin,
@@ -216,7 +217,7 @@ export async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * `card_sources.activity_cursor` (how much of those answers the Mothership has been told). 24 adds
  * `cards.draft`, what a card being written (`card post --draft`) still lacks.
  */
-export const SCHEMA_VERSION = 24;
+export const SCHEMA_VERSION = 25;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {
@@ -591,6 +592,11 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     // A card being written (`card post --draft`).
     if (!has("cards", "draft")) db.exec("ALTER TABLE cards ADD COLUMN draft TEXT");
     db.exec(CHAT_SCHEMA);
+    // Chats: the sessions the plugin's hooks reported, which session posted a card, and whether it has the answer.
+    db.exec(CHATS_SCHEMA);
+    if (!has("cards", "session")) db.exec("ALTER TABLE cards ADD COLUMN session TEXT");
+    if (!has("cards", "session_at")) db.exec("ALTER TABLE cards ADD COLUMN session_at INTEGER");
+    if (!has("cards", "answer_taken")) db.exec("ALTER TABLE cards ADD COLUMN answer_taken INTEGER");
     db.exec(CARD_THREAD_SCHEMA);
     if (!has("cards", "decision_key")) db.exec("ALTER TABLE cards ADD COLUMN decision_key TEXT");
     if (!has("card_messages", "recipient"))

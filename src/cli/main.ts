@@ -94,6 +94,8 @@ import {
 } from "./projects.ts";
 import type { ProjectRow } from "./projects.ts";
 import { lockStateDir, processAlive } from "./lock.ts";
+import { chatHook, isChatHookEvent } from "./chat-hook.ts";
+import { chatOf, setCardSession, takeAnswer } from "./chats.ts";
 import {
   installService,
   installedServiceFor,
@@ -804,11 +806,11 @@ const COMMANDS: Record<string, CommandSpec> = {
     example: "server install --link-url https://austere.example.com",
   },
   chat: {
-    usage: "chat hook stop",
+    usage: "chat hook start|prompt|stop",
     summary:
-      "the Claude Code plugin's Stop hook: reads the hook's JSON on stdin and, when the session's chat changed since its last stop, holds the turn once so the agent patches the chat's summary page. Silent, exit 0, when nothing changed or no server answers",
+      "what the Claude Code plugin's hooks run, their JSON input on stdin: start and prompt keep the session as a chat in the hub and add its card answers and page notes to the owner's next message; stop holds a turn once when the chat changed, so the agent patches the chat's summary page. Silent, exit 0, when there is nothing to say. Not for running by hand",
     flags: {},
-    example: "chat hook stop",
+    example: "chat hook start",
   },
   mcp: {
     usage: "mcp",
@@ -3181,6 +3183,46 @@ function nmHomeOff(): string {
   return process.env.NM_HOME || path.join(os.homedir(), ".no-mistakes");
 }
 
+async function cmdChat(sub: string | undefined, event: string | undefined): Promise<void> {
+  if (sub === "hook" && event === "stop") return stopHook();
+  if (sub !== "hook" || !isChatHookEvent(event))
+    return usage("chat takes: hook start, hook prompt or hook stop", "chat");
+  await chatHook(event, readStdin, (file, entries) => feedbackItems(file, entries, false));
+}
+
+/** The Claude Code session this command runs in; null under any other agent, or none. */
+function claudeSession(flags: Flags): string | null {
+  const caller = callerOf(flags);
+  return caller?.harness === "claude" ? caller.sessionId : null;
+}
+
+/** Keep which session posted a card: a chat shows its cards where they were posted. */
+function keepCardSession(db: Hub["db"], card: string, flags: Flags): void {
+  const session = claudeSession(flags);
+  if (session) setCardSession(db, card, session);
+}
+
+/** Its own chat has read the answer: the chat's hook does not add it to the owner's next message. */
+async function takeOwnAnswer(card: string, flags: Flags): Promise<void> {
+  const session = claudeSession(flags);
+  if (!session) return;
+  try {
+    const hub = await openHubDirect({ write: true });
+    try {
+      const chat = chatOf(hub.db, session);
+      const posted = hub.db.prepare("SELECT session FROM cards WHERE id = ?").get(card) as
+        | { session: string | null }
+        | undefined;
+      if (chat && posted?.session && chatOf(hub.db, posted.session) === chat)
+        takeAnswer(hub.db, card);
+    } finally {
+      hub.close();
+    }
+  } catch {
+    // The answer is printed either way; unmarked, the hook hands it over once more.
+  }
+}
+
 async function cmdCard(sub: string | undefined, args: string[], flags: Flags): Promise<void> {
   const str = (k: string) => (typeof flags[k] === "string" ? (flags[k] as string) : undefined);
   switch (sub) {
@@ -3285,6 +3327,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
             pending,
           });
           noteChatCard(id);
+          keepCardSession(hub.db, id, flags);
           const c = getCard(hub.db, id);
           return print({
             status: "ok",
@@ -3316,6 +3359,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
           pending,
         });
         noteChatCard(r.id);
+        keepCardSession(hub.db, r.id, flags);
         const c = getCard(hub.db, r.id);
         print({
           status: "ok",
@@ -3419,8 +3463,8 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
         for (;;) {
           const c = getCard(hub.db, args[0]);
           if (!c) return fail(`no card ${args[0]}`);
-          if (c.answer)
-            return print({
+          if (c.answer) {
+            print({
               id: c.id,
               title: c.title,
               answered: shortDate(c.answer.sent_at ?? c.updated_at),
@@ -3439,6 +3483,8 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
               notes: c.answer.notes.length ? c.answer.notes : undefined,
               next: `Post again with the same --project and --task to ask a follow-up; \`${BIN} card done ${c.id}\` when finished.`,
             });
+            return await takeOwnAnswer(c.id, flags);
+          }
           if (Date.now() >= until)
             return print({
               id: c.id,
@@ -5574,9 +5620,7 @@ async function main(): Promise<unknown> {
     case "card":
       return cmdCard(rest[0], rest.slice(1), flags);
     case "chat":
-      return rest[0] === "hook" && rest[1] === "stop"
-        ? stopHook()
-        : usage("chat takes: hook stop", "chat");
+      return cmdChat(rest[0], rest[1]);
     case "archive":
       return cmdArchive(rest[0], true, flags);
     case "unarchive":

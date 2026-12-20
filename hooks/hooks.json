@@ -1,5 +1,30 @@
 {
+  "description": "Shows each Claude Code session as a chat in the austere-axi hub, with a summary page per chat",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "o=$(austere-axi chat hook start 2>/dev/null) && printf '%s' \"$o\"; exit 0",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "o=$(austere-axi chat hook prompt 2>/dev/null) && printf '%s' \"$o\"; exit 0",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [
