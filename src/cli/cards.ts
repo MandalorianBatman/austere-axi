@@ -41,6 +41,7 @@ import type {
 } from "../shared/hub-api.ts";
 import { REPLY_SETTINGS_HEAD, questionLines } from "../shared/card-questions.ts";
 import type { CardAnswerQuestion } from "../shared/card-questions.ts";
+import { setCardSession } from "./chats.ts";
 
 export type { CardAction, CardAnswer, CardGroup, CardKind, CardState };
 
@@ -748,6 +749,8 @@ export function factsBody(
 export const MAX_CARD_BODY = 64 * 1024;
 
 export interface PostInput {
+  /** The Claude Code session posting, or null for any other caller; left as it was when undefined. */
+  session?: string | null;
   title: string;
   kind?: string;
   project?: string | null;
@@ -844,6 +847,8 @@ export function postCard(
     setPictures(db, id, p.pictures ?? []);
     setFiles(db, id, p.files ?? []);
     keepPost(db, id);
+    // With the post itself: two sessions posting one task's card must not swap whose chat it is in.
+    if (p.session !== undefined) setCardSession(db, id, p.session, at);
     return { id, replaced: !!old };
   });
 }

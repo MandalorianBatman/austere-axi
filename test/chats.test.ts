@@ -15,8 +15,9 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { saveAnswer } from "../src/cli/cards.ts";
-import { setCardSession } from "../src/cli/chats.ts";
+import { setCardSession, takeAnswer } from "../src/cli/chats.ts";
 import { chatPrUrls, chatStamp } from "../src/cli/chats-read.ts";
 import { openDatabase } from "../src/cli/hub.ts";
 import { parseSession, sessionFacts, STALE_MS } from "../src/cli/primary-read.ts";
@@ -689,4 +690,66 @@ test("a note the hook gave up waiting for is not marked received: it comes with 
   }
   h.env.AUSTERE_AXI_PORT = String(srv.port);
   assert.match(hook(h, "prompt", "one"), /Check the totals/);
+});
+
+// ── what two writers or a quiet session must not get wrong ──
+
+test("an answer saved after the one handed over is still owed", async () => {
+  const h = home("answer-version");
+  hook(h, "start", "one");
+  const card = post(h, "one", "Pick a database");
+  const at = Date.now();
+  const save = (reply: string, sent_at: number) =>
+    withDb(h, (db) =>
+      saveAnswer(db, card, { action: null, values: null, reply, notes: [], sent_at }, sent_at),
+    );
+  await save("Use SQLite", at);
+  await save("Postgres after all", at + 1);
+  // As a hook does that read the first answer before the owner saved the second.
+  await withDb(h, (db) => takeAnswer(db, card, at));
+  assert.match(hook(h, "prompt", "one"), /Postgres after all/);
+});
+
+test("a task's card posted again by a caller that is not Claude Code leaves the earlier chat", async () => {
+  const h = home("repost");
+  hook(h, "start", "one");
+  const card = post(h, "one", "Pick a database", "--task", "db");
+  cli(h, ["card", "post", "--title", "Pick a store", "--action", "Yes", "--task", "db"], "", {
+    CLAUDE_CODE_SESSION_ID: "",
+    CLAUDECODE: "",
+  });
+  await answer(h, card, "Use SQLite");
+  assert.equal(hook(h, "prompt", "one"), "");
+});
+
+test("the chats stamp moves when a quiet session stops counting as working", async () => {
+  const h = home("quiet");
+  hook(h, "start", "one");
+  fs.mkdirSync(path.dirname(transcript(h, "one")), { recursive: true });
+  fs.writeFileSync(transcript(h, "one"), RECORD);
+  await withDb(h, (db) => {
+    const later = Date.now() + STALE_MS;
+    const now = chatStamp(db);
+    assert.equal(chatStamp(db), now);
+    const quiet = chatStamp(db, later);
+    assert.notEqual(quiet, now);
+    // A live session: its record is still looked at, however old.
+    fs.appendFileSync(transcript(h, "one"), "{}\n");
+    assert.notEqual(chatStamp(db, later), quiet);
+  });
+});
+
+test("a locked hub.db costs a hook its context, not the hook's timeout", async () => {
+  const h = home("locked");
+  hook(h, "start", "one");
+  const writer = new DatabaseSync(path.join(h.state, "hub.db"));
+  try {
+    writer.exec("BEGIN IMMEDIATE");
+    const started = Date.now();
+    assert.equal(hook(h, "prompt", "one"), "");
+    // Under the 3 s another command waits for a lock, with a slow runner's start of Node inside it.
+    assert.ok(Date.now() - started < 3000, `${Date.now() - started} ms`);
+  } finally {
+    writer.close();
+  }
 });

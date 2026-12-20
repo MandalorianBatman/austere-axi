@@ -95,7 +95,7 @@ import {
 import type { ProjectRow } from "./projects.ts";
 import { lockStateDir, processAlive } from "./lock.ts";
 import { chatHook, isChatHookEvent } from "./chat-hook.ts";
-import { chatOf, setCardSession, takeAnswer } from "./chats.ts";
+import { chatOf, takeAnswer } from "./chats.ts";
 import {
   installService,
   installedServiceFor,
@@ -3196,14 +3196,12 @@ function claudeSession(flags: Flags): string | null {
   return caller?.harness === "claude" ? caller.sessionId : null;
 }
 
-/** Keep which session posted a card: a chat shows its cards where they were posted. */
-function keepCardSession(db: Hub["db"], card: string, flags: Flags): void {
-  const session = claudeSession(flags);
-  if (session) setCardSession(db, card, session);
-}
-
 /** Its own chat has read the answer: the chat's hook does not add it to the owner's next message. */
-async function takeOwnAnswer(card: string, flags: Flags): Promise<void> {
+async function takeOwnAnswer(
+  card: string,
+  sentAt: number | undefined,
+  flags: Flags,
+): Promise<void> {
   const session = claudeSession(flags);
   if (!session) return;
   try {
@@ -3214,7 +3212,7 @@ async function takeOwnAnswer(card: string, flags: Flags): Promise<void> {
         | { session: string | null }
         | undefined;
       if (chat && posted?.session && chatOf(hub.db, posted.session) === chat)
-        takeAnswer(hub.db, card);
+        takeAnswer(hub.db, card, sentAt);
     } finally {
       hub.close();
     }
@@ -3325,9 +3323,9 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
             actions,
             plan: kind === "plan",
             pending,
+            session: claudeSession(flags),
           });
           noteChatCard(id);
-          keepCardSession(hub.db, id, flags);
           const c = getCard(hub.db, id);
           return print({
             status: "ok",
@@ -3357,9 +3355,9 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
           actions,
           priority: priority === undefined ? null : Number(priority),
           pending,
+          session: claudeSession(flags),
         });
         noteChatCard(r.id);
-        keepCardSession(hub.db, r.id, flags);
         const c = getCard(hub.db, r.id);
         print({
           status: "ok",
@@ -3483,7 +3481,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
               notes: c.answer.notes.length ? c.answer.notes : undefined,
               next: `Post again with the same --project and --task to ask a follow-up; \`${BIN} card done ${c.id}\` when finished.`,
             });
-            return await takeOwnAnswer(c.id, flags);
+            return await takeOwnAnswer(c.id, c.answer.sent_at, flags);
           }
           if (Date.now() >= until)
             return print({

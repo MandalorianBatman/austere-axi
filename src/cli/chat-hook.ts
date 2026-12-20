@@ -36,6 +36,8 @@ export function isChatHookEvent(v: unknown): v is ChatHookEvent {
 const DEADLINE_MS = 1500;
 /** Notes come from a server that may not answer: what is owed besides them must still get through. */
 const NOTES_MS = 900;
+/** A locked hub.db blocks the thread, so the deadline's timer cannot run while SQLite waits. */
+const BUSY_MS = 500;
 /** Kept of the deadline to write what there is: opening hub.db already waited, if a hung server holds its port. */
 const WRITE_MS = 200;
 
@@ -96,7 +98,7 @@ async function readNotes(
   // No server: the state dir's lock keeps one from starting on hub.db meanwhile.
   const release = await lockStateDir(stateDir(), { wait: 200 });
   try {
-    const store = await SessionStore.open(stateDir());
+    const store = await SessionStore.open(stateDir(), BUSY_MS);
     try {
       for (const { file, upTo } of pages) {
         const s = store.byFile(file);
@@ -136,8 +138,8 @@ async function run(
   }
 
   const context: string[] = [];
-  const owed: string[] = [];
-  const hub = await openHubDirect({ write: true });
+  const owed: { id: string; sentAt: number | undefined }[] = [];
+  const hub = await openHubDirect({ write: true, busyTimeout: BUSY_MS });
   let files: string[] = [];
   let notes: PageNotes[] = [];
   try {
@@ -156,10 +158,11 @@ async function run(
     const prompt = typeof input.prompt === "string" ? input.prompt : "";
     if (event === "prompt" && !NOT_THE_OWNER.test(prompt)) {
       for (const c of untakenAnswers(hub.db, chat)) {
+        const answer = JSON.parse(c.answer) as CardAnswer;
         context.push(
-          `The owner answered your card "${c.title}" (card ${c.id}):\n${answerText(JSON.parse(c.answer) as CardAnswer)}`,
+          `The owner answered your card "${c.title}" (card ${c.id}):\n${answerText(answer)}`,
         );
-        owed.push(c.id);
+        owed.push({ id: c.id, sentAt: answer.sent_at });
       }
       files = pagesWithUnreadNotes(hub.db, chat);
     }
@@ -192,7 +195,7 @@ async function run(
     });
     await new Promise<void>((resolve) => process.stdout.write(out, () => resolve()));
     // Only once it is written: an answer or note handed over twice is better than one lost.
-    for (const id of owed) takeAnswer(hub.db, id);
+    for (const { id, sentAt } of owed) takeAnswer(hub.db, id, sentAt);
     if (notes.length)
       await readNotes(
         notes.map((n) => ({ file: n.file, upTo: n.cursor })),

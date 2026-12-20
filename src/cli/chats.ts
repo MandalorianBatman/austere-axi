@@ -131,12 +131,12 @@ export function chatSessions(db: sqlite.DatabaseSync, chat: string): ChatSession
 export function setCardSession(
   db: sqlite.DatabaseSync,
   card: string,
-  session: string,
+  session: string | null,
   at = Date.now(),
 ): void {
   db.prepare("UPDATE cards SET session = ?, session_at = ? WHERE id = ? AND session IS NOT ?").run(
     session,
-    at,
+    session && at,
     card,
     session,
   );
@@ -162,10 +162,16 @@ export function untakenAnswers(db: sqlite.DatabaseSync, chat: string): OwedAnswe
 }
 
 /** The chat has the answer: the hooks do not hand it over again. A new answer is owed again (`saveAnswer`). */
-export function takeAnswer(db: sqlite.DatabaseSync, card: string, at = Date.now()): void {
+export function takeAnswer(
+  db: sqlite.DatabaseSync,
+  card: string,
+  /** The `sent_at` of the answer handed over: one the owner saved since then is still owed. */
+  sentAt: number | undefined,
+  at = Date.now(),
+): void {
   db.prepare(
-    "UPDATE cards SET answer_taken = ? WHERE id = ? AND answer IS NOT NULL AND answer_taken IS NULL",
-  ).run(at, card);
+    "UPDATE cards SET answer_taken = ? WHERE id = ? AND answer IS NOT NULL AND json_extract(answer, '$.sent_at') IS ? AND answer_taken IS NULL",
+  ).run(at, card, sentAt ?? null);
 }
 
 /** The files of the pages a chat's sessions opened or read that have notes no agent has been given. */
