@@ -101,7 +101,7 @@ With a coding agent, `.agents/skills/review-change/SKILL.md` runs these checks a
 ### Benchmark, CI, release
 
 - **Benchmark** vs lavish-axi: `npm run bench` (needs model keys; see [docs/benchmark.md](docs/benchmark.md)). `npm run bench:report` rebuilds its tables from committed results.
-- **CI** builds and tests every push to `main` and every PR: Node 22, 24, 26 on Linux; Node 24 on Windows and macOS; browser suite; the Docker image answering on the host's loopback. `action.yml` runs the GitHub Action on fixture pages (`test/fixtures/action/`).
+- **CI** builds and tests every push to `main` and every PR: Node 22, 24, 26 on Linux; Node 24 on Windows and macOS; browser suite; the Docker image answering on the host's loopback. On a Mac, some tests need loopback aliases and a `TMPDIR` without links: the macOS step in `ci.yml`. `action.yml` runs the GitHub Action on fixture pages (`test/fixtures/action/`).
 - **Release:** bump `version` in `package.json`, date its entry in [`CHANGELOG.md`](CHANGELOG.md), push, and publish a GitHub Release whose notes are that entry. `publish.yml` tests again and publishes to npm with trusted publishing; `pages.yml` then redeploys the site.
 
 ## Pull requests

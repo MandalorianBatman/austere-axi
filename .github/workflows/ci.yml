@@ -33,6 +33,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # The tests connect from 127.0.0.2 and up, which macOS does not put on loopback, and compare temp paths with
+      # the real ones the CLI prints, while macOS reaches its temp folder through a link.
+      - if: runner.os == 'macOS'
+        run: |
+          for i in $(seq 2 20); do sudo ifconfig lo0 alias "127.0.0.$i" up; done
+          echo "TMPDIR=$(cd "$TMPDIR" && pwd -P)" >> "$GITHUB_ENV"
       - run: npm test
       - if: matrix.os == 'ubuntu-latest' && matrix.node == 24
         run: npm run typecheck
