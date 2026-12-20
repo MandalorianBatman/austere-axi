@@ -286,7 +286,14 @@ export function parseSession(
   placeCards(Infinity);
   const working =
     busySince !== null && now - mtimeMs < STALE_MS ? { since: busySince, doing } : null;
-  return { turns, working, lastTool, model, read };
+  return {
+    // Thinking with nothing said or done yet would draw as an empty turn.
+    turns: turns.filter((t) => t.who !== "mate" || t.text || t.tools?.length || t.cards),
+    working,
+    lastTool,
+    model,
+    read,
+  };
 }
 
 /** What a session's lines say about it, for a chat's ticket: the newest of each wins. */

@@ -5589,6 +5589,8 @@ async function main(): Promise<unknown> {
       return usage(messageOf(err), name);
     }
   }
+  // A hook fails quietly whatever is wrong, the state dir included: before it is made here.
+  if (cmd === "chat") return cmdChat(rest[0], rest[1]);
   stateDir();
   switch (cmd) {
     case undefined:
@@ -5619,8 +5621,6 @@ async function main(): Promise<unknown> {
       return cmdProject(rest[0], rest.slice(1), flags);
     case "card":
       return cmdCard(rest[0], rest.slice(1), flags);
-    case "chat":
-      return cmdChat(rest[0], rest[1]);
     case "archive":
       return cmdArchive(rest[0], true, flags);
     case "unarchive":

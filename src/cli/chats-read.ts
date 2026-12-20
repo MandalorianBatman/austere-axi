@@ -40,12 +40,18 @@ interface Card {
   waits: number;
 }
 
-/** One session's record as last read. */
+/** What a session's record said when last read, without its turns: a list holds one of these for every session. */
 interface Read {
   stamp: string;
   mtime: number;
   more: boolean;
-  chat: ParsedChat;
+  /** When the oldest turn read was written. */
+  from: number;
+  /** The owner's first words read. */
+  first: string | null;
+  model: string | null;
+  /** As of the record's own last write. */
+  working: ParsedChat["working"];
   facts: SessionFacts;
 }
 
@@ -69,8 +75,18 @@ function readRecord(file: string): Read | null {
     try {
       const { text, more } = readTail(file, s.size);
       // Parsed as of its own last write: whether it has gone stale since is asked below.
-      const chat = parseSession(text, s.mtimeMs, s.mtimeMs);
-      reads.set(file, (r = { stamp, mtime: s.mtimeMs, more, chat, facts: sessionFacts(text) }));
+      const { turns, model, working } = parseSession(text, s.mtimeMs, s.mtimeMs);
+      r = {
+        stamp,
+        mtime: s.mtimeMs,
+        more,
+        from: turns[0]?.at ?? 0,
+        first: turns.find((t) => t.who === "you")?.text ?? null,
+        model,
+        working,
+        facts: sessionFacts(text),
+      };
+      reads.set(file, r);
     } catch {
       return null;
     }
@@ -150,7 +166,7 @@ function agentsOf(rows: ChatSessionRow[]): { agent: ChatAgent; record: string | 
 
 function titleOf(read: (Read | null)[]): string {
   const named = read.findLast((r) => r?.facts.title)?.facts.title;
-  const first = read.flatMap((r) => r?.chat.turns ?? []).find((t) => t.who === "you")?.text;
+  const first = read.find((r) => r?.first)?.first;
   const line = (named ?? first ?? "").replace(/\s+/g, " ").trim() || "New chat";
   return line.length > MAX_TITLE ? `${line.slice(0, MAX_TITLE - 1)}…` : line;
 }
@@ -171,7 +187,7 @@ function chatState(db: sqlite.DatabaseSync, id: string, now: number): Chat | nul
   if (!read.some(Boolean) && !cards.length) return null;
   const live = liveSession(rows);
   const current = live ? read[rows.findIndex((r) => r.session === live)] : null;
-  const working = current && now - current.mtime < STALE_MS ? current.chat.working : null;
+  const working = current && now - current.mtime < STALE_MS ? current.working : null;
   const waiting = cards.filter((c) => c.waits).length;
   const last = read.findLast(Boolean);
   const row = rows.at(-1);
@@ -255,7 +271,7 @@ export async function readChatDetail(
     if (read[i]?.more) {
       more = true;
       // A card older than what was read belongs to a turn that was left out.
-      const from = read[i].chat.turns[0]?.at ?? 0;
+      const { from } = read[i];
       own = own.filter((c) => c.at >= from);
     }
     turns.push(...parseSession(text, read[i]?.mtime ?? 0, now, { cards: own }).turns);
@@ -275,7 +291,7 @@ export async function readChatDetail(
     more,
     sessions: rows.map((r) => r.session),
     prs: [...urls].map((u) => cardPr(u, facts)).filter((p) => p !== null),
-    model: read.findLast((r) => r?.chat.model)?.chat.model ?? null,
+    model: read.findLast((r) => r?.model)?.model ?? null,
     spent: costs.length
       ? costs.reduce((a, c) => ({ usd: a.usd + c.usd, ms: a.ms + c.ms }), { usd: 0, ms: 0 })
       : null,
