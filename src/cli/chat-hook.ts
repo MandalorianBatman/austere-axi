@@ -58,26 +58,35 @@ interface HookInput {
 
 type DescribeNotes = (file: string, entries: FeedbackEntry[]) => object[];
 
-async function unreadNotes(
-  files: string[],
+interface PageNotes {
+  file: string;
+  entries: FeedbackEntry[];
+  /** The last note read. */
+  cursor: number;
+}
+
+/** Without `peek`, reading acknowledges the notes up to each page's `upTo`. */
+async function readNotes(
+  pages: { file: string; upTo?: number }[],
+  peek: boolean,
   caller: Caller,
   cwd: string,
-): Promise<{ file: string; entries: FeedbackEntry[] }[]> {
-  const found: { file: string; entries: FeedbackEntry[] }[] = [];
+): Promise<PageNotes[]> {
+  const found: PageNotes[] = [];
   // A note still unanswered was already given to the agent: only the new ones are added.
-  const add = (file: string, entries: FeedbackEntry[]) => {
+  const add = (file: string, entries: FeedbackEntry[], cursor: number | undefined) => {
     const fresh = entries.filter((e) => e.status === "open");
-    if (fresh.length) found.push({ file, entries: fresh });
+    if (fresh.length && cursor != null) found.push({ file, entries: fresh, cursor });
   };
   if (await serverIfRunning()) {
-    for (const file of files) {
+    for (const { file, upTo } of pages) {
       const r = await request<FeedbackResponse>(
         "POST",
         "/api/feedback",
-        { file, session: callerReport(caller, null, cwd) },
+        { file, peek, upTo, session: callerReport(caller, null, cwd) },
         { timeoutMs: NOTES_MS },
       );
-      if (r.status === 200) add(file, r.data.entries);
+      if (r.status === 200) add(file, r.data.entries, r.data.cursor);
     }
     return found;
   }
@@ -86,10 +95,12 @@ async function unreadNotes(
   try {
     const store = await SessionStore.open(stateDir());
     try {
-      for (const file of files) {
+      for (const { file, upTo } of pages) {
         const s = store.byFile(file);
-        if (s)
-          add(file, store.feedback(s, { own: keyLineage(store.db, sessionKey(caller)) }).entries);
+        if (!s) continue;
+        const own = keyLineage(store.db, sessionKey(caller));
+        const read = store.feedback(s, { peek, upTo, own });
+        add(file, read.entries, read.cursor);
       }
     } finally {
       store.close();
@@ -124,6 +135,7 @@ async function run(
   const owed: string[] = [];
   const hub = await openHubDirect({ write: true });
   let files: string[] = [];
+  let notes: PageNotes[] = [];
   try {
     const known = hub.db.prepare("SELECT 1 FROM chat_sessions WHERE session = ?").get(session);
     const chat = registerChatSession(hub.db, {
@@ -147,8 +159,13 @@ async function run(
       files = pagesWithUnreadNotes(hub.db, chat);
     }
     if (files.length) {
-      const notes = await Promise.race([
-        unreadNotes(files, caller, cwd ?? process.cwd()).catch(() => []),
+      notes = await Promise.race([
+        readNotes(
+          files.map((file) => ({ file })),
+          true,
+          caller,
+          cwd ?? process.cwd(),
+        ).catch(() => []),
         new Promise<[]>((resolve) => setTimeout(resolve, NOTES_MS, []).unref()),
       ]);
       for (const { file, entries } of notes)
@@ -168,8 +185,15 @@ async function run(
       },
     });
     await new Promise<void>((resolve) => process.stdout.write(out, () => resolve()));
-    // Only once it is written: an answer handed over twice is better than one lost.
+    // Only once it is written: an answer or note handed over twice is better than one lost.
     for (const id of owed) takeAnswer(hub.db, id);
+    if (notes.length)
+      await readNotes(
+        notes.map((n) => ({ file: n.file, upTo: n.cursor })),
+        false,
+        caller,
+        cwd ?? process.cwd(),
+      );
   } finally {
     hub.close();
   }

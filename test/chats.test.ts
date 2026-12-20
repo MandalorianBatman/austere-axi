@@ -8,8 +8,10 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -576,4 +578,72 @@ test("the owner API: cards in place, subagents nested, facts from the record and
   assert.notEqual((await get<PulseResponse>("/pulse")).chats, grown.chats);
   const ended = await get<ChatDetailResponse>("/chats/one");
   assert.deepEqual([ended.title, ended.status], ["Search", "ended"]);
+});
+
+test("a note the hook gave up waiting for is not marked received: it comes with a later message", async () => {
+  const h = home("slow");
+  const srv = await serve(h);
+  hook(h, "start", "one");
+  const page = path.join(WORK, "slow", "page.html");
+  fs.copyFileSync("examples/pr-summary.html", page);
+  cli(h, ["open", page, "--no-open"], "", { CLAUDE_CODE_SESSION_ID: "one" });
+  const id = await withDb(
+    h,
+    (db) => (db.prepare("SELECT id FROM artifacts").get() as { id: string }).id,
+  );
+  const sent = await fetch(`http://127.0.0.1:${srv.port}/s/${id}/send`, {
+    method: "POST",
+    headers: {
+      ...ownerHeaders(h.state),
+      origin: `http://127.0.0.1:${srv.port}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ items: [{ kind: "message", text: "Check the totals" }] }),
+  });
+  assert.equal(sent.status, 200, await sent.text());
+  // The real server, whose notes come back later than the hook waits. The CLI trusts a server only by
+  // its health proof, which is over the port, so this one signs its own.
+  const slow = http.createServer((req, res) => {
+    if (req.url?.startsWith("/api/health")) {
+      const nonce = new URL(req.url, "http://127.0.0.1").searchParams.get("nonce");
+      const proof = createHmac("sha256", ownerHeaders(h.state)["x-austere-key"])
+        .update(`${(slow.address() as net.AddressInfo).port}:${nonce}`)
+        .digest("base64url");
+      return void res.end(JSON.stringify({ name: "austere-axi", proof }));
+    }
+    const forward = http.request(
+      { port: srv.port, method: req.method, path: req.url, headers: req.headers },
+      (answered) =>
+        setTimeout(
+          () => {
+            res.writeHead(answered.statusCode ?? 502, answered.headers);
+            answered.pipe(res);
+          },
+          req.url === "/api/feedback" ? 2000 : 0,
+        ).unref(),
+    );
+    // The hook hangs up on it, and so does this.
+    forward.on("error", () => res.destroy());
+    req.pipe(forward);
+  });
+  slow.listen(0, "127.0.0.1");
+  await once(slow, "listening");
+  h.env.AUSTERE_AXI_PORT = String((slow.address() as net.AddressInfo).port);
+  try {
+    const child = spawn(process.execPath, ["src/cli/main.ts", "chat", "hook", "prompt"], {
+      env: h.env,
+    });
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stdin.end(
+      JSON.stringify({ session_id: "one", transcript_path: transcript(h, "one"), prompt: "next" }),
+    );
+    assert.deepEqual(await once(child, "close"), [0, null]);
+    assert.equal(out, "");
+  } finally {
+    slow.closeAllConnections();
+    slow.close();
+  }
+  h.env.AUSTERE_AXI_PORT = String(srv.port);
+  assert.match(hook(h, "prompt", "one"), /Check the totals/);
 });
