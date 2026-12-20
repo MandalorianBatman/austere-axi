@@ -214,8 +214,8 @@ export class SessionStore {
   private handed = new Map<string, string | null>();
 
   /** Open the store in a state dir: hub.db, after importing any session files from before it. */
-  static async open(dir: string): Promise<SessionStore> {
-    return new SessionStore(await openDatabase(path.join(dir, "hub.db")), dir);
+  static async open(dir: string, busyTimeout?: number): Promise<SessionStore> {
+    return new SessionStore(await openDatabase(path.join(dir, "hub.db"), { busyTimeout }), dir);
   }
 
   /**

@@ -245,7 +245,11 @@ function schemaVersion(db: sqlite.DatabaseSync): number {
  */
 export async function openDatabase(
   file = hubDbFile(),
-  { readOnly = false, fts = true }: { readOnly?: boolean; fts?: boolean } = {},
+  {
+    readOnly = false,
+    fts = true,
+    busyTimeout = BUSY_TIMEOUT,
+  }: { readOnly?: boolean; fts?: boolean; busyTimeout?: number } = {},
 ): Promise<sqlite.DatabaseSync> {
   const Database = await loadSqlite();
   if (readOnly) {
@@ -262,7 +266,7 @@ export async function openDatabase(
   // Every note is in here: create it as the owner's only (SQLite gives its WAL the same mode).
   if (file !== ":memory:") fs.closeSync(fs.openSync(file, "a", 0o600));
   const db = new Database(file);
-  migrate(db, fts);
+  migrate(db, fts, busyTimeout);
   // Invites from before devices (invites.json beside hub.db) become old-style links, once.
   if (file !== ":memory:") importInvites(db, path.dirname(file));
   return db;
@@ -274,9 +278,15 @@ export async function openDatabase(
  * it then. A reader opens it read-only (refused when its schema is older); a writer is refused.
  * The error says why (callers name the file).
  */
-export async function openHubDirect({ write }: { write: boolean }): Promise<Hub> {
+export async function openHubDirect({
+  write,
+  busyTimeout,
+}: {
+  write: boolean;
+  busyTimeout?: number;
+}): Promise<Hub> {
   const holder = await stateDirHolder(stateDir());
-  if (!holder || holder.version === VERSION) return Hub.open();
+  if (!holder || holder.version === VERSION) return Hub.open(hubDbFile(), busyTimeout);
   const who = `austere-axi ${holder.version ? `v${holder.version}` : "of an older version"} (pid ${holder.pid}${holder.port ? `, port ${holder.port}` : ""})`;
   const leave = `this is v${VERSION}, so it leaves the file as it is`;
   const fix = "Stop that one first, or run this command with that version";
@@ -291,9 +301,10 @@ export async function openHubDirect({ write }: { write: boolean }): Promise<Hub>
 }
 
 // journal_mode cannot change inside a transaction: set before migrate() opens one.
-const PRAGMAS = `
+const BUSY_TIMEOUT = 3000;
+const pragmas = (busyTimeout: number) => `
 PRAGMA journal_mode = WAL;
-PRAGMA busy_timeout = 3000;
+PRAGMA busy_timeout = ${busyTimeout};
 `;
 
 const SCHEMA = `
@@ -497,8 +508,8 @@ CREATE TABLE IF NOT EXISTS statement_origins (
 `;
 
 /** Bring hub.db to the current schema in one transaction; a second run changes nothing. */
-function migrate(db: sqlite.DatabaseSync, fts = true): void {
-  db.exec(PRAGMAS);
+function migrate(db: sqlite.DatabaseSync, fts = true, busyTimeout = BUSY_TIMEOUT): void {
+  db.exec(pragmas(busyTimeout));
   inTransaction(db, () => {
     const was = schemaVersion(db);
     db.exec(SCHEMA);
@@ -655,8 +666,8 @@ export class Hub {
   db: sqlite.DatabaseSync;
   q: { upsertArtifact: sqlite.StatementSync; artifact: sqlite.StatementSync };
 
-  static async open(file = hubDbFile()): Promise<Hub> {
-    return new Hub(await openDatabase(file));
+  static async open(file = hubDbFile(), busyTimeout?: number): Promise<Hub> {
+    return new Hub(await openDatabase(file, { busyTimeout }));
   }
 
   /** @param db an open hub.db (openDatabase) */
