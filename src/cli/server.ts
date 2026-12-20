@@ -241,7 +241,7 @@ import { fleetStamp, ledgerStamp, readActivity, readCrew } from "./fleet-view.ts
 import { mergePull, syncCardPrs } from "./github.ts";
 import { CHAT_ID, MAX_CHAT_TEXT, readChat, sendChat } from "./chat.ts";
 import { primaryStamp } from "./primary-read.ts";
-import { chatId } from "./chats.ts";
+import { chatId, chatOf } from "./chats.ts";
 import { chatPrUrls, chatStamp, listChats, readChatAgent, readChatDetail } from "./chats-read.ts";
 import { Peer } from "./peer.ts";
 import { parseClientFrame } from "../shared/sync.ts";
@@ -2977,7 +2977,12 @@ export async function runServer({
       return send(
         res,
         200,
-        chatStop(store.db, chat, git, () => !res.destroyed && !req.socket.destroyed),
+        chatStop(
+          store.db,
+          chatOf(store.db, chat) ?? chat,
+          git,
+          () => !res.destroyed && !req.socket.destroyed,
+        ),
       );
     }
     // `attach on|off|inherit` at a terminal while this server runs: written here, so open owner tabs hear it.

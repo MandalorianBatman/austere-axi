@@ -3102,7 +3102,7 @@ async function cmdCardPatch(args: string[], flags: Flags): Promise<void> {
         pending: result.pending,
         ...(added.length || gone.length ? { pictures } : {}),
       });
-      noteChatCard(row.id);
+      noteChatCard(hub.db, row.id);
       const c = getCard(hub.db, row.id);
       print({
         status: "patched",
@@ -3325,7 +3325,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
             pending,
             session: claudeSession(flags),
           });
-          noteChatCard(id);
+          noteChatCard(hub.db, id);
           const c = getCard(hub.db, id);
           return print({
             status: "ok",
@@ -3357,7 +3357,7 @@ async function cmdCard(sub: string | undefined, args: string[], flags: Flags): P
           pending,
           session: claudeSession(flags),
         });
-        noteChatCard(r.id);
+        noteChatCard(hub.db, r.id);
         const c = getCard(hub.db, r.id);
         print({
           status: "ok",

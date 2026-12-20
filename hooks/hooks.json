@@ -1,5 +1,5 @@
 {
-  "description": "Shows each Claude Code session as a chat in the austere-axi hub, with a summary page per chat",
+  "description": "Shows Claude Code sessions as chats in the austere-axi hub, each with a summary page; a /clear stays in its chat",
   "hooks": {
     "SessionStart": [
       {
