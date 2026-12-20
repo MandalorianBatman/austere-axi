@@ -146,8 +146,18 @@ export function parseSession(
   let model: string | null = null;
   let read = false;
   let next = 0;
+  // Thinking is written before the words or the tool call it led to: it joins their turn, which starts with them.
+  let thought = "";
+  const think = (turn: ChatTurn, words: string) => {
+    const all = turn.thinking ? `${turn.thinking}\n\n${words}` : words;
+    turn.thinking = all.slice(0, MAX_THINKING);
+  };
   const agentTurn = (id: string, at: number): ChatTurn => {
-    if (!mate) turns.push((mate = { id, who: "mate", at, text: "", tools: [] }));
+    if (!mate) {
+      turns.push((mate = { id, who: "mate", at, text: "", tools: [] }));
+      if (thought) think(mate, thought);
+      thought = "";
+    }
     return mate;
   };
   /** Give the cards posted before `at` to the turn that posted them, which ends there. */
@@ -169,6 +179,7 @@ export function parseSession(
   };
   const fromOwner = (id: string, at: number, words: string) => {
     mate = null;
+    thought = "";
     busySince = at;
     doing = null;
     turns.push({ id, who: "you", at, text: words.trim() });
@@ -242,6 +253,7 @@ export function parseSession(
         .join("\n");
       // A new prompt (the owner's, or a wake handed to it) starts the agent's next turn.
       mate = null;
+      thought = "";
       // The owner stopped it: it waits for them.
       if (words.trim().startsWith("[Request interrupted")) {
         busySince = null;
@@ -266,9 +278,8 @@ export function parseSession(
         turn[key] = turn[key] ? `${turn[key]}\n\n${b.text.trim()}` : b.text.trim();
         said = true;
       } else if (b.type === "thinking" && typeof b.thinking === "string" && b.thinking.trim()) {
-        const turn = agentTurn(id, at);
-        const all = turn.thinking ? `${turn.thinking}\n\n${b.thinking.trim()}` : b.thinking.trim();
-        turn.thinking = all.slice(0, MAX_THINKING);
+        if (mate) think(mate, b.thinking.trim());
+        else thought = thought ? `${thought}\n\n${b.thinking.trim()}` : b.thinking.trim();
       } else if (b.type === "tool_use" && typeof b.name === "string") {
         doing = toolLine(b.name, b.input);
         (agentTurn(id, at).tools ??= []).push(doing);
@@ -286,14 +297,7 @@ export function parseSession(
   placeCards(Infinity);
   const working =
     busySince !== null && now - mtimeMs < STALE_MS ? { since: busySince, doing } : null;
-  return {
-    // Thinking with nothing said or done yet would draw as an empty turn.
-    turns: turns.filter((t) => t.who !== "mate" || t.text || t.tools?.length || t.cards),
-    working,
-    lastTool,
-    model,
-    read,
-  };
+  return { turns, working, lastTool, model, read };
 }
 
 /** What a session's lines say about it, for a chat's ticket: the newest of each wins. */

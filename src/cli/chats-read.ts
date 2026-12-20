@@ -10,6 +10,7 @@ import { prFacts } from "./card-prs.ts";
 import { cardPr, prUrl } from "./cards.ts";
 import { chatSessions, type ChatSessionRow } from "./chats.ts";
 import { processAlive } from "./lock.ts";
+import { programFile } from "./programs.ts";
 import {
   configDir,
   parseSession,
@@ -225,8 +226,10 @@ export function listChats(db: sqlite.DatabaseSync, now = Date.now()): ChatSummar
 }
 
 async function git(cwd: string, args: string[]): Promise<string | null> {
+  const program = programFile("git");
+  if (!program) return null;
   try {
-    const r = await exec("git", ["-C", cwd, ...args], { timeout: GIT_MS, windowsHide: true });
+    const r = await exec(program, ["-C", cwd, ...args], { timeout: GIT_MS, windowsHide: true });
     return r.stdout.trim();
   } catch {
     return null;
