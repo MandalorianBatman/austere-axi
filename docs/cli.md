@@ -87,6 +87,7 @@ austere-axi server [--port n] [--also-listen addr]... [--verbose]   options of a
 austere-axi server install|uninstall|status|restart   always-on per-user service (systemd, launchd, Task Scheduler)   [--port n] [--link-url u] [--adopt] [--force]
 austere-axi server lan [<address>|off]   also listen on one local-network address, for reviewers only; no address: list them (also Settings › Network)
 austere-axi mcp                  MCP server on stdio
+austere-axi chat hook stop       the Claude Code plugin's Stop hook: see Chat summary pages
 austere-axi help [command|all]   the workflow, one command's help, or every command
 ```
 
@@ -209,11 +210,11 @@ hub.db keeps every version of every page, whole, and every statement as plain te
 - **Roles:** first session to `open`/`patch` a copy is `author`; later different sessions are `editor`. `poll`, `reply`, `feedback` make a `listener` (every project page for project-wide calls). Repeats only update the time. A run's own commands take no role.
 - **Liveness:** registering records the pid and start time of the harness process among the command's parents (`/proc` on Linux, `ps` on macOS and the BSDs). `sessions list` shows `alive`, `exited`, or `unknown` (none found; always on Windows).
 - **`sessions list [file]`:** harness, short id, role, last seen, liveness; no file: the current folder's project or `--project`. Reads hub.db; no server needed.
-- **Privacy:** session ids stay in `hub.db` and run logs (`<state>/runs/<id>.log`, which may name full ids, e.g. in `session_unknown`). Never in `publish`, `export`, hosted sync or printed links. Check run logs before sharing them.
+- **Privacy:** session ids stay in `hub.db`, run logs (`<state>/runs/<id>.log`, which may name full ids, e.g. in `session_unknown`) and the folder names of [chat summary pages](#chat-summary-pages) (`<state>/chats/<id>/`). Never in `publish`, `export`, hosted sync or printed links. Check run logs before sharing them.
 
 ## Chat summary pages
 
-With the [Claude Code plugin](install.md#claude-code-plugin), each Claude Code session has a summary page at `<state dir>/chats/<session id>/summary.html`: Goal, Decided, Open and Next, written by the agent, and annotatable like any page.
+With the [Claude Code plugin](install.md#claude-code-plugin) and the `austere-axi` command installed, each Claude Code session has a summary page at `<state dir>/chats/<session id>/summary.html`: Goal, Decided, Open and Next, written by the agent, and annotatable like any page.
 
 The plugin's Stop hook (`austere-axi chat hook stop`) holds a turn once, to have the agent write or patch that page, when since the last turn:
 
