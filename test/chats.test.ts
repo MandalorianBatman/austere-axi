@@ -40,10 +40,10 @@ after(async () => {
   fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
-async function stop(child: ChildProcess): Promise<void> {
+async function stop(child: ChildProcess, signal?: NodeJS.Signals): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = once(child, "exit");
-  child.kill();
+  child.kill(signal);
   await exited;
 }
 
@@ -455,9 +455,10 @@ test("a server that does not answer costs the notes, not the turn or the answers
     },
     body: JSON.stringify({ items: [{ kind: "message", text: "unheard" }] }),
   });
-  await stop(srv.child);
-  // A hung server: its port, which the state dir's lock still names, accepts and never replies. In this
-  // process, so the hook is run without blocking it.
+  // Killed outright: shutting down would remove the state dir's lock.
+  await stop(srv.child, "SIGKILL");
+  // A hung server: its port, which the lock still names, accepts and never replies. In this process, so
+  // the hook is run without blocking it.
   const open: net.Socket[] = [];
   const silent = net.createServer((socket) => open.push(socket.on("error", () => {})));
   silent.listen(srv.port, "127.0.0.1");
