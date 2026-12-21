@@ -365,6 +365,10 @@
   color: var(--primary);
   font-size: var(--fs-sm);
 }
+.ch-card-open > .cf-thread,
+.ch-card-open > .cf-sent {
+  margin: 10px 12px;
+}
 .ch-sent {
   margin: 0;
   padding: 8px 12px;
@@ -463,6 +467,10 @@
   background: var(--primary-soft);
   color: var(--primary);
   font-size: var(--fs-xs);
+}
+.ch-panel {
+  display: flex;
+  flex-direction: column;
 }
 .ch-page {
   width: 100%;

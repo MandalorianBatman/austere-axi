@@ -73,6 +73,7 @@ export function FocusFrame({
   outline,
   outlineRef,
   onDrawn,
+  scroller,
 }: {
   card: HubCard;
   draft: Draft;
@@ -93,6 +94,8 @@ export function FocusFrame({
   outlineRef: { current: ((ids: string[]) => void) | null };
   /** The frame has said how tall its page is: it is drawn. */
   onDrawn?: () => void;
+  /** What scrolls the card where its own body does not; absent, the body does. */
+  scroller?: () => Element | null;
 }): ReactElement {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
@@ -116,6 +119,7 @@ export function FocusFrame({
     writing: !!card.draft,
     show,
     onDrawn,
+    scroller,
   };
   const live = useRef(handlers);
   live.current = handlers;
@@ -165,11 +169,13 @@ export function FocusFrame({
         setHeight(Math.ceil(d.height));
         h.onDrawn?.();
       } else if (d.type === "show" && typeof d.top === "number" && typeof d.height === "number") {
-        // The frame is as tall as its page, so the card's body scrolls, not the page inside.
-        const scroller = ref.current.parentElement;
-        const room = scroller ? scroller.clientHeight - d.height : 0;
-        scroller?.scrollTo({
-          top: Math.max(0, d.top - Math.max(24, room / 3)),
+        // The frame is as tall as its page, so what is around it scrolls, not the page inside.
+        const el = h.scroller?.() ?? ref.current.parentElement;
+        const room = el ? el.clientHeight - d.height : 0;
+        // The window's scroller moves with what it scrolls, so its view is measured from the window's top.
+        const from = !el || el === document.scrollingElement ? 0 : el.getBoundingClientRect().top;
+        el?.scrollBy({
+          top: ref.current.getBoundingClientRect().top + d.top - from - Math.max(24, room / 3),
           behavior: "smooth",
         });
       } else if (d.type === "folds" && Array.isArray(d.open))
@@ -362,7 +368,13 @@ function TerminalResult({ text }: { text: string }): ReactElement {
 }
 
 /** The card's thread: your answers, whether the Mothership took them, and what it and the crewmate wrote back. */
-function Thread({ card, onParts }: { card: HubCard; onParts(ids: string[]): void }): ReactElement {
+export function CardThread({
+  card,
+  onParts,
+}: {
+  card: HubCard;
+  onParts(ids: string[]): void;
+}): ReactElement {
   // A new version of the card is a line of its own, between the messages around it by time.
   const lines = [
     ...card.thread.map((m) => ({ at: m.at, m, rev: null })),
@@ -729,7 +741,7 @@ export function CardFocus(p: FocusProps): ReactElement {
             </ul>
           ) : null}
           {c.thread.length || c.revisions?.length ? (
-            <Thread card={c} onParts={(ids) => outlineParts.current?.(ids)} />
+            <CardThread card={c} onParts={(ids) => outlineParts.current?.(ids)} />
           ) : null}
           {sentAnswer && c.thread.every((m) => m.who === "terminal") ? (
             <p className="cf-sent" role="status">

@@ -7,6 +7,10 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 ### Fixed
 
 - In the dark theme a card's body no longer flashes white before it draws, in the Inbox grid and when a card is opened.
+- A card open in a chat shows its thread, as it does in the Inbox: what a step's run in the terminal exited with and printed, what changed between versions (a link there scrolls the chat to the part), and your earlier answers. A note there has **Done**, and **Send** once you have written on it ([Chats](docs/hub.md#chats)).
+- A card's link in the Chats view marks only that card seen, and Back to it opens the card again, unless it has been answered since.
+- `answer_read` on `HubCard` is false for a question asked again after its last answer was read.
+- The page tabs of a chat's ticket name the panel they change to screen readers.
 
 ## 0.42.0 (2026-12-21)
 

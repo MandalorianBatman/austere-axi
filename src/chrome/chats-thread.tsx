@@ -68,6 +68,10 @@ function Words({ turn: t, who }: { turn: ChatTurn; who: string }): ReactElement 
   );
 }
 
+/** Whether what scrolls stands at its end, near enough to follow what arrives. */
+const nearEnd = (el: HTMLElement): boolean =>
+  el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+
 export function Thread({
   turns,
   who,
@@ -95,7 +99,7 @@ export function Thread({
   working: { since: number; doing: string | null } | null;
   /** The chat's cards posted before the part of its record that was read, one line each above the first turn. */
   left: HubCard[];
-  /** The card a link named (the Inbox's click): brought into view as one opened by hand, the end not followed. */
+  /** The open card, when a link names it (the Inbox's click): brought into view as one opened by hand. */
   linked: string | null;
   more: boolean;
   /** The element that scrolls the thread. */
@@ -113,7 +117,7 @@ export function Thread({
     const el = scroller() ?? tall?.closest<HTMLElement>(".ch-scroll") ?? null;
     if (!el || !tall) return;
     const onScroll = () => {
-      follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+      follow.current = nearEnd(el);
     };
     const target: HTMLElement | Window = el === document.scrollingElement ? window : el;
     target.addEventListener("scroll", onScroll, { passive: true });
@@ -126,7 +130,7 @@ export function Thread({
     const card = linked ? tall.querySelector(`[data-card="${linked}"]`) : null;
     if (card) {
       card.scrollIntoView({ block: "nearest", behavior: "instant" });
-      follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+      follow.current = nearEnd(el);
     }
     return () => {
       target.removeEventListener("scroll", onScroll);
@@ -138,6 +142,12 @@ export function Thread({
   // one that was answered or the owner opened it by hand. One the agent merely posted does not pull a reader away from
   // further up: it is followed only by one who is at the end.
   const byHand = useRef<string | null>(linked);
+  // The browser's Back can name a card again in a chat already on screen.
+  const named = useRef(linked);
+  if (named.current !== linked) {
+    named.current = linked;
+    if (linked) byHand.current = linked;
+  }
   const revealed = useRef<string | null>(null);
   const bringsIn = (id: string, was: string | null | undefined): boolean => {
     const after = byHand.current === id || (!!was && cards.get(was)?.state === "sent");
@@ -165,7 +175,7 @@ export function Thread({
       ?.scrollIntoView({ block: "nearest", behavior: "instant" });
     // A chat that fits its pane never scrolls, so nothing else would turn following back on for words that outgrow it.
     const el = scroller() ?? root.current?.closest<HTMLElement>(".ch-scroll");
-    if (el) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    if (el) follow.current = nearEnd(el);
   };
 
   const cardsOf = (t: ChatTurn) => (t.cards ?? []).flatMap((id) => cards.get(id) ?? []);
@@ -177,6 +187,7 @@ export function Thread({
         answers={answers}
         onShown={() => shown(c.id)}
         onFold={waitsOnYou(c) ? undefined : () => onFold(c)}
+        scroller={scroller}
       />
     ) : (
       <FoldedCard

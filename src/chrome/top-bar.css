@@ -167,9 +167,6 @@
   }
 }
 @media (width < 640px) {
-  .topbar .tb-tab {
-    padding: 0 calc(var(--spacing) * 2);
-  }
   .tb-tab .label {
     position: absolute;
     width: 1px;
