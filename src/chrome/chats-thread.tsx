@@ -84,7 +84,7 @@ export function Thread({
   turns: ChatTurn[];
   who: string;
   mode: Mode;
-  /** The chat's cards by id; none for a subagent. */
+  /** The chat's cards by id (a subagent's turns name none). */
   cards: Map<string, HubCard>;
   openId: string | null;
   answers: ReturnType<typeof useDrafts>;
