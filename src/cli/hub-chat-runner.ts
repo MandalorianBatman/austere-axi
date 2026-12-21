@@ -301,12 +301,13 @@ export class ChatRunner {
     if (!row) throw new ChatError("no such hub chat", 404);
     const words = typeof text === "string" ? text.trim() : "";
     if (!words) throw new ChatError("text is the owner's words");
+    // The process starts before the held words are taken: a start that fails again leaves them kept for the next try.
+    const l = this.live.get(id) ?? this.start(row);
     const held = row.state === "failed" ? keptWords(this.o.db, id) : [];
     if (held.length) {
       dropWords(this.o.db, id);
       for (const w of held) await this.send(id, w.text);
     }
-    const l = this.live.get(id) ?? this.start(row);
     if (l.idle) clearTimeout(l.idle);
     l.idle = undefined;
     if (!l.working) this.begin(l);

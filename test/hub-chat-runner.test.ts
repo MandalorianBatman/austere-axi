@@ -391,6 +391,12 @@ test("words kept through a start that failed are sent first by the next words", 
       .map((r) => r.text),
     ["words before the failure"],
   );
+  // A retry that cannot start either leaves the held words in place.
+  await assert.rejects(noClaude.send(chat.id, "lost try"));
+  assert.equal(
+    db.prepare("SELECT count(*) AS n FROM hub_chat_words WHERE chat = ?").get(chat.id)!.n,
+    1,
+  );
   const mark = logged().length;
   await runner().send(chat.id, "next words");
   await until("both sent", () => /next words/.test(JSON.stringify(logged().slice(mark))));
