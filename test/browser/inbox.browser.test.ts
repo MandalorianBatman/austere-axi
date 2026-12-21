@@ -198,10 +198,7 @@ test("a card a chat posted opens that chat at the card; one no chat posted opens
       "page",
     );
     // The chat is the one shown, its row current; reading the card inside it is chats.browser.test.ts's.
-    assert.equal(
-      await page.locator(".ch-list .ch-row").first().getAttribute("aria-current"),
-      "true",
-    );
+    await page.locator(".ch-list .ch-row[aria-current=true]").waitFor();
 
     await page.goto(`http://127.0.0.1:${port}/?view=inbox`);
     await page.locator(`[data-card="${ids.loose}"] .cc-open`).click();
