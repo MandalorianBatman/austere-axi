@@ -6,10 +6,10 @@ import type { ComponentProps, MouseEvent, ReactElement, ReactNode } from "react"
 import type { ProjectSummary, ShellPage, SidebarRow } from "../shared/hub-api.ts";
 import {
   ChevronDown,
+  Ellipsis,
   Files,
   Folder,
   Inbox,
-  LayoutGrid,
   MessageSquare,
   PanelLeft,
   Search,
@@ -21,6 +21,8 @@ import { plural, since, titleOf } from "./format.ts";
 import { Icon } from "./icon.tsx";
 import { LogoMark } from "./logo-mark.tsx";
 import { ThemeSwitch } from "./theme-switch.tsx";
+import { ViewsMenu } from "./views-menu.tsx";
+import { MENU_VIEWS } from "./views.ts";
 import type { NavView, SideStatus, View } from "./views.ts";
 import type { IconName } from "./icons.ts";
 import { Alert, AlertDescription, AlertTitle } from "@/chrome/ui/alert";
@@ -480,7 +482,7 @@ export interface AppSidebarProps {
   themeSwitch?: { onFail(text: string): void };
 }
 
-const needsTitle = (n: number): string => `${plural(n, "page needs", "pages need")} you`;
+const needsTitle = (n: number): string => `${plural(n, "item needs", "items need")} you`;
 const waitingTitle = (n: number): string => `${plural(n, "person asks", "people ask")} for access`;
 
 /** austere cloud's sidebar, on its hub and beside a signed-in viewer's page: name and search, the views, the projects. */
@@ -561,13 +563,16 @@ export function TabBar({
   onView,
   counts,
   views,
+  menu,
 }: {
   view: View | "";
   viewHref(view: NavView): string;
-  onView?(e: MouseEvent, view: NavView): void;
+  onView?(e: MouseEvent | null, view: NavView): void;
   /** Pages that need the owner (Inbox) and people waiting for access (Settings). */
   counts: { inbox: number; settings: number };
   views: readonly { id: NavView; label: string; icon: IconName }[];
+  /** Ends the bar with the menu of the views that have no tab (Pages, Notes, Runs). */
+  menu?: boolean;
 }): ReactElement {
   return (
     <nav
@@ -598,6 +603,19 @@ export function TabBar({
           </a>
         );
       })}
+      {menu ? (
+        <ViewsMenu view={view} onPick={(v) => onView?.(null, v)} side="top">
+          <button
+            type="button"
+            data-view="menu"
+            aria-current={MENU_VIEWS.some((v) => v.id === view) ? "page" : undefined}
+            className="group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] text-2xs text-[var(--muted-foreground)] transition-colors duration-(--dur-hover) aria-[current=page]:text-[var(--foreground)]"
+          >
+            <Ellipsis className="size-5" aria-hidden="true" />
+            <span className="label">Menu</span>
+          </button>
+        </ViewsMenu>
+      ) : null}
     </nav>
   );
 }
@@ -608,7 +626,6 @@ function TabIcon({ view, icon }: { view: NavView; icon: IconName }): ReactElemen
   if (view === "pages") return <Files className={cls} aria-hidden="true" />;
   if (view === "settings") return <Settings className={cls} aria-hidden="true" />;
   if (view === "inbox") return <Inbox className={cls} aria-hidden="true" />;
-  if (view === "cards") return <LayoutGrid className={cls} aria-hidden="true" />;
-  if (view === "chat") return <MessageSquare className={cls} aria-hidden="true" />;
+  if (view === "chats") return <MessageSquare className={cls} aria-hidden="true" />;
   return <Icon name={icon} size={20} width={1.8} />;
 }

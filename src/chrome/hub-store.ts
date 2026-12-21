@@ -15,7 +15,7 @@ import type {
   SidebarResponse,
   SidebarRow,
 } from "../shared/hub-api.ts";
-import { CLOUD_VIEWS, isView } from "./views.ts";
+import { CLOUD_VIEWS, LEGACY_VIEWS, isView } from "./views.ts";
 import type { SideStatus, View } from "./views.ts";
 import { CLOUD } from "./hub-env.ts";
 import { loadHostedPages } from "./hosted-state.ts";
@@ -28,10 +28,10 @@ import { CLOSED_PROJECTS, flip, store, stored } from "./side-state.ts";
 const LAST_VIEW = "austere:hub:view";
 
 /**
- * The view the hub opens on with no other say: the cards (everything agents need from the owner, review pages among
- * it through the Inbox), and on austere-cloud (no cards) the pages.
+ * The view the hub opens on with no other say: the Inbox (everything agents need from the owner, cards and review
+ * pages), and on austere-cloud (no cards) the pages.
  */
-const HOME: View = CLOUD ? "pages" : "cards";
+const HOME: View = CLOUD ? "pages" : "inbox";
 const views = CLOUD ? CLOUD_VIEWS : undefined;
 
 export interface State {
@@ -44,6 +44,10 @@ export interface State {
   status: string;
   author: string;
   device: string;
+  /** `?chat=`: the chat the Inbox is filtered to, or the Chats view has open; "" for none. */
+  chat: string;
+  /** `?card=`: the card the Chats view opens its chat at; "" for none. */
+  card: string;
 }
 
 function fromUrl(): State {
@@ -52,12 +56,18 @@ function fromUrl(): State {
   const pagesView: PagesView = p.has("all") ? "all" : p.has("archived") ? "archived" : "open";
   let view: View;
   if (asked === "search" || isView(asked, views)) view = asked;
+  // Links from before the Chats and Inbox tabs: the Cards view is the Inbox now, the Mothership's view a chat.
+  else if (!CLOUD && asked && Object.hasOwn(LEGACY_VIEWS, asked)) view = LEGACY_VIEWS[asked];
   // Links from before the shell: `/?q=…` searched, `/?all=1` and `/?archived=1` were the page lists.
   else if (p.get("q")) view = "search";
   else if (pagesView !== "open") view = "pages";
   else {
     const last = stored<string>(LAST_VIEW, HOME);
-    view = isView(last, views) ? last : HOME;
+    view = isView(last, views)
+      ? last
+      : !CLOUD && Object.hasOwn(LEGACY_VIEWS, last)
+        ? LEGACY_VIEWS[last]
+        : HOME;
   }
   return {
     view,
@@ -67,6 +77,8 @@ function fromUrl(): State {
     status: p.get("status") || "",
     author: p.get("author") || "",
     device: p.get("device") || "",
+    chat: p.get("chat") || "",
+    card: p.get("card") || "",
   };
 }
 
@@ -74,6 +86,8 @@ export function toUrl(s: State): string {
   const p = new URLSearchParams();
   p.set("view", s.view);
   if (s.project) p.set("project", s.project);
+  if ((s.view === "chats" || s.view === "inbox") && s.chat) p.set("chat", s.chat);
+  if (s.view === "chats" && s.chat && s.card) p.set("card", s.card);
   if (s.view === "pages" && s.pagesView !== "open") p.set(s.pagesView, "1");
   if ((s.view === "search" || s.view === "notes") && s.q) p.set("q", s.q);
   if (s.view === "notes") {
@@ -119,10 +133,6 @@ interface Hub {
   version: number;
   /** Moves when the pulse found a change: the views that follow it read again (hub-load.ts), Settings does not. */
   pulses: number;
-  /** The pulse's `chat`: moves as the Mothership's conversation grows; the Mothership view and the Tasks panel follow it. */
-  chatTick: string;
-  /** The pulse's `fleet`: moves as a firstmate home's ledger or a crewmate's session grows; only the Cards view's rail follows it. */
-  fleetTick: string;
 }
 
 const initial = fromUrl();
@@ -142,8 +152,6 @@ export const useHub = create<Hub>(() => ({
   closedProjects: stored<string[]>(CLOSED_PROJECTS, []),
   version: 0,
   pulses: 0,
-  chatTick: "",
-  fleetTick: "",
 }));
 
 const set = useHub.setState;
@@ -172,6 +180,9 @@ export function go(e: ClickLike | null, next: Partial<State>, push = true): void
   let state = { ...now.state, ...next };
   if (next.view && next.view !== "notes" && next.view !== "search")
     state = { ...state, q: "", status: "", author: "", device: "" };
+  // A chat and a card belong to the view that named them; a move to a view alone, or to another chat, leaves them.
+  if (next.view && next.chat === undefined) state = { ...state, chat: "", card: "" };
+  else if (next.chat !== undefined && next.card === undefined) state = { ...state, card: "" };
   if (state.view !== "search") store(LAST_VIEW, state.view);
   navigate(toUrl(state), !push);
   set({
@@ -261,11 +272,12 @@ export async function loadSide(cause: ReadCause = "owner"): Promise<void> {
 }
 
 /**
- * How many pages need the owner: the Inbox count over every open page. A server from before it sent one: the
- * projects' sum, which leaves out a page with no project.
+ * What needs the owner, the Inbox's number: the cards waiting on them plus the pages that need them (the Inbox count
+ * over every open page; a server from before it sent one: the projects' sum, which leaves out a page with no project).
  */
 export const needsYou = (s: Hub): number =>
-  s.sideInbox?.needs_you ?? s.projects.reduce((n, p) => n + p.needs_you, 0);
+  (s.sideInbox?.cards_need ?? 0) +
+  (s.sideInbox?.needs_you ?? s.projects.reduce((n, p) => n + p.needs_you, 0));
 
 /** Read the open view and the frame's lists again (a change was made; the owner came back to the tab). */
 export function reload(): void {

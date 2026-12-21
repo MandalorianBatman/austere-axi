@@ -22,6 +22,7 @@ import { chatPrUrls, chatStamp } from "../src/cli/chats-read.ts";
 import { openDatabase } from "../src/cli/hub.ts";
 import { parseSession, sessionFacts, STALE_MS } from "../src/cli/primary-read.ts";
 import type {
+  CardsResponse,
   ChatAgentResponse,
   ChatDetailResponse,
   ChatsResponse,
@@ -589,6 +590,30 @@ test("the owner API: cards in place, subagents nested, facts from the record and
   );
   const after = await get<PulseResponse>("/pulse");
   assert.deepEqual([after.tick, after.chats], [before.tick, before.chats]);
+  // The Inbox filters by it and opens that chat at the card: a card says which chat posted it, and no other does.
+  const loose = post(h, "", "No chat posted this");
+  const listed = (await get<CardsResponse>("/cards")).groups.flatMap((g) => g.cards);
+  assert.deepEqual(
+    [card, loose].map((id) => listed.find((x) => x.id === id)?.chat),
+    ["one", undefined],
+  );
+  // The Inbox tab's count of cards comes with the sidebar, so no tab reads the whole card list for it: both cards
+  // are open decisions, which wait on the owner.
+  const side = await get<{ inbox: { cards_need?: number } }>("/sidebar");
+  assert.equal(side.inbox.cards_need, 2);
+  // The Mothership view's conversation route went with the view.
+  for (const [method, body] of [
+    ["GET", undefined],
+    ["POST", JSON.stringify({ id: "m-0001-abcd", text: "hi" })],
+  ] as const) {
+    const gone = await fetch(`${base}/chat`, {
+      method,
+      body,
+      headers: { ...ownerHeaders(h.state), "content-type": "application/json" },
+    });
+    // No such route: a read finds nothing, a post is refused for its method.
+    assert.ok([404, 405].includes(gone.status), `${method} /hub/api/chat answered ${gone.status}`);
+  }
 
   for (const route of [
     "/chats/nope",

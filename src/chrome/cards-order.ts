@@ -1,5 +1,6 @@
 // The card grid's order (hub-cards.tsx): which cards show, in which sections, and the rule that a card being looked at
 // never moves. Pure, so the tests read it without a page.
+import { needsYou } from "../shared/card-groups.ts";
 import type { CardGroup, CardKind, CardsResponse, HubCard } from "../shared/hub-api.ts";
 
 export type CardSort = "attention" | "project" | "type" | "manual";
@@ -19,15 +20,6 @@ export const KINDS: { id: CardKind; label: string }[] = [
   { id: "note", label: "Note" },
 ];
 
-/** The groups whose cards need the owner (an unread note too): drawn in full colour; Sent and Quiet are dimmed. */
-const NEEDS: readonly CardGroup[] = [
-  "Stopped on you",
-  "Holding up work",
-  "Waiting on you",
-  "New since you looked",
-];
-export const needsYou = (c: Pick<HubCard, "group" | "draft">): boolean =>
-  !c.draft && NEEDS.includes(c.group);
 /** New or changed since you looked, or a reply in its thread came after (which never moves the card's group). */
 export const unread = (
   c: Pick<HubCard, "seen_at" | "updated_at" | "unread_reply" | "draft">,
@@ -54,6 +46,8 @@ export interface CardFilter {
   project: string;
   /** "" for every kind. */
   kind: CardKind | "";
+  /** A chat's id; "" or absent for every chat. */
+  chat?: string;
 }
 
 const KIND_ORDER = KINDS.map((k) => k.id);
@@ -70,7 +64,9 @@ export function arrange(
   manual: readonly string[],
 ): CardSection[] {
   const keep = (c: HubCard) =>
-    (!filter.project || c.project === filter.project) && (!filter.kind || c.kind === filter.kind);
+    (!filter.project || c.project === filter.project) &&
+    (!filter.kind || c.kind === filter.kind) &&
+    (!filter.chat || c.chat === filter.chat);
   if (sort === "attention")
     return data.groups
       .map((g) => ({ title: g.group, cards: g.cards.filter(keep) }))
@@ -139,3 +135,5 @@ export function hold(
   for (const id of latest.keys()) if (!on.has(id)) held++;
   return { sections, held };
 }
+
+export { needsYou };

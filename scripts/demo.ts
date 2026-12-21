@@ -354,7 +354,7 @@ try {
   await T.raw("# waits for the answer…", "c");
   await T.idle();
   await pause(300);
-  await moveTo(review.locator('#topbar a[data-view="cards"]'), { click: true });
+  await moveTo(review.locator('#topbar a[data-view="inbox"]'), { click: true });
   const card = review.locator(`[data-card="${cardId}"]`);
   await card.waitFor({ timeout: 10_000 });
   await cardsDrawn(review);

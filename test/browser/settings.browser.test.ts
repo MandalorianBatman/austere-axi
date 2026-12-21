@@ -502,7 +502,8 @@ test("settings: revoke a device, rename a project; a reviewer gets 403; another 
     await answer(page, "storefront");
     await page.locator("[data-sonner-toast]", { hasText: "Renamed shop to storefront." }).waitFor();
     // The new name reaches the app's other lists: Pages' project filter offers it.
-    await page.locator("#topbar a[data-view=pages]").click();
+    await page.locator("#topbar .tb-menu").click();
+    await page.locator('[role="menu"] [data-view="pages"]').click();
     await page.locator(".view-h .filter").click();
     await page.getByRole("menuitemradio", { name: /storefront/ }).waitFor();
     assert.deepEqual(problems, []);
@@ -873,7 +874,8 @@ test("settings: the notes default chosen while a save runs, or just before leavi
 
     const left = answered("auto");
     await auto.check();
-    await page.locator("#topbar a[data-view=pages]").click();
+    await page.locator("#topbar .tb-menu").click();
+    await page.locator('[role="menu"] [data-view="pages"]').click();
     await left;
     assert.equal(await stored(), "auto", "leaving inside the pause saves the choice");
     assert.deepEqual(problems, []);

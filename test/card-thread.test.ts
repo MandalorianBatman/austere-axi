@@ -10,7 +10,6 @@ import { test } from "node:test";
 import type * as sqlite from "node:sqlite";
 import { getCard, listCards, markSeen, postCard, saveAnswer } from "../src/cli/cards.ts";
 import { CHAT_REF, recordSent, syncInbox } from "../src/cli/card-thread.ts";
-import { readChat, sendChat } from "../src/cli/chat.ts";
 import { deliverAnswer } from "../src/cli/firstmate.ts";
 import { mateState, runInbox } from "../src/cli/firstmate-inbox.ts";
 import { addSource } from "../src/cli/firstmate.ts";
@@ -290,47 +289,6 @@ test("ready: what the Mothership's session is, read from the recorded output", (
   assert.equal(mateState({ ...ready, can_receive: "unknown" }), "unknown");
   assert.equal(mateState(null), "unknown");
 });
-
-test(
-  "the Mothership view: a hub-sent turn shows taken, the Mothership's reply is a turn, and a free session lock leaves no working line",
-  posix,
-  async () => {
-    const h = home();
-    const db = await openDatabase(":memory:");
-    try {
-      addSource(db, h, 1);
-      await sendChat(db, h, "m-0001-abcd", "Drop it and start over.", 1000);
-      const turns = () => readChat(db, h, 2000).turns.filter((t) => t.via);
-      assert.deepEqual(
-        turns().map((t) => [t.via, t.taken_at]),
-        [["hub", null]],
-      );
-      // Receipts as the real script printed them: the note handled, with the Mothership's reply.
-      fs.writeFileSync(
-        path.join(h, "state", "receipts.json"),
-        recorded("receipts-reply.json")
-          .replaceAll(NOTE.id, "1797362916-stub1")
-          .replaceAll(NOTE.requestId, "austere-chat-m-0001-abcd"),
-      );
-      fs.writeFileSync(path.join(h, "state", "ready.json"), recorded("ready-sample.json"));
-      await syncInbox(db, h, undefined, 1500);
-      const t = turns();
-      assert.deepEqual(
-        t.map((x) => [x.who, x.via, x.taken_at ?? null]),
-        [
-          ["you", "hub", 1500],
-          ["mate", "reply", null],
-        ],
-      );
-      const chat = readChat(db, h, 2000);
-      assert.equal(chat.mate, "offline");
-      assert.equal(chat.working, null, "the recorded ready: the session lock is free");
-      assert.equal(CHAT_REF, "chat");
-    } finally {
-      db.close();
-    }
-  },
-);
 
 test(
   "card reply: the crewmate that wrote the card speaks in its thread, which never moves the card",

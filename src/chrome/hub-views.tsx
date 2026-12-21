@@ -1,4 +1,4 @@
-// The hub's views: Inbox · Pages · Notes · Runs · Search. Each reads its own data (/hub/api) in an effect
+// The hub's views: Pages · Notes · Runs · Search. Each reads its own data (/hub/api) in an effect
 // and draws it; the URL's filters come from the store.
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 import type {
@@ -122,7 +122,7 @@ function Group({
   );
 }
 
-function InboxRows({ list, showProject }: { list: InboxPage[]; showProject: boolean }) {
+export function InboxRows({ list, showProject }: { list: InboxPage[]; showProject: boolean }) {
   return (
     <ul className="rows">
       {list.map((p) => (
@@ -132,92 +132,48 @@ function InboxRows({ list, showProject }: { list: InboxPage[]; showProject: bool
   );
 }
 
-export function InboxView(): ReactElement {
-  const project = useHub((s) => s.state.project);
-  const result = useLoad({ project }, (a, signal) =>
-    get<InboxResponse>(`/hub/api/inbox${query({ project: a.project })}`, signal),
-  );
+/**
+ * The review pages the Inbox keeps under its cards: the ones waiting on an agent and the quiet ones. The pages that
+ * need the owner are in the cards' own "Waiting on you" group (hub-cards.tsx), one list with the cards.
+ */
+export function InboxPages({
+  data,
+  showProject,
+}: {
+  data: InboxResponse;
+  showProject: boolean;
+}): ReactElement | null {
+  const waiting = data.waiting_on_agent.length;
+  if (!waiting && !data.quiet.length) return null;
   return (
-    <Loaded result={result} title="Inbox">
-      {(a, data) => {
-        const all = data.needs_you.length + data.waiting_on_agent.length + data.quiet.length;
-        const filter = <ProjectPicker asked={a.project} project={data.project} />;
-        if (!all)
-          return (
-            <>
-              <ViewHeader title="Inbox" filter={filter} />
-              <ViewBody>
-                <Empty>
-                  {a.project ? "Nothing is open for review in this project." : NO_PAGES}
-                </Empty>
-              </ViewBody>
-            </>
-          );
-        const waiting = data.waiting_on_agent.length;
-        const showProject = !a.project;
-        return (
-          <>
-            <ViewHeader
-              title="Inbox"
-              filter={filter}
-              summary={joined([
-                data.needs_you.length ? (
-                  <span className="need">
-                    {plural(data.needs_you.length, "page needs", "pages need")} you
-                  </span>
-                ) : (
-                  "nothing needs you"
-                ),
-                waiting ? `${waiting} ${waiting === 1 ? "waits" : "wait"} on an agent` : null,
-                data.quiet.length ? `${data.quiet.length} quiet` : null,
-                data.held ? `${plural(data.held, "note")} held for release` : null,
-                data.failed_runs.length ? plural(data.failed_runs.length, "failed run") : null,
-              ])}
-            />
-            <ViewBody>
-              <Group
-                title="Needs you"
-                count={data.needs_you.length}
-                hint="The agent changed the page, a teammate's notes wait for you, or a run failed"
-                cls="inbox-group needs"
-              >
-                {data.needs_you.length ? (
-                  <InboxRows list={data.needs_you} showProject={showProject} />
-                ) : (
-                  <Empty>
-                    Nothing changed since you looked, no note is held for you and no run failed.
-                  </Empty>
-                )}
-              </Group>
-              <Group
-                title="Waiting on agent"
-                count={waiting}
-                hint="Notes no agent has answered yet, and who takes them"
-                cls="inbox-group waiting"
-              >
-                {waiting ? (
-                  <InboxRows list={data.waiting_on_agent} showProject={showProject} />
-                ) : (
-                  <Empty>No unanswered notes.</Empty>
-                )}
-              </Group>
-              <Group
-                title="Quiet"
-                count={data.quiet.length}
-                hint="Open for review, nothing waiting"
-                cls="inbox-group quiet"
-              >
-                {data.quiet.length ? (
-                  <InboxRows list={data.quiet} showProject={showProject} />
-                ) : (
-                  <Empty>Every page has something going on.</Empty>
-                )}
-              </Group>
-            </ViewBody>
-          </>
-        );
-      }}
-    </Loaded>
+    <ViewBody>
+      <section className="inbox-pages" aria-label="Review pages">
+        <Group
+          title="Waiting on agent"
+          count={waiting}
+          hint="Notes no agent has answered yet, and who takes them"
+          cls="inbox-group waiting"
+        >
+          {waiting ? (
+            <InboxRows list={data.waiting_on_agent} showProject={showProject} />
+          ) : (
+            <Empty>No unanswered notes.</Empty>
+          )}
+        </Group>
+        <Group
+          title="Quiet"
+          count={data.quiet.length}
+          hint="Open for review, nothing waiting"
+          cls="inbox-group quiet"
+        >
+          {data.quiet.length ? (
+            <InboxRows list={data.quiet} showProject={showProject} />
+          ) : (
+            <Empty>Every page has something going on.</Empty>
+          )}
+        </Group>
+      </section>
+    </ViewBody>
   );
 }
 

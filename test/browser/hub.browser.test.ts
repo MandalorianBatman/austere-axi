@@ -130,8 +130,18 @@ const crumbLink = (page: Page, name: string) =>
   page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name });
 /** A view's tab in the top bar, or its Settings gear. */
 const barLink = (page: Page, view: string) => page.locator(`#topbar a[data-view="${view}"]`);
+/** Opens a view from the top bar's menu (Pages, Notes, Runs), the way the owner does. */
+const fromMenu = async (page: Page, view: string): Promise<void> => {
+  await page.locator("#topbar .tb-menu").click();
+  await page.locator(`[role="menu"] [data-view="${view}"]`).click();
+};
+// The pages that need the owner are in the cards' "Waiting on you" group; the other page groups are the Inbox's own.
 const group = (page: Page, name: string) =>
-  page.locator("section.inbox-group", { has: page.locator("h2", { hasText: name }) });
+  name === "Needs you"
+    ? page.locator("section.cards-group", {
+        has: page.locator("h2", { hasText: "Waiting on you" }),
+      })
+    : page.locator("section.inbox-group", { has: page.locator("h2", { hasText: name }) });
 const rowTitles = async (page: Page, name: string): Promise<string[]> =>
   (await group(page, name).locator(".row-title").allInnerTexts()).map((t) => t.trim());
 
@@ -250,6 +260,17 @@ test("the inbox: needs you, waiting on agent, quiet; archive and undo; the ⋯ m
       "Waiting page",
     ]);
     assert.deepEqual(await rowTitles(page, "Quiet"), ["Quiet page"]);
+    // A kind or a search narrows the Inbox to cards: no page row stays, in any group.
+    const chip = page.locator(".fchip.k-attention");
+    await chip.click();
+    await group(page, "Quiet").waitFor({ state: "detached" });
+    assert.equal(await page.locator(".prow, .row .row-title").count(), 0);
+    await chip.click();
+    await group(page, "Quiet").waitFor();
+    await page.locator(".cards-search").fill("no card has these words");
+    await group(page, "Quiet").waitFor({ state: "detached" });
+    await page.locator(".cards-search").fill("");
+    await group(page, "Quiet").waitFor();
     const needs = group(page, "Needs you").locator(".row").first();
     assert.match(await needs.locator(".why").innerText(), /Changed since you looked: 1 revision/);
     const waiting = group(page, "Waiting on agent").locator(".row", { hasText: "Waiting page" });
@@ -312,18 +333,20 @@ test("the inbox: needs you, waiting on agent, quiet; archive and undo; the ⋯ m
     // Keyboard: a tab of the top bar takes focus, Enter opens its view, focus is visible.
     // Toasts still fading out hold or drop focus (the Undo button leaves with its toast): let them go first.
     await page.locator("[data-sonner-toast]").first().waitFor({ state: "detached" });
-    await barLink(page, "pages").focus();
+    await barLink(page, "chats").click();
+    await page.waitForURL(/view=chats/);
+    await barLink(page, "inbox").focus();
     // A key press makes the focus ring a keyboard one.
     await page.keyboard.press("Tab");
     assert.notEqual(
       await page.evaluate(() => (document.activeElement as HTMLElement).dataset.view),
-      "pages",
+      "inbox",
       "Tab moves focus off the link",
     );
     await page.keyboard.press("Shift+Tab");
     assert.equal(
       await page.evaluate(() => (document.activeElement as HTMLElement).dataset.view),
-      "pages",
+      "inbox",
     );
     assert.notEqual(
       await page.evaluate(() => getComputedStyle(document.activeElement as Element).outlineStyle),
@@ -331,6 +354,9 @@ test("the inbox: needs you, waiting on agent, quiet; archive and undo; the ⋯ m
       "focus is visible",
     );
     await page.keyboard.press("Enter");
+    await page.waitForURL(/view=inbox/);
+    await page.locator("h1", { hasText: "Inbox" }).waitFor();
+    await fromMenu(page, "pages");
     await page.locator("h1", { hasText: "Pages" }).waitFor();
     assert.match(page.url(), /view=pages/);
 
@@ -350,9 +376,9 @@ test("the inbox: needs you, waiting on agent, quiet; archive and undo; the ⋯ m
   }
 });
 
-// The local hub's navigation is one 48px bar in place of a left sidebar: the mark, the four views as tabs, search, the
-// theme switch and the Settings gear.
-test("top bar: the mark and the tabs open their views, the Inbox tab counts the pages that need the owner and the gear the people waiting, Ctrl+K focuses the search; no sidebar", async (t) => {
+// The local hub's navigation is one 48px bar in place of a left sidebar: the mark, the Chats and Inbox tabs, search, the
+// theme switch, the Settings gear and the menu of Pages, Notes and Runs.
+test("top bar: the mark and the two tabs open their views, the Inbox tab counts the pages that need the owner and the gear the people waiting, the menu opens Pages, Notes and Runs, Ctrl+K focuses the search; no sidebar", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab(1280, async (context) => {
     await context.route("**/hub/api/people/requests", (route) =>
@@ -372,11 +398,11 @@ test("top bar: the mark and the tabs open their views, the Inbox tab counts the 
     assert.equal(Math.round((await bar.boundingBox())!.height), 48);
     assert.deepEqual(
       (await bar.locator("nav .label").allInnerTexts()).map((s) => s.trim()),
-      ["Cards", "Mothership", "Inbox", "Pages"],
+      ["Chats", "Inbox"],
     );
-    // Left to right: the mark, the tabs, the search box, the theme switch, the gear.
+    // Left to right: the mark, the tabs, the search box, the theme switch, the gear, the menu.
     const lefts = await Promise.all(
-      [".tb-brand", ".tb-tabs", ".tb-search", ".theme-switch", ".tb-settings"].map(
+      [".tb-brand", ".tb-tabs", ".tb-search", ".theme-switch", ".tb-settings", ".tb-menu"].map(
         async (sel) => (await bar.locator(sel).boundingBox())!.x,
       ),
     );
@@ -390,27 +416,44 @@ test("top bar: the mark and the tabs open their views, the Inbox tab counts the 
     assert.equal(await barLink(page, "inbox").getAttribute("aria-current"), "page");
     const needs = await group(page, "Needs you").locator(".row").count();
     await barLink(page, "inbox").locator(".tb-count").waitFor();
-    assert.deepEqual(await count("inbox"), [String(needs), "1 page needs you"]);
+    assert.deepEqual(await count("inbox"), [
+      String(needs),
+      `${needs} ${needs === 1 ? "item needs" : "items need"} you`,
+    ]);
     assert.deepEqual(await count("settings"), ["2", "2 people ask for access"]);
     await shot(page, "hub-topbar-1280");
     // Settings draws each request whole: from here it reads the real answer.
     await page.context().unroute("**/hub/api/people/requests");
 
     for (const [view, title] of [
-      ["pages", "Pages"],
       ["settings", "Settings"],
-      ["chat", "Mothership"],
-      ["cards", "Cards"],
+      ["chats", "Chats"],
+      ["inbox", "Inbox"],
     ]) {
       await barLink(page, view).click();
       await page.getByRole("heading", { level: 1, name: title }).waitFor({ state: "attached" });
       assert.match(page.url(), new RegExp(`view=${view}`));
       assert.equal(await bar.locator('[aria-current="page"]').getAttribute("data-view"), view);
     }
+    // Pages, Notes and Runs are in the menu, not tabs.
+    assert.equal(await bar.locator('a[data-view="pages"], a[data-view="notes"]').count(), 0);
+    for (const [view, title] of [
+      ["pages", "Pages"],
+      ["notes", "Notes"],
+      ["runs", "Runs"],
+    ]) {
+      await bar.locator(".tb-menu").click();
+      const item = page.locator(`[role="menu"] [data-view="${view}"]`);
+      assert.equal((await item.innerText()).trim(), title);
+      await item.click();
+      await page.locator("h1", { hasText: title }).first().waitFor({ state: "attached" });
+      assert.match(page.url(), new RegExp(`view=${view}`));
+      assert.equal(await bar.locator(".tb-menu").getAttribute("data-active"), "true");
+    }
     await barLink(page, "inbox").click();
     await group(page, "Quiet").waitFor();
     await bar.locator(".tb-brand").click();
-    await page.waitForURL(/view=cards/);
+    await page.waitForURL(/view=inbox/);
 
     await page.keyboard.press("Control+k");
     await page.waitForFunction(() => !!document.activeElement?.matches("#topbar .search input"));
@@ -421,15 +464,9 @@ test("top bar: the mark and the tabs open their views, the Inbox tab counts the 
     await page.goto(`http://127.0.0.1:${port}/?view=inbox`);
     for (const width of [800, 600, 481]) {
       await page.setViewportSize({ width, height: 800 });
-      for (const name of [
-        /^austere-axi$/,
-        /^Cards/,
-        /^Mothership/,
-        /^Inbox/,
-        /^Pages/,
-        /^Settings/,
-      ])
+      for (const name of [/^austere-axi$/, /^Chats/, /^Inbox/, /^Settings/])
         assert.ok(await bar.getByRole("link", { name }).isVisible(), `${name} at ${width}px`);
+      assert.ok(await bar.getByRole("button", { name: /^Menu/ }).isVisible(), `Menu at ${width}px`);
       const box = (await bar.locator(".search input").boundingBox())!;
       assert.ok(box.width >= 120, `the search box at ${width}px: ${box.width}px`);
       const gear = (await bar.locator(".tb-settings").boundingBox())!;
@@ -934,7 +971,7 @@ test("review page under the top bar: no tab is current, the skip link comes firs
     );
     await shot(page, "review-topbar-1280");
 
-    await barLink(page, "pages").click();
+    await fromMenu(page, "pages");
     await pageRows(page).first().waitFor();
     await page.goto(`http://127.0.0.1:${port}/s/${ids.plan}`);
     await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
@@ -1093,7 +1130,7 @@ test("phone width: no top bar; a view's header opens the search box; the review 
     await page.getByRole("dialog").waitFor({ state: "detached" });
     await shot(page, "review-header-390");
     await page.click(".bar-home");
-    await page.waitForURL(/view=cards/);
+    await page.waitForURL(/view=inbox/);
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -1129,7 +1166,7 @@ test("a refresh keeps focus and scroll; a slow answer to an older request never 
     );
 
     // Pages → Everything is slow, Archived is quick: the last choice wins, whatever order the answers come in.
-    await barLink(page, "pages").click();
+    await fromMenu(page, "pages");
     await page.getByRole("tablist", { name: "Which pages" }).waitFor();
     await page.route(
       (url) => url.pathname === "/hub/api/pages" && url.searchParams.get("view") === "all",
@@ -1209,7 +1246,7 @@ test("the hub under the hosted chrome's CSP: toast, select, tabs and tooltips dr
     await page.getByRole("option", { name: "Unanswered" }).click();
     await page.getByRole("button", { name: "Filter" }).click();
     await page.waitForURL(/status=unanswered/);
-    await page.getByRole("link", { name: "Pages" }).first().click();
+    await fromMenu(page, "pages");
     await page.getByRole("tab", { name: /Everything/ }).click();
     await pageRows(page).filter({ hasText: "Quiet page" }).click({ button: "right" });
     await page.locator(`${OPEN} [data-cmd="archive"]`).click();
@@ -1437,7 +1474,7 @@ test("stale reads: choosing the shown tab again wins; a search typed before a cl
     await page.goto(`http://127.0.0.1:${port}/?view=inbox`);
     await group(page, "Quiet").waitFor();
     await page.getByRole("searchbox", { name: "Search pages and parts" }).fill("plan");
-    await barLink(page, "pages").click();
+    await fromMenu(page, "pages");
     await page.waitForTimeout(600);
     assert.match(page.url(), /view=pages/);
     assert.doesNotMatch(page.url(), /view=search/);
@@ -1492,7 +1529,7 @@ test("a page outside git has no project: inbox and Pages show it bare, the bread
     assert.ok(!/null|undefined/.test(await row.innerText()), await row.innerText());
 
     // Pages: one list, no "No project" group and no project label on the row.
-    await barLink(page, "pages").click();
+    await fromMenu(page, "pages");
     await page.locator("h1", { hasText: "Pages" }).waitFor();
     const loose = pageRows(page).filter({ hasText: "Loose scratch" });
     await loose.waitFor();
@@ -1579,32 +1616,28 @@ test("Pages' project filter lists each project, narrows the list to one, and ope
   }
 });
 
-test("Notes and Runs have no link in the top bar or the phone's tab bar, but their links still open; the tab bar is Cards, Mothership, Inbox, Pages, Settings", async (t) => {
+test("the top bar and the phone's tab bar hold Chats and Inbox, then Settings and a menu with Pages, Notes and Runs; the links of the old Cards and Mothership views land on Inbox and Chats", async (t) => {
   if (skipReason) return t.skip(skipReason);
-  const { page, context, problems } = await ownerTab(1280);
+  const { page, context, problems } = await ownerTab(1440);
   try {
     await barLink(page, "inbox").waitFor();
-    assert.equal(
-      await page.locator('#topbar a[data-view="notes"], #topbar a[data-view="runs"]').count(),
-      0,
-      "not in the top bar",
+    assert.deepEqual(
+      (await page.locator("#topbar .tb-tab .label").allInnerTexts()).map((s) => s.trim()),
+      ["Chats", "Inbox"],
+      "two tabs at 1440",
     );
-    for (const view of ["notes", "runs"]) {
-      await page.goto(`http://127.0.0.1:${port}/?view=${view}`);
-      // The title may start with the count of pages that need the owner: "(2) Notes · austere-axi hub".
-      await page.waitForFunction(
-        (v) =>
-          document.title
-            .replace(/^\(\d+\) /, "")
-            .toLowerCase()
-            .startsWith(v),
-        view,
-      );
-      assert.equal(
-        await page.locator("h1").first().innerText(),
-        view === "notes" ? "Notes" : "Runs",
-        `${view} opens from its link`,
-      );
+    for (const [old, now] of [
+      ["cards", "inbox"],
+      ["chat", "chats"],
+    ]) {
+      await page.goto(`http://127.0.0.1:${port}/?view=${old}`);
+      await page.waitForURL(`**/?view=${now}`).catch(() => undefined);
+      await page
+        .getByRole("heading", { level: 1, name: now === "inbox" ? "Inbox" : "Chats" })
+        .waitFor({
+          state: "attached",
+        });
+      assert.equal(await barLink(page, now).getAttribute("aria-current"), "page");
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -1618,7 +1651,8 @@ test("Notes and Runs have no link in the top bar or the phone's tab bar, but the
     await bar.waitFor();
     assert.deepEqual(
       (await bar.getByRole("link").allInnerTexts()).map((s) => s.trim().split("\n")[0]),
-      ["Cards", "Mothership", "Inbox", "Pages", "Settings"],
+      ["Chats", "Inbox", "Settings"],
+      "the phone's tab bar",
     );
     // The count comes with the (mocked) requests answer, a moment after the bar.
     await bar
@@ -1631,8 +1665,17 @@ test("Notes and Runs have no link in the top bar or the phone's tab bar, but the
       "the count stays on Settings",
     );
     await shot(page, "hub-tabbar-390");
-    await bar.getByRole("link", { name: /Pages/ }).click();
+    await bar.getByRole("button", { name: /Menu/ }).click();
+    await page.locator('[role="menu"] [data-view="pages"]').click();
     await page.locator("h1", { hasText: "Pages" }).waitFor();
+    for (const view of ["notes", "runs"]) {
+      await page.goto(`http://127.0.0.1:${port}/?view=${view}`);
+      assert.equal(
+        await page.locator("h1").first().innerText(),
+        view === "notes" ? "Notes" : "Runs",
+        `${view} opens from its link`,
+      );
+    }
     assert.deepEqual(problems, []);
   } finally {
     await context.close();

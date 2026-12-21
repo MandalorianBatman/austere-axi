@@ -36,13 +36,8 @@ CREATE INDEX IF NOT EXISTS card_messages_ref ON card_messages(ref, at);
 CREATE UNIQUE INDEX IF NOT EXISTS card_messages_note ON card_messages(home, note_id, who) WHERE note_id IS NOT NULL;
 `;
 
-/** The thread id of the Mothership view's messages (a card's is its own id). */
+/** The thread id of a message sent from the removed Mothership view, still in old databases (a card's is its own id). */
 export const CHAT_REF = "chat";
-
-/** The request id a card answer or a chat message is sent with: the read side matches a reply to its card by this prefix. */
-export function requestPrefix(ref: string): string {
-  return `austere-${ref}-`;
-}
 
 interface MessageRow {
   id: number;
@@ -169,43 +164,6 @@ export function unreadReply(thread: CardMessage[], seenAt: number | null): boole
   return thread.some(
     (m) => (m.who === "firstmate" || m.who === "crewmate") && m.at > (seenAt ?? 0),
   );
-}
-
-/** The Mothership's messages sent from the hub, by request id: whether it took each. */
-export function chatNotes(
-  db: sqlite.DatabaseSync,
-  home: string,
-): Map<string, { announced: boolean; taken_at: number | null }> {
-  const rows = db
-    .prepare(
-      "SELECT request_id, announced, taken_at FROM card_messages WHERE ref = ? AND home = ? AND who = 'you'",
-    )
-    .all(CHAT_REF, home) as {
-    request_id: string | null;
-    announced: number;
-    taken_at: number | null;
-  }[];
-  const out = new Map<string, { announced: boolean; taken_at: number | null }>();
-  for (const r of rows)
-    if (r.request_id)
-      out.set(r.request_id.slice(requestPrefix(CHAT_REF).length), {
-        announced: r.announced === 1,
-        taken_at: r.taken_at,
-      });
-  return out;
-}
-
-/** The Mothership's replies to hub chat messages, as the Mothership view shows them. */
-export function chatReplies(
-  db: sqlite.DatabaseSync,
-  home: string,
-  from: number,
-): { id: number; text: string; at: number }[] {
-  return db
-    .prepare(
-      "SELECT id, text, at FROM card_messages WHERE ref = ? AND home = ? AND who = 'firstmate' AND at >= ? ORDER BY at, id",
-    )
-    .all(CHAT_REF, home, from) as { id: number; text: string; at: number }[];
 }
 
 /** What `ready` last said of a home's Mothership, stored by the card pass; null when it was never read. */

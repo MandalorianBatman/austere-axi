@@ -27,6 +27,7 @@ import { CARD_PRS_SCHEMA, prFacts } from "./card-prs.ts";
 import { answersNext, readyOf, threadsOf, unreadReply } from "./card-thread.ts";
 import { mateState, type MateState } from "./firstmate-inbox.ts";
 import { inTransaction } from "./projects.ts";
+import { needsYou } from "../shared/card-groups.ts";
 import type {
   CardAction,
   CardAnswer,
@@ -41,7 +42,7 @@ import type {
 } from "../shared/hub-api.ts";
 import { REPLY_SETTINGS_HEAD, questionLines } from "../shared/card-questions.ts";
 import type { CardAnswerQuestion } from "../shared/card-questions.ts";
-import { setCardSession } from "./chats.ts";
+import { chatOf, setCardSession } from "./chats.ts";
 
 export type { CardAction, CardAnswer, CardGroup, CardKind, CardState };
 
@@ -75,6 +76,7 @@ export interface CardRow extends Omit<
   | "mate"
   | "unanswerable"
   | "unread_reply"
+  | "chat"
 > {
   body: string | null;
   actions: string;
@@ -260,6 +262,8 @@ function toCard(
   let actions = parsed<CardAction[]>(r.actions, []);
   if (!actions.length && r.source === "firstmate")
     actions = (FIRSTMATE_ACTIONS[r.kind] ?? []).map((label) => ({ label }));
+  // The chat the card was posted from (its id is its first session's), so the Inbox can filter by chat and open it.
+  const chat = r.session && rv ? chatOf(rv.db, r.session) : null;
   const {
     draft: _stored,
     decision_key: _key,
@@ -280,6 +284,7 @@ function toCard(
     score: scoreOf(r),
     body,
     body_default: r.body == null,
+    ...(chat ? { chat } : {}),
     ...(files ? { files } : {}),
     ...(revisions?.length ? { revisions } : {}),
     ...(sinceChanged.length ? { since_changed: sinceChanged } : {}),
@@ -425,6 +430,11 @@ export function listCards(db: sqlite.DatabaseSync, f: CardFilter = {}): Card[] {
         (!f.group || c.group === f.group),
     )
     .sort((a, b) => CARD_GROUPS.indexOf(a.group) - CARD_GROUPS.indexOf(b.group) || by(a, b));
+}
+
+/** How many cards wait on the owner, as the Inbox's grid counts them (the sidebar's `cards_need`). */
+export function cardsNeedYou(db: sqlite.DatabaseSync): number {
+  return listCards(db).filter(needsYou).length;
 }
 
 /** The Mothership of a firstmate card's home, as `ready` last read it; read once per home. */

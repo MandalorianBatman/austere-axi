@@ -225,7 +225,7 @@ async function cardsTab(
     if (m.type() === "error") problems.push(`console error: ${m.text()}`);
   });
   const { code } = await call<{ code: string }>("POST", "/api/login", {});
-  await page.goto(`http://127.0.0.1:${port}/?view=cards&login=${code}`);
+  await page.goto(`http://127.0.0.1:${port}/?view=inbox&login=${code}`);
   await page.locator(".cards-grid").first().waitFor();
   return { page, problems, close: () => context.close() };
 }

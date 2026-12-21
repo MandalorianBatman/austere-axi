@@ -86,7 +86,7 @@ test("a card posted again outlines what changed since it was seen and names it i
   const context = await browser.newContext({ viewport: { width: 900, height: 560 } });
   try {
     const page = await context.newPage();
-    await page.goto(`http://127.0.0.1:${port}/?view=cards&login=${code}`);
+    await page.goto(`http://127.0.0.1:${port}/?view=inbox&login=${code}`);
     await page.locator("[data-card]").click({ position: { x: 20, y: 14 } });
     const frame = page.getByRole("dialog", { name: "Ship?" }).frameLocator("iframe");
     await frame.getByText("Ship on Friday?").waitFor();
@@ -150,7 +150,7 @@ test("a link to a statement inside a closed fold opens the fold and outlines it"
   const context = await browser.newContext({ viewport: { width: 900, height: 560 } });
   try {
     const page = await context.newPage();
-    await page.goto(`http://127.0.0.1:${port}/?view=cards&login=${code}`);
+    await page.goto(`http://127.0.0.1:${port}/?view=inbox&login=${code}`);
     await page
       .locator("[data-card]")
       .filter({ hasText: "Folded?" })
@@ -193,7 +193,7 @@ test("a changed choice outlines its question, not the unchanged text beside it",
   const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
   try {
     const page = await context.newPage();
-    await page.goto(`http://127.0.0.1:${port}/?view=cards&login=${code}`);
+    await page.goto(`http://127.0.0.1:${port}/?view=inbox&login=${code}`);
     await page
       .locator("[data-card]")
       .filter({ hasText: "Choose?" })

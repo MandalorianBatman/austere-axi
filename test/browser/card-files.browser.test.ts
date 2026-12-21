@@ -81,7 +81,7 @@ test("the focused card saves and views its files", async (t) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
     const page = await context.newPage();
-    await page.goto(`http://127.0.0.1:${port}/?view=cards&login=${code}`);
+    await page.goto(`http://127.0.0.1:${port}/?view=inbox&login=${code}`);
     await page.locator("[data-card]").click({ position: { x: 20, y: 14 } });
     const rows = page.getByRole("list", { name: "Files" }).getByRole("listitem");
     await rows.nth(2).waitFor();
@@ -152,7 +152,7 @@ test("a short window keeps the answer buttons on screen under the most files a c
   const context = await browser.newContext({ viewport: { width: 1280, height: 600 } });
   try {
     const page = await context.newPage();
-    await page.goto(`http://127.0.0.1:${port}/?view=cards&login=${code}`);
+    await page.goto(`http://127.0.0.1:${port}/?view=inbox&login=${code}`);
     await page.getByRole("button", { name: "Ship all eight?" }).first().click();
     await page.locator(".cf-files").waitFor();
     // The body has said how tall it is, so the card has its final layout.

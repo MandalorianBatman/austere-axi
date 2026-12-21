@@ -1,11 +1,21 @@
-// The Cards view: every card in hub.db (GET /hub/api/cards) as a Keep-style grid, the cards that need the owner in full
+// The Inbox view: every card in hub.db (GET /hub/api/cards) as a Keep-style grid, the cards that need the owner in full
 // colour and the rest dimmed, under the six groups when sorted by attention. Each card's body is drawn by the runtime in
 // a sandboxed frame (/hub/card/<id>, card density). The grid follows the pulse (useLoad), but never moves a card the
-// owner is looking at (cards-order.ts `hold`). Beside it the Tasks and Activity panels (crew-panels.tsx).
+// owner is looking at (cards-order.ts `hold`). The review pages that need the owner are rows in its Waiting on you
+// group; the others are under it. A chat, a kind or a search narrows to cards and hides every page row.
+// A card posted from a chat (HubCard.chat) opens that chat at the card; the filter row narrows the Inbox to one chat.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent, ReactElement } from "react";
+import type { KeyboardEvent, ReactElement, ReactNode } from "react";
 import { ChevronDown, Check } from "lucide-react";
-import type { CardAnswersResult, CardKind, CardsResponse, HubCard } from "../shared/hub-api.ts";
+import type {
+  CardAnswersResult,
+  CardGroup,
+  CardKind,
+  CardsResponse,
+  ChatsResponse,
+  HubCard,
+  InboxResponse,
+} from "../shared/hub-api.ts";
 import {
   EMPTY_DRAFT,
   draftFor,
@@ -30,7 +40,6 @@ import {
   needsYou,
   unread,
 } from "./cards-order.ts";
-import { ActivityPanel, TasksPanel } from "./crew-panels.tsx";
 import type { CardSection, CardSort } from "./cards-order.ts";
 import { plural, since } from "./format.ts";
 import { get, query, send } from "./hub-http.ts";
@@ -38,12 +47,11 @@ import { useLoad } from "./hub-load.ts";
 import { PrLine } from "./pr-line.tsx";
 import { Empty, ViewHeader } from "./hub-parts.tsx";
 import { TaskKey } from "./task-key.tsx";
-import { reload } from "./hub-store.ts";
+import { go, reload, useHub } from "./hub-store.ts";
 import { useLiveBody } from "./card-live.ts";
 import { fail } from "./hub-toast.ts";
-import { Loaded } from "./hub-views.tsx";
+import { InboxPages, InboxRows, Loaded } from "./hub-views.tsx";
 import { store, stored } from "./side-state.ts";
-import { useIsMobile } from "@/chrome/hooks/use-mobile";
 import { currentTheme, onTheme } from "./theme.ts";
 import type { FrameMessage } from "./review-types.ts";
 import {
@@ -510,23 +518,37 @@ export function OpenCard(p: {
   );
 }
 
-// A search narrows the cards and the Tasks panel; Activity keeps every line, so it needs every task's card.
-// One load answers both, so neither is ever drawn against the other's older answer.
-const loadCards = async (a: { q: string }, signal: AbortSignal) => {
+// A search narrows the grid; the drafts need every card, searched or not. One load answers both, so neither is
+// ever drawn against the other's older answer. The chats name the filter's chips; a read of them that fails leaves none.
+const loadCards = async (a: { q: string; project: string }, signal: AbortSignal) => {
   const read = (q: string) => get<CardsResponse>(`/hub/api/cards${query({ q })}`, signal);
-  const [shown, every] = await Promise.all([read(a.q), a.q ? read("") : null]);
-  return { shown, every: every ?? shown };
+  const [shown, every, chats, pages] = await Promise.all([
+    read(a.q),
+    a.q ? read("") : null,
+    get<ChatsResponse>("/hub/api/chats", signal).then(
+      (r) => r.chats,
+      () => [],
+    ),
+    // The review pages that need the owner join the cards; a failed read is the view's error, as it was the Inbox's.
+    get<InboxResponse>(`/hub/api/inbox${query({ project: a.project })}`, signal),
+  ]);
+  return { shown, every: every ?? shown, chats, pages };
 };
 
-export function CardsView(): ReactElement {
+export function InboxView(): ReactElement {
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
   useEffect(() => {
     const t = setTimeout(() => setQ(text.trim()), 200);
     return () => clearTimeout(t);
   }, [text]);
-  const result = useLoad({ q }, loadCards);
-  const [project, setProject] = useState("");
+  // The project is in the address (a review page's breadcrumb, the phone tab bar, a bookmark and the chips here all
+  // write it); the name the cards are filtered by comes from the same answer as the pages, so the two never differ.
+  const scope = useHub((s) => s.state.project);
+  const result = useLoad({ q, project: scope }, loadCards);
+  const project = result.loaded?.data.pages.project?.name ?? "";
+  const setProject = (name: string): void => go(null, { project: name }, false);
+  const chat = useHub((s) => s.state.chat);
   const [kind, setKind] = useState<CardKind | "">("");
   const [sort, setSortState] = useState<CardSort>(() => {
     const s = stored<string>(SORT_KEY, "attention");
@@ -536,12 +558,11 @@ export function CardsView(): ReactElement {
   const [hover, setHover] = useState<string | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const [open, setOpen] = useState<HubCard | null>(null);
-  const phone = useIsMobile();
 
   const data = result.loaded?.data.shown ?? null;
   const next = useMemo(
-    () => (data ? arrange(data, { project, kind }, sort, order) : []),
-    [data, project, kind, sort, order],
+    () => (data ? arrange(data, { project, kind, chat }, sort, order) : []),
+    [data, project, kind, chat, sort, order],
   );
   // While the owner looks at a card the grid is drawn from the cards as they were when they started looking (each
   // with its newest data), so a change that comes in moves nothing; their own sorting, filtering and moving still do.
@@ -549,12 +570,24 @@ export function CardsView(): ReactElement {
   const [before, setBefore] = useState(data);
   if (!looking && before !== data) setBefore(data);
   const base = useMemo(
-    () => (before ? arrange(before, { project, kind }, sort, order) : []),
-    [before, project, kind, sort, order],
+    () => (before ? arrange(before, { project, kind, chat }, sort, order) : []),
+    [before, project, kind, chat, sort, order],
   );
   const { sections, held } = looking ? hold(base, next, true) : { sections: next, held: 0 };
 
   const all = data ? data.groups.flatMap((g) => g.cards) : [];
+  // The review pages that need the owner sit in the cards' "Waiting on you" group; a chat, a kind or a search narrows to cards.
+  const newest = result.loaded?.data.pages ?? null;
+  // The page rows are held with the cards, from the same moment: one that starts or stops needing the owner moves
+  // nothing under the pointer. Another project's rows are never held under this one.
+  const [beforePages, setBeforePages] = useState(newest);
+  if (!looking && beforePages !== newest) setBeforePages(newest);
+  const answer =
+    looking && beforePages && newest && beforePages.project?.ref === newest.project?.ref
+      ? beforePages
+      : newest;
+  const pages = !chat && !kind && !q ? answer : null;
+  const needPages = pages ? pages.needs_you : [];
   const every = result.loaded?.data.every.groups.flatMap((g) => g.cards) ?? [];
   const answers = useDrafts(all, every);
   const loaded = !!result.loaded;
@@ -567,7 +600,11 @@ export function CardsView(): ReactElement {
     },
     [],
   );
-  const inProject = all.filter((c) => !project || c.project === project);
+  const inProject = all.filter(
+    (c) => (!project || c.project === project) && (!chat || c.chat === chat),
+  );
+  // A chat is a chip once a card it posted is here; its title is the chat's own.
+  const chats = (result.loaded?.data.chats ?? []).filter((c) => all.some((x) => x.chat === c.id));
   const projects = [...new Set(all.map((c) => c.project).filter((p): p is string => !!p))].sort();
   const shownIds = sections.flatMap((s) => s.cards.map((c) => c.id));
   // An open card shows its newest data.
@@ -591,6 +628,9 @@ export function CardsView(): ReactElement {
     setOpen(c);
     void markSeen(c);
   };
+  // A card a chat posted opens in that chat, at the card; any other opens over the grid.
+  const clickCard = (c: HubCard) =>
+    c.chat ? go(null, { view: "chats", chat: c.chat, card: c.id }) : openIt(c);
   const step = (id: string, by: -1 | 1) => {
     const i = shownIds.indexOf(id);
     const target = shownIds[i + by];
@@ -603,15 +643,15 @@ export function CardsView(): ReactElement {
   };
 
   return (
-    <Loaded result={result} title="Cards">
+    <Loaded result={result} title="Inbox">
       {() => {
-        const needing = inProject.filter(needsYou).length;
+        const needing = inProject.filter(needsYou).length + needPages.length;
         const working = inProject.filter((c) => c.state === "working").length;
         return (
           <>
             <ViewHeader
-              title="Cards"
-              summary={`${plural(all.length, "card")} · ${needing} need you`}
+              title="Inbox"
+              summary={`${plural(all.length, "card")}${needPages.length ? `, ${plural(needPages.length, "page")}` : ""} · ${needing} need you`}
               filter={
                 <>
                   <span className="cards-break" aria-hidden="true" />
@@ -660,6 +700,20 @@ export function CardsView(): ReactElement {
                   {p}
                 </button>
               ))}
+              {chats.length ? <span className="sep" aria-hidden="true" /> : null}
+              {chats.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className="fchip chat-chip"
+                  data-chat={c.id}
+                  title={c.title}
+                  aria-pressed={chat === c.id}
+                  onClick={() => go(null, { chat: chat === c.id ? "" : c.id }, false)}
+                >
+                  {c.title}
+                </button>
+              ))}
               <span className="sep" aria-hidden="true" />
               {KINDS.map((k) => (
                 <button
@@ -681,20 +735,26 @@ export function CardsView(): ReactElement {
             </div>
             <div className="cards-body">
               <div className="cards-main">
-                {!all.length && !q ? (
+                {!all.length && !q && !needPages.length ? (
                   <Empty>
                     No cards yet. Agents post them with <code>austere-axi card post</code>, and{" "}
                     <code>austere-axi card firstmate &lt;home&gt;</code> reads a firstmate home.
                   </Empty>
-                ) : !sections.length ? (
+                ) : !sections.length && !needPages.length ? (
                   <Empty>No card matches.</Empty>
                 ) : (
-                  sections.map((s) => (
+                  withPages(sections, needPages.length > 0, sort).map((s) => (
                     <CardGrid
                       key={s.title ?? "all"}
                       section={s}
+                      pages={
+                        s.title === WAITING && needPages.length ? (
+                          <InboxRows list={needPages} showProject={!project} />
+                        ) : null
+                      }
+                      pageCount={s.title === WAITING ? needPages.length : 0}
                       manual={sort === "manual"}
-                      onOpen={openIt}
+                      onOpen={clickCard}
                       onLook={look}
                       onMove={(id, target, after) =>
                         saveOrder(moveCard(order, shownIds, id, target, after))
@@ -704,18 +764,8 @@ export function CardsView(): ReactElement {
                   ))
                 )}
               </div>
-              {/* On a phone the panels sit under the grid, folded. */}
-              <aside className="cards-rail" aria-label="Panels" key={phone ? "phone" : "wide"}>
-                <TasksPanel
-                  cards={inProject}
-                  searching={!!q}
-                  project={project}
-                  open={!phone}
-                  onOpen={openIt}
-                />
-                <ActivityPanel all={every} project={project} open={!phone} onOpen={openIt} />
-              </aside>
             </div>
+            {pages ? <InboxPages data={pages} showProject={!project} /> : null}
             {openCard ? (
               <OpenCard
                 cards={sections.flatMap((s) => s.cards)}
@@ -741,23 +791,50 @@ export function CardsView(): ReactElement {
   );
 }
 
+const WAITING: CardGroup = "Waiting on you";
+
+/**
+ * The sections with a "Waiting on you" one for the pages that need the owner: the cards' own when there is one,
+ * else one with no cards where it falls in the attention order (last in the other sorts).
+ */
+function withPages(sections: CardSection[], pages: boolean, sort: CardSort): CardSection[] {
+  if (!pages || sections.some((s) => s.title === WAITING)) return sections;
+  const later: CardGroup[] = ["New since you looked", "Sent", "Quiet"];
+  const at =
+    sort === "attention" ? sections.findIndex((s) => s.title && later.includes(s.title)) : -1;
+  const own: CardSection = { title: WAITING, cards: [] };
+  return at < 0 ? [...sections, own] : [...sections.slice(0, at), own, ...sections.slice(at)];
+}
+
 function CardGrid({
   section: s,
+  pages,
+  pageCount,
   ...card
-}: { section: CardSection } & Omit<CardProps, "card">): ReactElement {
+}: {
+  section: CardSection;
+  /** Review pages that need the owner, drawn in this section after its cards. */
+  pages: ReactNode;
+  pageCount: number;
+} & Omit<CardProps, "card">): ReactElement {
   const list = (
-    <ul className="cards-grid">
-      {s.cards.map((c) => (
-        <Card key={c.id} card={c} unplaced={known !== null && !known.has(c.id)} {...card} />
-      ))}
-    </ul>
+    <>
+      {s.cards.length ? (
+        <ul className="cards-grid">
+          {s.cards.map((c) => (
+            <Card key={c.id} card={c} unplaced={known !== null && !known.has(c.id)} {...card} />
+          ))}
+        </ul>
+      ) : null}
+      {pages}
+    </>
   );
   if (!s.title) return list;
   const id = `cg-${s.title.toLowerCase().replace(/[^a-z]+/g, "-")}`;
   return (
     <section className="cards-group" aria-labelledby={id}>
       <h2 id={id}>
-        {s.title} <span className="n">{s.cards.length}</span>
+        {s.title} <span className="n">{s.cards.length + pageCount}</span>
       </h2>
       {list}
     </section>
