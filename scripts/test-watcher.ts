@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-/** What a Node 22 or 23 file may go without an event. Their events reach the runner only when a file ends, so a healthy long file is silent for 180 s. */
+/** How long a file may go without an event: 180 s from Node 24, 600 s on Node 22 and 23, where a healthy long file went 180 s without one. */
 const SILENCE_MS =
   Number(process.env.AUSTERE_AXI_TEST_SILENCE_MS) ||
   (Number(process.versions.node.split(".")[0]) >= 24 ? 180_000 : 600_000);
