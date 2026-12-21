@@ -636,6 +636,17 @@ test("words count as saved only by the owner's own rows written after they were 
       message: { content: "<command-name>/review</command-name>\n<command-args>x</command-args>" },
     });
   assert.equal(savedInRecord(Buffer.from(command), sent("/review x")), true);
+  // Words that are pattern syntax are plain text, and the arguments must match too.
+  const plus =
+    head +
+    row({
+      message: { content: "<command-name>/c++</command-name>\n<command-args>build</command-args>" },
+    }) +
+    row({ message: { content: [{ type: "tool_result", content: "done" }] } });
+  assert.equal(savedInRecord(Buffer.from(plus), sent("/c++ build")), true);
+  assert.equal(savedInRecord(Buffer.from(plus), sent("/c++ other")), false);
+  assert.equal(savedInRecord(Buffer.from(plus), sent("/**/*.ts fails")), false);
+  assert.equal(savedInRecord(Buffer.from(plus), sent("/[x is open")), false);
   // A row the harness wrote for itself is not the owner's message.
   const meta = head + row({ isMeta: true, message: { content: "ok" } });
   assert.equal(savedInRecord(Buffer.from(meta), sent("ok")), false);

@@ -149,30 +149,34 @@ export class ChatRunner {
       .prepare("SELECT * FROM hub_chats WHERE state = 'working'")
       .all() as unknown as HubChatRow[]) {
       if (this.live.has(row.id)) continue;
-      // Words Claude Code had not yet saved are sent again; if it had saved them all, it is told to carry on.
-      const has = fs.existsSync(this.transcript(row));
-      const record = has ? fs.readFileSync(this.transcript(row)) : Buffer.alloc(0);
-      const kept = keptWords(this.o.db, row.id);
-      const unsaved = kept.filter((w) => !savedInRecord(record, w)).map((w) => w.text);
-      dropWords(this.o.db, row.id);
-      // The turn Claude Code did receive was cut off: it is told so before the words it never got.
-      const again =
-        unsaved.length && unsaved.length < kept.length
-          ? [CUT_OFF, ...unsaved]
-          : unsaved.length
-            ? unsaved
-            : has
-              ? [CUT_OFF]
-              : [];
-      if (!again.length) {
-        patchHubChat(this.o.db, row.id, { state: "idle" });
-        continue;
+      try {
+        // Words Claude Code had not yet saved are sent again; if it had saved them all, it is told to carry on.
+        const has = fs.existsSync(this.transcript(row));
+        const record = has ? fs.readFileSync(this.transcript(row)) : Buffer.alloc(0);
+        const kept = keptWords(this.o.db, row.id);
+        const unsaved = kept.filter((w) => !savedInRecord(record, w)).map((w) => w.text);
+        dropWords(this.o.db, row.id);
+        // The turn Claude Code did receive was cut off: it is told so before the words it never got.
+        const again =
+          unsaved.length && unsaved.length < kept.length
+            ? [CUT_OFF, ...unsaved]
+            : unsaved.length
+              ? unsaved
+              : has
+                ? [CUT_OFF]
+                : [];
+        if (!again.length) {
+          patchHubChat(this.o.db, row.id, { state: "idle" });
+          continue;
+        }
+        (async () => {
+          for (const words of again) await this.send(row.id, words);
+        })().catch((err: Error) =>
+          patchHubChat(this.o.db, row.id, { state: "failed", error: err.message }),
+        );
+      } catch (err) {
+        patchHubChat(this.o.db, row.id, { state: "failed", error: (err as Error).message });
       }
-      (async () => {
-        for (const words of again) await this.send(row.id, words);
-      })().catch((err: Error) =>
-        patchHubChat(this.o.db, row.id, { state: "failed", error: err.message }),
-      );
     }
   }
 

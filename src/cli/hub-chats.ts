@@ -154,9 +154,15 @@ export function savedInRecord(record: Buffer, words: KeptWords): boolean {
         ? c
         : "";
     if (`\n${text}\n`.includes(`\n${words.text}\n`)) return true;
-    // A slash command is saved as its tags, not as the words typed.
-    const command = /^\/(\S+)/.exec(words.text)?.[1];
-    if (command && new RegExp(`<command-name>/?${command}</command-name>`).test(text)) return true;
+    // A slash command is saved as its tags, not as the words typed. Plain text compare: the words may hold
+    // characters a pattern would read as syntax ("/c++ build").
+    const m = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(words.text);
+    if (m) {
+      const named =
+        text.includes(`<command-name>/${m[1]}</command-name>`) ||
+        text.includes(`<command-name>${m[1]}</command-name>`);
+      if (named && (!m[2] || text.includes(`<command-args>${m[2]}</command-args>`))) return true;
+    }
   }
   return false;
 }
