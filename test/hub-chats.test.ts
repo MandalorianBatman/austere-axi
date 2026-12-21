@@ -321,36 +321,40 @@ test("a tool call asks as a card: Allow once, Deny, and Allow in this chat", { s
   assert.deepEqual(open, []);
 });
 
-test("words sent during a tool call are answered, and the chat then goes idle", { skip }, async () => {
-  const model = await fakeAnthropic(script);
-  CLEANUP.push(model.close);
-  const folder = repo("repo-mid");
-  const s = await serve("mid", model.url);
-  const file = path.join(folder, "mid.txt");
-  const made = await s.api<ChatActionResponse>("/chats", {
-    task: `WRITE ${file}`,
-    folder,
-    place: "folder",
-  });
-  const card = await until("the permission card", async () => {
-    const d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
-    return d.cards.find((c) => c.state === "open");
-  });
-  await s.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: "while you wait" });
-  const full = (await s.api<CardsResponse>("/cards")).groups
-    .flatMap((g) => g.cards)
-    .find((c) => c.id === card.id) as HubCard;
-  await s.api("/cards/answers", {
-    answers: [{ id: card.id, version: full.updated_at, answer: { action: ALLOW_ONCE } }],
-  });
-  await until("the file", async () => fs.existsSync(file));
-  await until("both turns answered and the chat idle", async () => {
-    const d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
-    return d.status === "idle" && owner(d).includes("while you wait") && d.turns.length >= 4;
-  });
-  const c = (await s.api<ChatsResponse>("/chats")).chats.find((x) => x.id === made.id);
-  assert.equal(c?.hub?.turn, false, "no turn is left running");
-});
+test(
+  "words sent during a tool call are answered, and the chat then goes idle",
+  { skip },
+  async () => {
+    const model = await fakeAnthropic(script);
+    CLEANUP.push(model.close);
+    const folder = repo("repo-mid");
+    const s = await serve("mid", model.url);
+    const file = path.join(folder, "mid.txt");
+    const made = await s.api<ChatActionResponse>("/chats", {
+      task: `WRITE ${file}`,
+      folder,
+      place: "folder",
+    });
+    const card = await until("the permission card", async () => {
+      const d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
+      return d.cards.find((c) => c.state === "open");
+    });
+    await s.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: "while you wait" });
+    const full = (await s.api<CardsResponse>("/cards")).groups
+      .flatMap((g) => g.cards)
+      .find((c) => c.id === card.id) as HubCard;
+    await s.api("/cards/answers", {
+      answers: [{ id: card.id, version: full.updated_at, answer: { action: ALLOW_ONCE } }],
+    });
+    await until("the file", async () => fs.existsSync(file));
+    await until("both turns answered and the chat idle", async () => {
+      const d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
+      return d.status === "idle" && owner(d).includes("while you wait") && d.turns.length >= 4;
+    });
+    const c = (await s.api<ChatsResponse>("/chats")).chats.find((x) => x.id === made.id);
+    assert.equal(c?.hub?.turn, false, "no turn is left running");
+  },
+);
 
 test(
   "Only when I ask starts the process without the subagent tool; the ticket changes the next start",
@@ -466,7 +470,11 @@ test(
     CLEANUP.push(model.close);
     const folder = repo("repo-cut");
     const s = await serve("cut", model.url);
-    const made = await s.api<ChatActionResponse>("/chats", { task: "first", folder, place: "folder" });
+    const made = await s.api<ChatActionResponse>("/chats", {
+      task: "first",
+      folder,
+      place: "folder",
+    });
     await idle(s, made.id);
     await s.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: "HANG please" });
     await until("the second turn to be working", async () => {
