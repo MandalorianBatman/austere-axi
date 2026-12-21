@@ -242,16 +242,18 @@ before(async () => {
   // The summary page the Stop hook keeps, and another page the chat wrote, both registered by `open`.
   const summary = path.join(HUB, "chats", SESSION, "summary.html");
   fs.mkdirSync(path.dirname(summary), { recursive: true });
-  const page = (file: string, title: string, openui: string) => {
+  const page = (file: string, title: string, openui: string, session = SESSION) => {
     fs.writeFileSync(
       file,
       `<!doctype html>\n<html><head><meta charset="utf-8"><title>${title}</title>\n<script src="../dist/austere.js"></script></head>\n<body><script type="text/openui">\n${openui}</script></body></html>\n`,
     );
-    cli(["open", file, "--no-open"], { CLAUDE_CODE_SESSION_ID: SESSION });
+    cli(["open", file, "--no-open"], { CLAUDE_CODE_SESSION_ID: session });
   };
   page(summary, "Chat summary", SUMMARY);
   otherPage = path.join(STATE, "plan.html");
   page(otherPage, "Dual-write plan page", SUMMARY.replace("Sessions in Postgres", "The plan"));
+  // A page belongs to the chat that opened it first, so the chat without a summary has one of its own.
+  page(path.join(STATE, "index-plan.html"), "Index plan", SUMMARY, "no-summary");
 });
 
 after(async () => {
@@ -396,7 +398,19 @@ test("the ticket: the facts austere-axi reads above the summary page in the revi
     await page.keyboard.press("Escape");
     const tabs = page.locator(".ch-tabs [role=tab]");
     assert.deepEqual(await tabs.allTextContents(), ["Summary", "Dual-write plan page"]);
+    // A screen reader goes from each tab to the panel it changes, which the picked tab names.
+    const panel = page.getByRole("tabpanel", { name: "Summary", exact: true });
+    assert.equal(await panel.locator("iframe.ch-page").count(), 1);
+    assert.deepEqual(
+      await tabs.evaluateAll((els) =>
+        els.map((e) =>
+          document.getElementById(e.getAttribute("aria-controls") ?? "")?.getAttribute("role"),
+        ),
+      ),
+      ["tabpanel", "tabpanel"],
+    );
     await tabs.nth(1).click();
+    await page.getByRole("tabpanel", { name: "Dual-write plan page", exact: true }).waitFor();
     await page
       .frameLocator("iframe.ch-page")
       .frameLocator("iframe")
@@ -818,6 +832,19 @@ test("the ticket says when the chat works in a linked worktree", async (t) => {
     await folder.waitFor();
     assert.match((await folder.textContent()) ?? "", /shop-wt · worktree/);
     assert.match((await page.locator(".ch-facts dd").first().textContent()) ?? "", /./);
+  } finally {
+    await close();
+  }
+});
+
+test("a chat with a page but no summary yet says so in the panel its Summary tab names", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  otherChat("no-summary").post("Which index?");
+  const { page, problems, close } = await tab(1440, "dark", "&chat=no-summary");
+  try {
+    const panel = page.getByRole("tabpanel", { name: "Summary", exact: true });
+    assert.match((await panel.textContent()) ?? "", /No summary yet/);
+    assert.deepEqual(problems, []);
   } finally {
     await close();
   }

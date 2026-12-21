@@ -109,6 +109,9 @@ interface Tab {
   notes: number;
 }
 
+const PANEL = "ch-panel";
+const tabId = (key: string) => `ch-tab-${key}`;
+
 function PageTabs({
   tabs,
   picked,
@@ -125,6 +128,8 @@ function PageTabs({
           key={t.key}
           type="button"
           role="tab"
+          id={tabId(t.key)}
+          aria-controls={PANEL}
           aria-selected={t.key === picked}
           tabIndex={t.key === picked ? 0 : -1}
           onClick={() => onPick(t.key)}
@@ -168,24 +173,31 @@ export function Ticket({
         <>
           <h2 className="ch-h">Summary · the agent writes it</h2>
           {others.length ? <PageTabs tabs={tabs} picked={current} onPick={setPicked} /> : null}
-          {page ? (
-            <>
-              <iframe
-                key={page.id}
-                className="ch-page"
-                title={page.summary ? "Summary" : (page.title ?? page.file)}
-                src={`/s/${page.id}?embed=1`}
-              />
-              <a className="ch-open" href={`/s/${page.id}`}>
-                Open the page
-              </a>
-            </>
-          ) : (
-            <p className="ch-empty">
-              No summary yet. The agent writes it when its first turn ends, and keeps it up to date
-              after turns that changed something.
-            </p>
-          )}
+          <div
+            className="ch-panel"
+            {...(others.length
+              ? { id: PANEL, role: "tabpanel", "aria-labelledby": tabId(current) }
+              : {})}
+          >
+            {page ? (
+              <>
+                <iframe
+                  key={page.id}
+                  className="ch-page"
+                  title={page.summary ? "Summary" : (page.title ?? page.file)}
+                  src={`/s/${page.id}?embed=1`}
+                />
+                <a className="ch-open" href={`/s/${page.id}`}>
+                  Open the page
+                </a>
+              </>
+            ) : (
+              <p className="ch-empty">
+                No summary yet. The agent writes it when its first turn ends, and keeps it up to
+                date after turns that changed something.
+              </p>
+            )}
+          </div>
         </>
       )}
     </div>

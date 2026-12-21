@@ -464,6 +464,10 @@
   color: var(--primary);
   font-size: var(--fs-xs);
 }
+.ch-panel {
+  display: flex;
+  flex-direction: column;
+}
 .ch-page {
   width: 100%;
   height: 420px;
