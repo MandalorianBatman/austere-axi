@@ -778,17 +778,18 @@ export async function runServer({
   const pulseRun = crypto.randomBytes(4).toString("hex");
   const pulseMs = msEnv("AUSTERE_AXI_PULSE_MS", 5000);
   const hubStreams = new Set<HubStream>();
-  // The chats the hub starts itself. A change in one (a turn began, the agent is thinking) moves the pulse at once.
+  // The chats the hub starts itself. A turn beginning or ending in one moves the pulse at once; streamed words are read from `/live`.
   const chatRunner = new ChatRunner({
     db: hub.db,
     changed: () => checkHub(),
     idleMs: msEnv("AUSTERE_AXI_CHAT_IDLE_MS", IDLE_MS),
     port,
   });
-  chatRunner.resumeCut();
   /** Runs only while a hub stream is open: hub.db and the Mothership's files have no change event to wait for. */
   let hubCheck: NodeJS.Timeout | null = null;
   let hubChecking = false;
+  // After the pulse state above: starting a chat reaches checkHub().
+  chatRunner.resumeCut();
   // The account's pages on austere cloud, for the hub's list: asked with the account's token, which stays here.
   const cloudPages = cloudPagesReader(log);
   const devices = new DeviceStore(store.db);
