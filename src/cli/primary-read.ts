@@ -278,8 +278,8 @@ export function parseSession(
           b.is_error === true,
           r.toolUseResult,
         );
-        // A new card goes to the turn whose call made it, which ended there (below); one the record changes (a
-        // ticking list) is the same object.
+        // A new card goes to the turn whose call made it, which stays open until words follow the card (afterCard);
+        // one the record changes (a ticking list) is the same object.
         if (made?.fresh) called.get(b.tool_use_id)?.records?.push(made.card);
       }
       if (answered.length) continue;

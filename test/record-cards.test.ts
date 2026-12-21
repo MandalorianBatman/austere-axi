@@ -32,15 +32,9 @@ const use = (id: string, name: string, input: object) =>
     type: "assistant",
     message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] },
   });
-/** Claude Code writes parallel calls in one message, before the first result. */
+/** Claude Code writes parallel calls as records of their own, one after another, before the first result. */
 const useAll = (...calls: [string, string, object][]) =>
-  line({
-    type: "assistant",
-    message: {
-      role: "assistant",
-      content: calls.map(([id, name, input]) => ({ type: "tool_use", id, name, input })),
-    },
-  });
+  calls.map(([id, name, input]) => use(id, name, input)).join("\n");
 const answer = (id: string, content: unknown, extra: object = {}, isError = false) =>
   line({
     type: "user",
