@@ -1,0 +1,175 @@
+// The chats the hub starts itself (hub-chat-runner.ts runs them): their rows in hub.db, what the owner allowed in each,
+// and the permission card a chat's Claude Code asks through `chat permit`. A hub chat's id is its Claude Code session
+// id, so the Chats screen reads it like any other chat (chats-read.ts) from the session's own record.
+import type * as sqlite from "node:sqlite";
+import { postCard, getCard, markDone } from "./cards.ts";
+import { takeAnswer } from "./chats.ts";
+import type { HubChatPlace, HubChatSubchats } from "../shared/hub-api.ts";
+
+export interface HubChatRow {
+  id: string;
+  parent: string | null;
+  title: string;
+  /** The folder the owner picked. */
+  folder: string;
+  /** Where the process runs: the folder, or the worktree made from it. */
+  cwd: string;
+  place: HubChatPlace;
+  subchats: HubChatSubchats;
+  model: string | null;
+  state: "idle" | "working" | "failed";
+  /** 1 once the first start began: from then on the process resumes the session. */
+  started: number;
+  error: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export const PLACES: readonly HubChatPlace[] = ["worktree", "folder", "readonly"];
+export const SUBCHATS: readonly HubChatSubchats[] = ["agent", "ask"];
+
+export function getHubChat(db: sqlite.DatabaseSync, id: string): HubChatRow | null {
+  return (
+    (db.prepare("SELECT * FROM hub_chats WHERE id = ?").get(id) as HubChatRow | undefined) ?? null
+  );
+}
+
+export function hubChatIds(db: sqlite.DatabaseSync): string[] {
+  return (db.prepare("SELECT id FROM hub_chats").all() as { id: string }[]).map((r) => r.id);
+}
+
+export function addHubChat(
+  db: sqlite.DatabaseSync,
+  r: Omit<HubChatRow, "state" | "started" | "error" | "created_at" | "updated_at">,
+  at = Date.now(),
+): void {
+  db.prepare(
+    `INSERT INTO hub_chats (id, parent, title, folder, cwd, place, subchats, model, state, started, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'idle', 0, ?, ?)`,
+  ).run(r.id, r.parent, r.title, r.folder, r.cwd, r.place, r.subchats, r.model, at, at);
+}
+
+export type HubChatPatch = Partial<
+  Pick<HubChatRow, "state" | "started" | "error" | "subchats" | "title">
+>;
+
+export function patchHubChat(
+  db: sqlite.DatabaseSync,
+  id: string,
+  p: HubChatPatch,
+  at = Date.now(),
+): void {
+  const sets: string[] = ["updated_at = ?"];
+  const vals: (string | number | null)[] = [at];
+  for (const [k, v] of Object.entries(p)) {
+    sets.push(`${k} = ?`);
+    vals.push(v as string | number | null);
+  }
+  db.prepare(`UPDATE hub_chats SET ${sets.join(", ")} WHERE id = ?`).run(...vals, id);
+}
+
+/** The subchats of a chat, oldest first. */
+export function subchatsOf(db: sqlite.DatabaseSync, id: string): HubChatRow[] {
+  return db
+    .prepare("SELECT * FROM hub_chats WHERE parent = ? ORDER BY created_at, id")
+    .all(id) as unknown as HubChatRow[];
+}
+
+/**
+ * What "Allow in this chat" covers: a tool by its name, and a Bash command by its first word, so allowing `git` does
+ * not allow `curl`.
+ */
+export function permitKey(tool: string, input: unknown): string {
+  if (tool !== "Bash") return tool;
+  const command = (input as { command?: unknown } | null)?.command;
+  const first = typeof command === "string" ? command.trim().split(/\s+/)[0] : "";
+  return first ? `Bash:${first}` : "Bash";
+}
+
+export function isAllowedIn(db: sqlite.DatabaseSync, chat: string, key: string): boolean {
+  return !!db.prepare("SELECT 1 FROM hub_chat_allow WHERE chat = ? AND tool = ?").get(chat, key);
+}
+
+export function allowIn(db: sqlite.DatabaseSync, chat: string, key: string): void {
+  db.prepare("INSERT OR IGNORE INTO hub_chat_allow (chat, tool) VALUES (?, ?)").run(chat, key);
+}
+
+export const ALLOW_ONCE = "Allow once";
+export const ALLOW_CHAT = "Allow in this chat";
+export const DENY = "Deny";
+
+/** What a permission-prompt tool answers Claude Code with. */
+export type Verdict =
+  | { behavior: "allow"; updatedInput: Record<string, unknown> }
+  | { behavior: "deny"; message: string };
+
+export interface PermitAsk {
+  tool_name: string;
+  input: Record<string, unknown>;
+  tool_use_id?: string;
+}
+
+const MAX_SHOWN = 1500;
+
+/** The call as the card shows it: the command, the file, else the arguments. */
+function shown(input: Record<string, unknown>): string {
+  const pick = ["command", "file_path", "path", "url", "pattern"].find(
+    (k) => typeof input[k] === "string",
+  );
+  const text = pick ? String(input[pick]) : JSON.stringify(input, null, 2);
+  return text.length > MAX_SHOWN ? `${text.slice(0, MAX_SHOWN)}…` : text;
+}
+
+/** How long a card waits for the owner before the call is refused (never allowed). */
+export const PERMIT_WAIT_MS = 60 * 60_000;
+
+/**
+ * Ask the owner whether the chat's Claude Code may make this call, as a card in that chat, and wait for the answer.
+ * A call already allowed in the chat goes through with no card; no answer in time, a decline or words alone refuse it.
+ */
+export async function permit(
+  db: sqlite.DatabaseSync,
+  chat: string,
+  ask: PermitAsk,
+  o: { waitMs?: number; pollMs?: number; now?: () => number } = {},
+): Promise<Verdict> {
+  const key = permitKey(ask.tool_name, ask.input);
+  if (isAllowedIn(db, chat, key)) return { behavior: "allow", updatedInput: ask.input };
+  const where = key.includes(":") ? `every ${key.split(":")[1]} command` : `every ${key} call`;
+  const { id } = postCard(db, {
+    session: chat,
+    title: `Claude wants to use ${ask.tool_name}`,
+    kind: "decision",
+    task: `permit-${ask.tool_use_id ?? Date.now()}`,
+    text: `${shown(ask.input)}\n\nAllow once lets this call run. ${ALLOW_CHAT} lets ${where} run for the rest of this chat. ${DENY} tells Claude no.`,
+    actions: [{ label: ALLOW_ONCE }, { label: ALLOW_CHAT }, { label: DENY }],
+    priority: 1,
+  });
+  const now = o.now ?? Date.now;
+  const until = now() + (o.waitMs ?? PERMIT_WAIT_MS);
+  for (;;) {
+    const c = getCard(db, id);
+    if (!c) return { behavior: "deny", message: "The card was removed." };
+    const a = c.answer;
+    if (a) {
+      takeAnswer(db, id, a.sent_at);
+      markDone(db, id);
+      if (a.declined || a.action === DENY || !a.action)
+        return {
+          behavior: "deny",
+          message: a.reply
+            ? `The owner said no: ${a.reply}`
+            : "The owner did not allow this call.",
+        };
+      if (a.action === ALLOW_CHAT) allowIn(db, chat, key);
+      if (a.action === ALLOW_ONCE || a.action === ALLOW_CHAT)
+        return { behavior: "allow", updatedInput: ask.input };
+      return { behavior: "deny", message: "The owner did not allow this call." };
+    }
+    if (now() >= until) {
+      markDone(db, id);
+      return { behavior: "deny", message: "The owner did not answer in time." };
+    }
+    await new Promise((r) => setTimeout(r, o.pollMs ?? 500));
+  }
+}

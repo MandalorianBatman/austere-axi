@@ -96,3 +96,92 @@ export const claude: Adapter = {
   build,
   readResult,
 };
+
+/** The MCP server name `--permission-prompt-tool` names: `mcp__<server>__<tool>`. Apart from "austere" so an owner's own entry is left alone. */
+export const CHAT_MCP_SERVER = "austere_hub";
+export const CHAT_PERMISSION_TOOL = `mcp__${CHAT_MCP_SERVER}__chat_permission`;
+
+export interface ChatRun {
+  /** The chat's id, which is its Claude Code session id. */
+  id: string;
+  /** False on the chat's first start (`--session-id` mints the session); true after (`--resume`). */
+  resume: boolean;
+  model?: string | null;
+  place: "worktree" | "folder" | "readonly";
+  /** `ask`: no Agent tool, so Claude Code starts no subagent of its own. */
+  subchats: "agent" | "ask";
+  /** What the chat's Claude Code runs to reach austere-axi: the node binary and the CLI entry. */
+  node: string;
+  cli: string;
+  /** The state folder the hooks and the permission tool must use, when it is not the default. */
+  stateDir?: string;
+}
+
+/** A path as bash reads it in a hook command: Claude Code runs hooks through bash, Git Bash on Windows. */
+const bashPath = (p: string) => `"${p.replace(/\\/g, "/")}"`;
+
+/** The hooks of the plugin (hooks/hooks.json), as a `--settings` value: a hub chat needs no plugin install. */
+export function chatHookSettings(node: string, cli: string): object {
+  const run = (event: string) =>
+    `o=$(${bashPath(node)} ${bashPath(cli)} chat hook ${event} 2>/dev/null) && printf '%s' "$o"; exit 0`;
+  const cmd = (event: string, timeout: number) => ({
+    hooks: [{ type: "command", shell: "bash", command: run(event), timeout }],
+  });
+  return {
+    hooks: {
+      SessionStart: [cmd("start", 2)],
+      UserPromptSubmit: [cmd("prompt", 2)],
+      Stop: [
+        {
+          hooks: [
+            {
+              type: "command",
+              shell: "bash",
+              command: `${bashPath(node)} ${bashPath(cli)} chat hook stop || exit 0`,
+              timeout: 10,
+            },
+          ],
+        },
+      ],
+    },
+  };
+}
+
+/**
+ * The arguments of one long-lived chat process: the owner's turns arrive as stream-json lines on stdin, and
+ * thinking and tool calls leave as partial messages on stdout. Every ask for a tool goes to the hub as a card through
+ * `--permission-prompt-tool` (austere-axi's own MCP server), and no permission mode skips them.
+ */
+export function claudeChatArgs(c: ChatRun): string[] {
+  const args = [
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--include-partial-messages",
+    c.resume ? "--resume" : "--session-id",
+    c.id,
+    "--permission-prompt-tool",
+    CHAT_PERMISSION_TOOL,
+    "--mcp-config",
+    JSON.stringify({
+      mcpServers: {
+        [CHAT_MCP_SERVER]: {
+          command: c.node,
+          args: [c.cli, "mcp"],
+          env: { AUSTERE_HUB_CHAT: c.id, ...(c.stateDir ? { AUSTERE_AXI_STATE_DIR: c.stateDir } : {}) },
+        },
+      },
+    }),
+    "--settings",
+    JSON.stringify(chatHookSettings(c.node, c.cli)),
+  ];
+  if (c.model) args.push("--model", c.model);
+  // Plan mode reads and plans but edits nothing; every other chat asks per tool.
+  args.push("--permission-mode", c.place === "readonly" ? "plan" : "default");
+  // The tool is "Agent" since Claude Code 2.1.63 and was "Task" before.
+  if (c.subchats === "ask") args.push("--disallowedTools", "Agent", "Task");
+  return args;
+}
