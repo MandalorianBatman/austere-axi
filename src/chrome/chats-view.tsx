@@ -13,8 +13,8 @@ import type {
   HubCard,
 } from "../shared/hub-api.ts";
 import { useIsMobile } from "@/chrome/hooks/use-mobile";
-import { draftFor } from "./card-answer.ts";
-import { hasDraft, waitsOnYou } from "./chat-card.tsx";
+import { draftFor, isReady } from "./card-answer.ts";
+import { waitsOnYou } from "./chat-card.tsx";
 import { ChatList, STATUS_WORD, StatusDot, waitingSummary } from "./chats-list.tsx";
 import { Thread } from "./chats-thread.tsx";
 import type { Mode } from "./chats-thread.tsx";
@@ -112,7 +112,7 @@ export function ChatsView(): ReactElement {
   const held = opening.current ? byId.get(opening.current) : undefined;
   const holding =
     held && linked.includes(held) && waitsOnYou(held)
-      ? focused === held.id || hasDraft(draftFor(answers.drafts, held))
+      ? focused === held.id || isReady(draftFor(answers.drafts, held))
       : false;
   // The card that waits opens; with none waiting, the last one, unless it was answered (it shows as Sent) or folded.
   const last = linked.at(-1);
@@ -223,7 +223,11 @@ export function ChatsView(): ReactElement {
                     className="ch-scroll"
                     ref={pane_}
                     onFocus={focusIn}
-                    onBlur={() => setFocused(null)}
+                    onBlur={(e) => {
+                      // Moving between the card's own controls is not leaving it.
+                      const to = (e.relatedTarget as HTMLElement | null)?.closest("[data-card]");
+                      setFocused(to instanceof HTMLElement ? (to.dataset.card ?? null) : null);
+                    }}
                   >
                     {failed && !turns ? <Empty>{failed}</Empty> : null}
                     {turns && step === "chat" ? (
