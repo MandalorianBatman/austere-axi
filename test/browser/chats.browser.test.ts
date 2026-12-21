@@ -528,14 +528,17 @@ test("screenshots: the chat at 1440 and 390, light and dark", async (t) => {
 });
 
 /** A session that is another chat: started by the hook, with the cards it posts (given a time, to sit in order). */
-function otherChat(session: string): { post(title: string, kind?: string, ago?: number): string } {
+function otherChat(
+  session: string,
+  cwd = REPO,
+): { post(title: string, kind?: string, ago?: number): string } {
   cli(
     ["chat", "hook", "start"],
     {},
     JSON.stringify({
       session_id: session,
       transcript_path: path.join(CONFIG, "projects", "shop", `${session}.jsonl`),
-      cwd: REPO,
+      cwd,
       source: "startup",
     }),
   );
@@ -762,6 +765,47 @@ test("a plain card that opens after an answer is brought into view, however far 
     const win = page.viewportSize()!;
     assert.ok(box && box.y >= 0 && box.y + Math.min(box.height, 100) <= win.height, "in view");
     assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+test("a refused send keeps the card open with its answer and says so", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const mine = otherChat("refused-chat");
+  const asked = mine.post("Which branch?");
+  const { page, problems, close } = await tab(1440, "dark", "&chat=refused-chat");
+  try {
+    await page.route("**/hub/api/cards/answers", (r) =>
+      r.fulfill({ status: 500, json: { error: "the hub is busy" } }),
+    );
+    const open = page.locator(`.ch-card-open[data-card="${asked}"]`);
+    await open.getByRole("button", { name: "Yes" }).click();
+    await open.getByRole("button", { name: "Send" }).click();
+    await page.locator("[data-sonner-toast]", { hasText: "the hub is busy" }).waitFor();
+    assert.equal(
+      await open.getByRole("button", { name: "Yes" }).getAttribute("aria-pressed"),
+      "true",
+    );
+    assert.equal(await open.getByRole("button", { name: "Send" }).isEnabled(), true);
+    assert.equal(await page.locator(`.ch-card[data-card="${asked}"] .st`).count(), 0);
+    assert.equal(problems.filter((p) => !/500/.test(p)).length, 0, problems.join("\n"));
+  } finally {
+    await close();
+  }
+});
+
+test("the ticket says when the chat works in a linked worktree", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const linked = path.join(STATE, "shop-wt");
+  execFileSync("git", ["-C", REPO, "worktree", "add", "-q", "-b", "wt-branch", linked]);
+  otherChat("worktree-chat", linked).post("From the worktree");
+  const { page, close } = await tab(1440, "dark", "&chat=worktree-chat");
+  try {
+    const folder = page.locator(".ch-facts dt", { hasText: "Folder" }).locator("+ dd");
+    await folder.waitFor();
+    assert.match((await folder.textContent()) ?? "", /shop-wt · worktree/);
+    assert.match((await page.locator(".ch-facts dd").first().textContent()) ?? "", /./);
   } finally {
     await close();
   }
