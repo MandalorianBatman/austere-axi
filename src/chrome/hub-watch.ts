@@ -3,7 +3,7 @@
 //    (GET /hub/api/events, HubBoot.events). Otherwise (a hidden tab, a review page, a stream that is down) it asks
 //    (GET /hub/api/pulse, every HubBoot.pulse ms). Neither is use: the server still idles out, and a tab that finds it
 //    gone asks less often until it is back.
-//  - It keeps the count of pages that need the owner in the tab's title and, in an installed app, on the app's icon.
+//  - It keeps the count of what needs the owner (cards and pages) in the tab's title and, in an installed app, on the app's icon.
 //  - When the owner switched notifications on (Settings), it raises one for a page that newly needs them.
 // All of it reads the hub's lists (hub-store.ts): a review page's own connection is one visit's and knows one page.
 import type { PulseResponse, ShellPage } from "../shared/hub-api.ts";

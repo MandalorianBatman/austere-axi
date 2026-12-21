@@ -84,7 +84,7 @@ export function TopBar({
               <span className="tb-count">
                 <span aria-hidden="true">{counts.inbox}</span>
                 <span className="sr-only">
-                  {plural(counts.inbox, "page needs", "pages need")} you
+                  {plural(counts.inbox, "item needs", "items need")} you
                 </span>
               </span>
             ) : null}

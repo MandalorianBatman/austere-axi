@@ -4,6 +4,7 @@
 import { create } from "zustand";
 import type { AccessRequestsResponse } from "../cli/server.ts";
 import type {
+  CardsResponse,
   CloudPagesResponse,
   PagesResponse,
   PagesView,
@@ -17,6 +18,7 @@ import type {
 } from "../shared/hub-api.ts";
 import { CLOUD_VIEWS, LEGACY_VIEWS, isView } from "./views.ts";
 import type { SideStatus, View } from "./views.ts";
+import { needsYou as cardNeedsYou } from "./cards-order.ts";
 import { CLOUD } from "./hub-env.ts";
 import { loadHostedPages } from "./hosted-state.ts";
 import { get } from "./hub-http.ts";
@@ -57,13 +59,17 @@ function fromUrl(): State {
   let view: View;
   if (asked === "search" || isView(asked, views)) view = asked;
   // Links from before the Chats and Inbox tabs: the Cards view is the Inbox now, the Mothership's view a chat.
-  else if (!CLOUD && asked && asked in LEGACY_VIEWS) view = LEGACY_VIEWS[asked];
+  else if (!CLOUD && asked && Object.hasOwn(LEGACY_VIEWS, asked)) view = LEGACY_VIEWS[asked];
   // Links from before the shell: `/?q=…` searched, `/?all=1` and `/?archived=1` were the page lists.
   else if (p.get("q")) view = "search";
   else if (pagesView !== "open") view = "pages";
   else {
     const last = stored<string>(LAST_VIEW, HOME);
-    view = isView(last, views) ? last : !CLOUD && last in LEGACY_VIEWS ? LEGACY_VIEWS[last] : HOME;
+    view = isView(last, views)
+      ? last
+      : !CLOUD && Object.hasOwn(LEGACY_VIEWS, last)
+        ? LEGACY_VIEWS[last]
+        : HOME;
   }
   return {
     view,
@@ -110,6 +116,8 @@ interface Hub {
   sharedPages: ShellPage[];
   /** The server's Inbox summary, whose count the Inbox tab shows; null on austere cloud, which has no such route. */
   sideInbox: SidebarInbox | null;
+  /** The cards that need the owner (Waiting on you and the groups above it), the Inbox count's other half; 0 on austere cloud. */
+  cardsNeed: number;
   /** The pinned pages in the owner's order, Pages' Pinned group; empty hides it (and on austere cloud). */
   sidePins: SidebarRow[];
   /**
@@ -140,6 +148,7 @@ export const useHub = create<Hub>(() => ({
   sidePages: [],
   sharedPages: [],
   sideInbox: null,
+  cardsNeed: 0,
   sidePins: [],
   cloudPages: null,
   sideStatus: "loading",
@@ -231,7 +240,7 @@ export async function loadSide(cause: ReadCause = "owner"): Promise<void> {
   // service, and a tab left in the background would have the server ask the service on its own.
   if (forOwner) void loadCloudPages();
   try {
-    const [p, pages, asks, side, , shared] = await Promise.all([
+    const [p, pages, asks, side, , shared, cards] = await Promise.all([
       get<ProjectsResponse>("/hub/api/projects", mine.signal),
       // The counts and pins come from /hub/api/sidebar; the pages are read for the cloud's tree and a row's ⋯ menu (its copies).
       get<PagesResponse>("/hub/api/pages", mine.signal),
@@ -245,6 +254,8 @@ export async function loadSide(cause: ReadCause = "owner"): Promise<void> {
       CLOUD || !forOwner ? null : loadHostedPages(mine.signal),
       // The cloud's pages shared with this account, as a page's own sidebar lists them. A failure lists none.
       CLOUD ? get<SharedResponse>("/hub/api/shared", mine.signal).catch(() => null) : null,
+      // A failed read leaves the last count: the cards' own view shows the error.
+      CLOUD ? null : get<CardsResponse>("/hub/api/cards", mine.signal).catch(() => null),
     ]);
     if (mine.signal.aborted) return;
     set({
@@ -252,6 +263,9 @@ export async function loadSide(cause: ReadCause = "owner"): Promise<void> {
       sidePages: pages.pages,
       sharedPages: shared ? shared.pages.map(sharedPage) : read().sharedPages,
       sideInbox: side?.inbox ?? null,
+      cardsNeed: cards
+        ? cards.groups.reduce((n, g) => n + g.cards.filter(cardNeedsYou).length, 0)
+        : read().cardsNeed,
       // A save of the pin order on its way, or landed since this read began: the owner's order stands.
       sidePins: pinsAfterRead(mark, read().sidePins, side?.pins),
       sideStatus: "ready",
@@ -268,11 +282,11 @@ export async function loadSide(cause: ReadCause = "owner"): Promise<void> {
 }
 
 /**
- * How many pages need the owner: the Inbox count over every open page. A server from before it sent one: the
- * projects' sum, which leaves out a page with no project.
+ * What needs the owner, the Inbox's number: the cards waiting on them plus the pages that need them (the Inbox count
+ * over every open page; a server from before it sent one: the projects' sum, which leaves out a page with no project).
  */
 export const needsYou = (s: Hub): number =>
-  s.sideInbox?.needs_you ?? s.projects.reduce((n, p) => n + p.needs_you, 0);
+  s.cardsNeed + (s.sideInbox?.needs_you ?? s.projects.reduce((n, p) => n + p.needs_you, 0));
 
 /** Read the open view and the frame's lists again (a change was made; the owner came back to the tab). */
 export function reload(): void {
