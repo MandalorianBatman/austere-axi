@@ -2,6 +2,12 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Fixed
+
+- In the dark theme a card's body no longer flashes white before it draws, in the Inbox grid and when a card is opened.
+
 ## 0.42.0 (2026-12-21)
 
 ### Changed
