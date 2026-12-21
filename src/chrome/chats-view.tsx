@@ -151,7 +151,8 @@ export function ChatsView(): ReactElement {
     phone ? (document.scrollingElement as HTMLElement | null) : pane_.current;
   const agent = agentRead?.agent ?? null;
   const who = agent ? "Subagent" : "Claude";
-  // A thread is drawn only for what was asked and has been read: never the chat's turns in place of a subagent's.
+  // A thread is drawn only for what was asked and has been read: never the chat's turns in place of a subagent's, and
+  // on a phone only while its step shows (it scrolls the page to its end, which would be the list's).
   const turns = agentId ? agentRead?.turns : chat?.turns;
   const failed = agentId ? agentLoad.error : read.error;
 
@@ -225,7 +226,7 @@ export function ChatsView(): ReactElement {
                     onBlur={() => setFocused(null)}
                   >
                     {failed && !turns ? <Empty>{failed}</Empty> : null}
-                    {turns ? (
+                    {turns && step === "chat" ? (
                       <Thread
                         key={`${chatId}/${agentId ?? ""}`}
                         turns={turns}

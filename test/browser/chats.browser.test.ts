@@ -637,6 +637,28 @@ test("a read that fails says so, and never shows another chat's words in its pla
   }
 });
 
+test("a phone's list opens at its top however long it is, and a chat picked from it at its open card", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await tab(390, "dark", "");
+  try {
+    // A window shorter than the four chats, so the list scrolls.
+    await page.setViewportSize({ width: 390, height: 260 });
+    await page.reload();
+    await page.locator(".ch-list .ch-row").first().waitFor();
+    assert.ok((await page.evaluate(() => document.documentElement.scrollHeight)) > 260, "premise");
+    // The chat read in the background does not scroll the list to its own end.
+    await page.locator(".ch-list .ch-row").nth(3).waitFor();
+    assert.equal(await page.evaluate(() => window.scrollY), 0);
+    await page.locator(".ch-list .ch-row", { hasText: "Probe chat" }).click();
+    await page.locator(".ch-card-open:not(.arriving)").waitFor();
+    const box = (await page.locator(".ch-card-open").boundingBox())!;
+    assert.ok(box.y < 260 && box.y + box.height > 0, "the open card is on screen");
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
 test("answering: the card folds to Sent, the next one that waits opens, and nothing flashes in", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, problems, close } = await tab(1440);
