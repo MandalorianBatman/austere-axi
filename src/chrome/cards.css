@@ -1,4 +1,4 @@
-/* The Cards view (hub-cards.tsx): the filter bar, the masonry grid of cards with the Tasks panel beside it, and a card
+/* The Inbox's cards (hub-cards.tsx): the filter bar, the masonry grid of cards, and a card
    open. A card's kind is its tone: attention red, decision blue, plan violet, merge green, note grey. A card that needs
    the owner is in full colour; one that does not (Sent, Quiet) is dimmed until a pointer or focus is on it. */
 .k-attention {
@@ -796,19 +796,9 @@
 .tdot.working {
   background: var(--chart-4);
 }
-.tdot.done,
 .tdot.idle,
 .tdot.offline {
   border: 1.5px solid var(--muted-foreground);
-}
-.tdot.stuck {
-  background: var(--destructive);
-}
-.tdot.ready {
-  background: var(--success);
-}
-.tdot.away {
-  background: var(--warning);
 }
 
 /* ── the sort menu: each choice with a line on what it does ── */

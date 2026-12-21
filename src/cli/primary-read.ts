@@ -348,7 +348,7 @@ export function readTail(
 ): { text: string; more: boolean } {
   const fd = fs.openSync(file, "r");
   try {
-    // shortcut: the Mothership view reads only TAIL_BYTES (older turns are not shown); read backwards by turn if
+    // shortcut: a caller reads only TAIL_BYTES (older turns are not shown); read backwards by turn if
     // owners ask for them.
     const start = Math.max(0, size - bytes);
     const buf = Buffer.alloc(size - start);

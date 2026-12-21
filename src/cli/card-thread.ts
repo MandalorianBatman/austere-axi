@@ -36,13 +36,8 @@ CREATE INDEX IF NOT EXISTS card_messages_ref ON card_messages(ref, at);
 CREATE UNIQUE INDEX IF NOT EXISTS card_messages_note ON card_messages(home, note_id, who) WHERE note_id IS NOT NULL;
 `;
 
-/** The thread id of the Mothership view's messages (a card's is its own id). */
+/** The thread id of a message sent from the removed Mothership view, still in old databases (a card's is its own id). */
 export const CHAT_REF = "chat";
-
-/** The request id a card answer or a chat message is sent with: the read side matches a reply to its card by this prefix. */
-export function requestPrefix(ref: string): string {
-  return `austere-${ref}-`;
-}
 
 interface MessageRow {
   id: number;

@@ -404,7 +404,7 @@ async function record(): Promise<boolean> {
     // The review page's width, from the top bar down (the stage moves a framing that would reach
     // above its top edge down to it); once the cards are in, the camera moves to the agent's card.
     await pageShot("cards", { x: SIZE.REVIEW_W / 2, y: 0 }, SIZE.REVIEW_W, async () => {
-      await pointer.moveTo(review.locator('#topbar a[data-view="cards"]'), { click: true });
+      await pointer.moveTo(review.locator('#topbar a[data-view="inbox"]'), { click: true });
       const card = review.locator(`[data-card="${cardId}"]`);
       await card.waitFor({ timeout: 10_000 });
       await cardsDrawn(review);

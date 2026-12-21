@@ -501,13 +501,13 @@ export interface CardAnswersResult {
   results: { id: string; sent: boolean; via?: string; version?: number; error?: string }[];
 }
 
-/** One turn of a conversation: the Mothership's, or a chat's. Times are ms since the epoch. */
+/** One turn of a chat. Times are ms since the epoch. */
 export interface ChatTurn {
   id: string;
-  /** The owner's words, the agent's (the Mothership's, in its view), or `note`: what the summary hook had the agent do, as one line. */
+  /** The owner's words, the agent's, or `note`: what the summary hook had the agent do, as one line. */
   who: "you" | "mate" | "note";
   at: number;
-  /** As written: the Mothership's may be markdown. Empty for a turn of tool calls only. */
+  /** As written: may be markdown. Empty for a turn of tool calls only. */
   text: string;
   /** The agent's tool calls in this turn, one line each ("Bash: run the tests"); the page folds them. */
   tools?: string[];
@@ -588,7 +588,7 @@ export interface ChatAgentResponse {
   more: boolean;
 }
 
-/** What a line of the Activity panel says happened. */
+/** What a line of `GET /hub/api/activity` says happened. */
 export type ActivityKind =
   | "started"
   | "report"
@@ -611,7 +611,7 @@ export interface ActivityLine {
   at: number;
   kind: ActivityKind;
   text: string;
-  /** The firstmate task; null for a message of the Mothership view. */
+  /** The firstmate task; null for a message sent from the removed Mothership view. */
   task: string | null;
   project: string | null;
   /** The task's card, when it has one. */
@@ -665,7 +665,7 @@ export interface CrewMember {
 export interface CrewResponse {
   /** `unknown` also where no firstmate home is added. */
   mate: "ready" | "away" | "offline" | "unknown";
-  /** What the Mothership is doing now, as the Mothership view says it. */
+  /** What the Mothership is doing now. */
   working: { since: number; doing: string | null } | null;
   crew: CrewMember[];
 }

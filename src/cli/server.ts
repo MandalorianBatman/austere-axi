@@ -3886,7 +3886,7 @@ ${FAVICON_LINK}
     const homes = listSources(hub.db).map((s) => s.home);
     return {
       tick,
-      // firstmate's ledgers are files too, and so are the crewmates' own sessions: the panels that read them follow their size.
+      // firstmate's ledgers are files too, and so are the crewmates' own sessions: `fleet` follows their size (no screen reads it now).
       fleet: fleetStamp(hub.db, homes),
       // A chat is a session's own record, a file too.
       chats: chatStamp(hub.db),

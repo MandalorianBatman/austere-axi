@@ -58,7 +58,7 @@ async function startServer(extra: Record<string, string> = {}, state?: string): 
     AUSTERE_AXI_NO_OPEN: "1",
     AUSTERE_AXI_PERSIST: "",
     OPENUI_TELEMETRY_DISABLED: "1",
-    // Claude Code's sessions (the Mothership's chat) are looked for here, never in the real ~/.claude.
+    // Claude Code's sessions (chats) are looked for here, never in the real ~/.claude.
     CLAUDE_CONFIG_DIR: path.join(dir, "claude"),
     ...extra,
   };
@@ -645,7 +645,7 @@ test(
     }
     assert.equal(mate, "ready");
     // A line firstmate appends shows up on the server's next pass.
-    // The Activity and Tasks panels follow the ledger's size, so they read again whether or not the server has.
+    // `fleet` follows the ledger's size, so a reader of it reads again whether or not the server has.
     const ledger = (await pulse(srv)).fleet;
     assert.ok(ledger);
     fs.appendFileSync(
@@ -864,7 +864,7 @@ test(
     });
     assert.equal(live.state, "working");
     assert.equal(live.model, "claude-opus-5-5");
-    // The pulse follows the session file's size, so the panels read the crew again.
+    // The pulse follows the session file's size, so a reader of the crew reads again.
     const fleet = (await pulse(srv)).fleet;
     fs.appendFileSync(
       session,

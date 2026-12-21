@@ -1,4 +1,4 @@
-// The Activity and Tasks panels' reads, which write nothing: the newest lines of each firstmate home's ledger with the
+// The reads of `GET /hub/api/activity` and `/hub/api/crew` (no screen shows them now), which write nothing: the newest lines of each firstmate home's ledger with the
 // cards' threads (`readActivity`), and each live crewmate's facts (`readCrew`, from fleet.ts's table). A Claude Code
 // crewmate's own session (crew-live.ts) says what it is doing now.
 import fs from "node:fs";
@@ -360,7 +360,7 @@ export function readCrew(db: sqlite.DatabaseSync, now = Date.now()): CrewRespons
   const ready = readyOf(db, home);
   return {
     mate: mateState(ready),
-    // A free session lock means nobody is working (as in the Mothership view).
+    // A free session lock means nobody is working (a Mothership with no session running).
     working: ready?.lock.state === "free" ? null : readPrimary(home, now).working,
     crew: rows.map((t) =>
       crewMember(t, cards.byTask.get(taskId(t.home, t.task)), checks, liveOf(t, now)),
