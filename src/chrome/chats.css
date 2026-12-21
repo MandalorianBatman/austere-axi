@@ -653,5 +653,11 @@
 }
 .rec-diff .add,
 .rec-file summary .add {
-  color: var(--primary);
+  color: var(--success);
+}
+/* After the phone block above, which sets the other cards' margin: this rule is later in the file. */
+@media (width < 768px) {
+  .ch-rec {
+    margin-left: 0;
+  }
 }

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ChatTurn } from "../shared/hub-api.ts";
-import { RecordCards } from "./record-cards.ts";
+import { RecordCards, resultText } from "./record-cards.ts";
 
 /** How much of the Mothership's session file's end is read. */
 const TAIL_BYTES = 4 * 1024 * 1024;
@@ -102,16 +102,6 @@ function ownerText(t: string): boolean {
   );
 }
 
-/** A tool result's words: a string, or the text blocks of a list. */
-function resultText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((b: unknown) => (b && typeof b === "object" ? (b as { text?: unknown }).text : null))
-    .filter((t) => typeof t === "string")
-    .join("\n");
-}
-
 export interface ParsedChat {
   turns: ChatTurn[];
   /** Busy since when (ms), and the tool call it is on; null when its turn is not running. */
@@ -139,8 +129,8 @@ const MAX_THINKING = 4000;
 
 /**
  * The turns in a session file's lines: the owner's and the agent's (its words and thinking, and its tool calls folded
- * into one line each). What the summary hook made the agent do is one `note` turn. Tool results, side conversations
- * (subagents) and every other record are left out. A line that does not parse (the first, cut by reading the tail) is
+ * into one line each). What the summary hook made the agent do is one `note` turn. Tool results show only as the record cards
+ * they update (record-cards.ts); side conversations (subagents) and every other record are left out. A line that does not parse (the first, cut by reading the tail) is
  * skipped.
  */
 export function parseSession(
@@ -158,6 +148,8 @@ export function parseSession(
   let read = false;
   let next = 0;
   const records = new RecordCards();
+  /** The turn each card-making tool call was in, until its result says whether it made a card. */
+  const called = new Map<string, ChatTurn>();
   // Thinking is written before the words or the tool call it led to: it joins their turn, which starts with them.
   let thought = "";
   const think = (turn: ChatTurn, words: string) => {
@@ -270,14 +262,18 @@ export function parseSession(
       // A tool's result, or anything else that reaches the session, keeps (or sets) it working.
       busySince ??= at;
       const answered = blocks.filter((b) => b.type === "tool_result");
-      for (const b of answered)
-        if (typeof b.tool_use_id === "string")
-          records.result(
-            b.tool_use_id,
-            resultText(b.content),
-            b.is_error === true,
-            r.toolUseResult,
-          );
+      for (const b of answered) {
+        if (typeof b.tool_use_id !== "string") continue;
+        const made = records.result(
+          b.tool_use_id,
+          resultText(b.content),
+          b.is_error === true,
+          r.toolUseResult,
+        );
+        // A new card goes to the turn whose call made it, which ended there (below); one the record changes (a
+        // ticking list) is the same object.
+        if (made?.fresh) called.get(b.tool_use_id)?.records?.push(made.card);
+      }
       if (answered.length) continue;
       const words = blocks
         .filter((b) => b.type === "text" && typeof b.text === "string")
@@ -285,6 +281,7 @@ export function parseSession(
         .join("\n");
       // A new prompt (the owner's, or a wake handed to it) starts the agent's next turn.
       mate = null;
+      records.nextTurn();
       thought = "";
       // The owner stopped it: it waits for them.
       if (words.trim().startsWith("[Request interrupted")) {
@@ -317,9 +314,13 @@ export function parseSession(
         const turn = agentTurn(id, at);
         (turn.tools ??= []).push(doing);
         const made = typeof b.id === "string" ? records.use(b.id, b.name, b.input, at) : null;
-        // Drawn after the turn's words: a turn is the unit the screen places, so the card stays in the turn whose call
-        // made it, and a card the record changes later (a ticking list) is the same object.
-        if (made?.fresh) (turn.records ??= []).push(made.card);
+        if (made && typeof b.id === "string") {
+          turn.records ??= [];
+          called.set(b.id, turn);
+          if (made.card) turn.records.push(made.card);
+          // A card that opens ends the turn, as a posted card does: the words after it come after it.
+          if (made.opens) mate = null;
+        }
         lastTool = { line: doing, at };
         said = false;
         busySince ??= at;
