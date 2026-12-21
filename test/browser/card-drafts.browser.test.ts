@@ -15,6 +15,7 @@ import { openDatabase } from "../../src/cli/hub.ts";
 import { DRAFT_STALL_MS } from "../../src/shared/card-draft.ts";
 import { waitForHealth } from "../health.ts";
 import { freePort } from "../port.ts";
+import { pressAway } from "./press-away.ts";
 
 const STATE = fs.mkdtempSync(path.join(os.tmpdir(), "austere-card-drafts-"));
 let port: number;
@@ -200,15 +201,13 @@ test("a note half typed when its card starts being written again is kept", async
     await body.getByText("First section landed.").waitFor({ timeout: 8000 });
     assert.ok(await kept.isVisible());
     // Closed before the last patch: the note is there on the finished card, and an ordinary repost still drops it.
-    await page.keyboard.press("Escape");
-    await dialog.waitFor({ state: "detached" });
+    await pressAway(page, "Escape", () => dialog.waitFor({ state: "detached" }));
     const grid = page.locator(`[data-card="${id}"]`);
     card(["patch", id, "--body", "-"], 'plan = TextContent("Second section landed.")\n');
     await grid.getByText("Writing", { exact: true }).waitFor({ state: "detached", timeout: 8000 });
     await grid.locator(".cc-open").click();
     await kept.waitFor();
-    await page.keyboard.press("Escape");
-    await dialog.waitFor({ state: "detached" });
+    await pressAway(page, "Escape", () => dialog.waitFor({ state: "detached" }));
     card(
       // prettier-ignore
       ["post", "--title", "Draft note", "--project", "live", "--task", "note", "--action", "Ship", "--body", "-"],
