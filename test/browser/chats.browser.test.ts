@@ -872,8 +872,17 @@ test("a card the agent posts while the owner reads further up does not move the 
     try {
       await page.setViewportSize({ width: 1440, height: 420 });
       const scroller = page.locator(".ch-scroll");
-      await scroller.locator("[data-card]").first().waitFor();
+      // The open card's frame has drawn, so no growth of it is still to come.
+      await scroller.locator(".ch-card-open:not(.arriving)").first().waitFor();
+      // The reader goes up from the end: a scroll event, which is what turns following off, only comes of a move.
+      const frames = () =>
+        page.evaluate(
+          () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+        );
+      await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
+      await frames();
       await scroller.evaluate((el) => (el.scrollTop = 0));
+      await frames();
       assert.ok(
         (await scroller.evaluate((el) => el.scrollHeight - el.clientHeight)) > 200,
         "premise",
