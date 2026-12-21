@@ -13,6 +13,8 @@ jobs:
   test:
     name: test (${{ matrix.os }}, node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
+    # A last resort. npm test ends a hung test file itself, after 3 min of silence (10 min on Node 22 and 23); healthy jobs take 6 to 10 minutes.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
