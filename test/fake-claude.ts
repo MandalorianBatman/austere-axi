@@ -3,7 +3,7 @@
 // and the interrupt. It says nothing of Claude Code itself; test/hub-chats.test.ts runs the real one.
 //
 // The words of a turn steer it: HOLD streams some thinking and text and then waits for an interrupt, SLOW answers after
-// a short wait, CRASH exits at once, and UNICODE answers with a character whose bytes arrive in two writes.
+// a short wait, LONG after longer than the four seconds Stop gives a turn, CRASH exits at once, and UNICODE answers with a character whose bytes arrive in two writes.
 // FAKE_CLAUDE_ABSORB makes every message sent mid-turn join the running turn, whatever its priority.
 // FAKE_CLAUDE_LOG names a file that gets one JSON line when the process starts and one for each line it is sent.
 import fs from "node:fs";
@@ -83,6 +83,7 @@ async function run(words: string): Promise<void> {
     return;
   }
   if (/SLOW/.test(words)) await sleep(400);
+  if (/LONG/.test(words)) await sleep(6000);
   const text = /UNICODE/.test(words) ? "caf\u00e9 \u2192 done" : `Echo: ${words}`;
   if (/UNICODE/.test(words)) {
     // The two bytes of é split across stdout writes, as a pipe may split them.

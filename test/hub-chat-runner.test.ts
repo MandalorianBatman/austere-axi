@@ -177,6 +177,8 @@ test("Stop ends the turn and the same process takes the next words", async () =>
   // Well inside the four seconds after which a turn is ended with its process.
   assert.ok(Date.now() - at < 2000, `${Date.now() - at} ms`);
   assert.equal(r.running(chat.id), true);
+  // The owner asked for the stop: the aborted result it ends with is not a failure.
+  assert.equal(getHubChat(db, chat.id)?.error, null);
   await r.send(chat.id, "after the stop");
   await until("the next words answered", () => /Echo: after the stop/.test(recordText(chat)));
   assert.equal(starts().filter((s) => s.cwd === chat.cwd).length, before, "one process throughout");
@@ -221,6 +223,36 @@ test("a chat the server stopped mid-turn starts again with its session resumed",
     .at(-1) as Record<string, any>;
   assert.ok(resumed.args.includes("--resume"));
   await until("idle", () => state(chat.id) === "idle");
+});
+
+test("Stop with words waiting leaves the next turn to run, even when it takes longer than the stop wait", async () => {
+  const r = runner();
+  const chat = await r.create({ task: "HOLD this", folder: repo("stop-wait"), place: "folder" });
+  await until("the live text", () => r.liveOf(chat.id).text.includes("partial answer"));
+  await r.send(chat.id, "LONG next words");
+  r.stop(chat.id);
+  // The next turn runs for six seconds, past the four after which a turn that ignores Stop is killed.
+  await until("the waiting words answered", () => /Echo: LONG next words/.test(recordText(chat)), 30_000);
+  assert.equal(starts().filter((s) => s.cwd === chat.cwd).length, 1, "one process throughout");
+  await until("idle", () => state(chat.id) === "idle");
+  assert.equal(getHubChat(db, chat.id)?.error, null);
+});
+
+test("a stopped subchat reports back as finished, not failed", async () => {
+  const r = runner();
+  const parent = await r.create({ task: "parent", folder: repo("stop-sub"), place: "folder" });
+  await until("the parent idle", () => state(parent.id) === "idle");
+  const child = await r.subchat(parent.id, "HOLD this");
+  await until("the live text", () => r.liveOf(child.id).text.includes("partial answer"));
+  r.stop(child.id);
+  const card = await until(
+    "the report card",
+    () =>
+      db
+        .prepare("SELECT title FROM cards WHERE session = ? AND task_key = ?")
+        .get(parent.id, `subchat-${child.id}`) as { title: string } | undefined,
+  );
+  assert.match(card.title, /^Subchat finished/);
 });
 
 test("a subchat is cut from its parent's work, keeps the folder's place, and reports a failure", async () => {
