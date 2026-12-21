@@ -17,7 +17,7 @@ austere-axi hub notes   # every note, for an agent: [words] [--project p] [--una
 **Top bar**, on the hub and above your review pages, left to right:
 
 - **The mark and name** (its tooltip is the version): opens the Inbox.
-- **Chats** and **Inbox**, the two tabs. The Inbox tab counts the cards waiting on you and the pages that need you. See [Chats](#chats) and [The dashboard](cards.md#the-dashboard).
+- **Chats** and **Inbox**, the two tabs. The Inbox tab counts the cards that need you (every group that does, an unread note too) and the pages that need you. See [Chats](#chats) and [The dashboard](cards.md#the-dashboard).
 - **Pages, Notes and Runs** are in the menu (the three dots, after the gear).
 - **Search** (see below).
 - **The sun or moon** that switches the theme (see [Appearance](#settings)).
@@ -40,7 +40,7 @@ All of these are the local owner's. austere cloud's list rows have only **Open**
 
 **The views:**
 
-- **Inbox** (shown first time; then the last view used): every card agents posted or a firstmate home raised, as a grid, with a chip for each chat to filter by it (see [The dashboard](cards.md#the-dashboard)); a card of a chat opens that chat at the card. The review pages that need you are in the cards' **Waiting on you** group, in the rows below; under the cards, the pages waiting on an agent and the quiet ones (hidden while a chat is chosen). The pages' three groups:
+- **Inbox** (shown first time; then the last view used): every card agents posted or a firstmate home raised, as a grid, with a chip for each chat to filter by it (see [The dashboard](cards.md#the-dashboard)); a card of a chat opens that chat at the card. The review pages that need you are in the cards' **Waiting on you** group, in the rows below; under the cards, the pages waiting on an agent and the quiet ones (a chat, a kind or a search narrows the Inbox to cards and hides every page row). The pages' three groups:
   - **Needs you:** the agent changed the page since you last had it open (`Changed since you looked: 2 revisions`; a page never opened in a browser is not "changed"), a reviewer's notes wait for release, or the last agent run failed.
   - **Waiting on agent:** unanswered notes, with who takes them:
     - **an agent is listening** (a `poll` covers the page);

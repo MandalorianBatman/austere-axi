@@ -6,7 +6,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ### Changed
 
-- **The top bar holds Chats and Inbox.** Search, the theme switch and Settings follow, and a menu holds Pages, Notes and Runs (on a phone, a Menu button in the tab bar). The Inbox is the Cards dashboard with a chip per chat to filter by, the review pages that need you under the cards, and a click on a card of a chat opens that chat at the card. Old `?view=cards`, `?view=chat` and Mothership links land on Inbox or Chats.
+- **The top bar holds Chats and Inbox.** Search, the theme switch and Settings follow, and a menu holds Pages, Notes and Runs (on a phone, a Menu button in the tab bar). The Inbox is the Cards dashboard with a chip per chat to filter by, the review pages that need you in the cards' Waiting on you group, and a click on a card of a chat opens that chat at the card. The Inbox tab, the browser tab's title and the app badge count the cards that need you as well as the pages. Old `?view=cards`, `?view=chat` and Mothership links land on Inbox or Chats.
 - **The Mothership view and the Tasks and Activity panels are gone,** with `GET` and `POST /hub/api/chat`. firstmate stays a source of cards. `HubCard` gains an optional `chat`; `PulseResponse.chat`, `ChatResponse` and `ChatSendRequest` leave `austere-axi/hub-api`.
 
 ### Added
