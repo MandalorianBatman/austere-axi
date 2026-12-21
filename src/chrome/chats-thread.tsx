@@ -99,7 +99,7 @@ export function Thread({
   working: { since: number; doing: string | null } | null;
   /** The chat's cards posted before the part of its record that was read, one line each above the first turn. */
   left: HubCard[];
-  /** The card a link named (the Inbox's click): brought into view as one opened by hand, the end not followed. */
+  /** The open card, when a link names it (the Inbox's click): brought into view as one opened by hand. */
   linked: string | null;
   more: boolean;
   /** The element that scrolls the thread. */
@@ -187,6 +187,7 @@ export function Thread({
         answers={answers}
         onShown={() => shown(c.id)}
         onFold={waitsOnYou(c) ? undefined : () => onFold(c)}
+        scroller={scroller}
       />
     ) : (
       <FoldedCard

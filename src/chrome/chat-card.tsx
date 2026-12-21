@@ -79,6 +79,7 @@ export function OpenInlineCard({
   answers,
   onFold,
   onShown,
+  scroller,
 }: {
   card: HubCard;
   answers: ReturnType<typeof useDrafts>;
@@ -86,6 +87,8 @@ export function OpenInlineCard({
   onShown?: () => void;
   /** The owner can close it by hand; absent when it is open because it is the one that waits. */
   onFold?: () => void;
+  /** The element that scrolls the chat. */
+  scroller(): Element | null;
 }): ReactElement {
   const draft = draftFor(answers.drafts, c);
   const [annotating, setAnnotating] = useState(false);
@@ -216,6 +219,7 @@ export function OpenInlineCard({
               outline={c.since_changed ?? []}
               outlineRef={outline}
               onDrawn={() => setPlaced(true)}
+              scroller={scroller}
             />
           </div>
         )}
@@ -303,7 +307,8 @@ export function OpenInlineCard({
                 {a.label}
               </button>
             ))}
-            {asks ? (
+            {/* A note asks nothing, but words left on its text are sent like any answer. */}
+            {asks || isReady(draft, c) ? (
               <button
                 type="button"
                 className="btn sm ink"

@@ -558,7 +558,9 @@ test("the chat at 1440 and 390, light and dark: each view draws its page, and CH
 function otherChat(
   session: string,
   cwd = REPO,
-): { post(title: string, kind?: string, ago?: number): string } {
+): {
+  post(title: string, kind?: string, ago?: number, more?: { body?: string; task?: string }): string;
+} {
   cli(
     ["chat", "hook", "start"],
     {},
@@ -570,10 +572,17 @@ function otherChat(
     }),
   );
   return {
-    post(title, kind, ago = 1000) {
-      const out = cli(["card", "post", "--title", title, "--action", "Yes"], {
-        CLAUDE_CODE_SESSION_ID: session,
-      });
+    post(title, kind, ago = 1000, { body, task } = {}) {
+      const out = cli(
+        [
+          ...["card", "post", "--title", title],
+          ...(kind === "note" ? [] : ["--action", "Yes"]),
+          ...(task ? ["--task", task] : []),
+          ...(body ? ["--body", "-"] : []),
+        ],
+        { CLAUDE_CODE_SESSION_ID: session },
+        body,
+      );
       const id = /\bid: "?([a-f0-9]{12})/.exec(out)?.[1];
       assert.ok(id, out);
       const db = new DatabaseSync(path.join(HUB, "hub.db"));
@@ -901,6 +910,71 @@ test("a note open in a chat has Done, which folds it away, and nothing to answer
     await close();
   }
 });
+
+test("words left on a note's text in a chat can be sent from there", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const note = otherChat("noted-chat").post("The index is rebuilt", "note", undefined, {
+    body: 'root = Stack([line])\nline = TextContent("The index was rebuilt overnight.")',
+  });
+  const { page, problems, close } = await tab(1440, "dark", "&chat=noted-chat");
+  try {
+    const open = page.locator(`.ch-card-open[data-card="${note}"]:not(.arriving)`);
+    const frame = open.frameLocator("iframe");
+    await frame.getByText("The index was rebuilt overnight.").click({ clickCount: 3 });
+    await frame.locator("button:visible").first().click();
+    await frame.locator("textarea:visible").fill("Errors were logged at 3");
+    await page.keyboard.press("Enter");
+    await open.locator(".ch-card-notes li", { hasText: "Errors were logged at 3" }).waitFor();
+    await open.getByRole("button", { name: "Send" }).click();
+    await page.locator(`.ch-card[data-card="${note}"] .st`, { hasText: "Sent" }).waitFor();
+    assert.match(cli(["card", "answer", note]), /Errors were logged at 3/);
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+// docs/cards.md: a new version's line in the thread links to each statement that changed, and the link scrolls to it.
+for (const width of [1440, 390])
+  test(`a part named in an open card's thread is brought into view in the chat, at ${width}`, async (t) => {
+    if (skipReason) return t.skip(skipReason);
+    const chat = otherChat(`parts-${width}`);
+    const names = Array.from({ length: 40 }, (_, i) => `p${i}`);
+    const post = (first: string) =>
+      chat.post("Ship on which day?", undefined, 1000, {
+        task: `ship-${width}`,
+        body: [
+          `root = Stack([${names.join(", ")}])`,
+          ...names.map((n, i) => `${n} = TextContent("${i ? `Paragraph ${i}` : first}")`),
+        ].join("\n"),
+      });
+    post("Ship on Friday?");
+    const asked = post("Ship on Thursday?");
+    const { page, problems, close } = await tab(width, "dark", "");
+    try {
+      await page.goto(`http://127.0.0.1:${port}/?view=chats&chat=parts-${width}`);
+      const open = page.locator(`.ch-card-open[data-card="${asked}"]:not(.arriving)`);
+      const part = open.frameLocator("iframe").getByText("Ship on Thursday?");
+      const named = open.getByRole("list", { name: "Thread" }).getByRole("button", { name: "p0" });
+      await named.scrollIntoViewIfNeeded();
+      // What shows of the chat: its pane, or on a phone the window.
+      const pane = async () =>
+        width === 390
+          ? { y: 0, height: page.viewportSize()!.height }
+          : (await page.locator(".ch-scroll").boundingBox())!;
+      const above = async () => (await part.boundingBox())!.y < (await pane()).y;
+      assert.ok(await above(), "premise: the part is above what shows");
+      await named.click();
+      const until = Date.now() + 5000;
+      while ((await above()) && Date.now() < until) await page.waitForTimeout(50);
+      const box = (await part.boundingBox())!;
+      const { y, height } = await pane();
+      assert.ok(box.y >= y && box.y + box.height <= y + height, "in view");
+      assert.deepEqual(problems, []);
+    } finally {
+      await close();
+    }
+  });
 
 /** A chat whose card has a body that draws in a frame, as the first chat's do. */
 function framedChat(
