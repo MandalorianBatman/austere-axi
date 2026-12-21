@@ -27,6 +27,7 @@ import { CARD_PRS_SCHEMA, prFacts } from "./card-prs.ts";
 import { answersNext, readyOf, threadsOf, unreadReply } from "./card-thread.ts";
 import { mateState, type MateState } from "./firstmate-inbox.ts";
 import { inTransaction } from "./projects.ts";
+import { needsYou } from "../shared/card-groups.ts";
 import type {
   CardAction,
   CardAnswer,
@@ -429,6 +430,11 @@ export function listCards(db: sqlite.DatabaseSync, f: CardFilter = {}): Card[] {
         (!f.group || c.group === f.group),
     )
     .sort((a, b) => CARD_GROUPS.indexOf(a.group) - CARD_GROUPS.indexOf(b.group) || by(a, b));
+}
+
+/** How many cards wait on the owner, as the Inbox's grid counts them (the sidebar's `cards_need`). */
+export function cardsNeedYou(db: sqlite.DatabaseSync): number {
+  return listCards(db).filter(needsYou).length;
 }
 
 /** The Mothership of a firstmate card's home, as `ready` last read it; read once per home. */

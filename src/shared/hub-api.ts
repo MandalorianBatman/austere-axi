@@ -203,6 +203,8 @@ export interface SidebarInbox {
   total: number;
   /** How many of those need the owner (the inbox view's Needs you group), with or without a project. */
   needs_you?: number;
+  /** How many cards wait on the owner (the Inbox's cards in the groups that need them); the Inbox tab adds it to `needs_you`. */
+  cards_need?: number;
 }
 
 /**

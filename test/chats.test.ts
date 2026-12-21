@@ -597,6 +597,10 @@ test("the owner API: cards in place, subagents nested, facts from the record and
     [card, loose].map((id) => listed.find((x) => x.id === id)?.chat),
     ["one", undefined],
   );
+  // The Inbox tab's count of cards comes with the sidebar, so no tab reads the whole card list for it: both cards
+  // are open decisions, which wait on the owner.
+  const side = await get<{ inbox: { cards_need?: number } }>("/sidebar");
+  assert.equal(side.inbox.cards_need, 2);
   // The Mothership view's conversation route went with the view.
   for (const [method, body] of [
     ["GET", undefined],

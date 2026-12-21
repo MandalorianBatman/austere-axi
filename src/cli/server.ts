@@ -204,6 +204,7 @@ import { splitSpec } from "../shared/packs-meta.ts";
 import {
   CARD_GROUPS,
   bodyCardId,
+  cardsNeedYou,
   cleanAnswer,
   filesCardId,
   getCard,
@@ -4154,8 +4155,13 @@ ${FAVICON_LINK}
         project: projectField(project),
         ...shellInbox(hub, { project: project.id }, copyListening),
       } satisfies InboxResponse);
-    if (route === "sidebar")
-      return send(res, 200, shellSidebar(hub, copyListening) satisfies SidebarResponse);
+    if (route === "sidebar") {
+      const side = shellSidebar(hub, copyListening);
+      return send(res, 200, {
+        ...side,
+        inbox: { ...side.inbox, cards_need: cardsNeedYou(hub.db) },
+      } satisfies SidebarResponse);
+    }
     const more = /^sidebar\/project\/([A-Za-z0-9_-]{1,100})$/.exec(route);
     if (more) {
       const id = more[1];
