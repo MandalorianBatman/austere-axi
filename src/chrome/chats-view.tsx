@@ -276,6 +276,7 @@ export function ChatsView(): ReactElement {
                         answers={answers}
                         onOpen={open}
                         onFold={fold}
+                        onAgent={(a) => to({ chat: summary?.id ?? "", agent: a })}
                         working={agentId ? null : (chat?.working ?? null)}
                         left={agentId ? [] : left}
                         linked={!agentId && openId === linkedCard ? openId : null}

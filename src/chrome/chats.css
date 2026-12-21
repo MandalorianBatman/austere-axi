@@ -550,3 +550,108 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* cards drawn from the chat's own record: they ask nothing, so they are a panel, never a button */
+.ch-rec {
+  margin: 4px 0 4px 84px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--card);
+}
+.ch-rec > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+}
+.ch-rec .cc-kind {
+  color: var(--muted-foreground);
+  font: 500 var(--fs-xs) var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.ch-rec .ttl {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ch-rec .st {
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+}
+.ch-rec.s-running .st {
+  color: var(--primary);
+}
+.ch-rec.s-failed .st {
+  color: var(--destructive);
+}
+.rec-result {
+  margin: 0;
+  padding: 0 10px 8px;
+  color: var(--secondary-foreground);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.rec-todo {
+  margin: 0;
+  padding: 0 10px 8px;
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+.rec-todo li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 1px 0;
+}
+.rec-todo svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  align-self: center;
+  color: var(--muted-foreground);
+}
+.rec-todo li.in_progress svg {
+  color: var(--primary);
+}
+.rec-todo li.completed > span {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+}
+.rec-file {
+  border-top: 1px solid var(--border-subtle);
+  font-size: var(--fs-sm);
+}
+.rec-file summary {
+  display: flex;
+  gap: 8px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.rec-file .path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+.rec-diff {
+  margin: 0;
+  padding: 6px 10px;
+  overflow-x: auto;
+  background: var(--secondary);
+  font: var(--fs-xs) var(--font-mono);
+}
+.rec-diff .del,
+.rec-file summary .del {
+  color: var(--destructive);
+}
+.rec-diff .add,
+.rec-file summary .add {
+  color: var(--primary);
+}
