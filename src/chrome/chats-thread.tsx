@@ -131,8 +131,12 @@ export function Thread({
     shownOpen.current = openId;
   }, [openId]);
   const shown = (id: string) => {
-    if (reveal.current !== id) return;
+    // A plain card mounts already placed, so this runs in the commit that opens it, before the effect above has
+    // recorded it: it is the card that replaced the one shown until now.
+    const justOpened = !!shownOpen.current && shownOpen.current !== id;
+    if (reveal.current !== id && !justOpened) return;
     reveal.current = null;
+    if (justOpened) follow.current = false;
     root.current
       ?.querySelector(`[data-card="${id}"]`)
       ?.scrollIntoView({ block: "nearest", behavior: "instant" });
