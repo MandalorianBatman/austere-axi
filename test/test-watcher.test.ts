@@ -54,7 +54,7 @@ test("waits on a command", () => {
 });
 `,
     );
-    const env = { ...process.env, AUSTERE_AXI_TEST_SILENCE_MS: "4000" };
+    const env: NodeJS.ProcessEnv = { ...process.env, AUSTERE_AXI_TEST_SILENCE_MS: "4000" };
     // The runner of this file sets these for its own children: a nested run would report into it.
     delete env.NODE_TEST_CONTEXT;
     const began = Date.now();
