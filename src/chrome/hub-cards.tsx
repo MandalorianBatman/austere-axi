@@ -638,7 +638,7 @@ export function InboxView(): ReactElement {
           <>
             <ViewHeader
               title="Inbox"
-              summary={`${plural(all.length, "card")} · ${needing} need you`}
+              summary={`${plural(all.length, "card")}${needPages.length ? `, ${plural(needPages.length, "page")}` : ""} · ${needing} need you`}
               filter={
                 <>
                   <span className="cards-break" aria-hidden="true" />
