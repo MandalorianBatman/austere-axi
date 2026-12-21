@@ -504,9 +504,8 @@ test("a phone steps through the list, the chat and the ticket, and the browser's
   }
 });
 
-test("screenshots: the chat at 1440 and 390, light and dark", async (t) => {
+test("the chat at 1440 and 390, light and dark: each view draws its page, and CHATS_SHOTS keeps pictures", async (t) => {
   if (skipReason) return t.skip(skipReason);
-  if (!process.env.CHATS_SHOTS) return t.skip("CHATS_SHOTS names no folder");
   for (const scheme of ["light", "dark"] as const) {
     const wide = await tab(1440, scheme);
     try {
