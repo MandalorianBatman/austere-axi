@@ -1953,8 +1953,8 @@ async function brightest(page: Page, frame: Locator): Promise<number> {
   }, png.toString("base64"));
 }
 
-// The owner's standing direction: cards must not flash when they appear. Each body flashed white in the dark theme from
-// when its page was parsed until its runtime named a colour scheme.
+// Asked for by the owner: a card does not flash as it appears. A body's frame can be painted white in the dark theme
+// from when its page is parsed until its runtime names a colour scheme.
 test("in the dark theme a card's body is dark before its runtime starts: in the grid, on arrival and opened", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const body = 'root = Stack([t])\nt = TextContent("Month and year.")';
