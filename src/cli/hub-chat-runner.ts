@@ -17,7 +17,7 @@ import { findOnPath, spawnSpec } from "./adapters/index.ts";
 import { postCard } from "./cards.ts";
 import { registerChatSession } from "./chats.ts";
 import { runningHubChats } from "./chats-read.ts";
-import { killTree, runEnv, withCliShim } from "./dispatch.ts";
+import { groupAlive, killTree, runEnv, withCliShim } from "./dispatch.ts";
 import {
   addHubChat,
   closePermits,
@@ -169,11 +169,18 @@ export class ChatRunner {
           patchHubChat(this.o.db, row.id, { state: "idle" });
           continue;
         }
+        let sent = 0;
         (async () => {
-          for (const words of again) await this.send(row.id, words);
-        })().catch((err: Error) =>
-          patchHubChat(this.o.db, row.id, { state: "failed", error: err.message }),
-        );
+          for (const words of again) {
+            await this.send(row.id, words);
+            sent++;
+          }
+        })().catch((err: Error) => {
+          // Claude Code would not start: the words it never got stay kept, and the owner's next send gives them first.
+          for (const words of again.slice(sent))
+            if (words !== CUT_OFF) keepWords(this.o.db, row.id, words, 0);
+          patchHubChat(this.o.db, row.id, { state: "failed", error: err.message });
+        });
       } catch (err) {
         patchHubChat(this.o.db, row.id, { state: "failed", error: (err as Error).message });
       }
@@ -294,6 +301,11 @@ export class ChatRunner {
     if (!row) throw new ChatError("no such hub chat", 404);
     const words = typeof text === "string" ? text.trim() : "";
     if (!words) throw new ChatError("text is the owner's words");
+    const held = row.state === "failed" ? keptWords(this.o.db, id) : [];
+    if (held.length) {
+      dropWords(this.o.db, id);
+      for (const w of held) await this.send(id, w.text);
+    }
     const l = this.live.get(id) ?? this.start(row);
     if (l.idle) clearTimeout(l.idle);
     l.idle = undefined;
@@ -366,7 +378,9 @@ export class ChatRunner {
       killTree(pid, "SIGTERM");
       // Not once it has gone: its pid may be another program's by then.
       setTimeout(() => {
-        if (l.child.exitCode === null && l.child.signalCode === null) killTree(pid, "SIGKILL");
+        // The leader may have exited with its children still running: the group decides where there is one.
+        if ((l.child.exitCode === null && l.child.signalCode === null) || groupAlive(pid))
+          killTree(pid, "SIGKILL");
       }, 2000).unref();
     }
     closePermits(this.o.db, id);
@@ -378,10 +392,20 @@ export class ChatRunner {
     this.bump();
   }
 
-  /** Server shutting down: every process ends. */
-  close(): void {
+  /** Server shutting down: every process tree ends, and this resolves once they have (or after a short grace). */
+  async close(): Promise<void> {
     this.closed = true;
+    const lives = [...this.live.values()];
     for (const id of [...this.live.keys()]) this.release(id);
+    const gone = (l: Live) =>
+      (l.child.exitCode !== null || l.child.signalCode !== null) &&
+      !(l.child.pid && groupAlive(l.child.pid));
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    for (const deadline = Date.now() + 3000; !lives.every(gone) && Date.now() < deadline;)
+      await sleep(50);
+    for (const l of lives) if (!gone(l) && l.child.pid) killTree(l.child.pid, "SIGKILL");
+    for (const deadline = Date.now() + 500; !lives.every(gone) && Date.now() < deadline;)
+      await sleep(50);
   }
 
   private start(row: HubChatRow): Live {

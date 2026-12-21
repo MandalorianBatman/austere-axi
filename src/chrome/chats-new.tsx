@@ -204,8 +204,6 @@ export function Composer({ id, working }: { id: string; working: boolean }): Rea
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
-  const latest = useRef("");
-  latest.current = text;
   const post = async (verb: "send" | "stop", body: object) => {
     const r = await send<ChatActionResponse>(
       `/hub/api/chats/${encodeURIComponent(id)}/${verb}`,
@@ -220,8 +218,8 @@ export function Composer({ id, working }: { id: string; working: boolean }): Rea
     setSending(true);
     const ok = await post("send", { text: words });
     setSending(false);
-    // Words typed while the send was out stay: only the box the owner sent from is emptied.
-    if (ok && latest.current === text) setText("");
+    // Words typed while the send was out stay: only the words that went are taken out of the box.
+    if (ok) setText((now) => (now.startsWith(text) ? now.slice(text.length).trimStart() : now));
     if (ok) area.current?.focus();
   };
   const key = (e: KeyboardEvent) => {

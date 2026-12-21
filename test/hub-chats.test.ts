@@ -30,6 +30,7 @@ import {
   claudeChatArgs,
   CHAT_PERMISSION_TOOL,
 } from "../src/cli/adapters/claude.ts";
+import { bash } from "./bash.ts";
 import { findOnPath } from "../src/cli/programs.ts";
 import type {
   CardsResponse,
@@ -788,7 +789,7 @@ test("a hook command passes the program and entry paths to bash as literal words
   const settings = chatHookSettings(node, path.join(dir, "cli $x.mjs")) as {
     hooks: { SessionStart: { hooks: { command: string }[] }[] };
   };
-  const out = execFileSync("bash", ["-c", settings.hooks.SessionStart[0].hooks[0].command], {
+  const out = execFileSync(bash(), ["-c", settings.hooks.SessionStart[0].hooks[0].command], {
     encoding: "utf8",
   });
   assert.equal(out, `${path.join(dir, "cli $x.mjs").replace(/\\/g, "/")}|chat`);

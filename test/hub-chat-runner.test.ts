@@ -40,6 +40,8 @@ async function until<T>(
   }
 }
 
+const quote = (p: string) => p.replace(/'/g, `'\\''`);
+
 before(async () => {
   fs.mkdirSync(STATE, { recursive: true });
   // The runner writes its files into the state folder of the process it runs in.
@@ -49,15 +51,15 @@ before(async () => {
     shim,
     process.platform === "win32"
       ? `@"${process.execPath}" "${FAKE}" %*\r\n`
-      : `#!/bin/sh\nexec '${process.execPath}' '${FAKE}' "$@"\n`,
+      : `#!/bin/sh\nexec '${quote(process.execPath)}' '${quote(FAKE)}' "$@"\n`,
     { mode: 0o755 },
   );
   bin = shim;
   db = await openDatabase(path.join(STATE, "hub.db"));
 });
 
-after(() => {
-  for (const r of runners) r.close();
+after(async () => {
+  await Promise.all(runners.map((r) => r.close()));
   db.close();
   fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
 });
@@ -366,4 +368,49 @@ test("a permission card closes when its chat's process ends", async () => {
   assert.ok(open());
   r.release(chat.id);
   assert.ok(!open());
+});
+
+test("words kept through a start that failed are sent first by the next words", async () => {
+  const chat = await runner().create({
+    task: "HOLD for failed start",
+    folder: repo("failed-start"),
+    place: "folder",
+  });
+  await until("working", () => state(chat.id) === "working");
+  await runners.at(-1)!.close();
+  db.prepare("DELETE FROM hub_chat_words WHERE chat = ?").run(chat.id);
+  keepWords(db, chat.id, "words before the failure", 0);
+  // No claude to start: the resumed chat fails, and its waiting words must stay.
+  const noClaude = runner({ bin: undefined, env: { PATH: "" } });
+  noClaude.resumeCut();
+  await until("failed", () => state(chat.id) === "failed");
+  assert.deepEqual(
+    db
+      .prepare("SELECT text FROM hub_chat_words WHERE chat = ?")
+      .all(chat.id)
+      .map((r) => r.text),
+    ["words before the failure"],
+  );
+  const mark = logged().length;
+  await runner().send(chat.id, "next words");
+  await until("both sent", () => /next words/.test(JSON.stringify(logged().slice(mark))));
+  const sent = logged()
+    .slice(mark)
+    .flatMap((l) => (l.line?.type === "user" ? [JSON.stringify(l.line)] : []));
+  assert.match(sent[0], /words before the failure/);
+  assert.match(sent[1], /next words/);
+});
+
+test("close resolves only after the chat's process has ended", async () => {
+  const r = runner();
+  const chat = await r.create({
+    task: "HOLD for close",
+    folder: repo("close-wait"),
+    place: "folder",
+  });
+  await until("the live text", () => r.liveOf(chat.id).text.includes("partial"));
+  const pid = (r as unknown as { live: Map<string, { child: { pid: number } }> }).live.get(chat.id)!
+    .child.pid;
+  await r.close();
+  assert.throws(() => process.kill(pid, 0), "the process is gone when close resolves");
 });

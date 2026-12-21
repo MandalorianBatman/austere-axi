@@ -5793,8 +5793,7 @@ ${FAVICON_LINK}
     for (const server of listeners.values()) server.close();
     // The runs' process trees go first (dispatcher.close waits for them): until then a harness could
     // still write the page, so the lock stays. Everything else is on disk; then a replacement server can take the state dir.
-    chatRunner.close();
-    void Promise.all([dispatcher.close(), triggers.close()]).finally(() => {
+    void Promise.all([chatRunner.close(), dispatcher.close(), triggers.close()]).finally(() => {
       releaseLock();
       setTimeout(() => {
         changes.close();
