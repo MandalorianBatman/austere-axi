@@ -589,6 +589,8 @@ export interface ChatDetailResponse extends ChatSummary {
   prs: CardPr[];
   /** The summary page first, then the other pages its sessions wrote, newest first; archived pages are left out. */
   pages: ChatPage[];
+  /** The cards the chat posted, each as `GET /hub/api/cards/<id>` shows it, in the order posted. */
+  cards: HubCard[];
   model: string | null;
   /**
    * Claude Code's estimate at API prices, over the chat's sessions that have one: it writes it when a session is
