@@ -18,7 +18,7 @@ import { openDatabase } from "../src/cli/hub.ts";
 
 const WORK = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-chat-runner-")));
 const STATE = path.join(WORK, "state");
-const CONFIG = path.join(WORK, "claude");
+const CONFIG = path.join(WORK, "claude-config");
 const LOG = path.join(WORK, "claude.log");
 const FAKE = path.join(import.meta.dirname, "fake-claude.ts");
 let bin = "";
