@@ -427,6 +427,40 @@ test(
   },
 );
 
+test(
+  "a server restart in the middle of a turn resumes that turn instead of failing the chat",
+  { skip },
+  async () => {
+    const model = await fakeAnthropic(script);
+    CLEANUP.push(model.close);
+    const folder = repo("repo-cut");
+    const s = await serve("cut", model.url);
+    const made = await s.api<ChatActionResponse>("/chats", { task: "first", folder, place: "folder" });
+    await idle(s, made.id);
+    await s.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: "HANG please" });
+    await until("the second turn to be working", async () => {
+      const c = (await s.api<ChatsResponse>("/chats")).chats.find((x) => x.id === made.id);
+      return c?.status === "working" && c.hub?.running;
+    });
+    await stop(s.child);
+    const again = await serve("cut", model.url);
+    // Words reach Claude Code before the runner reports, so a start that threw only shows as a failed state in between.
+    let failed = false;
+    await until("the cut turn to be carried on", async () => {
+      const d = await again.api<ChatDetailResponse>(`/chats/${made.id}`);
+      failed ||= d.status === "failed" || d.hub?.error != null;
+      return (
+        d.status !== "working" &&
+        d.turns.some((t) => t.who === "mate" && /Echo: The hub restarted/.test(t.text))
+      );
+    });
+    const final = await again.api<ChatDetailResponse>(`/chats/${made.id}`);
+    assert.equal(failed, false, "the chat was marked failed while it resumed");
+    assert.equal(owner(final)[0], "first");
+    assert.match(owner(final)[1], /^The hub restarted while you were working/);
+  },
+);
+
 // ── no Claude Code needed ──
 
 test("the process starts with every permission ask routed to the hub and no bypass", () => {

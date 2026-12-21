@@ -148,7 +148,11 @@ export class ChatRunner {
       .all() as unknown as HubChatRow[]) {
       if (this.live.has(row.id)) continue;
       if (!fs.existsSync(this.transcript(row))) {
-        patchHubChat(this.o.db, row.id, { state: "idle" });
+        // Claude Code had not written the session yet, so there is nothing to resume and the words are not kept.
+        patchHubChat(this.o.db, row.id, {
+          state: "idle",
+          error: "The hub restarted before this turn was saved. Send your words again.",
+        });
         continue;
       }
       this.send(row.id, CUT_OFF).catch((err: Error) =>
