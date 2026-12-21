@@ -303,6 +303,33 @@ function chatPages(db: sqlite.DatabaseSync, id: string): ChatPage[] {
   return [...pages.filter((p) => p.summary), ...pages.filter((p) => !p.summary)];
 }
 
+/** The subagent's last words, which Claude Code writes only in its own record when it ran in the background. */
+function lastWords(record: string): string | null {
+  const s = stat(record);
+  if (!s) return null;
+  const { text } = readTail(record, s.size);
+  const turns = parseSession(text, s.mtimeMs, s.mtimeMs, { sidechain: true }).turns;
+  const said = turns.findLast((t) => t.who === "mate" && t.text)?.text.trim();
+  return said ? said.slice(0, 600) : null;
+}
+
+/**
+ * A subagent card says `running` from its launch alone: what its record and meta file say since settles it. Never
+ * changes a card that already has its result (a foreground agent's).
+ */
+function settleSubtasks(turns: ChatTurn[], agents: ReturnType<typeof agentsOf>, now: number): void {
+  for (const t of turns)
+    for (const c of t.records ?? []) {
+      if (c.kind !== "subtask" || c.state !== "running" || !c.agent) continue;
+      const found = agents.find((a) => a.agent.id === c.agent);
+      if (!found) continue;
+      if (found.agent.finished) {
+        c.state = "done";
+        c.result = found.record ? lastWords(found.record) : null;
+      } else if (now - found.agent.updated_at > STALE_MS) c.state = "ended";
+    }
+}
+
 export async function readChatDetail(
   db: sqlite.DatabaseSync,
   id: string,
@@ -326,6 +353,7 @@ export async function readChatDetail(
     }
     turns.push(...parseSession(text, read[i]?.mtime ?? 0, now, { cards: own }).turns);
   });
+  settleSubtasks(turns, agentsOf(rows), now);
   const facts = prFacts(db);
   const urls = new Set(
     [...read.flatMap((r) => r?.facts.prs ?? []), ...cards.map((c) => c.url)]

@@ -505,6 +505,48 @@ export interface CardAnswersResult {
   results: { id: string; sent: boolean; via?: string; version?: number; error?: string }[];
 }
 
+/**
+ * A card drawn from the chat's own record, with no token spent on it: it asks nothing, so the Inbox never lists it.
+ * `id` is stable (the tool call's), so a card the record updates (a to-do list ticking) is the same one.
+ */
+export type RecordCard = SubtaskCard | TodoCard | FilesCard;
+
+/** A subagent the chat started: what it was asked, where it stands and what it answered. */
+export interface SubtaskCard {
+  kind: "subtask";
+  id: string;
+  at: number;
+  goal: string;
+  /** `ended`: it stopped writing without finishing. */
+  state: "running" | "done" | "failed" | "ended";
+  /** The agent's last words, first 600 characters; null while it has none. */
+  result: string | null;
+  /** The subagent's id (`?agent=` opens its chat); null until Claude Code names it. */
+  agent: string | null;
+}
+
+/** The agent's own task list. */
+export interface TodoCard {
+  kind: "todo";
+  id: string;
+  at: number;
+  items: { text: string; status: "pending" | "in_progress" | "completed" }[];
+}
+
+/** What one turn of the agent edited, file by file, with the diff of each. */
+export interface FilesCard {
+  kind: "files";
+  id: string;
+  at: number;
+  files: {
+    path: string;
+    added: number;
+    removed: number;
+    /** Lines prefixed `-` and `+`, the edits one after another; cut at 8000 characters. */
+    diff: string;
+  }[];
+}
+
 /** One turn of a chat. Times are ms since the epoch. */
 export interface ChatTurn {
   id: string;
@@ -521,6 +563,8 @@ export interface ChatTurn {
   detail?: string;
   /** The ids of the cards posted during this turn, which ends where they were. */
   cards?: string[];
+  /** The cards drawn from the record that this turn's tool calls made, where they ran. */
+  records?: RecordCard[];
   /** Sent from the hub, through firstmate's inbox (the rest of the owner's turns were typed in its terminal); or `reply`: the Mothership's published answer to such a message. */
   via?: "hub" | "reply";
   /** A hub-sent turn: when the Mothership took the note, null while it has not; absent for other turns. */

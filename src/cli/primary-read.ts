@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ChatTurn } from "../shared/hub-api.ts";
+import { RecordCards } from "./record-cards.ts";
 
 /** How much of the Mothership's session file's end is read. */
 const TAIL_BYTES = 4 * 1024 * 1024;
@@ -101,6 +102,16 @@ function ownerText(t: string): boolean {
   );
 }
 
+/** A tool result's words: a string, or the text blocks of a list. */
+function resultText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((b: unknown) => (b && typeof b === "object" ? (b as { text?: unknown }).text : null))
+    .filter((t) => typeof t === "string")
+    .join("\n");
+}
+
 export interface ParsedChat {
   turns: ChatTurn[];
   /** Busy since when (ms), and the tool call it is on; null when its turn is not running. */
@@ -146,6 +157,7 @@ export function parseSession(
   let model: string | null = null;
   let read = false;
   let next = 0;
+  const records = new RecordCards();
   // Thinking is written before the words or the tool call it led to: it joins their turn, which starts with them.
   let thought = "";
   const think = (turn: ChatTurn, words: string) => {
@@ -178,6 +190,7 @@ export function parseSession(
     turns.push((mate = { id, who: "note", at, text: "Updated the summary", tools: [] }));
   };
   const fromOwner = (id: string, at: number, words: string) => {
+    records.nextTurn();
     mate = null;
     thought = "";
     busySince = at;
@@ -242,11 +255,30 @@ export function parseSession(
     const content = (r.message as { content?: unknown } | undefined)?.content;
     const blocks = (Array.isArray(content) ? content : [{ type: "text", text: content }]).filter(
       (b: unknown) => !!b && typeof b === "object",
-    ) as { type?: string; text?: unknown; thinking?: unknown; name?: unknown; input?: unknown }[];
+    ) as {
+      type?: string;
+      text?: unknown;
+      thinking?: unknown;
+      name?: unknown;
+      input?: unknown;
+      id?: unknown;
+      tool_use_id?: unknown;
+      content?: unknown;
+      is_error?: unknown;
+    }[];
     if (r.type === "user") {
       // A tool's result, or anything else that reaches the session, keeps (or sets) it working.
       busySince ??= at;
-      if (blocks.some((b) => b.type === "tool_result")) continue;
+      const answered = blocks.filter((b) => b.type === "tool_result");
+      for (const b of answered)
+        if (typeof b.tool_use_id === "string")
+          records.result(
+            b.tool_use_id,
+            resultText(b.content),
+            b.is_error === true,
+            r.toolUseResult,
+          );
+      if (answered.length) continue;
       const words = blocks
         .filter((b) => b.type === "text" && typeof b.text === "string")
         .map((b) => b.text as string)
@@ -282,7 +314,12 @@ export function parseSession(
         else thought = thought ? `${thought}\n\n${b.thinking.trim()}` : b.thinking.trim();
       } else if (b.type === "tool_use" && typeof b.name === "string") {
         doing = toolLine(b.name, b.input);
-        (agentTurn(id, at).tools ??= []).push(doing);
+        const turn = agentTurn(id, at);
+        (turn.tools ??= []).push(doing);
+        const made = typeof b.id === "string" ? records.use(b.id, b.name, b.input, at) : null;
+        // Drawn after the turn's words: a turn is the unit the screen places, so the card stays in the turn whose call
+        // made it, and a card the record changes later (a ticking list) is the same object.
+        if (made?.fresh) (turn.records ??= []).push(made.card);
         lastTool = { line: doing, at };
         said = false;
         busySince ??= at;
