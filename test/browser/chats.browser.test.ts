@@ -102,6 +102,8 @@ morning = TradeoffOption("Saturday morning", 1, 3, [3], ["someone must be on cal
 async function tab(
   width: number,
   scheme: "light" | "dark" = "dark",
+  /** What follows ?view=chats; the chat is named, as a wide screen's first read of the view would pin it. */
+  query = `&chat=${SESSION}`,
 ): Promise<{ page: Page; problems: string[]; close(): Promise<void> }> {
   const context = await browser.newContext({
     viewport: { width, height: width > 500 ? 900 : 844 },
@@ -113,7 +115,7 @@ async function tab(
   page.on("console", (m) => {
     if (m.type() === "error") problems.push(`console error: ${m.text()}`);
   });
-  await page.goto(`http://127.0.0.1:${port}/?view=chats&login=${await login()}`);
+  await page.goto(`http://127.0.0.1:${port}/?view=chats${query}&login=${await login()}`);
   await page
     .locator(".ch-row")
     .first()
@@ -323,8 +325,9 @@ test("the chat: markdown replies, thinking and tool calls folded, cards inline w
     assert.equal(await open.getAttribute("data-card"), CARDS[2]);
     // A first read lands on the end of the chat, so the open card is in view and its frame can draw (a frame out of
     // view is held back by the browser).
-    await open.locator(".ch-card-body.drawn").waitFor();
+    await page.locator(".ch-card-open:not(.arriving)").waitFor();
     assert.ok(await open.locator("footer").isVisible());
+    assert.equal(await page.locator(".ch-card-open.arriving").count(), 0);
     assert.deepEqual(
       await page
         .locator(".ch-card")
@@ -343,7 +346,12 @@ test("the chat: markdown replies, thinking and tool calls folded, cards inline w
     // The first card sits before the turns that follow it, not at the end.
     assert.ok(order.findIndex((ids) => ids.includes(CARDS[0])) < order.length - 3);
     // Cards only.
-    await page.getByRole("radio", { name: "Cards only" }).click();
+    await page.getByRole("radio", { name: "Everything" }).focus();
+    await page.keyboard.press("ArrowRight");
+    assert.equal(
+      await page.getByRole("radio", { name: "Cards only" }).getAttribute("aria-checked"),
+      "true",
+    );
     assert.equal(await page.locator(".ch-turn").count(), 0);
     assert.equal(await page.locator("[data-card]").count(), 3);
     await page.getByRole("radio", { name: "Everything" }).click();
@@ -395,6 +403,16 @@ test("the ticket: the facts austere-axi reads above the summary page in the revi
       .getByText("The plan")
       .waitFor();
     assert.equal(await tabs.nth(1).getAttribute("aria-selected"), "true");
+    // The arrow keys move between the tabs, and only the selected one is a Tab stop.
+    await tabs.nth(1).focus();
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await tabs.nth(0).getAttribute("aria-selected"), "true");
+    assert.deepEqual(await tabs.evaluateAll((els) => els.map((e) => e.getAttribute("tabindex"))), [
+      "0",
+      "-1",
+    ]);
+    // Nothing in the frame leads out to the hub, which would open inside the ticket.
+    assert.equal(await frame.locator("a.bar-home, .bar-search").count(), 0);
     assert.deepEqual(problems, []);
   } finally {
     await close();
@@ -411,6 +429,22 @@ test("a subagent: read only, with no summary page and no box", async (t) => {
     assert.equal(await page.locator(".ch-switch").count(), 0);
     assert.equal(await page.locator("iframe.ch-page").count(), 0);
     assert.match((await page.locator(".ch-ticket").textContent()) ?? "", /no summary page/);
+    // Its own facts, and whose it is: not the parent's status, waiting count or subagent count.
+    const own = await page
+      .locator(".ch-facts")
+      .evaluate((dl) =>
+        [...dl.querySelectorAll("dt")].map((dt) => [
+          dt.textContent,
+          dt.nextElementSibling?.textContent,
+        ]),
+      );
+    assert.deepEqual(
+      own.map(([n]) => n),
+      ["Status", "Subagent", "Parent", "Folder"],
+    );
+    assert.equal(own[2][1], "Probe chat");
+    assert.match(own[1][1] ?? "", /read only/);
+    assert.ok(!/waiting|Needs you/.test(own[0][1] ?? ""));
     assert.equal(await page.locator(".ch-mid textarea, .ch-mid input").count(), 0);
     assert.deepEqual(problems, []);
   } finally {
@@ -418,36 +452,40 @@ test("a subagent: read only, with no summary page and no box", async (t) => {
   }
 });
 
-test("a phone steps through the list, the chat and the ticket, and back", async (t) => {
+test("a phone steps through the list, the chat and the ticket, and the browser's Back steps back", async (t) => {
   if (skipReason) return t.skip(skipReason);
-  const { page, problems, close } = await tab(390);
+  const { page, problems, close } = await tab(390, "dark", "");
   try {
     const shown = (sel: string) => page.locator(sel).isVisible();
-    assert.deepEqual(
-      [await shown(".ch-left"), await shown(".ch-mid"), await shown(".ch-right")],
-      [true, false, false],
-    );
+    const steps = async () => [
+      await shown(".ch-left"),
+      await shown(".ch-mid"),
+      await shown(".ch-right"),
+    ];
+    // No chat in the address: the list, at its top, with no chat picked for the owner.
+    assert.deepEqual(await steps(), [true, false, false]);
+    assert.equal(new URL(page.url()).searchParams.has("chat"), false);
+    assert.equal(await page.evaluate(() => window.scrollY), 0);
     await page.locator(".ch-list .ch-row").first().click();
-    assert.deepEqual(
-      [await shown(".ch-left"), await shown(".ch-mid"), await shown(".ch-right")],
-      [false, true, false],
-    );
+    assert.deepEqual(await steps(), [false, true, false]);
     await page.getByRole("button", { name: "Ticket" }).click();
     await page.locator(".ch-right .ch-facts").waitFor();
-    assert.deepEqual(
-      [await shown(".ch-left"), await shown(".ch-mid"), await shown(".ch-right")],
-      [false, false, true],
-    );
-    await page.locator(".ch-right .ch-back").click();
-    assert.deepEqual(
-      [await shown(".ch-left"), await shown(".ch-mid"), await shown(".ch-right")],
-      [false, true, false],
-    );
+    assert.deepEqual(await steps(), [false, false, true]);
+    // Back from the ticket is the chat, and from the chat the list: each step is an entry in the history.
+    await page.goBack();
+    assert.deepEqual(await steps(), [false, true, false]);
+    await page.goBack();
+    assert.deepEqual(await steps(), [true, false, false]);
+    await page.goForward();
+    assert.deepEqual(await steps(), [false, true, false]);
+    // A link that names the chat opens the chat, with the open card drawn and in view.
+    await page.goto(`${page.url().split("?")[0]}?view=chats&chat=${SESSION}`);
+    await page.locator(".ch-card-open:not(.arriving)").waitFor();
+    assert.deepEqual(await steps(), [false, true, false]);
+    const box = (await page.locator(".ch-card-open").boundingBox())!;
+    assert.ok(box.y < 844 && box.y + box.height > 0, "the open card is on screen");
     await page.getByRole("button", { name: "Back to the chats" }).click();
-    assert.deepEqual(
-      [await shown(".ch-left"), await shown(".ch-mid"), await shown(".ch-right")],
-      [true, false, false],
-    );
+    assert.deepEqual(await steps(), [true, false, false]);
     // Nothing runs wider than the phone.
     assert.ok((await page.evaluate(() => document.documentElement.scrollWidth)) <= 390);
     assert.deepEqual(problems, []);
@@ -462,22 +500,22 @@ test("screenshots: the chat at 1440 and 390, light and dark", async (t) => {
   for (const scheme of ["light", "dark"] as const) {
     const wide = await tab(1440, scheme);
     try {
-      await wide.page.locator(".ch-card-open iframe").waitFor();
+      await wide.page.locator(".ch-card-open:not(.arriving) iframe").waitFor();
       await wide.page
         .frameLocator("iframe.ch-page")
         .frameLocator("iframe")
         .getByText("Sessions in Postgres")
         .waitFor();
-      await wide.page.locator(".ch-card-open .ch-card-body.drawn").waitFor();
+
       await shot(wide.page, `chats-1440-${scheme}`);
     } finally {
       await wide.close();
     }
-    const phone = await tab(390, scheme);
+    const phone = await tab(390, scheme, "");
     try {
       await shot(phone.page, `chats-390-list-${scheme}`);
       await phone.page.locator(".ch-list .ch-row").first().click();
-      await phone.page.locator(".ch-card-open .ch-card-body.drawn").waitFor();
+      await phone.page.locator(".ch-card-open:not(.arriving)").waitFor();
       await shot(phone.page, `chats-390-chat-${scheme}`);
       await phone.page.getByRole("button", { name: "Ticket" }).click();
       await phone.page
@@ -492,6 +530,113 @@ test("screenshots: the chat at 1440 and 390, light and dark", async (t) => {
   }
 });
 
+/** A session that is another chat: started by the hook, with the cards it posts (given a time, to sit in order). */
+function otherChat(session: string): { post(title: string, kind?: string, ago?: number): string } {
+  cli(
+    ["chat", "hook", "start"],
+    {},
+    JSON.stringify({
+      session_id: session,
+      transcript_path: path.join(CONFIG, "projects", "shop", `${session}.jsonl`),
+      cwd: REPO,
+      source: "startup",
+    }),
+  );
+  return {
+    post(title, kind, ago = 1000) {
+      const out = cli(["card", "post", "--title", title, "--action", "Yes"], {
+        CLAUDE_CODE_SESSION_ID: session,
+      });
+      const id = /\bid: "?([a-f0-9]{12})/.exec(out)?.[1];
+      assert.ok(id, out);
+      const db = new DatabaseSync(path.join(HUB, "hub.db"));
+      db.exec("PRAGMA busy_timeout = 5000");
+      db.prepare(
+        "UPDATE cards SET session = ?, session_at = ?, kind = COALESCE(?, kind) WHERE id = ?",
+      ).run(session, Date.now() - ago, kind ?? null, id);
+      db.close();
+      return id;
+    },
+  };
+}
+
+test("with no chat in the address the most recent is pinned there, and another chat's activity does not swap it", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await tab(1440, "dark", "");
+  try {
+    await page.waitForURL((u) => u.searchParams.get("chat") === SESSION);
+    assert.match((await page.locator(".ch-head h2").textContent()) ?? "", /Probe chat/);
+    // Another session starts a chat and posts a card: it is the most recent now, and the chat read stays.
+    otherChat("other-one").post("Another question");
+    await page.locator(".ch-list > ul > li").nth(1).waitFor();
+    assert.equal(await page.locator(".ch-list > ul > li").count(), 2);
+    assert.ok(
+      !/Probe chat/.test((await page.locator(".ch-list > ul > li").first().textContent()) ?? ""),
+    );
+    assert.equal(new URL(page.url()).searchParams.get("chat"), SESSION);
+    assert.match((await page.locator(".ch-head h2").textContent()) ?? "", /Probe chat/);
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+test("a card being answered stays open when a newer one arrives; Fold closes a card that is open by default", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const mine = otherChat("hold-chat");
+  const asked = mine.post("Which branch?", undefined, 5000);
+  const { page, problems, close } = await tab(1440, "dark", "&chat=hold-chat");
+  try {
+    const open = page.locator(`.ch-card-open[data-card="${asked}"]`);
+    await open.waitFor();
+    // A waiting decision can be declined; the card has its own link-free body here, so nothing else is offered.
+    await open.getByRole("button", { name: "Decline" }).waitFor();
+    await open.getByRole("textbox", { name: "Reply" }).fill("Not sure yet");
+    mine.post("A newer question");
+    await page.locator(".ch-card", { hasText: "A newer question" }).waitFor();
+    // The newer card waits too, but the one with an answer typed on it keeps its place.
+    assert.equal(await open.count(), 1);
+    assert.equal(await page.locator(".ch-card-open").count(), 1);
+
+    // A card that is open only because it is the last one: Fold closes it.
+    const note = otherChat("fold-chat").post("A note for you", "note");
+    await page.goto(`http://127.0.0.1:${port}/?view=chats&chat=fold-chat`);
+    const card = page.locator(`.ch-card-open[data-card="${note}"]`);
+    await card.waitFor();
+    await card.getByRole("button", { name: "Fold" }).click();
+    await page.locator(`.ch-card[data-card="${note}"]`).waitFor();
+    assert.equal(await page.locator(".ch-card-open").count(), 0);
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+test("a read that fails says so, and never shows another chat's words in its place", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, close } = await tab(1440);
+  try {
+    await page.route(`**/hub/api/chats/${SESSION}?agent=*`, (r) =>
+      r.fulfill({ status: 500, json: { error: "internal error" } }),
+    );
+    await page.locator(".ch-agents .ch-row").click();
+    await page.locator(".ch-scroll", { hasText: "austere-axi answered 500" }).waitFor();
+    // The chat's own turns are not the subagent's.
+    assert.equal(await page.locator(".ch-turn").count(), 0);
+    assert.equal(await page.locator(".ch-card-open, .ch-card").count(), 0);
+    assert.match((await page.locator(".ch-right").textContent()) ?? "", /answered 500/);
+    // And a chat that cannot be read, picked while another is shown, is no reason to keep showing the other.
+    await page.route("**/hub/api/chats/hold-chat", (r) =>
+      r.fulfill({ status: 500, json: { error: "internal error" } }),
+    );
+    await page.locator(".ch-list > ul > li > .ch-row", { hasText: "2 waiting" }).click();
+    await page.locator(".ch-scroll", { hasText: "austere-axi answered 500" }).waitFor();
+    assert.equal(await page.locator(".ch-turn").count(), 0);
+  } finally {
+    await close();
+  }
+});
+
 test("answering: the card folds to Sent, the next one that waits opens, and nothing flashes in", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, problems, close } = await tab(1440);
@@ -503,22 +648,24 @@ test("answering: the card folds to Sent, the next one that waits opens, and noth
       await page.screenshot({ path: path.join(process.env.CHATS_DEBUG, "answer.png") });
       fs.writeFileSync(path.join(process.env.CHATS_DEBUG, "answer.html"), await open.innerHTML());
     }
-    // What shows when an open card is added to the page: its body is transparent until its frame has drawn.
+    // What a card is when it takes its place in the chat: its height then, against its height once settled. A card that
+    // opens as an empty box and grows when its frame draws is the flash itself.
     await page.evaluate(() => {
-      const seen: { card: string | null; opacity: string; drawn: boolean }[] = [];
-      (window as unknown as { __opened: typeof seen }).__opened = seen;
-      new MutationObserver((records) => {
-        for (const r of records)
-          for (const n of r.addedNodes) {
-            if (!(n instanceof HTMLElement) || !n.matches(".ch-card-open")) continue;
-            const body = n.querySelector<HTMLElement>(".ch-card-body");
-            seen.push({
-              card: n.getAttribute("data-card"),
-              opacity: body ? getComputedStyle(body).opacity : "none",
-              drawn: !!body?.classList.contains("drawn"),
-            });
-          }
-      }).observe(document.body, { childList: true, subtree: true });
+      const seen: { card: string; height: number }[] = [];
+      (window as unknown as { __placed: typeof seen }).__placed = seen;
+      const note = () => {
+        for (const n of document.querySelectorAll<HTMLElement>(".ch-card-open:not(.arriving)")) {
+          const card = n.getAttribute("data-card") ?? "";
+          if (!seen.some((x) => x.card === card))
+            seen.push({ card, height: n.getBoundingClientRect().height });
+        }
+      };
+      new MutationObserver(note).observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["class"],
+      });
     });
     const answer = async (id: string) => {
       const card = page.locator(`.ch-card-open[data-card="${id}"]`);
@@ -527,12 +674,34 @@ test("answering: the card folds to Sent, the next one that waits opens, and noth
       await card.getByRole("button", { name: "Send" }).click();
     };
     await answer(CARDS[2]);
-    // It folds to one line saying Sent, and the card before it opens.
+    // It folds to one line saying Sent, and the card before it opens: its line stays while its body draws off to the
+    // side, then it takes its place whole, and in view.
     await page.locator(`.ch-card[data-card="${CARDS[2]}"] .st`, { hasText: "Sent" }).waitFor();
-    await page.locator(`.ch-card-open[data-card="${CARDS[1]}"]`).waitFor();
+    const next = page.locator(`.ch-card-open[data-card="${CARDS[1]}"]:not(.arriving)`);
+    await next.waitFor();
     assert.equal(await page.locator(".ch-card-open").count(), 1);
-    // Its frame draws, and only then is the card seen.
-    await page.locator(`.ch-card-open[data-card="${CARDS[1]}"] .ch-card-body.drawn`).waitFor();
+    const box = await next.boundingBox();
+    const win = page.viewportSize()!;
+    assert.ok(box && box.y >= 0 && box.y + Math.min(box.height, 120) <= win.height, "in view");
+    // Once its frame has drawn (it starts 160 px tall), the card is the height it took its place at.
+    await page.waitForFunction(
+      (id) =>
+        document.querySelector<HTMLElement>(`[data-card="${id}"] iframe`)?.style.height !== "160px",
+      CARDS[1],
+    );
+    const settled = (await next.boundingBox())!.height;
+    const first = await page.evaluate(
+      (id) =>
+        (window as unknown as { __placed: { card: string; height: number }[] }).__placed.find(
+          (x) => x.card === id,
+        )?.height,
+      CARDS[1],
+    );
+    assert.ok(first, "the card took its place");
+    assert.ok(
+      Math.abs(settled - first) <= 1,
+      `and did not change size after: ${first} then ${settled}`,
+    );
     await answer(CARDS[1]);
     await page.locator(`.ch-card[data-card="${CARDS[1]}"] .st`, { hasText: "Sent" }).waitFor();
     await page.locator(`.ch-card-open[data-card="${CARDS[0]}"]`).waitFor();
@@ -544,14 +713,6 @@ test("answering: the card folds to Sent, the next one that waits opens, and noth
       assert.equal(c?.state, "sent");
       assert.equal(c?.answer?.action, "Use this window");
     }
-    const seen = await page.evaluate(
-      () =>
-        (window as unknown as { __opened: { card: string; opacity: string; drawn: boolean }[] })
-          .__opened,
-    );
-    // The card that opened next was added transparent, not yet drawn, then shown once its frame had.
-    const next = seen.find((s) => s.card === CARDS[1]);
-    assert.deepEqual(next && [next.opacity, next.drawn], ["0", false]);
     assert.deepEqual(problems, []);
   } finally {
     await close();
