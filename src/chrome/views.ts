@@ -19,8 +19,6 @@ export const VIEWS: { id: NavView; label: string; icon: IconName }[] = [
   { id: "runs", label: "Runs", icon: "terminal" },
   { id: "settings", label: "Settings", icon: "sliders" },
 ];
-/** The two tabs of the top bar. */
-export const TAB_VIEWS: typeof VIEWS = VIEWS.filter((v) => ["chats", "inbox"].includes(v.id));
 /** The phone's tab bar: the two tabs and Settings, then the menu (TabBar's `menu`). */
 export const PHONE_VIEWS: typeof VIEWS = VIEWS.filter((v) =>
   ["chats", "inbox", "settings"].includes(v.id),
