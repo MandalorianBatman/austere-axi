@@ -102,8 +102,9 @@ export function Thread({
   const reveal = useRef<string | null>(null);
   const shownOpen = useRef<string | null | undefined>(undefined);
   useLayoutEffect(() => {
-    const el = scroller();
     const tall = root.current;
+    // The pane's ref is attached after this child's layout effect when both mount in one commit.
+    const el = scroller() ?? tall?.closest<HTMLElement>(".ch-scroll") ?? null;
     if (!el || !tall) return;
     const onScroll = () => {
       follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
@@ -123,7 +124,7 @@ export function Thread({
   }, []);
   // A card opening after an answer is brought into view once it has drawn, wherever in the chat it sits.
   useLayoutEffect(() => {
-    if (shownOpen.current !== undefined && openId && shownOpen.current !== openId) {
+    if (shownOpen.current && openId && shownOpen.current !== openId) {
       follow.current = false;
       reveal.current = openId;
     }
