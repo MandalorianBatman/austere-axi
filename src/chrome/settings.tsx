@@ -2032,7 +2032,7 @@ function SettingsBody({
           <CardHead
             id="notifications"
             title="Notifications"
-            about="How you learn that a page needs you while the hub is in the background. The number of such pages is always in the tab's title."
+            about="How you learn that a page needs you while the hub is in the background. The number of cards and pages that need you is always in the tab's title."
           />
           <div className="set-block setting" data-slot="notify">
             <NotifyBlock />
