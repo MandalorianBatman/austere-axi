@@ -1,14 +1,16 @@
-// The local owner's top bar, above the hub's views and above a review page (shell.tsx): the mark and name, the views as
-// tabs, then search, the theme switch and Settings. At 480 px and under the hub's tab bar (projects-sidebar.tsx TabBar)
+// The local owner's top bar, above the hub's views and above a review page (shell.tsx): the mark and name, the two
+// tabs (Chats and Inbox), then search, the theme switch, Settings and the menu of Pages, Notes and Runs. At 480 px and under the hub's tab bar (projects-sidebar.tsx TabBar)
 // holds the views, and the bar is only the search box, there while the owner searches.
 import { useEffect } from "react";
 import type { MouseEvent, ReactElement, ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { create } from "zustand";
-import { Files, Inbox, LayoutGrid, MessageSquare, Settings } from "lucide-react";
+import { Ellipsis, Inbox, MessageSquare, Settings } from "lucide-react";
 import { LogoMark } from "./logo-mark.tsx";
 import { ThemeSwitch } from "./theme-switch.tsx";
 import { plural } from "./format.ts";
+import { ViewsMenu } from "./views-menu.tsx";
+import { MENU_VIEWS } from "./views.ts";
 import type { NavView, View } from "./views.ts";
 
 /** A phone's search box is shown from the press on a view header's search button until it is left empty. */
@@ -25,10 +27,8 @@ export function closePhoneSearch(): void {
 }
 
 const TABS = [
-  { id: "cards", label: "Cards", Icon: LayoutGrid },
-  { id: "chat", label: "Mothership", Icon: MessageSquare },
+  { id: "chats", label: "Chats", Icon: MessageSquare },
   { id: "inbox", label: "Inbox", Icon: Inbox },
-  { id: "pages", label: "Pages", Icon: Files },
 ] as const;
 
 export interface TopBarProps {
@@ -37,8 +37,8 @@ export interface TopBarProps {
   /** The view the page is on; "" on a review page. */
   view: View | "";
   viewHref(view: NavView): string;
-  onView(e: MouseEvent, view: NavView): void;
-  /** Pages that need the owner (Inbox) and people waiting for access (Settings). */
+  onView(e: MouseEvent | null, view: NavView): void;
+  /** What needs the owner (Inbox) and people waiting for access (Settings). */
   counts: { inbox: number; settings: number };
   search: ReactNode;
   /** Where the server keeps the owner's theme (serviceKeepsTheme); `onFail` says a refused save. */
@@ -69,7 +69,7 @@ export function TopBar({
   const waiting = counts.settings;
   return (
     <header id="topbar" className="topbar" data-search={searching || undefined}>
-      <a className="tb-brand" {...link("cards")} data-view={undefined} aria-current={undefined}>
+      <a className="tb-brand" {...link("inbox")} data-view={undefined} aria-current={undefined}>
         <LogoMark />
         <span className="tb-name" title={version ? `austere-axi ${version}` : undefined}>
           austere-axi
@@ -112,6 +112,17 @@ export function TopBar({
           </span>
         ) : null}
       </a>
+      <ViewsMenu view={view} onPick={(v) => onView(null, v)}>
+        <button
+          type="button"
+          className="tb-btn tb-menu"
+          title="Menu"
+          data-active={MENU_VIEWS.some((v) => v.id === view) || undefined}
+        >
+          <Ellipsis aria-hidden="true" />
+          <span className="sr-only">Menu: Pages, Notes, Runs</span>
+        </button>
+      </ViewsMenu>
     </header>
   );
 }

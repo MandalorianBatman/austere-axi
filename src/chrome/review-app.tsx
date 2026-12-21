@@ -132,7 +132,7 @@ function SideToggle(): ReactElement | null {
 function PhoneNav(): ReactElement {
   return (
     <>
-      <a className="bar-home flex-none" href="/?view=cards" aria-label="Cards">
+      <a className="bar-home flex-none" href="/?view=inbox" aria-label="Inbox">
         <LogoMark size={20} />
       </a>
       <Button

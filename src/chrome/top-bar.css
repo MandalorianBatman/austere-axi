@@ -221,3 +221,9 @@
     margin: 0 8px 8px;
   }
 }
+
+/* The menu's button is lit while a view in it is the page. */
+.topbar .tb-menu[data-active] {
+  background: var(--secondary);
+  color: var(--foreground);
+}

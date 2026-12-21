@@ -277,7 +277,7 @@ test("a focused card's folds start closed, fit the frame as they open and stay o
       const problems: string[] = [];
       page.on("pageerror", (e) => problems.push(e.message));
       const { code } = await api<{ code: string }>("/api/login", {});
-      await page.goto(`http://127.0.0.1:${port}/?view=cards&login=${code}`);
+      await page.goto(`http://127.0.0.1:${port}/?view=inbox&login=${code}`);
       await page.locator(".cc .cc-open").click();
       const frame = page.getByRole("dialog").frameLocator(".cf-body iframe");
       await trigger(frame, "Why this one").waitFor({ timeout: 15_000 });

@@ -1,0 +1,94 @@
+/* The Chats view (hub-chats.tsx): the list of chats beside the cards of the chosen one. */
+.chats-body {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--spacing) * 5);
+}
+.chats-list {
+  flex: 0 0 280px;
+  min-width: 0;
+}
+.chats-cards {
+  flex: 1;
+  min-width: 0;
+}
+.chats-list ul,
+.chats-cards ul {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chats-list a,
+.chats-cards button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 2.5);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--foreground);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.chats-list a {
+  grid-template-columns: auto 1fr;
+  column-gap: calc(var(--spacing) * 2);
+  align-items: center;
+}
+.chats-list a .chat-meta {
+  grid-column: 2;
+}
+.chats-list a:hover,
+.chats-cards button:hover,
+.chats-list a[aria-current],
+.chats-cards button[aria-current] {
+  border-color: var(--primary-line);
+  background: var(--primary-wash);
+}
+.chat-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-meta,
+.chat-kind {
+  color: var(--muted-foreground);
+  font-size: var(--fs-xs);
+}
+@media (width < 768px) {
+  .chats-body {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .chats-list {
+    flex-basis: auto;
+  }
+}
+
+/* The Inbox's review pages, under its cards. */
+.inbox-pages-sum {
+  margin: 0 0 calc(var(--spacing) * 3);
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+}
+.inbox-pages-sum .need {
+  color: var(--primary);
+}
+.fchip.chat-chip {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inbox-pages-h {
+  margin: 0 0 calc(var(--spacing) * 1);
+  color: var(--foreground);
+  font-size: var(--fs);
+  font-weight: 600;
+}

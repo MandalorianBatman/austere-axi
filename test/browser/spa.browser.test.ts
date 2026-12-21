@@ -148,7 +148,8 @@ async function switchTo(page: Page, name: string): Promise<void> {
 
 /** The link to page `id` in the hub's Pages view, which the Pages tab opens. */
 async function pagesRow(page: Page, id: string) {
-  await page.locator("#topbar a[data-view=pages]").click();
+  await page.locator("#topbar .tb-menu").click();
+  await page.locator('[role="menu"] [data-view="pages"]').click();
   return page.locator(`#content a[href$="/${id}"]`).first();
 }
 
@@ -304,7 +305,7 @@ test("the hub and a page are one document; a hub link to a part opens the page w
   const page = await openApp("A");
   try {
     await page.locator("#topbar .tb-brand").click();
-    await page.waitForURL(/\/\?view=cards/);
+    await page.waitForURL(/\/\?view=inbox/);
     await page.locator(".hub").waitFor();
     assert.equal(
       await page.evaluate(() => document.documentElement.className.includes("route-hub")),

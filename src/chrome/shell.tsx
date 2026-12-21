@@ -28,9 +28,9 @@ import { S, useReview } from "./review-store.ts";
 import { SHARED, sharedGroup, useSide } from "./review-side.ts";
 import { REVIEW_IO } from "./review-sidebar.tsx";
 import type { Boot } from "./review-types.ts";
-import { InboxView, NotesView, PagesView, RunsView, SearchView } from "./hub-views.tsx";
-import { CardsView } from "./hub-cards.tsx";
-import { ChatView } from "./hub-chat.tsx";
+import { NotesView, PagesView, RunsView, SearchView } from "./hub-views.tsx";
+import { InboxView } from "./hub-cards.tsx";
+import { ChatsView } from "./hub-chats.tsx";
 import type { ProjectSummary, ShellPage } from "../shared/hub-api.ts";
 import { askSearchFocus, focusView, takeSearchFocus } from "./hub-parts.tsx";
 import { AppSidebar, SearchField, TabBar } from "./projects-sidebar.tsx";
@@ -49,7 +49,7 @@ import {
   toggleProject,
   useHub,
 } from "./hub-store.ts";
-import { CLOUD_VIEWS, TAB_VIEWS, VIEWS } from "./views.ts";
+import { CLOUD_VIEWS, PHONE_VIEWS, VIEWS } from "./views.ts";
 import {
   AccountFooter,
   CloudPagesView,
@@ -166,10 +166,8 @@ const revealBarSearch = (): boolean => {
 function Content(): ReactElement | null {
   const view = useHub((s) => s.state.view);
   switch (view) {
-    case "cards":
-      return <CardsView />;
-    case "chat":
-      return <ChatView />;
+    case "chats":
+      return <ChatsView />;
     case "inbox":
       return <InboxView />;
     case "pages":
@@ -241,7 +239,8 @@ function HubView({ counts }: { counts: { inbox: number; settings: number } }): R
         viewHref={(v) => toUrl({ ...state, view: v })}
         onView={(e, v) => go(e, { view: v })}
         counts={counts}
-        views={CLOUD ? CLOUD_VIEWS : TAB_VIEWS}
+        views={CLOUD ? CLOUD_VIEWS : PHONE_VIEWS}
+        menu={!CLOUD}
       />
     </>
   );

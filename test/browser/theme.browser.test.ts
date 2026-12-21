@@ -475,7 +475,8 @@ test("theme: a pick in Settings is kept when the owner leaves Settings before th
     await page.locator("#set-appearance").waitFor();
     await page.getByRole("radio", { name: "Light" }).click();
     // Straight to the Pages tab, inside Settings' 400ms pause: Settings goes away, the pick still goes out.
-    await page.locator("#topbar a[data-view=pages]").click();
+    await page.locator("#topbar .tb-menu").click();
+    await page.locator('[role="menu"] [data-view="pages"]').click();
     await page.locator("#set-appearance").waitFor({ state: "detached" });
     await page.waitForFunction(
       () =>

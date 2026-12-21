@@ -1,11 +1,18 @@
-// The Cards view: every card in hub.db (GET /hub/api/cards) as a Keep-style grid, the cards that need the owner in full
+// The Inbox view: every card in hub.db (GET /hub/api/cards) as a Keep-style grid, the cards that need the owner in full
 // colour and the rest dimmed, under the six groups when sorted by attention. Each card's body is drawn by the runtime in
 // a sandboxed frame (/hub/card/<id>, card density). The grid follows the pulse (useLoad), but never moves a card the
-// owner is looking at (cards-order.ts `hold`). Beside it the Tasks and Activity panels (crew-panels.tsx).
+// owner is looking at (cards-order.ts `hold`). Under it the review pages that need the owner.
+// A card posted from a chat (HubCard.chat) opens that chat at the card; the filter row narrows the Inbox to one chat.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 import { ChevronDown, Check } from "lucide-react";
-import type { CardAnswersResult, CardKind, CardsResponse, HubCard } from "../shared/hub-api.ts";
+import type {
+  CardAnswersResult,
+  CardKind,
+  CardsResponse,
+  ChatsResponse,
+  HubCard,
+} from "../shared/hub-api.ts";
 import {
   EMPTY_DRAFT,
   draftFor,
@@ -30,7 +37,6 @@ import {
   needsYou,
   unread,
 } from "./cards-order.ts";
-import { ActivityPanel, TasksPanel } from "./crew-panels.tsx";
 import type { CardSection, CardSort } from "./cards-order.ts";
 import { plural, since } from "./format.ts";
 import { get, query, send } from "./hub-http.ts";
@@ -38,12 +44,11 @@ import { useLoad } from "./hub-load.ts";
 import { PrLine } from "./pr-line.tsx";
 import { Empty, ViewHeader } from "./hub-parts.tsx";
 import { TaskKey } from "./task-key.tsx";
-import { reload } from "./hub-store.ts";
+import { go, reload, useHub } from "./hub-store.ts";
 import { useLiveBody } from "./card-live.ts";
 import { fail } from "./hub-toast.ts";
-import { Loaded } from "./hub-views.tsx";
+import { InboxPages, Loaded } from "./hub-views.tsx";
 import { store, stored } from "./side-state.ts";
-import { useIsMobile } from "@/chrome/hooks/use-mobile";
 import { currentTheme, onTheme } from "./theme.ts";
 import type { FrameMessage } from "./review-types.ts";
 import {
@@ -510,15 +515,22 @@ export function OpenCard(p: {
   );
 }
 
-// A search narrows the cards and the Tasks panel; Activity keeps every line, so it needs every task's card.
-// One load answers both, so neither is ever drawn against the other's older answer.
+// A search narrows the grid; the drafts need every card, searched or not. One load answers both, so neither is
+// ever drawn against the other's older answer. The chats name the filter's chips; a read of them that fails leaves none.
 const loadCards = async (a: { q: string }, signal: AbortSignal) => {
   const read = (q: string) => get<CardsResponse>(`/hub/api/cards${query({ q })}`, signal);
-  const [shown, every] = await Promise.all([read(a.q), a.q ? read("") : null]);
-  return { shown, every: every ?? shown };
+  const [shown, every, chats] = await Promise.all([
+    read(a.q),
+    a.q ? read("") : null,
+    get<ChatsResponse>("/hub/api/chats", signal).then(
+      (r) => r.chats,
+      () => [],
+    ),
+  ]);
+  return { shown, every: every ?? shown, chats };
 };
 
-export function CardsView(): ReactElement {
+export function InboxView(): ReactElement {
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
   useEffect(() => {
@@ -527,6 +539,7 @@ export function CardsView(): ReactElement {
   }, [text]);
   const result = useLoad({ q }, loadCards);
   const [project, setProject] = useState("");
+  const chat = useHub((s) => s.state.chat);
   const [kind, setKind] = useState<CardKind | "">("");
   const [sort, setSortState] = useState<CardSort>(() => {
     const s = stored<string>(SORT_KEY, "attention");
@@ -536,12 +549,11 @@ export function CardsView(): ReactElement {
   const [hover, setHover] = useState<string | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const [open, setOpen] = useState<HubCard | null>(null);
-  const phone = useIsMobile();
 
   const data = result.loaded?.data.shown ?? null;
   const next = useMemo(
-    () => (data ? arrange(data, { project, kind }, sort, order) : []),
-    [data, project, kind, sort, order],
+    () => (data ? arrange(data, { project, kind, chat }, sort, order) : []),
+    [data, project, kind, chat, sort, order],
   );
   // While the owner looks at a card the grid is drawn from the cards as they were when they started looking (each
   // with its newest data), so a change that comes in moves nothing; their own sorting, filtering and moving still do.
@@ -549,8 +561,8 @@ export function CardsView(): ReactElement {
   const [before, setBefore] = useState(data);
   if (!looking && before !== data) setBefore(data);
   const base = useMemo(
-    () => (before ? arrange(before, { project, kind }, sort, order) : []),
-    [before, project, kind, sort, order],
+    () => (before ? arrange(before, { project, kind, chat }, sort, order) : []),
+    [before, project, kind, chat, sort, order],
   );
   const { sections, held } = looking ? hold(base, next, true) : { sections: next, held: 0 };
 
@@ -567,7 +579,11 @@ export function CardsView(): ReactElement {
     },
     [],
   );
-  const inProject = all.filter((c) => !project || c.project === project);
+  const inProject = all.filter(
+    (c) => (!project || c.project === project) && (!chat || c.chat === chat),
+  );
+  // A chat is a chip once a card it posted is here; its title is the chat's own.
+  const chats = (result.loaded?.data.chats ?? []).filter((c) => all.some((x) => x.chat === c.id));
   const projects = [...new Set(all.map((c) => c.project).filter((p): p is string => !!p))].sort();
   const shownIds = sections.flatMap((s) => s.cards.map((c) => c.id));
   // An open card shows its newest data.
@@ -591,6 +607,9 @@ export function CardsView(): ReactElement {
     setOpen(c);
     void markSeen(c);
   };
+  // A card a chat posted opens in that chat, at the card; any other opens over the grid.
+  const clickCard = (c: HubCard) =>
+    c.chat ? go(null, { view: "chats", chat: c.chat, card: c.id }) : openIt(c);
   const step = (id: string, by: -1 | 1) => {
     const i = shownIds.indexOf(id);
     const target = shownIds[i + by];
@@ -603,14 +622,14 @@ export function CardsView(): ReactElement {
   };
 
   return (
-    <Loaded result={result} title="Cards">
+    <Loaded result={result} title="Inbox">
       {() => {
         const needing = inProject.filter(needsYou).length;
         const working = inProject.filter((c) => c.state === "working").length;
         return (
           <>
             <ViewHeader
-              title="Cards"
+              title="Inbox"
               summary={`${plural(all.length, "card")} · ${needing} need you`}
               filter={
                 <>
@@ -660,6 +679,20 @@ export function CardsView(): ReactElement {
                   {p}
                 </button>
               ))}
+              {chats.length ? <span className="sep" aria-hidden="true" /> : null}
+              {chats.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className="fchip chat-chip"
+                  data-chat={c.id}
+                  title={c.title}
+                  aria-pressed={chat === c.id}
+                  onClick={() => go(null, { chat: chat === c.id ? "" : c.id }, false)}
+                >
+                  {c.title}
+                </button>
+              ))}
               <span className="sep" aria-hidden="true" />
               {KINDS.map((k) => (
                 <button
@@ -694,7 +727,7 @@ export function CardsView(): ReactElement {
                       key={s.title ?? "all"}
                       section={s}
                       manual={sort === "manual"}
-                      onOpen={openIt}
+                      onOpen={clickCard}
                       onLook={look}
                       onMove={(id, target, after) =>
                         saveOrder(moveCard(order, shownIds, id, target, after))
@@ -704,18 +737,8 @@ export function CardsView(): ReactElement {
                   ))
                 )}
               </div>
-              {/* On a phone the panels sit under the grid, folded. */}
-              <aside className="cards-rail" aria-label="Panels" key={phone ? "phone" : "wide"}>
-                <TasksPanel
-                  cards={inProject}
-                  searching={!!q}
-                  project={project}
-                  open={!phone}
-                  onOpen={openIt}
-                />
-                <ActivityPanel all={every} project={project} open={!phone} onOpen={openIt} />
-              </aside>
             </div>
+            {chat ? null : <InboxPages project={project} />}
             {openCard ? (
               <OpenCard
                 cards={sections.flatMap((s) => s.cards)}

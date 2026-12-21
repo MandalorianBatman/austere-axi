@@ -91,7 +91,7 @@ async function signedIn(): Promise<Page> {
   const code = /login=([\w-]+)/.exec(login.stdout)![1];
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
-  await page.goto(`http://127.0.0.1:${port}/?view=cards&login=${code}`);
+  await page.goto(`http://127.0.0.1:${port}/?view=inbox&login=${code}`);
   return page;
 }
 

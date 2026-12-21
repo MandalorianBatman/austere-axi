@@ -54,6 +54,8 @@ export interface CardFilter {
   project: string;
   /** "" for every kind. */
   kind: CardKind | "";
+  /** A chat's id; "" or absent for every chat. */
+  chat?: string;
 }
 
 const KIND_ORDER = KINDS.map((k) => k.id);
@@ -70,7 +72,9 @@ export function arrange(
   manual: readonly string[],
 ): CardSection[] {
   const keep = (c: HubCard) =>
-    (!filter.project || c.project === filter.project) && (!filter.kind || c.kind === filter.kind);
+    (!filter.project || c.project === filter.project) &&
+    (!filter.kind || c.kind === filter.kind) &&
+    (!filter.chat || c.chat === filter.chat);
   if (sort === "attention")
     return data.groups
       .map((g) => ({ title: g.group, cards: g.cards.filter(keep) }))

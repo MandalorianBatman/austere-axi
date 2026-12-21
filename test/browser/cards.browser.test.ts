@@ -129,7 +129,7 @@ async function cardsTab(
     if (m.type() === "error") problems.push(`console error: ${m.text()}`);
   });
   const { data } = await call<{ code: string }>("POST", "/api/login", {});
-  await page.goto(`http://127.0.0.1:${port}/?view=cards&login=${data.code}`);
+  await page.goto(`http://127.0.0.1:${port}/?view=inbox&login=${data.code}`);
   await page.locator(".cards-grid").first().waitFor();
   return { page, problems, close: () => context.close() };
 }
@@ -365,8 +365,8 @@ test("the grid: the groups with counts, empty ones hidden, bodies drawn by the r
     (await page.locator(`[data-card="${ids.plain}"]`).getAttribute("class")) ?? "",
     /\bidle\b/,
   );
-  // The Tasks panel lists what waits on the owner.
-  assert.ok(await page.locator(".cards-panel .trow", { hasText: "Rename the help text" }).count());
+  // The crew panels beside the cards are gone: the cards are the whole view.
+  assert.equal(await page.locator(".cards-rail, .cards-panel").count(), 0);
   await shot(page, "cards-1440-dark");
   assert.deepEqual(problems, []);
   await close();
@@ -457,7 +457,7 @@ test("manual order: Alt+arrow moves a card, and the order survives a reload", as
   await close();
 });
 
-test("a phone: one column, the panels folded under the grid", async (t) => {
+test("a phone: one column of cards, no sideways scroll", async (t) => {
   if (skipReason) return t.skip(skipReason);
   for (const scheme of ["dark", "light"] as const) {
     const { page, problems, close } = await cardsTab(390, scheme);
@@ -465,11 +465,6 @@ test("a phone: one column, the panels folded under the grid", async (t) => {
       .locator(".cc")
       .evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().x)))]);
     assert.equal(xs.length, 1, "one column");
-    assert.equal(await page.locator(".cards-rail details[open]").count(), 0, "panels folded");
-    for (const h of await page
-      .locator(".cards-panel")
-      .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height)))
-      assert.ok(h < 60, `a folded panel is one row (${h}px)`);
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
     assert.ok(width <= 390, `no sideways scroll (${width})`);
     await shot(page, `cards-390-${scheme}`);
