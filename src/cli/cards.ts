@@ -73,6 +73,7 @@ export interface CardRow extends Omit<
   | "thread"
   | "pr"
   | "answers_next"
+  | "answer_read"
   | "mate"
   | "unanswerable"
   | "unread_reply"
@@ -292,6 +293,7 @@ function toCard(
     thread,
     mate,
     answers_next: answersNext(thread, r.state),
+    answer_read: r.answer_taken != null,
     unread_reply: unreadReply(thread, r.seen_at),
   };
 }

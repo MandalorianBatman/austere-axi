@@ -21,7 +21,7 @@ import {
 } from "@tanstack/react-router";
 import { BOOT, CLOUD, PAGE_APP, newerRelease } from "./hub-env.ts";
 import { ReviewPage, SHEET_BELOW } from "./review-app.tsx";
-import { SID, setOpen } from "./review-env.ts";
+import { EMBEDDED, SID, setOpen } from "./review-env.ts";
 import { drawAhead } from "./review-frame-ahead.ts";
 import { askTokenEarly } from "./review-hosted.ts";
 import { S, useReview } from "./review-store.ts";
@@ -30,7 +30,7 @@ import { REVIEW_IO } from "./review-sidebar.tsx";
 import type { Boot } from "./review-types.ts";
 import { NotesView, PagesView, RunsView, SearchView } from "./hub-views.tsx";
 import { InboxView } from "./hub-cards.tsx";
-import { ChatsView } from "./hub-chats.tsx";
+import { ChatsView } from "./chats-view.tsx";
 import type { ProjectSummary, ShellPage } from "../shared/hub-api.ts";
 import { askSearchFocus, focusView, takeSearchFocus } from "./hub-parts.tsx";
 import { AppSidebar, SearchField, TabBar } from "./projects-sidebar.tsx";
@@ -274,17 +274,21 @@ function LocalShell(): ReactElement {
   const counts = { inbox: needsYou, settings: waiting };
   return (
     <TooltipProvider delayDuration={0}>
-      <div className={`top-shell ${pageId ? "review-shell" : "hub"}`}>
+      <div
+        className={`top-shell ${pageId ? "review-shell" : "hub"}${pageId && EMBEDDED ? " embedded" : ""}`}
+      >
         {said}
-        <TopBar
-          version={BOOT.version}
-          view={pageId ? "" : state.view}
-          viewHref={(v) => toUrl({ ...state, view: v, project: "", chat: "", card: "" })}
-          onView={(e, v) => go(e, { view: v, project: "" })}
-          counts={counts}
-          search={<SearchBox reveal={revealBarSearch} />}
-          themeSwitch={themeSwitch()}
-        />
+        {pageId && EMBEDDED ? null : (
+          <TopBar
+            version={BOOT.version}
+            view={pageId ? "" : state.view}
+            viewHref={(v) => toUrl({ ...state, view: v, project: "", chat: "", card: "" })}
+            onView={(e, v) => go(e, { view: v, project: "" })}
+            counts={counts}
+            search={<SearchBox reveal={revealBarSearch} />}
+            themeSwitch={themeSwitch()}
+          />
+        )}
         {/* A review page lays itself out under the bar (review-app.tsx). */}
         {pageId ? (
           <Outlet />

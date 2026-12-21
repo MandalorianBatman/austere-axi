@@ -74,6 +74,8 @@ function heard(now: PulseResponse, answered: boolean): void {
     reloadForPulse(restarted);
   tick = now.tick;
   run = now.run;
+  if (now.chats !== undefined && now.chats !== useHub.getState().chatsTick)
+    useHub.setState({ chatsTick: now.chats });
 }
 
 /** The server's stream; null while the tab does not want one. */

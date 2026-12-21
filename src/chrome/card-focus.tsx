@@ -57,7 +57,7 @@ function outlineOf(c: HubCard): string[] {
 }
 
 /** The body's page: pointer mode (select text to annotate), its form state put back, its keys sent up. */
-function FocusFrame({
+export function FocusFrame({
   card,
   draft,
   annotating,
@@ -72,6 +72,7 @@ function FocusFrame({
   focusRef,
   outline,
   outlineRef,
+  onDrawn,
 }: {
   card: HubCard;
   draft: Draft;
@@ -90,6 +91,8 @@ function FocusFrame({
   outline: string[];
   /** Filled with a way to outline some statements and bring them into view (the thread's links). */
   outlineRef: { current: ((ids: string[]) => void) | null };
+  /** The frame has said how tall its page is: it is drawn. */
+  onDrawn?: () => void;
 }): ReactElement {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
@@ -112,6 +115,7 @@ function FocusFrame({
     annotating,
     writing: !!card.draft,
     show,
+    onDrawn,
   };
   const live = useRef(handlers);
   live.current = handlers;
@@ -157,9 +161,10 @@ function FocusFrame({
         onReady.current(d.served);
         post({ type: "highlight", ids: marked.current, scroll: false });
       } else if (d.type === "picture") h.show(d);
-      else if (d.type === "size" && typeof d.height === "number" && d.height > 0)
+      else if (d.type === "size" && typeof d.height === "number" && d.height > 0) {
         setHeight(Math.ceil(d.height));
-      else if (d.type === "show" && typeof d.top === "number" && typeof d.height === "number") {
+        h.onDrawn?.();
+      } else if (d.type === "show" && typeof d.top === "number" && typeof d.height === "number") {
         // The frame is as tall as its page, so the card's body scrolls, not the page inside.
         const scroller = ref.current.parentElement;
         const room = scroller ? scroller.clientHeight - d.height : 0;
@@ -288,7 +293,7 @@ function Count({
 }
 
 /** "Sent 5m ago to firstmate: Merge it"; a GitHub merge says "to GitHub". */
-function sentLine(c: HubCard): string {
+export function sentLine(c: HubCard): string {
   const a = c.answer;
   if (!a) return "";
   const ago = since(a.sent_at ?? c.updated_at);
@@ -339,7 +344,7 @@ function mateLine(c: HubCard): string {
     : "Waiting for the Mothership";
 }
 
-const results = (c: HubCard): number => c.thread.filter((m) => m.who === "terminal").length;
+export const results = (c: HubCard): number => c.thread.filter((m) => m.who === "terminal").length;
 
 /** A terminal's message: the line with its exit status, then its output as it was printed. */
 function TerminalResult({ text }: { text: string }): ReactElement {
@@ -435,8 +440,19 @@ function Thread({ card, onParts }: { card: HubCard; onParts(ids: string[]): void
   );
 }
 
+/** Ask this computer to open a terminal on a command the card shows; says what came of it. */
+export async function openTerminalFor(c: HubCard, command: string): Promise<string> {
+  const r = await send(`/hub/api/cards/${c.id}/terminal`, {
+    version: c.updated_at,
+    command,
+  } satisfies CardTerminalRequest);
+  return r.ok
+    ? "A terminal opened on this computer. Press Return there to run the command."
+    : `No terminal opened: ${r.error}`;
+}
+
 /** The card's attached files. The links are the app's own, outside the body's frame, which cannot open them. */
-function Files({ card }: { card: HubCard }): ReactElement | null {
+export function Files({ card }: { card: HubCard }): ReactElement | null {
   if (!card.files?.length) return null;
   return (
     <ul className="cf-files" aria-label="Files">
@@ -523,18 +539,9 @@ export function CardFocus(p: FocusProps): ReactElement {
     running.current = true;
     const had = results(c);
     setTerminal({ id: c.id, text: "Opening a terminal…", had });
-    const r = await send(`/hub/api/cards/${c.id}/terminal`, {
-      version: c.updated_at,
-      command,
-    } satisfies CardTerminalRequest);
+    const text = await openTerminalFor(c, command);
     running.current = false;
-    setTerminal({
-      id: c.id,
-      had,
-      text: r.ok
-        ? "A terminal opened on this computer. Press Return there to run the command."
-        : `No terminal opened: ${r.error}`,
-    });
+    setTerminal({ id: c.id, had, text });
   };
   const pick = (label: string) => {
     const on = draft.action !== label;

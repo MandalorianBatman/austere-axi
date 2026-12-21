@@ -7,9 +7,11 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type * as sqlite from "node:sqlite";
 import { prFacts } from "./card-prs.ts";
-import { cardPr, prUrl } from "./cards.ts";
+import { cardPr, getCard, prUrl } from "./cards.ts";
 import { chatSessions, type ChatSessionRow } from "./chats.ts";
 import { PR_FRESH_MS } from "./github.ts";
+import { summaryFile } from "./summary-hook.ts";
+import { canonicalFile } from "./paths.ts";
 import { processAlive } from "./lock.ts";
 import { programFile } from "./programs.ts";
 import {
@@ -26,6 +28,7 @@ import type {
   ChatAgent,
   ChatAgentResponse,
   ChatDetailResponse,
+  ChatPage,
   ChatSummary,
   ChatTurn,
 } from "../shared/hub-api.ts";
@@ -267,6 +270,39 @@ async function gitFacts(
   return { worktree, ahead: null };
 }
 
+/** The chat's summary page first, then the pages its sessions wrote, newest first. Reads only. */
+function chatPages(db: sqlite.DatabaseSync, id: string): ChatPage[] {
+  // Page files are stored by real path (canonicalFile): a state folder reached through a link names the same file.
+  const summary = canonicalFile(summaryFile(id));
+  const rows = db
+    .prepare(
+      `SELECT a.id, a.file, a.title,
+              (SELECT COUNT(*) FROM items i WHERE i.artifact_id = a.id AND i.status IN ('open', 'received', 'held')) AS notes
+       FROM artifacts a
+       WHERE a.archived_at IS NULL AND (
+         a.file = ? OR a.id IN (
+           SELECT p.artifact_id FROM page_sessions p
+           JOIN agent_sessions s ON s.id = p.agent_session_id
+           WHERE p.role = 'author' AND s.harness = 'claude'
+             AND s.session_id IN (SELECT session FROM chat_sessions WHERE chat = ?)))
+       ORDER BY a.updated_at DESC, a.id`,
+    )
+    .all(summary, id) as {
+    id: string;
+    file: string;
+    title: string | null;
+    notes: number;
+  }[];
+  const pages = rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    file: path.basename(r.file),
+    summary: path.resolve(r.file) === summary,
+    notes: r.notes,
+  }));
+  return [...pages.filter((p) => p.summary), ...pages.filter((p) => !p.summary)];
+}
+
 export async function readChatDetail(
   db: sqlite.DatabaseSync,
   id: string,
@@ -305,6 +341,9 @@ export async function readChatDetail(
     more,
     sessions: rows.map((r) => r.session),
     prs: [...urls].map((u) => cardPr(u, facts)).filter((p) => p !== null),
+    pages: chatPages(db, id),
+    // As the card itself is read, not as the list shows it: `onePerPr` hides a card another one on its pull request outranks.
+    cards: cards.flatMap((c) => getCard(db, c.id) ?? []),
     model: read.findLast((r) => r?.model)?.model ?? null,
     spent: costs.length
       ? costs.reduce((a, c) => ({ usd: a.usd + c.usd, ms: a.ms + c.ms }), { usd: 0, ms: 0 })

@@ -468,6 +468,8 @@ export interface HubCard {
   since_changed?: string[];
   /** Who owes the next word: the Mothership, while the card is Sent and your last answer went in as an inbox note with no reply yet; the crewmate, while your last answer went straight to it (its steering record) and it has not replied; else null. */
   answers_next: "firstmate" | "crewmate" | null;
+  /** The agent that posted the card has been given the answer (a chat reads it with its next message; false until then, and for any card whose answer went elsewhere). */
+  answer_read: boolean;
   /** No answer can reach whoever asked, such as a firstmate home no longer read: the card can only be put away. */
   unanswerable?: true;
   /** A firstmate card's Mothership, from `ready` as the card pass last read it (`unknown`: never read, or not a firstmate card). */
@@ -562,6 +564,18 @@ export interface ChatsResponse {
   chats: ChatSummary[];
 }
 
+/** A review page a chat wrote: the ticket's summary and its other tabs. `/s/<id>` opens it. */
+export interface ChatPage {
+  id: string;
+  title: string | null;
+  /** The page's file name. */
+  file: string;
+  /** The chat's own summary page (the agent keeps it up to date). */
+  summary: boolean;
+  /** Notes on it that no agent has answered. */
+  notes: number;
+}
+
 /** GET /hub/api/chats/<id>: one chat's conversation, and the facts austere-axi reads about it. */
 export interface ChatDetailResponse extends ChatSummary {
   turns: ChatTurn[];
@@ -575,6 +589,10 @@ export interface ChatDetailResponse extends ChatSummary {
   /** Commits on its branch that the default branch does not have; null when git cannot say. */
   ahead: number | null;
   prs: CardPr[];
+  /** The summary page first, then the other pages its sessions wrote, newest first; archived pages are left out. */
+  pages: ChatPage[];
+  /** The cards the chat posted, each as `GET /hub/api/cards/<id>` shows it, in the order posted. */
+  cards: HubCard[];
   model: string | null;
   /**
    * Claude Code's estimate at API prices, over the chat's sessions that have one: it writes it when a session is

@@ -48,6 +48,10 @@ export interface State {
   chat: string;
   /** `?card=`: the card the Chats view opens its chat at; "" for none. */
   card: string;
+  /** `?agent=`: the subagent of that chat whose conversation is shown, read only. */
+  agent: string;
+  /** `?pane=ticket`: on a phone, the ticket instead of the chat (no chat: the list). */
+  pane: string;
 }
 
 function fromUrl(): State {
@@ -79,6 +83,8 @@ function fromUrl(): State {
     device: p.get("device") || "",
     chat: p.get("chat") || "",
     card: p.get("card") || "",
+    agent: p.get("agent") || "",
+    pane: p.get("pane") || "",
   };
 }
 
@@ -94,6 +100,10 @@ export function toUrl(s: State): string {
     if (s.status) p.set("status", s.status);
     if (s.author) p.set("author", s.author);
     if (s.device) p.set("device", s.device);
+  }
+  if (s.view === "chats" && s.chat) {
+    if (s.agent) p.set("agent", s.agent);
+    if (s.pane === "ticket") p.set("pane", "ticket");
   }
   return `/?${p}`;
 }
@@ -133,6 +143,8 @@ interface Hub {
   version: number;
   /** Moves when the pulse found a change: the views that follow it read again (hub-load.ts), Settings does not. */
   pulses: number;
+  /** The pulse's `chats`: moves as a chat's session record grows or its process ends; the Chats view follows it. */
+  chatsTick: string;
 }
 
 const initial = fromUrl();
@@ -152,6 +164,7 @@ export const useHub = create<Hub>(() => ({
   closedProjects: stored<string[]>(CLOSED_PROJECTS, []),
   version: 0,
   pulses: 0,
+  chatsTick: "",
 }));
 
 const set = useHub.setState;
@@ -180,9 +193,17 @@ export function go(e: ClickLike | null, next: Partial<State>, push = true): void
   let state = { ...now.state, ...next };
   if (next.view && next.view !== "notes" && next.view !== "search")
     state = { ...state, q: "", status: "", author: "", device: "" };
-  // A chat and a card belong to the view that named them; a move to a view alone, or to another chat, leaves them.
-  if (next.view && next.chat === undefined) state = { ...state, chat: "", card: "" };
-  else if (next.chat !== undefined && next.card === undefined) state = { ...state, card: "" };
+  // A chat, a card, a subagent and the phone's ticket belong to the view that named them; a move to a view alone, or to
+  // another chat (the Inbox's click on a card names both), leaves them unless the move names them again.
+  if (next.view && next.chat === undefined)
+    state = { ...state, chat: "", card: "", agent: "", pane: "" };
+  else if (next.chat !== undefined)
+    state = {
+      ...state,
+      card: next.card ?? "",
+      agent: next.agent ?? "",
+      pane: next.pane ?? "",
+    };
   if (state.view !== "search") store(LAST_VIEW, state.view);
   navigate(toUrl(state), !push);
   set({

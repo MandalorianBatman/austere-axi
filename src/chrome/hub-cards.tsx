@@ -98,7 +98,7 @@ function standing(c: HubCard): string {
   return c.kind === "note" ? "" : "Waiting on you";
 }
 
-async function markDone(id: string): Promise<void> {
+export async function markDone(id: string): Promise<void> {
   const r = await send(`/hub/api/cards/${id}/done`);
   if (!r.ok) void fail(r.error);
   reload();
@@ -111,7 +111,7 @@ export async function markSeen(c: HubCard): Promise<void> {
   reload();
 }
 
-function openExternal(url: unknown): void {
+export function openExternal(url: unknown): void {
   let u: URL;
   try {
     u = new URL(String(url));

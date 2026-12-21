@@ -5,7 +5,7 @@ import type { ReactElement } from "react";
 import { Hand, MousePointer2, Pencil } from "lucide-react";
 import { ShapeIcon } from "./icon.tsx";
 import type { Shape } from "./icons.ts";
-import { BOOT, HOSTED, NAV, OWNER, shortcut, tabAsServed } from "./review-env.ts";
+import { BOOT, EMBEDDED, HOSTED, NAV, OWNER, shortcut, tabAsServed } from "./review-env.ts";
 import { PageMenuList } from "./page-menu.tsx";
 import type { PageMenuItems } from "./page-menu.tsx";
 import { moveItem, pinItem } from "./page-actions.ts";
@@ -331,7 +331,7 @@ export function MoreMenu(): ReactElement {
       >
         <PageMenuList items={items} className={ITEM} />
         {Object.keys(items).length ? <DropdownMenuSeparator /> : null}
-        {NAV ? (
+        {NAV && !EMBEDDED ? (
           <DropdownMenuItem
             data-cmd="goto"
             className={ITEM}
@@ -343,7 +343,7 @@ export function MoreMenu(): ReactElement {
             <DropdownMenuShortcut>{shortcut("K")}</DropdownMenuShortcut>
           </DropdownMenuItem>
         ) : null}
-        {OWNER ? (
+        {OWNER && !EMBEDDED ? (
           <>
             <DropdownMenuItem
               data-cmd="next-unanswered"

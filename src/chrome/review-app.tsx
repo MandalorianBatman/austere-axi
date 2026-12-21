@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { ReactElement } from "react";
 import { Menu, PanelLeft, Search } from "lucide-react";
-import { HOSTED, NAV, OWNER, enterPage, leavePage, shortcut } from "./review-env.ts";
+import { EMBEDDED, HOSTED, NAV, OWNER, enterPage, leavePage, shortcut } from "./review-env.ts";
 import { startPage } from "./review-start.ts";
 import type { Boot } from "./review-types.ts";
 import { useAttachFeed } from "./review-attach.ts";
@@ -226,9 +226,9 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
       <div className="app">
         <header className="bar">
           <div className="bar-start">
-            {NAV ? HOSTED ? <SideToggle /> : <PhoneNav /> : null}
+            {NAV && !EMBEDDED ? HOSTED ? <SideToggle /> : <PhoneNav /> : null}
             {/* The owner's bar or sidebar carries the name; a reviewer's page, which has neither, starts with the mark. */}
-            {NAV ? null : (
+            {NAV && !EMBEDDED ? null : (
               <span className="bar-mark flex-none" aria-hidden="true">
                 <LogoMark size={18} />
               </span>
@@ -269,7 +269,7 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
             <Dialogs />
           </PanelBoundary>
         ) : null}
-        {NAV ? (
+        {NAV && !EMBEDDED ? (
           <PanelBoundary name="The page switcher">
             <OwnerNav />
           </PanelBoundary>

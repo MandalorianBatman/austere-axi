@@ -778,3 +778,113 @@ test("a locked hub.db costs a hook its context, not the hook's timeout", async (
     writer.close();
   }
 });
+
+test("the chat's ticket lists its summary page first, then the pages its session wrote, never an archived one", async () => {
+  const h = home("pages");
+  const srv = await serve(h);
+  hook(h, "start", "one");
+  const write = (name: string) => {
+    const file = path.join(WORK, "pages", name);
+    fs.copyFileSync("examples/pr-summary.html", file);
+    cli(h, ["open", file, "--no-open"], "", { CLAUDE_CODE_SESSION_ID: "one" });
+    return file;
+  };
+  const other = write("plan.html");
+  // The summary page lives where the Stop hook keeps it: <state>/chats/<chat>/summary.html.
+  const summary = path.join(h.state, "chats", "one", "summary.html");
+  fs.mkdirSync(path.dirname(summary), { recursive: true });
+  fs.copyFileSync("examples/pr-summary.html", summary);
+  cli(h, ["open", summary, "--no-open"], "", { CLAUDE_CODE_SESSION_ID: "one" });
+  const old = write("old.html");
+  cli(h, ["archive", old], "", { CLAUDE_CODE_SESSION_ID: "one" });
+  // A page another session wrote is not this chat's.
+  const foreign = path.join(WORK, "pages", "foreign.html");
+  fs.copyFileSync("examples/pr-summary.html", foreign);
+  cli(h, ["open", foreign, "--no-open"], "", { CLAUDE_CODE_SESSION_ID: "two" });
+  await withDb(h, (db) => setCardSession(db, post(h, "one", "Pick a database"), "one"));
+
+  const r = await fetch(`http://127.0.0.1:${srv.port}/hub/api/chats/one`, {
+    headers: ownerHeaders(h.state),
+  });
+  assert.equal(r.status, 200);
+  const chat = (await r.json()) as ChatDetailResponse;
+  assert.deepEqual(
+    chat.pages.map((p) => [p.file, p.summary]),
+    [
+      ["summary.html", true],
+      [path.basename(other), false],
+    ],
+  );
+});
+
+test("the summary page is the summary when the state folder is reached through a link", async () => {
+  const h = home("linked");
+  // Page files are stored by real path; the folder the hooks and the server are given is a junction to it.
+  const real = fs.realpathSync(h.state);
+  const link = path.join(WORK, "linked", "state-link");
+  fs.symlinkSync(real, link, "junction");
+  h.state = link;
+  h.env.AUSTERE_AXI_STATE_DIR = link;
+  const srv = await serve(h);
+  hook(h, "start", "one");
+  const summary = path.join(link, "chats", "one", "summary.html");
+  fs.mkdirSync(path.dirname(summary), { recursive: true });
+  fs.copyFileSync("examples/pr-summary.html", summary);
+  cli(h, ["open", summary, "--no-open"], "", { CLAUDE_CODE_SESSION_ID: "one" });
+  await withDb(h, (db) => setCardSession(db, post(h, "one", "Pick a database"), "one"));
+
+  const r = await fetch(`http://127.0.0.1:${srv.port}/hub/api/chats/one`, {
+    headers: ownerHeaders(h.state),
+  });
+  const chat = (await r.json()) as ChatDetailResponse;
+  assert.deepEqual(
+    chat.pages.map((p) => [p.file, p.summary]),
+    [["summary.html", true]],
+  );
+});
+
+test("the chat's cards come with it, one a pull request's newer card hides in the Cards list included", async () => {
+  const h = home("pr-cards");
+  const srv = await serve(h);
+  hook(h, "start", "one");
+  const url = "https://github.com/dev/shop/pull/7";
+  const ours = post(h, "one", "Merge the search change", "--url", url);
+  await withDb(h, (db) => setCardSession(db, ours, "one"));
+  // Another card on the same pull request, newer: the Cards list shows one card for a pull request.
+  const theirs = post(h, "two", "Search change checks", "--url", url);
+  const headers = ownerHeaders(h.state);
+  const listed = (
+    (await (await fetch(`http://127.0.0.1:${srv.port}/hub/api/cards`, { headers })).json()) as {
+      groups: { cards: { id: string }[] }[];
+    }
+  ).groups.flatMap((g) => g.cards.map((c) => c.id));
+  assert.ok(listed.includes(theirs) && !listed.includes(ours), "the premise: ours is hidden there");
+
+  const chat = (await (
+    await fetch(`http://127.0.0.1:${srv.port}/hub/api/chats/one`, { headers })
+  ).json()) as ChatDetailResponse;
+  assert.deepEqual(
+    chat.cards.map((c) => c.id),
+    [ours],
+  );
+});
+
+test("a card says whether the chat that posted it has been given the answer", async () => {
+  const h = home("answer-read");
+  const srv = await serve(h);
+  hook(h, "start", "one");
+  const card = post(h, "one", "Pick a database");
+  await withDb(h, (db) => setCardSession(db, card, "one"));
+  await answer(h, card, "Use SQLite");
+  const headers = ownerHeaders(h.state);
+  const read = async () =>
+    (
+      (await (
+        await fetch(`http://127.0.0.1:${srv.port}/hub/api/chats/one`, { headers })
+      ).json()) as ChatDetailResponse
+    ).cards[0].answer_read;
+  assert.equal(await read(), false);
+  // The owner's next message hands the answer over.
+  assert.match(hook(h, "prompt", "one"), /Use SQLite/);
+  assert.equal(await read(), true);
+});

@@ -167,6 +167,9 @@
   }
 }
 @media (width < 640px) {
+  .topbar .tb-tab {
+    padding: 0 calc(var(--spacing) * 2);
+  }
   .tb-tab .label {
     position: absolute;
     width: 1px;
@@ -226,4 +229,9 @@
 .topbar .tb-menu[data-active] {
   background: var(--secondary);
   color: var(--foreground);
+}
+
+/* A review page inside the Chats ticket frame has no bar of its own. */
+.top-shell.embedded {
+  background: var(--background);
 }
