@@ -227,3 +227,8 @@
   background: var(--secondary);
   color: var(--foreground);
 }
+
+/* A review page inside the Chats ticket frame has no bar of its own. */
+.top-shell.embedded {
+  background: var(--background);
+}

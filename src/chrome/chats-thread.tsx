@@ -1,0 +1,173 @@
+// The Chats view's middle: a chat read from Claude Code's own record. The agent's replies are markdown with its
+// thinking and tool calls folded; the cards it posted sit where it posted them, the one that waits open and answerable,
+// the rest one line. Everything shows all of it, Cards only just the cards. A subagent's chat is read only.
+import { useLayoutEffect, useRef } from "react";
+import type { ReactElement } from "react";
+import type { ChatTurn, HubCard } from "../shared/hub-api.ts";
+import { plural, since } from "./format.ts";
+import { FoldedCard, OpenInlineCard, waitsOnYou } from "./chat-card.tsx";
+import type { useDrafts } from "./hub-cards.tsx";
+import { Markdown } from "./review-markdown.tsx";
+
+export type Mode = "all" | "cards";
+
+const time = (at: number) =>
+  new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+/** "7 tool calls · Bash ×4, Read ×3". */
+function toolSummary(tools: string[]): string {
+  const counts = new Map<string, number>();
+  for (const t of tools) {
+    const name = t.split(":")[0];
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return `${plural(tools.length, "tool call")} · ${[...counts].map(([n, c]) => (c > 1 ? `${n} ×${c}` : n)).join(", ")}`;
+}
+
+function Words({ turn: t, who }: { turn: ChatTurn; who: string }): ReactElement | null {
+  if (t.who === "note")
+    return (
+      <div className="ch-note">
+        <details>
+          <summary>{t.text || "Updated the summary"}</summary>
+          {t.detail ? <p>{t.detail}</p> : null}
+        </details>
+      </div>
+    );
+  if (!t.text && !t.tools?.length && !t.thinking) return null;
+  return (
+    <div className={`ch-turn ${t.who === "you" ? "you" : "mate"}`} data-turn={t.id}>
+      <div className="g">
+        <b>{t.who === "you" ? "You" : who}</b>
+        <time dateTime={new Date(t.at).toISOString()}>{time(t.at)}</time>
+      </div>
+      <div className="t">
+        {t.text ? (
+          <div className="ch-text">
+            {t.who === "you" ? <p className="plain">{t.text}</p> : <Markdown source={t.text} />}
+          </div>
+        ) : null}
+        {t.thinking ? (
+          <details className="ch-fold">
+            <summary>Thinking</summary>
+            <p>{t.thinking}</p>
+          </details>
+        ) : null}
+        {t.tools?.length ? (
+          <details className="ch-fold">
+            <summary>{toolSummary(t.tools)}</summary>
+            <ul>
+              {t.tools.map((x, i) => (
+                <li key={i}>{x}</li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export function Thread({
+  turns,
+  who,
+  mode,
+  cards,
+  openId,
+  answers,
+  onOpen,
+  onFold,
+  working,
+  more,
+  scroller,
+}: {
+  turns: ChatTurn[];
+  who: string;
+  mode: Mode;
+  /** The chat's cards by id; none for a subagent. */
+  cards: Map<string, HubCard>;
+  openId: string | null;
+  answers: ReturnType<typeof useDrafts>;
+  onOpen(c: HubCard): void;
+  onFold(c: HubCard): void;
+  working: { since: number; doing: string | null } | null;
+  more: boolean;
+  /** The element that scrolls the thread. */
+  scroller(): HTMLElement | null;
+}): ReactElement {
+  const root = useRef<HTMLDivElement>(null);
+  // Following the end: set from the first read of a chat until the owner scrolls up, so turns arriving and a card's
+  // frame growing as it draws keep the end in view; not while they read further up.
+  const follow = useRef(true);
+  const reveal = useRef<string | null>(null);
+  const shownOpen = useRef<string | null | undefined>(undefined);
+  useLayoutEffect(() => {
+    const el = scroller();
+    const tall = root.current;
+    if (!el || !tall) return;
+    const onScroll = () => {
+      follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    };
+    const target: HTMLElement | Window = el === document.scrollingElement ? window : el;
+    target.addEventListener("scroll", onScroll, { passive: true });
+    const grew = new ResizeObserver(() => {
+      if (follow.current) el.scrollTop = el.scrollHeight;
+    });
+    grew.observe(tall);
+    el.scrollTop = el.scrollHeight;
+    return () => {
+      target.removeEventListener("scroll", onScroll);
+      grew.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // A card opening after an answer is brought into view once it has drawn, wherever in the chat it sits.
+  useLayoutEffect(() => {
+    if (shownOpen.current !== undefined && openId && shownOpen.current !== openId) {
+      follow.current = false;
+      reveal.current = openId;
+    }
+    shownOpen.current = openId;
+  }, [openId]);
+  const drawn = (id: string) => {
+    if (reveal.current !== id) return;
+    reveal.current = null;
+    root.current
+      ?.querySelector(`[data-card="${id}"]`)
+      ?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  };
+
+  const cardsOf = (t: ChatTurn) => (t.cards ?? []).flatMap((id) => cards.get(id) ?? []);
+  const shown = turns.filter((t) => mode === "all" || cardsOf(t).length);
+  return (
+    <div className="ch-thread" ref={root}>
+      {more && mode === "all" ? <p className="ch-more">Earlier turns are not shown.</p> : null}
+      {mode === "cards" && !shown.length ? (
+        <p className="ch-empty">This chat has posted no cards.</p>
+      ) : null}
+      {shown.map((t) => (
+        <div key={t.id}>
+          {mode === "all" ? <Words turn={t} who={who} /> : null}
+          {cardsOf(t).map((c) =>
+            c.id === openId ? (
+              <OpenInlineCard
+                key={c.id}
+                card={c}
+                answers={answers}
+                onDrawn={() => drawn(c.id)}
+                onFold={waitsOnYou(c) ? undefined : () => onFold(c)}
+              />
+            ) : (
+              <FoldedCard key={c.id} card={c} onOpen={onOpen} />
+            ),
+          )}
+        </div>
+      ))}
+      {working && mode === "all" ? (
+        <p className="ch-working" role="status">
+          working{working.doing ? ` · ${working.doing}` : ""} · {since(working.since)}
+        </p>
+      ) : null}
+    </div>
+  );
+}

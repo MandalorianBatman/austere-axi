@@ -57,7 +57,7 @@ function outlineOf(c: HubCard): string[] {
 }
 
 /** The body's page: pointer mode (select text to annotate), its form state put back, its keys sent up. */
-function FocusFrame({
+export function FocusFrame({
   card,
   draft,
   annotating,
@@ -72,6 +72,7 @@ function FocusFrame({
   focusRef,
   outline,
   outlineRef,
+  onDrawn,
 }: {
   card: HubCard;
   draft: Draft;
@@ -90,6 +91,8 @@ function FocusFrame({
   outline: string[];
   /** Filled with a way to outline some statements and bring them into view (the thread's links). */
   outlineRef: { current: ((ids: string[]) => void) | null };
+  /** The frame has said how tall its page is: it is drawn. */
+  onDrawn?: () => void;
 }): ReactElement {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(0);
@@ -112,6 +115,7 @@ function FocusFrame({
     annotating,
     writing: !!card.draft,
     show,
+    onDrawn,
   };
   const live = useRef(handlers);
   live.current = handlers;
@@ -157,9 +161,10 @@ function FocusFrame({
         onReady.current(d.served);
         post({ type: "highlight", ids: marked.current, scroll: false });
       } else if (d.type === "picture") h.show(d);
-      else if (d.type === "size" && typeof d.height === "number" && d.height > 0)
+      else if (d.type === "size" && typeof d.height === "number" && d.height > 0) {
         setHeight(Math.ceil(d.height));
-      else if (d.type === "show" && typeof d.top === "number" && typeof d.height === "number") {
+        h.onDrawn?.();
+      } else if (d.type === "show" && typeof d.top === "number" && typeof d.height === "number") {
         // The frame is as tall as its page, so the card's body scrolls, not the page inside.
         const scroller = ref.current.parentElement;
         const room = scroller ? scroller.clientHeight - d.height : 0;

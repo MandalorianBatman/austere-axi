@@ -30,7 +30,7 @@ import { REVIEW_IO } from "./review-sidebar.tsx";
 import type { Boot } from "./review-types.ts";
 import { NotesView, PagesView, RunsView, SearchView } from "./hub-views.tsx";
 import { InboxView } from "./hub-cards.tsx";
-import { ChatsView } from "./hub-chats.tsx";
+import { ChatsView } from "./chats-view.tsx";
 import type { ProjectSummary, ShellPage } from "../shared/hub-api.ts";
 import { askSearchFocus, focusView, takeSearchFocus } from "./hub-parts.tsx";
 import { AppSidebar, SearchField, TabBar } from "./projects-sidebar.tsx";
@@ -264,6 +264,12 @@ function Overlays(): ReactElement {
 const themeSwitch = () =>
   serviceKeepsTheme() ? { onFail: (text: string) => void fail(text) } : undefined;
 
+/**
+ * A review page the Chats view shows inside the ticket (`?embed=1`, in a frame): the page without the top bar, which
+ * the hub around it already has.
+ */
+const EMBEDDED = window.top !== window && new URLSearchParams(location.search).has("embed");
+
 /** The local server's frame: the top bar over the hub's view or the review page. */
 function LocalShell(): ReactElement {
   const pageId = usePageId();
@@ -274,17 +280,21 @@ function LocalShell(): ReactElement {
   const counts = { inbox: needsYou, settings: waiting };
   return (
     <TooltipProvider delayDuration={0}>
-      <div className={`top-shell ${pageId ? "review-shell" : "hub"}`}>
+      <div
+        className={`top-shell ${pageId ? "review-shell" : "hub"}${pageId && EMBEDDED ? " embedded" : ""}`}
+      >
         {said}
-        <TopBar
-          version={BOOT.version}
-          view={pageId ? "" : state.view}
-          viewHref={(v) => toUrl({ ...state, view: v, project: "", chat: "", card: "" })}
-          onView={(e, v) => go(e, { view: v, project: "" })}
-          counts={counts}
-          search={<SearchBox reveal={revealBarSearch} />}
-          themeSwitch={themeSwitch()}
-        />
+        {pageId && EMBEDDED ? null : (
+          <TopBar
+            version={BOOT.version}
+            view={pageId ? "" : state.view}
+            viewHref={(v) => toUrl({ ...state, view: v, project: "", chat: "", card: "" })}
+            onView={(e, v) => go(e, { view: v, project: "" })}
+            counts={counts}
+            search={<SearchBox reveal={revealBarSearch} />}
+            themeSwitch={themeSwitch()}
+          />
+        )}
         {/* A review page lays itself out under the bar (review-app.tsx). */}
         {pageId ? (
           <Outlet />
