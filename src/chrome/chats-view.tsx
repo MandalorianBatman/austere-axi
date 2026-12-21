@@ -108,11 +108,15 @@ export function ChatsView(): ReactElement {
   const folded = stands(closed);
   // The card being answered stays open while the owner has the keyboard in it or an answer on it, though a newer
   // card now waits.
+  // The keyboard in the card's body frame sends the page no focus event, but it is the active element there.
+  const inCard = (id: string) =>
+    (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-card]")?.dataset
+      .card === id;
   const opening = useRef<string | null>(null);
   const held = opening.current ? byId.get(opening.current) : undefined;
   const holding =
     held && linked.includes(held) && waitsOnYou(held)
-      ? focused === held.id || isReady(draftFor(answers.drafts, held))
+      ? focused === held.id || inCard(held.id) || isReady(draftFor(answers.drafts, held))
       : false;
   // The card that waits opens; with none waiting, the last one, unless it was answered (it shows as Sent) or folded.
   const last = linked.at(-1);
