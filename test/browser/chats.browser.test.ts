@@ -225,7 +225,7 @@ before(async () => {
       .prepare("UPDATE cards SET session = ?, session_at = ? WHERE id = ?")
       .run(SESSION, when[i], id),
   );
-  // What the hub read of the pull request the chat's card names (the server runs with its own reading off).
+  // What the hub read of the pull request the chat's record names (the server runs with its own reading off).
   db.prepare("INSERT INTO card_prs (url, facts) VALUES (?, ?)").run(
     "https://github.com/dev/shop/pull/7",
     JSON.stringify({
@@ -825,7 +825,10 @@ test("the ticket says when the chat works in a linked worktree", async (t) => {
 });
 
 /** A chat whose card has a body that draws in a frame, as the first chat's do. */
-function framedChat(session: string, title: string): { card: string; post(title: string): string } {
+function framedChat(
+  session: string,
+  title: string,
+): { card: string; post(title: string, framed?: boolean): string } {
   const chat = otherChat(session);
   const card = post(title, "Which window?", session);
   const db = new DatabaseSync(path.join(HUB, "hub.db"));
@@ -836,7 +839,22 @@ function framedChat(session: string, title: string): { card: string; post(title:
     card,
   );
   db.close();
-  return { card, post: (t) => chat.post(t) };
+  return {
+    card,
+    post(t, framed = false) {
+      if (!framed) return chat.post(t);
+      const id = post(t, "Which window?", session);
+      const db = new DatabaseSync(path.join(HUB, "hub.db"));
+      db.exec("PRAGMA busy_timeout = 5000");
+      db.prepare("UPDATE cards SET session = ?, session_at = ? WHERE id = ?").run(
+        session,
+        Date.now() - 10,
+        id,
+      );
+      db.close();
+      return id;
+    },
+  };
 }
 
 test("a card the agent posts while the owner reads further up does not move the view, framed or plain", async (t) => {
@@ -848,7 +866,7 @@ test("a card the agent posts while the owner reads further up does not move the 
   for (let i = 0; i < 14; i++) framed.post(`Later note ${i}`);
   for (const [session, post] of [
     ["up-chat", (title: string) => mine.post(title, undefined, 10)],
-    ["up-framed", (title: string) => framed.post(title)],
+    ["up-framed", (title: string) => framed.post(title, true)],
   ] as const) {
     const { page, problems, close } = await tab(1440, "dark", `&chat=${session}`);
     try {
@@ -861,7 +879,7 @@ test("a card the agent posts while the owner reads further up does not move the 
         "premise",
       );
       const id = post(`Newer question for ${session}`);
-      await page.locator(`.ch-card-open[data-card="${id}"]`).waitFor({ state: "attached" });
+      await page.locator(`.ch-card-open[data-card="${id}"]:not(.arriving)`).waitFor();
       assert.equal(await scroller.evaluate((el) => el.scrollTop), 0, session);
       assert.deepEqual(problems, []);
     } finally {
@@ -883,7 +901,11 @@ test("a card stays open while the keyboard is in its body or a choice is picked 
       const frame = open.frameLocator("iframe");
       await frame.getByText("Which window?").waitFor();
       if (how === "focus") await frame.locator("body").click({ position: { x: 4, y: 4 } });
-      else await frame.getByText("Weekday night").first().click();
+      else {
+        await frame.getByText("Weekday night").first().click();
+        // The click leaves the keyboard in the body, which holds the card alone: the pick has to hold it without that.
+        await page.locator(".ch-head h2").click();
+      }
       const newer = chat.post("A newer question");
       await page
         .locator(`.ch-card[data-card="${newer}"], .ch-card-open[data-card="${newer}"]`)
@@ -893,5 +915,33 @@ test("a card stays open while the keyboard is in its body or a choice is picked 
     } finally {
       await close();
     }
+  }
+});
+
+test("words that outgrow a short chat after an answer are followed to the end", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const mine = otherChat("grow-chat");
+  const first = mine.post("First question", undefined, 9000);
+  const second = mine.post("Second question", undefined, 8000);
+  const { page, problems, close } = await tab(1440, "dark", "&chat=grow-chat");
+  try {
+    const open = page.locator(`.ch-card-open[data-card="${second}"]`);
+    await open.getByRole("button", { name: "Yes" }).click();
+    await open.getByRole("button", { name: "Send" }).click();
+    await page.locator(`.ch-card-open[data-card="${first}"]:not(.arriving)`).waitFor();
+    let last = "";
+    for (let i = 0; i < 16; i++) last = mine.post(`Later note ${i}`, "note", 100 - i);
+    await page.locator(`[data-card="${last}"]`).waitFor();
+    await page.waitForFunction(
+      () => {
+        const el = document.querySelector(".ch-scroll")!;
+        return el.scrollTop > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 4;
+      },
+      undefined,
+      { timeout: 3000 },
+    );
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
   }
 });
