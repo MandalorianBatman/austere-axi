@@ -553,6 +553,7 @@
 
 /* cards drawn from the chat's own record: they ask nothing, so they are a panel, never a button */
 .ch-rec {
+  --tone: var(--muted-foreground);
   margin: 4px 0 4px 84px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -579,6 +580,7 @@
   white-space: nowrap;
 }
 .ch-rec .st {
+  width: auto;
   color: var(--muted-foreground);
   font-size: var(--fs-sm);
 }
