@@ -1925,3 +1925,63 @@ test("a card posted while the tab is hidden waits for the tab to be shown before
   );
   await close();
 });
+
+/** The brightest channel (0 to 255) of any pixel painted inside a card body's frame, its rounded corners left out. */
+async function brightest(page: Page, frame: Locator): Promise<number> {
+  await frame.scrollIntoViewIfNeeded();
+  // Its page is parsed and has had two animation frames to paint in.
+  const inner = await (await frame.elementHandle())?.contentFrame();
+  assert.ok(inner, "the body has a frame");
+  await inner.waitForLoadState("load");
+  await inner.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  );
+  const box = await frame.boundingBox();
+  assert.ok(box && box.width > 40 && box.height > 40, "the body is on screen");
+  const png = await page.screenshot({
+    clip: { x: box.x + 16, y: box.y + 16, width: box.width - 32, height: box.height - 32 },
+  });
+  return page.evaluate(async (bytes) => {
+    const blob = await (await fetch(`data:image/png;base64,${bytes}`)).blob();
+    const image = await createImageBitmap(blob);
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("no 2d canvas");
+    ctx.drawImage(image, 0, 0);
+    const { data } = ctx.getImageData(0, 0, image.width, image.height);
+    return data.reduce((most, v, i) => (i % 4 === 3 ? most : Math.max(most, v)), 0);
+  }, png.toString("base64"));
+}
+
+// The owner's standing direction: cards must not flash when they appear. Each body flashed white in the dark theme from
+// when its page was parsed until its runtime named a colour scheme.
+test("in the dark theme a card's body is dark before its runtime starts: in the grid, on arrival and opened", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const body = 'root = Stack([t])\nt = TextContent("Month and year.")';
+  const first = post(["--title", "Name the export", "--project", "unlit", "--task", "a"], body);
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    colorScheme: "dark",
+  });
+  // An empty runtime keeps every body at the moment before it starts.
+  await context.route("**/__austere/austere.js*", (route) =>
+    route.fulfill({ contentType: "text/javascript", body: "" }),
+  );
+  const page = await context.newPage();
+  const { data } = await call<{ code: string }>("POST", "/api/login", {});
+  await page.goto(`http://127.0.0.1:${port}/?view=inbox&login=${data.code}`);
+  await page.getByRole("button", { name: /^unlit\b/ }).click();
+  const inGrid = (id: string) => page.locator(`.cc-cell:not(.arriving) [data-card="${id}"] iframe`);
+  const dark = async (frame: Locator, which: string) => {
+    const most = await brightest(page, frame);
+    // The dark theme's surfaces are all under 64; white is 255.
+    assert.ok(most < 64, `${which}: the brightest pixel in its body is ${most}`);
+  };
+  await dark(inGrid(first), "a card of the first load");
+  const fresh = post(["--title", "Rotate it", "--project", "unlit", "--task", "b"], body);
+  await inGrid(fresh).waitFor({ timeout: 8000 });
+  await dark(inGrid(fresh), "a card that arrived");
+  await page.locator(`[data-card="${first}"] .cc-open`).click();
+  await dark(page.locator(".cf-body iframe"), "the opened card");
+  await context.close();
+});
