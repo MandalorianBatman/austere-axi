@@ -66,7 +66,7 @@ function standIn(): string {
   else {
     fs.writeFileSync(
       path.join(dir, "claude"),
-      `#!/bin/sh\nexec '${process.execPath}' '${fake}' "$@"\n`,
+      `#!/bin/sh\nexec '${process.execPath.replace(/'/g, `'\\''`)}' '${fake.replace(/'/g, `'\\''`)}' "$@"\n`,
       { mode: 0o755 },
     );
   }

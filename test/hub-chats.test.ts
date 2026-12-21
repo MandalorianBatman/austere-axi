@@ -24,7 +24,12 @@ import {
   savedInRecord,
 } from "../src/cli/hub-chats.ts";
 import { openDatabase } from "../src/cli/hub.ts";
-import { chatMcpConfig, claudeChatArgs, CHAT_PERMISSION_TOOL } from "../src/cli/adapters/claude.ts";
+import {
+  chatHookSettings,
+  chatMcpConfig,
+  claudeChatArgs,
+  CHAT_PERMISSION_TOOL,
+} from "../src/cli/adapters/claude.ts";
 import { findOnPath } from "../src/cli/programs.ts";
 import type {
   CardsResponse,
@@ -709,8 +714,11 @@ test("Allow in this chat covers a tool, and a Bash command only by its first wor
     'git log "$(cat z)"',
     "git log > y",
     "CI=1 npm test",
+    // An apostrophe in an unquoted comment would otherwise hide the line break after it from the check.
+    "git status # '\nprintf injected\n# '",
   ])
     assert.equal(permitKey("Bash", { command }), null, command);
+  assert.equal(permitKey("Bash", { command: "git log --grep '#1' a#b" }), "Bash:git");
   assert.equal(permitKey("PowerShell", { command: "Get-Date" }), null);
   const db: DatabaseSync = await openDatabase(path.join(WORK, "permit.db"));
   try {
@@ -769,4 +777,19 @@ test("Allow in this chat covers a tool, and a Bash command only by its first wor
   } finally {
     db.close();
   }
+});
+
+// A hook's command runs through bash: a path with `$` or a quote in it is one word, never expanded.
+test("a hook command passes the program and entry paths to bash as literal words", () => {
+  const dir = path.join(WORK, "odd $HOME 'dir");
+  fs.mkdirSync(dir, { recursive: true });
+  const node = path.join(dir, "show");
+  fs.writeFileSync(node, '#!/bin/sh\nprintf "%s|%s" "$1" "$2"\n', { mode: 0o755 });
+  const settings = chatHookSettings(node, path.join(dir, "cli $x.mjs")) as {
+    hooks: { SessionStart: { hooks: { command: string }[] }[] };
+  };
+  const out = execFileSync("bash", ["-c", settings.hooks.SessionStart[0].hooks[0].command], {
+    encoding: "utf8",
+  });
+  assert.equal(out, `${path.join(dir, "cli $x.mjs").replace(/\\/g, "/")}|chat`);
 });

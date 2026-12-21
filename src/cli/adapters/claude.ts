@@ -123,7 +123,7 @@ export interface ChatRun {
 }
 
 /** A path as bash reads it in a hook command: Claude Code runs hooks through bash, Git Bash on Windows. */
-const bashPath = (p: string) => `"${p.replace(/\\/g, "/")}"`;
+const bashPath = (p: string) => `'${p.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`;
 
 /** The hooks of the plugin (hooks/hooks.json), as a `--settings` value: a hub chat needs no plugin install. */
 export function chatHookSettings(node: string, cli: string): object {

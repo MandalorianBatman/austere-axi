@@ -758,3 +758,8 @@
     margin-left: 0;
   }
 }
+@media (width <= 480px) {
+  .ch-composer {
+    bottom: var(--tabbar-h);
+  }
+}

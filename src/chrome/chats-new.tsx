@@ -202,7 +202,10 @@ function Choice<T extends string>({
 export function Composer({ id, working }: { id: string; working: boolean }): ReactElement {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  const latest = useRef("");
+  latest.current = text;
   const post = async (verb: "send" | "stop", body: object) => {
     const r = await send<ChatActionResponse>(
       `/hub/api/chats/${encodeURIComponent(id)}/${verb}`,
@@ -213,11 +216,13 @@ export function Composer({ id, working }: { id: string; working: boolean }): Rea
   };
   const submit = async () => {
     const words = text.trim();
-    if (!words) return;
-    if (await post("send", { text: words })) {
-      setText("");
-      area.current?.focus();
-    }
+    if (!words || sending) return;
+    setSending(true);
+    const ok = await post("send", { text: words });
+    setSending(false);
+    // Words typed while the send was out stay: only the box the owner sent from is emptied.
+    if (ok && latest.current === text) setText("");
+    if (ok) area.current?.focus();
   };
   const key = (e: KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -255,7 +260,7 @@ export function Composer({ id, working }: { id: string; working: boolean }): Rea
             <Square aria-hidden="true" /> Stop
           </Button>
         ) : null}
-        <Button type="submit" size="sm" disabled={!text.trim()}>
+        <Button type="submit" size="sm" disabled={!text.trim() || sending}>
           <Send aria-hidden="true" /> Send
         </Button>
       </div>

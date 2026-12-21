@@ -94,6 +94,8 @@ function isSimpleCommand(command: string): boolean {
       continue;
     }
     if (c === "'" || c === '"') quote = c;
+    // An unquoted # starts a comment up to the line break, so an apostrophe in it would hide a later command.
+    else if (c === "#" && (i === 0 || /\s/.test(command[i - 1]))) return false;
     else if (";&|<>(){}".includes(c)) return false;
   }
   return quote === null;

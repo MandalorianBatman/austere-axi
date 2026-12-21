@@ -310,7 +310,7 @@ export function ChatsView(): ReactElement {
                         linked={!agentId && openId === linkedCard ? openId : null}
                         more={agentRead?.more ?? chat?.more ?? false}
                         scroller={scroller}
-                        after={live ? <LiveLine live={live} /> : undefined}
+                        after={live && mode === "all" ? <LiveLine live={live} /> : undefined}
                       />
                     ) : failed ? null : (
                       <p className="ch-empty">Reading the chat…</p>

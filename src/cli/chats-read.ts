@@ -241,7 +241,11 @@ function chatState(db: sqlite.DatabaseSync, id: string, now: number): Chat | nul
       cwd: last?.facts.cwd ?? row?.cwd ?? own?.cwd ?? null,
       branch: last?.facts.branch ?? null,
       updated_at: Math.round(
-        Math.max(...read.map((r) => r?.mtime ?? 0), ...cards.map((c) => c.at)),
+        Math.max(
+          ...read.map((r) => r?.mtime ?? 0),
+          ...cards.map((c) => c.at),
+          own?.created_at ?? 0,
+        ),
       ),
       waiting,
       subagents: agentsOf(rows).map((a) => a.agent),
