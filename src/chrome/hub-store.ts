@@ -143,6 +143,8 @@ interface Hub {
   version: number;
   /** Moves when the pulse found a change: the views that follow it read again (hub-load.ts), Settings does not. */
   pulses: number;
+  /** The pulse's `chats`: moves as a chat's session record grows or its process ends; the Chats view follows it. */
+  chatsTick: string;
 }
 
 const initial = fromUrl();
@@ -162,6 +164,7 @@ export const useHub = create<Hub>(() => ({
   closedProjects: stored<string[]>(CLOSED_PROJECTS, []),
   version: 0,
   pulses: 0,
+  chatsTick: "",
 }));
 
 const set = useHub.setState;

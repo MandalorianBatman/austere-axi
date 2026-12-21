@@ -945,3 +945,31 @@ test("words that outgrow a short chat after an answer are followed to the end", 
     await close();
   }
 });
+
+test("a card's link (the Inbox's click) opens that card in its chat, though a newer one waits, and counts it as seen", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const mine = otherChat("link-chat");
+  const older = mine.post("Which branch to cut from?");
+  const newer = mine.post("Which tag to use?");
+  const { page, problems, close } = await tab(1440, "dark", `&chat=link-chat&card=${older}`);
+  try {
+    const open = page.locator(`.ch-card-open[data-card="${older}"]`);
+    await open.waitFor();
+    assert.equal(await page.locator(".ch-card-open").count(), 1);
+    assert.equal(
+      await page.locator(`.ch-card[data-card="${newer}"]`).count(),
+      1,
+      "the newer one is folded",
+    );
+    await page.waitForFunction(async (id) => {
+      const r = await fetch("/hub/api/cards");
+      const all = (
+        (await r.json()) as { groups: { cards: { id: string; seen_at: string | null }[] }[] }
+      ).groups.flatMap((g) => g.cards);
+      return all.find((c) => c.id === id)?.seen_at != null;
+    }, older);
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});

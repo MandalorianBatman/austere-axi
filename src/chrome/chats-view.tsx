@@ -51,6 +51,7 @@ export function ChatsView(): ReactElement {
   const asked = useHub((s) => s.state.chat);
   const askedAgent = useHub((s) => s.state.agent);
   const pane = useHub((s) => s.state.pane);
+  const linkedCard = useHub((s) => s.state.card);
   const phone = useIsMobile();
   const list = useLoad({ tick }, loadChats);
   const [mode, setMode] = useState<Mode>("all");
@@ -90,7 +91,7 @@ export function ChatsView(): ReactElement {
   const answers = useDrafts(chat?.cards ?? []);
 
   const to = (next: { chat?: string; agent?: string; pane?: string }) =>
-    go(null, { view: "chats", chat: "", agent: "", pane: "", ...next }, true);
+    go(null, { view: "chats", chat: "", card: "", agent: "", pane: "", ...next }, true);
   const pick = (id: string, agent: string | null) => {
     setPicked(null);
     setClosed(null);
@@ -133,6 +134,17 @@ export function ChatsView(): ReactElement {
     setPicked({ id: c.id, state: c.state });
     void markSeen(c);
   };
+  // A card's link (the Inbox's click, a pasted address) opens that card in its chat, once, and it counts as seen.
+  const linkedDone = useRef("");
+  useEffect(() => {
+    const c = linkedCard && chatId === asked ? byId.get(linkedCard) : undefined;
+    if (!c || linkedDone.current === `${chatId}:${c.id}`) return;
+    linkedDone.current = `${chatId}:${c.id}`;
+    open(c);
+    requestAnimationFrame(() =>
+      document.querySelector(`[data-card="${c.id}"]`)?.scrollIntoView({ block: "nearest" }),
+    );
+  });
   const fold = (c: HubCard) => {
     setPicked(null);
     setClosed({ id: c.id, state: c.state });
