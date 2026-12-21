@@ -562,6 +562,18 @@ export interface ChatsResponse {
   chats: ChatSummary[];
 }
 
+/** A review page a chat wrote: the ticket's summary and its other tabs. `/s/<id>` opens it. */
+export interface ChatPage {
+  id: string;
+  title: string | null;
+  /** The page's file name. */
+  file: string;
+  /** The chat's own summary page (the agent keeps it up to date). */
+  summary: boolean;
+  /** Notes on it that no agent has answered. */
+  notes: number;
+}
+
 /** GET /hub/api/chats/<id>: one chat's conversation, and the facts austere-axi reads about it. */
 export interface ChatDetailResponse extends ChatSummary {
   turns: ChatTurn[];
@@ -575,6 +587,8 @@ export interface ChatDetailResponse extends ChatSummary {
   /** Commits on its branch that the default branch does not have; null when git cannot say. */
   ahead: number | null;
   prs: CardPr[];
+  /** The summary page first, then the other pages its sessions wrote, newest first; archived pages are left out. */
+  pages: ChatPage[];
   model: string | null;
   /**
    * Claude Code's estimate at API prices, over the chat's sessions that have one: it writes it when a session is

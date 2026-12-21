@@ -778,3 +778,41 @@ test("a locked hub.db costs a hook its context, not the hook's timeout", async (
     writer.close();
   }
 });
+
+test("the chat's ticket lists its summary page first, then the pages its session wrote, never an archived one", async () => {
+  const h = home("pages");
+  const srv = await serve(h);
+  hook(h, "start", "one");
+  const write = (name: string) => {
+    const file = path.join(WORK, "pages", name);
+    fs.copyFileSync("examples/pr-summary.html", file);
+    cli(h, ["open", file, "--no-open"], "", { CLAUDE_CODE_SESSION_ID: "one" });
+    return file;
+  };
+  const other = write("plan.html");
+  // The summary page lives where the Stop hook keeps it: <state>/chats/<chat>/summary.html.
+  const summary = path.join(h.state, "chats", "one", "summary.html");
+  fs.mkdirSync(path.dirname(summary), { recursive: true });
+  fs.copyFileSync("examples/pr-summary.html", summary);
+  cli(h, ["open", summary, "--no-open"], "", { CLAUDE_CODE_SESSION_ID: "one" });
+  const old = write("old.html");
+  cli(h, ["archive", old], "", { CLAUDE_CODE_SESSION_ID: "one" });
+  // A page another session wrote is not this chat's.
+  const foreign = path.join(WORK, "pages", "foreign.html");
+  fs.copyFileSync("examples/pr-summary.html", foreign);
+  cli(h, ["open", foreign, "--no-open"], "", { CLAUDE_CODE_SESSION_ID: "two" });
+  await withDb(h, (db) => setCardSession(db, post(h, "one", "Pick a database"), "one"));
+
+  const r = await fetch(`http://127.0.0.1:${srv.port}/hub/api/chats/one`, {
+    headers: ownerHeaders(h.state),
+  });
+  assert.equal(r.status, 200);
+  const chat = (await r.json()) as ChatDetailResponse;
+  assert.deepEqual(
+    chat.pages.map((p) => [p.file, p.summary]),
+    [
+      ["summary.html", true],
+      [path.basename(other), false],
+    ],
+  );
+});
