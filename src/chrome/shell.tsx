@@ -342,7 +342,7 @@ function CloudShell(): ReactElement {
         version={BOOT.version}
         view={view}
         views={CLOUD_VIEWS}
-        viewHref={(v) => toUrl({ ...state, view: v, chat: "", card: "" })}
+        viewHref={(v) => toUrl({ ...state, view: v })}
         onView={(e, v) => go(e, { view: v })}
         search={<DrawerSearchBox />}
         footer={<AccountFooter />}

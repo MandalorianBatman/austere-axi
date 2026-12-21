@@ -577,11 +577,16 @@ export function InboxView(): ReactElement {
 
   const all = data ? data.groups.flatMap((g) => g.cards) : [];
   // The review pages that need the owner sit in the cards' "Waiting on you" group; a chat, a kind or a search narrows to cards.
-  const livePages = !chat && !kind && !q ? (result.loaded?.data.pages ?? null) : null;
-  // The page rows are held with the cards: one that starts or stops needing the owner moves nothing under the pointer.
-  const [heldPages, setHeldPages] = useState(livePages);
-  if (!looking && heldPages !== livePages) setHeldPages(livePages);
-  const pages = looking ? heldPages : livePages;
+  const newest = result.loaded?.data.pages ?? null;
+  // The page rows are held with the cards, from the same moment: one that starts or stops needing the owner moves
+  // nothing under the pointer. Another project's rows are never held under this one.
+  const [beforePages, setBeforePages] = useState(newest);
+  if (!looking && beforePages !== newest) setBeforePages(newest);
+  const answer =
+    looking && beforePages && newest && beforePages.project?.ref === newest.project?.ref
+      ? beforePages
+      : newest;
+  const pages = !chat && !kind && !q ? answer : null;
   const needPages = pages ? pages.needs_you : [];
   const every = result.loaded?.data.every.groups.flatMap((g) => g.cards) ?? [];
   const answers = useDrafts(all, every);

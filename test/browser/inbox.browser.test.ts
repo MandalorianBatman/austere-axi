@@ -356,3 +356,47 @@ detail = TextContent("first draft")
     await close();
   }
 });
+
+test("page rows are held while a card is looked at: a page that starts to need the owner waits for the pointer to leave, and a kind chip still hides every row at once", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const folder = path.join(STATE, "held");
+  fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, "held.html");
+  fs.writeFileSync(
+    file,
+    `<!doctype html><html><head><title>Held page</title><script src="https://cdn.jsdelivr.net/npm/austere-axi@0/dist/austere.js"></script></head>
+<body><script type="text/openui">
+root = Stack([intro, detail])
+intro = TextContent("Held page")
+detail = TextContent("first draft")
+</script></body></html>`,
+  );
+  const opened = await call<{ session: { id: string } }>("POST", "/api/open", { file });
+  await call("POST", `/s/${opened.session.id}/viewed`, { rev: 1 });
+  const { page, problems, close } = await inbox(1440);
+  try {
+    // Not needing the owner, the page is a Quiet row under the cards; needing them, a row in Waiting on you.
+    const row = page
+      .locator("section.cards-group", { has: page.locator("h2", { hasText: "Waiting on you" }) })
+      .locator(".row-title", { hasText: "Held page" });
+    await page.locator(`[data-card="${ids.one}"]`).hover();
+    assert.equal(await row.count(), 0, "not waiting on the owner before the agent changes it");
+    const read = page.waitForResponse((r) => r.url().includes("/hub/api/inbox") && r.ok());
+    cli(["patch", file], 'detail = TextContent("second draft, by the agent")\n');
+    await read;
+    assert.equal(await row.count(), 0, "the page row waits while the card is looked at");
+    await page.mouse.move(2, 2);
+    await row.waitFor();
+    // Looking at a card again, a kind chip the owner presses narrows to cards at once.
+    await page.locator(`[data-card="${ids.one}"]`).hover();
+    await page.locator(".fchip.k-decision").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(
+      () => document.querySelector(".fchip.k-decision")?.getAttribute("aria-pressed") === "true",
+    );
+    assert.equal(await row.count(), 0, "the kind chip hides the page rows during the hover");
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
