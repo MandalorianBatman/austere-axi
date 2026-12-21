@@ -307,7 +307,7 @@ test("the list: the chat with its status dot, its subagent nested under it, and 
     const agent = page.locator(".ch-list li .ch-agents .ch-row.sub");
     assert.match((await agent.textContent()) ?? "", /Count the files/);
     assert.match((await agent.textContent()) ?? "", /read only/);
-    const create = page.getByRole("button", { name: "New chat" });
+    const create = page.getByRole("button", { name: "New chat", exact: true });
     assert.equal(await create.isDisabled(), false);
     await create.click();
     const dialog = page.getByRole("dialog");
@@ -1310,7 +1310,7 @@ test("New chat: the dialog starts a chat that is then the one shown, with its co
     const known = new Set(
       await page.locator(".ch-list .ch-row").evaluateAll((rows) => rows.map((r) => r.textContent)),
     );
-    await page.getByRole("button", { name: "New chat" }).click();
+    await page.getByRole("button", { name: "New chat", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("What to do").fill("SLOW say hello from the dialog");
     await dialog.getByRole("combobox", { name: "Folder" }).fill(REPO);
