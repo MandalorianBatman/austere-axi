@@ -122,21 +122,32 @@ export function Thread({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // A card opening after an answer is brought into view once it has taken its place, wherever in the chat it sits.
+  // A card that opens is brought into view once it has taken its place, wherever in the chat it sits, when it replaces
+  // one that was answered or the owner opened it by hand. One the agent merely posted does not pull a reader away from
+  // further up: it is followed only by one who is at the end.
+  const byHand = useRef<string | null>(null);
+  const revealed = useRef<string | null>(null);
+  const bringsIn = (id: string, was: string | null | undefined): boolean => {
+    const after = byHand.current === id || (!!was && cards.get(was)?.state === "sent");
+    byHand.current = null;
+    if (after) follow.current = false;
+    return after || follow.current;
+  };
   useLayoutEffect(() => {
-    if (shownOpen.current && openId && shownOpen.current !== openId) {
-      follow.current = false;
-      reveal.current = openId;
-    }
+    if (shownOpen.current && openId && shownOpen.current !== openId && revealed.current !== openId)
+      reveal.current = bringsIn(openId, shownOpen.current) ? openId : null;
     shownOpen.current = openId;
+    revealed.current = null;
   }, [openId]);
   const shown = (id: string) => {
     // A plain card mounts already placed, so this runs in the commit that opens it, before the effect above has
-    // recorded it: it is the card that replaced the one shown until now.
+    // recorded it: it replaced the card shown until now.
     const justOpened = !!shownOpen.current && shownOpen.current !== id;
-    if (reveal.current !== id && !justOpened) return;
+    if (justOpened) {
+      revealed.current = id;
+      if (!bringsIn(id, shownOpen.current)) return;
+    } else if (reveal.current !== id) return;
     reveal.current = null;
-    if (justOpened) follow.current = false;
     root.current
       ?.querySelector(`[data-card="${id}"]`)
       ?.scrollIntoView({ block: "nearest", behavior: "instant" });
@@ -163,7 +174,14 @@ export function Thread({
                 onFold={waitsOnYou(c) ? undefined : () => onFold(c)}
               />
             ) : (
-              <FoldedCard key={c.id} card={c} onOpen={onOpen} />
+              <FoldedCard
+                key={c.id}
+                card={c}
+                onOpen={(x) => {
+                  byHand.current = x.id;
+                  onOpen(x);
+                }}
+              />
             ),
           )}
         </div>
