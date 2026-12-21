@@ -81,7 +81,7 @@ function login(): Promise<string> {
 }
 
 /** A decision whose body asks one choice, as an agent posts it: the question the open card is answered through. */
-function post(title: string, question: string): string {
+function post(title: string, question: string, session = SESSION): string {
   const body = `root = Stack([why, pick])
 why = TextContent("${question}")
 pick = TradeoffChart("window", "Easy to run", "Low traffic", [night, morning], "Weekday night", {required: false}, ["Low cost"])
@@ -92,7 +92,7 @@ morning = TradeoffOption("Saturday morning", 1, 3, [3], ["someone must be on cal
   fs.writeFileSync(file, body);
   const out = cli(
     ["card", "post", "--title", title, "--body", file, "--action", "Use this window"],
-    { CLAUDE_CODE_SESSION_ID: SESSION },
+    { CLAUDE_CODE_SESSION_ID: session },
   );
   const id = /\bid: "?([a-f0-9]{12})/.exec(out)?.[1];
   assert.ok(id, out);
@@ -224,6 +224,18 @@ before(async () => {
     db
       .prepare("UPDATE cards SET session = ?, session_at = ? WHERE id = ?")
       .run(SESSION, when[i], id),
+  );
+  // What the hub read of the pull request the chat's card names (the server runs with its own reading off).
+  db.prepare("INSERT INTO card_prs (url, facts) VALUES (?, ?)").run(
+    "https://github.com/dev/shop/pull/7",
+    JSON.stringify({
+      state: "open",
+      checks: "failed",
+      failed: ["unit tests", "lint"],
+      review: null,
+      additions: 12,
+      deletions: 3,
+    }),
   );
   db.close();
 
@@ -366,6 +378,7 @@ test("the ticket: the facts austere-axi reads above the summary page in the revi
     assert.match(fact("Folder") ?? "", /shop/);
     assert.match(fact("Branch") ?? "", /feat\/search · 1 ahead/);
     assert.match(fact("PRs") ?? "", /#7/);
+    assert.match(fact("PRs") ?? "", /Checks failed: unit tests, lint/);
     assert.match(fact("Subagents") ?? "", /1 subagent/);
     assert.match(fact("Model") ?? "", /claude-haiku-5-5/);
     assert.match(fact("Spent") ?? "", /^\$0\.00 · 2 min/);
@@ -808,5 +821,77 @@ test("the ticket says when the chat works in a linked worktree", async (t) => {
     assert.match((await page.locator(".ch-facts dd").first().textContent()) ?? "", /./);
   } finally {
     await close();
+  }
+});
+
+/** A chat whose card has a body that draws in a frame, as the first chat's do. */
+function framedChat(session: string, title: string): { card: string; post(title: string): string } {
+  const chat = otherChat(session);
+  const card = post(title, "Which window?", session);
+  const db = new DatabaseSync(path.join(HUB, "hub.db"));
+  db.exec("PRAGMA busy_timeout = 5000");
+  db.prepare("UPDATE cards SET session = ?, session_at = ? WHERE id = ?").run(
+    session,
+    Date.now() - 20_000,
+    card,
+  );
+  db.close();
+  return { card, post: (t) => chat.post(t) };
+}
+
+test("a card the agent posts while the owner reads further up does not move the view, framed or plain", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const mine = otherChat("up-chat");
+  let ago = 100_000;
+  for (let i = 0; i < 14; i++) mine.post(`Note ${i}`, "note", (ago -= 1000));
+  const framed = framedChat("up-framed", "Framed question");
+  for (let i = 0; i < 14; i++) framed.post(`Later note ${i}`);
+  for (const [session, post] of [
+    ["up-chat", (title: string) => mine.post(title, undefined, 10)],
+    ["up-framed", (title: string) => framed.post(title)],
+  ] as const) {
+    const { page, problems, close } = await tab(1440, "dark", `&chat=${session}`);
+    try {
+      await page.setViewportSize({ width: 1440, height: 420 });
+      const scroller = page.locator(".ch-scroll");
+      await scroller.locator("[data-card]").first().waitFor();
+      await scroller.evaluate((el) => (el.scrollTop = 0));
+      assert.ok(
+        (await scroller.evaluate((el) => el.scrollHeight - el.clientHeight)) > 200,
+        "premise",
+      );
+      const id = post(`Newer question for ${session}`);
+      await page.locator(`.ch-card-open[data-card="${id}"]`).waitFor({ state: "attached" });
+      assert.equal(await scroller.evaluate((el) => el.scrollTop), 0, session);
+      assert.deepEqual(problems, []);
+    } finally {
+      await close();
+    }
+  }
+});
+
+test("a card stays open while the keyboard is in its body or a choice is picked there, though a newer one arrives", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  for (const [session, how] of [
+    ["body-focus", "focus"],
+    ["body-pick", "pick"],
+  ] as const) {
+    const chat = framedChat(session, `Question for ${session}`);
+    const { page, problems, close } = await tab(1440, "dark", `&chat=${session}`);
+    try {
+      const open = page.locator(`.ch-card-open[data-card="${chat.card}"]:not(.arriving)`);
+      const frame = open.frameLocator("iframe");
+      await frame.getByText("Which window?").waitFor();
+      if (how === "focus") await frame.locator("body").click({ position: { x: 4, y: 4 } });
+      else await frame.getByText("Weekday night").first().click();
+      const newer = chat.post("A newer question");
+      await page
+        .locator(`.ch-card[data-card="${newer}"], .ch-card-open[data-card="${newer}"]`)
+        .waitFor();
+      assert.equal(await open.count(), 1, how);
+      assert.deepEqual(problems, []);
+    } finally {
+      await close();
+    }
   }
 });
