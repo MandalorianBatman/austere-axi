@@ -3196,7 +3196,8 @@ async function permitCommand(): Promise<void> {
   } catch {
     return fail("chat permit reads {tool_name, input, tool_use_id} as JSON on stdin");
   }
-  if (!chat || !isChatId(chat)) return fail("chat permit runs inside a hub chat (AUSTERE_HUB_CHAT)");
+  if (!chat || !isChatId(chat))
+    return fail("chat permit runs inside a hub chat (AUSTERE_HUB_CHAT)");
   if (typeof ask?.tool_name !== "string" || !ask.input || typeof ask.input !== "object")
     return fail("tool_name and input are expected");
   let hub: Hub;
@@ -3206,9 +3207,7 @@ async function permitCommand(): Promise<void> {
     return fail(`${hubDbFile()} cannot be opened: ${messageOf(err)}`);
   }
   try {
-    if (process.env.DBG_CHAT) fs.appendFileSync(process.env.DBG_CHAT, `PERMIT ask ${JSON.stringify(ask)}\n`);
     const v = await permit(hub.db, chat, ask);
-    if (process.env.DBG_CHAT) fs.appendFileSync(process.env.DBG_CHAT, `PERMIT verdict ${JSON.stringify(v)}\n`);
     process.stdout.write(`${JSON.stringify(v)}\n`);
   } finally {
     hub.close();

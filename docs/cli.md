@@ -88,6 +88,7 @@ austere-axi server install|uninstall|status|restart   always-on per-user service
 austere-axi server lan [<address>|off]   also listen on one local-network address, for reviewers only; no address: list them (also Settings › Network)
 austere-axi mcp                  MCP server on stdio
 austere-axi chat hook start|prompt|stop   what the Claude Code plugin's hooks run (not for hand use): see Chats in Hub, and Chat summary pages
+austere-axi chat permit   a hub chat's permission ask, read from stdin and answered as a card (run by Claude Code through `mcp`, not for hand use): see Hub chats in Hub
 austere-axi help [command|all]   the workflow, one command's help, or every command
 ```
 
@@ -393,6 +394,7 @@ austere-axi attach inherit <file>                        page reverts to project
 | `AUSTERE_AXI_IDLE_TIMEOUT_MS` | `1800000` | idle shutdown; `0` disables |
 | `AUSTERE_AXI_PERSIST` | | `1` = never idle out (as `server --persist`) |
 | `AUSTERE_AXI_PULSE_MS` | `5000` | how often the hub asks whether its lists changed while it has no event stream (a hidden tab, a review page); `0` = never, and no stream either ([Hub](hub.md#while-you-are-not-looking)) |
+| `AUSTERE_AXI_CHAT_IDLE_MS` | `600000` | how long a [hub chat](hub.md#hub-chats) may sit idle before its Claude Code process is released (the next words resume it) |
 | `AUSTERE_AXI_CARD_POLL_MS` | `15000` | how often the server reads the firstmate homes added with `card firstmate` ([Cards](cards.md#firstmate)): the inbox each time, the snapshot every fourth. A ledger that changed size is also read within half a second, whatever this says |
 | `AUSTERE_AXI_TRIGGER_POLL_MS` | `15000` | how often the server checks whether a project has gone quiet for a [trigger](#triggers) |
 | `AUSTERE_AXI_NO_PR_STATUS` | | `1` = never ask `gh` about the pull requests cards name ([Cards](cards.md#the-pull-requests-status-line)) |

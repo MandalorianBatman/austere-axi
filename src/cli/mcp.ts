@@ -1113,7 +1113,9 @@ async function callTool(
   const tool = TOOLS[name];
   if (tool.hubChat && !inHubChat())
     return {
-      content: [{ type: "text", text: "status: error\nerror: this tool is for chats the hub started" }],
+      content: [
+        { type: "text", text: "status: error\nerror: this tool is for chats the hub started" },
+      ],
       isError: true,
     };
   const bad = validate(tool, a);

@@ -1,9 +1,7 @@
 // A scripted model for tests that run the real Claude Code: a local server that speaks the Messages API
 // (ANTHROPIC_BASE_URL points Claude Code at it), answers from a script, and streams the answer as server-sent events.
 // It proves how Claude Code and austere-axi behave around a model; it says nothing of a real model's judgment.
-import fs from "node:fs";
 import http from "node:http";
-const require_fs_append = (f: string, t: string) => fs.appendFileSync(f, t);
 
 export type Block =
   | { type: "text"; text: string }
@@ -28,7 +26,11 @@ const text = (c: unknown): string =>
   typeof c === "string"
     ? c
     : Array.isArray(c)
-      ? c.map((x) => (x && typeof x === "object" && "text" in x ? String((x as { text: unknown }).text) : "")).join("")
+      ? c
+          .map((x) =>
+            x && typeof x === "object" && "text" in x ? String((x as { text: unknown }).text) : "",
+          )
+          .join("")
       : "";
 
 function turnOf(messages: Msg[]): Turn {
@@ -37,13 +39,22 @@ function turnOf(messages: Msg[]): Turn {
   // results are all of them (the caller keeps those of this turn's calls).
   const blocks = messages
     .filter((m) => m.role === "user")
-    .flatMap((m) => (typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content));
+    .flatMap((m) =>
+      typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content,
+    );
   const words = blocks.findLast(
-    (b) => b.type === "text" && String(b.text).trim() && !/^\s*<system-reminder>/.test(String(b.text)),
+    (b) =>
+      b.type === "text" && String(b.text).trim() && !/^\s*<system-reminder>/.test(String(b.text)),
   );
   const results: Turn["results"] = blocks.flatMap((b) =>
     b.type === "tool_result"
-      ? [{ id: String(b.tool_use_id), text: text(b.content), error: (b as { is_error?: boolean }).is_error === true }]
+      ? [
+          {
+            id: String(b.tool_use_id),
+            text: text(b.content),
+            error: (b as { is_error?: boolean }).is_error === true,
+          },
+        ]
       : [],
   );
   return { words: words ? String(words.text) : "", results };
@@ -87,7 +98,10 @@ function sse(res: http.ServerResponse, model: string, blocks: Block[]): void {
     send("content_block_stop", { index });
   });
   send("message_delta", {
-    delta: { stop_reason: blocks.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn", stop_sequence: null },
+    delta: {
+      stop_reason: blocks.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn",
+      stop_sequence: null,
+    },
     usage: { output_tokens: 20 },
   });
   send("message_stop", {});
@@ -122,7 +136,6 @@ export async function fakeAnthropic(
         system?: unknown;
       };
       seen.push(body as Record<string, unknown>);
-      if (process.env.DBG_MODEL) require_fs_append(process.env.DBG_MODEL, JSON.stringify((body.messages ?? []).map((m) => [m.role, typeof m.content === 'string' ? m.content.slice(0, 80) : m.content.map((b) => b.type + (b as {is_error?: boolean}).is_error + ':' + String(b.text ?? JSON.stringify(b.content ?? '')).slice(0, 120))])) + '\n');
       const model = body.model ?? "claude-haiku-5-5";
       const tools = (body.tools ?? []).map((t) => t.name);
       // Claude Code's own side calls (a chat title, a topic check) carry no tools; they get a short plain answer.

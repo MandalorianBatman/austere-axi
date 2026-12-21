@@ -52,7 +52,11 @@ async function stop(child: ChildProcess): Promise<void> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function until<T>(what: string, fn: () => Promise<T | null | undefined | false>, ms = 60_000): Promise<T> {
+async function until<T>(
+  what: string,
+  fn: () => Promise<T | null | undefined | false>,
+  ms = 60_000,
+): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
     const v = await fn();
@@ -148,59 +152,82 @@ const script: Script = (turn, tools) => {
   if (write && !turn.results.length)
     return [
       { type: "text", text: `Writing ${write[1]}.` },
-      { type: "tool_use", id: `toolu_${Date.now()}`, name: "Write", input: { file_path: write[1], content: "made by the chat\n" } },
+      {
+        type: "tool_use",
+        id: `toolu_${Date.now()}`,
+        name: "Write",
+        input: { file_path: write[1], content: "made by the chat\n" },
+      },
     ];
   if (turn.results.length)
-    return [{ type: "text", text: `Result: ${turn.results.map((r) => (r.error ? "refused" : "ok")).join(",")}` }];
+    return [
+      {
+        type: "text",
+        text: `Result: ${turn.results.map((r) => (r.error ? "refused" : "ok")).join(",")}`,
+      },
+    ];
   if (/HANG/.test(turn.words)) return "hang";
   return [
     { type: "thinking", thinking: `Considering ${turn.words}` },
-    { type: "text", text: `Echo: ${turn.words} [${tools.includes("Agent") || tools.includes("Task") ? "agents" : "no-agents"}]` },
+    {
+      type: "text",
+      text: `Echo: ${turn.words} [${tools.includes("Agent") || tools.includes("Task") ? "agents" : "no-agents"}]`,
+    },
   ];
 };
 
 const skip = HAS_CLAUDE ? false : "Claude Code is not on PATH";
 
-test("New chat runs Claude Code in the picked folder; the owner's words are turns and thinking streams", { skip }, async () => {
-  const model = await fakeAnthropic(script);
-  CLEANUP.push(model.close);
-  const folder = repo("repo-a");
-  const s = await serve("a", model.url);
-  const made = await s.api<ChatActionResponse>("/chats", {
-    task: "Say hello",
-    folder,
-    place: "folder",
-    subchats: "agent",
-  });
-  const first = await idle(s, made.id);
-  assert.equal(first.hub?.place, "folder");
-  assert.equal(first.cwd?.toLowerCase(), folder.toLowerCase());
-  let d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
-  assert.deepEqual(owner(d), ["Say hello"]);
-  assert.match(d.turns.find((t) => t.who === "mate")?.text ?? "", /Echo: Say hello \[agents\]/);
+test(
+  "New chat runs Claude Code in the picked folder; the owner's words are turns and thinking streams",
+  { skip },
+  async () => {
+    const model = await fakeAnthropic(script);
+    CLEANUP.push(model.close);
+    const folder = repo("repo-a");
+    const s = await serve("a", model.url);
+    const made = await s.api<ChatActionResponse>("/chats", {
+      task: "Say hello",
+      folder,
+      place: "folder",
+      subchats: "agent",
+    });
+    const first = await idle(s, made.id);
+    assert.equal(first.hub?.place, "folder");
+    assert.equal(first.cwd?.toLowerCase(), folder.toLowerCase());
+    let d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
+    assert.deepEqual(owner(d), ["Say hello"]);
+    assert.match(d.turns.find((t) => t.who === "mate")?.text ?? "", /Echo: Say hello \[agents\]/);
 
-  await s.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: "And again" });
-  await until("the second turn", async () => {
-    d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
-    return owner(d).length === 2 && d.status !== "working";
-  });
-  assert.deepEqual(owner(d), ["Say hello", "And again"]);
+    await s.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: "And again" });
+    await until("the second turn", async () => {
+      d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
+      return owner(d).length === 2 && d.status !== "working";
+    });
+    assert.deepEqual(owner(d), ["Say hello", "And again"]);
 
-  // A refused message is a client mistake, not a turn.
-  const empty = await s.raw(`/chats/${made.id}/send`, { text: "  " });
-  assert.equal(empty.status, 400);
-  const missing = await s.raw(`/chats/nope/send`, { text: "x" });
-  assert.equal(missing.status, 404);
-  const bad = await s.raw(`/chats`, { task: "x", folder: path.join(WORK, "no-such") });
-  assert.equal(bad.status, 400);
-});
+    // A refused message is a client mistake, not a turn.
+    const empty = await s.raw(`/chats/${made.id}/send`, { text: "  " });
+    assert.equal(empty.status, 400);
+    const missing = await s.raw(`/chats/nope/send`, { text: "x" });
+    assert.equal(missing.status, 404);
+    const bad = await s.raw(`/chats`, { task: "x", folder: path.join(WORK, "no-such") });
+    assert.equal(bad.status, 400);
+  },
+);
 
 test("thinking and the answer stream through /live while the turn runs", { skip }, async () => {
-  const slow = await fakeAnthropic((t, tools) => (/HANG/.test(t.words) ? "hang" : script(t, tools)));
+  const slow = await fakeAnthropic((t, tools) =>
+    /HANG/.test(t.words) ? "hang" : script(t, tools),
+  );
   CLEANUP.push(slow.close);
   const s = await serve("live", slow.url);
   const folder = repo("repo-live");
-  const made = await s.api<ChatActionResponse>("/chats", { task: "HANG please", folder, place: "folder" });
+  const made = await s.api<ChatActionResponse>("/chats", {
+    task: "HANG please",
+    folder,
+    place: "folder",
+  });
   const working = await until("the chat to work", async () => {
     const c = (await s.api<ChatsResponse>("/chats")).chats.find((x) => x.id === made.id);
     return c?.status === "working" ? c : null;
@@ -225,9 +252,15 @@ test("a tool call asks as a card: Allow once, Deny, and Allow in this chat", { s
   const folder = repo("repo-perm");
   const s = await serve("perm", model.url);
   const once1 = path.join(folder, "one.txt");
-  const made = await s.api<ChatActionResponse>("/chats", { task: `WRITE ${once1}`, folder, place: "folder" });
+  const made = await s.api<ChatActionResponse>("/chats", {
+    task: `WRITE ${once1}`,
+    folder,
+    place: "folder",
+  });
   const answer = async (id: string, action: string) => {
-    const card = (await s.api<CardsResponse>("/cards")).groups.flatMap((g) => g.cards).find((c) => c.id === id) as HubCard;
+    const card = (await s.api<CardsResponse>("/cards")).groups
+      .flatMap((g) => g.cards)
+      .find((c) => c.id === id) as HubCard;
     const r = await s.api<{ results: { sent: boolean; error?: string }[] }>("/cards/answers", {
       answers: [{ id, version: card.updated_at, answer: { action } }],
     });
@@ -239,7 +272,10 @@ test("a tool call asks as a card: Allow once, Deny, and Allow in this chat", { s
       return d.cards.find((c) => c.state === "open" && title.test(c.title));
     });
   const card = await waiting(/Claude wants to use Write/);
-  assert.deepEqual(card.actions.map((a) => a.label), [ALLOW_ONCE, ALLOW_CHAT, DENY]);
+  assert.deepEqual(
+    card.actions.map((a) => a.label),
+    [ALLOW_ONCE, ALLOW_CHAT, DENY],
+  );
   // Nothing runs while the card waits.
   await sleep(500);
   assert.equal(fs.existsSync(once1), false);
@@ -269,85 +305,117 @@ test("a tool call asks as a card: Allow once, Deny, and Allow in this chat", { s
   const again = path.join(folder, "again.txt");
   await s.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: `WRITE ${again}` });
   await until("again.txt with no card", async () => fs.existsSync(again));
-  const open = (await s.api<ChatDetailResponse>(`/chats/${made.id}`)).cards.filter((c) => c.state === "open");
+  const open = (await s.api<ChatDetailResponse>(`/chats/${made.id}`)).cards.filter(
+    (c) => c.state === "open",
+  );
   assert.deepEqual(open, []);
 });
 
-test("Only when I ask starts the process without the subagent tool; the ticket changes the next start", { skip }, async () => {
-  const model = await fakeAnthropic(script);
-  CLEANUP.push(model.close);
-  const folder = repo("repo-ask");
-  const s = await serve("ask", model.url);
-  const made = await s.api<ChatActionResponse>("/chats", { task: "hi", folder, place: "folder", subchats: "ask" });
-  await idle(s, made.id);
-  let d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
-  assert.match(d.turns.find((t) => t.who === "mate")?.text ?? "", /\[no-agents\]/);
-  await s.api<ChatActionResponse>(`/chats/${made.id}/settings`, { subchats: "agent" });
-  await s.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: "again" });
-  await until("agents allowed", async () => {
-    d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
-    return d.turns.some((t) => /Echo: again \[agents\]/.test(t.text));
-  });
-  assert.equal(d.hub?.subchats, "agent");
-});
+test(
+  "Only when I ask starts the process without the subagent tool; the ticket changes the next start",
+  { skip },
+  async () => {
+    const model = await fakeAnthropic(script);
+    CLEANUP.push(model.close);
+    const folder = repo("repo-ask");
+    const s = await serve("ask", model.url);
+    const made = await s.api<ChatActionResponse>("/chats", {
+      task: "hi",
+      folder,
+      place: "folder",
+      subchats: "ask",
+    });
+    await idle(s, made.id);
+    let d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
+    assert.match(d.turns.find((t) => t.who === "mate")?.text ?? "", /\[no-agents\]/);
+    await s.api<ChatActionResponse>(`/chats/${made.id}/settings`, { subchats: "agent" });
+    await s.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: "again" });
+    await until("agents allowed", async () => {
+      d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
+      return d.turns.some((t) => /Echo: again \[agents\]/.test(t.text));
+    });
+    assert.equal(d.hub?.subchats, "agent");
+  },
+);
 
-test("New subchat starts a linked chat in its own worktree and reports back to its parent as a card", { skip }, async () => {
-  const model = await fakeAnthropic(script);
-  CLEANUP.push(model.close);
-  const folder = repo("repo-sub");
-  const s = await serve("sub", model.url);
-  const parent = await s.api<ChatActionResponse>("/chats", { task: "parent work", folder, place: "folder" });
-  await idle(s, parent.id);
-  const sub = await s.api<ChatActionResponse>(`/chats/${parent.id}/subchat`, { task: "child work" });
-  const child = await idle(s, sub.id);
-  assert.equal(child.hub?.parent, parent.id);
-  assert.equal(child.hub?.place, "worktree");
-  assert.notEqual(child.cwd?.toLowerCase(), folder.toLowerCase());
-  assert.ok(fs.existsSync(path.join(child.cwd as string, "README.md")), "the worktree holds the repository");
-  const report = await until("the report card", async () => {
-    const d = await s.api<ChatDetailResponse>(`/chats/${parent.id}`);
-    return d.cards.find((c) => /Subchat finished: child work/.test(c.title));
-  });
-  assert.match(report.text ?? "", /Echo: child work/);
+test(
+  "New subchat starts a linked chat in its own worktree and reports back to its parent as a card",
+  { skip },
+  async () => {
+    const model = await fakeAnthropic(script);
+    CLEANUP.push(model.close);
+    const folder = repo("repo-sub");
+    const s = await serve("sub", model.url);
+    const parent = await s.api<ChatActionResponse>("/chats", {
+      task: "parent work",
+      folder,
+      place: "folder",
+    });
+    await idle(s, parent.id);
+    const sub = await s.api<ChatActionResponse>(`/chats/${parent.id}/subchat`, {
+      task: "child work",
+    });
+    const child = await idle(s, sub.id);
+    assert.equal(child.hub?.parent, parent.id);
+    assert.equal(child.hub?.place, "worktree");
+    assert.notEqual(child.cwd?.toLowerCase(), folder.toLowerCase());
+    assert.ok(
+      fs.existsSync(path.join(child.cwd as string, "README.md")),
+      "the worktree holds the repository",
+    );
+    const report = await until("the report card", async () => {
+      const d = await s.api<ChatDetailResponse>(`/chats/${parent.id}`);
+      return d.cards.find((c) => /Subchat finished: child work/.test(c.title));
+    });
+    assert.match(report.text ?? "", /Echo: child work/);
 
-  // Not a git repository: no worktree, and nothing is left behind.
-  const plain = path.join(WORK, "plain");
-  fs.mkdirSync(plain);
-  const refused = await s.raw("/chats", { task: "x", folder: plain, place: "worktree" });
-  assert.equal(refused.status, 400);
-  assert.match(((await refused.json()) as { error: string }).error, /not in a git repository/);
-});
+    // Not a git repository: no worktree, and nothing is left behind.
+    const plain = path.join(WORK, "plain");
+    fs.mkdirSync(plain);
+    const refused = await s.raw("/chats", { task: "x", folder: plain, place: "worktree" });
+    assert.equal(refused.status, 400);
+    assert.match(((await refused.json()) as { error: string }).error, /not in a git repository/);
+  },
+);
 
-test("an idle chat releases its process and resumes the session on the next words; a restart keeps the chat", { skip }, async () => {
-  const model = await fakeAnthropic(script);
-  CLEANUP.push(model.close);
-  const folder = repo("repo-idle");
-  const s = await serve("idle", model.url, { AUSTERE_AXI_CHAT_IDLE_MS: "1500" });
-  const made = await s.api<ChatActionResponse>("/chats", { task: "first", folder, place: "folder" });
-  await idle(s, made.id);
-  await until("the process to be released", async () => {
-    const c = (await s.api<ChatsResponse>("/chats")).chats.find((x) => x.id === made.id);
-    return c?.hub?.running === false;
-  });
-  await s.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: "second" });
-  await until("a resumed answer", async () => {
-    const d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
-    return owner(d).join("|") === "first|second" && d.status !== "working";
-  });
-  // Resumed, not restarted: one session holds both turns.
-  assert.deepEqual((await s.api<ChatDetailResponse>(`/chats/${made.id}`)).sessions, [made.id]);
+test(
+  "an idle chat releases its process and resumes the session on the next words; a restart keeps the chat",
+  { skip },
+  async () => {
+    const model = await fakeAnthropic(script);
+    CLEANUP.push(model.close);
+    const folder = repo("repo-idle");
+    const s = await serve("idle", model.url, { AUSTERE_AXI_CHAT_IDLE_MS: "1500" });
+    const made = await s.api<ChatActionResponse>("/chats", {
+      task: "first",
+      folder,
+      place: "folder",
+    });
+    await idle(s, made.id);
+    await until("the process to be released", async () => {
+      const c = (await s.api<ChatsResponse>("/chats")).chats.find((x) => x.id === made.id);
+      return c?.hub?.running === false;
+    });
+    await s.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: "second" });
+    await until("a resumed answer", async () => {
+      const d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
+      return owner(d).join("|") === "first|second" && d.status !== "working";
+    });
+    // Resumed, not restarted: one session holds both turns.
+    assert.deepEqual((await s.api<ChatDetailResponse>(`/chats/${made.id}`)).sessions, [made.id]);
 
-  // A server restart: the chat is still there, and the next words resume it.
-  await stop(s.child);
-  const again = await serve("idle", model.url, { AUSTERE_AXI_CHAT_IDLE_MS: "1500" });
-  const listed = (await again.api<ChatsResponse>("/chats")).chats.find((c) => c.id === made.id);
-  assert.ok(listed, "the chat survives a restart");
-  await again.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: "third" });
-  await until("an answer after the restart", async () => {
-    const d = await again.api<ChatDetailResponse>(`/chats/${made.id}`);
-    return owner(d).join("|") === "first|second|third" && d.status !== "working";
-  });
-});
+    // A server restart: the chat is still there, and the next words resume it.
+    await stop(s.child);
+    const again = await serve("idle", model.url, { AUSTERE_AXI_CHAT_IDLE_MS: "1500" });
+    const listed = (await again.api<ChatsResponse>("/chats")).chats.find((c) => c.id === made.id);
+    assert.ok(listed, "the chat survives a restart");
+    await again.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: "third" });
+    await until("an answer after the restart", async () => {
+      const d = await again.api<ChatDetailResponse>(`/chats/${made.id}`);
+      return owner(d).join("|") === "first|second|third" && d.status !== "working";
+    });
+  },
+);
 
 // ── no Claude Code needed ──
 
@@ -369,11 +437,29 @@ test("the process starts with every permission ask routed to the hub and no bypa
   assert.deepEqual(args.slice(args.indexOf("--disallowedTools") + 1), ["Agent", "Task"]);
   assert.ok(!args.includes("--dangerously-skip-permissions"));
   assert.ok(!args.includes("--allow-dangerously-skip-permissions"));
-  const mcp = JSON.parse(at("--mcp-config")) as { mcpServers: Record<string, { env: Record<string, string> }> };
+  const mcp = JSON.parse(at("--mcp-config")) as {
+    mcpServers: Record<string, { env: Record<string, string> }>;
+  };
   assert.equal(Object.values(mcp.mcpServers)[0].env.AUSTERE_HUB_CHAT, "abc");
-  assert.ok(!claudeChatArgs({ id: "x", resume: false, place: "folder", subchats: "agent", node: "n", cli: "c" }).includes("--disallowedTools"));
+  assert.ok(
+    !claudeChatArgs({
+      id: "x",
+      resume: false,
+      place: "folder",
+      subchats: "agent",
+      node: "n",
+      cli: "c",
+    }).includes("--disallowedTools"),
+  );
   assert.equal(
-    claudeChatArgs({ id: "x", resume: false, place: "folder", subchats: "agent", node: "n", cli: "c" })[7],
+    claudeChatArgs({
+      id: "x",
+      resume: false,
+      place: "folder",
+      subchats: "agent",
+      node: "n",
+      cli: "c",
+    })[7],
     "--session-id",
   );
 });
@@ -384,25 +470,48 @@ test("Allow in this chat covers a tool, and a Bash command only by its first wor
   const db: DatabaseSync = await openDatabase(path.join(WORK, "permit.db"));
   try {
     const answer = (action: string | null, reply?: string) => {
-      const row = db.prepare("SELECT id, updated_at FROM cards WHERE state = 'open' ORDER BY created_at DESC").get() as { id: string; updated_at: number };
+      const row = db
+        .prepare("SELECT id, updated_at FROM cards WHERE state = 'open' ORDER BY created_at DESC")
+        .get() as { id: string; updated_at: number };
       db.prepare("UPDATE cards SET answer = ?, state = 'sent' WHERE id = ?").run(
-        JSON.stringify({ action, reply: reply ?? null, notes: [], values: null, sent_at: Date.now() }),
+        JSON.stringify({
+          action,
+          reply: reply ?? null,
+          notes: [],
+          values: null,
+          sent_at: Date.now(),
+        }),
         row.id,
       );
     };
-    const ask = (command: string) => permit(db, "chat1", { tool_name: "Bash", input: { command }, tool_use_id: command }, { pollMs: 20, waitMs: 3000 });
+    const ask = (command: string) =>
+      permit(
+        db,
+        "chat1",
+        { tool_name: "Bash", input: { command }, tool_use_id: command },
+        { pollMs: 20, waitMs: 3000 },
+      );
     const first = ask("git status");
-    await until("the card", async () => db.prepare("SELECT 1 FROM cards WHERE state = 'open'").get());
+    await until("the card", async () =>
+      db.prepare("SELECT 1 FROM cards WHERE state = 'open'").get(),
+    );
     answer(ALLOW_CHAT);
     assert.deepEqual(await first, { behavior: "allow", updatedInput: { command: "git status" } });
     // Another git command goes through with no card; a curl asks again.
     assert.equal((await ask("git log")).behavior, "allow");
     const curl = ask("curl example.com");
-    await until("the curl card", async () => db.prepare("SELECT 1 FROM cards WHERE state = 'open'").get());
+    await until("the curl card", async () =>
+      db.prepare("SELECT 1 FROM cards WHERE state = 'open'").get(),
+    );
     answer(null, "not that one");
     assert.deepEqual(await curl, { behavior: "deny", message: "The owner said no: not that one" });
     // No answer in time is a no, never a yes.
-    const silent = await permit(db, "chat1", { tool_name: "Write", input: {}, tool_use_id: "w" }, { pollMs: 20, waitMs: 100 });
+    const silent = await permit(
+      db,
+      "chat1",
+      { tool_name: "Write", input: {}, tool_use_id: "w" },
+      { pollMs: 20, waitMs: 100 },
+    );
     assert.equal(silent.behavior, "deny");
   } finally {
     db.close();

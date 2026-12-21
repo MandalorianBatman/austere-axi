@@ -66,6 +66,10 @@ interface Live {
   /** Ended on purpose (released, stopped, or the server closing): its exit is no failure. */
   released: boolean;
   err: string;
+  /** The last thing the agent said in the turn before a Stop hook sent it on to write its summary page. */
+  said: string;
+  /** The Stop hook held the turn: what is said now is the summary page's, not the turn's answer. */
+  inHook: boolean;
   /** Output not yet ended by a newline. */
   rest: string;
 }
@@ -97,7 +101,9 @@ async function git(cwd: string, args: string[]): Promise<string> {
       .stdout;
   } catch (err) {
     const e = err as { stderr?: string; message: string };
-    throw new ChatError(`git ${args[0]} failed: ${(e.stderr || e.message).trim().slice(0, MAX_ERR)}`);
+    throw new ChatError(
+      `git ${args[0]} failed: ${(e.stderr || e.message).trim().slice(0, MAX_ERR)}`,
+    );
   }
 }
 
@@ -230,6 +236,8 @@ export class ChatRunner {
     if (l.idle) clearTimeout(l.idle);
     l.idle = undefined;
     l.working = true;
+    l.said = "";
+    l.inHook = false;
     l.thinking = "";
     l.text = "";
     l.tool = null;
@@ -300,9 +308,17 @@ export class ChatRunner {
   private start(row: HubChatRow): Live {
     const bin = this.o.bin ?? findOnPath("claude", this.env());
     if (!bin) throw new ChatError("Claude Code (claude) is not on PATH", 500);
+    // A first turn ended before Claude Code wrote its record (a stop, a crash) leaves no session to resume: that start
+    // mints the id again, as the first one did.
+    const transcript = path.join(
+      claudeHome(this.env()),
+      "projects",
+      recordDir(row.cwd),
+      `${row.id}.jsonl`,
+    );
     const args = claudeChatArgs({
       id: row.id,
-      resume: row.started === 1,
+      resume: row.started === 1 && fs.existsSync(transcript),
       model: row.model,
       place: row.place,
       subchats: row.subchats,
@@ -331,6 +347,8 @@ export class ChatRunner {
       tool: null,
       released: false,
       err: "",
+      said: "",
+      inHook: false,
       rest: "",
     };
     this.live.set(row.id, l);
@@ -339,18 +357,16 @@ export class ChatRunner {
     // The chat is in the Chats screen from its start: Claude Code's own record follows the first words.
     registerChatSession(this.o.db, {
       session: row.id,
-      transcript: path.join(claudeHome(env), "projects", recordDir(row.cwd), `${row.id}.jsonl`),
+      transcript,
       cwd: row.cwd,
       pid: null,
       procStart: null,
     });
     child.stdin?.on("error", () => {});
     child.stdout?.on("data", (b: Buffer) => {
-      if (process.env.DBG_CHAT) fs.appendFileSync(process.env.DBG_CHAT, b);
       this.read(row.id, l, b.toString("utf8"));
     });
     child.stderr?.on("data", (b: Buffer) => {
-      if (process.env.DBG_CHAT) fs.appendFileSync(process.env.DBG_CHAT, "ERR " + b);
       l.err = (l.err + b.toString("utf8")).slice(-MAX_ERR);
     });
     child.on("error", (err) => this.exited(row.id, l, `Could not start claude: ${err.message}`));
@@ -425,23 +441,61 @@ export class ChatRunner {
       }
       return false;
     }
+    if (m.type === "assistant" || m.type === "user") {
+      const content = (m.message as { content?: unknown } | undefined)?.content;
+      const blocks = Array.isArray(content) ? (content as { type?: string; text?: string }[]) : [];
+      if (
+        m.type === "user" &&
+        blocks.some((b) => b.type === "text" && /^Stop hook feedback/.test(b.text ?? ""))
+      )
+        l.inHook = true;
+      const said = blocks
+        .filter((b) => b.type === "text")
+        .map((b) => b.text ?? "")
+        .join("\n")
+        .trim();
+      if (m.type === "assistant" && said && !l.inHook) l.said = said;
+      return false;
+    }
     if (m.type === "result") {
-      l.working = false;
-      l.thinking = "";
-      l.text = "";
-      l.tool = null;
-      if (l.stopping) clearTimeout(l.stopping);
-      l.stopping = undefined;
       const failed = m.is_error === true;
-      patchHubChat(this.o.db, id, {
-        state: "idle",
-        error: failed ? oneLine(String(m.result ?? "the turn failed")).slice(0, MAX_ERR) : null,
-      });
-      this.report(id, typeof m.result === "string" ? m.result : "");
-      this.arm(id, l);
+      this.endTurn(
+        id,
+        l,
+        l.said || (typeof m.result === "string" ? m.result : ""),
+        failed ? String(m.result ?? "the turn failed") : null,
+      );
+      return true;
+    }
+    // An interrupted turn ends with no result: Claude Code only says it is idle again.
+    if (
+      m.type === "system" &&
+      m.subtype === "session_state_changed" &&
+      m.state === "idle" &&
+      l.working
+    ) {
+      this.endTurn(id, l, null, null);
       return true;
     }
     return false;
+  }
+
+  /** The turn is over (its result, or an interrupt): the chat is idle, and a subchat reports what it ended with. */
+  private endTurn(id: string, l: Live, result: string | null, error: string | null): void {
+    l.working = false;
+    l.thinking = "";
+    l.text = "";
+    l.tool = null;
+    l.said = "";
+    l.inHook = false;
+    if (l.stopping) clearTimeout(l.stopping);
+    l.stopping = undefined;
+    patchHubChat(this.o.db, id, {
+      state: "idle",
+      error: error ? oneLine(error).slice(0, MAX_ERR) : null,
+    });
+    if (result !== null) this.report(id, result);
+    this.arm(id, l);
   }
 
   private arm(id: string, l: Live): void {

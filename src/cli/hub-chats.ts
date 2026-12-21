@@ -157,9 +157,7 @@ export async function permit(
       if (a.declined || a.action === DENY || !a.action)
         return {
           behavior: "deny",
-          message: a.reply
-            ? `The owner said no: ${a.reply}`
-            : "The owner did not allow this call.",
+          message: a.reply ? `The owner said no: ${a.reply}` : "The owner did not allow this call.",
         };
       if (a.action === ALLOW_CHAT) allowIn(db, chat, key);
       if (a.action === ALLOW_ONCE || a.action === ALLOW_CHAT)

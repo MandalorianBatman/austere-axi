@@ -171,7 +171,10 @@ export function claudeChatArgs(c: ChatRun): string[] {
         [CHAT_MCP_SERVER]: {
           command: c.node,
           args: [c.cli, "mcp"],
-          env: { AUSTERE_HUB_CHAT: c.id, ...(c.stateDir ? { AUSTERE_AXI_STATE_DIR: c.stateDir } : {}) },
+          env: {
+            AUSTERE_HUB_CHAT: c.id,
+            ...(c.stateDir ? { AUSTERE_AXI_STATE_DIR: c.stateDir } : {}),
+          },
         },
       },
     }),

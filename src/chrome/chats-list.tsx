@@ -69,10 +69,7 @@ export function ChatList({
               aria-current={c.id === chatId && a.id === agentId ? "true" : undefined}
               onClick={() => onPick(c.id, a.id)}
             >
-              <span
-                className={`ch-dot s-${a.finished ? "ended" : "working"}`}
-                aria-hidden="true"
-              />
+              <span className={`ch-dot s-${a.finished ? "ended" : "working"}`} aria-hidden="true" />
               <span className="ttl">{a.description || a.type}</span>
               <span className="meta">{a.finished ? "done" : "working"} · read only</span>
             </button>

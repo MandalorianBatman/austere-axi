@@ -87,7 +87,8 @@ export function NewChatDialog({
           <DialogHeader>
             <DialogTitle>New chat</DialogTitle>
             <DialogDescription>
-              Starts Claude Code on this computer. Every tool it wants to use comes to you as a card.
+              Starts Claude Code on this computer. Every tool it wants to use comes to you as a
+              card.
             </DialogDescription>
           </DialogHeader>
           <label className="ch-field">
@@ -116,7 +117,13 @@ export function NewChatDialog({
               ))}
             </datalist>
           </label>
-          <Choice<HubChatPlace> name="place" legend="Where it works" value={place} options={PLACES} onPick={setPlace} />
+          <Choice<HubChatPlace>
+            name="place"
+            legend="Where it works"
+            value={place}
+            options={PLACES}
+            onPick={setPlace}
+          />
           <Choice<HubChatSubchats>
             name="subchats"
             legend="Subchats"
@@ -188,18 +195,15 @@ function Choice<T extends string>({
 }
 
 /** The words box under a hub chat: Enter sends, Shift+Enter breaks the line, Stop ends the running turn. */
-export function Composer({
-  id,
-  working,
-}: {
-  id: string;
-  working: boolean;
-}): ReactElement {
+export function Composer({ id, working }: { id: string; working: boolean }): ReactElement {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const post = async (verb: "send" | "stop", body: object) => {
-    const r = await send<ChatActionResponse>(`/hub/api/chats/${encodeURIComponent(id)}/${verb}`, body);
+    const r = await send<ChatActionResponse>(
+      `/hub/api/chats/${encodeURIComponent(id)}/${verb}`,
+      body,
+    );
     setError(r.ok ? null : r.error);
     return r.ok;
   };
@@ -237,7 +241,9 @@ export function Composer({
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={key}
-        placeholder={working ? "Claude is working. Words you send go in after this turn." : "Message Claude"}
+        placeholder={
+          working ? "Claude is working. Words you send go in after this turn." : "Message Claude"
+        }
       />
       <div className="ch-composer-buttons">
         {working ? (

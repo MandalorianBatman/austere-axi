@@ -4045,7 +4045,10 @@ ${FAVICON_LINK}
     if (route === "settings" || route.startsWith("settings/") || route.startsWith("projects/"))
       return hubSettings(req, res, route);
     // Chats the hub starts and talks to (hub-chat-runner.ts).
-    const chatPost = route === "chats" ? [route, ""] : /^chats\/([\w-]{1,128})\/(send|stop|settings|subchat)$/.exec(route);
+    const chatPost =
+      route === "chats"
+        ? [route, ""]
+        : /^chats\/([\w-]{1,128})\/(send|stop|settings|subchat)$/.exec(route);
     if (chatPost && (req.method === "POST" || route !== "chats")) {
       if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
       const body = await readBody(req, 64 * 1024);

@@ -660,6 +660,98 @@
 /* After the phone block above, which sets the other cards' margin: this rule is later in the file. */
 @media (width < 768px) {
   .ch-rec {
+
+/* a hub chat: its composer, the live line, and the dialogs that start chats */
+.ch-composer {
+  display: grid;
+  gap: 6px;
+  padding: 10px 20px 12px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--background);
+}
+.ch-composer textarea {
+  min-height: 0;
+  resize: vertical;
+}
+.ch-composer-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.ch-live {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0 84px;
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+}
+.ch-live p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.ch-live-thinking {
+  font-style: italic;
+}
+.ch-live-text {
+  color: var(--foreground);
+}
+.ch-live span {
+  margin-right: 6px;
+  color: var(--faint-foreground);
+  font-size: var(--fs-xs);
+  font-style: normal;
+  text-transform: uppercase;
+}
+.ch-field {
+  display: grid;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
+.ch-field > span,
+.ch-choice legend {
+  color: var(--muted-foreground);
+  font-size: var(--fs-xs);
+}
+.ch-choice {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ch-choice label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--fs-sm);
+}
+.ch-choice small,
+.ch-hint {
+  color: var(--faint-foreground);
+  font-size: var(--fs-xs);
+}
+.ch-select {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+}
+.ch-error {
+  margin: 0;
+  color: var(--destructive);
+  font-size: var(--fs-sm);
+}
+@media (width < 768px) {
+  .ch-composer {
+    position: sticky;
+    bottom: 0;
+    padding: 8px 12px 10px;
+  }
+  .ch-live {
     margin-left: 0;
   }
 }

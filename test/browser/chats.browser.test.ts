@@ -4,7 +4,7 @@
 // their parent; the chat read from its record with replies as markdown, thinking and tool calls folded, cards inline
 // with the one that waits open; Everything / Cards only; an answered card folds to Sent and the next one that waits
 // opens with no flash; the ticket's facts above the summary page in the review frame, tabs for the chat's other
-// pages; a subagent read only; no composer; a phone stepping list, chat, ticket. Set CHATS_SHOTS to a folder to keep
+// pages; a subagent read only; no composer on a recorded chat; a phone stepping list, chat, ticket. Set CHATS_SHOTS to a folder to keep
 // screenshots (1440x900 and 390x844, light and dark).
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -275,7 +275,7 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(dir, `${name}.png`) });
 }
 
-test("the list: the chat with its status dot, its subagent nested under it, and New chat marked as coming later", async (t) => {
+test("the list: the chat with its status dot, its subagent nested under it, and New chat opening its dialog", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, problems, close } = await tab(1440);
   try {
@@ -290,10 +290,21 @@ test("the list: the chat with its status dot, its subagent nested under it, and 
     assert.match((await agent.textContent()) ?? "", /Count the files/);
     assert.match((await agent.textContent()) ?? "", /read only/);
     const create = page.getByRole("button", { name: "New chat" });
-    assert.equal(await create.isDisabled(), true);
-    assert.match((await page.locator(".ch-new").textContent()) ?? "", /after the submission/);
-    // No composer anywhere: no field outside a card.
-    assert.equal(await page.locator(".ch-mid > textarea, .ch-scroll > textarea").count(), 0);
+    assert.equal(await create.isDisabled(), false);
+    await create.click();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    for (const label of [
+      "A new worktree",
+      "The folder itself",
+      "Read only",
+      "Agent decides",
+      "Only when I ask",
+    ])
+      assert.ok(await dialog.getByText(label).count(), label);
+    await page.keyboard.press("Escape");
+    // A chat from the recorded session is not a hub chat: no composer under it.
+    assert.equal(await page.locator(".ch-composer").count(), 0);
     assert.deepEqual(problems, []);
   } finally {
     await close();
