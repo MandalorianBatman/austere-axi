@@ -8,6 +8,12 @@
 import { LIMITS } from "../shared/sync.ts";
 import type { Boot } from "./review-types.ts";
 
+/**
+ * A review page the Chats view shows inside the ticket (`?embed=1`, in a frame): the page without the top bar or the
+ * ways out to the hub, which the hub around it already has.
+ */
+export const EMBEDDED = window.top !== window && new URLSearchParams(location.search).has("embed");
+
 /** The document's own boot: the page it was served for (none for the owner's app opened at the hub). */
 const DOC: Boot =
   (window as Window & { __AUSTERE__?: Boot }).__AUSTERE__ ??

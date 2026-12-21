@@ -3,8 +3,9 @@
 // own frame, annotatable like any other. The chat's other pages are tabs beside it. A subagent has no summary page.
 import { useState } from "react";
 import type { ReactElement } from "react";
-import type { ChatAgent, ChatDetailResponse, ChatPage } from "../shared/hub-api.ts";
+import type { ChatAgent, ChatDetailResponse } from "../shared/hub-api.ts";
 import { PrLine } from "./pr-line.tsx";
+import { arrowKeys } from "./roving.ts";
 import { basename, plural } from "./format.ts";
 import { STATUS_WORD, StatusDot } from "./chats-list.tsx";
 
@@ -31,6 +32,25 @@ function Facts({
   agent: ChatAgent | null;
 }): ReactElement {
   const live = chat.subagents.filter((a) => !a.finished).length;
+  const folder = (
+    <Fact name="Folder">
+      <span title={chat.cwd ?? undefined}>
+        {chat.cwd ? <code>{basename(chat.cwd)}</code> : "unknown"}
+        {chat.worktree ? " · worktree" : ""}
+      </span>
+    </Fact>
+  );
+  // A subagent's own facts: what it is, whether it is done, whose it is and where it works. The chat's branch, pull
+  // requests, model and spend are the chat's, on its ticket.
+  if (agent)
+    return (
+      <dl className="ch-facts">
+        <Fact name="Status">{agent.finished ? "Done" : "Working"}</Fact>
+        <Fact name="Subagent">{`${agent.type} · read only`}</Fact>
+        <Fact name="Parent">{chat.title}</Fact>
+        {folder}
+      </dl>
+    );
   return (
     <dl className="ch-facts">
       <Fact name="Status">
@@ -40,15 +60,7 @@ function Facts({
           {chat.waiting ? ` · ${chat.waiting} waiting` : ""}
         </span>
       </Fact>
-      {agent ? (
-        <Fact name="Subagent">{`${agent.type} · ${agent.finished ? "done" : "working"} · read only`}</Fact>
-      ) : null}
-      <Fact name="Folder">
-        <span title={chat.cwd ?? undefined}>
-          {chat.cwd ? <code>{basename(chat.cwd)}</code> : "unknown"}
-          {chat.worktree ? " · worktree" : ""}
-        </span>
-      </Fact>
+      {folder}
       <Fact name="Branch">
         {chat.branch ? (
           <span>
@@ -91,32 +103,41 @@ function Facts({
   );
 }
 
+interface Tab {
+  key: string;
+  label: string;
+  notes: number;
+}
+
 function PageTabs({
-  pages,
-  id,
+  tabs,
+  picked,
   onPick,
 }: {
-  pages: ChatPage[];
-  id: string;
-  onPick(id: string): void;
+  tabs: Tab[];
+  picked: string;
+  onPick(key: string): void;
 }): ReactElement {
   return (
-    <div className="ch-tabs" role="tablist" aria-label="Pages of this chat">
-      {pages.map((p) => (
+    <div className="ch-tabs" role="tablist" aria-label="Pages of this chat" onKeyDown={arrowKeys}>
+      {tabs.map((t) => (
         <button
-          key={p.id}
+          key={t.key}
           type="button"
           role="tab"
-          aria-selected={p.id === id}
-          onClick={() => onPick(p.id)}
+          aria-selected={t.key === picked}
+          tabIndex={t.key === picked ? 0 : -1}
+          onClick={() => onPick(t.key)}
         >
-          {p.summary ? "Summary" : (p.title ?? p.file)}
-          {p.notes ? <span className="n">{p.notes}</span> : null}
+          {t.label}
+          {t.notes ? <span className="n">{t.notes}</span> : null}
         </button>
       ))}
     </div>
   );
 }
+
+const SUMMARY = "summary";
 
 export function Ticket({
   chat,
@@ -125,9 +146,16 @@ export function Ticket({
   chat: ChatDetailResponse;
   agent: ChatAgent | null;
 }): ReactElement {
-  const [picked, setPicked] = useState<string | null>(null);
-  const pages = agent ? [] : chat.pages;
-  const page = pages.find((p) => p.id === picked) ?? pages[0] ?? null;
+  const [picked, setPicked] = useState(SUMMARY);
+  const summary = chat.pages.find((p) => p.summary) ?? null;
+  const others = chat.pages.filter((p) => !p.summary);
+  // The Summary tab is always the first: a page that is not the summary never stands in for it.
+  const tabs: Tab[] = [
+    { key: SUMMARY, label: "Summary", notes: summary?.notes ?? 0 },
+    ...others.map((p) => ({ key: p.id, label: p.title ?? p.file, notes: p.notes })),
+  ];
+  const current = tabs.some((t) => t.key === picked) ? picked : SUMMARY;
+  const page = current === SUMMARY ? summary : (others.find((p) => p.id === current) ?? null);
   return (
     <div className="ch-ticket">
       <h2 className="ch-h">Read by austere-axi</h2>
@@ -139,9 +167,9 @@ export function Ticket({
       ) : (
         <>
           <h2 className="ch-h">Summary · the agent writes it</h2>
+          {others.length ? <PageTabs tabs={tabs} picked={current} onPick={setPicked} /> : null}
           {page ? (
             <>
-              {pages.length > 1 ? <PageTabs pages={pages} id={page.id} onPick={setPicked} /> : null}
               <iframe
                 key={page.id}
                 className="ch-page"

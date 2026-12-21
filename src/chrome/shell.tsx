@@ -21,7 +21,7 @@ import {
 } from "@tanstack/react-router";
 import { BOOT, CLOUD, PAGE_APP, newerRelease } from "./hub-env.ts";
 import { ReviewPage, SHEET_BELOW } from "./review-app.tsx";
-import { SID, setOpen } from "./review-env.ts";
+import { EMBEDDED, SID, setOpen } from "./review-env.ts";
 import { drawAhead } from "./review-frame-ahead.ts";
 import { askTokenEarly } from "./review-hosted.ts";
 import { S, useReview } from "./review-store.ts";
@@ -263,12 +263,6 @@ function Overlays(): ReactElement {
 
 const themeSwitch = () =>
   serviceKeepsTheme() ? { onFail: (text: string) => void fail(text) } : undefined;
-
-/**
- * A review page the Chats view shows inside the ticket (`?embed=1`, in a frame): the page without the top bar, which
- * the hub around it already has.
- */
-const EMBEDDED = window.top !== window && new URLSearchParams(location.search).has("embed");
 
 /** The local server's frame: the top bar over the hub's view or the review page. */
 function LocalShell(): ReactElement {
