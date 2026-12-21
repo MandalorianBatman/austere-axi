@@ -42,7 +42,6 @@ const MODELS = [
   { value: "haiku", label: "Haiku" },
 ];
 
-/** Folders chats worked in, newest first, for the folder field to offer. */
 export function NewChatDialog({
   open,
   folders,
@@ -50,6 +49,7 @@ export function NewChatDialog({
   onMade,
 }: {
   open: boolean;
+  /** Folders chats worked in, newest first, for the folder field to offer. */
   folders: string[];
   onClose(): void;
   onMade(id: string): void;
@@ -87,8 +87,8 @@ export function NewChatDialog({
           <DialogHeader>
             <DialogTitle>New chat</DialogTitle>
             <DialogDescription>
-              Starts Claude Code on this computer. Every tool it wants to use comes to you as a
-              card.
+              Starts Claude Code on this computer. Whatever it would ask permission for comes to you
+              as a card.
             </DialogDescription>
           </DialogHeader>
           <label className="ch-field">

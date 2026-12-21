@@ -76,14 +76,40 @@ export function subchatsOf(db: sqlite.DatabaseSync, id: string): HubChatRow[] {
 }
 
 /**
- * What "Allow in this chat" covers: a tool by its name, and a Bash command by its first word, so allowing `git` does
- * not allow `curl`.
+ * What a shell command's text can run: false when it holds anything that starts a second command or reads another
+ * file or program's output (a separator, a pipe, a redirect, a substitution, a line break), outside single quotes.
  */
-export function permitKey(tool: string, input: unknown): string {
+function isSimpleCommand(command: string): boolean {
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote === "'") {
+      if (c === "'") quote = null;
+      continue;
+    }
+    if (c === "\\") return false;
+    if (c === "$" || c === "`" || c === "\n" || c === "\r") return false;
+    if (quote === '"') {
+      if (c === '"') quote = null;
+      continue;
+    }
+    if (c === "'" || c === '"') quote = c;
+    else if (";&|<>(){}".includes(c)) return false;
+  }
+  return quote === null;
+}
+
+/**
+ * What "Allow in this chat" covers: a tool by its name, and a simple Bash command by its first word, so allowing `git`
+ * does not allow `curl`. A command that is more than one command, and any PowerShell, has no key: each is asked again.
+ */
+export function permitKey(tool: string, input: unknown): string | null {
+  if (tool === "PowerShell") return null;
   if (tool !== "Bash") return tool;
   const command = (input as { command?: unknown } | null)?.command;
-  const first = typeof command === "string" ? command.trim().split(/\s+/)[0] : "";
-  return first ? `Bash:${first}` : "Bash";
+  if (typeof command !== "string" || !isSimpleCommand(command)) return null;
+  const first = command.trim().split(/\s+/)[0];
+  return first ? `Bash:${first}` : null;
 }
 
 export function isAllowedIn(db: sqlite.DatabaseSync, chat: string, key: string): boolean {
@@ -109,15 +135,21 @@ export interface PermitAsk {
   tool_use_id?: string;
 }
 
-const MAX_SHOWN = 1500;
+const MAX_SHOWN = 20_000;
 
-/** The call as the card shows it: the command, the file, else the arguments. */
+/** The call as the card shows it: a command whole, otherwise every argument, with a note when the end is cut. */
 function shown(input: Record<string, unknown>): string {
-  const pick = ["command", "file_path", "path", "url", "pattern"].find(
-    (k) => typeof input[k] === "string",
-  );
-  const text = pick ? String(input[pick]) : JSON.stringify(input, null, 2);
-  return text.length > MAX_SHOWN ? `${text.slice(0, MAX_SHOWN)}…` : text;
+  const text = typeof input.command === "string" ? input.command : JSON.stringify(input, null, 2);
+  return text.length > MAX_SHOWN
+    ? `${text.slice(0, MAX_SHOWN)}\n… ${text.length - MAX_SHOWN} more characters are not shown`
+    : text;
+}
+
+/** Close the chat's permission cards: the call each one asks about is over, so nothing it decides is left. */
+export function closePermits(db: sqlite.DatabaseSync, chat: string): void {
+  db.prepare(
+    "UPDATE cards SET state = 'done' WHERE source = 'agent' AND state = 'open' AND session = ? AND task_key LIKE 'permit-%'",
+  ).run(chat);
 }
 
 /** How long a card waits for the owner before the call is refused (never allowed). */
@@ -134,15 +166,21 @@ export async function permit(
   o: { waitMs?: number; pollMs?: number; now?: () => number } = {},
 ): Promise<Verdict> {
   const key = permitKey(ask.tool_name, ask.input);
-  if (isAllowedIn(db, chat, key)) return { behavior: "allow", updatedInput: ask.input };
-  const where = key.includes(":") ? `every ${key.split(":")[1]} command` : `every ${key} call`;
+  if (key && isAllowedIn(db, chat, key)) return { behavior: "allow", updatedInput: ask.input };
+  const where = !key
+    ? ""
+    : key.includes(":")
+      ? `every ${key.split(":")[1]} command`
+      : `every ${key} call`;
   const { id } = postCard(db, {
     session: chat,
     title: `Claude wants to use ${ask.tool_name}`,
     kind: "decision",
     task: `permit-${ask.tool_use_id ?? Date.now()}`,
-    text: `${shown(ask.input)}\n\nAllow once lets this call run. ${ALLOW_CHAT} lets ${where} run for the rest of this chat. ${DENY} tells Claude no.`,
-    actions: [{ label: ALLOW_ONCE }, { label: ALLOW_CHAT }, { label: DENY }],
+    text: `${shown(ask.input)}\n\nAllow once lets this call run. ${key ? `${ALLOW_CHAT} lets ${where} run for the rest of this chat. ` : "This call is asked again each time. "}${DENY} tells Claude no.`,
+    actions: key
+      ? [{ label: ALLOW_ONCE }, { label: ALLOW_CHAT }, { label: DENY }]
+      : [{ label: ALLOW_ONCE }, { label: DENY }],
     priority: 1,
   });
   const now = o.now ?? Date.now;
@@ -159,7 +197,7 @@ export async function permit(
           behavior: "deny",
           message: a.reply ? `The owner said no: ${a.reply}` : "The owner did not allow this call.",
         };
-      if (a.action === ALLOW_CHAT) allowIn(db, chat, key);
+      if (a.action === ALLOW_CHAT && key) allowIn(db, chat, key);
       if (a.action === ALLOW_ONCE || a.action === ALLOW_CHAT)
         return { behavior: "allow", updatedInput: ask.input };
       return { behavior: "deny", message: "The owner did not allow this call." };

@@ -3216,6 +3216,8 @@ async function permitCommand(): Promise<void> {
 
 async function cmdChat(sub: string | undefined, event: string | undefined): Promise<void> {
   if (sub === "permit") return permitCommand();
+  // Inside a hub chat the hooks the chat was started with do this work; the plugin's copies stand aside.
+  if (sub === "hook" && process.env.AUSTERE_HUB_CHAT && !process.env.AUSTERE_HUB_HOOK) return;
   if (sub === "hook" && event === "stop") return stopHook();
   if (sub !== "hook" || !isChatHookEvent(event))
     return usage("chat takes: hook start, hook prompt, hook stop or permit", "chat");

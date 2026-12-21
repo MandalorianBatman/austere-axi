@@ -204,7 +204,8 @@ function chatState(db: sqlite.DatabaseSync, id: string, now: number): Chat | nul
   const rows = chatSessions(db, id);
   const read = rows.map((r) => readRecord(r.transcript));
   const cards = cardsOf(db, id);
-  // A chat the hub started is its own: it is there from its first words, and it is never "ended" while it can resume.
+  // A chat the hub started is its own: it is there from its first words, and "ended" only after a failed start or
+  // turn, which the next words resume.
   const own = getHubChat(db, id);
   if (!own && !read.some(Boolean) && !cards.length) return null;
   const live = own ? (own.state === "failed" ? null : id) : liveSession(rows);
@@ -227,7 +228,16 @@ function chatState(db: sqlite.DatabaseSync, id: string, now: number): Chat | nul
     summary: {
       id,
       title: own && !read.some((r) => r?.facts.title) ? own.title : titleOf(read),
-      status: !live ? "ended" : working ? "working" : waiting ? "waiting" : "idle",
+      // A hub chat blocked on a card of its own waits on the owner, though its turn is still running.
+      status: !live
+        ? "ended"
+        : own && waiting
+          ? "waiting"
+          : working
+            ? "working"
+            : waiting
+              ? "waiting"
+              : "idle",
       cwd: last?.facts.cwd ?? row?.cwd ?? own?.cwd ?? null,
       branch: last?.facts.branch ?? null,
       updated_at: Math.round(
@@ -244,6 +254,7 @@ function chatState(db: sqlite.DatabaseSync, id: string, now: number): Chat | nul
               subchats: own.subchats,
               model: own.model,
               running: runningHubChats.has(id),
+              turn: own.state === "working",
               error: own.error,
             },
           }

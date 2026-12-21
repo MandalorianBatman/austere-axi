@@ -12,14 +12,15 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type * as sqlite from "node:sqlite";
-import { claudeChatArgs } from "./adapters/claude.ts";
+import { chatHookSettings, chatMcpConfig, claudeChatArgs } from "./adapters/claude.ts";
 import { findOnPath, spawnSpec } from "./adapters/index.ts";
 import { postCard } from "./cards.ts";
 import { registerChatSession } from "./chats.ts";
 import { runningHubChats } from "./chats-read.ts";
-import { killTree } from "./dispatch.ts";
+import { killTree, runEnv, withCliShim } from "./dispatch.ts";
 import {
   addHubChat,
+  closePermits,
   getHubChat,
   PLACES,
   patchHubChat,
@@ -44,8 +45,13 @@ const STOP_MS = 4000;
 const MAX_TITLE = 80;
 const MAX_REPORT = 4000;
 const MAX_ERR = 600;
+/** What a chat is told when the server stopped while it worked. */
+const CUT_OFF =
+  "The hub restarted while you were working, so your last turn was cut off. Carry on from where you stopped.";
+/** Claude Code gives a tool call this long to answer: a permission card may wait that long for the owner. */
+const TOOL_TIMEOUT_MS = 65 * 60_000;
 
-/** The words a chat failed with, never a refusal of the API: it is a client mistake. */
+/** What the API answers a refused request with: the words and a status (the request's mistake by default, a missing chat, or a failure here). */
 export class ChatError extends Error {
   status: number;
   constructor(message: string, status = 400) {
@@ -58,6 +64,8 @@ export class ChatError extends Error {
 interface Live {
   child: ChildProcess;
   working: boolean;
+  /** Words sent while a turn runs: each starts a turn of its own once the one before has ended. */
+  queued: number;
   thinking: string;
   text: string;
   tool: string | null;
@@ -82,6 +90,8 @@ export interface RunnerOptions {
   /** The Claude Code binary; the default is `claude` on PATH. */
   bin?: string;
   env?: NodeJS.ProcessEnv;
+  /** The server's port, for the hooks' and cards' austere-axi commands. */
+  port: number;
 }
 
 /** The record's folder name for a working folder: Claude Code writes every non-alphanumeric character as "-". */
@@ -118,14 +128,37 @@ export class ChatRunner {
 
   constructor(o: RunnerOptions) {
     this.o = o;
-    // A server that died took its processes along: what was running is idle and resumes on the next words.
-    // The tool calls it was waiting on are gone with them, so their cards close.
-    o.db.prepare("UPDATE hub_chats SET state = 'idle' WHERE state = 'working'").run();
-    o.db
-      .prepare(
-        "UPDATE cards SET state = 'done' WHERE source = 'agent' AND state = 'open' AND task_key LIKE 'permit-%'",
-      )
-      .run();
+    // A server that stopped took its processes along. The tool calls they were waiting on are gone with them, so
+    // those chats' permission cards close; the chats stay marked working until `resumeCut` starts them again.
+    for (const { id } of o.db.prepare("SELECT id FROM hub_chats WHERE state = 'working'").all() as {
+      id: string;
+    }[])
+      closePermits(o.db, id);
+  }
+
+  /** Whether any chat is mid-turn, which keeps the server up. */
+  busy(): boolean {
+    return [...this.live.values()].some((l) => l.working);
+  }
+
+  /** Start again each chat a server stop cut off mid-turn, with its session resumed. */
+  resumeCut(): void {
+    for (const row of this.o.db
+      .prepare("SELECT * FROM hub_chats WHERE state = 'working'")
+      .all() as unknown as HubChatRow[]) {
+      if (this.live.has(row.id)) continue;
+      if (!fs.existsSync(this.transcript(row))) {
+        patchHubChat(this.o.db, row.id, { state: "idle" });
+        continue;
+      }
+      this.send(row.id, CUT_OFF).catch((err: Error) =>
+        patchHubChat(this.o.db, row.id, { state: "failed", error: err.message }),
+      );
+    }
+  }
+
+  private transcript(row: HubChatRow): string {
+    return path.join(claudeHome(this.env()), "projects", recordDir(row.cwd), `${row.id}.jsonl`);
   }
 
   private bump(): void {
@@ -155,7 +188,7 @@ export class ChatRunner {
   /** Make a chat and give it its first words. The row exists once this returns; the turn runs after. */
   async create(
     req: NewChatRequest,
-    parent: { id: string; folder: string; subchats?: HubChatSubchats } | null = null,
+    parent: { id: string; from: string } | null = null,
   ): Promise<HubChatRow> {
     const task = typeof req.task === "string" ? req.task.trim() : "";
     if (!task) throw new ChatError("task is the words to start the chat with");
@@ -183,15 +216,21 @@ export class ChatRunner {
     let cwd = folder;
     if (place === "worktree") {
       // A worktree is made from a git repository; a plain folder is refused rather than worked in directly.
-      const top = (await git(folder, ["rev-parse", "--show-toplevel"]).catch(() => "")).trim();
-      if (!top)
+      // A subchat is cut from where its parent works, so it holds what the parent has committed.
+      const from = parent?.from ?? folder;
+      const found = (await git(from, ["rev-parse", "--show-toplevel"]).catch(() => "")).trim();
+      if (!found)
         throw new ChatError(
           `${folder} is not in a git repository, so it cannot have a worktree: pick "the folder itself" or "read only"`,
         );
       cwd = path.join(stateDir(), "chat-worktrees", id.slice(0, 8));
       fs.mkdirSync(path.dirname(cwd), { recursive: true, mode: 0o700 });
-      await git(folder, ["worktree", "add", "-b", `chat/${id.slice(0, 8)}`, cwd, "HEAD"]);
-      cwd = fs.realpathSync.native(cwd);
+      await git(from, ["worktree", "add", "-b", `chat/${id.slice(0, 8)}`, cwd, "HEAD"]);
+      // A folder inside the repository keeps its place in the copy.
+      cwd = path.join(
+        fs.realpathSync.native(cwd),
+        path.relative(fs.realpathSync.native(found), from),
+      );
     }
     const title = oneLine(task).slice(0, MAX_TITLE);
     addHubChat(this.o.db, {
@@ -222,7 +261,7 @@ export class ChatRunner {
         subchats: parent.subchats,
         model: parent.model ?? undefined,
       },
-      { id: parent.id, folder: parent.folder },
+      { id: parent.id, from: parent.cwd },
     );
   }
 
@@ -235,12 +274,8 @@ export class ChatRunner {
     const l = this.live.get(id) ?? this.start(row);
     if (l.idle) clearTimeout(l.idle);
     l.idle = undefined;
-    l.working = true;
-    l.said = "";
-    l.inHook = false;
-    l.thinking = "";
-    l.text = "";
-    l.tool = null;
+    if (l.working) l.queued++;
+    else this.begin(l);
     patchHubChat(this.o.db, id, { state: "working", error: null });
     const line = JSON.stringify({
       type: "user",
@@ -250,10 +285,20 @@ export class ChatRunner {
     this.bump();
   }
 
+  private begin(l: Live): void {
+    l.working = true;
+    l.said = "";
+    l.inHook = false;
+    l.thinking = "";
+    l.text = "";
+    l.tool = null;
+  }
+
   /** End the running turn: an interrupt first; a turn that ignores it is ended with its process. */
   stop(id: string): void {
     const l = this.live.get(id);
     if (!l?.working) return;
+    l.queued = 0;
     l.child.stdin?.write(
       `${JSON.stringify({ type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "interrupt" } })}\n`,
     );
@@ -293,9 +338,14 @@ export class ChatRunner {
     if (l.child.pid) {
       const pid = l.child.pid;
       killTree(pid, "SIGTERM");
-      setTimeout(() => killTree(pid, "SIGKILL"), 2000).unref();
+      // Not once it has gone: its pid may be another program's by then.
+      setTimeout(() => {
+        if (l.child.exitCode === null && l.child.signalCode === null) killTree(pid, "SIGKILL");
+      }, 2000).unref();
     }
-    patchHubChat(this.o.db, id, { state: "idle" });
+    closePermits(this.o.db, id);
+    // A server stop leaves a working chat marked, so the next server starts it again.
+    if (!this.closed) patchHubChat(this.o.db, id, { state: "idle" });
     this.bump();
   }
 
@@ -310,13 +360,23 @@ export class ChatRunner {
     if (!bin) throw new ChatError("Claude Code (claude) is not on PATH", 500);
     // A first turn ended before Claude Code wrote its record (a stop, a crash) leaves no session to resume: that start
     // mints the id again, as the first one did.
-    const transcript = path.join(
-      claudeHome(this.env()),
-      "projects",
-      recordDir(row.cwd),
-      `${row.id}.jsonl`,
+    const transcript = this.transcript(row);
+    // The two JSON settings go by path: an npm shim for claude re-reads inline JSON through a shell.
+    const dir = path.join(stateDir(), "hub-chats", row.id.slice(0, 8));
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const mcpFile = path.join(dir, "mcp.json");
+    const settingsFile = path.join(dir, "settings.json");
+    const stateEnv = process.env.AUSTERE_AXI_STATE_DIR || undefined;
+    fs.writeFileSync(
+      mcpFile,
+      JSON.stringify(
+        chatMcpConfig({ id: row.id, node: process.execPath, cli: CLI_ENTRY, stateDir: stateEnv }),
+      ),
     );
+    fs.writeFileSync(settingsFile, JSON.stringify(chatHookSettings(process.execPath, CLI_ENTRY)));
     const args = claudeChatArgs({
+      mcpFile,
+      settingsFile,
       id: row.id,
       resume: row.started === 1 && fs.existsSync(transcript),
       model: row.model,
@@ -326,10 +386,19 @@ export class ChatRunner {
       cli: CLI_ENTRY,
       stateDir: process.env.AUSTERE_AXI_STATE_DIR || undefined,
     });
-    const env: NodeJS.ProcessEnv = { ...this.env(), AUSTERE_HUB_CHAT: row.id };
-    // A hub chat is the owner's own session: a dispatched run's markers must not carry into it.
+    // A run's environment (no inherited session, this server's state dir and port, its own CLI first on PATH) without
+    // the run's markers: a hub chat is the owner's own session.
+    const env = withCliShim(runEnv("", this.o.port, this.env()));
     delete env.AUSTERE_AXI_RUN_ID;
     delete env.AUSTERE_AXI_RUN_ISOLATED;
+    delete env.AUSTERE_AXI_RUN_PAGE;
+    // A run turns globbing off for its page-guarded commands; with it off Claude Code's own bash hooks fail to parse.
+    if (this.env().MSYS === undefined) delete env.MSYS;
+    else env.MSYS = this.env().MSYS;
+    env.AUSTERE_HUB_CHAT = row.id;
+    // Without it an interrupted turn says nothing, and Stop would wait for the kill.
+    env.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS = "1";
+    env.MCP_TOOL_TIMEOUT = String(TOOL_TIMEOUT_MS);
     const spec = spawnSpec(bin, args, process.platform, env);
     const child = spawn(spec.file, spec.args, {
       cwd: row.cwd,
@@ -342,6 +411,7 @@ export class ChatRunner {
     const l: Live = {
       child,
       working: false,
+      queued: 0,
       thinking: "",
       text: "",
       tool: null,
@@ -363,11 +433,11 @@ export class ChatRunner {
       procStart: null,
     });
     child.stdin?.on("error", () => {});
-    child.stdout?.on("data", (b: Buffer) => {
-      this.read(row.id, l, b.toString("utf8"));
-    });
-    child.stderr?.on("data", (b: Buffer) => {
-      l.err = (l.err + b.toString("utf8")).slice(-MAX_ERR);
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stdout?.on("data", (b: string) => this.read(row.id, l, b));
+    child.stderr?.on("data", (b: string) => {
+      l.err = (l.err + b).slice(-MAX_ERR);
     });
     child.on("error", (err) => this.exited(row.id, l, `Could not start claude: ${err.message}`));
     child.on("close", (code) =>
@@ -384,12 +454,12 @@ export class ChatRunner {
     if (l.idle) clearTimeout(l.idle);
     if (l.stopping) clearTimeout(l.stopping);
     if (l.released || this.closed) return;
+    closePermits(this.o.db, id);
     // The process ended by itself: a turn it was in is lost, and the next words resume the session.
     const detail = oneLine(l.err);
-    patchHubChat(this.o.db, id, {
-      state: why ? "failed" : "idle",
-      error: why ? (detail ? `${why}: ${detail}` : why) : null,
-    });
+    const error = why ? (detail ? `${why}: ${detail}` : why) : null;
+    patchHubChat(this.o.db, id, { state: why ? "failed" : "idle", error });
+    if (l.working) this.report(id, "", error ?? "the process ended mid-turn");
     this.bump();
   }
 
@@ -397,7 +467,6 @@ export class ChatRunner {
   private read(id: string, l: Live, chunk: string): void {
     l.rest += chunk;
     let at: number;
-    let moved = false;
     while ((at = l.rest.indexOf("\n")) >= 0) {
       const line = l.rest.slice(0, at).trim();
       l.rest = l.rest.slice(at + 1);
@@ -408,13 +477,15 @@ export class ChatRunner {
       } catch {
         continue;
       }
-      moved = this.event(id, l, m) || moved;
+      this.event(id, l, m);
     }
-    if (moved) this.bump();
   }
 
-  /** Whether the event changed what the screen shows. */
-  private event(id: string, l: Live, m: Record<string, unknown>): boolean {
+  /**
+   * One event. Streaming text moves nothing but `/live`, which the screen polls while a turn runs; only a turn's
+   * start and end move the pulse, so the lists are not read again for every word.
+   */
+  private event(id: string, l: Live, m: Record<string, unknown>): void {
     if (m.type === "stream_event") {
       const e = m.event as
         | {
@@ -427,19 +498,13 @@ export class ChatRunner {
         l.thinking = "";
         l.text = "";
         l.tool = null;
-        return true;
-      }
-      if (e?.type === "content_block_start" && e.content_block?.type === "tool_use") {
+      } else if (e?.type === "content_block_start" && e.content_block?.type === "tool_use") {
         l.tool = e.content_block.name ?? "a tool";
-        return true;
-      }
-      if (e?.type === "content_block_delta") {
+      } else if (e?.type === "content_block_delta") {
         if (e.delta?.type === "thinking_delta") l.thinking += e.delta.thinking ?? "";
         else if (e.delta?.type === "text_delta") l.text += e.delta.text ?? "";
-        else return false;
-        return true;
       }
-      return false;
+      return;
     }
     if (m.type === "assistant" || m.type === "user") {
       const content = (m.message as { content?: unknown } | undefined)?.content;
@@ -455,7 +520,12 @@ export class ChatRunner {
         .join("\n")
         .trim();
       if (m.type === "assistant" && said && !l.inHook) l.said = said;
-      return false;
+      // The message is in the record now: what streamed of it is not shown a second time.
+      if (m.type === "assistant") {
+        l.thinking = "";
+        l.text = "";
+      }
+      return;
     }
     if (m.type === "result") {
       const failed = m.is_error === true;
@@ -465,19 +535,17 @@ export class ChatRunner {
         l.said || (typeof m.result === "string" ? m.result : ""),
         failed ? String(m.result ?? "the turn failed") : null,
       );
-      return true;
+      return;
     }
     // An interrupted turn ends with no result: Claude Code only says it is idle again.
     if (
       m.type === "system" &&
       m.subtype === "session_state_changed" &&
       m.state === "idle" &&
-      l.working
-    ) {
+      l.working &&
+      l.stopping
+    )
       this.endTurn(id, l, null, null);
-      return true;
-    }
-    return false;
   }
 
   /** The turn is over (its result, or an interrupt): the chat is idle, and a subchat reports what it ended with. */
@@ -490,12 +558,21 @@ export class ChatRunner {
     l.inHook = false;
     if (l.stopping) clearTimeout(l.stopping);
     l.stopping = undefined;
-    patchHubChat(this.o.db, id, {
-      state: "idle",
-      error: error ? oneLine(error).slice(0, MAX_ERR) : null,
-    });
-    if (result !== null) this.report(id, result);
-    this.arm(id, l);
+    closePermits(this.o.db, id);
+    if (result !== null || error) this.report(id, result ?? "", error);
+    // Words sent during the turn are the next turn: the chat goes on working.
+    if (l.queued > 0) {
+      l.queued--;
+      this.begin(l);
+      patchHubChat(this.o.db, id, { state: "working", error: null });
+    } else {
+      patchHubChat(this.o.db, id, {
+        state: "idle",
+        error: error ? oneLine(error).slice(0, MAX_ERR) : null,
+      });
+      this.arm(id, l);
+    }
+    this.bump();
   }
 
   private arm(id: string, l: Live): void {
@@ -506,15 +583,17 @@ export class ChatRunner {
     l.idle.unref?.();
   }
 
-  /** A subchat reports back to its parent as a card when its turn ends. */
-  private report(id: string, result: string): void {
+  /** A subchat reports back to its parent as a card when its turn ends: what it said, or why it failed. */
+  private report(id: string, result: string, error: string | null = null): void {
     const row = getHubChat(this.o.db, id);
     if (!row?.parent || !getHubChat(this.o.db, row.parent)) return;
-    const text = result.trim().slice(0, MAX_REPORT) || "It finished with nothing to say.";
+    const text = error
+      ? `It stopped with an error: ${oneLine(error).slice(0, MAX_ERR)}`
+      : result.trim().slice(0, MAX_REPORT) || "It finished with nothing to say.";
     postCard(this.o.db, {
       // The parent's chat: a card is in the chat of the session that posted it.
       session: row.parent,
-      title: `Subchat finished: ${row.title}`,
+      title: `${error ? "Subchat failed" : "Subchat finished"}: ${row.title}`,
       kind: "note",
       task: `subchat-${row.id}`,
       text: `${text}\n\nIt worked in ${row.cwd}.`,

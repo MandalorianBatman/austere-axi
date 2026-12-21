@@ -55,7 +55,7 @@ export function ChatList({
           {under(c.id).map((x) => row(x, true))}
         </ul>
       ) : null}
-      {sub ? null : agents(c)}
+      {agents(c)}
     </li>
   );
   const agents = (c: ChatSummary): ReactElement | null =>

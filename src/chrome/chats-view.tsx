@@ -72,12 +72,14 @@ export function ChatsView(): ReactElement {
   const pane_ = useRef<HTMLDivElement>(null);
   const [newOpen, setNewOpen] = useState(false);
   const [subOf, setSubOf] = useState<string | null>(null);
+  // A chat just made is in the address before the list that holds it has been read again.
+  const [madeId, setMadeId] = useState<string | null>(null);
 
   const chats = list.loaded?.data.chats ?? [];
   // A phone with no chat in its address is on the list. Wide, the list is never the only thing shown: the chat that
   // was most recent when the view opened goes into the address (below), so what is read stays while another chat
   // writes.
-  const known = chats.some((c) => c.id === asked);
+  const known = chats.some((c) => c.id === asked) || (!!asked && asked === madeId);
   const pinTo = !phone && !known ? (chats[0]?.id ?? null) : null;
   const chatId = known ? asked : pinTo;
   useEffect(() => {
@@ -190,13 +192,14 @@ export function ChatsView(): ReactElement {
     phone ? (document.scrollingElement as HTMLElement | null) : pane_.current;
   const agent = agentRead?.agent ?? null;
   const hubOwn = summary?.hub && !agentId ? summary : null;
-  const live = useLive(hubOwn?.id ?? null, hubOwn?.status === "working");
+  const live = useLive(hubOwn?.id ?? null, hubOwn?.hub?.turn === true);
   const folders = [
     ...new Set(chats.flatMap((c) => (c.hub?.folder ? [c.hub.folder] : c.cwd ? [c.cwd] : []))),
   ];
   const made = (id: string) => {
     setNewOpen(false);
     setSubOf(null);
+    setMadeId(id);
     to({ chat: id });
   };
   const who = agent ? "Subagent" : "Claude";
@@ -314,11 +317,7 @@ export function ChatsView(): ReactElement {
                     )}
                   </div>
                   {hubOwn && step === "chat" ? (
-                    <Composer
-                      key={hubOwn.id}
-                      id={hubOwn.id}
-                      working={hubOwn.status === "working"}
-                    />
+                    <Composer key={hubOwn.id} id={hubOwn.id} working={hubOwn.hub?.turn === true} />
                   ) : null}
                 </>
               )}

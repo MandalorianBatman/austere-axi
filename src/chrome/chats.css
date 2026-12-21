@@ -336,6 +336,7 @@
   padding: 0 12px 10px;
   color: var(--secondary-foreground);
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 .ch-card-notes {
   margin: 0;

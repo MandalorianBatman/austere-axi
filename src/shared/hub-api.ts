@@ -621,6 +621,8 @@ export interface HubChatInfo {
   model: string | null;
   /** Its Claude Code process runs now (an idle chat releases it and resumes on the next words). */
   running: boolean;
+  /** A turn is running, which a card the chat waits on does not end: Stop stays. */
+  turn: boolean;
   /** Why the last start or turn failed, when it did. */
   error: string | null;
 }

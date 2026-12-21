@@ -115,6 +115,9 @@ export interface ChatRun {
   cli: string;
   /** The state folder the hooks and the permission tool must use, when it is not the default. */
   stateDir?: string;
+  /** Files holding `chatMcpConfig` and `chatHookSettings`: a shell shim re-reads inline JSON, so it goes by path. */
+  mcpFile: string;
+  settingsFile: string;
 }
 
 /** A path as bash reads it in a hook command: Claude Code runs hooks through bash, Git Bash on Windows. */
@@ -122,8 +125,11 @@ const bashPath = (p: string) => `"${p.replace(/\\/g, "/")}"`;
 
 /** The hooks of the plugin (hooks/hooks.json), as a `--settings` value: a hub chat needs no plugin install. */
 export function chatHookSettings(node: string, cli: string): object {
+  // The plugin's own copies of these hooks, when it is installed too, find AUSTERE_HUB_CHAT without this and stand
+  // aside: one copy hands the chat its context.
+  const own = "AUSTERE_HUB_HOOK=1 ";
   const run = (event: string) =>
-    `o=$(${bashPath(node)} ${bashPath(cli)} chat hook ${event} 2>/dev/null) && printf '%s' "$o"; exit 0`;
+    `o=$(${own}${bashPath(node)} ${bashPath(cli)} chat hook ${event} 2>/dev/null) && printf '%s' "$o"; exit 0`;
   const cmd = (event: string, timeout: number) => ({
     hooks: [{ type: "command", shell: "bash", command: run(event), timeout }],
   });
@@ -137,7 +143,7 @@ export function chatHookSettings(node: string, cli: string): object {
             {
               type: "command",
               shell: "bash",
-              command: `${bashPath(node)} ${bashPath(cli)} chat hook stop || exit 0`,
+              command: `${own}${bashPath(node)} ${bashPath(cli)} chat hook stop || exit 0`,
               timeout: 10,
             },
           ],
@@ -152,6 +158,21 @@ export function chatHookSettings(node: string, cli: string): object {
  * thinking and tool calls leave as partial messages on stdout. Every ask for a tool goes to the hub as a card through
  * `--permission-prompt-tool` (austere-axi's own MCP server), and no permission mode skips them.
  */
+export function chatMcpConfig(c: Pick<ChatRun, "id" | "node" | "cli" | "stateDir">): object {
+  return {
+    mcpServers: {
+      [CHAT_MCP_SERVER]: {
+        command: c.node,
+        args: [c.cli, "mcp"],
+        env: {
+          AUSTERE_HUB_CHAT: c.id,
+          ...(c.stateDir ? { AUSTERE_AXI_STATE_DIR: c.stateDir } : {}),
+        },
+      },
+    },
+  };
+}
+
 export function claudeChatArgs(c: ChatRun): string[] {
   const args = [
     "-p",
@@ -166,25 +187,19 @@ export function claudeChatArgs(c: ChatRun): string[] {
     "--permission-prompt-tool",
     CHAT_PERMISSION_TOOL,
     "--mcp-config",
-    JSON.stringify({
-      mcpServers: {
-        [CHAT_MCP_SERVER]: {
-          command: c.node,
-          args: [c.cli, "mcp"],
-          env: {
-            AUSTERE_HUB_CHAT: c.id,
-            ...(c.stateDir ? { AUSTERE_AXI_STATE_DIR: c.stateDir } : {}),
-          },
-        },
-      },
-    }),
+    c.mcpFile,
     "--settings",
-    JSON.stringify(chatHookSettings(c.node, c.cli)),
+    c.settingsFile,
   ];
   if (c.model) args.push("--model", c.model);
   // Plan mode reads and plans but edits nothing; every other chat asks per tool.
   args.push("--permission-mode", c.place === "readonly" ? "plan" : "default");
-  // The tool is "Agent" since Claude Code 2.1.63 and was "Task" before.
-  if (c.subchats === "ask") args.push("--disallowedTools", "Agent", "Task");
+  // AskUserQuestion has no way to carry an answer here; Claude asks in words instead. Read only also withholds every
+  // way to write, and ExitPlanMode, which would leave plan mode once approved. The subagent tool is "Agent" since
+  // Claude Code 2.1.63 and was "Task" before.
+  const off = ["AskUserQuestion"];
+  if (c.place === "readonly") off.push("Edit", "Write", "NotebookEdit", "ExitPlanMode");
+  if (c.subchats === "ask") off.push("Agent", "Task");
+  args.push("--disallowedTools", ...off);
   return args;
 }

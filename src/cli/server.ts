@@ -783,7 +783,9 @@ export async function runServer({
     db: hub.db,
     changed: () => checkHub(),
     idleMs: msEnv("AUSTERE_AXI_CHAT_IDLE_MS", IDLE_MS),
+    port,
   });
+  chatRunner.resumeCut();
   /** Runs only while a hub stream is open: hub.db and the Mothership's files have no change event to wait for. */
   let hubCheck: NodeJS.Timeout | null = null;
   let hubChecking = false;
@@ -5818,6 +5820,7 @@ ${FAVICON_LINK}
               projectPolls.size > 0 ||
               Array.from(clients.values()).some((set) => set.size > 0) ||
               working ||
+              chatRunner.busy() ||
               triggersConfigured() ||
               hasSources(store.db);
             if (busy) activity();
