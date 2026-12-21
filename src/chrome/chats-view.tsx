@@ -59,6 +59,8 @@ export function ChatsView(): ReactElement {
   const [picked, setPicked] = useState<{ id: string; state: string } | null>(null);
   // A card the owner folded by hand, and how it stood.
   const [closed, setClosed] = useState<{ id: string; state: string } | null>(null);
+  // The card's link that has been opened, "" once the address names none.
+  const [linkOpened, setLinkOpened] = useState("");
   // The card the owner has the keyboard in, if any.
   const [focused, setFocused] = useState<string | null>(null);
   const pane_ = useRef<HTMLDivElement>(null);
@@ -106,6 +108,18 @@ export function ChatsView(): ReactElement {
   const inTurns = new Set(linked.map((c) => c.id));
   const left = (chat?.cards ?? []).filter((c) => !inTurns.has(c.id));
   const drawn = [...left, ...linked];
+  // A card's link (the Inbox's click, a pasted address, the browser's Back) opens that card in its chat, once each time
+  // the address comes to name it. Set while rendering, not in an effect: the card that would open without the link is
+  // never on screen, where it would count as seen.
+  const link = linkedCard && chatId === asked ? `${chatId}:${linkedCard}` : "";
+  if (linkOpened !== link) {
+    const c = link ? byId.get(linkedCard) : undefined;
+    if (c) {
+      setLinkOpened(link);
+      setClosed(null);
+      setPicked({ id: c.id, state: c.state });
+    } else if (linkOpened) setLinkOpened("");
+  }
   const stands = (m: { id: string; state: string } | null) => {
     const c = m ? byId.get(m.id) : undefined;
     return c && c.state === m?.state ? c : undefined;
@@ -139,14 +153,6 @@ export function ChatsView(): ReactElement {
     setPicked({ id: c.id, state: c.state });
     void markSeen(c);
   };
-  // A card's link (the Inbox's click, a pasted address) opens that card in its chat, once, and it counts as seen.
-  const linkedDone = useRef("");
-  useEffect(() => {
-    const c = linkedCard && chatId === asked ? byId.get(linkedCard) : undefined;
-    if (!c || linkedDone.current === `${chatId}:${c.id}`) return;
-    linkedDone.current = `${chatId}:${c.id}`;
-    open(c);
-  });
   const fold = (c: HubCard) => {
     setPicked(null);
     setClosed({ id: c.id, state: c.state });

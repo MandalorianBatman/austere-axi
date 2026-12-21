@@ -981,13 +981,19 @@ test("words that outgrow a short chat after an answer are followed to the end", 
   }
 });
 
-test("a card's link (the Inbox's click) opens that card in its chat, though a newer one waits, and counts it as seen", async (t) => {
+test("a card's link (the Inbox's click) opens that card in its chat, though a newer one waits, and counts it alone as seen", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const mine = otherChat("link-chat");
   const older = mine.post("Which branch to cut from?");
   const newer = mine.post("Which tag to use?");
-  const { page, problems, close } = await tab(1440, "dark", `&chat=link-chat&card=${older}`);
+  const { page, problems, close } = await tab(1440);
   try {
+    const seen: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().endsWith("/hub/api/cards/seen"))
+        seen.push(...(r.postDataJSON() as { ids: string[] }).ids);
+    });
+    await page.goto(`http://127.0.0.1:${port}/?view=chats&chat=link-chat&card=${older}`);
     const open = page.locator(`.ch-card-open[data-card="${older}"]`);
     await open.waitFor();
     assert.equal(await page.locator(".ch-card-open").count(), 1);
@@ -1003,6 +1009,40 @@ test("a card's link (the Inbox's click) opens that card in its chat, though a ne
       ).groups.flatMap((g) => g.cards);
       return all.find((c) => c.id === id)?.seen_at != null;
     }, older);
+    assert.ok(!seen.includes(newer), "the newer one was not shown, so it is not seen");
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+// docs/hub.md, Chats: where the view stands is in the address, so the browser's Back opens the same place.
+test("Back to a card's link opens that card again, in view, after the chat was picked in the list", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const mine = otherChat("back-chat");
+  let ago = 100_000;
+  const older = mine.post("The older note", "note", (ago -= 1000));
+  for (let i = 0; i < 14; i++) mine.post(`Note ${i}`, "note", (ago -= 1000));
+  const newer = mine.post("The question that waits", undefined, (ago -= 1000));
+  const { page, problems, close } = await tab(1440, "dark", `&chat=back-chat&card=${older}`);
+  try {
+    await page.setViewportSize({ width: 1440, height: 420 });
+    const linked = page.locator(`.ch-card-open[data-card="${older}"]`);
+    await linked.waitFor();
+    await page.locator('.ch-row[aria-current="true"]').click();
+    await page.locator(`.ch-card-open[data-card="${newer}"]`).waitFor();
+    // The reader is partway down: past the card, and not at the end, which would be followed.
+    const pane = page.locator(".ch-scroll");
+    await pane.evaluate((el) => (el.scrollTop = 200));
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    await page.goBack();
+    await linked.waitFor();
+    assert.equal(await page.locator(".ch-card-open").count(), 1);
+    const card = (await linked.boundingBox())!;
+    const box = (await pane.boundingBox())!;
+    assert.ok(card.y >= box.y - 1 && card.y + card.height <= box.y + box.height + 1, "in view");
     assert.deepEqual(problems, []);
   } finally {
     await close();
