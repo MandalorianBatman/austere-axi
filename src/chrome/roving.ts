@@ -4,6 +4,8 @@
 import type { KeyboardEvent } from "react";
 
 export function arrowKeys(e: KeyboardEvent<HTMLElement>): void {
+  // Alt+Left is the browser's Back, and the other chords belong to the browser or the page.
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]')];
   const at = items.findIndex((el) => el === e.target || el.contains(e.target as Node));
   if (at < 0) return;

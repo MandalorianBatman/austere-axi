@@ -868,3 +868,23 @@ test("the chat's cards come with it, one a pull request's newer card hides in th
     [ours],
   );
 });
+
+test("a card says whether the chat that posted it has been given the answer", async () => {
+  const h = home("answer-read");
+  const srv = await serve(h);
+  hook(h, "start", "one");
+  const card = post(h, "one", "Pick a database");
+  await withDb(h, (db) => setCardSession(db, card, "one"));
+  await answer(h, card, "Use SQLite");
+  const headers = ownerHeaders(h.state);
+  const read = async () =>
+    (
+      (await (
+        await fetch(`http://127.0.0.1:${srv.port}/hub/api/chats/one`, { headers })
+      ).json()) as ChatDetailResponse
+    ).cards[0].answer_read;
+  assert.equal(await read(), false);
+  // The owner's next message hands the answer over.
+  assert.match(hook(h, "prompt", "one"), /Use SQLite/);
+  assert.equal(await read(), true);
+});

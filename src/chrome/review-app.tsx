@@ -269,7 +269,7 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
             <Dialogs />
           </PanelBoundary>
         ) : null}
-        {NAV ? (
+        {NAV && !EMBEDDED ? (
           <PanelBoundary name="The page switcher">
             <OwnerNav />
           </PanelBoundary>

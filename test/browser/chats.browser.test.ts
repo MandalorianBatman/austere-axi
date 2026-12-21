@@ -398,7 +398,17 @@ test("the ticket: the facts austere-axi reads above the summary page in the revi
       "0",
       "-1",
     ]);
-    // Nothing in the frame leads out to the hub, which would open inside the ticket.
+    // Alt+Left is the browser's Back: it does not move the tabs.
+    await tabs.nth(0).focus();
+    await page.keyboard.press("Alt+ArrowRight");
+    assert.equal(await tabs.nth(0).getAttribute("aria-selected"), "true");
+    // Nothing in the frame leads out to the hub or to another page, which would open inside the ticket.
+    await frame.locator(".menu-btn").click();
+    await frame.locator('[role="menuitem"]').first().waitFor();
+    assert.equal(await frame.locator('[data-cmd="goto"], [data-cmd="next-unanswered"]').count(), 0);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+k");
+    assert.equal(await frame.getByRole("dialog", { name: "Go to page" }).count(), 0);
     assert.equal(await frame.locator("a.bar-home, .bar-search").count(), 0);
     assert.deepEqual(problems, []);
   } finally {
@@ -708,7 +718,13 @@ test("answering: the card folds to Sent, the next one that waits opens, and noth
     );
     await answer(CARDS[1]);
     await page.locator(`.ch-card[data-card="${CARDS[1]}"] .st`, { hasText: "Sent" }).waitFor();
-    await page.locator(`.ch-card-open[data-card="${CARDS[0]}"]`).waitFor();
+    const last = page.locator(`.ch-card-open[data-card="${CARDS[0]}"]:not(.arriving)`);
+    await last.waitFor();
+    const lastBox = await last.boundingBox();
+    assert.ok(
+      lastBox && lastBox.y >= 0 && lastBox.y + Math.min(lastBox.height, 120) <= win.height,
+      "the next card is in view",
+    );
     // What was sent is what the hub holds.
     const r = await fetch(`http://127.0.0.1:${port}/hub/api/cards`, { headers: ownerHeaders(HUB) });
     const cards = ((await r.json()) as CardsResponse).groups.flatMap((g) => g.cards);
@@ -717,6 +733,34 @@ test("answering: the card folds to Sent, the next one that waits opens, and noth
       assert.equal(c?.state, "sent");
       assert.equal(c?.answer?.action, "Use this window");
     }
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+test("a plain card that opens after an answer is brought into view, however far up the chat it sits", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const mine = otherChat("plain-chat");
+  let ago = 100_000;
+  const next = () => (ago -= 1000);
+  const first = mine.post("First question", undefined, next());
+  for (let i = 0; i < 4; i++) mine.post(`Note ${i}`, "note", next());
+  const second = mine.post("Second question", undefined, next());
+  for (let i = 4; i < 12; i++) mine.post(`Note ${i}`, "note", next());
+  const { page, problems, close } = await tab(1440, "dark", "&chat=plain-chat");
+  try {
+    await page.setViewportSize({ width: 1440, height: 420 });
+    const open = page.locator(`.ch-card-open[data-card="${second}"]`);
+    await open.waitFor();
+    await open.scrollIntoViewIfNeeded();
+    await open.getByRole("button", { name: "Yes" }).click();
+    await open.getByRole("button", { name: "Send" }).click();
+    const card = page.locator(`.ch-card-open[data-card="${first}"]`);
+    await card.waitFor();
+    const box = await card.boundingBox();
+    const win = page.viewportSize()!;
+    assert.ok(box && box.y >= 0 && box.y + Math.min(box.height, 100) <= win.height, "in view");
     assert.deepEqual(problems, []);
   } finally {
     await close();
