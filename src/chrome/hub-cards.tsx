@@ -542,15 +542,12 @@ export function InboxView(): ReactElement {
     const t = setTimeout(() => setQ(text.trim()), 200);
     return () => clearTimeout(t);
   }, [text]);
-  // The project scope a link carries (the sidebar's, a bookmark's) reads the pages; a chip the owner presses narrows
-  // to a project's name and replaces it until the link's scope changes.
-  const urlProject = useHub((s) => s.state.project);
-  const [picked, setPicked] = useState<string | null>(null);
-  useEffect(() => setPicked(null), [urlProject]);
-  const scope = picked ?? urlProject;
+  // The project is in the address (a review page's breadcrumb, the phone tab bar, a bookmark and the chips here all
+  // write it); the name the cards are filtered by comes from the same answer as the pages, so the two never differ.
+  const scope = useHub((s) => s.state.project);
   const result = useLoad({ q, project: scope }, loadCards);
-  const project = picked ?? result.loaded?.data.pages.project?.name ?? "";
-  const setProject = setPicked;
+  const project = result.loaded?.data.pages.project?.name ?? "";
+  const setProject = (name: string): void => go(null, { project: name }, false);
   const chat = useHub((s) => s.state.chat);
   const [kind, setKind] = useState<CardKind | "">("");
   const [sort, setSortState] = useState<CardSort>(() => {
@@ -580,9 +577,11 @@ export function InboxView(): ReactElement {
 
   const all = data ? data.groups.flatMap((g) => g.cards) : [];
   // The review pages that need the owner sit in the cards' "Waiting on you" group; a chat, a kind or a search narrows to cards.
-  // Pages read for another project than the one now selected wait for their own answer.
-  const pages =
-    !chat && !kind && !q && result.loaded?.args.project === scope ? result.loaded.data.pages : null;
+  const livePages = !chat && !kind && !q ? (result.loaded?.data.pages ?? null) : null;
+  // The page rows are held with the cards: one that starts or stops needing the owner moves nothing under the pointer.
+  const [heldPages, setHeldPages] = useState(livePages);
+  if (!looking && heldPages !== livePages) setHeldPages(livePages);
+  const pages = looking ? heldPages : livePages;
   const needPages = pages ? pages.needs_you : [];
   const every = result.loaded?.data.every.groups.flatMap((g) => g.cards) ?? [];
   const answers = useDrafts(all, every);

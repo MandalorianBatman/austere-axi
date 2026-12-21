@@ -298,3 +298,61 @@ test("a failed read of the review pages shows the Inbox's error and a way to try
     await close();
   }
 });
+
+test("a project in the address scopes the cards and the page rows; All clears it from the address, and a reload keeps it cleared", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const dir = (name: string): string => {
+    const d = path.join(STATE, "projects", name);
+    fs.mkdirSync(d, { recursive: true });
+    cli(["project", "add", d, "--name", name]);
+    return d;
+  };
+  const changedPage = async (folder: string, title: string): Promise<void> => {
+    const file = path.join(folder, "page.html");
+    fs.writeFileSync(
+      file,
+      `<!doctype html><html><head><title>${title}</title><script src="https://cdn.jsdelivr.net/npm/austere-axi@0/dist/austere.js"></script></head>
+<body><script type="text/openui">
+root = Stack([intro, detail])
+intro = TextContent("${title}")
+detail = TextContent("first draft")
+</script></body></html>`,
+    );
+    const opened = await call<{ session: { id: string } }>("POST", "/api/open", { file });
+    await call("POST", `/s/${opened.session.id}/viewed`, { rev: 1 });
+    cli(["patch", file], 'detail = TextContent("second draft, by the agent")\n');
+  };
+  await changedPage(dir("alpha"), "Alpha page");
+  await changedPage(dir("beta"), "Beta page");
+  cli(["card", "post", "--title", "Alpha card", "--action", "Yes", "--project", "alpha"]);
+  cli(["card", "post", "--title", "Beta card", "--action", "Yes", "--project", "beta"]);
+  const { page, problems, close } = await inbox(1440);
+  try {
+    const titles = () =>
+      page
+        .locator("[data-card]")
+        .evaluateAll((els) =>
+          els.map(
+            (e) =>
+              e.getAttribute("aria-label") ??
+              e.querySelector("[aria-label]")?.getAttribute("aria-label") ??
+              "",
+          ),
+        );
+    await page.goto(`http://127.0.0.1:${port}/?view=inbox&project=alpha`);
+    await page.locator(".row-title", { hasText: "Alpha page" }).waitFor();
+    assert.equal(await page.locator(".row-title", { hasText: "Beta page" }).count(), 0);
+    const shown = (await titles()).join("\n");
+    assert.match(shown, /Alpha card/);
+    assert.doesNotMatch(shown, /Beta card/);
+    await page.locator(".fchip", { hasText: /^All$/ }).click();
+    await page.waitForFunction(() => !location.search.includes("project="));
+    await page.locator(".row-title", { hasText: "Beta page" }).waitFor();
+    await page.reload();
+    await page.locator(".row-title", { hasText: "Beta page" }).waitFor();
+    assert.ok(!page.url().includes("project="), "still cleared after a reload");
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
