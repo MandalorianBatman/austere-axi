@@ -2,13 +2,17 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Added
+
+- **Hub chats.** New chat in the Chats view starts Claude Code (`claude -p`, stream-json) in a picked folder, in a new worktree, in place or read only, with subagents on or off and a model of your choice. What you write is a turn, thinking and tool calls stream live, and Stop ends a turn. Permission asks arrive as cards (Allow once, Allow in this chat, Deny) through `--permission-prompt-tool`, served by `austere-axi mcp`'s new `chat_permission` tool; nothing bypasses permissions. New subchat starts a linked chat in its own worktree that reports back to its parent as a card. An idle chat releases its process and resumes on the next words. Adds `austere-axi chat permit`, `POST /hub/api/chats`, `chats/<id>/send|stop|settings|subchat`, `GET chats/<id>/live`, `ChatSummary.hub` and the matching types in `austere-axi/hub-api`, `AUSTERE_AXI_CHAT_IDLE_MS`, and `hub.db` schema 26 ([Hub chats](docs/hub.md#hub-chats)).
+
 ## 0.43.0 (2026-12-22)
 
 ### Added
 
 - **Record cards in the Chats view.** A chat's own record now makes a subtask card (a subagent's goal, state, last words and a link to its chat), a to-do card that ticks as the agent works, and a files-changed card with the diff, each where its tool call ran and at no token cost. They are not in the Inbox. `ChatTurn` in `austere-axi/hub-api` gains `records` (`RecordCard`: `SubtaskCard`, `TodoCard`, `FilesCard`) ([Chats](docs/hub.md#chats)).
-
-- **Hub chats.** New chat in the Chats view starts Claude Code (`claude -p`, stream-json) in a picked folder, in a new worktree, in place or read only, with subagents on or off and a model of your choice. What you write is a turn, thinking and tool calls stream live, and Stop ends a turn. Permission asks arrive as cards (Allow once, Allow in this chat, Deny) through `--permission-prompt-tool`, served by `austere-axi mcp`'s new `chat_permission` tool; nothing bypasses permissions. New subchat starts a linked chat in its own worktree that reports back to its parent as a card. An idle chat releases its process and resumes on the next words. Adds `austere-axi chat permit`, `POST /hub/api/chats`, `chats/<id>/send|stop|settings|subchat`, `GET chats/<id>/live`, `ChatSummary.hub` and the matching types in `austere-axi/hub-api`, `AUSTERE_AXI_CHAT_IDLE_MS`, and `hub.db` schema 26 ([Hub chats](docs/hub.md#hub-chats)).
 
 ### Fixed
 
