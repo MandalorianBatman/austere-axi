@@ -21,8 +21,11 @@ import { killTree, runEnv, withCliShim } from "./dispatch.ts";
 import {
   addHubChat,
   closePermits,
+  dropWords,
   getHubChat,
   PLACES,
+  keepWords,
+  keptWords,
   patchHubChat,
   SUBCHATS,
   type HubChatRow,
@@ -145,15 +148,22 @@ export class ChatRunner {
       .prepare("SELECT * FROM hub_chats WHERE state = 'working'")
       .all() as unknown as HubChatRow[]) {
       if (this.live.has(row.id)) continue;
-      if (!fs.existsSync(this.transcript(row))) {
-        // Claude Code had not written the session yet, so there is nothing to resume and the words are not kept.
-        patchHubChat(this.o.db, row.id, {
-          state: "idle",
-          error: "The hub restarted before this turn was saved. Send your words again.",
-        });
+      // Words Claude Code had not yet saved are sent again; if it had saved them all, it is told to carry on.
+      const record = fs.existsSync(this.transcript(row))
+        ? fs.readFileSync(this.transcript(row), "utf8")
+        : "";
+      const unsaved = keptWords(this.o.db, row.id).filter(
+        (w) => !record.includes(JSON.stringify(w).slice(1, -1)),
+      );
+      dropWords(this.o.db, row.id);
+      const again = unsaved.length ? unsaved : record ? [CUT_OFF] : [];
+      if (!again.length) {
+        patchHubChat(this.o.db, row.id, { state: "idle" });
         continue;
       }
-      this.send(row.id, CUT_OFF).catch((err: Error) =>
+      (async () => {
+        for (const words of again) await this.send(row.id, words);
+      })().catch((err: Error) =>
         patchHubChat(this.o.db, row.id, { state: "failed", error: err.message }),
       );
     }
@@ -278,6 +288,7 @@ export class ChatRunner {
     l.idle = undefined;
     if (!l.working) this.begin(l);
     patchHubChat(this.o.db, id, { state: "working", error: null });
+    keepWords(this.o.db, id, words);
     // "later": words sent during a turn wait for it to end and run as a turn of their own; the default would fold
     // them into the turn that is running, which ends once.
     const line = JSON.stringify({
@@ -347,8 +358,11 @@ export class ChatRunner {
       }, 2000).unref();
     }
     closePermits(this.o.db, id);
-    // A server stop leaves a working chat marked, so the next server starts it again.
-    if (!this.closed) patchHubChat(this.o.db, id, { state: "idle" });
+    // A server stop leaves a working chat and its unfinished words marked, so the next server starts it again.
+    if (!this.closed) {
+      dropWords(this.o.db, id);
+      patchHubChat(this.o.db, id, { state: "idle" });
+    }
     this.bump();
   }
 
@@ -399,7 +413,7 @@ export class ChatRunner {
     if (this.env().MSYS === undefined) delete env.MSYS;
     else env.MSYS = this.env().MSYS;
     env.AUSTERE_HUB_CHAT = row.id;
-    // Without it an interrupted turn says nothing, and Stop would wait for the kill.
+    // Without it Claude Code does not say when a turn starts or ends, which the chat's state follows.
     env.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS = "1";
     const spec = spawnSpec(bin, args, process.platform, env);
     const child = spawn(spec.file, spec.args, {
@@ -457,6 +471,7 @@ export class ChatRunner {
     if (l.stopping) clearTimeout(l.stopping);
     if (l.released || this.closed) return;
     closePermits(this.o.db, id);
+    dropWords(this.o.db, id);
     // The process ended by itself: a turn it was in is lost, and the next words resume the session.
     const detail = oneLine(l.err);
     const error = why ? (detail ? `${why}: ${detail}` : why) : null;
@@ -531,14 +546,21 @@ export class ChatRunner {
       return;
     }
     if (m.type === "result") {
+      // A turn the owner stopped ends as an error result (terminal_reason aborted_*); that is not a failure.
+      const aborted = l.stopping !== undefined || /^aborted/.test(String(m.terminal_reason ?? ""));
       l.last = {
         text: l.said || (typeof m.result === "string" ? m.result : ""),
-        error: m.is_error === true ? String(m.result ?? "the turn failed") : null,
+        error: m.is_error === true && !aborted ? String(m.result ?? "the turn failed") : null,
       };
+      // Words waiting behind a stopped turn run next: the stop is done, and what they say starts afresh.
+      if (l.stopping) clearTimeout(l.stopping);
+      l.stopping = undefined;
+      l.said = "";
+      l.inHook = false;
       return;
     }
-    // Claude Code says when a turn starts and ends, including one it starts itself (after a background command) and
-    // one that ends with no result (an interrupt); a turn's result comes just before its idle.
+    // Claude Code says when a turn starts and ends, including one it starts itself (after a background command); a
+    // turn's result comes just before its idle, and idle comes only when no waiting words are left.
     if (m.type === "system" && m.subtype === "session_state_changed") {
       if (m.state === "running" && !l.working) {
         this.begin(l);
@@ -551,7 +573,7 @@ export class ChatRunner {
     }
   }
 
-  /** The turn is over (its result, or an interrupt): the chat is idle, and a subchat reports what it ended with. */
+  /** The turn is over (its result, then idle): the chat is idle, and a subchat reports what it ended with. */
   private endTurn(id: string, l: Live, result: string | null, error: string | null): void {
     l.working = false;
     l.last = null;
@@ -563,6 +585,7 @@ export class ChatRunner {
     if (l.stopping) clearTimeout(l.stopping);
     l.stopping = undefined;
     closePermits(this.o.db, id);
+    dropWords(this.o.db, id);
     if (result !== null || error) this.report(id, result ?? "", error);
     patchHubChat(this.o.db, id, {
       state: "idle",

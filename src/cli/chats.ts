@@ -41,6 +41,13 @@ CREATE TABLE IF NOT EXISTS hub_chat_allow (
   tool TEXT NOT NULL,
   PRIMARY KEY (chat, tool)
 );
+-- The owner's words sent to a chat that its turn has not yet finished: if the server stops first, the next one sends
+-- them again unless Claude Code's record already holds them.
+CREATE TABLE IF NOT EXISTS hub_chat_words (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat TEXT NOT NULL,
+  text TEXT NOT NULL
+);
 `;
 
 export interface ChatSessionRow {

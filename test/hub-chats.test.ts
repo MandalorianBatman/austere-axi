@@ -466,7 +466,13 @@ test(
   "a server restart in the middle of a turn resumes that turn instead of failing the chat",
   { skip },
   async () => {
-    const model = await fakeAnthropic(script);
+    // The model hangs on "HANG" until the server has been restarted, and then answers the same words.
+    let restarted = false;
+    const model = await fakeAnthropic((t, tools) =>
+      /HANG/.test(t.words) && restarted
+        ? [{ type: "text", text: `Echo: ${t.words}` }]
+        : script(t, tools),
+    );
     CLEANUP.push(model.close);
     const folder = repo("repo-cut");
     const s = await serve("cut", model.url);
@@ -482,6 +488,7 @@ test(
       return c?.status === "working" && c.hub?.running;
     });
     await stop(s.child);
+    restarted = true;
     const again = await serve("cut", model.url);
     // Words reach Claude Code before the runner reports, so a start that threw only shows as a failed state in between.
     let failed = false;
@@ -490,13 +497,13 @@ test(
       failed ||= d.hub?.error != null;
       return (
         d.status !== "working" &&
-        d.turns.some((t) => t.who === "mate" && /Echo: The hub restarted/.test(t.text))
+        d.turns.some((t) => t.who === "mate" && /Echo: HANG please/.test(t.text))
       );
     });
     const final = await again.api<ChatDetailResponse>(`/chats/${made.id}`);
     assert.equal(failed, false, "the chat was marked failed while it resumed");
-    assert.equal(owner(final)[0], "first");
-    assert.match(owner(final)[1], /^The hub restarted while you were working/);
+    // Words Claude Code never saved are not lost, and it is not told to carry on a turn it never received.
+    assert.deepEqual(owner(final), ["first", "HANG please"]);
   },
 );
 

@@ -114,6 +114,23 @@ export function permitKey(tool: string, input: unknown): string | null {
   return first ? `Bash:${first}` : null;
 }
 
+/** Keep words sent to a chat until its turn ends: a server stop before then sends them again. */
+export function keepWords(db: sqlite.DatabaseSync, chat: string, text: string): void {
+  db.prepare("INSERT INTO hub_chat_words (chat, text) VALUES (?, ?)").run(chat, text);
+}
+
+export function keptWords(db: sqlite.DatabaseSync, chat: string): string[] {
+  return (
+    db.prepare("SELECT text FROM hub_chat_words WHERE chat = ? ORDER BY seq").all(chat) as {
+      text: string;
+    }[]
+  ).map((r) => r.text);
+}
+
+export function dropWords(db: sqlite.DatabaseSync, chat: string): void {
+  db.prepare("DELETE FROM hub_chat_words WHERE chat = ?").run(chat);
+}
+
 export function isAllowedIn(db: sqlite.DatabaseSync, chat: string, key: string): boolean {
   return !!db.prepare("SELECT 1 FROM hub_chat_allow WHERE chat = ? AND tool = ?").get(chat, key);
 }
