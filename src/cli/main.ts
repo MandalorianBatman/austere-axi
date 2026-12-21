@@ -807,9 +807,9 @@ const COMMANDS: Record<string, CommandSpec> = {
     example: "server install --link-url https://austere.example.com",
   },
   chat: {
-    usage: "chat hook start|prompt|stop",
+    usage: "chat hook start|prompt|stop | chat permit",
     summary:
-      "what the Claude Code plugin's hooks run, their JSON input on stdin: start and prompt keep the session as a chat in the hub and add its card answers and page notes to the owner's next message; stop holds a turn once when the chat changed, so the agent patches the chat's summary page. Silent, exit 0, when there is nothing to say. Not for running by hand",
+      "hook: what the hooks of the Claude Code plugin, and of a chat the hub started, run, their JSON input on stdin: start and prompt keep the session as a chat in the hub and add its card answers and page notes to the owner's next message; stop holds a turn once when the chat changed, so the agent patches the chat's summary page. Silent, exit 0, when there is nothing to say. permit: a hub chat's permission ask on stdin, answered as a card in that chat (run by Claude Code through `mcp`). Not for running by hand",
     flags: {},
     example: "chat hook start",
   },
