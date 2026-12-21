@@ -37,7 +37,8 @@ import {
 } from "./cards.ts";
 import type { Card, CardFilter, CardRow } from "./cards.ts";
 import { readFiles } from "./card-files.ts";
-import { noteChatCard, stopHook } from "./summary-hook.ts";
+import { permit, type PermitAsk } from "./hub-chats.ts";
+import { isChatId, noteChatCard, stopHook } from "./summary-hook.ts";
 import { MAX_PICTURES, keptPictures, matchPictures, readPictures } from "./card-pictures.ts";
 import { MAX_REPLY_TEXT, recordCrewmate } from "./card-thread.ts";
 import { REPLY_SETTINGS_HEAD, questionLines } from "../shared/card-questions.ts";
@@ -3183,10 +3184,42 @@ function nmHomeOff(): string {
   return process.env.NM_HOME || path.join(os.homedir(), ".no-mistakes");
 }
 
+/**
+ * `chat permit`: what a hub chat's Claude Code asks through `--permission-prompt-tool` (the `chat_permission` tool of
+ * `austere-axi mcp`). It posts a card in the chat, waits for the owner's answer and prints Claude Code's verdict.
+ */
+async function permitCommand(): Promise<void> {
+  const chat = process.env.AUSTERE_HUB_CHAT;
+  let ask: PermitAsk;
+  try {
+    ask = JSON.parse(await readStdin()) as PermitAsk;
+  } catch {
+    return fail("chat permit reads {tool_name, input, tool_use_id} as JSON on stdin");
+  }
+  if (!chat || !isChatId(chat)) return fail("chat permit runs inside a hub chat (AUSTERE_HUB_CHAT)");
+  if (typeof ask?.tool_name !== "string" || !ask.input || typeof ask.input !== "object")
+    return fail("tool_name and input are expected");
+  let hub: Hub;
+  try {
+    hub = await openHubDirect({ write: true });
+  } catch (err) {
+    return fail(`${hubDbFile()} cannot be opened: ${messageOf(err)}`);
+  }
+  try {
+    if (process.env.DBG_CHAT) fs.appendFileSync(process.env.DBG_CHAT, `PERMIT ask ${JSON.stringify(ask)}\n`);
+    const v = await permit(hub.db, chat, ask);
+    if (process.env.DBG_CHAT) fs.appendFileSync(process.env.DBG_CHAT, `PERMIT verdict ${JSON.stringify(v)}\n`);
+    process.stdout.write(`${JSON.stringify(v)}\n`);
+  } finally {
+    hub.close();
+  }
+}
+
 async function cmdChat(sub: string | undefined, event: string | undefined): Promise<void> {
+  if (sub === "permit") return permitCommand();
   if (sub === "hook" && event === "stop") return stopHook();
   if (sub !== "hook" || !isChatHookEvent(event))
-    return usage("chat takes: hook start, hook prompt or hook stop", "chat");
+    return usage("chat takes: hook start, hook prompt, hook stop or permit", "chat");
   await chatHook(event, readStdin, (file, entries) => feedbackItems(file, entries, false));
 }
 

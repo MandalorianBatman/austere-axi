@@ -8,6 +8,8 @@ import { PrLine } from "./pr-line.tsx";
 import { arrowKeys } from "./roving.ts";
 import { basename, plural } from "./format.ts";
 import { STATUS_WORD, StatusDot } from "./chats-list.tsx";
+import { send } from "./hub-http.ts";
+import type { ChatActionResponse, HubChatInfo, HubChatSubchats } from "../shared/hub-api.ts";
 
 /** "38 min", "2 h 5 min". */
 function span(ms: number): string {
@@ -20,6 +22,47 @@ function Fact({ name, children }: { name: string; children: ReactElement | strin
     <>
       <dt>{name}</dt>
       <dd>{children}</dd>
+    </>
+  );
+}
+
+const PLACE_WORD = {
+  worktree: "A worktree of its own",
+  folder: "The folder itself",
+  readonly: "Read only",
+} as const;
+
+/**
+ * What a hub chat was started with. Subchats can change: a process in place keeps the setting it started with, so the
+ * server releases an idle one and the next words start it with the new setting.
+ */
+function HubFacts({ id, hub }: { id: string; hub: HubChatInfo }): ReactElement {
+  const [error, setError] = useState<string | null>(null);
+  const change = async (subchats: HubChatSubchats) => {
+    const r = await send<ChatActionResponse>(`/hub/api/chats/${encodeURIComponent(id)}/settings`, {
+      subchats,
+    });
+    setError(r.ok ? null : r.error);
+  };
+  return (
+    <>
+      <Fact name="Works in">{PLACE_WORD[hub.place]}</Fact>
+      <Fact name="Subchats">
+        <span>
+          <select
+            aria-label="Subchats"
+            className="ch-select"
+            value={hub.subchats}
+            onChange={(e) => void change(e.target.value as HubChatSubchats)}
+          >
+            <option value="agent">Agent decides</option>
+            <option value="ask">Only when I ask</option>
+          </select>
+          <small className="ch-hint"> applies from the next start</small>
+          {error ? <span role="alert"> {error}</span> : null}
+        </span>
+      </Fact>
+      {hub.error ? <Fact name="Last error">{hub.error}</Fact> : null}
     </>
   );
 }
@@ -61,6 +104,7 @@ function Facts({
         </span>
       </Fact>
       {folder}
+      {chat.hub ? <HubFacts id={chat.id} hub={chat.hub} /> : null}
       <Fact name="Branch">
         {chat.branch ? (
           <span>

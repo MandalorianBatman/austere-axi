@@ -243,7 +243,7 @@ import {
 import { fleetStamp, ledgerStamp, readActivity, readCrew } from "./fleet-view.ts";
 import { mergePull, syncCardPrs } from "./github.ts";
 import { chatId, chatOf } from "./chats.ts";
-import { ChatError, ChatRunner } from "./hub-chat-runner.ts";
+import { ChatError, ChatRunner, IDLE_MS } from "./hub-chat-runner.ts";
 import { getHubChat } from "./hub-chats.ts";
 import { chatPrUrls, chatStamp, listChats, readChatAgent, readChatDetail } from "./chats-read.ts";
 import { Peer } from "./peer.ts";
@@ -779,7 +779,11 @@ export async function runServer({
   const pulseMs = msEnv("AUSTERE_AXI_PULSE_MS", 5000);
   const hubStreams = new Set<HubStream>();
   // The chats the hub starts itself. A change in one (a turn began, the agent is thinking) moves the pulse at once.
-  const chatRunner = new ChatRunner({ db: hub.db, changed: () => checkHub() });
+  const chatRunner = new ChatRunner({
+    db: hub.db,
+    changed: () => checkHub(),
+    idleMs: msEnv("AUSTERE_AXI_CHAT_IDLE_MS", IDLE_MS),
+  });
   /** Runs only while a hub stream is open: hub.db and the Mothership's files have no change event to wait for. */
   let hubCheck: NodeJS.Timeout | null = null;
   let hubChecking = false;
@@ -4042,7 +4046,7 @@ ${FAVICON_LINK}
       return hubSettings(req, res, route);
     // Chats the hub starts and talks to (hub-chat-runner.ts).
     const chatPost = route === "chats" ? [route, ""] : /^chats\/([\w-]{1,128})\/(send|stop|settings|subchat)$/.exec(route);
-    if (chatPost) {
+    if (chatPost && (req.method === "POST" || route !== "chats")) {
       if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
       const body = await readBody(req, 64 * 1024);
       try {

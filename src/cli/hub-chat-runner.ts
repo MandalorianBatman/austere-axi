@@ -16,6 +16,7 @@ import { claudeChatArgs } from "./adapters/claude.ts";
 import { findOnPath, spawnSpec } from "./adapters/index.ts";
 import { postCard } from "./cards.ts";
 import { registerChatSession } from "./chats.ts";
+import { runningHubChats } from "./chats-read.ts";
 import { killTree } from "./dispatch.ts";
 import {
   addHubChat,
@@ -275,6 +276,7 @@ export class ChatRunner {
     if (l.idle) clearTimeout(l.idle);
     if (l.stopping) clearTimeout(l.stopping);
     this.live.delete(id);
+    runningHubChats.delete(id);
     try {
       l.child.stdin?.end();
     } catch {
@@ -332,6 +334,7 @@ export class ChatRunner {
       rest: "",
     };
     this.live.set(row.id, l);
+    runningHubChats.add(row.id);
     patchHubChat(this.o.db, row.id, { started: 1 });
     // The chat is in the Chats screen from its start: Claude Code's own record follows the first words.
     registerChatSession(this.o.db, {
@@ -342,8 +345,12 @@ export class ChatRunner {
       procStart: null,
     });
     child.stdin?.on("error", () => {});
-    child.stdout?.on("data", (b: Buffer) => this.read(row.id, l, b.toString("utf8")));
+    child.stdout?.on("data", (b: Buffer) => {
+      if (process.env.DBG_CHAT) fs.appendFileSync(process.env.DBG_CHAT, b);
+      this.read(row.id, l, b.toString("utf8"));
+    });
     child.stderr?.on("data", (b: Buffer) => {
+      if (process.env.DBG_CHAT) fs.appendFileSync(process.env.DBG_CHAT, "ERR " + b);
       l.err = (l.err + b.toString("utf8")).slice(-MAX_ERR);
     });
     child.on("error", (err) => this.exited(row.id, l, `Could not start claude: ${err.message}`));
@@ -354,7 +361,10 @@ export class ChatRunner {
   }
 
   private exited(id: string, l: Live, why: string | null): void {
-    if (this.live.get(id) === l) this.live.delete(id);
+    if (this.live.get(id) === l) {
+      this.live.delete(id);
+      runningHubChats.delete(id);
+    }
     if (l.idle) clearTimeout(l.idle);
     if (l.stopping) clearTimeout(l.stopping);
     if (l.released || this.closed) return;

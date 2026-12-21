@@ -18,7 +18,7 @@ interface Run {
 
 /** A tool argument's JSON schema. */
 interface ArgSchema {
-  type: "string" | "boolean" | "integer" | "array";
+  type: "string" | "boolean" | "integer" | "array" | "object";
   description: string;
   enum?: string[];
   items?: { type: "string" };
@@ -79,6 +79,9 @@ type ToolArgs = {
   url?: string;
   priority?: number;
   wait_seconds?: number;
+  tool_name: string;
+  input?: Record<string, unknown>;
+  tool_use_id?: string;
 };
 
 interface Tool {
@@ -87,6 +90,8 @@ interface Tool {
   readOnly?: boolean;
   /** Reaches the npm registry or the hosted service. */
   openWorld?: boolean;
+  /** Listed and callable only inside a chat the hub started (AUSTERE_HUB_CHAT is set for the server). */
+  hubChat?: boolean;
   /** Needs the hosted service's account: listed only once this machine can share, as help lists publish. */
   account?: boolean;
   properties: Record<string, ArgSchema>;
@@ -998,6 +1003,29 @@ const TOOLS: Record<string, Tool> = {
     properties: {},
     run: () => [{ args: ["publish", "list"] }],
   },
+  chat_permission: {
+    title: "Ask the owner whether a tool call may run",
+    description:
+      "Claude Code's permission prompt tool for a chat started in the austere-axi hub: it posts a card in the chat, waits for the owner to answer it (Allow once, Allow in this chat or Deny), and returns the verdict as JSON. Claude Code calls it itself; never call it.",
+    hubChat: true,
+    properties: {
+      tool_name: { type: "string", description: "The tool Claude Code wants to run." },
+      input: { type: "object", description: "The arguments of that call." },
+      tool_use_id: { type: "string", description: "Claude Code's id for the call." },
+    },
+    required: ["tool_name"],
+    reject: (a) => (a.input === undefined ? "input is required" : null),
+    run: (a) => [
+      {
+        args: ["chat", "permit"],
+        stdin: JSON.stringify({
+          tool_name: a.tool_name,
+          input: a.input ?? {},
+          tool_use_id: a.tool_use_id,
+        }),
+      },
+    ],
+  },
   publish_rm: {
     title: "Delete a hosted page",
     description:
@@ -1083,6 +1111,11 @@ async function callTool(
   signal: AbortSignal,
 ): Promise<{ content: { type: "text"; text: string }[]; isError: boolean }> {
   const tool = TOOLS[name];
+  if (tool.hubChat && !inHubChat())
+    return {
+      content: [{ type: "text", text: "status: error\nerror: this tool is for chats the hub started" }],
+      isError: true,
+    };
   const bad = validate(tool, a);
   if (bad)
     return { content: [{ type: "text", text: `status: error\nerror: ${bad}` }], isError: true };
@@ -1102,11 +1135,14 @@ async function callTool(
   return { content: [{ type: "text", text: text.trimEnd() }], isError };
 }
 
+/** The server runs for a chat the hub started: it gets the permission tool and no other server does. */
+const inHubChat = () => !!process.env.AUSTERE_HUB_CHAT;
+
 /** The tools, without the publish tools until this machine can share. A client reads the list when it connects. */
 function listTools() {
   const share = canShare();
   return Object.entries(TOOLS)
-    .filter(([, t]) => share || !t.account)
+    .filter(([, t]) => (share || !t.account) && (!t.hubChat || inHubChat()))
     .map(([name, t]) => ({
       name,
       title: t.title,

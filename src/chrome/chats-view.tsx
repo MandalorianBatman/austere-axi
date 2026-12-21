@@ -1,11 +1,12 @@
 // The Chats view: the chats list, the chat read from its record, and its ticket. Each Claude Code session with the
-// plugin on is one chat (GET /hub/api/chats, /hub/api/chats/<id>). The view only reads: there is no composer, you type
-// in the terminal, and answering a card here sends the answer that the chat reads with its next message.
+// plugin on is one chat (GET /hub/api/chats, /hub/api/chats/<id>), and New chat starts one the hub runs itself. A
+// session in a terminal is read only here: you type in the terminal, and answering a card sends the answer that the chat
+// reads with its next message. A hub chat has a composer, a Stop button and New subchat.
 // Wide, the three sit side by side; on a phone one at a time, stepping list, chat, ticket. Where it stands is in the
 // address (?chat=, ?agent=, ?pane=ticket), so the browser's Back steps back and a link opens the same place.
 import { useEffect, useRef, useState } from "react";
 import type { FocusEvent, ReactElement } from "react";
-import { ChevronLeft, PanelRight } from "lucide-react";
+import { ChevronLeft, GitBranchPlus, PanelRight } from "lucide-react";
 import type {
   ChatAgentResponse,
   ChatDetailResponse,
@@ -16,6 +17,7 @@ import { useIsMobile } from "@/chrome/hooks/use-mobile";
 import { draftFor, isReady } from "./card-answer.ts";
 import { waitsOnYou } from "./chat-card.tsx";
 import { ChatList, STATUS_WORD, StatusDot, waitingSummary } from "./chats-list.tsx";
+import { Composer, LiveLine, NewChatDialog, SubchatDialog, useLive } from "./chats-new.tsx";
 import { Thread } from "./chats-thread.tsx";
 import type { Mode } from "./chats-thread.tsx";
 import { Ticket } from "./chats-ticket.tsx";
@@ -68,6 +70,8 @@ export function ChatsView(): ReactElement {
   // The card the owner has the keyboard in, if any.
   const [focused, setFocused] = useState<string | null>(null);
   const pane_ = useRef<HTMLDivElement>(null);
+  const [newOpen, setNewOpen] = useState(false);
+  const [subOf, setSubOf] = useState<string | null>(null);
 
   const chats = list.loaded?.data.chats ?? [];
   // A phone with no chat in its address is on the list. Wide, the list is never the only thing shown: the chat that
@@ -185,6 +189,16 @@ export function ChatsView(): ReactElement {
   const scroller = () =>
     phone ? (document.scrollingElement as HTMLElement | null) : pane_.current;
   const agent = agentRead?.agent ?? null;
+  const hubOwn = summary?.hub && !agentId ? summary : null;
+  const live = useLive(hubOwn?.id ?? null, hubOwn?.status === "working");
+  const folders = [
+    ...new Set(chats.flatMap((c) => (c.hub?.folder ? [c.hub.folder] : c.cwd ? [c.cwd] : []))),
+  ];
+  const made = (id: string) => {
+    setNewOpen(false);
+    setSubOf(null);
+    to({ chat: id });
+  };
   const who = agent ? "Subagent" : "Claude";
   // A thread is drawn only for what was asked and has been read: never the chat's turns in place of a subagent's, and
   // on a phone only while its step shows (it scrolls the page to its end, which would be the list's).
@@ -198,13 +212,19 @@ export function ChatsView(): ReactElement {
           <ViewHeader title="Chats" summary={waitingSummary(chats)} />
           <div className="chats">
             <aside className="ch-side ch-left" aria-label="Chats">
-              <ChatList chats={chats} chatId={chatId} agentId={agentId} onPick={pick} />
+              <ChatList
+                chats={chats}
+                chatId={chatId}
+                agentId={agentId}
+                onPick={pick}
+                onNew={() => setNewOpen(true)}
+              />
             </aside>
             <section className="ch-mid" aria-label="Chat">
               {!summary ? (
                 <Empty>
-                  No chat is open. A Claude Code session with the austere-axi plugin on shows here
-                  once it says something.
+                  No chat is open. Start one with New chat, or open a Claude Code session with the
+                  austere-axi plugin on.
                 </Empty>
               ) : (
                 <>
@@ -246,6 +266,11 @@ export function ChatsView(): ReactElement {
                         ))}
                       </div>
                     )}
+                    {hubOwn ? (
+                      <button type="button" className="btn sm" onClick={() => setSubOf(hubOwn.id)}>
+                        <GitBranchPlus aria-hidden="true" /> New subchat
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="btn sm ch-ticket-btn"
@@ -282,11 +307,19 @@ export function ChatsView(): ReactElement {
                         linked={!agentId && openId === linkedCard ? openId : null}
                         more={agentRead?.more ?? chat?.more ?? false}
                         scroller={scroller}
+                        after={live ? <LiveLine live={live} /> : undefined}
                       />
                     ) : failed ? null : (
                       <p className="ch-empty">Reading the chat…</p>
                     )}
                   </div>
+                  {hubOwn && step === "chat" ? (
+                    <Composer
+                      key={hubOwn.id}
+                      id={hubOwn.id}
+                      working={hubOwn.status === "working"}
+                    />
+                  ) : null}
                 </>
               )}
             </section>
@@ -311,6 +344,13 @@ export function ChatsView(): ReactElement {
               ) : null}
             </aside>
           </div>
+          <NewChatDialog
+            open={newOpen}
+            folders={folders}
+            onClose={() => setNewOpen(false)}
+            onMade={made}
+          />
+          <SubchatDialog parent={subOf} onClose={() => setSubOf(null)} onMade={made} />
         </div>
       )}
     </Loaded>
