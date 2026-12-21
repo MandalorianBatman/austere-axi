@@ -232,7 +232,11 @@ test("Stop with words waiting leaves the next turn to run, even when it takes lo
   await r.send(chat.id, "LONG next words");
   r.stop(chat.id);
   // The next turn runs for six seconds, past the four after which a turn that ignores Stop is killed.
-  await until("the waiting words answered", () => /Echo: LONG next words/.test(recordText(chat)), 30_000);
+  await until(
+    "the waiting words answered",
+    () => /Echo: LONG next words/.test(recordText(chat)),
+    30_000,
+  );
   assert.equal(starts().filter((s) => s.cwd === chat.cwd).length, 1, "one process throughout");
   await until("idle", () => state(chat.id) === "idle");
   assert.equal(getHubChat(db, chat.id)?.error, null);

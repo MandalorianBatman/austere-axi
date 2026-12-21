@@ -524,19 +524,23 @@ test("a read only chat is offered no tool that writes", { skip }, async () => {
   assert.match(d.turns.find((t) => t.who === "mate")?.text ?? "", /\{no-write-tools\}/);
 });
 
-test("a normal chat is offered the tools that write, so the read only result is the setting's", { skip }, async () => {
-  const model = await fakeAnthropic(script);
-  CLEANUP.push(model.close);
-  const s = await serve("writable", model.url);
-  const made = await s.api<ChatActionResponse>("/chats", {
-    task: "Look around",
-    folder: repo("repo-rw"),
-    place: "folder",
-  });
-  await idle(s, made.id);
-  const d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
-  assert.match(d.turns.find((t) => t.who === "mate")?.text ?? "", /\{Edit,Write\}/);
-});
+test(
+  "a normal chat is offered the tools that write, so the read only result is the setting's",
+  { skip },
+  async () => {
+    const model = await fakeAnthropic(script);
+    CLEANUP.push(model.close);
+    const s = await serve("writable", model.url);
+    const made = await s.api<ChatActionResponse>("/chats", {
+      task: "Look around",
+      folder: repo("repo-rw"),
+      place: "folder",
+    });
+    await idle(s, made.id);
+    const d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
+    assert.match(d.turns.find((t) => t.who === "mate")?.text ?? "", /\{Edit,Write\}/);
+  },
+);
 
 test("the plugin's chat hook stands aside inside a hub chat, and the chat's own hook does not", async () => {
   const state = path.join(WORK, "hook-state");
@@ -550,7 +554,12 @@ test("the plugin's chat hook stands aside inside a hub chat, and the chat's own 
   const run = (extra: NodeJS.ProcessEnv) =>
     execFileSync(process.execPath, ["src/cli/main.ts", "chat", "hook", "start"], {
       input,
-      env: { ...process.env, AUSTERE_AXI_STATE_DIR: state, AUSTERE_HUB_CHAT: "a-hub-chat", ...extra },
+      env: {
+        ...process.env,
+        AUSTERE_AXI_STATE_DIR: state,
+        AUSTERE_HUB_CHAT: "a-hub-chat",
+        ...extra,
+      },
       stdio: ["pipe", "pipe", "pipe"],
     });
   const sessions = async () => {
