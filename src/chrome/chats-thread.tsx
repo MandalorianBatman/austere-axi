@@ -151,6 +151,9 @@ export function Thread({
     root.current
       ?.querySelector(`[data-card="${id}"]`)
       ?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    // A chat that fits its pane never scrolls, so nothing else would turn following back on for words that outgrow it.
+    const el = scroller() ?? root.current?.closest<HTMLElement>(".ch-scroll");
+    if (el) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
   };
 
   const cardsOf = (t: ChatTurn) => (t.cards ?? []).flatMap((id) => cards.get(id) ?? []);
