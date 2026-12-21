@@ -263,13 +263,8 @@ export interface PulseResponse {
    */
   chats?: string;
   /**
-   * Compare for equality only. Moves as the Mothership's conversation (a file of Claude Code's, not hub.db) grows: the
-   * Mothership view and the Tasks panel read again. Absent where there is none (austere cloud).
-   */
-  chat?: string;
-  /**
    * Compare for equality only. Moves as a firstmate home's ledger (a file of firstmate's) or a crewmate's own session
-   * file grows: the Activity and Tasks panels read again. Absent where there is none (austere cloud).
+   * file grows. Absent where there is none (austere cloud).
    */
   fleet?: string;
   /**
@@ -453,6 +448,8 @@ export interface HubCard {
    * written. It takes no answer and does not count as needing you, and keeps the group it was in (a new one is Quiet).
    */
   draft?: { pending: string[]; at: number };
+  /** The chat (a Claude Code session with the plugin) that posted it; absent for a card no chat posted. */
+  chat?: string;
   /** The files attached to the card, in the order posted; absent when there are none. */
   files?: CardFile[];
   /**
@@ -527,26 +524,6 @@ export interface ChatTurn {
   taken_at?: number | null;
   /** A hub-sent turn saved but without a wake (the Mothership was not woken yet). */
   unwoken?: boolean;
-}
-
-/**
- * GET /hub/api/chat: the conversation with the Mothership of the firstmate home `card firstmate` added (the first,
- * when there are several). Live: read it again when the pulse's `tick` moves, which it also does as the conversation
- * grows.
- */
-export interface ChatResponse {
-  /** The firstmate home; null when none is added. */
-  home: string | null;
-  turns: ChatTurn[];
-  /** Busy since when, and the tool call it is on; null while it waits for the owner, and while the session lock is free. */
-  working: { since: number; doing: string | null } | null;
-  /** From firstmate's `ready`: `ready` (a session is there), `away`, `offline`, or `unknown` (shown as nothing). */
-  mate: "ready" | "away" | "offline" | "unknown";
-  /** Whether `card firstmate <home> --brief` told the Mothership to post its decisions as cards (absent without a home). */
-  told?: "current" | "outdated" | "missing";
-  /** Older turns were left out (only the end of a long session is read). */
-  more: boolean;
-  error?: string;
 }
 
 /**
@@ -690,14 +667,8 @@ export interface CrewResponse {
   /** `unknown` also where no firstmate home is added. */
   mate: "ready" | "away" | "offline" | "unknown";
   /** What the Mothership is doing now, as the Mothership view says it. */
-  working: ChatResponse["working"];
+  working: { since: number; doing: string | null } | null;
   crew: CrewMember[];
-}
-
-/** POST /hub/api/chat {id, text}: send the owner's words to the Mothership. `id` is the page's own for the message, the same on a retry. */
-export interface ChatSendRequest {
-  id: string;
-  text: string;
 }
 
 /** A statement whose text matches a search. */

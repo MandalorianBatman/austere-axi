@@ -17,7 +17,6 @@ import { ChangeCounter, openDatabase } from "../src/cli/hub.ts";
 import type {
   CardAnswersResult,
   CardsResponse,
-  ChatResponse,
   CrewResponse,
   HubBoot,
   PulseResponse,
@@ -185,7 +184,6 @@ const READS = [
   "/hub/api/cloud/pages",
   "/hub/api/search?q=plan",
   "/hub/api/cards",
-  "/hub/api/chat",
   "/hub/api/chats",
   "/hub/api/activity",
   "/hub/api/crew",
@@ -873,118 +871,6 @@ test(
       `${JSON.stringify({ type: "assistant", uuid: "u-late", timestamp: "2026-12-15T22:54:00.000Z", message: { role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: "Reading the poller now." }] } })}\n`,
     );
     assert.notEqual((await pulse(srv)).fleet, fleet, "the session grew");
-    await stop(srv);
-  },
-);
-
-test(
-  "chat: the Mothership's session read as turns with the cards raised meanwhile; a message goes in through fm-inbox.sh note; the pulse follows the session",
-  { skip: process.platform === "win32" && "firstmate's scripts are POSIX shell" },
-  async () => {
-    const home = path.join(WORK, "fm-chat");
-    fs.cpSync(path.join(import.meta.dirname, "fixtures", "firstmate", "home"), home, {
-      recursive: true,
-    });
-    const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-pulse-state-"));
-    const env = { ...process.env, AUSTERE_AXI_STATE_DIR: state };
-    assert.equal(
-      spawnSync(process.execPath, ["src/cli/main.ts", "card", "firstmate", home], { env }).status,
-      0,
-    );
-    // Where Claude Code keeps a session started in the home (chat.ts sessionDir), under the server's CLAUDE_CONFIG_DIR.
-    const dir = path.join(
-      state,
-      "claude",
-      "projects",
-      path.resolve(home).replace(/[^a-zA-Z0-9]/g, "-"),
-    );
-    fs.mkdirSync(dir, { recursive: true });
-    const session = path.join(dir, "5d1c2b9e.jsonl");
-    fs.copyFileSync(
-      path.join(import.meta.dirname, "fixtures", "firstmate", "claude", "session.jsonl"),
-      session,
-    );
-    const srv = await startServer({ AUSTERE_AXI_CARD_POLL_MS: "100" }, state);
-    const chat = async (): Promise<ChatResponse> => {
-      const r = await call(srv, "GET", "/hub/api/chat");
-      assert.equal(r.status, 200, r.data);
-      return JSON.parse(r.data) as ChatResponse;
-    };
-    let c = await chat();
-    assert.equal(c.home, home);
-    assert.deepEqual(
-      c.turns.map((t) => `${t.who}: ${t.text.split("\n")[0] || t.tools?.join(", ")}`),
-      [
-        "you: Pull my bank transactions into ledger every night so I stop typing them in.",
-        "mate: Started **LDG-22**. It needs your bank key before the first run, so it will ask you:",
-        "mate: I asked LDG-14 to drop bills from part 1. The card updates in place and marks what changed.",
-        "you: Why is the calendar task taking so long?",
-        "mate: Read: TRL-9.log",
-      ],
-    );
-    assert.deepEqual(c.working, {
-      since: Date.parse("2026-12-14T12:24:00Z"),
-      doing: "Read: TRL-9.log",
-    });
-    // Each card firstmate raised goes with the Mothership's turn it came during (from firstmate's own times).
-    const cards = (
-      JSON.parse((await call(srv, "GET", "/hub/api/cards")).data) as CardsResponse
-    ).groups.flatMap((g) => g.cards);
-    const mates = c.turns.filter((t) => t.who === "mate");
-    for (const t of mates)
-      assert.deepEqual(
-        new Set(t.cards ?? []),
-        new Set(
-          cards
-            .filter(
-              (x) =>
-                x.created_at >= t.at && !mates.some((m) => m.at > t.at && m.at <= x.created_at),
-            )
-            .map((x) => x.id),
-        ),
-      );
-    assert.ok(
-      mates.some((t) => t.cards?.length),
-      "some cards are in the conversation",
-    );
-    // The session growing moves the pulse's `chat`, not its `tick` (the other views need not read again); reading it
-    // moves nothing.
-    const t0 = await tick(srv);
-    const c0 = (await pulse(srv)).chat;
-    await chat();
-    assert.equal(await tick(srv), t0, "a read writes nothing");
-    fs.appendFileSync(
-      session,
-      `${JSON.stringify({ type: "assistant", uuid: "u-last", timestamp: "2026-12-14T12:25:00.000Z", message: { role: "assistant", content: [{ type: "text", text: "TRL-9 is stuck on a rebase." }] } })}\n`,
-    );
-    const p1 = await pulse(srv);
-    assert.notEqual(p1.chat, c0, "the session grew");
-    assert.equal(p1.tick, t0, "only the chat moved");
-    c = await chat();
-    assert.equal(c.working, null, "it said its last words");
-    // Sending: firstmate's inbox note, with the message's id as the request id; a retry lands once.
-    const say = (body: object, headers = {}) =>
-      call(srv, "POST", "/hub/api/chat", { body, headers });
-    assert.equal(
-      (await say({ id: "m-0001-abcd", text: "  Drop it and start over.  " })).status,
-      200,
-    );
-    assert.equal((await say({ id: "m-0001-abcd", text: "Drop it and start over." })).status, 200);
-    assert.match(
-      fs.readFileSync(path.join(home, "state", "answers.log"), "utf8"),
-      /^fm-inbox\.sh note --request-id austere-chat-m-0001-abcd --json -\nDrop it and start over\.$/m,
-    );
-    c = await chat();
-    assert.deepEqual(
-      c.turns.filter((t) => t.via === "hub").map((t) => t.text),
-      ["Drop it and start over."],
-    );
-    assert.equal((await say({ id: "x", text: "hi" })).status, 400);
-    assert.equal((await say({ id: "m-0002-abcd", text: " " })).status, 400);
-    assert.equal(
-      (await say({ id: "m-0003-abcd", text: "hi" }, { origin: "http://evil.example" })).status,
-      403,
-    );
     await stop(srv);
   },
 );

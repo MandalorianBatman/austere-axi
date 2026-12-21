@@ -378,13 +378,3 @@ export function readPrimary(
   const { text, more } = readTail(s.file, s.size);
   return { ...parseSession(text, s.mtimeMs, now), more };
 }
-
-/** What moves when a primary agent's conversation changes; the pulse carries it, so a hub read still writes nothing. */
-export function primaryStamp(homes: string[]): string {
-  return homes
-    .map((h) => {
-      const s = currentSession(h);
-      return s ? `${path.basename(s.file)}:${s.size}:${Math.floor(s.mtimeMs)}` : "";
-    })
-    .join("|");
-}

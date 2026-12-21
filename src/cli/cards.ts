@@ -41,7 +41,7 @@ import type {
 } from "../shared/hub-api.ts";
 import { REPLY_SETTINGS_HEAD, questionLines } from "../shared/card-questions.ts";
 import type { CardAnswerQuestion } from "../shared/card-questions.ts";
-import { setCardSession } from "./chats.ts";
+import { chatOf, setCardSession } from "./chats.ts";
 
 export type { CardAction, CardAnswer, CardGroup, CardKind, CardState };
 
@@ -75,6 +75,7 @@ export interface CardRow extends Omit<
   | "mate"
   | "unanswerable"
   | "unread_reply"
+  | "chat"
 > {
   body: string | null;
   actions: string;
@@ -260,6 +261,8 @@ function toCard(
   let actions = parsed<CardAction[]>(r.actions, []);
   if (!actions.length && r.source === "firstmate")
     actions = (FIRSTMATE_ACTIONS[r.kind] ?? []).map((label) => ({ label }));
+  // The chat the card was posted from (its id is its first session's), so the Inbox can filter by chat and open it.
+  const chat = r.session && rv ? chatOf(rv.db, r.session) : null;
   const {
     draft: _stored,
     decision_key: _key,
@@ -280,6 +283,7 @@ function toCard(
     score: scoreOf(r),
     body,
     body_default: r.body == null,
+    ...(chat ? { chat } : {}),
     ...(files ? { files } : {}),
     ...(revisions?.length ? { revisions } : {}),
     ...(sinceChanged.length ? { since_changed: sinceChanged } : {}),

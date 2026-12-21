@@ -186,7 +186,6 @@ import type {
   CardsResponse,
   CardAnswersResult,
   ActivityResponse,
-  ChatResponse,
   ChatsResponse,
   CardsResult,
   CrewResponse,
@@ -239,8 +238,6 @@ import {
 } from "./firstmate.ts";
 import { fleetStamp, ledgerStamp, readActivity, readCrew } from "./fleet-view.ts";
 import { mergePull, syncCardPrs } from "./github.ts";
-import { CHAT_ID, MAX_CHAT_TEXT, readChat, sendChat } from "./chat.ts";
-import { primaryStamp } from "./primary-read.ts";
 import { chatId, chatOf } from "./chats.ts";
 import { chatPrUrls, chatStamp, listChats, readChatAgent, readChatDetail } from "./chats-read.ts";
 import { Peer } from "./peer.ts";
@@ -3889,8 +3886,6 @@ ${FAVICON_LINK}
     const homes = listSources(hub.db).map((s) => s.home);
     return {
       tick,
-      // The Mothership's conversation is a file of Claude Code's, not hub.db: the Mothership view and the Tasks panel follow it.
-      chat: primaryStamp(homes),
       // firstmate's ledgers are files too, and so are the crewmates' own sessions: the panels that read them follow their size.
       fleet: fleetStamp(hub.db, homes),
       // A chat is a session's own record, a file too.
@@ -4080,30 +4075,6 @@ ${FAVICON_LINK}
       }
       return send(res, 200, { ok: true, results } satisfies CardAnswersResult);
     }
-    if (route === "chat" && req.method === "POST") {
-      const { id, text } = await readBody(req, 64 * 1024);
-      if (typeof id !== "string" || !CHAT_ID.test(id))
-        return send(res, 400, { error: "id must be the message's own id" });
-      const words = typeof text === "string" ? text.trim() : "";
-      if (!words || words.length > MAX_CHAT_TEXT)
-        return send(res, 400, { error: `text must be 1 to ${MAX_CHAT_TEXT} characters` });
-      const home = listSources(hub.db)[0]?.home;
-      if (!home)
-        return send(res, 409, { error: "no firstmate home is read: add one with card firstmate" });
-      try {
-        await sendChat(hub.db, home, id, words);
-      } catch (err) {
-        const why = (err as { stderr?: unknown }).stderr;
-        return send(res, 502, {
-          error:
-            `firstmate: ${(typeof why === "string" && why.trim()) || (err instanceof Error ? err.message : String(err))}`.slice(
-              0,
-              500,
-            ),
-        });
-      }
-      return send(res, 200, { ok: true });
-    }
     const cardRun = /^cards\/([a-f0-9]{12})\/terminal$/.exec(route);
     if (cardRun) return runInTerminal(req, res, cardRun[1]);
     const cardDone = /^cards\/([a-f0-9]{12})\/done$/.exec(route);
@@ -4125,12 +4096,6 @@ ${FAVICON_LINK}
     if (route === "activity")
       return send(res, 200, readActivity(hub.db) satisfies ActivityResponse);
     if (route === "crew") return send(res, 200, readCrew(hub.db) satisfies CrewResponse);
-    if (route === "chat")
-      return send(
-        res,
-        200,
-        readChat(hub.db, listSources(hub.db)[0]?.home ?? null) satisfies ChatResponse,
-      );
     if (route === "chats")
       return send(res, 200, { chats: listChats(hub.db) } satisfies ChatsResponse);
     if (route.startsWith("chats/")) {

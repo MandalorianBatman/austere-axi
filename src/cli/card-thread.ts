@@ -171,43 +171,6 @@ export function unreadReply(thread: CardMessage[], seenAt: number | null): boole
   );
 }
 
-/** The Mothership's messages sent from the hub, by request id: whether it took each. */
-export function chatNotes(
-  db: sqlite.DatabaseSync,
-  home: string,
-): Map<string, { announced: boolean; taken_at: number | null }> {
-  const rows = db
-    .prepare(
-      "SELECT request_id, announced, taken_at FROM card_messages WHERE ref = ? AND home = ? AND who = 'you'",
-    )
-    .all(CHAT_REF, home) as {
-    request_id: string | null;
-    announced: number;
-    taken_at: number | null;
-  }[];
-  const out = new Map<string, { announced: boolean; taken_at: number | null }>();
-  for (const r of rows)
-    if (r.request_id)
-      out.set(r.request_id.slice(requestPrefix(CHAT_REF).length), {
-        announced: r.announced === 1,
-        taken_at: r.taken_at,
-      });
-  return out;
-}
-
-/** The Mothership's replies to hub chat messages, as the Mothership view shows them. */
-export function chatReplies(
-  db: sqlite.DatabaseSync,
-  home: string,
-  from: number,
-): { id: number; text: string; at: number }[] {
-  return db
-    .prepare(
-      "SELECT id, text, at FROM card_messages WHERE ref = ? AND home = ? AND who = 'firstmate' AND at >= ? ORDER BY at, id",
-    )
-    .all(CHAT_REF, home, from) as { id: number; text: string; at: number }[];
-}
-
 /** What `ready` last said of a home's Mothership, stored by the card pass; null when it was never read. */
 export function readyOf(db: sqlite.DatabaseSync, home: string): Ready | null {
   const r = db.prepare("SELECT ready FROM card_sources WHERE home = ?").get(home) as
