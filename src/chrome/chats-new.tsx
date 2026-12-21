@@ -216,11 +216,13 @@ export function Composer({ id, working }: { id: string; working: boolean }): Rea
     const words = text.trim();
     if (!words || sending) return;
     setSending(true);
+    // The box is emptied at once, so whatever is typed while the send is out is a new draft; a refused send puts
+    // the words back in front of it.
+    setText("");
     const ok = await post("send", { text: words });
     setSending(false);
-    // Words typed while the send was out stay: only the words that went are taken out of the box.
-    if (ok) setText((now) => (now.startsWith(text) ? now.slice(text.length).trimStart() : now));
-    if (ok) area.current?.focus();
+    if (!ok) setText((now) => (now ? `${text}\n${now}` : text));
+    area.current?.focus();
   };
   const key = (e: KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {

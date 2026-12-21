@@ -420,3 +420,18 @@ test("close resolves only after the chat's process has ended", async () => {
   await r.close();
   assert.throws(() => process.kill(pid, 0), "the process is gone when close resolves");
 });
+
+test("close also waits for a process released a moment before it", async () => {
+  const r = runner();
+  const chat = await r.create({
+    task: "HOLD for early release",
+    folder: repo("close-released"),
+    place: "folder",
+  });
+  await until("the live text", () => r.liveOf(chat.id).text.includes("partial"));
+  const pid = (r as unknown as { live: Map<string, { child: { pid: number } }> }).live.get(chat.id)!
+    .child.pid;
+  r.release(chat.id);
+  await r.close();
+  assert.throws(() => process.kill(pid, 0), "a released process is gone when close resolves");
+});

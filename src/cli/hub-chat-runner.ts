@@ -127,6 +127,8 @@ export class ChatRunner {
   /** Moves with anything the screen shows that hub.db or a record file does not hold. */
   rev = 0;
   private closed = false;
+  /** Processes released but not yet exited: a shutdown waits for them too. */
+  private ending = new Set<ChildProcess>();
 
   constructor(o: RunnerOptions) {
     this.o = o;
@@ -368,6 +370,8 @@ export class ChatRunner {
     if (l.idle) clearTimeout(l.idle);
     if (l.stopping) clearTimeout(l.stopping);
     this.live.delete(id);
+    this.ending.add(l.child);
+    l.child.once("close", () => this.ending.delete(l.child));
     runningHubChats.delete(id);
     try {
       l.child.stdin?.end();
@@ -396,9 +400,9 @@ export class ChatRunner {
   /** Server shutting down: every process tree ends, and this resolves once they have (or after a short grace). */
   async close(): Promise<void> {
     this.closed = true;
-    const lives = [...this.live.values()];
     for (const id of [...this.live.keys()]) this.release(id);
-    const gone = (l: Live) =>
+    const lives = [...this.ending].map((child) => ({ child }));
+    const gone = (l: { child: ChildProcess }) =>
       (l.child.exitCode !== null || l.child.signalCode !== null) &&
       !(l.child.pid && groupAlive(l.child.pid));
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
