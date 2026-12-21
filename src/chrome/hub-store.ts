@@ -193,9 +193,17 @@ export function go(e: ClickLike | null, next: Partial<State>, push = true): void
   let state = { ...now.state, ...next };
   if (next.view && next.view !== "notes" && next.view !== "search")
     state = { ...state, q: "", status: "", author: "", device: "" };
-  // A chat and a card belong to the view that named them; a move to a view alone, or to another chat, leaves them.
-  if (next.view && next.chat === undefined) state = { ...state, chat: "", card: "" };
-  else if (next.chat !== undefined && next.card === undefined) state = { ...state, card: "" };
+  // A chat, a card, a subagent and the phone's ticket belong to the view that named them; a move to a view alone, or to
+  // another chat (the Inbox's click on a card names both), leaves them unless the move names them again.
+  if (next.view && next.chat === undefined)
+    state = { ...state, chat: "", card: "", agent: "", pane: "" };
+  else if (next.chat !== undefined)
+    state = {
+      ...state,
+      card: next.card ?? "",
+      agent: next.agent ?? "",
+      pane: next.pane ?? "",
+    };
   if (state.view !== "search") store(LAST_VIEW, state.view);
   navigate(toUrl(state), !push);
   set({

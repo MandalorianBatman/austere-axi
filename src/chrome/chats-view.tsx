@@ -101,6 +101,13 @@ export function ChatsView(): ReactElement {
   const linked = (chat?.turns ?? [])
     .flatMap((t) => t.cards ?? [])
     .flatMap((id) => byId.get(id) ?? []);
+  // A card posted before the part of the record that was read is in no turn: the ones that wait, and the one a link
+  // names, are drawn above the first turn so they can still be opened and answered.
+  const inTurns = new Set(linked.map((c) => c.id));
+  const left = (chat?.cards ?? []).filter(
+    (c) => !inTurns.has(c.id) && (waitsOnYou(c) || c.id === linkedCard),
+  );
+  const drawn = [...left, ...linked];
   const stands = (m: { id: string; state: string } | null) => {
     const c = m ? byId.get(m.id) : undefined;
     return c && c.state === m?.state ? c : undefined;
@@ -116,15 +123,15 @@ export function ChatsView(): ReactElement {
   const opening = useRef<string | null>(null);
   const held = opening.current ? byId.get(opening.current) : undefined;
   const holding =
-    held && linked.includes(held) && waitsOnYou(held)
+    held && drawn.includes(held) && waitsOnYou(held)
       ? focused === held.id || inCard(held.id) || isReady(draftFor(answers.drafts, held))
       : false;
   // The card that waits opens; with none waiting, the last one, unless it was answered (it shows as Sent) or folded.
-  const last = linked.at(-1);
+  const last = drawn.at(-1);
   const openId =
     handOpen?.id ??
     (holding ? held?.id : undefined) ??
-    linked.findLast(waitsOnYou)?.id ??
+    drawn.findLast(waitsOnYou)?.id ??
     (last && last.state !== "sent" && last.id !== folded?.id ? last.id : null);
   useEffect(() => {
     opening.current = openId;
@@ -258,6 +265,7 @@ export function ChatsView(): ReactElement {
                         onOpen={open}
                         onFold={fold}
                         working={agentId ? null : (chat?.working ?? null)}
+                        left={agentId ? [] : left}
                         more={agentRead?.more ?? chat?.more ?? false}
                         scroller={scroller}
                       />

@@ -973,3 +973,64 @@ test("a card's link (the Inbox's click) opens that card in its chat, though a ne
     await close();
   }
 });
+
+test("a card clicked in the Inbox opens in its chat, not on the ticket or subagent the chat showed before", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await tab(390, "dark", "");
+  try {
+    await page.locator(".ch-row").first().click();
+    await page.locator(".ch-ticket-btn").click();
+    await page.waitForURL(/pane=ticket/);
+    await page.locator('a[href*="view=inbox"]:visible').first().click();
+    await page.locator("[data-card] .cc-open").first().waitFor();
+    await page.locator("[data-card] .cc-open").first().click();
+    await page.waitForURL(/view=chats.*card=/);
+    assert.ok(!page.url().includes("pane=ticket"), page.url());
+    await page.locator(".ch-card-open").waitFor();
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+test("a waiting card posted before the part of a long record that is read is drawn above the turns, open and answerable", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const mine = otherChat("long-chat");
+  const old = mine.post("An old question", undefined, 3_600_000);
+  // A record past the 4 MB the hub reads from its end, every line after the card was posted.
+  const filler = "x".repeat(900);
+  const start = Date.now() - 1_800_000;
+  const lines: string[] = [];
+  for (let i = 0; i < 5000; i++)
+    lines.push(
+      JSON.stringify({
+        type: i % 2 ? "assistant" : "user",
+        uuid: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+        timestamp: new Date(start + i * 100).toISOString(),
+        isSidechain: false,
+        cwd: REPO,
+        message:
+          i % 2
+            ? {
+                role: "assistant",
+                model: "claude-haiku-5-5",
+                content: [{ type: "text", text: filler }],
+              }
+            : { role: "user", content: filler },
+      }),
+    );
+  fs.writeFileSync(
+    path.join(CONFIG, "projects", "shop", "long-chat.jsonl"),
+    `${lines.join("\n")}\n`,
+  );
+  const { page, problems, close } = await tab(1440, "dark", `&chat=long-chat&card=${old}`);
+  try {
+    await page.locator(".ch-more").waitFor();
+    const open = page.locator(`.ch-card-open[data-card="${old}"]`);
+    await open.waitFor();
+    await open.getByRole("button", { name: "Decline" }).waitFor();
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});

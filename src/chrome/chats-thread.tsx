@@ -78,6 +78,7 @@ export function Thread({
   onOpen,
   onFold,
   working,
+  left,
   more,
   scroller,
 }: {
@@ -91,6 +92,8 @@ export function Thread({
   onOpen(c: HubCard): void;
   onFold(c: HubCard): void;
   working: { since: number; doing: string | null } | null;
+  /** The chat's waiting cards posted before the part of its record that was read, drawn above the first turn. */
+  left: HubCard[];
   more: boolean;
   /** The element that scrolls the thread. */
   scroller(): HTMLElement | null;
@@ -157,36 +160,37 @@ export function Thread({
   };
 
   const cardsOf = (t: ChatTurn) => (t.cards ?? []).flatMap((id) => cards.get(id) ?? []);
+  const drawCard = (c: HubCard) =>
+    c.id === openId ? (
+      <OpenInlineCard
+        key={c.id}
+        card={c}
+        answers={answers}
+        onShown={() => shown(c.id)}
+        onFold={waitsOnYou(c) ? undefined : () => onFold(c)}
+      />
+    ) : (
+      <FoldedCard
+        key={c.id}
+        card={c}
+        onOpen={(x) => {
+          byHand.current = x.id;
+          onOpen(x);
+        }}
+      />
+    );
   const visible = turns.filter((t) => mode === "all" || cardsOf(t).length);
   return (
     <div className="ch-thread" ref={root}>
       {more && mode === "all" ? <p className="ch-more">Earlier turns are not shown.</p> : null}
-      {mode === "cards" && !visible.length ? (
+      {left.map(drawCard)}
+      {mode === "cards" && !visible.length && !left.length ? (
         <p className="ch-empty">This chat has posted no cards.</p>
       ) : null}
       {visible.map((t) => (
         <div key={t.id}>
           {mode === "all" ? <Words turn={t} who={who} /> : null}
-          {cardsOf(t).map((c) =>
-            c.id === openId ? (
-              <OpenInlineCard
-                key={c.id}
-                card={c}
-                answers={answers}
-                onShown={() => shown(c.id)}
-                onFold={waitsOnYou(c) ? undefined : () => onFold(c)}
-              />
-            ) : (
-              <FoldedCard
-                key={c.id}
-                card={c}
-                onOpen={(x) => {
-                  byHand.current = x.id;
-                  onOpen(x);
-                }}
-              />
-            ),
-          )}
+          {cardsOf(t).map(drawCard)}
         </div>
       ))}
       {working && mode === "all" ? (

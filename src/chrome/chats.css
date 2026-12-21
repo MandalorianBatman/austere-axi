@@ -534,3 +534,11 @@
     height: 70svh;
   }
 }
+
+/* The Inbox's chat chips: a chat is titled by its first prompt, which can run to 80 characters. */
+.fchip.chat-chip {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
