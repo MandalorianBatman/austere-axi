@@ -2041,9 +2041,9 @@ function SettingsBody({
             <span className="set-title">A window of its own</span>
             <span className="meta">
               {window.matchMedia("(display-mode: standalone)").matches
-                ? "This is the installed app: its icon shows how many pages need you."
+                ? "This is the installed app: its icon shows how many cards and pages need you."
                 : window.isSecureContext
-                  ? "In Chrome or Edge, open the browser's menu and choose “Install austere-axi hub” (Chrome lists it under “Cast, save and share”, Edge under “Apps”). The hub then opens in its own window, and its icon shows how many pages need you."
+                  ? "In Chrome or Edge, open the browser's menu and choose “Install austere-axi hub” (Chrome lists it under “Cast, save and share”, Edge under “Apps”). The hub then opens in its own window, and its icon shows how many cards and pages need you."
                   : "Not available at this address either: a browser installs the hub as an app under the same rule."}
             </span>
             {always.mode === "service" || !window.isSecureContext ? null : (

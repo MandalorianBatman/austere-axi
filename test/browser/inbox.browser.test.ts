@@ -255,6 +255,19 @@ test("the Inbox tab counts the cards that wait on the owner", async (t) => {
   }
 });
 
+test("on a phone the tab bar's Inbox count reads the same as the top bar's", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await inbox(390);
+  try {
+    const said = page.locator(".tabbar .sr-only");
+    await said.first().waitFor({ state: "attached" });
+    assert.equal(await said.first().innerText(), "3 items need you");
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
 test("a failed read of the review pages shows the Inbox's error and a way to try again", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, problems, close } = await inbox(1440);

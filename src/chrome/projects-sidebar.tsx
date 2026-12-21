@@ -482,7 +482,7 @@ export interface AppSidebarProps {
   themeSwitch?: { onFail(text: string): void };
 }
 
-const needsTitle = (n: number): string => `${plural(n, "page needs", "pages need")} you`;
+const needsTitle = (n: number): string => `${plural(n, "item needs", "items need")} you`;
 const waitingTitle = (n: number): string => `${plural(n, "person asks", "people ask")} for access`;
 
 /** austere cloud's sidebar, on its hub and beside a signed-in viewer's page: name and search, the views, the projects. */
