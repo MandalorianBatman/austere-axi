@@ -27,7 +27,11 @@ import { get, send } from "./hub-http.ts";
 const PLACES: { value: HubChatPlace; label: string; hint: string }[] = [
   { value: "worktree", label: "A new worktree", hint: "its own copy of the repository and branch" },
   { value: "folder", label: "The folder itself", hint: "edits happen in place" },
-  { value: "readonly", label: "Read only", hint: "plans and reads; changes nothing" },
+  {
+    value: "readonly",
+    label: "Read only",
+    hint: "plans and reads; no edit tools, but a command you allow can still write",
+  },
 ];
 
 const SUBCHATS: { value: HubChatSubchats; label: string; hint: string }[] = [

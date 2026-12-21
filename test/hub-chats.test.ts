@@ -171,7 +171,7 @@ const script: Script = (turn, tools) => {
     { type: "thinking", thinking: `Considering ${turn.words}` },
     {
       type: "text",
-      text: `Echo: ${turn.words} [${tools.includes("Agent") || tools.includes("Task") ? "agents" : "no-agents"}]`,
+      text: `Echo: ${turn.words} [${tools.includes("Agent") || tools.includes("Task") ? "agents" : "no-agents"}] {${["Edit", "Write", "NotebookEdit", "ExitPlanMode"].filter((t) => tools.includes(t)).join(",") || "no-write-tools"}}`,
     },
   ];
 };
@@ -198,6 +198,8 @@ test(
     let d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
     assert.deepEqual(owner(d), ["Say hello"]);
     assert.match(d.turns.find((t) => t.who === "mate")?.text ?? "", /Echo: Say hello \[agents\]/);
+    // The summary hook came with the chat's own settings: this Claude Code has no austere-axi plugin.
+    assert.ok(d.turns.some((t) => t.who === "note" && t.text === "Updated the summary"));
 
     await s.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: "And again" });
     await until("the second turn", async () => {
@@ -248,6 +250,7 @@ test(
     const stopped = await idle(s, made.id);
     assert.ok(Date.now() - at < 3500, `${Date.now() - at} ms`);
     assert.equal(stopped.hub?.running, true, "the process is still there");
+    assert.equal(stopped.hub?.error, null, "the owner's own Stop is not a failure");
     await s.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: "Never mind, hello" });
     await until("an answer after stop", async () => {
       const d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
@@ -506,6 +509,63 @@ test(
     assert.deepEqual(owner(final), ["first", "HANG please"]);
   },
 );
+
+test("a read only chat is offered no tool that writes", { skip }, async () => {
+  const model = await fakeAnthropic(script);
+  CLEANUP.push(model.close);
+  const s = await serve("readonly", model.url);
+  const made = await s.api<ChatActionResponse>("/chats", {
+    task: "Look around",
+    folder: repo("repo-ro"),
+    place: "readonly",
+  });
+  await idle(s, made.id);
+  const d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
+  assert.match(d.turns.find((t) => t.who === "mate")?.text ?? "", /\{no-write-tools\}/);
+});
+
+test("a normal chat is offered the tools that write, so the read only result is the setting's", { skip }, async () => {
+  const model = await fakeAnthropic(script);
+  CLEANUP.push(model.close);
+  const s = await serve("writable", model.url);
+  const made = await s.api<ChatActionResponse>("/chats", {
+    task: "Look around",
+    folder: repo("repo-rw"),
+    place: "folder",
+  });
+  await idle(s, made.id);
+  const d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
+  assert.match(d.turns.find((t) => t.who === "mate")?.text ?? "", /\{Edit,Write\}/);
+});
+
+test("the plugin's chat hook stands aside inside a hub chat, and the chat's own hook does not", async () => {
+  const state = path.join(WORK, "hook-state");
+  fs.mkdirSync(state, { recursive: true });
+  const session = "6f1d2c3a-4b5e-4f60-8a71-92b3c4d5e6f7";
+  const input = JSON.stringify({
+    session_id: session,
+    transcript_path: path.join(WORK, "hook-record.jsonl"),
+    cwd: WORK,
+  });
+  const run = (extra: NodeJS.ProcessEnv) =>
+    execFileSync(process.execPath, ["src/cli/main.ts", "chat", "hook", "start"], {
+      input,
+      env: { ...process.env, AUSTERE_AXI_STATE_DIR: state, AUSTERE_HUB_CHAT: "a-hub-chat", ...extra },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+  const sessions = async () => {
+    const db = await openDatabase(path.join(state, "hub.db"));
+    try {
+      return db.prepare("SELECT COUNT(*) AS n FROM chat_sessions").get() as { n: number };
+    } finally {
+      db.close();
+    }
+  };
+  run({ AUSTERE_HUB_HOOK: "" });
+  assert.equal(fs.existsSync(path.join(state, "hub.db")), false, "the plugin's copy did nothing");
+  run({ AUSTERE_HUB_HOOK: "1" });
+  assert.equal((await sessions()).n, 1, "the chat's own copy recorded the session");
+});
 
 // ── no Claude Code needed ──
 
