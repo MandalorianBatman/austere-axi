@@ -1,0 +1,555 @@
+// Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH): the hub's Chats view on a recorded Claude
+// Code session (test/fixtures/chats, recorded by Claude Code, its times moved to end a minute ago) and the cards and
+// pages that session's hooks and commands made. The ask: the chat list with status dots and subagents nested under
+// their parent; the chat read from its record with replies as markdown, thinking and tool calls folded, cards inline
+// with the one that waits open; Everything / Cards only; an answered card folds to Sent and the next one that waits
+// opens with no flash; the ticket's facts above the summary page in the review frame, tabs for the chat's other
+// pages; a subagent read only; no composer; a phone stepping list, chat, ticket. Set CHATS_SHOTS to a folder to keep
+// screenshots (1440x900 and 390x844, light and dark).
+import assert from "node:assert/strict";
+import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { after, before, test } from "node:test";
+import type { Browser, Page } from "playwright-core";
+import { launchBrowser } from "../../scripts/lib/browser.ts";
+import type { CardsResponse } from "../../src/shared/hub-api.ts";
+import { ownerHeaders } from "../owner.ts";
+import { freePort } from "../port.ts";
+import { waitForHealth } from "../health.ts";
+
+const STATE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-chats-browser-")));
+const CONFIG = path.join(STATE, "claude");
+const HUB = path.join(STATE, "state");
+const REPO = path.join(STATE, "shop");
+const CLI = path.resolve("src/cli/main.ts");
+const FIXTURE = path.join("test", "fixtures", "chats");
+/** The chat's id: its first session's. */
+const SESSION = "5d1c2b9e";
+let port: number;
+let server: ChildProcess;
+let browser: Browser;
+let skipReason: string | undefined;
+let env: NodeJS.ProcessEnv;
+/** The cards' ids, oldest first: the first sits among the early turns, the last two at the end. */
+const CARDS: string[] = [];
+let otherPage: string;
+
+const SUMMARY = `root = Stack([goalHead, goal, openHead, open], "column", "s")
+goalHead = TextContent("Goal", "small-heavy")
+goal = MarkDownRenderer("Sessions in Postgres, dual-write for a week.")
+openHead = TextContent("Open", "small-heavy")
+open = MarkDownRenderer("The cutover window.")
+`;
+
+function cli(args: string[], extra: NodeJS.ProcessEnv = {}, input = ""): string {
+  const r = spawnSync(process.execPath, [CLI, ...args], {
+    env: { ...env, ...extra },
+    input,
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  return r.stdout;
+}
+
+function login(): Promise<string> {
+  const { promise, resolve, reject } = Promise.withResolvers<string>();
+  const r = http.request(
+    {
+      host: "127.0.0.1",
+      port,
+      method: "POST",
+      path: "/api/login",
+      headers: {
+        "content-type": "application/json",
+        "x-austere-key": ownerHeaders(HUB)["x-austere-key"],
+      },
+    },
+    (res) => {
+      let data = "";
+      res.on("data", (c) => (data += c));
+      res.on("end", () => resolve((JSON.parse(data) as { code: string }).code));
+    },
+  );
+  r.on("error", reject);
+  r.end("{}");
+  return promise;
+}
+
+/** A decision whose body asks one choice, as an agent posts it: the question the open card is answered through. */
+function post(title: string, question: string): string {
+  const body = `root = Stack([why, pick])
+why = TextContent("${question}")
+pick = TradeoffChart("window", "Easy to run", "Low traffic", [night, morning], "Weekday night", {required: false}, ["Low cost"])
+night = TradeoffOption("Weekday night", 3, 1, [2], ["the team is awake", "busier", "no extra cost"])
+morning = TradeoffOption("Saturday morning", 1, 3, [3], ["someone must be on call", "quietest", "no extra cost"])
+`;
+  const file = path.join(STATE, `${title.replace(/\W+/g, "-")}.txt`);
+  fs.writeFileSync(file, body);
+  const out = cli(
+    ["card", "post", "--title", title, "--body", file, "--action", "Use this window"],
+    { CLAUDE_CODE_SESSION_ID: SESSION },
+  );
+  const id = /\bid: "?([a-f0-9]{12})/.exec(out)?.[1];
+  assert.ok(id, out);
+  return id;
+}
+
+async function tab(
+  width: number,
+  scheme: "light" | "dark" = "dark",
+): Promise<{ page: Page; problems: string[]; close(): Promise<void> }> {
+  const context = await browser.newContext({
+    viewport: { width, height: width > 500 ? 900 : 844 },
+    colorScheme: scheme,
+  });
+  const page = await context.newPage();
+  const problems: string[] = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => {
+    if (m.type() === "error") problems.push(`console error: ${m.text()}`);
+  });
+  await page.goto(`http://127.0.0.1:${port}/?view=chats&login=${await login()}`);
+  await page
+    .locator(".ch-row")
+    .first()
+    .waitFor({ timeout: 8000 })
+    .catch(async (err: Error) => {
+      if (process.env.CHATS_DEBUG) {
+        fs.writeFileSync(
+          path.join(process.env.CHATS_DEBUG, "body.txt"),
+          `${problems.join("\n")}\n${await page.locator("body").innerText()}`,
+        );
+        await page.screenshot({ path: path.join(process.env.CHATS_DEBUG, "fail.png") });
+      }
+      throw err;
+    });
+  return { page, problems, close: () => context.close() };
+}
+
+before(async () => {
+  for (const f of ["austere.js", "chrome/shell.js"])
+    if (!fs.existsSync(path.join("dist", f))) {
+      skipReason = `dist/${f} missing; run npm run test:browser (it builds first)`;
+      return;
+    }
+  const launched = await launchBrowser();
+  if (!launched.browser) {
+    skipReason = launched.reason;
+    return;
+  }
+  browser = launched.browser;
+  port = await freePort();
+  env = {
+    ...process.env,
+    AUSTERE_AXI_STATE_DIR: HUB,
+    AUSTERE_AXI_PORT: String(port),
+    AUSTERE_AXI_NO_TAILSCALE: "1",
+    AUSTERE_AXI_NO_PR_STATUS: "1",
+    AUSTERE_AXI_LINK_HOST: "127.0.0.1",
+    AUSTERE_AXI_CLOUD_URL: "http://127.0.0.1:9",
+    AUSTERE_AXI_NO_OPEN: "1",
+    AUSTERE_AXI_CARD_POLL_MS: "100",
+    AUSTERE_AXI_PULSE_MS: "300",
+    AUSTERE_AXI_RUN_ID: "",
+    OPENUI_TELEMETRY_DISABLED: "1",
+    CLAUDE_CONFIG_DIR: CONFIG,
+    // This test process stands in for the chat's Claude Code, which is alive while the chat shows.
+    CLAUDE_PID: String(process.pid),
+  };
+  fs.mkdirSync(HUB, { recursive: true });
+  // The folder is a repository one commit ahead of main, as a feature branch is.
+  fs.mkdirSync(REPO);
+  const git = (...args: string[]) =>
+    execFileSync("git", [
+      "-C",
+      REPO,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      ...args,
+    ]);
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "start");
+  git("checkout", "-q", "-b", "feat/search");
+  git("commit", "-q", "--allow-empty", "-m", "add search");
+
+  // The recorded session, moved to this folder and to end a minute ago.
+  const record = fs.readFileSync(path.join(FIXTURE, "session.jsonl"), "utf8");
+  const stamps = [...record.matchAll(/"timestamp":"([^"]+)"/g)].map((m) => Date.parse(m[1]));
+  const shift = Date.now() - 60_000 - Math.max(...stamps);
+  const dir = path.join(CONFIG, "projects", "shop");
+  fs.mkdirSync(path.join(dir, SESSION, "subagents"), { recursive: true });
+  const transcript = path.join(dir, `${SESSION}.jsonl`);
+  fs.writeFileSync(
+    transcript,
+    `${record
+      .replaceAll('"/home/dev/shop"', JSON.stringify(REPO))
+      .replace(
+        /"timestamp":"([^"]+)"/g,
+        (_, t: string) => `"timestamp":"${new Date(Date.parse(t) + shift).toISOString()}"`,
+      )}${JSON.stringify({ type: "pr-link", prUrl: "https://github.com/dev/shop/pull/7" })}\n`,
+  );
+  for (const name of ["agent-a1.jsonl", "agent-a1.meta.json"])
+    fs.copyFileSync(path.join(FIXTURE, name), path.join(dir, SESSION, "subagents", name));
+  fs.mkdirSync(path.join(CONFIG, "sessions"), { recursive: true });
+  fs.writeFileSync(
+    path.join(CONFIG, "sessions", `${process.pid}.json`),
+    JSON.stringify({ pid: process.pid, sessionId: SESSION, procStart: "134050000000000000" }),
+  );
+
+  server = spawn(process.execPath, [CLI, "server", "--port", String(port)], {
+    env,
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  await waitForHealth(port, server);
+
+  // The plugin's SessionStart hook registers the session as a chat.
+  cli(
+    ["chat", "hook", "start"],
+    {},
+    JSON.stringify({
+      session_id: SESSION,
+      transcript_path: transcript,
+      cwd: REPO,
+      source: "startup",
+    }),
+  );
+  // The first card sits among the early turns; the other two wait at the end.
+  CARDS.push(post("Pick a database", "Which database holds the sessions?"));
+  CARDS.push(post("Dual-write plan", "How long do both stores take writes?"));
+  CARDS.push(post("When should reads cut over?", "The read path is in. When should reads move?"));
+  const when = [
+    Date.parse("2026-12-20T16:30:52.2Z") + shift,
+    Date.now() - 70_000,
+    Date.now() - 65_000,
+  ];
+  const db = new DatabaseSync(path.join(HUB, "hub.db"));
+  db.exec("PRAGMA busy_timeout = 5000");
+  CARDS.forEach((id, i) =>
+    db
+      .prepare("UPDATE cards SET session = ?, session_at = ? WHERE id = ?")
+      .run(SESSION, when[i], id),
+  );
+  db.close();
+
+  // The summary page the Stop hook keeps, and another page the chat wrote, both registered by `open`.
+  const summary = path.join(HUB, "chats", SESSION, "summary.html");
+  fs.mkdirSync(path.dirname(summary), { recursive: true });
+  const page = (file: string, title: string, openui: string) => {
+    fs.writeFileSync(
+      file,
+      `<!doctype html>\n<html><head><meta charset="utf-8"><title>${title}</title>\n<script src="../dist/austere.js"></script></head>\n<body><script type="text/openui">\n${openui}</script></body></html>\n`,
+    );
+    cli(["open", file, "--no-open"], { CLAUDE_CODE_SESSION_ID: SESSION });
+  };
+  page(summary, "Chat summary", SUMMARY);
+  otherPage = path.join(STATE, "plan.html");
+  page(otherPage, "Dual-write plan page", SUMMARY.replace("Sessions in Postgres", "The plan"));
+});
+
+after(async () => {
+  await browser?.close();
+  if (server && server.exitCode === null) {
+    const exited = new Promise((r) => server.once("exit", r));
+    server.kill();
+    await exited;
+  }
+  fs.rmSync(STATE, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+});
+
+/** A screenshot, when the run is keeping them. */
+async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env.CHATS_SHOTS;
+  if (!dir) return;
+  fs.mkdirSync(dir, { recursive: true });
+  await page.screenshot({ path: path.join(dir, `${name}.png`) });
+}
+
+test("the list: the chat with its status dot, its subagent nested under it, and New chat marked as coming later", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await tab(1440);
+  try {
+    const rows = page.locator(".ch-list .ch-row");
+    assert.equal(await rows.count(), 2);
+    const chat = rows.nth(0);
+    assert.match((await chat.textContent()) ?? "", /Probe chat/);
+    assert.match((await chat.textContent()) ?? "", /3 waiting/);
+    assert.equal(await chat.locator('[role="img"]').getAttribute("aria-label"), "Needs you");
+    // The subagent sits inside the chat's own item, read only.
+    const agent = page.locator(".ch-list li .ch-agents .ch-row.sub");
+    assert.match((await agent.textContent()) ?? "", /Count the files/);
+    assert.match((await agent.textContent()) ?? "", /read only/);
+    const create = page.getByRole("button", { name: "New chat" });
+    assert.equal(await create.isDisabled(), true);
+    assert.match((await page.locator(".ch-new").textContent()) ?? "", /after the submission/);
+    // No composer anywhere: no field outside a card.
+    assert.equal(await page.locator(".ch-mid > textarea, .ch-scroll > textarea").count(), 0);
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+test("the chat: markdown replies, thinking and tool calls folded, cards inline with the waiting one open, Cards only", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await tab(1440);
+  try {
+    const turns = page.locator(".ch-turn");
+    assert.match((await turns.first().textContent()) ?? "", /hello/);
+    assert.ok((await page.locator(".ch-turn.mate").count()) > 3);
+    // Every fold is shut until the owner opens it.
+    const folds = page.locator(".ch-fold");
+    assert.ok((await folds.count()) > 0);
+    assert.equal(await page.locator(".ch-fold[open]").count(), 0);
+    assert.match(
+      (await page.locator(".ch-fold summary").first().textContent()) ?? "",
+      /Thinking|tool call/,
+    );
+    assert.equal(
+      (await page.locator(".ch-fold summary", { hasText: "Thinking" }).count()) > 0,
+      true,
+    );
+    // The summary hook's turn is one line.
+    assert.match((await page.locator(".ch-note").textContent()) ?? "", /Updated the summary/);
+    // The last card that waits is the open one; the others are one line.
+    const open = page.locator(".ch-card-open");
+    assert.equal(await open.count(), 1);
+    assert.equal(await open.getAttribute("data-card"), CARDS[2]);
+    assert.deepEqual(
+      await page
+        .locator(".ch-card")
+        .evaluateAll((els) => els.map((e) => e.getAttribute("data-card"))),
+      [CARDS[0], CARDS[1]],
+    );
+    // Cards sit where they were posted: the first among the early turns, before the later turns.
+    const order = await page
+      .locator(".ch-thread > div")
+      .evaluateAll((els) =>
+        els.map((e) =>
+          [...e.querySelectorAll("[data-card]")].map((c) => c.getAttribute("data-card")),
+        ),
+      );
+    assert.deepEqual(order.flat(), CARDS);
+    // The first card sits before the turns that follow it, not at the end.
+    assert.ok(order.findIndex((ids) => ids.includes(CARDS[0])) < order.length - 3);
+    // Cards only.
+    await page.getByRole("radio", { name: "Cards only" }).click();
+    assert.equal(await page.locator(".ch-turn").count(), 0);
+    assert.equal(await page.locator("[data-card]").count(), 3);
+    await page.getByRole("radio", { name: "Everything" }).click();
+    assert.ok((await page.locator(".ch-turn").count()) > 3);
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+test("the ticket: the facts austere-axi reads above the summary page in the review frame, and a tab for the other page", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await tab(1440);
+  try {
+    const facts = await page
+      .locator(".ch-facts")
+      .evaluate((dl) =>
+        [...dl.querySelectorAll("dt")].map((dt) => [
+          dt.textContent,
+          dt.nextElementSibling?.textContent,
+        ]),
+      );
+    const fact = (name: string) => facts.find(([n]) => n === name)?.[1] ?? "";
+    assert.match(fact("Status") ?? "", /Needs you · 3 waiting/);
+    assert.match(fact("Folder") ?? "", /shop/);
+    assert.match(fact("Branch") ?? "", /feat\/search · 1 ahead/);
+    assert.match(fact("PRs") ?? "", /#7/);
+    assert.match(fact("Subagents") ?? "", /1 subagent/);
+    assert.match(fact("Model") ?? "", /claude-haiku-5-5/);
+    assert.match(fact("Spent") ?? "", /^\$0\.00 · 2 min/);
+    // The summary page: the review page in its own frame (the page itself is the frame inside it), with the review
+    // page's own Annotate tool in its panel.
+    const frame = page.frameLocator("iframe.ch-page");
+    await frame.frameLocator("iframe").getByText("Sessions in Postgres").waitFor();
+    // The page has no top bar of its own inside the ticket.
+    assert.equal(await frame.locator("#topbar").count(), 0);
+    const toggle = frame.locator("button.panel-toggle");
+    await toggle.click();
+    const annotate = frame.locator("[data-mode=annotate]");
+    await annotate.click();
+    assert.equal(await annotate.getAttribute("aria-checked"), "true");
+    await page.keyboard.press("Escape");
+    const tabs = page.locator(".ch-tabs [role=tab]");
+    assert.deepEqual(await tabs.allTextContents(), ["Summary", "Dual-write plan page"]);
+    await tabs.nth(1).click();
+    await page
+      .frameLocator("iframe.ch-page")
+      .frameLocator("iframe")
+      .getByText("The plan")
+      .waitFor();
+    assert.equal(await tabs.nth(1).getAttribute("aria-selected"), "true");
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+test("a subagent: read only, with no summary page and no box", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await tab(1440);
+  try {
+    await page.locator(".ch-agents .ch-row").click();
+    await page.getByText("Reply number 10.").waitFor();
+    assert.match((await page.locator(".ch-state").textContent()) ?? "", /read only/);
+    assert.equal(await page.locator(".ch-switch").count(), 0);
+    assert.equal(await page.locator("iframe.ch-page").count(), 0);
+    assert.match((await page.locator(".ch-ticket").textContent()) ?? "", /no summary page/);
+    assert.equal(await page.locator(".ch-mid textarea, .ch-mid input").count(), 0);
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+test("a phone steps through the list, the chat and the ticket, and back", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await tab(390);
+  try {
+    const shown = (sel: string) => page.locator(sel).isVisible();
+    assert.deepEqual(
+      [await shown(".ch-left"), await shown(".ch-mid"), await shown(".ch-right")],
+      [true, false, false],
+    );
+    await page.locator(".ch-list .ch-row").first().click();
+    assert.deepEqual(
+      [await shown(".ch-left"), await shown(".ch-mid"), await shown(".ch-right")],
+      [false, true, false],
+    );
+    await page.getByRole("button", { name: "Ticket" }).click();
+    await page.locator(".ch-right .ch-facts").waitFor();
+    assert.deepEqual(
+      [await shown(".ch-left"), await shown(".ch-mid"), await shown(".ch-right")],
+      [false, false, true],
+    );
+    await page.locator(".ch-right .ch-back").click();
+    assert.deepEqual(
+      [await shown(".ch-left"), await shown(".ch-mid"), await shown(".ch-right")],
+      [false, true, false],
+    );
+    await page.getByRole("button", { name: "Back to the chats" }).click();
+    assert.deepEqual(
+      [await shown(".ch-left"), await shown(".ch-mid"), await shown(".ch-right")],
+      [true, false, false],
+    );
+    // Nothing runs wider than the phone.
+    assert.ok((await page.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+test("screenshots: the chat at 1440 and 390, light and dark", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  if (!process.env.CHATS_SHOTS) return t.skip("CHATS_SHOTS names no folder");
+  for (const scheme of ["light", "dark"] as const) {
+    const wide = await tab(1440, scheme);
+    try {
+      await wide.page.locator(".ch-card-open iframe").waitFor();
+      await wide.page
+        .frameLocator("iframe.ch-page")
+        .frameLocator("iframe")
+        .getByText("Sessions in Postgres")
+        .waitFor();
+      await wide.page.locator(".ch-card-open .ch-card-body.drawn").waitFor();
+      await shot(wide.page, `chats-1440-${scheme}`);
+    } finally {
+      await wide.close();
+    }
+    const phone = await tab(390, scheme);
+    try {
+      await shot(phone.page, `chats-390-list-${scheme}`);
+      await phone.page.locator(".ch-list .ch-row").first().click();
+      await phone.page.locator(".ch-card-open .ch-card-body.drawn").waitFor();
+      await shot(phone.page, `chats-390-chat-${scheme}`);
+      await phone.page.getByRole("button", { name: "Ticket" }).click();
+      await phone.page
+        .frameLocator("iframe.ch-page")
+        .frameLocator("iframe")
+        .getByText("Sessions in Postgres")
+        .waitFor();
+      await shot(phone.page, `chats-390-ticket-${scheme}`);
+    } finally {
+      await phone.close();
+    }
+  }
+});
+
+test("answering: the card folds to Sent, the next one that waits opens, and nothing flashes in", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await tab(1440);
+  try {
+    const open = page.locator(".ch-card-open");
+    await open.locator("iframe").waitFor({ state: "attached" });
+    if (process.env.CHATS_DEBUG) {
+      await page.waitForTimeout(3000);
+      await page.screenshot({ path: path.join(process.env.CHATS_DEBUG, "answer.png") });
+      fs.writeFileSync(path.join(process.env.CHATS_DEBUG, "answer.html"), await open.innerHTML());
+    }
+    // What shows when an open card is added to the page: its body is transparent until its frame has drawn.
+    await page.evaluate(() => {
+      const seen: { card: string | null; opacity: string; drawn: boolean }[] = [];
+      (window as unknown as { __opened: typeof seen }).__opened = seen;
+      new MutationObserver((records) => {
+        for (const r of records)
+          for (const n of r.addedNodes) {
+            if (!(n instanceof HTMLElement) || !n.matches(".ch-card-open")) continue;
+            const body = n.querySelector<HTMLElement>(".ch-card-body");
+            seen.push({
+              card: n.getAttribute("data-card"),
+              opacity: body ? getComputedStyle(body).opacity : "none",
+              drawn: !!body?.classList.contains("drawn"),
+            });
+          }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    const answer = async (id: string) => {
+      const card = page.locator(`.ch-card-open[data-card="${id}"]`);
+      await card.locator("iframe").waitFor();
+      await card.getByRole("button", { name: "Use this window" }).click();
+      await card.getByRole("button", { name: "Send" }).click();
+    };
+    await answer(CARDS[2]);
+    // It folds to one line saying Sent, and the card before it opens.
+    await page.locator(`.ch-card[data-card="${CARDS[2]}"] .st`, { hasText: "Sent" }).waitFor();
+    await page.locator(`.ch-card-open[data-card="${CARDS[1]}"]`).waitFor();
+    assert.equal(await page.locator(".ch-card-open").count(), 1);
+    // Its frame draws, and only then is the card seen.
+    await page.locator(`.ch-card-open[data-card="${CARDS[1]}"] .ch-card-body.drawn`).waitFor();
+    await answer(CARDS[1]);
+    await page.locator(`.ch-card[data-card="${CARDS[1]}"] .st`, { hasText: "Sent" }).waitFor();
+    await page.locator(`.ch-card-open[data-card="${CARDS[0]}"]`).waitFor();
+    // What was sent is what the hub holds.
+    const r = await fetch(`http://127.0.0.1:${port}/hub/api/cards`, { headers: ownerHeaders(HUB) });
+    const cards = ((await r.json()) as CardsResponse).groups.flatMap((g) => g.cards);
+    for (const id of [CARDS[1], CARDS[2]]) {
+      const c = cards.find((x) => x.id === id);
+      assert.equal(c?.state, "sent");
+      assert.equal(c?.answer?.action, "Use this window");
+    }
+    const seen = await page.evaluate(
+      () =>
+        (window as unknown as { __opened: { card: string; opacity: string; drawn: boolean }[] })
+          .__opened,
+    );
+    // The card that opened next was added transparent, not yet drawn, then shown once its frame had.
+    const next = seen.find((s) => s.card === CARDS[1]);
+    assert.deepEqual(next && [next.opacity, next.drawn], ["0", false]);
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
