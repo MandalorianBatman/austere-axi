@@ -22,12 +22,12 @@ function bound(s: net.Server | dgram.Socket, bind: () => void): Promise<boolean>
   });
 }
 
-async function claim(port: number): Promise<boolean> {
+/** The socket that holds `port` for this process, or null when another process holds it. */
+async function claim(port: number): Promise<dgram.Socket | null> {
   const s = dgram.createSocket("udp4");
-  const ok = await bound(s, () => s.bind(port, "127.0.0.1"));
-  if (ok) s.unref();
-  else s.close();
-  return ok;
+  if (await bound(s, () => s.bind(port, "127.0.0.1"))) return s.unref();
+  s.close();
+  return null;
 }
 
 async function unused(port: number): Promise<boolean> {
@@ -43,7 +43,11 @@ export async function freePort(): Promise<number> {
   const start = randomInt(size);
   for (let i = 0; i < size; i++) {
     const port = FIRST + ((start + i) % size);
-    if ((await claim(port)) && (await unused(port))) return port;
+    // Claimed before it is probed: a probe binds the port, which could fail the server of the test that holds it.
+    const claimed = await claim(port);
+    if (!claimed) continue;
+    if (await unused(port)) return port;
+    claimed.close();
   }
   throw new Error(`no free port from ${FIRST} to ${LAST}`);
 }
