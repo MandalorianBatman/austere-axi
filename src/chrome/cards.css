@@ -359,7 +359,9 @@
   width: 100%;
   border: 0;
   background: var(--background);
-  color-scheme: normal;
+  /* Until its runtime starts a card's page names no colour scheme, and a frame whose own scheme is dark is then painted
+     opaque white. Light, it is transparent over the colour behind it, as the review page's .frame is (review.css). */
+  color-scheme: light;
 }
 .cc .cc-body iframe {
   pointer-events: none;
@@ -533,6 +535,8 @@
   display: block;
   width: 100%;
   border: 0;
+  /* Not white before its runtime starts, as .cc-body iframe. */
+  color-scheme: light;
 }
 .cf-tools,
 .cf-row {
