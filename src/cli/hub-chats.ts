@@ -115,16 +115,46 @@ export function permitKey(tool: string, input: unknown): string | null {
 }
 
 /** Keep words sent to a chat until its turn ends: a server stop before then sends them again. */
-export function keepWords(db: sqlite.DatabaseSync, chat: string, text: string): void {
-  db.prepare("INSERT INTO hub_chat_words (chat, text) VALUES (?, ?)").run(chat, text);
+export function keepWords(db: sqlite.DatabaseSync, chat: string, text: string, at: number): void {
+  db.prepare("INSERT INTO hub_chat_words (chat, text, at) VALUES (?, ?, ?)").run(chat, text, at);
 }
 
-export function keptWords(db: sqlite.DatabaseSync, chat: string): string[] {
-  return (
-    db.prepare("SELECT text FROM hub_chat_words WHERE chat = ? ORDER BY seq").all(chat) as {
-      text: string;
-    }[]
-  ).map((r) => r.text);
+export interface KeptWords {
+  text: string;
+  at: number;
+}
+
+export function keptWords(db: sqlite.DatabaseSync, chat: string): KeptWords[] {
+  return db
+    .prepare("SELECT text, at FROM hub_chat_words WHERE chat = ? ORDER BY seq")
+    .all(chat) as unknown as KeptWords[];
+}
+
+/**
+ * Whether Claude Code's record holds these words as a message the owner sent. Only the rows written after the words
+ * were sent count, and only rows of the owner's own: the record also holds system prompts and skill lists, which
+ * contain short words such as "ok" that nobody sent.
+ */
+export function savedInRecord(record: Buffer, words: KeptWords): boolean {
+  for (const line of record.subarray(words.at).toString("utf8").split("\n")) {
+    let row: { type?: string; message?: { content?: unknown } };
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (row.type !== "user") continue;
+    const c = row.message?.content;
+    const text = Array.isArray(c)
+      ? c
+          .map((b: { type?: string; text?: string }) => (b.type === "text" ? (b.text ?? "") : ""))
+          .join("")
+      : typeof c === "string"
+        ? c
+        : "";
+    if (text.trim() === words.text) return true;
+  }
+  return false;
 }
 
 export function dropWords(db: sqlite.DatabaseSync, chat: string): void {

@@ -46,7 +46,9 @@ CREATE TABLE IF NOT EXISTS hub_chat_allow (
 CREATE TABLE IF NOT EXISTS hub_chat_words (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   chat TEXT NOT NULL,
-  text TEXT NOT NULL
+  text TEXT NOT NULL,
+  -- The size of the chat's record when the words were sent: only what Claude Code wrote after it can hold them.
+  at INTEGER NOT NULL DEFAULT 0
 );
 `;
 

@@ -26,6 +26,7 @@ import {
   PLACES,
   keepWords,
   keptWords,
+  savedInRecord,
   patchHubChat,
   SUBCHATS,
   type HubChatRow,
@@ -149,14 +150,20 @@ export class ChatRunner {
       .all() as unknown as HubChatRow[]) {
       if (this.live.has(row.id)) continue;
       // Words Claude Code had not yet saved are sent again; if it had saved them all, it is told to carry on.
-      const record = fs.existsSync(this.transcript(row))
-        ? fs.readFileSync(this.transcript(row), "utf8")
-        : "";
-      const unsaved = keptWords(this.o.db, row.id).filter(
-        (w) => !record.includes(JSON.stringify(w).slice(1, -1)),
-      );
+      const has = fs.existsSync(this.transcript(row));
+      const record = has ? fs.readFileSync(this.transcript(row)) : Buffer.alloc(0);
+      const kept = keptWords(this.o.db, row.id);
+      const unsaved = kept.filter((w) => !savedInRecord(record, w)).map((w) => w.text);
       dropWords(this.o.db, row.id);
-      const again = unsaved.length ? unsaved : record ? [CUT_OFF] : [];
+      // The turn Claude Code did receive was cut off: it is told so before the words it never got.
+      const again =
+        unsaved.length && unsaved.length < kept.length
+          ? [CUT_OFF, ...unsaved]
+          : unsaved.length
+            ? unsaved
+            : has
+              ? [CUT_OFF]
+              : [];
       if (!again.length) {
         patchHubChat(this.o.db, row.id, { state: "idle" });
         continue;
@@ -288,7 +295,8 @@ export class ChatRunner {
     l.idle = undefined;
     if (!l.working) this.begin(l);
     patchHubChat(this.o.db, id, { state: "working", error: null });
-    keepWords(this.o.db, id, words);
+    const record = this.transcript(row);
+    keepWords(this.o.db, id, words, fs.existsSync(record) ? fs.statSync(record).size : 0);
     // "later": words sent during a turn wait for it to end and run as a turn of their own; the default would fold
     // them into the turn that is running, which ends once.
     const line = JSON.stringify({
@@ -552,6 +560,8 @@ export class ChatRunner {
         text: l.said || (typeof m.result === "string" ? m.result : ""),
         error: m.is_error === true && !aborted ? String(m.result ?? "the turn failed") : null,
       };
+      // No ask of a turn outlives its result, so a card left by a stopped turn no longer decides anything.
+      closePermits(this.o.db, id);
       // Words waiting behind a stopped turn run next: the stop is done, and what they say starts afresh.
       if (l.stopping) clearTimeout(l.stopping);
       l.stopping = undefined;

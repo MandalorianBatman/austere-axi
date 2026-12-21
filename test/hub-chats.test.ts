@@ -15,7 +15,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { ALLOW_CHAT, ALLOW_ONCE, DENY, permit, permitKey } from "../src/cli/hub-chats.ts";
+import {
+  ALLOW_CHAT,
+  ALLOW_ONCE,
+  DENY,
+  permit,
+  permitKey,
+  savedInRecord,
+} from "../src/cli/hub-chats.ts";
 import { openDatabase } from "../src/cli/hub.ts";
 import { chatMcpConfig, claudeChatArgs, CHAT_PERMISSION_TOOL } from "../src/cli/adapters/claude.ts";
 import { findOnPath } from "../src/cli/programs.ts";
@@ -472,7 +479,7 @@ test(
     // The model hangs on "HANG" until the server has been restarted, and then answers the same words.
     let restarted = false;
     const model = await fakeAnthropic((t, tools) =>
-      /HANG/.test(t.words) && restarted
+      (/HANG/.test(t.words) || /hub restarted/.test(t.words)) && restarted
         ? [{ type: "text", text: `Echo: ${t.words}` }]
         : script(t, tools),
     );
@@ -500,13 +507,17 @@ test(
       failed ||= d.hub?.error != null;
       return (
         d.status !== "working" &&
-        d.turns.some((t) => t.who === "mate" && /Echo: HANG please/.test(t.text))
+        d.turns.some(
+          (t) => t.who === "mate" && /Echo: (HANG please|The hub restarted)/.test(t.text),
+        )
       );
     });
     const final = await again.api<ChatDetailResponse>(`/chats/${made.id}`);
     assert.equal(failed, false, "the chat was marked failed while it resumed");
     // Words Claude Code never saved are not lost, and it is not told to carry on a turn it never received.
-    assert.deepEqual(owner(final), ["first", "HANG please"]);
+    // Either order of the kill and the save: the words are in the chat, and a turn that was cut is told so.
+    assert.equal(owner(final)[0], "first");
+    assert.ok(owner(final).includes("HANG please"), owner(final).join("|"));
   },
 );
 
@@ -577,6 +588,30 @@ test("the plugin's chat hook stands aside inside a hub chat, and the chat's own 
 });
 
 // ── no Claude Code needed ──
+
+test("words count as saved only by the owner's own rows written after they were sent", () => {
+  const before = JSON.stringify({
+    type: "system",
+    message: { content: "Reply ok or no, then continue" },
+  });
+  const skills = JSON.stringify({
+    type: "user",
+    message: { content: [{ type: "text", text: "Skills: ok, no, stop" }] },
+  });
+  const head = `${before}\n${skills}\n`;
+  const at = Buffer.byteLength(head);
+  const sent = (text: string) => ({ text, at });
+  // "ok" is in the record, but never as a message sent after it.
+  assert.equal(savedInRecord(Buffer.from(head), sent("ok")), false);
+  assert.equal(savedInRecord(Buffer.from(head), sent("stop")), false);
+  const saved = `${head}${JSON.stringify({ type: "user", message: { content: [{ type: "text", text: "ok" }] } })}\n`;
+  assert.equal(savedInRecord(Buffer.from(saved), sent("ok")), true);
+  // The same words sent earlier in the record do not stand for a later send.
+  assert.equal(
+    savedInRecord(Buffer.from(saved), { text: "ok", at: Buffer.byteLength(saved) }),
+    false,
+  );
+});
 
 test("the process starts with every permission ask routed to the hub and no bypass", () => {
   const run = {

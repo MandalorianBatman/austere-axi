@@ -230,7 +230,22 @@ test("Stop with words waiting leaves the next turn to run, even when it takes lo
   const chat = await r.create({ task: "HOLD this", folder: repo("stop-wait"), place: "folder" });
   await until("the live text", () => r.liveOf(chat.id).text.includes("partial answer"));
   await r.send(chat.id, "LONG next words");
+  postCard(db, {
+    session: chat.id,
+    title: "Claude wants to use Bash",
+    kind: "decision",
+    task: "permit-toolu_stop",
+    text: "ls",
+    actions: [{ label: "Allow once" }],
+    priority: 1,
+  });
   r.stop(chat.id);
+  // The stopped turn's card closes at its result, while the waiting turn still runs.
+  await until(
+    "the card closed",
+    () => !db.prepare("SELECT 1 FROM cards WHERE session = ? AND state = 'open'").get(chat.id),
+  );
+  assert.equal(state(chat.id), "working");
   // The next turn runs for six seconds, past the four after which a turn that ignores Stop is killed.
   await until(
     "the waiting words answered",
