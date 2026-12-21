@@ -9,7 +9,14 @@ import { ChevronRight, X } from "lucide-react";
 import type { HubCard } from "../shared/hub-api.ts";
 import { KIND_LABEL, markDone, openExternal } from "./hub-cards.tsx";
 import type { useDrafts } from "./hub-cards.tsx";
-import { Files, FocusFrame, openTerminalFor, results, sentLine } from "./card-focus.tsx";
+import {
+  CardThread,
+  Files,
+  FocusFrame,
+  openTerminalFor,
+  results,
+  sentLine,
+} from "./card-focus.tsx";
 import {
   DECLINE,
   defaultAction,
@@ -236,32 +243,39 @@ export function OpenInlineCard({
             ))}
           </ul>
         ) : null}
-        {asks && c.state !== "sent" && c.state !== "done" ? (
+        {c.thread.length || c.revisions?.length ? (
+          <CardThread card={c} onParts={(ids) => outline.current?.(ids)} />
+        ) : null}
+        {c.state !== "sent" && c.state !== "done" ? (
           <footer>
-            <label className="ch-reply">
-              <span className="sr-only">Reply</span>
-              <textarea
-                rows={1}
-                placeholder={
-                  c.kind === "decision" || c.kind === "plan"
-                    ? "Your answer, in words"
-                    : "Anything to add?"
-                }
-                value={draft.reply}
-                disabled={writing}
-                onChange={(e) => update({ reply: e.target.value })}
-              />
-            </label>
+            {asks ? (
+              <label className="ch-reply">
+                <span className="sr-only">Reply</span>
+                <textarea
+                  rows={1}
+                  placeholder={
+                    c.kind === "decision" || c.kind === "plan"
+                      ? "Your answer, in words"
+                      : "Anything to add?"
+                  }
+                  value={draft.reply}
+                  disabled={writing}
+                  onChange={(e) => update({ reply: e.target.value })}
+                />
+              </label>
+            ) : null}
             <span className="grow" />
-            <button
-              type="button"
-              className="btn sm"
-              aria-pressed={annotating && !writing}
-              disabled={writing}
-              onClick={() => setAnnotating((a) => !a)}
-            >
-              Annotate
-            </button>
+            {asks ? (
+              <button
+                type="button"
+                className="btn sm"
+                aria-pressed={annotating && !writing}
+                disabled={writing}
+                onClick={() => setAnnotating((a) => !a)}
+              >
+                Annotate
+              </button>
+            ) : null}
             {offersDecline(c) ? (
               <button
                 type="button"
@@ -289,16 +303,18 @@ export function OpenInlineCard({
                 {a.label}
               </button>
             ))}
-            <button
-              type="button"
-              className="btn sm ink"
-              disabled={!isReady(draft, c) || sending}
-              onClick={() => void sendNow()}
-            >
-              Send
-            </button>
+            {asks ? (
+              <button
+                type="button"
+                className="btn sm ink"
+                disabled={!isReady(draft, c) || sending}
+                onClick={() => void sendNow()}
+              >
+                Send
+              </button>
+            ) : null}
           </footer>
-        ) : sentAnswer ? (
+        ) : sentAnswer && c.thread.every((m) => m.who === "terminal") ? (
           <p className="ch-sent" role="status">
             {sentLine(c)}
             {c.source === "agent" && !c.answer?.via?.startsWith("gh ") && !read

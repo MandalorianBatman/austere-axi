@@ -16,6 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
+import { recordTerminal } from "../../src/cli/card-thread.ts";
 import type { CardsResponse } from "../../src/shared/hub-api.ts";
 import { ownerHeaders } from "../owner.ts";
 import { freePort } from "../port.ts";
@@ -844,6 +845,57 @@ test("a chat with a page but no summary yet says so in the panel its Summary tab
   try {
     const panel = page.getByRole("tabpanel", { name: "Summary", exact: true });
     assert.match((await panel.textContent()) ?? "", /No summary yet/);
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+// docs/cards.md, Run in Terminal: the exit status and the output come back as a line of the card's thread, on any card.
+test("a command run from an open card leaves its exit status and output on the card", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const asked = otherChat("terminal-chat").post("Check the backup server");
+  const { page, problems, close } = await tab(1440, "dark", "&chat=terminal-chat");
+  try {
+    const open = page.locator(`.ch-card-open[data-card="${asked}"]`);
+    await open.waitFor();
+    // As the server keeps a run that failed, which leaves the card waiting (finishRun).
+    const db = new DatabaseSync(path.join(HUB, "hub.db"));
+    db.exec("PRAGMA busy_timeout = 5000");
+    recordTerminal(
+      db,
+      asked,
+      "",
+      "Step 1 failed: exit status 7\nChecking the backup server\ncurl: (7) Could not connect to server",
+    );
+    db.close();
+    const result = open.getByRole("list", { name: "Thread" }).getByRole("listitem");
+    await result.waitFor();
+    assert.match((await result.textContent()) ?? "", /^Terminal · .*Step 1 failed: exit status 7/);
+    assert.equal(
+      await result.getByLabel("Terminal output").textContent(),
+      "Checking the backup server\ncurl: (7) Could not connect to server",
+    );
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+// docs/cards.md, The dashboard: an open card offers Done, on a note too, which asks nothing.
+test("a note open in a chat has Done, which folds it away, and nothing to answer with", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const note = otherChat("note-chat").post("The index is rebuilt", "note");
+  const { page, problems, close } = await tab(1440, "dark", "&chat=note-chat");
+  try {
+    const open = page.locator(`.ch-card-open[data-card="${note}"]`);
+    const done = open.getByRole("button", { name: "Done" });
+    await done.waitFor();
+    assert.equal(await open.getByRole("textbox").count(), 0);
+    assert.equal(await open.getByRole("button", { name: "Send" }).count(), 0);
+    await done.click();
+    await page.locator(`.ch-card[data-card="${note}"] .st`, { hasText: "done" }).waitFor();
+    assert.equal(await open.count(), 0);
     assert.deepEqual(problems, []);
   } finally {
     await close();

@@ -138,13 +138,16 @@ export function ChatsView(): ReactElement {
     held && drawn.includes(held) && waitsOnYou(held)
       ? focused === held.id || inCard(held.id) || isReady(draftFor(answers.drafts, held))
       : false;
-  // The card that waits opens; with none waiting, the last one, unless it was answered (it shows as Sent) or folded.
+  // The card that waits opens; with none waiting, the last one, unless it was answered (it shows as Sent), put away or
+  // folded.
   const last = drawn.at(-1);
   const openId =
     handOpen?.id ??
     (holding ? held?.id : undefined) ??
     drawn.findLast(waitsOnYou)?.id ??
-    (last && last.state !== "sent" && last.id !== folded?.id ? last.id : null);
+    (last && last.state !== "sent" && last.state !== "done" && last.id !== folded?.id
+      ? last.id
+      : null);
   useEffect(() => {
     opening.current = openId;
   });

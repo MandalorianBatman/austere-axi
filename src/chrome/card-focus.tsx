@@ -362,7 +362,13 @@ function TerminalResult({ text }: { text: string }): ReactElement {
 }
 
 /** The card's thread: your answers, whether the Mothership took them, and what it and the crewmate wrote back. */
-function Thread({ card, onParts }: { card: HubCard; onParts(ids: string[]): void }): ReactElement {
+export function CardThread({
+  card,
+  onParts,
+}: {
+  card: HubCard;
+  onParts(ids: string[]): void;
+}): ReactElement {
   // A new version of the card is a line of its own, between the messages around it by time.
   const lines = [
     ...card.thread.map((m) => ({ at: m.at, m, rev: null })),
@@ -729,7 +735,7 @@ export function CardFocus(p: FocusProps): ReactElement {
             </ul>
           ) : null}
           {c.thread.length || c.revisions?.length ? (
-            <Thread card={c} onParts={(ids) => outlineParts.current?.(ids)} />
+            <CardThread card={c} onParts={(ids) => outlineParts.current?.(ids)} />
           ) : null}
           {sentAnswer && c.thread.every((m) => m.who === "terminal") ? (
             <p className="cf-sent" role="status">
