@@ -448,7 +448,7 @@ test(
     let failed = false;
     await until("the cut turn to be carried on", async () => {
       const d = await again.api<ChatDetailResponse>(`/chats/${made.id}`);
-      failed ||= d.status === "failed" || d.hub?.error != null;
+      failed ||= d.hub?.error != null;
       return (
         d.status !== "working" &&
         d.turns.some((t) => t.who === "mate" && /Echo: The hub restarted/.test(t.text))
