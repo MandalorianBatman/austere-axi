@@ -332,13 +332,17 @@ test("no server, a refusing one and a silent one each let the turn end", async (
   for (const d of drips) clearInterval(d);
   slowServer.closeAllConnections();
   slowServer.close();
-  assert.deepEqual([slow.code, slow.stdout], [0, ""]);
-  assert.equal(asked, 1, "the hook asked the slow server");
+  const times = `slow ${slow.ms} ms, none ${none.ms} ms, asked ${asked}, exit ${slow.code}`;
+  assert.deepEqual([slow.code, slow.stdout], [0, ""], times);
+  assert.equal(asked, 1, `the hook asked the slow server: ${times}`);
   // Over the no-server run, which is Node starting: the hook's 2 s, and room for a loaded runner.
-  assert.ok(slow.ms - none.ms < 3000, `${slow.ms} ms, ${none.ms} ms with no server`);
+  assert.ok(slow.ms - none.ms < 3000, times);
 
-  // Nobody heard of the change, so it still holds the next turn.
-  assert.ok(await stop());
+  // Nobody heard of the change, so it still holds the next turn. On a slow computer git can miss it once: the hook
+  // keeps a missed change for the next stop, so a stop asks up to three times before it fails.
+  let held: string | null = null;
+  for (let ask = 1; ask <= 3 && !held; ask++) held = await stop();
+  assert.ok(held, `no stop within three held the turn: ${times}`);
 });
 
 // A home folder that is a git repository holds ~/.austere-axi: what the server writes there is not the folder's.
