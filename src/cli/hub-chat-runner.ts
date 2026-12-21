@@ -48,8 +48,6 @@ const MAX_ERR = 600;
 /** What a chat is told when the server stopped while it worked. */
 const CUT_OFF =
   "The hub restarted while you were working, so your last turn was cut off. Carry on from where you stopped.";
-/** Claude Code gives a tool call this long to answer: a permission card may wait that long for the owner. */
-const TOOL_TIMEOUT_MS = 65 * 60_000;
 
 /** What the API answers a refused request with: the words and a status (the request's mistake by default, a missing chat, or a failure here). */
 export class ChatError extends Error {
@@ -403,7 +401,6 @@ export class ChatRunner {
     env.AUSTERE_HUB_CHAT = row.id;
     // Without it an interrupted turn says nothing, and Stop would wait for the kill.
     env.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS = "1";
-    env.MCP_TOOL_TIMEOUT = String(TOOL_TIMEOUT_MS);
     const spec = spawnSpec(bin, args, process.platform, env);
     const child = spawn(spec.file, spec.args, {
       cwd: row.cwd,

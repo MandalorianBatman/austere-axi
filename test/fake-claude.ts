@@ -30,11 +30,15 @@ const record = path.join(
 );
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** A turn is queued or running. Words that arrive then without priority "later" join it, as Claude Code does by default. */
-/** Turns taken from stdin and not yet finished. */
+/** Turns taken from stdin and not yet finished. Words that arrive then without priority "later" join one, as Claude Code does by default. */
 let open = 0;
 let held: (() => void) | null = null;
 let chain: Promise<void> = Promise.resolve();
+
+/** Claude Code says idle only once every waiting turn is done; this turn is still counted in `open`. */
+function idle(): void {
+  if (open === 1) out({ type: "system", subtype: "session_state_changed", state: "idle" });
+}
 
 async function turn(words: string): Promise<void> {
   try {
@@ -67,7 +71,15 @@ async function run(words: string): Promise<void> {
     });
     await new Promise<void>((r) => (held = r));
     held = null;
-    out({ type: "system", subtype: "session_state_changed", state: "idle" });
+    // What an interrupted turn sends: a result marked as an error, then idle once nothing waits.
+    out({
+      type: "result",
+      is_error: true,
+      subtype: "error_during_execution",
+      terminal_reason: "aborted_streaming",
+      result: "Request was aborted",
+    });
+    idle();
     return;
   }
   if (/SLOW/.test(words)) await sleep(400);
@@ -82,7 +94,7 @@ async function run(words: string): Promise<void> {
     process.stdout.write(bytes.subarray(0, at));
     await sleep(50);
     process.stdout.write(bytes.subarray(at));
-    out({ type: "system", subtype: "session_state_changed", state: "idle" });
+    idle();
     return;
   }
   fs.appendFileSync(
@@ -94,7 +106,7 @@ async function run(words: string): Promise<void> {
     message: { role: "assistant", content: [{ type: "text", text }] },
   });
   out({ type: "result", is_error: false, result: text });
-  out({ type: "system", subtype: "session_state_changed", state: "idle" });
+  idle();
 }
 
 let buffer = "";

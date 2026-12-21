@@ -156,8 +156,8 @@ export function chatHookSettings(node: string, cli: string): object {
 }
 
 /**
- * The MCP server that answers permission asks. A card can wait on the owner for an hour, so the server carries its own
- * timeout (milliseconds): the overall MCP_TOOL_TIMEOUT alone does not cover a per-server limit.
+ * The MCP server that answers permission asks. A card can wait on the owner for an hour, and Claude Code aborts a tool
+ * call that stays silent for longer than the server's timeout (milliseconds), which MCP_TOOL_TIMEOUT does not change.
  */
 export function chatMcpConfig(c: Pick<ChatRun, "id" | "node" | "cli" | "stateDir">): object {
   return {

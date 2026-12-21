@@ -192,7 +192,6 @@ test("the process gets a run's environment, its settings by path, and no session
   assert.equal(s.env.AUSTERE_AXI_STATE_DIR, STATE);
   assert.equal(s.env.AUSTERE_AXI_PORT, "4389");
   assert.equal(s.env.AUSTERE_AXI_RUN_ID, undefined);
-  assert.ok(Number(s.env.MCP_TOOL_TIMEOUT) > 60 * 60_000, "a permission card may wait an hour");
   const pathKey = Object.keys(s.env).find((k) => k.toUpperCase() === "PATH") as string;
   assert.ok(
     fs.existsSync(path.join(s.env[pathKey].split(path.delimiter)[0], "austere-axi")),
