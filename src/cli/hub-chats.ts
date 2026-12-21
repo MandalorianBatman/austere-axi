@@ -133,26 +133,30 @@ export function keptWords(db: sqlite.DatabaseSync, chat: string): KeptWords[] {
 /**
  * Whether Claude Code's record holds these words as a message the owner sent. Only the rows written after the words
  * were sent count, and only rows of the owner's own: the record also holds system prompts and skill lists, which
- * contain short words such as "ok" that nobody sent.
+ * contain short words such as "ok" that nobody sent. The words must make a whole line of the row.
  */
 export function savedInRecord(record: Buffer, words: KeptWords): boolean {
   for (const line of record.subarray(words.at).toString("utf8").split("\n")) {
-    let row: { type?: string; message?: { content?: unknown } };
+    let row: { type?: string; isMeta?: boolean; message?: { content?: unknown } };
     try {
       row = JSON.parse(line);
     } catch {
       continue;
     }
-    if (row.type !== "user") continue;
+    if (row.type !== "user" || row.isMeta) continue;
     const c = row.message?.content;
+    // Messages sent close together may be saved as one row of several blocks, or as lines of one text.
     const text = Array.isArray(c)
       ? c
           .map((b: { type?: string; text?: string }) => (b.type === "text" ? (b.text ?? "") : ""))
-          .join("")
+          .join("\n")
       : typeof c === "string"
         ? c
         : "";
-    if (text.trim() === words.text) return true;
+    if (`\n${text}\n`.includes(`\n${words.text}\n`)) return true;
+    // A slash command is saved as its tags, not as the words typed.
+    const command = /^\/(\S+)/.exec(words.text)?.[1];
+    if (command && new RegExp(`<command-name>/?${command}</command-name>`).test(text)) return true;
   }
   return false;
 }

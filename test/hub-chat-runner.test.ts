@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { postCard } from "../src/cli/cards.ts";
-import { getHubChat } from "../src/cli/hub-chats.ts";
+import { getHubChat, keepWords } from "../src/cli/hub-chats.ts";
 import { ChatRunner } from "../src/cli/hub-chat-runner.ts";
 import { openDatabase } from "../src/cli/hub.ts";
 
@@ -223,6 +223,36 @@ test("a chat the server stopped mid-turn starts again with its session resumed",
     .at(-1) as Record<string, any>;
   assert.ok(resumed.args.includes("--resume"));
   await until("idle", () => state(chat.id) === "idle");
+});
+
+test("a restart after some words were saved tells the chat its turn was cut, then sends the unsaved words", async () => {
+  const first = runner();
+  const chat = await first.create({
+    task: "HOLD for words",
+    folder: repo("cut-words"),
+    place: "folder",
+  });
+  await until("the live text", () => first.liveOf(chat.id).text.includes("partial"));
+  first.close();
+  // "saved" reached Claude Code's record before the stop; "unsaved" did not.
+  const record = recordOf(chat.cwd, chat.id);
+  const at = fs.statSync(record).size;
+  fs.appendFileSync(
+    record,
+    `${JSON.stringify({ type: "user", message: { content: "saved words" } })}\n`,
+  );
+  db.prepare("DELETE FROM hub_chat_words WHERE chat = ?").run(chat.id);
+  keepWords(db, chat.id, "saved words", at);
+  keepWords(db, chat.id, "unsaved words", at);
+  const mark = logged().length;
+  runner().resumeCut();
+  await until("both sent", () => /unsaved words/.test(JSON.stringify(logged().slice(mark))));
+  const sent = logged()
+    .slice(mark)
+    .flatMap((l) => (l.line?.type === "user" ? [JSON.stringify(l.line)] : []));
+  assert.match(sent[0], /The hub restarted/);
+  assert.match(sent[1], /unsaved words/);
+  assert.equal(sent.length, 2, "the saved words are not sent again");
 });
 
 test("Stop with words waiting leaves the next turn to run, even when it takes longer than the stop wait", async () => {

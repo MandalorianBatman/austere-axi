@@ -514,7 +514,6 @@ test(
     });
     const final = await again.api<ChatDetailResponse>(`/chats/${made.id}`);
     assert.equal(failed, false, "the chat was marked failed while it resumed");
-    // Words Claude Code never saved are not lost, and it is not told to carry on a turn it never received.
     // Either order of the kill and the save: the words are in the chat, and a turn that was cut is told so.
     assert.equal(owner(final)[0], "first");
     assert.ok(owner(final).includes("HANG please"), owner(final).join("|"));
@@ -611,6 +610,32 @@ test("words count as saved only by the owner's own rows written after they were 
     savedInRecord(Buffer.from(saved), { text: "ok", at: Buffer.byteLength(saved) }),
     false,
   );
+  const row = (o: object) => `${JSON.stringify({ type: "user", ...o })}\n`;
+  // Messages sent close together: several blocks in one row, or lines of one text.
+  const merged =
+    head +
+    row({
+      message: {
+        content: [
+          { type: "text", text: "first" },
+          { type: "text", text: "second" },
+        ],
+      },
+    });
+  assert.equal(savedInRecord(Buffer.from(merged), sent("second")), true);
+  assert.equal(savedInRecord(Buffer.from(merged), sent("sec")), false);
+  const lines = head + row({ message: { content: "one\ntwo" } });
+  assert.equal(savedInRecord(Buffer.from(lines), sent("two")), true);
+  // A slash command is saved as its tags.
+  const command =
+    head +
+    row({
+      message: { content: "<command-name>/review</command-name>\n<command-args>x</command-args>" },
+    });
+  assert.equal(savedInRecord(Buffer.from(command), sent("/review x")), true);
+  // A row the harness wrote for itself is not the owner's message.
+  const meta = head + row({ isMeta: true, message: { content: "ok" } });
+  assert.equal(savedInRecord(Buffer.from(meta), sent("ok")), false);
 });
 
 test("the process starts with every permission ask routed to the hub and no bypass", () => {
