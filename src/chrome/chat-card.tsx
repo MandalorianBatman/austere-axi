@@ -1,21 +1,28 @@
 // A card inside a chat (chats-thread.tsx): one line when folded, and when open its body answered in place with the
 // focused card's frame and the same drafts (card-answer.ts), so an answer sent here is the one the Cards view sends.
-// A card that was answered shows as Sent, one line, until the owner opens it.
-import { useRef, useState } from "react";
+// A card that was answered shows as Sent, one line, until the owner opens it. A card that opens draws its body first,
+// off to the side in the window, with its one line in its place, and takes its place in one step once the body has
+// said how tall it is: it never shows empty and then changes size.
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 import type { HubCard } from "../shared/hub-api.ts";
-import { KIND_LABEL } from "./hub-cards.tsx";
+import { KIND_LABEL, markDone, openExternal } from "./hub-cards.tsx";
 import type { useDrafts } from "./hub-cards.tsx";
-import { FocusFrame } from "./card-focus.tsx";
+import { Files, FocusFrame, openTerminalFor, sentLine } from "./card-focus.tsx";
 import {
+  DECLINE,
   defaultAction,
   draftFor,
   firstEmpty,
   isReady,
+  offersDecline,
+  waitingDecision,
   withNote,
   withState,
 } from "./card-answer.ts";
+import type { Draft } from "./card-answer.ts";
+import { DraftTag } from "./draft-tag.tsx";
 import { PrLine } from "./pr-line.tsx";
 import { since } from "./format.ts";
 import { TaskKey } from "./task-key.tsx";
@@ -32,6 +39,12 @@ export function cardStanding(c: HubCard): string {
 /** Whether the card asks the owner for something and has not been answered. */
 export const waitsOnYou = (c: HubCard): boolean =>
   c.state === "open" && c.kind !== "note" && !c.draft;
+
+/** Whether the owner has put an answer, a reply or a note on the card and not sent it. */
+export const hasDraft = (d: Draft): boolean => !!d.action || !!d.reply.trim() || d.notes.length > 0;
+
+/** Longest a card waits for its body to draw before it opens regardless (a frame that never loaded). */
+const DRAW_WAIT_MS = 4000;
 
 export function FoldedCard({
   card: c,
@@ -62,20 +75,22 @@ export function OpenInlineCard({
   card: c,
   answers,
   onFold,
-  onDrawn,
+  onShown,
 }: {
   card: HubCard;
   answers: ReturnType<typeof useDrafts>;
-  /** Its frame has drawn. */
-  onDrawn?: () => void;
-  /** The owner closed it by hand; absent when it is open because it is the one that waits. */
+  /** The card has taken its place in the chat, drawn. */
+  onShown?: () => void;
+  /** The owner can close it by hand; absent when it is open because it is the one that waits. */
   onFold?: () => void;
 }): ReactElement {
   const draft = draftFor(answers.drafts, c);
   const [annotating, setAnnotating] = useState(false);
   const [sending, setSending] = useState(false);
-  // The body shows once its frame has drawn, in the room it will take: a card opening never flashes in at the wrong size.
-  const [drawn, setDrawn] = useState(false);
+  const [terminal, setTerminal] = useState("");
+  // A plain body has no frame to wait for.
+  const [placed, setPlaced] = useState(!!c.body_default);
+  const section = useRef<HTMLElement>(null);
   const focusQuestion = useRef<((key: string) => void) | null>(null);
   const outline = useRef<((ids: string[]) => void) | null>(null);
   const writing = !!c.draft;
@@ -99,125 +114,194 @@ export function OpenInlineCard({
     await answers.sendAnswers([c.id]);
     setSending(false);
   };
+  // Off to the side at the width of the card's line, so the body is laid out as it will be; unseen, so unreachable.
+  useLayoutEffect(() => {
+    const el = section.current;
+    const row = el?.previousElementSibling;
+    if (placed || !el || !row) return;
+    el.style.width = `${row.getBoundingClientRect().width}px`;
+    el.inert = true;
+    return () => {
+      el.style.width = "";
+      el.inert = false;
+    };
+  }, [placed]);
+  useEffect(() => {
+    if (placed) return;
+    let late: ReturnType<typeof setTimeout> | undefined;
+    // A hidden tab draws no frame: the wait runs while the tab is shown and starts over on each showing.
+    const wait = () => {
+      clearTimeout(late);
+      if (document.visibilityState !== "hidden")
+        late = setTimeout(() => setPlaced(true), DRAW_WAIT_MS);
+    };
+    document.addEventListener("visibilitychange", wait);
+    wait();
+    return () => {
+      document.removeEventListener("visibilitychange", wait);
+      clearTimeout(late);
+    };
+  }, [placed]);
+  const shown = useRef(onShown);
+  shown.current = onShown;
+  useLayoutEffect(() => {
+    if (placed) shown.current?.();
+  }, [placed]);
+  const sentAnswer = c.state === "sent" && c.answer;
   return (
-    <section
-      className={`ch-card-open k-${c.kind}`}
-      data-card={c.id}
-      aria-label={`${KIND_LABEL[c.kind]}: ${c.title}`}
-    >
-      <header>
-        <span className="cc-kind">{KIND_LABEL[c.kind]}</span>
-        {c.task_key ? <TaskKey name={c.task_key} /> : null}
-        <span className="ttl">{c.title}</span>
-        <span className="st">{cardStanding(c)}</span>
-        <time dateTime={new Date(c.updated_at).toISOString()}>{since(c.updated_at)}</time>
-        {onFold ? (
-          <button type="button" className="btn sm ghost" aria-expanded="true" onClick={onFold}>
-            Fold
-          </button>
-        ) : null}
-      </header>
-      {c.body_default ? (
-        c.text && c.text.trim() !== c.title.trim() ? (
-          <p className="ch-card-text">{c.text}</p>
-        ) : null
-      ) : (
-        <div className={`ch-card-body${drawn ? " drawn" : ""}`}>
-          <FocusFrame
-            key={c.id}
-            card={c}
-            draft={draft}
-            annotating={annotating}
-            onState={(state, field) => answers.setDraft(c, (d) => withState(d, state, field))}
-            onNote={(n) => answers.setDraft(c, (d) => withNote(d, n, writing))}
-            onAction={(label) => {
-              if (!writing) update({ action: label });
-            }}
-            // The keys of the focused card (J, K, Ctrl+1) belong to that view: here the buttons are the way.
-            onKey={() => {}}
-            onToggle={() => setAnnotating((a) => !a)}
-            onTerminal={() => {}}
-            openUrl={(url) => {
-              try {
-                const u = new URL(String(url));
-                if (/^(https?|mailto):$/.test(u.protocol) && u.origin !== location.origin)
-                  window.open(u.href, "_blank", "noopener");
-              } catch {
-                // not an address
-              }
-            }}
-            onQuestions={(questions) => answers.setDraft(c, (d) => ({ ...d, questions }))}
-            focusRef={focusQuestion}
-            outline={c.since_changed ?? []}
-            outlineRef={outline}
-            onDrawn={() => {
-              setDrawn(true);
-              onDrawn?.();
-            }}
-          />
-        </div>
-      )}
-      {c.pr ? <PrLine pr={c.pr} /> : null}
-      {draft.notes.length ? (
-        <ul className="ch-card-notes" aria-label="Your notes">
-          {draft.notes.map((n, i) => (
-            <li key={i}>{n.note}</li>
-          ))}
-        </ul>
-      ) : null}
-      {asks && c.state !== "sent" && c.state !== "done" ? (
-        <footer>
-          <label className="ch-reply">
-            <span className="sr-only">Reply</span>
-            <textarea
-              rows={1}
-              placeholder={
-                c.kind === "decision" || c.kind === "plan"
-                  ? "Your answer, in words"
-                  : "Anything to add?"
-              }
-              value={draft.reply}
-              disabled={writing}
-              onChange={(e) => update({ reply: e.target.value })}
+    <>
+      {placed ? null : <FoldedCard card={c} onOpen={() => {}} />}
+      <section
+        ref={section}
+        className={`ch-card-open k-${c.kind}${placed ? "" : " arriving"}`}
+        data-card={c.id}
+        aria-label={`${KIND_LABEL[c.kind]}: ${c.title}`}
+      >
+        <header>
+          <span className="cc-kind">{KIND_LABEL[c.kind]}</span>
+          {c.task_key ? <TaskKey name={c.task_key} /> : null}
+          <span className="ttl">{c.title}</span>
+          <DraftTag card={c} />
+          <span className="st">{cardStanding(c)}</span>
+          {c.url && c.url.toLowerCase() !== c.pr?.url && /^(https?|mailto):/i.test(c.url) ? (
+            <a href={c.url} target="_blank" rel="noopener noreferrer">
+              Open link
+            </a>
+          ) : null}
+          <time dateTime={new Date(c.updated_at).toISOString()}>{since(c.updated_at)}</time>
+          {onFold ? (
+            <button type="button" className="btn sm ghost" aria-expanded="true" onClick={onFold}>
+              Fold
+            </button>
+          ) : null}
+        </header>
+        {c.body_default ? (
+          c.text && c.text.trim() !== c.title.trim() ? (
+            <p className="ch-card-text">{c.text}</p>
+          ) : null
+        ) : (
+          <div className="ch-card-body">
+            <FocusFrame
+              key={c.id}
+              card={c}
+              draft={draft}
+              annotating={annotating}
+              onState={(state, field) => answers.setDraft(c, (d) => withState(d, state, field))}
+              onNote={(n) => answers.setDraft(c, (d) => withNote(d, n, writing))}
+              onAction={(label) => {
+                if (!writing) update({ action: label });
+              }}
+              // The keys of the focused card (J, K, Ctrl+1) belong to that view: here the buttons are the way.
+              onKey={() => {}}
+              onToggle={() => setAnnotating((a) => !a)}
+              onTerminal={(command) => {
+                setTerminal("Opening a terminal…");
+                void openTerminalFor(c, command).then(setTerminal);
+              }}
+              openUrl={openExternal}
+              onQuestions={(questions) => answers.setDraft(c, (d) => ({ ...d, questions }))}
+              focusRef={focusQuestion}
+              outline={c.since_changed ?? []}
+              outlineRef={outline}
+              onDrawn={() => setPlaced(true)}
             />
-          </label>
-          <span className="grow" />
-          <button
-            type="button"
-            className="btn sm"
-            aria-pressed={annotating && !writing}
-            disabled={writing}
-            onClick={() => setAnnotating((a) => !a)}
-          >
-            Annotate
-          </button>
-          {actions.map((a) => (
+          </div>
+        )}
+        {c.pr ? <PrLine pr={c.pr} /> : null}
+        <Files card={c} />
+        {terminal ? (
+          <p className="ch-sent" role="status">
+            {terminal}
+          </p>
+        ) : null}
+        {draft.notes.length ? (
+          <ul className="ch-card-notes" aria-label="Your notes">
+            {draft.notes.map((n, i) => (
+              <li key={i}>
+                {n.quote ? <q>{n.quote}</q> : null}
+                <span>{n.note}</span>
+                <button
+                  type="button"
+                  aria-label="Remove note"
+                  onClick={() => update({ notes: draft.notes.filter((_, j) => j !== i) })}
+                >
+                  <X aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {asks && c.state !== "sent" && c.state !== "done" ? (
+          <footer>
+            <label className="ch-reply">
+              <span className="sr-only">Reply</span>
+              <textarea
+                rows={1}
+                placeholder={
+                  c.kind === "decision" || c.kind === "plan"
+                    ? "Your answer, in words"
+                    : "Anything to add?"
+                }
+                value={draft.reply}
+                disabled={writing}
+                onChange={(e) => update({ reply: e.target.value })}
+              />
+            </label>
+            <span className="grow" />
             <button
-              key={a.label}
               type="button"
               className="btn sm"
-              aria-pressed={draft.action === a.label}
-              disabled={writing || (loading && waitsForAnswers(a.label))}
-              onClick={() => pick(a.label)}
+              aria-pressed={annotating && !writing}
+              disabled={writing}
+              onClick={() => setAnnotating((a) => !a)}
             >
-              {a.label}
+              Annotate
             </button>
-          ))}
-          <button
-            type="button"
-            className="btn sm ink"
-            disabled={!isReady(draft, c) || sending}
-            onClick={() => void sendNow()}
-          >
-            Send
-          </button>
-        </footer>
-      ) : c.state === "sent" ? (
-        <p className="ch-sent" role="status">
-          Sent{c.answer?.action ? `: ${c.answer.action}` : ""}. The chat reads it with your next
-          message.
-        </p>
-      ) : null}
-    </section>
+            {offersDecline(c) ? (
+              <button
+                type="button"
+                className="btn sm"
+                aria-pressed={draft.action === DECLINE}
+                onClick={() => update({ action: draft.action === DECLINE ? null : DECLINE })}
+              >
+                {DECLINE}
+              </button>
+            ) : !waitingDecision(c) ? (
+              // Put away without answering.
+              <button type="button" className="btn sm" onClick={() => void markDone(c.id)}>
+                Done
+              </button>
+            ) : null}
+            {actions.map((a) => (
+              <button
+                key={a.label}
+                type="button"
+                className="btn sm"
+                aria-pressed={draft.action === a.label}
+                disabled={writing || (loading && waitsForAnswers(a.label))}
+                onClick={() => pick(a.label)}
+              >
+                {a.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="btn sm ink"
+              disabled={!isReady(draft, c) || sending}
+              onClick={() => void sendNow()}
+            >
+              Send
+            </button>
+          </footer>
+        ) : sentAnswer ? (
+          <p className="ch-sent" role="status">
+            {sentLine(c)}
+            {c.source === "agent" && !c.answer?.via?.startsWith("gh ")
+              ? ". The chat reads it with your next message."
+              : ""}
+          </p>
+        ) : null}
+      </section>
+    </>
   );
 }

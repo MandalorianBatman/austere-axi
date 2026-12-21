@@ -122,7 +122,7 @@ export function Thread({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // A card opening after an answer is brought into view once it has drawn, wherever in the chat it sits.
+  // A card opening after an answer is brought into view once it has taken its place, wherever in the chat it sits.
   useLayoutEffect(() => {
     if (shownOpen.current && openId && shownOpen.current !== openId) {
       follow.current = false;
@@ -130,7 +130,7 @@ export function Thread({
     }
     shownOpen.current = openId;
   }, [openId]);
-  const drawn = (id: string) => {
+  const shown = (id: string) => {
     if (reveal.current !== id) return;
     reveal.current = null;
     root.current
@@ -139,14 +139,14 @@ export function Thread({
   };
 
   const cardsOf = (t: ChatTurn) => (t.cards ?? []).flatMap((id) => cards.get(id) ?? []);
-  const shown = turns.filter((t) => mode === "all" || cardsOf(t).length);
+  const visible = turns.filter((t) => mode === "all" || cardsOf(t).length);
   return (
     <div className="ch-thread" ref={root}>
       {more && mode === "all" ? <p className="ch-more">Earlier turns are not shown.</p> : null}
-      {mode === "cards" && !shown.length ? (
+      {mode === "cards" && !visible.length ? (
         <p className="ch-empty">This chat has posted no cards.</p>
       ) : null}
-      {shown.map((t) => (
+      {visible.map((t) => (
         <div key={t.id}>
           {mode === "all" ? <Words turn={t} who={who} /> : null}
           {cardsOf(t).map((c) =>
@@ -155,7 +155,7 @@ export function Thread({
                 key={c.id}
                 card={c}
                 answers={answers}
-                onDrawn={() => drawn(c.id)}
+                onShown={() => shown(c.id)}
                 onFold={waitsOnYou(c) ? undefined : () => onFold(c)}
               />
             ) : (

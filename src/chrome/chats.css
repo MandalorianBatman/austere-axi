@@ -254,17 +254,20 @@
   background: var(--secondary);
 }
 .ch-card .cc-kind {
+  grid-column: 1;
   color: var(--muted-foreground);
   font: 500 var(--fs-xs) var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 .ch-card .ttl {
+  grid-column: 3;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .ch-card .st {
+  grid-column: 4;
   color: var(--primary);
   font-size: var(--fs-sm);
 }
@@ -273,6 +276,7 @@
   color: var(--muted-foreground);
 }
 .ch-card .go {
+  grid-column: 5;
   width: 14px;
   height: 14px;
   color: var(--muted-foreground);
@@ -339,6 +343,28 @@
   color: var(--secondary-foreground);
   font-size: var(--fs-sm);
 }
+.ch-card-notes li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.ch-card-notes li > span {
+  flex: 1;
+}
+.ch-card-notes button {
+  border: 0;
+  background: none;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.ch-card-notes button svg {
+  width: 12px;
+  height: 12px;
+}
+.ch-card-open > header a {
+  color: var(--primary);
+  font-size: var(--fs-sm);
+}
 .ch-sent {
   margin: 0;
   padding: 8px 12px;
@@ -346,16 +372,16 @@
   color: var(--muted-foreground);
   font-size: var(--fs-sm);
 }
-/* The body takes its room at once and shows when its frame has drawn (opacity, not visibility: a frame that is not visible does not draw): a card that opens never flashes at a wrong size. */
-.ch-card-body {
-  min-height: 160px;
+/* A card that is opening waits out of the chat's flow, unseen, with its one line in its place, until its body has said
+   how tall it is (chat-card.tsx). Fixed at the window's corner: a frame outside the window is not run, so it would
+   never draw. Not visibility: hidden, which stops the page being run as well. */
+.ch-card-open.arriving {
+  position: fixed;
+  top: 0;
+  left: 0;
+  margin: 0;
   opacity: 0;
   pointer-events: none;
-}
-.ch-card-body.drawn {
-  min-height: 0;
-  opacity: 1;
-  pointer-events: auto;
 }
 .ch-card-body iframe {
   display: block;

@@ -293,7 +293,7 @@ function Count({
 }
 
 /** "Sent 5m ago to firstmate: Merge it"; a GitHub merge says "to GitHub". */
-function sentLine(c: HubCard): string {
+export function sentLine(c: HubCard): string {
   const a = c.answer;
   if (!a) return "";
   const ago = since(a.sent_at ?? c.updated_at);
@@ -440,8 +440,19 @@ function Thread({ card, onParts }: { card: HubCard; onParts(ids: string[]): void
   );
 }
 
+/** Ask this computer to open a terminal on a command the card shows; says what came of it. */
+export async function openTerminalFor(c: HubCard, command: string): Promise<string> {
+  const r = await send(`/hub/api/cards/${c.id}/terminal`, {
+    version: c.updated_at,
+    command,
+  } satisfies CardTerminalRequest);
+  return r.ok
+    ? "A terminal opened on this computer. Press Return there to run the command."
+    : `No terminal opened: ${r.error}`;
+}
+
 /** The card's attached files. The links are the app's own, outside the body's frame, which cannot open them. */
-function Files({ card }: { card: HubCard }): ReactElement | null {
+export function Files({ card }: { card: HubCard }): ReactElement | null {
   if (!card.files?.length) return null;
   return (
     <ul className="cf-files" aria-label="Files">
@@ -528,18 +539,9 @@ export function CardFocus(p: FocusProps): ReactElement {
     running.current = true;
     const had = results(c);
     setTerminal({ id: c.id, text: "Opening a terminal…", had });
-    const r = await send(`/hub/api/cards/${c.id}/terminal`, {
-      version: c.updated_at,
-      command,
-    } satisfies CardTerminalRequest);
+    const text = await openTerminalFor(c, command);
     running.current = false;
-    setTerminal({
-      id: c.id,
-      had,
-      text: r.ok
-        ? "A terminal opened on this computer. Press Return there to run the command."
-        : `No terminal opened: ${r.error}`,
-    });
+    setTerminal({ id: c.id, had, text });
   };
   const pick = (label: string) => {
     const on = draft.action !== label;
