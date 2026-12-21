@@ -48,6 +48,10 @@ export interface State {
   chat: string;
   /** `?card=`: the card the Chats view opens its chat at; "" for none. */
   card: string;
+  /** `?agent=`: the subagent of that chat whose conversation is shown, read only. */
+  agent: string;
+  /** `?pane=ticket`: on a phone, the ticket instead of the chat (no chat: the list). */
+  pane: string;
 }
 
 function fromUrl(): State {
@@ -79,6 +83,8 @@ function fromUrl(): State {
     device: p.get("device") || "",
     chat: p.get("chat") || "",
     card: p.get("card") || "",
+    agent: p.get("agent") || "",
+    pane: p.get("pane") || "",
   };
 }
 
@@ -94,6 +100,10 @@ export function toUrl(s: State): string {
     if (s.status) p.set("status", s.status);
     if (s.author) p.set("author", s.author);
     if (s.device) p.set("device", s.device);
+  }
+  if (s.view === "chats" && s.chat) {
+    if (s.agent) p.set("agent", s.agent);
+    if (s.pane === "ticket") p.set("pane", "ticket");
   }
   return `/?${p}`;
 }
