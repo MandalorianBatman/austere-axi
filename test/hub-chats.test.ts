@@ -216,35 +216,45 @@ test(
   },
 );
 
-test("thinking and the answer stream through /live while the turn runs", { skip }, async () => {
-  const slow = await fakeAnthropic((t, tools) =>
-    /HANG/.test(t.words) ? "hang" : script(t, tools),
-  );
-  CLEANUP.push(slow.close);
-  const s = await serve("live", slow.url);
-  const folder = repo("repo-live");
-  const made = await s.api<ChatActionResponse>("/chats", {
-    task: "HANG please",
-    folder,
-    place: "folder",
-  });
-  const working = await until("the chat to work", async () => {
-    const c = (await s.api<ChatsResponse>("/chats")).chats.find((x) => x.id === made.id);
-    return c?.status === "working" ? c : null;
-  });
-  assert.equal(working.hub?.running, true);
-  const live = await s.api<ChatLiveResponse>(`/chats/${made.id}/live`);
-  assert.equal(live.working, true);
-  // Stop: an interrupt ends the turn; the chat is idle and its process is still there to take the next words.
-  await s.api<ChatActionResponse>(`/chats/${made.id}/stop`, {});
-  const stopped = await idle(s, made.id);
-  assert.notEqual(stopped.status, "working");
-  await s.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: "Never mind, hello" });
-  await until("an answer after stop", async () => {
-    const d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
-    return d.turns.some((t) => t.who === "mate" && /Echo: Never mind/.test(t.text));
-  });
-});
+test(
+  "thinking and the answer stream through /live, and Stop ends the turn in the same process",
+  { skip },
+  async () => {
+    const slow = await fakeAnthropic((t, tools) =>
+      /HANG/.test(t.words)
+        ? [{ type: "thinking", thinking: "Weighing the two ways to do it" }, { type: "hold" }]
+        : script(t, tools),
+    );
+    CLEANUP.push(slow.close);
+    const s = await serve("live", slow.url);
+    const folder = repo("repo-live");
+    const made = await s.api<ChatActionResponse>("/chats", {
+      task: "HANG please",
+      folder,
+      place: "folder",
+    });
+    const live = await until("thinking in /live", async () => {
+      const l = await s.api<ChatLiveResponse>(`/chats/${made.id}/live`);
+      return l.thinking.includes("Weighing the two ways") ? l : null;
+    });
+    assert.equal(live.working, true);
+    const working = (await s.api<ChatsResponse>("/chats")).chats.find((x) => x.id === made.id);
+    assert.equal(working?.hub?.running, true);
+    assert.equal(working?.hub?.turn, true);
+    // Stop: an interrupt ends the turn well before the four seconds after which the process is killed, and the same
+    // process takes the next words.
+    const at = Date.now();
+    await s.api<ChatActionResponse>(`/chats/${made.id}/stop`, {});
+    const stopped = await idle(s, made.id);
+    assert.ok(Date.now() - at < 3500, `${Date.now() - at} ms`);
+    assert.equal(stopped.hub?.running, true, "the process is still there");
+    await s.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: "Never mind, hello" });
+    await until("an answer after stop", async () => {
+      const d = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
+      return d.turns.some((t) => t.who === "mate" && /Echo: Never mind/.test(t.text));
+    });
+  },
+);
 
 test("a tool call asks as a card: Allow once, Deny, and Allow in this chat", { skip }, async () => {
   const model = await fakeAnthropic(script);

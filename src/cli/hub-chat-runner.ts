@@ -520,10 +520,11 @@ export class ChatRunner {
         .join("\n")
         .trim();
       if (m.type === "assistant" && said && !l.inHook) l.said = said;
-      // The message is in the record now: what streamed of it is not shown a second time.
+      // Claude Code sends each block when it ends, and the record holds it from then: what streamed of it is not
+      // shown a second time.
       if (m.type === "assistant") {
-        l.thinking = "";
-        l.text = "";
+        if (blocks.some((b) => b.type === "thinking")) l.thinking = "";
+        if (blocks.some((b) => b.type === "text")) l.text = "";
       }
       return;
     }

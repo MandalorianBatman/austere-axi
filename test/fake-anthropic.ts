@@ -4,6 +4,8 @@
 import http from "node:http";
 
 export type Block =
+  /** Last: the block before it streams and then stays open, as a model still writing it. */
+  | { type: "hold" }
   | { type: "text"; text: string }
   | { type: "thinking"; thinking: string }
   | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> };
@@ -76,6 +78,7 @@ function sse(res: http.ServerResponse, model: string, blocks: Block[]): void {
     },
   });
   blocks.forEach((b, index) => {
+    if (b.type === "hold") return;
     if (b.type === "text") {
       send("content_block_start", { index, content_block: { type: "text", text: "" } });
       for (const part of b.text.match(/.{1,12}/gs) ?? [])
@@ -95,8 +98,10 @@ function sse(res: http.ServerResponse, model: string, blocks: Block[]): void {
         delta: { type: "input_json_delta", partial_json: JSON.stringify(b.input) },
       });
     }
-    send("content_block_stop", { index });
+    // A block before a hold is still being written: it is never ended.
+    if (blocks[index + 1]?.type !== "hold") send("content_block_stop", { index });
   });
+  if (blocks.some((b) => b.type === "hold")) return;
   send("message_delta", {
     delta: {
       stop_reason: blocks.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn",
