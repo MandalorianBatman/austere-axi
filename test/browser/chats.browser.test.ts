@@ -321,6 +321,10 @@ test("the chat: markdown replies, thinking and tool calls folded, cards inline w
     const open = page.locator(".ch-card-open");
     assert.equal(await open.count(), 1);
     assert.equal(await open.getAttribute("data-card"), CARDS[2]);
+    // A first read lands on the end of the chat, so the open card is in view and its frame can draw (a frame out of
+    // view is held back by the browser).
+    await open.locator(".ch-card-body.drawn").waitFor();
+    assert.ok(await open.locator("footer").isVisible());
     assert.deepEqual(
       await page
         .locator(".ch-card")
