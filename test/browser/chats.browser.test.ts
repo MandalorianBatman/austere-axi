@@ -116,20 +116,7 @@ async function tab(
     if (m.type() === "error") problems.push(`console error: ${m.text()}`);
   });
   await page.goto(`http://127.0.0.1:${port}/?view=chats${query}&login=${await login()}`);
-  await page
-    .locator(".ch-row")
-    .first()
-    .waitFor({ timeout: 8000 })
-    .catch(async (err: Error) => {
-      if (process.env.CHATS_DEBUG) {
-        fs.writeFileSync(
-          path.join(process.env.CHATS_DEBUG, "body.txt"),
-          `${problems.join("\n")}\n${await page.locator("body").innerText()}`,
-        );
-        await page.screenshot({ path: path.join(process.env.CHATS_DEBUG, "fail.png") });
-      }
-      throw err;
-    });
+  await page.locator(".ch-row").first().waitFor({ timeout: 8000 });
   return { page, problems, close: () => context.close() };
 }
 
@@ -665,11 +652,6 @@ test("answering: the card folds to Sent, the next one that waits opens, and noth
   try {
     const open = page.locator(".ch-card-open");
     await open.locator("iframe").waitFor({ state: "attached" });
-    if (process.env.CHATS_DEBUG) {
-      await page.waitForTimeout(3000);
-      await page.screenshot({ path: path.join(process.env.CHATS_DEBUG, "answer.png") });
-      fs.writeFileSync(path.join(process.env.CHATS_DEBUG, "answer.html"), await open.innerHTML());
-    }
     // What a card is when it takes its place in the chat: its height then, against its height once settled. A card that
     // opens as an empty box and grows when its frame draws is the flash itself.
     await page.evaluate(() => {
