@@ -4,6 +4,7 @@
 //
 // The words of a turn steer it: HOLD streams some thinking and text and then waits for an interrupt, SLOW answers after
 // a short wait, CRASH exits at once, and UNICODE answers with a character whose bytes arrive in two writes.
+// FAKE_CLAUDE_ABSORB makes every message sent mid-turn join the running turn, whatever its priority.
 // FAKE_CLAUDE_LOG names a file that gets one JSON line when the process starts and one for each line it is sent.
 import fs from "node:fs";
 import path from "node:path";
@@ -29,10 +30,21 @@ const record = path.join(
 );
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** A turn is queued or running. Words that arrive then without priority "later" join it, as Claude Code does by default. */
+/** Turns taken from stdin and not yet finished. */
+let open = 0;
 let held: (() => void) | null = null;
 let chain: Promise<void> = Promise.resolve();
 
 async function turn(words: string): Promise<void> {
+  try {
+    await run(words);
+  } finally {
+    open--;
+  }
+}
+
+async function run(words: string): Promise<void> {
   fs.mkdirSync(path.dirname(record), { recursive: true });
   fs.appendFileSync(record, `${JSON.stringify({ type: "user", message: { content: words } })}\n`);
   out({ type: "system", subtype: "session_state_changed", state: "running" });
@@ -70,6 +82,7 @@ async function turn(words: string): Promise<void> {
     process.stdout.write(bytes.subarray(0, at));
     await sleep(50);
     process.stdout.write(bytes.subarray(at));
+    out({ type: "system", subtype: "session_state_changed", state: "idle" });
     return;
   }
   fs.appendFileSync(
@@ -96,13 +109,24 @@ process.stdin.on("data", (chunk: string) => {
     const m = JSON.parse(line) as {
       type: string;
       request?: { subtype?: string };
+      priority?: string;
       message?: { content?: { text?: string }[] };
     };
     note({ line: m });
     if (m.type === "control_request" && m.request?.subtype === "interrupt") held?.();
     else if (m.type === "user") {
       const words = m.message?.content?.map((b) => b.text ?? "").join("") ?? "";
-      chain = chain.then(() => turn(words));
+      if (open > 0 && (m.priority !== "later" || process.env.FAKE_CLAUDE_ABSORB)) {
+        note({ absorbed: words });
+        fs.mkdirSync(path.dirname(record), { recursive: true });
+        fs.appendFileSync(
+          record,
+          `${JSON.stringify({ type: "user", message: { content: words } })}\n`,
+        );
+      } else {
+        open++;
+        chain = chain.then(() => turn(words));
+      }
     }
   }
 });

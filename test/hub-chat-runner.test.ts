@@ -120,6 +120,11 @@ test("words sent while a turn runs are the next turn, and the chat works until b
   const chat = await r.create({ task: "SLOW first", folder, place: "folder" });
   await until("the first turn to run", () => state(chat.id) === "working");
   await r.send(chat.id, "SLOW second words");
+  await until("the words sent to run after the turn", () =>
+    logged().some(
+      (l) => l.line?.priority === "later" && /second words/.test(JSON.stringify(l.line)),
+    ),
+  );
   const seen = new Set<string>();
   const end = Date.now() + 15_000;
   // The first answer ends the first turn: the second is still owed, so the chat must still be working then.
@@ -132,6 +137,23 @@ test("words sent while a turn runs are the next turn, and the chat works until b
   assert.ok(!seen.has("idle:owed"), [...seen].join(", "));
   assert.equal(state(chat.id), "idle");
   assert.equal(r.busy(), false);
+});
+
+test("words Claude Code folds into the running turn do not leave the chat working", async () => {
+  const r = runner({
+    env: {
+      ...process.env,
+      CLAUDE_CONFIG_DIR: CONFIG,
+      FAKE_CLAUDE_LOG: LOG,
+      FAKE_CLAUDE_ABSORB: "1",
+    },
+  });
+  const chat = await r.create({ task: "SLOW first", folder: repo("absorb"), place: "folder" });
+  await until("the first turn to run", () => state(chat.id) === "working");
+  await r.send(chat.id, "folded in");
+  await until("idle", () => state(chat.id) === "idle");
+  assert.equal(r.busy(), false);
+  assert.ok(logged().some((l) => l.absorbed === "folded in"));
 });
 
 function recordText(chat: { cwd: string; id: string }): string {

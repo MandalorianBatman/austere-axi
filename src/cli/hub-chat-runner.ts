@@ -64,8 +64,8 @@ export class ChatError extends Error {
 interface Live {
   child: ChildProcess;
   working: boolean;
-  /** Words sent while a turn runs: each starts a turn of its own once the one before has ended. */
-  queued: number;
+  /** What the turn in progress ended with, kept until Claude Code says it is idle: the answer or the error. */
+  last: { text: string; error: string | null } | null;
   thinking: string;
   text: string;
   tool: string | null;
@@ -274,11 +274,13 @@ export class ChatRunner {
     const l = this.live.get(id) ?? this.start(row);
     if (l.idle) clearTimeout(l.idle);
     l.idle = undefined;
-    if (l.working) l.queued++;
-    else this.begin(l);
+    if (!l.working) this.begin(l);
     patchHubChat(this.o.db, id, { state: "working", error: null });
+    // "later": words sent during a turn wait for it to end and run as a turn of their own; the default would fold
+    // them into the turn that is running, which ends once.
     const line = JSON.stringify({
       type: "user",
+      priority: "later",
       message: { role: "user", content: [{ type: "text", text: words }] },
     });
     l.child.stdin?.write(`${line}\n`);
@@ -298,7 +300,6 @@ export class ChatRunner {
   stop(id: string): void {
     const l = this.live.get(id);
     if (!l?.working) return;
-    l.queued = 0;
     l.child.stdin?.write(
       `${JSON.stringify({ type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "interrupt" } })}\n`,
     );
@@ -411,7 +412,7 @@ export class ChatRunner {
     const l: Live = {
       child,
       working: false,
-      queued: 0,
+      last: null,
       thinking: "",
       text: "",
       tool: null,
@@ -529,29 +530,30 @@ export class ChatRunner {
       return;
     }
     if (m.type === "result") {
-      const failed = m.is_error === true;
-      this.endTurn(
-        id,
-        l,
-        l.said || (typeof m.result === "string" ? m.result : ""),
-        failed ? String(m.result ?? "the turn failed") : null,
-      );
+      l.last = {
+        text: l.said || (typeof m.result === "string" ? m.result : ""),
+        error: m.is_error === true ? String(m.result ?? "the turn failed") : null,
+      };
       return;
     }
-    // An interrupted turn ends with no result: Claude Code only says it is idle again.
-    if (
-      m.type === "system" &&
-      m.subtype === "session_state_changed" &&
-      m.state === "idle" &&
-      l.working &&
-      l.stopping
-    )
-      this.endTurn(id, l, null, null);
+    // Claude Code says when a turn starts and ends, including one it starts itself (after a background command) and
+    // one that ends with no result (an interrupt); a turn's result comes just before its idle.
+    if (m.type === "system" && m.subtype === "session_state_changed") {
+      if (m.state === "running" && !l.working) {
+        this.begin(l);
+        patchHubChat(this.o.db, id, { state: "working", error: null });
+        this.bump();
+      } else if (m.state === "idle" && l.working) {
+        const last = l.last;
+        this.endTurn(id, l, last ? last.text : null, last ? last.error : null);
+      }
+    }
   }
 
   /** The turn is over (its result, or an interrupt): the chat is idle, and a subchat reports what it ended with. */
   private endTurn(id: string, l: Live, result: string | null, error: string | null): void {
     l.working = false;
+    l.last = null;
     l.thinking = "";
     l.text = "";
     l.tool = null;
@@ -561,18 +563,11 @@ export class ChatRunner {
     l.stopping = undefined;
     closePermits(this.o.db, id);
     if (result !== null || error) this.report(id, result ?? "", error);
-    // Words sent during the turn are the next turn: the chat goes on working.
-    if (l.queued > 0) {
-      l.queued--;
-      this.begin(l);
-      patchHubChat(this.o.db, id, { state: "working", error: null });
-    } else {
-      patchHubChat(this.o.db, id, {
-        state: "idle",
-        error: error ? oneLine(error).slice(0, MAX_ERR) : null,
-      });
-      this.arm(id, l);
-    }
+    patchHubChat(this.o.db, id, {
+      state: "idle",
+      error: error ? oneLine(error).slice(0, MAX_ERR) : null,
+    });
+    this.arm(id, l);
     this.bump();
   }
 
