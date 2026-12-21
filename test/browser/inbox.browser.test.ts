@@ -214,3 +214,60 @@ test("a card a chat posted opens that chat at the card; one no chat posted opens
     await close();
   }
 });
+
+test("a card opened in its chat from the Inbox counts as seen", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await inbox(1440);
+  try {
+    const seen = async () =>
+      (await call<CardsResponse>("GET", "/hub/api/cards")).groups
+        .flatMap((g) => g.cards)
+        .find((c) => c.id === ids.two)?.seen_at;
+    assert.equal(await seen(), null, "posted and not opened yet");
+    const marked = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === "/hub/api/cards/seen" && r.request().method() === "POST",
+    );
+    await page.locator(`[data-card="${ids.two}"] .cc-open`).click();
+    await page.waitForURL(new RegExp(`card=${ids.two}`));
+    await marked;
+    assert.notEqual(await seen(), null, "the card the chat opened is seen");
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+test("the Inbox tab counts the cards that wait on the owner", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await inbox(1440);
+  try {
+    const cards = (await call<CardsResponse>("GET", "/hub/api/cards")).groups
+      .filter((g) => g.group !== "Sent" && g.group !== "Quiet")
+      .flatMap((g) => g.cards);
+    assert.ok(cards.length >= 3, "the three posted cards all wait on the owner");
+    const tab = page.locator("#topbar a[data-view=inbox] .tb-count");
+    await tab.waitFor();
+    assert.equal(await tab.locator("[aria-hidden]").innerText(), String(cards.length));
+    assert.equal(await tab.locator(".sr-only").innerText(), `${cards.length} items need you`);
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+test("a failed read of the review pages shows the Inbox's error and a way to try again", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await inbox(1440);
+  try {
+    problems.length = 0;
+    await page.route("**/hub/api/inbox**", (r) => r.fulfill({ status: 500, body: "{}" }));
+    await page.goto(`http://127.0.0.1:${port}/?view=inbox`);
+    await page.getByText("Could not load Inbox").waitFor();
+    await page.getByRole("button", { name: "Try again" }).waitFor();
+    await page.unroute("**/hub/api/inbox**");
+    await page.getByRole("button", { name: "Try again" }).click();
+    await page.locator(".cards-grid").first().waitFor();
+  } finally {
+    await close();
+  }
+});

@@ -135,8 +135,13 @@ const fromMenu = async (page: Page, view: string): Promise<void> => {
   await page.locator("#topbar .tb-menu").click();
   await page.locator(`[role="menu"] [data-view="${view}"]`).click();
 };
+// The pages that need the owner are in the cards' "Waiting on you" group; the other page groups are the Inbox's own.
 const group = (page: Page, name: string) =>
-  page.locator("section.inbox-group", { has: page.locator("h2", { hasText: name }) });
+  name === "Needs you"
+    ? page.locator("section.cards-group", {
+        has: page.locator("h2", { hasText: "Waiting on you" }),
+      })
+    : page.locator("section.inbox-group", { has: page.locator("h2", { hasText: name }) });
 const rowTitles = async (page: Page, name: string): Promise<string[]> =>
   (await group(page, name).locator(".row-title").allInnerTexts()).map((t) => t.trim());
 
@@ -397,7 +402,10 @@ test("top bar: the mark and the two tabs open their views, the Inbox tab counts 
     assert.equal(await barLink(page, "inbox").getAttribute("aria-current"), "page");
     const needs = await group(page, "Needs you").locator(".row").count();
     await barLink(page, "inbox").locator(".tb-count").waitFor();
-    assert.deepEqual(await count("inbox"), [String(needs), "1 page needs you"]);
+    assert.deepEqual(await count("inbox"), [
+      String(needs),
+      `${needs} ${needs === 1 ? "item needs" : "items need"} you`,
+    ]);
     assert.deepEqual(await count("settings"), ["2", "2 people ask for access"]);
     await shot(page, "hub-topbar-1280");
     // Settings draws each request whole: from here it reads the real answer.

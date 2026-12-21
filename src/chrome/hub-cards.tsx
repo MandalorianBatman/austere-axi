@@ -4,14 +4,16 @@
 // owner is looking at (cards-order.ts `hold`). Under it the review pages that need the owner.
 // A card posted from a chat (HubCard.chat) opens that chat at the card; the filter row narrows the Inbox to one chat.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent, ReactElement } from "react";
+import type { KeyboardEvent, ReactElement, ReactNode } from "react";
 import { ChevronDown, Check } from "lucide-react";
 import type {
   CardAnswersResult,
+  CardGroup,
   CardKind,
   CardsResponse,
   ChatsResponse,
   HubCard,
+  InboxResponse,
 } from "../shared/hub-api.ts";
 import {
   EMPTY_DRAFT,
@@ -47,7 +49,7 @@ import { TaskKey } from "./task-key.tsx";
 import { go, reload, useHub } from "./hub-store.ts";
 import { useLiveBody } from "./card-live.ts";
 import { fail } from "./hub-toast.ts";
-import { InboxPages, Loaded } from "./hub-views.tsx";
+import { InboxPages, InboxRows, Loaded } from "./hub-views.tsx";
 import { store, stored } from "./side-state.ts";
 import { currentTheme, onTheme } from "./theme.ts";
 import type { FrameMessage } from "./review-types.ts";
@@ -517,17 +519,19 @@ export function OpenCard(p: {
 
 // A search narrows the grid; the drafts need every card, searched or not. One load answers both, so neither is
 // ever drawn against the other's older answer. The chats name the filter's chips; a read of them that fails leaves none.
-const loadCards = async (a: { q: string }, signal: AbortSignal) => {
+const loadCards = async (a: { q: string; project: string }, signal: AbortSignal) => {
   const read = (q: string) => get<CardsResponse>(`/hub/api/cards${query({ q })}`, signal);
-  const [shown, every, chats] = await Promise.all([
+  const [shown, every, chats, pages] = await Promise.all([
     read(a.q),
     a.q ? read("") : null,
     get<ChatsResponse>("/hub/api/chats", signal).then(
       (r) => r.chats,
       () => [],
     ),
+    // The review pages that need the owner join the cards; a failed read is the view's error, as it was the Inbox's.
+    get<InboxResponse>(`/hub/api/inbox${query({ project: a.project })}`, signal),
   ]);
-  return { shown, every: every ?? shown, chats };
+  return { shown, every: every ?? shown, chats, pages };
 };
 
 export function InboxView(): ReactElement {
@@ -537,8 +541,8 @@ export function InboxView(): ReactElement {
     const t = setTimeout(() => setQ(text.trim()), 200);
     return () => clearTimeout(t);
   }, [text]);
-  const result = useLoad({ q }, loadCards);
   const [project, setProject] = useState("");
+  const result = useLoad({ q, project }, loadCards);
   const chat = useHub((s) => s.state.chat);
   const [kind, setKind] = useState<CardKind | "">("");
   const [sort, setSortState] = useState<CardSort>(() => {
@@ -567,6 +571,9 @@ export function InboxView(): ReactElement {
   const { sections, held } = looking ? hold(base, next, true) : { sections: next, held: 0 };
 
   const all = data ? data.groups.flatMap((g) => g.cards) : [];
+  // The review pages that need the owner sit in the cards' "Waiting on you" group; a chat or a kind narrows to cards.
+  const pages = result.loaded?.data.pages ?? null;
+  const needPages = !chat && !kind && pages ? pages.needs_you : [];
   const every = result.loaded?.data.every.groups.flatMap((g) => g.cards) ?? [];
   const answers = useDrafts(all, every);
   const loaded = !!result.loaded;
@@ -714,18 +721,24 @@ export function InboxView(): ReactElement {
             </div>
             <div className="cards-body">
               <div className="cards-main">
-                {!all.length && !q ? (
+                {!all.length && !q && !needPages.length ? (
                   <Empty>
                     No cards yet. Agents post them with <code>austere-axi card post</code>, and{" "}
                     <code>austere-axi card firstmate &lt;home&gt;</code> reads a firstmate home.
                   </Empty>
-                ) : !sections.length ? (
+                ) : !sections.length && !needPages.length ? (
                   <Empty>No card matches.</Empty>
                 ) : (
-                  sections.map((s) => (
+                  withPages(sections, needPages.length > 0, sort).map((s) => (
                     <CardGrid
                       key={s.title ?? "all"}
                       section={s}
+                      pages={
+                        s.title === WAITING && needPages.length ? (
+                          <InboxRows list={needPages} showProject={!project} />
+                        ) : null
+                      }
+                      pageCount={s.title === WAITING ? needPages.length : 0}
                       manual={sort === "manual"}
                       onOpen={clickCard}
                       onLook={look}
@@ -738,7 +751,7 @@ export function InboxView(): ReactElement {
                 )}
               </div>
             </div>
-            {chat ? null : <InboxPages project={project} />}
+            {chat || !pages ? null : <InboxPages data={pages} showProject={!project} />}
             {openCard ? (
               <OpenCard
                 cards={sections.flatMap((s) => s.cards)}
@@ -764,23 +777,50 @@ export function InboxView(): ReactElement {
   );
 }
 
+const WAITING: CardGroup = "Waiting on you";
+
+/**
+ * The sections with a "Waiting on you" one for the pages that need the owner: the cards' own when there is one,
+ * else one with no cards where it falls in the attention order (last in the other sorts).
+ */
+function withPages(sections: CardSection[], pages: boolean, sort: CardSort): CardSection[] {
+  if (!pages || sections.some((s) => s.title === WAITING)) return sections;
+  const later: CardGroup[] = ["New since you looked", "Sent", "Quiet"];
+  const at =
+    sort === "attention" ? sections.findIndex((s) => s.title && later.includes(s.title)) : -1;
+  const own: CardSection = { title: WAITING, cards: [] };
+  return at < 0 ? [...sections, own] : [...sections.slice(0, at), own, ...sections.slice(at)];
+}
+
 function CardGrid({
   section: s,
+  pages,
+  pageCount,
   ...card
-}: { section: CardSection } & Omit<CardProps, "card">): ReactElement {
+}: {
+  section: CardSection;
+  /** Review pages that need the owner, drawn in this section after its cards. */
+  pages: ReactNode;
+  pageCount: number;
+} & Omit<CardProps, "card">): ReactElement {
   const list = (
-    <ul className="cards-grid">
-      {s.cards.map((c) => (
-        <Card key={c.id} card={c} unplaced={known !== null && !known.has(c.id)} {...card} />
-      ))}
-    </ul>
+    <>
+      {s.cards.length ? (
+        <ul className="cards-grid">
+          {s.cards.map((c) => (
+            <Card key={c.id} card={c} unplaced={known !== null && !known.has(c.id)} {...card} />
+          ))}
+        </ul>
+      ) : null}
+      {pages}
+    </>
   );
   if (!s.title) return list;
   const id = `cg-${s.title.toLowerCase().replace(/[^a-z]+/g, "-")}`;
   return (
     <section className="cards-group" aria-labelledby={id}>
       <h2 id={id}>
-        {s.title} <span className="n">{s.cards.length}</span>
+        {s.title} <span className="n">{s.cards.length + pageCount}</span>
       </h2>
       {list}
     </section>

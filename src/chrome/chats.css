@@ -71,24 +71,10 @@
   }
 }
 
-/* The Inbox's review pages, under its cards. */
-.inbox-pages-sum {
-  margin: 0 0 calc(var(--spacing) * 3);
-  color: var(--muted-foreground);
-  font-size: var(--fs-sm);
-}
-.inbox-pages-sum .need {
-  color: var(--primary);
-}
+/* The Inbox's chat chips. */
 .fchip.chat-chip {
   max-width: 200px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.inbox-pages-h {
-  margin: 0 0 calc(var(--spacing) * 1);
-  color: var(--foreground);
-  font-size: var(--fs);
-  font-weight: 600;
 }

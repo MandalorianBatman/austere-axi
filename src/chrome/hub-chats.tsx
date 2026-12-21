@@ -1,6 +1,7 @@
 // The Chats view: the list of chats (GET /hub/api/chats), and the chat the URL names (`?chat=`) with the cards it
 // posted, the one `?card=` names open over them. The Inbox opens a card here when a chat posted it. This is the
 // screen's frame: the conversation and the ticket beside it are built on it, not here.
+import { useEffect } from "react";
 import type { ReactElement } from "react";
 import type { CardsResponse, ChatsResponse, HubCard } from "../shared/hub-api.ts";
 import { KIND_LABEL, OpenCard, markSeen, useDrafts } from "./hub-cards.tsx";
@@ -24,6 +25,11 @@ export function ChatsView(): ReactElement {
   const result = useLoad(null, load);
   const every = result.loaded?.data.cards ?? [];
   const answers = useDrafts(every);
+  // A card opened by its link (the Inbox's click, a pasted address) counts as seen, as one opened in place does.
+  const opened = card ? every.find((c) => c.id === card && c.chat === chat) : undefined;
+  useEffect(() => {
+    if (opened) void markSeen(opened);
+  }, [opened?.id]);
   return (
     <Loaded result={result} title="Chats">
       {(_a, data) => {
@@ -31,7 +37,6 @@ export function ChatsView(): ReactElement {
         const chosen = data.chats.find((c) => c.id === chat);
         const open = card ? mine.find((c) => c.id === card) : undefined;
         const openIt = (c: HubCard) => {
-          void markSeen(c);
           go(null, { chat, card: c.id }, false);
         };
         return (

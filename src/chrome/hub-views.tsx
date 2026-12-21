@@ -122,7 +122,7 @@ function Group({
   );
 }
 
-function InboxRows({ list, showProject }: { list: InboxPage[]; showProject: boolean }) {
+export function InboxRows({ list, showProject }: { list: InboxPage[]; showProject: boolean }) {
   return (
     <ul className="rows">
       {list.map((p) => (
@@ -133,52 +133,21 @@ function InboxRows({ list, showProject }: { list: InboxPage[]; showProject: bool
 }
 
 /**
- * The review pages that need the owner (an agent changed one, notes wait, a run failed), under the Inbox's cards, in
- * the groups the Inbox had for pages. Nothing is drawn while there are none and while they load: the cards are the Inbox.
+ * The review pages the Inbox keeps under its cards: the ones waiting on an agent and the quiet ones. The pages that
+ * need the owner are in the cards' own "Waiting on you" group (hub-cards.tsx), one list with the cards.
  */
-export function InboxPages({ project }: { project: string }): ReactElement | null {
-  const result = useLoad({ project }, (a, signal) =>
-    get<InboxResponse>(`/hub/api/inbox${query({ project: a.project })}`, signal),
-  );
-  const data = result.loaded?.data;
-  if (!data) return null;
+export function InboxPages({
+  data,
+  showProject,
+}: {
+  data: InboxResponse;
+  showProject: boolean;
+}): ReactElement | null {
   const waiting = data.waiting_on_agent.length;
-  if (!data.needs_you.length && !waiting && !data.quiet.length && !data.failed_runs.length)
-    return null;
-  const showProject = !project;
+  if (!waiting && !data.quiet.length) return null;
   return (
     <ViewBody>
       <section className="inbox-pages" aria-label="Review pages">
-        <h2 className="inbox-pages-h">Review pages</h2>
-        <p className="inbox-pages-sum">
-          {joined([
-            data.needs_you.length ? (
-              <span className="need">
-                {plural(data.needs_you.length, "page needs", "pages need")} you
-              </span>
-            ) : (
-              "no page needs you"
-            ),
-            waiting ? `${waiting} ${waiting === 1 ? "waits" : "wait"} on an agent` : null,
-            data.quiet.length ? `${data.quiet.length} quiet` : null,
-            data.held ? `${plural(data.held, "note")} held for release` : null,
-            data.failed_runs.length ? plural(data.failed_runs.length, "failed run") : null,
-          ])}
-        </p>
-        <Group
-          title="Needs you"
-          count={data.needs_you.length}
-          hint="The agent changed the page, a teammate's notes wait for you, or a run failed"
-          cls="inbox-group needs"
-        >
-          {data.needs_you.length ? (
-            <InboxRows list={data.needs_you} showProject={showProject} />
-          ) : (
-            <Empty>
-              Nothing changed since you looked, no note is held for you and no run failed.
-            </Empty>
-          )}
-        </Group>
         <Group
           title="Waiting on agent"
           count={waiting}
