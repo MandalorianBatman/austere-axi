@@ -542,7 +542,7 @@ export interface FilesCard {
     path: string;
     added: number;
     removed: number;
-    /** Lines prefixed `-` and `+`, the edits one after another; cut at 8000 characters. */
+    /** The edits one after another as diff lines: `-` removed, `+` added, ` ` unchanged context; cut at 8000 characters. */
     diff: string;
   }[];
 }

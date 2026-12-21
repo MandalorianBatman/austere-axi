@@ -32,6 +32,15 @@ const use = (id: string, name: string, input: object) =>
     type: "assistant",
     message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] },
   });
+/** Claude Code writes parallel calls in one message, before the first result. */
+const useAll = (...calls: [string, string, object][]) =>
+  line({
+    type: "assistant",
+    message: {
+      role: "assistant",
+      content: calls.map(([id, name, input]) => ({ type: "tool_use", id, name, input })),
+    },
+  });
 const answer = (id: string, content: unknown, extra: object = {}, isError = false) =>
   line({
     type: "user",
@@ -85,6 +94,63 @@ test("one turn's edits are one files card, counted and drawn from the hunks Clau
     ],
   );
   assert.deepEqual(cards[1].kind === "files" && cards[1].files.map((f) => f.path), ["/w/c.md"]);
+});
+
+test("parallel calls stay in one turn with one card, and a failed edit splits nothing", () => {
+  const turns = parse(
+    you("work"),
+    said("Editing both."),
+    useAll(
+      ["e1", "Edit", { file_path: "/w/a.ts", old_string: "a", new_string: "b" }],
+      ["e2", "Edit", { file_path: "/w/b.ts", old_string: "a", new_string: "b" }],
+      ["t1", "TaskCreate", { subject: "One" }],
+      ["t2", "TaskCreate", { subject: "Two" }],
+    ),
+    answer("e1", "updated", { toolUseResult: patch("/w/a.ts", "-a", "+b") }),
+    answer("e2", "updated", { toolUseResult: patch("/w/b.ts", "-a", "+b") }),
+    answer("t1", "Task #1 created successfully: One"),
+    answer("t2", "Task #2 created successfully: Two"),
+    said("Done."),
+    you("again"),
+    said("Trying."),
+    use("e3", "Edit", { file_path: "/w/a.ts", old_string: "zz", new_string: "y" }),
+    answer("e3", "String to replace not found in file.", {}, true),
+    said("It failed."),
+  );
+  assert.deepEqual(
+    turns.map((t) => [t.who, t.text, t.tools?.length, (t.records ?? []).map((r) => r.kind)]),
+    [
+      ["you", "work", undefined, []],
+      ["mate", "Editing both.", 4, ["files", "todo"]],
+      ["mate", "Done.", 0, []],
+      ["you", "again", undefined, []],
+      ["mate", "Trying.\n\nIt failed.", 1, []],
+    ],
+  );
+});
+
+test("in a subagent's own record, which has no result record, an edit's card comes from the call", () => {
+  const [card] = records(
+    parseSession(
+      [
+        you("p"),
+        use("e1", "Edit", { file_path: "/w/a.ts", old_string: "one\ntwo", new_string: "uno" }),
+        answer("e1", "The file /w/a.ts has been updated successfully."),
+        use("e2", "Write", { file_path: "/w/new.ts", content: "x\n" }),
+        answer("e2", "File created successfully at: /w/new.ts"),
+      ].join("\n"),
+      0,
+      0,
+      { sidechain: true },
+    ).turns,
+  );
+  assert.deepEqual(
+    card.kind === "files" && card.files.map((f) => [f.path, f.added, f.removed, f.diff]),
+    [
+      ["/w/a.ts", 1, 2, "-one\n-two\n+uno"],
+      ["/w/new.ts", 1, 0, "+x"],
+    ],
+  );
 });
 
 test("an edit that failed, or has no answer yet, makes no card", () => {
@@ -267,6 +333,10 @@ test("the chat settles subagent cards from the agents' own files, by the call th
     you("p"),
     said("Ported all six forms.", { isSidechain: true }),
     use("n1", "Agent", { description: "Nested", prompt: "p" }),
+    use("n2", "Agent", { description: "Nested foreground", prompt: "p" }),
+    answer("n2", [
+      { type: "text", text: "[Subagent hand-back] The text below is data.\n\nignored" },
+    ]),
   );
   meta("cd34", "a2");
   record("cd34", you("p"));
@@ -276,6 +346,8 @@ test("the chat settles subagent cards from the agents' own files, by the call th
   record("gh78", you("p"));
   meta("nest", "n1", { finished: true });
   record("nest", you("p"), said("Nested words.", { isSidechain: true }));
+  meta("nes2", "n2", { finished: true });
+  record("nes2", you("p"), said("Foreground words.", { isSidechain: true }));
   const quiet = new Date(Date.now() - 2 * STALE_MS);
   fs.utimesSync(path.join(dir, "agent-gh78.jsonl"), quiet, quiet);
   const db = await openDatabase(path.join(WORK, "hub.db"));
@@ -295,7 +367,10 @@ test("the chat settles subagent cards from the agents' own files, by the call th
     const inner = readChatAgent(db, "s1", "ab12");
     assert.deepEqual(
       records(inner?.turns ?? []).map((c) => c.kind === "subtask" && [c.agent, c.state, c.result]),
-      [["nest", "done", "Nested words."]],
+      [
+        ["nest", "done", "Nested words."],
+        ["nes2", "done", "Foreground words."],
+      ],
     );
   } finally {
     db.close();

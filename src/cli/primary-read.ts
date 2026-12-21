@@ -164,6 +164,14 @@ export function parseSession(
     }
     return mate;
   };
+  /**
+   * Words or thinking that come after a record card's call start the next turn, as they do after a posted card. A
+   * turn's calls (parallel ones too) stay together: only words end it, so a failed edit that made no card splits
+   * nothing.
+   */
+  const afterCard = () => {
+    if (mate?.records?.length) mate = null;
+  };
   /** Give the cards posted before `at` to the turn that posted them, which ends there. */
   const placeCards = (at: number) => {
     for (; next < cards.length && cards[next].at < at; next++) {
@@ -302,11 +310,13 @@ export function parseSession(
     let said = false;
     for (const b of blocks) {
       if (b.type === "text" && typeof b.text === "string" && b.text.trim()) {
+        afterCard();
         const turn = agentTurn(id, at);
         const key = turn.who === "note" ? "detail" : "text";
         turn[key] = turn[key] ? `${turn[key]}\n\n${b.text.trim()}` : b.text.trim();
         said = true;
       } else if (b.type === "thinking" && typeof b.thinking === "string" && b.thinking.trim()) {
+        afterCard();
         if (mate) think(mate, b.thinking.trim());
         else thought = thought ? `${thought}\n\n${b.thinking.trim()}` : b.thinking.trim();
       } else if (b.type === "tool_use" && typeof b.name === "string") {
@@ -318,8 +328,6 @@ export function parseSession(
           turn.records ??= [];
           called.set(b.id, turn);
           if (made.card) turn.records.push(made.card);
-          // A card that opens ends the turn, as a posted card does: the words after it come after it.
-          if (made.opens) mate = null;
         }
         lastTool = { line: doing, at };
         said = false;

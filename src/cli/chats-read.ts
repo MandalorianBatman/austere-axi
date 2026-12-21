@@ -14,6 +14,7 @@ import { summaryFile } from "./summary-hook.ts";
 import { canonicalFile } from "./paths.ts";
 import { processAlive } from "./lock.ts";
 import { programFile } from "./programs.ts";
+import { MAX_RESULT } from "./record-cards.ts";
 import {
   configDir,
   parseSession,
@@ -130,7 +131,6 @@ function agentsDir(transcript: string): string {
   return path.join(transcript.replace(/\.jsonl$/, ""), "subagents");
 }
 
-/** A chat's subagents, each with its record file when it has one. */
 interface FoundAgent {
   agent: ChatAgent;
   record: string | null;
@@ -138,6 +138,7 @@ interface FoundAgent {
   tool: string | null;
 }
 
+/** A chat's subagents, each with its record file when it has one. */
 function agentsOf(rows: ChatSessionRow[]): FoundAgent[] {
   const found = new Map<string, FoundAgent>();
   for (const row of rows) {
@@ -331,7 +332,7 @@ function lastWords(record: string): string | null {
     turns
       .findLast((t) => t.who === "mate" && t.text)
       ?.text.trim()
-      .slice(0, 600) ?? null;
+      .slice(0, MAX_RESULT) ?? null;
   said.set(record, { stamp, words });
   return words;
 }
@@ -339,7 +340,7 @@ function lastWords(record: string): string | null {
 /**
  * A subagent card says `running` from its call alone: the agent's files settle it. The card is matched to its agent
  * by the tool call that started it, so a foreground agent has its link while it runs, and a call whose result never
- * named the agent still finds it. Never changes a card that already has its result.
+ * named the agent still finds it. Only its link is set on a card that already has its words.
  */
 function settleSubtasks(turns: ChatTurn[], agents: FoundAgent[], now: number): void {
   for (const t of turns)
@@ -348,6 +349,9 @@ function settleSubtasks(turns: ChatTurn[], agents: FoundAgent[], now: number): v
       const found = agents.find((a) => a.tool === c.id || (!!c.agent && a.agent.id === c.agent));
       if (!found) continue;
       c.agent = found.agent.id;
+      // A foreground agent started by a subagent is done by its result but has no words there: its own record has them.
+      if (c.state === "done" && c.result === null && found.record)
+        c.result = lastWords(found.record);
       if (c.state !== "running") continue;
       if (found.agent.finished) {
         c.state = "done";

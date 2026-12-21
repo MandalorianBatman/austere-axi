@@ -5,12 +5,20 @@
 import type { FilesCard, RecordCard, SubtaskCard, TodoCard } from "../shared/hub-api.ts";
 
 const MAX_DIFF = 8000;
-const MAX_RESULT = 600;
+/** How much of an agent's last words a card keeps. */
+export const MAX_RESULT = 600;
 
 type Input = Record<string, unknown>;
 type Item = TodoCard["items"][number];
 const obj = (v: unknown): Input => (v && typeof v === "object" ? (v as Input) : {});
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const inputLines = (t: string, mark: string): string[] =>
+  t
+    ? t
+        .replace(/\r?\n$/, "")
+        .split(/\r?\n/)
+        .map((l) => `${mark}${l}`)
+    : [];
 const finished = (t: TodoCard): boolean => t.items.every((x) => x.status === "completed");
 
 /** A tool result's words: a string, or the text blocks of a list. */
@@ -53,15 +61,10 @@ export class RecordCards {
   }
 
   /**
-   * A tool call. Null when it makes no card; otherwise `opens` says whether its card will be a new one, which the
-   * reader ends the turn for, and `card` is the one made now (a subagent's).
+   * A tool call. Null when it makes no card from its result; otherwise `card` is the one made now (a subagent's),
+   * null for a call whose card its result makes.
    */
-  use(
-    id: string,
-    name: string,
-    input: unknown,
-    at: number,
-  ): { card: SubtaskCard | null; opens: boolean } | null {
+  use(id: string, name: string, input: unknown, at: number): { card: SubtaskCard | null } | null {
     const i = obj(input);
     if (name === "Agent" || name === "Task") {
       const goal = str(i.description).trim() || str(i.prompt).trim().split("\n")[0] || "Subagent";
@@ -75,19 +78,19 @@ export class RecordCards {
         agent: null,
       };
       this.subtasks.set(id, card);
-      return { card, opens: true };
+      return { card };
     }
     if (name === "TodoWrite" || name === "TaskCreate") {
       this.calls.set(id, { name, input: i, at });
-      return { card: null, opens: !this.todo || finished(this.todo) };
+      return { card: null };
     }
     if (name === "TaskUpdate") {
       this.calls.set(id, { name, input: i, at });
-      return { card: null, opens: false };
+      return { card: null };
     }
     if (name === "Edit" || name === "Write" || name === "MultiEdit") {
       this.calls.set(id, { name, input: i, at });
-      return { card: null, opens: !this.files };
+      return { card: null };
     }
     return null;
   }
@@ -104,7 +107,9 @@ export class RecordCards {
     if (sub) {
       this.subtasks.delete(call);
       // Claude Code's own words open the result's text; the agent's are in the result record.
-      const words = resultText(m.content) || text;
+      // Without the result record (a subagent's own file has none) the text opens with a preamble of Claude Code's:
+      // the agent's words then come from its own record (chats-read.ts).
+      const words = resultText(m.content) || (/^\[Subagent hand-back\]/.test(text) ? "" : text);
       sub.agent = str(m.agentId) || /\bagentId: ([\w-]+)/.exec(text)?.[1] || null;
       const launched = m.isAsync === true || /^Async agent launched/i.test(text);
       if (failed) sub.state = "failed";
@@ -122,7 +127,7 @@ export class RecordCards {
     if (!pending || failed) return null;
     const { name, input, at } = pending;
     if (name === "Edit" || name === "Write" || name === "MultiEdit")
-      return this.edited(call, at, m);
+      return this.edited(call, at, m, input);
     if (name === "TaskUpdate") {
       const item = this.numbered.get(str(input.taskId) || String(input.taskId ?? ""));
       if (!item || !this.todo) return null;
@@ -160,7 +165,12 @@ export class RecordCards {
   }
 
   /** What the edit changed, as Claude Code's own result says: its hunks, or for a created file its content. */
-  private edited(call: string, at: number, m: Input): { card: RecordCard; fresh: boolean } | null {
+  private edited(
+    call: string,
+    at: number,
+    m: Input,
+    input: Input,
+  ): { card: RecordCard; fresh: boolean } | null {
     const path = str(m.filePath);
     let lines = (Array.isArray(m.structuredPatch) ? m.structuredPatch : []).flatMap((h: unknown) =>
       (Array.isArray(obj(h).lines) ? (obj(h).lines as unknown[]) : []).filter(
@@ -172,9 +182,22 @@ export class RecordCards {
         .replace(/\r?\n$/, "")
         .split(/\r?\n/)
         .map((l) => `+${l}`);
-    if (!path || !lines.length) return null;
+    // A subagent's own record has no result record: what the call asked for is then all there is to show.
+    if (!lines.length && !Array.isArray(m.structuredPatch)) {
+      const one = (o: Input) => [
+        ...inputLines(str(o.old_string), "-"),
+        ...inputLines(str(o.new_string), "+"),
+      ];
+      lines = Array.isArray(input.edits)
+        ? input.edits.flatMap((e: unknown) => one(obj(e)))
+        : "content" in input
+          ? inputLines(str(input.content), "+")
+          : one(input);
+    }
+    const file = path || str(input.file_path);
+    if (!file || !lines.length) return null;
     this.edits.push({
-      path,
+      path: file,
       lines,
       added: lines.filter((l) => l.startsWith("+")).length,
       removed: lines.filter((l) => l.startsWith("-")).length,
