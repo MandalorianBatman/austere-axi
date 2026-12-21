@@ -206,7 +206,10 @@ test(
     assert.deepEqual(owner(d), ["Say hello"]);
     assert.match(d.turns.find((t) => t.who === "mate")?.text ?? "", /Echo: Say hello \[agents\]/);
     // The summary hook came with the chat's own settings: this Claude Code has no austere-axi plugin.
-    assert.ok(d.turns.some((t) => t.who === "note" && t.text === "Updated the summary"));
+    await until("the summary hook's note", async () => {
+      const r = await s.api<ChatDetailResponse>(`/chats/${made.id}`);
+      return r.turns.some((t) => t.who === "note" && t.text === "Updated the summary");
+    });
 
     await s.api<ChatActionResponse>(`/chats/${made.id}/send`, { text: "And again" });
     await until("the second turn", async () => {
