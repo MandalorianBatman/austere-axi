@@ -187,6 +187,7 @@ import type {
   CardAnswersResult,
   ActivityResponse,
   ChatResponse,
+  ChatsResponse,
   CardsResult,
   CrewResponse,
   ProjectsResponse,
@@ -240,6 +241,8 @@ import { fleetStamp, ledgerStamp, readActivity, readCrew } from "./fleet-view.ts
 import { mergePull, syncCardPrs } from "./github.ts";
 import { CHAT_ID, MAX_CHAT_TEXT, readChat, sendChat } from "./chat.ts";
 import { primaryStamp } from "./primary-read.ts";
+import { chatId, chatOf } from "./chats.ts";
+import { chatPrUrls, chatStamp, listChats, readChatAgent, readChatDetail } from "./chats-read.ts";
 import { Peer } from "./peer.ts";
 import { parseClientFrame } from "../shared/sync.ts";
 import type { ServerPresence } from "../shared/sync.ts";
@@ -357,6 +360,8 @@ export interface FeedbackResponse {
   entries: FeedbackEntry[];
   /** The reader's own note on the page is unread: it, and the notes after it, are another session's. */
   ownUnread?: true;
+  /** Peeking only: the last note read; sent back as `upTo`, it acknowledges these and no later one. */
+  cursor?: number;
 }
 
 /** /api/feedback for a project: the pages that have notes. */
@@ -2972,7 +2977,12 @@ export async function runServer({
       return send(
         res,
         200,
-        chatStop(store.db, chat, git, () => !res.destroyed && !req.socket.destroyed),
+        chatStop(
+          store.db,
+          chatOf(store.db, chat) ?? chat,
+          git,
+          () => !res.destroyed && !req.socket.destroyed,
+        ),
       );
     }
     // `attach on|off|inherit` at a terminal while this server runs: written here, so open owner tabs hear it.
@@ -3162,10 +3172,10 @@ export async function runServer({
     if (route === "feedback") {
       // A later agent session catching up: what no agent has acted on yet.
       // Unless peeking, pending entries count as received, so a poll does not repeat them.
-      const { entries, fresh, ownUnread } = store.feedback(s, {
+      const { entries, fresh, ownUnread, cursor } = store.feedback(s, {
         all: !!body.all,
         peek: !!body.peek,
-        upTo: runCap(s, body) ?? Infinity,
+        upTo: Math.min(runCap(s, body) ?? Infinity, seqParam(body.upTo) ?? Infinity),
         own: ownKeys(caller, body),
         reader: caller ? sessionKey(caller) : null,
       });
@@ -3177,6 +3187,7 @@ export async function runServer({
         session: publicSession(s),
         entries,
         ownUnread: ownUnread || undefined,
+        cursor: body.peek ? cursor : undefined,
       } satisfies FeedbackResponse);
     }
 
@@ -3882,6 +3893,8 @@ ${FAVICON_LINK}
       chat: primaryStamp(homes),
       // firstmate's ledgers are files too, and so are the crewmates' own sessions: the panels that read them follow their size.
       fleet: fleetStamp(hub.db, homes),
+      // A chat is a session's own record, a file too.
+      chats: chatStamp(hub.db),
       run: pulseRun,
     };
   }
@@ -4118,6 +4131,16 @@ ${FAVICON_LINK}
         200,
         readChat(hub.db, listSources(hub.db)[0]?.home ?? null) satisfies ChatResponse,
       );
+    if (route === "chats")
+      return send(res, 200, { chats: listChats(hub.db) } satisfies ChatsResponse);
+    if (route.startsWith("chats/")) {
+      const id = chatId(route.slice("chats/".length));
+      const agent = url.searchParams.get("agent");
+      const found =
+        id &&
+        (agent === null ? await readChatDetail(hub.db, id) : readChatAgent(hub.db, id, agent));
+      return found ? send(res, 200, found) : send(res, 404, { error: "no such chat" });
+    }
     if (route === "cards") {
       const p = (k: string) => url.searchParams.get(k) || undefined;
       const group = p("group");
@@ -5836,7 +5859,7 @@ ${FAVICON_LINK}
       // gh can take long for each, and the next pass's ledgers and replies must not wait for it.
       if (prBusy) return;
       prBusy = true;
-      void syncCardPrs(store.db, { every: 12 * pollMs })
+      void syncCardPrs(store.db, { every: 12 * pollMs, also: chatPrUrls(store.db) })
         .then((errors) => errors.forEach((e) => log("cards", e)))
         .catch((err: unknown) => log("cards", err instanceof Error ? err.message : String(err)))
         .finally(() => {

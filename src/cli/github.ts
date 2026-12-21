@@ -356,8 +356,8 @@ export async function fetchPull(url: string): Promise<GhPull> {
 
 /** How often an open card's pull request is read again. */
 const PR_EVERY_MS = 3 * 60_000;
-/** A card untouched this long no longer has its pull request read. */
-const PR_FRESH_MS = 14 * 24 * 60 * 60_000;
+/** A card or chat untouched this long no longer has its pull request read. */
+export const PR_FRESH_MS = 14 * 24 * 60 * 60_000;
 /** At most this many pull requests a pass, the most recently changed cards first. */
 const PR_PER_PASS = 20;
 
@@ -380,7 +380,14 @@ export async function syncCardPrs(
     fetch = fetchPull,
     now = Date.now(),
     every = PR_EVERY_MS,
-  }: { fetch?: (url: string) => Promise<GhPull>; now?: number; every?: number } = {},
+    also = [],
+  }: {
+    fetch?: (url: string) => Promise<GhPull>;
+    now?: number;
+    every?: number;
+    /** Pull requests no card names, such as a chat's: read after the cards' own. */
+    also?: readonly string[];
+  } = {},
 ): Promise<string[]> {
   if (process.env.AUSTERE_AXI_NO_PR_STATUS === "1") return [];
   const facts = prFacts(db);
@@ -390,7 +397,7 @@ export async function syncCardPrs(
       "SELECT url FROM cards WHERE url IS NOT NULL AND updated_at > ? ORDER BY updated_at DESC",
     )
     .all(now - PR_FRESH_MS) as { url: string }[];
-  const due = [...new Set(rows.map((r) => prUrl(r.url)))]
+  const due = [...new Set([...rows.map((r) => r.url), ...also].map((u) => prUrl(u)))]
     .filter((u): u is string => !!u)
     .filter((u) => facts.get(u)?.state !== "merged" && (state.get(u)?.next ?? 0) <= now)
     .slice(0, PR_PER_PASS);

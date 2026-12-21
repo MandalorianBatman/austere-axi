@@ -1,7 +1,7 @@
-// Reading Claude Code's session files: the one seam for them, so another agent can replace Claude Code. The
-// Mothership (firstmate's first mate) is a Claude Code session started in the firstmate home, and a crewmate's may be
-// one started in its worktree (crew-live.ts). Claude Code keeps each as an append-only JSONL file of its own, and this
-// module only reads them. firstmate is never changed.
+// Reading Claude Code's session files: the one seam for them, so another agent can replace Claude Code. A chat
+// (chats.ts) is one or more of them; the Mothership (firstmate's first mate) is a session started in the firstmate
+// home, and a crewmate's may be one started in its worktree (crew-live.ts). Claude Code keeps each as an append-only
+// JSONL file of its own, and this module only reads them. firstmate is never changed.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,7 +11,7 @@ import type { ChatTurn } from "../shared/hub-api.ts";
 const TAIL_BYTES = 4 * 1024 * 1024;
 
 /** A session untouched this long is not working, whatever its last line says (its agent quit or crashed). */
-const STALE_MS = 15 * 60_000;
+export const STALE_MS = 15 * 60_000;
 
 /** Where Claude Code keeps the sessions started in `home`: its projects folder, named after the folder. */
 export function sessionDir(home: string): string {
@@ -47,6 +47,30 @@ export function currentSession(
     }
   }
   return best;
+}
+
+/** Where Claude Code keeps its sessions: the folder a record file (`<config>/projects/<folder>/<id>.jsonl`) is in. */
+export function configDir(transcript: string): string {
+  return path.dirname(path.dirname(path.dirname(transcript)));
+}
+
+/** What Claude Code keeps about a running process of its own (`<config>/sessions/<pid>.json`). */
+export function processRecord(
+  config: string,
+  pid: number,
+): { session: string | null; procStart: string | null } | null {
+  try {
+    const r = JSON.parse(fs.readFileSync(path.join(config, "sessions", `${pid}.json`), "utf8")) as {
+      sessionId?: unknown;
+      procStart?: unknown;
+    };
+    return {
+      session: typeof r.sessionId === "string" ? r.sessionId : null,
+      procStart: typeof r.procStart === "string" ? r.procStart : null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** A tool call as one line: what it is and what it was for. */
@@ -89,12 +113,31 @@ export interface ParsedChat {
   read: boolean;
 }
 
+export interface ParseOptions {
+  /** The file is a subagent's own, whose every record is a side conversation. */
+  sidechain?: boolean;
+  /** Cards this session posted, oldest first: a turn ends where one was posted, and lists it. */
+  cards?: { id: string; at: number }[];
+}
+
+/** The summary hook is told from other Stop hooks by this in its command (`austere-axi chat hook stop`). */
+const SUMMARY_HOOK = /\bchat hook stop\b/;
+
+/** How much of one turn's thinking is kept: the screen folds it away. */
+const MAX_THINKING = 4000;
+
 /**
- * The turns in a session file's lines: the owner's (typed in the Mothership's terminal) and the Mothership's (its
- * words, and its tool calls folded into one line each). Thinking, tool results, side conversations (subagents) and
- * every other record are left out. A line that does not parse (the first, cut by reading the tail) is skipped.
+ * The turns in a session file's lines: the owner's and the agent's (its words and thinking, and its tool calls folded
+ * into one line each). What the summary hook made the agent do is one `note` turn. Tool results, side conversations
+ * (subagents) and every other record are left out. A line that does not parse (the first, cut by reading the tail) is
+ * skipped.
  */
-export function parseSession(text: string, mtimeMs: number, now = Date.now()): ParsedChat {
+export function parseSession(
+  text: string,
+  mtimeMs: number,
+  now = Date.now(),
+  { sidechain = false, cards = [] }: ParseOptions = {},
+): ParsedChat {
   const turns: ChatTurn[] = [];
   let mate: ChatTurn | null = null;
   let busySince: number | null = null;
@@ -102,6 +145,45 @@ export function parseSession(text: string, mtimeMs: number, now = Date.now()): P
   let lastTool: { line: string; at: number } | null = null;
   let model: string | null = null;
   let read = false;
+  let next = 0;
+  // Thinking is written before the words or the tool call it led to: it joins their turn, which starts with them.
+  let thought = "";
+  const think = (turn: ChatTurn, words: string) => {
+    const all = turn.thinking ? `${turn.thinking}\n\n${words}` : words;
+    turn.thinking = all.slice(0, MAX_THINKING);
+  };
+  const agentTurn = (id: string, at: number): ChatTurn => {
+    if (!mate) {
+      turns.push((mate = { id, who: "mate", at, text: "", tools: [] }));
+      if (thought) think(mate, thought);
+      thought = "";
+    }
+    return mate;
+  };
+  /** Give the cards posted before `at` to the turn that posted them, which ends there. */
+  const placeCards = (at: number) => {
+    for (; next < cards.length && cards[next].at < at; next++) {
+      const card = cards[next];
+      const last = turns.at(-1);
+      const turn = last && last.who !== "you" ? last : agentTurn(`card-${card.id}`, card.at);
+      (turn.cards ??= []).push(card.id);
+      mate = null;
+    }
+  };
+  /** What the summary hook had the agent do starts here: one turn, whichever records told of it. */
+  const summarize = (id: string, at: number) => {
+    placeCards(at);
+    busySince ??= at;
+    if (mate?.who === "note" && !mate.detail && !mate.tools?.length) return;
+    turns.push((mate = { id, who: "note", at, text: "Updated the summary", tools: [] }));
+  };
+  const fromOwner = (id: string, at: number, words: string) => {
+    mate = null;
+    thought = "";
+    busySince = at;
+    doing = null;
+    turns.push({ id, who: "you", at, text: words.trim() });
+  };
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let r: Record<string, unknown>;
@@ -110,22 +192,57 @@ export function parseSession(text: string, mtimeMs: number, now = Date.now()): P
     } catch {
       continue;
     }
+    const at = Date.parse(String(r.timestamp ?? "")) || 0;
+    const id = typeof r.uuid === "string" ? r.uuid : `${turns.length}`;
+    if (r.type === "attachment") {
+      const a = (r.attachment ?? {}) as {
+        type?: string;
+        commandMode?: string;
+        isMeta?: boolean;
+        origin?: { kind?: string };
+        prompt?: unknown;
+        blockingError?: { command?: unknown };
+      };
+      // Words the owner typed while the agent worked: Claude Code queues them into its turn.
+      if (
+        a.type === "queued_command" &&
+        a.commandMode === "prompt" &&
+        !a.isMeta &&
+        (a.origin?.kind ?? "human") === "human" &&
+        typeof a.prompt === "string" &&
+        ownerText(a.prompt)
+      ) {
+        placeCards(at);
+        fromOwner(id, at, a.prompt);
+      } else if (
+        a.type === "hook_blocking_error" &&
+        SUMMARY_HOOK.test(String(a.blockingError?.command ?? ""))
+      ) {
+        summarize(id, at);
+      }
+      continue;
+    }
+    // A Stop hook that blocks has Claude Code write its words as a meta line, naming the hook's command.
+    const meta = r.isMeta ? (r.message as { content?: unknown } | undefined)?.content : null;
+    if (r.type === "user" && typeof meta === "string") {
+      const command = /^Stop hook feedback:\n\[([^\n]*)\]: /.exec(meta)?.[1];
+      if (command && SUMMARY_HOOK.test(command)) summarize(id, at);
+    }
     // Left out: side conversations (subagents), meta lines, and the summary a compaction writes.
     if (
       (r.type !== "user" && r.type !== "assistant") ||
-      r.isSidechain ||
+      (r.isSidechain && !sidechain) ||
       r.isMeta ||
       r.isCompactSummary ||
       r.isVisibleInTranscriptOnly
     )
       continue;
     read = true;
-    const at = Date.parse(String(r.timestamp ?? "")) || 0;
-    const id = typeof r.uuid === "string" ? r.uuid : `${turns.length}`;
+    placeCards(at);
     const content = (r.message as { content?: unknown } | undefined)?.content;
     const blocks = (Array.isArray(content) ? content : [{ type: "text", text: content }]).filter(
       (b: unknown) => !!b && typeof b === "object",
-    ) as { type?: string; text?: unknown; name?: unknown; input?: unknown }[];
+    ) as { type?: string; text?: unknown; thinking?: unknown; name?: unknown; input?: unknown }[];
     if (r.type === "user") {
       // A tool's result, or anything else that reaches the session, keeps (or sets) it working.
       busySince ??= at;
@@ -134,18 +251,19 @@ export function parseSession(text: string, mtimeMs: number, now = Date.now()): P
         .filter((b) => b.type === "text" && typeof b.text === "string")
         .map((b) => b.text as string)
         .join("\n");
-      // A new prompt (the owner's, or a wake firstmate hands it) starts the Mothership's next turn.
+      // A new prompt (the owner's, or a wake handed to it) starts the agent's next turn.
       mate = null;
+      thought = "";
       // The owner stopped it: it waits for them.
       if (words.trim().startsWith("[Request interrupted")) {
         busySince = null;
         doing = null;
         continue;
       }
-      if (!ownerText(words)) continue;
-      busySince = at;
-      doing = null;
-      turns.push({ id, who: "you", at, text: words.trim() });
+      // Claude Code names where a prompt came from: a background task or another session is not the owner.
+      const origin = (r.origin as { kind?: string } | undefined)?.kind;
+      if ((origin && origin !== "human") || !ownerText(words)) continue;
+      fromOwner(id, at, words);
       continue;
     }
     // Claude Code names a placeholder in angle brackets ("<synthetic>") on the records it writes itself, such as an
@@ -155,13 +273,16 @@ export function parseSession(text: string, mtimeMs: number, now = Date.now()): P
     let said = false;
     for (const b of blocks) {
       if (b.type === "text" && typeof b.text === "string" && b.text.trim()) {
-        if (!mate) turns.push((mate = { id, who: "mate", at, text: "", tools: [] }));
-        mate.text = mate.text ? `${mate.text}\n\n${b.text.trim()}` : b.text.trim();
+        const turn = agentTurn(id, at);
+        const key = turn.who === "note" ? "detail" : "text";
+        turn[key] = turn[key] ? `${turn[key]}\n\n${b.text.trim()}` : b.text.trim();
         said = true;
+      } else if (b.type === "thinking" && typeof b.thinking === "string" && b.thinking.trim()) {
+        if (mate) think(mate, b.thinking.trim());
+        else thought = thought ? `${thought}\n\n${b.thinking.trim()}` : b.thinking.trim();
       } else if (b.type === "tool_use" && typeof b.name === "string") {
-        if (!mate) turns.push((mate = { id, who: "mate", at, text: "", tools: [] }));
         doing = toolLine(b.name, b.input);
-        mate.tools!.push(doing);
+        (agentTurn(id, at).tools ??= []).push(doing);
         lastTool = { line: doing, at };
         said = false;
         busySince ??= at;
@@ -173,9 +294,50 @@ export function parseSession(text: string, mtimeMs: number, now = Date.now()): P
       doing = null;
     }
   }
+  placeCards(Infinity);
   const working =
     busySince !== null && now - mtimeMs < STALE_MS ? { since: busySince, doing } : null;
   return { turns, working, lastTool, model, read };
+}
+
+/** What a session's lines say about it, for a chat's ticket: the newest of each wins. */
+export interface SessionFacts {
+  cwd: string | null;
+  branch: string | null;
+  /** The title the owner gave it, else the one Claude Code generated. */
+  title: string | null;
+  /** The pull requests Claude Code saw the session open or work on. */
+  prs: string[];
+  /** Claude Code's own estimate, which it writes when the session is cleared or ends. */
+  cost: { usd: number; ms: number } | null;
+}
+
+export function sessionFacts(text: string): SessionFacts {
+  let cwd: string | null = null;
+  let branch: string | null = null;
+  let custom: string | null = null;
+  let generated: string | null = null;
+  let cost: SessionFacts["cost"] = null;
+  const prs = new Set<string>();
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let r: Record<string, unknown>;
+    try {
+      r = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    cwd = str(r.cwd) ?? cwd;
+    // "HEAD" is what Claude Code writes outside a branch.
+    if (str(r.gitBranch)) branch = r.gitBranch === "HEAD" ? null : (r.gitBranch as string);
+    if (r.type === "custom-title") custom = str(r.customTitle) ?? custom;
+    else if (r.type === "ai-title") generated = str(r.aiTitle) ?? generated;
+    else if (r.type === "pr-link" && str(r.prUrl)) prs.add(r.prUrl as string);
+    else if (r.type === "cost-state" && typeof r.totalCostUSD === "number")
+      cost = { usd: r.totalCostUSD, ms: Number(r.totalDuration) || 0 };
+  }
+  return { cwd, branch, title: custom ?? generated, prs: [...prs], cost };
 }
 
 /** The end of a session file: at most `bytes` of it, and whether there was more before it. */

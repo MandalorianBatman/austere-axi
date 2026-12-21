@@ -122,11 +122,22 @@ With [cloud features](hosted-pages.md#cloud-switch) on and this machine signed i
 
 ### What the hub sends
 
-The hub is an app over `/hub/api/` (`projects`, `pages`, `inbox`, `sidebar`, `sidebar/project/<id>?after=`, `search`, `page/<copy id>`, `notes`, `runs`, `cloud/pages`, `page/<copy id>/archive|unarchive`, `page/<copy id>/pin|unpin`, `page/<copy id>/move`, `pins/order`, `page/<copy id>/hosted`, `page/<copy id>/publish`, `page/<copy id>/hosted/revoke`, `pulse`, `events`). Every hub route needs the owner's cookie from the same site: loopback alone, a reviewer's device, another site's page, or a host not on the allowlist get 403.
+The hub is an app over `/hub/api/` (`projects`, `pages`, `inbox`, `sidebar`, `sidebar/project/<id>?after=`, `search`, `page/<copy id>`, `notes`, `runs`, `cloud/pages`, `page/<copy id>/archive|unarchive`, `page/<copy id>/pin|unpin`, `page/<copy id>/move`, `pins/order`, `chats`, `chats/<chat id>`, `page/<copy id>/hosted`, `page/<copy id>/publish`, `page/<copy id>/hosted/revoke`, `pulse`, `events`). Every hub route needs the owner's cookie from the same site: loopback alone, a reviewer's device, another site's page, or a host not on the allowlist get 403.
 
 `GET /manifest.webmanifest` is what makes the hub installable: the app's name, `display: standalone`, a start at `/` and two icons. A browser asks for it without the cookie, so it needs none; only the owner's documents link it, and it names nothing but the app. On the local-network listener it answers 403, as every owner route does.
 
 A page opened inside the app gets what it starts with from `GET /s/<copy id>/boot`: `{boot}` with the copy's id, title, file path, the address of its frame, and a `stamp` of the file when the page runs no code of its own. `?preload=1` (a pointer resting on a link: the app then draws a stamped page's frame out of sight, so a click shows it at once) changes nothing. It answers the owner only, from the same site: a browser holding a reviewer's device cookie is that reviewer there, even beside the owner's cookie, and gets 403 `owner only`. A copy the hub knows but no review holds yet opens as **Open** opens it; one whose file is gone answers 410 `{missing: true}`.
+
+## Chats
+
+A chat is a Claude Code session with the [plugin](install.md#claude-code-plugin) on, read from the record Claude Code keeps of it, so reading it costs no tokens. No screen shows chats yet: they are served at `/hub/api/chats` for the owner.
+
+- **What makes one:** the plugin's `SessionStart` hook registers the session under its id and tells the agent to post decisions, plans, merges and blockers as [cards](cards.md) and to keep its replies plain markdown. A `/clear` continues the same chat; a resumed or newly started session is its own. Resuming a session keeps the chat it already belongs to, one made by a `/clear` included. A session with no record, last seen at least a day ago, is forgotten when another session next starts, unless it posted a card.
+- **What reaches the agent:** the owner's next message carries the answers to cards the chat posted and the new notes on pages it opened. This is best effort: notes that cannot be read in time wait for a later message, and what was handed over is handed over again if the hook runs out of time before marking it. A note another agent has already read from the same page does not arrive. An answer the agent already read with `card answer` is not repeated.
+- **`GET /hub/api/chats`:** each chat's title, status (`working`, `waiting` on a card, `idle`, or `ended` once its Claude Code is gone), folder, branch and subagents, the most recently active first.
+- **`GET /hub/api/chats/<id>`:** its turns, split where a card was posted, with thinking and tool calls apart from the words and the summary hook's update as one line; then worktree, commits ahead of the default branch, the pull requests named by its records and its cards (their state is read for two weeks after the record last changed), model, and the cost Claude Code estimated. Claude Code writes that estimate when a session is cleared or ends, so a chat in its first session has none. `?agent=<id>` is one subagent's conversation, read only.
+- **Limits:** this computer's sessions only, Claude Code only, the last 4 MB of each session's record. The hooks write `hub.db` themselves, so they need no server; while a server of another version holds the state dir they do nothing. Neither route writes anything.
+- **Privacy:** session ids, records and chats stay on this computer: nothing here is published, exported or synced.
 
 ## Projects and copies
 

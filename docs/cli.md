@@ -87,7 +87,7 @@ austere-axi server [--port n] [--also-listen addr]... [--verbose]   options of a
 austere-axi server install|uninstall|status|restart   always-on per-user service (systemd, launchd, Task Scheduler)   [--port n] [--link-url u] [--adopt] [--force]
 austere-axi server lan [<address>|off]   also listen on one local-network address, for reviewers only; no address: list them (also Settings › Network)
 austere-axi mcp                  MCP server on stdio
-austere-axi chat hook stop       the Claude Code plugin's Stop hook: see Chat summary pages
+austere-axi chat hook start|prompt|stop   what the Claude Code plugin's hooks run (not for hand use): see Chats in Hub, and Chat summary pages
 austere-axi help [command|all]   the workflow, one command's help, or every command
 ```
 
@@ -214,13 +214,13 @@ hub.db keeps every version of every page, whole, and every statement as plain te
 
 ## Chat summary pages
 
-With the [Claude Code plugin](install.md#claude-code-plugin) and the `austere-axi` command installed, each Claude Code session has a summary page at `<state dir>/chats/<session id>/summary.html`: Goal, Decided, Open and Next, written by the agent, and annotatable like any page.
+With the [Claude Code plugin](install.md#claude-code-plugin) and the `austere-axi` command installed, each [chat](hub.md#chats) has a summary page at `<state dir>/chats/<chat id>/summary.html` (a Claude Code session, and those a `/clear` continued it in; the id is the first session's): Goal, Decided, Open and Next, written by the agent, and annotatable like any page.
 
 The plugin's Stop hook (`austere-axi chat hook stop`) holds a turn once, to have the agent write or patch that page, when since the last turn:
 
-- it is the session's first turn;
-- the session posted or patched a card (`card post`, `card patch`), or one of its cards was answered; or
-- the repository in the session's folder changed: HEAD, `git status`, the diff, or an untracked file.
+- it is the chat's first turn;
+- the chat posted or patched a card (`card post`, `card patch`), or one of its cards was answered; or
+- the repository in the chat's folder changed: HEAD, `git status`, the diff, or an untracked file.
 
 Otherwise the turn ends and costs nothing. It never holds a turn twice, and never a subagent or an [attached run](#runs). When no server is running, or it does not answer within 2 s, the turn ends and the change is picked up later. The hook starts no server. What it remembers is kept beside the page, not in the hub.
 

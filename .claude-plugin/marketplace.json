@@ -1,12 +1,12 @@
 {
   "name": "austere-axi",
-  "description": "austere-axi: agent-authored review pages with statement-level feedback.",
+  "description": "austere-axi: agent-authored review pages with statement-level feedback, and Claude Code sessions as chats.",
   "owner": { "name": "MandalorianBatman" },
   "plugins": [
     {
       "name": "austere",
       "source": "./",
-      "description": "Review pages the user annotates in the browser: the austere skills, the austere-axi MCP server and a Stop hook that keeps a summary page per chat.",
+      "description": "Review pages the user annotates in the browser: the austere skills, the austere-axi MCP server, a Stop hook that keeps a summary page per chat, and hooks that show sessions as chats in the hub.",
       "category": "productivity"
     }
   ]

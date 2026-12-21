@@ -1,7 +1,7 @@
 {
   "name": "austere",
   "displayName": "austere-axi",
-  "description": "Turn plans, comparisons, decisions, code reviews and reports into pages the user annotates in the browser; the feedback comes back addressed by statement name.",
+  "description": "Turn plans, comparisons, decisions, code reviews and reports into pages the user annotates in the browser; the feedback comes back addressed by statement name. Its hooks show Claude Code sessions as chats in the hub.",
   "author": { "name": "MandalorianBatman" },
   "homepage": "https://github.com/MandalorianBatman/austere-axi",
   "repository": "https://github.com/MandalorianBatman/austere-axi",

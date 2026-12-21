@@ -1,5 +1,6 @@
-// The Claude Code plugin's Stop hook (`chat hook stop`) and the server's side of it. A chat is one top-level Claude
-// Code session; its summary page lives in <state dir>/chats/<session id>/. The hook asks the running server whether
+// The Claude Code plugin's Stop hook (`chat hook stop`) and the server's side of it. A chat is a top-level Claude
+// Code session and those a `/clear` continued it in; its summary page lives in <state dir>/chats/<chat id>/, the first
+// session's id. The hook asks the running server whether
 // the chat changed since its last stop, and only then holds the turn once so the agent patches the page.
 // What it remembers is files beside the page, never hub.db, so a stop moves no hub pulse.
 import { spawn } from "node:child_process";
@@ -8,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type * as sqlite from "node:sqlite";
 import { CDN_RUNTIME_URL } from "./artifact.ts";
+import { chatOf } from "./chats.ts";
 import { request, serverIfRunning } from "./client.ts";
 import { stateDir } from "./paths.ts";
 import { programFile } from "./programs.ts";
@@ -39,11 +41,16 @@ function readText(file: string): string {
 }
 
 /** Remember that the Claude Code session running this command wrote card `id`. */
-export function noteChatCard(id: string, env: NodeJS.ProcessEnv = process.env): void {
-  const chat = env.CLAUDE_CODE_SESSION_ID;
+export function noteChatCard(
+  db: sqlite.DatabaseSync,
+  id: string,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  const session = env.CLAUDE_CODE_SESSION_ID;
   // An attached run is no chat of the owner's.
-  if (!isChatId(chat) || env.AUSTERE_AXI_RUN_ID) return;
+  if (!isChatId(session) || env.AUSTERE_AXI_RUN_ID) return;
   try {
+    const chat = chatOf(db, session) ?? session;
     fs.mkdirSync(chatDir(chat), { recursive: true, mode: 0o700 });
     fs.appendFileSync(cardsFile(chat), `${id}\n`, { mode: 0o600 });
   } catch (err) {

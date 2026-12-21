@@ -214,8 +214,8 @@ export class SessionStore {
   private handed = new Map<string, string | null>();
 
   /** Open the store in a state dir: hub.db, after importing any session files from before it. */
-  static async open(dir: string): Promise<SessionStore> {
-    return new SessionStore(await openDatabase(path.join(dir, "hub.db")), dir);
+  static async open(dir: string, busyTimeout?: number): Promise<SessionStore> {
+    return new SessionStore(await openDatabase(path.join(dir, "hub.db"), { busyTimeout }), dir);
   }
 
   /**
@@ -730,7 +730,7 @@ export class SessionStore {
       own?: readonly string[];
       reader?: string | null;
     } = {},
-  ): { entries: FeedbackEntry[]; fresh: QueuedEntry[]; ownUnread: boolean } {
+  ): { entries: FeedbackEntry[]; fresh: QueuedEntry[]; ownUnread: boolean; cursor?: number } {
     // The reader's own notes (`own`: its sender keys) are for another session: left out, and the
     // read stops before the first of them not yet acknowledged, so the cursor never passes it.
     const mine = (e: QueuedEntry): boolean => this.sentBy(e, own);
@@ -759,7 +759,12 @@ export class SessionStore {
     const fresh = picked.filter((e) => e.seq > s.ackedSeq);
     if (!peek) this.handOver(picked, reader);
     if (fresh.length && !peek) this.ack(s, Math.max(...fresh.map((e) => e.seq)));
-    return { entries, fresh: peek ? [] : fresh, ownUnread: Number.isFinite(firstOwn) };
+    return {
+      entries,
+      fresh: peek ? [] : fresh,
+      ownUnread: Number.isFinite(firstOwn),
+      cursor: picked.at(-1)?.seq,
+    };
   }
 
   /** The agent started on delivered notes (the file changed after it got them). */

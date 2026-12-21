@@ -41,6 +41,7 @@ import type {
 } from "../shared/hub-api.ts";
 import { REPLY_SETTINGS_HEAD, questionLines } from "../shared/card-questions.ts";
 import type { CardAnswerQuestion } from "../shared/card-questions.ts";
+import { setCardSession } from "./chats.ts";
 
 export type { CardAction, CardAnswer, CardGroup, CardKind, CardState };
 
@@ -82,6 +83,11 @@ export interface CardRow extends Omit<
   decision_key: string | null;
   /** While the card is being written: JSON of a `Draft`, else null. */
   draft: string | null;
+  /** The agent session that posted it, and since when (chats.ts); unset when no agent session did. */
+  session?: string | null;
+  session_at?: number | null;
+  /** When that session's chat was given the answer; null while it is owed. */
+  answer_taken?: number | null;
 }
 
 /** What `cards.draft` holds: `group` is where the card was when it started, and stays until it is written. */
@@ -222,7 +228,7 @@ export function parsed<T>(json: string | null, fallback: T): T {
   }
 }
 
-function cardPr(url: string | null, facts: Map<string, PrFacts>): HubCard["pr"] {
+export function cardPr(url: string | null, facts: Map<string, PrFacts>): HubCard["pr"] {
   const pr = prUrl(url);
   if (!pr) return null;
   return { url: pr, number: Number(pr.split("/").pop()), facts: facts.get(pr) ?? null };
@@ -254,7 +260,15 @@ function toCard(
   let actions = parsed<CardAction[]>(r.actions, []);
   if (!actions.length && r.source === "firstmate")
     actions = (FIRSTMATE_ACTIONS[r.kind] ?? []).map((label) => ({ label }));
-  const { draft: _stored, decision_key: _key, ...row } = r;
+  const {
+    draft: _stored,
+    decision_key: _key,
+    // Which agent session posted it stays on this machine.
+    session: _session,
+    session_at: _posted,
+    answer_taken: _taken,
+    ...row
+  } = r;
   return {
     ...row,
     ...(draft ? { draft: { pending: draft.pending, at: draft.at } } : {}),
@@ -735,6 +749,8 @@ export function factsBody(
 export const MAX_CARD_BODY = 64 * 1024;
 
 export interface PostInput {
+  /** The Claude Code session posting, or null for any other caller; left as it was when undefined. */
+  session?: string | null;
   title: string;
   kind?: string;
   project?: string | null;
@@ -831,6 +847,8 @@ export function postCard(
     setPictures(db, id, p.pictures ?? []);
     setFiles(db, id, p.files ?? []);
     keepPost(db, id);
+    // With the post itself: two sessions posting one task's card must not swap whose chat it is in.
+    if (p.session !== undefined) setCardSession(db, id, p.session, at);
     return { id, replaced: !!old };
   });
 }
@@ -953,7 +971,7 @@ export function saveAnswer(
     Number(
       db
         .prepare(
-          "UPDATE cards SET answer = ?, state = 'sent', updated_at = ?, seen_at = ? WHERE id = ? AND draft IS NULL",
+          "UPDATE cards SET answer = ?, answer_taken = NULL, state = 'sent', updated_at = ?, seen_at = ? WHERE id = ? AND draft IS NULL",
         )
         .run(JSON.stringify({ ...answer, sent_at: at }), at, at, id).changes,
     ) > 0

@@ -20,6 +20,7 @@ import {
   sourceCard,
   writeSourceCard,
 } from "./cards.ts";
+import { setCardSession } from "./chats.ts";
 import type { CardAction, CardAnswer, CardPatch, CardRow } from "./cards.ts";
 import { activitySeen, crewmateActivity } from "./card-thread.ts";
 import { sendNote, type InboxRunner } from "./firstmate-inbox.ts";
@@ -516,6 +517,8 @@ export interface WorkerPost {
   plan: boolean;
   /** The names the body does not define yet (`card post --draft`). */
   pending?: string[];
+  /** As PostInput's. */
+  session?: string | null;
 }
 
 /**
@@ -561,6 +564,7 @@ export function postToTask(
         old.updated_at,
       );
     keepPost(db, id);
+    if (p.session !== undefined) setCardSession(db, id, p.session, at);
     return id;
   });
 }

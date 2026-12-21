@@ -14,6 +14,7 @@ import { CARDS_SCHEMA } from "./cards.ts";
 import { CARD_THREAD_SCHEMA } from "./card-thread.ts";
 import { FLEET_SCHEMA } from "./fleet.ts";
 import { CHAT_SCHEMA } from "./chat.ts";
+import { CHATS_SCHEMA } from "./chats.ts";
 import {
   backfillProjects,
   rekeyPin,
@@ -214,9 +215,11 @@ export async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * ledger's key of a decision (what `fm-send --resolve-key` closes), `card_messages.recipient`, `record` and `fallback`
  * (an answer sent straight to a crewmate: its inbox record, or why it went to the Mothership instead), and
  * `card_sources.activity_cursor` (how much of those answers the Mothership has been told). 24 adds
- * `cards.draft`, what a card being written (`card post --draft`) still lacks.
+ * `cards.draft`, what a card being written (`card post --draft`) still lacks. 25 adds
+ * `chat_sessions` (chats.ts), the Claude Code sessions kept as chats, and `cards.session`, `session_at` and
+ * `answer_taken`: the session that posted a card, and whether its chat has been given the answer.
  */
-export const SCHEMA_VERSION = 24;
+export const SCHEMA_VERSION = 25;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {
@@ -242,7 +245,11 @@ function schemaVersion(db: sqlite.DatabaseSync): number {
  */
 export async function openDatabase(
   file = hubDbFile(),
-  { readOnly = false, fts = true }: { readOnly?: boolean; fts?: boolean } = {},
+  {
+    readOnly = false,
+    fts = true,
+    busyTimeout = BUSY_TIMEOUT,
+  }: { readOnly?: boolean; fts?: boolean; busyTimeout?: number } = {},
 ): Promise<sqlite.DatabaseSync> {
   const Database = await loadSqlite();
   if (readOnly) {
@@ -259,7 +266,7 @@ export async function openDatabase(
   // Every note is in here: create it as the owner's only (SQLite gives its WAL the same mode).
   if (file !== ":memory:") fs.closeSync(fs.openSync(file, "a", 0o600));
   const db = new Database(file);
-  migrate(db, fts);
+  migrate(db, fts, busyTimeout);
   // Invites from before devices (invites.json beside hub.db) become old-style links, once.
   if (file !== ":memory:") importInvites(db, path.dirname(file));
   return db;
@@ -271,9 +278,15 @@ export async function openDatabase(
  * it then. A reader opens it read-only (refused when its schema is older); a writer is refused.
  * The error says why (callers name the file).
  */
-export async function openHubDirect({ write }: { write: boolean }): Promise<Hub> {
+export async function openHubDirect({
+  write,
+  busyTimeout,
+}: {
+  write: boolean;
+  busyTimeout?: number;
+}): Promise<Hub> {
   const holder = await stateDirHolder(stateDir());
-  if (!holder || holder.version === VERSION) return Hub.open();
+  if (!holder || holder.version === VERSION) return Hub.open(hubDbFile(), busyTimeout);
   const who = `austere-axi ${holder.version ? `v${holder.version}` : "of an older version"} (pid ${holder.pid}${holder.port ? `, port ${holder.port}` : ""})`;
   const leave = `this is v${VERSION}, so it leaves the file as it is`;
   const fix = "Stop that one first, or run this command with that version";
@@ -288,9 +301,10 @@ export async function openHubDirect({ write }: { write: boolean }): Promise<Hub>
 }
 
 // journal_mode cannot change inside a transaction: set before migrate() opens one.
-const PRAGMAS = `
+const BUSY_TIMEOUT = 3000;
+const pragmas = (busyTimeout: number) => `
 PRAGMA journal_mode = WAL;
-PRAGMA busy_timeout = 3000;
+PRAGMA busy_timeout = ${busyTimeout};
 `;
 
 const SCHEMA = `
@@ -494,8 +508,8 @@ CREATE TABLE IF NOT EXISTS statement_origins (
 `;
 
 /** Bring hub.db to the current schema in one transaction; a second run changes nothing. */
-function migrate(db: sqlite.DatabaseSync, fts = true): void {
-  db.exec(PRAGMAS);
+function migrate(db: sqlite.DatabaseSync, fts = true, busyTimeout = BUSY_TIMEOUT): void {
+  db.exec(pragmas(busyTimeout));
   inTransaction(db, () => {
     const was = schemaVersion(db);
     db.exec(SCHEMA);
@@ -591,6 +605,11 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     // A card being written (`card post --draft`).
     if (!has("cards", "draft")) db.exec("ALTER TABLE cards ADD COLUMN draft TEXT");
     db.exec(CHAT_SCHEMA);
+    // Chats: the sessions the plugin's hooks reported, which session posted a card, and whether it has the answer.
+    db.exec(CHATS_SCHEMA);
+    if (!has("cards", "session")) db.exec("ALTER TABLE cards ADD COLUMN session TEXT");
+    if (!has("cards", "session_at")) db.exec("ALTER TABLE cards ADD COLUMN session_at INTEGER");
+    if (!has("cards", "answer_taken")) db.exec("ALTER TABLE cards ADD COLUMN answer_taken INTEGER");
     db.exec(CARD_THREAD_SCHEMA);
     if (!has("cards", "decision_key")) db.exec("ALTER TABLE cards ADD COLUMN decision_key TEXT");
     if (!has("card_messages", "recipient"))
@@ -647,8 +666,8 @@ export class Hub {
   db: sqlite.DatabaseSync;
   q: { upsertArtifact: sqlite.StatementSync; artifact: sqlite.StatementSync };
 
-  static async open(file = hubDbFile()): Promise<Hub> {
-    return new Hub(await openDatabase(file));
+  static async open(file = hubDbFile(), busyTimeout?: number): Promise<Hub> {
+    return new Hub(await openDatabase(file, { busyTimeout }));
   }
 
   /** @param db an open hub.db (openDatabase) */

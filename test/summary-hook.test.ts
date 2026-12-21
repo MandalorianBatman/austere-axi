@@ -393,3 +393,35 @@ test("a page that could not be written is asked for at the next stop", (t) => {
     assert.ok(chatStop(db, CHAT, null, () => true).ask);
   });
 });
+
+// The approved chats plan: a `/clear` in the same Claude Code process stays the same chat, with its one summary page.
+test("after a /clear the stop and the chat's cards keep to the first session's page", async () => {
+  const config = path.join(STATE, "claude");
+  fs.mkdirSync(path.join(config, "sessions"), { recursive: true });
+  const claude = { CLAUDE_CONFIG_DIR: config, CLAUDE_PID: String(process.pid) };
+  const first = "0b6f2c1d-93a4-4e57-8c1a-5d2f7e9b4a10";
+  const second = "c47a8e25-1f60-4b9d-a3e8-2b915d06f7c3";
+  const start = async (session: string, source: string) => {
+    fs.writeFileSync(
+      path.join(config, "sessions", `${process.pid}.json`),
+      JSON.stringify({ pid: process.pid, sessionId: session, procStart: "134050000000000000" }),
+    );
+    const transcript_path = path.join(config, "projects", "shop", `${session}.jsonl`);
+    const r = await cli(["chat", "hook", "start"], {
+      extra: claude,
+      stdin: JSON.stringify({ session_id: session, transcript_path, cwd: REPO, source }),
+    });
+    assert.equal(r.code, 0, r.stdout);
+  };
+  await start(first, "startup");
+  assert.ok(await stop({ session_id: first }));
+  await start(second, "clear");
+  assert.equal(await stop({ session_id: second }), null);
+  const posted = await cli(["card", "post", "--title", "Keep the old store?", "--action", "Yes"], {
+    extra: { CLAUDE_CODE_SESSION_ID: second },
+  });
+  assert.equal(posted.code, 0, posted.stdout);
+  const ask = await stop({ session_id: second });
+  assert.ok(ask?.includes(`chats/${first}/summary.html`), String(ask));
+  assert.ok(!fs.existsSync(path.join(STATE, "chats", second)));
+});

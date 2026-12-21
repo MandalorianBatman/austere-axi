@@ -1,0 +1,2 @@
+{"type":"user","uuid":"1ca62c12-6bb3-440a-84d2-1611ce3602a5","timestamp":"2026-12-20T16:31:29.234Z","isSidechain":true,"cwd":"/home/dev/shop","gitBranch":"feat/search","message":{"role":"user","content":"Say how many files"}}
+{"type":"assistant","uuid":"9a1f60b7-dbad-4512-bc87-72e2d9168eb3","timestamp":"2026-12-20T16:31:29.402Z","isSidechain":true,"cwd":"/home/dev/shop","gitBranch":"feat/search","message":{"role":"assistant","model":"claude-haiku-5-5","content":[{"type":"text","text":"Reply number 10."}]}}
