@@ -82,21 +82,15 @@ function threadsOf(pid: number): string {
   }
 }
 
-/** Ends every process of the tree. A process one scan missed is caught by the next, so a child forked meanwhile does not survive. */
-function endTree(rootPid: number): void {
-  for (let round = 0; round < 3; round++) {
-    const all = processes();
-    const root = all.find((p) => p.pid === rootPid);
-    if (!root) return;
-    // The file's own process first: a test waiting on a child that is killed first would otherwise carry on and pass.
-    for (const p of treeOf(all, root)) {
-      try {
-        if (process.platform === "win32")
-          execFileSync("taskkill", ["/PID", String(p.pid), "/T", "/F"], { stdio: "ignore" });
-        else process.kill(p.pid, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
+/** Ends the processes of a tree read earlier, the file's own first: a test waiting on a child that died first could carry on and pass. */
+function endTree(tree: Proc[]): void {
+  for (const p of tree) {
+    try {
+      if (process.platform === "win32")
+        execFileSync("taskkill", ["/PID", String(p.pid), "/T", "/F"], { stdio: "ignore" });
+      else process.kill(p.pid, "SIGKILL");
+    } catch {
+      // Already gone.
     }
   }
 }
@@ -117,7 +111,7 @@ export default async function* watcher(source: AsyncIterable<Event>): AsyncGener
           ? `in "${running.at(-1)}"`
           : `after its last test (${f.finished} finished)`;
         let text = "";
-        let rootPid = 0;
+        let tree: Proc[] = [];
         try {
           const all = processes();
           // The runner starts a file under the name it was given, relative or absolute.
@@ -126,8 +120,8 @@ export default async function* watcher(source: AsyncIterable<Event>): AsyncGener
             (p) => p.ppid === process.pid && names.some((n) => slash(p.args).endsWith(n)),
           );
           if (root) {
-            rootPid = root.pid;
-            text = treeOf(all, root)
+            tree = treeOf(all, root);
+            text = tree
               .map((p) => {
                 const threads = threadsOf(p.pid);
                 return `  process ${p.pid} (parent ${p.ppid}) ${p === root ? slash(path.relative(process.cwd(), file)) : p.args.slice(0, 120)}${threads ? `\n    threads ${threads}` : ""}`;
@@ -140,14 +134,12 @@ export default async function* watcher(source: AsyncIterable<Event>): AsyncGener
         out.push(
           `\nSTUCK: ${slash(path.relative(process.cwd(), file))} did nothing for ${Math.round(SILENCE_MS / 1000)} s ${where}\n${text}\nEnding it and failing the run.\n`,
         );
+        // The runner sets the exit code only to fail it, so a file that ends well after this still fails the run.
         process.exitCode = 1;
-        // The run's exit code is the runner's own, which a file that still ends well would leave at 0.
-        if (process.env.AUSTERE_AXI_TEST_STUCK_FILE)
-          fs.appendFileSync(process.env.AUSTERE_AXI_TEST_STUCK_FILE, `${file}\n`);
         wake();
-        if (rootPid) endTree(rootPid);
+        if (tree.length) endTree(tree);
         else {
-          // The runner has no process to wait for, so nothing will end the run by itself.
+          // No process of the file is known (it is gone, or the process list could not be read): nothing here can end it.
           setTimeout(() => process.exit(1), 5000).unref();
         }
       }

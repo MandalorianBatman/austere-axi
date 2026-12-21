@@ -83,12 +83,20 @@ async function stop(srv: Server): Promise<void> {
   if (srv.child.exitCode === null && srv.child.signalCode === null) {
     const exited = once(srv.child, "exit");
     srv.child.kill();
-    const timer = setTimeout(() => srv.child.kill("SIGKILL"), LIMIT_MS);
+    let late = false;
+    const timer = setTimeout(() => {
+      late = true;
+      srv.child.kill("SIGKILL");
+    }, LIMIT_MS);
     try {
       await exited;
     } finally {
       clearTimeout(timer);
     }
+    if (late)
+      throw new Error(
+        `the server on port ${srv.port} was still running ${LIMIT_MS} ms after SIGTERM`,
+      );
   }
 }
 

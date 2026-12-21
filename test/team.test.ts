@@ -384,11 +384,21 @@ async function stop(s: Server) {
   if (s.child.exitCode === null && s.child.signalCode === null) {
     const exited = new Promise((r) => s.child.once("exit", r));
     s.child.kill();
-    const timer = setTimeout(() => s.child.kill("SIGKILL"), LIMIT_MS);
+    let late = false;
+    const timer = setTimeout(() => {
+      late = true;
+      s.child.kill("SIGKILL");
+    }, LIMIT_MS);
     try {
       await exited;
     } finally {
       clearTimeout(timer);
+    }
+    if (late) {
+      fs.rmSync(s.state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      throw new Error(
+        `the server on port ${s.port} was still running ${LIMIT_MS} ms after SIGTERM`,
+      );
     }
   }
   fs.rmSync(s.state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
