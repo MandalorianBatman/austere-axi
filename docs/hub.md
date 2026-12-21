@@ -16,13 +16,14 @@ austere-axi hub notes   # every note, for an agent: [words] [--project p] [--una
 
 **Top bar**, on the hub and above your review pages, left to right:
 
-- **The mark and name** (its tooltip is the version): opens the Cards view.
-- **Cards**, **Mothership** ([firstmate's first mate](cards.md#the-mothership)), **Inbox** and **Pages**, the views as tabs ([Cards](cards.md#the-dashboard)). The Inbox tab counts the pages that need you.
+- **The mark and name** (its tooltip is the version): opens the Inbox.
+- **Chats** and **Inbox**, the two tabs. The Inbox tab counts the pages that need you. See [Chats](#chats) and [The dashboard](cards.md#the-dashboard).
+- **Pages, Notes and Runs** are in the menu (the three dots, after the gear).
 - **Search** (see below).
 - **The sun or moon** that switches the theme (see [Appearance](#settings)).
 - **The gear**: opens Settings, with the count of people waiting for access.
 
-Notes and Runs have no tab (open them with `/?view=notes` and `/?view=runs`). A narrower window drops the name, then the tabs' words, and keeps their icons. On a phone a tab bar at the foot holds Cards, Mothership, Inbox, Pages and Settings; the search and theme buttons are in each view's header.
+A narrower window drops the name, then the tabs' words, and keeps their icons. On a phone a tab bar at the foot holds Chats, Inbox and Settings, and a Menu button for Pages, Notes and Runs; the search and theme buttons are in each view's header.
 
 A row's status icon says where the page stands: a red alert when the last run failed, a filled circle when it needs you, a spinning ring when a run is active, a half circle when it waits on the agent, hollow when it is quiet. Hover it for the reason.
 
@@ -39,8 +40,7 @@ All of these are the local owner's. austere cloud's list rows have only **Open**
 
 **The views:**
 
-- **Cards** (shown first time; then the last view used): every card agents posted or a firstmate home raised, as a grid; see [The dashboard](cards.md#the-dashboard).
-- **Inbox:** pages open for review, newest activity first, in three groups:
+- **Inbox** (shown first time; then the last view used): every card agents posted or a firstmate home raised, as a grid, with a chip for each chat to filter by it (see [The dashboard](cards.md#the-dashboard)); a card of a chat opens that chat at the card. Under the cards, **Review pages**: pages open for review, newest activity first, in three groups (hidden while a chat is chosen):
   - **Needs you:** the agent changed the page since you last had it open (`Changed since you looked: 2 revisions`; a page never opened in a browser is not "changed"), a reviewer's notes wait for release, or the last agent run failed.
   - **Waiting on agent:** unanswered notes, with who takes them:
     - **an agent is listening** (a `poll` covers the page);
@@ -64,7 +64,7 @@ Owner only; a reviewer's page and a hosted page have none of this (a hosted page
 - **Breadcrumb** (**project ›** title): back to the hub, filtered to that project. A page with no project shows only its title, and so does a phone. A page's other copies are in `⋯` → **Open a copy**.
 - **Quick switcher:** **Ctrl+K** (**⌘K**; anywhere, including the composer and the page) or **Go to page…** in `⋯`. Recent pages first, then type to find pages and parts; **Open the hub** at its foot.
 - **Next page with unanswered notes** (`⋯`): the next inbox page with unanswered notes, at the copy that has them.
-- **Top bar:** the hub's, above the page, with no tab marked; its search box opens the hub's search. On a phone the page's header has the mark, which opens Cards, and a search button, which opens the quick switcher.
+- **Top bar:** the hub's, above the page, with no tab marked; its search box opens the hub's search. On a phone the page's header has the mark, which opens the Inbox, and a search button, which opens the quick switcher.
 
 ### While you are not looking
 
@@ -130,7 +130,7 @@ A page opened inside the app gets what it starts with from `GET /s/<copy id>/boo
 
 ## Chats
 
-A chat is a Claude Code session with the [plugin](install.md#claude-code-plugin) on, read from the record Claude Code keeps of it, so reading it costs no tokens. No screen shows chats yet: they are served at `/hub/api/chats` for the owner.
+Old links to the Cards view land on Inbox, and to the Mothership on Chats. A chat is a Claude Code session with the [plugin](install.md#claude-code-plugin) on, read from the record Claude Code keeps of it, so reading it costs no tokens. The Chats tab lists them for now with the cards of the chosen one (a fuller screen comes later); they are served at `/hub/api/chats` for the owner.
 
 - **What makes one:** the plugin's `SessionStart` hook registers the session under its id and tells the agent to post decisions, plans, merges and blockers as [cards](cards.md) and to keep its replies plain markdown. A `/clear` continues the same chat; a resumed or newly started session is its own. Resuming a session keeps the chat it already belongs to, one made by a `/clear` included. A session with no record, last seen at least a day ago, is forgotten when another session next starts, unless it posted a card.
 - **What reaches the agent:** the owner's next message carries the answers to cards the chat posted and the new notes on pages it opened. This is best effort: notes that cannot be read in time wait for a later message, and what was handed over is handed over again if the hook runs out of time before marking it. A note another agent has already read from the same page does not arrive. An answer the agent already read with `card answer` is not repeated.

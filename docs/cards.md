@@ -176,7 +176,7 @@ touch ~/fm/config/fleet-ledger     # in firstmate: turn its fleet ledger on
 austere-axi card firstmate ~/fm    # read it now; while the server runs, each new line within half a second
 ```
 
-In austere-axi, firstmate's first mate (the agent you talk to, which manages the crewmates) is called the **Mothership**: the hub's [Mothership](#the-mothership) view, the card threads and the CLI's output use that name. firstmate, its commands and austere-axi's `card firstmate` command keep their names.
+In austere-axi, firstmate's first mate (the agent you talk to, which manages the crewmates) is called the **Mothership**: the card threads and the CLI's output use that name. firstmate, its commands and austere-axi's `card firstmate` command keep their names.
 
 Each task gets one card. The ledger's status lines (`state/fleet-ledger.jsonl`) set it: `needs-decision` makes a decision, `blocked` a decision when it carries a key and attention when not, `failed` and `stale` attention, `task.pr_ready` a merge card, `done` and `task.merged` a note. The server looks at the ledger's size twice a second and reads it when it changed, so a status line changes its card within about half a second (an open hub shows it at its next read, a few seconds later); it also reads it every 15 s. Lines can arrive twice: a line with the same task, state, key and text as that task's last one is applied once. About once a minute the server also runs the home's `bin/fm-fleet-snapshot.sh --json` (its summary cache moved to austere-axi's state dir, so nothing is written in the home) and reconciles: a captain hold becomes a decision, a task other tasks are blocked by counts as holding up work, the backlog's priority orders the cards, and a decision the ledger has not caught up with (or one already answered) is set right. A task whose ledger line arrives while the snapshot is being taken is left to the next one. A card's project is the project's folder name, from the task's `task.dispatched` line, or from the snapshot's project path for a task dispatched before the ledger was on, so each project is one chip in the [dashboard's filter](#the-dashboard).
 
@@ -351,30 +351,13 @@ austere-axi reads it with your own `gh` login: one GraphQL query per pull reques
 
 ## The dashboard
 
-The hub opens on **Cards** (then on the last view you used): every card as a grid, in reading order, each card as tall as its body. Its body is drawn by the runtime from the card's OpenUI Lang (the worker's, or the plain title and text), shrunk to fit a card; a tall body fades out at the foot. Under it is the [pull request's status line](#the-pull-requests-status-line). A card that needs you (the first four groups, an unread note too) is in full colour, red for attention, blue for a decision, violet for a plan, green for a merge, grey for a note; one in Sent or Quiet is dimmed. Each card shows its kind, task, project, how long ago it changed and a dot until you open it; a task name too long for the card ends in an ellipsis.
+The hub opens on **Inbox** (then on the last view you used), which lists the cards and, under them, the review pages that need you: every card as a grid, in reading order, each card as tall as its body. Its body is drawn by the runtime from the card's OpenUI Lang (the worker's, or the plain title and text), shrunk to fit a card; a tall body fades out at the foot. Under it is the [pull request's status line](#the-pull-requests-status-line). A card that needs you (the first four groups, an unread note too) is in full colour, red for attention, blue for a decision, violet for a plan, green for a merge, grey for a note; one in Sent or Quiet is dimmed. Each card shows its kind, task, project, how long ago it changed and a dot until you open it; a task name too long for the card ends in an ellipsis.
 
 - **Sort:** Attention (the groups as headers with their counts, an empty group left out), Project, Type, or Manual: drag a card where you want it, or Alt+arrow keys on a focused card. The sort and your manual order are kept in this browser (local storage); a card new to the manual order comes first.
-- **Filter:** the chips under the header narrow to a project or a kind; the pill counts the cards that need you and the ones being worked on. **Search cards** finds words in the title or text.
-- **Open a card** (click it, or Enter on it) to answer it; it counts as seen. **Done** (on the card, or open) puts it away; a waiting decision has [Decline or your own no](#questions) instead. See [The focused card](#the-focused-card).
+- **Filter:** the chips under the header narrow to a project, a kind or a chat (a card from a Claude Code session with the plugin on belongs to that session's chat); the pill counts the cards that need you and the ones being worked on. **Search cards** finds words in the title or text.
+- **Open a card** (click it, or Enter on it) to answer it; it counts as seen. A card that belongs to a chat opens that chat at the card; a card from GitHub, no-mistakes or firstmate opens in place. **Done** (on the card, or open) puts it away; a waiting decision has [Decline or your own no](#questions) instead. See [The focused card](#the-focused-card).
 - **Live:** a card posted by any command shows within about a second: the grid reads the cards again when the hub's pulse moves. A new card shows once its body is drawn, whole and with no animation, not as an empty box that then shrinks. A card under the pointer, focused, or open never moves: what changed waits ("2 new") until you look away.
   A card posted again shows its new body in the frames already on screen, in place: the page is not loaded again, so a fold you opened stays open and the statements that changed are outlined for a moment. A frame loads again only when something it loads by address changed: the card's pictures (and, on a phone, the focused card's density). A choice you picked stays picked, and a field you did not touch takes the new body's default; a button, reply or notes you had not sent go with the old version.
-- **Tasks** and **Activity**, beside the grid (under it on a narrow screen, folded on a phone): see [The crew](#the-crew).
-
-### The crew
-
-Two panels show the Mothership and the crewmates it manages, from the files and commands firstmate already has.
-
-**Tasks** is the cards as tasks: waiting on you, working and done. A search or a project filter narrows it as it does the cards.
-
-- Under its header, the Mothership of the first home added: `ready`, `away` or `offline` (from `bin/fm-inbox.sh ready`) and, while it is busy and not offline, the tool call it is on. Nothing when that is unknown.
-- **Working** lists every crewmate not yet cleaned up, except those whose card waits on you: the task's backlog title, and under it what it is doing now and how long ago, led by its state when that is not `working` (`idle`, `parked`, `failed`, `gone` once its terminal is). Other cards an agent is on follow.
-- Rest the pointer on a crewmate's row, or focus it, for its summary: state, task, project, what it is doing now, its last report, what firstmate says it is doing (when that says more than the report), agent (harness and model), pull request and its checks, and how long ago it started. The checks are what a GitHub or no-mistakes card says of the same pull request, so they show for [repositories](#github) and [homes](#no-mistakes) austere reads. A click opens the task's card.
-
-**Activity** is one line for each thing that happened, the newest at the bottom (the newest 200, from every home added): a crewmate started, what it reported, a question, a block or failure, a pull request ready or merged, a cleanup, and from the card threads your answers, when the Mothership took them, and the Mothership's and crewmates' replies. A status line that repeats the task's last one shows once. The panel stays at the newest line until you scroll up. A line shows whole under the pointer or on focus, its task key opens the card, and the project filter narrows it (messages of the Mothership view, which have no task, stay); a search does not.
-
-A crewmate of Claude Code says more than its last report: austere reads the session file Claude Code keeps for it, in Claude Code's projects folder named after the crewmate's worktree path (the last 256 KB of it), with the same parser the Mothership's conversation uses. Its newest tool call is the crewmate's **Now** line when that is newer than the last report; a running turn reads `working` and a finished one `idle`, in place of the snapshot's plain `working` (firstmate's own states, `parked` or `failed`, stay); and the model its last reply names replaces the one the ledger asked for. A crewmate of another agent tool keeps its report line. The read happens when the panel asks and writes nothing.
-
-States come from the snapshot austere takes once a minute, so they can be that old (a Claude Code crewmate's own session is fresher). Activity and a crewmate's row show a new ledger line within a few seconds, at the hub's next read, and a crewmate's own tool call after the next pulse, which follows the session file's size. The model and a pull request's checks are shown when known. firstmate is only read.
 
 ### The focused card
 
@@ -399,27 +382,6 @@ The keys work with the focus in the body too (the page hands them to the hub), e
 
 Design credit: the card dashboard follows Kun Chen's Infinitary (MIT) in layout and behaviour, in austere's own theme.
 
-<a id="the-first-mate"></a>
-
-## The Mothership
-
-**Mothership**, the tab after Cards, is your conversation with the Mothership as one page, so you can read it and talk to it without its terminal:
-
-- Your turns and the Mothership's, by day. The Mothership's words are drawn as markdown; its tool calls fold into one line ("3 tool calls · Bash ×2, Read"), which opens to list them. Its thinking, the tools' results and side conversations (subagents) are not shown.
-- The cards firstmate raised during a turn show under it as one-line links; one opens the focused card, and its pager walks the conversation's cards.
-- A "working" line, with the tool call it is on, while the Mothership is busy; none while firstmate's session lock is free. The summary line says whether the Mothership is `ready` (a session is there and can be woken), `away` or `offline`, from `bin/fm-inbox.sh ready`; nothing when that is unknown.
-- Your hub-sent turns say "taken" once the Mothership has the note, and "saved, not woken yet" while it is saved without a wake. What the Mothership publishes against such a note (`fm-inbox.sh reply`) shows as its turn.
-- While the home's Mothership is not told to post its decisions as cards (or has older wording), one line says so, with the command ([Telling firstmate](#telling-firstmate-to-post-cards)).
-- The box at the foot: Enter sends, Shift+Enter starts a new line. Select words in a turn and press **Quote in reply**, or turn on **Annotate** and click a turn, to quote it above your words; Esc drops the quote.
-- It follows the pulse. A new turn scrolls into view while you read the end; while you read further up the page stays put and shows "N new".
-
-Where it comes from, without changing firstmate:
-
-- **Reading.** The Mothership is a Claude Code session started in the firstmate home, and Claude Code keeps every session as a file of its own: `~/.claude/projects/<the home's path, each character other than a letter or digit a dash>/<session>.jsonl` (under `CLAUDE_CONFIG_DIR` when that is set). austere reads the newest file there, only its last 4 MB. A Mothership in another harness (Codex, Pi, ...) is not read yet.
-- **Sending.** Your words go in as a firstmate inbox note, `bin/fm-inbox.sh note --request-id austere-chat-<id> --json -` with your words on stdin: firstmate saves it and wakes the Mothership, which reads it at its next turn. A retry of the same message lands once. Nothing types into a terminal. The hub keeps its own copy of what you sent, so your turn shows at once (the Mothership sees the note through its inbox, not as a typed turn).
-
-With several firstmate homes added, the page shows the first one's.
-
 ## The dashboard's API
 
 The owner's hub reads cards from the server, with the owner's cookie like every `/hub/api` route (types in `austere-axi/hub-api`: `CardsResponse`, `HubCard` with its `thread` (`CardMessage`: `to` is `crewmate` for an answer sent straight to the crewmate, `fallback` says why one that belonged to it went to the Mothership), `answers_next` (`firstmate`, `crewmate` or null), `unread_reply` and `mate` (`ready`, `away`, `offline` or `unknown`; read from the home's `ready`, so `unknown` on a card that is not firstmate's), and `pr` (`CardPr`: the URL, the number and `PrFacts`, null until read; null on a card that names no pull request), `CardAnswer`, `CardAnswersResult`):
@@ -428,13 +390,11 @@ The owner's hub reads cards from the server, with the owner's cookie like every 
 |---|---|
 | `GET /hub/api/cards` | Every group in order with its cards, most urgent first. Filters: `group`, `kind`, `project`, `source`, `q` (words in the title or text); `sort=attention` (default), `newest` or `oldest` |
 | `GET /hub/api/activity` | The newest 200 lines of every firstmate home, oldest first (`ActivityResponse`): when, kind, words, task, project and card |
-| `GET /hub/api/crew` | The Mothership (`mate`, `working`) and every live crewmate (`CrewResponse`, `CrewMember`): state, what it is doing now (`now`: the line, when, and whether it came from its own session), last report, agent, pull request and checks, since when |
+| `GET /hub/api/crew` (no screen reads it now) | The Mothership (`mate`, `working`) and every live crewmate (`CrewResponse`, `CrewMember`): state, what it is doing now (`now`: the line, when, and whether it came from its own session), last report, agent, pull request and checks, since when |
 | `POST /hub/api/cards/seen` | `{"ids": [...]}` or `{"all": true}`: mark cards seen |
 | `POST /hub/api/cards/<id>/done` | Put a card away |
 | `POST /hub/api/cards/answers` | `{"answers": [{"id", "version", "answer": {action, values, reply, notes, questions?, declined?}}]}`: send one or several answers, in order (`version` is the card's `updated_at` the answer was written for; another version is refused); each result says `sent` and `via`, or the `error` (the card is left as it was) |
 | `POST /hub/api/cards/<id>/terminal` | `{"version", "command"}`: [run a step's command](#run-in-terminal) in a terminal on this computer. Only the owner on loopback, with an `Origin`; `command` must be one the card of that `version` shows |
-| `GET /hub/api/chat` | The conversation with the Mothership (`ChatResponse`): its turns (`ChatTurn`: who, when, text, folded tool calls, the cards raised; for a turn sent from the hub, `taken_at` and `unwoken`; the Mothership's published replies as turns with `via: "reply"`), whether it is working (never while its lock is free), `mate` (`ready`, `away`, `offline` or `unknown`, from `ready`), `told` (`current`, `outdated` or `missing`: whether the Mothership was told to post cards), and whether older turns were left out |
-| `POST /hub/api/chat` | `{"id", "text"}`: send the Mothership your words through firstmate's inbox (`id` is the message's own, the same on a retry) |
 | `GET /hub/card/<id>` | The card's body as a page (the worker's program, or the plain title and text), with the runtime: for a sandboxed frame, like an artifact. Add `#austere-density=card` to fit a card; the page posts its height (`size`). A card with pictures redirects to `/hub/card/<id>/a/<token>/`, where the page and its pictures (`<token>/<name>`) load without the cookie ([Security](security.md#card-pictures)) |
 | `GET /hub/card/<id>/file/<name>` | A file attached to the card (the cards list them as `files`), by a redirect to its own token address. Shown in the browser when it can be, downloaded with `?save` or when it cannot; byte ranges are answered ([Security](security.md#card-files)) |
 

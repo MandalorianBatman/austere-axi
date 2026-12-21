@@ -4,6 +4,11 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ## Unreleased
 
+### Changed
+
+- **The top bar holds Chats and Inbox.** Search, the theme switch and Settings follow, and a menu holds Pages, Notes and Runs (on a phone, a Menu button in the tab bar). The Inbox is the Cards dashboard with a chip per chat to filter by, the review pages that need you under the cards, and a click on a card of a chat opens that chat at the card. Old `?view=cards`, `?view=chat` and Mothership links land on Inbox or Chats.
+- **The Mothership view and the Tasks and Activity panels are gone,** with `GET` and `POST /hub/api/chat`. firstmate stays a source of cards. `HubCard` gains an optional `chat`.
+
 ### Added
 
 - **Chats.** The Claude Code plugin gains `SessionStart` and `UserPromptSubmit` hooks: each session with the plugin on is a chat the hub reads from Claude Code's own record, at no token cost, and the owner's card answers and page notes arrive with their next message. New owner reads `GET /hub/api/chats` and `/hub/api/chats/<id>`, the pulse gains `chats`, and `ChatTurn` in the `austere-axi/hub-api` types gains `thinking`, `detail` and the `note` speaker. The hooks need the `austere-axi` command ([Chats](docs/hub.md#chats)). `hub.db` schema 25 adds `chat_sessions` and `cards.session`, `session_at` and `answer_taken`.
