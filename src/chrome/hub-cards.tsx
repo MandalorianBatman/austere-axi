@@ -542,8 +542,15 @@ export function InboxView(): ReactElement {
     const t = setTimeout(() => setQ(text.trim()), 200);
     return () => clearTimeout(t);
   }, [text]);
-  const [project, setProject] = useState("");
-  const result = useLoad({ q, project }, loadCards);
+  // The project scope a link carries (the sidebar's, a bookmark's) reads the pages; a chip the owner presses narrows
+  // to a project's name and replaces it until the link's scope changes.
+  const urlProject = useHub((s) => s.state.project);
+  const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => setPicked(null), [urlProject]);
+  const scope = picked ?? urlProject;
+  const result = useLoad({ q, project: scope }, loadCards);
+  const project = picked ?? result.loaded?.data.pages.project?.name ?? "";
+  const setProject = setPicked;
   const chat = useHub((s) => s.state.chat);
   const [kind, setKind] = useState<CardKind | "">("");
   const [sort, setSortState] = useState<CardSort>(() => {
@@ -573,7 +580,9 @@ export function InboxView(): ReactElement {
 
   const all = data ? data.groups.flatMap((g) => g.cards) : [];
   // The review pages that need the owner sit in the cards' "Waiting on you" group; a chat, a kind or a search narrows to cards.
-  const pages = !chat && !kind && !q ? (result.loaded?.data.pages ?? null) : null;
+  // Pages read for another project than the one now selected wait for their own answer.
+  const pages =
+    !chat && !kind && !q && result.loaded?.args.project === scope ? result.loaded.data.pages : null;
   const needPages = pages ? pages.needs_you : [];
   const every = result.loaded?.data.every.groups.flatMap((g) => g.cards) ?? [];
   const answers = useDrafts(all, every);

@@ -236,7 +236,7 @@ function HubView({ counts }: { counts: { inbox: number; settings: number } }): R
       </div>
       <TabBar
         view={state.view}
-        viewHref={(v) => toUrl({ ...state, view: v })}
+        viewHref={(v) => toUrl({ ...state, view: v, chat: "", card: "" })}
         onView={(e, v) => go(e, { view: v })}
         counts={counts}
         views={CLOUD ? CLOUD_VIEWS : PHONE_VIEWS}
@@ -279,7 +279,7 @@ function LocalShell(): ReactElement {
         <TopBar
           version={BOOT.version}
           view={pageId ? "" : state.view}
-          viewHref={(v) => toUrl({ ...state, view: v, project: "" })}
+          viewHref={(v) => toUrl({ ...state, view: v, project: "", chat: "", card: "" })}
           onView={(e, v) => go(e, { view: v, project: "" })}
           counts={counts}
           search={<SearchBox reveal={revealBarSearch} />}
@@ -342,7 +342,7 @@ function CloudShell(): ReactElement {
         version={BOOT.version}
         view={view}
         views={CLOUD_VIEWS}
-        viewHref={(v) => toUrl({ ...state, view: v })}
+        viewHref={(v) => toUrl({ ...state, view: v, chat: "", card: "" })}
         onView={(e, v) => go(e, { view: v })}
         search={<DrawerSearchBox />}
         footer={<AccountFooter />}

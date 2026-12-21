@@ -237,6 +237,20 @@ test("a card opened in its chat from the Inbox counts as seen", async (t) => {
   }
 });
 
+test("with a chat picked, the Inbox tab's own address leaves the chat, so a new-tab click opens the whole Inbox", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await inbox(1440);
+  try {
+    await page.locator(`.chat-chip[data-chat="chat-two"]`).click();
+    await page.waitForURL(/chat=chat-two/);
+    const href = await page.locator("#topbar a[data-view=inbox]").getAttribute("href");
+    assert.ok(href && !href.includes("chat="), `no chat in ${href}`);
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
 test("the Inbox tab counts the cards that wait on the owner", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, problems, close } = await inbox(1440);

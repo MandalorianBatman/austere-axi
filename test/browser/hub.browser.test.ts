@@ -333,6 +333,8 @@ test("the inbox: needs you, waiting on agent, quiet; archive and undo; the ⋯ m
     // Keyboard: a tab of the top bar takes focus, Enter opens its view, focus is visible.
     // Toasts still fading out hold or drop focus (the Undo button leaves with its toast): let them go first.
     await page.locator("[data-sonner-toast]").first().waitFor({ state: "detached" });
+    await barLink(page, "chats").click();
+    await page.waitForURL(/view=chats/);
     await barLink(page, "inbox").focus();
     // A key press makes the focus ring a keyboard one.
     await page.keyboard.press("Tab");
@@ -352,7 +354,8 @@ test("the inbox: needs you, waiting on agent, quiet; archive and undo; the ⋯ m
       "focus is visible",
     );
     await page.keyboard.press("Enter");
-    assert.match(page.url(), /view=inbox/);
+    await page.waitForURL(/view=inbox/);
+    await page.locator("h1", { hasText: "Inbox" }).waitFor();
     await fromMenu(page, "pages");
     await page.locator("h1", { hasText: "Pages" }).waitFor();
     assert.match(page.url(), /view=pages/);
