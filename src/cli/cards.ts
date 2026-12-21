@@ -293,7 +293,8 @@ function toCard(
     thread,
     mate,
     answers_next: answersNext(thread, r.state),
-    answer_read: r.answer_taken != null,
+    // Posting the card again clears the answer but keeps when the last one was taken.
+    answer_read: r.answer != null && r.answer_taken != null,
     unread_reply: unreadReply(thread, r.seen_at),
   };
 }

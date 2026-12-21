@@ -869,11 +869,11 @@ test("the chat's cards come with it, one a pull request's newer card hides in th
   );
 });
 
-test("a card says whether the chat that posted it has been given the answer", async () => {
+test("a card says whether the chat that posted it has been given the answer to what it asks now", async () => {
   const h = home("answer-read");
   const srv = await serve(h);
   hook(h, "start", "one");
-  const card = post(h, "one", "Pick a database");
+  const card = post(h, "one", "Pick a database", "--task", "store");
   await withDb(h, (db) => setCardSession(db, card, "one"));
   await answer(h, card, "Use SQLite");
   const headers = ownerHeaders(h.state);
@@ -887,4 +887,7 @@ test("a card says whether the chat that posted it has been given the answer", as
   // The owner's next message hands the answer over.
   assert.match(hook(h, "prompt", "one"), /Use SQLite/);
   assert.equal(await read(), true);
+  // The same card asks something new, which nobody has answered.
+  assert.equal(post(h, "one", "Pick a table name", "--task", "store"), card);
+  assert.equal(await read(), false);
 });
