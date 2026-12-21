@@ -974,7 +974,7 @@ test("a card's link (the Inbox's click) opens that card in its chat, though a ne
   }
 });
 
-test("a card clicked in the Inbox opens in its chat, not on the ticket or subagent the chat showed before", async (t) => {
+test("a card clicked in the Inbox opens in its chat, not on the ticket the chat showed before", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, problems, close } = await tab(390, "dark", "");
   try {
@@ -1029,6 +1029,19 @@ test("a waiting card posted before the part of a long record that is read is dra
     const open = page.locator(`.ch-card-open[data-card="${old}"]`);
     await open.waitFor();
     await open.getByRole("button", { name: "Decline" }).waitFor();
+    // The link brings the card into the pane's view, above the turns that fill it, and the end is not followed back.
+    const inView = () =>
+      page.evaluate((id) => {
+        const card = document.querySelector(`[data-card="${id}"]`)?.getBoundingClientRect();
+        const pane = document.querySelector(".ch-scroll")?.getBoundingClientRect();
+        return !!card && !!pane && card.top >= pane.top - 1 && card.bottom <= pane.bottom + 1;
+      }, old);
+    await page.waitForTimeout(500);
+    assert.equal(await inView(), true, "the linked card is inside the pane");
+    // Answered, a card from before the read part folds to Sent instead of vanishing.
+    await open.getByRole("button", { name: "Yes", exact: true }).click();
+    await open.getByRole("button", { name: "Send" }).click();
+    await page.locator(`.ch-card[data-card="${old}"] .st`, { hasText: "Sent" }).waitFor();
     assert.deepEqual(problems, []);
   } finally {
     await close();

@@ -101,12 +101,10 @@ export function ChatsView(): ReactElement {
   const linked = (chat?.turns ?? [])
     .flatMap((t) => t.cards ?? [])
     .flatMap((id) => byId.get(id) ?? []);
-  // A card posted before the part of the record that was read is in no turn: the ones that wait, and the one a link
-  // names, are drawn above the first turn so they can still be opened and answered.
+  // A card posted before the part of the record that was read is in no turn: it is drawn above the first turn, so it
+  // can still be opened, answered and read as Sent.
   const inTurns = new Set(linked.map((c) => c.id));
-  const left = (chat?.cards ?? []).filter(
-    (c) => !inTurns.has(c.id) && (waitsOnYou(c) || c.id === linkedCard),
-  );
+  const left = (chat?.cards ?? []).filter((c) => !inTurns.has(c.id));
   const drawn = [...left, ...linked];
   const stands = (m: { id: string; state: string } | null) => {
     const c = m ? byId.get(m.id) : undefined;
@@ -148,9 +146,6 @@ export function ChatsView(): ReactElement {
     if (!c || linkedDone.current === `${chatId}:${c.id}`) return;
     linkedDone.current = `${chatId}:${c.id}`;
     open(c);
-    requestAnimationFrame(() =>
-      document.querySelector(`[data-card="${c.id}"]`)?.scrollIntoView({ block: "nearest" }),
-    );
   });
   const fold = (c: HubCard) => {
     setPicked(null);
@@ -266,6 +261,7 @@ export function ChatsView(): ReactElement {
                         onFold={fold}
                         working={agentId ? null : (chat?.working ?? null)}
                         left={agentId ? [] : left}
+                        linked={agentId || !linkedCard || !byId.has(linkedCard) ? null : linkedCard}
                         more={agentRead?.more ?? chat?.more ?? false}
                         scroller={scroller}
                       />

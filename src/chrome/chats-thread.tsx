@@ -79,6 +79,7 @@ export function Thread({
   onFold,
   working,
   left,
+  linked,
   more,
   scroller,
 }: {
@@ -92,8 +93,10 @@ export function Thread({
   onOpen(c: HubCard): void;
   onFold(c: HubCard): void;
   working: { since: number; doing: string | null } | null;
-  /** The chat's waiting cards posted before the part of its record that was read, drawn above the first turn. */
+  /** The chat's cards posted before the part of its record that was read, one line each above the first turn. */
   left: HubCard[];
+  /** The card a link named (the Inbox's click): brought into view as one opened by hand, the end not followed. */
+  linked: string | null;
   more: boolean;
   /** The element that scrolls the thread. */
   scroller(): HTMLElement | null;
@@ -101,8 +104,8 @@ export function Thread({
   const root = useRef<HTMLDivElement>(null);
   // Following the end: set from the first read of a chat until the owner scrolls up, so turns arriving and a card's
   // frame growing as it draws keep the end in view; not while they read further up.
-  const follow = useRef(true);
-  const reveal = useRef<string | null>(null);
+  const follow = useRef(!linked);
+  const reveal = useRef<string | null>(linked);
   const shownOpen = useRef<string | null | undefined>(undefined);
   useLayoutEffect(() => {
     const tall = root.current;
@@ -119,6 +122,12 @@ export function Thread({
     });
     grew.observe(tall);
     el.scrollTop = el.scrollHeight;
+    // A card a link named starts in view instead (a plain card has already called shown, before this ref was set).
+    const card = linked ? tall.querySelector(`[data-card="${linked}"]`) : null;
+    if (card) {
+      card.scrollIntoView({ block: "nearest", behavior: "instant" });
+      follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    }
     return () => {
       target.removeEventListener("scroll", onScroll);
       grew.disconnect();
@@ -128,7 +137,7 @@ export function Thread({
   // A card that opens is brought into view once it has taken its place, wherever in the chat it sits, when it replaces
   // one that was answered or the owner opened it by hand. One the agent merely posted does not pull a reader away from
   // further up: it is followed only by one who is at the end.
-  const byHand = useRef<string | null>(null);
+  const byHand = useRef<string | null>(linked);
   const revealed = useRef<string | null>(null);
   const bringsIn = (id: string, was: string | null | undefined): boolean => {
     const after = byHand.current === id || (!!was && cards.get(was)?.state === "sent");
