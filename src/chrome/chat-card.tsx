@@ -9,7 +9,7 @@ import { ChevronRight, X } from "lucide-react";
 import type { HubCard } from "../shared/hub-api.ts";
 import { KIND_LABEL, markDone, openExternal } from "./hub-cards.tsx";
 import type { useDrafts } from "./hub-cards.tsx";
-import { Files, FocusFrame, openTerminalFor, sentLine } from "./card-focus.tsx";
+import { Files, FocusFrame, openTerminalFor, results, sentLine } from "./card-focus.tsx";
 import {
   DECLINE,
   defaultAction,
@@ -21,7 +21,6 @@ import {
   withNote,
   withState,
 } from "./card-answer.ts";
-import type { Draft } from "./card-answer.ts";
 import { DraftTag } from "./draft-tag.tsx";
 import { PrLine } from "./pr-line.tsx";
 import { since } from "./format.ts";
@@ -39,9 +38,6 @@ export function cardStanding(c: HubCard): string {
 /** Whether the card asks the owner for something and has not been answered. */
 export const waitsOnYou = (c: HubCard): boolean =>
   c.state === "open" && c.kind !== "note" && !c.draft;
-
-/** Whether the owner has put an answer, a reply or a note on the card and not sent it. */
-export const hasDraft = (d: Draft): boolean => !!d.action || !!d.reply.trim() || d.notes.length > 0;
 
 /** Longest a card waits for its body to draw before it opens regardless (a frame that never loaded). */
 const DRAW_WAIT_MS = 4000;
@@ -87,7 +83,8 @@ export function OpenInlineCard({
   const draft = draftFor(answers.drafts, c);
   const [annotating, setAnnotating] = useState(false);
   const [sending, setSending] = useState(false);
-  const [terminal, setTerminal] = useState("");
+  const [terminal, setTerminal] = useState<{ text: string; had: number } | null>(null);
+  const running = useRef(false);
   // A plain body has no frame to wait for.
   const [placed, setPlaced] = useState(!!c.body_default);
   const section = useRef<HTMLElement>(null);
@@ -148,6 +145,7 @@ export function OpenInlineCard({
     if (placed) shown.current?.();
   }, [placed]);
   const sentAnswer = c.state === "sent" && c.answer;
+  const read = c.answer_read;
   return (
     <>
       {placed ? null : <FoldedCard card={c} onOpen={() => {}} />}
@@ -195,8 +193,15 @@ export function OpenInlineCard({
               onKey={() => {}}
               onToggle={() => setAnnotating((a) => !a)}
               onTerminal={(command) => {
-                setTerminal("Opening a terminal…");
-                void openTerminalFor(c, command).then(setTerminal);
+                // One window for a double click; the line is over once the terminal's own result is in the thread.
+                if (running.current) return;
+                running.current = true;
+                const had = results(c);
+                setTerminal({ text: "Opening a terminal…", had });
+                void openTerminalFor(c, command).then((text) => {
+                  running.current = false;
+                  setTerminal({ text, had });
+                });
               }}
               openUrl={openExternal}
               onQuestions={(questions) => answers.setDraft(c, (d) => ({ ...d, questions }))}
@@ -209,9 +214,9 @@ export function OpenInlineCard({
         )}
         {c.pr ? <PrLine pr={c.pr} /> : null}
         <Files card={c} />
-        {terminal ? (
+        {terminal && results(c) === terminal.had ? (
           <p className="ch-sent" role="status">
-            {terminal}
+            {terminal.text}
           </p>
         ) : null}
         {draft.notes.length ? (
@@ -296,7 +301,7 @@ export function OpenInlineCard({
         ) : sentAnswer ? (
           <p className="ch-sent" role="status">
             {sentLine(c)}
-            {c.source === "agent" && !c.answer?.via?.startsWith("gh ")
+            {c.source === "agent" && !c.answer?.via?.startsWith("gh ") && !read
               ? ". The chat reads it with your next message."
               : ""}
           </p>

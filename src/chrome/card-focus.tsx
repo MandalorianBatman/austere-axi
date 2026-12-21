@@ -344,7 +344,7 @@ function mateLine(c: HubCard): string {
     : "Waiting for the Mothership";
 }
 
-const results = (c: HubCard): number => c.thread.filter((m) => m.who === "terminal").length;
+export const results = (c: HubCard): number => c.thread.filter((m) => m.who === "terminal").length;
 
 /** A terminal's message: the line with its exit status, then its output as it was printed. */
 function TerminalResult({ text }: { text: string }): ReactElement {

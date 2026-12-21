@@ -384,7 +384,7 @@ Design credit: the card dashboard follows Kun Chen's Infinitary (MIT) in layout 
 
 ## The dashboard's API
 
-The owner's hub reads cards from the server, with the owner's cookie like every `/hub/api` route (types in `austere-axi/hub-api`: `CardsResponse`, `HubCard` with its `thread` (`CardMessage`: `to` is `crewmate` for an answer sent straight to the crewmate, `fallback` says why one that belonged to it went to the Mothership), `answers_next` (`firstmate`, `crewmate` or null), `unread_reply` and `mate` (`ready`, `away`, `offline` or `unknown`; read from the home's `ready`, so `unknown` on a card that is not firstmate's), and `pr` (`CardPr`: the URL, the number and `PrFacts`, null until read; null on a card that names no pull request), `CardAnswer`, `CardAnswersResult`):
+The owner's hub reads cards from the server, with the owner's cookie like every `/hub/api` route (types in `austere-axi/hub-api`: `CardsResponse`, `HubCard` with its `thread` (`CardMessage`: `to` is `crewmate` for an answer sent straight to the crewmate, `fallback` says why one that belonged to it went to the Mothership), `answers_next` (`firstmate`, `crewmate` or null), `answer_read` (an agent's chat has been given the answer), `unread_reply` and `mate` (`ready`, `away`, `offline` or `unknown`; read from the home's `ready`, so `unknown` on a card that is not firstmate's), and `pr` (`CardPr`: the URL, the number and `PrFacts`, null until read; null on a card that names no pull request), `CardAnswer`, `CardAnswersResult`):
 
 | Route | What it does |
 |---|---|

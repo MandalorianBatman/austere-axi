@@ -468,6 +468,8 @@ export interface HubCard {
   since_changed?: string[];
   /** Who owes the next word: the Mothership, while the card is Sent and your last answer went in as an inbox note with no reply yet; the crewmate, while your last answer went straight to it (its steering record) and it has not replied; else null. */
   answers_next: "firstmate" | "crewmate" | null;
+  /** The agent that posted the card has been given the answer (a chat reads it with its next message; false until then, and for any card whose answer went elsewhere). */
+  answer_read: boolean;
   /** No answer can reach whoever asked, such as a firstmate home no longer read: the card can only be put away. */
   unanswerable?: true;
   /** A firstmate card's Mothership, from `ready` as the card pass last read it (`unknown`: never read, or not a firstmate card). */
