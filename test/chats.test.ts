@@ -79,7 +79,9 @@ const TURNS = [
   ["you", "what did I say"],
   ["mate", "Reply number 6."],
   ["you", "use an AGENT please"],
-  ["mate", "Finished the step.", { tools: ["Agent: Count the files"] }],
+  // The subagent's card ends the turn the call was in: its answer comes after it.
+  ["mate", "", { tools: ["Agent: Count the files"] }],
+  ["mate", "Finished the step."],
   // The background task's notification starts the agent's next turn, and is nobody's words.
   ["mate", "Reply number 12."],
   ["you", "finish up"],

@@ -4,6 +4,10 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ## Unreleased
 
+### Added
+
+- **Record cards in the Chats view.** A chat's own record now makes a subtask card (a subagent's goal, state, last words and a link to its chat), a to-do card that ticks as the agent works, and a files-changed card with the diff, each where its tool call ran and at no token cost. They are not in the Inbox. `ChatTurn` in `austere-axi/hub-api` gains `records` (`RecordCard`: `SubtaskCard`, `TodoCard`, `FilesCard`) ([Chats](docs/hub.md#chats)).
+
 ### Fixed
 
 - In the dark theme a card's body no longer flashes white before it draws, in the Inbox grid and when a card is opened.

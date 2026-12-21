@@ -7,6 +7,7 @@ import type { ChatTurn, HubCard } from "../shared/hub-api.ts";
 import { plural, since } from "./format.ts";
 import { FoldedCard, OpenInlineCard, waitsOnYou } from "./chat-card.tsx";
 import type { useDrafts } from "./hub-cards.tsx";
+import { RecordCardView } from "./chat-records.tsx";
 import { Markdown } from "./review-markdown.tsx";
 
 export type Mode = "all" | "cards";
@@ -81,6 +82,7 @@ export function Thread({
   answers,
   onOpen,
   onFold,
+  onAgent,
   working,
   left,
   linked,
@@ -96,6 +98,8 @@ export function Thread({
   answers: ReturnType<typeof useDrafts>;
   onOpen(c: HubCard): void;
   onFold(c: HubCard): void;
+  /** Open a subagent's chat. */
+  onAgent(id: string): void;
   working: { since: number; doing: string | null } | null;
   /** The chat's cards posted before the part of its record that was read, one line each above the first turn. */
   left: HubCard[];
@@ -199,7 +203,7 @@ export function Thread({
         }}
       />
     );
-  const visible = turns.filter((t) => mode === "all" || cardsOf(t).length);
+  const visible = turns.filter((t) => mode === "all" || cardsOf(t).length || t.records?.length);
   return (
     <div className="ch-thread" ref={root}>
       {more && mode === "all" ? <p className="ch-more">Earlier turns are not shown.</p> : null}
@@ -210,6 +214,9 @@ export function Thread({
       {visible.map((t) => (
         <div key={t.id}>
           {mode === "all" ? <Words turn={t} who={who} /> : null}
+          {t.records?.map((r) => (
+            <RecordCardView key={r.id} card={r} onAgent={onAgent} />
+          ))}
           {cardsOf(t).map(drawCard)}
         </div>
       ))}

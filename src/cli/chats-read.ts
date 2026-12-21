@@ -14,6 +14,7 @@ import { summaryFile } from "./summary-hook.ts";
 import { canonicalFile } from "./paths.ts";
 import { processAlive } from "./lock.ts";
 import { programFile } from "./programs.ts";
+import { MAX_RESULT } from "./record-cards.ts";
 import {
   configDir,
   parseSession,
@@ -130,9 +131,16 @@ function agentsDir(transcript: string): string {
   return path.join(transcript.replace(/\.jsonl$/, ""), "subagents");
 }
 
+interface FoundAgent {
+  agent: ChatAgent;
+  record: string | null;
+  /** The tool call that started it: the id of the subtask card. */
+  tool: string | null;
+}
+
 /** A chat's subagents, each with its record file when it has one. */
-function agentsOf(rows: ChatSessionRow[]): { agent: ChatAgent; record: string | null }[] {
-  const found = new Map<string, { agent: ChatAgent; record: string | null }>();
+function agentsOf(rows: ChatSessionRow[]): FoundAgent[] {
+  const found = new Map<string, FoundAgent>();
   for (const row of rows) {
     const dir = agentsDir(row.transcript);
     let names: string[];
@@ -144,7 +152,12 @@ function agentsOf(rows: ChatSessionRow[]): { agent: ChatAgent; record: string | 
     for (const name of names) {
       const id = /^agent-([\w-]+)\.meta\.json$/.exec(name)?.[1];
       if (!id) continue;
-      let meta: { agentType?: unknown; description?: unknown; finished?: unknown };
+      let meta: {
+        agentType?: unknown;
+        description?: unknown;
+        finished?: unknown;
+        toolUseId?: unknown;
+      };
       try {
         meta = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")) as typeof meta;
       } catch {
@@ -163,6 +176,7 @@ function agentsOf(rows: ChatSessionRow[]): { agent: ChatAgent; record: string | 
           updated_at: Math.round((s ?? stat(path.join(dir, name)))?.mtimeMs ?? 0),
         },
         record: s ? record : null,
+        tool: typeof meta.toolUseId === "string" ? meta.toolUseId : null,
       });
     }
   }
@@ -303,6 +317,49 @@ function chatPages(db: sqlite.DatabaseSync, id: string): ChatPage[] {
   return [...pages.filter((p) => p.summary), ...pages.filter((p) => !p.summary)];
 }
 
+const said = new Map<string, { stamp: string; words: string | null }>();
+
+/** The subagent's last words, from its own record: kept per file until the file grows. */
+function lastWords(record: string): string | null {
+  const s = stat(record);
+  if (!s) return null;
+  const stamp = `${s.size}:${s.mtimeMs}`;
+  const kept = said.get(record);
+  if (kept?.stamp === stamp) return kept.words;
+  const { text } = readTail(record, s.size);
+  const turns = parseSession(text, s.mtimeMs, s.mtimeMs, { sidechain: true }).turns;
+  const words =
+    turns
+      .findLast((t) => t.who === "mate" && t.text)
+      ?.text.trim()
+      .slice(0, MAX_RESULT) ?? null;
+  said.set(record, { stamp, words });
+  return words;
+}
+
+/**
+ * A subagent card says `running` from its call alone: the agent's files settle it. The card is matched to its agent
+ * by the tool call that started it, so a foreground agent has its link while it runs, and a call whose result never
+ * named the agent still finds it. Only its link is set on a card that already has its words.
+ */
+function settleSubtasks(turns: ChatTurn[], agents: FoundAgent[], now: number): void {
+  for (const t of turns)
+    for (const c of t.records ?? []) {
+      if (c.kind !== "subtask") continue;
+      const found = agents.find((a) => a.tool === c.id || (!!c.agent && a.agent.id === c.agent));
+      if (!found) continue;
+      c.agent = found.agent.id;
+      // A foreground agent started by a subagent is done by its result but has no words there: its own record has them.
+      if (c.state === "done" && c.result === null && found.record)
+        c.result = lastWords(found.record);
+      if (c.state !== "running") continue;
+      if (found.agent.finished) {
+        c.state = "done";
+        c.result = found.record ? lastWords(found.record) : null;
+      } else if (now - found.agent.updated_at > STALE_MS) c.state = "ended";
+    }
+}
+
 export async function readChatDetail(
   db: sqlite.DatabaseSync,
   id: string,
@@ -326,6 +383,7 @@ export async function readChatDetail(
     }
     turns.push(...parseSession(text, read[i]?.mtime ?? 0, now, { cards: own }).turns);
   });
+  settleSubtasks(turns, agentsOf(rows), now);
   const facts = prFacts(db);
   const urls = new Set(
     [...read.flatMap((r) => r?.facts.prs ?? []), ...cards.map((c) => c.url)]
@@ -362,11 +420,10 @@ export function readChatAgent(
   const s = found.record ? stat(found.record) : null;
   if (!found.record || !s) return { agent: found.agent, turns: [], more: false };
   const { text, more } = readTail(found.record, s.size);
-  return {
-    agent: found.agent,
-    turns: parseSession(text, s.mtimeMs, Date.now(), { sidechain: true }).turns,
-    more,
-  };
+  const now = Date.now();
+  const turns = parseSession(text, s.mtimeMs, now, { sidechain: true }).turns;
+  settleSubtasks(turns, agentsOf(chatSessions(db, id)), now);
+  return { agent: found.agent, turns, more };
 }
 
 /** Pull requests Claude Code saw a chat's sessions work on: the hub reads their state along with the cards'. */
@@ -410,7 +467,12 @@ export function chatStamp(db: sqlite.DatabaseSync, now = Date.now()): string {
       } catch {
         // no subagents
       }
-      for (const name of names) hash.update(`${name} ${size(path.join(dir, name))}\n`);
+      // Whether a subagent's record is still fresh too: its card says stopped once it is not.
+      for (const name of names) {
+        const file = path.join(dir, name);
+        const t = stat(file)?.mtimeMs ?? 0;
+        hash.update(`${name} ${size(file)} ${now - t < STALE_MS}\n`);
+      }
     }
   }
   return hash.digest("hex").slice(0, 16);
