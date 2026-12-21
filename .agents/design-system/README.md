@@ -15,7 +15,7 @@ Values, rules and guidance only. No third-party UI code, no CSS, no icons, no lo
 
 ### Top bar
 
-The local hub and the owner's review pages: 48px on `--page`, no line under it. The mark and name, then the views as 32px tabs (icon and word; the current one on `--secondary`, the rest `--muted-foreground`), then at the right the search box, the theme switch and the Settings gear. Counts are `--primary-soft` pills. Narrower than 900px the name goes, narrower than 640px the tabs' words; on a phone the views are in the tab bar at the foot, and the bar is only the search box while the owner searches.
+The local hub and the owner's review pages: 48px on `--page`, no line under it. The mark and name, then the two tabs, Chats and Inbox, 32px (icon and word; the current one on `--secondary`, the rest `--muted-foreground`), then at the right the search box, the theme switch, the Settings gear and a menu button (the three dots) for Pages, Notes and Runs. Counts are `--primary-soft` pills. Narrower than 900px the name goes, narrower than 640px the tabs' words; on a phone Chats, Inbox, Settings and a Menu button are in the tab bar at the foot, and the bar is only the search box while the owner searches.
 
 ### Rows
 
