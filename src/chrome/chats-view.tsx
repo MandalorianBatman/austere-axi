@@ -59,8 +59,12 @@ export function ChatsView(): ReactElement {
   const [picked, setPicked] = useState<{ id: string; state: string } | null>(null);
   // A card the owner folded by hand, and how it stood.
   const [closed, setClosed] = useState<{ id: string; state: string } | null>(null);
-  // The card's link that has been opened, "" once the address names none.
-  const [linkOpened, setLinkOpened] = useState("");
+  // The card's link that has been opened, "" once the address names none, and how each card stood when its link first
+  // opened it.
+  const [links, setLinks] = useState<{ at: string; stood: Record<string, string> }>({
+    at: "",
+    stood: {},
+  });
   // The card the owner has the keyboard in, if any.
   const [focused, setFocused] = useState<string | null>(null);
   const pane_ = useRef<HTMLDivElement>(null);
@@ -112,13 +116,17 @@ export function ChatsView(): ReactElement {
   // the address comes to name it. Set while rendering, not in an effect: the card that would open without the link is
   // never on screen, where it would count as seen.
   const link = linkedCard && chatId === asked ? `${chatId}:${linkedCard}` : "";
-  if (linkOpened !== link) {
+  if (links.at !== link) {
     const c = link ? byId.get(linkedCard) : undefined;
     if (c) {
-      setLinkOpened(link);
-      setClosed(null);
-      setPicked({ id: c.id, state: c.state });
-    } else if (linkOpened) setLinkOpened("");
+      const stood = links.stood[link] ?? c.state;
+      setLinks({ at: link, stood: { ...links.stood, [link]: stood } });
+      // Back to a card answered or put away since its link opened it leaves the card that waits open.
+      if (stood === c.state || waitsOnYou(c)) {
+        setClosed(null);
+        setPicked({ id: c.id, state: c.state });
+      }
+    } else if (links.at) setLinks({ ...links, at: "" });
   }
   const stands = (m: { id: string; state: string } | null) => {
     const c = m ? byId.get(m.id) : undefined;
@@ -270,7 +278,7 @@ export function ChatsView(): ReactElement {
                         onFold={fold}
                         working={agentId ? null : (chat?.working ?? null)}
                         left={agentId ? [] : left}
-                        linked={agentId || !linkedCard || !byId.has(linkedCard) ? null : linkedCard}
+                        linked={!agentId && openId === linkedCard ? openId : null}
                         more={agentRead?.more ?? chat?.more ?? false}
                         scroller={scroller}
                       />

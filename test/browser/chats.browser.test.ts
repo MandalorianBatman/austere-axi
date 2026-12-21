@@ -1142,6 +1142,31 @@ test("a card's link (the Inbox's click) opens that card in its chat, though a ne
   }
 });
 
+// docs/hub.md, Chats: an answered card folds to "Sent" while the next that waits opens.
+test("Back to a card's link after the card was answered leaves the card that waits open", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const mine = otherChat("answered-chat");
+  const linked = mine.post("Which branch to cut from?", undefined, 2000);
+  const waits = mine.post("Which tag to use?");
+  const { page, problems, close } = await tab(390, "dark", "");
+  try {
+    await page.goto(`http://127.0.0.1:${port}/?view=chats&chat=answered-chat&card=${linked}`);
+    const first = page.locator(`.ch-card-open[data-card="${linked}"]`);
+    await first.getByRole("button", { name: "Yes" }).click();
+    await first.getByRole("button", { name: "Send" }).click();
+    const next = page.locator(`.ch-card-open[data-card="${waits}"]`);
+    await next.waitFor();
+    await page.getByRole("button", { name: "Ticket" }).click();
+    await page.waitForURL((u) => u.searchParams.get("pane") === "ticket");
+    await page.goBack();
+    await page.locator(`.ch-card[data-card="${linked}"] .st`, { hasText: "Sent" }).waitFor();
+    assert.equal(await next.count(), 1);
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
 // docs/hub.md, Chats: where the view stands is in the address, so the browser's Back opens the same place.
 test("Back to a card's link opens that card again, in view, after the chat was picked in the list", async (t) => {
   if (skipReason) return t.skip(skipReason);
