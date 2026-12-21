@@ -109,6 +109,8 @@ export function permitKey(tool: string, input: unknown): string | null {
   const command = (input as { command?: unknown } | null)?.command;
   if (typeof command !== "string" || !isSimpleCommand(command)) return null;
   const first = command.trim().split(/\s+/)[0];
+  // `CI=1 npm test` runs npm with a changed environment; the word to remember is not the first one.
+  if (first?.includes("=")) return null;
   return first ? `Bash:${first}` : null;
 }
 

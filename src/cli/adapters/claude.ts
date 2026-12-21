@@ -99,6 +99,8 @@ export const claude: Adapter = {
 
 /** The MCP server name `--permission-prompt-tool` names: `mcp__<server>__<tool>`. Apart from "austere" so an owner's own entry is left alone. */
 export const CHAT_MCP_SERVER = "austere_hub";
+/** Just over the longest a permission card is held open (an hour). */
+export const CHAT_MCP_TIMEOUT_MS = 65 * 60_000;
 export const CHAT_PERMISSION_TOOL = `mcp__${CHAT_MCP_SERVER}__chat_permission`;
 
 export interface ChatRun {
@@ -154,9 +156,8 @@ export function chatHookSettings(node: string, cli: string): object {
 }
 
 /**
- * The arguments of one long-lived chat process: the owner's turns arrive as stream-json lines on stdin, and
- * thinking and tool calls leave as partial messages on stdout. Every ask for a tool goes to the hub as a card through
- * `--permission-prompt-tool` (austere-axi's own MCP server), and no permission mode skips them.
+ * The MCP server that answers permission asks. A card can wait on the owner for an hour, so the server carries its own
+ * timeout (milliseconds): the overall MCP_TOOL_TIMEOUT alone does not cover a per-server limit.
  */
 export function chatMcpConfig(c: Pick<ChatRun, "id" | "node" | "cli" | "stateDir">): object {
   return {
@@ -164,6 +165,7 @@ export function chatMcpConfig(c: Pick<ChatRun, "id" | "node" | "cli" | "stateDir
       [CHAT_MCP_SERVER]: {
         command: c.node,
         args: [c.cli, "mcp"],
+        timeout: CHAT_MCP_TIMEOUT_MS,
         env: {
           AUSTERE_HUB_CHAT: c.id,
           ...(c.stateDir ? { AUSTERE_AXI_STATE_DIR: c.stateDir } : {}),
@@ -173,6 +175,11 @@ export function chatMcpConfig(c: Pick<ChatRun, "id" | "node" | "cli" | "stateDir
   };
 }
 
+/**
+ * The arguments of one long-lived chat process: the owner's turns arrive as stream-json lines on stdin, and
+ * thinking and tool calls leave as partial messages on stdout. Every ask for a tool goes to the hub as a card through
+ * `--permission-prompt-tool` (austere-axi's own MCP server), and no permission mode skips them.
+ */
 export function claudeChatArgs(c: ChatRun): string[] {
   const args = [
     "-p",

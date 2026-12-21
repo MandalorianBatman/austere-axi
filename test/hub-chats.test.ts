@@ -462,8 +462,12 @@ test("the process starts with every permission ask routed to the hub and no bypa
   ]);
   assert.ok(!args.includes("--dangerously-skip-permissions"));
   assert.ok(!args.includes("--allow-dangerously-skip-permissions"));
-  const mcp = chatMcpConfig(run) as { mcpServers: Record<string, { env: Record<string, string> }> };
+  const mcp = chatMcpConfig(run) as {
+    mcpServers: Record<string, { env: Record<string, string>; timeout: number }>;
+  };
   assert.equal(Object.values(mcp.mcpServers)[0].env.AUSTERE_HUB_CHAT, "abc");
+  // A permission card may wait an hour for the owner, so the server's own limit must outlast it.
+  assert.ok(Object.values(mcp.mcpServers)[0].timeout > 60 * 60_000);
   const plain = claudeChatArgs({ ...run, resume: false, place: "folder", subchats: "agent" });
   assert.deepEqual(plain.slice(plain.indexOf("--disallowedTools") + 1), ["AskUserQuestion"]);
   assert.equal(plain[7], "--session-id");
@@ -481,6 +485,7 @@ test("Allow in this chat covers a tool, and a Bash command only by its first wor
     "git log $(cat z)",
     'git log "$(cat z)"',
     "git log > y",
+    "CI=1 npm test",
   ])
     assert.equal(permitKey("Bash", { command }), null, command);
   assert.equal(permitKey("PowerShell", { command: "Get-Date" }), null);
