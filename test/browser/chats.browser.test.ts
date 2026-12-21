@@ -57,6 +57,22 @@ function cli(args: string[], extra: NodeJS.ProcessEnv = {}, input = ""): string 
   return r.stdout;
 }
 
+function standIn(): string {
+  const dir = path.join(STATE, "bin");
+  fs.mkdirSync(dir, { recursive: true });
+  const fake = path.resolve("test", "fake-claude.ts");
+  if (process.platform === "win32")
+    fs.writeFileSync(path.join(dir, "claude.cmd"), `@"${process.execPath}" "${fake}" %*\r\n`);
+  else {
+    fs.writeFileSync(
+      path.join(dir, "claude"),
+      `#!/bin/sh\nexec '${process.execPath}' '${fake}' "$@"\n`,
+      { mode: 0o755 },
+    );
+  }
+  return dir;
+}
+
 function login(): Promise<string> {
   const { promise, resolve, reject } = Promise.withResolvers<string>();
   const r = http.request(
@@ -148,6 +164,8 @@ before(async () => {
     AUSTERE_AXI_RUN_ID: "",
     OPENUI_TELEMETRY_DISABLED: "1",
     CLAUDE_CONFIG_DIR: CONFIG,
+    // The Claude Code a chat started from the hub runs: a stand-in that answers the owner's words (test/fake-claude.ts).
+    PATH: `${standIn()}${path.delimiter}${process.env.PATH ?? process.env.Path ?? ""}`,
     // This test process stands in for the chat's Claude Code, which is alive while the chat shows.
     CLAUDE_PID: String(process.pid),
   };
@@ -1279,6 +1297,63 @@ test("a waiting card posted before the part of a long record that is read is dra
     await open.getByRole("button", { name: "Yes", exact: true }).click();
     await open.getByRole("button", { name: "Send" }).click();
     await page.locator(`.ch-card[data-card="${old}"] .st`, { hasText: "Sent" }).waitFor();
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+test("New chat: the dialog starts a chat that is then the one shown, with its composer, Stop, New subchat and ticket setting", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await tab(1440);
+  try {
+    const known = new Set(
+      await page.locator(".ch-list .ch-row").evaluateAll((rows) => rows.map((r) => r.textContent)),
+    );
+    await page.getByRole("button", { name: "New chat" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("What to do").fill("SLOW say hello from the dialog");
+    await dialog.getByRole("combobox", { name: "Folder" }).fill(REPO);
+    await dialog.getByLabel(/The folder itself/).check();
+    await dialog.getByLabel(/Only when I ask/).check();
+    await dialog.getByRole("button", { name: "Start chat" }).click();
+    // The new chat is the one in the address and on screen, though older chats are in the list.
+    await page.waitForFunction(() => !/chat=5d1c2b9e/.test(location.search), null, {
+      timeout: 15000,
+    });
+    await page.getByText(/Echo: SLOW say hello from the dialog/).waitFor({ timeout: 30000 });
+    assert.ok(!known.has((await page.locator(".ch-list .ch-row").first().textContent()) ?? ""));
+    // The words box takes the owner's words as a turn; a held turn shows what it is thinking and can be stopped.
+    const box = page.getByLabel("Message to Claude");
+    await box.fill("HOLD for a moment");
+    await box.press("Enter");
+    await page
+      .locator(".ch-live")
+      .getByText(/Considering HOLD for a moment/)
+      .waitFor({ timeout: 30000 });
+    await shot(page, "hub-chat-working");
+    await page.getByRole("button", { name: "Stop" }).click();
+    await page.getByRole("button", { name: "Stop" }).waitFor({ state: "detached", timeout: 15000 });
+    // New subchat opens its dialog and starts a linked chat that nests under this one.
+    await page.getByRole("button", { name: /New subchat/ }).click();
+    const sub = page.getByRole("dialog");
+    await sub.getByRole("textbox").first().fill("SLOW look into the tests");
+    await sub.getByRole("button", { name: /Start/ }).click();
+    await page
+      .locator(".ch-list li .ch-agents .ch-row")
+      .getByText(/look into the tests/)
+      .waitFor({ timeout: 30000 });
+    await shot(page, "hub-chat-subchat");
+    // The ticket's Subchats setting follows what the dialog chose and changes on the owner's word.
+    const setting = page.getByLabel("Subchats", { exact: true });
+    await setting.waitFor();
+    assert.equal(await setting.inputValue(), "ask");
+    await setting.selectOption("agent");
+    await page.waitForFunction(async (id) => {
+      const r = await fetch("/hub/api/chats");
+      const { chats } = (await r.json()) as { chats: { id: string; hub?: { subchats: string } }[] };
+      return chats.some((c) => c.id === id && c.hub?.subchats === "agent");
+    }, new URL(page.url()).searchParams.get("chat"));
     assert.deepEqual(problems, []);
   } finally {
     await close();
