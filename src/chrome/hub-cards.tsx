@@ -1,7 +1,8 @@
 // The Inbox view: every card in hub.db (GET /hub/api/cards) as a Keep-style grid, the cards that need the owner in full
 // colour and the rest dimmed, under the six groups when sorted by attention. Each card's body is drawn by the runtime in
 // a sandboxed frame (/hub/card/<id>, card density). The grid follows the pulse (useLoad), but never moves a card the
-// owner is looking at (cards-order.ts `hold`). Under it the review pages that need the owner.
+// owner is looking at (cards-order.ts `hold`). The review pages that need the owner are rows in its Waiting on you
+// group; the others are under it. A chat, a kind or a search narrows to cards and hides every page row.
 // A card posted from a chat (HubCard.chat) opens that chat at the card; the filter row narrows the Inbox to one chat.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement, ReactNode } from "react";
@@ -571,9 +572,9 @@ export function InboxView(): ReactElement {
   const { sections, held } = looking ? hold(base, next, true) : { sections: next, held: 0 };
 
   const all = data ? data.groups.flatMap((g) => g.cards) : [];
-  // The review pages that need the owner sit in the cards' "Waiting on you" group; a chat or a kind narrows to cards.
-  const pages = result.loaded?.data.pages ?? null;
-  const needPages = !chat && !kind && pages ? pages.needs_you : [];
+  // The review pages that need the owner sit in the cards' "Waiting on you" group; a chat, a kind or a search narrows to cards.
+  const pages = !chat && !kind && !q ? (result.loaded?.data.pages ?? null) : null;
+  const needPages = pages ? pages.needs_you : [];
   const every = result.loaded?.data.every.groups.flatMap((g) => g.cards) ?? [];
   const answers = useDrafts(all, every);
   const loaded = !!result.loaded;
@@ -631,7 +632,7 @@ export function InboxView(): ReactElement {
   return (
     <Loaded result={result} title="Inbox">
       {() => {
-        const needing = inProject.filter(needsYou).length;
+        const needing = inProject.filter(needsYou).length + needPages.length;
         const working = inProject.filter((c) => c.state === "working").length;
         return (
           <>
@@ -751,7 +752,7 @@ export function InboxView(): ReactElement {
                 )}
               </div>
             </div>
-            {chat || !pages ? null : <InboxPages data={pages} showProject={!project} />}
+            {pages ? <InboxPages data={pages} showProject={!project} /> : null}
             {openCard ? (
               <OpenCard
                 cards={sections.flatMap((s) => s.cards)}

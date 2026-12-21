@@ -260,6 +260,17 @@ test("the inbox: needs you, waiting on agent, quiet; archive and undo; the ⋯ m
       "Waiting page",
     ]);
     assert.deepEqual(await rowTitles(page, "Quiet"), ["Quiet page"]);
+    // A kind or a search narrows the Inbox to cards: no page row stays, in any group.
+    const chip = page.locator(".fchip.k-attention");
+    await chip.click();
+    await group(page, "Quiet").waitFor({ state: "detached" });
+    assert.equal(await page.locator(".prow, .row .row-title").count(), 0);
+    await chip.click();
+    await group(page, "Quiet").waitFor();
+    await page.locator(".cards-search").fill("no card has these words");
+    await group(page, "Quiet").waitFor({ state: "detached" });
+    await page.locator(".cards-search").fill("");
+    await group(page, "Quiet").waitFor();
     const needs = group(page, "Needs you").locator(".row").first();
     assert.match(await needs.locator(".why").innerText(), /Changed since you looked: 1 revision/);
     const waiting = group(page, "Waiting on agent").locator(".row", { hasText: "Waiting page" });
