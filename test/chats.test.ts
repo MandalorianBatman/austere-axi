@@ -18,9 +18,10 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { saveAnswer } from "../src/cli/cards.ts";
-import { setCardSession, takeAnswer } from "../src/cli/chats.ts";
-import { chatPrUrls, chatStamp } from "../src/cli/chats-read.ts";
+import { registerChatSession, setCardSession, takeAnswer } from "../src/cli/chats.ts";
+import { chatPrUrls, chatStamp, readChatDetail } from "../src/cli/chats-read.ts";
 import { openDatabase } from "../src/cli/hub.ts";
+import { addHubChat, patchHubChat } from "../src/cli/hub-chats.ts";
 import { parseSession, sessionFacts, STALE_MS } from "../src/cli/primary-read.ts";
 import type {
   CardsResponse,
@@ -87,7 +88,8 @@ const TURNS = [
   ["mate", "Reply number 12."],
   ["you", "finish up"],
   ["mate", "Reply number 14."],
-  ["note", "Updated the summary", { detail: "Reply number 16." }],
+  // The stand-in hook's agent answered in words and wrote no page.
+  ["note", "Summary not updated", { detail: "Reply number 16." }],
   ["you", "work RUN[sleep 8]"],
   ["mate", "Running it.", { tools: ["Bash: Run the step"] }],
   // Typed while the agent worked.
@@ -111,6 +113,159 @@ test("a turn with only its thinking so far is not shown as an empty one", () => 
     shown(soFar.join("\n")).map(([who]) => who),
     ["you"],
   );
+});
+
+// test/fixtures/chats/summary.jsonl is one hub chat recorded by Claude Code 2.1.353 through the server and its summary
+// hook, with a scripted model and the owner answering each permission card (summary-cards.json, when each was posted):
+// the summary turns' calls were denied, allowed, failed, never made, then made through the MCP patch tool and Edit.
+// Intent (a defect fixed): the note says Updated the summary only when the page was written, and otherwise that the
+// update was refused or did not happen.
+const SUMMARY_RECORD = fs.readFileSync(path.join(FIXTURE, "summary.jsonl"), "utf8");
+const PERMITS = JSON.parse(fs.readFileSync(path.join(FIXTURE, "summary-cards.json"), "utf8")) as {
+  id: string;
+  at: number;
+}[];
+/** The same chat up to its first call to open the page, while the owner had not yet answered that call's card. */
+const SUMMARY_WAITING = (() => {
+  const lines = SUMMARY_RECORD.split("\n");
+  return lines
+    .slice(0, lines.findIndex((l) => l.includes('--draft --no-open","description')) + 1)
+    .join("\n");
+})();
+
+test("the summary hook's line says whether the page was written, also when a permission card split its turn", () => {
+  const turns = parseSession(SUMMARY_RECORD, 0, 0, { cards: PERMITS }).turns;
+  assert.deepEqual(
+    turns.filter((t) => t.who === "note").map((t) => [t.text, t.tools]),
+    [
+      // The owner denied the open call.
+      ["Summary update refused", ["Bash: Open the summary page"]],
+      // Open and patch allowed: the patch, after the open call's card, is in the next turn.
+      ["Updated the summary", ["Bash: Open the summary page"]],
+      // The patch exited 1 (nothing on stdin).
+      ["Summary update refused", ["Bash: Patch the summary page"]],
+      // The agent answered in words only.
+      ["Summary not updated", []],
+      ["Updated the summary", ["ToolSearch", "mcp__austere_hub__patch"]],
+      // Read is no write; the Edit after its card is.
+      ["Updated the summary", ["Read: summary.html"]],
+    ],
+  );
+});
+
+test("a Bash call naming the page with its backslashes doubled, as agents write Windows paths in Git Bash, counts", () => {
+  const page =
+    "C:/Users/dev/AppData/Local/Temp/austere-rec/state/chats/e1ed87f6-5c62-4a2d-825e-3dd69a0d1182/summary.html";
+  // Four backslashes in the JSON text are two in the command.
+  const doubled = SUMMARY_RECORD.split("\n")
+    .map((l) =>
+      l.includes('"name":"Bash"') ? l.replaceAll(page, page.replaceAll("/", "\\\\\\\\")) : l,
+    )
+    .join("\n");
+  assert.notEqual(doubled, SUMMARY_RECORD);
+  const notes = (record: string) =>
+    parseSession(record, 0, 0, { cards: PERMITS })
+      .turns.filter((t) => t.who === "note")
+      .map((t) => t.text);
+  assert.deepEqual(notes(doubled), notes(SUMMARY_RECORD));
+});
+
+test("a summary turn still waiting on its call is under way, and once its record is stale it did not happen", () => {
+  const note = (now: number) =>
+    parseSession(SUMMARY_WAITING, 0, now).turns.find((t) => t.who === "note")?.text;
+  assert.equal(note(0), "Updating the summary");
+  assert.equal(note(STALE_MS), "Summary not updated");
+});
+
+test("a call to open the page still out after a refusal is under way, and once the record is stale the refusal stands", () => {
+  const lines = SUMMARY_RECORD.split("\n");
+  // The denied open call, then the allowed scenario's open call made again and waiting on its card.
+  const denied = lines.findIndex((l) => l.includes('"is_error":true'));
+  const again = lines.filter((l) => l.includes('--draft --no-open","description'))[1];
+  assert.ok(denied > 0 && again);
+  const record = [...lines.slice(0, denied + 1), again].join("\n");
+  const note = (now: number) =>
+    parseSession(record, 0, now).turns.find((t) => t.who === "note")?.text;
+  assert.equal(note(0), "Updating the summary");
+  assert.equal(note(STALE_MS), "Summary update refused");
+});
+
+test("the owner's words queued into a summary turn end its ask: the work that follows is not the summary's", () => {
+  const lines = SUMMARY_RECORD.split("\n");
+  // The turn whose agent found the summary still right, the owner's words queued into it, then the next card's call.
+  const held = lines.findIndex((l) => l.includes("The summary still holds."));
+  const queued = RECORD.split("\n").find((l) => l.includes('"type":"queued_command"'));
+  const next = lines.find((l) => l.includes('"tool_use"') && l.includes("Made d.txt"));
+  assert.ok(held > 0 && queued && next);
+  const turns = parseSession([...lines.slice(0, held + 1), queued, next].join("\n"), 0, 0).turns;
+  assert.equal(turns.findLast((t) => t.who === "note")?.text, "Summary not updated");
+  assert.equal(turns.findLast((t) => t.who === "you")?.text, "also this while you work");
+});
+
+test("a shell call counts only where the CLI's patch or open acts on the page, not where the call names it otherwise", () => {
+  const page =
+    "C:/Users/dev/AppData/Local/Temp/austere-rec/state/chats/e1ed87f6-5c62-4a2d-825e-3dd69a0d1182/summary.html";
+  const patch = `austere-axi patch \\"${page}\\"`;
+  const other = `\\"C:/Users/dev/austere-axi/notes.html\\"`;
+  // Both recorded patch calls, made to patch another page after reading the summary one, or from a part of it.
+  for (const instead of [
+    `cat \\"${page}\\"; austere-axi patch ${other}`,
+    `austere-axi patch ${other} --from \\"${page}#root\\"`,
+  ]) {
+    const lines = SUMMARY_RECORD.split("\n").map((l) =>
+      l.includes('"name":"Bash"') ? l.replace(patch, instead) : l,
+    );
+    assert.equal(lines.filter((l) => l.includes("notes.html")).length, 2);
+    assert.deepEqual(
+      parseSession(lines.join("\n"), 0, 0, { cards: PERMITS })
+        .turns.filter((t) => t.who === "note")
+        .map((t) => t.text),
+      [
+        "Summary update refused",
+        // Opened, and another page patched.
+        "Summary not updated",
+        // A failed patch of another page.
+        "Summary not updated",
+        "Summary not updated",
+        "Updated the summary",
+        "Updated the summary",
+      ],
+      instead,
+    );
+  }
+});
+
+test("a hub chat's summary turn is under way while the chat works, though its card waits past the record's stale age", async () => {
+  // A hub chat's permission card waits up to an hour, and Claude Code writes nothing to the record meanwhile.
+  const id = "5f0c2a8e-3b71-4d9e-a6c4-81e2b7d90f13";
+  const dir = path.join(WORK, "hub-summary-wait");
+  const transcript = path.join(dir, `${id}.jsonl`);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(transcript, SUMMARY_WAITING);
+  const quiet = new Date(Date.now() - 2 * STALE_MS);
+  fs.utimesSync(transcript, quiet, quiet);
+  const db = await openDatabase(path.join(dir, "hub.db"));
+  try {
+    addHubChat(db, {
+      id,
+      parent: null,
+      title: "Say hello",
+      folder: dir,
+      cwd: dir,
+      place: "folder",
+      subchats: "agent",
+      model: null,
+    });
+    patchHubChat(db, id, { state: "working", started: 1 });
+    registerChatSession(db, { session: id, transcript, cwd: dir, pid: null, procStart: null });
+    const note = async () =>
+      (await readChatDetail(db, id))?.turns.find((t) => t.who === "note")?.text;
+    assert.equal(await note(), "Updating the summary");
+    patchHubChat(db, id, { state: "idle" });
+    assert.equal(await note(), "Summary not updated");
+  } finally {
+    db.close();
+  }
 });
 
 test("another plugin's Stop hook is not a summary update, and its words are not the owner's", () => {

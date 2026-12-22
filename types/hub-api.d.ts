@@ -551,7 +551,10 @@ export interface FilesCard {
 /** One turn of a chat. Times are ms since the epoch. */
 export interface ChatTurn {
   id: string;
-  /** The owner's words, the agent's, or `note`: what the summary hook had the agent do, as one line. */
+  /**
+   * The owner's words, the agent's, or `note`: what the summary hook had the agent do, as one line. A note's text is
+   * Updated the summary, Summary update refused, Updating the summary, or Summary not updated.
+   */
   who: "you" | "mate" | "note";
   at: number;
   /** As written: may be markdown. Empty for a turn of tool calls only. */

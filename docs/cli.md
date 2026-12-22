@@ -225,6 +225,15 @@ The plugin's Stop hook (`austere-axi chat hook stop`) holds a turn once, to have
 
 Otherwise the turn ends and costs nothing. It never holds a turn twice, and never a subagent or an [attached run](#runs). When no server is running, or it does not answer within 2 s, the turn ends and the change is picked up later. The hook starts no server. What it remembers is kept beside the page, not in the hub.
 
+The chat shows the held turn as one line, read from the calls that open or write the page until the next prompt, and what they answered:
+
+- **Updated the summary:** a call wrote the page (`austere-axi patch`, its MCP tool, or a file edit).
+- **Summary update refused:** a call to open or write the page was denied, or failed, and none wrote it.
+- **Updating the summary:** the turn is still working and may still write the page.
+- **Summary not updated:** none of those calls wrote it, such as when the agent found the page still right.
+
+The line reads those calls, not the page. A page written another way, such as a shell redirect or a relative path after `cd`, reads Summary not updated, and a `patch` followed in the same call by a command that fails reads Summary update refused.
+
 ## Wake an idle session
 
 With the omp, Copilot CLI or OpenCode extension loaded, an owner's note starts the next turn of the session that wrote, edited or listened to the page, if open and idle. No poll needed. Never interrupts a running turn. `poll` and attach work unchanged.

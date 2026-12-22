@@ -30,7 +30,7 @@ function Words({ turn: t, who }: { turn: ChatTurn; who: string }): ReactElement 
     return (
       <div className="ch-note">
         <details>
-          <summary>{t.text || "Updated the summary"}</summary>
+          <summary>{t.text}</summary>
           {t.detail ? <p>{t.detail}</p> : null}
         </details>
       </div>

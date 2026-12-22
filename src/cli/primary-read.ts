@@ -119,17 +119,94 @@ export interface ParseOptions {
   sidechain?: boolean;
   /** Cards this session posted, oldest first: a turn ends where one was posted, and lists it. */
   cards?: { id: string; at: number }[];
+  /**
+   * Whether the session's turn is still running, when the caller knows better than the record's age: a hub chat's
+   * process can wait on a permission card longer than STALE_MS without writing to its record.
+   */
+  running?: boolean;
 }
 
 /** The summary hook is told from other Stop hooks by this in its command (`austere-axi chat hook stop`). */
 const SUMMARY_HOOK = /\bchat hook stop\b/;
+
+/**
+ * A chat's summary page, as a command or a tool's input names it: `<state dir>/chats/<chat id>/summary.html`. A Windows
+ * path in a Git Bash command often has its backslashes doubled.
+ */
+const SUMMARY_PAGE =
+  /(?:^|[\\/])chats[\\/]+[A-Za-z0-9][A-Za-z0-9._-]*[\\/]+summary\.html(?![\w.-])/;
+
+// `austere-axi.cmd` and a path to it run the same command; the state dir `.austere-axi` in the page's path does not.
+const CLI_PATCH = /(?<![\w.-])austere-axi\b\S*\s+patch\b/;
+const CLI_OPEN = /(?<![\w.-])austere-axi\b\S*\s+open\b/;
+
+/**
+ * The page one CLI command acts on: its first argument after the verb, past flags and the values `--from` and `--rev`
+ * take (`patch new.html --from plan.html#a` writes new.html). Null when the command does not run the verb.
+ */
+function cliTarget(command: string, verb: RegExp): string | null {
+  const m = verb.exec(command);
+  if (!m) return null;
+  let value = false;
+  for (const [, double, single, bare] of command
+    .slice(m.index + m[0].length)
+    .matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
+    if (value) {
+      value = false;
+      continue;
+    }
+    if (bare?.startsWith("<")) return null;
+    if (bare?.startsWith("-")) {
+      value = bare === "--from" || bare === "--rev";
+      continue;
+    }
+    return double ?? single ?? bare ?? null;
+  }
+  return null;
+}
+
+/**
+ * What a tool call does to a chat's summary page: `write` it (`austere-axi patch`, its MCP tool, or a file tool) or
+ * `open` it, which writes nothing but stops the write when it is refused. Reading it (`show`) is neither. A shell
+ * call counts only where one of its commands patches or opens the page itself.
+ */
+function summaryCall(name: string, input: unknown): "write" | "open" | null {
+  const i = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const s = (v: unknown) => (typeof v === "string" ? v : "");
+  if (name === "Bash" || name === "PowerShell") {
+    // A heredoc's body comes after the line of the command it feeds, so splitting at new lines keeps that command whole.
+    const commands = s(i.command)
+      .replace(/\\\r?\n/g, " ")
+      .split(/;|&&|\|\||\||\r?\n/);
+    const acts = (verb: RegExp) =>
+      commands.some((c) => SUMMARY_PAGE.test(cliTarget(c, verb) ?? ""));
+    if (acts(CLI_PATCH)) return "write";
+    return acts(CLI_OPEN) ? "open" : null;
+  }
+  const tool = /^mcp__.+__(patch|open)$/.exec(name)?.[1];
+  if (tool) return SUMMARY_PAGE.test(s(i.file)) ? (tool === "patch" ? "write" : "open") : null;
+  return ["Write", "Edit", "MultiEdit"].includes(name) && SUMMARY_PAGE.test(s(i.file_path))
+    ? "write"
+    : null;
+}
+
+/** What the summary hook's ask came to, by what its calls answered. */
+interface SummaryAsk {
+  note: ChatTurn;
+  wrote: boolean;
+  /** A call to open or write the page was refused (the owner said no) or failed. */
+  refused: boolean;
+  /** Its calls to open or write the page that have no result yet, such as one waiting on a permission card. */
+  pending: number;
+}
 
 /** How much of one turn's thinking is kept: the screen folds it away. */
 const MAX_THINKING = 4000;
 
 /**
  * The turns in a session file's lines: the owner's and the agent's (its words and thinking, and its tool calls folded
- * into one line each). What the summary hook made the agent do is one `note` turn. Tool results show only as the record cards
+ * into one line each). What the summary hook made the agent do is one `note` turn, whose words say whether a call wrote
+ * the page, one to open or write it was refused, it is still under way, or none wrote it. Tool results show only as the record cards
  * they update (record-cards.ts); side conversations (subagents) and every other record are left out. A line that does not parse (the first, cut by reading the tail) is
  * skipped.
  */
@@ -137,7 +214,7 @@ export function parseSession(
   text: string,
   mtimeMs: number,
   now = Date.now(),
-  { sidechain = false, cards = [] }: ParseOptions = {},
+  { sidechain = false, cards = [], running }: ParseOptions = {},
 ): ParsedChat {
   const turns: ChatTurn[] = [];
   let mate: ChatTurn | null = null;
@@ -150,6 +227,15 @@ export function parseSession(
   const records = new RecordCards();
   /** The turn each card-making tool call was in, until its result says whether it made a card. */
   const called = new Map<string, ChatTurn>();
+  const asks: SummaryAsk[] = [];
+  /**
+   * The ask of the turn the summary hook held, until the next prompt. Its calls follow its note into later turns: a
+   * permission card ends the turn it was posted in. Set in `summarize` and `fromOwner`, which TypeScript's narrowing
+   * does not follow: `= null` alone would read as always null below.
+   */
+  let ask = null as SummaryAsk | null;
+  /** The ask each call to open or write the page was made for, until its result. */
+  const summaryCalls = new Map<string, { ask: SummaryAsk; write: boolean }>();
   // Thinking is written before the words or the tool call it led to: it joins their turn, which starts with them.
   let thought = "";
   const think = (turn: ChatTurn, words: string) => {
@@ -187,9 +273,13 @@ export function parseSession(
     placeCards(at);
     busySince ??= at;
     if (mate?.who === "note" && !mate.detail && !mate.tools?.length) return;
-    turns.push((mate = { id, who: "note", at, text: "Updated the summary", tools: [] }));
+    // Its words say what came of it, once the records are read.
+    turns.push((mate = { id, who: "note", at, text: "", tools: [] }));
+    asks.push((ask = { note: mate, wrote: false, refused: false, pending: 0 }));
   };
   const fromOwner = (id: string, at: number, words: string) => {
+    // The summary's ask ends at the owner's next words, also words queued into its turn; its calls still answer it.
+    ask = null;
     records.nextTurn();
     mate = null;
     thought = "";
@@ -272,6 +362,14 @@ export function parseSession(
       const answered = blocks.filter((b) => b.type === "tool_result");
       for (const b of answered) {
         if (typeof b.tool_use_id !== "string") continue;
+        const page = summaryCalls.get(b.tool_use_id);
+        if (page) {
+          summaryCalls.delete(b.tool_use_id);
+          page.ask.pending--;
+          // A refused call comes back as an error, as does a command that exits with one.
+          if (b.is_error === true) page.ask.refused = true;
+          else if (page.write) page.ask.wrote = true;
+        }
         const made = records.result(
           b.tool_use_id,
           resultText(b.content),
@@ -289,6 +387,7 @@ export function parseSession(
         .join("\n");
       // A new prompt (the owner's, or a wake handed to it) starts the agent's next turn.
       mate = null;
+      ask = null;
       records.nextTurn();
       thought = "";
       // The owner stopped it: it waits for them.
@@ -323,6 +422,13 @@ export function parseSession(
         doing = toolLine(b.name, b.input);
         const turn = agentTurn(id, at);
         (turn.tools ??= []).push(doing);
+        if (ask && typeof b.id === "string") {
+          const page = summaryCall(b.name, b.input);
+          if (page) {
+            summaryCalls.set(b.id, { ask, write: page === "write" });
+            ask.pending++;
+          }
+        }
         const made = typeof b.id === "string" ? records.use(b.id, b.name, b.input, at) : null;
         if (made && typeof b.id === "string") {
           turn.records ??= [];
@@ -343,6 +449,16 @@ export function parseSession(
   placeCards(Infinity);
   const working =
     busySince !== null && now - mtimeMs < STALE_MS ? { since: busySince, doing } : null;
+  const runs = running ?? working !== null;
+  // A page written once is updated, whatever was refused around it; a call still out may yet write it.
+  for (const a of asks)
+    a.note.text = a.wrote
+      ? "Updated the summary"
+      : runs && (a.pending > 0 || (!a.refused && a === ask))
+        ? "Updating the summary"
+        : a.refused
+          ? "Summary update refused"
+          : "Summary not updated";
   return { turns, working, lastTool, model, read };
 }
 

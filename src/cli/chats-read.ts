@@ -196,6 +196,8 @@ interface Chat {
   rows: ChatSessionRow[];
   read: (Read | null)[];
   cards: Card[];
+  /** The session whose turn `working` is, if any. */
+  live: string | null;
   working: ParsedChat["working"];
 }
 
@@ -224,6 +226,7 @@ function chatState(db: sqlite.DatabaseSync, id: string, now: number): Chat | nul
     rows,
     read,
     cards,
+    live,
     working,
     summary: {
       id,
@@ -422,7 +425,9 @@ export async function readChatDetail(
       const { from } = read[i];
       own = own.filter((c) => c.at >= from);
     }
-    turns.push(...parseSession(text, read[i]?.mtime ?? 0, now, { cards: own }).turns);
+    // The chat's own state says whether its turn runs: a hub chat waiting on a card writes nothing to its record.
+    const running = row.session === chat.live && chat.working !== null;
+    turns.push(...parseSession(text, read[i]?.mtime ?? 0, now, { cards: own, running }).turns);
   });
   settleSubtasks(turns, agentsOf(rows), now);
   const facts = prFacts(db);

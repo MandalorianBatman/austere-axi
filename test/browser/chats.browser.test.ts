@@ -17,7 +17,7 @@ import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright-core";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { recordTerminal } from "../../src/cli/card-thread.ts";
-import type { CardsResponse } from "../../src/shared/hub-api.ts";
+import type { CardsResponse, ChatDetailResponse } from "../../src/shared/hub-api.ts";
 import { ownerHeaders } from "../owner.ts";
 import { freePort } from "../port.ts";
 import { waitForHealth } from "../health.ts";
@@ -348,8 +348,15 @@ test("the chat: markdown replies, thinking and tool calls folded, cards inline w
       (await page.locator(".ch-fold summary", { hasText: "Thinking" }).count()) > 0,
       true,
     );
-    // The summary hook's turn is one line.
-    assert.match((await page.locator(".ch-note").textContent()) ?? "", /Updated the summary/);
+    // The summary hook's turn is one line: the words the server gives it (test/chats.test.ts checks those).
+    const detail = (await (
+      await fetch(`http://127.0.0.1:${port}/hub/api/chats/${SESSION}`, {
+        headers: ownerHeaders(HUB),
+      })
+    ).json()) as ChatDetailResponse;
+    const note = detail.turns.find((t) => t.who === "note")?.text;
+    assert.ok(note);
+    assert.equal(await page.locator(".ch-note summary").textContent(), note);
     // The last card that waits is the open one; the others are one line.
     const open = page.locator(".ch-card-open");
     assert.equal(await open.count(), 1);
