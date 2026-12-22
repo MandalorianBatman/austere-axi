@@ -17,6 +17,8 @@ import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { checkHtml } from "../src/cli/check.ts";
 import { CALLER_ENV_VARS } from "../src/cli/caller.ts";
+import { registerChatSession } from "../src/cli/chats.ts";
+import { openDatabase } from "../src/cli/hub.ts";
 import { ownerKey } from "../src/cli/invites.ts";
 import { chatStop } from "../src/cli/summary-hook.ts";
 import type { CardsResponse, HubCard, PulseResponse } from "../src/shared/hub-api.ts";
@@ -400,22 +402,25 @@ test("a page that could not be written is asked for at the next stop", (t) => {
 
 // The approved chats plan: a `/clear` in the same Claude Code process stays the same chat, with its one summary page.
 test("after a /clear the stop and the chat's cards keep to the first session's page", async () => {
-  const config = path.join(STATE, "claude");
-  fs.mkdirSync(path.join(config, "sessions"), { recursive: true });
-  const claude = { CLAUDE_CONFIG_DIR: config, CLAUDE_PID: String(process.pid) };
   const first = "0b6f2c1d-93a4-4e57-8c1a-5d2f7e9b4a10";
   const second = "c47a8e25-1f60-4b9d-a3e8-2b915d06f7c3";
+  // Kept as the SessionStart hook keeps them, from one Claude Code process; chats.test.ts runs that hook. Not the hook
+  // itself: past its own deadline, or a short wait for a locked hub.db, it gives up silently, and a loaded computer can
+  // pass either.
   const start = async (session: string, source: string) => {
-    fs.writeFileSync(
-      path.join(config, "sessions", `${process.pid}.json`),
-      JSON.stringify({ pid: process.pid, sessionId: session, procStart: "134050000000000000" }),
-    );
-    const transcript_path = path.join(config, "projects", "shop", `${session}.jsonl`);
-    const r = await cli(["chat", "hook", "start"], {
-      extra: claude,
-      stdin: JSON.stringify({ session_id: session, transcript_path, cwd: REPO, source }),
-    });
-    assert.equal(r.code, 0, r.stdout);
+    const db = await openDatabase(path.join(STATE, "hub.db"));
+    try {
+      registerChatSession(db, {
+        session,
+        transcript: path.join(STATE, "claude", "projects", "shop", `${session}.jsonl`),
+        cwd: REPO,
+        pid: process.pid,
+        procStart: "134050000000000000",
+        source,
+      });
+    } finally {
+      db.close();
+    }
   };
   await start(first, "startup");
   assert.ok(await stop({ session_id: first }));
