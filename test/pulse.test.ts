@@ -3,7 +3,11 @@
 // And the owner's app as an installable web app: its manifest and icons.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
+import type {
+  ChildProcess,
+  SpawnSyncOptionsWithStringEncoding,
+  SpawnSyncReturns,
+} from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
@@ -73,12 +77,41 @@ async function startServer(extra: Record<string, string> = {}, state?: string): 
   return srv;
 }
 
+/** How long a wait on the server or on a command may take. Healthy ones end in well under a second. */
+const LIMIT_MS = 30_000;
+
 async function stop(srv: Server): Promise<void> {
   if (srv.child.exitCode === null && srv.child.signalCode === null) {
     const exited = once(srv.child, "exit");
     srv.child.kill();
-    await exited;
+    let late = false;
+    const timer = setTimeout(() => {
+      late = true;
+      srv.child.kill("SIGKILL");
+    }, LIMIT_MS);
+    try {
+      await exited;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (late)
+      throw new Error(
+        `the server on port ${srv.port} was still running ${LIMIT_MS} ms after SIGTERM`,
+      );
   }
+}
+
+/** The CLI, run to its end; one that does not end in time fails here under its own command. */
+function cmd(
+  args: string[],
+  options: Omit<SpawnSyncOptionsWithStringEncoding, "encoding">,
+): SpawnSyncReturns<string> {
+  const r = spawnSync(process.execPath, args, { timeout: LIMIT_MS, ...options, encoding: "utf8" });
+  if (r.error)
+    throw new Error(
+      `austere-axi ${args.slice(1).join(" ")} did not end in ${LIMIT_MS} ms: ${r.error.message}`,
+    );
+  return r;
 }
 
 after(async () => {
@@ -139,6 +172,9 @@ function call(
       },
     );
     r.on("error", reject);
+    r.setTimeout(LIMIT_MS, () =>
+      r.destroy(new Error(`${method} ${route} was not answered in ${LIMIT_MS} ms`)),
+    );
     r.end(body === undefined ? undefined : JSON.stringify(body));
   });
 }
@@ -228,7 +264,10 @@ function events(srv: Server): Promise<Stream> {
             if (data) heard.push(JSON.parse(data) as PulseResponse);
           }
           for (const look of waiting) look();
-          if (heard.length) resolve(stream);
+          if (heard.length) {
+            clearTimeout(silent);
+            resolve(stream);
+          }
         });
         const ended = new Promise<void>((done) => res.on("close", done));
         res.on("error", () => {});
@@ -257,7 +296,15 @@ function events(srv: Server): Promise<Stream> {
         };
       },
     );
-    r.on("error", reject);
+    // Rejects itself: a response that already ended makes destroy(error) emit nothing on the request.
+    const silent = setTimeout(() => {
+      reject(new Error(`GET /hub/api/events sent no pulse in ${LIMIT_MS} ms`));
+      r.destroy();
+    }, LIMIT_MS);
+    r.on("error", (e) => {
+      clearTimeout(silent);
+      reject(e);
+    });
   });
 }
 
@@ -347,9 +394,8 @@ test("the pulse: the owner's only; its tick moves on a write by the server or by
 
   // Another process writes hub.db itself: `check` registers a page without the server.
   const other = page("other.html", "Other plan");
-  const checked = spawnSync(process.execPath, ["src/cli/main.ts", "check", other], {
+  const checked = cmd(["src/cli/main.ts", "check", other], {
     env: srv.env,
-    encoding: "utf8",
   });
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   const afterCheck = await tick(srv);
@@ -389,10 +435,9 @@ test("the events stream: the owner's only; the pulse on connect, then what anoth
     assert.equal(stream.heard.length, 1, "nothing changed, nothing sent");
 
     const next = stream.next((p) => p.tick !== asked.tick, 10_000);
-    const posted = spawnSync(
-      process.execPath,
+    const posted = cmd(
       ["src/cli/main.ts", "card", "post", "--title", "Ship it?", "--detail", "d"],
-      { env: srv.env, encoding: "utf8" },
+      { env: srv.env },
     );
     assert.equal(posted.status, 0, posted.stdout + posted.stderr);
     // From the command's exit: its write is committed by then.
@@ -414,9 +459,8 @@ test(
       recursive: true,
     });
     const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-pulse-state-"));
-    const add = spawnSync(process.execPath, ["src/cli/main.ts", "card", "firstmate", home], {
+    const add = cmd(["src/cli/main.ts", "card", "firstmate", home], {
       env: { ...process.env, AUSTERE_AXI_STATE_DIR: state },
-      encoding: "utf8",
     });
     assert.equal(add.status, 0, add.stdout + add.stderr);
     // No pass over the home within the test: the server writes nothing of its own.
@@ -557,15 +601,13 @@ test("cards: a card frame with pictures is served by the token in its address, t
   const srv = await startServer();
   const shot = path.resolve("docs/social-preview.png");
   const post = (title: string, task: string, picture: string) => {
-    const r = spawnSync(
-      process.execPath,
+    const r = cmd(
       // prettier-ignore
       ["src/cli/main.ts", "card", "post", "--title", title, "--project", "shop", "--task", task, "--picture", picture, "--body", "-"],
       {
         // JSON, not the YAML output: YAML quotes an id that is all digits, as a random id is now and then.
         env: { ...srv.env, AUSTERE_AXI_FORMAT: "json" },
         input: `root = Stack([a])\na = Image("The screen", "${path.basename(picture)}")\n`,
-        encoding: "utf8",
       },
     );
     assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -623,9 +665,8 @@ test(
       recursive: true,
     });
     const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-pulse-state-"));
-    const add = spawnSync(process.execPath, ["src/cli/main.ts", "card", "firstmate", home], {
+    const add = cmd(["src/cli/main.ts", "card", "firstmate", home], {
       env: { ...process.env, AUSTERE_AXI_STATE_DIR: state },
-      encoding: "utf8",
     });
     assert.equal(add.status, 0, add.stdout + add.stderr);
     const srv = await startServer({ AUSTERE_AXI_CARD_POLL_MS: "100" }, state);
@@ -685,13 +726,11 @@ test(
     assert.equal((await call(srv, "GET", `/hub/card/${login.id}`, { as: "nobody" })).status, 403);
     assert.equal(await tick(srv), before, "reading a card's body writes nothing");
     // Text that would end the program's element early is written so that it cannot, and reads the same.
-    const posted = spawnSync(
-      process.execPath,
+    const posted = cmd(
       ["src/cli/main.ts", "card", "post", "--title", "a </script> b <!-- c", "--detail", "d"],
       {
         // JSON: the YAML output quotes an all-digit id.
         env: { ...process.env, AUSTERE_AXI_STATE_DIR: state, AUSTERE_AXI_FORMAT: "json" },
-        encoding: "utf8",
       },
     );
     assert.equal(posted.status, 0, posted.stdout + posted.stderr);
@@ -807,9 +846,8 @@ test(
       `${oddCard.state} ${oddCard.group} ${oddCard.answer?.action}`,
       "sent Sent Ship it",
     );
-    const read = spawnSync(process.execPath, ["src/cli/main.ts", "card", "answer", odd], {
+    const read = cmd(["src/cli/main.ts", "card", "answer", odd], {
       env: { ...process.env, AUSTERE_AXI_STATE_DIR: state },
-      encoding: "utf8",
     });
     assert.match(read.stdout, /action: Ship it/);
     assert.match(read.stdout, /values: \{"db":"Postgres"\}/);
@@ -834,10 +872,7 @@ test(
     const home = crewHome(path.join(WORK, "fm-crew"));
     const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-pulse-state-"));
     const env = { ...process.env, AUSTERE_AXI_STATE_DIR: state };
-    assert.equal(
-      spawnSync(process.execPath, ["src/cli/main.ts", "card", "firstmate", home], { env }).status,
-      0,
-    );
+    assert.equal(cmd(["src/cli/main.ts", "card", "firstmate", home], { env }).status, 0);
     const srv = await startServer({ AUSTERE_AXI_CARD_POLL_MS: "100" }, state);
     // Where Claude Code keeps the session of a crewmate that works in a worktree (primary-read.ts's sessionDir),
     // under the server's CLAUDE_CONFIG_DIR.
@@ -897,9 +932,8 @@ test(
       recursive: true,
     });
     const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-pulse-state-"));
-    const add = spawnSync(process.execPath, ["src/cli/main.ts", "card", "firstmate", home], {
+    const add = cmd(["src/cli/main.ts", "card", "firstmate", home], {
       env: { ...process.env, AUSTERE_AXI_STATE_DIR: state },
-      encoding: "utf8",
     });
     assert.equal(add.status, 0, add.stdout + add.stderr);
     // Empty is the default, whatever the shell running the tests has set.
@@ -931,15 +965,10 @@ test("cards: an attached file is served to the owner only, by its own token, in 
   fs.writeFileSync(log, changelog);
   const shot = path.resolve("docs/social-preview.png");
   const post = (title: string, args: string[], input?: string) => {
-    const r = spawnSync(
-      process.execPath,
-      ["src/cli/main.ts", "card", "post", "--title", title, ...args],
-      {
-        env: srv.env,
-        input,
-        encoding: "utf8",
-      },
-    );
+    const r = cmd(["src/cli/main.ts", "card", "post", "--title", title, ...args], {
+      env: srv.env,
+      input,
+    });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     return /^id: "?([a-f0-9]{12})"?$/m.exec(r.stdout)![1];
   };

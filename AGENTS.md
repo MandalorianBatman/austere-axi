@@ -20,7 +20,7 @@ austere-axi is a CLI, a local review server, and a browser runtime for agent rev
 
 ```sh
 npm run build        # dist/: runtime, packs, pack-kit, spec.json, prompt.md, catalog.json, chrome, cli.mjs, text-roles.mjs, host-assets.json
-npm test             # rebuilds spec, sync and text roles first; unit, server loop, and library guards (the host-assets test needs `npm run build`)
+npm test             # rebuilds spec, sync and text roles first; unit, server loop, and library guards (the host-assets test needs `npm run build`); ends a test file that stays silent for 3 min (10 min on Node 22 and 23), naming it and its processes, and fails the run, with no retry (`scripts/test-unit.ts`)
 npm run typecheck    # tsc over every source, script and test (strict)
 npm run lint         # Oxlint (React and react-hooks rules on); config in .oxlintrc.json
 npm run format       # Oxfmt, in place; `npm run format:check` only checks (CI runs it); config in .oxfmtrc.json

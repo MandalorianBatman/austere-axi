@@ -56,7 +56,7 @@
   "scripts": {
     "build": "node scripts/build.ts",
     "pretest": "node scripts/build.ts spec sync roles",
-    "test": "node --test test/*.test.ts",
+    "test": "node scripts/test-unit.ts",
     "test:browser": "node scripts/build.ts packs runtime spec chrome && node scripts/test-browser.ts",
     "signatures": "node scripts/signatures.ts",
     "hub-api-types": "node scripts/hub-api-types.ts",
