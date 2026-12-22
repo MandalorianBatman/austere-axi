@@ -87,7 +87,8 @@ const TURNS = [
   ["mate", "Reply number 12."],
   ["you", "finish up"],
   ["mate", "Reply number 14."],
-  ["note", "Updated the summary", { detail: "Reply number 16." }],
+  // The stand-in hook's agent answered in words and wrote no page.
+  ["note", "Summary not updated", { detail: "Reply number 16." }],
   ["you", "work RUN[sleep 8]"],
   ["mate", "Running it.", { tools: ["Bash: Run the step"] }],
   // Typed while the agent worked.
@@ -111,6 +112,48 @@ test("a turn with only its thinking so far is not shown as an empty one", () => 
     shown(soFar.join("\n")).map(([who]) => who),
     ["you"],
   );
+});
+
+// test/fixtures/chats/summary.jsonl is one hub chat recorded by Claude Code 2.1.353 through the server and its summary
+// hook, with a scripted model and the owner answering each permission card (summary-cards.json, when each was posted):
+// the summary turns' calls were denied, allowed, failed, never made, then made through the MCP patch tool and Edit.
+// Intent (a defect fixed): the note says Updated the summary only when the page was written, and otherwise that the
+// update was refused or did not happen.
+const SUMMARY_RECORD = fs.readFileSync(path.join(FIXTURE, "summary.jsonl"), "utf8");
+const PERMITS = JSON.parse(
+  fs.readFileSync(path.join(FIXTURE, "summary-cards.json"), "utf8"),
+) as { id: string; at: number }[];
+
+test("the summary hook's line says whether the page was written, also when a permission card split its turn", () => {
+  const turns = parseSession(SUMMARY_RECORD, 0, 0, { cards: PERMITS }).turns;
+  assert.deepEqual(
+    turns.filter((t) => t.who === "note").map((t) => [t.text, t.tools]),
+    [
+      // The owner denied the open call.
+      ["Summary update refused", ["Bash: Open the summary page"]],
+      // Open and patch allowed: the patch, after the open call's card, is in the next turn.
+      ["Updated the summary", ["Bash: Open the summary page"]],
+      // The patch exited 1 (nothing on stdin).
+      ["Summary update refused", ["Bash: Patch the summary page"]],
+      // The agent answered in words only.
+      ["Summary not updated", []],
+      ["Updated the summary", ["ToolSearch", "mcp__austere_hub__patch"]],
+      // Read is no write; the Edit after its card is.
+      ["Updated the summary", ["Read: summary.html"]],
+    ],
+  );
+});
+
+test("a summary turn still waiting on its call is under way, and once its record is stale it did not happen", () => {
+  const lines = SUMMARY_RECORD.split("\n");
+  // Up to the first open call, before the owner answered its card.
+  const waiting = lines
+    .slice(0, lines.findIndex((l) => l.includes('--draft --no-open","description')) + 1)
+    .join("\n");
+  const note = (now: number) =>
+    parseSession(waiting, 0, now).turns.find((t) => t.who === "note")?.text;
+  assert.equal(note(0), "Updating the summary");
+  assert.equal(note(STALE_MS), "Summary not updated");
 });
 
 test("another plugin's Stop hook is not a summary update, and its words are not the owner's", () => {
