@@ -153,6 +153,23 @@ test("the summary hook's line says whether the page was written, also when a per
   );
 });
 
+test("a Bash call naming the page with its backslashes doubled, as agents write Windows paths in Git Bash, counts", () => {
+  const page =
+    "C:/Users/dev/AppData/Local/Temp/austere-rec/state/chats/e1ed87f6-5c62-4a2d-825e-3dd69a0d1182/summary.html";
+  // Four backslashes in the JSON text are two in the command.
+  const doubled = SUMMARY_RECORD.split("\n")
+    .map((l) =>
+      l.includes('"name":"Bash"') ? l.replaceAll(page, page.replaceAll("/", "\\\\\\\\")) : l,
+    )
+    .join("\n");
+  assert.notEqual(doubled, SUMMARY_RECORD);
+  const notes = (record: string) =>
+    parseSession(record, 0, 0, { cards: PERMITS })
+      .turns.filter((t) => t.who === "note")
+      .map((t) => t.text);
+  assert.deepEqual(notes(doubled), notes(SUMMARY_RECORD));
+});
+
 test("a summary turn still waiting on its call is under way, and once its record is stale it did not happen", () => {
   const note = (now: number) =>
     parseSession(SUMMARY_WAITING, 0, now).turns.find((t) => t.who === "note")?.text;

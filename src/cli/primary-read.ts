@@ -129,8 +129,12 @@ export interface ParseOptions {
 /** The summary hook is told from other Stop hooks by this in its command (`austere-axi chat hook stop`). */
 const SUMMARY_HOOK = /\bchat hook stop\b/;
 
-/** A chat's summary page, as a command or a tool's input names it: `<state dir>/chats/<chat id>/summary.html`. */
-const SUMMARY_PAGE = /(?:^|[\\/])chats[\\/][A-Za-z0-9][A-Za-z0-9._-]*[\\/]summary\.html(?![\w.-])/;
+/**
+ * A chat's summary page, as a command or a tool's input names it: `<state dir>/chats/<chat id>/summary.html`. A Windows
+ * path in a Git Bash command often has its backslashes doubled.
+ */
+const SUMMARY_PAGE =
+  /(?:^|[\\/])chats[\\/]+[A-Za-z0-9][A-Za-z0-9._-]*[\\/]+summary\.html(?![\w.-])/;
 
 /**
  * What a tool call does to a chat's summary page: `write` it (`austere-axi patch`, its MCP tool, or a file tool) or
@@ -142,9 +146,9 @@ function summaryCall(name: string, input: unknown): "write" | "open" | null {
   if (name === "Bash" || name === "PowerShell") {
     const command = s(i.command);
     if (!SUMMARY_PAGE.test(command)) return null;
-    // `austere-axi.cmd`, and a path to it, run the same command.
-    if (/\baustere-axi\b\S*\s+patch\b/.test(command)) return "write";
-    return /\baustere-axi\b\S*\s+open\b/.test(command) ? "open" : null;
+    // `austere-axi.cmd` and a path to it run the same command; the state dir `.austere-axi` in the path does not.
+    if (/(?<![\w.-])austere-axi\b\S*\s+patch\b/.test(command)) return "write";
+    return /(?<![\w.-])austere-axi\b\S*\s+open\b/.test(command) ? "open" : null;
   }
   const tool = /^mcp__.+__(patch|open)$/.exec(name)?.[1];
   if (tool) return SUMMARY_PAGE.test(s(i.file)) ? (tool === "patch" ? "write" : "open") : null;
