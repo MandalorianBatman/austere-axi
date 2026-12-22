@@ -186,7 +186,10 @@ import type {
   CardsResponse,
   CardAnswersResult,
   ActivityResponse,
+  ChatActionResponse,
+  ChatLiveResponse,
   ChatsResponse,
+  NewChatRequest,
   CardsResult,
   CrewResponse,
   ProjectsResponse,
@@ -240,6 +243,8 @@ import {
 import { fleetStamp, ledgerStamp, readActivity, readCrew } from "./fleet-view.ts";
 import { mergePull, syncCardPrs } from "./github.ts";
 import { chatId, chatOf } from "./chats.ts";
+import { ChatError, ChatRunner, IDLE_MS } from "./hub-chat-runner.ts";
+import { getHubChat } from "./hub-chats.ts";
 import { chatPrUrls, chatStamp, listChats, readChatAgent, readChatDetail } from "./chats-read.ts";
 import { Peer } from "./peer.ts";
 import { parseClientFrame } from "../shared/sync.ts";
@@ -773,9 +778,18 @@ export async function runServer({
   const pulseRun = crypto.randomBytes(4).toString("hex");
   const pulseMs = msEnv("AUSTERE_AXI_PULSE_MS", 5000);
   const hubStreams = new Set<HubStream>();
+  // The chats the hub starts itself. A turn beginning or ending in one moves the pulse at once; streamed words are read from `/live`.
+  const chatRunner = new ChatRunner({
+    db: hub.db,
+    changed: () => checkHub(),
+    idleMs: msEnv("AUSTERE_AXI_CHAT_IDLE_MS", IDLE_MS),
+    port,
+  });
   /** Runs only while a hub stream is open: hub.db and the Mothership's files have no change event to wait for. */
   let hubCheck: NodeJS.Timeout | null = null;
   let hubChecking = false;
+  // After the pulse state above: starting a chat reaches checkHub().
+  chatRunner.resumeCut();
   // The account's pages on austere cloud, for the hub's list: asked with the account's token, which stays here.
   const cloudPages = cloudPagesReader(log);
   const devices = new DeviceStore(store.db);
@@ -3890,7 +3904,7 @@ ${FAVICON_LINK}
       // firstmate's ledgers are files too, and so are the crewmates' own sessions: `fleet` follows their size (no screen reads it now).
       fleet: fleetStamp(hub.db, homes),
       // A chat is a session's own record, a file too.
-      chats: chatStamp(hub.db),
+      chats: `${chatStamp(hub.db)}.${chatRunner.rev}`,
       run: pulseRun,
     };
   }
@@ -4033,6 +4047,35 @@ ${FAVICON_LINK}
     }
     if (route === "settings" || route.startsWith("settings/") || route.startsWith("projects/"))
       return hubSettings(req, res, route);
+    // Chats the hub starts and talks to (hub-chat-runner.ts).
+    const chatPost =
+      route === "chats"
+        ? [route, ""]
+        : /^chats\/([\w-]{1,128})\/(send|stop|settings|subchat)$/.exec(route);
+    if (chatPost && (req.method === "POST" || route !== "chats")) {
+      if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
+      const body = await readBody(req, 64 * 1024);
+      try {
+        const id = chatPost[1] === route ? "" : chatPost[1];
+        const verb = chatPost[2] ?? "";
+        if (!id) {
+          const row = await chatRunner.create(body as unknown as NewChatRequest);
+          return send(res, 200, { ok: true, id: row.id } satisfies ChatActionResponse);
+        }
+        if (!getHubChat(hub.db, id)) return send(res, 404, { error: "no such hub chat" });
+        if (verb === "send") await chatRunner.send(id, body.text as string);
+        else if (verb === "stop") chatRunner.stop(id);
+        else if (verb === "settings") chatRunner.setSubchats(id, body.subchats);
+        else {
+          const row = await chatRunner.subchat(id, body.task as string);
+          return send(res, 200, { ok: true, id: row.id } satisfies ChatActionResponse);
+        }
+        return send(res, 200, { ok: true, id } satisfies ChatActionResponse);
+      } catch (err) {
+        if (err instanceof ChatError) return send(res, err.status, { error: err.message });
+        throw err;
+      }
+    }
     if (route === "cards/seen") {
       if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
       const { ids, all } = await readBody(req, 64 * 1024);
@@ -4099,6 +4142,11 @@ ${FAVICON_LINK}
     if (route === "crew") return send(res, 200, readCrew(hub.db) satisfies CrewResponse);
     if (route === "chats")
       return send(res, 200, { chats: listChats(hub.db) } satisfies ChatsResponse);
+    const liveOf = /^chats\/([\w-]{1,128})\/live$/.exec(route);
+    if (liveOf)
+      return getHubChat(hub.db, liveOf[1])
+        ? send(res, 200, chatRunner.liveOf(liveOf[1]) satisfies ChatLiveResponse)
+        : send(res, 404, { error: "no such hub chat" });
     if (route.startsWith("chats/")) {
       const id = chatId(route.slice("chats/".length));
       const agent = url.searchParams.get("agent");
@@ -5745,7 +5793,7 @@ ${FAVICON_LINK}
     for (const server of listeners.values()) server.close();
     // The runs' process trees go first (dispatcher.close waits for them): until then a harness could
     // still write the page, so the lock stays. Everything else is on disk; then a replacement server can take the state dir.
-    void Promise.all([dispatcher.close(), triggers.close()]).finally(() => {
+    void Promise.all([chatRunner.close(), dispatcher.close(), triggers.close()]).finally(() => {
       releaseLock();
       setTimeout(() => {
         changes.close();
@@ -5772,6 +5820,7 @@ ${FAVICON_LINK}
               projectPolls.size > 0 ||
               Array.from(clients.values()).some((set) => set.size > 0) ||
               working ||
+              chatRunner.busy() ||
               triggersConfigured() ||
               hasSources(store.db);
             if (busy) activity();

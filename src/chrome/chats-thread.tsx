@@ -2,7 +2,7 @@
 // thinking and tool calls folded; the cards it posted sit where it posted them, the one that waits open and answerable,
 // the rest one line. Everything shows all of it, Cards only just the cards. A subagent's chat is read only.
 import { useLayoutEffect, useRef } from "react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type { ChatTurn, HubCard } from "../shared/hub-api.ts";
 import { plural, since } from "./format.ts";
 import { FoldedCard, OpenInlineCard, waitsOnYou } from "./chat-card.tsx";
@@ -88,6 +88,7 @@ export function Thread({
   linked,
   more,
   scroller,
+  after,
 }: {
   turns: ChatTurn[];
   who: string;
@@ -108,6 +109,8 @@ export function Thread({
   more: boolean;
   /** The element that scrolls the thread. */
   scroller(): HTMLElement | null;
+  /** What the agent is doing now, drawn after the last turn so the thread follows it. */
+  after?: ReactNode;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   // Following the end: set from the first read of a chat until the owner scrolls up, so turns arriving and a card's
@@ -225,6 +228,7 @@ export function Thread({
           working{working.doing ? ` · ${working.doing}` : ""} · {since(working.since)}
         </p>
       ) : null}
+      {after}
     </div>
   );
 }

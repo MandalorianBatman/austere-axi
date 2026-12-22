@@ -601,6 +601,59 @@ export interface ChatSummary {
   /** Cards it posted that wait on the owner. */
   waiting: number;
   subagents: ChatAgent[];
+  /** Set on a chat the hub started itself (`POST /hub/api/chats`); absent on a Claude Code session the plugin shows. */
+  hub?: HubChatInfo;
+}
+
+/** Where a hub chat works: a git worktree of its own, the picked folder itself, or the folder read only. */
+export type HubChatPlace = "worktree" | "folder" | "readonly";
+
+/** Whether the agent may start subagents of its own (Claude Code's Agent tool), or only when the owner asks. */
+export type HubChatSubchats = "agent" | "ask";
+
+/** What a hub chat was started with, and whether its Claude Code process runs now. */
+export interface HubChatInfo {
+  /** The chat this one is a subchat of, or null. */
+  parent: string | null;
+  folder: string;
+  place: HubChatPlace;
+  subchats: HubChatSubchats;
+  model: string | null;
+  /** Its Claude Code process runs now (an idle chat releases it and resumes on the next words). */
+  running: boolean;
+  /** A turn is running, which a card the chat waits on does not end: Stop stays. */
+  turn: boolean;
+  /** Why the last start or turn failed, when it did. */
+  error: string | null;
+}
+
+/** `POST /hub/api/chats`: start a chat. `task` is the owner's first words. */
+export interface NewChatRequest {
+  task: string;
+  folder: string;
+  place?: HubChatPlace;
+  subchats?: HubChatSubchats;
+  model?: string;
+}
+
+/** `POST /hub/api/chats/<id>/subchat`: a subchat of this chat, in a worktree of its own. */
+export interface NewSubchatRequest {
+  task: string;
+}
+
+/** `POST /hub/api/chats/<id>/send` {text}, `/stop` and `/settings` {subchats}: what happened. */
+export interface ChatActionResponse {
+  ok: true;
+  id: string;
+}
+
+/** `GET /hub/api/chats/<id>/live`: what the agent is saying and doing right now, before its record holds it. */
+export interface ChatLiveResponse {
+  working: boolean;
+  thinking: string;
+  text: string;
+  /** The tool call being written, or running. */
+  tool: string | null;
 }
 
 /** GET /hub/api/chats: every chat, the most recently active first. */

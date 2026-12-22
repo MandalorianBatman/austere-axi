@@ -8,6 +8,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { bash } from "./bash.ts";
 import { createHmac } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
@@ -337,13 +338,6 @@ test("a hook with a broken state folder or unreadable input says nothing and suc
   assert.equal(cli(h, ["chat", "hook", "start"], input, { AUSTERE_AXI_STATE_DIR: file }), "");
   assert.equal(cli(h, ["chat", "hook", "prompt"], "not json"), "");
 });
-
-function bash(): string {
-  if (process.platform !== "win32") return "bash";
-  // Git Bash, which Claude Code runs hooks with: `bash` on PATH may be WSL's.
-  const core = execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim();
-  return path.resolve(core, "../../..", "bin", "bash.exe");
-}
 
 /** A folder as bash's PATH names it: a drive letter's colon would split it. */
 const shellPath = (dir: string) =>

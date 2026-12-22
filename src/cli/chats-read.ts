@@ -10,6 +10,7 @@ import { prFacts } from "./card-prs.ts";
 import { cardPr, getCard, prUrl } from "./cards.ts";
 import { chatSessions, type ChatSessionRow } from "./chats.ts";
 import { PR_FRESH_MS } from "./github.ts";
+import { getHubChat, hubChatIds } from "./hub-chats.ts";
 import { summaryFile } from "./summary-hook.ts";
 import { canonicalFile } from "./paths.ts";
 import { processAlive } from "./lock.ts";
@@ -203,10 +204,19 @@ function chatState(db: sqlite.DatabaseSync, id: string, now: number): Chat | nul
   const rows = chatSessions(db, id);
   const read = rows.map((r) => readRecord(r.transcript));
   const cards = cardsOf(db, id);
-  if (!read.some(Boolean) && !cards.length) return null;
-  const live = liveSession(rows);
+  // A chat the hub started is its own: it is there from its first words, and "ended" only after a failed start or
+  // turn, which the next words resume.
+  const own = getHubChat(db, id);
+  if (!own && !read.some(Boolean) && !cards.length) return null;
+  const live = own ? (own.state === "failed" ? null : id) : liveSession(rows);
   const current = live ? read[rows.findIndex((r) => r.session === live)] : null;
-  const working = current && now - current.mtime < STALE_MS ? current.working : null;
+  const working = own
+    ? own.state === "working"
+      ? { since: own.updated_at, doing: current?.working?.doing ?? null }
+      : null
+    : current && now - current.mtime < STALE_MS
+      ? current.working
+      : null;
   const waiting = cards.filter((c) => c.waits).length;
   const last = read.findLast(Boolean);
   const row = rows.at(-1);
@@ -217,24 +227,55 @@ function chatState(db: sqlite.DatabaseSync, id: string, now: number): Chat | nul
     working,
     summary: {
       id,
-      title: titleOf(read),
-      status: !live ? "ended" : working ? "working" : waiting ? "waiting" : "idle",
-      cwd: last?.facts.cwd ?? row?.cwd ?? null,
+      title: own && !read.some((r) => r?.facts.title) ? own.title : titleOf(read),
+      // A hub chat blocked on a card of its own waits on the owner, though its turn is still running.
+      status: !live
+        ? "ended"
+        : own && waiting
+          ? "waiting"
+          : working
+            ? "working"
+            : waiting
+              ? "waiting"
+              : "idle",
+      cwd: last?.facts.cwd ?? row?.cwd ?? own?.cwd ?? null,
       branch: last?.facts.branch ?? null,
       updated_at: Math.round(
-        Math.max(...read.map((r) => r?.mtime ?? 0), ...cards.map((c) => c.at)),
+        Math.max(
+          ...read.map((r) => r?.mtime ?? 0),
+          ...cards.map((c) => c.at),
+          own?.created_at ?? 0,
+        ),
       ),
       waiting,
       subagents: agentsOf(rows).map((a) => a.agent),
+      ...(own
+        ? {
+            hub: {
+              parent: own.parent,
+              folder: own.folder,
+              place: own.place,
+              subchats: own.subchats,
+              model: own.model,
+              running: runningHubChats.has(id),
+              turn: own.state === "working",
+              error: own.error,
+            },
+          }
+        : {}),
     },
   };
 }
 
 function chatIds(db: sqlite.DatabaseSync): string[] {
-  return (db.prepare("SELECT DISTINCT chat FROM chat_sessions").all() as { chat: string }[]).map(
-    (r) => r.chat,
-  );
+  const ids = (
+    db.prepare("SELECT DISTINCT chat FROM chat_sessions").all() as { chat: string }[]
+  ).map((r) => r.chat);
+  return [...new Set([...ids, ...hubChatIds(db)])];
 }
+
+/** The hub chats whose Claude Code process runs now; the server keeps it (it is memory, not hub.db). */
+export const runningHubChats = new Set<string>();
 
 export function listChats(db: sqlite.DatabaseSync, now = Date.now()): ChatSummary[] {
   return chatIds(db)

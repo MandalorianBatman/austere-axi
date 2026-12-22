@@ -37,7 +37,8 @@ import {
 } from "./cards.ts";
 import type { Card, CardFilter, CardRow } from "./cards.ts";
 import { readFiles } from "./card-files.ts";
-import { noteChatCard, stopHook } from "./summary-hook.ts";
+import { permit, type PermitAsk } from "./hub-chats.ts";
+import { isChatId, noteChatCard, stopHook } from "./summary-hook.ts";
 import { MAX_PICTURES, keptPictures, matchPictures, readPictures } from "./card-pictures.ts";
 import { MAX_REPLY_TEXT, recordCrewmate } from "./card-thread.ts";
 import { REPLY_SETTINGS_HEAD, questionLines } from "../shared/card-questions.ts";
@@ -806,9 +807,9 @@ const COMMANDS: Record<string, CommandSpec> = {
     example: "server install --link-url https://austere.example.com",
   },
   chat: {
-    usage: "chat hook start|prompt|stop",
+    usage: "chat hook start|prompt|stop | chat permit",
     summary:
-      "what the Claude Code plugin's hooks run, their JSON input on stdin: start and prompt keep the session as a chat in the hub and add its card answers and page notes to the owner's next message; stop holds a turn once when the chat changed, so the agent patches the chat's summary page. Silent, exit 0, when there is nothing to say. Not for running by hand",
+      "hook: what the hooks of the Claude Code plugin, and of a chat the hub started, run, their JSON input on stdin: start and prompt keep the session as a chat in the hub and add its card answers and page notes to the owner's next message; stop holds a turn once when the chat changed, so the agent patches the chat's summary page. Silent, exit 0, when there is nothing to say. permit: a hub chat's permission ask on stdin, answered as a card in that chat (run by Claude Code through `mcp`). Not for running by hand",
     flags: {},
     example: "chat hook start",
   },
@@ -3183,10 +3184,43 @@ function nmHomeOff(): string {
   return process.env.NM_HOME || path.join(os.homedir(), ".no-mistakes");
 }
 
+/**
+ * `chat permit`: what a hub chat's Claude Code asks through `--permission-prompt-tool` (the `chat_permission` tool of
+ * `austere-axi mcp`). It posts a card in the chat, waits for the owner's answer and prints Claude Code's verdict.
+ */
+async function permitCommand(): Promise<void> {
+  const chat = process.env.AUSTERE_HUB_CHAT;
+  let ask: PermitAsk;
+  try {
+    ask = JSON.parse(await readStdin()) as PermitAsk;
+  } catch {
+    return fail("chat permit reads {tool_name, input, tool_use_id} as JSON on stdin");
+  }
+  if (!chat || !isChatId(chat))
+    return fail("chat permit runs inside a hub chat (AUSTERE_HUB_CHAT)");
+  if (typeof ask?.tool_name !== "string" || !ask.input || typeof ask.input !== "object")
+    return fail("tool_name and input are expected");
+  let hub: Hub;
+  try {
+    hub = await openHubDirect({ write: true });
+  } catch (err) {
+    return fail(`${hubDbFile()} cannot be opened: ${messageOf(err)}`);
+  }
+  try {
+    const v = await permit(hub.db, chat, ask);
+    process.stdout.write(`${JSON.stringify(v)}\n`);
+  } finally {
+    hub.close();
+  }
+}
+
 async function cmdChat(sub: string | undefined, event: string | undefined): Promise<void> {
+  if (sub === "permit") return permitCommand();
+  // Inside a hub chat the hooks the chat was started with do this work; the plugin's copies stand aside.
+  if (sub === "hook" && process.env.AUSTERE_HUB_CHAT && !process.env.AUSTERE_HUB_HOOK) return;
   if (sub === "hook" && event === "stop") return stopHook();
   if (sub !== "hook" || !isChatHookEvent(event))
-    return usage("chat takes: hook start, hook prompt or hook stop", "chat");
+    return usage("chat takes: hook start, hook prompt, hook stop or permit", "chat");
   await chatHook(event, readStdin, (file, entries) => feedbackItems(file, entries, false));
 }
 

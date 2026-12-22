@@ -217,9 +217,11 @@ export async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * `card_sources.activity_cursor` (how much of those answers the Mothership has been told). 24 adds
  * `cards.draft`, what a card being written (`card post --draft`) still lacks. 25 adds
  * `chat_sessions` (chats.ts), the Claude Code sessions kept as chats, and `cards.session`, `session_at` and
- * `answer_taken`: the session that posted a card, and whether its chat has been given the answer.
+ * `answer_taken`: the session that posted a card, and whether its chat has been given the answer. 26 adds `hub_chats`
+ * and `hub_chat_allow` (chats.ts): the chats the hub starts itself, and what the owner allowed in each. 27 adds
+ * `hub_chat_words` (chats.ts): words sent to a hub chat whose turn is not finished.
  */
-export const SCHEMA_VERSION = 25;
+export const SCHEMA_VERSION = 27;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {

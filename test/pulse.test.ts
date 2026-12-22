@@ -13,6 +13,7 @@ import { after, test } from "node:test";
 import { ICON_SIZES, MANIFEST_PATH, webManifest } from "../src/cli/manifest.ts";
 import { FAVICON_INLINE_LINK, FAVICON_LINK, FAVICON_PATH } from "../src/shared/brand.ts";
 import { registerChatSession } from "../src/cli/chats.ts";
+import { addHubChat } from "../src/cli/hub-chats.ts";
 import { ChangeCounter, openDatabase } from "../src/cli/hub.ts";
 import type {
   CardAnswersResult,
@@ -307,6 +308,17 @@ test("the pulse: the owner's only; its tick moves on a write by the server or by
       pid: null,
       procStart: null,
     });
+    // A chat the hub started, whose live line is read while it works.
+    addHubChat(db, {
+      id: "hubchat",
+      parent: null,
+      title: "A hub chat",
+      folder: srv.state,
+      cwd: srv.state,
+      place: "folder",
+      subchats: "agent",
+      model: null,
+    });
   } finally {
     db.close();
   }
@@ -321,7 +333,7 @@ test("the pulse: the owner's only; its tick moves on a write by the server or by
   const boot = /window\.__AUSTERE_HUB__=(\{.*?\})<\/script>/.exec(doc.data);
   assert.ok(boot, "the document carries the boot object");
   assert.equal((JSON.parse(boot[1]) as HubBoot).run, run);
-  for (const route of [...READS, "/hub/api/chats/seeded"])
+  for (const route of [...READS, "/hub/api/chats/seeded", "/hub/api/chats/hubchat/live"])
     assert.equal((await call(srv, "GET", route)).status, 200, route);
   assert.equal(await tick(srv), quiet, "reading the hub's lists and views does not move the tick");
   assert.equal(await tick(srv), quiet, "nor does asking");

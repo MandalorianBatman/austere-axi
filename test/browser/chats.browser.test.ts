@@ -4,7 +4,7 @@
 // their parent; the chat read from its record with replies as markdown, thinking and tool calls folded, cards inline
 // with the one that waits open; Everything / Cards only; an answered card folds to Sent and the next one that waits
 // opens with no flash; the ticket's facts above the summary page in the review frame, tabs for the chat's other
-// pages; a subagent read only; no composer; a phone stepping list, chat, ticket. Set CHATS_SHOTS to a folder to keep
+// pages; a subagent read only; no composer on a recorded chat; a phone stepping list, chat, ticket. Set CHATS_SHOTS to a folder to keep
 // screenshots (1440x900 and 390x844, light and dark).
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -55,6 +55,22 @@ function cli(args: string[], extra: NodeJS.ProcessEnv = {}, input = ""): string 
   });
   assert.equal(r.status, 0, r.stderr + r.stdout);
   return r.stdout;
+}
+
+function standIn(): string {
+  const dir = path.join(STATE, "bin");
+  fs.mkdirSync(dir, { recursive: true });
+  const fake = path.resolve("test", "fake-claude.ts");
+  if (process.platform === "win32")
+    fs.writeFileSync(path.join(dir, "claude.cmd"), `@"${process.execPath}" "${fake}" %*\r\n`);
+  else {
+    fs.writeFileSync(
+      path.join(dir, "claude"),
+      `#!/bin/sh\nexec '${process.execPath.replace(/'/g, `'\\''`)}' '${fake.replace(/'/g, `'\\''`)}' "$@"\n`,
+      { mode: 0o755 },
+    );
+  }
+  return dir;
 }
 
 function login(): Promise<string> {
@@ -148,6 +164,8 @@ before(async () => {
     AUSTERE_AXI_RUN_ID: "",
     OPENUI_TELEMETRY_DISABLED: "1",
     CLAUDE_CONFIG_DIR: CONFIG,
+    // The Claude Code a chat started from the hub runs: a stand-in that answers the owner's words (test/fake-claude.ts).
+    PATH: `${standIn()}${path.delimiter}${process.env.PATH ?? process.env.Path ?? ""}`,
     // This test process stands in for the chat's Claude Code, which is alive while the chat shows.
     CLAUDE_PID: String(process.pid),
   };
@@ -275,7 +293,7 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(dir, `${name}.png`) });
 }
 
-test("the list: the chat with its status dot, its subagent nested under it, and New chat marked as coming later", async (t) => {
+test("the list: the chat with its status dot, its subagent nested under it, and New chat opening its dialog", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, problems, close } = await tab(1440);
   try {
@@ -289,11 +307,22 @@ test("the list: the chat with its status dot, its subagent nested under it, and 
     const agent = page.locator(".ch-list li .ch-agents .ch-row.sub");
     assert.match((await agent.textContent()) ?? "", /Count the files/);
     assert.match((await agent.textContent()) ?? "", /read only/);
-    const create = page.getByRole("button", { name: "New chat" });
-    assert.equal(await create.isDisabled(), true);
-    assert.match((await page.locator(".ch-new").textContent()) ?? "", /after the submission/);
-    // No composer anywhere: no field outside a card.
-    assert.equal(await page.locator(".ch-mid > textarea, .ch-scroll > textarea").count(), 0);
+    const create = page.getByRole("button", { name: "New chat", exact: true });
+    assert.equal(await create.isDisabled(), false);
+    await create.click();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    for (const label of [
+      "A new worktree",
+      "The folder itself",
+      "Read only",
+      "Agent decides",
+      "Only when I ask",
+    ])
+      assert.ok(await dialog.getByText(label).count(), label);
+    await page.keyboard.press("Escape");
+    // A chat from the recorded session is not a hub chat: no composer under it.
+    assert.equal(await page.locator(".ch-composer").count(), 0);
     assert.deepEqual(problems, []);
   } finally {
     await close();
@@ -1268,6 +1297,63 @@ test("a waiting card posted before the part of a long record that is read is dra
     await open.getByRole("button", { name: "Yes", exact: true }).click();
     await open.getByRole("button", { name: "Send" }).click();
     await page.locator(`.ch-card[data-card="${old}"] .st`, { hasText: "Sent" }).waitFor();
+    assert.deepEqual(problems, []);
+  } finally {
+    await close();
+  }
+});
+
+test("New chat: the dialog starts a chat that is then the one shown, with its composer, Stop, New subchat and ticket setting", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, problems, close } = await tab(1440);
+  try {
+    const known = new Set(
+      await page.locator(".ch-list .ch-row").evaluateAll((rows) => rows.map((r) => r.textContent)),
+    );
+    await page.getByRole("button", { name: "New chat", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("What to do").fill("SLOW say hello from the dialog");
+    await dialog.getByRole("combobox", { name: "Folder" }).fill(REPO);
+    await dialog.getByLabel(/The folder itself/).check();
+    await dialog.getByLabel(/Only when I ask/).check();
+    await dialog.getByRole("button", { name: "Start chat" }).click();
+    // The new chat is the one in the address and on screen, though older chats are in the list.
+    await page.waitForFunction(() => !/chat=5d1c2b9e/.test(location.search), null, {
+      timeout: 15000,
+    });
+    await page.getByText(/Echo: SLOW say hello from the dialog/).waitFor({ timeout: 30000 });
+    assert.ok(!known.has((await page.locator(".ch-list .ch-row").first().textContent()) ?? ""));
+    // The words box takes the owner's words as a turn; a held turn shows what it is thinking and can be stopped.
+    const box = page.getByLabel("Message to Claude");
+    await box.fill("HOLD for a moment");
+    await box.press("Enter");
+    await page
+      .locator(".ch-live")
+      .getByText(/Considering HOLD for a moment/)
+      .waitFor({ timeout: 30000 });
+    await shot(page, "hub-chat-working");
+    await page.getByRole("button", { name: "Stop" }).click();
+    await page.getByRole("button", { name: "Stop" }).waitFor({ state: "detached", timeout: 15000 });
+    // New subchat opens its dialog and starts a linked chat that nests under this one.
+    await page.getByRole("button", { name: /New subchat/ }).click();
+    const sub = page.getByRole("dialog");
+    await sub.getByRole("textbox").first().fill("SLOW look into the tests");
+    await sub.getByRole("button", { name: /Start/ }).click();
+    await page
+      .locator(".ch-list li .ch-agents .ch-row")
+      .getByText(/look into the tests/)
+      .waitFor({ timeout: 30000 });
+    await shot(page, "hub-chat-subchat");
+    // The ticket's Subchats setting follows what the dialog chose and changes on the owner's word.
+    const setting = page.getByLabel("Subchats", { exact: true });
+    await setting.waitFor();
+    assert.equal(await setting.inputValue(), "ask");
+    await setting.selectOption("agent");
+    await page.waitForFunction(async (id) => {
+      const r = await fetch("/hub/api/chats");
+      const { chats } = (await r.json()) as { chats: { id: string; hub?: { subchats: string } }[] };
+      return chats.some((c) => c.id === id && c.hub?.subchats === "agent");
+    }, new URL(page.url()).searchParams.get("chat"));
     assert.deepEqual(problems, []);
   } finally {
     await close();

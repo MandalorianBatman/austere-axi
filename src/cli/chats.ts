@@ -18,6 +18,38 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
   seen_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_sessions_chat ON chat_sessions(chat);
+-- The chats the hub started itself (hub-chats.ts); id is the Claude Code session id it runs under.
+CREATE TABLE IF NOT EXISTS hub_chats (
+  id TEXT PRIMARY KEY,
+  parent TEXT,
+  title TEXT NOT NULL,
+  folder TEXT NOT NULL,
+  cwd TEXT NOT NULL,
+  place TEXT NOT NULL,
+  subchats TEXT NOT NULL,
+  model TEXT,
+  state TEXT NOT NULL,
+  started INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS hub_chats_parent ON hub_chats(parent);
+-- What the owner allowed "in this chat": one row per tool (a Bash command by its first word).
+CREATE TABLE IF NOT EXISTS hub_chat_allow (
+  chat TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  PRIMARY KEY (chat, tool)
+);
+-- The owner's words sent to a chat that its turn has not yet finished: if the server stops first, the next one sends
+-- them again unless Claude Code's record already holds them.
+CREATE TABLE IF NOT EXISTS hub_chat_words (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat TEXT NOT NULL,
+  text TEXT NOT NULL,
+  -- The size of the chat's record when the words were sent: only what Claude Code wrote after it can hold them.
+  at INTEGER NOT NULL DEFAULT 0
+);
 `;
 
 export interface ChatSessionRow {
