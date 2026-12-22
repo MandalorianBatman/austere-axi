@@ -225,7 +225,7 @@ The plugin's Stop hook (`austere-axi chat hook stop`) holds a turn once, to have
 
 Otherwise the turn ends and costs nothing. It never holds a turn twice, and never a subagent or an [attached run](#runs). When no server is running, or it does not answer within 2 s, the turn ends and the change is picked up later. The hook starts no server. What it remembers is kept beside the page, not in the hub.
 
-The chat shows the held turn as one line, read from the calls that name the page until the next prompt, and what they answered:
+The chat shows the held turn as one line, read from the calls that open or write the page until the next prompt, and what they answered:
 
 - **Updated the summary:** a call wrote the page (`austere-axi patch`, its MCP tool, or a file edit).
 - **Summary update refused:** a call to open or write the page was denied, or failed, and none wrote it.

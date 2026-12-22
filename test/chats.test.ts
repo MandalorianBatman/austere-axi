@@ -202,36 +202,37 @@ test("the owner's words queued into a summary turn end its ask: the work that fo
   assert.equal(turns.findLast((t) => t.who === "you")?.text, "also this while you work");
 });
 
-test("a shell call counts only where one command names both the CLI's verb and the page", () => {
+test("a shell call counts only where the CLI's patch or open acts on the page, not where the call names it otherwise", () => {
   const page =
     "C:/Users/dev/AppData/Local/Temp/austere-rec/state/chats/e1ed87f6-5c62-4a2d-825e-3dd69a0d1182/summary.html";
-  // Both recorded patch calls, made to read the summary page and patch another one.
   const patch = `austere-axi patch \\"${page}\\"`;
-  const lines = SUMMARY_RECORD.split("\n").map((l) =>
-    l.includes('"name":"Bash"')
-      ? l.replace(
-          patch,
-          `cat \\"${page}\\"; austere-axi patch \\"C:/Users/dev/austere-axi/notes.html\\"`,
-        )
-      : l,
-  );
-  assert.equal(lines.filter((l) => l.includes("notes.html")).length, 2);
-  const other = lines.join("\n");
-  assert.deepEqual(
-    parseSession(other, 0, 0, { cards: PERMITS })
-      .turns.filter((t) => t.who === "note")
-      .map((t) => t.text),
-    [
-      "Summary update refused",
-      // Opened, and another page patched.
-      "Summary not updated",
-      // A failed patch of another page.
-      "Summary not updated",
-      "Summary not updated",
-      "Updated the summary",
-      "Updated the summary",
-    ],
-  );
+  const other = `\\"C:/Users/dev/austere-axi/notes.html\\"`;
+  // Both recorded patch calls, made to patch another page after reading the summary one, or from a part of it.
+  for (const instead of [
+    `cat \\"${page}\\"; austere-axi patch ${other}`,
+    `austere-axi patch ${other} --from \\"${page}#root\\"`,
+  ]) {
+    const lines = SUMMARY_RECORD.split("\n").map((l) =>
+      l.includes('"name":"Bash"') ? l.replace(patch, instead) : l,
+    );
+    assert.equal(lines.filter((l) => l.includes("notes.html")).length, 2);
+    assert.deepEqual(
+      parseSession(lines.join("\n"), 0, 0, { cards: PERMITS })
+        .turns.filter((t) => t.who === "note")
+        .map((t) => t.text),
+      [
+        "Summary update refused",
+        // Opened, and another page patched.
+        "Summary not updated",
+        // A failed patch of another page.
+        "Summary not updated",
+        "Summary not updated",
+        "Updated the summary",
+        "Updated the summary",
+      ],
+      instead,
+    );
+  }
 });
 
 test("a hub chat's summary turn is under way while the chat works, though its card waits past the record's stale age", async () => {

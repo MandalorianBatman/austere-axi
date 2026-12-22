@@ -141,9 +141,34 @@ const CLI_PATCH = /(?<![\w.-])austere-axi\b\S*\s+patch\b/;
 const CLI_OPEN = /(?<![\w.-])austere-axi\b\S*\s+open\b/;
 
 /**
+ * The page one CLI command acts on: its first argument after the verb, past flags and the values `--from` and `--rev`
+ * take (`patch new.html --from plan.html#a` writes new.html). Null when the command does not run the verb.
+ */
+function cliTarget(command: string, verb: RegExp): string | null {
+  const m = verb.exec(command);
+  if (!m) return null;
+  let value = false;
+  for (const [, double, single, bare] of command
+    .slice(m.index + m[0].length)
+    .matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
+    if (value) {
+      value = false;
+      continue;
+    }
+    if (bare?.startsWith("<")) return null;
+    if (bare?.startsWith("-")) {
+      value = bare === "--from" || bare === "--rev";
+      continue;
+    }
+    return double ?? single ?? bare ?? null;
+  }
+  return null;
+}
+
+/**
  * What a tool call does to a chat's summary page: `write` it (`austere-axi patch`, its MCP tool, or a file tool) or
  * `open` it, which writes nothing but stops the write when it is refused. Reading it (`show`) is neither. A shell
- * command counts only where one of its commands names both the CLI's verb and the page.
+ * call counts only where one of its commands patches or opens the page itself.
  */
 function summaryCall(name: string, input: unknown): "write" | "open" | null {
   const i = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
@@ -152,10 +177,11 @@ function summaryCall(name: string, input: unknown): "write" | "open" | null {
     // A heredoc's body comes after the line of the command it feeds, so splitting at new lines keeps that command whole.
     const commands = s(i.command)
       .replace(/\\\r?\n/g, " ")
-      .split(/;|&&|\|\||\||\r?\n/)
-      .filter((c) => SUMMARY_PAGE.test(c));
-    if (commands.some((c) => CLI_PATCH.test(c))) return "write";
-    return commands.some((c) => CLI_OPEN.test(c)) ? "open" : null;
+      .split(/;|&&|\|\||\||\r?\n/);
+    const acts = (verb: RegExp) =>
+      commands.some((c) => SUMMARY_PAGE.test(cliTarget(c, verb) ?? ""));
+    if (acts(CLI_PATCH)) return "write";
+    return acts(CLI_OPEN) ? "open" : null;
   }
   const tool = /^mcp__.+__(patch|open)$/.exec(name)?.[1];
   if (tool) return SUMMARY_PAGE.test(s(i.file)) ? (tool === "patch" ? "write" : "open") : null;
