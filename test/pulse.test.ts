@@ -295,10 +295,11 @@ function events(srv: Server): Promise<Stream> {
         };
       },
     );
-    const silent = setTimeout(
-      () => r.destroy(new Error(`GET /hub/api/events sent no pulse in ${LIMIT_MS} ms`)),
-      LIMIT_MS,
-    );
+    // Rejects itself: a response that already ended makes destroy(error) emit nothing on the request.
+    const silent = setTimeout(() => {
+      reject(new Error(`GET /hub/api/events sent no pulse in ${LIMIT_MS} ms`));
+      r.destroy();
+    }, LIMIT_MS);
     r.on("error", (e) => {
       clearTimeout(silent);
       reject(e);
