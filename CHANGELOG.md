@@ -6,7 +6,7 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ### Fixed
 
-- A chat's summary-hook line says **Updated the summary** only when a call wrote the summary page. When the call to open or write it was denied or failed it says **Summary update refused**, while the turn works **Updating the summary**, and otherwise **Summary not updated** ([Chat summary pages](docs/cli.md#chat-summary-pages)).
+- A chat's summary-hook line says **Updated the summary** only when a call wrote the summary page. When a call to open or write it was denied or failed and none wrote it, it says **Summary update refused**; while the turn works, **Updating the summary**; otherwise **Summary not updated** ([Chat summary pages](docs/cli.md#chat-summary-pages)).
 
 ## 0.44.0 (2026-12-22)
 
