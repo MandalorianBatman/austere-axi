@@ -177,6 +177,31 @@ test("a summary turn still waiting on its call is under way, and once its record
   assert.equal(note(STALE_MS), "Summary not updated");
 });
 
+test("a call to open the page still out after a refusal is under way, and once the record is stale the refusal stands", () => {
+  const lines = SUMMARY_RECORD.split("\n");
+  // The denied open call, then the allowed scenario's open call made again and waiting on its card.
+  const denied = lines.findIndex((l) => l.includes('"is_error":true'));
+  const again = lines.filter((l) => l.includes('--draft --no-open","description'))[1];
+  assert.ok(denied > 0 && again);
+  const record = [...lines.slice(0, denied + 1), again].join("\n");
+  const note = (now: number) =>
+    parseSession(record, 0, now).turns.find((t) => t.who === "note")?.text;
+  assert.equal(note(0), "Updating the summary");
+  assert.equal(note(STALE_MS), "Summary update refused");
+});
+
+test("the owner's words queued into a summary turn end its ask: the work that follows is not the summary's", () => {
+  const lines = SUMMARY_RECORD.split("\n");
+  // The turn whose agent found the summary still right, the owner's words queued into it, then the next card's call.
+  const held = lines.findIndex((l) => l.includes("The summary still holds."));
+  const queued = RECORD.split("\n").find((l) => l.includes('"type":"queued_command"'));
+  const next = lines.find((l) => l.includes('"tool_use"') && l.includes("Made d.txt"));
+  assert.ok(held > 0 && queued && next);
+  const turns = parseSession([...lines.slice(0, held + 1), queued, next].join("\n"), 0, 0).turns;
+  assert.equal(turns.findLast((t) => t.who === "note")?.text, "Summary not updated");
+  assert.equal(turns.findLast((t) => t.who === "you")?.text, "also this while you work");
+});
+
 test("a shell call counts only where one command names both the CLI's verb and the page", () => {
   const page =
     "C:/Users/dev/AppData/Local/Temp/austere-rec/state/chats/e1ed87f6-5c62-4a2d-825e-3dd69a0d1182/summary.html";

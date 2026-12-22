@@ -170,6 +170,8 @@ interface SummaryAsk {
   wrote: boolean;
   /** A call to open or write the page was refused (the owner said no) or failed. */
   refused: boolean;
+  /** Its calls to open or write the page that have no result yet, such as one waiting on a permission card. */
+  pending: number;
 }
 
 /** How much of one turn's thinking is kept: the screen folds it away. */
@@ -202,9 +204,10 @@ export function parseSession(
   const asks: SummaryAsk[] = [];
   /**
    * The ask of the turn the summary hook held, until the next prompt. Its calls follow its note into later turns: a
-   * permission card ends the turn it was posted in.
+   * permission card ends the turn it was posted in. Set in `summarize` and `fromOwner`, which TypeScript's narrowing
+   * does not follow: `= null` alone would read as always null below.
    */
-  let ask: SummaryAsk | null = null;
+  let ask = null as SummaryAsk | null;
   /** The ask each call to open or write the page was made for, until its result. */
   const summaryCalls = new Map<string, { ask: SummaryAsk; write: boolean }>();
   // Thinking is written before the words or the tool call it led to: it joins their turn, which starts with them.
@@ -246,9 +249,11 @@ export function parseSession(
     if (mate?.who === "note" && !mate.detail && !mate.tools?.length) return;
     // Its words say what came of it, once the records are read.
     turns.push((mate = { id, who: "note", at, text: "", tools: [] }));
-    asks.push((ask = { note: mate, wrote: false, refused: false }));
+    asks.push((ask = { note: mate, wrote: false, refused: false, pending: 0 }));
   };
   const fromOwner = (id: string, at: number, words: string) => {
+    // The summary's ask ends at the owner's next words, also words queued into its turn; its calls still answer it.
+    ask = null;
     records.nextTurn();
     mate = null;
     thought = "";
@@ -332,9 +337,13 @@ export function parseSession(
       for (const b of answered) {
         if (typeof b.tool_use_id !== "string") continue;
         const page = summaryCalls.get(b.tool_use_id);
-        // A refused call comes back as an error, as does a command that exits with one.
-        if (page && b.is_error === true) page.ask.refused = true;
-        else if (page?.write) page.ask.wrote = true;
+        if (page) {
+          summaryCalls.delete(b.tool_use_id);
+          page.ask.pending--;
+          // A refused call comes back as an error, as does a command that exits with one.
+          if (b.is_error === true) page.ask.refused = true;
+          else if (page.write) page.ask.wrote = true;
+        }
         const made = records.result(
           b.tool_use_id,
           resultText(b.content),
@@ -389,7 +398,10 @@ export function parseSession(
         (turn.tools ??= []).push(doing);
         if (ask && typeof b.id === "string") {
           const page = summaryCall(b.name, b.input);
-          if (page) summaryCalls.set(b.id, { ask, write: page === "write" });
+          if (page) {
+            summaryCalls.set(b.id, { ask, write: page === "write" });
+            ask.pending++;
+          }
         }
         const made = typeof b.id === "string" ? records.use(b.id, b.name, b.input, at) : null;
         if (made && typeof b.id === "string") {
@@ -411,14 +423,15 @@ export function parseSession(
   placeCards(Infinity);
   const working =
     busySince !== null && now - mtimeMs < STALE_MS ? { since: busySince, doing } : null;
-  // A page written once is updated, whatever was refused around it.
+  const runs = running ?? working !== null;
+  // A page written once is updated, whatever was refused around it; a call still out may yet write it.
   for (const a of asks)
     a.note.text = a.wrote
       ? "Updated the summary"
-      : a.refused
-        ? "Summary update refused"
-        : a === ask && (running ?? working !== null)
-          ? "Updating the summary"
+      : runs && (a.pending > 0 || (!a.refused && a === ask))
+        ? "Updating the summary"
+        : a.refused
+          ? "Summary update refused"
           : "Summary not updated";
   return { turns, working, lastTool, model, read };
 }
