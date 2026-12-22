@@ -10,7 +10,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import type { Browser, Page } from "playwright-core";
+import type { Browser, Frame, Page } from "playwright-core";
 import type { CardsResponse, HubCard } from "../../src/shared/hub-api.ts";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { ownerHeaders } from "../owner.ts";
@@ -258,6 +258,23 @@ async function framesInViewSized(page: Page): Promise<void> {
   });
 }
 
+/** Opens a card over the grid. Resolves to its body's frame once the pointer reaches it. */
+async function openCard(page: Page, id: string): Promise<Frame> {
+  await page.locator(`[data-card="${id}"] .cc-open`).click();
+  const iframe = (await page.locator(".card-focus iframe").elementHandle())!;
+  const body = (await iframe.contentFrame())!;
+  // The sandboxed frame has a process of its own. For a moment after it draws, Chrome still gives a mouse move over it
+  // to the page around it, and hover() succeeds all the same: nothing in the frame is hovered until the pointer moves
+  // again. A person's pointer keeps moving; this one moves until the frame has it.
+  const { x, y } = (await iframe.boundingBox())!;
+  const limit = Date.now() + 30_000;
+  for (let step = 0; ; step ^= 1) {
+    await page.mouse.move(x + 2 + step, y + 2);
+    if (await body.evaluate(() => document.documentElement.matches(":hover"))) return body;
+    assert.ok(Date.now() < limit, "the pointer never reached the card's body");
+  }
+}
+
 test("the grid and each kind's focused card draw the crewmate's body, light and dark, wide and phone", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const cards = await byTask();
@@ -297,8 +314,7 @@ test("the merge card's risk radar: large with a note per dot when focused, its s
   const inGrid = wide.page.frameLocator(`[data-card="${id}"] .cc-body iframe`);
   await inGrid.locator(".austere-risk-mark").waitFor();
   assert.equal(await inGrid.locator(".austere-risk-chart").count(), 0);
-  await wide.page.locator(`[data-card="${id}"] .cc-open`).click();
-  const body = wide.page.frameLocator(".card-focus iframe");
+  const body = await openCard(wide.page, id);
   const chart = body.locator(".austere-risk-chart");
   await chart.waitFor();
   const box = (await chart.boundingBox())!;
@@ -340,8 +356,7 @@ test("two radars in a Stack never cover each other, and a radar at the left edge
   cli(["card", "post", "--title", "Compare two options", "--body", "-"], body);
   const id = [...(await byTask()).values()].find((c) => c.title === "Compare two options")!.id;
   const { page, problems, close } = await cardsTab(1440, "light");
-  await page.locator(`[data-card="${id}"] .cc-open`).click();
-  const frame = page.frameLocator(".card-focus iframe");
+  const frame = await openCard(page, id);
   const charts = frame.locator(".austere-risk-chart");
   await charts.nth(2).waitFor();
   const [left, one, two] = await Promise.all(
