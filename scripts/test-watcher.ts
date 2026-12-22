@@ -154,9 +154,11 @@ export default async function* watcher(source: AsyncIterable<Event>): AsyncGener
       // A file is reported as a test of its own whose name is its path; the tests inside name it in `file`.
       const own = data.nesting === 0 && /\.test\.(ts|mjs|js)$/.test(data.name ?? "");
       const named = own ? data.name : data.file;
-      // A test declared in an imported helper names the helper, which never completes as a file: only entry files are watched.
-      if (!named || !/\.test\.(ts|mjs|js)$/.test(named)) continue;
+      if (!named) continue;
       const file = path.resolve(named);
+      // A test declared in an imported helper names the helper, which never completes as a file: only a file the
+      // runner itself started (it reported the file as a test of its own) is watched.
+      if (!own && !files.has(file)) continue;
       const f = files.get(file) ?? {
         at: 0,
         running: new Map(),
