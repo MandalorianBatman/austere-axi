@@ -102,12 +102,14 @@ function repo(name: string): string {
   return fs.realpathSync.native(dir);
 }
 
+// The stand-ins append to the log while a test polls it, and a read can land part way through a line's write: only a line
+// ended by its newline is whole. The text after the last newline is left for the next poll.
 const logged = () =>
   fs.existsSync(LOG)
     ? fs
         .readFileSync(LOG, "utf8")
         .split("\n")
-        .filter(Boolean)
+        .slice(0, -1)
         .map((l) => JSON.parse(l) as Record<string, any>)
     : [];
 const starts = () =>
