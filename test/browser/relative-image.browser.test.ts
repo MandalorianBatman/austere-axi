@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
-import net, { type AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -13,6 +12,7 @@ import type { Browser, Frame } from "playwright-core";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { ownerKey } from "../../src/cli/invites.ts";
 import { waitForHealth } from "../health.ts";
+import { freePort } from "../port.ts";
 
 const STATE = fs.mkdtempSync(path.join(os.tmpdir(), "austere-image-state-"));
 const WORK = fs.mkdtempSync(path.join(os.tmpdir(), "austere-image-work-"));
@@ -28,16 +28,6 @@ let skipReason: string | undefined;
 interface ApiReply {
   session: { id: string };
   link: string;
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const s = net.createServer();
-    s.listen(0, "127.0.0.1", () => {
-      const p = (s.address() as AddressInfo).port;
-      s.close(() => resolve(p));
-    });
-  });
 }
 
 function api(route: string, body: unknown): Promise<ApiReply> {
