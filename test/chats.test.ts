@@ -120,9 +120,10 @@ test("a turn with only its thinking so far is not shown as an empty one", () => 
 // Intent (a defect fixed): the note says Updated the summary only when the page was written, and otherwise that the
 // update was refused or did not happen.
 const SUMMARY_RECORD = fs.readFileSync(path.join(FIXTURE, "summary.jsonl"), "utf8");
-const PERMITS = JSON.parse(
-  fs.readFileSync(path.join(FIXTURE, "summary-cards.json"), "utf8"),
-) as { id: string; at: number }[];
+const PERMITS = JSON.parse(fs.readFileSync(path.join(FIXTURE, "summary-cards.json"), "utf8")) as {
+  id: string;
+  at: number;
+}[];
 
 test("the summary hook's line says whether the page was written, also when a permission card split its turn", () => {
   const turns = parseSession(SUMMARY_RECORD, 0, 0, { cards: PERMITS }).turns;

@@ -350,7 +350,9 @@ test("the chat: markdown replies, thinking and tool calls folded, cards inline w
     );
     // The summary hook's turn is one line: the words the server gives it (test/chats.test.ts checks those).
     const detail = (await (
-      await fetch(`http://127.0.0.1:${port}/hub/api/chats/${SESSION}`, { headers: ownerHeaders(HUB) })
+      await fetch(`http://127.0.0.1:${port}/hub/api/chats/${SESSION}`, {
+        headers: ownerHeaders(HUB),
+      })
     ).json()) as ChatDetailResponse;
     const note = detail.turns.find((t) => t.who === "note")?.text;
     assert.ok(note);
