@@ -136,19 +136,26 @@ const SUMMARY_HOOK = /\bchat hook stop\b/;
 const SUMMARY_PAGE =
   /(?:^|[\\/])chats[\\/]+[A-Za-z0-9][A-Za-z0-9._-]*[\\/]+summary\.html(?![\w.-])/;
 
+// `austere-axi.cmd` and a path to it run the same command; the state dir `.austere-axi` in the page's path does not.
+const CLI_PATCH = /(?<![\w.-])austere-axi\b\S*\s+patch\b/;
+const CLI_OPEN = /(?<![\w.-])austere-axi\b\S*\s+open\b/;
+
 /**
  * What a tool call does to a chat's summary page: `write` it (`austere-axi patch`, its MCP tool, or a file tool) or
- * `open` it, which writes nothing but stops the write when it is refused. Reading it (`show`) is neither.
+ * `open` it, which writes nothing but stops the write when it is refused. Reading it (`show`) is neither. A shell
+ * command counts only where one of its commands names both the CLI's verb and the page.
  */
 function summaryCall(name: string, input: unknown): "write" | "open" | null {
   const i = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const s = (v: unknown) => (typeof v === "string" ? v : "");
   if (name === "Bash" || name === "PowerShell") {
-    const command = s(i.command);
-    if (!SUMMARY_PAGE.test(command)) return null;
-    // `austere-axi.cmd` and a path to it run the same command; the state dir `.austere-axi` in the path does not.
-    if (/(?<![\w.-])austere-axi\b\S*\s+patch\b/.test(command)) return "write";
-    return /(?<![\w.-])austere-axi\b\S*\s+open\b/.test(command) ? "open" : null;
+    // A heredoc's body comes after the line of the command it feeds, so splitting at new lines keeps that command whole.
+    const commands = s(i.command)
+      .replace(/\\\r?\n/g, " ")
+      .split(/;|&&|\|\||\||\r?\n/)
+      .filter((c) => SUMMARY_PAGE.test(c));
+    if (commands.some((c) => CLI_PATCH.test(c))) return "write";
+    return commands.some((c) => CLI_OPEN.test(c)) ? "open" : null;
   }
   const tool = /^mcp__.+__(patch|open)$/.exec(name)?.[1];
   if (tool) return SUMMARY_PAGE.test(s(i.file)) ? (tool === "patch" ? "write" : "open") : null;

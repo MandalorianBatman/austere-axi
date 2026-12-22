@@ -177,6 +177,38 @@ test("a summary turn still waiting on its call is under way, and once its record
   assert.equal(note(STALE_MS), "Summary not updated");
 });
 
+test("a shell call counts only where one command names both the CLI's verb and the page", () => {
+  const page =
+    "C:/Users/dev/AppData/Local/Temp/austere-rec/state/chats/e1ed87f6-5c62-4a2d-825e-3dd69a0d1182/summary.html";
+  // Both recorded patch calls, made to read the summary page and patch another one.
+  const patch = `austere-axi patch \\"${page}\\"`;
+  const lines = SUMMARY_RECORD.split("\n").map((l) =>
+    l.includes('"name":"Bash"')
+      ? l.replace(
+          patch,
+          `cat \\"${page}\\"; austere-axi patch \\"C:/Users/dev/austere-axi/notes.html\\"`,
+        )
+      : l,
+  );
+  assert.equal(lines.filter((l) => l.includes("notes.html")).length, 2);
+  const other = lines.join("\n");
+  assert.deepEqual(
+    parseSession(other, 0, 0, { cards: PERMITS })
+      .turns.filter((t) => t.who === "note")
+      .map((t) => t.text),
+    [
+      "Summary update refused",
+      // Opened, and another page patched.
+      "Summary not updated",
+      // A failed patch of another page.
+      "Summary not updated",
+      "Summary not updated",
+      "Updated the summary",
+      "Updated the summary",
+    ],
+  );
+});
+
 test("a hub chat's summary turn is under way while the chat works, though its card waits past the record's stale age", async () => {
   // A hub chat's permission card waits up to an hour, and Claude Code writes nothing to the record meanwhile.
   const id = "5f0c2a8e-3b71-4d9e-a6c4-81e2b7d90f13";
