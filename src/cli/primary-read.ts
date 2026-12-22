@@ -119,6 +119,11 @@ export interface ParseOptions {
   sidechain?: boolean;
   /** Cards this session posted, oldest first: a turn ends where one was posted, and lists it. */
   cards?: { id: string; at: number }[];
+  /**
+   * Whether the session's turn is still running, when the caller knows better than the record's age: a hub chat's
+   * process can wait on a permission card longer than STALE_MS without writing to its record.
+   */
+  running?: boolean;
 }
 
 /** The summary hook is told from other Stop hooks by this in its command (`austere-axi chat hook stop`). */
@@ -170,7 +175,7 @@ export function parseSession(
   text: string,
   mtimeMs: number,
   now = Date.now(),
-  { sidechain = false, cards = [] }: ParseOptions = {},
+  { sidechain = false, cards = [], running }: ParseOptions = {},
 ): ParsedChat {
   const turns: ChatTurn[] = [];
   let mate: ChatTurn | null = null;
@@ -401,7 +406,7 @@ export function parseSession(
       ? "Updated the summary"
       : a.refused
         ? "Summary update refused"
-        : a === ask && working
+        : a === ask && (running ?? working !== null)
           ? "Updating the summary"
           : "Summary not updated";
   return { turns, working, lastTool, model, read };
