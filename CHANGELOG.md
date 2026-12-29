@@ -15,7 +15,7 @@ Back to review pages. This release is 0.39.0 with a few additions: the card dash
 
 If you used cards or chats:
 
-- Pages, notes, history and settings carry over. Your cards and chats stay in `hub.db` and in the state folder, untouched, but nothing shows them.
+- Pages, notes, history and settings carry over. Your cards and chats stay in `hub.db` and in the state folder, untouched, but the hub no longer shows them. A chat's summary page that was opened for review stays among your pages, as an ordinary page you can archive.
 - [0.44.0](https://www.npmjs.com/package/austere-axi/v/0.44.0) stays on npm for anyone who needs them: `npm install -g austere-axi@0.44.0` still shows the cards ([its guides](https://github.com/MandalorianBatman/austere-axi/tree/v0.44.0/docs)).
 - The plugin's old hooks do nothing with this version; updating the plugin removes them. If you installed the `austere-cards` skill, delete it. If you ran `card firstmate <home> --brief`, take its marked section out of that home's `config/brief-include.md`.
 
@@ -27,6 +27,7 @@ If you used cards or chats:
 ### Changed
 
 - A diagram too wide for its column shrinks to a legible size and scrolls sideways inside its own block, on a phone too, instead of being restacked.
+- `Select` takes a default value, and a form's preselected answers in `Select`, `OptionCards` and `Chips` are still sent after the page restores saved answers.
 - A section not written yet shows as plain loading lines on draft pages.
 - `hub.db` is schema 28.
 

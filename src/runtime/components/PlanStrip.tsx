@@ -269,7 +269,7 @@ const PlanStrip = austereComponent({
   example: `budgetPlan = PlanStrip([planTable, planCheck, planInvite, planSplit], "careful", [planKey])
 planTable = PlanPart("The budgets table", [], false, null, 1, "change", null, null, "Budgets saved by month.")
 planCheck = PlanPart("Find out how bills are shared today", [], null, null, 1, "answer", null, null, "A list of who pays what.")
-planInvite = PlanPart("Invite Sam with their own sign-in", [1], true, "It touches sign-in, so a second crewmate checks it.", 1.2, "change", null, "Sam's provider release")
+planInvite = PlanPart("Invite Sam with their own sign-in", [1], true, "It touches sign-in, so a second reviewer checks it.", 1.2, "change", null, "Sam's provider release")
 planSplit = PlanPart("Split a bill between you", [1, 2], null, "Only if you keep Bills and utilities in question 2.", 1, "change", "categories=bills")
 planKey = YourStep("Add Sam's sign-in key in settings", null, null, null, null, [3])`,
   stress: `stressPlanStrip = PlanStrip([psp1, psp2, psp3, psp4, psp5, psp6], "careful_review_parts_with_a_long_field_name", ["A step with a very_long_unbroken_word_that_must_wrap_inside_the_row_on_a_phone_screen_somehow", psp7])
