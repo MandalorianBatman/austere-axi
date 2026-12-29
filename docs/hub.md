@@ -18,14 +18,14 @@ austere-axi hub notes   # every note, for an agent: [words] [--project p] [--una
 
 - **Top row:** the name (its tooltip is the version), the sun or moon that switches the theme (see [Appearance](#settings)), and the button that folds the sidebar.
 - **Search** (see below).
-- **Inbox:** the first 10 pages of the Inbox view (needs you, then waiting on the agent, then quiet), each row with a status icon (red alert: last run failed; filled circle: needs you; spinning ring: a run is active; half circle: waiting on the agent; hollow: quiet), the title, an accent dot for a version you have not opened, and the time since its last activity. Hover the icon for the reason. The header counts the pages that need you; "Show N more" opens the Inbox view; the header's archive button opens Pages → Archived.
+- **Inbox:** the first 10 pages of the Inbox view (needs you, then waiting on the agent, then quiet), each row with a status icon (filled circle: needs you; half circle: waiting on the agent; hollow: quiet), the title, an accent dot for a version you have not opened, and the time since its last activity. Hover the icon for the reason. The header counts the pages that need you; "Show N more" opens the Inbox view; the header's archive button opens Pages → Archived.
 - **Pinned:** the pages you pinned with ⋯ → Pin, in the same rows, in your order (drag a row, or Alt+ArrowUp / Alt+ArrowDown on it). Not drawn when nothing is pinned. A pinned page stays in its project and the Inbox; archiving it unpins it.
 - **Projects:** each project with the count of its open pages; clicking one narrows the view to it. Its open pages show in the same rows, 5 at first, then "Load more" for the next 5. Projects with no open page are left out; "All N projects" ends the list and opens Pages.
 - **All pages**, with the number of pages open for review: opens Pages.
 - **On austere cloud:** your account's pages on austere cloud that are not pages of this hub, 5 at first, then "Show N more". Each opens on the service in a new tab. Drawn only with cloud features on, this machine signed in, and at least one such page: see [Pages on austere cloud](#pages-on-austere-cloud).
 - **Settings**, in a footer that stays in view while the lists scroll, with the count of people waiting for access.
 
-A project's chevron folds it, and the Inbox, Pinned, Projects and On austere cloud headers fold their sections; the hub remembers each fold in the browser. Notes and Runs have no sidebar link or tab (open them with `/?view=notes` and `/?view=runs`). Under 768 px the sidebar is a drawer; on a phone a tab bar at the foot holds Inbox, Pages and Settings.
+A project's chevron folds it, and the Inbox, Pinned, Projects and On austere cloud headers fold their sections; the hub remembers each fold in the browser. Notes has no sidebar link or tab (open it with `/?view=notes`). Under 768 px the sidebar is a drawer; on a phone a tab bar at the foot holds Inbox, Pages and Settings.
 
 **Moving a page:** drag any page row (Inbox, Pages, search, a sidebar row, a Pinned row) onto a project in the sidebar, or choose Move to project… in its ⋯ menu (on a review page, also **Move** beside the panel's Project). The project lights up under the page (not the one it is already in, which is no move); a toast (on a review page, the banner) says where the page went and offers Undo. Moving is for the local hub only, not austere cloud.
 
@@ -41,16 +41,14 @@ All of these are the local owner's. austere cloud's list rows have only **Open**
 **The views:**
 
 - **Inbox** (shown first time; then the last view used): pages open for review, newest activity first, in three groups:
-  - **Needs you:** the agent changed the page since you last had it open (`Changed since you looked: 2 revisions`; a page never opened in a browser is not "changed"), a reviewer's notes wait for release, or the last agent run failed.
+  - **Needs you:** the agent changed the page since you last had it open (`Changed since you looked: 2 revisions`; a page never opened in a browser is not "changed"), or a reviewer's notes wait for release.
   - **Waiting on agent:** unanswered notes, with who takes them:
     - **an agent is listening** (a `poll` covers the page);
-    - **agent on** ([Attach](attach.md)): **a run is working on them**, or **your next note starts a run** (turning attach on does not start a run for existing notes);
-    - **nobody is taking them**, with a **Turn agent on** link to the page's Agent popover.
+    - **nobody is taking them**.
   - **Quiet:** the rest.
-  - A row shows the status icon (hover for the reason), the title (opens the page; hover for the file path), the unseen dot, the project, and copies, `missing`, `archived`, `checked` or `agent listening` when they apply. At the right: the next step (**Review changes**, **Open held notes**, **Open run** or **Turn agent on**), **Archive** (an icon, on hover) and the last activity. Under it, one line: a failed or running agent run, the newest note (who · what), and why the page is in its group. **Archive** puts every open copy away (notes kept); **Undo** right after restores exactly those copies. The row's ⋯ menu shows on hover, or on a right-click.
+  - A row shows the status icon (hover for the reason), the title (opens the page; hover for the file path), the unseen dot, the project, and copies, `missing`, `archived`, `checked` or `agent listening` when they apply. At the right: the next step (**Review changes** or **Open held notes**), **Archive** (an icon, on hover) and the last activity. Under it, one line: the newest note (who · what), and why the page is in its group. **Archive** puts every open copy away (notes kept); **Undo** right after restores exactly those copies. The row's ⋯ menu shows on hover, or on a right-click.
 - **Pages:** one list, newest activity first, no grouping by project. A row shows the status icon (hover for the reason), the title (hover for the file path), the unseen dot, the number of unanswered notes when there are any, the project in muted text (it filters the list to that project), the time, and **⋯** on hover (right-click works too). **Open** (open for review, not archived), **Everything** and **Archived** show their counts; an empty view names the non-empty ones. In **Archived**, the menu's **Unarchive** brings a page back. With every project shown, **Open** and **Everything** end with an **On austere cloud** group ([Pages on austere cloud](#pages-on-austere-cloud)).
 - **Notes:** every note, newest first, with project and copy; search, status (unanswered, answered) and author filters. Authors are you, each reviewer, and each agent session that sent a note with `note` (`Agent (<harness> <short id>)`). `/notes` (and its old links with filters) opens this view.
-- **Runs:** the newest 100 agent runs: state, page, reason, harness and mode, start and duration.
 - **Settings:** see [Settings](#settings).
 
 **Search** (top of sidebar, **Ctrl+K** / **⌘K**; under 768 px, the search button in the top bar) finds pages by title, path or project, and **parts**: statements whose text matches (the `find` index). A part opens its page with that part outlined.
@@ -68,11 +66,11 @@ Owner only; a reviewer's page and a hosted page have none of this (a hosted page
 
 ### While you are not looking
 
-The hub keeps itself current: a few seconds after an agent opens or changes a page, a note arrives or a run ends, the lists show it, with no reload. This is the local hub only; austere cloud's hub has no "needs you".
+The hub keeps itself current: a few seconds after an agent opens or changes a page or a note arrives, the lists show it, with no reload. This is the local hub only; austere cloud's hub has no "needs you".
 
 - **The count.** The tab's title starts with the number of pages that need you, the same number as beside Inbox: `(2) Inbox · austere-axi hub`. On a review page too: `(2) Checkout plan · austere`.
 - **Notifications**, off until you switch them on: **Settings → Notifications → Notify me when a page needs me**. The browser asks for its permission from that switch and from nowhere else.
-  - One notification when a page starts to need you, or needs you for something more (the agent changed it since you looked, a note is held for you, or a run failed); not one per note, and none when one of those goes away and another stays. A click opens the page.
+  - One notification when a page starts to need you, or needs you for something more (the agent changed it since you looked, or a note is held for you); not one per note, and none when one of those goes away and another stays. A click opens the page.
   - None when the hub first loads, for a change you made yourself (an Undo that brings a page back, say), or for the page you are looking at.
   - The switch is this browser's, as the permission is: another browser, or the hub at another address, starts off. A browser has notifications only for this computer's own address (`http://127.0.0.1:4388`, `localhost`) or over HTTPS, so not at a Tailscale or local-network address over plain HTTP.
 - **A window of its own.** In Chrome or Edge, open the hub at this computer's own address, then choose **Install austere-axi hub** in the browser's menu (Chrome lists it under Cast, save and share; Edge under Apps). The hub opens in its own window, review pages open inside it, and its icon in the taskbar or dock carries the count.
@@ -90,7 +88,7 @@ How it works: while a tab or the window is open, the app asks `GET /hub/api/puls
 
 ### Settings
 
-**Settings** (`/?view=settings`) is the owner's page for this local server (hosted pages keep their own invites: `publish --invite`). Its sidebar count (on the gear in the footer) is the people waiting for access. Every setting but Hosted pages, Notifications and Appearance has a terminal form, named on the page; commands that run things (`server install`, `adapter set`, `trigger add`) stay at a terminal.
+**Settings** (`/?view=settings`) is the owner's page for this local server (hosted pages keep their own invites: `publish --invite`). Its sidebar count (on the gear in the footer) is the people waiting for access. Every setting but Hosted pages, Notifications and Appearance has a terminal form, named on the page; commands that run things (`server install`) stay at a terminal.
 
 | Section | What it does | Terminal |
 |---|---|---|
@@ -121,7 +119,7 @@ With [cloud features](hosted-pages.md#cloud-switch) on and this machine signed i
 
 ### What the hub sends
 
-The hub is an app over `/hub/api/` (`projects`, `pages`, `inbox`, `sidebar`, `sidebar/project/<id>?after=`, `search`, `page/<copy id>`, `notes`, `runs`, `cloud/pages`, `page/<copy id>/archive|unarchive`, `page/<copy id>/pin|unpin`, `page/<copy id>/move`, `pins/order`, `page/<copy id>/hosted`, `page/<copy id>/publish`, `page/<copy id>/hosted/revoke`, `pulse`). Every hub route needs the owner's cookie from the same site: loopback alone, a reviewer's device, another site's page, or a host not on the allowlist get 403.
+The hub is an app over `/hub/api/` (`projects`, `pages`, `inbox`, `sidebar`, `sidebar/project/<id>?after=`, `search`, `page/<copy id>`, `notes`, `cloud/pages`, `page/<copy id>/archive|unarchive`, `page/<copy id>/pin|unpin`, `page/<copy id>/move`, `pins/order`, `page/<copy id>/hosted`, `page/<copy id>/publish`, `page/<copy id>/hosted/revoke`, `pulse`). Every hub route needs the owner's cookie from the same site: loopback alone, a reviewer's device, another site's page, or a host not on the allowlist get 403.
 
 `GET /manifest.webmanifest` is what makes the hub installable: the app's name, `display: standalone`, a start at `/` and two icons. A browser asks for it without the cookie, so it needs none; only the owner's documents link it, and it names nothing but the app. On the local-network listener it answers 403, as every owner route does.
 

@@ -232,9 +232,6 @@ html {
 .presence.busy::before {
   background: var(--warning);
 }
-.presence.attached {
-  display: none;
-}
 @keyframes blink {
   50% {
     opacity: 0.35;
@@ -353,312 +350,10 @@ html {
   }
 }
 
-/* ── the Agent pill and its panel (owner only) ── */
-.attach {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.attach-pill {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 280px;
-  height: var(--control-h);
-  padding: 0 12px 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--pill);
-  background: transparent;
-  color: var(--sidebar-foreground);
-  font-size: var(--fs);
-  font-weight: 500;
-  cursor: pointer;
-}
-.attach-pill:hover,
-.attach-pill[aria-expanded="true"] {
-  color: var(--foreground);
-  border-color: var(--border-strong);
-  background: var(--popover);
-}
-.attach-pill.on {
-  color: var(--foreground);
-}
-.attach-caret {
-  color: var(--muted-foreground);
-}
-.attach-label {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.attach-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--faint-foreground);
-}
-.attach-pill.on .attach-dot {
-  background: var(--success);
-}
-.attach-pill[data-run="running"],
-.attach-pill[data-run="queued"],
-.attach-pill[data-run="waiting_for_session"] {
-  border-color: var(--success);
-  background: var(--success-soft);
-}
-.attach-pill[data-run="running"] .attach-dot,
-.attach-pill[data-run="queued"] .attach-dot,
-.attach-pill[data-run="waiting_for_session"] .attach-dot {
-  background: var(--success);
-  animation: blink 1.2s infinite;
-}
-.attach-pill[data-run="failed"] {
-  border-color: var(--destructive);
-  background: var(--destructive-soft);
-}
-.attach-pill[data-run="failed"] .attach-dot {
-  background: var(--destructive);
-}
-.run-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--fs-sm);
-  color: var(--warning);
-  white-space: nowrap;
-}
-.run-state[hidden] {
-  display: none;
-}
-.run-state.failed {
-  color: var(--destructive);
-}
-.run-elapsed {
-  font-variant-numeric: tabular-nums;
-}
-/* On a wide screen the Agent panel opens over the side panel, below its tabs; on a narrow one it is a popover. */
-.attach-pop {
-  width: min(var(--panel-w), calc(100vw - 16px));
-  padding: 0;
-  border: 1px solid var(--border-strong);
-  background: var(--card);
-  color: var(--foreground);
-  font-size: var(--fs);
-  box-shadow: var(--shadow-pop);
-}
-/* The popover scrolls inside the room the page leaves it. */
-.attach-scroll {
-  max-height: min(80dvh, var(--radix-popover-content-available-height));
-}
-.attach-scroll [data-slot="scroll-area-viewport"] {
-  max-height: inherit;
-}
-.attach-body,
-.attach-loading {
-  display: grid;
-  align-content: start;
-  gap: 12px;
-  padding: 16px;
-}
-.attach-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.attach-head strong {
-  font-weight: 600;
-}
-.attach-note,
-.attach-hint {
-  margin: 0;
-  color: var(--muted-foreground);
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-}
-.attach-field {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-.attach-field legend {
-  padding: 0 0 6px;
-  color: var(--foreground);
-  font-size: var(--fs);
-  font-weight: 600;
-}
-.attach-radio {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-height: 34px;
-  padding: 8px 10px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-.attach-radio:hover {
-  background: var(--popover);
-}
-.attach-radio:has(input:checked) {
-  border-color: var(--border-strong);
-  background: var(--popover);
-}
-.attach-radio.disabled {
-  color: var(--faint-foreground);
-  cursor: not-allowed;
-}
-.attach-radio [role="radio"],
 .share-opt [role="radio"] {
   align-self: center;
   border-color: var(--border-strong);
 }
-.attach-session small {
-  margin-left: auto;
-  color: var(--muted-foreground);
-  font-size: var(--fs-xs);
-  text-align: right;
-}
-.attach-reason {
-  color: var(--warning);
-  font-size: var(--fs-sm);
-}
-.attach-select,
-.attach-input {
-  width: 100%;
-  min-height: var(--control-h);
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--sunken);
-  color: var(--foreground);
-  font: inherit;
-  font-size: var(--fs);
-}
-.attach-input {
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-}
-.attach-select:disabled,
-.attach-select[aria-disabled="true"],
-.attach-input:disabled {
-  color: var(--muted-foreground);
-}
-.attach-warn {
-  display: grid;
-  gap: 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--warning-pill);
-  border-radius: var(--radius-md);
-  background: var(--warning-soft);
-  color: var(--warning);
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.attach-cmd {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.attach-cmd code {
-  flex: 1;
-  min-width: 0;
-  padding: 4px 6px;
-  border-radius: var(--radius-sm);
-  background: var(--background);
-  color: var(--foreground);
-  font-size: var(--fs-xs);
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-.attach-error {
-  color: var(--destructive);
-  font-size: var(--fs-sm);
-}
-.attach-run-slot:empty {
-  display: none;
-}
-/* The run, as a status card: working in green, failed in red. */
-.attach-run {
-  display: grid;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  background: var(--popover);
-}
-.attach-run-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.attach-run-head .run-label {
-  margin-right: auto;
-  font-weight: 600;
-}
-.attach-run.failed {
-  border-color: var(--destructive);
-  background: var(--destructive-soft);
-}
-.attach-run.failed .run-label {
-  color: var(--destructive);
-}
-.attach-run.running,
-.attach-run.queued,
-.attach-run.waiting_for_session {
-  border-color: var(--success);
-  background: var(--success-soft);
-}
-.attach-run.running .run-label,
-.attach-run.queued .run-label,
-.attach-run.waiting_for_session .run-label {
-  color: var(--foreground);
-}
-.attach-log {
-  margin: 0;
-  max-height: 220px;
-  overflow: auto;
-  padding: 8px;
-  border-radius: var(--radius-sm);
-  background: var(--background);
-  color: var(--muted-foreground);
-  font: var(--fs-xs)/1.5 var(--font-mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-/* Run start and end in the conversation. */
-.run-mark {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 8px;
-  padding: 2px 8px;
-  color: var(--muted-foreground);
-  font-size: var(--fs-sm);
-  text-align: center;
-}
-.run-mark time {
-  flex: none;
-  color: var(--faint-foreground);
-  font-size: var(--fs-xs);
-}
-.run-mark.failed {
-  color: var(--destructive);
-}
-.run-mark.done {
-  color: var(--success);
-}
-
 .banner {
   flex: none;
   display: flex;
@@ -1087,9 +782,8 @@ html.panel-closed:where(:not(.route-hub)) .panel {
   margin-left: auto;
   color: var(--muted-foreground);
 }
-/* Values that are buttons look like text: the Agent's status, Versions. */
-.prop-versions,
-.prop .attach-pill {
+/* A value that is a button looks like text: Versions. */
+.prop-versions {
   height: 26px;
   min-width: 0;
   max-width: 100%;
@@ -1103,34 +797,16 @@ html.panel-closed:where(:not(.route-hub)) .panel {
   font-size: var(--fs);
   font-weight: 400;
 }
-/* The Agent row: the run's state, when there is one, sits after the value, or under it when the
-   two do not fit (a failed run's label and two buttons beside a long harness name). */
-.prop.attach {
-  display: flex;
-  gap: 0;
-  /* The label stays on the pill's line when the run's state wraps under it. */
-  align-items: flex-start;
-  padding-block: 2px;
+/* The agent's dot: green while one listens or works. */
+.agent-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--pill);
+  background: var(--border-strong);
 }
-.prop.attach .prop-label {
-  line-height: 26px;
-}
-.attach-value {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 8px;
-  row-gap: 2px;
-}
-.prop .attach-pill[aria-expanded="true"] {
-  background: var(--secondary);
-  color: var(--foreground);
-}
-/* The agent's dot: green while one listens or works (or is attached). */
-.attach-pill[data-presence="listening"] .attach-dot,
-.attach-pill[data-presence="working"] .attach-dot {
+.agent-dot[data-presence="listening"],
+.agent-dot[data-presence="working"] {
   background: var(--success);
 }
 .prop-muted {
@@ -2272,10 +1948,6 @@ button.item-quote:hover {
     display: flex;
     padding: 0 16px 8px;
   }
-  /* An attached agent's pill says what runs; the line has nothing to add. */
-  .sheet-status:has(> .presence.attached) {
-    display: none;
-  }
   .bar-title {
     gap: 6px;
   }
@@ -2284,16 +1956,6 @@ button.item-quote:hover {
   }
   .bar-right {
     gap: 6px;
-  }
-  /* The run's state and buttons live in the popover on a phone; the pill's dot shows it. */
-  .run-state {
-    display: none;
-  }
-  .attach-pill {
-    padding: 0 10px;
-  }
-  .attach-pop {
-    width: calc(100vw - 16px);
   }
   :where(html:not(.route-hub)) .main {
     grid-template-columns: 1fr;
@@ -2446,7 +2108,6 @@ button.item-quote:hover {
   :is(
     .prop-move,
     .prop-versions,
-    .attach-pill,
     .share-new,
     .share-btn-icon,
     .share-publish,
@@ -2473,7 +2134,6 @@ button.item-quote:hover {
     :is(
       .prop-move,
       .prop-versions,
-      .attach-pill,
       .share-new,
       .share-btn-icon,
       .q-action,
@@ -2565,9 +2225,6 @@ button.item-quote:hover {
   .bar .side-toggle {
     color: var(--secondary-foreground);
   }
-  .attach-pill {
-    height: var(--touch);
-  }
   .bar .icon-btn,
   .changes {
     min-width: var(--touch);
@@ -2585,8 +2242,6 @@ button.item-quote:hover {
     height: 20px;
   }
   .composer textarea,
-  .attach-input,
-  .attach-select,
   textarea.edit,
   .pub-field input {
     /* iOS zooms a focused field under 16 px: an exception to the type scale. */
@@ -2633,9 +2288,6 @@ button.item-quote:hover {
     content: "";
     position: absolute;
     inset: -14px;
-  }
-  .attach-radio {
-    min-height: var(--touch);
   }
 }
 

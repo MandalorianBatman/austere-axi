@@ -1,12 +1,9 @@
 // The data behind the hub shell: pages with their attention fields, the inbox, projects,
-// search, one copy's summary, notes and runs, as `/hub/api/*` answers them (server.ts). The owner's
+// search, one copy's summary and notes, as `/hub/api/*` answers them (server.ts). The owner's
 // only; the server checks the cookie, the Host and the Origin before any of this runs.
 import fs from "node:fs";
 import path from "node:path";
 import type sqlite from "node:sqlite";
-import { effectiveAttach, resolveSetting } from "./attach.ts";
-import type { AttachSettingRow } from "./attach.ts";
-import { listRuns } from "./dispatch.ts";
 import { findStatements, headRev, wordsOf } from "./history.ts";
 import type { FindHit } from "./history.ts";
 import { unanswered } from "./hub.ts";
@@ -15,14 +12,11 @@ import { copyLabel, findProject } from "./projects.ts";
 import { sidebarReason } from "../shared/hub-reason.ts";
 import type {
   CopySummary,
-  FailedRun,
   InboxPage,
   InboxResponse,
-  InboxRun,
   NoteSummary,
   PagesView,
   ProjectSummary,
-  RunItem,
   SearchResponse,
   ShellCopy,
   ShellPage,
@@ -40,10 +34,6 @@ export type Listening = (copyId: string) => boolean;
 /** What every page of one answer needs, read once per request instead of once per page. */
 interface Facts {
   heads: Map<string, { rev: number; at: number }>;
-  settings: Map<string, AttachSettingRow>;
-  failed: Map<string, FailedRun>;
-  /** Copies whose last run is queued, waiting for its session, or running. */
-  active: Set<string>;
 }
 
 function facts(db: sqlite.DatabaseSync): Facts {
@@ -55,33 +45,7 @@ function facts(db: sqlite.DatabaseSync): Facts {
     .all() as unknown as { artifact_id: string; rev: number; at: number }[]) {
     heads.set(r.artifact_id, { rev: r.rev, at: r.at });
   }
-  const settings = new Map<string, AttachSettingRow>();
-  for (const r of db
-    .prepare("SELECT * FROM attach_settings")
-    .all() as unknown as AttachSettingRow[])
-    settings.set(`${r.scope}\0${r.scope_id}`, r);
-  // The last run of each copy: failed (a later run that did not fail clears it), or still going.
-  const failed = new Map<string, FailedRun>();
-  const active = new Set<string>();
-  const rows = db
-    .prepare(
-      `SELECT r.id, r.artifact_id, r.status, r.reason, r.ended_at FROM runs r
-       JOIN (SELECT artifact_id, MAX(rowid) AS last FROM runs WHERE artifact_id IS NOT NULL GROUP BY artifact_id) x ON r.rowid = x.last
-       WHERE r.status IN ('failed', 'queued', 'waiting_for_session', 'running')`,
-    )
-    .all() as unknown as {
-    id: string;
-    artifact_id: string;
-    status: string;
-    reason: string | null;
-    ended_at: number | null;
-  }[];
-  for (const r of rows) {
-    if (r.status === "failed")
-      failed.set(r.artifact_id, { id: r.id, reason: r.reason, ended_at: r.ended_at });
-    else active.add(r.artifact_id);
-  }
-  return { heads, settings, failed, active };
+  return { heads };
 }
 
 /** A Hub.list() page with its attention fields (docs/hub.md "Inbox"). */
@@ -112,24 +76,16 @@ function shellPage(p: HubPage, f: Facts, listening: Listening): ShellPage {
       // Never opened by the owner (an upgrade, or a page opened with no browser) is not "changed since you looked".
       changed: c.viewed_rev > 0 && rev > c.viewed_rev ? rev - c.viewed_rev : 0,
       listening: !archived && listening(c.id),
-      failed_run: archived ? null : (f.failed.get(c.id) ?? null),
-      run_active: !archived && f.active.has(c.id),
     };
   });
   // Rows come newest first: the title opens the newest copy whose file is there.
   const openCopy = copies.find((c) => !c.missing) ?? copies[0];
   const rank = (c: ShellCopy): number => (c.unanswered ? 2 : 0) + (c.listening ? 1 : 0);
   const chips = [...copies].sort((a, b) => rank(b) - rank(a) || b.updated_at - a.updated_at);
-  const attach = resolveSetting(
-    f.settings.get(`page\0${p.id}`) ?? null,
-    f.settings.get(`project\0${p.project_id}`) ?? null,
-  ).state;
   const changed = copies.reduce((n, c) => n + c.changed, 0);
-  const failed = copies.filter((c) => c.failed_run).length;
   const pending = copies.filter((c) => c.open + c.received > 0);
   const waiting = pending.length > 0;
-  const runActive = pending.some((c) => c.run_active);
-  const needsYou = changed > 0 || p.held > 0 || failed > 0;
+  const needsYou = changed > 0 || p.held > 0;
   return {
     id: p.id,
     project_id: p.project_id,
@@ -143,19 +99,10 @@ function shellPage(p: HubPage, f: Facts, listening: Listening): ShellPage {
     unanswered: unanswered(p),
     addressed: p.addressed,
     held: p.held,
-    attach,
     needs_you: needsYou,
     changed,
-    failed,
     waiting_on_agent: waiting,
-    taker: !waiting
-      ? null
-      : pending.some((c) => c.listening)
-        ? "listening"
-        : attach === "on"
-          ? "attach_on"
-          : "nobody",
-    run_active: runActive,
+    taker: !waiting ? null : pending.some((c) => c.listening) ? "listening" : "nobody",
     group: needsYou ? "needs_you" : waiting ? "waiting_on_agent" : "quiet",
   };
 }
@@ -193,7 +140,7 @@ export function shellPagesByActivity(
     .slice(0, limit);
 }
 
-/** The inbox: pages open for review by group, each with its newest unanswered notes; held notes and failed runs. */
+/** The inbox: pages open for review by group, each with its newest unanswered notes; and held notes. */
 export function shellInbox(
   hub: Hub,
   { project = "" }: { project?: string },
@@ -235,24 +182,11 @@ export function shellInbox(
         row.notes.push({ ...n, label: labelOf.get(n.artifact_id) ?? "" });
     }
   }
-  const failedRuns: InboxRun[] = [];
-  for (const p of pages) {
-    for (const c of p.copies)
-      if (c.failed_run)
-        failedRuns.push({
-          ...c.failed_run,
-          artifact_id: c.id,
-          page_id: p.id,
-          title: p.title || p.rel_path,
-        });
-  }
-  failedRuns.sort((a, b) => (b.ended_at ?? 0) - (a.ended_at ?? 0));
   return {
     needs_you: groups.needs_you.sort(byActivity),
     waiting_on_agent: groups.waiting_on_agent.sort(byActivity),
     quiet: groups.quiet.sort(byActivity),
     held: pages.reduce((n, p) => n + p.held, 0),
-    failed_runs: failedRuns,
   };
 }
 
@@ -272,8 +206,6 @@ function sidebarRow(p: ShellPage): SidebarRow {
     activity: p.activity,
     group: p.group,
     reason: sidebarReason(p),
-    failed: p.failed > 0,
-    run_active: p.copies.some((c) => c.run_active),
     unseen_version: p.changed > 0,
   };
 }
@@ -443,25 +375,7 @@ export function copySummary(hub: Hub, id: string): CopySummary | null {
     unanswered: hub.notes({ artifact: a.id, status: "unanswered", limit: -1 }).length,
     rev: headRev(hub.db, a.id),
     viewed_rev: a.last_viewed_rev || 0,
-    attach: effectiveAttach(hub.db, a.id).state,
   };
-}
-
-/** The newest 100 runs, of one project or all, with their page's title. */
-export function shellRuns(hub: Hub, { project = "" }: { project?: string }): RunItem[] {
-  return listRuns(hub.db, project ? { projectId: project } : null, 100).map((r) => ({
-    id: r.id,
-    kind: r.kind,
-    status: r.status,
-    reason: r.reason,
-    harness: r.harness,
-    mode: r.mode,
-    started_at: r.started_at,
-    ended_at: r.ended_at,
-    artifact_id: r.artifact_id,
-    title: r.artifact_id ? (hub.artifact(r.artifact_id)?.title ?? null) : null,
-    file: r.file,
-  }));
 }
 
 /**

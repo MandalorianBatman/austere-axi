@@ -1,7 +1,7 @@
 // Settings: the owner's page for this local server, a view of the hub shell (shell.tsx). People
 // (links, devices, requests: /hub/api/people), Network, Hosted pages, Review defaults, Projects
 // and About, with the cloud switch (/hub/api/settings). Notifications is this browser's own (hub-notify.ts).
-// Nothing here runs a command: what names one (`server install`, `adapter set`, `trigger add`) stays at a
+// Nothing here runs a command: what names one (`server install`) stays at a
 // terminal. Every setting here has a CLI form too; the hints name it.
 // Drawn from the Hub-Settings artboard: each part is a card of rows (a title over one meta line, the control at the
 // right). What the artboard leaves out stays one step away: New link opens its form, Approve asks what the reviewer
@@ -1335,8 +1335,8 @@ function DefaultMode({
 
 /** What the notifications switch says under its label, by state. */
 const NOTIFY_TEXT: Record<NotifyState, string> = {
-  on: "On: this browser tells you when an agent has changed a page since you looked, a note is held for you, or a run failed.",
-  off: "Off. When on, this browser tells you when an agent has changed a page since you looked, a note is held for you, or a run failed.",
+  on: "On: this browser tells you when an agent has changed a page since you looked, or a note is held for you.",
+  off: "Off. When on, this browser tells you when an agent has changed a page since you looked, or a note is held for you.",
   blocked:
     "Blocked: this browser refuses notifications from this address. Allow them in the browser's settings for this address, then switch this on.",
   unavailable:
@@ -1961,7 +1961,7 @@ function SettingsBody({
               <ModeOption
                 value="auto"
                 text="Send notes straight to the agent"
-                about="Not available on pages an agent is attached to"
+                about="They reach it without you reading them first"
               />
             </fieldset>
           </DefaultMode>
@@ -2122,7 +2122,7 @@ function SettingsBody({
               </p>
             ) : null}
             <p className="meta">
-              <Words text="Stays at a terminal: anything that runs a command, such as `server install`, `adapter set` and `trigger add`." />
+              <Words text="Stays at a terminal: anything that runs a command, such as `server install`." />
             </p>
           </div>
         </section>

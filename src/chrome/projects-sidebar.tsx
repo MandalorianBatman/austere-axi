@@ -96,52 +96,25 @@ export interface ProjectsSidebarProps {
 
 /** What the row's icon says on hover. A reason a newer server adds shows as it is. */
 const REASONS: Record<string, string> = {
-  failed_run: "The last run failed",
   changed: "Changed since you looked",
   held_notes: "Notes held for you",
   listening: "Waiting on the agent: it is listening",
-  attach_on: "Waiting on the agent: attach is on",
   nobody: "Waiting on the agent: nobody is taking the notes",
   quiet: "Nothing for you to do",
 };
 
 /**
- * The 16px status icon of a page row, in the sidebar and in the lists: failed (a red ring with "!"), then needs you (an
- * accent dot), then a run (a spinning ring), then waiting on the agent (a ring, half filled), else quiet (a ring).
+ * The 16px status icon of a page row, in the sidebar and in the lists: needs you (an accent dot), then
+ * waiting on the agent (a ring, half filled), else quiet (a ring).
  */
-export function StatusIcon({
-  row,
-}: {
-  row: Pick<SidebarRow, "group" | "failed" | "run_active" | "reason">;
-}): ReactElement {
+export function StatusIcon({ row }: { row: Pick<SidebarRow, "group" | "reason"> }): ReactElement {
   const label = REASONS[row.reason] ?? row.reason;
   const svg = "size-4 shrink-0";
   let glyph: ReactElement;
-  if (row.failed)
-    glyph = (
-      <svg className={svg} viewBox="0 0 16 16" aria-hidden="true">
-        <circle cx="8" cy="8" r="5.25" fill="none" stroke="var(--destructive)" strokeWidth="1.5" />
-        <path d="M8 5.4v3.2" stroke="var(--destructive)" strokeWidth="1.5" strokeLinecap="round" />
-        <circle cx="8" cy="10.75" r="0.85" fill="var(--destructive)" />
-      </svg>
-    );
-  else if (row.group === "needs_you")
+  if (row.group === "needs_you")
     glyph = (
       <svg className={svg} viewBox="0 0 16 16" aria-hidden="true">
         <circle cx="8" cy="8" r="5" fill="var(--primary)" />
-      </svg>
-    );
-  else if (row.run_active)
-    glyph = (
-      <svg
-        className={`${svg} animate-spin [animation-duration:1.1s] motion-reduce:animate-none`}
-        viewBox="0 0 16 16"
-        fill="none"
-        strokeWidth="1.5"
-        aria-hidden="true"
-      >
-        <circle cx="8" cy="8" r="4.75" stroke="var(--border-strong)" />
-        <path d="M4.64 4.64a4.75 4.75 0 0 1 6.72 6.72" stroke="var(--primary)" />
       </svg>
     );
   else if (row.group === "waiting_on_agent")
@@ -940,8 +913,6 @@ const sideRow = (p: ShellPage): SidebarRow => ({
   activity: p.activity,
   group: p.group,
   reason: sidebarReason(p),
-  failed: p.failed > 0,
-  run_active: p.run_active,
   unseen_version: p.changed > 0,
 });
 

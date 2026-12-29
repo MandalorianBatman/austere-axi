@@ -7,7 +7,6 @@ import { Menu, PanelLeft } from "lucide-react";
 import { NAV, OWNER, enterPage, leavePage, shortcut } from "./review-env.ts";
 import { startPage } from "./review-start.ts";
 import type { Boot } from "./review-types.ts";
-import { useAttachFeed } from "./review-attach.ts";
 import { useBanner } from "./review-banner.ts";
 import { PanelBoundary } from "./review-boundary.tsx";
 import { ChangesButton, PresencePill, SheetStatus, SinceBar } from "./review-bar.tsx";
@@ -68,7 +67,6 @@ function Banner(): ReactElement {
 /** What the owner's page does on its own while it is open: keeps the history and the agent setting current. */
 function OwnerEffects(): null {
   useHistoryFeed();
-  useAttachFeed();
   return null;
 }
 

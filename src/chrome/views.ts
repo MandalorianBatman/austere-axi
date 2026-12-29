@@ -1,20 +1,19 @@
 // The hub's views, and how the projects sidebar's lists stand: shared by the hub and the review page's sidebar.
 import type { IconName } from "./icons.ts";
 
-export type View = "inbox" | "pages" | "notes" | "runs" | "settings" | "shared" | "search";
+export type View = "inbox" | "pages" | "notes" | "settings" | "shared" | "search";
 export type NavView = Exclude<View, "search">;
 export const VIEWS: { id: NavView; label: string; icon: IconName }[] = [
   { id: "inbox", label: "Inbox", icon: "inbox" },
   { id: "pages", label: "Pages", icon: "file" },
   { id: "notes", label: "Notes", icon: "message" },
-  { id: "runs", label: "Runs", icon: "terminal" },
   { id: "settings", label: "Settings", icon: "sliders" },
 ];
-/** The phone's tab bar: Notes and Runs have no tab (their links still open). */
+/** The phone's tab bar: Notes has no tab (its links still open). */
 export const TAB_VIEWS: typeof VIEWS = VIEWS.filter((v) =>
   ["inbox", "pages", "settings"].includes(v.id),
 );
-/** The views on austere-cloud: what D1 holds. No Inbox, Notes, Runs or Settings: those are machine data. */
+/** The views on austere-cloud: what D1 holds. No Inbox, Notes or Settings: those are machine data. */
 export const CLOUD_VIEWS: typeof VIEWS = [
   { id: "pages", label: "Pages", icon: "file" },
   { id: "shared", label: "Shared", icon: "person" },

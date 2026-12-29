@@ -599,7 +599,6 @@ export class SessionStore {
   addAgentReply(
     s: Session,
     text: string,
-    upTo = Infinity,
     own: readonly string[] = [],
     replier: string | null = null,
   ): { entry: AgentEntry; closed: QueuedEntry[] } {
@@ -608,7 +607,7 @@ export class SessionStore {
     const done = s.transcript.filter(
       (e): e is QueuedEntry =>
         deliverable(e) &&
-        e.seq <= Math.min(s.ackedSeq, upTo) &&
+        e.seq <= s.ackedSeq &&
         !e.doneAt &&
         !this.sentBy(e, own) &&
         !this.handedToOther(e, replier),
@@ -711,8 +710,7 @@ export class SessionStore {
    * Feedback no agent has acted on (`feedback <file>`): notes not yet acknowledged,
    * plus acknowledged ones with no agent reply since; `all` adds the addressed ones.
    * Unless `peek`, reading acknowledges them, so a later poll does not deliver them again.
-   * `upTo` leaves out every note after that seq (a dispatched run's range); `own` the reader's
-   * own notes, and every note after the first of them still unread. `reader` is the reading
+   * `own` leaves out the reader's own notes, and every note after the first of them still unread. `reader` is the reading
    * session's sender key, when known: the notes read count as handed to it.
    */
   feedback(
@@ -720,13 +718,11 @@ export class SessionStore {
     {
       all = false,
       peek = false,
-      upTo = Infinity,
       own = [],
       reader = null,
     }: {
       all?: boolean;
       peek?: boolean;
-      upTo?: number;
       own?: readonly string[];
       reader?: string | null;
     } = {},
@@ -735,12 +731,11 @@ export class SessionStore {
     // read stops before the first of them not yet acknowledged, so the cursor never passes it.
     const mine = (e: QueuedEntry): boolean => this.sentBy(e, own);
     const firstOwn = this.firstUnreadOwn(s, own);
-    const limit = Math.min(upTo, firstOwn - 1);
     const picked = s.transcript
       .filter(
         (e): e is QueuedEntry =>
           deliverable(e) &&
-          e.seq <= limit &&
+          e.seq < firstOwn &&
           !mine(e) &&
           (e.items || []).length > 0 &&
           (all || e.seq > s.ackedSeq || !e.doneAt),

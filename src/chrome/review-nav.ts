@@ -7,7 +7,6 @@ import type { CopySummary, InboxResponse, SearchResponse, ShellPage } from "../s
 import { flash } from "./review-banner.ts";
 import { hostedLocked, loadHostedPages } from "./hosted-state.ts";
 import { openPublish, showShare } from "./review-share.ts";
-import { openAttach } from "./review-attach.ts";
 import { post } from "./review-bridge.ts";
 import { HOSTED, SID, onPageLeave, openHref, thisPage } from "./review-env.ts";
 
@@ -49,10 +48,10 @@ onPageLeave(() => {
   part = null;
 });
 
-/** Read what the address says to do (`#part=` outlines a statement, `#attach` opens the agent popover, `#share` and `#publish` bring the Share section and the Publish form), then drop it. */
+/** Read what the address says to do (`#part=` outlines a statement, `#share` and `#publish` bring the Share section and the Publish form), then drop it. */
 function readFragment(): void {
   const fragment = new URLSearchParams(location.hash.slice(1));
-  const asked = ["part", "attach", "share", "publish"].filter((k) => fragment.has(k));
+  const asked = ["part", "share", "publish"].filter((k) => fragment.has(k));
   if (!asked.length) return;
   const page = thisPage();
   part = fragment.get("part") ?? part;
@@ -62,7 +61,6 @@ function readFragment(): void {
     "",
     `${location.pathname}${location.search}${fragment.size ? `#${fragment}` : ""}`,
   );
-  if (asked.includes("attach")) setTimeout(() => page.live() && openAttach(), 0);
   if (asked.includes("share")) showShare();
   // The lock is read from the server first: the setting may not be known yet.
   if (asked.includes("publish"))
@@ -180,11 +178,9 @@ function pageState(p: ShellPage): Item["state"] {
   if (p.group === "needs_you") return { tone: "needs", label: "Needs you" };
   // As the hub's Inbox: green only while an agent has the notes or is there to take them.
   if (p.group === "waiting_on_agent")
-    return p.run_active
-      ? { tone: "working", label: "Agent working" }
-      : p.taker === "listening"
-        ? { tone: "working", label: "Agent listening" }
-        : { tone: "waiting", label: "Waiting on an agent" };
+    return p.taker === "listening"
+      ? { tone: "working", label: "Agent listening" }
+      : { tone: "waiting", label: "Waiting on an agent" };
   return { tone: "quiet", label: "Quiet" };
 }
 

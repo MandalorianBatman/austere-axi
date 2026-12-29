@@ -32,7 +32,7 @@ Ask an AI coding agent (Claude Code, Codex, Cursor and the like) for a plan, a c
 2. **Annotate what you want changed and write a note.** Turn on **Annotate** at the top of the page (or press **Ctrl+I** / **⌘I**) and click a section, a table cell, a diagram box or a line of a code change — or select some text and click **Annotate**. Where the page offers choices, pick one or fill in the form. To fix wording yourself, switch to **Edit text** at the top of the page and type over the text.
 3. **Press Send.** The agent gets each note tied to the part you clicked and changes only those parts. The page updates in place and highlights what changed.
 
-- Repeat until it is right, then press **Done** (or **Send & finish** with a last note) and carry on in the chat. The agent stops listening; a later note waits until an agent checks, or starts your agent if one is attached (below).
+- Repeat until it is right, then press **Done** (or **Send & finish** with a last note) and carry on in the chat. The agent stops listening; a later note waits until an agent checks.
 - **Come back any time.** Open the page and add a note. If it says *Agent not listening*, tell your agent to check your austere notes.
 
 ## What people review with it
@@ -57,10 +57,9 @@ Ask an AI coding agent (Claude Code, Codex, Cursor and the like) for a plan, a c
 - **Review from your phone.** The review page has a phone layout. Needs [Tailscale](https://tailscale.com) on computer and phone, or a published page, opened on the phone signed in to your account. [How it works](docs/how-it-works.md#the-review-loop).
 - **Send someone a copy.** "Download standalone HTML" in the page's ⋯ menu saves one file that opens in any browser, offline.
 - **Nothing gets lost.** Every note is saved when you send it. If the agent is busy or your computer restarts, notes wait for the agent.
-- **Let the agent answer on its own.** Click **Agent** in the review page's side panel and turn it on: each note you send starts your coding agent (Claude Code, Codex, OpenCode, omp or Copilot CLI), which patches the page and replies while you watch. Stop and Retry are right there. Notes you send on a published page, from any browser or your phone, start it too; by default only Claude Code runs for those, and it may only answer on that page. [Attach](docs/attach.md).
 - **Agents can pass work along.** An agent can leave a note on a page another agent wrote; it reaches that agent as your note would ([Notes between agent sessions](docs/cli.md#notes-between-agent-sessions)).
 - **Find old pages.** Ask your agent to open the austere home page ([Hub](docs/hub.md)):
-  - The inbox lists first the pages that need you: changed by the agent since you looked, a teammate's notes waiting for you, or a failed run.
+  - The inbox lists first the pages that need you: changed by the agent since you looked, or a teammate's notes waiting for you.
   - Leave it open: the tab's title counts those pages, and it can notify you when one starts to need you. In Chrome or Edge it installs as an app with its own window ([While you are not looking](docs/hub.md#while-you-are-not-looking)).
   - A sidebar lists your pinned pages and each project's open pages; search finds a page or any part of one. The same sidebar sits beside every review page.
   - Drag a page onto a project to move it there.
@@ -139,14 +138,13 @@ Full index: [`docs/`](docs/README.md).
 |---|---|
 | [Install and quick start](docs/install.md) | Setup skill, Claude Code plugin, MCP for Claude Desktop, Cursor, Codex |
 | [How it works](docs/how-it-works.md) | What the agent writes, the review loop, comparison with lavish-axi |
-| [CLI reference](docs/cli.md) | Every command, the review rules, agent sessions and runs, environment variables |
+| [CLI reference](docs/cli.md) | Every command, the review rules, agent sessions, environment variables |
 | [Components and packs](docs/components-and-packs.md) | What can go on a page, and how to add more |
 | [Diagrams](docs/diagrams.md) | Every diagram type and how an agent picks one |
 | [Report pages](docs/report-pages.md) | Reports built from data and re-run from a form, such as a backtest |
 | [Writing a pack](docs/writing-a-pack.md) | Build and publish your own components |
 | [Team review](docs/team-review.md) | Invite teammates over your own private network |
 | [Hosted pages](docs/hosted-pages.md) | Publish a page and invite reviewers by link |
-| [Attach an agent](docs/attach.md) | Let an agent answer notes on its own |
 | [Hub](docs/hub.md) | Home page with every review and note; running it all the time |
 | [Docker](docs/docker.md) | The review server in a container |
 | [GitHub Action](docs/github-action.md) | A review page on every pull request |

@@ -655,7 +655,7 @@ export function backfillProjects(db: sqlite.DatabaseSync): void {
 /**
  * Migration to schema 8: projects come only from git and `project add`, so the folder roots older builds
  * guessed are dropped, with each project left with no root. Their pages lose the project but keep their
- * notes and history; a page's id (and its attach setting) now comes from its file's absolute path.
+ * notes and history; a page's id now comes from its file's absolute path.
  */
 export function dropFolderProjects(db: sqlite.DatabaseSync): void {
   const folders = db
@@ -672,13 +672,9 @@ export function dropFolderProjects(db: sqlite.DatabaseSync): void {
   const unfile = db.prepare(
     "UPDATE artifacts SET project_id = NULL, root = NULL, page_id = ? WHERE id = ?",
   );
-  const rekeyed = db.prepare(
-    "UPDATE OR IGNORE attach_settings SET scope_id = ? WHERE scope = 'page' AND scope_id = ?",
-  );
   for (const a of db.prepare("SELECT id, file, root, project_id, page_id FROM artifacts").all()) {
     if (!roots.has(String(a.root)) && !gone.has(String(a.project_id))) continue;
     const page = pageIdOf("", canonicalFile(String(a.file)));
-    if (a.page_id) rekeyed.run(page, String(a.page_id));
     unfile.run(page, String(a.id));
     rekeyPin(db, String(a.page_id ?? a.id), page);
     rekeyMove(db, String(a.page_id ?? a.id), page);

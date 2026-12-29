@@ -15,7 +15,6 @@ import { after, before, test } from "node:test";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import type { CloudPage, CloudPagesResponse } from "../../src/shared/hub-api.ts";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
-import { openDatabase } from "../../src/cli/hub.ts";
 import { ownerKey } from "../../src/cli/invites.ts";
 import { claimLink, ownerHeaders } from "../owner.ts";
 import { freePort } from "../port.ts";
@@ -255,10 +254,6 @@ test("the inbox: needs you, waiting on agent, quiet; archive and undo; the ⋯ m
       await waiting.locator(".why").innerText(),
       /1 unanswered note · nobody is taking them/,
     );
-    assert.equal(
-      await waiting.getByRole("link", { name: "Turn agent on" }).getAttribute("href"),
-      `/hub/open/${ids.waiting}?attach=1`,
-    );
     assert.match(await waiting.locator(".previews").innerText(), /say more/);
     // The sidebar: the project and its pages.
     assert.equal((await page.locator(".proj-link").innerText()).trim(), "shop");
@@ -400,15 +395,13 @@ test("sidebar Inbox: 29px rows with a status icon, the unseen dot, Show N more, 
       activity: Date.now() - n * 3_600_000,
       group: "quiet",
       reason: "quiet",
-      failed: false,
-      run_active: false,
       unseen_version: false,
       ...over,
     });
     const mocked = [
-      row(0, { group: "needs_you", reason: "failed_run", failed: true }),
+      row(0, { group: "needs_you", reason: "held_notes" }),
       row(1, { group: "needs_you", reason: "changed" }),
-      row(2, { group: "waiting_on_agent", reason: "listening", run_active: true }),
+      row(2, { group: "waiting_on_agent", reason: "listening" }),
       row(3, { group: "waiting_on_agent", reason: "nobody" }),
       ...[4, 5, 6, 7, 8, 9].map((n) => row(n, {})),
     ];
@@ -421,19 +414,13 @@ test("sidebar Inbox: 29px rows with a status icon, the unseen dot, Show N more, 
     assert.deepEqual(
       await Promise.all([0, 1, 2, 3, 4].map((i) => icon(rows.nth(i)).getAttribute("aria-label"))),
       [
-        "The last run failed",
+        "Notes held for you",
         "Changed since you looked",
         "Waiting on the agent: it is listening",
         "Waiting on the agent: nobody is taking the notes",
         "Nothing for you to do",
       ],
     );
-    assert.equal(
-      await rows.nth(2).locator("svg.animate-spin").count(),
-      1,
-      "a run: a spinning ring",
-    );
-    assert.equal(await rows.nth(0).locator("svg.animate-spin").count(), 0);
     const title = rows.first().locator("span.truncate");
     assert.ok(
       await title.evaluate((el) => el.scrollWidth > el.clientWidth),
@@ -644,11 +631,11 @@ test("search finds a part and opens its page there; the hub remembers its last v
     await (await page.$(".frame"))!.contentFrame().then((f) => f!.waitForSelector(".austere-mark"));
     assert.equal(new URL(page.url()).hash, "");
 
-    // Runs, then back to the hub with no view named: the hub opens on Runs.
-    await page.goto(`http://127.0.0.1:${port}/?view=runs`);
-    await page.locator("h1", { hasText: "Runs" }).waitFor();
+    // Notes, then back to the hub with no view named: the hub opens on Notes.
+    await page.goto(`http://127.0.0.1:${port}/?view=notes`);
+    await page.locator("h1", { hasText: "Notes" }).waitFor();
     await page.goto(`http://127.0.0.1:${port}/`);
-    await page.locator("h1", { hasText: "Runs" }).waitFor();
+    await page.locator("h1", { hasText: "Notes" }).waitFor();
     await page.goto(`http://127.0.0.1:${port}/?view=inbox`);
     await page.locator("h1", { hasText: "Inbox" }).waitFor();
     assert.deepEqual(problems, []);
@@ -1154,7 +1141,7 @@ test("a reviewer's page shows none of it, and the hub refuses the reviewer", asy
       '[aria-label^="Worktree copy: "]',
       ".panel-top",
       ".panel-divider",
-      ".attach-pill",
+      ".agent-dot",
       '[aria-label="Go to page (Ctrl K)"]',
       '[data-cmd="goto"]',
       '[data-cmd="next-unanswered"]',
@@ -1195,19 +1182,8 @@ test("phone width: the sidebar is a drawer; the review header leaves the breadcr
     await group(page, "Quiet").waitFor();
     const drawer = page.locator('[data-sidebar="sidebar"][data-mobile="true"]');
     assert.equal(await drawer.count(), 0, "the drawer starts closed");
-    // A row nobody takes ends its one line with Turn agent on, in place of the step button (PhoneInbox).
     const waiting = group(page, "Waiting on agent").locator(".row", { hasText: "Waiting page" });
-    assert.match(
-      await waiting.locator(".pv").innerText(),
-      /^Nobody is taking them · Turn agent on$/,
-    );
-    assert.equal(
-      await waiting
-        .locator(".pv")
-        .getByRole("link", { name: "Turn agent on" })
-        .getAttribute("href"),
-      `/hub/open/${ids.waiting}?attach=1`,
-    );
+    assert.match(await waiting.locator(".pv").innerText(), /nobody is taking them$/);
     assert.equal(await waiting.locator(".next").isVisible(), false, "no step button under it");
     await shot(page, "hub-inbox-390");
     await page.click(".side-toggle");
@@ -1987,37 +1963,20 @@ test("sidebar: the Inbox and Projects sections collapse and each remembers its s
   }
 });
 
-test("Notes and Runs have no link in the sidebar or the phone's tab bar, but their links still open; the tab bar is Inbox, Pages, Settings", async (t) => {
+test("Notes has no link in the sidebar or the phone's tab bar, but its link still opens; the tab bar is Inbox, Pages, Settings", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab(1280);
   try {
     await page.locator(".all-pages").waitFor();
     assert.equal(
-      await page
-        .locator(
-          '[data-slot="sidebar"] a[data-view="notes"], [data-slot="sidebar"] a[data-view="runs"]',
-        )
-        .count(),
+      await page.locator('[data-slot="sidebar"] a[data-view="notes"]').count(),
       0,
       "not in the sidebar",
     );
-    for (const view of ["notes", "runs"]) {
-      await page.goto(`http://127.0.0.1:${port}/?view=${view}`);
-      // The title may start with the count of pages that need the owner: "(2) Notes · austere-axi hub".
-      await page.waitForFunction(
-        (v) =>
-          document.title
-            .replace(/^\(\d+\) /, "")
-            .toLowerCase()
-            .startsWith(v),
-        view,
-      );
-      assert.equal(
-        await page.locator("h1").first().innerText(),
-        view === "notes" ? "Notes" : "Runs",
-        `${view} opens from its link`,
-      );
-    }
+    await page.goto(`http://127.0.0.1:${port}/?view=notes`);
+    // The title may start with the count of pages that need the owner: "(2) Notes · austere-axi hub".
+    await page.waitForFunction(() => document.title.replace(/^\(\d+\) /, "").startsWith("Notes"));
+    assert.equal(await page.locator("h1").first().innerText(), "Notes");
 
     await page.setViewportSize({ width: 390, height: 844 });
     await twoWaiting(page);
@@ -2483,7 +2442,7 @@ test("review panel: the owner's rows above the notes, a divider and a collapse t
     );
     assert.equal(
       await page
-        .locator(".bar .attach-pill, .bar .share-btn, .bar .hist-btn, .bar .goto-btn")
+        .locator(".bar .agent-dot, .bar .share-btn, .bar .hist-btn, .bar .goto-btn")
         .count(),
       0,
     );
@@ -2507,7 +2466,7 @@ test("review panel: the owner's rows above the notes, a divider and a collapse t
       "Versions",
     ]);
     await page.waitForFunction(() => document.querySelector(".prop-text")?.textContent === "shop");
-    assert.equal(await rows.locator(".attach-pill").innerText(), "Nobody");
+    assert.equal(await value("Agent"), "Nobody");
     assert.match(await rows.locator("time").innerText(), /^(just now|\d+ min ago|\d+ h ago)$/);
     assert.ok(await rows.locator("time").getAttribute("title"), "the exact time on hover");
     assert.match(await value("Versions"), /^\d+ · History$/);
@@ -2619,13 +2578,13 @@ test("review panel: the owner's rows above the notes, a divider and a collapse t
     assert.equal(await props.getAttribute("aria-expanded"), "false");
     // The version is the summary's kept end (never cut short): its own box, so innerText breaks before it.
     assert.match(await props.innerText(), /Details\s+panelproj · Nobody\s+· v\d+/);
-    assert.equal(await phone.page.locator(".panel .attach-pill").count(), 0);
+    assert.equal(await phone.page.locator(".panel .agent-dot").count(), 0);
     // Both folded, the divider is a line only: nothing to drag or focus until a fold is open.
     assert.equal(await phone.page.locator('.panel [role="separator"]').count(), 0);
     assert.equal(await phone.page.locator(".panel-divider[data-static]").count(), 1);
     await shot(phone.page, "review-panel-390");
     await props.click();
-    await phone.page.locator(".panel .attach-pill").waitFor();
+    await phone.page.locator(".panel .agent-dot").waitFor();
     await phone.page.locator('.panel-divider[role="separator"]').waitFor();
     assert.equal(await props.getAttribute("aria-expanded"), "true");
     // The bar's panel toggle opened the sheet, and shows it open.
@@ -2838,33 +2797,6 @@ test("review ⋯ → Share… brings the Share section into view (panel closed, 
   }
 });
 
-test("Publish form: auto-release is off and explained while attach is on for the page", async (t) => {
-  if (skipReason) return t.skip(skipReason);
-  const id = await open(
-    writePage(path.join(MAIN, "docs", "attached-pub.html"), "Attached pub", "attach on"),
-  );
-  const hosted = (on: boolean) => call("POST", "/hub/api/settings/hosted-pages", { on }, asOwner());
-  const { page, context } = await ownerTab();
-  try {
-    assert.equal((await hosted(true)).status, 200);
-    const on = await call("POST", `/s/${id}/attach`, { state: "on" }, asOwner());
-    assert.equal(on.status, 200, JSON.stringify(on.data));
-    await page.goto(`http://127.0.0.1:${port}/s/${id}#publish`);
-    const dialog = page.getByRole("dialog", { name: "Publish a hosted link" });
-    await dialog.waitFor();
-    const auto = dialog.getByRole("checkbox", { name: "Send their notes straight to the agent" });
-    await auto.waitFor();
-    // Off from the start (the page's attach state may not be known yet), and explained once it is.
-    assert.equal(await auto.isDisabled(), true);
-    await dialog.getByText(/Attach is on for this page/).waitFor();
-    assert.equal(await auto.isDisabled(), true);
-  } finally {
-    await call("POST", `/s/${id}/attach`, { state: "off" }, asOwner());
-    await hosted(false);
-    await context.close();
-  }
-});
-
 test("Publish form: Public takes a name instead of invites, and their notes always wait", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const id = await open(
@@ -2935,57 +2867,6 @@ test("Publish form: Public takes a name instead of invites, and their notes alwa
     await dialog.getByRole("button", { name: "Publish", exact: true }).click();
     await done.getByText("published but not public").waitFor();
     assert.equal(await done.getByText("Anyone with this link").count(), 0);
-  } finally {
-    await hosted(false);
-    await context.close();
-  }
-});
-
-test("Publish form: 409 published_attach_on is a success with the link; 409 attach_on stays an error", async (t) => {
-  if (skipReason) return t.skip(skipReason);
-  const id = await open(
-    writePage(path.join(MAIN, "docs", "raced-pub.html"), "Raced pub", "published, attach on"),
-  );
-  const hosted = (on: boolean) => call("POST", "/hub/api/settings/hosted-pages", { on }, asOwner());
-  const { page, context } = await ownerTab();
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  const url = "https://pages.example/p/raced";
-  try {
-    assert.equal((await hosted(true)).status, 200);
-    const publishWith = async (body: object) => {
-      await page.route(
-        "**/hub/api/page/*/publish",
-        (route) =>
-          route.fulfill({
-            status: 409,
-            contentType: "application/json",
-            body: JSON.stringify(body),
-          }),
-        { times: 1 },
-      );
-      await page.goto(`http://127.0.0.1:${port}/s/${id}#publish`);
-      const dialog = page.getByRole("dialog", { name: "Publish a hosted link" });
-      await dialog.waitFor();
-      await dialog.getByRole("button", { name: "Publish", exact: true }).click();
-    };
-    await publishWith({
-      error: "Attach is now on.",
-      code: "published_attach_on",
-      url,
-    });
-    // The title becomes "Published" once it worked.
-    const dialog = page.getByRole("dialog", { name: "Published" });
-    await dialog.getByRole("button", { name: "Copy hosted link" }).click();
-    assert.equal(await dialog.getByLabel("Hosted link").inputValue(), url);
-    assert.match(await dialog.getByRole("status").innerText(), /Attach is now on/);
-    assert.equal(await dialog.getByRole("alert").count(), 0);
-    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), url);
-    await page.keyboard.press("Escape");
-
-    await publishWith({ error: "Attach is on.", code: "attach_on" });
-    const refused = page.getByRole("dialog", { name: "Publish a hosted link" });
-    await refused.getByRole("alert").waitFor();
-    assert.equal(await refused.getByRole("button", { name: "Copy hosted link" }).count(), 0);
   } finally {
     await hosted(false);
     await context.close();
@@ -3815,7 +3696,7 @@ test("Settings → Notifications: off until the owner switches it on, the browse
 
 test("an open hub tab lets the server idle out, says nothing while it is gone, and reads its lists again once it is back", async (t) => {
   if (skipReason) return t.skip(skipReason);
-  // A server of its own: it idles out after 1.5 s without use, and its tabs ask the pulse every 200 ms.
+  // A server of its own: it idles out after 6 s without use, and its tabs ask the pulse every 200 ms.
   const state = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-hub-idle-state-")));
   const idlePort = await freePort();
   const key = ownerKey(state);
@@ -3839,11 +3720,7 @@ test("an open hub tab lets the server idle out, says nothing while it is gone, a
     assert.equal(r.status, 200, route);
     return (await r.json()) as T;
   };
-  // An agent is attached somewhere until the tab has drawn its lists, so a slow machine cannot let the server idle
-  // out before that (a health probe is not use). Then the test detaches it, and only requests keep the server up.
-  const db = await openDatabase(path.join(state, "hub.db"));
-  db.exec("INSERT INTO attach_settings (scope, scope_id, state) VALUES ('page', 'p1', 'on')");
-  let child = start({ AUSTERE_AXI_IDLE_TIMEOUT_MS: "1500" });
+  let child = start({ AUSTERE_AXI_IDLE_TIMEOUT_MS: "6000" });
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   try {
     await waitForHealth(idlePort, child);
@@ -3863,7 +3740,6 @@ test("an open hub tab lets the server idle out, says nothing while it is gone, a
       if (new URL(r.url()).pathname === "/hub/api/pulse") asked.push(Date.now());
     });
     const exited = new Promise((r) => child.once("exit", r));
-    db.exec("UPDATE attach_settings SET state = 'off'");
     await Promise.race([exited, new Promise((r) => setTimeout(r, 30_000))]);
     assert.notEqual(child.exitCode, null, "the server did not idle out while a hub tab was open");
     assert.ok(asked.length >= 3, `the tab asked the pulse meanwhile: ${asked.length} times`);
@@ -3885,7 +3761,6 @@ test("an open hub tab lets the server idle out, says nothing while it is gone, a
     assert.deepEqual(failed, []);
   } finally {
     await context.close();
-    db.close();
     if (child.exitCode === null && child.signalCode === null) {
       const gone = new Promise((r) => child.once("exit", r));
       child.kill();

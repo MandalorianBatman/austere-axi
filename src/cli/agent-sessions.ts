@@ -102,7 +102,7 @@ export function sessionKey(caller: Pick<Caller, "harness" | "sessionId">): strin
 
 /**
  * The sender keys of `row` and every session it came from (`parent_id`, continuation and fork
- * edges alike): a run that resumes or forks any of them carries their conversation, so their
+ * edges alike): a session that resumes or forks any of them carries their conversation, so their
  * own notes are not its to read or answer.
  */
 export function sessionLineage(
@@ -209,47 +209,6 @@ export function registerSession(
   });
 }
 
-/**
- * A new session that continues or forks `fromId` (A14): its harness, folder and model are the
- * parent's. Returns the new row (or the existing one, which keeps its first parent). The caller
- * links it to its pages with `linkPage`.
- */
-export function recordContinuation(
-  db: sqlite.DatabaseSync,
-  fromId: string,
-  sessionId: string,
-  kind: ParentKind,
-  at = Date.now(),
-): AgentSessionRow {
-  return inTransaction(db, () => {
-    const parent = db
-      .prepare("SELECT * FROM agent_sessions WHERE id = ?")
-      .get(fromId) as unknown as AgentSessionRow | undefined;
-    if (!parent) throw new Error(`no agent session ${fromId}`);
-    return db
-      .prepare(
-        `INSERT INTO agent_sessions (id, harness, session_id, cwd, model, parent_id, parent_kind, first_seen, last_seen)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(harness, session_id) DO UPDATE SET
-           parent_id = COALESCE(agent_sessions.parent_id, excluded.parent_id),
-           parent_kind = COALESCE(agent_sessions.parent_kind, excluded.parent_kind),
-           last_seen = MAX(agent_sessions.last_seen, excluded.last_seen)
-         RETURNING *`,
-      )
-      .get(
-        crypto.randomBytes(6).toString("hex"),
-        parent.harness,
-        sessionId,
-        parent.cwd,
-        parent.model,
-        fromId,
-        kind,
-        at,
-        at,
-      ) as unknown as AgentSessionRow;
-  });
-}
-
 /** One session on one page, for `sessions list`. */
 export interface PageSession {
   session: AgentSessionRow;
@@ -314,9 +273,6 @@ export async function registerWithHubDb(
   artifactIds: string[],
   action: SessionAction,
 ): Promise<boolean> {
-  // A run's session takes no role from its own commands: the dispatcher records it (or, for an
-  // isolated run, nothing does), so no later run resumes it as a page's author.
-  if (process.env.AUSTERE_AXI_RUN_ID) return false;
   try {
     const hub = await openHubDirect({ write: true });
     try {

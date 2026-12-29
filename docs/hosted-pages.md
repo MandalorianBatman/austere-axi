@@ -17,11 +17,11 @@ austere-axi cloud status
 - Same as **Cloud features** in the hub's **Settings › About**. Stored in `<state dir>/settings.json` (`{ "cloud": true }`); missing file or anything else = off.
 - Off: every request and socket to the service is refused before it is made.
   - `publish`, `publish list|invites|revoke|login|rm`, `clone`, `cloud login|whoami` fail with `code: cloud_off` ("cloud features are off").
-  - The local server opens no socket, queues no reply, Release or Discard for hosted pages, starts no run from hosted notes ([Runs from hosted notes](attach.md#runs-from-hosted-notes)), and treats published files as local.
+  - The local server opens no socket, queues no reply, Release or Discard for hosted pages, and treats published files as local.
   - `cloud logout` still works (it only edits `cloud.json`).
   - Published pages stay up until they expire; to remove them first, `publish rm` while cloud is on.
 - On and signed in, the local hub also lists your account's pages on the service ([Pages on austere cloud](hub.md#pages-on-austere-cloud)): while the hub is open, the local server asks the service for that list, at most every 30 s (every 10 s while the service does not answer).
-- Turning cloud on again pulls every published page and starts a run for hosted notes that waited on an attached page; nothing done while off is sent.
+- Turning cloud on again pulls every published page; nothing done while off is sent.
 
 ## Publish
 
@@ -42,7 +42,6 @@ austere-axi publish rm plan.html                 # or the page id; every link st
 - **Over MCP:** `publish`, `publish_invites`, `publish_revoke`, `publish_login`, `publish_list` and `publish_rm` run these commands ([MCP](install.md#mcp)). They are listed only while cloud features are on and the machine is signed in; `cloud on` and `cloud login` stay at a terminal, and the MCP client reconnects after them.
 - **Uploaded:** the file (runtime tag pointed at the service's copy of this CLI version), the installed packs it declares, and adjacent images, inlined as by `export`. A declared pack not installed at that version, or an image that cannot be inlined, is an error. Max 1 MB per upload after gzip.
 - **Notes** reach `poll` and `feedback` like any other, with the reviewer's name and `remote: true`. Held by default: **Release** or **Discard** on your review page, or on the hosted page signed in as owner; `--auto` on publish sends them straight to the agent. Reviewers can also edit text in place where the service supports it; their edits are held the same way. Picked up at server start, on `feedback`, while a `poll` listens or your review page of it is open (with presence on), and whenever the service says notes changed (the device channel: one connection per machine, while cloud features are on and you are signed in); offline, retried (up to every 60 s) while local review continues.
-- **Agent runs:** a note you send or release on the hosted page, from any browser or your phone, starts the page's agent on each machine where it is [attached](attach.md), even with its review page closed. By default such a run may only read the notes, patch that page and reply: [Runs from hosted notes](attach.md#runs-from-hosted-notes). Signed in as owner, the hosted page says under the note box which of your machines take its notes and whether one is online.
 - **Replies:** `reply` (and `poll --agent-reply`) on a published file also post to the hosted page. If unreachable, `reply` warns and sends later. On a public page, readers get only the replies to notes they can see.
 - **Hosted page `⋯` menu:** "Download standalone HTML" saves the page with runtime and packs inlined (same as `export`). On `--unlisted` pages, "Copy page link" copies the open link; on invite-only pages the menu explains how the owner invites someone.
 - **Light or dark:** dark, unless the viewer chose light: on the service's own pages or, signed in to an account, with the sun or moon in the sidebar. The page inside follows too (one last published with austere-axi before 0.30 stays dark).
@@ -67,7 +66,7 @@ austere-axi publish rm plan.html                 # or the page id; every link st
 
 On your own review page, the panel's **Share** section shows the page's hosted link once it is published, with **Copy**, its live invites (**Copy**, **Revoke**) and **Invite** to publish again with more people. Before that it shows **Publish**; **Share…** and **Publish** are also in the ⋯ menu of the review page and of the hub's page rows.
 
-- **Publish** opens a form: **Invite only** (default), **Unlisted** or **Public**, the names to invite and how long their links last (for a public page, the name shown on it instead), and whether their notes go straight to the agent (greyed out for a public page, and while an agent is [attached](attach.md#attach-and---auto)). It runs the same code as `publish` and shows the hosted link and each invite's link.
+- **Publish** opens a form: **Invite only** (default), **Unlisted** or **Public**, the names to invite and how long their links last (for a public page, the name shown on it instead), and whether their notes go straight to the agent (greyed out for a public page). It runs the same code as `publish` and shows the hosted link and each invite's link.
 - As with `publish`, each publish sets these afresh: the form starts at Invite only with notes held, and presence is always on (the form has no `--no-presence`).
 - It needs cloud features on and `cloud login`, like the CLI.
 - **Settings › Hosted pages › Publish from the browser** switches it. Off, Publish is grey with a lock in the panel and in every menu, and Invite is hidden; the CLI's `publish` works either way. The first time it is read, it starts on if this machine is signed in (`cloud login`), else off.

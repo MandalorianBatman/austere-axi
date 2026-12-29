@@ -8,8 +8,6 @@ export interface PresenceView {
   label: string;
   /** `ended`, `off`, `hosted`, `listening`, `working`, `stale`, `busy` or `idle`: the label's tone. */
   cls: string;
-  /** With an agent attached, "not listening" says nothing: the Agent pill tells what runs. */
-  attached: boolean;
   title: string;
 }
 
@@ -29,7 +27,6 @@ type Slice = Pick<
   | "since"
   | "wake"
   | "unread"
-  | "attachInfo"
   | "hostedOwner"
   | "isPublic"
 >;
@@ -60,7 +57,6 @@ export function presenceView(s: Slice, now: number): PresenceView {
     [label, cls] = [`Agent busy in ${s.wake.harness} · notes wait for its turn`, "busy"];
   else [label, cls] = ["Agent not listening", "idle"];
   if (cls === "idle" && s.unread) label += ` · ${s.unread} not answered yet`;
-  const attached = cls === "idle" && s.attachInfo?.effective.state === "on";
   const title =
     cls === "idle"
       ? "Your notes are kept and reach the agent the next time it polls."
@@ -81,7 +77,7 @@ export function presenceView(s: Slice, now: number): PresenceView {
               : s.wake
                 ? "The agent session that worked on this page is idle. Send starts a turn in it."
                 : "";
-  return { label, cls, attached, title };
+  return { label, cls, title };
 }
 
 /** Only someone whose notes go straight to an agent is told it takes them; a held reviewer's wait for the owner. */

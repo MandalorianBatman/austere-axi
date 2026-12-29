@@ -15,7 +15,8 @@ import { ompWake } from "../src/harness/omp.ts";
 import type { HostApi, HostContext } from "../src/harness/omp.ts";
 import { opencodeWake } from "../src/harness/opencode.ts";
 import { quote } from "../src/cli/paths.ts";
-import { ownerHeaders } from "./owner.ts";
+import { SessionStore } from "../src/cli/sessions.ts";
+import { claimLink, ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
 import { waitForHealth } from "./health.ts";
 
@@ -33,6 +34,7 @@ interface Answer {
   pages?: { file: string; notes: number; cursor: number }[];
   delivered?: number;
   name?: string;
+  ok?: boolean;
   session?: { id: string };
   entries?: { status: string }[];
   error?: string;
@@ -64,8 +66,8 @@ const wakePoll = (id: string, client: string, timeoutMs = 0) =>
 const wakeAck = (id: string, client: string, claim: string, outcome: string) =>
   req(`/api/sessions/omp:${id}/wake-ack`, { client, claim, outcome });
 
-function page(name: string): string {
-  const file = path.join(WORK, name);
+function page(name: string, dir = WORK): string {
+  const file = path.join(dir, name);
   fs.writeFileSync(
     file,
     `<!doctype html><html><head><title>Plan</title></head><body><script type="text/openui">
@@ -104,6 +106,7 @@ before(async () => {
       ...process.env,
       AUSTERE_AXI_STATE_DIR: STATE,
       AUSTERE_AXI_NO_TAILSCALE: "1",
+      AUSTERE_AXI_LINK_URL: `http://127.0.0.1:${PORT}`,
       OPENUI_TELEMETRY_DISABLED: "1",
     },
     stdio: ["ignore", "ignore", "pipe"],
@@ -295,13 +298,18 @@ test("note: a later note does not wake the sender past its own note; another ses
   assert.equal((await wakeAck("gap-b", "client-gapb", b.claim ?? "", "delivered")).delivered, 1);
 });
 
-test("note at the CLI: signed with the short id, says who takes it, and refuses words with --note-file", () => {
-  const file = page("cli-note.html");
-  // No harness session in the environment (the one running the tests, say): only --session names one.
+/** No harness session in the environment (the one running the tests, say): only --session names one. */
+function agentEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, ...ENV, OPENUI_TELEMETRY_DISABLED: "1" };
   for (const name of Object.keys(env))
     if (/^(PI|COPILOT_AGENT|OPENCODE|DSH|CLAUDE_CODE(_HOST)?)_SESSION_ID$/.test(name))
       delete env[name];
+  return env;
+}
+
+test("note at the CLI: signed with the short id, says who takes it, and refuses words with --note-file", () => {
+  const file = page("cli-note.html");
+  const env = agentEnv();
   const run = (...args: string[]) =>
     spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), "note", file, ...args], {
       env,
@@ -319,14 +327,6 @@ test("note at the CLI: signed with the short id, says who takes it, and refuses 
   const anonymous = run("hello");
   assert.equal(anonymous.status, 2, anonymous.stdout + anonymous.stderr);
   assert.match(anonymous.stdout + anonymous.stderr, /needs the sending session/);
-  // An isolated run's commands name no session, --session included.
-  const isolated = spawnSync(
-    process.execPath,
-    [path.resolve("src/cli/main.ts"), "note", file, "hello", "--session", "claude:0c5e7d1a"],
-    { env: { ...env, AUSTERE_AXI_RUN_ISOLATED: "1" }, encoding: "utf8" },
-  );
-  assert.equal(isolated.status, 2, isolated.stdout + isolated.stderr);
-  assert.match(isolated.stdout + isolated.stderr, /needs the sending session/);
   const sent = run("hello", "--session", "claude:0c5e7d1a-1111-4222-8333-444455556666");
   assert.equal(sent.status, 0, sent.stdout + sent.stderr);
   assert.match(sent.stdout, /from: "?Agent \(claude 556666\)/);
@@ -356,159 +356,6 @@ test("a page an agent polls is the poll's: no wake", async () => {
   await send(id, "for the poll");
   assert.equal((await poll).status, "feedback");
   assert.equal((await wakePoll("author-3", "client-aaaa")).status, "idle");
-});
-
-test("a dispatched run reads and closes only the notes it was started for; a note sent during it waits", async () => {
-  // Its own checkout, so `feedback` with no file finds the project.
-  const repo = path.join(WORK, "runs");
-  fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
-  const inRepo = (name: string) => {
-    const f = path.join(repo, name);
-    fs.copyFileSync(page(`seed-${name}`), f);
-    return f;
-  };
-  const file = inRepo("run-range.html");
-  const id = await openAs(file, "run-author");
-  await send(id, "the note the run started for");
-  const first = await req("/api/feedback", { file, peek: true });
-  assert.equal(first.entries?.length, 1);
-  // The run, as the dispatcher records it: its profile was chosen on the notes up to the first.
-  const db = new DatabaseSync(path.join(STATE, "hub.db"));
-  const seqTo = Number(
-    (
-      db.prepare("SELECT MAX(seq) AS n FROM notes WHERE artifact_id = ?").get(id) as {
-        n: number;
-      }
-    ).n,
-  );
-  db.prepare(
-    "INSERT INTO runs (id, kind, artifact_id, seq_from, seq_to, status, started_at) VALUES ('run-range', 'note', ?, ?, ?, 'running', ?)",
-  ).run(id, seqTo, seqTo, Date.now());
-  db.close();
-  // A note comes in while the run starts (from a hosted page, say: the profile was not chosen on it).
-  await send(id, "LATER-NOTE");
-  const read = await req("/api/feedback", { file, run: "run-range" });
-  assert.equal(read.entries?.length, 1, JSON.stringify(read));
-  assert.doesNotMatch(JSON.stringify(read), /LATER-NOTE/);
-  // A run does not poll, the page or its project: a poll would take the later note too.
-  const ids = new DatabaseSync(path.join(STATE, "hub.db"));
-  const projectId = String(
-    (ids.prepare("SELECT project_id FROM artifacts WHERE id = ?").get(id) as { project_id: string })
-      .project_id,
-  );
-  ids.close();
-  for (const body of [
-    { file, run: "run-range" },
-    { project: projectId, run: "run-range" },
-  ]) {
-    const polled = await req("/api/poll", body);
-    assert.match(polled.error ?? "", /not poll/, JSON.stringify(polled));
-  }
-  // Something else acknowledges the later note meanwhile (feedback outside the run).
-  const peeked = await req("/api/feedback", { file, peek: true });
-  assert.match(JSON.stringify(peeked), /LATER-NOTE/);
-  await req("/api/feedback", { file });
-  const replied = await req("/api/reply", { file, text: "done", cursor: 999, run: "run-range" });
-  assert.equal((replied as { ok?: boolean }).ok, true, JSON.stringify(replied));
-  // The run's reply closes only the notes it was started for.
-  const done = new DatabaseSync(path.join(STATE, "hub.db"));
-  const open = done
-    .prepare("SELECT seq FROM notes WHERE artifact_id = ? AND done_at IS NULL")
-    .all(id) as { seq: number }[];
-  done.close();
-  assert.deepEqual(
-    open.map((r) => Number(r.seq)),
-    [seqTo + 1],
-    "the later note is still open for the next run",
-  );
-  // A run of another page may not read, answer or poll here.
-  const other = inRepo("run-other.html");
-  await openAs(other, "run-author");
-  const otherId = (await req("/api/open", { file: other })).session?.id ?? "";
-  await send(otherId, "not for that run");
-  for (const [route, body] of [
-    ["/api/feedback", { file: other, run: "run-range" }],
-    ["/api/reply", { file: other, text: "x", run: "run-range" }],
-    ["/api/poll", { file: other, run: "run-range" }],
-    [
-      "/api/note",
-      { file: other, text: "x", run: "run-range", session: { harness: "omp", sessionId: "r1" } },
-    ],
-  ] as const) {
-    const r = await req(route, body);
-    assert.match(r.error ?? "", /another page/, `${route}: ${JSON.stringify(r)}`);
-  }
-  // A run's patch is refused on another page before anything is read.
-  const patch = spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), "patch", other], {
-    cwd: repo,
-    env: {
-      ...process.env,
-      ...ENV,
-      OPENUI_TELEMETRY_DISABLED: "1",
-      AUSTERE_AXI_RUN_PAGE: file,
-    },
-    input: 'x = TextContent("y")\n',
-    encoding: "utf8",
-  });
-  assert.notEqual(patch.status, 0);
-  assert.match(
-    patch.stdout + patch.stderr,
-    /started for .*run-range\.html; it changes only that page/,
-  );
-  const restore = spawnSync(
-    process.execPath,
-    [path.resolve("src/cli/main.ts"), "restore", other, "--rev", "1"],
-    {
-      cwd: repo,
-      env: { ...process.env, ...ENV, OPENUI_TELEMETRY_DISABLED: "1", AUSTERE_AXI_RUN_PAGE: file },
-      encoding: "utf8",
-    },
-  );
-  assert.notEqual(restore.status, 0);
-  assert.match(restore.stdout + restore.stderr, /it changes only that page/);
-  // Nor does project-wide feedback from inside the run: the CLI names the run, the server caps each page.
-  const feedback = (run: string | undefined, ...args: string[]) =>
-    spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), "feedback", ...args, "--peek"], {
-      cwd: repo,
-      env: {
-        ...process.env,
-        ...ENV,
-        OPENUI_TELEMETRY_DISABLED: "1",
-        ...(run ? { AUSTERE_AXI_RUN_ID: run } : {}),
-      },
-      encoding: "utf8",
-    });
-  const free = feedback(undefined);
-  assert.equal(free.status, 0, free.stdout + free.stderr);
-  assert.match(free.stdout, /LATER-NOTE/, "without a run, the project's open notes");
-  assert.match(free.stdout, /not for that run/);
-  const scoped = feedback("run-range");
-  assert.equal(scoped.status, 0, scoped.stdout + scoped.stderr);
-  assert.doesNotMatch(scoped.stdout, /LATER-NOTE|not for that run/);
-  // The CLI names the run for one page too: the later note is not the run's, another page refused.
-  assert.match(feedback(undefined, file).stdout, /LATER-NOTE/);
-  const own = feedback("run-range", file);
-  assert.equal(own.status, 0, own.stdout + own.stderr);
-  assert.doesNotMatch(own.stdout, /LATER-NOTE/);
-  const elsewhere = feedback("run-range", other);
-  assert.notEqual(elsewhere.status, 0);
-  assert.match(elsewhere.stdout + elsewhere.stderr, /another page/);
-  // The CLI names the run on poll too, the page's and the project's: refused, and it says so.
-  for (const args of [["poll", file], ["poll"]]) {
-    const polled = spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), ...args], {
-      cwd: repo,
-      env: {
-        ...process.env,
-        ...ENV,
-        OPENUI_TELEMETRY_DISABLED: "1",
-        AUSTERE_AXI_RUN_ID: "run-range",
-      },
-      encoding: "utf8",
-      timeout: 30_000,
-    });
-    assert.notEqual(polled.status, 0, `${args.join(" ")}: ${polled.stdout}${polled.stderr}`);
-    assert.match(polled.stdout + polled.stderr, /not poll/, args.join(" "));
-  }
 });
 
 /** The owner's review page as it first loads: presence, the wake status and the notes. */
@@ -750,44 +597,6 @@ test("the OpenCode plugin names the root session to bash, and wakes that idle se
   }
 });
 
-test("a run's own commands give its session no role: an authorless page gets no author from it", async () => {
-  const file = page("run-author.html");
-  const id = (await req("/api/open", { file })).session?.id ?? "";
-  assert.ok(id);
-  const db = new DatabaseSync(path.join(STATE, "hub.db"));
-  db.prepare(
-    "INSERT INTO runs (id, kind, artifact_id, seq_from, seq_to, status, started_at) VALUES ('run-author', 'note', ?, 0, 0, 'running', ?)",
-  ).run(id, Date.now());
-  db.close();
-  const sessionId = "0c5e7d1a-2222-4222-8333-444455556666";
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    ...ENV,
-    OPENUI_TELEMETRY_DISABLED: "1",
-    AUSTERE_AXI_RUN_ID: "run-author",
-    AUSTERE_AXI_RUN_PAGE: file,
-    CLAUDE_CODE_SESSION_ID: sessionId,
-  };
-  const cli = (input: string | undefined, ...args: string[]) =>
-    spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), ...args], {
-      env,
-      input,
-      encoding: "utf8",
-    });
-  // The run patches the page (the CLI writes hub.db itself), reads and answers (the server).
-  const patched = cli('intro = TextContent("changed")\n', "patch", file);
-  assert.equal(patched.status, 0, patched.stdout + patched.stderr);
-  assert.match(patched.stdout, /a run: the server records its session/);
-  const read = cli(undefined, "feedback", file, "--peek");
-  assert.equal(read.status, 0, read.stdout + read.stderr);
-  const opened = cli(undefined, "open", file, "--no-open");
-  assert.equal(opened.status, 0, opened.stdout + opened.stderr);
-  const check = new DatabaseSync(path.join(STATE, "hub.db"));
-  const rows = check.prepare("SELECT id FROM agent_sessions WHERE session_id = ?").all(sessionId);
-  check.close();
-  assert.deepEqual(rows, [], "the run's session was registered");
-});
-
 test("note: the sender's own feedback and reply leave its note to the other session", async () => {
   const file = page("own-feedback.html");
   const id = await openAs(file, "own-b");
@@ -962,7 +771,7 @@ test("reply without a cursor: a note last handed to another session is neither a
   }
 });
 
-test("note: a session that came from the sender (a run's fork resumed by hand) is not handed its note either", async () => {
+test("note: a session that came from the sender (a fork) is not handed its note either", async () => {
   const file = page("lineage-own.html");
   const id = await openAs(file, "lin-a");
   const a = { harness: "omp", sessionId: "lin-a" };
@@ -987,35 +796,100 @@ test("note: a session that came from the sender (a run's fork resumed by hand) i
   assert.doesNotMatch(read, /LIN-HANDOFF|LIN-OWNER-3/, read);
 });
 
-test("cloud features back on: a page whose notes waited (cloud_off) gets its run queued", async () => {
-  const file = page("cloud-back.html");
-  const id = await openAs(file, "cloud-back");
-  await send(id, "held while cloud was off");
+/** `feedback` as an agent runs it in `cwd`, with only the session the arguments name. */
+function feedbackCli(args: string[], env: NodeJS.ProcessEnv, cwd: string) {
+  const r = spawnSync(process.execPath, [path.resolve("src/cli/main.ts"), "feedback", ...args], {
+    cwd,
+    env: { ...agentEnv(), ...env },
+    encoding: "utf8",
+  });
+  return { status: r.status, out: r.stdout + r.stderr };
+}
+
+test("note: the sender's project feedback, through the server, leaves its own note out", async () => {
+  const repo = path.join(WORK, "project-feedback");
+  fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+  const file = page("pf.html", repo);
+  const id = await openAs(file, "pf-author");
+  const a = { harness: "omp", sessionId: "pf-sender" };
+  assert.equal((await req("/api/note", { file, text: "PF-A-NOTE", session: a })).ok, true);
+  await send(id, "PF-OWNER-NOTE");
   const db = new DatabaseSync(path.join(STATE, "hub.db"));
+  const { project_id: projectId } = db
+    .prepare("SELECT project_id FROM artifacts WHERE id = ?")
+    .get(id) as { project_id: string };
+  db.close();
+  const mine = await req("/api/feedback", { project: projectId, session: a, peek: true });
+  assert.doesNotMatch(JSON.stringify(mine), /PF-A-NOTE/);
+  // Its note comes first, so the owner's after it waits too: said so, not "answered".
+  assert.deepEqual((mine as { waiting?: string[] }).waiting, [file]);
+  const viaCli = feedbackCli(["--peek", "--session", "omp:pf-sender"], ENV, repo);
+  assert.equal(viaCli.status, 0, viaCli.out);
+  assert.doesNotMatch(viaCli.out, /PF-A-NOTE/);
+  assert.match(viaCli.out, /status: waiting/, viaCli.out);
+  assert.doesNotMatch(viaCli.out, /has been answered/, viaCli.out);
+  // Anyone else gets it.
+  const theirs = await req("/api/feedback", { project: projectId, peek: true });
+  assert.match(JSON.stringify(theirs), /PF-A-NOTE/);
+});
+
+test("note: with no server, the sender's feedback (a page's and its checkout's) leaves its own note out", async () => {
+  const state = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-wake-direct-")));
+  const repo = path.join(WORK, "direct");
+  fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+  const file = page("direct.html", repo);
   try {
-    // Attach is set per page (its page id), which a copy's id stands for only without one.
-    const pageId =
-      (
-        db.prepare("SELECT page_id FROM artifacts WHERE id = ?").get(id) as {
-          page_id: string | null;
-        }
-      ).page_id || id;
-    db.prepare(
-      "INSERT INTO attach_settings (scope, scope_id, state) VALUES ('page', ?, 'on') ON CONFLICT DO UPDATE SET state = 'on'",
-    ).run(pageId);
-    db.prepare("DELETE FROM runs WHERE artifact_id = ?").run(id);
-    db.prepare(
-      "INSERT INTO runs (id, kind, artifact_id, seq_from, seq_to, status, reason) VALUES ('run-cloud-off', 'note', ?, 1, 1, 'stopped', 'cloud_off')",
-    ).run(id);
-    const on = await req("/api/settings/cloud", { on: true });
-    assert.equal((on as { error?: string }).error, undefined, JSON.stringify(on));
-    const queued = db
-      .prepare("SELECT status FROM runs WHERE artifact_id = ? AND id != 'run-cloud-off'")
-      .all(id) as { status: string }[];
-    assert.equal(queued.length, 1, "a run is queued for the held note");
+    const store = await SessionStore.open(state);
+    try {
+      const s = store.ensure(file);
+      store.addUserBatch(s, [{ id: "i1", kind: "message", text: "DIRECT-A-NOTE" }], {
+        author: "Agent (omp direct)",
+        sender: "omp:direct-sender",
+        released: true,
+      });
+      store.addUserBatch(s, [{ id: "i2", kind: "message", text: "DIRECT-OWNER" }], {
+        released: true,
+      });
+    } finally {
+      store.close();
+    }
+    // Nothing listens on this port: the CLI reads hub.db itself.
+    const env = { AUSTERE_AXI_STATE_DIR: state, AUSTERE_AXI_PORT: String(await freePort()) };
+    const run = (...args: string[]) => feedbackCli([...args, "--peek"], env, repo);
+    for (const args of [[file], []]) {
+      const mine = run(...args, "--session", "omp:direct-sender");
+      assert.equal(mine.status, 0, mine.out);
+      assert.doesNotMatch(mine.out, /DIRECT-A-NOTE/, `feedback ${args.join(" ")}: ${mine.out}`);
+      assert.match(mine.out, /status: waiting/, `feedback ${args.join(" ")}: ${mine.out}`);
+      const theirs = run(...args);
+      assert.match(theirs.out, /DIRECT-A-NOTE/, `feedback ${args.join(" ")}: ${theirs.out}`);
+    }
+    assert.equal(fs.existsSync(path.join(state, "server.lock")), false, "no server was started");
   } finally {
-    await req("/api/settings/cloud", { on: false });
-    db.prepare("DELETE FROM attach_settings WHERE scope = 'page'").run();
-    db.close();
+    fs.rmSync(state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
+});
+
+test("a page shared with --auto wakes no session: a teammate's unreleased note, nor the owner's, starts no turn", async () => {
+  const file = page("auto-shared.html");
+  const id = await openAs(file, "auto-s");
+  await openAs(page("auto-other.html"), "auto-s");
+  assert.notEqual((await wakePoll("auto-s", "client-auto")).status, "wake");
+  const shared = await req("/api/share", { file, name: "Cy", auto: true });
+  assert.equal(shared.error, undefined);
+  const cookie = await claimLink(PORT, (shared as { link?: string }).link ?? "");
+  const asCy = {
+    "x-austere-key": "",
+    cookie,
+    host: `127.0.0.1:${PORT}`,
+    origin: `http://127.0.0.1:${PORT}`,
+  };
+  const sent = await req(`/s/${id}/send`, { items: [{ kind: "message", text: "AUTO-CY" }] }, asCy);
+  assert.equal(sent.error, undefined, JSON.stringify(sent));
+  assert.match(JSON.stringify(await req("/api/feedback", { file, peek: true })), /AUTO-CY/);
+  await send(id, "AUTO-OWNER");
+  assert.notEqual((await wakePoll("auto-s", "client-auto", 500)).status, "wake");
+  // The link is gone: the owner's notes wake the session again.
+  await req("/api/share/revoke", { key: "Cy" });
+  assert.equal((await wakePoll("auto-s", "client-auto", 5_000)).status, "wake");
 });

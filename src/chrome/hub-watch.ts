@@ -22,7 +22,6 @@ export interface WatchApp {
 
 /** Why a page needs the owner, each with a notification's second line: the most pressing first, as hub-reason.ts ranks them. */
 const NEEDS: { is(p: ShellPage): boolean; says: string }[] = [
-  { is: (p) => p.failed > 0, says: "The agent's last run failed." },
   { is: (p) => p.changed > 0, says: "The agent changed it since you looked." },
   { is: (p) => p.held > 0, says: "A note is held for you to release." },
 ];

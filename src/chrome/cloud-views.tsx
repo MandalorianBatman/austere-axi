@@ -662,8 +662,6 @@ export function SharedView(): ReactElement {
                       <StatusIcon
                         row={{
                           group: "quiet",
-                          failed: false,
-                          run_active: false,
                           reason: "quiet",
                         }}
                       />

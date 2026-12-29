@@ -145,7 +145,7 @@ function ShareDialog({
 }): ReactElement {
   const [made, setMade] = useState<ShareMade | null>(null);
   const [error, setError] = useState("");
-  // An untouched notes choice is the saved default: leave it to the server, which holds the notes where an attached agent rules auto out.
+  // An untouched notes choice is the saved default: leave it to the server.
   // A click counts too: clicking the radio that is already selected fires no change, and it is still the owner's choice.
   const touched = useRef(false);
   const form = useForm({

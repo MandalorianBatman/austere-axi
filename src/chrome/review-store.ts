@@ -6,15 +6,12 @@ import type { PageAgent } from "../shared/sync.ts";
 import { create } from "zustand";
 import type {
   Ask,
-  AttachInfo,
   Entry,
   HistoryData,
   Mode,
   OutboxEntry,
   QueueItem,
   RenderIssue,
-  RunMark,
-  RunSummary,
   WakeInfo,
 } from "./review-types.ts";
 import { BOOT, HOSTED, LS, SID, SS, VIEWER, onPageEnter } from "./review-env.ts";
@@ -66,8 +63,6 @@ export interface ReviewState {
   /** False until the server's first answer: the Conversation shows a skeleton, not "Nothing sent yet". */
   loaded: boolean;
   transcript: Entry[];
-  /** The owner's Conversation entries for agent runs, by `<run id>:start|end`: from the `run` events and `/runs`, never stored. */
-  runMarks: Record<string, RunMark>;
   presence: string;
   /** When the agent took the notes it works on, by this browser's clock; null when no agent has them. */
   since: number | null;
@@ -102,23 +97,8 @@ export interface ReviewState {
   folds: Fold[];
   connected: boolean;
   links: { remote?: string } | null;
-  /** The Agent pill's setting (GET /attach); null until the first answer. */
-  attachInfo: AttachInfo | null;
-  /** The newest run of the attached agent, from the `run` events and the setting. */
-  run: RunSummary | null;
-  /** The reason that came with the run's last event. */
-  runMessage: string;
-  /** The failed run's log, once asked for. */
-  runLog: string[] | null;
-  /** How many `run` events came: an answer that was asked before one holds an older run. */
-  runEvents: number;
-  /** Moves when something asks for the setting again. */
-  attachTick: number;
-  /** A change of the setting is on its way to the server. */
-  attachBusy: boolean;
-  attachError: string;
-  /** Which view the panel shows: the notes, or the Agent or History panel that opens over them. */
-  panel: "notes" | "agent" | "history";
+  /** Which view the panel shows: the notes, or the History panel that opens over them. */
+  panel: "notes" | "history";
   /** The History panel: one statement's earlier texts, or (null) every revision. */
   historyFor: string | null;
   /** The owner's history, kept current by useHistoryFeed; null until the first answer. */
@@ -174,7 +154,6 @@ const initial = (): ReviewState => ({
   outboxUnsaved: false,
   loaded: false,
   transcript: [],
-  runMarks: {},
   presence: "idle",
   since: null,
   wake: null,
@@ -200,14 +179,6 @@ const initial = (): ReviewState => ({
   folds: [],
   connected: false,
   links: null,
-  attachInfo: null,
-  run: null,
-  runMessage: "",
-  runLog: null,
-  runEvents: 0,
-  attachTick: 0,
-  attachBusy: false,
-  attachError: "",
   panel: "notes",
   historyFor: null,
   hist: null,

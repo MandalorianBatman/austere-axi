@@ -6,7 +6,6 @@ import type { ReactElement, ReactNode } from "react";
 import { Archive, ChevronRight, Folder, PanelRight } from "lucide-react";
 import type { ShellPage } from "../shared/hub-api.ts";
 import { moveItem } from "./page-actions.ts";
-import { AgentRow, useAgentWord } from "./review-attach.tsx";
 import { OWNER, SID } from "./review-env.ts";
 import { ago } from "./review-format.ts";
 import { openHistory } from "./review-history.ts";
@@ -108,6 +107,32 @@ function Divider({ height }: { height: number }): ReactElement {
         setSplit(to);
       }}
     />
+  );
+}
+
+/**
+ * The agent's state in one word: it listens, works, is busy in another turn of its session, waits idle in one, or nobody
+ * is there.
+ */
+function useAgentWord(): string {
+  return useReview((s) => {
+    if (s.presence === "listening") return "Listening";
+    if (s.presence === "working" || s.presence === "stale") return "Working";
+    if (s.wake?.state === "busy") return "Busy";
+    return s.wake ? "Idle" : "Nobody";
+  });
+}
+
+/** The agent in a few words: "Idle · claude", the harness when one is known. */
+function AgentRow(): ReactElement {
+  const word = useAgentWord();
+  const harness = useReview((s) => s.wake?.harness);
+  const presence = useReview((s) => s.presence);
+  return (
+    <Row label="Agent">
+      <span className="agent-dot" data-presence={presence} aria-hidden="true" />
+      <span className="prop-text">{harness ? `${word} · ${harness}` : word}</span>
+    </Row>
   );
 }
 
@@ -258,7 +283,6 @@ function FoldRow({
   );
 }
 
-/** Details folded: "austere-axi · Listening · v4", leaving out what is not known. */
 /** The folded Details row, as the board's "austere-axi · Listening · v4": the project and the agent's word, then what is
  * kept whole (notes no agent has yet, as the bar's pill says them, and the version). */
 function usePropsSummary(here: ShellPage | undefined): { summary: string; keep: string } {

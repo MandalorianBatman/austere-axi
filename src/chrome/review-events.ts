@@ -3,20 +3,13 @@
 import { parseServerFrame } from "../shared/sync.ts";
 import type { ClientPresence } from "../shared/sync.ts";
 import { BASE, BOOT, OWNER } from "./review-env.ts";
-import { loadRunMarks, onRunEvent, reloadAttach } from "./review-attach.ts";
 import { reload, showBanner } from "./review-banner.ts";
 import { post } from "./review-bridge.ts";
 import { loadFrame, reportRenderErrors } from "./review-frame.ts";
 import { getRoster } from "./review-presence.ts";
 import { S, set } from "./review-store.ts";
 import { mergeEntries } from "./review-transcript.ts";
-import type {
-  ChangedEvent,
-  Entry,
-  PresenceEvent,
-  RunEvent,
-  SnapshotEvent,
-} from "./review-types.ts";
+import type { ChangedEvent, Entry, PresenceEvent, SnapshotEvent } from "./review-types.ts";
 
 let disconnectedAt = 0;
 
@@ -76,13 +69,6 @@ export function connect(): () => void {
       if (f && (f.t === "hello" || f.t === "status" || f.t === "focus" || f.t === "bye"))
         getRoster()?.handle(f);
     });
-    // The Agent pill: the setting and the runs, again on each (re)connect; then each run's changes as they happen.
-    source.addEventListener("snapshot", () => {
-      reloadAttach();
-      void loadRunMarks();
-    });
-    source.addEventListener("attach", reloadAttach);
-    source.addEventListener("run", (e) => onRunEvent(JSON.parse(e.data) as RunEvent));
   }
   source.addEventListener("snapshot", (e) => {
     const d: SnapshotEvent = JSON.parse(e.data);

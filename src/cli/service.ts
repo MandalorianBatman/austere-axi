@@ -9,12 +9,11 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { commandLine } from "./adapters/config.ts";
 import { parseLinkUrl } from "./net.ts";
 import { lockedPort, stateDirHolder } from "./lock.ts";
 import type { LockHolder } from "./lock.ts";
 import { CLI_ENTRY, REAL_PORT, canonicalFile, stateDir } from "./paths.ts";
-import { programFile, systemProgram } from "./programs.ts";
+import { commandLine, programFile, systemProgram } from "./programs.ts";
 import {
   launchdSettings,
   launcherConfig,

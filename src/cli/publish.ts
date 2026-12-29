@@ -46,7 +46,7 @@ export function flagConflict({
 
 /**
  * Upload `abs` (a canonical path) filed under the project the local hub has for it. Throws CloudError as
- * `cloud.publish` does; the attach and --auto check belongs to the caller, which knows where the hub is.
+ * `cloud.publish` does.
  */
 export async function publishFile(abs: string, flags: PublishFlags = {}): Promise<Published> {
   const conflict = flagConflict(flags);

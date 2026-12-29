@@ -1,7 +1,7 @@
 // The conversation's entries: merged in from the server's events (or, hosted, the socket's rows), and older ones on request.
 import { thisPage } from "./review-env.ts";
 import { S, set } from "./review-store.ts";
-import type { Entry, RunMark } from "./review-types.ts";
+import type { Entry } from "./review-types.ts";
 
 /** Entries by id: a new one joins, a changed one replaces its old self, a discarded one goes; oldest first. */
 export function mergeEntries(entries: Entry[]): void {
@@ -43,9 +43,4 @@ export async function loadEarlier(): Promise<void> {
       composerRetry: false,
     });
   }
-}
-
-/** An agent run's start or end, as an entry among the Conversation's (the owner's). */
-export function putRunMark(key: string, mark: RunMark): void {
-  set({ runMarks: { ...S().runMarks, [key]: mark } });
 }

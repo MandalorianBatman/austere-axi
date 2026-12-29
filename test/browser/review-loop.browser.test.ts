@@ -1174,18 +1174,14 @@ test("the queue numbers its notes and brings a new one into view; History takes 
     assert.deepEqual(await numbers(), ["1", "2", "3", "4", "5"]);
     assert.ok((await scroll()).top > 0, "the list did not jump back to its first note");
 
-    // The Agent popover hangs from its row. History fills the bottom part: the queue and the composer take no focus
+    // History fills the bottom part: the queue and the composer take no focus
     // until the back arrow returns the notes.
     const inert = () =>
       page
         .locator(".panel-bottom > .log, .panel-bottom > .queue, .panel-bottom > .composer")
         .evaluateAll((els) => els.map((el) => (el as HTMLElement).inert));
-    await page.click(".attach-pill");
-    await page.locator(".attach-pop").waitFor({ state: "visible" });
     assert.deepEqual(await inert(), [false, false, false]);
-    await page.keyboard.press("Escape");
     await page.click(".prop-versions");
-    await page.locator(".attach-pop").waitFor({ state: "hidden" });
     await page.locator(".hist").waitFor({ state: "visible" });
     assert.deepEqual(await inert(), [true, true, true]);
     await page.click(".hist-close");

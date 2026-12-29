@@ -27,7 +27,6 @@ export interface RevisionRow {
   source: RevisionSource;
   program: string;
   program_sha: string;
-  run_id: string | null;
   agent_session_id: string | null;
   seq_from: number | null;
   seq_to: number | null;
@@ -37,8 +36,6 @@ export interface RevisionRow {
 export interface RevisionContext {
   source: RevisionSource;
   at?: number;
-  /** The agent run it happened in (`AUSTERE_AXI_RUN_ID`); its note range is then the cause. */
-  runId?: string | null;
   /** `agent_sessions.id` of the harness session that ran the command. */
   agentSessionId?: string | null;
 }
@@ -93,21 +90,10 @@ export function hasFts(db: sqlite.DatabaseSync): boolean {
 }
 
 /**
- * The notes an agent change answers, as a range of note seqs. In a run, the run's own range;
- * else the notes of this copy that were delivered and not answered yet (what `markWorking`
- * marks, but read again for each change, so a second patch for the same notes has the cause too).
+ * The notes an agent change answers, as a range of note seqs: the notes of this copy that were
+ * delivered and not answered yet (what `markWorking` marks, but read again for each change, so a second patch for the same notes has the cause too).
  */
-function causeOf(
-  db: sqlite.DatabaseSync,
-  artifactId: string,
-  runId: string | null,
-): { from: number; to: number } | null {
-  if (runId) {
-    const run = db
-      .prepare("SELECT seq_from, seq_to FROM runs WHERE id = ?")
-      .get(runId) as unknown as { seq_from: number | null; seq_to: number | null } | undefined;
-    if (run?.seq_from != null && run.seq_to != null) return { from: run.seq_from, to: run.seq_to };
-  }
+function causeOf(db: sqlite.DatabaseSync, artifactId: string): { from: number; to: number } | null {
   const r = db
     .prepare(
       "SELECT MIN(seq) AS lo, MAX(seq) AS hi FROM notes WHERE artifact_id = ? AND seq IS NOT NULL AND state != 'discarded' AND seen_at IS NOT NULL AND done_at IS NULL",
@@ -140,24 +126,13 @@ export function recordRevision(
     // Another process may have recorded it since: the head is read again under the lock.
     const head = headRevision(db, artifactId);
     if (head?.program_sha === sha) return null;
-    const runId =
-      ctx.runId ??
-      (
-        db
-          .prepare(
-            "SELECT id FROM runs WHERE artifact_id = ? AND status = 'running' ORDER BY started_at DESC LIMIT 1",
-          )
-          .get(artifactId) as unknown as { id: string } | undefined
-      )?.id ??
-      null;
     // An agent's change answers notes. A restore is the owner's act, and what `open` finds is a hand edit or a baseline.
-    const cause =
-      ctx.source === "patch" || ctx.source === "file" ? causeOf(db, artifactId, runId) : null;
+    const cause = ctx.source === "patch" || ctx.source === "file" ? causeOf(db, artifactId) : null;
     const rev = (head?.rev ?? 0) + 1;
     const at = ctx.at ?? Date.now();
     const info = db
       .prepare(
-        "INSERT INTO revisions (artifact_id, rev, at, source, program, program_sha, run_id, agent_session_id, seq_from, seq_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO revisions (artifact_id, rev, at, source, program, program_sha, agent_session_id, seq_from, seq_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         artifactId,
@@ -166,7 +141,6 @@ export function recordRevision(
         ctx.source,
         program,
         sha,
-        runId,
         ctx.agentSessionId ?? null,
         cause?.from ?? null,
         cause?.to ?? null,
@@ -186,7 +160,6 @@ export function recordRevision(
       source: ctx.source,
       program,
       program_sha: sha,
-      run_id: runId,
       agent_session_id: ctx.agentSessionId ?? null,
       seq_from: cause?.from ?? null,
       seq_to: cause?.to ?? null,
@@ -249,7 +222,6 @@ export async function recordWithHub(
         : undefined;
       const rev = recordRevision(hub.db, artifactId, html, {
         source,
-        runId: process.env.AUSTERE_AXI_RUN_ID || null,
         agentSessionId: agent?.id ?? null,
       });
       after?.(hub.db, rev);
@@ -436,7 +408,6 @@ export interface RevisionSummary {
   /** The first revision: how many statements the page began with. */
   created?: number;
   cause: CauseNote[];
-  run_id: string | null;
   agent_session_id: string | null;
 }
 
@@ -493,7 +464,6 @@ export function revisionLog(
       removed,
       ...(r.rev === 1 ? { created: changed.length } : {}),
       cause: causeNotes(db, artifactId, r.seq_from, r.seq_to),
-      run_id: r.run_id,
       agent_session_id: r.agent_session_id,
     }));
 }

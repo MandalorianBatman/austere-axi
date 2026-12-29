@@ -259,13 +259,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       unanswered: 0,
       addressed: 0,
       held: 0,
-      attach: "off",
       needs_you: false,
       changed: 0,
-      failed: 0,
       waiting_on_agent: false,
       taker: null,
-      run_active: false,
       group: "quiet",
     };
     const answers: Record<string, unknown> = {

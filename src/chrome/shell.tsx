@@ -1,7 +1,7 @@
 // The owner's app: the hub and the review pages, in one document (the local server serves it at / and at /s/<id> to the
 // owner; austere-cloud at / and, with HubBoot.pageApp, at /p/<id> to an account with access to the page). A sidebar of
 // projects and their pages stays drawn while the router swaps what is beside it:
-// the hub's views Inbox (default) · Pages · Notes · Runs · Settings (settings.tsx) and search over /hub/api
+// the hub's views Inbox (default) · Pages · Notes · Settings (settings.tsx) and search over /hub/api
 // (src/cli/hub-api.ts), or a review page (review-app.tsx's ReviewPage, with its own data from /s/<id>/boot).
 // React over one store (hub-store.ts), shadcn's Sidebar for the frame, toasts for what a change says. The server
 // answers only the owner (the cookie); this page holds no secret of its own.
@@ -27,7 +27,7 @@ import { S, useReview } from "./review-store.ts";
 import { SHARED, sharedGroup, useSide } from "./review-side.ts";
 import { REVIEW_IO } from "./review-sidebar.tsx";
 import type { Boot } from "./review-types.ts";
-import { InboxView, NotesView, PagesView, RunsView, SearchView } from "./hub-views.tsx";
+import { InboxView, NotesView, PagesView, SearchView } from "./hub-views.tsx";
 import type { ProjectSummary, ShellPage, SidebarRow } from "../shared/hub-api.ts";
 import type { PageMenuItems } from "./page-menu.tsx";
 import {
@@ -164,8 +164,6 @@ function Content(): ReactElement | null {
       return <SharedView />;
     case "notes":
       return <NotesView />;
-    case "runs":
-      return <RunsView />;
     case "settings":
       return <SettingsView />;
     case "search":
@@ -512,7 +510,7 @@ const pageRoute = createRoute({
   errorComponent: PageError,
 });
 // The hub's links open a copy through the server (/hub/open/<id>, as copied links still do): in the app, a copy's id
-// is its page's id, and `?part=` and `?attach=1` become the fragment the page reads (review-nav.ts). The link's own
+// is its page's id, and `?part=` becomes the fragment the page reads (review-nav.ts). The link's own
 // fragment (#share, #publish from a row's menu) goes along, as a browser keeps it through the server's redirect.
 const openRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -522,7 +520,6 @@ const openRoute = createRoute({
     const fragment = new URLSearchParams(at.hash.replace(/^#/, ""));
     const part = asked.get("part") || "";
     if (/^[A-Za-z_][\w$-]{0,199}$/.test(part)) fragment.set("part", part);
-    if (asked.get("attach") === "1") fragment.set("attach", "1");
     throw redirect({
       href: `/s/${params.id}${fragment.size ? `#${fragment}` : ""}`,
       replace: true,

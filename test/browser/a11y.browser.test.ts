@@ -128,13 +128,9 @@ async function ownerPage(file: string, width = 1280) {
     await page.locator(".panel-toggle").click();
     await page.locator('.fold-row[aria-controls="fold-props"]').click();
   }
-  await page.waitForSelector(".attach-pill");
+  await page.waitForSelector(".agent-dot");
   return { page, context, problems };
 }
-
-/** What has focus: the class of the element, and whether it sits inside `inside`. */
-const focusIn = (page: Page, inside: string) =>
-  page.evaluate((sel) => !!document.activeElement?.closest(sel), inside);
 
 async function criticalViolations(page: Page): Promise<string[]> {
   await page.addScriptTag({ path: AXE });
@@ -148,34 +144,11 @@ async function criticalViolations(page: Page): Promise<string[]> {
   });
 }
 
-test("Enter on the Agent row opens the popover and focus lands inside it", async (t) => {
-  if (skipReason) return t.skip(skipReason);
-  const { page, context, problems } = await ownerPage(writePage("enter"));
-  try {
-    await page.focus(".attach-pill");
-    await page.keyboard.press("Enter");
-    await page.locator(".attach-pop").waitFor({ state: "visible" });
-    // Focus moves in once the key is released; the key's own click must not have closed the popover by then.
-    await page.waitForFunction(() => !!document.activeElement?.closest(".attach-pop"));
-    assert.ok(await page.locator(".attach-pop").isVisible(), "the popover stays open");
-    assert.ok(await focusIn(page, ".attach-pop"), "focus is inside the popover");
-    await page.keyboard.press("Escape");
-    await page.locator(".attach-pop").waitFor({ state: "hidden" });
-    assert.deepEqual(problems, []);
-  } finally {
-    await context.close();
-  }
-});
-
-test("axe finds nothing critical with Notes, Agent and History showing", async (t) => {
+test("axe finds nothing critical with Notes and History showing", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context } = await ownerPage(writePage("axe"));
   try {
     assert.deepEqual(await criticalViolations(page), [], "Notes");
-    await page.click(".attach-pill");
-    await page.locator(".attach-pop").waitFor({ state: "visible" });
-    assert.deepEqual(await criticalViolations(page), [], "Agent");
-    await page.keyboard.press("Escape");
     await page.click(".prop-versions");
     await page.locator(".hist-pick").first().waitFor();
     assert.deepEqual(await criticalViolations(page), [], "History");
@@ -223,25 +196,6 @@ test("Share and History give focus back to what opened them", async (t) => {
     await page.click(".hist-close");
     await page.locator(".hist").waitFor({ state: "hidden" });
     await focusIs(/prop-versions/, "back arrow");
-  } finally {
-    await context.close();
-  }
-});
-
-test("at 1280 px the Agent popover hangs under its row and stays on screen", async (t) => {
-  if (skipReason) return t.skip(skipReason);
-  const { page, context } = await ownerPage(writePage("place"));
-  try {
-    await page.click(".attach-pill");
-    await page.locator(".attach-pop").waitFor({ state: "visible" });
-    await page.waitForTimeout(200);
-    const pop = (await page.locator(".attach-pop").boundingBox())!;
-    const pill = (await page.locator(".attach-pill").boundingBox())!;
-    assert.ok(pop.y >= pill.y + pill.height, `popover ${JSON.stringify(pop)} covers the row`);
-    assert.ok(
-      pop.x >= 0 && pop.x + pop.width <= 1280,
-      `popover ${JSON.stringify(pop)} is on screen`,
-    );
   } finally {
     await context.close();
   }

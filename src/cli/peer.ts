@@ -67,8 +67,8 @@ export interface PeerHost {
   /** Whether the owner has this session's review page open. */
   viewing: (s: Session) => boolean;
   /**
-   * Whether an agent takes this page's notes without a poll: attach is on, or an agent session's
-   * client waits to be woken on it (or is in a turn). A hosted note must then arrive with nobody
+   * Whether an agent takes this page's notes without a poll: an agent session's client waits to
+   * be woken on it (or is in a turn). A hosted note must then arrive with nobody
    * watching the page.
    */
   agentWaiting: (s: Session) => boolean;

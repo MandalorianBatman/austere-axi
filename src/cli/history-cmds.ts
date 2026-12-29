@@ -74,7 +74,6 @@ export function historyOutput(
           removed: r.removed.length ? r.removed : undefined,
           cause: causeLine(r.cause),
           by: agentLabel(db, r.agent_session_id),
-          run: r.run_id ?? undefined,
         }))
       : "none",
     copied: origins.length

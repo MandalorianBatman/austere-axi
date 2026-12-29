@@ -19,17 +19,13 @@ import {
 } from "../src/cli/caller.ts";
 import type { ProcInfo, ProcessTable } from "../src/cli/caller.ts";
 import {
-  linkPage,
   listSessions,
   liveness,
   parseCallerReport,
-  recordContinuation,
   registerSession,
-  sessionLineage,
+  keyLineage,
 } from "../src/cli/agent-sessions.ts";
 import { openDatabase } from "../src/cli/hub.ts";
-import { newestContinuation } from "../src/cli/attach.ts";
-import { sessionEdge } from "../src/cli/dispatch.ts";
 import { freePort } from "./port.ts";
 
 const MAIN = path.resolve("src/cli/main.ts");
@@ -409,42 +405,18 @@ test("roles: the first session to open or patch a copy is its author, later ones
       "unknown",
     );
 
-    // A14: omp continued the session in a new one; the dispatcher links it as an editor.
-    const next = recordContinuation(
-      db,
-      ra.id,
-      "0a1b2c3d-9999-4222-8333-444455556666",
-      "continuation",
-      9000,
+    // A session recorded as a continuation or fork (0.45.0 and before wrote these) carries the
+    // conversations it came from: each of them counts as the sender of its own notes for it.
+    const addSession = db.prepare(
+      "INSERT INTO agent_sessions (id, harness, session_id, parent_id, parent_kind, first_seen, last_seen) VALUES (?, 'omp', ?, ?, ?, 9000, 9000)",
     );
-    assert.deepEqual(
-      [next.harness, next.parent_id, next.parent_kind, next.cwd],
-      ["omp", ra.id, "continuation", "/w"],
-    );
-    linkPage(db, "aaaaaaaaaaaa", next.id, "editor", 9000);
-    assert.equal(listSessions(db, { artifactId: "aaaaaaaaaaaa" })[0].session.id, next.id);
-    // A `same` run that forked an open Claude Code session records a continuation, so the page's
-    // author follows to the fork and the next run resumes it; a `fork` run's session is not followed.
-    assert.equal(newestContinuation(db, ra).id, next.id);
-    const forked = recordContinuation(db, next.id, "fork-of-next", sessionEdge("fork"), 9100);
-    assert.equal(newestContinuation(db, ra).id, next.id);
-    const sameFork = recordContinuation(db, next.id, "same-fork", sessionEdge("same"), 9200);
-    assert.equal(newestContinuation(db, ra).id, sameFork.id);
-    assert.equal(forked.parent_kind, "fork");
-    assert.equal(sessionEdge("new"), "continuation");
-    // A run that resumes the fork of a fork carries every one of their conversations: each of
-    // them counts as the sender of its own notes for that run (continuation and fork edges).
-    assert.deepEqual(sessionLineage(db, sameFork), [
-      "omp:same-fork",
-      `omp:${next.session_id}`,
+    addSession.run("next", "next-session", ra.id, "continuation");
+    addSession.run("fork", "fork-session", "next", "fork");
+    assert.deepEqual(keyLineage(db, "omp:fork-session"), [
+      "omp:fork-session",
+      "omp:next-session",
       `omp:${ra.session_id}`,
     ]);
-    assert.deepEqual(sessionLineage(db, forked), [
-      "omp:fork-of-next",
-      `omp:${next.session_id}`,
-      `omp:${ra.session_id}`,
-    ]);
-    assert.throws(() => recordContinuation(db, "nope", "x", "fork"), /no agent session nope/);
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
@@ -498,7 +470,7 @@ test("open, patch, poll, reply and feedback print the session line and register 
   r = await cli({ DSH_SESSION_ID: DSH }, ["feedback", FILE, "--all"]);
   assert.equal(line(r.out), "dsh 01aaaa registered", r.out);
   r = await cli({}, ["feedback", FILE]);
-  assert.equal(line(r.out), "not detected (attach: new only)", r.out);
+  assert.equal(line(r.out), "not detected", r.out);
   // A page opened with no session: the project poll below listens to it too.
   assert.equal((await cli({}, ["open", OTHER])).code, 0);
   r = await cli({}, [
