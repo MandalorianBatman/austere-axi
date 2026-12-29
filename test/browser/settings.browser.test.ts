@@ -610,6 +610,7 @@ test("settings forms: a bad entry says why beside the field, Enter submits, the 
 
 test("settings: a switch the server refused goes back, with an error toast; untouched notes fields follow a new default", async (t) => {
   if (skipReason) return t.skip(skipReason);
+  assert.equal((await call("POST", "/api/share/default", { auto: false })).status, 200);
   const { page, context, problems } = await ownerTab();
   try {
     const cloud = part(page, "about").locator('[data-slot="cloud"]').getByRole("switch");
