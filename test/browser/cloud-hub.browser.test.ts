@@ -69,13 +69,10 @@ function shellPage(
     unanswered: 0,
     addressed: 0,
     held: 0,
-    attach: "off",
     needs_you: false,
     changed: 0,
-    failed: 0,
     waiting_on_agent: false,
     taker: null,
-    run_active: false,
     group: "quiet",
     cloud: { expires_at: expiresIn(days), notes, people: grants.get(id)?.length ?? 0 },
   };

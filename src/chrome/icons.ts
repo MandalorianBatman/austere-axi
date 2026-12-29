@@ -29,7 +29,6 @@ export const ICONS = {
     p("M12 7v6M9 10h6"),
   ],
   pointer: [p("m5 4 6 15 2-6 6-2z")],
-  terminal: [p("m5 8 4 4-4 4"), p("M12 17h7")],
   sliders: [
     p("M4 6h8"),
     p("M18 6h2"),

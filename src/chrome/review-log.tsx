@@ -1,5 +1,5 @@
 // The Conversation: what the agent said, the notes that were sent (with their delivery receipts), the page's render
-// issues, and for the owner the agent runs. It follows the newest entry unless the reader has scrolled up.
+// issues. It follows the newest entry unless the reader has scrolled up.
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { ReactElement } from "react";
 import { fmtTime } from "./review-format.ts";
@@ -12,7 +12,7 @@ import { addToQueue } from "./review-notes.ts";
 import { heldAction } from "./review-send.ts";
 import { loadEarlier } from "./review-transcript.ts";
 import { readOnly, useReview } from "./review-store.ts";
-import type { Entry, QueueItem, RunMark } from "./review-types.ts";
+import type { Entry, QueueItem } from "./review-types.ts";
 import { Button } from "@/chrome/ui/button";
 import { ScrollArea } from "@/chrome/ui/scroll-area";
 import { Skeleton } from "@/chrome/ui/skeleton";
@@ -144,15 +144,6 @@ function Issues(): ReactElement | null {
   );
 }
 
-function RunRow({ mark }: { mark: RunMark }): ReactElement {
-  return (
-    <div className={`run-mark ${mark.tone}`}>
-      <span>{mark.text}</span>
-      <time>{fmtTime(mark.at)}</time>
-    </div>
-  );
-}
-
 function Message({ entry }: { entry: Entry }): ReactElement | null {
   const viewerName = useReview((s) => s.viewerName);
   const hostedOwner = useReview((s) => s.hostedOwner);
@@ -257,14 +248,8 @@ export function Log({ inert }: { inert?: boolean }): ReactElement {
         })),
       ]
     : s.transcript;
-  // The owner's run marks sit among the entries by time; with older entries not loaded yet, older marks wait too.
-  const since = s.more ? (entries[0]?.at ?? 0) : 0;
-  const marks = OWNER ? Object.values(s.runMarks).filter((m) => m.at >= since) : [];
-  const rows: (Entry | RunMark)[] = marks.length
-    ? [...entries, ...marks].sort((a, b) => a.at - b.at)
-    : entries;
   const heldIds = OWNER || s.hostedOwner ? s.transcript.filter((e) => e.held).map((e) => e.id) : [];
-  const count = rows.length + s.queue.length;
+  const count = entries.length + s.queue.length;
 
   const last = useRef({ count, first: entries[0]?.id });
   useLayoutEffect(() => {
@@ -331,13 +316,9 @@ export function Log({ inert }: { inert?: boolean }): ReactElement {
               </p>
             </div>
           ) : null}
-          {rows.map((row) =>
-            "tone" in row ? (
-              <RunRow key={`${row.id}:${row.tone === "start" ? "start" : "end"}`} mark={row} />
-            ) : (
-              <Message key={row.id} entry={row} />
-            ),
-          )}
+          {entries.map((e) => (
+            <Message key={e.id} entry={e} />
+          ))}
           {/* One held note has its own Release and Discard; with more, both for all of them at once. */}
           {heldIds.length > 1 ? (
             <div className="held-bar">

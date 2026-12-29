@@ -49,7 +49,6 @@ export function SheetToggle(): ReactElement {
       since: r.since,
       wake: r.wake,
       unread: r.unread,
-      attachInfo: r.attachInfo,
       hostedOwner: r.hostedOwner,
       isPublic: r.isPublic,
     })),
@@ -65,8 +64,7 @@ export function SheetToggle(): ReactElement {
   const status = [
     s.queued ? `${s.queued} note${s.queued === 1 ? "" : "s"} ready` : "",
     fresh ? "new reply" : "",
-    // None when an attached agent's pill says it.
-    presence.attached ? "" : presence.label,
+    presence.label,
   ]
     .filter(Boolean)
     .join(" · ");

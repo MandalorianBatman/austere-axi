@@ -5,7 +5,6 @@
 //   /s/:id/events server-sent events for the chrome
 //   /__austere/*  runtime, bundled packs, chrome assets
 //   /__austere/installed-packs/<name@version>/pack.js  packs from `components add`
-import { spawn } from "node:child_process";
 import { resolveSibling } from "./assets.ts";
 import fs from "node:fs";
 import http from "node:http";
@@ -62,23 +61,20 @@ import type {
 import { lockStateDir } from "./lock.ts";
 import {
   keyLineage,
-  listSessions,
-  liveness,
   noteAuthor,
   sessionKey,
   parseCallerReport,
   registerSession,
-  shortId,
 } from "./agent-sessions.ts";
 import type { CallerReport, SessionAction } from "./agent-sessions.ts";
-import { Wake, parseClientId } from "./wake.ts";
-import type { WakeAckResponse, WakeStatus } from "./wake.ts";
+import { Wake, autoConflict, parseClientId } from "./wake.ts";
+import type { LiveAuto, WakeAckResponse, WakeStatus } from "./wake.ts";
 import { parseSessionOverride } from "./caller.ts";
-import type { Caller, Liveness } from "./caller.ts";
+import type { Caller } from "./caller.ts";
 import { detectUnit } from "./service.ts";
 import type { ServerUnit, Supervisor } from "./service.ts";
 import { installedPackFile, pagePacks, readLock } from "./packs.ts";
-import { ChangeCounter, Hub, activeWorkNow } from "./hub.ts";
+import { ChangeCounter, Hub } from "./hub.ts";
 import { MANIFEST_PATH, webManifest } from "./manifest.ts";
 import { FAVICON_LINK, FAVICON_PATH, FAVICON_SVG } from "../shared/brand.ts";
 import { statementMap } from "../shared/statements.ts";
@@ -96,36 +92,6 @@ import {
   viewedRev,
 } from "./history.ts";
 import type { RevisionRow } from "./history.ts";
-import { Dispatcher, getRun, listRuns, logTail, summary } from "./dispatch.ts";
-import { TriggerScheduler, readTriggers } from "./triggers.ts";
-import type { RunEvent, RunSummary } from "./dispatch.ts";
-import {
-  AttachRefused,
-  attachReport,
-  authorOf,
-  autoConflict,
-  changeSetting,
-  effectiveAttach,
-  isRemoteProfile,
-  harnessInfos,
-  isAttachMode,
-  resolveSessionValue,
-  scopeIds,
-} from "./attach.ts";
-import type {
-  AttachFields,
-  AttachSettingRow,
-  AttachState,
-  AttachWhere,
-  EffectiveAttach,
-  HarnessInfo,
-  LiveAuto,
-} from "./attach.ts";
-import { adapterFor, findOnPath, spawnSpec } from "./adapters/index.ts";
-import { withoutCwdLookup } from "./programs.ts";
-import { readAdapters } from "./adapters/config.ts";
-import type { AdaptersConfig } from "./adapters/config.ts";
-import type { AttachMode } from "./adapters/types.ts";
 import {
   copyLabel,
   findProject,
@@ -163,7 +129,6 @@ import {
   shellSidebarProjectMore,
   shellPagesByActivity,
   shellProjects,
-  shellRuns,
   shellSearch,
 } from "./hub-api.ts";
 import type {
@@ -185,7 +150,6 @@ import type {
   ProjectsResponse,
   PulseResponse,
   HubBoot,
-  HubRunsResponse,
   SearchResponse,
   SettingsResponse,
   ThemeChoice,
@@ -438,81 +402,6 @@ export interface LoginResponse {
   ttlMs: number;
 }
 
-/** /api/run/stop and /s/:id/run/stop: how many runs of the page ended. */
-export interface RunStopResponse {
-  ok: true;
-  stopped: number;
-}
-
-/** GET /s/:id/runs: the page's runs, the newest first. */
-export interface RunsResponse {
-  runs: RunSummary[];
-}
-
-/** GET /s/:id/run/:runId/log: the last lines of a run's log. */
-export interface RunLogResponse {
-  run: RunSummary;
-  tail: string[];
-}
-
-/** GET /s/:id/attach: what the owner's attach popover shows. */
-export interface AttachInfo {
-  effective: EffectiveAttach;
-  /** The page's own row (shared by every copy, A19), and the project's. */
-  page: AttachSettingRow | null;
-  project: { id: string; name: string; setting: AttachSettingRow | null } | null;
-  /** Where a run would go now; `session` is the short id of the session it resumes or forks, null for a new one. */
-  target: { mode: AttachMode; harness: string; session: string | null };
-  /** The page's author session, which `author` resolves to (Q11). */
-  author: { id: string; harness: string; short: string } | null;
-  /** The agent sessions registered for this copy. */
-  sessions: {
-    id: string;
-    harness: string;
-    short: string;
-    roles: string[];
-    lastSeen: number;
-    liveness: Liveness;
-  }[];
-  /** Every adapter by name; omp's model list when `omp models` answered in time. */
-  harnesses: Record<string, HarnessInfo & { models?: string[] }>;
-  run: RunSummary | null;
-  /** The size of the session file a same or fork run resends, when known. */
-  sessionFileSize: number | null;
-  warnings: string[];
-  auto: string | null;
-}
-
-/** How many lines of a run's log "View log" shows. */
-const LOG_TAIL_LINES = 200;
-
-/** The chat model selectors in `omp models --json` output (`{ models: [{ selector, kind }] }`), or null. */
-function modelSelectors(json: string): string[] | null {
-  let data: unknown;
-  try {
-    data = JSON.parse(json);
-  } catch {
-    return null;
-  }
-  if (!data || typeof data !== "object" || !("models" in data) || !Array.isArray(data.models))
-    return null;
-  const names: string[] = [];
-  for (const m of data.models as unknown[]) {
-    if (
-      !m ||
-      typeof m !== "object" ||
-      !("selector" in m) ||
-      typeof m.selector !== "string" ||
-      m.selector.length > 200
-    )
-      continue;
-    if ("kind" in m && m.kind !== "chat") continue;
-    names.push(m.selector);
-    if (names.length >= 500) break;
-  }
-  return names.length ? names : null;
-}
-
 /** Who is asking for a page: the owner, or a team reviewer on a live device whose scope reaches the page. */
 type OwnerViewer = { role: "owner"; name: string };
 /** `credential` is the device's current `secret_hash`: the frame's asset token is bound to it, so a replaced secret kills old tokens. */
@@ -653,15 +542,6 @@ function colorSchemeMeta(theme: ThemeChoice): string {
   return theme === "system" ? "dark light" : theme;
 }
 
-/** Whether triggers.json names a trigger: the server stays up to run it. A file that cannot be read counts as none. */
-function triggersConfigured(): boolean {
-  try {
-    return readTriggers().length > 0;
-  } catch {
-    return false;
-  }
-}
-
 export async function runServer({
   port,
   verbose = false,
@@ -736,7 +616,7 @@ export async function runServer({
     changed: (s, entries) => {
       broadcastTranscript(s, entries);
       // A hosted note that arrived released (or was released on another machine) is the owner's.
-      wakeOrRun(
+      offerNotes(
         s,
         entries.some(
           (e) => e.role === "user" && e.seq != null && !e.held && !e.discarded && !e.doneAt,
@@ -745,10 +625,7 @@ export async function runServer({
       broadcastPresence(s);
     },
     viewing: (s) => Array.from(clients.get(s.id) || []).some((c) => c.viewer.role === "owner"),
-    // An attached page needs its own socket only while the device channel is down to ring for it.
-    agentWaiting: (s) =>
-      wakes.status(s) !== null ||
-      (!device.connected && effectiveAttach(store.db, s.id).state === "on"),
+    agentWaiting: (s) => wakes.status(s) !== null,
     relay: (s, frame) => {
       for (const c of Array.from(clients.get(s.id) || []))
         if (c.viewer.role === "owner")
@@ -758,41 +635,11 @@ export async function runServer({
   // The device channel: the hosted service rings when notes change on one of the owner's pages.
   const device = new DeviceChannel({
     log,
-    attachedPages: () => {
-      if (!cloudEnabled()) return [];
-      const pages = readCloud().pages;
-      const ids: string[] = [];
-      for (const [file, e] of Object.entries(pages)) {
-        const s = store.byFile(file);
-        if (s && effectiveAttach(store.db, s.id).state === "on") ids.push(e.id);
-      }
-      return ids.sort();
-    },
+    attachedPages: () => [],
     ring: (page, seq) => peer.ring(page, seq),
-    changed: (connected) => {
-      if (!cloudEnabled()) return;
-      for (const [file, e] of Object.entries(readCloud().pages)) {
-        const s = store.byFile(file);
-        if (!s || effectiveAttach(store.db, s.id).state !== "on") continue;
-        // Up: catch what was missed while it was down, then let the page socket close. Down: hold it open again.
-        if (connected) peer.ring(e.id, 0);
-        else peer.watch(s);
-      }
-    },
+    changed: () => {},
   });
   const liveAuto: LiveAuto = (pageId, fallback) => peer.liveAuto(pageId, fallback);
-  // Attached agents: a note the owner sent or released starts a run when no poll holds the page.
-  const dispatcher = new Dispatcher({
-    db: store.db,
-    store,
-    port,
-    log,
-    listening: (s) => Boolean(listener(s)),
-    // The page row the last pull cached counts too: --auto may have been turned on elsewhere since; either saying auto refuses.
-    autoConflict: (s) => autoConflict(store.db, s.file, s.id, liveAuto),
-    emit: (id, event) => broadcastOwners(id, "run", event),
-    cloudOn: cloudEnabled,
-  });
   // Push delivery: a live, idle agent session with a role on the page is woken when no poll holds it.
   const wakes = new Wake({
     db: store.db,
@@ -802,10 +649,6 @@ export async function runServer({
     autoConflict: (s) => autoConflict(store.db, s.file, s.id, liveAuto),
     delivered: (s, entries, harness, key) => {
       store.markDelivered(s, entries, harness, key);
-      // A session with an unread note of its own on the page got only the notes before it: the
-      // rest go to another session or to the queued run, which stays.
-      if (store.firstUnreadOwn(s, keyLineage(store.db, key)) === Infinity)
-        dispatcher.pollArrived(s, "An agent session was woken with the notes: they go to it.");
       s.workingSince = Date.now();
       agentActive(s);
       broadcastTranscript(s, entries);
@@ -821,13 +664,6 @@ export async function runServer({
         else peer.unwatch(s);
       }
     },
-  });
-  // Activity triggers: a command the owner named at a terminal runs once a project has gone quiet.
-  const triggers = new TriggerScheduler({
-    db: store.db,
-    port,
-    log,
-    pollMs: msEnv("AUSTERE_AXI_TRIGGER_POLL_MS", 15_000),
   });
   // Render errors already sent per session, for one revision; a repeat or a second tab adds nothing.
   const renderReported = new Map<string, { revision: number; keys: Set<string> }>();
@@ -1005,18 +841,9 @@ export async function runServer({
     return { kind, id: pid };
   }
 
-  /**
-   * Whether a new link or approval sends its notes straight to the agent: `asked` when the owner said
-   * (true or false), else the owner's default (Settings → Review defaults). Auto and attach exclude each
-   * other (Q3): asked for, that is the error; from the default, the notes are held instead.
-   */
-  function shareAuto(asked: unknown, scope: Scope): boolean | string {
-    const explicit = typeof asked === "boolean";
-    const auto = explicit ? asked : requests.defaultAuto();
-    if (!auto) return false;
-    const refused = autoAttachConflict(scope);
-    return !refused ? true : explicit ? refused : false;
-  }
+  /** Whether a new link or approval sends its notes straight to the agent: as the owner said, else their default (Settings → Review defaults). */
+  const shareAuto = (asked: unknown): boolean =>
+    typeof asked === "boolean" ? asked : requests.defaultAuto();
 
   /** A new link for the page `s`, from the CLI or the review page's Share. An HTTP error, or the link. */
   async function createShare(
@@ -1033,8 +860,7 @@ export async function runServer({
     }
     const scope = scopeFor(s, body);
     if (typeof scope === "string") return { status: 400, error: scope };
-    const auto = shareAuto(body.auto, scope);
-    if (typeof auto === "string") return { status: 409, error: auto };
+    const auto = shareAuto(body.auto);
     let expiresAt: number | undefined;
     if (body.expiresAt !== undefined && body.expiresAt !== null) {
       if (
@@ -1096,8 +922,7 @@ export async function runServer({
           "say what the login reaches: a page (its file), a project, or every page (scope all)",
       };
     if (typeof scope === "string") return { status: 400, error: scope };
-    const auto = shareAuto(body.auto, scope);
-    if (typeof auto === "string") return { status: 409, error: auto };
+    const auto = shareAuto(body.auto);
     const login = typeof body.login === "string" ? body.login.trim() : "";
     let row: DeviceRow;
     try {
@@ -1221,8 +1046,7 @@ export async function runServer({
           };
         else scope = scopeFor(s, body);
         if (typeof scope === "string") return { status: 400, error: scope };
-        const auto = shareAuto(body.auto, scope);
-        if (typeof auto === "string") return { status: 409, error: auto };
+        const auto = shareAuto(body.auto);
         const device = requests.approve(row.id, scope, auto, body.name);
         if (s) {
           watch(s);
@@ -1547,27 +1371,6 @@ export async function runServer({
     res.end();
   }
 
-  /**
-   * An --auto link or device gives a reviewer's notes a seq without the owner: never while an agent
-   * is attached to a page it reaches (Q3, A17). Why `scope` cannot be auto now, or "".
-   */
-  function autoAttachConflict(scope: Scope): string {
-    const attached = (
-      store.db.prepare("SELECT id, file, project_id FROM artifacts").all() as {
-        id: string;
-        file: string;
-        project_id: string | null;
-      }[]
-    ).find(
-      (a) =>
-        covers({ scope_kind: scope.kind, scope_id: scope.id }, a.id, a.project_id) &&
-        effectiveAttach(store.db, a.id).state === "on",
-    );
-    return attached
-      ? `attach is on for ${attached.file}: an --auto link would let a reviewer's notes start the attached agent without you. Run \`austere-axi attach off ${attached.file}\` first, or share without --auto.`
-      : "";
-  }
-
   // ── who is asking ──
 
   /** The live devices behind the reviewer cookies a request carries (an old-style link's token counts as its cookie). */
@@ -1718,7 +1521,7 @@ export async function runServer({
 
   /**
    * A poll does not hold a page while the page has an unread note its own session sent (`note`):
-   * that note is for another session or run, which the poll would keep from it. The poll still
+   * that note is for another session, which the poll would keep from it. The poll still
    * takes the notes before that note (`forPoll`), as the session's `feedback` would.
    */
   function sentHere(s: Session, poll: Poll): boolean {
@@ -1849,203 +1652,6 @@ export async function runServer({
     for (const c of Array.from(set)) sseWrite(set, c, msg);
   }
 
-  /** An event for the owner's review pages of a copy only, never a reviewer's. */
-  function broadcastOwners(
-    id: string,
-    event: "run" | "attach",
-    data: RunEvent | Record<string, never>,
-  ): void {
-    const set = clients.get(id);
-    if (!set) return;
-    const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-    for (const c of Array.from(set)) if (c.viewer.role === "owner") sseWrite(set, c, msg);
-  }
-
-  /** `omp models` for the popover's model list (ompModels). */
-  let modelCache: {
-    at: number;
-    models: string[] | null;
-    pending: Promise<string[] | null> | null;
-  } = { at: 0, models: null, pending: null };
-
-  /** What the owner's attach popover shows for a copy. A malformed adapters.json is a warning here, not an error. */
-  async function attachInfo(s: Session): Promise<AttachInfo> {
-    let cfg: AdaptersConfig = { extraArgs: {}, commands: {} };
-    let configError: string | null = null;
-    try {
-      cfg = readAdapters();
-    } catch (err) {
-      configError = (err as Error).message;
-    }
-    const report = attachReport(store.db, s.id, s.file, cfg, process.env, liveAuto);
-    const harnesses: AttachInfo["harnesses"] = harnessInfos(cfg);
-    if (harnesses.omp?.found) {
-      const models = await ompModels();
-      if (models) harnesses.omp.models = models;
-    }
-    const author = authorOf(store.db, s.id);
-    const session = report.target.session;
-    let sessionFileSize: number | null = null;
-    if (session?.session_file && report.target.mode !== "new") {
-      try {
-        sessionFileSize = fs.statSync(session.session_file).size;
-      } catch {
-        // gone, or not readable here
-      }
-    }
-    const last = listRuns(store.db, { artifactId: s.id }, 1)[0];
-    return {
-      effective: report.effective,
-      page: report.page,
-      project: report.project,
-      target: {
-        mode: report.target.mode,
-        harness: report.target.harness,
-        session: session ? shortId(session.session_id) : null,
-      },
-      author: author
-        ? { id: author.id, harness: author.harness, short: shortId(author.session_id) }
-        : null,
-      sessions: listSessions(store.db, { artifactId: s.id }).map((p) => ({
-        id: p.session.id,
-        harness: p.session.harness,
-        short: shortId(p.session.session_id),
-        roles: p.roles,
-        lastSeen: p.session.last_seen,
-        liveness: liveness(p.session),
-      })),
-      harnesses,
-      run: last ? summary(last) : null,
-      sessionFileSize,
-      warnings: configError ? [configError, ...report.warnings] : report.warnings,
-      auto: report.auto,
-    };
-  }
-
-  /**
-   * omp's model selectors from `omp models --json`, cached for ten minutes. A request waits at most
-   * a second: a slow answer fills the cache for the next one. Null when omp gave none.
-   */
-  function ompModels(): Promise<string[] | null> {
-    const cache = modelCache;
-    if (cache.pending) {
-      const waited = Promise.withResolvers<string[] | null>();
-      setTimeout(() => waited.resolve(cache.models), 1000).unref();
-      return Promise.race([cache.pending, waited.promise]);
-    }
-    if (cache.at && Date.now() - cache.at < 10 * 60_000) return Promise.resolve(cache.models);
-    const bin = findOnPath("omp");
-    if (!bin) return Promise.resolve(null);
-    const listed = Promise.withResolvers<string[] | null>();
-    // A .cmd shim on Windows goes through cmd.exe; spawn can still throw at once (EINVAL, EACCES): no models then.
-    // It runs in this server's folder (a project's, where its CLI was run), and needs nothing from it.
-    try {
-      const spec = spawnSpec(bin, ["models", "--json"]);
-      const child = spawn(spec.file, spec.args, {
-        env: withoutCwdLookup(),
-        stdio: ["ignore", "pipe", "ignore"],
-        windowsHide: true,
-        windowsVerbatimArguments: spec.windowsVerbatimArguments,
-        timeout: 15_000,
-      });
-      let out = "";
-      child.stdout.on("data", (c: Buffer) => {
-        if (out.length < 4 * 1024 * 1024) out += c.toString("utf8");
-      });
-      child.on("error", () => listed.resolve(null));
-      child.on("close", () => listed.resolve(modelSelectors(out)));
-    } catch (err) {
-      log("omp-models", (err as Error).message);
-      listed.resolve(null);
-    }
-    cache.pending = listed.promise.then((models) => {
-      modelCache = { at: Date.now(), models, pending: null };
-      return models;
-    });
-    return ompModels();
-  }
-
-  /** The body of POST /s/:id/attach, or why it is malformed. */
-  function parseAttachChange(
-    body: Record<string, unknown>,
-  ): { state: AttachState; fields: AttachFields } | string {
-    const state = body.state;
-    if (state !== "on" && state !== "off" && state !== "inherit")
-      return "state must be on, off or inherit";
-    const fields: AttachFields = {};
-    if (body.mode !== undefined && body.mode !== null) {
-      if (!isAttachMode(body.mode)) return "mode must be same, fork or new";
-      fields.mode = body.mode;
-    }
-    for (const key of ["session", "harness"] as const) {
-      const v = body[key];
-      if (v === undefined || v === null) continue;
-      if (typeof v !== "string" || !v || v.length > 200) return `${key} must be a non-empty string`;
-      fields[key] = v;
-    }
-    if (body.model !== undefined) {
-      const m = body.model;
-      if (m !== null && (typeof m !== "string" || m.length > 200 || /[\s\0-\x1f]/.test(m)))
-        return "model must be a name without spaces, or empty";
-      fields.model = m || null;
-    }
-    if (body.remote !== undefined && body.remote !== null) {
-      if (!isRemoteProfile(body.remote)) return "remote must be page or full";
-      fields.remote = body.remote;
-    }
-    return { state, fields };
-  }
-
-  /**
-   * The owner's attach change, from the review page's popover or the CLI: the row written, and the
-   * owner tabs of every copy it decides for told to look again. An HTTP error, or null when done.
-   */
-  function changeAttach(
-    where: AttachWhere,
-    body: RequestBody,
-  ): { status: number; error: string; code?: string } | null {
-    const change = parseAttachChange(body);
-    if (typeof change === "string") return { status: 400, error: change };
-    let cfg: AdaptersConfig;
-    try {
-      cfg = readAdapters();
-      if (change.fields.harness !== undefined && !adapterFor(change.fields.harness, cfg))
-        return { status: 400, error: `no adapter named ${change.fields.harness}` };
-      if (change.fields.session !== undefined)
-        change.fields.session = resolveSessionValue(store.db, change.fields.session);
-    } catch (err) {
-      return { status: 400, error: (err as Error).message };
-    }
-    try {
-      changeSetting(store.db, where, change.state, change.fields, cfg, liveAuto);
-    } catch (err) {
-      if (err instanceof AttachRefused) return { status: 409, error: err.message, code: err.code };
-      throw err;
-    }
-    // A page row decides for every copy of the page (A19), a project row for every copy in the project.
-    const copies = (
-      "page" in where
-        ? store.db
-            .prepare("SELECT id FROM artifacts WHERE page_id = ? OR id = ?")
-            .all(scopeIds(store.db, where.page.artifactId).page, where.page.artifactId)
-        : store.db.prepare("SELECT id FROM artifacts WHERE project_id = ?").all(where.projectId)
-    ) as { id: string }[];
-    device.pagesChanged();
-    for (const c of copies) {
-      broadcastOwners(c.id, "attach", {});
-      // Attach on: the page's hosted notes must arrive with its review page closed; off: its socket may close.
-      const s = store.get(c.id);
-      if (s && effectiveAttach(store.db, s.id).state === "on") peer.watch(s);
-      else if (s) peer.unwatch(s);
-    }
-    log(
-      "attach",
-      "page" in where ? where.page.artifactId : `project:${where.projectId}`,
-      change.state,
-    );
-    return null;
-  }
-
   function broadcastPresence(s: Session): void {
     broadcast(s.id, "presence", {
       ...presenceInfo(s),
@@ -2088,11 +1694,9 @@ export async function runServer({
 
   /**
    * After pages change project (merge, forget-root): every open reviewer stream is checked against
-   * its device's scope again, and the device channel hears which pages are attached now (a page
-   * may inherit attach from its new project).
+   * its device's scope again.
    */
   function recheckScopes(): void {
-    device.pagesChanged();
     const ids = new Set<string>();
     for (const set of clients.values())
       for (const c of set)
@@ -2350,16 +1954,14 @@ export async function runServer({
 
   /**
    * New notes on `s`: a listening poll gets them, else, when the owner sent or released them
-   * (`ownersNote`), an idle agent session with a role on the page is woken and the
-   * attached agent's run is queued; a wake that is delivered cancels that run before its
-   * debounce ends. Who listens is read before the wake, which ends the poll it answers.
+   * (`ownersNote`), an idle agent session with a role on the page is woken. Who listens is
+   * read before the wake, which ends the poll it answers.
    */
-  function wakeOrRun(s: Session, ownersNote: boolean): void {
+  function offerNotes(s: Session, ownersNote: boolean): void {
     const held = Boolean(listener(s));
     wake(s);
     if (!ownersNote || held) return;
     wakes.offer([s.id]);
-    dispatcher.noteSeq(s);
   }
 
   /**
@@ -2423,57 +2025,14 @@ export async function runServer({
     own: readonly string[],
     replier: string | null,
   ): UserEntry[] {
-    const cap = runCap(s, body) ?? Infinity;
     const cursor = seqParam(body.cursor);
-    if (cursor != null) return store.ackDelivered(s, Math.min(cursor, cap), own);
-    return replying ? store.ackDelivered(s, Math.min(s.deliveredSeq, cap), own, replier) : [];
+    if (cursor != null) return store.ackDelivered(s, cursor, own);
+    return replying ? store.ackDelivered(s, s.deliveredSeq, own, replier) : [];
   }
 
-  /** Whether the request names a run this server dispatched (`AUSTERE_AXI_RUN_ID`). */
-  function isRun(body: RequestBody): boolean {
-    return (
-      typeof body.run === "string" &&
-      !!body.run &&
-      store.db.prepare("SELECT 1 FROM runs WHERE id = ?").get(body.run) != null
-    );
-  }
-
-  /**
-   * The newest note a dispatched run may read or acknowledge on `s`: the end of the range its
-   * profile was chosen on (`runs.seq_to`). A note that came later (a hosted one above all) waits
-   * for the next run, which chooses its own profile. The CLI names the run (`AUSTERE_AXI_RUN_ID`).
-   * Null when it names none, one this server does not know, or a trigger run (no page); 0 for a
-   * run of another page.
-   */
-  function runCap(s: Session, body: RequestBody): number | null {
-    if (typeof body.run !== "string" || !body.run) return null;
-    const row = store.db
-      .prepare("SELECT artifact_id, seq_to FROM runs WHERE id = ?")
-      .get(body.run) as { artifact_id: string | null; seq_to: number | null } | undefined;
-    if (!row || row.artifact_id == null) return null;
-    return row.artifact_id === s.id ? Number(row.seq_to ?? 0) : 0;
-  }
-
-  /**
-   * The sender keys whose notes the request's session must not read or answer: its own and those
-   * of the sessions it came from (a resumed run fork, say), and for a run, those of the session it
-   * resumed or forked (a note is never handed to its sender).
-   */
-  function ownKeys(caller: CallerReport | null, body: RequestBody): string[] {
-    return [
-      ...(caller ? keyLineage(store.db, sessionKey(caller)) : []),
-      ...dispatcher.resumedSender(body.run),
-    ];
-  }
-
-  /** Whether the request names a run started for a page other than `s`. */
-  function runOfOther(s: Session, body: RequestBody): boolean {
-    if (typeof body.run !== "string" || !body.run) return false;
-    const row = store.db.prepare("SELECT artifact_id FROM runs WHERE id = ?").get(body.run) as
-      | { artifact_id: string | null }
-      | undefined;
-    return !!row?.artifact_id && row.artifact_id !== s.id;
-  }
+  /** The sender keys whose notes the request's session must not read or answer: its own and those of the sessions it came from. */
+  const ownKeys = (caller: CallerReport | null): string[] =>
+    caller ? keyLineage(store.db, sessionKey(caller)) : [];
 
   /**
    * The owner puts a copy away, or brings it back: the composer locks or opens. A poll waiting on the copy is told
@@ -2605,7 +2164,6 @@ export async function runServer({
       caller,
       (root ? store.inRoot(root) : store.inProject(project.id)).map((s) => s.id),
       route,
-      body,
     );
 
     if (route === "feedback") {
@@ -2614,12 +2172,10 @@ export async function runServer({
       const pages = root ? store.inRoot(root) : store.inProject(project.id);
       await Promise.all(pages.map((s) => peer.pull(s.file))); // together, so slow hosted pages wait once, not each
       for (const s of pages) {
-        // A dispatched run reads only its own page's notes, up to its range (runCap).
         const { entries, fresh, ownUnread } = store.feedback(s, {
           all: !!body.all,
           peek: !!body.peek,
-          upTo: runCap(s, body) ?? Infinity,
-          own: ownKeys(caller, body),
+          own: ownKeys(caller),
           reader: caller ? sessionKey(caller) : null,
         });
         if (ownUnread) waiting.push(s.file);
@@ -2647,11 +2203,6 @@ export async function runServer({
       return send(res, 400, {
         error: "a reply belongs to one page: use `reply <file> --agent-reply ...`",
       });
-    if (isRun(body))
-      return send(res, 403, {
-        error:
-          "a run reads its notes with `austere-axi feedback <file>` and answers with `reply`, not poll",
-      });
     const projectId = project.id;
     const poll: Poll = {
       res,
@@ -2675,10 +2226,7 @@ export async function runServer({
         if (acked.length) broadcastTranscript(s, acked);
       }
     }
-    for (const s of mine) {
-      s.workingSince = null;
-      dispatcher.pollArrived(s);
-    }
+    for (const s of mine) s.workingSince = null;
     const [scope, key] = root ? [rootPolls, root] : [projectPolls, projectId];
     const existing = scope.get(key);
     if (existing && !existing.done) finishProjectPoll(existing, { status: "replaced" });
@@ -2710,11 +2258,8 @@ export async function runServer({
     caller: CallerReport | null,
     artifactIds: string[],
     action: SessionAction,
-    body: RequestBody,
   ): void {
-    // A run's own commands give its session no role: the dispatcher records a run's session (an
-    // isolated run's nowhere), so no later run resumes it as a page's author.
-    if (!caller || isRun(body)) return;
+    if (!caller) return;
     try {
       registerSession(store.db, caller, { artifactIds, action });
     } catch (err) {
@@ -2825,8 +2370,6 @@ export async function runServer({
     } catch (err) {
       return send(res, 400, { error: String((err as Error).message) });
     }
-    // An isolated run's session is recorded nowhere a later run would resume it (dispatch.ts).
-    if (dispatcher.isolated(body.run)) caller = null;
     if (route === "share/default") {
       if (typeof body.auto !== "boolean")
         return send(res, 400, { error: "auto must be true or false" });
@@ -2886,26 +2429,6 @@ export async function runServer({
           : decideRequest(body.id, route.slice("share/".length), body);
       return "error" in done ? send(res, done.status, { error: done.error }) : send(res, 200, done);
     }
-    // `attach on|off|inherit` at a terminal while this server runs: written here, so open owner tabs hear it.
-    if (route === "attach") {
-      let where: AttachWhere;
-      if (typeof body.project === "string" && body.project && !body.file) {
-        if (!store.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(body.project))
-          return send(res, 404, { error: `no such project: ${body.project}` });
-        where = { projectId: body.project };
-      } else {
-        const file = typeof body.file === "string" && body.file ? canonicalFile(body.file) : "";
-        if (!file) return send(res, 400, { error: "file or project is required" });
-        if (!fs.existsSync(file)) return send(res, 404, { error: `no such file: ${file}` });
-        const s = store.ensure(file);
-        where = { page: { artifactId: s.id, file: s.file } };
-      }
-      const change =
-        body.change && typeof body.change === "object" ? (body.change as RequestBody) : {};
-      const failed = changeAttach(where, change);
-      if (failed) return send(res, failed.status, { error: failed.error, code: failed.code });
-      return send(res, 200, { ok: true });
-    }
     // A whole project: `poll` and `feedback` with no file.
     if (
       (route === "poll" || route === "feedback") &&
@@ -2920,20 +2443,6 @@ export async function runServer({
       const at = Date.now();
       for (const c of copies) setArchived(c.id, at);
       return send(res, 200, { ok: true, copies } satisfies ArchiveMissingResponse);
-    }
-    // A project's trigger runs: no page.
-    if (route === "run/stop" && typeof body.project === "string") {
-      let projectId: string | undefined;
-      try {
-        projectId = findProject(store.db, body.project)?.id;
-      } catch (err) {
-        return send(res, 400, { error: String((err as Error).message || err) });
-      }
-      if (!projectId) return send(res, 404, { error: `no project ${body.project}` });
-      return send(res, 200, {
-        ok: true,
-        stopped: await triggers.stop(projectId),
-      } satisfies RunStopResponse);
     }
     // One key per file however the caller spelled the path (symlinks, relative parts), so `open` and `archive` meet on the same session id.
     const file = typeof body.file === "string" && body.file ? canonicalFile(body.file) : "";
@@ -2963,7 +2472,7 @@ export async function runServer({
       watch(s);
       rescanSharedPolls();
       store.touch(s);
-      noteCaller(caller, [s.id], "open", body);
+      noteCaller(caller, [s.id], "open");
       const p = projectOfPage(s);
       // A bare poll from `cwd` covers its checkout only: the page's root must be that one.
       const project: OpenResponse["project"] = p && {
@@ -2991,39 +2500,21 @@ export async function runServer({
       return send(res, 200, { ok: true });
     }
 
-    if (route === "run/stop") {
-      const s = store.byFile(file);
-      const stopped = s ? await dispatcher.stop(s.id) : 0;
-      return send(res, 200, { ok: true, stopped } satisfies RunStopResponse);
-    }
-
     // A published page's notes may be waiting on the service: catch up first (for a file never opened here too).
     if (route === "feedback") await peer.pull(file);
     const s = store.byFile(file);
     const pageRoute = route === "reply" || route === "feedback" || route === "poll" ? route : null;
-    if (pageRoute) noteCaller(caller, s ? [s.id] : [], pageRoute, body);
+    if (pageRoute) noteCaller(caller, s ? [s.id] : [], pageRoute);
     if (!s)
       return send(res, 404, {
         error: "this page is not registered yet: run `austere-axi <file>` first",
       });
-    // A dispatched run works on its own page, and reads its notes with `feedback`: a poll would
-    // take later notes (a hosted one too) and stop the run queued for them.
-    if ((pageRoute || route === "note") && runOfOther(s, body))
-      return send(res, 403, {
-        error: "this run was started for another page; it works only on that one",
-      });
-    // Any run: a trigger run (no page) too, as the project poll refuses it.
-    if (route === "poll" && isRun(body))
-      return send(res, 403, {
-        error: `a run reads its notes with \`austere-axi feedback <file>\` and answers with \`reply\`, not poll`,
-      });
-
     if (route === "note") {
       // A note from an agent session (`austere-axi note`): released as it is sent, like the owner's,
-      // so it wakes the page's session or starts its attached run. Its author names the sender.
+      // so it wakes the page's session. Its author names the sender.
       const text = String(body.text || "").trim();
       if (!text) return send(res, 400, { error: "note text is empty" });
-      // Without the sender, its own poll, wake and runs could not leave the note to others.
+      // Without the sender, its own poll and wake could not leave the note to others.
       if (!caller)
         return send(res, 400, {
           error: "note needs the sending session, so that it is not handed its own note",
@@ -3038,7 +2529,7 @@ export async function runServer({
         released: true,
       });
       broadcastTranscript(s, [entry]);
-      wakeOrRun(s, true);
+      offerNotes(s, true);
       broadcastPresence(s);
       return send(res, 200, { ok: true, seq: entry.seq } satisfies NoteResponse);
     }
@@ -3047,17 +2538,15 @@ export async function runServer({
       const text = String(body.text || "").trim();
       if (!text) return send(res, 400, { error: "reply text is empty" });
       const replier = caller ? sessionKey(caller) : null;
-      const acked = acknowledge(s, body, true, ownKeys(caller, body), replier);
+      const acked = acknowledge(s, body, true, ownKeys(caller), replier);
       // The reply and its addReply for a published file's hosted page commit together; when the page cannot take it yet, the reply stands here and the agent is told.
       let pushed: Promise<string | undefined> = Promise.resolve(undefined);
       const { entry, closed } = store.tx(() => {
-        // A run closes only the notes it was started for, whatever else was acknowledged meanwhile.
         // A reply with a cursor says what it answered; one without leaves another session's notes.
         const r = store.addAgentReply(
           s,
           text,
-          runCap(s, body) ?? Infinity,
-          ownKeys(caller, body),
+          ownKeys(caller),
           seqParam(body.cursor) == null ? replier : null,
         );
         pushed = peer.reply(s, text, r.closed, { wait: true });
@@ -3076,8 +2565,7 @@ export async function runServer({
       const { entries, fresh, ownUnread } = store.feedback(s, {
         all: !!body.all,
         peek: !!body.peek,
-        upTo: runCap(s, body) ?? Infinity,
-        own: ownKeys(caller, body),
+        own: ownKeys(caller),
         reader: caller ? sessionKey(caller) : null,
       });
       if (fresh.length) {
@@ -3094,14 +2582,13 @@ export async function runServer({
     if (route === "poll") {
       const after = seqParam(body.after);
       const replier = caller ? sessionKey(caller) : null;
-      const acked = acknowledge(s, body, !!body.agentReply, ownKeys(caller, body), replier);
+      const acked = acknowledge(s, body, !!body.agentReply, ownKeys(caller), replier);
       if (body.agentReply) {
         const { entry, closed } = store.tx(() => {
           const r = store.addAgentReply(
             s,
             String(body.agentReply).trim(),
-            Infinity,
-            ownKeys(caller, body),
+            ownKeys(caller),
             seqParam(body.cursor) == null ? replier : null,
           );
           void peer.reply(s, r.entry.text, r.closed);
@@ -3120,11 +2607,6 @@ export async function runServer({
         from: after ?? s.ackedSeq,
         session: caller ? sessionKey(caller) : undefined,
       };
-      // Only a poll that holds the page takes its notes from a queued run: not one whose own
-      // session sent the page's unread note (that note is for another session or the run). Such a
-      // poll still takes the notes before that note now, and does not wait on the page for more.
-      const holds = !sentHere(s, poll);
-      if (holds) dispatcher.pollArrived(s);
       if (forPoll(s, poll, poll.from).length) return deliver(s, poll);
       // Nothing waits and the page takes no notes: say so now rather than wait for nothing.
       if (s.archivedAt) return send(res, 200, { status: "archived" } satisfies PollResponse);
@@ -3500,7 +2982,7 @@ ${FAVICON_LINK}
 
   /**
    * The hub shell's data, the owner's only: GET /hub/api/projects, /pages?project=&view=open|all|archived,
-   * /inbox?project=, /sidebar, /sidebar/project/<id>?after=, /search?q=, /page/<copy id>, /notes?q=&status=&project=&author=&device=, /runs?project=,
+   * /inbox?project=, /sidebar, /sidebar/project/<id>?after=, /search?q=, /page/<copy id>, /notes?q=&status=&project=&author=&device=,
    * /cloud/pages (the account's pages on austere cloud that are not pages here; cloud-pages.ts),
    * /pulse (whether anything changed: the one route here that is not counted as use);
    * POST /hub/api/page/<copy id>/archive (every open copy of the page) and /unarchive (every archived copy); with `{ids}`, exactly those copies of the page (Undo);
@@ -3546,8 +3028,6 @@ ${FAVICON_LINK}
       const r = hub.movePage(move[1], to === null ? null : { project: (to as PageMove).project });
       if (r === "unknown") return send(res, 404, { error: "not in the hub" });
       if (r === "no project") return send(res, 404, { error: "no such project" });
-      // The page may now inherit another project's attach setting.
-      device.pagesChanged();
       return send(res, 200, {
         ok: true,
         ...r,
@@ -3668,11 +3148,6 @@ ${FAVICON_LINK}
         project: projectField(project),
       } satisfies NotesResponse);
     }
-    if (route === "runs")
-      return send(res, 200, {
-        runs: shellRuns(hub, { project: project.id }),
-        project: projectField(project),
-      } satisfies HubRunsResponse);
     if (route === "cloud/pages")
       return send(
         res,
@@ -3812,12 +3287,6 @@ ${FAVICON_LINK}
         return send(res, 400, { error: "expires must be a duration like 30m, 12h, 7d or 2w" });
       if (body.byline !== undefined && typeof body.byline !== "string")
         return send(res, 400, { error: "byline must be a name" });
-      // --auto gives reviewers' notes to the agent without the owner: never while an agent is attached (Q3).
-      if (body.auto === true && effectiveAttach(store.db, id).state === "on")
-        return send(res, 409, {
-          error: `attach is on for ${file}: auto would let reviewers' notes start the attached agent without you. Turn attach off first, or publish without auto.`,
-          code: "attach_on",
-        });
       if (!fs.existsSync(file)) return send(res, 404, { error: `no such file: ${file}` });
       const r = await publishFile(file, {
         auto: body.auto === true,
@@ -3829,20 +3298,6 @@ ${FAVICON_LINK}
         invite: body.invite as string[] | undefined,
         expires: body.expires as string | undefined,
       });
-      // A newly published attached page: the device channel takes its notes from now on, or,
-      // while that channel is down (an older service never opens one), the page's own socket.
-      device.pagesChanged();
-      if (!device.connected) {
-        const published = store.get(id);
-        if (published && effectiveAttach(store.db, id).state === "on") peer.watch(published);
-      }
-      // `attach on` is handled in this process and can pass its own check before the publish writes cloud.json: say so, as the CLI does.
-      if (r.auto && effectiveAttach(store.db, id).state === "on")
-        return send(res, 409, {
-          error: `${file} is published with auto, but attach was turned on for it meanwhile; runs refuse the page (auto_conflict) until attach is off, or you publish without auto.`,
-          code: "published_attach_on",
-          url: r.url,
-        });
       return send(res, 200, {
         ok: true,
         updated: r.updated,
@@ -3869,8 +3324,6 @@ ${FAVICON_LINK}
     if (on) {
       peer.start();
       device.start();
-      // Notes held while cloud features were off get their run now.
-      dispatcher.cloudBack();
     } else {
       peer.pause();
       device.close();
@@ -4096,7 +3549,7 @@ ${FAVICON_LINK}
 
   /**
    * Open an indexed artifact for review (it may never have had a session) and go to it. A copy whose file is gone gets its notes and an Archive button.
-   * `?part=<statement>` opens the page outlining that part (a search hit); `?attach=1` opens its agent popover (the inbox's "Turn agent on").
+   * `?part=<statement>` opens the page outlining that part (a search hit).
    */
   function hubOpen(res: http.ServerResponse, id: string, url: URL): void {
     const a = /^[a-f0-9]{12}$/.test(id) ? hub.artifact(id) : null;
@@ -4119,7 +3572,6 @@ ${FAVICON_LINK}
     const fragment = new URLSearchParams();
     const part = url.searchParams.get("part") || "";
     if (/^[A-Za-z_][\w$-]{0,199}$/.test(part)) fragment.set("part", part);
-    if (url.searchParams.get("attach") === "1") fragment.set("attach", "1");
     res.writeHead(302, { location: `/s/${s.id}${fragment.size ? `#${fragment}` : ""}` });
     res.end();
   }
@@ -4250,8 +3702,6 @@ ${FAVICON_LINK}
               "this link opens on a page outside that project; revoke it and share a page of that project",
           });
         }
-        const refused = row.auto ? autoAttachConflict(scope) : "";
-        if (refused) return send(res, 409, { error: refused });
         const changed = devices.setScope(id, scope);
         // Every row: an old-style link's token is a live cookie too (claimed_at stays null); cutOff keeps the pages still covered.
         cutOff(id, changed);
@@ -4702,7 +4152,7 @@ ${FAVICON_LINK}
         hold,
       });
       broadcastTranscript(s, [entry]);
-      wakeOrRun(s, !reviewer);
+      offerNotes(s, !reviewer);
       broadcastPresence(s);
       return send(res, 200, { ok: true, entry });
     }
@@ -4756,7 +4206,7 @@ ${FAVICON_LINK}
         return d;
       });
       if (done.length) broadcastTranscript(s, done);
-      if (sub === "/release") wakeOrRun(s, done.length > 0);
+      if (sub === "/release") offerNotes(s, done.length > 0);
       broadcastPresence(s);
       return send(res, 200, { ok: true, count: done.length });
     }
@@ -4861,45 +4311,6 @@ ${FAVICON_LINK}
         remote: Boolean(reviewerBase()),
         auto: requests.defaultAuto(),
       });
-    }
-    // The attach popover and the run panel: the owner's only, as reviewers are refused above.
-    // A GET from a foreign Origin is refused too: it lists the page's agent sessions.
-    if ((sub === "/attach" || sub === "/runs" || sub.startsWith("/run/")) && !checkOrigin(req))
-      return send(res, 403, { error: "cross-origin request refused" });
-    if (sub === "/run/stop" && req.method === "POST") {
-      const stopped = await dispatcher.stop(s.id);
-      return send(res, 200, { ok: true, stopped } satisfies RunStopResponse);
-    }
-    if (sub === "/run/retry" && req.method === "POST") {
-      // Retry is the owner's act: a failed run is never retried on its own.
-      const r = dispatcher.retry(s.id);
-      if ("error" in r) return send(res, 409, { error: r.error });
-      return send(res, 200, { ok: true, run: summary(r.run) });
-    }
-    const logRoute = /^\/run\/(r[a-f0-9]{12})\/log$/.exec(sub);
-    if (logRoute && req.method === "GET") {
-      const row = getRun(store.db, logRoute[1]);
-      if (!row || row.artifact_id !== s.id)
-        return send(res, 404, { error: "no such run on this page" });
-      return send(res, 200, {
-        run: summary(row),
-        tail: logTail(row.log_file, LOG_TAIL_LINES),
-      } satisfies RunLogResponse);
-    }
-    if (sub === "/runs" && req.method === "GET") {
-      const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit")) || 20));
-      return send(res, 200, {
-        runs: listRuns(store.db, { artifactId: s.id }, limit).map(summary),
-      } satisfies RunsResponse);
-    }
-    if (sub === "/attach" && req.method === "GET") return send(res, 200, await attachInfo(s));
-    if (sub === "/attach" && req.method === "POST") {
-      const failed = changeAttach(
-        { page: { artifactId: s.id, file: s.file } },
-        await readBody(req, 4096),
-      );
-      if (failed) return send(res, failed.status, { error: failed.error, code: failed.code });
-      return send(res, 200, await attachInfo(s));
     }
     if (sub === "/presence" && req.method === "POST") {
       // The owner's own status and focus for the hosted page's viewers; nothing happens when the file is not published.
@@ -5148,42 +4559,25 @@ ${FAVICON_LINK}
     peer.close();
     device.close();
     for (const server of listeners.values()) server.close();
-    // The runs' process trees go first (dispatcher.close waits for them): until then a harness could
-    // still write the page, so the lock stays. Everything else is on disk; then a replacement server can take the state dir.
-    void Promise.all([dispatcher.close(), triggers.close()]).finally(() => {
-      releaseLock();
-      setTimeout(() => {
-        changes.close();
-        store.close();
-        process.exit(0);
-      }, 100).unref();
-    });
+    // Everything is on disk: a replacement server can take the state dir.
+    releaseLock();
+    setTimeout(() => {
+      changes.close();
+      store.close();
+      process.exit(0);
+    }, 100).unref();
   }
 
   if (idleMs > 0) {
-    let checking = false;
     setInterval(
       () => {
-        // A run or an attach is written by another process, so the check reads the database with
-        // a connection of its own; the server's own connection may hold an older snapshot.
-        if (checking) return;
-        checking = true;
-        void activeWorkNow()
-          .then((working) => {
-            // A trigger is waiting for its project to go quiet: the server stays to run it.
-            const busy =
-              polls.size > 0 ||
-              rootPolls.size > 0 ||
-              projectPolls.size > 0 ||
-              Array.from(clients.values()).some((set) => set.size > 0) ||
-              working ||
-              triggersConfigured();
-            if (busy) activity();
-            else if (Date.now() - lastActivity > idleMs) shutdown("idle");
-          })
-          .finally(() => {
-            checking = false;
-          });
+        const busy =
+          polls.size > 0 ||
+          rootPolls.size > 0 ||
+          projectPolls.size > 0 ||
+          Array.from(clients.values()).some((set) => set.size > 0);
+        if (busy) activity();
+        else if (Date.now() - lastActivity > idleMs) shutdown("idle");
       },
       Math.min(60_000, idleMs),
     ).unref();
@@ -5191,9 +4585,6 @@ ${FAVICON_LINK}
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   log("started", `v${VERSION}`, `pid=${process.pid}`);
-  dispatcher.start();
-  // After the dispatcher, which marks the runs a restart interrupted: the scheduler gives back what they consumed.
-  triggers.start();
   peer.start();
   device.start();
   return { port, shutdown };

@@ -124,13 +124,10 @@ function shellPage(p: StubPage): ShellPage {
     unanswered: 0,
     addressed: 0,
     held: 0,
-    attach: "off",
     needs_you: false,
     changed: 0,
-    failed: 0,
     waiting_on_agent: false,
     taker: null,
-    run_active: false,
     group: "quiet",
     cloud: { expires_at: Date.now() + 30 * 86_400_000, notes: 0, people: 0 },
   };

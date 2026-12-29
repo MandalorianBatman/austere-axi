@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-/** The harnesses a caller can be detected from. The adapters run only some of them. */
+/** The harnesses a caller can be detected from. */
 export type CallerHarness = "omp" | "copilot" | "opencode" | "dsh" | "claude" | "codex";
 
 export const CALLER_HARNESSES: readonly CallerHarness[] = [
@@ -27,8 +27,8 @@ export interface Caller {
 }
 
 /**
- * The variables each harness sets in its tool calls' environment (docs/cli.md, "Adapters"). Codex
- * sets none: its sessions are known from the runs the dispatcher starts, or from `--session codex:<id>`.
+ * The variables each harness sets in its tool calls' environment. Codex
+ * sets none: its sessions are known from `--session codex:<id>`.
  */
 const ENV: Record<CallerHarness, { id: string; file?: string } | null> = {
   omp: { id: "PI_SESSION_ID", file: "PI_SESSION_FILE" },
@@ -270,7 +270,7 @@ export type Liveness = "alive" | "exited" | "unknown";
 /**
  * `alive`: that pid still runs and started when it did; `exited`: the table says it does not (or the
  * pid is another process now); `unknown`: no pid was recorded, no process table here, or the table
- * could not tell (a resume must not start on a session that may still be open).
+ * could not tell.
  */
 export function processLiveness(
   pid: number | null,

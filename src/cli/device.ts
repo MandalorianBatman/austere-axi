@@ -6,8 +6,7 @@
 //
 // What the service learns: this machine's random id and label, and which hosted pages it takes
 // notes for unattended. What a frame from it can do: make the server pull one of the owner's
-// pages. Nothing it sends becomes a file, an argument, a session or a prompt (D2, D4 in
-// .agents/agent-loop-v2.md).
+// pages. Nothing it sends becomes a file, an argument, a session or a prompt.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";

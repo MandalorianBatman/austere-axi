@@ -100,7 +100,7 @@ const PROTOCOLS = ["2025-11-25", "2025-06-18", "2024-11-05"];
 /** Many MCP clients give up on a tool call after about a minute, so poll returns `timeout` before that. */
 const POLL_TIMEOUT_MS = 50_000;
 
-const INSTRUCTIONS = `austere-axi turns plans, comparisons, decisions, code reviews and reports into review pages the user annotates in the browser. Call \`spec\` once per session for the workflow, the file skeleton and the component reference. Results are the CLI's output: where a \`next:\` hint names an \`austere-axi <command>\`, call the tool of that name instead. A command with no tool here (feedback, archive, unarchive) is not yours to run: poll returns unanswered feedback, and archive or unarchive only when the user asks, at a terminal. A run austere-axi started for a page's notes (its prompt says so) does not poll: it runs the commands its prompt names. Pass absolute file paths. The reviewer judges how a page looks: do not open, screenshot or inspect it yourself unless the user asks. Revise a page only with the \`patch\` tool: send the changed statements (every statement that shows a changed value), never the whole file. \`publish\` puts a page on the hosted service: call it only when the user asks to share a page, and make a page public only when the user asks for that. The publish tools are listed only while cloud features are on and this machine is signed in: if the user asks to share a page and they are missing, or a result says to run \`cloud on\` or \`cloud login\`, ask the user to run \`austere-axi cloud on\` and \`austere-axi cloud login\` at a terminal, then reconnect this server.`;
+const INSTRUCTIONS = `austere-axi turns plans, comparisons, decisions, code reviews and reports into review pages the user annotates in the browser. Call \`spec\` once per session for the workflow, the file skeleton and the component reference. Results are the CLI's output: where a \`next:\` hint names an \`austere-axi <command>\`, call the tool of that name instead. A command with no tool here (feedback, archive, unarchive) is not yours to run: poll returns unanswered feedback, and archive or unarchive only when the user asks, at a terminal. Pass absolute file paths. The reviewer judges how a page looks: do not open, screenshot or inspect it yourself unless the user asks. Revise a page only with the \`patch\` tool: send the changed statements (every statement that shows a changed value), never the whole file. \`publish\` puts a page on the hosted service: call it only when the user asks to share a page, and make a page public only when the user asks for that. The publish tools are listed only while cloud features are on and this machine is signed in: if the user asks to share a page and they are missing, or a result says to run \`cloud on\` or \`cloud login\`, ask the user to run \`austere-axi cloud on\` and \`austere-axi cloud login\` at a terminal, then reconnect this server.`;
 
 const file: ArgSchema = {
   type: "string",
@@ -117,7 +117,7 @@ const session: ArgSchema = {
 const withSession = (a: ToolArgs): string[] =>
   typeof a.session === "string" ? ["--session", a.session] : [];
 
-/** A file, or the project of `--project` or of the server's working folder: sessions_list, run_list, attach_status. */
+/** A file, or the project of `--project` or of the server's working folder. */
 const fileOrProject = (what: string): Record<string, ArgSchema> => ({
   file: {
     type: "string",
@@ -640,33 +640,6 @@ const TOOLS: Record<string, Tool> = {
     reject: notBoth,
     run: (a) => [{ args: ["sessions", "list", ...fileOrProjectArgs(a)] }],
   },
-  run_list: {
-    title: "Runs of the attached agent",
-    description:
-      "The runs the owner's attach setting started on a page (a note the owner sent or released starts the attached harness headless): status (queued, waiting_for_session, running, done, failed, stopped, interrupted), why it failed, harness and mode, the notes it was for. Pass a file for one page; without one, every page of the project (project, else the server's working folder's).",
-    readOnly: true,
-    properties: fileOrProject("list"),
-    reject: notBoth,
-    run: (a) => [{ args: ["run", "list", ...fileOrProjectArgs(a)] }],
-  },
-  run_log: {
-    title: "Log of one run",
-    description:
-      "What one run of the attached agent printed (its stdout and stderr, up to 1 MB, kept 30 days), with its status and reason. The id comes from run_list.",
-    readOnly: true,
-    properties: { id: { type: "string", description: "The run's id, as run_list shows it." } },
-    required: ["id"],
-    run: (a) => [{ args: ["run", "log", "--", a.id] }],
-  },
-  attach_status: {
-    title: "Attach setting of a page",
-    description:
-      "Whether an agent is attached to a page (a note the owner sends or releases starts the page's harness headless) and what would stop a run: the setting that applies (the page's, else its project's, else off) and where it comes from, the mode, the session a run resumes, the harness, the model, the last run, and warnings such as a harness without the write grant. Read-only: only the user turns attach on or off, at a terminal or from the review page. Pass a file for one page; without one, the project's default (project, else the server's working folder's).",
-    readOnly: true,
-    properties: fileOrProject("show"),
-    reject: notBoth,
-    run: (a) => [{ args: ["attach", "status", ...fileOrProjectArgs(a)] }],
-  },
   publish: {
     title: "Publish a page to a hosted share link",
     description: `Upload the page, its installed packs and the images beside it to the hosted service (austere.blundertech.com) and return its share links; again on the same file updates the same link. Invite-only by default: each invite returns that reviewer's own link. Afterwards the local server syncs the page: reviewers' notes reach poll marked remote: true, held for the owner unless auto. ${SHARE_RULE}`,
@@ -701,7 +674,7 @@ const TOOLS: Record<string, Tool> = {
       auto: {
         type: "boolean",
         description:
-          "Reviewers' notes go straight to the agent instead of being held for the owner. Refused while an agent is attached to the page.",
+          "Reviewers' notes go straight to the agent instead of being held for the owner.",
       },
       no_presence: {
         type: "boolean",

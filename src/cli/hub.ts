@@ -200,7 +200,8 @@ async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * `attach_settings.remote`, the permissions of a run that hosted notes started (`page` or `full`). 12 adds
  * `notes.sender`, the agent session that sent a note with `note` (kept off entries). 13 to 27 were the tables of cards
  * and chats (0.40.0 to 0.44.0), which 0.45.0 dropped: they are no longer made or read, and where they exist they stay
- * as they are. 28 adds nothing; it is above every version those builds wrote.
+ * as they are. 28 adds nothing; it is above every version those builds wrote. 0.46.0 dropped attach, runs and triggers the
+ * same way: `attach_settings`, `runs` and `trigger_state` are no longer made or read, and stay where they exist.
  */
 export const SCHEMA_VERSION = 28;
 
@@ -369,7 +370,7 @@ CREATE INDEX IF NOT EXISTS project_roots_project ON project_roots(project_id);
 CREATE TABLE IF NOT EXISTS pages (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, rel_path TEXT NOT NULL, UNIQUE (project_id, rel_path));
 `;
 
-// Attach (agent-sessions.ts): the harness sessions that ran a CLI command on a page.
+// agent-sessions.ts: the harness sessions that ran a CLI command on a page.
 // A session id stays on this machine: nothing here is published, exported or synced.
 // page_sessions keeps one row per page, session and role; `at` is the last time.
 const AGENT_SESSIONS = `
@@ -396,47 +397,6 @@ CREATE TABLE IF NOT EXISTS page_sessions (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS page_sessions_key ON page_sessions(artifact_id, agent_session_id, role);
 CREATE INDEX IF NOT EXISTS page_sessions_session ON page_sessions(agent_session_id);
-`;
-
-// Attach (attach.ts, dispatch.ts): the owner's attach setting per page (`pages.id`)
-// and per project, and the agent runs the dispatcher started. A run's log is a file beside
-// hub.db (`log_file`); `requeued_from` names the run a restart interrupted, so it is queued once;
-// `pid`, `pid_start` and `bin` (the file it spawned) are its process, which a restart after a crash kills.
-const ATTACH = `
-CREATE TABLE IF NOT EXISTS attach_settings (
-  scope TEXT NOT NULL,
-  scope_id TEXT NOT NULL,
-  state TEXT NOT NULL,
-  mode TEXT,
-  session TEXT,
-  harness TEXT,
-  model TEXT,
-  remote TEXT,
-  PRIMARY KEY (scope, scope_id)
-);
-CREATE TABLE IF NOT EXISTS runs (
-  id TEXT PRIMARY KEY,
-  kind TEXT NOT NULL,
-  artifact_id TEXT,
-  project_id TEXT,
-  agent_session_id TEXT,
-  harness TEXT,
-  mode TEXT,
-  model TEXT,
-  seq_from INTEGER,
-  seq_to INTEGER,
-  started_at INTEGER,
-  ended_at INTEGER,
-  exit_code INTEGER,
-  status TEXT NOT NULL,
-  reason TEXT,
-  log_file TEXT,
-  requeued_from TEXT,
-  pid INTEGER,
-  pid_start TEXT,
-  bin TEXT
-);
-CREATE INDEX IF NOT EXISTS runs_artifact ON runs(artifact_id, status);
 `;
 
 // History (history.ts). `revisions` keeps every version of a page's program, whole
@@ -522,19 +482,6 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     db.exec("CREATE INDEX IF NOT EXISTS artifacts_page ON artifacts(page_id)");
     db.exec("CREATE INDEX IF NOT EXISTS artifacts_project_id ON artifacts(project_id, updated_at)");
     db.exec(AGENT_SESSIONS);
-    db.exec(ATTACH);
-    // Databases from before runs recorded their process.
-    if (!has("runs", "pid")) db.exec("ALTER TABLE runs ADD COLUMN pid INTEGER");
-    if (!has("runs", "pid_start")) db.exec("ALTER TABLE runs ADD COLUMN pid_start TEXT");
-    if (!has("runs", "bin")) db.exec("ALTER TABLE runs ADD COLUMN bin TEXT");
-    // Activity triggers: a trigger run has no page (`artifact_id` NULL) and names its trigger; what a trigger last saw is kept here, not in triggers.json.
-    if (!has("runs", "trigger_id")) db.exec("ALTER TABLE runs ADD COLUMN trigger_id TEXT");
-    // Runs started by hosted notes: `page` (only the CLI's own commands, the default) or `full` (the owner's grant).
-    if (!has("attach_settings", "remote"))
-      db.exec("ALTER TABLE attach_settings ADD COLUMN remote TEXT");
-    db.exec(
-      "CREATE TABLE IF NOT EXISTS trigger_state (trigger_id TEXT PRIMARY KEY, last_cursor INTEGER NOT NULL DEFAULT 0, last_run_at INTEGER)",
-    );
     // Team review devices: who may review, and which device wrote each note.
     db.exec(DEVICES_SCHEMA);
     if (!has("notes", "device_id")) db.exec("ALTER TABLE notes ADD COLUMN device_id TEXT");
@@ -1029,57 +976,9 @@ export class Hub {
 }
 
 /**
- * Whether work is going on: a run is active, or an agent is attached to a page somewhere.
- * The idle exit waits while this is true. The tables come with the dispatcher and
- * the attach settings; before they exist there is no run and no attach,
- * so the answer is false.
- */
-export function hasActiveWork(db: sqlite.DatabaseSync): boolean {
-  const table = (name: string): boolean =>
-    db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name) != null;
-  // One statement, so one snapshot: work handed from an attached page to a run in one commit
-  // is seen on one side or the other, never missed between two reads.
-  const checks = [
-    table("runs") &&
-      `EXISTS (SELECT 1 FROM runs WHERE status IN ('queued', 'waiting_for_session', 'running'))`,
-    table("attach_settings") && `EXISTS (SELECT 1 FROM attach_settings WHERE state = 'on')`,
-  ].filter((c): c is string => !!c);
-  if (!checks.length) return false;
-  try {
-    const row = db.prepare(`SELECT (${checks.join(" OR ")}) AS busy`).get() as { busy: number };
-    return Number(row.busy) === 1;
-  } catch {
-    // The table is there but not shaped as expected: treat it as no work.
-  }
-  return false;
-}
-
-/**
- * Whether work is going on, read with a connection of its own. The server's own connection can
- * hold a read snapshot that predates a row another process wrote, so a fresh one is what sees
- * the truth. False when the database is not there yet.
- */
-export async function activeWorkNow(file = hubDbFile()): Promise<boolean> {
-  const Database = await loadSqlite();
-  let db: sqlite.DatabaseSync | null = null;
-  try {
-    db = new Database(file, { readOnly: true });
-    return hasActiveWork(db);
-  } catch {
-    return false;
-  } finally {
-    try {
-      db?.close();
-    } catch {
-      // already closed
-    }
-  }
-}
-
-/**
  * hub.db's change counter, for the hub's pulse (`GET /hub/api/pulse`): SQLite's `PRAGMA data_version`, which moves when
  * a connection other than the one asking commits. It is read on a connection of its own that never writes, so the
- * server's writes move it and so do another process's (`check`, `patch` with no server, a run); a read moves nothing.
+ * server's writes move it and so do another process's (`check`, `patch` with no server); a read moves nothing.
  * The numbers of two connections do not compare: the connection stays open until `close()`.
  */
 export class ChangeCounter {

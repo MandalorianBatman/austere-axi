@@ -33,7 +33,6 @@ for (const name of [
   "COPILOT_AGENT_SESSION_ID",
   "CLAUDE_CODE_SESSION_ID",
   "DSH_SESSION_ID",
-  "AUSTERE_AXI_RUN_ID",
 ])
   delete ENV[name];
 

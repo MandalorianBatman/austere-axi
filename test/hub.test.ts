@@ -225,7 +225,7 @@ test("hub: always on; check-only pages hidden until --all; hands feedback to a l
   [page] = await hubPages();
   assert.equal(page.unanswered, 1);
   assert.equal(page.group, "waiting_on_agent");
-  assert.equal(page.taker, "nobody", "no agent listens and none is attached");
+  assert.equal(page.taker, "nobody", "no agent listens");
 
   r = await cli("feedback", FILE);
   assert.match(r.out, /status: feedback/);
@@ -1005,7 +1005,7 @@ function addRevision(db: DatabaseSync, artifactId: string, rev: number, at: numb
   ).run(artifactId, rev, at);
 }
 
-test("inbox: needs you (changed since you looked, held notes, a failed run), waiting on agent (who takes them), quiet; newest activity first", async () => {
+test("inbox: needs you (changed since you looked, held notes), waiting on agent (who takes them), quiet; newest activity first", async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-inbox-")));
   fs.mkdirSync(path.join(dir, "shop", ".git"), { recursive: true });
   const store = await SessionStore.open(fs.mkdtempSync(path.join(dir, "state-")));
@@ -1036,27 +1036,12 @@ test("inbox: needs you (changed since you looked, held notes, a failed run), wai
       author: "Ana",
       hold: true,
     });
-    const failed = page("failed", t + 200);
-    const ran = page("ran-again", t + 210);
-    const run = store.db.prepare(
-      "INSERT INTO runs (id, kind, artifact_id, status, reason, ended_at) VALUES (?, 'note', ?, ?, ?, ?)",
-    );
-    run.run("r1", failed.id, "failed", "timeout", t + 300);
-    run.run("r2", ran.id, "failed", "exit", t + 300);
-    run.run("r3", ran.id, "done", null, t + 400);
     const nobody = page("nobody", t + 500);
     const listened = page("listened", t + 600);
-    const attached = page("attached", t + 700);
-    for (const s of [nobody, listened, attached]) {
+    for (const s of [nobody, listened]) {
       for (const [i, text] of ["one", "two", "three", "four"].entries())
         store.addUserBatch(s, [{ kind: "message", text }], { at: t + 800 + i });
     }
-    const pageId = store.db
-      .prepare("SELECT page_id FROM artifacts WHERE id = ?")
-      .get(attached.id)?.page_id;
-    store.db
-      .prepare("INSERT INTO attach_settings (scope, scope_id, state) VALUES ('page', ?, 'on')")
-      .run(String(pageId));
     page("quiet", t + 1_000);
     // Last activity as set above: a note sent just now must not reorder the pages.
     for (const [id, at] of times)
@@ -1068,40 +1053,26 @@ test("inbox: needs you (changed since you looked, held notes, a failed run), wai
       list.map((p) => path.basename(p.rel_path, ".html"));
     assert.deepEqual(
       names(inbox.needs_you),
-      ["overnight", "failed", "held"],
+      ["overnight", "held"],
       "the page changed overnight first",
     );
-    assert.deepEqual(names(inbox.waiting_on_agent), ["attached", "listened", "nobody"]);
-    assert.deepEqual(names(inbox.quiet), ["quiet", "ran-again", "unseen"]);
+    assert.deepEqual(names(inbox.waiting_on_agent), ["listened", "nobody"]);
+    assert.deepEqual(names(inbox.quiet), ["quiet", "unseen"]);
     const [top] = inbox.needs_you;
     assert.deepEqual([top.changed, top.copies[0].rev, top.copies[0].viewed_rev], [2, 3, 1]);
     assert.equal(top.activity, t + 9_000, "a revision is activity");
-    assert.equal(inbox.needs_you[2].held, 1);
+    assert.equal(inbox.needs_you[1].held, 1);
     assert.deepEqual(
-      inbox.needs_you[2].notes.map((n) => [n.text, n.author, n.status]),
+      inbox.needs_you[1].notes.map((n) => [n.text, n.author, n.status]),
       [["from Ana", "Ana", "held"]],
     );
     assert.equal(inbox.held, 1);
     assert.deepEqual(
-      inbox.failed_runs.map((r) => [r.title, r.reason]),
-      [["failed.html", "timeout"]],
-      "a later run that did not fail clears it",
-    );
-    assert.deepEqual(
-      inbox.waiting_on_agent.map((p) => [p.taker, p.attach, p.unanswered, p.run_active]),
+      inbox.waiting_on_agent.map((p) => [p.taker, p.unanswered]),
       [
-        ["attach_on", "on", 4, false],
-        ["listening", "off", 4, false],
-        ["nobody", "off", 4, false],
+        ["listening", 4],
+        ["nobody", 4],
       ],
-      "attach on, no run yet: the next note starts one",
-    );
-    run.run("r4", attached.id, "running", null, null);
-    assert.equal(
-      shellInbox(hub, {}, () => false).waiting_on_agent.find((p) => p.taker === "attach_on")
-        ?.run_active,
-      true,
-      "a run is on them",
     );
     assert.deepEqual(
       inbox.waiting_on_agent[0].notes.map((n) => n.text),
@@ -1112,7 +1083,7 @@ test("inbox: needs you (changed since you looked, held notes, a failed run), wai
 
     // The owner looks at the page: it leaves "needs you".
     store.db.prepare("UPDATE artifacts SET last_viewed_rev = 3 WHERE id = ?").run(overnight.id);
-    assert.deepEqual(names(shellInbox(hub, {}, () => false).needs_you), ["failed", "held"]);
+    assert.deepEqual(names(shellInbox(hub, {}, () => false).needs_you), ["held"]);
   } finally {
     store.close();
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
@@ -1141,32 +1112,24 @@ test("sidebar inbox: 10 rows, needs you then waiting on agent then quiet, newest
     ])
       addRevision(store.db, changed.id, rev, at);
     store.db.prepare("UPDATE artifacts SET last_viewed_rev = 1 WHERE id = ?").run(changed.id);
-    const failed = page("failed", t + 50);
-    const run = store.db.prepare(
-      "INSERT INTO runs (id, kind, artifact_id, status, reason, ended_at) VALUES (?, 'note', ?, ?, ?, ?)",
-    );
-    run.run("r1", failed.id, "failed", "timeout", t + 60);
     const waiting = page("waiting", t + 10);
     store.addUserBatch(waiting, [{ kind: "message", text: "one" }], { at: t + 11 });
-    run.run("r2", waiting.id, "running", null, null);
     for (const [id, at] of times)
       store.db.prepare("UPDATE artifacts SET updated_at = ? WHERE id = ?").run(at, id);
 
     const { rows, total } = shellSidebar(new Hub(store.db), () => false).inbox;
-    assert.equal(total, 12);
+    assert.equal(total, 11);
     assert.equal(rows.length, 10);
     const name = (r: { rel_path: string }): string => path.basename(r.rel_path, ".html");
-    // Newest first within a group: "changed" (activity t+100) before "failed" (t+50).
-    assert.deepEqual(rows.map(name).slice(0, 3), ["changed", "failed", "waiting"]);
+    assert.deepEqual(rows.map(name).slice(0, 2), ["changed", "waiting"]);
     assert.deepEqual(
-      rows.slice(0, 3).map((r) => [r.group, r.reason, r.failed, r.run_active, r.unseen_version]),
+      rows.slice(0, 2).map((r) => [r.group, r.reason, r.unseen_version]),
       [
-        ["needs_you", "changed", false, false, true],
-        ["needs_you", "failed_run", true, false, false],
-        ["waiting_on_agent", "nobody", false, true, false],
+        ["needs_you", "changed", true],
+        ["waiting_on_agent", "nobody", false],
       ],
     );
-    assert.deepEqual(rows.slice(3).map(name), [
+    assert.deepEqual(rows.slice(2).map(name), [
       "quiet8",
       "quiet7",
       "quiet6",
@@ -1174,8 +1137,9 @@ test("sidebar inbox: 10 rows, needs you then waiting on agent then quiet, newest
       "quiet4",
       "quiet3",
       "quiet2",
+      "quiet1",
     ]);
-    assert.ok(rows.slice(3).every((r) => r.group === "quiet" && r.reason === "quiet"));
+    assert.ok(rows.slice(2).every((r) => r.group === "quiet" && r.reason === "quiet"));
   } finally {
     store.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -1493,7 +1457,6 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       "/hub/api/search?q=hello",
       `/hub/api/page/${id}`,
       "/hub/api/notes",
-      "/hub/api/runs",
       "/hub/api/cloud/pages",
     ];
     const writes = [
@@ -1605,7 +1568,6 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       project: { name: string };
       copies: { id: string }[];
       unanswered: number;
-      attach: string;
     }>(`/hub/api/page/${id}`);
     assert.deepEqual(
       [
@@ -1615,20 +1577,18 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
         summary.project.name,
         summary.copies.map((c) => c.id),
         summary.unanswered,
-        summary.attach,
       ],
-      [id, "Checkout plan", "plan.html", path.basename(work), [id], 1, "off"],
+      [id, "Checkout plan", "plan.html", path.basename(work), [id], 1],
     );
     assert.equal((await call("GET", "/hub/api/page/000000000000")).status, 404);
-    assert.deepEqual((await json<{ runs: unknown[] }>("/hub/api/runs")).runs, []);
     assert.equal(
       (await json<{ notes: unknown[] }>("/hub/api/notes?status=answered")).notes.length,
       0,
     );
-    const open = await call("GET", `/hub/open/${id}?part=intro&attach=1`);
+    const open = await call("GET", `/hub/open/${id}?part=intro`);
     assert.equal(
       open.headers.location,
-      `/s/${id}#part=intro&attach=1`,
+      `/s/${id}#part=intro`,
       "a search hit opens the page at its part",
     );
     assert.equal(
@@ -2073,42 +2033,6 @@ test("a 0.10.4 hub.db opens: a repo and its worktree become one project with two
         "last_seen",
       ]);
       assert.deepEqual(columns("page_sessions"), ["artifact_id", "agent_session_id", "role", "at"]);
-      // The attach settings and the runs, with the columns the design note names (plus `requeued_from`, `pid`, `pid_start` and `bin`, A20).
-      assert.deepEqual(columns("attach_settings"), [
-        "scope",
-        "scope_id",
-        "state",
-        "mode",
-        "session",
-        "harness",
-        "model",
-        "remote",
-      ]);
-      assert.deepEqual(columns("runs"), [
-        "id",
-        "kind",
-        "artifact_id",
-        "project_id",
-        "agent_session_id",
-        "harness",
-        "mode",
-        "model",
-        "seq_from",
-        "seq_to",
-        "started_at",
-        "ended_at",
-        "exit_code",
-        "status",
-        "reason",
-        "log_file",
-        "requeued_from",
-        "pid",
-        "pid_start",
-        "bin",
-        "trigger_id",
-      ]);
-      // What a trigger last saw.
-      assert.deepEqual(columns("trigger_state"), ["trigger_id", "last_cursor", "last_run_at"]);
       // Access requests and where they are on (off everywhere: no rows).
       assert.deepEqual(columns("access_requests"), [
         "id",
@@ -2374,22 +2298,8 @@ test("a schema 9 hub.db upgrades to 10: page_moves appears, data and pins stay, 
   try {
     const old = await openDatabase(file);
     old.exec("DROP TABLE page_moves");
-    // A hub.db from before Runs from hosted notes: attach_settings without `remote`, so migrate() must add it.
-    old.exec("ALTER TABLE attach_settings DROP COLUMN remote");
-    // Nor `notes.sender` (schema 12).
+    // A hub.db from before `notes.sender` (schema 12).
     old.exec("ALTER TABLE notes DROP COLUMN sender");
-    assert.ok(
-      !old
-        .prepare("PRAGMA table_info(attach_settings)")
-        .all()
-        .some((c) => c.name === "remote"),
-      "the old attach_settings has no remote",
-    );
-    old
-      .prepare(
-        "INSERT INTO attach_settings (scope, scope_id, state, mode) VALUES ('page', 'aaaaaaaaaaaa', 'on', 'new')",
-      )
-      .run();
     old
       .prepare(
         "INSERT INTO artifacts (id, file, project, title, created_at, updated_at, reviewed) VALUES ('aaaaaaaaaaaa', ?, ?, 'A', 1, 1, 1)",
@@ -2419,22 +2329,6 @@ test("a schema 9 hub.db upgrades to 10: page_moves appears, data and pins stay, 
             .all()
             .some((c) => c.name === "sender"),
           "notes.sender",
-        );
-        assert.ok(
-          hub.db
-            .prepare("PRAGMA table_info(attach_settings)")
-            .all()
-            .some((c) => c.name === "remote"),
-          "attach_settings.remote",
-        );
-        assert.deepEqual(
-          {
-            ...hub.db
-              .prepare("SELECT state, mode, remote FROM attach_settings WHERE scope = 'page'")
-              .get(),
-          },
-          { state: "on", mode: "new", remote: null },
-          "the attach row stays, with no remote of its own",
         );
         assert.ok(
           hub.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'page_moves'").get(),

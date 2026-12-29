@@ -45,17 +45,17 @@ import type { Mutation, Row } from "austere-axi/sync";
 
 ## Device channel
 
-One socket per machine to the owner's account, beside the page sockets (v4, `DEVICE_SYNC_VERSION`). The service rings a doorbell when notes change on one of the account's pages; the machine pulls that page over its page socket. Without it, a page an agent takes notes for unattended (attach on) keeps its own socket open; with it, only the channel stays open.
+One socket per machine to the owner's account, beside the page sockets (v4, `DEVICE_SYNC_VERSION`). The service rings a doorbell when notes change on one of the account's pages; the machine pulls that page over its page socket.
 
 - **Endpoint:** `GET /api/devices/sync?cli=<version>`, subprotocol `austere-device.1` (`DEVICE_SUBPROTOCOL`), credential the account's access token in `Authorization: Bearer`. An anonymous owner token is refused. Handshake refusals are as on the page sockets. The CLI takes 404 or 426 as a service without the channel: it keeps per-page sockets and looks for the channel again every hour.
 - **Client frames** (`parseDeviceClientFrame`):
-  - `hello` first, within 10 s: `device` (16-64 base64url characters, random, kept in the machine's state dir as `device.json`), `name` (a label, at most `LIMITS.nameChars`; default the host name), `pages` (the hosted page ids whose notes this machine takes unattended; at most `DEVICE_LIMITS.pages`).
+  - `hello` first, within 10 s: `device` (16-64 base64url characters, random, kept in the machine's state dir as `device.json`), `name` (a label, at most `LIMITS.nameChars`; default the host name), `pages` (hosted page ids, at most `DEVICE_LIMITS.pages`; austere-axi 0.46.0 sends an empty list).
   - `pages`: the list changed.
   - A second `hello` from the same `device` replaces the older socket.
 - **Server frames** (`parseDeviceServerFrame`): `doorbell` (`page`, `seq`: the page's row cursor after the change), `error`. An unknown `t` is skipped.
 - **When it rings:** a note row of the page is added or changes state (held, released, discarded), on a page whose owner is an account. Every connected device of the account hears it; a machine with no local file for the page (never published or cloned there) ignores it, and one already at `seq` does not pull.
-- **What it carries:** a machine id, its label and page ids. Never a session id, a file, a command or note text. A doorbell can only make the machine pull one of the owner's pages; what an agent then does is decided on the machine (attach, [Runs from hosted notes](attach.md#runs-from-hosted-notes)).
-- **Liveness:** the machine pings every 30 s. Once the service has answered a ping on a socket, the machine reopens it after 90 s of silence; a socket whose pings are never answered (a proxy in between) gets no silence check. On reopening it pulls every attached page once.
+- **What it carries:** a machine id, its label and page ids. Never a session id, a file, a command or note text. A doorbell can only make the machine pull one of the owner's pages; what an agent then does is decided on the machine (not by the service).
+- **Liveness:** the machine pings every 30 s. Once the service has answered a ping on a socket, the machine reopens it after 90 s of silence; a socket whose pings are never answered (a proxy in between) gets no silence check.
 
 ## Objects and pages (HTTP)
 

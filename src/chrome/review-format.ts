@@ -15,18 +15,6 @@ export function isoTime(at: number): string {
     : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${t}`;
 }
 
-/** "2:05": a run's elapsed time. */
-export function clock(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-
-export function bytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
-
 export function ago(ms: number): string {
   const min = Math.round((Date.now() - ms) / 60_000);
   if (min < 1) return "just now";

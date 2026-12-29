@@ -6,7 +6,6 @@ import type { AccessSummary } from "../cli/server.ts";
 import type { HostedInvite, ShellPage } from "../shared/hub-api.ts";
 import { plural } from "./format.ts";
 import { HOSTED_OFF_HINT, useHostedPages } from "./hosted-state.ts";
-import { isOn } from "./review-attach.ts";
 import { openShare } from "./review-page.ts";
 import {
   copyLink,
@@ -345,7 +344,7 @@ function Result({ done }: { done: Published }): ReactElement {
         {done.error}
       </p>
     );
-  const url = done.kind === "made" ? done.result.url : done.url;
+  const url = done.result.url;
   return (
     <>
       <Input type="text" className="share-link" readOnly value={url} aria-label="Hosted link" />
@@ -359,17 +358,12 @@ function Result({ done }: { done: Published }): ReactElement {
         >
           Copy hosted link
         </Button>
-        {done.kind === "made_attach_on" ? (
-          <p className="text-sm" role="status">
-            {done.note}
-          </p>
-        ) : null}
-        {done.kind === "made" && done.result.public_error ? (
+        {done.result.public_error ? (
           <p className="share-error text-sm" role="alert">
             {done.result.public_error}
           </p>
         ) : null}
-        {(done.kind === "made" ? done.result.invites : []).map((i) => (
+        {done.result.invites.map((i) => (
           <div key={i.name} className="share-row" data-share-row="invite">
             <span className="share-row-name">{i.name}</span>
             <span className="share-row-meta">{expiry(i.expires_at)}</span>
@@ -378,7 +372,7 @@ function Result({ done }: { done: Published }): ReactElement {
             </span>
           </div>
         ))}
-        {done.kind === "made" && done.result.other_invites ? (
+        {done.result.other_invites ? (
           <p className="text-sm">{`${done.result.other_invites} other live invite${done.result.other_invites === 1 ? "" : "s"} on this page.`}</p>
         ) : null}
       </div>
@@ -543,12 +537,7 @@ export function PublishDialog({ opener }: { opener: HTMLElement | null }): React
     );
     setBusy(false);
   };
-  const attachInfo = useReview((s) => s.attachInfo);
-  const attachOn = isOn(attachInfo);
-  // An attached agent rules auto out (the server refuses it): not offered, so that refusal cannot be hit. Nor before
-  // the page's attach state is known (a #publish link can open the form first).
-  const autoOff = isPublic || attachOn || !attachInfo;
-  const autoOn = auto && !autoOff;
+  const autoOn = auto && !isPublic;
   const finished = done && done.kind !== "failed";
   const title = finished ? "Published" : "Publish a hosted link";
   const description = finished
@@ -657,15 +646,13 @@ export function PublishDialog({ opener }: { opener: HTMLElement | null }): React
             type="checkbox"
             id="pub-auto"
             checked={autoOn}
-            disabled={autoOff}
+            disabled={isPublic}
             describedBy="pub-auto-note"
             label="Send their notes straight to the agent"
             note={
               isPublic
                 ? "Not available for a public page: notes wait for you to release them."
-                : attachOn
-                  ? "Attach is on for this page, so this is not available. Turn attach off to use it."
-                  : "Off: their notes wait for you to release them."
+                : "Off: their notes wait for you to release them."
             }
             onChange={setAuto}
           />

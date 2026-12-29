@@ -572,52 +572,6 @@ test("settings at phone width: one column, no sideways scroll", async (t) => {
   }
 });
 
-test("the page's Share with the default auto and attach on: untouched it holds the notes; choosing auto again is refused", async (t) => {
-  if (skipReason) return t.skip(skipReason);
-  const owner = { cookie: ownerHeaders(STATE).cookie, origin: `http://127.0.0.1:${port}` };
-  const file = writePage(path.join(SHOP, "docs", "attached.html"), "Attached page");
-  const id = (await call<{ session: { id: string } }>("POST", "/api/open", { file })).data.session
-    .id;
-  assert.equal((await call("POST", "/api/share/default", { auto: true })).status, 200);
-  const on = await call("POST", `/s/${id}/attach`, { state: "on" }, owner);
-  assert.equal(on.status, 200, JSON.stringify(on.data));
-  const { page, context, problems } = await ownerTab();
-  const share = async (name: string) => {
-    await page.goto(`http://127.0.0.1:${port}/s/${id}`);
-    await page.waitForSelector(".composer textarea");
-    await page.click('[data-share="new-link"]');
-    await page.waitForSelector("[role=dialog].share");
-    assert.ok(
-      await page.locator('[role=dialog].share [role=radio][value="auto"]').isChecked(),
-      "the dialog starts at the default",
-    );
-    await page.fill("[role=dialog].share input[name=name]", name);
-  };
-  try {
-    await share("Gil");
-    await page.click("[role=dialog].share button[type=submit]");
-    await page.locator("[role=dialog].share", { hasText: "Their notes wait for you." }).waitFor();
-
-    await share("Hal");
-    await page
-      .locator("[role=dialog].share label", { hasText: "Send notes straight to the agent" })
-      .click();
-    await page.click("[role=dialog].share button[type=submit]");
-    await page.locator("[role=dialog].share .share-error[role=alert]").waitFor();
-    assert.match(
-      await page.locator("[role=dialog].share .share-error[role=alert]").innerText(),
-      /attach/i,
-    );
-    assert.deepEqual(
-      problems.filter((p) => !/409/.test(p)),
-      [],
-    );
-  } finally {
-    await context.close();
-    await call("POST", "/api/share/default", { auto: false });
-  }
-});
-
 test("settings forms: a bad entry says why beside the field, Enter submits, the button waits for the answer", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();
@@ -656,6 +610,7 @@ test("settings forms: a bad entry says why beside the field, Enter submits, the 
 
 test("settings: a switch the server refused goes back, with an error toast; untouched notes fields follow a new default", async (t) => {
   if (skipReason) return t.skip(skipReason);
+  assert.equal((await call("POST", "/api/share/default", { auto: false })).status, 200);
   const { page, context, problems } = await ownerTab();
   try {
     const cloud = part(page, "about").locator('[data-slot="cloud"]').getByRole("switch");

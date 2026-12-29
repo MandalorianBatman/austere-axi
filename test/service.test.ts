@@ -6,12 +6,12 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { after, test } from "node:test";
 import { health, serverAction } from "../src/cli/client.ts";
 import type { ServerHealth } from "../src/cli/client.ts";
 import { stateDirHolder } from "../src/cli/lock.ts";
-import { hasActiveWork, openDatabase } from "../src/cli/hub.ts";
 import {
   childEnv,
   defaultUnit,
@@ -2594,34 +2594,25 @@ test("a supervised server says so in server.lock and /api/health, never idles ou
   }
 });
 
-test("an unsupervised server waits out the idle exit while a run is active or an agent is attached", async () => {
-  // An agent is attached before the server starts: with a 200 ms idle exit, work marked after it
-  // starts could come too late. (A run cannot come first: a restarted server interrupts it.)
-  const db = await openDatabase(path.join(STATE, "hub.db"));
-  db.exec("INSERT INTO attach_settings (scope, scope_id, state) VALUES ('page', 'p1', 'on')");
-  assert.equal(hasActiveWork(db), true);
-  const { child, port } = await startServer({ AUSTERE_AXI_IDLE_TIMEOUT_MS: "200" });
+test("an unsupervised server idle-exits, whatever attach settings and runs 0.45.0 left in hub.db", async () => {
+  const db = new DatabaseSync(path.join(STATE, "hub.db"));
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS attach_settings (scope TEXT, scope_id TEXT, state TEXT);
+    CREATE TABLE IF NOT EXISTS runs (id TEXT, kind TEXT, artifact_id TEXT, status TEXT);
+    INSERT INTO attach_settings VALUES ('page', 'p1', 'on');
+    INSERT INTO runs VALUES ('r1', 'note', 'a1', 'running');
+  `);
+  const { child } = await startServer({ AUSTERE_AXI_IDLE_TIMEOUT_MS: "200" });
   try {
-    // The server stays up over several idle intervals, without a request to keep it awake (a
-    // health check would reset the idle timer on its own).
-    await new Promise((r) => setTimeout(r, 1200));
-    assert.equal(child.exitCode, null, "the server idle-exited while an agent was attached");
-    assert.ok(await health(port));
-    // The agent is detached and a run is active instead: still no idle exit. One transaction:
-    // between two commits there is no work at all, and the server's check may land there.
-    db.exec("BEGIN");
-    db.exec("UPDATE attach_settings SET state = 'off'");
-    db.exec("INSERT INTO runs (id, kind, status) VALUES ('r1', 'note', 'running')");
-    db.exec("COMMIT");
-    assert.equal(hasActiveWork(db), true);
-    await new Promise((r) => setTimeout(r, 1200));
-    assert.equal(child.exitCode, null, "the server idle-exited while a run was active");
-    // Nothing is going on: now the idle exit may do its work.
-    db.exec("UPDATE runs SET status = 'done'");
-    assert.equal(hasActiveWork(db), false);
-    const exited = new Promise((r) => child.once("exit", r));
-    await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
-    assert.notEqual(child.exitCode, null, "the server did not idle-exit when the work was done");
+    if (child.exitCode === null)
+      await Promise.race([
+        new Promise((r) => child.once("exit", r)),
+        new Promise((r) => setTimeout(r, 5000)),
+      ]);
+    assert.notEqual(child.exitCode, null, "the server did not idle-exit");
+    // Both rows are left as they were.
+    assert.equal(db.prepare("SELECT state FROM attach_settings").get()?.state, "on");
+    assert.equal(db.prepare("SELECT status FROM runs").get()?.status, "running");
   } finally {
     db.close();
     await stop(child);

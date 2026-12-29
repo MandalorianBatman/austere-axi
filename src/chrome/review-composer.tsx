@@ -207,7 +207,6 @@ export function Composer({ inert }: { inert?: boolean }): ReactElement | null {
       since: r.since,
       wake: r.wake,
       unread: r.unread,
-      attachInfo: r.attachInfo,
       hostedOwner: r.hostedOwner,
       isPublic: r.isPublic,
     })),
@@ -226,7 +225,7 @@ export function Composer({ inert }: { inert?: boolean }): ReactElement | null {
   });
   const send = form.handleSubmit(() => sendAll(false));
   // Nobody listens: what Send does now, and for the owner the way to start an agent.
-  const showSaved = view.cls === "idle" && !view.attached && notesGoToAgent(s.hostedOwner);
+  const showSaved = view.cls === "idle" && notesGoToAgent(s.hostedOwner);
   useEffect(() => {
     if (showSaved && OWNER) void loadAgentPrompt();
   }, [showSaved]);

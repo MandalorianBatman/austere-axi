@@ -309,41 +309,14 @@ function stateWords(p: ShellPage): ReactNode[] {
   ];
 }
 
-/**
- * The row's second line, as the inbox says it: what went wrong or is under way first, then the newest note
- * (`.previews`: who · what; left out after a run's state, as Main and PhoneInbox draw it), then why the page is in its
- * group (`.why`). On a phone a row nobody takes ends its line with Turn agent on (PhoneInbox), in place of the step
- * button, unless its run failed.
- */
+/** The row's second line, as the inbox says it: the newest note (`.previews`: who · what), then why the page is in its group (`.why`). */
 function RowLine({ p, notes }: { p: ShellPage; notes: InboxPage["notes"] }) {
-  const phone = usePhone();
-  const run = p.failed ? p.copies.find((c) => c.failed_run)?.failed_run : undefined;
   const waiting = p.unanswered - p.held;
-  const working = p.taker === "attach_on" && p.run_active;
-  // Only when nothing comes before it: after a failed run the line could cut it off, so the button stays (NextStep).
-  const ask = phone && p.taker === "nobody" && !p.failed;
-  const lead: ReactNode[] = [];
   const why: ReactNode[] = [];
-  if (p.failed)
-    lead.push(
-      <span className="fail">
-        Agent run failed{run?.reason ? ` (${run.reason.replace(/_/g, " ")})` : ""}
-      </span>,
-    );
-  if (working) lead.push(<span className="working">A run is working on them</span>);
-  const note = lead.length || ask ? undefined : notes[0];
-  if (ask)
-    why.push(
-      <>
-        Nobody is taking them ·{" "}
-        <a className="pv-step" href={openLink(p.open_id, { attach: "1" })}>
-          Turn agent on
-        </a>
-      </>,
-    );
+  const note = notes[0];
   if (p.changed)
     why.push(
-      note || ask ? (
+      note ? (
         `changed since you looked: ${plural(p.changed, "revision")}`
       ) : (
         <>
@@ -353,16 +326,8 @@ function RowLine({ p, notes }: { p: ShellPage; notes: InboxPage["notes"] }) {
     );
   if (p.held)
     why.push(<span className="held">{plural(p.held, "note")} held for you to release</span>);
-  // A row nobody takes already said so, first.
-  if (working) why.push(plural(waiting, "note"));
-  else if (!ask && p.failed && waiting > 0)
-    why.push(`your ${plural(waiting, "note")} ${waiting === 1 ? "is" : "are"} still waiting`);
-  else if (!ask && p.taker)
-    why.push(
-      `${plural(waiting, "unanswered note")} · ${p.taker === "attach_on" ? "agent on: your next note starts a run" : TAKER[p.taker]}`,
-    );
+  if (p.taker) why.push(`${plural(waiting, "unanswered note")} · ${TAKER[p.taker]}`);
   const parts = [
-    lead.length ? <span className="lead">{joined(lead)}</span> : null,
     note ? (
       <span className="previews">
         <b>{note.author || "You"}</b> · <span className="quote">{note.text || "(no text)"}</span>
@@ -374,17 +339,8 @@ function RowLine({ p, notes }: { p: ShellPage; notes: InboxPage["notes"] }) {
   return <p className="pv">{joined(parts)}</p>;
 }
 
-/** The one next step a row offers, when there is one. Each opens the page (or turns its agent on). */
+/** The one next step a row offers, when there is one. Each opens the page. */
 function NextStep({ p }: { p: ShellPage }) {
-  if (p.taker === "nobody")
-    return (
-      <a
-        className={p.failed ? "btn sm next keep" : "btn sm next"}
-        href={openLink(p.open_id, { attach: "1" })}
-      >
-        Turn agent on
-      </a>
-    );
   if (p.group !== "needs_you") return null;
   if (p.changed)
     return (
@@ -396,12 +352,6 @@ function NextStep({ p }: { p: ShellPage }) {
     return (
       <a className="btn ink sm next" href={openLink(p.open_id)}>
         Open held notes
-      </a>
-    );
-  if (p.failed)
-    return (
-      <a className="btn sm next" href={openLink(p.open_id)}>
-        Open run
       </a>
     );
   return null;
@@ -547,8 +497,6 @@ export function PageStatus({ p }: { p: ShellPage }): ReactElement {
       <StatusIcon
         row={{
           group: p.group,
-          failed: p.failed > 0,
-          run_active: p.run_active,
           reason: sidebarReason(p),
         }}
       />

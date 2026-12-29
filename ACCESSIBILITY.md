@@ -12,8 +12,8 @@ austere-axi should work for everyone who reviews an agent's work: the review pag
 ## What works
 
 - Review page controls are buttons, form fields, menus and dialogs with their roles and names.
-  - Labels on icon-only buttons (`More`, `Toggle the review panel`, `Close the agent panel`, `Close the notes`), the page tools, presence and attach controls.
-  - State is exposed: the page tools (Annotate, Edit text; on a phone the mode switch with Pointer) are a radio group (`aria-checked`), Changes is `aria-pressed`, the Agent row and the panel and sidebar toggles are `aria-expanded`.
+  - Labels on icon-only buttons (`More`, `Toggle the review panel`, `Close the notes`), the page tools and presence.
+  - State is exposed: the page tools (Annotate, Edit text; on a phone the mode switch with Pointer) are a radio group (`aria-checked`), Changes is `aria-pressed`, the panel and sidebar toggles are `aria-expanded`.
   - "Skip to the page" is the first Tab stop.
 - Keyboard:
   - `Ctrl+I` (`⌘I` on macOS) turns Annotate on and off; from Edit it goes to Annotate. `Esc` leaves Annotate. In a text field outside the page (panel, sidebar, Go to page) it is left to the field. Arrow keys move along the tools.

@@ -192,14 +192,10 @@ export function openPublish(): void {
 /** How a publish ended: the link made, or why it was refused. */
 export type Published =
   | { kind: "made"; result: PublishResult }
-  /** Live, but an agent attached meanwhile: the link, and the server's note about attach. */
-  | { kind: "made_attach_on"; url: string; note: string }
   | { kind: "failed"; error: string; code?: HostedErrorCode | string };
 
 /**
- * The CLI's `publish` for this page. A 409 `attach_on` means nothing was published: an error. A 409 `published_attach_on`
- * (with a `url`) means the page is live (an agent attached meanwhile): a success with a note. Any other refusal is an error.
- * The lists are read again either way.
+ * The CLI's `publish` for this page. The lists are read again either way.
  */
 export async function publish(body: PublishRequest): Promise<Published> {
   const page = thisPage();
@@ -209,7 +205,5 @@ export async function publish(body: PublishRequest): Promise<Published> {
     return { kind: "made", result: r.data };
   }
   if (page.live()) void loadShare();
-  if (r.status === 409 && r.code === "published_attach_on" && r.url)
-    return { kind: "made_attach_on", url: r.url, note: r.error };
   return { kind: "failed", error: r.error, code: r.code };
 }

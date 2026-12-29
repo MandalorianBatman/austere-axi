@@ -1786,44 +1786,6 @@ test("hub publish: Hosted pages defaults from the account at first read, gates t
     assert.match(maybePublic.public_error, /may be public/);
     stub.thenListFails = false;
 
-    // `auto` while an agent is attached: refused before any request, and the answer holds no key.
-    assert.equal(
-      (await call("POST", publishRoute, {})).status,
-      200,
-      "back to hold: attach may turn on",
-    );
-    assert.equal((await call("POST", `/s/${id}/attach`, { state: "on" })).status, 200);
-    stub.requests.length = 0;
-    const publishedBefore = stub.publishes.length;
-    const attached = await call("POST", publishRoute, { auto: true });
-    assert.equal(attached.status, 409, attached.data);
-    assert.equal(JSON.parse(attached.data).code, "attach_on");
-    assert.ok(!attached.data.includes(ownerKey(state)), "nor in an error answer");
-    // An attached page keeps its page socket open (no device channel here) and pulls over it: that
-    // is not the publish. Every other frame, a publish among them, still counts.
-    assert.deepEqual(
-      (stub.requests as string[]).filter(
-        (r) => !/^WS \/api\/pages\/[^/]+\/sync$/.test(r) && !/^ws pull \d+$/.test(r),
-      ),
-      [],
-    );
-    assert.equal(stub.publishes.length, publishedBefore, "attach_on: the publish did not run");
-    assert.equal((await call("POST", `/s/${id}/attach`, { state: "off" })).status, 200);
-
-    // Attach turns on while the publish is in flight: the page IS published, and the answer says so with its link.
-    stub.onRequest = async () => {
-      assert.equal((await call("POST", `/s/${id}/attach`, { state: "on" })).status, 200);
-    };
-    const raced = await call("POST", publishRoute, { auto: true });
-    assert.equal(raced.status, 409, raced.data);
-    const racedBody = JSON.parse(raced.data);
-    assert.equal(racedBody.code, "published_attach_on");
-    assert.equal(typeof racedBody.url, "string");
-    assert.ok(racedBody.url.startsWith(`${CLOUD}/p/`), racedBody.url);
-    assert.ok(stub.publishes.length > publishedBefore, "published_attach_on: the publish ran");
-    assert.ok(!raced.data.includes(ownerKey(state)), "nor in the race answer");
-    assert.equal((await call("POST", `/s/${id}/attach`, { state: "off" })).status, 200);
-
     // The service failing is a 502 that carries its status.
     stub.fail = { status: 500, error: "boom" };
     const broken = await call("POST", publishRoute, {});

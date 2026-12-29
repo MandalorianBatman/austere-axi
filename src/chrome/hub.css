@@ -329,7 +329,6 @@ h1 q {
 }
 .rows,
 .notes,
-.runs,
 .parts,
 .previews {
   list-style: none;
@@ -381,8 +380,7 @@ p.same code {
   background: var(--card);
   overflow: hidden;
 }
-.card > li + li,
-.table li {
+.card > li + li {
   border-top: 1px solid var(--border-subtle);
 }
 
@@ -511,19 +509,8 @@ p.same code {
   color: var(--secondary-foreground);
   font-weight: 500;
 }
-.pv .fail {
-  color: var(--destructive);
-}
-.pv .working {
-  color: var(--primary-hover);
-}
 .pv .held {
   color: var(--warning);
-}
-/* The step that ends a phone row's line (PhoneInbox: Turn agent on). */
-.pv .pv-step {
-  color: var(--primary-hover);
-  font-weight: 400;
 }
 /* Archive joins the row on hover or focus where there is hover (Main): it takes a slot, so the step moves left beside
    it. Elsewhere, and on a phone-wide window even with a mouse, the ⋯ menu has it. */
@@ -1214,12 +1201,6 @@ p.same code {
     border-radius: var(--radius-md);
     font-size: var(--fs);
   }
-  /* PhoneInbox: only an ink step (Review changes, Open held notes) is a button under the line. Turn agent on ends the
-     line instead (RowLine), except after a failed run, where the line could cut it off (`.keep`); Open run is left to
-     the title, which opens the page. */
-  .irow .next:not(.ink, .keep) {
-    display: none;
-  }
   .irow .row-menu-btn {
     top: 22px;
     right: calc(var(--spacing) * 2);
@@ -1251,26 +1232,6 @@ p.same code {
   white-space: nowrap;
 }
 
-/* ── tables: Pages and Runs ── */
-.table {
-  /* Tailwind has a `.table` utility (display: table) that is generated from this class name: say block. */
-  display: block;
-  margin-top: calc(var(--spacing) * 6);
-  container-type: inline-size;
-}
-.table ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.thead {
-  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
-  color: var(--faint-foreground);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
 /* austere-cloud, below 640px: every control this mode adds is at least 44px high (a row's are with the cloud rows). */
 @media (max-width: 639px) {
   .account-out {
@@ -1312,110 +1273,13 @@ p.same code {
   color: var(--faint-foreground);
   user-select: none;
 }
-.runs-table {
-  --cols: 150px minmax(190px, 2fr) minmax(150px, 1.3fr) 110px 72px;
-}
-.runs-table .thead,
-.run {
-  display: grid;
-  grid-template-columns: var(--cols);
-  gap: calc(var(--spacing) * 4);
-  align-items: center;
-}
-.run {
-  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
-}
-.rstat {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(var(--spacing) * 2);
-  color: var(--muted-foreground);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-}
+
 .st-dot {
   flex: none;
   width: 8px;
   height: 8px;
   border: 1.5px solid currentColor;
   border-radius: var(--pill);
-}
-.rstat.running .st-dot,
-.rstat.failed .st-dot {
-  background: currentColor;
-}
-.rstat.running {
-  color: var(--success);
-}
-.rstat.failed {
-  color: var(--destructive);
-}
-.rstat.queued,
-.rstat.waiting_for_session {
-  color: var(--warning);
-}
-.rstat.stopped,
-.rstat.interrupted {
-  color: var(--faint-foreground);
-}
-.run-main {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--spacing) * 1);
-  min-width: 0;
-}
-.run-main > :first-child {
-  color: var(--foreground);
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.run-main > a:hover {
-  color: var(--primary-hover);
-}
-.run-why {
-  color: var(--faint-foreground);
-  font-size: var(--fs-sm);
-  overflow-wrap: anywhere;
-}
-.run.failed .run-why {
-  color: var(--destructive);
-}
-:where(html:not(.route-page)) .agent {
-  min-width: 0;
-  color: var(--muted-foreground);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.run .when,
-.took {
-  color: var(--muted-foreground);
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-/* A table narrower than its columns (see --cols): each row stacks. */
-@container (max-width: 760px) {
-  .table .thead {
-    display: none;
-  }
-  .run {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
-  }
-  .run-main {
-    flex: 1 1 100%;
-  }
-  .run-main > :first-child {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
 }
 
 /* ── notes, parts ── */

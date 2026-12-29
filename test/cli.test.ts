@@ -55,6 +55,10 @@ test("removed session verbs and flags exit 2 with their replacement and run noth
     [["close", file], /austere-axi archive <file>/],
     [["reopen", file], /austere-axi unarchive <file>/],
     [[file, "--reopen"], /--reopen was removed.*unarchive/],
+    [["attach", "on", file], /attach was removed.*austere-axi@0\.45\.0 still has them/],
+    [["run", "list"], /run was removed/],
+    [["trigger", "list"], /trigger was removed/],
+    [["adapter", "doctor"], /adapter was removed/],
     [["poll", file, "--takeover"], /--takeover was removed.*newest poll replaces/],
   ] as const) {
     const r = cli(...args);

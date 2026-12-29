@@ -23,7 +23,6 @@ function usePresenceView(): PresenceView {
       since: r.since,
       wake: r.wake,
       unread: r.unread,
-      attachInfo: r.attachInfo,
       hostedOwner: r.hostedOwner,
       isPublic: r.isPublic,
     })),
@@ -34,7 +33,7 @@ function usePresenceView(): PresenceView {
 export function PresencePill(): ReactElement {
   const view = usePresenceView();
   return (
-    <span className={`presence ${view.cls}${view.attached ? " attached" : ""}`} title={view.title}>
+    <span className={`presence ${view.cls}`} title={view.title}>
       {view.label}
     </span>
   );

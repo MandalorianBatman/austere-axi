@@ -162,9 +162,6 @@ test("initializes and lists the review tools", async () => {
       "decisions",
       "components",
       "sessions_list",
-      "run_list",
-      "run_log",
-      "attach_status",
     ],
   );
   // Cloud features are off here (the default): the publish tools are not listed (publish.test.ts lists them).
@@ -362,16 +359,14 @@ test("reply posts without polling; poll after returns acknowledged feedback agai
   assert.match(zero.content[0].text, /limit must be an integer of at least 1/);
 });
 
-test("sessions_list, run_list and attach_status take a file, a project, or neither (the server's folder); run_log takes an id", async () => {
-  for (const tool of ["sessions_list", "run_list", "attach_status"]) {
-    for (const args of [{ file: GOOD }, { project: WORK }, {}]) {
-      const r = await call(tool, args);
-      assert.equal(r.isError, false, `${tool} ${JSON.stringify(args)}: ${r.content[0].text}`);
-    }
-    const both = await call(tool, { file: GOOD, project: WORK });
-    assert.equal(both.isError, true, tool);
-    assert.match(both.content[0].text, /not both/, tool);
+test("sessions_list takes a file, a project, or neither (the server's folder)", async () => {
+  for (const args of [{ file: GOOD }, { project: WORK }, {}]) {
+    const r = await call("sessions_list", args);
+    assert.equal(r.isError, false, `${JSON.stringify(args)}: ${r.content[0].text}`);
   }
+  const both = await call("sessions_list", { file: GOOD, project: WORK });
+  assert.equal(both.isError, true);
+  assert.match(both.content[0].text, /not both/);
   assert.match(
     (await call("sessions_list", {})).content[0].text,
     new RegExp(`^project: ${path.basename(WORK)}$`, "m"),
@@ -379,11 +374,6 @@ test("sessions_list, run_list and attach_status take a file, a project, or neith
   assert.ok(
     (await call("sessions_list", { file: GOOD })).content[0].text.includes(format({ file: GOOD })),
   );
-
-  const noRun = await call("run_log", { id: "r000000000000" });
-  assert.equal(noRun.isError, true, noRun.content[0].text);
-  assert.match(noRun.content[0].text, /^status: error/m);
-  assert.match((await call("run_log", {})).content[0].text, /id is required/);
 });
 
 test("publish tools: with cloud off they are not listed, and a call refuses before reaching the service", async () => {

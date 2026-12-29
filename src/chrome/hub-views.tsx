@@ -1,8 +1,7 @@
-// The hub's views: Inbox · Pages · Notes · Runs · Search. Each reads its own data (/hub/api) in an effect
+// The hub's views: Inbox · Pages · Notes · Search. Each reads its own data (/hub/api) in an effect
 // and draws it; the URL's filters come from the store.
 import type { ReactElement, ReactNode } from "react";
 import type {
-  HubRunsResponse,
   InboxPage,
   InboxResponse,
   NoteRow,
@@ -10,7 +9,6 @@ import type {
   PagesResponse,
   PagesView,
   PartHit,
-  RunItem,
   SearchResponse,
   ShellPage,
 } from "../shared/hub-api.ts";
@@ -168,22 +166,19 @@ export function InboxView(): ReactElement {
                 waiting ? `${waiting} ${waiting === 1 ? "waits" : "wait"} on an agent` : null,
                 data.quiet.length ? `${data.quiet.length} quiet` : null,
                 data.held ? `${plural(data.held, "note")} held for release` : null,
-                data.failed_runs.length ? plural(data.failed_runs.length, "failed run") : null,
               ])}
             />
             <ViewBody>
               <Group
                 title="Needs you"
                 count={data.needs_you.length}
-                hint="The agent changed the page, a teammate's notes wait for you, or a run failed"
+                hint="The agent changed the page, or a teammate's notes wait for you"
                 cls="inbox-group needs"
               >
                 {data.needs_you.length ? (
                   <InboxRows list={data.needs_you} showProject={showProject} />
                 ) : (
-                  <Empty>
-                    Nothing changed since you looked, no note is held for you and no run failed.
-                  </Empty>
+                  <Empty>Nothing changed since you looked, and no note is held for you.</Empty>
                 )}
               </Group>
               <Group
@@ -573,95 +568,6 @@ function Note({ n }: { n: NoteRow }) {
       </div>
       {time ? <span className="when">{time}</span> : null}
     </li>
-  );
-}
-
-// ── Runs ──
-
-const RUN_STATUS: Record<string, string> = {
-  queued: "Queued",
-  waiting_for_session: "Waiting for its session",
-  running: "Running",
-  done: "Done",
-  failed: "Failed",
-  stopped: "Stopped",
-  interrupted: "Interrupted",
-};
-
-function Run({ r }: { r: RunItem }) {
-  const took =
-    r.started_at && r.ended_at
-      ? `${Math.max(1, Math.round((r.ended_at - r.started_at) / 1000))} s`
-      : "";
-  return (
-    <li className={`run ${r.status}`} role="row">
-      <span className={`rstat ${r.status}`} role="cell">
-        <span className="st-dot" aria-hidden="true" />
-        {RUN_STATUS[r.status] ?? r.status}
-      </span>
-      <div className="run-main" role="cell">
-        {r.artifact_id ? (
-          <a href={openLink(r.artifact_id)} title={r.file ?? ""}>
-            {r.title || basename(r.file ?? r.artifact_id)}
-          </a>
-        ) : (
-          <span>{r.kind === "trigger" ? "Trigger run" : "Run"}</span>
-        )}
-        {r.reason ? <span className="run-why">{r.reason.replace(/_/g, " ")}</span> : null}
-      </div>
-      <span className="agent" role="cell">
-        {joinText([r.harness, r.mode])}
-      </span>
-      <span className="when" role="cell">
-        {when(r.started_at)}
-      </span>
-      <span className="took" role="cell">
-        {took}
-      </span>
-    </li>
-  );
-}
-
-export function RunsView(): ReactElement {
-  const project = useHub((s) => s.state.project);
-  const result = useLoad({ project }, (a, signal) =>
-    get<HubRunsResponse>(`/hub/api/runs${query({ project: a.project })}`, signal),
-  );
-  return (
-    <Loaded result={result} title="Runs">
-      {(a, data) => (
-        <>
-          <ViewHeader
-            title="Runs"
-            summary="Agent runs your notes started on pages where the agent is on, newest first"
-            filter={<ProjectPicker asked={a.project} project={data.project} />}
-          />
-          <ViewBody>
-            {data.runs.length ? (
-              <div className="table card runs-table" role="table" aria-label="Runs">
-                <div className="thead" role="row">
-                  {["Status", "Page", "Agent", "Started", "Took"].map((t) => (
-                    <span key={t} role="columnheader">
-                      {t}
-                    </span>
-                  ))}
-                </div>
-                <ul className="runs" role="rowgroup">
-                  {data.runs.map((r, i) => (
-                    <Run key={`${r.artifact_id}:${r.started_at}:${i}`} r={r} />
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              <Empty>
-                No runs yet. Turn an agent on in a page's Agent menu, then write a note there and it
-                starts one.
-              </Empty>
-            )}
-          </ViewBody>
-        </>
-      )}
-    </Loaded>
   );
 }
 

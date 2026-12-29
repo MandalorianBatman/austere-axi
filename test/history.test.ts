@@ -39,7 +39,6 @@ for (const name of [
   "COPILOT_AGENT_SESSION_ID",
   "CLAUDE_CODE_SESSION_ID",
   "DSH_SESSION_ID",
-  "AUSTERE_AXI_RUN_ID",
 ])
   delete ENV[name];
 
@@ -77,7 +76,6 @@ interface Rev {
   rev: number;
   source: string;
   program: string;
-  run_id: string | null;
   seq_from: number | null;
   seq_to: number | null;
 }
@@ -90,7 +88,7 @@ function revisions(file: string): Rev[] {
   try {
     return db
       .prepare(
-        "SELECT rev, source, program, run_id, seq_from, seq_to FROM revisions WHERE artifact_id = ? ORDER BY rev",
+        "SELECT rev, source, program, seq_from, seq_to FROM revisions WHERE artifact_id = ? ORDER BY rev",
       )
       .all(sessionId(file)) as unknown as Rev[];
   } finally {
@@ -229,7 +227,7 @@ test("an edit made while no server ran becomes a revision on the next open", asy
   assert.match(rows[1].program, /edited while stopped/);
 });
 
-test("the revision names the notes it answers; a run's revision names the run and its notes", async () => {
+test("the revision names the notes it answers", async () => {
   const file = page("caused", PROGRAM);
   const opened = await cli(file);
   assert.equal(opened.code, 0);
@@ -246,31 +244,9 @@ test("the revision names the notes it answers; a run's revision names the run an
     note.seq_from != null && note.seq_from === note.seq_to,
     "the delivered note is the cause",
   );
-  assert.equal(note.run_id, null);
   const log = await cli("history", file);
   assert.match(log.out, /cause: "?owner: make the greeting warmer/);
   assert.equal((await cli("reply", file, "--agent-reply", "warmer")).code, 0);
-
-  // A dispatched run: its id comes in the environment, its note range from its row.
-  const db = new DatabaseSync(path.join(STATE, "hub.db"));
-  try {
-    db.prepare(
-      "INSERT INTO runs (id, kind, artifact_id, seq_from, seq_to, status) VALUES ('r00000000run', 'attach', ?, 11, 12, 'running')",
-    ).run(id);
-  } finally {
-    db.close();
-  }
-  assert.equal(
-    (
-      await patch(file, 'more = TextContent("run edit")', {
-        ...ENV,
-        AUSTERE_AXI_RUN_ID: "r00000000run",
-      })
-    ).code,
-    0,
-  );
-  const last = revisions(file).at(-1) as Rev;
-  assert.deepEqual([last.run_id, last.seq_from, last.seq_to], ["r00000000run", 11, 12]);
 });
 
 test("restore --rev 1 makes a new revision equal to revision 1, and check passes", async () => {

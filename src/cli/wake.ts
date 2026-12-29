@@ -12,6 +12,8 @@ import type sqlite from "node:sqlite";
 import { keyLineage, liveness, sessionKey } from "./agent-sessions.ts";
 import type { Caller, CallerHarness } from "./caller.ts";
 import { wakePrompt } from "./agent-prompt.ts";
+import { cloudEnabled, readCloud } from "./cloud.ts";
+import { DeviceStore } from "./devices.ts";
 import type { QueuedEntry, Session, SessionStore } from "./sessions.ts";
 
 /** How long a session's client may hold a claim before it acknowledges; past it the pages are offered again. */
@@ -89,16 +91,44 @@ export interface WakeOptions {
   store: SessionStore;
   /** Whether a poll holds the page: it gets the notes itself. */
   listening: (s: Session) => boolean;
-  /** Why the page takes notes no owner sent (Q3, A17), or null. Such a page wakes nobody, as it starts no run. */
+  /** Why the page takes notes no owner sent (`autoConflict`), or null. Such a page wakes nobody. */
   autoConflict: (s: Session) => string | null;
   /**
    * A woken session of `harness` (sender key `key`) got these notes: mark them delivered, tell
-   * the page, cancel a queued run.
+   * the page.
    */
   delivered: (s: Session, entries: QueuedEntry[], harness: CallerHarness, key: string) => void;
   /** What `status` says about these pages may have changed: tell their open pages. */
   changed: (pageIds: Iterable<string>) => void;
   log: (...a: unknown[]) => void;
+}
+
+/** Whether a hosted page releases notes at once, given its id and cloud.json's copy of the flag. */
+export type LiveAuto = (pageId: string, fallback: boolean) => boolean;
+
+/**
+ * Why this copy takes notes no owner sent or released, or null: it is published with `--auto`, or
+ * shared with an `--auto` link. Its notes wake no session: a teammate's note would start a turn the
+ * owner did not ask for. `liveAuto` reads the page row the last pull cached (--auto may have been
+ * turned on on another machine); either source saying auto is enough.
+ */
+export function autoConflict(
+  db: sqlite.DatabaseSync,
+  file: string,
+  artifactId: string,
+  liveAuto: LiveAuto,
+): string | null {
+  // With cloud features off no hosted note comes in, so a published --auto page conflicts with nothing.
+  const entry = cloudEnabled() ? readCloud().pages[file] : undefined;
+  if (entry && (entry.auto || liveAuto(entry.id, entry.auto)))
+    return `${file} is published with --auto: reviewers' notes reach the agent without the owner`;
+  const row = db.prepare("SELECT project_id FROM artifacts WHERE id = ?").get(artifactId) as
+    | { project_id: string | null }
+    | undefined;
+  const auto = new DeviceStore(db).autoNames(artifactId, row?.project_id ?? null);
+  if (auto.length)
+    return `${file} is shared with --auto (${auto.join(", ")}): those reviewers' notes reach the agent without the owner`;
+  return null;
 }
 
 /** A client id: one per extension instance, so a second process on one session is told apart. */
@@ -168,13 +198,6 @@ export class Wake {
     if (s.archivedAt || this.o.listening(s) || this.o.autoConflict(s)) return [];
     const held = this.claimed.get(s.id);
     if (held && held.client !== client) return [];
-    // An attached run on the page is answering them; the session hears its reply on the page.
-    if (
-      this.o.db
-        .prepare("SELECT 1 FROM runs WHERE artifact_id = ? AND status = 'running' LIMIT 1")
-        .get(s.id)
-    )
-      return [];
     // A session is woken only for the notes before its first unread note on the page (`note`), as
     // its `feedback` reads them: that note, and every note after it, goes to another session, which
     // gets the notes in order. Waking the sender for a later note would move the delivery cursor

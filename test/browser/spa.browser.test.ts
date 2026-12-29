@@ -272,7 +272,7 @@ test("a note goes to the page it was written on, and the next page does not show
     await page.locator(".panel").getByText(note).first().waitFor({ timeout: 10_000 });
     await page.locator(`#side a[href$="/${ids.A}"]`).first().click();
     await shows(page, "A");
-    await page.locator(".attach-pill").waitFor();
+    await page.locator(".agent-dot").waitFor();
     assert.equal(
       await page.locator(".panel").getByText(note).count(),
       0,

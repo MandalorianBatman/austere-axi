@@ -197,7 +197,6 @@ const READS = [
   "/hub/api/settings",
   "/hub/api/inbox",
   "/hub/api/notes",
-  "/hub/api/runs",
   "/hub/api/cloud/pages",
   "/hub/api/search?q=plan",
   "/",
@@ -281,40 +280,30 @@ test("the pulse: the owner's only; its tick moves on a write by the server or by
 });
 
 test("a tab that only asks the pulse does not keep an idle server up; reading the hub's lists does", async () => {
-  // An agent is attached somewhere while the server starts, so a slow start cannot let it idle out before the test
-  // reaches it (a health probe is not use); the test then detaches it, and only requests keep the server up.
-  const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-pulse-state-"));
-  const db = await openDatabase(path.join(state, "hub.db"));
-  db.exec("INSERT INTO attach_settings (scope, scope_id, state) VALUES ('page', 'p1', 'on')");
-  try {
-    const srv = await startServer({ AUSTERE_AXI_IDLE_TIMEOUT_MS: "1000" }, state);
-    const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  const srv = await startServer({ AUSTERE_AXI_IDLE_TIMEOUT_MS: "2000" });
+  const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  assert.equal((await call(srv, "GET", "/hub/api/sidebar")).status, 200);
+  // A tab the owner uses reads the lists: over several idle timeouts the server stays.
+  for (const until = Date.now() + 6000; Date.now() < until; await pause(100))
     assert.equal((await call(srv, "GET", "/hub/api/sidebar")).status, 200);
-    db.exec("UPDATE attach_settings SET state = 'off'");
-    // A tab the owner uses reads the lists: over several idle timeouts the server stays.
-    for (const until = Date.now() + 3500; Date.now() < until; await pause(100))
-      assert.equal((await call(srv, "GET", "/hub/api/sidebar")).status, 200);
-    assert.equal(srv.child.exitCode, null, "the server idle-exited while its lists were read");
+  assert.equal(srv.child.exitCode, null, "the server idle-exited while its lists were read");
 
-    // A tab left open only asks the pulse, far more often than the idle timeout: the server answers, and idles out.
-    let answered = 0;
-    for (
-      const until = Date.now() + 20_000;
-      Date.now() < until && srv.child.exitCode === null;
-      await pause(100)
-    ) {
-      const r = await call(srv, "GET", "/hub/api/pulse").catch(() => null);
-      if (r?.status === 200) answered++;
-    }
-    assert.ok(answered >= 3, `the pulse was answered ${answered} times before the server stopped`);
-    assert.notEqual(
-      srv.child.exitCode,
-      null,
-      "the server did not idle out while a tab asked the pulse",
-    );
-  } finally {
-    db.close();
+  // A tab left open only asks the pulse, far more often than the idle timeout: the server answers, and idles out.
+  let answered = 0;
+  for (
+    const until = Date.now() + 20_000;
+    Date.now() < until && srv.child.exitCode === null;
+    await pause(100)
+  ) {
+    const r = await call(srv, "GET", "/hub/api/pulse").catch(() => null);
+    if (r?.status === 200) answered++;
   }
+  assert.ok(answered >= 3, `the pulse was answered ${answered} times before the server stopped`);
+  assert.notEqual(
+    srv.child.exitCode,
+    null,
+    "the server did not idle out while a tab asked the pulse",
+  );
 });
 
 test("the app manifest: public on this computer, a standalone window at the hub, with icons that exist; only the owner's documents link it", async () => {

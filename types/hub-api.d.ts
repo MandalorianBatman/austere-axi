@@ -3,21 +3,14 @@
 // owner's hub (src/chrome/shell.tsx) and the owner's review header (src/chrome/review-nav.ts). Types only:
 // every route is the owner's, behind the owner cookie.
 
-/** Who takes a page's unanswered notes: an agent polling it, the attached agent (in a run, or from the owner's next note), or nobody yet. */
-export type Taker = "listening" | "attach_on" | "nobody";
+/** Who takes a page's unanswered notes: an agent polling it, or nobody yet. */
+export type Taker = "listening" | "nobody";
 
 /** The inbox group a page is in. A page that needs the owner is never in another group. */
 export type Group = "needs_you" | "waiting_on_agent" | "quiet";
 
 /** Which copies `pages` lists: opened for review and not archived, every copy, or archived ones. */
 export type PagesView = "open" | "all" | "archived";
-
-/** The last run of a copy, when it failed. */
-export interface FailedRun {
-  id: string;
-  reason: string | null;
-  ended_at: number | null;
-}
 
 /** One copy of a page: the file in one root (a worktree), with its own notes and history. */
 export interface ShellCopy {
@@ -46,9 +39,6 @@ export interface ShellCopy {
   changed: number;
   /** An agent is polling for this copy's notes. */
   listening: boolean;
-  failed_run: FailedRun | null;
-  /** Its last run is queued, waiting for its session, or running. */
-  run_active: boolean;
 }
 
 /** One page (a path in a project) with its copies and the attention fields, computed on the server. */
@@ -69,20 +59,14 @@ export interface ShellPage {
   unanswered: number;
   addressed: number;
   held: number;
-  /** The effective attach setting of the page (its copies share it). */
-  attach: "on" | "off";
-  /** Revisions since the owner looked, or held notes, or a failed run. */
+  /** Revisions since the owner looked, or held notes. */
   needs_you: boolean;
   /** Revisions since the owner looked, summed over copies. */
   changed: number;
-  /** Copies whose last run failed. */
-  failed: number;
   /** Unanswered notes the agent can take (open or received; held ones wait for the owner). */
   waiting_on_agent: boolean;
-  /** Who takes them; null when nothing waits on an agent. `attach_on` means the attached agent: see `run_active`. */
+  /** Who takes them; null when nothing waits on an agent. */
   taker: Taker | null;
-  /** A run is queued, waiting or running on a copy with such notes. With attach on and none, the owner's next note starts one. */
-  run_active: boolean;
   group: Group;
   /** Cloud only: what austere-cloud knows of a page. Absent from the local hub's answers. */
   cloud?: CloudPageFacts;
@@ -143,13 +127,6 @@ export interface InboxPage extends ShellPage {
   notes: NoteSummary[];
 }
 
-/** A copy whose last run failed. */
-export interface InboxRun extends FailedRun {
-  artifact_id: string;
-  page_id: string;
-  title: string;
-}
-
 /** GET /hub/api/inbox?project= : pages opened for review, not archived, by group; newest activity first in each. */
 export interface InboxResponse {
   project: { id: string; name: string; ref: string } | null;
@@ -158,21 +135,13 @@ export interface InboxResponse {
   quiet: InboxPage[];
   /** Reviewer notes held for the owner's release, over every page in the inbox. */
   held: number;
-  failed_runs: InboxRun[];
 }
 
 /**
- * Why a page is in its group. needs_you: `failed_run` (wins), `changed`, `held_notes`. waiting_on_agent: who takes the
+ * Why a page is in its group. needs_you: `changed` (wins), `held_notes`. waiting_on_agent: who takes the
  * notes, as `Taker`. quiet: `quiet`. A client treats a value it does not know as plain text: later tickets may add values.
  */
-export type SidebarReason =
-  | "failed_run"
-  | "changed"
-  | "held_notes"
-  | "listening"
-  | "attach_on"
-  | "nobody"
-  | "quiet";
+export type SidebarReason = "changed" | "held_notes" | "listening" | "nobody" | "quiet";
 
 /** One inbox row of the sidebar. Later tickets add fields; a client ignores the ones it does not know. */
 export interface SidebarRow {
@@ -188,10 +157,6 @@ export interface SidebarRow {
   activity: number;
   group: Group;
   reason: SidebarReason;
-  /** The last run of a copy failed: the red alert icon, over every other state. */
-  failed: boolean;
-  /** A run is queued, waiting for its session, or running on a copy. */
-  run_active: boolean;
   /** The agent made a revision the owner has not opened. */
   unseen_version: boolean;
 }
@@ -255,8 +220,8 @@ export type SidebarProjectMoreResponse = SidebarProjectPage;
  */
 export interface PulseResponse {
   /**
-   * Compare for equality only. Moves when hub.db is written, by the server or by another process (`check`, `patch`,
-   * a run), and when the server restarts; a read moves nothing.
+   * Compare for equality only. Moves when hub.db is written, by the server or by another process (`check`,
+   * `patch`), and when the server restarts; a read moves nothing.
    */
   tick: string;
   /**
@@ -297,7 +262,6 @@ export interface CopySummary {
   unanswered: number;
   rev: number;
   viewed_rev: number;
-  attach: "on" | "off";
 }
 
 /** One item of a note in the Notes view. */
@@ -316,27 +280,6 @@ export interface NotesResponse {
   /** Reviewer names with notes. */
   authors: string[];
   device: { id: string; name: string } | null;
-  project: { id: string; name: string; ref: string } | null;
-}
-
-/** One agent run in the Runs view. */
-export interface RunItem {
-  id: string;
-  kind: string;
-  status: string;
-  reason: string | null;
-  harness: string | null;
-  mode: string | null;
-  started_at: number | null;
-  ended_at: number | null;
-  artifact_id: string | null;
-  title: string | null;
-  file: string | null;
-}
-
-/** GET /hub/api/runs?project= : the newest 100. */
-export interface HubRunsResponse {
-  runs: RunItem[];
   project: { id: string; name: string; ref: string } | null;
 }
 
@@ -500,8 +443,6 @@ export type HostedErrorCode =
   | "cloud_off" // cloud features are off (409)
   | "unreachable" // the service could not be reached (502)
   | "login_required" // this machine is not signed in to the service (409)
-  | "attach_on" // `auto` while an agent is attached to the page: refused, nothing published (409)
-  | "published_attach_on" // published with `auto`, but attach turned on meanwhile: the page is live, the body has `url` (409)
   | "not_published"; // the page has no hosted link from this machine (404, revoke)
 
 /** One invite on a hosted page. */
@@ -556,7 +497,7 @@ export interface PublishRequest {
   public?: boolean;
   /** With `public`: the name shown on the page, up to 80 characters. Default: none. */
   byline?: string;
-  /** Reviewers' notes go straight to the agent. Default false: held for the owner. Refused while an agent is attached. */
+  /** Reviewers' notes go straight to the agent. Default false: held for the owner. */
   auto?: boolean;
   /** Default true: viewers see each other. */
   presence?: boolean;

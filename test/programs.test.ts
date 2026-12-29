@@ -8,16 +8,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { spawnSpec } from "../src/cli/adapters/index.ts";
-import { taskkillCommand, tasklistCommand } from "../src/cli/dispatch.ts";
 import { tailscaleCandidates } from "../src/cli/net.ts";
 import {
-  findOnPath,
+  commandLine,
   isFullWindowsPath,
   pathDirs,
   programFile,
   systemProgram,
-  withoutCwdLookup,
 } from "../src/cli/programs.ts";
 import { commandRunner, ps } from "../src/cli/service.ts";
 
@@ -27,9 +24,7 @@ const windows = process.platform === "win32";
 
 test("a program that ships with Windows is named under SystemRoot's System32, whatever the working directory", () => {
   assert.equal(systemProgram("taskkill", WIN), "C:\\Windows\\System32\\taskkill.exe");
-  assert.equal(systemProgram("tasklist", WIN), "C:\\Windows\\System32\\tasklist.exe");
   assert.equal(systemProgram("schtasks", WIN), "C:\\Windows\\System32\\schtasks.exe");
-  assert.equal(systemProgram("cmd.exe", WIN), "C:\\Windows\\System32\\cmd.exe");
   assert.equal(
     systemProgram("powershell.exe", WIN),
     "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
@@ -65,7 +60,7 @@ test("a full Windows path names its drive or share", () => {
   // A `\\host` with no share resolves on the working directory's drive (`C:\host`).
   for (const noShare of ["\\\\host", "//host", "\\\\host\\"])
     assert.equal(isFullWindowsPath(noShare), false, noShare);
-  assert.deepEqual(pathDirs({ PATH: "\\\\host;C:\\ok" }, "win32", "D:\\project"), ["C:\\ok"]);
+  assert.deepEqual(pathDirs({ PATH: "\\\\host;C:\\ok" }), ["C:\\ok"]);
 });
 
 test("Windows has no ps: none is started there, and macOS asks the system's", () => {
@@ -80,56 +75,22 @@ test("Windows has no ps: none is started there, and macOS asks the system's", ()
   assert.deepEqual(started, ["ps"]);
 });
 
-test("a question asked of an agent binary (--version, models) takes no program from the working directory on Windows", () => {
-  // An npm `.cmd` shim starts a bare `node`, and cmd.exe looks for it in its working directory
-  // first; the variable switches that off. Any value does: Windows checks that it is set.
-  const env = { Path: "C:\\Tools", ComSpec: "C:\\Windows\\System32\\cmd.exe" };
-  assert.deepEqual(withoutCwdLookup(env, "win32"), {
-    ...env,
-    NoDefaultCurrentDirectoryInExePath: "1",
-  });
-  assert.equal(Object.hasOwn(env, "NoDefaultCurrentDirectoryInExePath"), false);
-  // Elsewhere nothing looks in the working directory: the environment is handed on as it is.
-  assert.equal(withoutCwdLookup(env, "linux"), env);
-  assert.equal(withoutCwdLookup(env, "darwin"), env);
-});
-
-test("Windows: the programs the server and the CLI start are full paths, never bare names", () => {
-  const started = [
-    taskkillCommand(4242, WIN),
-    tasklistCommand(4242, WIN),
-    { cmd: programFile("schtasks", WIN, "win32"), args: [] },
-    { cmd: programFile("powershell.exe", WIN, "win32"), args: [] },
-    { cmd: spawnSpec("C:\\npm\\omp.cmd", ["-p"], "win32", {}).file, args: [] },
-    { cmd: spawnSpec("C:\\npm\\omp.cmd", ["-p"], "win32", { ComSpec: "cmd.exe" }).file, args: [] },
-    {
-      cmd: spawnSpec("C:\\npm\\omp.cmd", ["-p"], "win32", { COMSPEC: ".\\cmd.exe" }).file,
-      args: [],
-    },
-  ];
-  for (const { cmd } of started) {
-    assert.ok(cmd, "a program is named");
-    assert.equal(isFullWindowsPath(cmd), true, `${cmd} is a full path`);
-    assert.match(cmd, /^C:\\Windows\\System32\\/, cmd);
-  }
-  assert.deepEqual(taskkillCommand(4242, WIN), {
-    cmd: "C:\\Windows\\System32\\taskkill.exe",
-    args: ["/pid", "4242", "/T", "/F"],
-  });
-  assert.deepEqual(tasklistCommand(4242, WIN), {
-    cmd: "C:\\Windows\\System32\\tasklist.exe",
-    args: ["/FI", "PID eq 4242", "/FO", "CSV", "/NH"],
-  });
+test("Windows: a program that ships with it is started by its full path, whatever the case of the name", () => {
   assert.equal(programFile("schtasks", WIN, "win32"), "C:\\Windows\\System32\\schtasks.exe");
   assert.equal(programFile("SCHTASKS", WIN, "win32"), "C:\\Windows\\System32\\schtasks.exe");
   assert.equal(
     programFile("powershell.exe", WIN, "win32"),
     "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
   );
-  // A ComSpec that names a full path is the owner's own shell, and is kept.
+});
+
+test("commandLine quotes a hint for the platform's shell: single quotes on POSIX, double quotes on Windows", () => {
+  const words = ["share", "/home/jane doe/plan.html", "--as", "it's"];
+  assert.equal(commandLine(words, "linux"), `share '/home/jane doe/plan.html' --as 'it'\\''s'`);
+  assert.equal(commandLine(words, "darwin"), commandLine(words, "linux"));
   assert.equal(
-    spawnSpec("C:\\npm\\omp.cmd", [], "win32", { ComSpec: "D:\\tools\\tcc.exe" }).file,
-    "D:\\tools\\tcc.exe",
+    commandLine(["C:\\my dir\\", 'say "hi"', "C:\\x\\y.html"], "win32"),
+    `"C:\\my dir\\\\" "say ""hi""" C:\\x\\y.html`,
   );
 });
 
@@ -191,22 +152,14 @@ test("PATH's directories: on Windows only those named by a full path, so never t
       "D:/unix/style/",
     ].join(";"),
   };
-  assert.deepEqual(pathDirs(env, "win32", "C:\\project"), [
+  assert.deepEqual(pathDirs(env), [
     "C:\\Tools",
     "C:\\Program Files\\Tailscale",
     "\\\\srv\\share\\bin",
     "D:\\unix\\style",
   ]);
-  // The same list whatever the working directory is.
-  assert.deepEqual(pathDirs(env, "win32", "D:\\elsewhere"), pathDirs(env, "win32", "C:\\project"));
-  assert.deepEqual(pathDirs({ PATH: "" }, "win32", "C:\\project"), []);
-  assert.deepEqual(pathDirs({}, "win32", "C:\\project"), []);
-  // Elsewhere PATH is the owner's as written: a relative entry is relative to the working directory.
-  assert.deepEqual(pathDirs({ PATH: "/usr/bin:bin::./tools" }, "linux", "/project"), [
-    "/usr/bin",
-    "/project/bin",
-    "/project/tools",
-  ]);
+  assert.deepEqual(pathDirs({ PATH: "" }), []);
+  assert.deepEqual(pathDirs({}), []);
 });
 
 test("macOS and Linux: a program name goes to the system as it is, which looks it up in PATH", () => {
@@ -232,43 +185,25 @@ test(
     try {
       fs.mkdirSync(path.join(project, "bin"));
       for (const dir of [project, path.join(project, "bin")])
-        for (const name of ["tailscale.exe", "tailscale.com", "omp.cmd", "omp.exe"])
+        for (const name of ["tailscale.exe", "tailscale.com"])
           fs.writeFileSync(path.join(dir, name), "");
       const here = (PATH: string): NodeJS.ProcessEnv => ({ ...WIN, PATH });
 
       // Only the planted copies exist: nothing is found, whatever names the working directory.
-      for (const PATH of [
-        "",
-        ".",
-        "bin",
-        ".\\bin",
-        `.;bin;${path.relative(os.tmpdir(), project)}`,
-      ]) {
+      for (const PATH of ["", ".", "bin", ".\\bin", `.;bin;${path.relative(os.tmpdir(), project)}`])
         assert.deepEqual(tailscaleCandidates(here(PATH), "win32"), [], PATH);
-        assert.equal(findOnPath("omp", here(PATH), "win32", project), null, PATH);
-      }
 
       // Installed where PATH names a full path: that one, though the planted copy comes first in PATH.
       fs.writeFileSync(path.join(installed, "tailscale.exe"), "");
-      fs.writeFileSync(path.join(installed, "omp.cmd"), "");
       const env = here(`.;bin;"${installed}"`);
       assert.deepEqual(
         tailscaleCandidates(env, "win32").map((f) => f.toLowerCase()),
         [path.join(installed, "tailscale.exe").toLowerCase()],
       );
-      assert.equal(
-        findOnPath("omp", env, "win32", project)?.toLowerCase(),
-        path.join(installed, "omp.cmd").toLowerCase(),
-      );
       // What Windows cannot start without a shell is no tailscale: a `.cmd` of that name is passed over.
       fs.rmSync(path.join(installed, "tailscale.exe"));
       fs.writeFileSync(path.join(installed, "tailscale.cmd"), "");
       assert.deepEqual(tailscaleCandidates(env, "win32"), []);
-      // A path the owner wrote (a trigger's `.\tools\run.cmd`) is still read from the project.
-      assert.equal(
-        findOnPath(".\\bin\\omp.cmd", here(""), "win32", project),
-        path.join(project, "bin", "omp.cmd"),
-      );
     } finally {
       fs.rmSync(project, { recursive: true, force: true });
       fs.rmSync(installed, { recursive: true, force: true });
@@ -303,6 +238,6 @@ test("no child process in src/cli is started by a program name written in the ca
   assert.deepEqual(
     found,
     [],
-    "name the program with systemProgram, programFile or findOnPath (src/cli/programs.ts): Node on Windows looks for a bare name in the working directory first",
+    "name the program with systemProgram or programFile (src/cli/programs.ts): Node on Windows looks for a bare name in the working directory first",
   );
 });
