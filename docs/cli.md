@@ -366,6 +366,7 @@ austere-axi attach inherit <file>                        page reverts to project
 | `AUSTERE_AXI_IDLE_TIMEOUT_MS` | `1800000` | idle shutdown; `0` disables |
 | `AUSTERE_AXI_PERSIST` | | `1` = never idle out (as `server --persist`) |
 | `AUSTERE_AXI_PULSE_MS` | `5000` | how often an open hub tab asks whether its lists changed ([Hub](hub.md#while-you-are-not-looking)); `0` = never |
+| `AUSTERE_AXI_TRIGGER_POLL_MS` | `15000` | how often the server checks whether a project has gone quiet for a [trigger](#triggers) |
 | `AUSTERE_AXI_PROJECT_REFRESH_MS` | `30000` | how often a waiting project `poll` rechecks for pages joined from another process (`project merge`) |
 | `AUSTERE_AXI_PAGE_HOLD_MS` | `600000` | how long a page poll's unacknowledged batch keeps the page out of the project `poll`; `0` disables |
 | `AUSTERE_AXI_STALE_WORKING_MS` | `600000` | quiet time before a page with taken notes reads `stale`; `0` disables |
