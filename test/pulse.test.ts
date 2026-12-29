@@ -3,7 +3,11 @@
 // And the owner's app as an installable web app: its manifest and icons.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
+import type {
+  ChildProcess,
+  SpawnSyncOptionsWithStringEncoding,
+  SpawnSyncReturns,
+} from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
@@ -57,12 +61,41 @@ async function startServer(extra: Record<string, string> = {}, state?: string): 
   return srv;
 }
 
+/** How long a wait on the server or on a command may take. Healthy ones end in well under a second. */
+const LIMIT_MS = 30_000;
+
 async function stop(srv: Server): Promise<void> {
   if (srv.child.exitCode === null && srv.child.signalCode === null) {
     const exited = once(srv.child, "exit");
     srv.child.kill();
-    await exited;
+    let late = false;
+    const timer = setTimeout(() => {
+      late = true;
+      srv.child.kill("SIGKILL");
+    }, LIMIT_MS);
+    try {
+      await exited;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (late)
+      throw new Error(
+        `the server on port ${srv.port} was still running ${LIMIT_MS} ms after SIGTERM`,
+      );
   }
+}
+
+/** The CLI, run to its end; one that does not end in time fails here under its own command. */
+function cmd(
+  args: string[],
+  options: Omit<SpawnSyncOptionsWithStringEncoding, "encoding">,
+): SpawnSyncReturns<string> {
+  const r = spawnSync(process.execPath, args, { timeout: LIMIT_MS, ...options, encoding: "utf8" });
+  if (r.error)
+    throw new Error(
+      `austere-axi ${args.slice(1).join(" ")} did not end in ${LIMIT_MS} ms: ${r.error.message}`,
+    );
+  return r;
 }
 
 after(async () => {
@@ -119,6 +152,9 @@ function call(
       },
     );
     r.on("error", reject);
+    r.setTimeout(LIMIT_MS, () =>
+      r.destroy(new Error(`${method} ${route} was not answered in ${LIMIT_MS} ms`)),
+    );
     r.end(body === undefined ? undefined : JSON.stringify(body));
   });
 }
@@ -227,9 +263,8 @@ test("the pulse: the owner's only; its tick moves on a write by the server or by
 
   // Another process writes hub.db itself: `check` registers a page without the server.
   const other = page("other.html", "Other plan");
-  const checked = spawnSync(process.execPath, ["src/cli/main.ts", "check", other], {
+  const checked = cmd(["src/cli/main.ts", "check", other], {
     env: srv.env,
-    encoding: "utf8",
   });
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   const afterCheck = await tick(srv);
