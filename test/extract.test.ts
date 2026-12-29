@@ -119,6 +119,16 @@ test("outline: the tree from root, a row per named statement; the largest exampl
   const longest = rows.reduce((a, b) => Math.max(a, estimateTokens(b)), 0);
   assert.ok(longest <= 40, `a row is about ${longest} tokens`);
 
+  // The answer names the page's path twice (file: and the next: hint), and Windows escapes its
+  // backslashes once and then twice. That length is the machine's temp folder, not the outline,
+  // so the budget reads WORK as one fixed folder, as long as the one Linux CI makes.
+  const escape = (s: string): string => JSON.stringify(s).slice(1, -1);
+  const work = WORK + path.sep;
+  const atFixedFolder = (out: string): string =>
+    [escape(escape(work)), escape(work), work].reduce(
+      (o, dir) => o.split(dir).join("/tmp/austere-extract-work-XXXXXX/"),
+      out,
+    );
   let largest = 0;
   // diagram-types.html is a catalog of 48 diagrams, not an answer.
   for (const f of fs
@@ -126,7 +136,7 @@ test("outline: the tree from root, a row per named statement; the largest exampl
     .filter((x) => x.endsWith(".html") && x !== "diagram-types.html")) {
     const out = await cli(["outline", copy(f)]);
     assert.equal(out.code, 0, `${f}: ${out.out}`);
-    largest = Math.max(largest, estimateTokens(out.out));
+    largest = Math.max(largest, estimateTokens(atFixedFolder(out.out)));
   }
   assert.ok(largest <= 600, `the largest outline (the whole answer) is about ${largest} tokens`);
 });
