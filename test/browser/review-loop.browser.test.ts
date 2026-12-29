@@ -53,6 +53,7 @@ interface PollItem {
   detail?: { part?: string };
   statement?: string;
   form?: unknown;
+  message?: string;
 }
 
 /** The fields these tests read from the server's JSON replies. */
@@ -540,6 +541,48 @@ test("one press of a Form's button sends every answer, pre-selected ones the rev
     assert.deepEqual(action?.form, {
       answers: { db: "pg", plan: "b", checks: { lint: true, fuzz: false }, size: [3] },
     });
+    assert.deepEqual(problems, [], "browser errors");
+  } finally {
+    await context.close();
+  }
+});
+
+test("pressing a form's button again replaces its waiting answer; another form's and a button outside any form stay", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const file = path.join(WORK, "form-repeat.html");
+  const program = [
+    "root = Stack([ask, other, ok])",
+    'ask = Form("answers", buttons, [plan])',
+    'plan = FormControl("Plan?", OptionCards("plan", "single", [OptionCard("a", "Plan A"), OptionCard("b", "Plan B")]))',
+    'buttons = Buttons([Button("Send answers", @ToAssistant("Answers"), "primary")])',
+    'other = Form("extra", more, [note])',
+    'note = FormControl("Anything else?", Input("note", "Your note"))',
+    'more = Buttons([Button("Send note", @ToAssistant("Extra"))])',
+    'ok = Button("Looks good", @ToAssistant("Looks good"))',
+  ].join("\n");
+  fs.writeFileSync(file, htmlPage("Form repeat", program, CDN_RUNTIME_URL));
+  const { context, page, frame, problems } = await openReview(file, VIEWPORTS[0]);
+  try {
+    await frame.getByText("Plan A", { exact: true }).click();
+    await frame.getByText("Send answers", { exact: true }).click();
+    await page.getByRole("button", { name: "Edit note 1" }).click();
+    await page.locator(".q-item textarea").fill("if it ships in May");
+    await page.locator(".q-item textarea").press("Enter");
+    await frame.getByText("Send note", { exact: true }).click();
+    await frame.getByText("Looks good", { exact: true }).click();
+    await frame.getByText("Send answers", { exact: true }).click();
+    await frame.getByText("Plan B", { exact: true }).click();
+    await frame.getByText("Send answers", { exact: true }).click();
+    await page.locator(".composer .send").click();
+    const res = await api("/api/poll", { file, timeoutMs: 5000 });
+    const actions = res.items.filter((i) => i.kind === "action");
+    assert.deepEqual(
+      actions.map((i) => i.message),
+      ["Answers", "Extra", "Looks good"],
+    );
+    assert.deepEqual(actions[0].form, { answers: { plan: "b" } });
+    assert.equal(actions[0].note, "if it ships in May", "the comment written on it stays");
+    assert.equal("formName" in actions[0], false, "the agent gets the item as before");
     assert.deepEqual(problems, [], "browser errors");
   } finally {
     await context.close();

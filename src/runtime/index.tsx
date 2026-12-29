@@ -88,7 +88,7 @@ export type FrameToChrome =
   | AnnotatorMessage
   | { type: "open-url"; url: string }
   | { type: "changes"; ids: string[] }
-  | { type: "action"; item: ActionItem }
+  | { type: "action"; item: ActionItem; formName?: string }
   | { type: "errors"; errors: ReportedError[] }
   | { type: "state"; state: Record<string, unknown> }
   | { type: "runtime-error"; error: RuntimeErrorEntry }
@@ -471,7 +471,7 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
       if (event.params?.context !== undefined) item.context = event.params.context;
       if (bridge.readOnly) toast("Nothing was sent: this page is read-only for you");
       else if (bridge.connected) {
-        bridge.send({ type: "action", item });
+        bridge.send({ type: "action", item, formName: event.formName });
         toast("Queued for the agent — press Send when ready");
       } else {
         const text = actionText(item);

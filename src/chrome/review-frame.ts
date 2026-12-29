@@ -132,7 +132,7 @@ function receive(d: FrameMessage): void {
       break;
     case "action":
       if (!s.canWrite) break;
-      addToQueue(d.item);
+      addToQueue(d.item, str(d.formName));
       set({ dockPulse: s.dockPulse + 1 });
       break;
     case "errors":

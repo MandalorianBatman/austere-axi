@@ -51,6 +51,8 @@ export interface QueueItem {
   edit?: unknown;
   detail?: { part?: unknown; row?: unknown; column?: unknown; [key: string]: unknown };
   form?: Record<string, unknown>;
+  /** The form a button press came from; stays in this browser, so a second press replaces the first. */
+  formName?: string;
   path?: unknown;
 }
 
@@ -85,7 +87,8 @@ export interface RenderIssue {
 export type FrameMessage = { austere: 1 } & (
   | { type: "hello" }
   | { type: "ready"; title?: string }
-  | { type: "annotate" | "action"; item: unknown }
+  | { type: "annotate"; item: unknown }
+  | { type: "action"; item: unknown; formName?: unknown }
   | { type: "errors"; errors?: RenderIssue[] }
   | { type: "runtime-error"; error?: RenderIssue }
   | { type: "state"; state: unknown }

@@ -3,8 +3,11 @@ import { S, set, setQueue } from "./review-store.ts";
 import { HOSTED, str } from "./review-env.ts";
 import type { QueueItem } from "./review-types.ts";
 
-/** A note from the frame (untrusted), or one the page makes itself, joins the queue. */
-export function addToQueue(raw: unknown): void {
+/**
+ * A note from the frame (untrusted), or one the page makes itself, joins the queue. `formName`: a press of that form's
+ * button, which takes the place of the form's answer already waiting and keeps the comment written on it.
+ */
+export function addToQueue(raw: unknown, formName = ""): void {
   if (
     S().archived ||
     !raw ||
@@ -27,7 +30,12 @@ export function addToQueue(raw: unknown): void {
     if (k in fields) fields[k] = str(fields[k]);
   const item = raw as QueueItem;
   item.qid = `q${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  setQueue([...S().queue, item]);
+  delete item.formName;
+  if (formName) item.formName = formName;
+  const queue = S().queue;
+  const waiting = formName ? queue.find((q) => q.formName === formName) : undefined;
+  if (waiting?.note) item.note = waiting.note;
+  setQueue(waiting ? queue.map((q) => (q === waiting ? item : q)) : [...queue, item]);
 }
 
 /** The note box's text joins the queue, which this browser keeps: the page is about to be left. */

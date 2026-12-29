@@ -13,7 +13,7 @@ export async function sendAll(end = false): Promise<void> {
   if (s.sending || s.archived) return;
   const text = s.draft.trim();
   const sentQids = new Set(s.queue.map((q) => q.qid));
-  const items: QueueItem[] = s.queue.map(({ qid, ...rest }) => rest);
+  const items: QueueItem[] = s.queue.map(({ qid, formName, ...rest }) => rest);
   if (text) items.push({ kind: "message", text });
   if (end && !OWNER) return;
   if (!items.length && !end) return void composerInput.current?.focus();
