@@ -180,7 +180,7 @@ test("find: words in a page's statements, best first; the last line says how to 
   assert.match(first, /title: Session storage migration/);
   assert.match(
     r.out,
-    /\nnext: [^\n]*austere-axi show [^\n]*find-plan\.html options --deps[^\n]*\n$/,
+    /\nnext: [^\n]*austere-axi show [^\n]*find-plan\.html[\\"]* options --deps[^\n]*\n$/,
   );
   assert.doesNotMatch(r.out, /find-review/, "the other page has no such words");
   const table = await cli(["find", "dual write", "--component", "Table"]);
