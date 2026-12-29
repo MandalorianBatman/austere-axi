@@ -50,7 +50,8 @@ interface Problem extends CheckEntry {
 type FrameMessage = { austere: 1 } & (
   | { type: "hello" }
   | { type: "ready" }
-  | { type: "annotate" | "action"; item: FeedbackItem }
+  | { type: "annotate"; item: FeedbackItem }
+  | { type: "action"; item: FeedbackItem; formName?: string }
   | { type: "runtime-error"; error?: { statementId?: string; message: string } }
   | { type: "toggle-mode" }
   // Presence (hosted review): the playground has no other viewers, so it ignores these.
@@ -270,8 +271,10 @@ window.addEventListener("message", (event) => {
       setTimeout(pushSource, 80);
       break;
     case "annotate":
-    case "action":
       queueItem(d.item);
+      break;
+    case "action":
+      queueItem(d.item, d.formName);
       break;
     case "runtime-error":
       const error = d.error;
@@ -317,8 +320,15 @@ $("#mode-pointer").addEventListener("click", () => setMode("pointer"));
 
 // ── what the agent receives ────────────────────────────────────────────────
 
-function queueItem(item: FeedbackItem) {
-  state.feedback.push(item);
+/** The last answer of each form: pressing its button again replaces it, as on a review page. */
+const formAnswers = new Map<string, FeedbackItem>();
+
+function queueItem(item: FeedbackItem, formName?: string) {
+  const before = formName ? formAnswers.get(formName) : undefined;
+  if (formName) formAnswers.set(formName, item);
+  const at = before ? state.feedback.indexOf(before) : -1;
+  if (at < 0) state.feedback.push(item);
+  else state.feedback[at] = item;
   renderFeedback();
   $<HTMLDetailsElement>("#feedback").open = true;
 }
