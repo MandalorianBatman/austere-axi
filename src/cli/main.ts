@@ -840,10 +840,14 @@ function usage(message: string, cmd?: string | null): void {
 /**
  * Commands and flags the review loop dropped in 0.12: a page always takes notes, so there is nothing to
  * end, close or reopen, and the newest poll wins. Each exits 2 with its replacement; 0.13 reports them as unknown.
+ * `card` and `chat` (0.40 to 0.44) are named because 0.44's plugin hooks still run `chat hook`: a file named "chat"
+ * in the folder would otherwise be opened as a page.
  */
 const REMOVED_COMMANDS: Record<string, string> = {
   end: "a page always takes notes, so there is nothing to end; stop polling and continue in chat",
   close: `a page always takes notes, so there is nothing to close; stop polling. Archive a page (\`${BIN} archive <file>\`) only when the user asks`,
+  card: "cards went in 0.45.0; austere-axi@0.44.0 still has them. Put what you need reviewed on a page",
+  chat: "chats went in 0.45.0; austere-axi@0.44.0 still has them",
   reopen: `use \`${BIN} unarchive <file>\`; a page that is not archived needs nothing`,
 };
 const REMOVED_FLAGS: Record<string, string> = {
