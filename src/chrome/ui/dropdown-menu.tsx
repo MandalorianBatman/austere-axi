@@ -32,11 +32,23 @@ function DropdownMenuContent({
   className,
   sideOffset = 4,
   onCloseAutoFocus,
+  onPointerDownOutside,
+  ref,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+  const own = React.useRef<HTMLDivElement | null>(null)
+  const refs = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      own.current = node
+      if (typeof ref === "function") ref(node)
+      else if (ref) ref.current = node
+    },
+    [ref]
+  )
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
+        ref={refs}
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
         // austere-axi: runs a moment after the menu is gone. What was opened or clicked since then keeps the focus:
@@ -45,6 +57,18 @@ function DropdownMenuContent({
           onCloseAutoFocus?.(event)
           const focused = document.activeElement
           if (focused && focused !== document.body) event.preventDefault()
+        }}
+        // austere-axi: a plain primary press on the menu's own trigger, the press Radix's trigger takes, is the
+        // trigger's to answer: it opens or shuts the menu. A closed menu stays in the page while it fades out and still
+        // takes a press outside it for a dismissal, so a press that opens it again in that moment would also shut it.
+        // Other presses on the trigger (right, middle, Ctrl) still dismiss.
+        onPointerDownOutside={(event) => {
+          onPointerDownOutside?.(event)
+          const press = event.detail.originalEvent
+          if (press.button !== 0 || press.ctrlKey) return
+          const trigger = document.getElementById(own.current?.getAttribute("aria-labelledby") ?? "")
+          if (trigger && !trigger.hasAttribute("data-disabled") && event.target instanceof Node && trigger.contains(event.target))
+            event.preventDefault()
         }}
         className={cn(
           "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-[8rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
