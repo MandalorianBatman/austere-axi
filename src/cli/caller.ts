@@ -22,26 +22,25 @@ export const CALLER_HARNESSES: readonly CallerHarness[] = [
 export interface Caller {
   harness: CallerHarness;
   sessionId: string;
-  /** omp only: the session's transcript file. */
+  /** The session's transcript file: omp names it; for Claude Code and Codex the CLI looks it up (chats.ts). */
   sessionFile?: string;
 }
 
 /**
- * The variables each harness sets in its tool calls' environment. Codex
- * sets none: its sessions are known from `--session codex:<id>`.
+ * The variables each harness sets in its tool calls' environment.
  */
-const ENV: Record<CallerHarness, { id: string; file?: string } | null> = {
+const ENV: Record<CallerHarness, { id: string; file?: string }> = {
   omp: { id: "PI_SESSION_ID", file: "PI_SESSION_FILE" },
   copilot: { id: "COPILOT_AGENT_SESSION_ID" },
   // Set by our OpenCode plugin (src/harness/opencode.ts): OpenCode itself names no session there.
   opencode: { id: "OPENCODE_SESSION_ID" },
   dsh: { id: "DSH_SESSION_ID" },
   claude: { id: "CLAUDE_CODE_SESSION_ID" },
-  codex: null,
+  codex: { id: "CODEX_THREAD_ID" },
 };
 
 /** A session id as harnesses mint them (UUIDs and the like): no spaces, no path separators, no `:`. */
-const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+export const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 function isHarness(v: string): v is CallerHarness {
   return (CALLER_HARNESSES as readonly string[]).includes(v);
@@ -79,7 +78,6 @@ export function detectCaller(
   const found: Caller[] = [];
   for (const harness of CALLER_HARNESSES) {
     const vars = ENV[harness];
-    if (!vars) continue;
     const id = env[vars.id]?.trim();
     if (!id || !SESSION_ID.test(id)) continue;
     const fileVar = vars.file;

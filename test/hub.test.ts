@@ -1926,6 +1926,8 @@ test("a 0.10.4 hub.db opens: a repo and its worktree become one project with two
         "pid_start",
         "first_seen",
         "last_seen",
+        "title",
+        "start_cwd",
       ]);
       assert.deepEqual(columns("page_sessions"), ["artifact_id", "agent_session_id", "role", "at"]);
       // Access requests and where they are on (off everywhere: no rows).

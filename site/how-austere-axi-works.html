@@ -320,7 +320,7 @@ nrToStore = FlowLink(nrSend, nrStore)
 nrToPoll = FlowLink(nrStore, nrPoll)
 nrPollYes = FlowLink(nrPoll, nrDeliver, "yes", "emphasis")
 nrPollNo = FlowLink(nrPoll, nrWait, "no")
-routingText = MarkDownRenderer("- A note from a teammate waits until you release it. Then it goes the same way.\n- The CLI finds the calling session from the environment (`PI_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `COPILOT_AGENT_SESSION_ID`, `OPENCODE_SESSION_ID`). Codex sets no such variable.")
+routingText = MarkDownRenderer("- A note from a teammate waits until you release it. Then it goes the same way.\n- The CLI finds the calling session from the environment (`PI_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `COPILOT_AGENT_SESSION_ID`, `OPENCODE_SESSION_ID`, `CODEX_THREAD_ID`).")
 routingHarnesses = Table([Col("Harness", ["Claude Code", "Codex", "OpenCode", "omp", "Copilot CLI"]), Col("Takes a note by", ["poll in the background", "poll", "poll", "poll", "poll"])])
 
 trustCard = Card([CardHeader("Trust boundaries", "The agent's page is the least trusted code"), trustNest, trustTable])

@@ -2154,6 +2154,7 @@ test("review panel: the owner's rows above the notes, a divider and a collapse t
     // The owner's rows.
     assert.deepEqual(await rows.locator(".prop-label").allInnerTexts(), [
       "Project",
+      "Chat",
       "Agent",
       "Updated",
       "Versions",
@@ -2231,7 +2232,11 @@ test("review panel: the owner's rows above the notes, a divider and a collapse t
     await page.click('[data-archive="this"]');
     await rows.locator('[data-prop="unarchive"]').waitFor();
     assert.equal(await value("Status"), "Archived");
-    assert.deepEqual(await rows.locator(".prop-label").allInnerTexts(), ["Status", "Project"]);
+    assert.deepEqual(await rows.locator(".prop-label").allInnerTexts(), [
+      "Status",
+      "Project",
+      "Chat",
+    ]);
     assert.equal(await page.locator("#panel-share").count(), 0);
     assert.equal(await page.locator(".composer textarea").isDisabled(), true);
     assert.equal(await page.locator(".composer").isVisible(), false);

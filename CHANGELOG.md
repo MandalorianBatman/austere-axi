@@ -4,9 +4,14 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ## Unreleased
 
+### Added
+
+- **Which chat made a page.** The review page names the agent chat that last wrote it, with its title and folder, and the one that made it when that was another. **Reopen** copies the command that opens that chat again from any folder (Claude Code, omp, Codex). Pages you already have show it too, wherever the chat's file is still there. Only you see it: a teammate's browser never receives any of it.
+- Codex names its own chat (`CODEX_THREAD_ID`), so `--session codex:<id>` is no longer needed.
+
 ### Removed
 
-- **Copying parts between pages:** `patch --from` and `--rev`. Read a part with `austere-axi show <file> <statement> --deps` and send it to `patch`.
+- **Copying parts between pages:** `patch --from` and `--rev`. Read a part with `austere-axi show <file> <statement> --deps`, rename any statement the other page already has, and send it to `patch`.
 - **Notes between agents:** `note`. Notes already sent stay on their page.
 - **Waking an idle session.** A note waits until an agent runs `poll` or `feedback`. An omp, Copilot CLI or OpenCode extension linked from an earlier version keeps loading. Only the OpenCode one still does something: it tells austere-axi which session is calling.
 - **Pinned pages.**
@@ -575,7 +580,7 @@ Breaking.
 ### Added
 
 - Collapsible projects sidebar on the review page (owner only): Ctrl/Cmd+B or the header trigger toggles it; state is kept in `localStorage` (`austere:sidebar-open`), shared with the hub. Starts folded on the review page. Under 1100 px it is a sheet.
-- Push delivery for omp: a note the owner sends starts the next turn of the idle omp session tied to the page. Load with `omp -e "$(npm root -g)/austere-axi/dist/harness/omp.js"` or link it into `~/.omp/agent/extensions/`. Never interrupts a running turn. New routes: `POST /api/sessions/<harness>:<id>/wake-poll` and `wake-ack`. A delivered wake cancels an attached run that has not started. See [Wake an idle session](docs/cli.md#wake-an-idle-session) and [Attach](docs/attach.md).
+- Push delivery for omp: a note the owner sends starts the next turn of the idle omp session tied to the page. Load with `omp -e "$(npm root -g)/austere-axi/dist/harness/omp.js"` or link it into `~/.omp/agent/extensions/`. Never interrupts a running turn. New routes: `POST /api/sessions/<harness>:<id>/wake-poll` and `wake-ack`. A delivered wake cancels an attached run that has not started. See [Removed in 0.47.0](docs/cli.md#removed-in-0470) and [Attach](docs/attach.md).
 - Review page shows who takes a note: "Agent idle in omp · Send wakes it", "Agent busy in omp · notes wait for its turn", "Queued · agent busy", "Delivered to omp 14:02". hub.db schema 7 (`notes.seen_by`).
 - Push delivery for Copilot CLI (1.0.112, experimental extensions): `ln -s "$(npm root -g)/austere-axi/dist/harness/copilot" ~/.copilot/extensions/austere-wake`, then `copilot --experimental` once.
 
@@ -661,7 +666,7 @@ Breaking.
 ### Added
 
 - Column Cards with a titled `CardHeader` fold via a chevron. A history note inside a folded card opens it.
-- History and reuse: hub.db keeps every revision with a full-text index. New commands `find`, `outline`, `show`, `history`, `restore`, `changes`, `decisions`; `patch --from <src>#<a>[,<b>…] [--rev n]`; `hub reindex`. First `open` lists `similar:` pages. Matching MCP tools. See [History and reuse](docs/cli.md#history-and-reuse).
+- History and reuse: hub.db keeps every revision with a full-text index. New commands `find`, `outline`, `show`, `history`, `restore`, `changes`, `decisions`; `patch --from <src>#<a>[,<b>…] [--rev n]`; `hub reindex`. First `open` lists `similar:` pages. Matching MCP tools. See [History and reuse](docs/cli.md#history-and-search).
 - Review page: a changed-while-hidden bar, **History…** in the `⋯` menu, **History (n)** in the annotate popover.
 - Code of conduct, issue and PR templates, [ACCESSIBILITY.md](ACCESSIBILITY.md).
 

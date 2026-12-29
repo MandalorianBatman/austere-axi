@@ -729,6 +729,13 @@ html.panel-closed:where(:not(.route-hub)) .panel {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A chat: its name over its agent and folder. */
+.prop-chat {
+  display: grid;
+  min-width: 0;
+  padding: 4px 0;
+  line-height: 1.35;
+}
 .prop-move {
   margin-left: auto;
   color: var(--muted-foreground);

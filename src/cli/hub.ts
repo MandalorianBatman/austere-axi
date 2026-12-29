@@ -200,8 +200,9 @@ async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * as they are. 28 adds nothing; it is above every version those builds wrote. 0.46.0 dropped attach, runs and triggers the
  * same way: `attach_settings`, `runs` and `trigger_state` are no longer made or read, and stay where they exist. 0.47.0 dropped
  * waking, `note`, copied parts and pins: `notes.seen_by`, `notes.sender`, `statement_origins` and `pins` likewise.
+ * 29 adds `agent_sessions.title` and `start_cwd`: what a page's chat is called and where it started (chats.ts).
  */
-export const SCHEMA_VERSION = 28;
+export const SCHEMA_VERSION = 29;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {
@@ -446,6 +447,10 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     db.exec("CREATE INDEX IF NOT EXISTS artifacts_page ON artifacts(page_id)");
     db.exec("CREATE INDEX IF NOT EXISTS artifacts_project_id ON artifacts(project_id, updated_at)");
     db.exec(AGENT_SESSIONS);
+    if (!has("agent_sessions", "title"))
+      db.exec("ALTER TABLE agent_sessions ADD COLUMN title TEXT");
+    if (!has("agent_sessions", "start_cwd"))
+      db.exec("ALTER TABLE agent_sessions ADD COLUMN start_cwd TEXT");
     // Team review devices: who may review, and which device wrote each note.
     db.exec(DEVICES_SCHEMA);
     if (!has("notes", "device_id")) db.exec("ALTER TABLE notes ADD COLUMN device_id TEXT");

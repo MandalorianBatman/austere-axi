@@ -46,6 +46,7 @@ npm run icons        # re-render the hub's app icons, src/chrome/icons/, from si
   - Browser POST routes reject a foreign `Origin`.
   - Which listener accepted a connection decides what it may do (`via` in `src/cli/server.ts`), never what the request says. `tailscale whois` is asked only for connections accepted on the tailnet listener, with the socket's own remote address; never from a header (`Tailscale-User-*`, `X-Forwarded-For`). `tailscale` missing or failing, or a tagged device, means unknown, not an error.
   - An address or hostname is a label for the owner, never a credential.
+  - Which agent chat made a page (`src/cli/chats.ts`: title, folder, id, reopen command) is the owner's only: no route, event or page a reviewer reaches may carry it (`test/chats.test.ts` reads their raw answers).
   - The local-network listener serves reviewers only: owner sign-in, the owner's key link, the owner cookie, the hub and `/api/*` answer 403 there, and no link that carries the owner key points at it.
   - Artifact files are served from the artifact's own directory only, with no dotfiles.
   - The frame's subresources send no cookie (opaque origin), so the frame's URL carries a per-viewer token, `/s/:id/a/<token>/<file>` (`assetToken` in `src/cli/server.ts`). It opens only what that route already serves; keep `allow-same-origin` out of the sandbox. `export` reads sibling images through the same `resolveSibling` rules (`src/cli/assets.ts`).
