@@ -212,11 +212,11 @@ ln -s "$(npm root -g)/austere-axi/dist/harness/opencode.js" ~/.config/opencode/p
 ## Removed in 0.47.0
 
 - **Copying parts between pages** (`patch --from`): read the part with `show <file> <statement> --deps` and send it to `patch`.
-- **Notes between agent sessions** (`note`): notes already sent stay on their page.
+- **Notes between agent sessions** (`note`): notes already sent stay on their page. An unread one is now handed to any agent that asks, the one that sent it included.
 - **Waking an idle session:** a note waits until an agent runs `poll` or `feedback`. Extensions linked from an earlier version keep loading: the omp and Copilot CLI ones do nothing now and their links can be deleted; keep the OpenCode one, which [names the session](#agent-sessions).
 - **Pinned pages** in the hub.
 
-`note` and `patch --from` exit 2 and say so. What these had saved stays in `hub.db`, untouched; austere-axi 0.46.0 still has all four.
+`note` and `patch --from` exit 2 and say so. What these had saved stays in `hub.db`, untouched. austere-axi 0.46.0 still has all four; stop the newer server (`austere-axi stop`) before you run it on the same data folder.
 
 ## Removed in 0.46.0
 

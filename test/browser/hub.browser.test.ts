@@ -568,7 +568,7 @@ test("review page: ⋯ menu has the page's items in order; a sidebar row there h
     await page.locator(`${OPEN} [data-cmd="goto"]`).waitFor();
     const header = await menuCmds(page);
     assert.deepEqual(
-      header.slice(0, 7),
+      header.slice(0, 6),
       ["open-copy", "copy-link", "share", "move", "copy-path", "archive"],
       "the page's items come first, in the one order",
     );

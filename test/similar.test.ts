@@ -97,6 +97,6 @@ test("the first open of a page lists pages of its project that read alike; a re-
     /similar:\n\s+- title: Session storage migration\n\s+file: [^\n]*alike-a\.html[^\n]*\n\s+age: \d+[smhd]/,
   );
   assert.doesNotMatch(first.out, /alike-b/);
-  assert.match(first.out, /similar_note: [^\n]*find <words>/);
+  assert.match(first.out, /similar_note: [^\n]*find <words>[^\n]*show <page> <statement> --deps/);
   assert.doesNotMatch((await cli([second])).out, /similar:/, "not on a re-open");
 });

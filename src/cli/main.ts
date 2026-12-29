@@ -655,7 +655,7 @@ const REMOVED_COMMANDS: Record<string, string> = {
   publish: PUBLISHING,
   cloud: PUBLISHING,
   clone: PUBLISHING,
-  note: "notes between agents went in 0.47.0; austere-axi@0.46.0 still has them. Message the other agent with your own harness, or change its page with patch",
+  note: "notes between agents went in 0.47.0. Message the other agent with your own harness, or change its page with patch",
   end: "a page always takes notes, so there is nothing to end; stop polling and continue in chat",
   close: `a page always takes notes, so there is nothing to close; stop polling. Archive a page (\`${BIN} archive <file>\`) only when the user asks`,
   card: "cards went in 0.45.0; austere-axi@0.44.0 still has them. Put what you need reviewed on a page",
@@ -663,7 +663,7 @@ const REMOVED_COMMANDS: Record<string, string> = {
   reopen: `use \`${BIN} unarchive <file>\`; a page that is not archived needs nothing`,
 };
 const REMOVED_FLAGS: Record<string, string> = {
-  from: `copying parts between pages went in 0.47.0; austere-axi@0.46.0 still has it. Read the part with \`${BIN} show <file> <statement> --deps\` and send it to patch on stdin`,
+  from: `copying parts between pages went in 0.47.0. Read the part with \`${BIN} show <file> <statement> --deps\` and send it to patch on stdin`,
   reopen: `a page always takes notes; to unlock an archived page run \`${BIN} unarchive <file>\``,
   takeover: "the newest poll replaces the older one by itself",
   owner: "nothing shows a listener's label any more: the newest poll replaces the older one",
@@ -848,7 +848,7 @@ async function cmdOpen(file: string | undefined, flags: Flags): Promise<void> {
       file: x.file,
       age: ageOf(x.updatedAt),
     }));
-    out.similar_note = `A page may already cover this: \`${BIN} find <words>\` searches them, \`${BIN} patch ${quote(file)} --from <page>#<statement>\` copies a part.`;
+    out.similar_note = `A page may already cover this: \`${BIN} find <words>\` searches them, \`${BIN} show <page> <statement> --deps\` reads a part.`;
   }
   if (d.pending) out.queued_feedback = d.pending;
   if (d.held) out.held_notes = `${d.held} from teammates, waiting for the owner to send them`;
