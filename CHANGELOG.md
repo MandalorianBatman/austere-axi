@@ -4,6 +4,11 @@ Versions before 0.11.0 are listed only in the [GitHub releases](https://github.c
 
 ## Unreleased
 
+### Added
+
+- **Which chat made a page.** The review page names the agent chat that last wrote it, with its title and folder, and the one that made it when that was another. **Reopen** copies the command that opens that chat again from any folder (Claude Code, omp, Codex). Pages you already have show it too, wherever the chat's file is still there. Only you see it: a teammate's browser never receives any of it.
+- Codex names its own chat (`CODEX_THREAD_ID`), so `--session codex:<id>` is no longer needed.
+
 ### Removed
 
 - **Copying parts between pages:** `patch --from` and `--rev`. Read a part with `austere-axi show <file> <statement> --deps` and send it to `patch`.

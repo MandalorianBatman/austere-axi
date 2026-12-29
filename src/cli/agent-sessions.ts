@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import type * as sqlite from "node:sqlite";
 import { parseSessionOverride, processLiveness } from "./caller.ts";
 import type { Caller, CallerHarness, HarnessProcess, Liveness, ProcessTable } from "./caller.ts";
+import { saveChat } from "./chats.ts";
 import { openHubDirect } from "./hub.ts";
 import { inTransaction } from "./projects.ts";
 
@@ -24,7 +25,11 @@ export interface AgentSessionRow {
   harness: CallerHarness;
   session_id: string;
   session_file: string | null;
+  /** The folder of its last command. */
   cwd: string | null;
+  /** The folder it started in, from its transcript: where the chat can be opened again. */
+  start_cwd: string | null;
+  title: string | null;
   model: string | null;
   parent_id: string | null;
   parent_kind: ParentKind | null;
@@ -144,6 +149,7 @@ export function registerSession(
         at,
       ) as unknown as AgentSessionRow;
     const writes = action === "open" || action === "patch";
+    if (writes) saveChat(db, row);
     const authorOf = db.prepare(
       "SELECT agent_session_id FROM page_sessions WHERE artifact_id = ? AND role = 'author' ORDER BY at LIMIT 1",
     );

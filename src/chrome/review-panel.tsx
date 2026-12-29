@@ -3,8 +3,9 @@
 // On a phone the top part is two folded rows, Details and Share, each with a one-line summary, and the same divider.
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { Archive, ChevronRight, Folder, PanelRight } from "lucide-react";
-import type { ShellPage } from "../shared/hub-api.ts";
+import { Archive, ChevronRight, Copy, Folder, PanelRight } from "lucide-react";
+import type { ChatSummary, ShellPage } from "../shared/hub-api.ts";
+import { copyText } from "./review-clipboard.ts";
 import { moveItem } from "./page-actions.ts";
 import { OWNER, SID } from "./review-env.ts";
 import { ago } from "./review-format.ts";
@@ -178,7 +179,55 @@ function ProjectRow({
   );
 }
 
-/** The page's properties: Project, Agent, Updated and Versions; an archived page shows its status and Unarchive instead. */
+/** A chat's name, its agent and folder, and the button that copies the command to open it again. */
+function ChatRow({ label, chat }: { label: string; chat: ChatSummary | null }): ReactElement {
+  if (!chat)
+    return (
+      <Row label={label}>
+        <span className="prop-text prop-muted">Unknown chat</span>
+      </Row>
+    );
+  const name = chat.title ?? "Untitled chat";
+  const where = [chat.agent, chat.folder].filter(Boolean).join(" · ");
+  const { resume } = chat;
+  return (
+    <Row label={label}>
+      <span className="prop-chat" title={`${name}\n${where}`}>
+        <span className="prop-text">{name}</span>
+        <span className="prop-text prop-muted">{where}</span>
+      </span>
+      {resume ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          className="prop-move"
+          aria-label={`Copy the command that reopens the chat ${name}`}
+          title="Copy the command that reopens this chat. Paste it in a terminal."
+          onClick={() => void copyText(resume, "Reopen command")}
+        >
+          <Copy />
+          Reopen
+        </Button>
+      ) : null}
+    </Row>
+  );
+}
+
+/** The chat that last wrote the page, and the one that made it when that was another. */
+function ChatRows(): ReactElement | null {
+  const chat = useReview((s) => s.hist?.chat);
+  const madeBy = useReview((s) => s.hist?.madeBy);
+  if (chat === undefined) return null;
+  return (
+    <>
+      <ChatRow label="Chat" chat={chat} />
+      {madeBy ? <ChatRow label="Made by" chat={madeBy} /> : null}
+    </>
+  );
+}
+
+/** The page's properties: Project, Chat, Agent, Updated and Versions; an archived page shows its status and Unarchive instead. */
 function Props({ here }: { here: ShellPage | undefined }): ReactElement {
   const archived = useReview((s) => s.archived);
   const versions = useReview((s) => s.hist?.revisions.length);
@@ -191,6 +240,7 @@ function Props({ here }: { here: ShellPage | undefined }): ReactElement {
           <span className="prop-text">Archived</span>
         </Row>
         <ProjectRow here={here} move={false} />
+        <ChatRows />
         <Button
           type="button"
           variant="outline"
@@ -205,6 +255,7 @@ function Props({ here }: { here: ShellPage | undefined }): ReactElement {
   return (
     <div className="props">
       <ProjectRow here={here} />
+      <ChatRows />
       <AgentRow />
       <Row label="Updated">
         {here ? (

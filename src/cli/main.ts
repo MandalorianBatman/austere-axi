@@ -106,6 +106,7 @@ import {
 import { splitSpec } from "../shared/packs-meta.ts";
 import type { PackRef } from "../shared/packs-meta.ts";
 import { callerProcess, detectCaller, parseSessionOverride } from "./caller.ts";
+import { findChatFile } from "./chats.ts";
 import {
   callerReport,
   listSessions,
@@ -225,7 +226,7 @@ NOTES
   open, patch, poll, reply and feedback print \`session:\`, the agent session they ran in: from the
   harness's environment (omp PI_SESSION_ID, Copilot CLI COPILOT_AGENT_SESSION_ID, OpenCode
   OPENCODE_SESSION_ID from the austere-axi plugin, dsh DSH_SESSION_ID, Claude Code
-  CLAUDE_CODE_SESSION_ID) or --session <harness>:<id> (Codex names none). Session ids stay on this machine; \`${BIN} sessions list\` shows them.
+  CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID) or --session <harness>:<id> . Session ids stay on this machine; \`${BIN} sessions list\` shows them.
 
 ENV
   AUSTERE_AXI_PORT (the running server's, else the service's, else 4388)  AUSTERE_AXI_STATE_DIR (~/.austere-axi)  AUSTERE_AXI_NO_OPEN=1
@@ -800,7 +801,9 @@ function callerOf(flags: Flags): CallerReport | null {
     process.env,
     typeof flags.session === "string" ? flags.session : undefined,
   );
-  return caller && callerReport(caller, callerProcess(caller), process.cwd());
+  if (!caller) return null;
+  caller.sessionFile ??= findChatFile(caller);
+  return callerReport(caller, callerProcess(caller), process.cwd());
 }
 
 /** The `session:` line: the harness and the last six characters of the id, never the whole id. */

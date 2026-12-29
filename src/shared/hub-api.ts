@@ -414,3 +414,16 @@ export interface HubBoot {
    */
   run?: string;
 }
+
+/** The agent chat behind a page. The owner's only: no answer to a reviewer may hold one. */
+export interface ChatSummary {
+  /** Its row in hub.db, not the agent's own id. */
+  id: string;
+  agent: string;
+  /** Its title, else how its first message starts; null when neither is known. */
+  title: string | null;
+  /** The name of the folder it started in. */
+  folder: string | null;
+  /** The shell command that opens it again; missing when its file or folder is gone, or the agent has none we know. */
+  resume?: string;
+}

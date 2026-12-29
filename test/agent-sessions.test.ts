@@ -52,6 +52,8 @@ for (const v of [
   "PI_SESSION_FILE",
   "COPILOT_AGENT_SESSION_ID",
   "DSH_SESSION_ID",
+  "OPENCODE_SESSION_ID",
+  "CODEX_THREAD_ID",
   "CLAUDE_CODE_SESSION_ID",
 ])
   delete BASE[v];

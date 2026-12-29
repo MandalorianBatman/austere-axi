@@ -1,5 +1,5 @@
 // The shapes the review page reads and writes: the boot object, the transcript, the iframe bridge, the server's events.
-import type { ThemeChoice } from "../shared/hub-api.ts";
+import type { ChatSummary, ThemeChoice } from "../shared/hub-api.ts";
 
 /** Edit changes the page's text in place. */
 export type Mode = "annotate" | "pointer" | "edit";
@@ -183,6 +183,9 @@ export interface HistoryData {
   head: number;
   viewed: number;
   revisions: HistoryRevision[];
+  /** The chat that last wrote the page; `madeBy` when another one made it. */
+  chat: ChatSummary | null;
+  madeBy?: ChatSummary;
 }
 /** One earlier text of a statement, in `/history?statement=`'s answer. */
 export interface StatementVersion {

@@ -44,6 +44,7 @@ import type {
 } from "./sessions.ts";
 import { lockStateDir } from "./lock.ts";
 import { sessionKey, parseCallerReport, registerSession } from "./agent-sessions.ts";
+import { pageChats, saveChats } from "./chats.ts";
 import type { CallerReport, SessionAction } from "./agent-sessions.ts";
 import { detectUnit } from "./service.ts";
 import type { ServerUnit, Supervisor } from "./service.ts";
@@ -536,6 +537,7 @@ export async function runServer({
   let store: SessionStore;
   try {
     store = await SessionStore.open(stateDir());
+    saveChats(store.db);
   } catch (err) {
     releaseLock();
     throw err;
@@ -3741,6 +3743,7 @@ ${FAVICON_LINK}
         head: headRev(store.db, s.id),
         viewed: viewedRev(store.db, s.id),
         revisions,
+        ...pageChats(store.db, s.id),
       });
     }
     if (sub === "/viewed" && req.method === "POST") {
