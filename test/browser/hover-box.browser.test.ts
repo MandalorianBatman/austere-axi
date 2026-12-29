@@ -173,7 +173,8 @@ test("the locked hover box follows its node through a scroll and a live update",
   if (skipReason) return t.skip(skipReason);
   writePage(false);
   const { session } = await api("/api/open", { file: FILE });
-  const context = await browser.newContext({ viewport: { width: 1280, height: 700 } });
+  // Wide enough beside the hub's sidebar that the updated diagram does not scroll and cut the node.
+  const context = await browser.newContext({ viewport: { width: 1600, height: 700 } });
   try {
     const page = await context.newPage();
     const { code } = await api("/api/login", {});
