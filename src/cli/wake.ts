@@ -120,7 +120,7 @@ export function autoConflict(
     return `${file} is shared with --auto (${auto.join(", ")}): those reviewers' notes reach the agent without the owner`;
   const hosted = db
     .prepare(
-      `SELECT 1 FROM notes WHERE artifact_id = ? AND remote_id IS NOT NULL AND author IS NOT NULL
+      `SELECT 1 FROM notes WHERE artifact_id = ? AND remote_id IS NOT NULL
        AND state = 'queued' AND released_at IS NULL AND seen_at IS NULL LIMIT 1`,
     )
     .get(artifactId);
