@@ -53,8 +53,6 @@ export interface Entry {
   held?: boolean;
   end?: boolean;
   seenAt?: number;
-  /** The harness of the agent session a wake handed the note to. */
-  seenBy?: string;
   workAt?: number;
   doneAt?: number;
   discarded?: boolean;
@@ -155,20 +153,12 @@ export interface SnapshotEvent {
   thirdPartyPacks?: string[];
   program: string;
   revision: number;
-  wake?: WakeInfo;
 }
 
 export interface PresenceEvent extends SessionInfo {
   presence: string;
   since?: number;
   now: number;
-  wake?: WakeInfo;
-}
-
-/** An agent session a note would wake: now (`idle`), or once its turn ends (`busy`). WakeStatus in src/cli/wake.ts. */
-export interface WakeInfo {
-  harness: string;
-  state: "idle" | "busy";
 }
 
 export interface ChangedEvent {

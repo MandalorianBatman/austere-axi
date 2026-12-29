@@ -2,6 +2,17 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## Unreleased
+
+### Removed
+
+- **Copying parts between pages:** `patch --from` and `--rev`. Read a part with `austere-axi show <file> <statement> --deps` and send it to `patch`.
+- **Notes between agents:** `note`. Notes already sent stay on their page.
+- **Waking an idle session.** A note waits until an agent runs `poll` or `feedback`. An omp, Copilot CLI or OpenCode extension linked from an earlier version keeps loading. Only the OpenCode one still does something: it tells austere-axi which session is calling.
+- **Pinned pages.**
+
+`note` and `patch --from` exit 2 and say so. What they had saved stays in `hub.db`, untouched ([details](docs/cli.md#removed-in-0470)).
+
 ## 0.46.0 (2026-12-29)
 
 austere-axi is now only the local tool: it reviews pages on your computer, with teammates on your own network. Publishing pages online and agents that austere-axi started by itself are gone.

@@ -5,7 +5,6 @@ import fs from "node:fs";
 import type * as sqlite from "node:sqlite";
 import { readArtifact } from "./artifact.ts";
 import { parseArtifact } from "./check.ts";
-import { originsOf } from "./copy.ts";
 import {
   agentLabel,
   changesSince,
@@ -60,7 +59,6 @@ export function historyOutput(
   const log = revisionLog(db, artifactId, { statement, since, limit: limit + 1 });
   const more = log.length > limit;
   if (more) log.pop();
-  const origins = originsOf(db, artifactId);
   return {
     file,
     head: head.rev,
@@ -76,12 +74,6 @@ export function historyOutput(
           by: agentLabel(db, r.agent_session_id),
         }))
       : "none",
-    copied: origins.length
-      ? origins.map(
-          (o) =>
-            `${o.name} from ${o.file ?? "a page the hub no longer has"}#${o.statement} (revision ${o.rev})`,
-        )
-      : undefined,
     more: more
       ? `older revisions: \`${BIN} history ${quote(file)} --limit ${limit * 5}\``
       : undefined,
@@ -163,18 +155,13 @@ export function showOutput(
 }
 
 /** `outline <file>`: the tree from root, a row per named statement. */
-export function outlineOutput(
-  program: string,
-  html: string | null,
-  file: string,
-  copied: Map<string, string>,
-): Printed {
+export function outlineOutput(program: string, html: string | null, file: string): Printed {
   const parsed = html == null ? null : parseArtifact(html);
   const { rows, unreached } = outlineOf(program, parsed?.root ?? null, parsed?.spec);
-  const lines = rows.map((r) => {
-    const from = copied.get(r.name);
-    return `${"  ".repeat(r.depth)}${r.name} ${r.component}${r.children ? ` (${r.children})` : ""}${r.words ? `: ${r.words}` : ""}${from ? ` ← ${from}` : ""}`;
-  });
+  const lines = rows.map(
+    (r) =>
+      `${"  ".repeat(r.depth)}${r.name} ${r.component}${r.children ? ` (${r.children})` : ""}${r.words ? `: ${r.words}` : ""}`,
+  );
   const out: Printed = {
     file,
     statements: splitStatements(program).length,
@@ -290,6 +277,6 @@ export function findOutput(
         undefined,
     })),
     search,
-    reuse: `${BIN} patch <file> --from ${quote(`${hits[0].file}#${hits[0].statement}`)}`,
+    next: `\`${BIN} show ${quote(hits[0].file)} ${hits[0].statement} --deps\` reads the part; if that page covers the request, patch it.`,
   };
 }

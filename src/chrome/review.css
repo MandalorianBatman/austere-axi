@@ -216,8 +216,7 @@ html {
 .presence.ended::before {
   background: var(--destructive);
 }
-.presence.stale::before,
-.presence.busy::before {
+.presence.stale::before {
   background: var(--warning);
 }
 @keyframes blink {
@@ -1179,10 +1178,6 @@ html.panel-closed:where(:not(.route-hub)) .panel {
 .chip.held {
   background: var(--warning-soft);
   color: var(--warning);
-}
-.chip.queued {
-  background: var(--muted);
-  color: var(--secondary-foreground);
 }
 .chip.seen {
   background: var(--success-soft);

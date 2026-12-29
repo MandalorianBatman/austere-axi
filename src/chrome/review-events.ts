@@ -10,16 +10,10 @@ import type { ChangedEvent, Entry, PresenceEvent, SnapshotEvent } from "./review
 let disconnectedAt = 0;
 
 /** The agent's state as the server reports it, the same in a snapshot and in a `presence` event. */
-function agentState(d: {
-  presence: string;
-  since?: number;
-  now: number;
-  wake?: SnapshotEvent["wake"];
-}): void {
+function agentState(d: { presence: string; since?: number; now: number }): void {
   set({
     presence: d.presence,
     since: d.since == null ? null : d.since + (Date.now() - d.now),
-    wake: d.wake ?? null,
   });
 }
 

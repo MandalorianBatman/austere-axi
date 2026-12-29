@@ -193,16 +193,11 @@ function writeIndex(
     const info = insert.run(artifactId, r.name, r.component, r.text, r.source, rev);
     index?.run(info.lastInsertRowid, title, r.name, r.component, r.text);
   }
-  // A statement that is gone has no origin to show.
-  db.prepare(
-    "DELETE FROM statement_origins WHERE artifact_id = ? AND name NOT IN (SELECT value FROM json_each(?))",
-  ).run(artifactId, JSON.stringify(rows.map((r) => r.name)));
 }
 
 /**
- * Record a revision from a CLI command that works on hub.db without the server: `patch` (`after`
- * runs in the same open, for what only that command knows), `check`, `restore`. The page must be
- * registered. Never fails the command: history is a convenience, and a state dir another version
+ * Record a revision from a CLI command that works on hub.db without the server: `patch`, `check`,
+ * `restore`. The page must be registered. Never fails the command: history is a convenience, and a state dir another version
  * holds is left as it is.
  */
 export async function recordWithHub(
@@ -210,7 +205,6 @@ export async function recordWithHub(
   html: string,
   source: RevisionSource,
   caller: CallerReport | null,
-  after?: (db: sqlite.DatabaseSync, rev: RevisionRow | null) => void,
 ): Promise<RevisionRow | null> {
   try {
     const hub = await openHubDirect({ write: true });
@@ -220,12 +214,10 @@ export async function recordWithHub(
             .prepare("SELECT id FROM agent_sessions WHERE harness = ? AND session_id = ?")
             .get(caller.harness, caller.sessionId) as unknown as { id: string } | undefined)
         : undefined;
-      const rev = recordRevision(hub.db, artifactId, html, {
+      return recordRevision(hub.db, artifactId, html, {
         source,
         agentSessionId: agent?.id ?? null,
       });
-      after?.(hub.db, rev);
-      return rev;
     } finally {
       hub.close();
     }

@@ -31,7 +31,7 @@ import {
   DropdownMenuTrigger,
 } from "@/chrome/ui/dropdown-menu";
 
-/** The sidebar's row for this page (the owner's): the page's id is what the pins are listed by. */
+/** The sidebar's row for this page (the owner's): found by any of its copies. */
 export function useHere(): ShellPage | undefined {
   const pages = useSide((s) => s.pages);
   return OWNER
@@ -110,28 +110,23 @@ function Divider({ height }: { height: number }): ReactElement {
   );
 }
 
-/**
- * The agent's state in one word: it listens, works, is busy in another turn of its session, waits idle in one, or nobody
- * is there.
- */
+/** The agent's state in one word: it listens, works, or nobody is there. */
 function useAgentWord(): string {
   return useReview((s) => {
     if (s.presence === "listening") return "Listening";
     if (s.presence === "working" || s.presence === "stale") return "Working";
-    if (s.wake?.state === "busy") return "Busy";
-    return s.wake ? "Idle" : "Nobody";
+    return "Nobody";
   });
 }
 
-/** The agent in a few words: "Idle · claude", the harness when one is known. */
+/** Whether an agent takes the notes, in one word. */
 function AgentRow(): ReactElement {
   const word = useAgentWord();
-  const harness = useReview((s) => s.wake?.harness);
   const presence = useReview((s) => s.presence);
   return (
     <Row label="Agent">
       <span className="agent-dot" data-presence={presence} aria-hidden="true" />
-      <span className="prop-text">{harness ? `${word} · ${harness}` : word}</span>
+      <span className="prop-text">{word}</span>
     </Row>
   );
 }

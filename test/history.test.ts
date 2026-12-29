@@ -412,13 +412,6 @@ test("a 0.10.4 hub.db opens with the history tables; the first open then creates
         "source",
         "rev",
       ]);
-      assert.deepEqual(columns(db, "statement_origins"), [
-        "artifact_id",
-        "name",
-        "src_artifact_id",
-        "src_name",
-        "src_rev",
-      ]);
       assert.equal(
         Number((db.prepare("SELECT COUNT(*) AS n FROM notes").get() as { n: number }).n),
         before,

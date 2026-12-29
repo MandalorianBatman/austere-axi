@@ -85,59 +85,9 @@ export function shortId(sessionId: string): string {
   return sessionId.replace(/-/g, "").slice(-6);
 }
 
-/**
- * The author of a note an agent session sent with `note`: `Agent (claude <short id>)`, or `Agent`
- * when the session is unknown. Reviewers cannot take a name starting with `Agent (` (reserved).
- * A label only, shown to reviewers too: which session sent a note is the note's `sender`
- * (`sessionKey`, kept on this machine), never this text.
- */
-export function noteAuthor(caller: { harness: string; sessionId: string } | null): string {
-  return caller ? `Agent (${caller.harness} ${shortId(caller.sessionId)})` : "Agent";
-}
-
-/** `<harness>:<id>`: the key of a session, as the routes name it and as a note's `sender`. */
+/** `<harness>:<id>`: the key of a session, as a note's reader is remembered. */
 export function sessionKey(caller: Pick<Caller, "harness" | "sessionId">): string {
   return `${caller.harness}:${caller.sessionId}`;
-}
-
-/**
- * The sender keys of `row` and every session it came from (`parent_id`, continuation and fork
- * edges alike): a session that resumes or forks any of them carries their conversation, so their
- * own notes are not its to read or answer.
- */
-export function sessionLineage(
-  db: sqlite.DatabaseSync,
-  row: Pick<AgentSessionRow, "id" | "harness" | "session_id" | "parent_id">,
-): string[] {
-  const parent = db.prepare(
-    "SELECT id, harness, session_id, parent_id FROM agent_sessions WHERE id = ?",
-  );
-  const keys: string[] = [];
-  const seen = new Set<string>();
-  let cur: typeof row | undefined = row;
-  while (cur && !seen.has(cur.id)) {
-    seen.add(cur.id);
-    keys.push(sessionKey({ harness: cur.harness, sessionId: cur.session_id }));
-    cur = cur.parent_id ? (parent.get(cur.parent_id) as typeof row | undefined) : undefined;
-  }
-  return keys;
-}
-
-/**
- * The lineage (`sessionLineage`) of the session sender key `key` names: a session resumed from
- * a recorded fork or continuation is not handed the notes of the sessions it came from either.
- * Just `key` when hub.db does not know the session.
- */
-export function keyLineage(db: sqlite.DatabaseSync, key: string): string[] {
-  const at = key.indexOf(":");
-  const row = db
-    .prepare(
-      "SELECT id, harness, session_id, parent_id FROM agent_sessions WHERE harness = ? AND session_id = ?",
-    )
-    .get(key.slice(0, at), key.slice(at + 1)) as
-    | Pick<AgentSessionRow, "id" | "harness" | "session_id" | "parent_id">
-    | undefined;
-  return row ? sessionLineage(db, row) : [key];
 }
 
 /** Link a session to a page in a role; the same link again only moves its time. */

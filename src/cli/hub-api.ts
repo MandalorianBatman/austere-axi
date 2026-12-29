@@ -268,12 +268,7 @@ function sidebarProjects(pages: ShellPage[], projects: HubProject[]): SidebarPro
 /** The sidebar: one read of the open pages and of the projects feeds every section (the route is polled). */
 export function shellSidebar(hub: Hub, listening: Listening): SidebarResponse {
   const pages = shellPages(hub, { limit: Infinity }, listening);
-  const byId = new Map(pages.map((p) => [p.id, p]));
-  const pins = hub.pins().flatMap((id) => {
-    const p = byId.get(id);
-    return p ? [sidebarRow(p)] : [];
-  });
-  return { inbox: sidebarInbox(pages), projects: sidebarProjects(pages, hub.projects()), pins };
+  return { inbox: sidebarInbox(pages), projects: sidebarProjects(pages, hub.projects()) };
 }
 
 /** The next 5 open pages of a known project after `cursor` (`next` of the previous run); null when `cursor` does not parse. Reads only that project's pages. */

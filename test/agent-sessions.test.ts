@@ -23,7 +23,6 @@ import {
   liveness,
   parseCallerReport,
   registerSession,
-  keyLineage,
 } from "../src/cli/agent-sessions.ts";
 import { openDatabase } from "../src/cli/hub.ts";
 import { freePort } from "./port.ts";
@@ -404,19 +403,6 @@ test("roles: the first session to open or patch a copy is its author, later ones
       liveness(page.find((s) => s.session.harness === "copilot")!.session, live),
       "unknown",
     );
-
-    // A session recorded as a continuation or fork (0.45.0 and before wrote these) carries the
-    // conversations it came from: each of them counts as the sender of its own notes for it.
-    const addSession = db.prepare(
-      "INSERT INTO agent_sessions (id, harness, session_id, parent_id, parent_kind, first_seen, last_seen) VALUES (?, 'omp', ?, ?, ?, 9000, 9000)",
-    );
-    addSession.run("next", "next-session", ra.id, "continuation");
-    addSession.run("fork", "fork-session", "next", "fork");
-    assert.deepEqual(keyLineage(db, "omp:fork-session"), [
-      "omp:fork-session",
-      "omp:next-session",
-      `omp:${ra.session_id}`,
-    ]);
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });

@@ -92,53 +92,6 @@ export function inTransaction<T>(db: sqlite.DatabaseSync, fn: () => T): T {
   }
 }
 
-/** Number the pins 0..n in their order. */
-function renumberPins(db: sqlite.DatabaseSync): void {
-  const rows = db.prepare("SELECT page_id FROM pins ORDER BY position, pinned_at, page_id").all();
-  const set = db.prepare("UPDATE pins SET position = ? WHERE page_id = ?");
-  rows.forEach((r, i) => {
-    set.run(i, String(r.page_id));
-  });
-}
-
-/**
- * Unpin every page with no copy open for review (the pins a page leaves when its last open copy is archived), then close
- * the gaps. The one place archiving unpins: every write of `archived_at` is followed by it, in its transaction.
- */
-export function unpinClosedPages(db: sqlite.DatabaseSync): void {
-  db.exec(
-    `DELETE FROM pins WHERE NOT EXISTS (SELECT 1 FROM artifacts a WHERE COALESCE(a.page_id, a.id) = pins.page_id AND a.reviewed = 1 AND a.archived_at IS NULL)`,
-  );
-  renumberPins(db);
-}
-
-/**
- * A copy's page id changed from `from` to `to` (call after the write): the pin follows only when no copy is left on `from`,
- * so it stays on the page that keeps a copy and the last copy to leave takes it. When `to` is pinned already (two pages became one) one pin stays,
- * at the earlier place. Never a primary key conflict.
- */
-export function rekeyPin(db: sqlite.DatabaseSync, from: string | null, to: string): void {
-  if (!from || from === to) return;
-  if (db.prepare("SELECT 1 FROM artifacts WHERE COALESCE(page_id, id) = ? LIMIT 1").get(from))
-    return;
-  const at = (page: string): number | undefined =>
-    (
-      db.prepare("SELECT position FROM pins WHERE page_id = ?").get(page) as
-        | { position: number }
-        | undefined
-    )?.position;
-  const was = at(from);
-  if (was === undefined) return;
-  const there = at(to);
-  if (there === undefined)
-    db.prepare("UPDATE pins SET page_id = ? WHERE page_id = ?").run(to, from);
-  else {
-    db.prepare("UPDATE pins SET position = ? WHERE page_id = ?").run(Math.min(was, there), to);
-    db.prepare("DELETE FROM pins WHERE page_id = ?").run(from);
-  }
-  renumberPins(db);
-}
-
 function readText(file: string): string | null {
   try {
     return fs.readFileSync(file, "utf8");
@@ -465,7 +418,7 @@ function ensurePage(db: sqlite.DatabaseSync, projectId: string, relPath: string)
 
 /**
  * Where the owner moved a page: its project, or null for "No project". Stored by the page's id as the folder rules give it
- * (every copy shares it, and a move never changes it, so notes, history and pins stay attached). No move at all is a missing
+ * (every copy shares it, and a move never changes it, so notes and history stay attached). No move at all is a missing
  * row, never a null: the folder rules decide then.
  */
 export interface PageMove {
@@ -591,7 +544,6 @@ function placeArtifact(db: sqlite.DatabaseSync, id: string, file: string): void 
     loc.pageId,
     id,
   );
-  rekeyPin(db, was ? String(was.page) : null, loc.pageId);
   // The last copy off a page takes its move along: no stale row for a later page with that id to pick up.
   if (was && String(was.page) !== loc.pageId)
     db.prepare(
@@ -646,7 +598,6 @@ export function backfillProjects(db: sqlite.DatabaseSync): void {
         loc.pageId,
         r.id,
       );
-      rekeyPin(db, r.id, loc.pageId);
       rekeyMove(db, r.id, loc.pageId);
     }
   });
@@ -676,7 +627,6 @@ export function dropFolderProjects(db: sqlite.DatabaseSync): void {
     if (!roots.has(String(a.root)) && !gone.has(String(a.project_id))) continue;
     const page = pageIdOf("", canonicalFile(String(a.file)));
     unfile.run(page, String(a.id));
-    rekeyPin(db, String(a.page_id ?? a.id), page);
     rekeyMove(db, String(a.page_id ?? a.id), page);
   }
   for (const id of gone) db.prepare("DELETE FROM projects WHERE id = ?").run(id);
@@ -1113,7 +1063,6 @@ export function mergeProjects(db: sqlite.DatabaseSync, a: string, b: string): Pr
         page,
         r.id,
       );
-      rekeyPin(db, r.page_id, page);
       rekeyMove(db, r.page_id, page);
     }
     db.prepare("DELETE FROM projects WHERE id = ?").run(from.id);
@@ -1205,7 +1154,6 @@ export function forgetRoot(
         const done = archive.get(at, a.id) as { file: string } | undefined;
         if (done) archived.push(done.file);
       }
-      unpinClosedPages(db);
     }
     db.prepare("DELETE FROM project_roots WHERE root = ?").run(row.root);
     settlePrefixes(db, row.project_id);

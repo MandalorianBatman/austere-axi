@@ -2,15 +2,7 @@
 // draw; the server events and the frame write them through `set`. Anything that needs a
 // cleanup (timers, requests that may arrive late) is an effect in the component that owns it.
 import { create } from "zustand";
-import type {
-  Ask,
-  Entry,
-  HistoryData,
-  Mode,
-  QueueItem,
-  RenderIssue,
-  WakeInfo,
-} from "./review-types.ts";
+import type { Ask, Entry, HistoryData, Mode, QueueItem, RenderIssue } from "./review-types.ts";
 import { BOOT, LS, SID, SS, VIEWER, onPageEnter } from "./review-env.ts";
 
 /** The top part of the panel is never shorter than SPLIT_MIN (a row and a half) nor taller than SPLIT_MAX. */
@@ -45,8 +37,6 @@ export interface ReviewState {
   presence: string;
   /** When the agent took the notes it works on, by this browser's clock; null when no agent has them. */
   since: number | null;
-  /** An agent session a note would wake; null when none would. */
-  wake: WakeInfo | null;
   archived: boolean;
   unread: number;
   more: boolean;
@@ -114,7 +104,6 @@ const initial = (): ReviewState => ({
   transcript: [],
   presence: "idle",
   since: null,
-  wake: null,
   archived: false,
   unread: 0,
   more: false,

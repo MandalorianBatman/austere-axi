@@ -14,13 +14,12 @@ austere-axi                      pages + command list
 austere-axi <file>               validate + register + open a review (`open <file>` is the same)   [--no-open] [--draft: open from root alone, patch the sections in]
 austere-axi poll [file]          long-poll for feedback; no file: every page of this checkout   [--project p: every checkout] [--cursor n] [--agent-reply "..." | --agent-reply-file path|-] [--after n] [--timeout-ms n]
 austere-axi reply <file>         post a reply without polling   --agent-reply "..." | --agent-reply-file path|-   [--cursor n]
-austere-axi note <file> "text"  send a note on a page as this agent session (wakes the page's idle agent)   [--note-file path|-]
 austere-axi feedback [file]      feedback no agent has answered yet; no file: every page of this checkout   [--project p: every checkout] [--all] [--peek]
 austere-axi login [file]         single-use link that signs a browser in as you (SSH, --no-open)
 
 # Pages
 austere-axi check <file>         validate the program (no browser)    [--fix] [--render: headless Chrome, text report]
-austere-axi patch <file>         merge statements from stdin (reports dropped unreferenced ones)   [--from <src>#<a>[,<b>…] [--rev n]]: copy parts from another page first
+austere-axi patch <file>         merge statements from stdin (reports dropped unreferenced ones)
 austere-axi find <words>         search statement text (default: this folder's project, 8 hits): title, file, copy, statement, component, snippet, age   [--project p] [--component c] [--limit n] [--all]
 austere-axi outline <file>       the page as a tree from root: name, component, first words, child count
 austere-axi show <file> [statement…]   source (default) or plain text of parts   [--text|--source] [--deps] [--rev n]
@@ -39,7 +38,7 @@ austere-axi trust list|add|remove      packs your agent may add without --trust
 austere-axi registry list|add|remove   private npm registries for scopes
 
 # Agents
-austere-axi sessions list [file]   sessions that opened, patched or listened to a page; no file: the project   [--project p]   (open, patch, restore, poll, reply, note, feedback take --session <harness>:<id>)
+austere-axi sessions list [file]   sessions that opened, patched or listened to a page; no file: the project   [--project p]   (open, patch, restore, poll, reply, feedback take --session <harness>:<id>)
 
 # Hub and projects
 austere-axi hub [list|notes|open|reindex] [words]   inbox, pages by project, notes, search; reindex rebuilds the text index   [--project p] [--archived] [--all] [--unanswered] [--limit n]
@@ -70,7 +69,7 @@ See also: Trust and private registries in [Components and packs](components-and-
 **Page state**
 - A registered page always takes notes. Nothing starts, ends, closes or reopens a review; `poll`, `reply`, `feedback` need only the page.
 - Derived states: `listening` (a poll waits), `working` (an agent has a batch), `stale` (an agent took a batch and for 10 min has not replied, polled or changed the file), `idle`, `archived`.
-- Review page labels: "Agent working (2 min)", "Took your notes 14 min ago, no reply yet", "Agent idle in omp · Send wakes it", "Agent busy in omp · notes wait for its turn" (see [Wake an idle session](#wake-an-idle-session)), and "Agent not listening" only when nothing would take a note. On a phone, the top bar's notes toggle carries the same label (its description and tooltip), and the notes sheet shows it at the top: always for a reviewer, and for the owner when the Details row's one word cannot say it.
+- Review page labels: "Agent working (2 min)", "Took your notes 14 min ago, no reply yet", and "Agent not listening" when no poll covers the page. On a phone, the top bar's notes toggle carries the same label (its description and tooltip), and the notes sheet shows it at the top: always for a reviewer, and for the owner when the Details row's one word cannot say it.
 
 **Polling**
 - **Newest listener wins:** a new `poll` on a page answers the older one with `status: replaced`; its `next:` says to stop. No `--takeover`; a poll waits for notes or `--timeout-ms`, however many tabs are open.
@@ -87,7 +86,7 @@ See also: Trust and private registries in [Components and packs](components-and-
   - A poll whose project or root is gone (merged into another project, or the root forgotten) ends with `status: moved`; poll the project that holds the pages now.
 
 **Feedback items**
-- `poll` and `feedback` print each item by kind. An item from a reviewer, from another agent's `note` (`Agent (<harness> <short id>)`), or from the page's render check, starts with `from: <name>` (and `remote: true` on a note that came from a hosted page of 0.45.0 or older); `feedback` adds `sent:`.
+- `poll` and `feedback` print each item by kind. An item from a reviewer, or from the page's render check, starts with `from: <name>` (and `remote: true` on a note that came from a hosted page of 0.45.0 or older); `feedback` adds `sent:`.
   - `annotation: <statement> (<Component>)`: `line`, `source` (first line of the statement), `within` (enclosing statements), `selection` or `excerpt`, `detail` (`part`, `row`, `column`, `rowIndex`: the row's place in the `Table` as written, from 1, however the reviewer sorted it), `note`.
   - `edit: <statement> (<Component>)`: text the reviewer changed on the page. `instruction` (put the new text in the source exactly as written), `line`, `source`, `within`, `detail`, `old`, `new`, `comment` (optional), `revision` (the page revision it was made on).
   - `action: <message>`: an `@ToAssistant` button, with `form` (each field the reviewer touched or the page pre-selected, by form name) and `context`.
@@ -99,7 +98,7 @@ See also: Trust and private registries in [Components and packs](components-and-
 **Cursor and acknowledgement**
 - Every note is written to `hub.db` in the state dir (`~/.austere-axi` by default) before the page is told it was sent: it survives a crash or restart. Notes sent while no agent listens wait for the next poll.
 - `poll` prints a `cursor`. Note seqs are one database-wide counter; a project poll's cursor is the highest seq it returned.
-- `--cursor n` (on `poll` or `reply`), or any reply, acknowledges every note up to `n` that a poll handed over. A reply without a cursor acknowledges what the last poll handed over, also after a server restart. When the replying session is known (detected, or `--session`), a reply without a cursor neither acknowledges nor closes a note last handed to another session (its poll, its wake or its `feedback`): that session answers it. The server keeps who was handed what in memory: after a restart, such a reply acknowledges and closes as before.
+- `--cursor n` (on `poll` or `reply`), or any reply, acknowledges every note up to `n` that a poll handed over. A reply without a cursor acknowledges what the last poll handed over, also after a server restart. When the replying session is known (detected, or `--session`), a reply without a cursor neither acknowledges nor closes a note last handed to another session (its poll or its `feedback`): that session answers it. The server keeps who was handed what in memory: after a restart, such a reply acknowledges and closes as before.
 - Never acknowledges an undelivered note: one skipped by `--after k` comes back (at-least-once). Without acknowledgement, `poll` returns the same feedback again. `--after n` replays from any point.
 - Replies are per page: `reply <file> --cursor n` or `--agent-reply` after patching each file, then `poll --cursor n`. `--agent-reply` on a project poll is a usage error.
 - `feedback <file>` returns unanswered notes from any day; reading acknowledges them, `reply` marks them answered. With no file it reads every page of the checkout (or `--project`). `--peek` acknowledges nothing.
@@ -138,13 +137,13 @@ See also: Trust and private registries in [Components and packs](components-and-
 - The reviewer sees a placeholder for each pending section. Each `patch` adds one section with every statement it uses (a statement sent before its parent is dropped), and the page fills in live. Once nothing is pending, `poll`.
 - No draft state is kept: a pending name is a name not written yet. `patch` prints `pending:` and `next:` on any page that has one; `check` still reports it as an `unresolved` error. A defined name the parser cannot resolve (a statement that contains itself) stays an error in a draft.
 
-## History and reuse
+## History and search
 
 hub.db keeps every version of every page, whole, and every statement as plain text. Nothing is written into the project.
 
 - **Revisions:** a patch, a watched edit, an edit found on open/check (made with no server), or a restore makes the next revision of that copy (numbered from 1). Unchanged programs make none. `patch` first records the current page, so a never-opened page keeps its pre-patch version.
 - **Cause:** a revision names the notes delivered and unanswered when made. `by:` is the agent session.
-- **`history <file>`:** revisions with statements changed/removed, the first causing note (80 chars), and copy origins. `--statement name`: revisions that changed it; `--since rev`: later ones.
+- **`history <file>`:** revisions with statements changed/removed and the first causing note (80 chars). `--statement name`: revisions that changed it; `--since rev`: later ones.
 - **`show <file> --rev n [statement…]`** reads one revision. **`restore <file> --rev n [statement…]`** writes it back via patch (a named part brings what it needs) as a new revision. Already matching: `status: unchanged`.
 - **`outline <file>`:** tree from `root`; each named statement once, with component, first 8 words, count of direct named children. Diagram, table and form parts are counted, not listed (use `show <file> <statement> --deps`). Reads the file; no server needed.
 - **`show --text`:** plain text — table as Markdown, diagram as nodes and `a → b (label)` edges, diff as file names with +/− counts, form as labels and options, chart as labels and series names. References are not followed; enumerations and field names are not text.
@@ -152,20 +151,15 @@ hub.db keeps every version of every page, whole, and every statement as plain te
 - **`decisions`:** same, over the owner's forms and buttons (with values) and Send & finish batches; cursor is a note `seq`. Both default to the current folder's project.
 - **`find <words>`:** SQLite FTS5, best first, each word a prefix match; if no page has every word, matches any. Without FTS5, falls back to `LIKE` (`search: LIKE …`).
   - A page in several worktrees is one hit; max 3 hits per page. Archived pages and missing-file copies excluded unless `--all`.
-  - Last line: `reuse: austere-axi patch <file> --from <page>#<statement>`.
   - `hub reindex` rebuilds the index from existing files (missing-file copies lose index rows, not revisions).
-- **`patch <file> --from <src>#<a>[,<b>…] [--rev n]`** (repeatable): copies those statements and everything they reference (from the file, or revision `n`), then merges stdin, which may reference them. Unreferenced statements are dropped (`dropped:`).
-  - A name clash renames the incoming statement (`flow` → `flow2`) and its references; `renamed:` reports it, and stdin must use the new name.
-  - Pack components print the `check --fix` hint. A copy, not an include.
-  - Origins kept (`statement_origins`): `outline` marks `← page#statement`, `history` lists it.
 - **`similar:`:** the first `open` of a page lists up to 3 non-archived pages of its project with similar title or card heading (two meaningful words shared, or all of the shorter's), with file and age. Never blocks. `--help` says to run `find` first.
 - **Review page (owner):** returning to a page changed while hidden shows "2 revisions since you last looked", with an outline of changes. **History…** in `⋯`, or the panel's **Versions** row, lists revisions (time, how, agent, note); picking one outlines it. A part's annotate popover has **History (n)**: that statement's versions, each earlier one with **Restore this version**.
 - `/s/:id/history`, `/s/:id/viewed`, `/s/:id/restore` are owner-only: reviewers get 403; a foreign `Origin` is refused.
-- MCP tools map 1:1: `find`, `outline`, `show` (`plain_text` = `--text`), `history` (`limit`), `restore`, `changes`, `decisions`, `patch` (`from`, `rev`).
+- MCP tools map 1:1: `find`, `outline`, `show` (`plain_text` = `--text`), `history` (`limit`), `restore`, `changes`, `decisions`, `patch`.
 
 ## Agent sessions
 
-- **Detection:** `open`, `patch`, `restore`, `poll`, `reply`, `note`, `feedback` read the session from the environment only:
+- **Detection:** `open`, `patch`, `restore`, `poll`, `reply`, `feedback` read the session from the environment only:
 
 | Harness | Variable |
 |---|---|
@@ -183,45 +177,11 @@ hub.db keeps every version of every page, whole, and every statement as plain te
 - **`sessions list [file]`:** harness, short id, role, last seen, liveness; no file: the current folder's project or `--project`. Reads hub.db; no server needed.
 - **Privacy:** session ids stay in `hub.db`. Never in `export` or printed links.
 
-## Wake an idle session
+**OpenCode** does not name its session in the environment, so austere-axi ships a plugin that does (`OPENCODE_SESSION_ID`; the root session for subagents). It does nothing else:
 
-With the omp, Copilot CLI or OpenCode extension loaded, an owner's note starts the next turn of the session that wrote, edited or listened to the page, if open and idle. No poll needed. Never interrupts a running turn. `poll` works unchanged.
-
+```sh
+ln -s "$(npm root -g)/austere-axi/dist/harness/opencode.js" ~/.config/opencode/plugins/austere-axi.js
 ```
-omp -e "$(npm root -g)/austere-axi/dist/harness/omp.js"                                         one omp session
-ln -s "$(npm root -g)/austere-axi/dist/harness/omp.js" ~/.omp/agent/extensions/austere-wake.js   every omp session
-ln -s "$(npm root -g)/austere-axi/dist/harness/copilot" ~/.copilot/extensions/austere-wake       every Copilot CLI session
-ln -s "$(npm root -g)/austere-axi/dist/harness/opencode.js" ~/.config/opencode/plugins/austere-wake.js   every OpenCode session
-```
-
-- **Copilot CLI:** extensions are experimental: start `copilot --experimental` once or `/settings experimental on` (saves `"experimental": true` in `~/.copilot/settings.json`). Works in interactive and `-p` sessions, not `copilot --acp`. Wake turns show as automation (`source: "automation-austere-axi"`), not as the owner.
-- **OpenCode:** plugin in `plugins/*.js` under `~/.config/opencode/` or a project's `.opencode/`; works in the TUI and `opencode serve` (many sessions). Sets `OPENCODE_SESSION_ID` for the bash tool (root session for subagents). OpenCode picks agent and model as for any prompt. OpenCode 2 not required. A session resumed in a new process is checked at its first turn there.
-- **Idle sessions without a page:** nothing happens. At session start the extension reads `server.lock` and `owner.key`, verifies the server via `/api/health`, asks once for a role. No role or server: it stops, re-checking only after a turn that ran `austere-axi`. It never starts a server, writes a file or registers a session.
-- **With a role:** checks idleness every second (omp: idle, nothing queued; Copilot: until `session.idle`, which waits for background shells and sub-agents; OpenCode: `session.status`, subagents keep the root busy). After 2 idle seconds it waits on `wake-poll` (50 s, repeated); a starting turn drops the wait.
-  - On owner notes it starts a turn and answers `wake-ack`. If the session turned busy or the harness refused, notes are `released` and come again after the turn.
-  - Unreachable server: retries with back-off; gives up after 6 failures until the session runs `austere-axi` again.
-- **Turn prompt:** file, waiting note count, and `feedback`, `patch`, `reply --cursor <n>`. Never note text (untrusted); the agent reads it with `feedback`.
-- **Which notes:** those the owner sent or released. Not for pages an agent polls, archived pages, or pages shared with `--auto`.
-- **Once:** one client claims a page's notes at a time (60 s claim).
-- **Review page:** "Agent idle in omp · Send wakes it" while a client waits; "Agent busy in omp · notes wait for its turn" during a turn (while its process runs, or 15 min if unknown); "Queued · agent busy" under a waiting note; "Delivered to omp 14:02" under a delivered one. Copilot/OpenCode show `copilot`/`opencode`.
-- **Routes** (owner key required, as for all `/api/*`; a waiting client does not keep an idle server up):
-  - `POST /api/sessions/<harness>:<id>/wake-poll` `{client, timeoutMs}` → `no_role`, `idle` (`timeoutMs` 0), `timeout`, `interrupted`, or `wake` `{claim, prompt, pages}`.
-  - `POST /api/sessions/<harness>:<id>/wake-ack` `{client, claim, outcome: delivered|released}`.
-- **Limits:** claims are in server memory; a restart between wake and `feedback` can wake once more. Notes a page poll left untaken reach a waiting session within 50 s. Claude Code and Codex have no client yet: a Claude Code session runs `poll` as a background job instead (it wakes when the job ends).
-
-## Notes between agent sessions
-
-An agent session hands work to the agent of another page with `note`:
-
-```
-austere-axi note ../api/plan.html "The client now sends ids as strings; update the schema section."
-austere-axi note ../api/plan.html --note-file -      the note on stdin
-```
-
-- The note goes where the owner's would: a poll on the page, else the page's idle session (woken), else it waits for the next poll or `feedback`.
-- It is released as it is sent, like the owner's, and signed `Agent (<harness> <short id>)`. It needs the sending session (detected, or `--session <harness>:<id>`), and is refused without one. Which session sent it is kept apart in `hub.db`, never shown. Reviewers cannot take a name starting with `Agent (`.
-- The session that sent it is never handed it: not woken by it, not given it by its own poll (a poll of its session does not hold a page while that note is unread). Nor does its `feedback` show it, or its reply close it. So a note on its own page waits for another agent. While it is unread, that session's wakes, polls and `feedback` of the page give it the notes before it, and none of the notes after it (`feedback` then reports `status: waiting`).
-- Words and `--note-file` together are refused, as are a note over 20,000 characters and a note on an archived page.
 
 ## Environment
 
@@ -248,6 +208,15 @@ austere-axi note ../api/plan.html --note-file -      the note on stdin
 
 - **Dev checkout:** running from an austere-axi checkout (`node src/cli/main.ts`, or `dist/cli.mjs` in a git checkout) with `AUSTERE_AXI_STATE_DIR` unset uses `<checkout>/.dev/state` and a port in 4400–4899 derived from the path, and says so on stderr. Setting `AUSTERE_AXI_STATE_DIR` restores the `4388` default port.
 - **Schema version:** hub.db records it. Commands that open it without the server (`hub list`, `hub notes`, `project …`, `archive`, file-less `poll`/`feedback`, and the index updates of `check`/`patch`) leave it alone while another version holds the state dir: readers open read-only or refuse if the schema is older than theirs; writers refuse. The error names the holder's version, pid and port.
+
+## Removed in 0.47.0
+
+- **Copying parts between pages** (`patch --from`): read the part with `show <file> <statement> --deps` and send it to `patch`.
+- **Notes between agent sessions** (`note`): notes already sent stay on their page.
+- **Waking an idle session:** a note waits until an agent runs `poll` or `feedback`. Extensions linked from an earlier version keep loading: the omp and Copilot CLI ones do nothing now and their links can be deleted; keep the OpenCode one, which [names the session](#agent-sessions).
+- **Pinned pages** in the hub.
+
+`note` and `patch --from` exit 2 and say so. What these had saved stays in `hub.db`, untouched; austere-axi 0.46.0 still has all four.
 
 ## Removed in 0.46.0
 

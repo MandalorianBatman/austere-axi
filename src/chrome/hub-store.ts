@@ -12,12 +12,10 @@ import type {
   SidebarInbox,
   SidebarProjects,
   SidebarResponse,
-  SidebarRow,
 } from "../shared/hub-api.ts";
 import { isView } from "./views.ts";
 import type { SideStatus, View } from "./views.ts";
 import { get } from "./hub-http.ts";
-import { pinMark, pinsAfterRead } from "./page-actions.ts";
 import { CLOSED_PROJECTS, CLOSED_SECTIONS, flip, store, stored } from "./side-state.ts";
 import { keepMore, sameRun, withMore } from "./side-more.ts";
 
@@ -91,8 +89,6 @@ interface Hub {
   sidePages: ShellPage[];
   /** The sidebar's Inbox section; null until it is read. */
   sideInbox: SidebarInbox | null;
-  /** The sidebar's Pinned section, in the owner's order; empty hides it. */
-  sidePins: SidebarRow[];
   /** Whether the sidebar's lists have been read, are on their way, or could not be. */
   sideStatus: SideStatus;
   /** Whose read the lists on screen came from. */
@@ -120,7 +116,6 @@ export const useHub = create<Hub>(() => ({
   sidePages: [],
   sideInbox: null,
   sideProjects: null,
-  sidePins: [],
   sideStatus: "loading",
   sideCause: "owner",
   waitingPeople: 0,
@@ -172,12 +167,6 @@ export function toggleSection(id: string): void {
   set({ closedSections: flip(CLOSED_SECTIONS, read().closedSections, id) });
 }
 
-/** The pinned rows in `ids` order, before the server has said so. */
-export function setPinOrder(ids: string[]): void {
-  const byId = new Map(read().sidePins.map((r) => [r.id, r]));
-  set({ sidePins: ids.flatMap((id) => byId.get(id) ?? []) });
-}
-
 /** A project's next 5 open pages, added to the sidebar. Rejects when they could not be read. */
 export async function loadMoreProject(id: string): Promise<void> {
   const project = read().sideProjects?.items.find((p) => p.id === id);
@@ -205,7 +194,6 @@ export async function loadSide(cause: ReadCause = "owner"): Promise<void> {
   sideLoad?.abort();
   const mine = (sideLoad = new AbortController());
   if (cause === "owner") ownerWaits = true;
-  const mark = pinMark();
   try {
     const [p, pages, asks, side] = await Promise.all([
       get<ProjectsResponse>("/hub/api/projects", mine.signal),
@@ -220,8 +208,6 @@ export async function loadSide(cause: ReadCause = "owner"): Promise<void> {
       sidePages: pages.pages,
       sideInbox: side.inbox,
       sideProjects: keepMore(read().sideProjects, side.projects),
-      // A save of the pin order on its way, or landed since this read began: the owner's order stands.
-      sidePins: pinsAfterRead(mark, read().sidePins, side.pins),
       sideStatus: "ready",
       sideCause: ownerWaits ? "owner" : "pulse",
       waitingPeople: asks.waiting.length,

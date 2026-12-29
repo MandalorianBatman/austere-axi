@@ -9,9 +9,9 @@ import { plural, since, titleOf, when } from "./format.ts";
 import { Icon } from "./icon.tsx";
 import { tilde } from "./hub-env.ts";
 import { openLink } from "./hub-http.ts";
-import { go, reload, setPinOrder, toUrl, useHub } from "./hub-store.ts";
+import { go, reload, toUrl, useHub } from "./hub-store.ts";
 import { clearSay, fail, say } from "./hub-toast.ts";
-import { flipPage, movePage, savePinOrder, sidebarPageMenu } from "./page-actions.ts";
+import { flipPage, movePage, sidebarPageMenu } from "./page-actions.ts";
 import type { MenuPage, MoveTarget, PageIO } from "./page-actions.ts";
 import { pageDrag } from "./page-drag.ts";
 import { MenuRow } from "./page-menu.tsx";
@@ -417,16 +417,15 @@ export const HUB_IO: PageIO = {
 
 export const hubPageHref = (p: { open_id: string }): string => openLink(p.open_id);
 
-/** The ⋯ menu's items for a page in the hub's sidebar and lists; Move to project… lists every project the hub knows. `archived`: Unarchive replaces Archive and Pin is omitted. */
+/** The ⋯ menu's items for a page in the hub's sidebar and lists; Move to project… lists every project the hub knows. `archived`: Unarchive replaces Archive. */
 export const hubPageMenu = (
   p: MenuPage,
   pageHref: (page: { open_id: string }) => string,
-  pinned: boolean,
   archived = false,
 ): PageMenuItems => {
-  const items = sidebarPageMenu(p, pageHref, HUB_IO, pinned, useHub.getState().projects);
+  const items = sidebarPageMenu(p, pageHref, HUB_IO, useHub.getState().projects);
   if (!archived) return items;
-  const { pin: _pin, share: _share, ...rest } = items;
+  const { share: _share, ...rest } = items;
   return {
     ...rest,
     archive: {
@@ -437,12 +436,6 @@ export const hubPageMenu = (
     },
   };
 };
-
-/** The Pinned section's drag or Alt+arrow: show the new order now, keep it on the server. */
-export function hubReorderPins(ids: string[]): void {
-  setPinOrder(ids);
-  void savePinOrder(ids, HUB_IO);
-}
 
 /** A page was dropped on a project of the sidebar. */
 export const hubMovePage = (p: MenuPage, to: MoveTarget): void => void movePage(p, to, HUB_IO);
@@ -465,13 +458,12 @@ export function ListRow({
   menuOffset?: { side: number; align: number };
   children: ReactNode;
 }): ReactElement {
-  const pinned = useHub((s) => s.sidePins.some((r) => r.id === p.id));
   return (
     <MenuRow
       as={Li}
       data-page={p.id}
       name={titleOf(p)}
-      items={hubPageMenu(p, hubPageHref, pinned, archived)}
+      items={hubPageMenu(p, hubPageHref, archived)}
       drag={pageDrag(p)}
       menuOffset={menuOffset}
       className={cn(`row page-row ${p.group}`, className)}

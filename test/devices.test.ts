@@ -92,23 +92,13 @@ test("a link is claimed once, its cookie secret is fresh and stored hashed, and 
   }
 });
 
-test("scope reaches one page, one project, or every page; auto names follow it", async () => {
+test("scope reaches one page, one project, or every page", () => {
   assert.equal(covers({ scope_kind: "page", scope_id: PAGE }, PAGE, "p1"), true);
   assert.equal(covers({ scope_kind: "page", scope_id: PAGE }, "bbbbbbbbbbbb", "p1"), false);
   assert.equal(covers({ scope_kind: "project", scope_id: "p1" }, "bbbbbbbbbbbb", "p1"), true);
   assert.equal(covers({ scope_kind: "project", scope_id: "p1" }, "bbbbbbbbbbbb", "p2"), false);
   assert.equal(covers({ scope_kind: "project", scope_id: "p1" }, "bbbbbbbbbbbb", null), false);
   assert.equal(covers({ scope_kind: "all", scope_id: null }, "cccccccccccc", null), true);
-  const db = await openDatabase(":memory:");
-  try {
-    const store = new DeviceStore(db);
-    store.createLink({ name: "Dee", scope: { kind: "project", id: "p1" }, page: PAGE, auto: true });
-    store.createLink({ name: "Eli", scope: { kind: "page", id: PAGE }, page: PAGE });
-    assert.deepEqual(store.autoNames("bbbbbbbbbbbb", "p1"), ["Dee"]);
-    assert.deepEqual(store.autoNames("bbbbbbbbbbbb", "p2"), []);
-  } finally {
-    db.close();
-  }
 });
 
 /** invites.json as 0.12 wrote it. */

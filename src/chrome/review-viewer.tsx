@@ -8,7 +8,7 @@ import type { Shape } from "./icons.ts";
 import { BOOT, OWNER, shortcut } from "./review-env.ts";
 import { PageMenuList } from "./page-menu.tsx";
 import type { PageMenuItems } from "./page-menu.tsx";
-import { moveItem, pinItem } from "./page-actions.ts";
+import { moveItem } from "./page-actions.ts";
 import { REVIEW_IO } from "./review-io.ts";
 import { useSide } from "./review-side.ts";
 import { archivePage, unarchivePage } from "./review-page.ts";
@@ -221,7 +221,6 @@ export function MoreMenu(): ReactElement {
   const archived = useReview((s) => s.archived);
   const trigger = useRef<HTMLButtonElement>(null);
   const page = useNav((s) => s.page);
-  const pins = useSide((s) => s.pins);
   const projects = useSide((s) => s.projects);
   const here = useHere();
   const copies = OWNER && page ? page.copies.filter((c) => c.id !== page.id && !c.missing) : [];
@@ -249,16 +248,6 @@ export function MoreMenu(): ReactElement {
           },
           // The owner's menu only: OWNER is never a reviewer. An archived page may be moved too.
           ...(here ? { move: moveItem(here, REVIEW_IO, projects) } : {}),
-          // An archived page is not pinned (the server refuses it).
-          ...(here && !archived
-            ? {
-                pin: pinItem(
-                  here,
-                  pins.some((r) => r.id === here.id),
-                  REVIEW_IO,
-                ),
-              }
-            : {}),
           "copy-path": {
             label: "Copy file path",
             onSelect: () => void copyText(BOOT.file, "File path"),

@@ -14,8 +14,6 @@ import {
   Folder,
   FolderInput,
   Link,
-  Pin,
-  PinOff,
   Share2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -32,14 +30,13 @@ import {
   DropdownMenuTrigger,
 } from "@/chrome/ui/dropdown-menu";
 
-/** Top to bottom. Archive or Unarchive, Pin or Unpin and Copy link are one slot each: the item names itself. */
+/** Top to bottom. Archive or Unarchive and Copy link are one slot each: the item names itself. */
 export const PAGE_MENU = [
   "open",
   "open-copy",
   "copy-link",
   "share",
   "move",
-  "pin",
   "copy-path",
   "archive",
 ] as const;
@@ -62,15 +59,13 @@ export interface PageMenuItem {
 /** The items that apply now; a slot left out is not drawn. */
 export type PageMenuItems = Partial<Record<PageMenuSlot, PageMenuItem>>;
 
-/** Each item's icon, by its command (an item that renames itself has its own: Unpin, Unarchive). */
+/** Each item's icon, by its command (an item that renames itself has its own: Unarchive). */
 const ICONS: Record<string, LucideIcon> = {
   open: ExternalLink,
   "open-copy": Copy,
   "copy-link": Link,
   share: Share2,
   move: FolderInput,
-  pin: Pin,
-  unpin: PinOff,
   "copy-path": FileText,
   archive: Archive,
   unarchive: ArchiveRestore,
@@ -83,7 +78,6 @@ const GROUP: Record<PageMenuSlot, number> = {
   "copy-link": 0,
   share: 0,
   move: 1,
-  pin: 1,
   "copy-path": 1,
   archive: 2,
 };

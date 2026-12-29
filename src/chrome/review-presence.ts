@@ -5,7 +5,7 @@ import type { ReviewState } from "./review-store.ts";
 
 export interface PresenceView {
   label: string;
-  /** `ended`, `off`, `listening`, `working`, `stale`, `busy` or `idle`: the label's tone. */
+  /** `ended`, `off`, `listening`, `working`, `stale` or `idle`: the label's tone. */
   cls: string;
   title: string;
 }
@@ -17,7 +17,7 @@ export function agentFor(since: number | null, now: number): string {
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}`;
 }
 
-type Slice = Pick<ReviewState, "archived" | "connected" | "presence" | "since" | "wake" | "unread">;
+type Slice = Pick<ReviewState, "archived" | "connected" | "presence" | "since" | "unread">;
 
 export function presenceView(s: Slice, now: number): PresenceView {
   let label: string;
@@ -33,10 +33,6 @@ export function presenceView(s: Slice, now: number): PresenceView {
       took ? `Took your notes ${took} ago, no reply yet` : "Took your notes, no reply yet",
       "stale",
     ];
-  else if (s.wake?.state === "idle")
-    [label, cls] = [`Agent idle in ${s.wake.harness} · Send wakes it`, "listening"];
-  else if (s.wake?.state === "busy")
-    [label, cls] = [`Agent busy in ${s.wake.harness} · notes wait for its turn`, "busy"];
   else [label, cls] = ["Agent not listening", "idle"];
   if (cls === "idle" && s.unread) label += ` · ${s.unread} not answered yet`;
   const title =
@@ -46,11 +42,7 @@ export function presenceView(s: Slice, now: number): PresenceView {
         ? "The agent has your last batch."
         : cls === "stale"
           ? "The agent took your last notes. It has not replied or changed the page for a while."
-          : cls === "busy"
-            ? "The agent session that worked on this page is in a turn. Your notes start its next turn when this one ends."
-            : s.wake
-              ? "The agent session that worked on this page is idle. Send starts a turn in it."
-              : "";
+          : "";
   return { label, cls, title };
 }
 

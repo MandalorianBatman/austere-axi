@@ -4,7 +4,6 @@ import {
   changedStatementIds,
   closureOf,
   referencesTo,
-  renameStatements,
   splitStatements,
   statementMap,
 } from "../src/shared/statements.ts";
@@ -51,24 +50,6 @@ d = TextContent("d")`);
   assert.deepEqual(closureOf(map, ["a"]), ["a", "b"]);
   assert.deepEqual(closureOf(map, ["root"]), ["root", "a", "b", "c"]);
   assert.deepEqual(closureOf(map, ["nope"]), []);
-});
-
-test("renameStatements: definitions and references follow; strings, comments, members and object keys do not", () => {
-  const text = `flow = Architecture([client, api], {client: 1, label: "client"}) // client
-client = Node("client", client.name)`;
-  const out = renameStatements(
-    text,
-    new Map([
-      ["client", "client2"],
-      ["flow", "flow2"],
-    ]),
-  );
-  assert.equal(
-    out,
-    `flow2 = Architecture([client2, api], {client: 1, label: "client"}) // client
-client2 = Node("client", client2.name)`,
-  );
-  assert.equal(renameStatements("x = y", new Map()), "x = y");
 });
 
 test("closureOf: a name in a comment, an object key or a member is not a reference", () => {

@@ -69,7 +69,7 @@ With a coding agent, `.agents/skills/review-change/SKILL.md` runs these checks a
 | `src/shared/` | Code the CLI, the chrome and the playground share: `check`, how feedback items read, the hub API's types |
 | `types/` | Published type contracts: `austere-axi/pack`, `catalog`, `pack-kit` |
 | `src/cli/` | CLI, server, hub, sessions, `check`, `export`, packs; `server install` (`service.ts`) |
-| `src/harness/` | Extensions that wake an idle omp, Copilot CLI or OpenCode session, built to `dist/harness/` ([Wake an idle session](docs/cli.md#wake-an-idle-session)) |
+| `src/harness/` | The OpenCode plugin that names its session ([Agent sessions](docs/cli.md#agent-sessions)), and empty omp and Copilot CLI extensions so links made by 0.46.0 and older still load; built to `dist/harness/` |
 | `action/` | The [GitHub Action](docs/github-action.md) (not published to npm) |
 | `skills/` | Published skills: `austere`, `austere-setup` |
 | `.claude-plugin/` | Claude Code marketplace and plugin manifest (in git, not in the npm package) |

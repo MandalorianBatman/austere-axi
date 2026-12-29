@@ -8,9 +8,8 @@
 //   catalog.json     every component (signature, group, tier, examples) for `components`
 //   chrome/          review UI and the hub shell, served by the local server
 //   cli.mjs          the CLI + server, dependencies bundled
-//   harness/omp.js   the omp / Pi extension that wakes an idle agent session; .js, which omp's extensions/ folder loads
-//   harness/copilot/extension.mjs   the same for Copilot CLI; link the folder into ~/.copilot/extensions/
-//   harness/opencode.js   the same for OpenCode; link it into ~/.config/opencode/plugins/
+//   harness/opencode.js   the OpenCode plugin that names the session a command runs in; link it into ~/.config/opencode/plugins/
+//   harness/omp.js, harness/copilot/extension.mjs   empty: links to them from 0.46.0 or older must still load
 import * as esbuild from "esbuild";
 import fs from "node:fs";
 import path from "node:path";
@@ -192,14 +191,14 @@ async function buildCli() {
   console.log(`cli      dist/cli.mjs ${(fs.statSync(out).size / 1024).toFixed(0)} KB`);
 }
 
-// The harness extensions that wake an idle agent session: loaded by the harness, node builtins only.
+// What a harness loads through a link into this package (src/harness/).
 // omp / Pi (Bun) loads a .js file; Copilot CLI loads `<name>/extension.mjs` and provides its SDK;
 // OpenCode (Bun) loads `*.js` and `*.ts` from its plugins/ folders.
 async function buildHarness() {
   const builds = [
     { entry: "src/harness/omp.ts", out: "harness/omp.js" },
     { entry: "src/harness/copilot-extension.ts", out: "harness/copilot/extension.mjs" },
-    { entry: "src/harness/opencode-plugin.ts", out: "harness/opencode.js" },
+    { entry: "src/harness/opencode.ts", out: "harness/opencode.js" },
   ];
   for (const b of builds) {
     const out = path.join(DIST, b.out);

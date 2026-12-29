@@ -23,8 +23,6 @@ import {
 } from "./client.ts";
 import { Hub, hubDbFile, openHubDirect, registerWithHub, unanswered } from "./hub.ts";
 import type { ArchiveCopy, ArchivePlan, HubCounts, HubNoteRow, HubPage } from "./hub.ts";
-import { planCopy, parseSource, recordOrigins, originsOf } from "./copy.ts";
-import type { CopyPlan } from "./copy.ts";
 import {
   changesOutput,
   decisionsOutput,
@@ -110,13 +108,10 @@ import type { PackRef } from "../shared/packs-meta.ts";
 import { callerProcess, detectCaller, parseSessionOverride } from "./caller.ts";
 import {
   callerReport,
-  keyLineage,
   listSessions,
   liveness,
-  noteAuthor,
   registerSession,
   registerWithHubDb,
-  sessionKey,
   shortId,
 } from "./agent-sessions.ts";
 import type { CallerReport, PageSession } from "./agent-sessions.ts";
@@ -156,7 +151,7 @@ program instead of a whole HTML page; the reviewer annotates it in the browser;
 their feedback comes back to you addressed by statement name.
 
 WORKFLOW
-  0. ${BIN} find <words>         a page may cover this already: patch it, or patch --from <page>#<part>
+  0. ${BIN} find <words>         a page may cover this already: patch it
   1. ${BIN} spec                 component reference (read once per session)
   2. Write an .html file:
        <!doctype html>
@@ -293,18 +288,6 @@ const COMMANDS: Record<string, CommandSpec> = {
     example: 'reply plan.html --cursor 3 --agent-reply "Done."',
   },
 
-  note: {
-    usage: "note <file> text | --note-file path|-",
-    summary:
-      "send a note on a page as this agent session, as the owner would: a poll on the page gets it, else the page's idle agent session is woken. For handing work to the agent that owns another page. Signed Agent (<harness> <short id>); the session that sends it is never handed it (not woken, not given it by its own poll). Text as words or --note-file, not both",
-    flags: {
-      "note-file": "read the note from a file, or - for stdin",
-      session: SESSION_FLAG,
-    },
-    example:
-      'note ../api/plan.html "The client now sends ids as strings; update the schema section."',
-  },
-
   login: {
     usage: "login [file]",
     summary: "single-use link that signs a browser in as you (SSH, --no-open, another browser)",
@@ -346,21 +329,18 @@ const COMMANDS: Record<string, CommandSpec> = {
     example: "check plan.html",
   },
   patch: {
-    usage: "patch <file> [--from <src>#<a>[,<b>…] [--rev n]] < statements",
+    usage: "patch <file> < statements",
     summary:
-      "merge statements from stdin: same name replaces, new name adds, `name = null` deletes. --from copies statements and everything they reference from another page first (a name that clashes is renamed: flow becomes flow2); stdin may reference them, and a copied part nothing references is dropped",
+      "merge statements from stdin: same name replaces, new name adds, `name = null` deletes.",
     flags: {
-      from: "copy <src>#<statement>[,<statement>…] from another page (repeatable)",
-      rev: "with --from: copy from this revision of the page (see history)",
       session: SESSION_FLAG,
     },
-    example:
-      "patch plan.html <<'EOF'\n  intro = Card([CardHeader(\"New title\")])\n  EOF   |   patch new.html --from plan.html#flowDiagram <<'EOF'\n  root = Stack([flowDiagram])\n  EOF",
+    example: "patch plan.html <<'EOF'\n  intro = Card([CardHeader(\"New title\")])\n  EOF",
   },
   find: {
     usage: "find <words> [--project p] [--component c] [--limit n] [--all]",
     summary:
-      "search the text of every page's statements: title, file, copy, statement, component, snippet, age. Default: the project of this folder, 8 results; archived pages and files that are gone are left out. The last line says how to copy a part: patch --from",
+      "search the text of every page's statements: title, file, copy, statement, component, snippet, age. Default: the project of this folder, 8 results; archived pages and files that are gone are left out.",
     flags: {
       project:
         "search this project: a name, an id, or a folder inside one of its roots (default: the project of this folder)",
@@ -600,8 +580,6 @@ const VALUE_FLAGS = new Set([
   "since",
   "rev",
   "component",
-  "from",
-  "note-file",
 ]);
 
 function parseArgs(argv: string[]): { flags: Flags; pos: string[]; error?: string } {
@@ -622,7 +600,7 @@ function parseArgs(argv: string[]): { flags: Flags; pos: string[]; error?: strin
         if (i + 1 >= argv.length) return { flags, pos, error: `--${key} needs a value` };
         val = argv[++i];
       }
-      if (key === "also-listen" || key === "from") (flags[key] ||= []).push(String(val));
+      if (key === "also-listen") (flags[key] ||= []).push(String(val));
       else flags[key] = val;
     } else if (a === "-h") flags.help = true;
     else if (a === "-v" || a === "-V") flags.version = true;
@@ -677,6 +655,7 @@ const REMOVED_COMMANDS: Record<string, string> = {
   publish: PUBLISHING,
   cloud: PUBLISHING,
   clone: PUBLISHING,
+  note: "notes between agents went in 0.47.0; austere-axi@0.46.0 still has them. Message the other agent with your own harness, or change its page with patch",
   end: "a page always takes notes, so there is nothing to end; stop polling and continue in chat",
   close: `a page always takes notes, so there is nothing to close; stop polling. Archive a page (\`${BIN} archive <file>\`) only when the user asks`,
   card: "cards went in 0.45.0; austere-axi@0.44.0 still has them. Put what you need reviewed on a page",
@@ -684,6 +663,7 @@ const REMOVED_COMMANDS: Record<string, string> = {
   reopen: `use \`${BIN} unarchive <file>\`; a page that is not archived needs nothing`,
 };
 const REMOVED_FLAGS: Record<string, string> = {
+  from: `copying parts between pages went in 0.47.0; austere-axi@0.46.0 still has it. Read the part with \`${BIN} show <file> <statement> --deps\` and send it to patch on stdin`,
   reopen: `a page always takes notes; to unlock an archived page run \`${BIN} unarchive <file>\``,
   takeover: "the newest poll replaces the older one by itself",
   owner: "nothing shows a listener's label any more: the newest poll replaces the older one",
@@ -1229,51 +1209,6 @@ async function cmdReply(file: string | undefined, flags: Flags): Promise<void> {
   print({ status: "replied", file: abs, session: sessionLine(caller) });
 }
 
-/** `note <file> text`: a note from this agent session to whoever takes the page's notes. */
-async function cmdNote(file: string | undefined, words: string[], flags: Flags): Promise<void> {
-  const abs = needFile(file, "note", false);
-  if (!abs) return;
-  const fromFile = flags["note-file"];
-  if (typeof fromFile === "string" && words.length)
-    return usage("note takes its text as words or from --note-file, not both", "note");
-  const text = (
-    typeof fromFile === "string"
-      ? fromFile === "-"
-        ? await readStdin()
-        : fs.readFileSync(fromFile, "utf8")
-      : words.join(" ")
-  ).trim();
-  if (!text) return usage('note needs text: note <file> "..." or --note-file <path|->', "note");
-  // The sender is kept so its own poll and wake leave the note to others; unknown, they could not.
-  const caller = callerOf(flags);
-  if (!caller)
-    return usage(
-      "note needs the sending session, so that it is not handed its own note: run it from a harness austere-axi knows, or pass --session <harness>:<id>",
-      "note",
-    );
-  await ensureServer();
-  const r = await request<{ ok?: boolean; seq?: number | null; error?: string }>(
-    "POST",
-    "/api/note",
-    {
-      file: abs,
-      text,
-      session: caller ?? undefined,
-    },
-    { timeoutMs: 15_000 },
-  );
-  if (r.status === 404 && !fs.existsSync(abs)) return fail(`no such file: ${abs}`);
-  if (r.status === 404) return fail(notRegistered(file ?? abs));
-  if (r.status !== 200) return fail(r.data?.error || `note failed (${r.status})`);
-  print({
-    status: "sent",
-    file: abs,
-    seq: r.data?.seq ?? undefined,
-    from: noteAuthor(caller),
-    next: `Whoever takes this page's notes gets it: its poll, or a woken agent session with a role on it. Your own session is not handed it${typeof flags.session === "string" ? ", as long as your poll, feedback and reply pass the same --session" : ""}.`,
-  });
-}
-
 /** `check --fix`: make the page's <meta name="austere-packs"> match the installed packs its program calls. */
 function fixPacks(abs: string, html: string): { html: string; changes: string[] } {
   const art = readArtifact(html);
@@ -1377,41 +1312,12 @@ async function cmdPatch(file: string | undefined, flags: Flags): Promise<void> {
       `pipe the changed statements on stdin: ${BIN} patch ${quote(file)} <<'EOF' ... EOF`,
       "patch",
     );
-  const rev = intFlag(flags, "rev", 1, "patch");
-  if (rev === null) return;
-  const from = flags.from ?? [];
-  if (rev !== undefined && !from.length)
-    return usage("--rev is for --from: the revision of the page copied from", "patch");
   const patch = await readStdin();
-  if (!patch.trim())
-    return fail(
-      from.length
-        ? "stdin was empty: reference the copied statements from a parent (for example, root = Stack([..., name]))"
-        : "stdin was empty",
-    );
+  if (!patch.trim()) return fail("stdin was empty");
   const html = fs.readFileSync(abs, "utf8");
   const art = readArtifact(html);
   if (art.program == null) return fail('no <script type="text/openui"> block to patch');
-  let copy: CopyPlan | null = null;
-  if (from.length) {
-    const sources = from.map(parseSource);
-    // A source page as it is now becomes a revision first, so the revision the copy names holds what was copied.
-    if (rev === undefined) {
-      for (const src of sources) {
-        const srcAbs = canonicalFile(src.file);
-        if (fs.existsSync(srcAbs)) await recordBaseline(srcAbs, fs.readFileSync(srcAbs, "utf8"));
-      }
-    }
-    const hub = await readHub();
-    try {
-      copy = planCopy(hub?.db ?? null, art.program, sources, rev);
-    } catch (err) {
-      return fail(messageOf(err));
-    } finally {
-      hub?.close();
-    }
-  }
-  const incoming = copy ? `${copy.text}\n${patch.trim()}` : patch.trim();
+  const incoming = patch.trim();
   const merged = mergeStatements(art.program.trim(), incoming, "root");
   // mergeStatements garbage-collects statements unreachable from root; report patched ones it dropped (`x = null` deletes are intended).
   const kept = new Set(splitStatements(merged).map((s) => s.id));
@@ -1428,23 +1334,13 @@ async function cmdPatch(file: string | undefined, flags: Flags): Promise<void> {
   // No server here: record the caller in hub.db directly, as registerWithHub does the page.
   const caller = callerOf(flags);
   const registered = caller ? await registerWithHubDb(caller, [id], "patch") : false;
-  const origins = copy?.origins.filter((o) => kept.has(o.name)) ?? [];
   // The revision is recorded before the file changes: a server watching the page then finds nothing left to record as its own, so the revision keeps its source and agent.
   // Should the write fail, the next open or check sees the file differ from the head and records it again.
-  await recordWithHub(id, next, "patch", caller, (db) => recordOrigins(db, id, origins));
+  await recordWithHub(id, next, "patch", caller);
   fs.writeFileSync(abs, next);
   // A name not written yet is the next thing to patch, on any page: no draft state needed.
   const result = checkHtml(next, { file: quote(file), draft: true });
   const out: Printed = { status: "patched", file: abs };
-  if (copy) {
-    out.copied = origins.map((o) => o.name);
-    if (Object.keys(copy.renamed).length) out.renamed = copy.renamed;
-    const packed = [
-      ...new Set([...copy.text.matchAll(/\b([A-Z][A-Za-z0-9]*)\(/g)].map((m) => m[1])),
-    ].filter((c) => packDefining(c));
-    if (packed.length)
-      out.next = `The copied parts use pack components (${packed.join(", ")}): run \`${BIN} check --fix ${quote(file)}\` so the page declares the pack.`;
-  }
   if (dropped.length)
     Object.assign(out, {
       dropped,
@@ -1460,8 +1356,7 @@ async function cmdPatch(file: string | undefined, flags: Flags): Promise<void> {
     ...out,
     check: draftCheck(result),
     pending: result.pending.join(", "),
-    // The copied parts' pack hint comes first: the page needs it either way.
-    next: out.next ? `${out.next} ${hint}` : hint,
+    next: hint,
     session: sessionLine(caller, registered),
   });
 }
@@ -1531,15 +1426,7 @@ async function cmdOutline(file: string | undefined): Promise<void> {
   const hub = await readHub();
   try {
     const at = programAt(hub?.db ?? null, page.id, page.abs, undefined);
-    const copied = new Map(
-      hub
-        ? originsOf(hub.db, page.id).map((o): [string, string] => [
-            o.name,
-            `${o.file ? path.basename(o.file) : "?"}#${o.statement}`,
-          ])
-        : [],
-    );
-    print(outlineOutput(at.program, at.html, page.abs, copied));
+    print(outlineOutput(at.program, at.html, page.abs));
   } catch (err) {
     fail(messageOf(err));
   } finally {
@@ -2082,7 +1969,6 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
   const opts = { all: !!flags.all, peek: !!flags.peek };
   let entries: FeedbackEntry[] | null = null;
   let archived = false;
-  let ownUnread = false;
   const caller = callerOf(flags);
   let registered = true;
   if (await serverIfRunning()) {
@@ -2095,7 +1981,6 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
     if (r.status === 200) {
       entries = r.data.entries;
       archived = r.data.session.archived;
-      ownUnread = !!r.data.ownUnread;
     } else if (r.status !== 404) return fail(r.data?.error || `feedback failed (${r.status})`);
   } else {
     // No server: read hub.db directly, holding the state dir's lock so a server cannot start on it meanwhile.
@@ -2106,10 +1991,7 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
         const s = store.byFile(abs);
         registered = registerHere(store.db, caller, s ? [s.id] : []);
         if (s) {
-          ({ entries, ownUnread } = store.feedback(s, {
-            ...opts,
-            own: caller ? keyLineage(store.db, sessionKey(caller)) : [],
-          }));
+          ({ entries } = store.feedback(s, opts));
           archived = Boolean(s.archivedAt);
         }
       } finally {
@@ -2123,16 +2005,12 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
   if (!entries) {
     return print({ status: "none", file: abs, note: notRegistered(file), session });
   }
-  // Its own note waits for another session, and so does every note after it.
-  const waiting = ownUnread
-    ? "Your own note on this page is unread: it, and the notes after it, go to another agent session (a session is never handed its own note)."
-    : undefined;
   if (!entries.length) {
     return print({
-      status: waiting ? "waiting" : "none",
+      status: "none",
       file: abs,
       archived: archived || undefined,
-      note: waiting ?? "Every piece of feedback on it has been answered.",
+      note: "Every piece of feedback on it has been answered.",
       session,
     });
   }
@@ -2144,7 +2022,6 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
     archived: archived || undefined,
     final: final || undefined,
     items: feedbackItems(abs, entries, opts.all),
-    waiting,
     session,
     next:
       `Apply what still applies with \`${BIN} patch ${f}\` (changed statements only; names are stable), then \`${BIN} reply ${f} --agent-reply "<what changed>"\`, ` +
@@ -2165,8 +2042,6 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
   const caller = callerOf(flags);
   let registered = true;
   let batches: ProjectFeedbackResponse["batches"] = [];
-  // Pages where the caller's own unread note holds back the rest, for another session.
-  let waiting: string[] = [];
   if (await serverIfRunning()) {
     const r = await request<ProjectFeedbackResponse>(
       "POST",
@@ -2181,7 +2056,6 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
     );
     if (r.status !== 200) return fail(r.data?.error || `feedback failed (${r.status})`);
     batches = r.data.batches;
-    waiting = r.data.waiting ?? [];
   } else {
     const release = await lockStateDir(stateDir(), { wait: 5000 });
     try {
@@ -2195,11 +2069,7 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
           pages.map((s) => s.id),
         );
         for (const s of pages) {
-          const { entries, ownUnread } = store.feedback(s, {
-            ...opts,
-            own: caller ? keyLineage(store.db, sessionKey(caller)) : [],
-          });
-          if (ownUnread) waiting.push(s.file);
+          const { entries } = store.feedback(s, opts);
           const root = roots.artifact(s.id)?.root;
           if (entries.length)
             batches.push({
@@ -2218,19 +2088,13 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
     }
   }
   const session = sessionLine(caller, registered);
-  const held = waiting.length
-    ? `Your own note is unread on ${waiting.length === 1 ? "the page in waiting" : "the pages in waiting"}: it, and the notes after it, go to another agent session (a session is never handed its own note).`
-    : undefined;
   if (!batches.length)
     return print({
-      status: waiting.length ? "waiting" : "none",
+      status: "none",
       project: project.name,
       scope: project.covers,
       pages: project.pages,
-      waiting: waiting.length ? waiting : undefined,
-      note:
-        held ??
-        `Every piece of feedback in ${project.root ? "this checkout" : "this project"} has been answered.`,
+      note: `Every piece of feedback in ${project.root ? "this checkout" : "this project"} has been answered.`,
       session,
     });
   const final = batches.every((b) => endsWithFinal(b.entries));
@@ -2248,8 +2112,6 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
       final: endsWithFinal(b.entries) || undefined,
       items: feedbackItems(b.file, b.entries, opts.all),
     })),
-    waiting: waiting.length ? waiting : undefined,
-    note: held,
     session,
     next:
       `For each page above: apply what still applies with \`${BIN} patch <file>\` (changed statements only), then \`${BIN} reply <file> --agent-reply "<what changed>"\`, which marks it addressed. ` +
@@ -3427,8 +3289,6 @@ async function main(): Promise<unknown> {
       return cmdPoll(rest[0], flags);
     case "reply":
       return cmdReply(rest[0], flags);
-    case "note":
-      return cmdNote(rest[0], rest.slice(1), flags);
     case "login":
       return cmdLogin(rest[0]);
     case "check":

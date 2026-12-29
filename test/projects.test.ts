@@ -536,26 +536,9 @@ test("project merge moves roots and re-keys pages; rename; forget-root", async (
     hub.register({ id: "111111111111", file: write(path.join(one, "docs", "plan.html")) });
     hub.register({ id: "222222222222", file: write(path.join(two, "docs", "plan.html")) });
     assert.equal(hub.list({ all: true }).length, 2);
-    // Pins: the two copies of docs/plan.html are two pages until the merge makes them one; the merge keeps one pin, at the earlier place.
     hub.register({ id: "333333333333", file: write(path.join(one, "docs", "other.html")) });
-    db.exec("UPDATE artifacts SET reviewed = 1");
-    for (const id of ["222222222222", "333333333333", "111111111111"])
-      assert.equal(hub.pin(id), "ok");
-    assert.equal(hub.pins().length, 3);
     const merged = mergeProjects(db, "one", two);
     assert.equal(merged.name, "one");
-    assert.deepEqual(hub.pins(), [
-      pageIdOf(merged.id, "docs/plan.html"),
-      pageIdOf(merged.id, "docs/other.html"),
-    ]);
-    assert.deepEqual(
-      db
-        .prepare("SELECT position FROM pins ORDER BY position")
-        .all()
-        .map((r) => r.position),
-      [0, 1],
-      "positions are 0..n again",
-    );
     let pages = hub.list({ all: true });
     assert.equal(pages.length, 2, "plan is one page now, and other");
     const plan = pages.find((p) => p.rel_path === "docs/plan.html")!;
@@ -581,12 +564,6 @@ test("project merge moves roots and re-keys pages; rename; forget-root", async (
     forgetRoot(db, two);
     pages = hub.list({ all: true });
     assert.equal(pages.length, 3, "split again");
-    assert.deepEqual(
-      hub.pins(),
-      [plan.id, pageIdOf(merged.id, "docs/other.html")],
-      "the pin stays on the page that keeps a copy, not on the copy that left",
-    );
-    assert.equal(hub.pin("222222222222"), "ok", "the page the copy left to is its own page");
     assert.throws(() => forgetRoot(db, path.join(dir, "elsewhere")), /not a project root/);
   }));
 
@@ -654,8 +631,6 @@ test("forget-root on a root whose folder is gone: refused without --drop; --drop
     const hub = new Hub(db);
     const moved = repo(path.join(dir, "moved"));
     hub.register({ id: "aaaaaaaaaaaa", file: write(path.join(moved, "docs", "plan.html")) });
-    db.exec("UPDATE artifacts SET reviewed = 1");
-    assert.equal(hub.pin("aaaaaaaaaaaa"), "ok");
     const keep = resolveProject(db, write(path.join(repo(path.join(dir, "keep")), "a.html")));
     const project = findProject(db, "moved")!;
     assert.throws(() => forgetRoot(db, moved, { drop: true }), /still there/);
@@ -664,7 +639,6 @@ test("forget-root on a root whose folder is gone: refused without --drop; --drop
     const r = forgetRoot(db, moved, { drop: true });
     assert.equal(r.status, "dropped");
     assert.deepEqual(r.archived, [path.join(moved, "docs", "plan.html")]);
-    assert.deepEqual(db.prepare("SELECT page_id FROM pins").all(), [], "archived: unpinned");
     const row = hub.artifact("aaaaaaaaaaaa")!;
     assert.ok(row.archived_at, "archived, not deleted: its notes are kept");
     assert.equal(row.project_id, project.id, "it stays in its project");
