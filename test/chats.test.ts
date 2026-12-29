@@ -23,7 +23,7 @@ const CLAUDE = path.join(WORK, "claude");
 /** A folder no shell takes unquoted (Windows file names have no double quote). */
 const START = path.join(
   WORK,
-  process.platform === "win32" ? "it's a $HOME" : `it's a "$HOME" \`id\``,
+  process.platform === "win32" ? "it's a $HOME" : `it's \\'; a "$HOME" \`id\``,
 );
 const PORT = await freePort();
 const ENV: NodeJS.ProcessEnv = {
@@ -200,7 +200,6 @@ test("omp and Codex: their titles, and the first message for a chat without one"
         { id: "c2", thread_name: "No" },
       ),
     );
-    fs.appendFileSync(codex, "\n");
     assert.equal(pageChats(db, "p").chat?.title, "Fix the build");
     assert.match(String(pageChats(db, "p").chat?.resume), /codex resume c1$/);
   });
@@ -220,12 +219,37 @@ test("the chat of a page is who wrote it last, never one that only listened or l
     // `first` signs the newest version; `second` then opens the page again and changes nothing.
     const first = db.prepare("SELECT id FROM agent_sessions WHERE session_id = 'first'").get()?.id;
     recordRevision(db, "p", page("v1"), { source: "patch", agentSessionId: String(first) });
-    wrote("copilot", "second", undefined, 10);
+    const open = (sessionId: string, at: number): void => {
+      registerSession(
+        db,
+        { harness: "copilot", sessionId },
+        { artifactIds: ["p"], action: "open", at },
+      );
+    };
+    open("second", 10);
     const { chat, madeBy } = pageChats(db, "p");
     assert.equal(chat?.agent, "omp");
     assert.equal(madeBy, undefined, "it made the page too");
     assert.equal(chat?.title, null);
     assert.equal(chat?.resume, undefined, "no file, no command");
+    // An edit of the file nobody signed is the chat's that opens the page with it; the owner's restore is nobody's.
+    recordRevision(db, "p", page("v2"), { source: "file" });
+    assert.equal(pageChats(db, "p").chat?.agent, "omp");
+    open("second", 11);
+    assert.equal(pageChats(db, "p").chat?.agent, "Copilot CLI");
+    recordRevision(db, "p", page("v1"), { source: "restore" });
+    registerSession(
+      db,
+      { harness: "dsh", sessionId: "looks" },
+      { artifactIds: ["p"], action: "open", at: 12 },
+    );
+    assert.equal(pageChats(db, "p").chat?.agent, "Copilot CLI");
+    // 0.46.0 let `check` sign a version: that chat did not write the page.
+    const listener = db
+      .prepare("SELECT id FROM agent_sessions WHERE session_id = 'listener'")
+      .get()?.id;
+    recordRevision(db, "p", page("v3"), { source: "open", agentSessionId: String(listener) });
+    assert.equal(pageChats(db, "p").chat?.agent, "Copilot CLI");
   });
 });
 
@@ -238,7 +262,16 @@ test("the reopen command refuses ids and paths no agent makes, and quotes for th
   );
   assert.equal(
     resumeCommand({ ...ok, file: "C:\\f", cwd: "C:\\it's" }, "win32"),
-    "cd 'C:\\it''s'; claude --resume a-1",
+    "Set-Location -LiteralPath 'C:\\it''s'; claude --resume a-1",
+  );
+  assert.match(
+    String(resumeCommand({ ...ok, file: "C:\\f", cwd: "C:\\a’; calc" }, "win32")),
+    /a’’; calc'; claude/,
+  );
+  // fish reads \\' inside single quotes as a quote, so a backslash stands outside them.
+  assert.equal(
+    resumeCommand({ ...ok, cwd: "/a\\'b" }, "linux"),
+    `cd '/a'\\\\''\\''b' && claude --resume a-1`,
   );
   assert.equal(
     resumeCommand({ ...ok, harness: "omp", cwd: undefined }, "linux"),

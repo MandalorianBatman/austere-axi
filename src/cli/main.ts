@@ -226,7 +226,7 @@ NOTES
   open, patch, poll, reply and feedback print \`session:\`, the agent session they ran in: from the
   harness's environment (omp PI_SESSION_ID, Copilot CLI COPILOT_AGENT_SESSION_ID, OpenCode
   OPENCODE_SESSION_ID from the austere-axi plugin, dsh DSH_SESSION_ID, Claude Code
-  CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID) or --session <harness>:<id> . Session ids stay on this machine; \`${BIN} sessions list\` shows them.
+  CLAUDE_CODE_SESSION_ID, Codex CODEX_THREAD_ID) or --session <harness>:<id>. Session ids stay on this machine; \`${BIN} sessions list\` shows them.
 
 ENV
   AUSTERE_AXI_PORT (the running server's, else the service's, else 4388)  AUSTERE_AXI_STATE_DIR (~/.austere-axi)  AUSTERE_AXI_NO_OPEN=1
@@ -1250,7 +1250,7 @@ async function cmdCheck(file: string | undefined, flags: Flags = {}): Promise<vo
   const result = checkHtml(html, { file: quote(file) });
   await registerWithHub(abs, result.title, sessionId(abs));
   // An edit made while no server watched the page becomes a revision.
-  await recordWithHub(sessionId(abs), html, "open", callerOf(flags));
+  await recordWithHub(sessionId(abs), html, "open", null);
   const out: Printed = {
     status: result.ok ? "ok" : "errors",
     file: abs,
@@ -2663,7 +2663,7 @@ async function cmdSessions(sub: string | undefined, args: string[], flags: Flags
       return print({
         ...scope,
         sessions: "none",
-        note: "No agent session has opened, patched, polled, replied to or read the feedback of this yet. A harness that names its session in the environment (omp, Copilot CLI, Claude Code, dsh) registers itself; otherwise pass --session <harness>:<id>.",
+        note: "No agent session has opened, patched, polled, replied to or read the feedback of this yet. A harness that names its session in the environment (omp, Copilot CLI, Claude Code, Codex, dsh) registers itself; otherwise pass --session <harness>:<id>.",
       });
     }
     print({

@@ -112,7 +112,10 @@ function readChatFile(harness: CallerHarness, sessionId: string, file: string): 
     if (!st.isFile()) return null;
     const stamp = `${st.mtimeMs}:${st.size}`;
     const known = cache.get(file);
-    if (known?.stamp === stamp) return known.chat;
+    // Codex keeps its titles in a file of their own, which this stamp says nothing about.
+    const named = (chat: ChatFile): ChatFile =>
+      harness === "codex" ? { ...chat, title: oneLine(codexTitle(file, sessionId)) } : chat;
+    if (known?.stamp === stamp) return named(known.chat);
     const fd = fs.openSync(file, "r");
     let head: Entry[];
     let tail: Entry[];
@@ -130,13 +133,11 @@ function readChatFile(harness: CallerHarness, sessionId: string, file: string): 
       title: oneLine(
         harness === "claude"
           ? tail.map((e) => e.customTitle || e.aiTitle).findLast(Boolean)
-          : harness === "omp"
-            ? head[0]?.title
-            : codexTitle(file, sessionId),
+          : head[0]?.title,
       ),
     };
     cache.set(file, { stamp, chat });
-    return chat;
+    return named(chat);
   } catch {
     return null;
   }
@@ -194,9 +195,12 @@ export function resumeCommand(
   const plain = (p: string): boolean => paths.isAbsolute(p) && !/[\u0000-\u001f\u007f]/.test(p);
   if (!SESSION_ID.test(sessionId) || !plain(file) || (cwd !== undefined && !plain(cwd)))
     return undefined;
-  // Single quotes keep everything as it is in sh, bash, zsh and fish, and in PowerShell, which doubles a quote inside them.
+  // Single quotes, with what still means something inside them taken care of: a quote; a backslash in fish; in PowerShell
+  // the curly quotes, which it reads as straight ones.
   const q = (s: string): string =>
-    platform === "win32" ? `'${s.replaceAll("'", "''")}'` : `'${s.replaceAll("'", `'\\''`)}'`;
+    platform === "win32"
+      ? `'${s.replace(/['\u2018-\u201b]/g, "$&$&")}'`
+      : `'${s.replace(/['\\]/g, "'\\$&'")}'`;
   const run =
     harness === "claude"
       ? `claude --resume ${sessionId}`
@@ -207,7 +211,9 @@ export function resumeCommand(
           : undefined;
   if (cwd === undefined) return harness === "claude" ? undefined : run;
   if (!run) return undefined;
-  return platform === "win32" ? `cd ${q(cwd)}; ${run}` : `cd ${q(cwd)} && ${run}`;
+  return platform === "win32"
+    ? `Set-Location -LiteralPath ${q(cwd)}; ${run}`
+    : `cd ${q(cwd)} && ${run}`;
 }
 
 /** A chat as the owner sees it. The command is there only while the chat's file is. */
@@ -234,9 +240,14 @@ export function describeChat(row: AgentSessionRow): ChatSummary {
   };
 }
 
-/** SQL: the `agent_sessions.id` of the chat that last wrote artifact `a`: who made its newest version, else (a version nobody signed) who last opened or patched it. */
+/**
+ * SQL: the `agent_sessions.id` of the chat that last wrote artifact `a`: who signed its newest signed version, else who last
+ * opened or patched it. A chat that only ran `check` on it (0.46.0 and older let that sign) did not write it.
+ */
 export const LAST_CHAT = `COALESCE(
-  (SELECT agent_session_id FROM revisions WHERE artifact_id = a.id ORDER BY rev DESC LIMIT 1),
+  (SELECT r.agent_session_id FROM revisions r JOIN page_sessions w
+     ON w.artifact_id = r.artifact_id AND w.agent_session_id = r.agent_session_id AND w.role <> 'listener'
+   WHERE r.artifact_id = a.id ORDER BY r.rev DESC LIMIT 1),
   (SELECT agent_session_id FROM page_sessions WHERE artifact_id = a.id AND role <> 'listener' ORDER BY at DESC LIMIT 1))`;
 
 /** The chat that last wrote a page, and the one that made it when that was another. */

@@ -160,6 +160,12 @@ export function registerSession(
         role = !author || author.agent_session_id === row.id ? "author" : "editor";
       }
       linkPage(db, artifactId, row.id, role, at);
+      // The version it opens the page with is its own, unless a chat or the owner's restore made it.
+      if (action === "open")
+        db.prepare(
+          `UPDATE revisions SET agent_session_id = ? WHERE artifact_id = ? AND agent_session_id IS NULL AND source <> 'restore'
+             AND rev = (SELECT MAX(rev) FROM revisions WHERE artifact_id = ?)`,
+        ).run(row.id, artifactId, artifactId);
     }
     return row;
   });
