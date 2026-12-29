@@ -43,14 +43,11 @@ export function SheetToggle(): ReactElement {
       seenAt: r.seenAt,
       pulse: r.dockPulse,
       archived: r.archived,
-      lockout: r.lockout,
       connected: r.connected,
       presence: r.presence,
       since: r.since,
       wake: r.wake,
       unread: r.unread,
-      hostedOwner: r.hostedOwner,
-      isPublic: r.isPublic,
     })),
   );
   const now = useNow();

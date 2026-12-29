@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { previewImage, renderCheck } from "../src/cli/render-check.ts";
+import { renderCheck } from "../src/cli/render-check.ts";
 
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "austere-no-chrome-"));
 after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
@@ -22,14 +22,13 @@ test("a browser the system refuses to start leaves no server and no profile behi
   });
   syncBuiltinESMExports();
   try {
-    assert.equal(await previewImage(html, ROOT), null);
     assert.deepEqual(await renderCheck(html, ROOT), {
       status: "unavailable",
       reason: "spawn EPERM",
     });
-    assert.equal(spawn.mock.callCount(), 2);
+    assert.equal(spawn.mock.callCount(), 1);
     assert.deepEqual(fs.readdirSync(ROOT), []);
-    // A server still listening would keep `publish` from exiting.
+    // A server still listening would keep `check --render` from exiting.
     const listening = () => process.getActiveResourcesInfo().includes("TCPServerWrap");
     for (let i = 0; i < 100 && listening(); i++) await new Promise((r) => setTimeout(r, 20));
     assert.ok(!listening());

@@ -1,34 +1,14 @@
-// What the page knows: the boot object the server (or, hosted, the shell's JSON) hands it, who is looking, and the
-// browser storage helpers. Which page is shown (BOOT, SID, BASE) and who is looking at it (HOSTED, VIEWER and what
-// follows from them) change only in the owner's app (shell.tsx), which opens another page in the same document through
-// enterPage: locally always as the owner, on austere-cloud as the signed-in account.
-//
-// The local server inlines the boot object as window.__AUSTERE__. The hosted service's CSP forbids inline
-// scripts, so it ships the same object as JSON in <script type="application/json" id="austere-boot">.
-import { LIMITS } from "../shared/sync.ts";
+// What the page knows: the boot object the server hands it (window.__AUSTERE__), who is looking, and the browser storage
+// helpers. Which page is shown (BOOT, SID, BASE) changes only in the owner's app (shell.tsx), which opens another page in
+// the same document through enterPage, always as the owner.
 import type { Boot } from "./review-types.ts";
 
 /** The document's own boot: the page it was served for (none for the owner's app opened at the hub). */
-const DOC: Boot =
-  (window as Window & { __AUSTERE__?: Boot }).__AUSTERE__ ??
-  JSON.parse(document.getElementById("austere-boot")?.textContent || "{}");
+const DOC: Boot = (window as Window & { __AUSTERE__?: Boot }).__AUSTERE__ ?? ({} as Boot);
 /** The page shown. Read it when it is needed: after an await it may be another page's (see thisPage). */
 export let BOOT: Boot = DOC;
 export let SID = BOOT.id;
-// Hosted mode (austere-cloud, docs/sync-protocol.md): a reviewer page that syncs over the
-// page's WebSocket instead of the local event stream and has no owner controls.
-export let HOSTED: NonNullable<Boot["hosted"]> | null = DOC.hosted || null;
-/** The service's account sign-in (same origin, a plain navigation), when it has one; it brings the viewer back to this page. */
-export let SIGN_IN = signInOf(HOSTED);
-export let BASE = BOOT.hosted?.base ?? `/s/${SID}`;
-
-function signInOf(hosted: Boot["hosted"]): string | null {
-  return typeof hosted?.signIn === "string" &&
-    hosted.signIn.startsWith("/") &&
-    !hosted.signIn.startsWith("//")
-    ? hosted.signIn
-    : null;
-}
+export let BASE = `/s/${SID}`;
 
 /** One visit of a page: where its requests go, and whether it is still the page shown. */
 export interface PageVisit {
@@ -46,15 +26,6 @@ function visitOf(ctl: AbortController): PageVisit {
 }
 /** The visit of the page shown now. Take it before an await; after it, use its `base` and check `live()`. */
 export const thisPage = (): PageVisit => visit;
-
-/** The tab's title as the server wrote it into this document. */
-const SERVED_TITLE = document.title;
-/**
- * The tab still has the title the server wrote for the page shown: the page this document was served for, before anything
- * (the owner's app, moving away and back) named the tab otherwise.
- */
-export const tabAsServed = (): boolean =>
-  !!DOC.id && DOC.id === SID && document.title === SERVED_TITLE;
 
 const entered: (() => void)[] = [];
 const left: (() => void)[] = [];
@@ -75,14 +46,10 @@ export function enterPage(boot: Boot): void {
   leavePage();
   BOOT = boot;
   SID = boot.id;
-  BASE = boot.hosted?.base ?? `/s/${SID}`;
+  BASE = `/s/${SID}`;
   // Who is looking, as this page's boot says, before anything of the page reads it (the store's reset among them).
-  HOSTED = boot.hosted || null;
-  SIGN_IN = signInOf(HOSTED);
   VIEWER = boot.viewer || OWNER_VIEWER;
-  OWNER = !HOSTED && VIEWER.role === "owner";
-  ACCOUNT = HOSTED ? (boot.account ?? null) : null;
-  NAV = OWNER || !!ACCOUNT;
+  OWNER = VIEWER.role === "owner";
   visitCtl = new AbortController();
   visit = visitOf(visitCtl);
   for (const fn of entered) fn();
@@ -97,12 +64,7 @@ export function setOpen(fn: (href: string) => void): void {
 
 const OWNER_VIEWER: NonNullable<Boot["viewer"]> = { role: "owner", name: "" };
 export let VIEWER = DOC.viewer || OWNER_VIEWER;
-export let OWNER = !HOSTED && VIEWER.role === "owner";
-/** The signed-in account behind a hosted page, when the viewer has one and access. */
-export let ACCOUNT = HOSTED ? (DOC.account ?? null) : null;
-/** The projects sidebar, the Go to page switcher and the link home: the local owner's, and a hosted viewer signed in to an account. */
-export let NAV = OWNER || !!ACCOUNT;
-export const NAME_MAX = LIMITS.nameChars;
+export let OWNER = VIEWER.role === "owner";
 export const LS = {
   get<T>(key: string, fallback: T): T {
     try {

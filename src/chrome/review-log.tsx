@@ -3,16 +3,16 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { ReactElement } from "react";
 import { fmtTime } from "./review-format.ts";
-import { HOSTED, OWNER } from "./review-env.ts";
+import { OWNER } from "./review-env.ts";
 import { useNow } from "./review-hooks.ts";
 import { Item } from "./review-item.tsx";
 import { Markdown } from "./review-markdown.tsx";
-import { editOfAnnotation, sentNoteId } from "./review-note-marks.ts";
+import { sentNoteId } from "./review-note-marks.ts";
 import { addToQueue } from "./review-notes.ts";
 import { heldAction } from "./review-send.ts";
 import { loadEarlier } from "./review-transcript.ts";
-import { readOnly, useReview } from "./review-store.ts";
-import type { Entry, QueueItem } from "./review-types.ts";
+import { useReview } from "./review-store.ts";
+import type { Entry } from "./review-types.ts";
 import { Button } from "@/chrome/ui/button";
 import { ScrollArea } from "@/chrome/ui/scroll-area";
 import { Skeleton } from "@/chrome/ui/skeleton";
@@ -63,22 +63,13 @@ function Receipt({ entry }: { entry: Entry }): ReactElement | null {
   const presence = useReview((s) => s.presence);
   const wake = useReview((s) => s.wake);
   const unread = useReview((s) => s.unread);
-  const viewerName = useReview((s) => s.viewerName);
-  const hostedOwner = useReview((s) => s.hostedOwner);
   const chip = (label: string, title: string, tone = ""): ReactElement => (
     <span className={`receipt chip${tone ? ` ${tone}` : ""}`} title={title}>
       {label}
     </span>
   );
-  // Hosted notes have no delivery receipts: the owner's agent sees them after a sync.
-  if (HOSTED) {
-    if (entry.pending) return chip("Sending…", "Sending…", "queued");
-    if (hostedOwner && !entry.held) return chip("Sent", "Sent to the agent");
-    if (!hostedOwner)
-      return entry.author === viewerName ? chip("Sent", "Sent to the page owner") : null;
-  }
   if (entry.held)
-    return OWNER || hostedOwner
+    return OWNER
       ? chip("Held for you", "Held · not sent to the agent", "held")
       : chip("Held for the owner", "Waiting for the owner to send it on", "held");
   if (entry.doneAt) return chip("Done", `Done ${fmtTime(entry.doneAt)}`, "seen");
@@ -106,7 +97,7 @@ function Issues(): ReactElement | null {
   const parser = useReview((s) => s.parserErrors);
   const runtime = useReview((s) => s.runtimeErrors);
   const sent = useReview((s) => OWNER && s.renderReport === "sent");
-  const locked = useReview(readOnly);
+  const locked = useReview((s) => s.archived);
   const issues = [...parser, ...runtime];
   if (!issues.length) return null;
   return (
@@ -146,7 +137,6 @@ function Issues(): ReactElement | null {
 
 function Message({ entry }: { entry: Entry }): ReactElement | null {
   const viewerName = useReview((s) => s.viewerName);
-  const hostedOwner = useReview((s) => s.hostedOwner);
   if (entry.role === "agent")
     return (
       <div className="msg agent">
@@ -163,7 +153,7 @@ function Message({ entry }: { entry: Entry }): ReactElement | null {
   const n = entry.items?.length ?? 0;
   const who = whoLabel(entry, viewerName);
   // A held note's owner releases it to the agent, or discards it.
-  const release = !!entry.held && (OWNER || hostedOwner);
+  const release = !!entry.held && OWNER;
   return (
     <>
       {/* A Done is an empty final batch: it has no bubble, only the line below. */}
@@ -235,20 +225,8 @@ export function Log({ inert }: { inert?: boolean }): ReactElement {
     return () => vp.removeEventListener("scroll", onScroll);
   }, []);
 
-  const entries = s.pending.length
-    ? [
-        ...s.transcript,
-        ...s.pending.map((o): Entry => ({
-          id: `out:${o.m.clientId}:${o.m.n}`,
-          role: "user",
-          author: s.viewerName,
-          items: o.m.args.items.map((it) => editOfAnnotation(it as QueueItem, s.revision)),
-          at: o.at,
-          pending: true,
-        })),
-      ]
-    : s.transcript;
-  const heldIds = OWNER || s.hostedOwner ? s.transcript.filter((e) => e.held).map((e) => e.id) : [];
+  const entries = s.transcript;
+  const heldIds = OWNER ? s.transcript.filter((e) => e.held).map((e) => e.id) : [];
   const count = entries.length + s.queue.length;
 
   const last = useRef({ count, first: entries[0]?.id });
@@ -308,11 +286,12 @@ export function Log({ inert }: { inert?: boolean }): ReactElement {
           ) : null}
           {s.loaded && !entries.length ? (
             <div className="empty">
-              <strong>{s.canWrite ? "Nothing sent yet" : "No notes yet"}</strong>
+              <strong>Nothing sent yet</strong>
               <p>
-                {!s.canWrite
-                  ? "Notes the author releases show up here."
-                  : `Select some text and press Annotate, or turn on Annotate at the top and click a card, a table cell, a box in a diagram or a line of a diff; say what should change. Notes wait below until you send them together, ${HOSTED ? "and the page owner gets them." : "and the agent changes only the parts you pointed at."}`}
+                Select some text and press Annotate, or turn on Annotate at the top and click a
+                card, a table cell, a box in a diagram or a line of a diff; say what should change.
+                Notes wait below until you send them together, and the agent changes only the parts
+                you pointed at.
               </p>
             </div>
           ) : null}

@@ -59,6 +59,9 @@ test("removed session verbs and flags exit 2 with their replacement and run noth
     [["run", "list"], /run was removed/],
     [["trigger", "list"], /trigger was removed/],
     [["adapter", "doctor"], /adapter was removed/],
+    [["publish", file, "--public"], /publish was removed.*austere-axi@0\.45\.0 still/],
+    [["cloud", "status"], /cloud was removed/],
+    [["clone", "https://example.com/p/x"], /clone was removed/],
     [["poll", file, "--takeover"], /--takeover was removed.*newest poll replaces/],
   ] as const) {
     const r = cli(...args);

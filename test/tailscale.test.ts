@@ -439,7 +439,6 @@ describe(
         ["/hub/api/projects", "the sidebar's projects", { cookie: ownerCookie }],
         ["/hub/api/pages", "the sidebar's pages", { cookie: ownerCookie }],
         ["/hub/api/shared", "the sidebar's shared pages", { cookie: ownerCookie }],
-        ["/hub/api/cloud/pages", "the account's pages on austere cloud", { cookie: ownerCookie }],
         ["/hub/api/sidebar", "the sidebar data", { cookie: ownerCookie }],
         ["/hub/api/pulse", "the hub's pulse", { cookie: ownerCookie }],
         // The installable app is the owner's: a browser asks for its manifest without a cookie.
@@ -529,22 +528,6 @@ describe(
         403,
         "an owner route stays the owner's",
       );
-
-      // The routes that publish to the cloud: the owner's cookie through this listener is refused, whatever the method.
-      const hostedRoutes: [string, string][] = [
-        ["POST", `/hub/api/page/${id}/publish`],
-        ["GET", `/hub/api/page/${id}/hosted`],
-        ["POST", `/hub/api/page/${id}/hosted/revoke`],
-        ["POST", "/hub/api/settings/hosted-pages"],
-      ];
-      for (const [method, route] of hostedRoutes) {
-        const r = await call(srv.port, lan, method, route, {
-          headers: { cookie: ownerCookie, origin: `http://${lan}:${srv.port}` },
-          json: method === "POST" ? { on: true, name: "Dana" } : undefined,
-        });
-        assert.equal(r.status, 403, `${method} ${route}: ${r.status}`);
-        assert.match(r.data, reason, route);
-      }
 
       // The owner on this computer is unaffected.
       assert.equal(

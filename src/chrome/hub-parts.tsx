@@ -7,8 +7,7 @@ import type { InboxPage, ShellPage } from "../shared/hub-api.ts";
 import { sidebarReason } from "../shared/hub-reason.ts";
 import { plural, since, titleOf, when } from "./format.ts";
 import { Icon } from "./icon.tsx";
-import { useHostedPages } from "./hosted-state.ts";
-import { CLOUD, tilde } from "./hub-env.ts";
+import { tilde } from "./hub-env.ts";
 import { openLink } from "./hub-http.ts";
 import { go, reload, setPinOrder, toUrl, useHub } from "./hub-store.ts";
 import { clearSay, fail, say } from "./hub-toast.ts";
@@ -402,7 +401,7 @@ export function ArchiveButton({ p }: { p: ShellPage }): ReactElement {
   );
 }
 
-/** How the hub speaks, copies and reads again, for a page's actions (page-actions.ts) and the cloud's rows. */
+/** How the hub speaks, copies and reads again, for a page's actions (page-actions.ts). */
 export const HUB_IO: PageIO = {
   say: (text, undo) => say(text, undo && { action: undo }),
   fail: (text, undo) => fail(text, undo && { action: undo }),
@@ -425,17 +424,9 @@ export const hubPageMenu = (
   pinned: boolean,
   archived = false,
 ): PageMenuItems => {
-  const items = sidebarPageMenu(
-    p,
-    pageHref,
-    HUB_IO,
-    pinned,
-    useHub.getState().projects,
-    // Share… and Publish are the local owner's; Publish is locked while Hosted pages is off.
-    CLOUD ? undefined : useHostedPages.getState().on !== false,
-  );
+  const items = sidebarPageMenu(p, pageHref, HUB_IO, pinned, useHub.getState().projects);
   if (!archived) return items;
-  const { pin: _pin, share: _share, publish: _publish, ...rest } = items;
+  const { pin: _pin, share: _share, ...rest } = items;
   return {
     ...rest,
     archive: {
@@ -481,7 +472,7 @@ export function ListRow({
       data-page={p.id}
       name={titleOf(p)}
       items={hubPageMenu(p, hubPageHref, pinned, archived)}
-      drag={CLOUD ? undefined : pageDrag(p)}
+      drag={pageDrag(p)}
       menuOffset={menuOffset}
       className={cn(`row page-row ${p.group}`, className)}
     >

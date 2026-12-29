@@ -31,21 +31,11 @@ export function cleanName(raw: unknown): string {
 
 /**
  * Whether `name` reads as an agent session's signature: `Agent (<harness> <id>)`, or `Agent` when the
- * session is unknown (agent-sessions.ts noteAuthor). No reviewer may take one, here or on a hosted invite.
+ * session is unknown (agent-sessions.ts noteAuthor). No reviewer may take one.
  */
 export function agentSignature(name: string): boolean {
   const n = name.trim();
   return n.toLowerCase() === "agent" || /^agent\s*\(/i.test(n);
-}
-
-/**
- * A hosted note's author as this machine stores it. The service checks no names against ours, so one
- * that reads as an agent's signature is quoted (`"Agent (claude x)"`): it shows what the reviewer
- * typed and cannot pass for an agent session's own note.
- */
-export function hostedAuthor(author: string): string {
-  if (!author.trim()) return "Reviewer";
-  return agentSignature(author) ? JSON.stringify(author.trim()) : author;
 }
 
 /** The value of cookie `name` (default: an old-style reviewer cookie) in a Cookie header, or null. */
@@ -185,4 +175,15 @@ export function ownerKey(dir: string): string {
   } finally {
     fs.rmSync(tmp, { force: true });
   }
+}
+
+/** `30m`, `12h`, `7d` or `2w` from now, in epoch ms. */
+export function expiryOf(text: string, now = Date.now()): number {
+  const m = /^(\d{1,4})([mhdw])$/.exec(text.trim());
+  if (!m || Number(m[1]) === 0)
+    throw new Error(`--expires ${JSON.stringify(text)}: use a duration like 30m, 12h, 7d or 2w`);
+  const unit = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 }[
+    m[2] as "m" | "h" | "d" | "w"
+  ];
+  return now + Number(m[1]) * unit;
 }

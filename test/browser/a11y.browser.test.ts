@@ -83,7 +83,6 @@ before(async () => {
     AUSTERE_AXI_PORT: String(port),
     AUSTERE_AXI_NO_TAILSCALE: "1",
     AUSTERE_AXI_LINK_HOST: "127.0.0.1",
-    AUSTERE_AXI_CLOUD_URL: "http://127.0.0.1:9",
     AUSTERE_AXI_NO_OPEN: "1",
     OPENUI_TELEMETRY_DISABLED: "1",
   };

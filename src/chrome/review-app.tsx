@@ -4,12 +4,12 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { ReactElement } from "react";
 import { Menu, PanelLeft } from "lucide-react";
-import { NAV, OWNER, enterPage, leavePage, shortcut } from "./review-env.ts";
+import { OWNER, enterPage, leavePage, shortcut } from "./review-env.ts";
 import { startPage } from "./review-start.ts";
 import type { Boot } from "./review-types.ts";
 import { useBanner } from "./review-banner.ts";
 import { PanelBoundary } from "./review-boundary.tsx";
-import { ChangesButton, PresencePill, SheetStatus, SinceBar } from "./review-bar.tsx";
+import { ChangesButton, PresencePill, ReviewerFace, SheetStatus, SinceBar } from "./review-bar.tsx";
 import { useHighlightSync } from "./review-changes.ts";
 import { useNotesSync } from "./review-note-marks.ts";
 import { Composer } from "./review-composer.tsx";
@@ -21,14 +21,12 @@ import { LogoMark } from "./logo-mark.tsx";
 import { useNarrow, useRootClass } from "./review-hooks.ts";
 import { Log } from "./review-log.tsx";
 import { OwnerNav } from "./review-nav.tsx";
-import { setViewers } from "./review-presence.ts";
 import { Queue } from "./review-queue.tsx";
 import { PanelHead, SheetToggle, useCovered } from "./review-tabs.tsx";
 import { PanelToggle, PanelTop } from "./review-panel.tsx";
 import { setSheet, useReview } from "./review-store.ts";
 import {
   Frame,
-  HostedFoot,
   ModeBar,
   ModeSwitch,
   MoreMenu,
@@ -36,11 +34,9 @@ import {
   TitleBlock,
   useModeEffects,
 } from "./review-viewer.tsx";
-import { ReviewSidebar, SideData } from "./review-sidebar.tsx";
-import { useSidebarOpen } from "./side-state.ts";
 import { Button } from "@/chrome/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/chrome/ui/sheet";
-import { SidebarProvider, useSidebar } from "@/chrome/ui/sidebar";
+import { useSidebar } from "@/chrome/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/chrome/ui/tooltip";
 
 /** What the page says above the frame: a notice with its buttons, and short confirmations. */
@@ -125,21 +121,6 @@ function SideToggle(): ReactElement | null {
 /** The review header needs about 900 px of its own: under this width the sidebar is a sheet over the page, not a column. */
 export const SHEET_BELOW = 1100;
 
-/** The page of the owner, or of a viewer signed in to the cloud, sits beside the projects sidebar (wide: it pushes the page; narrow: a sheet over it). */
-function WithSidebar({ children }: { children: ReactElement }): ReactElement {
-  // Open on a wide screen, so the owner moves between pages without the hub; a sheet starts closed. A stored choice wins.
-  const side = useSidebarOpen(window.innerWidth >= SHEET_BELOW);
-  return (
-    <SidebarProvider className="review-shell min-h-0" breakpoint={SHEET_BELOW} {...side}>
-      <PanelBoundary name="The projects sidebar">
-        <SideData />
-        <ReviewSidebar />
-      </PanelBoundary>
-      {children}
-    </SidebarProvider>
-  );
-}
-
 function App({ inApp }: { inApp: boolean }): ReactElement {
   useRootClass(
     "is-archived",
@@ -155,12 +136,11 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
   const closed = useReview((s) => !s.panelOpen);
   useRootClass("panel-closed", closed && !narrow);
   const sheetOpen = useReview((s) => s.sheetOpen);
-  const canWrite = useReview((s) => s.canWrite);
   useModeEffects();
   const panel = (
     <>
       <PanelBoundary name="The sheet's grip">
-        <PanelHead>{narrow && canWrite ? <ModeSwitch /> : null}</PanelHead>
+        <PanelHead>{narrow ? <ModeSwitch /> : null}</PanelHead>
       </PanelBoundary>
       {/* Narrow, the bar has no room for the agent's state: the sheet says what the owner's Details fold cannot. */}
       {narrow ? (
@@ -188,9 +168,6 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
             <HistoryPanel />
           </PanelBoundary>
         ) : null}
-        <PanelBoundary name="The page footer">
-          <HostedFoot />
-        </PanelBoundary>
       </div>
     </>
   );
@@ -199,9 +176,9 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
       <div className="app">
         <header className="bar">
           <div className="bar-start">
-            {NAV ? <SideToggle /> : null}
+            {OWNER ? <SideToggle /> : null}
             {/* The owner's sidebar carries the name; a reviewer's page, which has none, starts with the mark. */}
-            {NAV ? null : (
+            {OWNER ? null : (
               <span className="bar-mark flex-none" aria-hidden="true">
                 <LogoMark size={18} />
               </span>
@@ -213,15 +190,9 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
           <div className="bar-right">
             <PanelBoundary name="The page bar">
               {/* The page tools, at the top of the page: Annotate (click a part) and Edit text. */}
-              {narrow || !canWrite ? null : <ModeBar />}
+              {narrow ? null : <ModeBar />}
               <ChangesButton />
-              <span
-                className="viewers"
-                role="group"
-                aria-label="On this page"
-                ref={setViewers}
-                hidden
-              />
+              <ReviewerFace />
               <PresencePill />
               <MoreMenu />
               {/* Narrow, the panel is the notes sheet: the same place in the bar opens it. */}
@@ -242,7 +213,7 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
             <Dialogs />
           </PanelBoundary>
         ) : null}
-        {NAV ? (
+        {OWNER ? (
           <PanelBoundary name="The page switcher">
             <OwnerNav />
           </PanelBoundary>
@@ -296,15 +267,13 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
       <a className="skip-link" href="#content">
         Skip to the page
       </a>
-      {NAV ? <WithSidebar>{page}</WithSidebar> : page}
+      {page}
     </TooltipProvider>
   );
 }
 
 /** Draws the page into the body, at once: the code that boots after this finds the markup there. */
 export function mountApp(): void {
-  // A public page's text, written by the service for search engines: the first render clears the body.
-  const text = document.getElementById("page-text");
   const root = createRoot(document.body);
   // The panels have their own boundaries; this one is for what is left (the hooks of App, the tooltip provider).
   flushSync(() =>
@@ -314,14 +283,6 @@ export function mountApp(): void {
       </PanelBoundary>,
     ),
   );
-  if (!text) return;
-  text.setAttribute("aria-hidden", "true");
-  // Also keeps it out of the tab order, text selection and find-in-page (the frame shows the same words).
-  text.inert = true;
-  // Inline: the service styles the article by its id for readers without JavaScript.
-  text.style.cssText =
-    "position:fixed;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)";
-  document.body.append(text);
 }
 
 /**

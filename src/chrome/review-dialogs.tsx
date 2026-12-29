@@ -1,4 +1,4 @@
-// The owner's questions: archive this page (which copies go), share it with one person (a named link), publish it (review-share.tsx).
+// The owner's questions: archive this page (which copies go), share it with one person (a named link).
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -6,7 +6,6 @@ import { useForm } from "react-hook-form";
 import * as z from "zod/mini";
 import { BASE, UNREACHABLE, failure, thisPage } from "./review-env.ts";
 import { copyText } from "./review-clipboard.ts";
-import { PublishDialog } from "./review-share.tsx";
 import { set, useReview } from "./review-store.ts";
 import type { ArchivePlan, ShareMade, ShareOffer } from "./review-types.ts";
 import { Button } from "@/chrome/ui/button";
@@ -318,7 +317,6 @@ function ShareDialog({
 export function Dialogs(): ReactElement | null {
   const ask = useReview((s) => s.ask);
   if (!ask) return null;
-  if (ask.kind === "publish") return <PublishDialog opener={ask.opener} />;
   return ask.kind === "archive" ? (
     <ArchiveDialog plan={ask.plan} done={ask.done} opener={ask.opener} />
   ) : (

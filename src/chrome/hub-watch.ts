@@ -1,4 +1,4 @@
-// What the owner's app does while nobody is looking at it. The local hub only: austere-cloud has no "needs you".
+// What the owner's app does while nobody is looking at it.
 //  - It asks the server whether anything changed (GET /hub/api/pulse, every HubBoot.pulse ms) and reads its lists
 //    again when the answer moved. Asking is not use: the server still idles out, and a tab that finds it gone asks
 //    less often until it is back.
@@ -6,7 +6,7 @@
 //  - When the owner switched notifications on (Settings), it raises one for a page that newly needs them.
 // All of it reads the hub's lists (hub-store.ts): a review page's own connection is one visit's and knows one page.
 import type { PulseResponse, ShellPage } from "../shared/hub-api.ts";
-import { BOOT, CLOUD } from "./hub-env.ts";
+import { BOOT } from "./hub-env.ts";
 import { get } from "./hub-http.ts";
 import { notify, unnotify } from "./hub-notify.ts";
 import { needsYou, reloadForPulse, useHub } from "./hub-store.ts";
@@ -138,7 +138,6 @@ function follow(s: ReturnType<typeof useHub.getState>, app: WatchApp): void {
 
 /** Start watching. Call it before the lists are first read, so the first ask reaches the server before that read. */
 export function startWatch(app: WatchApp): void {
-  if (CLOUD) return;
   useHub.subscribe((s) => {
     // Only a read that lands sets "ready": whoever asked for it (the pulse, a try, the owner), the failure is over.
     if (s.sideStatus === "ready") {

@@ -150,7 +150,6 @@
   --control-h-lg: calc(var(--spacing) * 9); /* 36px: default buttons */
   --touch: calc(var(--spacing) * 11); /* 44px: minimum touch target on phones */
   --dialog-w: calc(var(--spacing) * 120); /* 480px: Share, Archive, hub confirm/prompt */
-  --dialog-w-people: calc(var(--spacing) * 130); /* 520px: the cloud hub's People */
 
   /* type: 5 steps. Weights: 400 body, 500 controls and nav, 600 headings and the active item. No 700. Mono only for
      paths, commands, ids and branches. Text fields are 16px on phones (iOS zooms a focused field under 16px). */
@@ -321,12 +320,11 @@
      shadow colour gives the same dim over light grounds */
   --scrim: color-mix(in srgb, var(--shadow-color) 55%, transparent);
   /* The artifact page (src/runtime/austere.css): Architecture kinds database and message bus, and the success and
-     danger tones; the text on another viewer's name tag, which sits on that viewer's own colour */
+     danger tones */
   --hue-kind-database: #6a46c9;
   --hue-kind-messagebus: #a8336f;
   --hue-tone-success: var(--success);
   --hue-tone-danger: var(--destructive);
-  --hue-name-tag: #ffffff;
   /* The diagrams pack (packs/diagrams/src/diagrams.css): the danger and warning hues, stronger in dark than
      --destructive and --warning; the series hues with no chart slot; the Heatmap's focal cell, the same in both */
   --hue-diagram-red: var(--destructive);

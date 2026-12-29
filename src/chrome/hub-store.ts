@@ -4,24 +4,19 @@
 import { create } from "zustand";
 import type { AccessRequestsResponse } from "../cli/server.ts";
 import type {
-  CloudPagesResponse,
   PagesResponse,
   PagesView,
   ProjectSummary,
   ProjectsResponse,
-  SharedResponse,
   ShellPage,
   SidebarInbox,
   SidebarProjects,
   SidebarResponse,
   SidebarRow,
 } from "../shared/hub-api.ts";
-import { CLOUD_VIEWS, isView } from "./views.ts";
+import { isView } from "./views.ts";
 import type { SideStatus, View } from "./views.ts";
-import { CLOUD } from "./hub-env.ts";
-import { loadHostedPages } from "./hosted-state.ts";
 import { get } from "./hub-http.ts";
-import { sharedPage } from "./review-side.ts";
 import { pinMark, pinsAfterRead } from "./page-actions.ts";
 import { CLOSED_PROJECTS, CLOSED_SECTIONS, flip, store, stored } from "./side-state.ts";
 import { keepMore, sameRun, withMore } from "./side-more.ts";
@@ -29,9 +24,8 @@ import { keepMore, sameRun, withMore } from "./side-more.ts";
 /** The view the hub opened on last. */
 const LAST_VIEW = "austere:hub:view";
 
-/** The view the hub opens on with no other say: the inbox, and on austere-cloud (no inbox) the pages. */
-const HOME: View = CLOUD ? "pages" : "inbox";
-const views = CLOUD ? CLOUD_VIEWS : undefined;
+/** The view the hub opens on with no other say. */
+const HOME: View = "inbox";
 
 export interface State {
   view: View;
@@ -50,13 +44,13 @@ function fromUrl(): State {
   const asked = p.get("view");
   const pagesView: PagesView = p.has("all") ? "all" : p.has("archived") ? "archived" : "open";
   let view: View;
-  if (asked === "search" || isView(asked, views)) view = asked;
+  if (asked === "search" || isView(asked)) view = asked;
   // Links from before the shell: `/?q=…` searched, `/?all=1` and `/?archived=1` were the page lists.
   else if (p.get("q")) view = "search";
   else if (pagesView !== "open") view = "pages";
   else {
     const last = stored<string>(LAST_VIEW, HOME);
-    view = isView(last, views) ? last : HOME;
+    view = isView(last) ? last : HOME;
   }
   return {
     view,
@@ -95,17 +89,10 @@ interface Hub {
   previous: View;
   projects: ProjectSummary[];
   sidePages: ShellPage[];
-  /** austere cloud: the pages other accounts shared with this one, the sidebar's "Shared with you" group (empty locally). */
-  sharedPages: ShellPage[];
-  /** The sidebar's Inbox section; null on austere cloud, which has no such route. */
+  /** The sidebar's Inbox section; null until it is read. */
   sideInbox: SidebarInbox | null;
-  /** The sidebar's Pinned section, in the owner's order; empty hides it (and on austere cloud). */
+  /** The sidebar's Pinned section, in the owner's order; empty hides it. */
   sidePins: SidebarRow[];
-  /**
-   * The local hub: the account's pages on austere cloud that are not pages here, for the "On austere cloud" group of the
-   * sidebar and of Pages. Null until the server has answered (and on austere cloud itself, whose own lists these are).
-   */
-  cloudPages: CloudPagesResponse | null;
   /** Whether the sidebar's lists have been read, are on their way, or could not be. */
   sideStatus: SideStatus;
   /** Whose read the lists on screen came from. */
@@ -114,7 +101,7 @@ interface Hub {
   waitingPeople: number;
   /** Projects the owner folded: they show their pages until then. */
   closedProjects: string[];
-  /** The sidebar's Projects section; null on austere cloud. */
+  /** The sidebar's Projects section; null until it is read. */
   sideProjects: SidebarProjects | null;
   /** Sections the owner folded ("inbox", "projects"). */
   closedSections: string[];
@@ -131,11 +118,9 @@ export const useHub = create<Hub>(() => ({
   previous: initial.view === "search" ? HOME : initial.view,
   projects: [],
   sidePages: [],
-  sharedPages: [],
   sideInbox: null,
   sideProjects: null,
   sidePins: [],
-  cloudPages: null,
   sideStatus: "loading",
   sideCause: "owner",
   waitingPeople: 0,
@@ -211,25 +196,6 @@ export async function loadMoreProject(id: string): Promise<void> {
   );
 }
 
-let cloudLoad: AbortController | null = null;
-
-/**
- * The account's pages on austere cloud. Read apart from the sidebar's lists: the server waits a few seconds on the
- * service, and nothing else waits with it. A read that fails (the local server is gone, or is an older one with no
- * such route) keeps what is shown.
- */
-async function loadCloudPages(): Promise<void> {
-  if (CLOUD) return;
-  cloudLoad?.abort();
-  const mine = (cloudLoad = new AbortController());
-  try {
-    const cloudPages = await get<CloudPagesResponse>("/hub/api/cloud/pages", mine.signal);
-    if (!mine.signal.aborted) set({ cloudPages });
-  } catch {
-    // keep the last answer
-  }
-}
-
 let sideLoad: AbortController | null = null;
 /** A read for the owner has not landed yet: the next one that lands is theirs, whoever asked for it. */
 let ownerWaits = false;
@@ -239,36 +205,23 @@ export async function loadSide(cause: ReadCause = "owner"): Promise<void> {
   sideLoad?.abort();
   const mine = (sideLoad = new AbortController());
   if (cause === "owner") ownerWaits = true;
-  const forOwner = ownerWaits;
   const mark = pinMark();
-  // Not for a read the pulse asked for: a change on this machine says nothing about the account's pages on the
-  // service, and a tab left in the background would have the server ask the service on its own.
-  if (forOwner) void loadCloudPages();
   try {
-    const [p, pages, asks, side, , shared] = await Promise.all([
+    const [p, pages, asks, side] = await Promise.all([
       get<ProjectsResponse>("/hub/api/projects", mine.signal),
-      // The sidebar's rows come from /hub/api/sidebar; the pages are read for the cloud's tree and for a row's ⋯ menu (its copies).
+      // The sidebar's rows come from /hub/api/sidebar; the pages are read for a row's ⋯ menu (its copies).
       get<PagesResponse>("/hub/api/pages", mine.signal),
-      // Access requests are the local server's: the cloud has none.
-      CLOUD
-        ? { waiting: [] }
-        : get<AccessRequestsResponse>("/hub/api/people/requests", mine.signal),
-      CLOUD ? null : get<SidebarResponse>("/hub/api/sidebar", mine.signal),
-      // The Publish item's lock in every menu; never rejects. Only the owner changes it, in Settings: a read the pulse
-      // asked for keeps the last answer (reading Settings also has the server ask Tailscale again).
-      CLOUD || !forOwner ? null : loadHostedPages(mine.signal),
-      // The cloud's pages shared with this account, as a page's own sidebar lists them. A failure lists none.
-      CLOUD ? get<SharedResponse>("/hub/api/shared", mine.signal).catch(() => null) : null,
+      get<AccessRequestsResponse>("/hub/api/people/requests", mine.signal),
+      get<SidebarResponse>("/hub/api/sidebar", mine.signal),
     ]);
     if (mine.signal.aborted) return;
     set({
       projects: p.projects,
       sidePages: pages.pages,
-      sharedPages: shared ? shared.pages.map(sharedPage) : read().sharedPages,
-      sideInbox: side?.inbox ?? null,
-      sideProjects: keepMore(read().sideProjects, side?.projects ?? null),
+      sideInbox: side.inbox,
+      sideProjects: keepMore(read().sideProjects, side.projects),
       // A save of the pin order on its way, or landed since this read began: the owner's order stands.
-      sidePins: pinsAfterRead(mark, read().sidePins, side?.pins),
+      sidePins: pinsAfterRead(mark, read().sidePins, side.pins),
       sideStatus: "ready",
       sideCause: ownerWaits ? "owner" : "pulse",
       waitingPeople: asks.waiting.length,
@@ -328,6 +281,5 @@ export function start(): () => void {
   return () => {
     document.removeEventListener("visibilitychange", onVisible);
     sideLoad?.abort();
-    cloudLoad?.abort();
   };
 }

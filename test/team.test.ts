@@ -108,6 +108,38 @@ test("held notes stay out of the agent's queue and feedback until the owner send
   }
 });
 
+test("a note a hosted page of 0.45.0 left held still shows, and is released and answered here", async () => {
+  const dir = tmp("austere-remote-");
+  const file = path.join(dir, "plan.html");
+  let store = await SessionStore.open(dir);
+  try {
+    const written = store.addUserBatch(
+      store.ensure(file),
+      [{ kind: "message", text: "from the hosted page", id: "m1" }],
+      { author: "Ana", hold: true },
+    );
+    store.close();
+    // 0.45.0 kept which hosted page and row a note came from.
+    const db = new DatabaseSync(path.join(dir, "hub.db"));
+    db.prepare("UPDATE notes SET remote_id = 'page1/note1' WHERE id = ?").run(written.id);
+    db.close();
+
+    store = await SessionStore.open(dir);
+    const s = store.ensure(file);
+    const [held] = store.heldEntries(s);
+    assert.equal(held.author, "Ana");
+    assert.equal(store.release(s, [held.id]).length, 1);
+    const [given] = store.feedback(s).entries;
+    assert.deepEqual([given.author, given.remote], ["Ana", true]);
+    store.addAgentReply(s, "done");
+    assert.ok(held.doneAt, "the reply answers it");
+    assert.equal(new Hub(store.db).notes()[0].remote, 1, "the hub says where it came from");
+  } finally {
+    store.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
 // ── the hub ──
 
 test("the hub records the author and held status, and filters on the author", async () => {

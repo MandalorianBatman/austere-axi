@@ -1,7 +1,7 @@
 // The agent session registry: which harness session wrote, edited or listened to a
 // page. A CLI command reports its caller (caller.ts); the server, or the CLI itself when it
 // works on hub.db directly, records it here. Session ids stay on this machine: nothing in
-// these tables goes into `publish`, `export`, hosted sync or a printed link.
+// these tables goes into `export` or a printed link.
 import crypto from "node:crypto";
 import type * as sqlite from "node:sqlite";
 import { parseSessionOverride, processLiveness } from "./caller.ts";

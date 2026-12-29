@@ -1,15 +1,8 @@
 // The owner's credentials for a test server: the key header that /api/* needs, and the cookie a
 // browser gets from a login code or the owner's remote link (derived from the key, not the key).
-// Loopback alone is not the owner. And the owner's cloud switch, off by default.
-import fs from "node:fs";
+// Loopback alone is not the owner.
 import http from "node:http";
-import path from "node:path";
 import { COOKIE, ownerCookie, ownerCookieName, ownerKey } from "../src/cli/invites.ts";
-
-/** Turn cloud features on in a state dir, as `cloud on` does (they are off by default). */
-export function cloudOn(stateDir: string): void {
-  fs.writeFileSync(path.join(stateDir, "settings.json"), JSON.stringify({ cloud: true }));
-}
 
 export function ownerHeaders(stateDir: string): { "x-austere-key": string; cookie: string } {
   const key = ownerKey(stateDir);

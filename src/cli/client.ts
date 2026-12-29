@@ -387,8 +387,7 @@ export interface BrowserCommand {
 /**
  * What opens `target` in the default browser on `platform`, or null for anything but an http(s)
  * URL: a `file:` link, another app's scheme, a path or an option such as `-a` would start a
- * program, not a browser. `target` can come from another machine (`cloud login` opens the link the
- * sign-in service answers with), so no shell reads it. `cmd /c start` took `&`, `|`, `>` and
+ * program, not a browser. No shell reads it. `cmd /c start` took `&`, `|`, `>` and
  * `%VAR%` in a link as its own syntax: it opened the link cut short and ran the rest as a command.
  * rundll32 hands its whole argument to the URL handler, and is named by its full path because Node
  * looks for a bare name in the working directory first (programs.ts).

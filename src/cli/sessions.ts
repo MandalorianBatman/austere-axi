@@ -45,7 +45,7 @@ export interface UserEntry {
   discarded?: boolean;
   workAt?: number;
   releasedAt?: number;
-  /** From a hosted page (peer.ts); `remoteId` is `<pageId>/<noteId>`. */
+  /** From a hosted page of 0.45.0 or older; `remoteId` is `<pageId>/<noteId>`. */
   remote?: true;
   remoteId?: string;
 }
@@ -491,8 +491,7 @@ export class SessionStore {
   /**
    * Reviewer sent a batch of items. Returns the transcript entry, already on disk.
    * `author` is a team reviewer's name (empty: the owner), `deviceId` their device. `hold` keeps it from the
-   * agent until the owner releases it. `remote` is the note's row on a hosted page
-   * (`<pageId>/<noteId>`), and `at` when it was written there.
+   * agent until the owner releases it.
    */
   addUserBatch(
     s: Session,
@@ -502,7 +501,6 @@ export class SessionStore {
       author = "",
       deviceId = "",
       hold = false,
-      remote = "",
       at = Date.now(),
       released = false,
       sender = "",
@@ -511,7 +509,6 @@ export class SessionStore {
       author?: string;
       deviceId?: string;
       hold?: boolean;
-      remote?: string;
       at?: number;
       /** Released as it is sent: an agent session's note, which needs no owner to let it through. */
       released?: boolean;
@@ -532,7 +529,6 @@ export class SessionStore {
     if (author) entry.author = author;
     if (deviceId) entry.deviceId = deviceId;
     if (hold) entry.held = true;
-    if (remote) Object.assign(entry, { remote: true, remoteId: remote });
     if (released && !hold) entry.releasedAt = at;
     if (sender) this.senders.set(entry.id, sender);
     this.tx(() => {
@@ -544,13 +540,6 @@ export class SessionStore {
     });
     s.transcript.push(entry);
     return entry;
-  }
-
-  /** The note that came from a hosted page's row `remoteId`, if this session has it. */
-  byRemote(s: Session, remoteId: string): UserEntry | null {
-    return (
-      s.transcript.find((e): e is UserEntry => e.role === "user" && e.remoteId === remoteId) ?? null
-    );
   }
 
   /** Held entries, oldest first. */

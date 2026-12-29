@@ -41,14 +41,9 @@ export interface EditItem {
   new: string;
 }
 
-/**
- * Messages the annotator posts to the chrome. For presence: `focus` is the statement this viewer
- * clicked, `writing` whether the note box has the keyboard.
- */
+/** Messages the annotator posts to the chrome. */
 export type AnnotatorMessage =
   | { type: "annotate"; item: AnnotationItem }
-  | { type: "focus"; id: string }
-  | { type: "writing"; on: boolean }
   | { type: "toggle-mode" }
   | { type: "history"; id: string }
   | { type: "note-action"; action: NoteAction; id: string }
@@ -188,8 +183,7 @@ export interface AnnotatorOptions {
 }
 
 export interface Annotator {
-  /** `readOnly`: the viewer can no longer write, so a note being typed joins the queue instead of going away. */
-  setMode(next: unknown, readOnly?: boolean): void;
+  setMode(next: unknown): void;
   /** Whether Ctrl/Cmd+K and Ctrl/Cmd+B in the frame go to the chrome (the owner's quick switcher and sidebar) instead of the browser. */
   setQuickSwitch(on: boolean): void;
   /** How many revisions changed each statement (the owner's history); a statement with earlier versions gets a History button in its popover. */
@@ -209,15 +203,6 @@ export interface Annotator {
   /** Scrolls to the statement and, unless `flash` is false, flashes it. */
   reveal(id: string, map?: StatementMap, refsTo?: RefsTo, flash?: boolean): boolean;
   highlight(ids: string[], scroll?: boolean): number;
-  focus(marks: FocusMark[]): void;
-}
-
-/** Another viewer's last click (presence): outlined in their colour, labelled with their name. */
-export interface FocusMark {
-  statement: string;
-  name: string;
-  /** `#rrggbb`. */
-  colour: string;
 }
 
 interface Point {
@@ -633,8 +618,6 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     popHistory.hidden = n < 2;
     popHistory.textContent = `History (${n})`;
   }
-  popText.addEventListener("focus", () => post({ type: "writing", on: true }));
-  popText.addEventListener("blur", () => post({ type: "writing", on: false }));
 
   let draft: Draft | null = null;
   let pendingSelection: OpenRequest | null = null;
@@ -892,7 +875,6 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       if (part && excerpt === detail?.part) excerpt = undefined;
     }
     const statement = statementOf(target);
-    post({ type: "focus", id: statement.id });
     draft = {
       target,
       piece,
@@ -941,7 +923,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   }
 
   function close() {
-    // A hidden textarea may keep focus; blur it so "writing" ends with the note box.
+    // A hidden textarea may keep focus.
     if (document.activeElement === popText) popText.blur();
     pop.hidden = true;
     hover.classList.remove("locked");
@@ -1417,13 +1399,6 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     });
   }
 
-  // Other viewers' focus: one outline per statement, in the first viewer's colour, with a
-  // name tag per viewer. Redrawn with the marks, so it follows the statement.
-  const focusLayer = document.createElement("div");
-  focusLayer.setAttribute(UI_ATTR, "");
-  root.appendChild(focusLayer);
-  let focused: FocusMark[] = [];
-
   function drawMarks() {
     const [map, refsTo]: [StatementMap?, RefsTo?] = marked && lookup ? lookup() : [];
     // Statements that render nothing, or sit scrolled out of their container, get no mark.
@@ -1462,19 +1437,13 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   function scheduleLayout() {
     if (
       layoutRaf ||
-      (!marked &&
-        hover.hidden &&
-        !focused.length &&
-        !hasActiveNotes() &&
-        !applied.length &&
-        !editsWaiting())
+      (!marked && hover.hidden && !hasActiveNotes() && !applied.length && !editsWaiting())
     )
       return;
     layoutRaf = requestAnimationFrame(() => {
       layoutRaf = 0;
       if (editsStale()) applyEdits();
       if (marked) drawMarks();
-      if (focused.length) drawFocus();
       if (hasActiveNotes()) drawNotes();
       placeHover();
     });
@@ -1696,45 +1665,6 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     return list.length;
   }
 
-  function drawFocus() {
-    const [map, refsTo]: [StatementMap?, RefsTo?] = focused.length && lookup ? lookup() : [];
-    const byStatement = new Map<string, FocusMark[]>();
-    for (const m of focused)
-      byStatement.set(m.statement, [...(byStatement.get(m.statement) ?? []), m]);
-    const outlines: HTMLDivElement[] = [];
-    for (const [statement, viewers] of byStatement) {
-      // Every visible element of the statement is outlined (an edge's line and label, a reused
-      // component); the first one carries the name tags.
-      let tagged = false;
-      for (const el of outermost([statement], map, refsTo)) {
-        const box = visibleBox(el);
-        if (!box) continue;
-        const o = overlay(box, "austere-focus");
-        o.style.setProperty("--austere-viewer", viewers[0].colour);
-        if (!tagged) {
-          tagged = true;
-          const tags = document.createElement("div");
-          tags.className = "austere-focus-names";
-          for (const v of viewers) {
-            const tag = document.createElement("span");
-            tag.textContent = v.name;
-            tag.style.background = v.colour;
-            tags.appendChild(tag);
-          }
-          o.appendChild(tags);
-        }
-        outlines.push(o);
-      }
-    }
-    focusLayer.replaceChildren(...outlines);
-  }
-
-  /** Shows these viewers' focus until called again; an empty list clears. */
-  function focus(marks: FocusMark[]) {
-    focused = marks;
-    drawFocus();
-  }
-
   return {
     setQuickSwitch(on: boolean) {
       quickSwitch = on;
@@ -1743,9 +1673,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       historyCounts = counts;
       if (draft) renderHistory();
     },
-    setMode(next: unknown, readOnly = false) {
+    setMode(next: unknown) {
       endEdit(true);
-      if (readOnly && popText.value.trim()) queue();
       mode = next === "annotate" || next === "edit" ? next : "pointer";
       noNotes = next === "read";
       const html = document.documentElement.classList;
@@ -1790,6 +1719,5 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     flash,
     reveal,
     highlight,
-    focus,
   };
 }

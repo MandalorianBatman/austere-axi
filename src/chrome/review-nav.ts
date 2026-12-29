@@ -1,14 +1,12 @@
 // The owner's way between pages and the hub, in the review header only: the data and actions behind the
 // breadcrumb, the copy switcher, the quick switcher (Ctrl/Cmd+K) and "Next page with unanswered notes". The markup is
-// review-nav.tsx. Reviewers never load it, nor do hosted pages without a signed-in account; its routes (/hub/api/*)
-// answer the owner, or on austere-cloud the signed-in account.
+// review-nav.tsx. Reviewers never load it; its routes (/hub/api/*) answer the owner.
 import { create } from "zustand";
 import type { CopySummary, InboxResponse, SearchResponse, ShellPage } from "../shared/hub-api.ts";
 import { flash } from "./review-banner.ts";
-import { hostedLocked, loadHostedPages } from "./hosted-state.ts";
-import { openPublish, showShare } from "./review-share.ts";
+import { showShare } from "./review-share.ts";
 import { post } from "./review-bridge.ts";
-import { HOSTED, SID, onPageLeave, openHref, thisPage } from "./review-env.ts";
+import { SID, onPageLeave, openHref, thisPage } from "./review-env.ts";
 
 interface NavState {
   /** This page and its copies in other worktrees; null until the hub answers. */
@@ -48,12 +46,11 @@ onPageLeave(() => {
   part = null;
 });
 
-/** Read what the address says to do (`#part=` outlines a statement, `#share` and `#publish` bring the Share section and the Publish form), then drop it. */
+/** Read what the address says to do (`#part=` outlines a statement, `#share` brings the Share section), then drop it. */
 function readFragment(): void {
   const fragment = new URLSearchParams(location.hash.slice(1));
-  const asked = ["part", "share", "publish"].filter((k) => fragment.has(k));
+  const asked = ["part", "share"].filter((k) => fragment.has(k));
   if (!asked.length) return;
-  const page = thisPage();
   part = fragment.get("part") ?? part;
   for (const k of asked) fragment.delete(k);
   history.replaceState(
@@ -62,9 +59,6 @@ function readFragment(): void {
     `${location.pathname}${location.search}${fragment.size ? `#${fragment}` : ""}`,
   );
   if (asked.includes("share")) showShare();
-  // The lock is read from the server first: the setting may not be known yet.
-  if (asked.includes("publish"))
-    void loadHostedPages(page.signal).then(() => page.live() && !hostedLocked() && openPublish());
 }
 
 /** The owner's page only. A link of a sidebar row to this very page changes only the fragment: that is heard too. */
@@ -126,14 +120,11 @@ function remember(r: Recent): void {
   }
 }
 
-/** Where a page opens: the local hub's redirect to its newest copy, or on austere-cloud the page itself. */
-export const openUrl = (id: string, extra = ""): string =>
-  HOSTED ? `/p/${id}${extra}` : `/hub/open/${id}${extra}`;
+/** Where a page opens: the hub's redirect to its newest copy. */
+export const openUrl = (id: string, extra = ""): string => `/hub/open/${id}${extra}`;
 
 /** Reads this page's summary from the hub, for the breadcrumb and the copy switcher, and files it under "opened lately". */
 export async function loadPage(signal: AbortSignal): Promise<void> {
-  // The cloud has no per-page summary: the crumb takes its project from the sidebar's list.
-  if (HOSTED) return;
   const visit = thisPage();
   try {
     const r = await fetch(`/hub/api/page/${visit.id}`, { signal });

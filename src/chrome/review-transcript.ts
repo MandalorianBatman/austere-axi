@@ -1,4 +1,4 @@
-// The conversation's entries: merged in from the server's events (or, hosted, the socket's rows), and older ones on request.
+// The conversation's entries: merged in from the server's events, and older ones on request.
 import { thisPage } from "./review-env.ts";
 import { S, set } from "./review-store.ts";
 import type { Entry } from "./review-types.ts";

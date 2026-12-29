@@ -5,7 +5,6 @@
 // "Next unanswered page"; a reviewer sees none of it. Set HUB_SHOTS to a folder to keep screenshots.
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -13,7 +12,6 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import type { Browser, BrowserContext, Page } from "playwright-core";
-import type { CloudPage, CloudPagesResponse } from "../../src/shared/hub-api.ts";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { ownerKey } from "../../src/cli/invites.ts";
 import { claimLink, ownerHeaders } from "../owner.ts";
@@ -152,7 +150,6 @@ before(async () => {
     AUSTERE_AXI_PORT: String(port),
     AUSTERE_AXI_NO_TAILSCALE: "1",
     AUSTERE_AXI_LINK_HOST: "127.0.0.1",
-    AUSTERE_AXI_CLOUD_URL: "http://127.0.0.1:9",
     AUSTERE_AXI_NO_OPEN: "1",
     OPENUI_TELEMETRY_DISABLED: "1",
   };
@@ -488,7 +485,6 @@ test("sidebar row ⋯ menu: hover swaps the time for it, click and right-click o
       "open-copy",
       "copy-link",
       "share",
-      "publish",
       "move",
       "pin",
       "copy-path",
@@ -539,7 +535,6 @@ test("sidebar row ⋯ menu: hover swaps the time for it, click and right-click o
       "open",
       "copy-link",
       "share",
-      "publish",
       "move",
       "pin",
       "copy-path",
@@ -575,8 +570,8 @@ test("review page: ⋯ menu has the page's items in order; a sidebar row there h
     await page.locator(`${OPEN} [data-cmd="goto"]`).waitFor();
     const header = await menuCmds(page);
     assert.deepEqual(
-      header.slice(0, 8),
-      ["open-copy", "copy-link", "share", "publish", "move", "pin", "copy-path", "archive"],
+      header.slice(0, 7),
+      ["open-copy", "copy-link", "share", "move", "pin", "copy-path", "archive"],
       "the page's items come first, in the one order",
     );
     assert.ok(header.indexOf("goto") > header.indexOf("archive"), "this page's commands follow");
@@ -592,7 +587,6 @@ test("review page: ⋯ menu has the page's items in order; a sidebar row there h
       "open",
       "copy-link",
       "share",
-      "publish",
       "move",
       "pin",
       "copy-path",
@@ -710,7 +704,6 @@ test("Pages: one list by last activity; each row has the status icon, title, una
       "open",
       "copy-link",
       "share",
-      "publish",
       "move",
       "pin",
       "copy-path",
@@ -1284,163 +1277,6 @@ test("a refresh keeps focus and scroll; a slow answer to an older request never 
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
-  }
-});
-
-// The hosted chrome's CSP, as austere-cloud's shell sends it (src/serve.ts `shell()`, read off the Worker's real
-// answer): only the hash differs, because the boot script is the page's own. Nothing allows eval or inline script; style-src
-// allows 'unsafe-inline', which is what Radix (popper, portals) and Sonner need for their inline `style`.
-const HOSTED_CSP = (hashes: string[]): string =>
-  `default-src 'none'; script-src 'self' ${hashes.map((h) => `'sha256-${h}'`).join(" ")}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
-
-/** Serves the page at `where` with that CSP (the page's inline scripts allowed by hash, as the shell does); reports violations. */
-async function underHostedCsp(
-  context: BrowserContext,
-  where: (pathname: string) => boolean,
-): Promise<{ page: Page; problems: string[] }> {
-  const page = await context.newPage();
-  const problems: string[] = [];
-  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
-  page.on("console", (m) => {
-    if (m.type() === "error") problems.push(`console error: ${m.text()}`);
-  });
-  await page.addInitScript(() => {
-    document.addEventListener("securitypolicyviolation", (e) =>
-      console.error(`CSP ${e.violatedDirective}: ${e.blockedURI} ${e.sample}`),
-    );
-  });
-  await page.route(
-    (url) => where(url.pathname),
-    async (route) => {
-      if (route.request().resourceType() !== "document") return route.continue();
-      const res = await route.fetch();
-      const body = await res.text();
-      const hashes = [...body.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(
-        (m) => createHash("sha256").update(m[1]).digest("base64"),
-      );
-      await route.fulfill({
-        response: res,
-        body,
-        headers: {
-          ...res.headers(),
-          "content-security-policy": HOSTED_CSP(hashes),
-        },
-      });
-    },
-  );
-  return { page, problems };
-}
-
-test("the hub under the hosted chrome's CSP: toast, select, tabs and tooltips draw with no violation", async (t) => {
-  if (skipReason) return t.skip(skipReason);
-  const context = await browser.newContext({
-    viewport: { width: 1280, height: 900 },
-  });
-  const { page, problems } = await underHostedCsp(context, (p) => p === "/");
-  try {
-    const { data } = await call<{ code: string }>("POST", "/api/login", {});
-    await page.goto(`http://127.0.0.1:${port}/?view=notes&login=${data.code}`);
-    await page.getByRole("combobox", { name: "Status" }).click();
-    await page.getByRole("option", { name: "Unanswered" }).click();
-    await page.getByRole("button", { name: "Filter" }).click();
-    await page.waitForURL(/status=unanswered/);
-    await page.getByRole("link", { name: "Pages" }).first().click();
-    await page.getByRole("tab", { name: /Everything/ }).click();
-    await pageRows(page).filter({ hasText: "Quiet page" }).click({ button: "right" });
-    await page.locator(`${OPEN} [data-cmd="archive"]`).click();
-    await page.locator("[data-sonner-toast]", { hasText: "Archived “Quiet page”" }).waitFor();
-    await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
-    await page
-      .locator("[data-sonner-toast]", { hasText: "Archived “Quiet page”" })
-      .waitFor({ state: "detached" });
-    // The Inbox row's archive icon has a tooltip.
-    await page.goto(`http://127.0.0.1:${port}/?view=inbox`);
-    await page.locator(".irow", { hasText: "Quiet page" }).hover();
-    await page.getByRole("button", { name: /^Archive Quiet page/ }).hover();
-    await page.getByRole("tooltip").first().waitFor();
-    assert.deepEqual(problems, []);
-  } finally {
-    await context.close();
-  }
-});
-
-test("the review page under the hosted chrome's CSP: ⋯ menu, Share dialog, sidebar and its sheet draw in place, no violation", async (t) => {
-  if (skipReason) return t.skip(skipReason);
-  for (const width of [1280, 390]) {
-    const { data } = await call<{ code: string }>("POST", "/api/login", {});
-    const context = await browser.newContext({
-      viewport: { width, height: width > 500 ? 900 : 844 },
-    });
-    const { page, problems } = await underHostedCsp(context, (p) => p === `/s/${ids.plan}`);
-    try {
-      await page.goto(`http://127.0.0.1:${port}/?view=inbox&login=${data.code}`);
-      await page.goto(`http://127.0.0.1:${port}/s/${ids.plan}`);
-      await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
-      const view = page.viewportSize()!;
-      /** Popper's inline transform put the content beside its trigger, not at the page's corner (where CSS alone leaves it). */
-      const nearTrigger = async (trigger: string, content: string): Promise<void> => {
-        const t = (await page.locator(trigger).boundingBox())!;
-        const c = (await page.locator(content).boundingBox())!;
-        assert.ok(
-          c.y >= t.y + t.height - 8 && c.y < t.y + t.height + 40,
-          `${content} sits under ${trigger}: ${JSON.stringify({ t, c })}`,
-        );
-        assert.ok(
-          c.x >= 0 && c.x + c.width <= view.width + 1,
-          `${content} is on screen: ${JSON.stringify(c)}`,
-        );
-      };
-      // The ⋯ menu.
-      await page.click(".menu-btn");
-      await page.getByRole("menu").waitFor();
-      await nearTrigger(".menu-btn", '[role="menu"]');
-      await page.keyboard.press("Escape");
-      await page.getByRole("menu").waitFor({ state: "detached" });
-
-      if (width > 500) {
-        // The Share dialog (owner's, local server).
-        await page.click('[data-share="new-link"]');
-        const dialog = page.getByRole("dialog", {
-          name: "Share with one person",
-        });
-        await dialog.waitFor();
-        const box = (await dialog.boundingBox())!;
-        assert.ok(Math.abs(box.x + box.width / 2 - view.width / 2) < 2, "the dialog is centred");
-        await page.keyboard.press("Escape");
-        await dialog.waitFor({ state: "detached" });
-        // The sidebar, wide: open from the start; it collapses and opens again, the page follows.
-        const side = page.locator('[data-slot="sidebar"]');
-        const toggle = page.getByRole("button", { name: /Toggle the projects sidebar/ });
-        await side.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
-        await side.getByRole("button", { name: "Collapse sidebar" }).click();
-        await page
-          .locator('[data-slot="sidebar"][data-state="collapsed"]')
-          .waitFor({ state: "attached" });
-        await toggle.click();
-        await page
-          .locator('[data-slot="sidebar"][data-state="expanded"]')
-          .waitFor({ state: "attached" });
-        await side.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
-      } else {
-        // The sidebar, narrow: a sheet at the left edge, full height, over a scrim.
-        await page.getByRole("button", { name: /Toggle the projects sidebar/ }).click();
-        const sheet = page.locator('[data-sidebar="sidebar"][data-mobile="true"]');
-        await sheet.locator(".proj-pages").getByRole("link", { name: "Waiting page" }).waitFor();
-        await page.waitForFunction(
-          () => document.querySelector('[data-mobile="true"]')!.getBoundingClientRect().x === 0,
-        );
-        const box = (await sheet.boundingBox())!;
-        assert.ok(
-          box.x === 0 && box.height >= view.height - 1,
-          `the sheet is at the edge: ${JSON.stringify(box)}`,
-        );
-        await page.keyboard.press("Escape");
-        await sheet.waitFor({ state: "detached" });
-      }
-      assert.deepEqual(problems, [], `at ${width}px`);
-    } finally {
-      await context.close();
-    }
   }
 });
 
@@ -2627,7 +2463,7 @@ test("a menu that closed takes no focus back from what was opened since: ⋯ pre
   }
 });
 
-test("Share section: named links with Copy and Revoke, Publish locked while Hosted pages is off, Share… and Publish in the menus, the Settings switch", async (t) => {
+test("Share section: named links with Copy and Revoke, the page as one file, Share… in the menus", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const id = await open(
     writePage(path.join(MAIN, "docs", "sharing.html"), "Sharing page", "to be shared"),
@@ -2639,12 +2475,9 @@ test("Share section: named links with Copy and Revoke, Publish locked while Host
     asOwner(),
   );
   assert.equal(made.status, 200, JSON.stringify(made.data));
-  const hosted = (on: boolean) => call("POST", "/hub/api/settings/hosted-pages", { on }, asOwner());
   const { page, context, problems } = await ownerTab();
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   try {
-    // No cloud account here: Hosted pages starts off.
-    assert.equal((await hosted(false)).status, 200);
     await page.goto(`http://127.0.0.1:${port}/s/${id}`);
     await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
     const share = page.locator("#panel-share");
@@ -2660,38 +2493,19 @@ test("Share section: named links with Copy and Revoke, Publish locked while Host
     );
     await share.locator('[data-share="new-link"]').waitFor();
 
-    // Publish is grey with a lock; its tooltip names the switch; a click does nothing.
-    const publish = share.locator('[data-prop="publish"]');
-    await publish.waitFor();
-    assert.equal(await publish.getAttribute("aria-disabled"), "true");
-    assert.equal(await publish.locator("svg").count(), 1, "a lock");
-    // Reached by the keyboard, it shows its tooltip, which names the switch.
-    await publish.focus();
-    await page.locator('[role="tooltip"]').first().waitFor();
-    assert.match(
-      await page.locator('[role="tooltip"]').first().innerText(),
-      /Settings.*Hosted pages/,
-    );
-    // The tip sits 6px under the button: no arrow adds its own room.
-    const tipGap = await page.evaluate(
-      () =>
-        document.querySelector("[data-radix-popper-content-wrapper]")!.getBoundingClientRect().top -
-        document.querySelector('[data-prop="publish"]')!.getBoundingClientRect().bottom,
-    );
-    assert.ok(Math.abs(tipGap - 6) <= 1, `tip gap ${tipGap}`);
-    await page.keyboard.press("Escape");
-    await publish.click({ force: true });
-    assert.equal(await page.getByRole("dialog").count(), 0);
-    // The ⋯ menu: Share… and Publish in their places, Publish locked.
+    // The page as one file: a download that carries no server address.
+    const saved = page.waitForEvent("download");
+    await share.locator('[data-share="export"]').click();
+    const file = await saved;
+    assert.match(file.suggestedFilename(), /^sharing.*\.html$/);
+    const text = fs.readFileSync(await file.path(), "utf8");
+    assert.match(text, /to be shared/);
+    assert.doesNotMatch(text, /127\.0\.0\.1/);
+    // The ⋯ menu has Share… after Copy link.
     await page.click(".menu-btn");
     await page.locator(`${OPEN} [data-cmd="goto"]`).waitFor();
     const cmds = await menuCmds(page);
     assert.equal(cmds.indexOf("share"), cmds.indexOf("copy-link") + 1);
-    assert.equal(cmds.indexOf("publish"), cmds.indexOf("share") + 1);
-    const item = page.locator(`${OPEN} [data-cmd="publish"]`);
-    assert.equal(await item.getAttribute("data-locked"), "true");
-    // The reason is visible in the item, not only a title.
-    assert.match(await item.innerText(), /Settings.*Hosted pages/);
     await page.keyboard.press("Escape");
 
     // Revoke stops the link.
@@ -2705,62 +2519,29 @@ test("Share section: named links with Copy and Revoke, Publish locked while Host
     );
     assert.ok(!people.data.links.some((l) => l.id === made.data.id));
 
-    // The hub's row menu: Publish is locked there too; Share… opens the page with the Share section in view.
+    // The hub's row menu: Share… opens the page with the Share section in view.
     await page.goto(`http://127.0.0.1:${port}/?view=pages`);
     const hubRow = pageRows(page).filter({ hasText: "Sharing page" });
     await hubRow.click({ button: "right" });
     await page.locator(OPEN).waitFor();
-    assert.equal(
-      await page.locator(`${OPEN} [data-cmd="publish"]`).getAttribute("data-locked"),
-      "true",
-    );
     await page.locator(`${OPEN} [data-cmd="share"]`).click();
     await page.waitForURL(`**/s/${id}`);
     await page.waitForFunction(() => document.activeElement?.id === "panel-share");
     assert.equal(new URL(page.url()).hash, "", "the fragment is dropped");
-
-    // Settings: the Hosted pages switch unlocks Publish everywhere.
-    await page.goto(`http://127.0.0.1:${port}/?view=settings`);
-    const sw = page.locator("#set-hosted-pages");
-    await sw.waitFor();
-    assert.equal(await sw.getAttribute("aria-checked"), "false");
-    await sw.click();
-    await page.waitForFunction(
-      () => document.querySelector("#set-hosted-pages")?.getAttribute("aria-checked") === "true",
-    );
-    await page.goto(`http://127.0.0.1:${port}/s/${id}`);
-    const unlocked = page.locator('#panel-share [data-prop="publish"]:not([data-locked])');
-    await unlocked.waitFor();
-    await unlocked.click();
-    const dialog = page.getByRole("dialog", { name: "Publish a hosted link" });
-    await dialog.waitFor();
-    await dialog.getByLabel("Invite people").fill("Ben");
-    await dialog.getByLabel("Invites last").selectOption("7d");
-    await dialog.getByRole("button", { name: "Publish", exact: true }).click();
-    // Cloud features are off on this server: the refusal is shown, nothing is published.
-    await dialog.getByRole("alert").waitFor();
-    assert.equal(await dialog.getByRole("button", { name: "Copy hosted link" }).count(), 0);
-    await page.keyboard.press("Escape");
-    assert.deepEqual(
-      problems.filter((p) => !/409|502/.test(p)),
-      [],
-    );
+    assert.deepEqual(problems, []);
   } finally {
-    await hosted(false);
     await context.close();
   }
 });
 
-test("review ⋯ → Share… brings the Share section into view (panel closed, and a phone); #publish opens the form only when Hosted pages is on", async (t) => {
+test("review ⋯ → Share… brings the Share section into view (panel closed, and a phone)", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const id = await open(
     writePage(path.join(MAIN, "docs", "anchors.html"), "Anchors page", "anchored"),
   );
-  const hosted = (on: boolean) => call("POST", "/hub/api/settings/hosted-pages", { on }, asOwner());
   const { page, context, problems } = await ownerTab();
   const phone = await ownerTab(390);
   try {
-    assert.equal((await hosted(false)).status, 200);
     await page.goto(`http://127.0.0.1:${port}/s/${id}`);
     await page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
     // Panel collapsed first.
@@ -2771,17 +2552,6 @@ test("review ⋯ → Share… brings the Share section into view (panel closed, 
     await page.waitForFunction(() => document.activeElement?.id === "panel-share");
     assert.equal(await page.locator(".panel-toggle").getAttribute("aria-expanded"), "true");
 
-    // #publish while Hosted pages is off: nothing opens.
-    await page.goto(`http://127.0.0.1:${port}/s/${id}#publish`);
-    await page.locator("#panel-share").waitFor();
-    await page.waitForTimeout(500);
-    assert.equal(await page.getByRole("dialog").count(), 0);
-    // On: the form opens, and the fragment is gone.
-    assert.equal((await hosted(true)).status, 200);
-    await page.goto(`http://127.0.0.1:${port}/s/${id}#publish`);
-    await page.getByRole("dialog", { name: "Publish a hosted link" }).waitFor();
-    assert.equal(new URL(page.url()).hash, "");
-
     // A phone: Share… opens the sheet with the section focused.
     await phone.page.goto(`http://127.0.0.1:${port}/s/${id}`);
     await phone.page.frameLocator(".frame").locator('[data-oui-id="intro"]').waitFor();
@@ -2791,340 +2561,7 @@ test("review ⋯ → Share… brings the Share section into view (panel closed, 
     assert.ok(await phone.page.locator("#panel-share").isVisible());
     assert.deepEqual(problems, []);
   } finally {
-    await hosted(false);
     await phone.context.close();
-    await context.close();
-  }
-});
-
-test("Publish form: Public takes a name instead of invites, and their notes always wait", async (t) => {
-  if (skipReason) return t.skip(skipReason);
-  const id = await open(
-    writePage(path.join(MAIN, "docs", "public-pub.html"), "Public pub", "published, public"),
-  );
-  const hosted = (on: boolean) => call("POST", "/hub/api/settings/hosted-pages", { on }, asOwner());
-  const { page, context } = await ownerTab();
-  const url = "https://pages.example/read/one";
-  try {
-    assert.equal((await hosted(true)).status, 200);
-    let sent: unknown;
-    let answer: object = { public: true, public_error: null, unlisted: true };
-    await page.route("**/hub/api/page/*/publish", (route) => {
-      sent = route.request().postDataJSON();
-      return route.fulfill({ json: { ok: true, url, invites: [], ...answer } });
-    });
-    // Published and public: the panel's mode line and link say so.
-    await page.route("**/hub/api/page/*/hosted", (route) =>
-      route.fulfill({
-        json: {
-          hosted: {
-            id: "one",
-            url,
-            public: true,
-            unlisted: true,
-            auto: false,
-            presence: false,
-            invites: [],
-          },
-          hosted_pages: true,
-          signed_in: true,
-        },
-      }),
-    );
-    await page.goto(`http://127.0.0.1:${port}/s/${id}#publish`);
-    const dialog = page.getByRole("dialog", { name: "Publish a hosted link" });
-    await dialog.waitFor();
-    await dialog.getByText("It stops being public if you publish it this way.").waitFor();
-    const auto = dialog.getByRole("checkbox", { name: "Send their notes straight to the agent" });
-    await page.waitForFunction(
-      () => !document.querySelector<HTMLInputElement>("#pub-auto")!.disabled,
-    );
-    await auto.check();
-    await dialog.getByLabel("Invite people").fill("Ben");
-    await dialog.getByText(/and read it\. People sign in to write notes\./).waitFor();
-    await dialog.getByRole("radio", { name: "Public" }).check();
-    assert.equal(await auto.isChecked(), false);
-    assert.equal(await auto.isDisabled(), true);
-    assert.equal(await dialog.getByLabel("Invite people").count(), 0);
-    assert.equal(await dialog.getByText("It stops being public").count(), 0);
-    await dialog.getByLabel("Name shown on the page").fill("Ana");
-    await dialog.getByRole("button", { name: "Publish", exact: true }).click();
-    const done = page.getByRole("dialog", { name: "Published" });
-    assert.equal(await done.getByLabel("Hosted link").inputValue(), url);
-    assert.deepEqual(sent, { public: true, byline: "Ana" });
-    await done.getByText("Anyone with this link can read the page.").waitFor();
-    await done.getByRole("button", { name: "Done" }).click();
-    const share = page.locator("#panel-share");
-    assert.match(await share.locator('[data-share-row="mode"]').innerText(), /^Public · /);
-    assert.match(
-      await share.locator('[data-share-row="hosted"]').innerText(),
-      /pages\.example\/read\/one/,
-    );
-    // Not made public: the form says so, and not that anyone can read the page.
-    answer = { public: false, public_error: "published but not public", unlisted: false };
-    await share.getByRole("button", { name: "Invite" }).click();
-    await dialog.getByRole("radio", { name: "Public" }).check();
-    await dialog.getByRole("button", { name: "Publish", exact: true }).click();
-    await done.getByText("published but not public").waitFor();
-    assert.equal(await done.getByText("Anyone with this link").count(), 0);
-  } finally {
-    await hosted(false);
-    await context.close();
-  }
-});
-
-// ── the account's pages on austere cloud, in the local hub's lists ──
-
-test("On austere cloud: the account's cloud pages under the sidebar's lists and under Pages; a row opens the service in a new tab; quiet when cloud is off, signed out or not reached", async (t) => {
-  if (skipReason) return t.skip(skipReason);
-  const { page, context, problems } = await ownerTab();
-  const CLOUD = "https://cloud.example";
-  const DAY = 86_400_000;
-  const cloudPage = (n: number, more: Partial<CloudPage> = {}): CloudPage => ({
-    id: String(n).repeat(22),
-    title: `Cloud page ${n}`,
-    url: `${CLOUD}/p/${String(n).repeat(22)}`,
-    expires_at: Date.now() + (n + 9) * DAY,
-    public: false,
-    ...more,
-  });
-  const answer = (
-    state: CloudPagesResponse["state"],
-    pages: CloudPage[] = [],
-  ): CloudPagesResponse => ({
-    state,
-    service: CLOUD,
-    account: state === "ok" || state === "unreachable" ? "ana@example.com" : null,
-    pages,
-  });
-  let now = answer("off");
-  /** "23 Dec 2026" for the day `days` from now, as the browser (in this process's time zone) writes it. */
-  const expiryDate = (days: number): string => {
-    const d = new Date(Date.now() + days * DAY);
-    const month = d.toLocaleString("en", { month: "short" });
-    return `${d.getDate()} ${month} ${d.getFullYear()}`;
-  };
-  const side = page.locator("#side");
-  const section = side.getByRole("group", { name: "On austere cloud" });
-  const list = page.locator(".cloud-group");
-  /** The hub reads its lists again, as it does when the owner comes back to the tab. */
-  const readAgain = async (): Promise<void> => {
-    const read = page.waitForResponse("**/hub/api/cloud/pages");
-    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await read;
-  };
-  try {
-    // This server has cloud features off (the default): its own answer draws no group.
-    const own = await call<CloudPagesResponse>("GET", "/hub/api/cloud/pages", undefined, asOwner());
-    assert.equal(own.data.state, "off");
-    await page.goto(`http://127.0.0.1:${port}/?view=pages`);
-    await pageRows(page).first().waitFor();
-    await readAgain();
-    assert.equal(await section.count(), 0);
-    assert.equal(await list.count(), 0);
-
-    // From here the route's answer is this test's; the service itself is a blank page.
-    await page.route("**/hub/api/cloud/pages", (r) => r.fulfill({ json: now }));
-    await context.route(`${CLOUD}/**`, (r) =>
-      r.fulfill({ contentType: "text/html", body: "<title>austere cloud</title>" }),
-    );
-    const localRows = await pageRows(page).count();
-    now = answer("ok", [
-      cloudPage(1, { expires_at: Date.now() + 2 * DAY }),
-      cloudPage(2, { public: true, expires_at: null }),
-      cloudPage(3, { title: null }),
-      ...[4, 5, 6].map((n) => cloudPage(n)),
-      // Longer than any row.
-      cloudPage(7, { title: "A plan with a very long title ".repeat(5).trim() }),
-    ]);
-    await readAgain();
-
-    // The sidebar: its own section under All pages, 5 rows of 29px, then the rest on request.
-    await section.waitFor();
-    const rows = section.locator(".cloud-page a");
-    assert.equal(await rows.count(), 5);
-    assert.deepEqual(
-      (await rows.locator(".truncate").allInnerTexts()).map((s) => s.trim()),
-      ["Cloud page 1", "Cloud page 2", "Untitled page", "Cloud page 4", "Cloud page 5"],
-    );
-    assert.equal(Math.round((await rows.first().boundingBox())!.height), 29);
-    const below = await page.evaluate(() => {
-      const top = (sel: string): number => document.querySelector(sel)!.getBoundingClientRect().top;
-      return top("#side .cloud-side") > top("#side .all-pages");
-    });
-    assert.ok(below, "under the local lists");
-    // A link out, never a frame: a new tab, with no way back to this one.
-    for (const a of await rows.all()) {
-      assert.equal(await a.getAttribute("target"), "_blank");
-      assert.match((await a.getAttribute("rel")) ?? "", /noopener/);
-      assert.match((await a.getAttribute("href")) ?? "", /^https:\/\/cloud\.example\/p\/\d{22}$/);
-    }
-    assert.match(await rows.first().innerText(), /opens on austere cloud, in a new tab/);
-    // No status and no count: the service tells nothing of unread notes.
-    assert.equal(await section.locator('[role="img"]').count(), 0);
-    assert.equal(await section.locator(".unseen").count(), 0);
-    assert.equal(await rows.nth(0).getAttribute("title"), `Expires ${expiryDate(2)}`);
-    assert.equal(await rows.nth(1).getAttribute("title"), "Public: does not expire");
-    // The rest on request, from the keyboard: the button goes, and the first row it brought has the focus.
-    await section.getByRole("button", { name: "Show 2 more" }).focus();
-    await page.keyboard.press("Enter");
-    await rows.nth(6).waitFor();
-    assert.equal(await rows.count(), 7);
-    await page.waitForFunction(
-      () => document.activeElement?.textContent?.startsWith("Cloud page 6") === true,
-    );
-    assert.equal(await section.getByRole("button", { name: /^Show \d/ }).count(), 0);
-    await shot(page, "hub-cloud-pages-1280");
-
-    // Pages: the group ends the list, with each page's expiry; the local rows are as they were.
-    await list.waitFor();
-    assert.equal(
-      (await list.locator("h2").innerText()).replace(/\s+/g, " ").trim(),
-      "On austere cloud 7",
-    );
-    assert.match(await list.locator(".hint").innerText(), /Not on this computer.*ana@example\.com/);
-    const cloudRows = list.locator("li.cloud-only");
-    assert.equal(await cloudRows.count(), 7);
-    assert.equal(await pageRows(page).count(), localRows, "the local list has no cloud row");
-    assert.match(await cloudRows.nth(0).locator(".when").innerText(), /in 2 days/);
-    assert.ok(
-      await cloudRows
-        .nth(0)
-        .locator(".when")
-        .evaluate((el) => el.classList.contains("soon")),
-      "an expiry within 3 days is marked",
-    );
-    assert.match(await cloudRows.nth(1).innerText(), /Public/);
-    assert.match(await cloudRows.nth(1).locator(".when").innerText(), /never/);
-    assert.match(await cloudRows.nth(3).locator(".when").innerText(), /in 13 days/);
-    // The header names the last cell, over it: an expiry is not an Updated time.
-    const label = list.locator(".grp-h .c-exp");
-    assert.equal((await label.innerText()).trim(), "Expires");
-    const rightOf = async (l: typeof label): Promise<number> => {
-      const box = (await l.boundingBox())!;
-      return Math.round(box.x + box.width);
-    };
-    assert.ok(
-      Math.abs((await rightOf(label)) - (await rightOf(cloudRows.nth(3).locator(".when")))) <= 1,
-      "the label ends where the cells end",
-    );
-    // A title longer than its row is cut, in both places, and nothing scrolls sideways.
-    const fits = (p: Page): Promise<boolean> =>
-      p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-    assert.ok(await fits(page), "no sideways scroll");
-    for (const title of [cloudRows.nth(6).locator(".row-title"), rows.nth(6).locator(".truncate")])
-      assert.ok(
-        await title.evaluate((el) => el.scrollWidth > el.clientWidth),
-        "the long title is cut with an ellipsis",
-      );
-    // A phone has no headers: each cell says what its date is, and the long title still fits the screen.
-    const phone = await ownerTab(390);
-    try {
-      await phone.page.route("**/hub/api/cloud/pages", (r) => r.fulfill({ json: now }));
-      await phone.page.goto(`http://127.0.0.1:${port}/?view=pages`);
-      const phoneRows = phone.page.locator(".cloud-group li.cloud-only");
-      await phoneRows.nth(6).waitFor();
-      assert.ok(await fits(phone.page), "no sideways scroll on a phone");
-      assert.equal(
-        (await phoneRows.nth(3).locator(".when").innerText()).replace(/\s+/g, " ").trim(),
-        "Expires in 13 days",
-      );
-      assert.equal((await phoneRows.nth(1).locator(".when").innerText()).trim(), "Does not expire");
-      assert.equal(await phone.page.locator(".cloud-group .grp-h .c-exp").isVisible(), false);
-      assert.deepEqual(phone.problems, []);
-    } finally {
-      await phone.context.close();
-    }
-    // Hover keeps the expiry: the row has no ⋯ to take its place.
-    await cloudRows.nth(3).hover();
-    assert.ok(await cloudRows.nth(3).locator(".when").isVisible());
-    assert.equal(await cloudRows.nth(3).locator(".row-menu-btn").count(), 0);
-    assert.ok(
-      await page.evaluate(
-        () =>
-          document.querySelector(".cloud-group")!.getBoundingClientRect().top >=
-          document.querySelector('ul[aria-label="Pages"]')!.getBoundingClientRect().bottom,
-      ),
-      "under the local pages",
-    );
-
-    // A click opens the service in a new tab; the hub stays where it is and frames nothing of it.
-    const hubUrl = page.url();
-    const [tab] = await Promise.all([
-      context.waitForEvent("page"),
-      cloudRows.nth(3).locator(".row-title").click(),
-    ]);
-    await tab.waitForLoadState();
-    assert.equal(tab.url(), `${CLOUD}/p/${"4".repeat(22)}`);
-    assert.equal(await tab.evaluate(() => window.opener), null);
-    await tab.close();
-    assert.equal(page.url(), hubUrl);
-    assert.equal(await page.locator(`iframe[src^="${CLOUD}"]`).count(), 0);
-    const [sideTab] = await Promise.all([context.waitForEvent("page"), rows.nth(4).click()]);
-    await sideTab.waitForLoadState();
-    assert.equal(sideTab.url(), `${CLOUD}/p/${"5".repeat(22)}`);
-    await sideTab.close();
-    assert.equal(page.url(), hubUrl);
-
-    // The archived pages, and one project's, are local lists: no cloud group under them.
-    await page.getByRole("tab", { name: /Archived/ }).click();
-    await list.waitFor({ state: "detached" });
-    await page.getByRole("tab", { name: /Open/ }).click();
-    await list.waitFor();
-    await proj(page, "shop").locator(".proj-link").click();
-    await page.waitForURL(/project=/);
-    await list.waitFor({ state: "detached" });
-    await section.waitFor();
-    await page.locator(".all-pages a").click();
-    await list.waitFor();
-
-    // The section folds, and stays folded.
-    await page.getByRole("button", { name: "Hide On austere cloud" }).click();
-    assert.equal(await rows.count(), 0);
-    assert.deepEqual(await local(page, SECTIONS), ["cloud"]);
-    await page.reload();
-    await page.getByRole("button", { name: "Show On austere cloud" }).waitFor();
-    assert.equal(await rows.count(), 0);
-    await page.getByRole("button", { name: "Show On austere cloud" }).click();
-    await rows.first().waitFor();
-
-    // The service did not answer: one plain line in each place, and no row.
-    now = answer("unreachable");
-    await readAgain();
-    await section.getByText("Could not reach austere cloud.").waitFor();
-    assert.equal(await rows.count(), 0);
-    await list.getByText("Could not reach austere cloud.").waitFor();
-    assert.equal(await cloudRows.count(), 0);
-    assert.equal(await list.locator("h2 .n").count(), 0, "no count of what is not known");
-    assert.equal(await pageRows(page).count(), localRows, "the local list is as it was");
-
-    // Signed out, or switched off: no group at all. Signed in with nothing but local pages: none either.
-    for (const state of ["signed_out", "off", "ok"] as const) {
-      now = answer(state);
-      await readAgain();
-      await section.waitFor({ state: "detached" });
-      assert.equal(await list.count(), 0, state);
-      now = answer("ok", [cloudPage(1)]);
-      await readAgain();
-      await section.waitFor();
-    }
-
-    // The hub's own lists do not wait for the answer.
-    await page.unroute("**/hub/api/cloud/pages");
-    let release = (): void => {};
-    const held = new Promise<void>((r) => (release = r));
-    await page.route("**/hub/api/cloud/pages", async (r) => {
-      await held;
-      await r.fulfill({ json: answer("ok", [cloudPage(8)]) });
-    });
-    await page.reload();
-    await page.locator(".proj").first().waitFor();
-    await pageRows(page).first().waitFor();
-    assert.equal(await section.count(), 0, "not drawn yet");
-    release();
-    await section.getByText("Cloud page 8").waitFor();
-    assert.deepEqual(problems, []);
-  } finally {
     await context.close();
   }
 });

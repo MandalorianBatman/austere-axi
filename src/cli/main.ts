@@ -15,7 +15,6 @@ import {
   health,
   loginUrl,
   openBrowser,
-  openUrl,
   probePort,
   request,
   serverIfRunning,
@@ -23,8 +22,6 @@ import {
   takeServerNote,
 } from "./client.ts";
 import { Hub, hubDbFile, openHubDirect, registerWithHub, unanswered } from "./hub.ts";
-import { flagConflict, publishFile } from "./publish.ts";
-import type { PublishFlags } from "./publish.ts";
 import type { ArchiveCopy, ArchivePlan, HubCounts, HubNoteRow, HubPage } from "./hub.ts";
 import { planCopy, parseSource, recordOrigins, originsOf } from "./copy.ts";
 import type { CopyPlan } from "./copy.ts";
@@ -79,9 +76,9 @@ import type {
   ShareListResponse,
   ShareResponse,
 } from "./server.ts";
-import type { CloudSettings, LocalNetwork } from "../shared/hub-api.ts";
-import * as cloud from "./cloud.ts";
+import type { LocalNetwork } from "../shared/hub-api.ts";
 import { exportHtml } from "./export.ts";
+import { expiryOf } from "./invites.ts";
 import { renderCheck } from "./render-check.ts";
 import { format, print as printOutput } from "./output.ts";
 import { describeItem, locator } from "../shared/feedback.ts";
@@ -132,7 +129,6 @@ type Printed = Record<string, unknown>;
 interface Flags {
   [flag: string]: string | true | string[] | undefined;
   "also-listen"?: string[];
-  invite?: string[];
   from?: string[];
 }
 
@@ -213,33 +209,15 @@ COMMANDS
   ${BIN} login [file]            single-use sign-in link for a browser the CLI did not open
   ${BIN} components search <words> | show <Name...>   components spec leaves out, and packs on npm
   ${BIN} sessions list [file]    the agent sessions that worked on a page
-${shareLine()}
+  ${BIN} export <file>           one HTML file that opens anywhere, to send to someone
   ${BIN} <command> --help        one command's flags and an example
   ${BIN} help all                every command (owner-only ones too), notes and environment
 `;
 }
 
-/** Commands that need the hosted service's account: help leaves them out until this machine can share. */
-const ACCOUNT_COMMANDS: Record<string, true> = { publish: true, clone: true };
-
-/** The main help's line for hosted share links: `publish` once signed in, else how to sign in (with cloud off, `cloud login` says to run `cloud on`). */
-function shareLine(): string {
-  if (cloud.canShare())
-    return `  ${BIN} publish <file>          hosted share link, only when the user asks`;
-  return `  ${BIN} cloud login             sign in to share pages, only when the user asks`;
-}
-
-/** COMMANDS as help lists them: without the account's commands until this machine can share. */
-function shownCommands(): [string, CommandSpec][] {
-  const share = cloud.canShare();
-  return Object.entries(COMMANDS).filter(
-    ([name]) => share || !Object.hasOwn(ACCOUNT_COMMANDS, name),
-  );
-}
-
 /** `help all`: every command from COMMANDS (generated, so it cannot drift), then notes and the environment. */
 function helpAll() {
-  const rows = shownCommands().map(([, c]) => `  ${BIN} ${c.usage}\n      ${c.summary}`);
+  const rows = Object.values(COMMANDS).map((c) => `  ${BIN} ${c.usage}\n      ${c.summary}`);
   return `
 ALL COMMANDS
 ${rows.join("\n")}
@@ -258,7 +236,7 @@ ENV
   AUSTERE_AXI_PORT (the running server's, else the service's, else 4388)  AUSTERE_AXI_STATE_DIR (~/.austere-axi)  AUSTERE_AXI_NO_OPEN=1
   AUSTERE_AXI_HOST  AUSTERE_AXI_NO_TAILSCALE=1
   AUSTERE_AXI_IDLE_TIMEOUT_MS (1800000)  AUSTERE_AXI_PERSIST=1  AUSTERE_AXI_ALLOWED_HOSTS  AUSTERE_AXI_LINK_URL
-  AUSTERE_AXI_NPM_REGISTRY  CHROME_PATH (check --render)  AUSTERE_AXI_CLOUD_URL (https://austere.blundertech.com; used only with \`${BIN} cloud on\`)
+  AUSTERE_AXI_NPM_REGISTRY  CHROME_PATH (check --render)
   A scope's token variable (registry add --token-env), sent only to that scope's registry
 `;
 }
@@ -305,8 +283,7 @@ const COMMANDS: Record<string, CommandSpec> = {
   },
   reply: {
     usage: "reply <file> --agent-reply text | --agent-reply-file path|- [--cursor n]",
-    summary:
-      "post a reply without polling; acknowledges feedback up to the cursor. On a published file the reply is also posted to the hosted page (a warning says when it is queued)",
+    summary: "post a reply without polling; acknowledges feedback up to the cursor",
     flags: {
       "agent-reply": "reply text: a small Markdown subset, a line or two",
       "agent-reply-file": "read the reply from a file, or - for stdin",
@@ -563,42 +540,6 @@ const COMMANDS: Record<string, CommandSpec> = {
     example:
       'share plan.html --as "Ana"   |   share plan.html --as "Bo" --project shop --expires 2d   |   share requests on --project shop   |   share approve r0123456789   |   share tailscale ana@example.com --project shop',
   },
-  publish: {
-    usage:
-      "publish <file> [--invite <name>]... [--expires <dur>] [--unlisted | --public [--by <name>]] [--auto] [--no-presence] [--new] | publish invites <file> | publish revoke <file> <name> | publish login <file> | publish list | publish rm <file|id>",
-    summary:
-      "hosted share link on austere.blundertech.com: uploads the page, its installed packs and the images beside it; again on the same file updates the same link. Pages are invite-only: each --invite prints that reviewer's own link, revocable with publish revoke; publish login prints a single-use link that signs your own browser in to the hosted page. The only command that publishes a page; run it only when the user asks to share a page. Afterwards the local server syncs the page: its notes reach poll and feedback marked remote: true, held for the owner unless --auto, and replies and the owner's Send/Discard go to the hosted page",
-    flags: {
-      invite:
-        "invite a reviewer by name and print their link (repeatable); the same name again keeps its link",
-      expires:
-        "the invites of this publish stop working after this long: 30m, 12h, 7d, 2w (default: with the page)",
-      unlisted:
-        "anyone with the plain page URL may review, naming themselves (applies to this publish)",
-      public:
-        "anyone can find the page in search and read it, and people sign in to write notes; it stays up until you take it down. Not with --invite; only when the user asks for a public page (applies to this publish)",
-      by: "with --public: the name shown on the page (default: none)",
-      auto: "reviewers' notes go straight to the agent instead of held (applies to this publish)",
-      "no-presence":
-        "viewers do not see who else is on the page or what they clicked (applies to this publish)",
-      new: "a fresh link instead of updating this file's",
-    },
-    example: 'publish plan.html --invite "Ana" --invite "Ben"',
-  },
-  cloud: {
-    usage: "cloud on | cloud off | cloud status | cloud login | cloud logout | cloud whoami",
-    summary:
-      "cloud features: publish, clone, cloud login|whoami and the sync of hosted pages. Off by default: only local features work and nothing reaches the hosted service. `cloud on` and `cloud off` flip the switch (Cloud features in Settings › About does the same), `cloud status` prints it. Your account on the hosted service (WorkOS sign-in: email code, Google, GitHub, passkey): `cloud login` prints a sign-in link with its code on stderr and opens the browser at it (not with AUSTERE_AXI_NO_OPEN=1); approve it there or on any other device, once per machine. publish, clone and the sync of hosted pages need it: until then they refuse before any request, and help leaves publish and clone out. You are then the owner of all your hosted pages, from every machine you log in on and in the browser with the same account; signing in as another account forgets this machine's published files. `cloud whoami` prints the account, `cloud logout` forgets it here. Only for hosted pages: the local server needs no account",
-    flags: {},
-    example: "cloud on   |   cloud login",
-  },
-  clone: {
-    usage: "clone [<id> [<file>]]",
-    summary:
-      "your hosted pages, from any machine: without an id it lists them; with one it writes that page to a new local file (default <id>.html here) and attaches it, so `publish <file>` updates the same link and the local server syncs its notes",
-    flags: {},
-    example: "clone   |   clone Zm9vYmFyYmF6cXV4cXV1dXV1 plan.html",
-  },
   stop: { usage: "stop", summary: "stop the background server", flags: {}, example: "stop" },
   server: {
     usage:
@@ -622,7 +563,7 @@ const COMMANDS: Record<string, CommandSpec> = {
   mcp: {
     usage: "mcp",
     summary:
-      "MCP server on stdio: spec check open poll reply patch find outline show history restore changes decisions components sessions_list as tools, and publish publish_invites publish_revoke publish_login publish_list publish_rm once cloud is on and this machine is signed in",
+      "MCP server on stdio: spec check open poll reply patch find outline show history restore changes decisions components sessions_list as tools",
     flags: {},
     example: "mcp",
   },
@@ -651,9 +592,7 @@ const VALUE_FLAGS = new Set([
   "cursor",
   "after",
   "token-env",
-  "invite",
   "expires",
-  "by",
   "link-url",
   "limit",
   "session",
@@ -674,12 +613,7 @@ function parseArgs(argv: string[]): { flags: Flags; pos: string[]; error?: strin
       pos.push(...argv.slice(i + 1));
       break;
     }
-    // Page ids are base64url, so one may start with "--": after `publish rm` and `clone` it is the id, not a flag.
-    const idSlot =
-      (pos.length === 2 && pos[0] === "publish" && pos[1] === "rm") ||
-      (pos.length === 1 && pos[0] === "clone");
-    if (idSlot && cloud.PAGE_ID_RE.test(a)) pos.push(a);
-    else if (a.startsWith("--")) {
+    if (a.startsWith("--")) {
       const eq = a.indexOf("=");
       const key = eq > 0 ? a.slice(2, eq) : a.slice(2);
       let val: string | true = true;
@@ -688,8 +622,7 @@ function parseArgs(argv: string[]): { flags: Flags; pos: string[]; error?: strin
         if (i + 1 >= argv.length) return { flags, pos, error: `--${key} needs a value` };
         val = argv[++i];
       }
-      if (key === "also-listen" || key === "invite" || key === "from")
-        (flags[key] ||= []).push(String(val));
+      if (key === "also-listen" || key === "from") (flags[key] ||= []).push(String(val));
       else flags[key] = val;
     } else if (a === "-h") flags.help = true;
     else if (a === "-v" || a === "-V") flags.version = true;
@@ -735,11 +668,15 @@ function usage(message: string, cmd?: string | null): void {
  */
 const NO_SELF_START =
   "agents that austere-axi starts by itself went in 0.46.0; austere-axi@0.45.0 still has them. Keep an agent polling the page instead";
+const PUBLISHING = `publishing went in 0.46.0. austere-axi@0.45.0 still does it; give it its own data folder and port first: export AUSTERE_AXI_STATE_DIR=~/.austere-axi-0.45 AUSTERE_AXI_PORT=4390, then npx -y austere-axi@0.45.0 cloud on, cloud login, publish <file>. To send someone a page without it: \`${BIN} export <file>\``;
 const REMOVED_COMMANDS: Record<string, string> = {
   attach: NO_SELF_START,
   run: NO_SELF_START,
   trigger: NO_SELF_START,
   adapter: NO_SELF_START,
+  publish: PUBLISHING,
+  cloud: PUBLISHING,
+  clone: PUBLISHING,
   end: "a page always takes notes, so there is nothing to end; stop polling and continue in chat",
   close: `a page always takes notes, so there is nothing to close; stop polling. Archive a page (\`${BIN} archive <file>\`) only when the user asks`,
   card: "cards went in 0.45.0; austere-axi@0.44.0 still has them. Put what you need reviewed on a page",
@@ -771,13 +708,6 @@ function commandHelp(cmd: string): void {
     const width = Math.max(...flags.map(([k]) => k.length + (VALUE_FLAGS.has(k) ? 6 : 0)));
     for (const [k, text] of flags)
       lines.push(`  ${(`--${k}` + (VALUE_FLAGS.has(k) ? " <val>" : "")).padEnd(width + 4)}${text}`);
-  }
-  if (Object.hasOwn(ACCOUNT_COMMANDS, cmd) && !cloud.canShare()) {
-    lines.push(
-      "",
-      "NOT SIGNED IN",
-      `  ${cmd} needs the hosted service's account on this machine: ${cloud.cloudEnabled() ? "" : `${BIN} cloud on, then `}${BIN} cloud login (only when the user asks to share a page)`,
-    );
   }
   lines.push(
     "",
@@ -874,7 +804,7 @@ async function cmdHome() {
         ? `${shown.length} of ${sessions.length} pages shown`
         : undefined,
     commands: Object.fromEntries(
-      shownCommands().map(([name, c]) => [name === "open" ? "<file>" : name, c.summary]),
+      Object.entries(COMMANDS).map(([name, c]) => [name === "open" ? "<file>" : name, c.summary]),
     ),
     next: shown.length
       ? `${BIN} poll waits for feedback on every page of this checkout (${BIN} poll <file> for one page). ${BIN} --help: workflow and file skeleton.`
@@ -1281,7 +1211,7 @@ async function cmdReply(file: string | undefined, flags: Flags): Promise<void> {
     return usage('reply needs text: --agent-reply "..." or --agent-reply-file <path|->', "reply");
   const caller = callerOf(flags);
   await ensureServer();
-  const r = await request<{ ok?: boolean; warning?: string; error?: string }>(
+  const r = await request<{ ok?: boolean; error?: string }>(
     "POST",
     "/api/reply",
     {
@@ -1296,7 +1226,7 @@ async function cmdReply(file: string | undefined, flags: Flags): Promise<void> {
   if (r.status === 404 && !fs.existsSync(abs)) return fail(`no such file: ${abs}`);
   if (r.status === 404) return fail(notRegistered(file ?? abs));
   if (r.status !== 200) return fail(r.data?.error || `reply failed (${r.status})`);
-  print({ status: "replied", file: abs, warning: r.data?.warning, session: sessionLine(caller) });
+  print({ status: "replied", file: abs, session: sessionLine(caller) });
 }
 
 /** `note <file> text`: a note from this agent session to whoever takes the page's notes. */
@@ -2155,8 +2085,6 @@ async function cmdFeedback(file: string | undefined, flags: Flags): Promise<void
   let ownUnread = false;
   const caller = callerOf(flags);
   let registered = true;
-  // A published file's hosted notes come in through the server: start it so it can catch up.
-  if (cloud.readCloud().pages[abs]) await ensureServer();
   if (await serverIfRunning()) {
     const r = await request<FeedbackResponse>(
       "POST",
@@ -2239,9 +2167,6 @@ async function cmdProjectFeedback(flags: Flags): Promise<void> {
   let batches: ProjectFeedbackResponse["batches"] = [];
   // Pages where the caller's own unread note holds back the rest, for another session.
   let waiting: string[] = [];
-  // Hosted notes come in through the server: start it when a page of the project is published.
-  const published = cloud.readCloud().pages;
-  if (project.files.some((f) => published[f])) await ensureServer();
   if (await serverIfRunning()) {
     const r = await request<ProjectFeedbackResponse>(
       "POST",
@@ -3109,7 +3034,7 @@ async function cmdShare(args: string[], flags: Flags): Promise<void> {
   let expiresAt: number | undefined;
   if (flags.expires !== undefined) {
     try {
-      expiresAt = cloud.expiryOf(String(flags.expires));
+      expiresAt = expiryOf(String(flags.expires));
     } catch (err) {
       return usage(messageOf(err), "share");
     }
@@ -3248,330 +3173,6 @@ async function shareRequests(args: string[], flags: Flags): Promise<void> {
         ? `nobody is waiting; run ${BIN} share requests again later.`
         : `${BIN} share requests on [--project <p>] lets teammates ask.`,
   });
-}
-
-// ── publish (hosted share links) ──
-
-/** A cloud command's failure: the service's status and code, and `cloud login` as the next step when this machine is not signed in. */
-function cloudFail(caught: unknown): void {
-  const err = caught as { message: string; status?: number; code?: string };
-  fail(err.message, {
-    http: err.status,
-    code: err.code,
-    next: err.code === cloud.LOGIN_REQUIRED ? `${BIN} cloud login` : undefined,
-  });
-}
-
-/** The flags that publish a page again as it is published now: each publish sets them all. */
-function publishFlags(
-  p: Pick<cloud.Published, "auto" | "public" | "unlisted" | "presence" | "byline">,
-): string {
-  if (p.public) return ` --public${p.byline ? ` --by ${quote(p.byline)}` : ""}`;
-  return `${p.auto ? " --auto" : ""}${p.unlisted ? " --unlisted" : ""}${p.presence ? "" : " --no-presence"}`;
-}
-
-/** `publish`: the one command that talks to the hosted service. */
-async function cmdPublish(args: string[], flags: Flags): Promise<void> {
-  const [sub, ...more] = args;
-  try {
-    if (sub === "list") {
-      const pages = await cloud.listPages();
-      if (!pages.length) return print({ pages: "none", next: `${BIN} publish <file>` });
-      return print({
-        pages: pages.map((p) => ({
-          id: p.id,
-          title: p.title,
-          file: p.file,
-          url: p.url,
-          public: p.public || undefined,
-          expires: p.public ? undefined : shortDate(p.expiresAt),
-          notes: p.notes,
-        })),
-        next: `${BIN} publish rm <file|id> deletes one now.`,
-      });
-    }
-    if (sub === "rm") {
-      const key = more.join(" ");
-      if (!key)
-        return usage(
-          `rm needs a file or page id: ${BIN} publish rm <file|id> (see ${BIN} publish list)`,
-          "publish",
-        );
-      const asFile = canonicalFile(key);
-      const r = await cloud.removePage(cloud.readCloud().pages[asFile] ? asFile : key);
-      return print({
-        status: "removed",
-        id: r.id,
-        file: r.file,
-        note: r.gone
-          ? "It was already gone from the service (expired or deleted)."
-          : "The link stops working at once.",
-      });
-    }
-    if (sub === "invites" || sub === "revoke" || sub === "login") {
-      const [file, ...name] = more;
-      if (!file)
-        return usage(
-          `${sub} needs a file: ${BIN} publish ${sub} <file>${sub === "revoke" ? " <name>" : ""}`,
-          "publish",
-        );
-      // The saved page entry is enough: the source may have been moved or deleted since it was published.
-      const abs = canonicalFile(file);
-      if (sub === "login") {
-        if (name.length)
-          return usage(
-            `login takes one file; it got ${more.map((a) => `"${a}"`).join(" ")}`,
-            "publish",
-          );
-        const r = await cloud.ownerLogin(abs);
-        return print({
-          id: r.id,
-          url: r.url,
-          expires: `after one use, or in ${Math.round(r.ttlMs / 1000)}s`,
-          note: "Open it in your browser to sign that browser in as the page's owner; the plain page url then works there for 30 days, without an invite. Do not forward it.",
-        });
-      }
-      if (sub === "revoke") {
-        if (!name.length)
-          return usage(
-            `revoke needs an invite name: ${BIN} publish revoke <file> <name> (see ${BIN} publish invites <file>)`,
-            "publish",
-          );
-        const r = await cloud.revokeInvite(abs, name.join(" "));
-        return print({
-          status: "revoked",
-          invite: r.name,
-          id: r.id,
-          note: "That link stops working now, and any page open with it is disconnected.",
-        });
-      }
-      const r = await cloud.listInvites(abs);
-      // A publish sets auto, unlisted and presence every time: the suggested commands repeat the page's current ones.
-      const again = `${BIN} publish ${quote(file)}${publishFlags(r)}`;
-      return print({
-        id: r.id,
-        access: r.public
-          ? "public: anyone can find it in search and read it; people sign in to write notes"
-          : r.unlisted
-            ? "unlisted (anyone with the page URL) and invites"
-            : "invite-only",
-        invites: r.invites.length
-          ? r.invites.map((i) => ({
-              name: i.name,
-              status: i.status,
-              link: i.link,
-              expires: i.expiresAt === null ? undefined : shortDate(i.expiresAt),
-              note: i.replaced
-                ? `granted again from another machine, which has the link${r.public ? "" : `; ${again} --invite ${quote(i.name)} makes this machine's link the live one again (the other machine's stops)`}`
-                : undefined,
-            }))
-          : "none",
-        next: `${r.public ? `${again} updates the page; ${BIN} publish ${quote(file)} --invite <name> makes it invite-only and adds one` : `${again} --invite <name> adds one`}; ${BIN} publish revoke ${quote(file)} <name> revokes one.`,
-      });
-    }
-    const abs = needFile(sub, "publish");
-    if (!abs || !sub) return;
-    const asked: PublishFlags = {
-      auto: !!flags.auto,
-      fresh: !!flags.new,
-      unlisted: !!flags.unlisted,
-      public: !!flags.public,
-      by: typeof flags.by === "string" ? flags.by : undefined,
-      presence: !flags["no-presence"],
-      invite: flags.invite,
-      expires: typeof flags.expires === "string" ? flags.expires : undefined,
-    };
-    const conflict = flagConflict(asked);
-    if (conflict) return usage(conflict, "publish");
-    const r = await publishFile(abs, asked);
-    // Unknown (the rows did not arrive) is not "nobody": warn only when the service showed no live invite.
-    const nobody = !r.unlisted && !r.invites.length && r.otherInvites === 0;
-    const again = `${BIN} publish ${quote(sub)}${publishFlags({ ...r, public: !!asked.public })}`;
-    const warning = r.leftPublic
-      ? `this file's earlier page is still public: ${r.leftPublic.url}. ${BIN} publish rm ${r.leftPublic.id} deletes it.`
-      : undefined;
-    // The service did not say whether the page is public: neither does this.
-    if (r.public === null && r.publicError)
-      return fail(r.publicError, {
-        file: abs,
-        id: r.id,
-        url: r.url,
-        warning,
-        next: `${BIN} publish list shows whether the page is public; ${BIN} publish ${quote(sub)} makes it invite-only.`,
-      });
-    const notes = `Reviewers' notes reach poll and feedback marked remote: true${r.auto ? "" : ", held until the owner sends them on in the review page"}.`;
-    const out: Printed = {
-      file: abs,
-      id: r.id,
-      url: r.unlisted ? r.url : undefined,
-      access: r.public
-        ? "public: anyone can find it in search and read it; people sign in to write notes"
-        : r.unlisted
-          ? "unlisted: anyone with the url may review"
-          : "invite-only",
-      invites: r.invites.length
-        ? r.invites.map((i) => ({
-            name: i.name,
-            link: i.link,
-            expires: i.expiresAt === null ? undefined : shortDate(i.expiresAt),
-          }))
-        : undefined,
-      mode: r.auto ? "auto" : "hold",
-      presence: r.presence ? undefined : "off",
-      expires: r.expiresAt === null ? undefined : shortDate(r.expiresAt),
-      packs: r.packs || undefined,
-      images: r.images || undefined,
-      warning,
-      note: r.public
-        ? `${notes} The page stays up until you take it down.`
-        : `${r.wasPublic ? `This page was public; it is now ${r.unlisted ? "unlisted" : "invite-only"}. ` : ""}${nobody ? "Nobody can open this page yet: add --invite <name>, or --unlisted for an open link. " : ""}Send each reviewer only their own link. ${notes} The page expires 30 days after the last publish.`,
-      next: r.public
-        ? `${again} again updates this link; ${BIN} publish ${quote(sub)} makes the page invite-only; ${BIN} publish rm ${quote(sub)} deletes it.`
-        : `${again} again updates this link (earlier invites keep working); ${BIN} publish invites ${quote(sub)} lists invites; ${BIN} publish revoke ${quote(sub)} <name> revokes one; ${BIN} publish rm ${quote(sub)} deletes the page.`,
-    };
-    if (r.publicError) return fail(r.publicError, out);
-    print({ status: r.updated ? "updated" : "published", ...out });
-  } catch (caught) {
-    cloudFail(caught);
-  }
-}
-
-// ── cloud account and clone ──
-
-/** `cloud on|off|status|login|logout|whoami`: the cloud switch, and the hosted service's account on this machine. */
-async function cmdCloud(sub: string | undefined, rest: string[]): Promise<void> {
-  const subs = ["on", "off", "status", "login", "logout", "whoami"];
-  if (!sub || !subs.includes(sub))
-    return usage(
-      `cloud needs on, off, status, login, logout or whoami${sub ? `, not ${sub}` : ""}`,
-      "cloud",
-    );
-  if (rest.length)
-    return usage(
-      `cloud ${sub} takes no arguments; it got ${rest.map((a) => `"${a}"`).join(" ")}`,
-      "cloud",
-    );
-  if (sub === "on" || sub === "off" || sub === "status") return cloudSwitch(sub);
-  try {
-    if (sub === "logout") {
-      const was = await cloud.logout();
-      return print({
-        status: was ? "signed out" : "not signed in",
-        account: was ?? undefined,
-        note: was
-          ? "This machine forgot the account. Your hosted pages stay; `cloud login` brings them back."
-          : undefined,
-      });
-    }
-    if (sub === "whoami") {
-      const me = await cloud.whoami();
-      if (!me) return print({ status: "not signed in", next: `${BIN} cloud login` });
-      return print({
-        status: "signed in",
-        email: me.email,
-        name: me.name || undefined,
-        pages: me.pages,
-        service: cloud.cloudUrl(),
-      });
-    }
-    const r = await cloud.login(async (p) => {
-      // Always print the link: on a headless or remote machine the browser opens nowhere useful.
-      const minutes = Math.round(p.expiresIn / 60);
-      const lines = [
-        `Sign in at ${p.verificationUriComplete} (code ${p.userCode}, works for ${minutes} minute${minutes === 1 ? "" : "s"}); any device works.`,
-      ];
-      if (p.verificationUriComplete !== p.verificationUri)
-        lines.push(`Or open ${p.verificationUri} and enter the code ${p.userCode}.`);
-      const browser = browserDisabled()
-        ? "AUSTERE_AXI_NO_OPEN is set: no browser was started."
-        : openUrl(p.verificationUriComplete)
-          ? "Opened your browser."
-          : "Could not start a browser.";
-      lines.push(`${browser} Check that the page shows the code ${p.userCode}.`);
-      process.stderr.write(lines.map((l) => `[${BIN}] ${l}\n`).join(""));
-    });
-    print({
-      status: "signed in",
-      email: r.email,
-      name: r.name || undefined,
-      forgotten: r.forgotten
-        ? `${r.forgotten} published file${r.forgotten === 1 ? "" : "s"} of another account (or of an anonymous owner token from before 0.17) no longer map to a hosted page here; publish makes new links`
-        : undefined,
-      note: "You are the owner of all your hosted pages now, here and in the browser with the same account. Grant a page to someone by email on the service's dashboard.",
-      next: `${BIN} publish <file> shares a page; ${BIN} clone lists your pages`,
-    });
-  } catch (caught) {
-    cloudFail(caught);
-  }
-}
-
-/** `cloud on|off|status`: the Cloud features switch of Settings › About, through the server so its sync follows at once. */
-async function cloudSwitch(sub: "on" | "off" | "status"): Promise<void> {
-  await ensureServer();
-  const r =
-    sub === "status"
-      ? await request<CloudSettings>("GET", "/api/settings/cloud")
-      : await request<CloudSettings>("POST", "/api/settings/cloud", { on: sub === "on" });
-  // An older server does not know the route.
-  if (r.status === 404)
-    return fail(
-      `the running server is older than this CLI and does not know cloud ${sub}: run \`${BIN} stop\` (or restart its service), then try again`,
-    );
-  if (r.status !== 200) return fail(r.data?.error || `cloud ${sub} failed (${r.status})`);
-  const c = r.data;
-  print({
-    status: sub === "status" ? undefined : "saved",
-    cloud: c.on ? "on" : "off",
-    service: c.on ? c.service : undefined,
-    account: c.account ?? undefined,
-    published: c.published || undefined,
-    note: c.on
-      ? c.account
-        ? "publish, clone and the sync of hosted pages talk to the service."
-        : "publish, clone and the sync of hosted pages need this machine signed in to the service."
-      : `Only local features work; nothing reaches the hosted service.${c.published ? " Published pages stay up there but do not sync, and publish rm needs cloud on." : ""}`,
-    next: c.on ? (c.account ? undefined : `${BIN} cloud login`) : `${BIN} cloud on`,
-  });
-}
-
-/** `clone [<id> [<file>]]`: list the owner's hosted pages, or bring one down as a local, attached file. */
-async function cmdClone(args: string[]): Promise<void> {
-  const [id, file, ...more] = args;
-  if (more.length)
-    return usage(
-      `clone takes an id and a file; it got ${args.map((a) => `"${a}"`).join(" ")}`,
-      "clone",
-    );
-  try {
-    if (!id) {
-      const pages = await cloud.listPages();
-      if (!pages.length) return print({ pages: "none", next: `${BIN} publish <file>` });
-      return print({
-        pages: pages.map((p) => ({
-          id: p.id,
-          title: p.title,
-          file: p.file,
-          url: p.url,
-          public: p.public || undefined,
-          expires: p.public ? undefined : shortDate(p.expiresAt),
-          notes: p.notes,
-        })),
-        next: `${BIN} clone <id> [<file>] brings a page without a file here down to this machine.`,
-      });
-    }
-    const abs = canonicalFile(file ?? `${id}.html`);
-    const r = await cloud.clonePage(id, abs);
-    print({
-      status: "cloned",
-      file: r.file,
-      id: r.id,
-      title: r.title,
-      note: "The file is attached to the hosted page: its notes reach poll and feedback here, and publish updates the same link.",
-      next: `${BIN} ${quote(r.file)} opens it for review; ${BIN} publish ${quote(r.file)} updates the hosted page.`,
-    });
-  } catch (caught) {
-    cloudFail(caught);
-  }
 }
 
 /** How long stop waits for the server to exit: one from before 0.46.0 ends its agent runs first. */
@@ -3785,7 +3386,6 @@ async function main(): Promise<unknown> {
     return removed(`${BIN} ${cmd}`, REMOVED_COMMANDS[cmd]);
   const gone = Object.keys(flags).find((k) => Object.hasOwn(REMOVED_FLAGS, k));
   if (gone) return removed(`--${gone}`, REMOVED_FLAGS[gone]);
-  // The state dir decides what help shows (publish and clone only when signed in), so it is set first.
   const dev = applyDevDefaults();
   if (dev) process.stderr.write(`[${BIN}] ${dev}\n`);
   // Which COMMANDS entry this is: none for the home view, "open" for a bare file.
@@ -3796,9 +3396,7 @@ async function main(): Promise<unknown> {
     else if (flags.help) return process.stdout.write(help());
     else
       return usage(
-        `unknown command: ${cmd}. One of: ${shownCommands()
-          .map(([n]) => n)
-          .join(" ")}, or a page file`,
+        `unknown command: ${cmd}. One of: ${Object.keys(COMMANDS).join(" ")}, or a page file`,
       );
   }
   if (flags.help) return name && name !== "help" ? commandHelp(name) : process.stdout.write(help());
@@ -3809,13 +3407,8 @@ async function main(): Promise<unknown> {
     const valid = allowed.length
       ? `valid: ${allowed.map((k) => `--${k}`).join(" ")}`
       : "it takes no flags";
-    // A page id that starts with "--" and is not a full id still reads as a flag: name the way out.
-    const idHint =
-      name === "publish" && pos[1] === "rm"
-        ? `. A page id that starts with -- goes after --: ${BIN} publish rm -- <id>`
-        : "";
     return usage(
-      `unknown flag${unknown.length > 1 ? "s" : ""} for ${name ?? BIN}: ${unknown.map((k) => `--${k}`).join(" ")}; ${valid}${idHint}`,
+      `unknown flag${unknown.length > 1 ? "s" : ""} for ${name ?? BIN}: ${unknown.map((k) => `--${k}`).join(" ")}; ${valid}`,
       name,
     );
   }
@@ -3879,12 +3472,6 @@ async function main(): Promise<unknown> {
       return cmdExport(rest[0], flags);
     case "share":
       return cmdShare(rest, flags);
-    case "publish":
-      return cmdPublish(rest, flags);
-    case "cloud":
-      return cmdCloud(rest[0], rest.slice(1));
-    case "clone":
-      return cmdClone(rest);
     case "stop":
       return cmdStop();
     case "server":
@@ -3900,9 +3487,7 @@ async function main(): Promise<unknown> {
       if (rest[0] === "all") return process.stdout.write(help() + helpAll());
       if (!Object.hasOwn(COMMANDS, rest[0]))
         return usage(
-          `no command named ${rest[0]}. One of: all ${shownCommands()
-            .map(([n]) => n)
-            .join(" ")}`,
+          `no command named ${rest[0]}. One of: all ${Object.keys(COMMANDS).join(" ")}`,
           "help",
         );
       return commandHelp(rest[0]);

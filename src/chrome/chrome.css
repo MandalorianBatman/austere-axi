@@ -1,4 +1,4 @@
-/* The review page's own document (a reviewer's page, a hosted page), in cascade order. The owner's app loads
+/* The review page's own document (a reviewer's page), in cascade order. The owner's app loads
    review.css from shell.css instead. */
 @import "austere:theme";
 @import "./tailwind-review.css";

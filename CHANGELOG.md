@@ -2,6 +2,33 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
+## 0.46.0 (2026-12-29)
+
+austere-axi is now only the local tool: it reviews pages on your computer, with teammates on your own network. Publishing pages online and agents that austere-axi started by itself are gone.
+
+### Removed
+
+- **Publishing and hosted pages:** `publish`, `cloud`, `clone`, their MCP tools, the **Publish** button, the Hosted pages and Cloud features settings, and the hub's On austere cloud lists. austere-axi no longer talks to austere.blundertech.com at all. Seeing who is looking at a page went with it: that only ever worked on hosted pages. Settings still lists which teammates have a page open (**On pages now**).
+- **Agents that start by themselves:** `attach`, `run`, `trigger`, `adapter`, their MCP tools, and the Agent menu on a review page. The page still says whether an agent is listening, and an idle omp, Copilot CLI or OpenCode session is still woken by a note.
+- **Package exports** `austere-axi/sync`, `austere-axi/hub-api`, `austere-axi/text-roles` and `austere-axi/host-assets`. They were for a service that hosts pages. `austere-axi/pack`, `catalog` and `pack-kit` stay.
+
+If you published pages:
+
+- Pages already online stay up until they expire; a public page stays up until it is taken down.
+- Notes left on them no longer arrive on your computer. Notes that had already arrived stay on their page, and you can still release and answer them. The answer stays here; it is not sent to the hosted page.
+- [0.45.0](https://www.npmjs.com/package/austere-axi/v/0.45.0) stays on npm and still publishes, lists and takes down pages. [Run it beside this version](docs/cli.md#removed-in-0460) with its own data folder and port.
+- To send a page to someone outside your network, save it as one file: **Download** in the review page's Share section, or `austere-axi export <file>`.
+
+Everything else carries over: pages, notes, history, settings, and teammate links with the devices that use them. What the removed features had saved stays in `hub.db` and the state folder, untouched.
+
+### Added
+
+- The **Share** section of a review page has **Download**: the page as one file that opens in any browser.
+
+### Fixed
+
+- `RiskRadar` on a wide page is larger and names its dimensions, and no longer sits alone at the right edge of its card.
+
 ## 0.45.0 (2026-12-29)
 
 Back to review pages. This release is 0.39.0 with a few additions: the card dashboard, chats and the top bar of 0.40.0 to 0.44.0 are gone, and the hub has its sidebar again.

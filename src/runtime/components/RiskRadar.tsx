@@ -26,16 +26,22 @@ function Radar({
   labels?: boolean;
   large?: boolean;
 }) {
-  const pad = labels ? 62 : large ? 8 : 3;
+  const pad = labels ? LABELS : 3;
   const c = size / 2;
   const r = c - pad;
   const n = ratings.length;
   const at = (i: number, d: number) => spoke(c, d, i, n);
   const ring = (f: number) => ratings.map((_, i) => at(i, r * f).join(",")).join(" ");
   const rated = ratings.filter((x) => x.level);
+  const trim = large ? TRIM : 0;
   const shape = ratings.map((x, i) => at(i, (r * riskStep(x.level)) / 3).join(",")).join(" ");
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+    <svg
+      width={size}
+      height={size - 2 * trim}
+      viewBox={`0 ${trim} ${size} ${size - 2 * trim}`}
+      aria-hidden="true"
+    >
       {[1 / 3, 2 / 3, 1].map((f) => (
         <polygon key={f} points={ring(f)} className="austere-risk-ring" />
       ))}
@@ -86,11 +92,15 @@ function Radar({
   );
 }
 
-const LARGE = 128;
+const LARGE = 236;
+/** Room for the labels around the radar. */
+const LABELS = 62;
+/** The blank above and below the labels, cut off the large radar. */
+const TRIM = 32;
 /** Half a dot's hover and focus target. */
 const TARGET = 9;
 /** The narrowest page with room for the large radar and a note beside it. */
-const WIDE = "(min-width: 520px)";
+const WIDE = "(min-width: 640px)";
 
 /** Room for the large radar: a wide page. */
 function useRoom(): boolean {
@@ -164,14 +174,15 @@ function Chart({ ratings, summary }: { ratings: RiskRating[]; summary: string })
       onPointerEnter={(e) => placeNotes(e.currentTarget)}
       onFocus={(e) => placeNotes(e.currentTarget)}
     >
-      <Radar ratings={ratings} size={LARGE} large />
+      <Radar ratings={ratings} size={LARGE} labels large />
       {ratings.map((x, i) => {
         const [dx, dy] = spoke(
           c,
-          ((c - 8) * (x.level ? riskStep(x.level) : 3)) / 3,
+          ((c - LABELS) * (x.level ? riskStep(x.level) : 3)) / 3,
           i,
           ratings.length,
         );
+        const top = dy - TRIM;
         const level = x.level ?? "not rated";
         const why = x.why || (x.level ? x.axis.levels[x.level] : "");
         return (
@@ -181,7 +192,7 @@ function Chart({ ratings, summary }: { ratings: RiskRating[]; summary: string })
               role="img"
               tabIndex={0}
               className="austere-risk-hit"
-              style={{ left: dx - TARGET, top: dy - TARGET }}
+              style={{ left: dx - TARGET, top: top - TARGET }}
               aria-label={`${x.axis.label}: ${level}`}
               aria-describedby={`${id}-${x.axis.key}`}
               data-austere-part={x.axis.label}
@@ -197,7 +208,7 @@ function Chart({ ratings, summary }: { ratings: RiskRating[]; summary: string })
               id={`${id}-${x.axis.key}`}
               role="tooltip"
               className="austere-risk-note"
-              style={{ top: Math.min(Math.max(dy - 24, 0), 48) }}
+              style={{ top: Math.min(Math.max(top - 24, 0), LARGE - 2 * TRIM - 80) }}
             >
               <b>{x.axis.label}</b>
               <span className={`austere-risk-level is-${x.level ?? "none"}`}>{level}</span>
@@ -289,7 +300,7 @@ export default austereComponent({
   tier: "extended",
   props: riskProps,
   description:
-    'A merge\'s risk on seven dimensions, drawn at the top right (small where narrow); hover or focus for notes. One line each: "<dimension>: low|medium|high - why", dimensions Blast radius, Behavior, Undo, Evidence, Sensitivity, Novelty, Dependencies. Notes name the dimension.',
+    'A merge\'s risk on seven dimensions, drawn beside the first blocks (small where narrow); hover or focus for notes. One line each: "<dimension>: low|medium|high - why", dimensions Blast radius, Behavior, Undo, Evidence, Sensitivity, Novelty, Dependencies. Notes name the dimension.',
   renderer: RiskRadarView,
   keywords: ["risk", "merge", "radar", "blast radius", "pull request", "review"],
   example: `mergeRisk = RiskRadar(["Blast radius: low - one new button on one page", "Behavior: low - nothing that worked before changes", "Undo: low - reverting removes the button; no saved data moves", "Evidence: low - the export ran on real November data", "Sensitivity: medium - the file holds your spending", "Novelty: low - uses the download helper the app has", "Dependencies: low - no new libraries"])`,

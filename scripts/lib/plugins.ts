@@ -186,8 +186,8 @@ function ruleBody(src: string, selector: string): string {
 
 /**
  * The chrome's "System" theme without a script: a chrome stylesheet's top-level `:root[data-theme="light"]` rule is
- * copied under `@media (prefers-color-scheme: light)` for `:root[data-theme="system"]`. The local server and
- * austere-cloud write the choice on <html>; src/chrome/theme.ts then sets the resolved "dark" or "light".
+ * copied under `@media (prefers-color-scheme: light)` for `:root[data-theme="system"]`. The server
+ * writes the choice on <html>; src/chrome/theme.ts then sets the resolved "dark" or "light".
  */
 export const chromeThemePlugin: Plugin = {
   name: "austere-chrome-theme",

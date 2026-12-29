@@ -1,8 +1,7 @@
 // The shapes the review page reads and writes: the boot object, the transcript, the iframe bridge, the server's events.
-import type { CloudAccount, ThemeChoice } from "../shared/hub-api.ts";
-import type { Mutation } from "../shared/sync.ts";
+import type { ThemeChoice } from "../shared/hub-api.ts";
 
-/** Edit changes the page's text in place (local pages only). */
+/** Edit changes the page's text in place. */
 export type Mode = "annotate" | "pointer" | "edit";
 
 /** The boot object the server hands the page. */
@@ -15,18 +14,7 @@ export interface Boot {
   /** Local owner's only: the file as this was read, when its frame may be drawn before the page is opened (review-frame-ahead.ts). */
   stamp?: string;
   artifactUrl?: string;
-  hosted?: {
-    base?: string;
-    report?: string;
-    publishedAt?: number;
-    signIn?: string;
-    /** Anyone may read the page without an account, and its author may have put a name on it. */
-    public?: boolean;
-    byline?: string;
-  } | null;
   viewer?: { role: string; name: string; auto?: boolean };
-  /** Hosted only: the signed-in account that may open this page (austere-cloud writes it for a viewer with access). */
-  account?: CloudAccount;
   /** The theme (src/chrome/theme.ts); absent (or anything else) is "system". The page's `<html data-theme>` should say the same. */
   theme?: ThemeChoice;
 }
@@ -47,8 +35,6 @@ export interface QueueItem {
   old?: string;
   new?: string;
   revision?: number;
-  /** A hosted edit as it travels: on an annotation (see editOfAnnotation). */
-  edit?: unknown;
   detail?: { part?: unknown; row?: unknown; column?: unknown; [key: string]: unknown };
   form?: Record<string, unknown>;
   /** The form a button press came from; stays in this browser, so a second press replaces the first. */
@@ -72,8 +58,6 @@ export interface Entry {
   workAt?: number;
   doneAt?: number;
   discarded?: boolean;
-  /** Hosted: a note still waiting for its ack. */
-  pending?: boolean;
 }
 
 /** A parser or render error the frame reports. */
@@ -97,8 +81,6 @@ export type FrameMessage = { austere: 1 } & (
   | { type: "toggle-mode" }
   | { type: "quick-switch" }
   | { type: "toggle-sidebar" }
-  | { type: "focus"; id?: unknown }
-  | { type: "writing"; on?: unknown }
   | { type: "open-url"; url: unknown }
   | { type: "history"; id?: unknown }
   | { type: "note-action"; action?: unknown; id?: unknown }
@@ -109,32 +91,22 @@ export type FrameMessage = { austere: 1 } & (
 export type ChromeMessage =
   | {
       type: "init";
-      /** "read": Pointer for a viewer who cannot write (selected text offers no note). */
+      /** "read": Pointer on a page that takes no notes (selected text offers none). */
       mode: Mode | "read";
       state: unknown;
       scrollY: number;
       quickSwitch: boolean;
-      readOnly?: boolean;
     }
   | { type: "reveal"; id: string | undefined }
-  | { type: "mode"; mode: Mode | "read"; readOnly?: boolean }
+  | { type: "mode"; mode: Mode | "read" }
   | { type: "theme"; theme: "dark" | "light" }
   | { type: "highlight"; ids: string[]; scroll: boolean }
-  | { type: "presence"; marks: { statement: string; name: string; colour: string }[] }
   | { type: "history-counts"; counts: Record<string, number> }
   | { type: "notes"; notes: NoteMark[] }
   | { type: "source"; program: string };
 
 /** Where a note stands. `done` and `discarded` notes are not outlined on the page. */
-export type NoteStatus =
-  | "queued"
-  | "sending"
-  | "held"
-  | "sent"
-  | "seen"
-  | "working"
-  | "done"
-  | "discarded";
+export type NoteStatus = "queued" | "held" | "sent" | "seen" | "working" | "done" | "discarded";
 
 /** A note as the frame is told of it: what the log shows, with the piece of the statement it points at. */
 export interface NoteMark {
@@ -206,20 +178,6 @@ export interface ChangedEvent {
   thirdPartyPacks?: string[];
 }
 
-export interface ItemOptions {
-  queued?: boolean;
-  held?: boolean;
-}
-
-export interface OutboxEntry {
-  m: Mutation<"addNote">;
-  at: number;
-  /** Who sent it (`sender()`): a note is only ever re-sent by that same reviewer. */
-  as: string;
-  /** Epoch ms before which it must not be sent again (a `rate_limited` answer's `retryAfter`). */
-  retryAt?: number;
-}
-
 /** A revision in `/history`'s answer (revisionLog in src/cli/history.ts). */
 export interface HistoryRevision {
   rev: number;
@@ -269,5 +227,4 @@ export type Ask =
       done: (every: boolean | null) => void;
       opener: HTMLElement | null;
     }
-  | { kind: "share"; offer: ShareOffer; opener: HTMLElement | null }
-  | { kind: "publish"; opener: HTMLElement | null };
+  | { kind: "share"; offer: ShareOffer; opener: HTMLElement | null };

@@ -27,8 +27,6 @@ const ENV = {
   OPENUI_TELEMETRY_DISABLED: "1",
   // Nothing listens here: components search and show stay local, and no test reaches npmjs.
   AUSTERE_AXI_NPM_REGISTRY: `http://127.0.0.1:${await freePort()}/`,
-  // Nor the hosted service: with cloud off publish refuses before any request, and nothing listens here.
-  AUSTERE_AXI_CLOUD_URL: `http://127.0.0.1:${await freePort()}`,
 };
 const page = (
   program: string,
@@ -164,7 +162,6 @@ test("initializes and lists the review tools", async () => {
       "sessions_list",
     ],
   );
-  // Cloud features are off here (the default): the publish tools are not listed (publish.test.ts lists them).
   const tool = (name: string) => list.result.tools.find((t) => t.name === name)!;
   // Tools that change something are not read-only; components reaches the npm registry.
   for (const name of ["check", "open", "poll", "reply", "patch", "restore", "components"])
@@ -374,26 +371,6 @@ test("sessions_list takes a file, a project, or neither (the server's folder)", 
   assert.ok(
     (await call("sessions_list", { file: GOOD })).content[0].text.includes(format({ file: GOOD })),
   );
-});
-
-test("publish tools: with cloud off they are not listed, and a call refuses before reaching the service", async () => {
-  const names = (await rpc("tools/list", {})).result.tools.map((t) => t.name);
-  assert.deepEqual(
-    names.filter((n) => n.startsWith("publish")),
-    [],
-  );
-  for (const [name, args] of [
-    ["publish", { file: GOOD, invite: ["Ana"] }],
-    ["publish_invites", { file: GOOD }],
-    ["publish_list", {}],
-  ] as const) {
-    const r = await call(name, args);
-    assert.equal(r.isError, true, name);
-    assert.match(r.content[0].text, /cloud features are off/, name);
-  }
-  const conflict = await call("publish", { file: GOOD, public: true, invite: ["Ana"] });
-  assert.equal(conflict.isError, true);
-  assert.match(conflict.content[0].text, /--public does not take --invite/);
 });
 
 test("find, outline, show, history, restore, changes, decisions and patch's from map to the CLI commands", async () => {

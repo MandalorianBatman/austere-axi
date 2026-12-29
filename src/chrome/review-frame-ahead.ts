@@ -3,7 +3,7 @@
 // is kept, and read as the page starts (loadFrame, review-frame.ts). Any other page starts with a blank frame.
 // Only a page with no code of its own is drawn ahead (the server stamps those): a hidden page must not take the focus.
 import { getFrame, setFrame } from "./review-bridge.ts";
-import { BOOT, NAV, SS } from "./review-env.ts";
+import { BOOT, OWNER, SS } from "./review-env.ts";
 import { frameTheme } from "./theme.ts";
 import type { Boot, ChromeMessage, FrameMessage } from "./review-types.ts";
 
@@ -62,7 +62,7 @@ export function drawAhead(boot: Boot): void {
         mode: "pointer",
         state: SS.get(`austere:form:${boot.id}`),
         scrollY: 0,
-        quickSwitch: NAV,
+        quickSwitch: OWNER,
       };
       frame.contentWindow?.postMessage({ austere: 1, ...init }, "*");
     },

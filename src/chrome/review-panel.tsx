@@ -12,7 +12,7 @@ import { openHistory } from "./review-history.ts";
 import { useNarrow, useNow } from "./review-hooks.ts";
 import { unarchivePage } from "./review-page.ts";
 import { ShareSection, useShareData, useShareSummary } from "./review-share.tsx";
-import { REVIEW_IO } from "./review-sidebar.tsx";
+import { REVIEW_IO } from "./review-io.ts";
 import { useSide } from "./review-side.ts";
 import {
   SPLIT_MAX,

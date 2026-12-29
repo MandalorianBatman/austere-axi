@@ -54,9 +54,6 @@ type FrameMessage = { austere: 1 } & (
   | { type: "action"; item: FeedbackItem; formName?: string }
   | { type: "runtime-error"; error?: { statementId?: string; message: string } }
   | { type: "toggle-mode" }
-  // Presence (hosted review): the playground has no other viewers, so it ignores these.
-  | { type: "focus"; id: string }
-  | { type: "writing"; on: boolean }
   // The owner's history (a statement's earlier versions): the playground keeps none, and never sends the counts that show the button.
   | { type: "history"; id: string }
   // Notes outlined on the page: the playground never sends the frame its notes ("notes"), so no callout button is pressed.
@@ -296,8 +293,6 @@ window.addEventListener("message", (event) => {
     case "toggle-mode":
       setMode(state.mode === "annotate" ? "pointer" : "annotate");
       break;
-    case "focus":
-    case "writing":
     case "history":
     case "note-action":
     case "edit":
