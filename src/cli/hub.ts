@@ -198,9 +198,11 @@ async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * `pins`, the pages the owner keeps at the top of the sidebar, in order. 10 adds moves: `page_moves`, the project the owner
  * moved a page to (null: "No project"), which wins over the folder rules. 11 adds
  * `attach_settings.remote`, the permissions of a run that hosted notes started (`page` or `full`). 12 adds
- * `notes.sender`, the agent session that sent a note with `note` (kept off entries).
+ * `notes.sender`, the agent session that sent a note with `note` (kept off entries). 13 to 27 were the tables of cards
+ * and chats (0.40.0 to 0.44.0), which 0.45.0 dropped: they are no longer made or read, and where they exist they stay
+ * as they are. 28 adds nothing; it is above every version those builds wrote.
  */
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 28;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {

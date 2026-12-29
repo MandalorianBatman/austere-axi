@@ -2327,6 +2327,47 @@ test("project add and forget-root say what they did: forget-root names where pag
   }
 });
 
+test("hub.db from 0.39.0 (schema 12) and from 0.44.0 (27) opens at the current schema: notes stay, and so do the card and chat tables", async () => {
+  for (const from of [12, 27]) {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-migrate-cards-")));
+    const file = path.join(dir, "hub.db");
+    try {
+      const old = await openDatabase(file);
+      old
+        .prepare(
+          "INSERT INTO artifacts (id, file, project, title, created_at, updated_at, reviewed) VALUES ('aaaaaaaaaaaa', ?, ?, 'A', 1, 1, 1)",
+        )
+        .run(path.join(dir, "a.html"), dir);
+      old.exec(
+        "INSERT INTO items (id, artifact_id, entry_id, at, kind, target, text, status, data) VALUES ('n1', 'aaaaaaaaaaaa', 'n1', 1, 'message', NULL, 'keep me', 'open', '{}')",
+      );
+      if (from === 27)
+        old.exec(
+          "CREATE TABLE cards (id TEXT PRIMARY KEY, title TEXT NOT NULL); INSERT INTO cards VALUES ('c1', 'Ship it?'); CREATE TABLE chat_sessions (id TEXT PRIMARY KEY); INSERT INTO chat_sessions VALUES ('s1')",
+        );
+      old.exec(`PRAGMA user_version = ${from}`);
+      old.close();
+      const hub = await Hub.open(file);
+      try {
+        assert.equal(hub.db.prepare("PRAGMA user_version").get()?.user_version, SCHEMA_VERSION);
+        // Above what every 0.40.0 to 0.44.0 build wrote.
+        assert.ok(SCHEMA_VERSION >= 28);
+        assert.equal(hub.notes({ artifact: "aaaaaaaaaaaa" })[0].text, "keep me");
+        const cards = hub.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'cards'").get();
+        assert.equal(cards != null, from === 27, "cards tables are left alone, never made");
+        if (from === 27) {
+          assert.equal(hub.db.prepare("SELECT title FROM cards").get()?.title, "Ship it?");
+          assert.equal(hub.db.prepare("SELECT id FROM chat_sessions").get()?.id, "s1");
+        }
+      } finally {
+        hub.close();
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    }
+  }
+});
+
 test("a schema 9 hub.db upgrades to 10: page_moves appears, data and pins stay, a move works and survives a reopen", async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-migrate-moves-")));
   const file = path.join(dir, "hub.db");
@@ -2364,11 +2405,14 @@ test("a schema 9 hub.db upgrades to 10: page_moves appears, data and pins stay, 
       .run();
     old.exec("PRAGMA user_version = 9");
     old.close();
-    assert.equal(SCHEMA_VERSION, 12);
     for (const pass of [1, 2]) {
       const hub = await Hub.open(file);
       try {
-        assert.equal(hub.db.prepare("PRAGMA user_version").get()?.user_version, 12, `pass ${pass}`);
+        assert.equal(
+          hub.db.prepare("PRAGMA user_version").get()?.user_version,
+          SCHEMA_VERSION,
+          `pass ${pass}`,
+        );
         assert.ok(
           hub.db
             .prepare("PRAGMA table_info(notes)")
