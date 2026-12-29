@@ -1,12 +1,6 @@
 // What a page's ⋯ menu does on a sidebar row, for the hub and the review page alike. Each surface says how it speaks
 // (the hub a toast, the review page its banner), how it copies and how it reads its lists again.
-import type {
-  ArchiveResult,
-  MoveResult,
-  PinResult,
-  ShellCopy,
-  ShellPage,
-} from "../shared/hub-api.ts";
+import type { ArchiveResult, MoveResult, ShellCopy, ShellPage } from "../shared/hub-api.ts";
 import { titleOf } from "./format.ts";
 import { send } from "./hub-http.ts";
 import type { PageMenuItem, PageMenuItems } from "./page-menu.tsx";
@@ -79,19 +73,6 @@ export async function flipPage(
   return true;
 }
 
-/** Pin or unpin a page; false when the server did not take it. */
-export async function pinPage(p: MenuPage, pin: boolean, io: PageIO): Promise<boolean> {
-  const name = titleOf(p);
-  const res = await send<PinResult>(`/hub/api/page/${p.open_id}/${pin ? "pin" : "unpin"}`);
-  if (!res.ok) {
-    io.fail(`Could not ${pin ? "pin" : "unpin"} ${name}. ${res.error}`);
-    return false;
-  }
-  io.say(`${pin ? "Pinned" : "Unpinned"} “${name}”`);
-  io.reload();
-  return true;
-}
-
 /** Move a page to a project (or "No project") and offer the way back; false when the server did not take it. */
 export async function movePage(p: MenuPage, to: MoveTarget, io: PageIO): Promise<boolean> {
   const name = titleOf(p);
@@ -122,66 +103,6 @@ export async function movePage(p: MenuPage, to: MoveTarget, io: PageIO): Promise
   return true;
 }
 
-/** The one Pin / Unpin item: it names itself by whether the page is pinned. */
-export const pinItem = (p: MenuPage, pinned: boolean, io: PageIO): PageMenuItem => ({
-  label: pinned ? "Unpin" : "Pin",
-  cmd: pinned ? "unpin" : "pin",
-  title: pinned ? "Take this page off the Pinned section" : "Keep this page in Pinned",
-  onSelect: () => void pinPage(p, !pinned, io),
-});
-
-let pinSaves = false;
-let queuedPins: string[] | null = null;
-// Moves on when a run of saves starts and when it ends: a read that began before either may carry an older order.
-let pinEpoch = 0;
-
-/** Taken when a read of the lists starts, for `pinsAfterRead`. */
-export const pinMark = (): number => pinEpoch;
-
-/**
- * The pinned rows a read that started at `mark` shows. No save was in flight or ran since it began: the server's.
- * Otherwise the owner's local order stands, for the pages the server still has pinned (one pinned elsewhere meanwhile
- * comes last, one unpinned is gone), so a read that left before the last save landed cannot bring an older order back.
- */
-export function pinsAfterRead<T extends { id: string }>(
-  mark: number,
-  local: readonly T[],
-  server: readonly T[] | undefined,
-): T[] {
-  if (!pinSaves && mark === pinEpoch) return server ? [...server] : [];
-  if (!server) return [...local];
-  const at = new Map(local.map((r, i) => [r.id, i]));
-  const last = local.length;
-  return [...server].sort((a, b) => (at.get(a.id) ?? last) - (at.get(b.id) ?? last));
-}
-
-/**
- * Keep the pinned pages in `ids` order. One save at a time; a newer order replaces a queued one, and the lists are read once when the last save is done, so a late read can not show an older order.
- * A refusal (a page was unpinned elsewhere) says so and drops what was queued; the read then shows the server's order.
- */
-export async function savePinOrder(ids: string[], io: PageIO): Promise<void> {
-  queuedPins = ids;
-  if (pinSaves) return;
-  pinSaves = true;
-  pinEpoch++;
-  try {
-    while (queuedPins) {
-      const next = queuedPins;
-      queuedPins = null;
-      const res = await send<PinResult>("/hub/api/pins/order", { ids: next });
-      if (!res.ok) {
-        queuedPins = null;
-        io.fail(`Could not reorder the pinned pages. ${res.error}`);
-      }
-    }
-  } finally {
-    pinSaves = false;
-    queuedPins = null;
-    pinEpoch++;
-  }
-  io.reload();
-}
-
 /** The one Move to project… item: every project plus "No project"; the page's own project is marked and not offered. */
 export const moveItem = (
   p: MenuPage,
@@ -210,7 +131,6 @@ export function sidebarPageMenu(
   p: MenuPage,
   pageHref: (page: { open_id: string }) => string,
   io: PageIO,
-  pinned: boolean,
   projects: readonly { id: string; name: string }[],
 ): PageMenuItems {
   const others = (p.copies ?? []).filter((c) => c.id !== p.open_id && !c.missing);
@@ -236,7 +156,6 @@ export function sidebarPageMenu(
     },
     share: shareItem(pageHref(p)),
     move: moveItem(p, io, projects),
-    pin: pinItem(p, pinned, io),
     ...(file
       ? { "copy-path": { label: "Copy file path", onSelect: () => io.copy(file, "File path") } }
       : {}),

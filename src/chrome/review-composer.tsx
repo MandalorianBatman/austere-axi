@@ -49,7 +49,6 @@ export function Composer({ inert }: { inert?: boolean }): ReactElement | null {
       connected: r.connected,
       presence: r.presence,
       since: r.since,
-      wake: r.wake,
       unread: r.unread,
     })),
   );

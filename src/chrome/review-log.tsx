@@ -61,7 +61,6 @@ function Avatar({ name, agent }: { name: string; agent?: boolean }): ReactElemen
 /** Where a sent note is, as a chip in its meta line; the longer story is its title. */
 function Receipt({ entry }: { entry: Entry }): ReactElement | null {
   const presence = useReview((s) => s.presence);
-  const wake = useReview((s) => s.wake);
   const unread = useReview((s) => s.unread);
   const chip = (label: string, title: string, tone = ""): ReactElement => (
     <span className={`receipt chip${tone ? ` ${tone}` : ""}`} title={title}>
@@ -74,18 +73,10 @@ function Receipt({ entry }: { entry: Entry }): ReactElement | null {
       : chip("Held for the owner", "Waiting for the owner to send it on", "held");
   if (entry.doneAt) return chip("Done", `Done ${fmtTime(entry.doneAt)}`, "seen");
   if (entry.workAt) return chip("Working", `Working since ${fmtTime(entry.workAt)}`, "working");
-  if (entry.seenAt)
-    return chip(
-      "Seen",
-      entry.seenBy
-        ? `Delivered to ${entry.seenBy} ${fmtTime(entry.seenAt)}`
-        : `Seen ${fmtTime(entry.seenAt)}`,
-      "seen",
-    );
-  if (wake?.state === "busy") return chip("Queued", "Queued · agent busy", "queued");
+  if (entry.seenAt) return chip("Seen", `Seen ${fmtTime(entry.seenAt)}`, "seen");
   return chip(
     "Sent",
-    presence === "listening" || wake?.state === "idle"
+    presence === "listening"
       ? "Sent to the agent"
       : unread
         ? `Waiting for the agent (${unread} not answered yet)`

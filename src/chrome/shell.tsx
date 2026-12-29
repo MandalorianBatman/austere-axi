@@ -31,7 +31,6 @@ import {
   hubMovePage,
   hubPageHref,
   hubPageMenu,
-  hubReorderPins,
   askSearchFocus,
   focusView,
   takeSearchFocus,
@@ -178,10 +177,8 @@ function Shell(): ReactElement {
   const closedProjects = useHub((s) => s.closedProjects);
   const closedSections = useHub((s) => s.closedSections);
   const sideStatus = useHub((s) => s.sideStatus);
-  const sidePins = useHub((s) => s.sidePins);
-  const pinned = new Set(sidePins.map((r) => r.id));
   const rowMenu = (row: SidebarRow): PageMenuItems =>
-    hubPageMenu(sidePages.find((p) => p.id === row.id) ?? row, hubPageHref, pinned.has(row.id));
+    hubPageMenu(sidePages.find((p) => p.id === row.id) ?? row, hubPageHref);
   const counts = useCounts();
   const side = useSidebarOpen(true);
   // On a review page no view is current; its row is: the page whose copies hold the one open.
@@ -261,15 +258,6 @@ function Shell(): ReactElement {
             count: sideInbox?.total,
             href: toUrl({ ...state, view: "pages", pagesView: "open", project: "" }),
             onClick: (e) => go(e, { view: "pages", pagesView: "open", project: "" }),
-          },
-          pinned: {
-            rows: sidePins,
-            pageMenu: rowMenu,
-            collapsed: closedSections.includes("pinned"),
-            onToggle: () => toggleSection("pinned"),
-            onReorder: hubReorderPins,
-            movable: true,
-            currentId,
           },
           settings: {
             href: toUrl({ ...state, view: "settings" }),
@@ -460,7 +448,7 @@ function openInApp(href: string, replace = false): void {
 }
 /** The review page reads the sidebar's lists from review-side.ts: here they are the hub's. */
 const shareSide = (s: ReturnType<typeof useHub.getState>): void =>
-  useSide.setState({ projects: s.projects, pages: s.sidePages, pins: s.sidePins });
+  useSide.setState({ projects: s.projects, pages: s.sidePages });
 
 startTheme(BOOT.theme);
 // Before the lists are first read (start): its first ask is then the older of the two.

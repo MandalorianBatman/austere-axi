@@ -46,7 +46,6 @@ export function SheetToggle(): ReactElement {
       connected: r.connected,
       presence: r.presence,
       since: r.since,
-      wake: r.wake,
       unread: r.unread,
     })),
   );

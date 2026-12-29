@@ -1,6 +1,5 @@
-// The Copilot CLI extension's entry, built to dist/harness/copilot/extension.mjs: Copilot
-// loads `<name>/extension.mjs` from ~/.copilot/extensions/ and resolves the SDK itself.
+// Does nothing. Until 0.46.0 this was the Copilot CLI extension that woke an idle session; a link to it in
+// ~/.copilot/extensions/ must still load, and Copilot expects an extension to join its session.
 import { joinSession } from "@github/copilot-sdk/extension";
-import { copilotWake } from "./copilot.ts";
 
-copilotWake(await joinSession());
+await joinSession();

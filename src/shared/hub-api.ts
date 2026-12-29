@@ -204,8 +204,6 @@ export interface SidebarProjects {
 export interface SidebarResponse {
   inbox: SidebarInbox;
   projects: SidebarProjects;
-  /** The pinned pages, in the owner's order: every one, as rows like the inbox's. Empty: the Pinned section is hidden. A pinned page that is archived (it is unpinned then) or gone is not here. */
-  pins: SidebarRow[];
 }
 
 /** GET /hub/api/sidebar/project/<id>?after=<cursor> : the next 5 open pages of a project. 404 for an unknown project, 400 for a cursor that is not a `next` it gave. */
@@ -288,17 +286,6 @@ export interface ArchiveResult {
   ok: true;
   /** The copies it changed. */
   ids: string[];
-}
-
-/**
- * POST /hub/api/page/<copy id>/pin and /unpin, no body: pin the page that holds the copy (last), or unpin it. Both are idempotent:
- * pinning a pinned page keeps its place, unpinning an unpinned one changes nothing. 404 for a copy the hub does not know.
- * Pin is 409 when the page has no copy open for review (archived, or only checked). Archiving a page unpins it; unarchiving does not pin it again.
- */
-export interface PinResult {
-  ok: true;
-  /** Every pinned page's id (`SidebarRow.id`), in order, after the change. */
-  pins: string[];
 }
 
 /** Where the owner moved a page: a project's id (`SidebarProject.id`), or null for "No project". */

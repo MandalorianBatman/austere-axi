@@ -205,7 +205,6 @@ function PageRow({
   sub = false,
   currentId,
   menu,
-  drag,
   movable = false,
 }: {
   row: SidebarRow;
@@ -214,8 +213,6 @@ function PageRow({
   currentId?: string;
   /** The items of the row's ⋯ menu; none, no menu. */
   menu?: PageMenuItems;
-  /** Handlers for a row the owner can reorder (the Pinned section). */
-  drag?: ComponentProps<"a">;
   /** The row can be dragged onto a project. */
   movable?: boolean;
 }): ReactElement {
@@ -239,7 +236,7 @@ function PageRow({
           "group-data-[lifted]/row:bg-[var(--secondary)] group-data-[lifted]/row:outline group-data-[lifted]/row:-outline-offset-1 group-data-[lifted]/row:outline-dashed group-data-[lifted]/row:outline-[var(--border-strong)]",
         )}
       >
-        <a href={href} title={row.rel_path} aria-current={here ? "page" : undefined} {...drag}>
+        <a href={href} title={row.rel_path} aria-current={here ? "page" : undefined}>
           <StatusIcon row={row} />
           <span className="truncate">{row.title || row.rel_path}</span>
           {row.unseen_version ? (
@@ -334,122 +331,6 @@ export function InboxSection({
                 </SidebarMenuButton>
               </SidebarMenuItem>
             ) : null}
-          </SidebarMenu>
-        </SidebarGroupContent>
-      )}
-    </SidebarGroup>
-  );
-}
-
-export interface PinnedSectionProps {
-  /** The pinned pages in the owner's order; none, no section. */
-  rows: readonly SidebarRow[];
-  pageHref?(page: { open_id: string }): string;
-  pageMenu?(row: SidebarRow): PageMenuItems;
-  collapsed?: boolean;
-  onToggle?(): void;
-  currentId?: string;
-  /** Rows can be dragged onto a project (the Projects section takes the drop). */
-  movable?: boolean;
-  /** The owner moved a row (drag, or Alt+ArrowUp/Down): every pinned id in the new order. */
-  onReorder?(ids: string[]): void;
-}
-
-/** The pinned pages, between the Inbox and the projects: the Inbox's rows, which the owner can move. */
-export function PinnedSection({
-  rows,
-  pageMenu,
-  collapsed = false,
-  onToggle,
-  currentId,
-  onReorder,
-  movable,
-}: PinnedSectionProps): ReactElement | null {
-  const from = useRef<string | null>(null);
-  // Where a drop would land: the row, and which edge the line shows on.
-  const [over, setOver] = useState<{ id: string; edge: "before" | "after" } | null>(null);
-  // One polite live region for the section; its text is replaced on each move.
-  const [said, setSaid] = useState("");
-  if (!rows.length) return null;
-  const move = (id: string, to: number): void => {
-    const ids = rows.map((r) => r.id);
-    const i = ids.indexOf(id);
-    if (i < 0 || to < 0 || to >= ids.length || i === to) return;
-    ids.splice(i, 1);
-    ids.splice(to, 0, id);
-    const r = rows[i];
-    setSaid(`Moved ${r.title || r.rel_path} to position ${to + 1} of ${ids.length}`);
-    onReorder?.(ids);
-  };
-  const dragOf = (r: SidebarRow, i: number): ComponentProps<"a"> | undefined =>
-    onReorder
-      ? {
-          "aria-keyshortcuts": "Alt+ArrowUp Alt+ArrowDown",
-          // A static line at the slot the dragged row takes: above when it comes from below, below when from above.
-          className:
-            "data-[drop=before]:shadow-[inset_0_2px_0_var(--primary)] data-[drop=after]:shadow-[inset_0_-2px_0_var(--primary)]",
-          ...(over?.id === r.id ? { "data-drop": over.edge } : {}),
-          onDragStart: (e: DragEvent) => {
-            from.current = r.id;
-            e.dataTransfer.effectAllowed = "move";
-            e.dataTransfer.setData("text/plain", r.id);
-          },
-          onDragOver: (e: DragEvent) => {
-            if (!from.current) return;
-            e.preventDefault();
-            e.dataTransfer.dropEffect = "move";
-            const f = rows.findIndex((x) => x.id === from.current);
-            const edge = f < 0 || f === i ? null : f > i ? "before" : "after";
-            setOver((o) =>
-              !edge ? null : o?.id === r.id && o.edge === edge ? o : { id: r.id, edge },
-            );
-          },
-          onDragLeave: () => setOver((o) => (o?.id === r.id ? null : o)),
-          onDrop: (e: DragEvent) => {
-            e.preventDefault();
-            const id = from.current;
-            from.current = null;
-            setOver(null);
-            if (id) move(id, i);
-          },
-          onDragEnd: () => {
-            from.current = null;
-            setOver(null);
-          },
-          onKeyDown: (e: KeyboardEvent<HTMLAnchorElement>) => {
-            if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
-            e.preventDefault();
-            const a = e.currentTarget;
-            move(r.id, i + (e.key === "ArrowUp" ? -1 : 1));
-            // The row moves in the DOM; keep the keyboard on it.
-            requestAnimationFrame(() => a.focus());
-          },
-        }
-      : undefined;
-  return (
-    <SidebarGroup className={cn("pinned-side", GROUP)} role="group" aria-label="Pinned">
-      <SidebarGroupLabel className={HEAD}>
-        <SectionToggle label="Pinned" collapsed={collapsed} onToggle={onToggle}>
-          Pinned
-        </SectionToggle>
-      </SidebarGroupLabel>
-      <div role="status" aria-live="polite" className="sr-only">
-        {said}
-      </div>
-      {collapsed ? null : (
-        <SidebarGroupContent>
-          <SidebarMenu className="gap-0">
-            {rows.map((r, i) => (
-              <PageRow
-                key={r.id}
-                row={r}
-                href={hubOpen(r)}
-                currentId={currentId}
-                menu={pageMenu?.(r)}
-                drag={dragOf(r, i)}
-                movable={movable}
-              />
-            ))}
           </SidebarMenu>
         </SidebarGroupContent>
       )}
@@ -714,8 +595,6 @@ export function ProjectsSection({
 
 export interface LocalSideProps {
   allPages: AllPagesRowProps;
-  /** The Pinned section, between the All pages row and the projects. */
-  pinned: PinnedSectionProps;
   /** Settings in the footer; its count is `counts.settings`. */
   settings: { href: string; onClick?(e: MouseEvent): void };
   projects: ProjectsSectionProps;
@@ -785,7 +664,7 @@ export interface AppSidebarProps {
   search: ReactNode;
   /** The Inbox section above the projects; none until it is read. */
   inbox?: InboxSectionProps;
-  /** Under Inbox: Pinned, the projects, All pages, and Settings in the footer. */
+  /** Under Inbox: the projects, All pages, and Settings in the footer. */
   local: LocalSideProps;
   /** Says a refused save of the theme switch. */
   onThemeFail(text: string): void;
@@ -829,7 +708,6 @@ export function AppSidebar({
       </SidebarHeader>
       <SidebarContent className="side-lists gap-3 px-2 pb-6 [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]">
         {inbox ? <InboxSection {...inbox} current={view === "inbox"} /> : null}
-        <PinnedSection {...local.pinned} />
         <ProjectsSection {...local.projects} />
         <AllPagesRow {...local.allPages} active={view === "pages" && !local.projects.selected} />
       </SidebarContent>

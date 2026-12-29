@@ -31,7 +31,7 @@ export function cleanName(raw: unknown): string {
 
 /**
  * Whether `name` reads as an agent session's signature: `Agent (<harness> <id>)`, or `Agent` when the
- * session is unknown (agent-sessions.ts noteAuthor). No reviewer may take one.
+ * session is unknown: how 0.46.0 and older signed notes between agents. No reviewer may take one.
  */
 export function agentSignature(name: string): boolean {
   const n = name.trim();

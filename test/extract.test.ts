@@ -163,7 +163,7 @@ test("show: source, plain text, dependencies; an unknown name lists the page's s
   assert.match(bad.out, /has no statement nope; it has: root, title, intro, introText/);
 });
 
-test("find: words in a page's statements, best first; the last line says how to copy", async () => {
+test("find: words in a page's statements, best first; the last line says how to read the part", async () => {
   const file = copy("session-migration.html", "find-plan.html");
   copy("code-review.html", "find-review.html");
   assert.equal((await cli([file])).code, 0);
@@ -180,7 +180,7 @@ test("find: words in a page's statements, best first; the last line says how to 
   assert.match(first, /title: Session storage migration/);
   assert.match(
     r.out,
-    /\nreuse: [^\n]*austere-axi patch <file> --from [^\n]*find-plan\.html#options[^\n]*\n$/,
+    /\nnext: [^\n]*austere-axi show [^\n]*find-plan\.html[\\"]* options --deps[^\n]*\n$/,
   );
   assert.doesNotMatch(r.out, /find-review/, "the other page has no such words");
   const table = await cli(["find", "dual write", "--component", "Table"]);

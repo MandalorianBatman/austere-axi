@@ -24,7 +24,7 @@ austere-axi should work for everyone who reviews an agent's work: the review pag
   - The line between the panel's two parts takes focus: arrow keys resize them (`Shift` for bigger steps), `Home` and `End` go to the ends.
   - Owner: `Ctrl+K` (`⌘K`) opens Go to page, also from the composer; `Ctrl+B` (`⌘B`) shows or hides the projects sidebar, except in a text field outside the page. Both work from inside the page too.
 - Text selected with the keyboard (`Shift` + arrows) can be annotated, like mouse selections.
-- The hub has a "Skip to content" link, labelled search and filter fields and a visible focus outline. `Ctrl+K` (`⌘K`) goes to its search and `Ctrl+B` (`⌘B`) folds the sidebar (not from a text field). A page row's status icon is named by its reason. Every page row's ⋯ menu opens from the keyboard (Tab to its button, or the Menu key); its **Move to project…** does what dragging a row onto a project does. Pinned pages move with `Alt+ArrowUp` and `Alt+ArrowDown`, and the new place is announced.
+- The hub has a "Skip to content" link, labelled search and filter fields and a visible focus outline. `Ctrl+K` (`⌘K`) goes to its search and `Ctrl+B` (`⌘B`) folds the sidebar (not from a text field). A page row's status icon is named by its reason. Every page row's ⋯ menu opens from the keyboard (Tab to its button, or the Menu key); its **Move to project…** does what dragging a row onto a project does.
 
 ## Known limitations
 

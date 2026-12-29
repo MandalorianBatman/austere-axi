@@ -432,19 +432,6 @@ export class DeviceStore {
     return { row: this.get(row.id) as DeviceRow, token };
   }
 
-  /** Names of the live rows with auto on that reach this copy: their notes reach the agent without the owner. */
-  autoNames(artifactId: string, projectId: string | null): string[] {
-    const now = this.now();
-    const rows = this.db
-      .prepare("SELECT * FROM devices WHERE auto = 1 AND revoked_at IS NULL ORDER BY created_at")
-      .all() as unknown as DeviceRow[];
-    return [
-      ...new Set(
-        rows.filter((r) => isLive(r, now) && covers(r, artifactId, projectId)).map((r) => r.name),
-      ),
-    ];
-  }
-
   private live(id: string): DeviceRow {
     const row = this.get(id);
     if (!row || !isLive(row, this.now()))

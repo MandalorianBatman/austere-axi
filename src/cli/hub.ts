@@ -12,8 +12,6 @@ import { DEVICES_SCHEMA, importInvites } from "./devices.ts";
 import { REQUESTS_SCHEMA } from "./requests.ts";
 import {
   backfillProjects,
-  rekeyPin,
-  unpinClosedPages,
   copyLabel,
   dropFolderProjects,
   inTransaction,
@@ -200,7 +198,8 @@ async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * `notes.sender`, the agent session that sent a note with `note` (kept off entries). 13 to 27 were the tables of cards
  * and chats (0.40.0 to 0.44.0), which 0.45.0 dropped: they are no longer made or read, and where they exist they stay
  * as they are. 28 adds nothing; it is above every version those builds wrote. 0.46.0 dropped attach, runs and triggers the
- * same way: `attach_settings`, `runs` and `trigger_state` are no longer made or read, and stay where they exist.
+ * same way: `attach_settings`, `runs` and `trigger_state` are no longer made or read, and stay where they exist. 0.47.0 dropped
+ * waking, `note`, copied parts and pins: `notes.seen_by`, `notes.sender`, `statement_origins` and `pins` likewise.
  */
 export const SCHEMA_VERSION = 28;
 
@@ -377,7 +376,7 @@ CREATE INDEX IF NOT EXISTS page_sessions_session ON page_sessions(agent_session_
 // (programs are a few KB; diffs are computed on read): `id` is global and only grows, so a
 // `changes` cursor is one number; `rev` counts per copy from 1. `statements` is the head
 // revision of each copy as plain text, and `statements_fts` its full-text index (its rowid is
-// the statements row's `id`, which a VACUUM keeps). `statement_origins` says where a statement was copied from.
+// the statements row's `id`, which a VACUUM keeps).
 const HISTORY = `
 CREATE TABLE IF NOT EXISTS revisions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -402,14 +401,6 @@ CREATE TABLE IF NOT EXISTS statements (
   source TEXT NOT NULL,
   rev INTEGER NOT NULL,
   UNIQUE (artifact_id, name)
-);
-CREATE TABLE IF NOT EXISTS statement_origins (
-  artifact_id TEXT NOT NULL,
-  name TEXT NOT NULL,
-  src_artifact_id TEXT NOT NULL,
-  src_name TEXT NOT NULL,
-  src_rev INTEGER NOT NULL,
-  PRIMARY KEY (artifact_id, name)
 );
 `;
 
@@ -458,14 +449,10 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     // Team review devices: who may review, and which device wrote each note.
     db.exec(DEVICES_SCHEMA);
     if (!has("notes", "device_id")) db.exec("ALTER TABLE notes ADD COLUMN device_id TEXT");
-    // Push delivery: which harness a wake handed the note to.
-    if (!has("notes", "seen_by")) db.exec("ALTER TABLE notes ADD COLUMN seen_by TEXT");
-    // Agent notes: the session that sent one (`<harness>:<session id>`), apart from its shown author.
-    if (!has("notes", "sender")) db.exec("ALTER TABLE notes ADD COLUMN sender TEXT");
     if (!has("items", "device_id")) db.exec("ALTER TABLE items ADD COLUMN device_id TEXT");
     // Access requests: browsers that asked to review, and where the owner lets them ask.
     db.exec(REQUESTS_SCHEMA);
-    // History: a page's versions, its statements as text, and where parts were copied from.
+    // History: a page's versions and its statements as text.
     db.exec(HISTORY);
     // The newest revision the owner had the page open on, to say what changed since they last looked.
     if (!has("artifacts", "last_viewed_rev"))
@@ -487,18 +474,12 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
         // no FTS5
       }
     }
-    // Pins: a page id (an artifact's `page_id`, or its id when it has none) and its place; compact from 0.
-    db.exec(
-      "CREATE TABLE IF NOT EXISTS pins (page_id TEXT PRIMARY KEY, position INTEGER NOT NULL, pinned_at INTEGER NOT NULL)",
-    );
     // Moves: the page's id as the folder rules give it; project_id NULL is "No project", a missing row is no move.
     db.exec(
       "CREATE TABLE IF NOT EXISTS page_moves (page_id TEXT PRIMARY KEY, project_id TEXT, moved_at INTEGER NOT NULL)",
     );
     backfillProjects(db);
     if (was < 8) dropFolderProjects(db);
-    // A 0.10 CLI sharing this hub.db can still close a page, and a copy's archive is the only thing that unpins it.
-    unpinClosedPages(db);
     // Recorded from now on; a newer build's database keeps its number: the steps above are all this build adds.
     if (Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0) < SCHEMA_VERSION)
       db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
@@ -585,9 +566,6 @@ export class Hub {
         loc.root,
         loc.pageId,
       );
-      // An upsert may file a page that had no project: its id changes, and its pin follows.
-      const now = this.artifact(id);
-      if (was && now) rekeyPin(this.db, was.page_id || was.id, now.page_id || now.id);
     });
   }
 
@@ -597,49 +575,11 @@ export class Hub {
 
   /** Archive a copy (`at`), or bring it back (null). False when it is not in the hub. */
   setArchived(id: string, at: number | null): boolean {
-    return inTransaction(this.db, () => {
-      const changed =
-        Number(
-          this.db.prepare("UPDATE artifacts SET archived_at = ? WHERE id = ?").run(at, id).changes,
-        ) > 0;
-      if (changed && at != null) unpinClosedPages(this.db);
-      return changed;
-    });
-  }
-
-  /** The pinned pages' ids, in the owner's order: only pages with a copy open for review, as the sidebar lists them. Pin results, reorder and the sidebar all read this list. */
-  pins(): string[] {
     return (
-      this.db
-        .prepare(
-          `SELECT page_id FROM pins WHERE EXISTS (SELECT 1 FROM artifacts a WHERE COALESCE(a.page_id, a.id) = pins.page_id AND a.reviewed = 1 AND a.archived_at IS NULL) ORDER BY position`,
-        )
-        .all() as { page_id: string }[]
-    ).map((r) => r.page_id);
-  }
-
-  /**
-   * Pin the page that holds copy `id`, last. Pinned already: nothing changes (it keeps its place). `unknown`: the hub does not
-   * know the copy; `closed`: the page has no copy open for review (archived, or only checked), as the sidebar does not list it.
-   */
-  pin(id: string, at = Date.now()): "ok" | "unknown" | "closed" {
-    return inTransaction(this.db, () => {
-      const a = this.artifact(id);
-      if (!a) return "unknown";
-      const page = a.page_id || a.id;
-      const open = this.db
-        .prepare(
-          "SELECT 1 FROM artifacts WHERE COALESCE(page_id, id) = ? AND reviewed = 1 AND archived_at IS NULL",
-        )
-        .get(page);
-      if (!open) return "closed";
-      this.db
-        .prepare(
-          "INSERT OR IGNORE INTO pins (page_id, position, pinned_at) VALUES (?, (SELECT COALESCE(MAX(position) + 1, 0) FROM pins), ?)",
-        )
-        .run(page, at);
-      return "ok";
-    });
+      Number(
+        this.db.prepare("UPDATE artifacts SET archived_at = ? WHERE id = ?").run(at, id).changes,
+      ) > 0
+    );
   }
 
   /**
@@ -664,38 +604,6 @@ export class Hub {
       const previous = pageMove(this.db, page);
       setPageMove(this.db, page, to);
       return { previous, move: to };
-    });
-  }
-
-  /** Unpin the page that holds copy `id`; the others close the gap. False when the hub does not know the copy. Not pinned: nothing changes. */
-  unpin(id: string): boolean {
-    return inTransaction(this.db, () => {
-      const a = this.artifact(id);
-      if (!a) return false;
-      this.db.prepare("DELETE FROM pins WHERE page_id = ?").run(a.page_id || a.id);
-      this.renumberPins(this.pins());
-      return true;
-    });
-  }
-
-  /**
-   * Put the pins in the order of `ids` (page ids). Pins `ids` leaves out follow, in their order. Null and nothing changed when
-   * `ids` repeats an id or names a page that is not pinned (unknown, or unpinned since the client read them).
-   */
-  reorderPins(ids: string[]): string[] | null {
-    return inTransaction(this.db, () => {
-      const now = this.pins();
-      if (new Set(ids).size !== ids.length || ids.some((x) => !now.includes(x))) return null;
-      const next = [...ids, ...now.filter((x) => !ids.includes(x))];
-      this.renumberPins(next);
-      return next;
-    });
-  }
-
-  private renumberPins(order: string[]): void {
-    const set = this.db.prepare("UPDATE pins SET position = ? WHERE page_id = ?");
-    order.forEach((page, i) => {
-      set.run(i, page);
     });
   }
 

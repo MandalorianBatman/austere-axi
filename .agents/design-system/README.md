@@ -47,7 +47,6 @@ On hover a Pages or sidebar row swaps its time for ⋯. An Inbox row keeps its t
 
 - The row being dragged stays where it is, lifted: 40% opacity, on `--secondary` with a dashed 1px `--border-strong` outline.
 - A project the page can move to lights up while the page is over it: `--primary-wash` with a 1px inset `--primary-line` edge. The page's own project does not light up, since dropping there is no move.
-- Reordering Pinned: a static 2px `--primary` line, inset at the edge of the row where the dragged row will land (its top when the row comes from below, its bottom when from above). The other rows do not move until the drop.
 
 ### Density
 

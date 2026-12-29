@@ -34,8 +34,6 @@ export interface UserEntry {
   items: NoteItem[];
   end?: boolean;
   seenAt: number | null;
-  /** The harness of the agent session a wake handed the note to; none when a poll or `feedback` took it. */
-  seenBy?: string;
   doneAt: number | null;
   seq: number | null;
   author?: string;
@@ -118,8 +116,6 @@ interface NoteRow {
   done_at: number | null;
   remote_id: string | null;
   device_id: string | null;
-  seen_by: string | null;
-  sender?: string | null;
 }
 
 /** A row of `replies`. */
@@ -202,13 +198,8 @@ export class SessionStore {
   sessions: Map<string, Session>;
   q: Record<Statement, sqlite.StatementSync>;
   /**
-   * The agent session (`<harness>:<session id>`) that sent each note with `note`, by note id. Kept
-   * off the entries, which go to viewers: a session id never leaves the machine.
-   */
-  private senders = new Map<string, string>();
-  /**
-   * The agent session (sender key) each note was last handed to, by note id: by its poll, its
-   * wake or its `feedback`; null for a poll or read that named no session. In memory only: after
+   * The agent session (`<harness>:<session id>`) each note was last handed to, by note id: by its poll
+   * or its `feedback`; null for a poll or read that named no session. In memory only: after
    * a restart every note counts as handed to no known session.
    */
   private handed = new Map<string, string | null>();
@@ -241,10 +232,10 @@ export class SessionStore {
       note: db.prepare(`SELECT 1 FROM notes WHERE id = ?`),
       hasNotes: db.prepare(`SELECT 1 FROM notes WHERE artifact_id = ? LIMIT 1`),
       saveNote: db.prepare(`
-        INSERT INTO notes (id, artifact_id, seq, state, author, items, ends, at, released_at, seen_at, work_at, done_at, remote_id, device_id, seen_by, sender)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO notes (id, artifact_id, seq, state, author, items, ends, at, released_at, seen_at, work_at, done_at, remote_id, device_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET seq = excluded.seq, state = excluded.state, released_at = excluded.released_at,
-          seen_at = excluded.seen_at, work_at = excluded.work_at, done_at = excluded.done_at, seen_by = excluded.seen_by`),
+          seen_at = excluded.seen_at, work_at = excluded.work_at, done_at = excluded.done_at`),
       maxSeq: db.prepare(`SELECT COALESCE(MAX(seq), 0) AS n FROM notes`),
       replies: db.prepare(`SELECT * FROM replies ORDER BY at, rowid`),
       saveReply: db.prepare(
@@ -296,7 +287,6 @@ export class SessionStore {
       const s = this.sessions.get(row.artifact_id);
       if (!s) continue;
       s.transcript.push(noteEntry(row));
-      if (row.sender) this.senders.set(row.id, row.sender);
     }
     for (const row of this.q.replies.all() as unknown as ReplyRow[]) {
       const s = this.sessions.get(row.artifact_id);
@@ -378,32 +368,6 @@ export class SessionStore {
       e.doneAt ?? null,
       e.remoteId ?? null,
       e.deviceId ?? null,
-      e.seenBy ?? null,
-      this.senders.get(e.id) ?? null,
-    );
-  }
-
-  /** The agent session (`<harness>:<session id>`) that sent `e` with `note`; null for anyone else's note. */
-  senderOf(e: UserEntry): string | null {
-    return this.senders.get(e.id) ?? null;
-  }
-
-  /** Whether one of `keys` (sender keys, `<harness>:<sessionId>`) sent `e` with `note`. */
-  sentBy(e: UserEntry, keys: readonly string[]): boolean {
-    const k = this.senders.get(e.id);
-    return !!k && keys.includes(k);
-  }
-
-  /**
-   * The seq of the first note on `s` one of `keys` sent (`note`) that is still unread, else
-   * Infinity. That note, and every note after it, is another session's to read first.
-   */
-  firstUnreadOwn(s: Session, keys: readonly string[]): number {
-    if (!keys.length) return Infinity;
-    return Math.min(
-      ...this.after(s, s.ackedSeq)
-        .filter((e) => this.sentBy(e, keys))
-        .map((e) => e.seq),
     );
   }
 
@@ -502,18 +466,12 @@ export class SessionStore {
       deviceId = "",
       hold = false,
       at = Date.now(),
-      released = false,
-      sender = "",
     }: {
       end?: boolean;
       author?: string;
       deviceId?: string;
       hold?: boolean;
       at?: number;
-      /** Released as it is sent: an agent session's note, which needs no owner to let it through. */
-      released?: boolean;
-      /** The agent session that sent it (`<harness>:<session id>`); only the note route sets it. */
-      sender?: string;
     } = {},
   ): UserEntry {
     const entry: UserEntry = {
@@ -529,8 +487,6 @@ export class SessionStore {
     if (author) entry.author = author;
     if (deviceId) entry.deviceId = deviceId;
     if (hold) entry.held = true;
-    if (released && !hold) entry.releasedAt = at;
-    if (sender) this.senders.set(entry.id, sender);
     this.tx(() => {
       if (!hold) entry.seq = this.nextSeq();
       this.saveNote(s, entry);
@@ -582,24 +538,19 @@ export class SessionStore {
 
   /**
    * The agent replied: every note it has acknowledged and not answered counts as addressed
-   * (`closed`), except the replier's own (`own`: its sender keys) and, when it names its session
-   * (`replier`), notes last handed to another known session, which that session answers.
+   * (`closed`), except, when the replier names its session (`replier`), notes last handed to another
+   * known session, which that session answers.
    */
   addAgentReply(
     s: Session,
     text: string,
-    own: readonly string[] = [],
     replier: string | null = null,
   ): { entry: AgentEntry; closed: QueuedEntry[] } {
     const now = Date.now();
     const entry: AgentEntry = { id: newId("a"), role: "agent", at: now, text };
     const done = s.transcript.filter(
       (e): e is QueuedEntry =>
-        deliverable(e) &&
-        e.seq <= s.ackedSeq &&
-        !e.doneAt &&
-        !this.sentBy(e, own) &&
-        !this.handedToOther(e, replier),
+        deliverable(e) && e.seq <= s.ackedSeq && !e.doneAt && !this.handedToOther(e, replier),
     );
     this.updateNotes(
       s,
@@ -626,18 +577,13 @@ export class SessionStore {
     return this.after(s, s.ackedSeq).filter((e) => (e.items || []).length > 0);
   }
 
-  /**
-   * A poll answer with these notes went out, or a wake handed them to a session of harness `by`;
-   * `to` is that session's sender key, when known. They stay unread until the agent acknowledges them.
-   */
-  markDelivered(s: Session, entries: UserEntry[], by?: string, to?: string | null): void {
+  /** A poll answer with these notes went out to the session `to`, when known. They stay unread until the agent acknowledges them. */
+  markDelivered(s: Session, entries: UserEntry[], to?: string | null): void {
     const now = Date.now();
     this.handOver(entries, to);
     this.updateNotes(
       s,
-      entries
-        .filter((e) => !e.seenAt)
-        .map((e): NoteChange => [e, by ? { seenAt: now, seenBy: by } : { seenAt: now }]),
+      entries.filter((e) => !e.seenAt).map((e): NoteChange => [e, { seenAt: now }]),
     );
     s.deliveredSeq = Math.max(s.deliveredSeq, ...entries.map((e) => Number(e.seq)));
   }
@@ -679,17 +625,10 @@ export class SessionStore {
    * A note skipped by `--after`, or a page registered, merged or written to after the batch was made, keeps its unseen notes unread.
    * With `replier` (a reply with no cursor, from that session) it also stops at a note last handed to another known session.
    */
-  ackDelivered(
-    s: Session,
-    cursor: number,
-    own: readonly string[] = [],
-    replier: string | null = null,
-  ): QueuedEntry[] {
+  ackDelivered(s: Session, cursor: number, replier: string | null = null): QueuedEntry[] {
     let target = 0;
     for (const e of this.after(s, s.ackedSeq)) {
-      // Not past a note the acknowledging session sent itself: that one is another's to read.
-      if (e.seq > cursor || !e.seenAt || this.sentBy(e, own) || this.handedToOther(e, replier))
-        break;
+      if (e.seq > cursor || !e.seenAt || this.handedToOther(e, replier)) break;
       target = e.seq;
     }
     return target ? this.ack(s, target) : [];
@@ -699,35 +638,24 @@ export class SessionStore {
    * Feedback no agent has acted on (`feedback <file>`): notes not yet acknowledged,
    * plus acknowledged ones with no agent reply since; `all` adds the addressed ones.
    * Unless `peek`, reading acknowledges them, so a later poll does not deliver them again.
-   * `own` leaves out the reader's own notes, and every note after the first of them still unread. `reader` is the reading
-   * session's sender key, when known: the notes read count as handed to it.
+   * `reader` is the reading session's key, when known: the notes read count as handed to it.
    */
   feedback(
     s: Session,
     {
       all = false,
       peek = false,
-      own = [],
       reader = null,
     }: {
       all?: boolean;
       peek?: boolean;
-      own?: readonly string[];
       reader?: string | null;
     } = {},
-  ): { entries: FeedbackEntry[]; fresh: QueuedEntry[]; ownUnread: boolean } {
-    // The reader's own notes (`own`: its sender keys) are for another session: left out, and the
-    // read stops before the first of them not yet acknowledged, so the cursor never passes it.
-    const mine = (e: QueuedEntry): boolean => this.sentBy(e, own);
-    const firstOwn = this.firstUnreadOwn(s, own);
+  ): { entries: FeedbackEntry[]; fresh: QueuedEntry[] } {
     const picked = s.transcript
       .filter(
         (e): e is QueuedEntry =>
-          deliverable(e) &&
-          e.seq < firstOwn &&
-          !mine(e) &&
-          (e.items || []).length > 0 &&
-          (all || e.seq > s.ackedSeq || !e.doneAt),
+          deliverable(e) && (e.items || []).length > 0 && (all || e.seq > s.ackedSeq || !e.doneAt),
       )
       // Delivery order, not transcript order: a held note released later has a newer seq but sits earlier in the transcript.
       .sort((a, b) => a.seq - b.seq);
@@ -743,7 +671,7 @@ export class SessionStore {
     const fresh = picked.filter((e) => e.seq > s.ackedSeq);
     if (!peek) this.handOver(picked, reader);
     if (fresh.length && !peek) this.ack(s, Math.max(...fresh.map((e) => e.seq)));
-    return { entries, fresh: peek ? [] : fresh, ownUnread: Number.isFinite(firstOwn) };
+    return { entries, fresh: peek ? [] : fresh };
   }
 
   /** The agent started on delivered notes (the file changed after it got them). */
@@ -860,7 +788,6 @@ function noteEntry(row: NoteRow): UserEntry {
   if (row.ends) e.end = true;
   if (row.author) e.author = row.author;
   if (row.device_id) e.deviceId = row.device_id;
-  if (row.seen_by) e.seenBy = row.seen_by;
   if (row.work_at != null) e.workAt = row.work_at;
   if (row.released_at != null) e.releasedAt = row.released_at;
   if (row.remote_id) Object.assign(e, { remote: true, remoteId: row.remote_id });

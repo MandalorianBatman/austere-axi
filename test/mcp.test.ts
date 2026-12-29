@@ -373,7 +373,7 @@ test("sessions_list takes a file, a project, or neither (the server's folder)", 
   );
 });
 
-test("find, outline, show, history, restore, changes, decisions and patch's from map to the CLI commands", async () => {
+test("find, outline, show, history, restore, changes, decisions and patch map to the CLI commands", async () => {
   const src = path.join(WORK, "from-src.html");
   const dest = path.join(WORK, "from-dest.html");
   fs.writeFileSync(
@@ -398,23 +398,18 @@ test("find, outline, show, history, restore, changes, decisions and patch's from
 
   const found = await call("find", { words: "rollout checklist", project: WORK });
   assert.match(found.content[0].text, /statement: note/);
-  assert.match(found.content[0].text, /^reuse: [^\n]*austere-axi patch <file> --from /m);
+  assert.match(found.content[0].text, /^next: [^\n]*austere-axi show /m);
   assert.equal((await call("find", { words: "   " })).isError, true, "no words");
 
-  const copied = await call("patch", {
+  const patched = await call("patch", {
     file: dest,
-    statements: "root = Stack([intro, note, table])",
-    from: [`${src}#note,table`],
+    statements: 'root = Stack([intro, note])\nnote = TextContent("rollout checklist")',
   });
-  assert.equal(copied.isError, false, copied.content[0].text);
-  assert.match(copied.content[0].text, /copied: \[note, table\]/);
+  assert.equal(patched.isError, false, patched.content[0].text);
   assert.match(fs.readFileSync(dest, "utf8"), /note = TextContent\("rollout checklist"\)/);
-  const rev = await call("patch", { file: dest, statements: "root = Stack([intro])", rev: 1 });
-  assert.equal(rev.isError, true, "rev is for from");
-  assert.match(rev.content[0].text, /rev is for from/);
 
   const history = await call("history", { file: dest });
-  assert.match(history.content[0].text, /rev: 2\n[\s\S]*source: patch[\s\S]*copied:/);
+  assert.match(history.content[0].text, /rev: 2\n[\s\S]*source: patch/);
   assert.match(
     (await call("history", { file: dest, statement: "note", since: 0 })).content[0].text,
     /rev: 2/,

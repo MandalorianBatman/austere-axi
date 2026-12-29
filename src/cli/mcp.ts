@@ -53,7 +53,6 @@ type ToolArgs = {
   statement?: string;
   plain_text?: boolean;
   deps?: boolean;
-  from?: string[];
   after?: number;
 };
 
@@ -308,34 +307,12 @@ const TOOLS: Record<string, Tool> = {
     properties: {
       file,
       statements: { type: "string", description: "One or more `name = ...` statements." },
-      from: {
-        type: "array",
-        items: { type: "string" },
-        description:
-          "Optional: copy parts from other pages first, each `<file>#<statement>[,<statement>…]` (find prints these). Their statements and everything they reference come along; statements may reference them, and a part nothing references is dropped.",
-      },
-      rev: {
-        type: "integer",
-        minimum: 1,
-        description: "With from: copy from this revision of that page (history lists them).",
-      },
       session,
     },
     required: ["file", "statements"],
-    reject: (a) =>
-      a.rev !== undefined && !a.from?.length
-        ? "rev is for from: the revision of the page copied from"
-        : null,
     run: (a) => [
       {
-        args: [
-          "patch",
-          ...(a.from ?? []).flatMap((f) => ["--from", f]),
-          ...(a.rev !== undefined ? ["--rev", String(a.rev)] : []),
-          ...withSession(a),
-          "--",
-          a.file,
-        ],
+        args: ["patch", ...withSession(a), "--", a.file],
         stdin: a.statements,
       },
     ],
@@ -343,7 +320,7 @@ const TOOLS: Record<string, Tool> = {
   find: {
     title: "Find pages that already cover this",
     description:
-      "Search the text of every page's statements before writing a page: title, file, copy, statement, component, snippet, age. If a page already covers the request, update it with patch, or copy its parts with patch's from argument. Default: the project of the server's working folder, 8 results; archived pages and files that are gone are left out.",
+      "Search the text of every page's statements before writing a page: title, file, copy, statement, component, snippet, age. If a page already covers the request, update it with patch. Default: the project of the server's working folder, 8 results; archived pages and files that are gone are left out.",
     readOnly: true,
     properties: {
       words: { type: "string", description: "What to look for, a few words." },

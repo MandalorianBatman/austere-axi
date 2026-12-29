@@ -3,7 +3,7 @@
 The hub is the home page over `~/.austere-axi/hub.db` (SQLite): every page you open for review, `check` or `patch`, and its notes. It has no on/off switch; it is there whenever the server runs. The server starts when needed and stops after 30 idle minutes (to keep it running, see [Always on](#always-on)).
 
 ```sh
-austere-axi hub open    # http://127.0.0.1:4388/, signed in: inbox, pins, projects, pages, search, settings
+austere-axi hub open    # http://127.0.0.1:4388/, signed in: inbox, projects, pages, search, settings
 austere-axi hub list    # the same, for an agent: [words] [--project p] [--archived] [--all] [--limit n]
 austere-axi hub notes   # every note, for an agent: [words] [--project p] [--unanswered] [--limit n]
 ```
@@ -19,23 +19,22 @@ austere-axi hub notes   # every note, for an agent: [words] [--project p] [--una
 - **Top row:** the name (its tooltip is the version), the sun or moon that switches the theme (see [Appearance](#settings)), and the button that folds the sidebar.
 - **Search** (see below).
 - **Inbox:** the first 10 pages of the Inbox view (needs you, then waiting on the agent, then quiet), each row with a status icon (filled circle: needs you; half circle: waiting on the agent; hollow: quiet), the title, an accent dot for a version you have not opened, and the time since its last activity. Hover the icon for the reason. The header counts the pages that need you; "Show N more" opens the Inbox view; the header's archive button opens Pages → Archived.
-- **Pinned:** the pages you pinned with ⋯ → Pin, in the same rows, in your order (drag a row, or Alt+ArrowUp / Alt+ArrowDown on it). Not drawn when nothing is pinned. A pinned page stays in its project and the Inbox; archiving it unpins it.
 - **Projects:** each project with the count of its open pages; clicking one narrows the view to it. Its open pages show in the same rows, 5 at first, then "Load more" for the next 5. Projects with no open page are left out; "All N projects" ends the list and opens Pages.
 - **All pages**, with the number of pages open for review: opens Pages.
 - **Settings**, in a footer that stays in view while the lists scroll, with the count of people waiting for access.
 
-A project's chevron folds it, and the Inbox, Pinned and Projects headers fold their sections; the hub remembers each fold in the browser. Notes has no sidebar link or tab (open it with `/?view=notes`). Under 768 px the sidebar is a drawer; on a phone a tab bar at the foot holds Inbox, Pages and Settings.
+A project's chevron folds it, and the Inbox and Projects headers fold their sections; the hub remembers each fold in the browser. Notes has no sidebar link or tab (open it with `/?view=notes`). Under 768 px the sidebar is a drawer; on a phone a tab bar at the foot holds Inbox, Pages and Settings.
 
-**Moving a page:** drag any page row (Inbox, Pages, search, a sidebar row, a Pinned row) onto a project in the sidebar, or choose Move to project… in its ⋯ menu (on a review page, also **Move** beside the panel's Project). The project lights up under the page (not the one it is already in, which is no move); a toast (on a review page, the banner) says where the page went and offers Undo.
+**Moving a page:** drag any page row (Inbox, Pages, search, a sidebar row) onto a project in the sidebar, or choose Move to project… in its ⋯ menu (on a review page, also **Move** beside the panel's Project). The project lights up under the page (not the one it is already in, which is no move); a toast (on a review page, the banner) says where the page went and offers Undo.
 
 **Page menu (⋯):** every page has one menu, the same on a sidebar row, a list row and in the review page's top bar. On a row, hovering swaps the time for ⋯ (on a narrow screen it is always there); a right-click (or the Menu key) opens it too. It lists only what applies, in this order:
 
 - **Open**, **Open a copy** (the page has copies in other worktrees), **Copy link**.
 - **Share…**: opens the review page at its Share section: links for teammates, and **Download**, the page as one file to send to anyone.
-- **Move to project…**: a submenu of every project and "No project"; the page's own project is checked. **Pin** or **Unpin**. **Copy file path**.
-- **Archive**: a toast (or the review page's banner) offers Undo. In Pages → Archived it is **Unarchive**, and Pin and Share… are left out.
+- **Move to project…**: a submenu of every project and "No project"; the page's own project is checked. **Copy file path**.
+- **Archive**: a toast (or the review page's banner) offers Undo. In Pages → Archived it is **Unarchive**, and Share… is left out.
 
-All of these are the owner's. The review page's ⋯ has the same items without Open (Copy link reads **Copy review link**, Archive **Archive page**; an archived page has **Unarchive page** and no Pin), then that page's own commands: Go to page…, Next page with unanswered notes, Copy agent prompt, History…, Reload page and Download standalone HTML. A reviewer's ⋯ has only Reload page.
+All of these are the owner's. The review page's ⋯ has the same items without Open (Copy link reads **Copy review link**, Archive **Archive page**; an archived page has **Unarchive page**), then that page's own commands: Go to page…, Next page with unanswered notes, Copy agent prompt, History…, Reload page and Download standalone HTML. A reviewer's ⋯ has only Reload page.
 
 **The views:**
 
@@ -47,7 +46,7 @@ All of these are the owner's. The review page's ⋯ has the same items without O
   - **Quiet:** the rest.
   - A row shows the status icon (hover for the reason), the title (opens the page; hover for the file path), the unseen dot, the project, and copies, `missing`, `archived`, `checked` or `agent listening` when they apply. At the right: the next step (**Review changes** or **Open held notes**), **Archive** (an icon, on hover) and the last activity. Under it, one line: the newest note (who · what), and why the page is in its group. **Archive** puts every open copy away (notes kept); **Undo** right after restores exactly those copies. The row's ⋯ menu shows on hover, or on a right-click.
 - **Pages:** one list, newest activity first, no grouping by project. A row shows the status icon (hover for the reason), the title (hover for the file path), the unseen dot, the number of unanswered notes when there are any, the project in muted text (it filters the list to that project), the time, and **⋯** on hover (right-click works too). **Open** (open for review, not archived), **Everything** and **Archived** show their counts; an empty view names the non-empty ones. In **Archived**, the menu's **Unarchive** brings a page back.
-- **Notes:** every note, newest first, with project and copy; search, status (unanswered, answered) and author filters. Authors are you, each reviewer, and each agent session that sent a note with `note` (`Agent (<harness> <short id>)`). `/notes` (and its old links with filters) opens this view.
+- **Notes:** every note, newest first, with project and copy; search, status (unanswered, answered) and author filters. Authors are you and each reviewer. `/notes` (and its old links with filters) opens this view.
 - **Settings:** see [Settings](#settings).
 
 **Search** (top of sidebar, **Ctrl+K** / **⌘K**; under 768 px, the search button in the top bar) finds pages by title, path or project, and **parts**: statements whose text matches (the `find` index). A part opens its page with that part outlined.
@@ -61,7 +60,7 @@ Owner only; a reviewer's page has none of this. Your review pages are part of th
 - **Breadcrumb** (**project ›** title): back to the hub, filtered to that project. A page with no project shows only its title, and so does a phone. A page's other copies are in `⋯` → **Open a copy**.
 - **Quick switcher:** **Ctrl+K** (**⌘K**; anywhere, including the composer and the page) or **Go to page…** in `⋯`. Recent pages first, then type to find pages and parts; **Open the hub** at its foot.
 - **Next page with unanswered notes** (`⋯`): the next inbox page with unanswered notes, at the copy that has them.
-- **Projects sidebar** beside the page: the hub's sidebar (search, Inbox, Pinned, Projects, All pages, Settings) with this page marked; click a row to open another page. Its rows have the same ⋯ menu, and Pinned rows reorder as on the hub; dragging a row onto a project works on the hub only. Fold it with the button in its header, open it with the button in the top bar, or press **Ctrl+B** (**⌘B**; the page too). Starts open at 1100 px and wider, as on the hub; the choice is kept in the browser and shared with the hub. Narrower, it opens over the page.
+- **Projects sidebar** beside the page: the hub's sidebar (search, Inbox, Projects, All pages, Settings) with this page marked; click a row to open another page. Its rows have the same ⋯ menu; dragging a row onto a project works on the hub only. Fold it with the button in its header, open it with the button in the top bar, or press **Ctrl+B** (**⌘B**; the page too). Starts open at 1100 px and wider, as on the hub; the choice is kept in the browser and shared with the hub. Narrower, it opens over the page.
 
 ### While you are not looking
 
@@ -103,7 +102,7 @@ Routes: reads `/hub/api/settings`, `/hub/api/people`, `/hub/api/people/requests`
 
 ### What the hub sends
 
-The hub is an app over `/hub/api/` (`projects`, `pages`, `inbox`, `sidebar`, `sidebar/project/<id>?after=`, `search`, `page/<copy id>`, `notes`, `page/<copy id>/archive|unarchive`, `page/<copy id>/pin|unpin`, `page/<copy id>/move`, `pins/order`, `pulse`). Every hub route needs the owner's cookie from the same site: loopback alone, a reviewer's device, another site's page, or a host not on the allowlist get 403.
+The hub is an app over `/hub/api/` (`projects`, `pages`, `inbox`, `sidebar`, `sidebar/project/<id>?after=`, `search`, `page/<copy id>`, `notes`, `page/<copy id>/archive|unarchive`, `page/<copy id>/move`, `pulse`). Every hub route needs the owner's cookie from the same site: loopback alone, a reviewer's device, another site's page, or a host not on the allowlist get 403.
 
 `GET /manifest.webmanifest` is what makes the hub installable: the app's name, `display: standalone`, a start at `/` and two icons. A browser asks for it without the cookie, so it needs none; only the owner's documents link it, and it names nothing but the app. On the local-network listener it answers 403, as every owner route does.
 
@@ -133,7 +132,7 @@ A bare `poll` or `feedback` finds its project from its working folder the same w
 
 **Two clones** of one origin that git does not tie together stay two projects. The newer one says so in the hub and `project list`: `same repository as project austere-axi: austere-axi project merge austere-axi <id>`. Nothing is merged automatically.
 
-**Moving a page.** The owner can put a page in another project, or in "No project", with `POST /hub/api/page/<copy id>/move` (`{move: {project: <id> | null}}`; `{move: null}` removes the move). The move belongs to the page, so every copy goes with it, the page keeps its notes, history and pin, and opening any copy files it there instead of by the rules above. "No project" is a move; no move at all means the rules decide. The answer holds `previous`; sending it back as `{move: previous}` is Undo. The move follows the page when its id changes (`project add`, `forget-root`, `project merge`; a merge repoints moves to the project that stays). Limits: a move to a project that was deleted (other than by a merge) is ignored, and removing a move files the copies by the rules, so a copy whose folder is gone keeps its project.
+**Moving a page.** The owner can put a page in another project, or in "No project", with `POST /hub/api/page/<copy id>/move` (`{move: {project: <id> | null}}`; `{move: null}` removes the move). The move belongs to the page, so every copy goes with it, the page keeps its notes and history, and opening any copy files it there instead of by the rules above. "No project" is a move; no move at all means the rules decide. The answer holds `previous`; sending it back as `{move: previous}` is Undo. The move follows the page when its id changes (`project add`, `forget-root`, `project merge`; a merge repoints moves to the project that stays). Limits: a move to a project that was deleted (other than by a merge) is ignored, and removing a move files the copies by the rules, so a copy whose folder is gone keeps its project.
 
 What it finds is stored. Change it with `project`:
 
@@ -168,7 +167,7 @@ A `missing` copy's link (the title of a page whose every copy is gone, or a note
 
 ## History and text index
 
-`hub.db` also holds each page's revisions (the whole program each time) and its statements as plain text with a full-text index. Filled by `patch`, `open`, `check` and the server watching a page; read by `history`, `show`, `outline`, `find`, `changes`, `decisions` ([CLI](cli.md#history-and-reuse)). `austere-axi hub reindex` rebuilds the index from files that still exist.
+`hub.db` also holds each page's revisions (the whole program each time) and its statements as plain text with a full-text index. Filled by `patch`, `open`, `check` and the server watching a page; read by `history`, `show`, `outline`, `find`, `changes`, `decisions` ([CLI](cli.md#history-and-search)). `austere-axi hub reindex` rebuilds the index from files that still exist.
 
 ## Server lock
 
