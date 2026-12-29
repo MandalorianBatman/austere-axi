@@ -3,8 +3,12 @@
    Same selectors as tweakcn.css: :root holds what both modes share plus the light value of anything that differs by
    mode; .dark holds the dark values. A value differs by mode only where no one formula fits both (a ground or hover
    that moves away from --foreground, the translucent fills' alpha, the two-layer light shadow).
-   Fixed, with no tweakcn field: the type scale, --pill, motion, --chart-6 and the category palettes (drawing hues,
-   pack and category hues), which are literal colours on purpose (the status hues among them read the theme in light).
+   Each formula reads a shadcn name only for what shadcn means by it: a *-foreground is text on its own surface
+   (--secondary-foreground on --secondary, never on --background), --input and --border are lines, --chart-N are
+   chart series. Text on the page is --foreground, --subtle-foreground, --muted-foreground or --faint-foreground.
+   Fixed, with no tweakcn field: the type scale, --pill, motion, --success and --warning (shadcn has no status
+   colours), --chart-6 and the category palettes (drawing hues, pack and category hues), which are literal colours on
+   purpose (the status hues among them read the theme in light).
    Opaque mixes are in oklab or srgb, never oklch (Chrome gives a near-grey hue "none" and draws it pink); translucent
    ones are in srgb. src/theme/theme.ts reads this file; see src/theme/README.md. */
 :root {
@@ -24,18 +28,26 @@
     var(--foreground)
   ); /* filled buttons, popover edge, kbd */
 
-  /* text */
+  /* text on the page, from the theme's own text and ground (shadcn's text-foreground/85 and text-muted-foreground/88) */
+  --subtle-foreground: color-mix(
+    in oklab,
+    var(--foreground) 85%,
+    var(--background)
+  ); /* labels, buttons, values, secondary emphasis */
   --faint-foreground: color-mix(
     in oklab,
-    var(--foreground) 23%,
-    var(--input)
+    var(--muted-foreground) 88%,
+    var(--background)
   ); /* meta, timestamps, paths */
 
-  /* states: success and warning are chart-2 and chart-3 */
-  --success: var(--chart-2);
-  --warning: var(--chart-3);
+  /* states: shadcn has no success or warning, so they read fixed hues (--hue-status-*, below) */
+  --success: var(--hue-status-success);
+  --warning: var(--hue-status-warning);
   --soft-alpha: 10%; /* the translucent fills' alpha */
   --primary-hover: color-mix(in oklab, var(--primary) 87%, black);
+  /* a --primary fill under the pointer, its --primary-foreground text kept: darker in light, toward the ground in
+     dark (shadcn's bg-primary/90), so light text on it gains contrast in both */
+  --primary-fill-hover: color-mix(in oklab, var(--primary) 87%, black);
   --primary-soft: color-mix(in srgb, var(--primary) calc(var(--soft-alpha) + 2%), transparent);
   --primary-wash: color-mix(
     in srgb,
@@ -172,7 +184,7 @@
 
   /* the artifact page's own colours (the frame reads them as --austere-theme-<name>) */
   --surface-raised: color-mix(in srgb, var(--foreground) 5%, var(--sunken));
-  --surface-raised-2: color-mix(in srgb, var(--secondary) 75%, var(--muted));
+  --surface-raised-2: color-mix(in srgb, var(--muted) 75%, var(--card));
   --ink: color-mix(
     in srgb,
     var(--foreground) 90%,
@@ -185,14 +197,10 @@
     var(--faint-foreground) 93%,
     var(--background)
   ); /* a diff's +/- column, meta */
-  --ink-faint: color-mix(
-    in oklab,
-    var(--muted-foreground) 60%,
-    var(--secondary)
-  ); /* line numbers */
+  --ink-faint: color-mix(in oklab, var(--muted-foreground) 60%, var(--muted)); /* line numbers */
   --icon: color-mix(
     in srgb,
-    var(--secondary-foreground) 65%,
+    var(--subtle-foreground) 65%,
     var(--popover)
   ); /* file icons, diagram edges */
   --frame: color-mix(
@@ -208,10 +216,10 @@
     var(--background)
   ); /* a box drawn behind another */
   --node-strong: color-mix(in srgb, var(--muted) 15%, var(--popover));
-  --node-info: color-mix(in srgb, var(--chart-1) 10%, var(--primary-foreground));
+  --node-info: color-mix(in srgb, var(--primary) 10%, var(--page));
   --node-success: color-mix(in oklab, var(--success) 8%, var(--success-foreground));
   --node-warning: color-mix(in srgb, var(--warning) 10%, white);
-  --node-danger: color-mix(in oklab, var(--destructive) 10%, var(--destructive-foreground));
+  --node-danger: color-mix(in oklab, var(--destructive) 10%, var(--page));
   --primary-strong: var(--primary-hover); /* text on the primary's soft fill */
   --shadow-soft: var(--shadow-x) calc(var(--shadow-y) * 2 / 3) calc(var(--shadow-blur) * 3 / 4)
     color-mix(in srgb, var(--shadow-color) calc(var(--shadow-opacity) * 100%), transparent); /* toast, Comment */
@@ -260,6 +268,7 @@
   --sunken: color-mix(in oklab, var(--card) 42%, var(--background));
   --soft-alpha: 12%;
   --primary-hover: color-mix(in oklab, var(--primary) 68%, white);
+  --primary-fill-hover: color-mix(in oklab, var(--primary) 90%, var(--background));
   --success-foreground: color-mix(in oklab, var(--success) 28%, black);
   --warning-foreground: color-mix(in oklab, var(--warning) 27%, black);
   --shadow-pop: var(--shadow-x) var(--shadow-y) var(--shadow-blur) var(--shadow-spread)
@@ -268,6 +277,8 @@
   --node: var(--surface-raised);
   --node-strong: color-mix(in srgb, var(--foreground) 3%, var(--muted));
   --node-warning: color-mix(in srgb, var(--warning) 14%, var(--page));
+  --node-info: color-mix(in srgb, var(--primary) 14%, var(--page));
+  --node-danger: color-mix(in oklab, var(--destructive) 18%, var(--page));
   --primary-strong: color-mix(in oklab, var(--primary) 29%, white);
   --shadow-soft: var(--shadow-x) calc(var(--shadow-y) * 2 / 3) calc(var(--shadow-blur) * 8 / 11)
     color-mix(in srgb, var(--shadow-color) calc(var(--shadow-opacity) * 250% / 3), transparent);
@@ -314,6 +325,9 @@
    the theme where it matches in light (--success, --warning, --destructive) and keeps its stronger literal in dark.
    Add new ones here. */
 :root {
+  /* success and warning (shadcn has none): the page's added, modified, held and seen states */
+  --hue-status-success: #14703f;
+  --hue-status-warning: #875700;
   /* Settings' people avatars (settings.css .set-avatar.b/.c): the same in both modes */
   --hue-avatar-green: #1b5a3e;
   --hue-avatar-coral: #76382e;
@@ -339,6 +353,8 @@
 }
 
 .dark {
+  --hue-status-success: #74d3a0;
+  --hue-status-warning: #f2c46d;
   --scrim: color-mix(in srgb, var(--shadow-color) 50%, transparent);
   --hue-kind-database: #b79cff;
   --hue-kind-messagebus: #e88fc7;

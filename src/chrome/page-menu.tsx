@@ -101,9 +101,9 @@ const GROUP: Record<PageMenuSlot, number> = {
   archive: 2,
 };
 
-/** An item: 30px, 13px, its icon in --muted-foreground; the highlighted one on --secondary. */
+/** An item: 30px, 13px, its icon in --muted-foreground; the highlighted one on --accent. */
 export const MENU_ITEM =
-  "h-[30px] gap-2.5 rounded-sm px-2 py-0 text-sm text-[var(--secondary-foreground)] focus:bg-[var(--secondary)] focus:text-[var(--foreground)] data-[state=open]:bg-[var(--secondary)] data-[state=open]:text-[var(--foreground)] [&_svg:not([class*='text-'])]:text-[var(--muted-foreground)] focus:[&_svg:not([class*='text-'])]:text-[var(--secondary-foreground)]";
+  "h-[30px] gap-2.5 rounded-sm px-2 py-0 text-sm text-[var(--subtle-foreground)] focus:bg-[var(--accent)] focus:text-[var(--accent-foreground)] data-[state=open]:bg-[var(--accent)] data-[state=open]:text-[var(--accent-foreground)] [&_svg:not([class*='text-'])]:text-[var(--muted-foreground)] focus:[&_svg:not([class*='text-'])]:text-[var(--accent-foreground)]";
 /** The menu itself, and its submenus: a 12px popover on --popover with a --border-strong edge. */
 export const MENU =
   "rounded-lg border-[var(--border-strong)] bg-[var(--popover)] p-1.5 shadow-(--shadow-pop) data-[state=closed]:duration-100 data-[state=open]:duration-150";
@@ -191,7 +191,7 @@ function PageMenuItemView({
                   <>
                     <span className="sr-only"> (current)</span>
                     <Check
-                      className="ml-auto size-3.5 text-[var(--secondary-foreground)]"
+                      className="ml-auto size-3.5 text-[var(--subtle-foreground)]"
                       aria-hidden="true"
                     />
                   </>

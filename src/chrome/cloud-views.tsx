@@ -405,7 +405,7 @@ function PublicLink({ id, say }: { id: string; say(line: Line): void }): ReactEl
     // least 32px, 44px on a phone, and grows with a wrapped link.
     <div className="flex min-w-0 items-stretch gap-2">
       <code
-        className="public-url flex min-w-0 flex-1 items-center rounded-md border border-[var(--border-strong)] bg-[var(--card)] px-2 py-1 font-mono text-xs break-all text-[var(--secondary-foreground)]"
+        className="public-url flex min-w-0 flex-1 items-center rounded-md border border-[var(--border-strong)] bg-[var(--card)] px-2 py-1 font-mono text-xs break-all text-[var(--subtle-foreground)]"
         title={url}
       >
         {location.host + readHref(id)}

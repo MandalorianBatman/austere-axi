@@ -127,7 +127,7 @@ function Row({ item, words }: { item: Item; words: string[] }): ReactElement {
       className="group min-h-12 gap-3 px-2.5 py-1"
     >
       {item.kind === "part" ? (
-        <span className="max-w-35 flex-none truncate rounded-sm bg-muted px-1.5 py-px font-mono text-2xs text-secondary-foreground">
+        <span className="max-w-35 flex-none truncate rounded-sm bg-muted px-1.5 py-px font-mono text-2xs text-muted-foreground">
           {item.chip}
         </span>
       ) : item.state ? (
@@ -265,7 +265,7 @@ function Switcher(): ReactElement {
           </span>
           <a
             href="/"
-            className="ml-auto inline-flex items-center rounded-sm text-secondary-foreground hover:text-foreground hover:underline max-xs:min-h-[var(--touch)]"
+            className="ml-auto inline-flex items-center rounded-sm text-[var(--subtle-foreground)] hover:text-foreground hover:underline max-xs:min-h-[var(--touch)]"
           >
             Open the hub
           </a>

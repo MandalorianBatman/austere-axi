@@ -122,7 +122,7 @@ em.gone {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   background: transparent;
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   font-size: var(--fs);
   font-weight: 500;
   line-height: 1;
@@ -141,7 +141,7 @@ em.gone {
 }
 .btn.ink {
   border-color: transparent;
-  background: var(--secondary-foreground);
+  background: var(--primary);
   color: var(--primary-foreground);
 }
 :where(html:not(.route-page)) .icon-btn {
@@ -181,7 +181,7 @@ em.gone {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: none;
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   font-size: var(--fs);
   cursor: pointer;
   transition:
@@ -196,16 +196,16 @@ em.gone {
 }
 @media (hover: hover) and (pointer: fine) {
   .btn:not(.ink):hover {
-    background: var(--secondary);
-    color: var(--foreground);
+    background: var(--accent);
+    color: var(--accent-foreground);
   }
   .btn.ink:hover {
-    background: var(--foreground);
+    background: var(--primary-fill-hover);
     color: var(--primary-foreground);
   }
   :where(html:not(.route-page)) .icon-btn:hover {
-    background: var(--secondary);
-    color: var(--foreground);
+    background: var(--accent);
+    color: var(--accent-foreground);
   }
   .filter:hover,
   .filter[data-state="open"] {
@@ -304,18 +304,22 @@ h1 q {
     color var(--dur-hover) ease;
 }
 .view-h [data-slot="tabs-trigger"][data-state="active"] {
-  background: var(--secondary);
-  color: var(--foreground);
+  background: var(--accent);
+  color: var(--accent-foreground);
 }
 .view-h [data-slot="tabs-trigger"] .n {
   color: var(--muted-foreground);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
+/* A count in the selected tab reads the accent's own text colour, like shadcn's SidebarMenuBadge on an active item. */
+.view-h [data-slot="tabs-trigger"][data-state="active"] .n {
+  color: var(--accent-foreground);
+}
 @media (hover: hover) and (pointer: fine) {
   .view-h [data-slot="tabs-trigger"]:not([data-state="active"]):hover {
     background: var(--card);
-    color: var(--secondary-foreground);
+    color: var(--subtle-foreground);
   }
 }
 
@@ -508,7 +512,7 @@ p.same code {
   white-space: nowrap;
 }
 .pv b {
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   font-weight: 500;
 }
 .pv .fail {
@@ -545,6 +549,11 @@ p.same code {
   background: var(--muted);
   color: var(--foreground);
 }
+/* On an accented row the trigger is a shade of the accent, in its text colour. */
+.prow:is(:hover, :focus-within, :has([data-state="open"])) .row-menu-btn {
+  background: color-mix(in oklab, var(--accent-foreground) 10%, var(--accent));
+  color: var(--accent-foreground);
+}
 @media (width >= 768px) {
   /* Over the Updated column, 14px in from the row's edge (HubPages). */
   .prow .row-menu-btn {
@@ -573,20 +582,32 @@ p.same code {
 @media (hover: hover) and (pointer: fine) {
   .irow:hover,
   .prow:hover {
-    background: var(--secondary);
+    background: var(--accent);
     transition-duration: 0ms;
+    color: var(--accent-foreground);
+  }
+  :is(.irow, .prow):hover .row-title {
+    color: var(--accent-foreground);
   }
 }
 .irow:has([data-state="open"]),
 .prow:has([data-state="open"]) {
-  background: var(--secondary);
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+/* On the accent, a row's title reads the accent's text colour; its project, time and meta stay muted, as in shadcn's
+   lists. */
+:is(.irow, .prow):has([data-state="open"]) .row-title,
+.page-row[data-lifted] .row-title {
+  color: var(--accent-foreground);
 }
 /* The row being dragged onto a project. */
 .page-row[data-lifted] {
-  background: var(--secondary);
+  background: var(--accent);
   opacity: 0.4;
   outline: 1px dashed var(--border-strong);
   outline-offset: -1px;
+  color: var(--accent-foreground);
 }
 /* It keeps its time and shows no hover controls (HubMove), though the browser keeps it hovered during the drag. */
 .page-row[data-lifted][data-lifted] .archive {
@@ -658,14 +679,14 @@ p.same code {
   color: var(--muted-foreground);
   font-size: var(--fs);
 }
-/* Plain muted text like the time (HubPages `.pj`); it lifts to --secondary-foreground on hover. */
+/* Plain muted text like the time (HubPages `.pj`); it lifts to --subtle-foreground on hover. */
 .prow .row-project a {
   color: inherit;
   text-decoration: none;
   transition: color var(--dur-hover) ease;
 }
 .prow .row-project a:hover {
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   transition-duration: 0ms;
 }
 .prow .when {
@@ -770,7 +791,7 @@ p.same code {
   margin-left: -6px;
   padding: 0 6px;
   border-radius: var(--radius-sm);
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   transition:
@@ -998,18 +1019,18 @@ p.same code {
   height: 30px;
   padding: 0 calc(var(--spacing) * 2);
   border-radius: var(--radius-sm);
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   font-size: var(--fs);
 }
 .hub-mi[data-highlighted] {
-  background: var(--secondary);
-  color: var(--foreground);
+  background: var(--accent);
+  color: var(--accent-foreground);
 }
 .hub-mi .chk {
   width: 14px;
   height: 14px;
   margin-left: auto;
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
 }
 .hub-msep {
   margin: calc(var(--spacing) * 1.5) calc(var(--spacing) * -1.5);
@@ -1068,7 +1089,8 @@ p.same code {
   font-weight: 500;
 }
 [data-sonner-toast].hub-toast [data-button].hub-toast-undo:hover {
-  background: var(--secondary);
+  background: var(--accent);
+  color: var(--accent-foreground);
 }
 
 /* ── phone: the header is the top bar (52px), rows are full width with a line under each ── */
@@ -1114,7 +1136,7 @@ p.same code {
     height: var(--touch);
     margin: calc(var(--spacing) * 1) 0;
     border-radius: calc(var(--radius) * 1.25);
-    color: var(--secondary-foreground);
+    color: var(--subtle-foreground);
   }
   .view-h .side-toggle svg,
   .view-h .phone-search svg {
@@ -1483,7 +1505,7 @@ p.same code {
   color: var(--faint-foreground);
 }
 .note b.by {
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
   font-weight: 500;
 }
 .note .meta a {
@@ -1514,7 +1536,7 @@ p.same code {
   font-weight: 600;
 }
 .snippet {
-  color: var(--secondary-foreground);
+  color: var(--subtle-foreground);
 }
 
 /* The first tab stop: hidden until it has focus, then over the bar. */

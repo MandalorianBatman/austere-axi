@@ -111,8 +111,9 @@ export const FRAME_ALIASES: Readonly<Record<string, string>> = {
   "--austere-add": "--success-soft",
   "--austere-del": "--destructive-soft",
   "--austere-radius": "--radius-sm",
-  "--austere-text-2": "--secondary-foreground",
-  "--austere-text-3": "--sidebar-foreground",
+  // Page text levels: never a *-foreground of another surface (--secondary-foreground is text on --secondary).
+  "--austere-text-2": "--subtle-foreground",
+  "--austere-text-3": "--muted-foreground",
   "--austere-faint": "--faint-foreground",
   "--austere-ground-2": "--card",
   "--austere-ground-3": "--sunken",
