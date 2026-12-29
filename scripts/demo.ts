@@ -482,6 +482,9 @@ try {
     .locator("td.openui-table-cell")
     .filter({ hasText: NOTES[0].target.cell })
     .first();
+  // A page opens for reading: Annotate makes a click on a part open a note.
+  await moveTo(review.locator('[data-mode="annotate"]').first(), { click: true });
+  await pause(400);
   for (const note of NOTES) {
     const target = note.target.cell
       ? cell
