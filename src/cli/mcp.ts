@@ -6,9 +6,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { splitSpec, isValidPackName } from "../shared/packs-meta.ts";
 import { looksLikePath } from "./install.ts";
-import { canShare } from "./cloud.ts";
 import { CLI_ENTRY, VERSION } from "./paths.ts";
-import { flagConflict } from "./publish.ts";
 
 /** One CLI run: its arguments and what to pipe to its stdin. */
 interface Run {
@@ -57,25 +55,14 @@ type ToolArgs = {
   deps?: boolean;
   from?: string[];
   after?: number;
-  name: string;
-  invite?: string[];
-  expires?: string;
-  unlisted?: boolean;
-  public?: boolean;
-  by?: string;
-  auto?: boolean;
-  no_presence?: boolean;
-  new?: boolean;
 };
 
 interface Tool {
   title: string;
   description: string;
   readOnly?: boolean;
-  /** Reaches the npm registry or the hosted service. */
+  /** Reaches the npm registry. */
   openWorld?: boolean;
-  /** Needs the hosted service's account: listed only once this machine can share, as help lists publish. */
-  account?: boolean;
   properties: Record<string, ArgSchema>;
   required?: string[];
   /** Why these arguments are refused before the CLI runs, or null. */
@@ -100,7 +87,7 @@ const PROTOCOLS = ["2025-11-25", "2025-06-18", "2024-11-05"];
 /** Many MCP clients give up on a tool call after about a minute, so poll returns `timeout` before that. */
 const POLL_TIMEOUT_MS = 50_000;
 
-const INSTRUCTIONS = `austere-axi turns plans, comparisons, decisions, code reviews and reports into review pages the user annotates in the browser. Call \`spec\` once per session for the workflow, the file skeleton and the component reference. Results are the CLI's output: where a \`next:\` hint names an \`austere-axi <command>\`, call the tool of that name instead. A command with no tool here (feedback, archive, unarchive) is not yours to run: poll returns unanswered feedback, and archive or unarchive only when the user asks, at a terminal. Pass absolute file paths. The reviewer judges how a page looks: do not open, screenshot or inspect it yourself unless the user asks. Revise a page only with the \`patch\` tool: send the changed statements (every statement that shows a changed value), never the whole file. \`publish\` puts a page on the hosted service: call it only when the user asks to share a page, and make a page public only when the user asks for that. The publish tools are listed only while cloud features are on and this machine is signed in: if the user asks to share a page and they are missing, or a result says to run \`cloud on\` or \`cloud login\`, ask the user to run \`austere-axi cloud on\` and \`austere-axi cloud login\` at a terminal, then reconnect this server.`;
+const INSTRUCTIONS = `austere-axi turns plans, comparisons, decisions, code reviews and reports into review pages the user annotates in the browser. Call \`spec\` once per session for the workflow, the file skeleton and the component reference. Results are the CLI's output: where a \`next:\` hint names an \`austere-axi <command>\`, call the tool of that name instead. A command with no tool here (feedback, archive, unarchive) is not yours to run: poll returns unanswered feedback, and archive or unarchive only when the user asks, at a terminal. Pass absolute file paths. The reviewer judges how a page looks: do not open, screenshot or inspect it yourself unless the user asks. Revise a page only with the \`patch\` tool: send the changed statements (every statement that shows a changed value), never the whole file.`;
 
 const file: ArgSchema = {
   type: "string",
@@ -139,10 +126,6 @@ const fileOrProjectArgs = (a: ToolArgs): string[] =>
     : typeof a.project === "string"
       ? ["--project", a.project]
       : [];
-
-/** The publish tools' shared rule, from the CLI's own help. */
-const SHARE_RULE =
-  "Only when the user asks to share a page. Needs cloud features on and this machine signed in to the service: when the result says to run `cloud on` or `cloud login`, ask the user to run it at a terminal.";
 
 const TOOLS: Record<string, Tool> = {
   spec: {
@@ -290,7 +273,7 @@ const TOOLS: Record<string, Tool> = {
   reply: {
     title: "Reply without polling",
     description:
-      "Post a short reply to the reviewer without waiting for feedback; marks earlier feedback answered. On a published page the reply also goes to the hosted page (a warning says when it is queued).",
+      "Post a short reply to the reviewer without waiting for feedback; marks earlier feedback answered.",
     properties: {
       file,
       text: { type: "string", description: "A line or two; a small Markdown subset renders." },
@@ -640,142 +623,6 @@ const TOOLS: Record<string, Tool> = {
     reject: notBoth,
     run: (a) => [{ args: ["sessions", "list", ...fileOrProjectArgs(a)] }],
   },
-  publish: {
-    title: "Publish a page to a hosted share link",
-    description: `Upload the page, its installed packs and the images beside it to the hosted service (austere.blundertech.com) and return its share links; again on the same file updates the same link. Invite-only by default: each invite returns that reviewer's own link. Afterwards the local server syncs the page: reviewers' notes reach poll marked remote: true, held for the owner unless auto. ${SHARE_RULE}`,
-    openWorld: true,
-    account: true,
-    properties: {
-      file,
-      invite: {
-        type: "array",
-        items: { type: "string" },
-        description:
-          "Reviewers to invite by name; each gets their own link, revocable with publish_revoke. The same name again keeps its link.",
-      },
-      expires: {
-        type: "string",
-        description:
-          "The invites of this publish stop working after this long: 30m, 12h, 7d, 2w (default: with the page).",
-      },
-      unlisted: {
-        type: "boolean",
-        description: "Anyone with the plain page URL may review, naming themselves.",
-      },
-      public: {
-        type: "boolean",
-        description:
-          "Anyone can find the page in search and read it, and people sign in to write notes; it stays up until taken down. Not with invite, expires, unlisted or auto. Only when the user asks for a public page.",
-      },
-      by: {
-        type: "string",
-        description: "With public: the name shown on the page (default: none).",
-      },
-      auto: {
-        type: "boolean",
-        description:
-          "Reviewers' notes go straight to the agent instead of being held for the owner.",
-      },
-      no_presence: {
-        type: "boolean",
-        description: "Viewers do not see who else is on the page or what they clicked.",
-      },
-      new: { type: "boolean", description: "A fresh link instead of updating this file's." },
-    },
-    required: ["file"],
-    reject: (a) =>
-      flagConflict({
-        auto: a.auto,
-        unlisted: a.unlisted,
-        public: a.public,
-        by: a.by,
-        invite: a.invite,
-        expires: a.expires,
-      }),
-    run: (a) => [
-      {
-        args: [
-          "publish",
-          ...(a.invite ?? []).flatMap((n) => ["--invite", n]),
-          ...(a.expires !== undefined ? ["--expires", a.expires] : []),
-          ...(a.unlisted ? ["--unlisted"] : []),
-          ...(a.public ? ["--public"] : []),
-          ...(a.by !== undefined ? ["--by", a.by] : []),
-          ...(a.auto ? ["--auto"] : []),
-          ...(a.no_presence ? ["--no-presence"] : []),
-          ...(a.new ? ["--new"] : []),
-          "--",
-          a.file,
-        ],
-      },
-    ],
-  },
-  publish_invites: {
-    title: "Invites of a published page",
-    description:
-      "Who can open a published page: its access (invite-only, unlisted or public) and each invite's name, status, link and expiry.",
-    readOnly: true,
-    openWorld: true,
-    account: true,
-    properties: { file },
-    required: ["file"],
-    run: (a) => [{ args: ["publish", "invites", "--", a.file] }],
-  },
-  publish_revoke: {
-    title: "Revoke an invite",
-    description:
-      "Revoke one reviewer's invite to a published page: that link stops working now, and a page open with it is disconnected. Only when the user asks.",
-    openWorld: true,
-    account: true,
-    properties: {
-      file,
-      name: { type: "string", description: "The invite's name, as publish_invites lists it." },
-    },
-    required: ["file", "name"],
-    run: (a) => [{ args: ["publish", "revoke", "--", a.file, a.name] }],
-  },
-  publish_login: {
-    title: "Owner sign-in link for a hosted page",
-    description:
-      "A single-use link that signs the user's own browser in as the published page's owner; the plain page URL then works there for 30 days. Give it to the user only; it is not for reviewers. Only when the user asks.",
-    openWorld: true,
-    account: true,
-    properties: { file },
-    required: ["file"],
-    run: (a) => [{ args: ["publish", "login", "--", a.file] }],
-  },
-  publish_list: {
-    title: "Your hosted pages",
-    description:
-      "The account's published pages, from any machine: id, title, local file, URL, whether public, expiry and note count.",
-    readOnly: true,
-    openWorld: true,
-    account: true,
-    properties: {},
-    run: () => [{ args: ["publish", "list"] }],
-  },
-  publish_rm: {
-    title: "Delete a hosted page",
-    description:
-      "Delete a published page from the service now: every link to it stops working. Pass the published file, or a page id from publish_list. Only when the user asks.",
-    openWorld: true,
-    account: true,
-    properties: {
-      file: {
-        type: "string",
-        description: "The published .html page. Use an absolute path.",
-      },
-      id: { type: "string", description: "A page id, as publish_list shows it." },
-    },
-    reject: (a) => {
-      if (typeof a.file === "string" && typeof a.id === "string")
-        return "pass a file or an id, not both";
-      if (typeof a.file !== "string" && typeof a.id !== "string")
-        return "pass the published file, or a page id from publish_list";
-      return null;
-    },
-    run: (a) => [{ args: ["publish", "rm", "--", typeof a.id === "string" ? a.id : a.file] }],
-  },
 };
 
 /** Run the CLI once; resolves with what it printed and its exit code. */
@@ -858,23 +705,19 @@ async function callTool(
   return { content: [{ type: "text", text: text.trimEnd() }], isError };
 }
 
-/** The tools, without the publish tools until this machine can share. A client reads the list when it connects. */
 function listTools() {
-  const share = canShare();
-  return Object.entries(TOOLS)
-    .filter(([, t]) => share || !t.account)
-    .map(([name, t]) => ({
-      name,
-      title: t.title,
-      description: t.description,
-      inputSchema: {
-        type: "object",
-        properties: t.properties,
-        required: t.required,
-        additionalProperties: false,
-      },
-      annotations: { title: t.title, readOnlyHint: !!t.readOnly, openWorldHint: !!t.openWorld },
-    }));
+  return Object.entries(TOOLS).map(([name, t]) => ({
+    name,
+    title: t.title,
+    description: t.description,
+    inputSchema: {
+      type: "object",
+      properties: t.properties,
+      required: t.required,
+      additionalProperties: false,
+    },
+    annotations: { title: t.title, readOnlyHint: !!t.readOnly, openWorldHint: !!t.openWorld },
+  }));
 }
 
 export function runMcp(): Promise<void> {

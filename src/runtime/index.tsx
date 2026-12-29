@@ -23,7 +23,7 @@ import fontCss from "austere:frame-fonts.css";
 import { austereLibrary, buildLibrary } from "./library.tsx";
 import { boxOf, createAnnotator } from "./annotate.ts";
 import { placeholderCss, withPlaceholders } from "./placeholders.ts";
-import type { Annotator, AnnotatorMessage, FocusMark, NoteMark, RefsTo } from "./annotate.ts";
+import type { Annotator, AnnotatorMessage, NoteMark, RefsTo } from "./annotate.ts";
 import { onRuntimeError, reportRuntimeError } from "./env.ts";
 import type { RuntimeErrorEntry } from "./env.ts";
 import { registeredPacks } from "./pack-api.ts";
@@ -69,7 +69,6 @@ export type ChromeToFrame =
   | { type: "source"; program: unknown }
   | { type: "reveal"; id: string }
   | { type: "highlight"; ids: unknown; scroll: unknown }
-  | { type: "presence"; marks: unknown }
   | { type: "history-counts"; counts: unknown }
   | { type: "notes"; notes: unknown }
   | {
@@ -78,9 +77,8 @@ export type ChromeToFrame =
       state?: Record<string, unknown> | null;
       scrollY: number;
       quickSwitch?: unknown;
-      readOnly?: unknown;
     }
-  | { type: "mode"; mode: unknown; readOnly?: unknown }
+  | { type: "mode"; mode: unknown }
   | { type: "theme"; theme: unknown };
 
 /** What the frame posts to the chrome, sent as { austere: 1, ...message }. */
@@ -101,8 +99,6 @@ type ChromeMessageOf<T extends ChromeToFrame["type"]> = Extract<ChromeToFrame, {
 interface Bridge {
   framed: boolean;
   connected: boolean;
-  /** The viewer cannot write notes: a press of a page button goes nowhere. */
-  readOnly: boolean;
   send(msg: FrameToChrome): void;
   on<T extends ChromeToFrame["type"]>(type: T, fn: (msg: ChromeMessageOf<T>) => void): () => void;
 }
@@ -185,7 +181,6 @@ function createBridge(): Bridge {
   return {
     framed,
     connected: false,
-    readOnly: false,
     send,
     on<T extends ChromeToFrame["type"]>(type: T, fn: (msg: ChromeMessageOf<T>) => void) {
       // Dispatch is keyed by type, so a handler only ever sees its own kind of message.
@@ -469,8 +464,7 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
       const form = plainForm(event.formState);
       if (form) item.form = form;
       if (event.params?.context !== undefined) item.context = event.params.context;
-      if (bridge.readOnly) toast("Nothing was sent: this page is read-only for you");
-      else if (bridge.connected) {
+      if (bridge.connected) {
         bridge.send({ type: "action", item, formName: event.formName });
         toast("Queued for the agent — press Send when ready");
       } else {
@@ -649,20 +643,6 @@ function boot() {
     const keptOther = other.slice(-Math.max(0, 500 - keptQueued.length));
     ann.setNotes([...keptOther, ...keptQueued]);
   });
-  // Other viewers' last clicks. Only well-formed marks are drawn; the colour goes into CSS.
-  bridge.on("presence", ({ marks }) => {
-    const ok = (m: unknown): m is FocusMark => {
-      const f = m as Partial<FocusMark> | null;
-      return (
-        !!f &&
-        typeof f.statement === "string" &&
-        typeof f.name === "string" &&
-        typeof f.colour === "string" &&
-        /^#[0-9a-f]{6}$/i.test(f.colour)
-      );
-    };
-    ann.focus(Array.isArray(marks) ? marks.filter(ok).slice(0, 50) : []);
-  });
   // Links that would open a new window (markdown, URL cells) would get a
   // sandboxed popup that breaks most sites, so the chrome opens them instead.
   // The chrome refuses this server's own URLs; those keep the sandboxed popup.
@@ -684,7 +664,6 @@ function boot() {
   onRuntimeError((err) => bridge.send({ type: "runtime-error", error: err }));
   bridge.on("init", async (d) => {
     bridge.connected = true;
-    bridge.readOnly = d.readOnly === true;
     ann.setMode(d.mode);
     ann.setQuickSwitch(d.quickSwitch === true);
     // "ready" only once rendering has started: the chrome sends live updates after it.
@@ -700,10 +679,7 @@ function boot() {
     }
     bridge.send({ type: "ready", title: document.title, version: VERSION });
   });
-  bridge.on("mode", (d) => {
-    bridge.readOnly = d.readOnly === true;
-    ann.setMode(d.mode, bridge.readOnly);
-  });
+  bridge.on("mode", (d) => ann.setMode(d.mode));
   window.addEventListener("scroll", () => bridge.send({ type: "scroll", y: window.scrollY }), {
     passive: true,
   });

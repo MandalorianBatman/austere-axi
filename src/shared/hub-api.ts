@@ -67,8 +67,6 @@ export interface ShellPage {
   /** Who takes them; null when nothing waits on an agent. */
   taker: Taker | null;
   group: Group;
-  /** Cloud only: what austere-cloud knows of a page. Absent from the local hub's answers. */
-  cloud?: CloudPageFacts;
 }
 
 /** How many pages each view of `pages` shows, for one project. */
@@ -303,29 +301,9 @@ export interface PinResult {
   pins: string[];
 }
 
-/**
- * POST /hub/api/pins/order, body `{ids: string[]}`: the pinned pages' ids (`SidebarRow.id`) in their new order. Pins the list
- * leaves out follow it, in their order. 400 when `ids` is not an array of distinct strings; 409 (nothing changes) when one is
- * not pinned (unknown, or unpinned since the client read it): the client reads the sidebar again.
- */
-export interface PinOrderBody {
-  ids: string[];
-}
-
 /** Where the owner moved a page: a project's id (`SidebarProject.id`), or null for "No project". */
 export interface PageMove {
   project: string | null;
-}
-
-/**
- * POST /hub/api/page/<copy id>/move, body `{move: PageMove | null}`: put the page that holds the copy (every copy of it, whatever
- * worktree or checkout) in that project, or in "No project" (`{move: {project: null}}`), and keep it there: opening or publishing
- * any copy again files it there, whatever the folder rules say. `{move: null}` removes the move: the folder rules decide again.
- * Both mean different things ("No project" is a move, `null` is no move at all). The page keeps its id, notes and history.
- * Owner only. 404 for a copy the hub does not know or a project that does not exist; 400 when `move` is not `null` or `{project: string | null}`.
- */
-export interface MoveBody {
-  move: PageMove | null;
 }
 
 /**
@@ -401,7 +379,6 @@ export interface SettingsResponse {
     auto: boolean;
     viewing: PageViewers[];
   };
-  cloud: CloudSettings;
   /** Settings → Appearance: the owner's theme for the hub and their review pages. */
   appearance: { theme: ThemeChoice };
   /** Copies opened for review whose file is gone: what "Archive missing pages" puts away. */
@@ -417,165 +394,6 @@ export interface SettingsResponse {
 }
 
 /**
- * The cloud switch: GET /hub/api/settings's `cloud`, and GET|POST /api/settings/cloud {on}. Off by
- * default: `publish`, `clone`, `cloud login|whoami` and hosted-page sync refuse, and only local features work.
- */
-export interface CloudSettings {
-  on: boolean;
-  /** The service cloud.json belongs to, else the one `publish` would use. */
-  service: string;
-  /** The account this machine is signed in as (cloud.json, never asked of the service); null when signed out. */
-  account: string | null;
-  /** Pages this machine published (cloud.json): with cloud off they stay up but no longer sync. */
-  published: number;
-  /**
-   * Settings › Hosted pages › Publish from the browser: whether the hub may publish a page (`PublishRequest`). Stored in the hub's
-   * settings; its first value is on when this machine is signed in to the hosted service (holds a cloud account), else off. Only the owner changes it
-   * (POST /hub/api/settings/hosted-pages {on}). The CLI's `publish` ignores it.
-   */
-  hosted_pages: boolean;
-}
-
-/** Why a hosted-page route refused, when the answer is `{ error, code }`. */
-export type HostedErrorCode =
-  | "hosted_pages_off" // the Hosted pages setting is off (409, publish only)
-  | "cloud_off" // cloud features are off (409)
-  | "unreachable" // the service could not be reached (502)
-  | "login_required" // this machine is not signed in to the service (409)
-  | "not_published"; // the page has no hosted link from this machine (404, revoke)
-
-/** One invite on a hosted page. */
-export interface HostedInvite {
-  name: string;
-  /** The reviewer's own link; only when this machine made the invite and it is live. Never the owner's key. */
-  link: string | null;
-  /** Live, but under a token this machine does not hold (granted again from another machine): no link. */
-  replaced: boolean;
-  /** Epoch ms. */
-  granted_at: number;
-  /** Epoch ms; null: lasts with the page. */
-  expires_at: number | null;
-  status: "live" | "expired" | "revoked";
-}
-
-/** A page's hosted link, as the service has it. */
-export interface HostedPage {
-  /** The hosted page id. */
-  id: string;
-  /** The page's hosted link. With `unlisted` false it admits only a signed-in owner; reviewers use their invite's link. */
-  url: string;
-  /** Anyone can find the page in search. `unlisted` is true too. */
-  public: boolean;
-  unlisted: boolean;
-  auto: boolean;
-  presence: boolean;
-  invites: HostedInvite[];
-}
-
-/**
- * GET /hub/api/page/<copy id>/hosted: the copy's hosted link and its invites. `hosted` is null (and the service
- * not asked) when the copy was not published from this machine or cloud features are off. A failing or unreachable service answers
- * 502 `{ error, code?, http? }`.
- */
-export interface HostedResponse {
-  hosted: HostedPage | null;
-  /** The Hosted pages setting: whether `publish` below may run. */
-  hosted_pages: boolean;
-  /** Cloud features are on and this machine is signed in. */
-  signed_in: boolean;
-}
-
-/**
- * POST /hub/api/page/<copy id>/publish: the CLI's `publish <file>` for a copy. Same options and the same path. A
- * second publish of the same file updates the same link. Refused while the Hosted pages setting is off.
- */
-export interface PublishRequest {
-  /** Anyone with the page URL may review. Default false: invite-only. */
-  unlisted?: boolean;
-  /** Anyone can find the page in search and read it, and it does not expire. Not with `unlisted`, `auto` or `invite`. Default false. */
-  public?: boolean;
-  /** With `public`: the name shown on the page, up to 80 characters. Default: none. */
-  byline?: string;
-  /** Reviewers' notes go straight to the agent. Default false: held for the owner. */
-  auto?: boolean;
-  /** Default true: viewers see each other. */
-  presence?: boolean;
-  /** A new link even when the copy has one. */
-  fresh?: boolean;
-  /** Names to invite; each gets its own link in the answer. */
-  invite?: string[];
-  /** How long the invites of this publish last: `30m`, `12h`, `7d` or `2w`. Needs `invite`. Default: with the page. */
-  expires?: string;
-}
-
-export interface PublishResult {
-  ok: true;
-  /** The page already had a link and kept it. */
-  updated: boolean;
-  /** The hosted link; the same value as `hosted.url` of GET .../hosted. */
-  url: string;
-  /** Null when the service did not say: `public_error` tells what to do. */
-  public: boolean | null;
-  /** `public` was asked for and the service did not confirm it: how the page is published now, and why. Else null. */
-  public_error: string | null;
-  unlisted: boolean;
-  auto: boolean;
-  presence: boolean;
-  /** The page's expiry, epoch ms; null when unknown. */
-  expires_at: number | null;
-  /** The invites this publish granted, with their links. */
-  invites: { name: string; link: string; expires_at: number | null }[];
-  /** Other live invites on the page; null when the service's rows did not arrive. */
-  other_invites: number | null;
-  packs: number;
-  images: number;
-}
-
-/** POST /hub/api/page/<copy id>/hosted/revoke {name}: that invite's link stops working at once. */
-export interface RevokeInviteResult {
-  ok: true;
-  name: string;
-}
-
-/**
- * A page the signed-in account has on austere cloud that this hub does not list: published from another machine, or
- * from a file this hub has never seen. What the service's list says of it, and nothing about notes: the service keeps
- * no count of unread or unanswered ones.
- */
-export interface CloudPage {
-  /** The hosted page id. */
-  id: string;
-  /** Null when the service has none. */
-  title: string | null;
-  /** Its review page on the service (`<service>/p/<id>`): another origin, so a link to open and never a frame. */
-  url: string;
-  /** Epoch ms; null for a public page, which does not expire. */
-  expires_at: number | null;
-  /** Anyone can find and read the page. */
-  public: boolean;
-}
-
-/**
- * GET /hub/api/cloud/pages: the account's pages on austere cloud, for one list on this machine. The local server asks
- * the service with the account's token, which never reaches the browser; it waits a few seconds at most and keeps an
- * answer for half a minute. A page that a file here is published as is left out when the hub knows that file: it is
- * listed once, as the local page. Pages other accounts shared with this one are not listed.
- *
- * `state`: "off" (cloud features are off; the service is not asked), "signed_out" (this machine holds no account for
- * the service; not asked either), "unreachable" (it did not answer in time, or refused), "ok". `pages` is empty
- * unless "ok". A client treats a state it does not know as "unreachable".
- */
-export interface CloudPagesResponse {
-  state: "off" | "signed_out" | "unreachable" | "ok";
-  /** The service that is asked, or would be: `AUSTERE_AXI_CLOUD_URL`, else the default. */
-  service: string;
-  /** The account's email; null when off or signed out. */
-  account: string | null;
-  /** As the service orders them. */
-  pages: CloudPage[];
-}
-
-/**
  * POST /hub/api/settings/review {auto}; POST /hub/api/projects/<id>/rename {name}, /merge {from} (`from`'s roots and
  * pages move into <id>), /forget-root {root, drop?}; POST /hub/api/projects/archive-missing {project?}.
  * `message`: what changed, in words, for the page's status line.
@@ -585,48 +403,22 @@ export interface ProjectActionResult {
   message: string;
 }
 
-// ── Cloud mode: the same shell on austere-cloud's signed-in `/`, over a `/hub/api` the Worker answers. ──
-// The Worker fills a `ShellPage` with what D1 holds and zeros for the rest (no copies, no unanswered notes), so the
-// sidebar and `ProjectsResponse` need no second shape. `GET /hub/api/pages`, `projects` and `search` answer as above;
-// these are the routes only the cloud has. Every route answers the signed-in account, behind the session cookie.
-
-/** The `ProjectSummary.id` of the group for pages published before `project` was sent (or from a CLI that does not send it). */
-export type CloudUngrouped = "~ungrouped";
-
-/** The signed-in account, as the Worker writes it into the page's boot object (`HubBoot.account`). */
-export interface CloudAccount {
-  email: string;
-  /** Empty when the account has no name. */
-  name: string;
-}
-
 /**
- * The chrome's theme: follow the OS ("system", the default), or always "dark" or "light". The local server keeps
- * the owner's (`POST /hub/api/settings/appearance`); austere-cloud passes the visitor's choice in the boot object.
+ * The chrome's theme: follow the OS ("system", the default), or always "dark" or "light". The server keeps
+ * the owner's (`POST /hub/api/settings/appearance`).
  */
 export type ThemeChoice = "system" | "dark" | "light";
 
-/**
- * What the server writes into the hub page as `window.__AUSTERE_HUB__`. `mode: "cloud"` switches the shell to
- * the cloud's views (Pages, Shared) and needs `account`.
- */
+/** What the server writes into the hub page as `window.__AUSTERE_HUB__`. */
 export interface HubBoot {
   version: string;
   home: string;
   sep: string;
-  mode?: "cloud";
-  account?: CloudAccount;
   /** The theme; absent (or anything else) is "system". The page's `<html data-theme>` should say the same. */
   theme?: ThemeChoice;
   /**
-   * Cloud mode: the service opens its pages inside this app. It answers `GET /p/<id>/boot` (`{ boot }`, the page's boot
-   * object) for an account with access, its CSP lets the hub frame `/p/<id>/a/…`, and it serves `/p/<id>` as this app.
-   * Without it, `/p/<id>` links load the page's own document, as before.
-   */
-  pageApp?: boolean;
-  /**
-   * How often, in ms, the app asks `GET /hub/api/pulse` whether its lists changed. Absent or 0: the service has no such
-   * route and the app does not ask (austere-cloud; the lists then follow the owner's own moves, as before).
+   * How often, in ms, the app asks `GET /hub/api/pulse` whether its lists changed. Absent or 0: the app does
+   * not ask.
    */
   pulse?: number;
   /**
@@ -634,54 +426,4 @@ export interface HubBoot {
    * answer with it: what the document and its first reads showed may be a server's that restarted before that answer.
    */
   run?: string;
-}
-
-/** What `ShellPage.cloud` carries. */
-export interface CloudPageFacts {
-  /** Epoch ms. */
-  expires_at: number;
-  /** Every note ever added (`pages.notes`), not the unanswered ones. */
-  notes: number;
-  /** Accounts granted besides the owner. */
-  people: number;
-  /** Anyone can find and read the page, at `/read/<id>`. Absent from a service without public pages. */
-  public?: boolean;
-}
-
-/** A page another account granted this one. */
-export interface SharedPage {
-  id: string;
-  title: string | null;
-  /** The owner's name, else email; null when the owner has no account row. */
-  owner: string | null;
-  expires_at: number;
-}
-
-/** GET /hub/api/shared */
-export interface SharedResponse {
-  pages: SharedPage[];
-}
-
-/** One grant: an email that may open the page. */
-export interface PageGrant {
-  email: string;
-  /** Epoch ms. */
-  added_at: number;
-}
-
-/** GET /hub/api/pages/<id>/grants: who may open the page besides its owner. */
-export interface GrantsResponse {
-  owner: string;
-  grants: PageGrant[];
-  /** The most grants a page may hold. */
-  limit: number;
-}
-
-/**
- * POST /hub/api/pages/<id>/grants {email} and /grants/remove {email}: the grants after the change. `granted` and
- * `exists` answer a grant, `revoked` a removal (also of an email that had no grant). A refusal is a 400 `{error}`
- * (not an email, the page is at `limit`); a page that is gone or not the account's is a 404 `{error}`.
- */
-export interface GrantResult extends GrantsResponse {
-  status: "granted" | "exists" | "revoked";
 }

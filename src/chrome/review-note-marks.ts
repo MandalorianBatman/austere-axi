@@ -15,7 +15,6 @@ export const sentNoteId = (entryId: string, i: number): string => `${entryId}:${
 function statusOf(entry: Entry): NoteStatus {
   if (entry.discarded) return "discarded";
   if (entry.doneAt) return "done";
-  if (entry.pending) return "sending";
   if (entry.held) return "held";
   if (entry.workAt) return "working";
   if (entry.seenAt) return "seen";
@@ -25,36 +24,6 @@ function statusOf(entry: Entry): NoteStatus {
 function authorOf(entry: Entry, viewerName: string): string | undefined {
   if (!entry.author) return OWNER ? undefined : "Owner";
   return entry.author === viewerName ? "You" : entry.author;
-}
-
-/**
- * A v3 text edit rides on an annotation (`excerpt` is the old text, `edit.new` the new). Back as a `kind: "edit"` item
- * it shows like a local one: the new text stays on the page and the card shows the diff, until the owner applies it.
- */
-export function editOfAnnotation(item: QueueItem, revision: number): QueueItem {
-  const edit = item.edit as { new?: unknown; note?: unknown } | undefined;
-  // As the write schema (sync.ts newItem) takes an edit: a target, the old text, and a new text that is not blank or the same.
-  if (
-    item.kind !== "annotation" ||
-    typeof edit?.new !== "string" ||
-    !item.target ||
-    !item.excerpt ||
-    !edit.new.trim() ||
-    edit.new === item.excerpt
-  )
-    return item;
-  // The annotation's own `note` is the words for readers before v3: the edit's comment replaces it.
-  return {
-    kind: "edit",
-    target: item.target,
-    component: item.component,
-    path: item.path,
-    detail: item.detail,
-    old: item.excerpt,
-    new: edit.new,
-    ...(typeof edit.note === "string" && edit.note ? { note: edit.note } : {}),
-    revision,
-  };
 }
 
 /** An edit counts while the page is on the revision it was made on: the agent's next version takes it away. */
@@ -90,9 +59,9 @@ function markOf(
   };
 }
 
-/** The annotations the viewer's log shows: sent ones (held, waiting for an ack, done), then the queue. */
+/** The annotations the viewer's log shows: sent ones (held, done), then the queue. */
 export function noteMarks(
-  s: Pick<ReviewState, "transcript" | "pending" | "queue" | "viewerName" | "revision">,
+  s: Pick<ReviewState, "transcript" | "queue" | "viewerName" | "revision">,
 ): NoteMark[] {
   const out: NoteMark[] = [];
   const add = (mark: NoteMark | null): void => {
@@ -110,18 +79,6 @@ export function noteMarks(
         ),
       ),
     );
-  for (const o of Array.isArray(s.pending) ? s.pending : [])
-    (Array.isArray(o?.m?.args?.items) ? o.m.args.items : []).forEach((item, i) =>
-      add(
-        markOf(
-          sentNoteId(`out:${o.m.clientId}:${o.m.n}`, i),
-          editOfAnnotation(item as QueueItem, s.revision),
-          "sending",
-          s.revision,
-          "You",
-        ),
-      ),
-    );
   for (const item of Array.isArray(s.queue) ? s.queue : [])
     add(markOf(queuedNoteId(item?.qid), item, "queued", s.revision));
   return out;
@@ -134,11 +91,10 @@ export function postNotes(): void {
 /** The frame is told again whenever what the log shows changes. */
 export function useNotesSync(): void {
   const transcript = useReview((s) => s.transcript);
-  const pending = useReview((s) => s.pending);
   const queue = useReview((s) => s.queue);
   const viewerName = useReview((s) => s.viewerName);
   const revision = useReview((s) => s.revision);
-  useEffect(postNotes, [transcript, pending, queue, viewerName, revision]);
+  useEffect(postNotes, [transcript, queue, viewerName, revision]);
 }
 
 function openNotes(): void {

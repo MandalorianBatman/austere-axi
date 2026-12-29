@@ -7,20 +7,10 @@ import { useRef, useState } from "react";
 import type { DragEvent, KeyboardEvent } from "react";
 import type { MenuPage, MoveTarget } from "./page-actions.ts";
 import { carriesPage, draggedFrom, droppedPage, pageDrag } from "./page-drag.ts";
-import type {
-  CloudPage,
-  CloudPagesResponse,
-  ProjectSummary,
-  ShellPage,
-  SidebarInbox,
-  SidebarProjects,
-  SidebarRow,
-} from "../shared/hub-api.ts";
+import type { SidebarInbox, SidebarProjects, SidebarRow } from "../shared/hub-api.ts";
 import {
   Archive,
   ChevronDown,
-  Cloud,
-  ExternalLink,
   Files,
   Folder,
   Inbox,
@@ -29,15 +19,13 @@ import {
   Settings,
 } from "lucide-react";
 import { cn } from "cn";
-import { sidebarReason } from "../shared/hub-reason.ts";
-import { expiryNote } from "./expiry.tsx";
-import { plural, since, titleOf } from "./format.ts";
+import { plural, since } from "./format.ts";
 import { Icon } from "./icon.tsx";
 import { LogoMark } from "./logo-mark.tsx";
 import { MenuRow } from "./page-menu.tsx";
 import { ThemeSwitch } from "./theme-switch.tsx";
 import type { PageMenuItems } from "./page-menu.tsx";
-import { VIEWS } from "./views.ts";
+import { TAB_VIEWS } from "./views.ts";
 import type { NavView, SideStatus, View } from "./views.ts";
 import type { IconName } from "./icons.ts";
 import { Alert, AlertDescription, AlertTitle } from "@/chrome/ui/alert";
@@ -62,37 +50,6 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "@/chrome/ui/sidebar";
-
-export interface ProjectsSidebarProps {
-  projects: readonly ProjectSummary[];
-  /** Every page of every project: each project lists its own. */
-  pages: readonly ShellPage[];
-  /** The project the owner narrowed to: its id, name or folder; "" for every project. */
-  selected: string;
-  /** Ids of the projects the owner folded. */
-  collapsed: readonly string[];
-  /** Where a project's link goes (a real URL: it still works with a modifier key held). */
-  projectHref(id: string): string;
-  /** Where "All projects" goes. */
-  allHref: string;
-  /** The owner chose a project (`id`) or all of them (""). */
-  onSelect(e: MouseEvent, id: string): void;
-  onToggle(id: string): void;
-  /** Where a page opens; the default is the hub's. */
-  pageHref?(page: { open_id: string }): string;
-  /** The page open now (the review page): the id of any of its copies. It is marked, and its project too while folded. */
-  currentId?: string;
-  /** Whether the lists are on their way or could not be read; with projects already shown, an error is not shown. */
-  status?: SideStatus;
-  /** Read the lists again (the error's Retry). */
-  onRetry?(): void;
-  /** What the sidebar says with no project; the default is the local hub's. */
-  empty?: ReactNode;
-  /** What could not be reached, in the error's words. */
-  service?: string;
-  /** The items of a page's ⋯ menu; none, no menu on its rows. */
-  pageMenu?(page: ShellPage): PageMenuItems;
-}
 
 /** What the row's icon says on hover. A reason a newer server adds shows as it is. */
 const REASONS: Record<string, string> = {
@@ -155,8 +112,6 @@ export interface InboxSectionProps {
   inbox: SidebarInbox;
   /** Pages that need the owner: the count in the header. */
   needsYou: number;
-  /** Where a page opens; the default is the hub's. */
-  pageHref?(page: { open_id: string }): string;
   /** The Inbox view ("Show N more"), and Pages → Archived. */
   inboxHref: string;
   archivedHref: string;
@@ -172,6 +127,8 @@ export interface InboxSectionProps {
   /** The page open now (the review page). */
   currentId?: string;
 }
+
+const hubOpen = (p: { open_id: string }): string => `/hub/open/${p.open_id}`;
 
 /** A sidebar row: 29px, 13px, the hover and the current page on --secondary. */
 const ROW =
@@ -314,7 +271,6 @@ function PageRow({
 export function InboxSection({
   inbox,
   needsYou,
-  pageHref = hubOpen,
   inboxHref,
   archivedHref,
   onInbox,
@@ -363,7 +319,7 @@ export function InboxSection({
               <PageRow
                 key={r.id}
                 row={r}
-                href={pageHref(r)}
+                href={hubOpen(r)}
                 currentId={currentId}
                 menu={pageMenu?.(r)}
                 movable={movable}
@@ -402,7 +358,6 @@ export interface PinnedSectionProps {
 /** The pinned pages, between the Inbox and the projects: the Inbox's rows, which the owner can move. */
 export function PinnedSection({
   rows,
-  pageHref = hubOpen,
   pageMenu,
   collapsed = false,
   onToggle,
@@ -488,7 +443,7 @@ export function PinnedSection({
               <PageRow
                 key={r.id}
                 row={r}
-                href={pageHref(r)}
+                href={hubOpen(r)}
                 currentId={currentId}
                 menu={pageMenu?.(r)}
                 drag={dragOf(r, i)}
@@ -603,7 +558,6 @@ export function ProjectsSection({
   allHref,
   onAll,
   onMore,
-  pageHref = hubOpen,
   currentId,
   pageMenu,
   onDropPage,
@@ -689,7 +643,7 @@ export function ProjectsSection({
                               key={r.id}
                               sub
                               row={r}
-                              href={pageHref(r)}
+                              href={hubOpen(r)}
                               currentId={currentId}
                               menu={pageMenu?.(r)}
                               movable={!!onDropPage}
@@ -758,126 +712,6 @@ export function ProjectsSection({
   );
 }
 
-/** The name of the group of pages on austere cloud, in the sidebar and in Pages. */
-export const CLOUD_GROUP = "On austere cloud";
-
-/** A cloud page's name in a row. */
-export const cloudTitle = (p: Pick<CloudPage, "title">): string =>
-  p.title?.trim() || "Untitled page";
-
-/** What a cloud page's link says of itself to a screen reader, after its title: it leaves the hub. */
-export const CLOUD_OPENS = "opens on austere cloud, in a new tab";
-
-/**
- * Whether the group is drawn. Not while cloud features are off or this machine is signed out, and not when the account
- * has no page besides the ones here. A state this build does not know is drawn as the service not reached.
- */
-export const cloudShown = (c: CloudPagesResponse | null): c is CloudPagesResponse =>
-  !!c && c.state !== "off" && c.state !== "signed_out" && (c.state !== "ok" || c.pages.length > 0);
-
-/** The group's one plain line when the service did not answer. */
-export const CLOUD_UNREACHABLE = "Could not reach austere cloud.";
-
-export interface CloudSectionProps {
-  /** The server's answer (GET /hub/api/cloud/pages); null until there is one. */
-  cloud: CloudPagesResponse | null;
-  collapsed?: boolean;
-  onToggle?(): void;
-}
-
-/**
- * A cloud page's row: the sidebar's 29px row, a cloud where a local page has its status, and no time (the service has
- * none). Its tooltip is the expiry, which Pages shows in the row.
- */
-function CloudPageRow({ p }: { p: CloudPage }): ReactElement {
-  const expires = p.public
-    ? "Public: does not expire"
-    : p.expires_at != null
-      ? expiryNote(p.expires_at)
-      : undefined;
-  return (
-    <SidebarMenuItem className="cloud-page">
-      <SidebarMenuButton asChild className={ROW}>
-        {/* Another origin, which refuses a frame: a link out, as the hub's other outside links are. */}
-        <a href={p.url} target="_blank" rel="noopener noreferrer" title={expires}>
-          <Cloud className="text-[var(--muted-foreground)]" aria-hidden="true" />
-          <span className="truncate">{cloudTitle(p)}</span>
-          <span className="ml-auto grid shrink-0 text-[var(--faint-foreground)]" aria-hidden="true">
-            <ExternalLink className="size-3" />
-          </span>
-          <span className="sr-only"> ({CLOUD_OPENS})</span>
-        </a>
-      </SidebarMenuButton>
-    </SidebarMenuItem>
-  );
-}
-
-/**
- * The account's pages on austere cloud that are not pages of this hub, under the local lists: 5, then the rest on
- * request. The service tells nothing of unread notes, so a row has no status and the section no count.
- */
-export function CloudSection({
-  cloud,
-  collapsed = false,
-  onToggle,
-}: CloudSectionProps): ReactElement | null {
-  const [all, setAll] = useState(false);
-  if (!cloudShown(cloud)) return null;
-  const ok = cloud.state === "ok";
-  const rows = all ? cloud.pages : cloud.pages.slice(0, SIDE_PAGES);
-  const more = cloud.pages.length - rows.length;
-  return (
-    <SidebarGroup className={cn("cloud-side", GROUP)} role="group" aria-label={CLOUD_GROUP}>
-      <SidebarGroupLabel
-        className={HEAD}
-        title={
-          cloud.account
-            ? `Pages of ${cloud.account} on austere cloud that are not on this computer`
-            : undefined
-        }
-      >
-        <SectionToggle label={CLOUD_GROUP} collapsed={collapsed} onToggle={onToggle}>
-          {CLOUD_GROUP}
-        </SectionToggle>
-      </SidebarGroupLabel>
-      {collapsed ? null : (
-        <SidebarGroupContent>
-          {ok ? (
-            <SidebarMenu className="gap-0">
-              {rows.map((p) => (
-                <CloudPageRow key={p.id} p={p} />
-              ))}
-              {more > 0 ? (
-                <SidebarMenuItem>
-                  <SidebarMenuButton asChild className={cn("show-more", MORE)}>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        // The button goes with the click: the first row it brought takes the keyboard.
-                        const menu = e.currentTarget.closest("ul");
-                        setAll(true);
-                        requestAnimationFrame(() =>
-                          menu?.querySelectorAll<HTMLElement>(".cloud-page a")[SIDE_PAGES]?.focus(),
-                        );
-                      }}
-                    >
-                      Show {more} more
-                    </button>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ) : null}
-            </SidebarMenu>
-          ) : (
-            <p className="cloud-note px-2 py-1 text-sm text-muted-foreground">
-              {CLOUD_UNREACHABLE}
-            </p>
-          )}
-        </SidebarGroupContent>
-      )}
-    </SidebarGroup>
-  );
-}
-
 export interface LocalSideProps {
   allPages: AllPagesRowProps;
   /** The Pinned section, between the All pages row and the projects. */
@@ -885,185 +719,6 @@ export interface LocalSideProps {
   /** Settings in the footer; its count is `counts.settings`. */
   settings: { href: string; onClick?(e: MouseEvent): void };
   projects: ProjectsSectionProps;
-  /** The pages on austere cloud, under the local lists; none where the page has not read them. */
-  cloud?: CloudSectionProps;
-}
-
-const isCurrent = (p: ShellPage, id: string | undefined): boolean =>
-  !!id && (p.id === id || p.open_id === id || p.copies.some((c) => c.id === id));
-
-const hubOpen = (p: { open_id: string }): string => `/hub/open/${p.open_id}`;
-
-/** A project's pages in the sidebar: the first 5, as the hub lists them, and the page open now if it is further down. */
-const SIDE_PAGES = 5;
-const firstPages = (list: readonly ShellPage[], currentId: string | undefined): ShellPage[] => {
-  const head = list.slice(0, SIDE_PAGES);
-  const here = list.slice(SIDE_PAGES).find((pg) => isCurrent(pg, currentId));
-  return here ? [...head, here] : head;
-};
-
-/** A list page as a sidebar row (`PageRow`): the cloud's sidebar draws its pages as the hub's. */
-const sideRow = (p: ShellPage): SidebarRow => ({
-  id: p.id,
-  open_id: p.open_id,
-  title: titleOf(p),
-  rel_path: p.rel_path,
-  project_id: p.project_id,
-  project: p.project,
-  activity: p.activity,
-  group: p.group,
-  reason: sidebarReason(p),
-  unseen_version: p.changed > 0,
-});
-
-export function ProjectsSidebar({
-  projects,
-  pages,
-  selected,
-  collapsed,
-  projectHref,
-  allHref,
-  onSelect,
-  onToggle,
-  pageHref = hubOpen,
-  currentId,
-  status = "ready",
-  onRetry,
-  empty,
-  service = "austere-axi",
-  pageMenu,
-}: ProjectsSidebarProps): ReactElement {
-  const byProject = new Map<string, ShellPage[]>();
-  for (const p of pages) {
-    let list = byProject.get(p.project_id ?? "");
-    if (!list) byProject.set(p.project_id ?? "", (list = []));
-    list.push(p);
-  }
-  const shown = projects.filter((p) => p.pages > 0 || selected === p.id || selected === p.name);
-  return (
-    <SidebarGroup className={GROUP}>
-      <SidebarGroupLabel className={HEAD}>
-        <span>Projects</span>
-      </SidebarGroupLabel>
-      <SidebarGroupContent>
-        <SidebarMenu className="projects gap-0">
-          {shown.length ? (
-            <>
-              {shown.map((p) => {
-                const isSelected = selected === p.id || selected === p.name;
-                const expanded = !collapsed.includes(p.id);
-                const list = byProject.get(p.id) ?? [];
-                const rows = firstPages(list, currentId);
-                const holdsCurrent = !expanded && list.some((pg) => isCurrent(pg, currentId));
-                return (
-                  <SidebarMenuItem key={p.id} className="proj">
-                    <SidebarMenuButton
-                      asChild
-                      isActive={isSelected || holdsCurrent}
-                      className={PROJ_ROW}
-                    >
-                      <a
-                        className="proj-link"
-                        href={projectHref(p.id)}
-                        // Its folders; the cloud's projects have none: the whole name, which the row may cut.
-                        title={p.roots.join("\n") || p.name}
-                        aria-current={isSelected ? "true" : undefined}
-                        onClick={(e) => onSelect(e, p.id)}
-                      >
-                        <Folder className="text-[var(--muted-foreground)]" aria-hidden="true" />
-                        <span className="truncate">{p.name}</span>
-                      </a>
-                    </SidebarMenuButton>
-                    <SidebarMenuAction
-                      className={PROJ_TOGGLE}
-                      aria-expanded={expanded}
-                      aria-label={`${expanded ? "Hide" : "Show"} the pages of ${p.name}`}
-                      onClick={() => onToggle(p.id)}
-                    >
-                      <ChevronDown className={chevron(!expanded)} aria-hidden="true" />
-                    </SidebarMenuAction>
-                    <SidebarMenuBadge className={cn("proj-count", COUNT)}>
-                      <span aria-hidden="true">{p.pages}</span>
-                      <span className="sr-only">{plural(p.pages, "page")}</span>
-                    </SidebarMenuBadge>
-                    {expanded && rows.length ? (
-                      <SidebarMenuSub className={SUB}>
-                        {rows.map((pg) => (
-                          <PageRow
-                            key={pg.id}
-                            sub
-                            row={sideRow(pg)}
-                            href={pageHref(pg)}
-                            // The row of the page open now, or of the page it is a copy of (as `holdsCurrent`).
-                            currentId={isCurrent(pg, currentId) ? pg.id : undefined}
-                            menu={pageMenu?.(pg)}
-                          />
-                        ))}
-                        {list.length > rows.length ? (
-                          <SidebarMenuSubItem>
-                            <SidebarMenuSubButton
-                              asChild
-                              className={cn("more-pages", MORE, "translate-x-0 pl-[52px]")}
-                            >
-                              <a href={projectHref(p.id)} onClick={(e) => onSelect(e, p.id)}>
-                                Show {list.length - rows.length} more
-                              </a>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
-                        ) : null}
-                      </SidebarMenuSub>
-                    ) : null}
-                  </SidebarMenuItem>
-                );
-              })}
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild className={cn("all-projects", MORE, "pl-2")}>
-                  <a href={allHref} onClick={(e) => onSelect(e, "")}>
-                    All projects
-                  </a>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </>
-          ) : status === "loading" ? (
-            <li role="status" aria-busy="true" className="flex flex-col gap-1">
-              <span className="sr-only">Loading projects</span>
-              {[0, 1, 2].map((i) => (
-                <SidebarMenuSkeleton key={i} />
-              ))}
-            </li>
-          ) : status === "error" ? (
-            <li>
-              <Alert variant="destructive" className="px-3 py-2">
-                <AlertTitle>Could not load projects</AlertTitle>
-                <AlertDescription>
-                  <p>Could not reach {service}.</p>
-                  {onRetry ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      className="mt-2"
-                      onClick={onRetry}
-                    >
-                      Retry
-                    </Button>
-                  ) : null}
-                </AlertDescription>
-              </Alert>
-            </li>
-          ) : (
-            <li className="side-empty px-2 py-1 text-sm text-muted-foreground">
-              {empty ?? (
-                <>
-                  No projects yet. Open a page with <code>austere-axi open &lt;file&gt;</code>.
-                </>
-              )}
-            </li>
-          )}
-        </SidebarMenu>
-      </SidebarGroupContent>
-    </SidebarGroup>
-  );
 }
 
 /** The sidebar's own fold button, in its top row (on a phone it closes the drawer). The view's header opens it again. */
@@ -1120,55 +775,34 @@ const SEARCH_KEYS =
     : "Ctrl K";
 
 export interface AppSidebarProps {
-  /** The build's version, in the name's tooltip; "" where the page does not know it. */
+  /** The build's version, in the name's tooltip. */
   version: string;
   /** The view the page is on; "" where there is none (the review page). */
   view: View | "";
-  viewHref(view: NavView): string;
-  onView?(e: MouseEvent, view: NavView): void;
-  /** The views listed; the local hub's by default. */
-  views?: typeof VIEWS;
-  /** The views stay in the phone's drawer: the page has no tab bar to hold them (the review page on austere-cloud). */
-  phoneViews?: boolean;
-  /** The name beside the mark and where it goes; the local hub's by default. */
-  brand?: { name: string; href: string };
-  /** Below the projects: the account, on austere-cloud. */
-  footer?: ReactNode;
   /** Pages that need the owner (Inbox) and people waiting for access (Settings). */
   counts: { inbox: number; settings: number };
-  /** The search box: a live one on the hub, a form to the hub's search on the review page. */
+  /** The search box. */
   search: ReactNode;
-  /** The Inbox section above the projects; none where the server has no sidebar route (austere cloud). */
+  /** The Inbox section above the projects; none until it is read. */
   inbox?: InboxSectionProps;
-  projects: ProjectsSidebarProps;
-  /** The local server's sidebar: no views list; Inbox, Pinned, the projects the server sends, All pages, Settings in the footer. */
-  local?: LocalSideProps;
-  /**
-   * The sun/moon switch beside the fold button, where the page's service keeps the viewer's theme (serviceKeepsTheme):
-   * the local server, and austere-cloud. `onFail` says a refused save where the page speaks (toast, banner).
-   */
-  themeSwitch?: { onFail(text: string): void };
+  /** Under Inbox: Pinned, the projects, All pages, and Settings in the footer. */
+  local: LocalSideProps;
+  /** Says a refused save of the theme switch. */
+  onThemeFail(text: string): void;
 }
 
 const needsTitle = (n: number): string => `${plural(n, "page needs", "pages need")} you`;
 const waitingTitle = (n: number): string => `${plural(n, "person asks", "people ask")} for access`;
 
-/** The one sidebar of both surfaces: name and search, the views, then the projects. On the page background, 240px. */
+/** The one sidebar of the hub and the review page: name and search, then the lists. On the page background, 240px. */
 export function AppSidebar({
   version,
   view,
-  viewHref,
-  onView,
   counts,
   search,
   inbox,
-  projects,
-  views = VIEWS,
-  phoneViews = false,
-  brand = { name: "austere-axi", href: "/?view=inbox" },
-  footer,
   local,
-  themeSwitch,
+  onThemeFail,
 }: AppSidebarProps): ReactElement {
   return (
     <Sidebar
@@ -1181,123 +815,71 @@ export function AppSidebar({
         <div className="brand flex h-9 items-center gap-2 px-2 text-title font-semibold max-sm:h-11">
           <LogoMark />
           <a
-            href={brand.href}
-            title={version ? `${brand.name} ${version}` : undefined}
+            href="/?view=inbox"
+            title={`austere-axi ${version}`}
             className="min-w-0 flex-1 truncate text-[var(--foreground)] hover:text-[var(--foreground)]"
           >
-            {brand.name}
+            austere-axi
           </a>
-          {themeSwitch ? (
-            <ThemeSwitch className={cn(ICON_BTN, PHONE_ROW_BTN)} onFail={themeSwitch.onFail} />
-          ) : null}
+          <ThemeSwitch className={cn(ICON_BTN, PHONE_ROW_BTN)} onFail={onThemeFail} />
           <CollapseButton />
         </div>
         {/* Flush under the 36px brand row, the Inbox head straight after it (Sidebar, PhoneDrawer). */}
         <div>{search}</div>
       </SidebarHeader>
       <SidebarContent className="side-lists gap-3 px-2 pb-6 [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]">
-        {local ? (
-          <>
-            {inbox ? <InboxSection {...inbox} current={view === "inbox"} /> : null}
-            <PinnedSection {...local.pinned} />
-            <ProjectsSection {...local.projects} />
-            <AllPagesRow
-              {...local.allPages}
-              active={view === "pages" && !local.projects.selected}
-            />
-            {local.cloud ? <CloudSection {...local.cloud} /> : null}
-          </>
-        ) : (
-          <>
-            {/* A phone has the views in its tab bar (the hub); the drawer keeps search and projects. */}
-            <SidebarMenu
-              className={cn("views gap-0", !phoneViews && "max-xs:hidden")}
-              aria-label="Views"
-            >
-              {views.map((v) => {
-                const n =
-                  v.id === "inbox" ? counts.inbox : v.id === "settings" ? counts.settings : 0;
-                return (
-                  <SidebarMenuItem key={v.id}>
-                    <SidebarMenuButton asChild isActive={view === v.id} className={ROW}>
-                      <a
-                        href={viewHref(v.id)}
-                        data-view={v.id}
-                        aria-current={view === v.id ? "page" : undefined}
-                        onClick={onView && ((e) => onView(e, v.id))}
-                      >
-                        <Icon name={v.icon} cls="text-[var(--muted-foreground)]" />
-                        <span className="label">{v.label}</span>
-                      </a>
-                    </SidebarMenuButton>
-                    {n ? (
-                      <SidebarMenuBadge className={cn("count need top-[6.5px] right-2 h-4", PILL)}>
-                        <span aria-hidden="true">{n}</span>
-                        <span className="sr-only">
-                          {v.id === "inbox" ? needsTitle(n) : waitingTitle(n)}
-                        </span>
-                      </SidebarMenuBadge>
-                    ) : null}
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-            {inbox ? <InboxSection {...inbox} current={view === "inbox"} /> : null}
-            <ProjectsSidebar {...projects} />
-          </>
-        )}
+        {inbox ? <InboxSection {...inbox} current={view === "inbox"} /> : null}
+        <PinnedSection {...local.pinned} />
+        <ProjectsSection {...local.projects} />
+        <AllPagesRow {...local.allPages} active={view === "pages" && !local.projects.selected} />
       </SidebarContent>
-      {local ? (
-        <SidebarFooter className="settings-foot gap-0 border-t border-[var(--border-subtle)] p-0">
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                asChild
-                isActive={view === "settings"}
-                className="h-11 gap-2 rounded-none px-4 text-sm text-[var(--secondary-foreground)] transition-colors duration-(--dur-hover) hover:bg-[var(--card)] hover:text-[var(--secondary-foreground)] data-[active=true]:bg-[var(--secondary)] data-[active=true]:font-normal data-[active=true]:text-[var(--foreground)]"
+      <SidebarFooter className="settings-foot gap-0 border-t border-[var(--border-subtle)] p-0">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              asChild
+              isActive={view === "settings"}
+              className="h-11 gap-2 rounded-none px-4 text-sm text-[var(--secondary-foreground)] transition-colors duration-(--dur-hover) hover:bg-[var(--card)] hover:text-[var(--secondary-foreground)] data-[active=true]:bg-[var(--secondary)] data-[active=true]:font-normal data-[active=true]:text-[var(--foreground)]"
+            >
+              <a
+                href={local.settings.href}
+                data-view="settings"
+                aria-current={view === "settings" ? "page" : undefined}
+                onClick={local.settings.onClick}
               >
-                <a
-                  href={local.settings.href}
-                  data-view="settings"
-                  aria-current={view === "settings" ? "page" : undefined}
-                  onClick={local.settings.onClick}
-                >
-                  <Settings />
-                  <span className="label">Settings</span>
-                </a>
-              </SidebarMenuButton>
-              {counts.settings ? (
-                <SidebarMenuBadge className={cn("count need top-[14px] right-4 h-4", PILL)}>
-                  <span aria-hidden="true">{counts.settings}</span>
-                  <span className="sr-only">{waitingTitle(counts.settings)}</span>
-                </SidebarMenuBadge>
-              ) : null}
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarFooter>
-      ) : footer ? (
-        <SidebarFooter className="border-t border-[var(--border-subtle)] p-3">
-          {footer}
-        </SidebarFooter>
-      ) : null}
+                <Settings />
+                <span className="label">Settings</span>
+              </a>
+            </SidebarMenuButton>
+            {counts.settings ? (
+              <SidebarMenuBadge className={cn("count need top-[14px] right-4 h-4", PILL)}>
+                <span aria-hidden="true">{counts.settings}</span>
+                <span className="sr-only">{waitingTitle(counts.settings)}</span>
+              </SidebarMenuBadge>
+            ) : null}
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
     </Sidebar>
   );
 }
 
-/** Phones: the views as a tab bar along the bottom; the drawer keeps search and projects. Same props as AppSidebar's views. */
+/** Phones: the views as a tab bar along the bottom; the drawer keeps search and projects. */
 export function TabBar({
   view,
   viewHref,
   onView,
   counts,
-  views = VIEWS,
-}: Pick<AppSidebarProps, "view" | "viewHref" | "onView" | "counts" | "views">): ReactElement {
+}: Pick<AppSidebarProps, "view" | "counts"> & {
+  viewHref(view: NavView): string;
+  onView(e: MouseEvent, view: NavView): void;
+}): ReactElement {
   return (
     <nav
       aria-label="Views"
       className="tabbar fixed inset-x-0 bottom-0 z-15 hidden h-(--tabbar-h) border-t border-[var(--border-subtle)] bg-[var(--page)] px-2 pt-1 pb-[max(20px,env(safe-area-inset-bottom))] max-xs:flex"
     >
-      {views.map((v) => {
+      {TAB_VIEWS.map((v) => {
         const n = v.id === "inbox" ? counts.inbox : v.id === "settings" ? counts.settings : 0;
         return (
           <a
@@ -1305,7 +887,7 @@ export function TabBar({
             href={viewHref(v.id)}
             data-view={v.id}
             aria-current={view === v.id ? "page" : undefined}
-            onClick={onView && ((e) => onView(e, v.id))}
+            onClick={(e) => onView(e, v.id)}
             className="group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] text-2xs text-[var(--muted-foreground)] transition-colors duration-(--dur-hover) aria-[current=page]:text-[var(--foreground)]"
           >
             <TabIcon view={v.id} icon={v.icon} />
@@ -1325,7 +907,7 @@ export function TabBar({
   );
 }
 
-/** The tab bar's icons, 20px: the inbox tray, the stacked pages, the gear; another view's own (the cloud's Shared). */
+/** The tab bar's icons, 20px: the inbox tray, the stacked pages, the gear. */
 function TabIcon({ view, icon }: { view: NavView; icon: IconName }): ReactElement {
   const cls = "size-5";
   if (view === "pages") return <Files className={cls} aria-hidden="true" />;

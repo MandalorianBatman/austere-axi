@@ -1,6 +1,6 @@
 // Standalone export: one HTML file that renders offline, with the runtime
 // (and every pack the page uses) inlined. No network fetches. The format (gzipped, base64,
-// unpacked by a loader) is in src/shared/standalone.ts; the hosted chrome builds the same one.
+// unpacked by a loader) is in src/shared/standalone.ts.
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -115,8 +115,7 @@ function imageSources(src: string): Literal[] {
 /**
  * Replace each relative `Image` src in an OpenUI program with a data URI of the file next to the
  * page. A file that cannot be read (missing, hidden, outside `dir`, too big, not an image type)
- * stays as it was and is passed to `warn` with the reason; `export` turns that into a notice,
- * `publish` into an error. Shared so both read sibling images by the same rules.
+ * stays as it was and is passed to `warn` with the reason.
  */
 export function inlineImages(
   program: string,

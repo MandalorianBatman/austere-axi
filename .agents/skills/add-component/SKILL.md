@@ -84,7 +84,6 @@ Renderer rules:
 - **Never overflow the column:** long paths and code must wrap or scroll inside the component. Check this at 390px.
 - **No interactive DOM for feedback:** let the annotation layer and OpenUI forms carry feedback. A toggle that only changes local UI state is fine.
 - **Testable parsing:** keep input parsing in a plain TypeScript helper (no JSX) next to the component, named `_<name>-parse.ts`, so Node can import it. Unit-test it in `test/components.test.ts` against the near-miss shapes agents actually write, such as markdown bullets, lowercase codes, long-form variants, absolute paths and duplicates. `_filetree-parse.ts` and `_diff-parse.ts` are the existing examples.
-- **Text roles:** add the component, and each of its parts, to `src/shared/text-roles.ts`: one role per prop, in signature order (`docs/hosting.md` lists the roles). A host reads a page's text without running it by these roles, as austere-cloud does for a public page. `test/text-roles.test.ts` fails when a component has no entry or a role does not fit its prop.
 
 ## 4. Make it annotatable
 
@@ -131,7 +130,7 @@ Finally, run the `review-change` skill. It runs the browser suite (`npm run test
 
 ## Other changes
 
-- **New prop on an existing component:** append it, make it optional, add its role in `src/shared/text-roles.ts`, then run `npm run signatures`. Never reorder, rename or remove a prop.
+- **New prop on an existing component:** append it, make it optional, then run `npm run signatures`. Never reorder, rename or remove a prop.
 - **Re-enabling a stock component:**
   - remove it from `REMOVED`
   - add it to a group in `STOCK_GROUPS`

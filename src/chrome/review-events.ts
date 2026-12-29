@@ -1,12 +1,8 @@
-// The local server's event stream (the owner and a local reviewer; a hosted reviewer syncs over the page's socket instead,
-// review-hosted.ts). Each event lands in the store.
-import { parseServerFrame } from "../shared/sync.ts";
-import type { ClientPresence } from "../shared/sync.ts";
-import { BASE, BOOT, OWNER } from "./review-env.ts";
+// The server's event stream. Each event lands in the store.
+import { BASE, BOOT } from "./review-env.ts";
 import { reload, showBanner } from "./review-banner.ts";
 import { post } from "./review-bridge.ts";
 import { loadFrame, reportRenderErrors } from "./review-frame.ts";
-import { getRoster } from "./review-presence.ts";
 import { S, set } from "./review-store.ts";
 import { mergeEntries } from "./review-transcript.ts";
 import type { ChangedEvent, Entry, PresenceEvent, SnapshotEvent } from "./review-types.ts";
@@ -51,25 +47,6 @@ export function connect(): () => void {
       }
     }, 4000);
   });
-  if (OWNER) {
-    // A published page's hosted viewers, relayed by the server (Q17), and the owner's own status and focus sent back.
-    // The server keeps them for the page's socket; an unpublished page ignores them.
-    const sendPresence = (frame: ClientPresence): void => {
-      fetch(`${base}/presence`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(frame),
-      }).catch(() => {});
-    };
-    source.addEventListener("open", () => getRoster()?.connect(sendPresence));
-    source.addEventListener("error", () => getRoster()?.disconnect());
-    source.addEventListener("viewer", (e) => {
-      const parsed = parseServerFrame(e.data);
-      const f = parsed.ok ? parsed.value : null;
-      if (f && (f.t === "hello" || f.t === "status" || f.t === "focus" || f.t === "bye"))
-        getRoster()?.handle(f);
-    });
-  }
   source.addEventListener("snapshot", (e) => {
     const d: SnapshotEvent = JSON.parse(e.data);
     const s = S();
@@ -143,12 +120,9 @@ export function connect(): () => void {
       );
     }
   });
-  // close() fires no error event: the roster says bye to this page and is let go here.
   return () => {
     source.close();
     closed = true;
     disconnectedAt = 0;
-    getRoster()?.leave();
-    getRoster()?.disconnect();
   };
 }

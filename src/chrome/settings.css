@@ -173,14 +173,6 @@ section.set:focus-visible {
 .set-part > h3:focus-visible {
   outline: none;
 }
-/* A note row: the 14px info icon, 12px muted words. */
-.set-block.set-info {
-  flex-direction: row;
-  align-items: center;
-  gap: calc(var(--spacing) * 3);
-  color: var(--muted-foreground);
-  font-size: var(--fs-sm);
-}
 .set-foot {
   display: flex;
   flex-wrap: wrap;

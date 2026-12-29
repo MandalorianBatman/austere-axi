@@ -1,6 +1,6 @@
 // The one ⋯ menu of a page, on a sidebar row and on the review page. `PAGE_MENU` is the full order; a surface hands over
 // only the items that apply to it now, so a later feature adds an item to its slot and nothing here changes.
-import { Fragment, useId, useState } from "react";
+import { Fragment, useState } from "react";
 import type { ComponentType, DragEvent, MouseEvent, ReactElement, ReactNode } from "react";
 import type { PageDrag } from "./page-drag.ts";
 import {
@@ -8,19 +8,15 @@ import {
   ArchiveRestore,
   Ban,
   Check,
-  Cloud,
   Copy,
   ExternalLink,
   FileText,
   Folder,
   FolderInput,
-  Globe,
   Link,
-  Lock,
   Pin,
   PinOff,
   Share2,
-  Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "cn";
@@ -42,7 +38,6 @@ export const PAGE_MENU = [
   "open-copy",
   "copy-link",
   "share",
-  "publish",
   "move",
   "pin",
   "copy-path",
@@ -55,8 +50,6 @@ export interface PageMenuItem {
   /** The item's `data-cmd`; the slot's name when absent (`archive` → `unarchive`). */
   cmd?: string;
   title?: string;
-  /** Grey with a lock and does nothing; `title` says why (Publish while Hosted pages is off). */
-  locked?: boolean;
   /** A link: opens like any link (a modifier key still works). */
   href?: string;
   onSelect?(): void;
@@ -74,12 +67,7 @@ const ICONS: Record<string, LucideIcon> = {
   open: ExternalLink,
   "open-copy": Copy,
   "copy-link": Link,
-  // A public page's link, on the cloud hub's rows: the one anyone can read.
-  "copy-public-link": Globe,
   share: Share2,
-  // The share slot on the cloud hub's rows: who can open the page.
-  people: Users,
-  publish: Cloud,
   move: FolderInput,
   pin: Pin,
   unpin: PinOff,
@@ -94,7 +82,6 @@ const GROUP: Record<PageMenuSlot, number> = {
   "open-copy": 0,
   "copy-link": 0,
   share: 0,
-  publish: 0,
   move: 1,
   pin: 1,
   "copy-path": 1,
@@ -228,35 +215,6 @@ function PageMenuItemView({
         </DropdownMenuSubContent>
       </DropdownMenuSub>
     );
-  if (it.locked)
-    return (
-      <DropdownMenuItem
-        data-cmd={cmd}
-        data-locked="true"
-        aria-disabled="true"
-        className={cn(
-          item,
-          "h-auto min-h-[30px] items-start py-1.5 opacity-50 pointer-fine:h-[30px] pointer-fine:items-center pointer-fine:py-0",
-        )}
-        title={it.title}
-        // Stays open and focusable, so the tooltip can be read.
-        onSelect={(e) => e.preventDefault()}
-      >
-        <ItemIcon cmd={cmd} />
-        <span className="grid min-w-0 flex-1">
-          {it.label}
-          {/* Read with the item. With a mouse it is the tooltip, as the board's one-line item; on touch, where a
-              `title` never shows, it is visible. */}
-          <span
-            className="text-xs whitespace-normal text-[var(--muted-foreground)] pointer-fine:sr-only"
-            style={{ maxWidth: "14rem" }}
-          >
-            {it.title}
-          </span>
-        </span>
-        <Lock className="ml-auto size-3.5" aria-hidden="true" />
-      </DropdownMenuItem>
-    );
   if (it.href)
     return (
       <DropdownMenuItem asChild className={item}>
@@ -298,8 +256,6 @@ export function MenuRow({
   className,
   drag,
   menuOffset,
-  edge,
-  note,
   children,
   "data-page": dataPage,
 }: {
@@ -320,16 +276,10 @@ export function MenuRow({
   drag?: PageDrag;
   /** Where the menu hangs from the ⋯ button (Radix `sideOffset`, `alignOffset`); 4px under it, its edge level, when absent. */
   menuOffset?: { side: number; align: number };
-  /** How far the menu keeps from the window's edges (Radix `collisionPadding`); flush when absent. */
-  edge?: number;
-  /** A muted line under the items, below a rule, that describes the menu: what the row hides while the ⋯ takes its
-   * place (the cloud's expiry date). */
-  note?: string;
   children: ReactNode;
   "data-page"?: string;
 }): ReactElement {
   const [open, setOpen] = useState(false);
-  const noteId = useId();
   if (!items)
     return (
       <Item className={className} data-page={dataPage} {...drag}>
@@ -363,22 +313,9 @@ export function MenuRow({
           align="end"
           sideOffset={menuOffset?.side ?? 4}
           alignOffset={menuOffset?.align ?? 0}
-          collisionPadding={edge}
-          aria-describedby={note ? noteId : undefined}
           className={cn(MENU, "w-59")}
         >
           <PageMenuList items={items} />
-          {note ? (
-            <>
-              <DropdownMenuSeparator className={SEP} />
-              <DropdownMenuLabel
-                id={noteId}
-                className="menu-note flex h-[26px] items-center px-2 py-0 text-2xs font-normal text-[var(--muted-foreground)]"
-              >
-                {note}
-              </DropdownMenuLabel>
-            </>
-          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
     </Item>

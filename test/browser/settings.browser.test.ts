@@ -144,7 +144,6 @@ before(async () => {
     AUSTERE_AXI_PORT: String(port),
     AUSTERE_AXI_NO_TAILSCALE: "1",
     AUSTERE_AXI_LINK_HOST: "127.0.0.1",
-    AUSTERE_AXI_CLOUD_URL: "http://127.0.0.1:9",
     AUSTERE_AXI_NO_OPEN: "1",
     OPENUI_TELEMETRY_DISABLED: "1",
   };
@@ -213,12 +212,15 @@ after(async () => {
   fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
+/** Settings → People: the switch that lets browsers without a link ask for any page (on by default). */
+const everyPage = (page: Page) => part(page, "people").getByRole("switch", { name: "Every page" });
+
 test("settings: every section loads; a request is approved; a link is made; the default for notes is saved", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();
   try {
     // The sections draw once the settings are read: wait for them, not only for the heading.
-    for (const id of ["people", "network", "review", "cloud", "projects", "about"]) {
+    for (const id of ["people", "network", "review", "projects", "about"]) {
       await part(page, id).waitFor();
       assert.ok(await part(page, id).isVisible(), id);
     }
@@ -371,34 +373,6 @@ test("settings: every section loads; a request is approved; a link is made; the 
       auto: false,
     });
     assert.equal(held.data.auto, false, "a share that says keeps its own");
-
-    // Hosted pages: the card is named for it; its switch publishes from the browser, with the note why it starts off.
-    const hostedCard = part(page, "cloud");
-    assert.equal(await hostedCard.locator("h2").innerText(), "Hosted pages");
-    assert.match(
-      await hostedCard.locator('[data-slot="hosted-pages"]').innerText(),
-      /Publish from the browser\s+Off: Publish is locked in the panel and in every page menu\. Publishing from the CLI still works\./,
-    );
-    assert.match(
-      await hostedCard.locator(".set-info").innerText(),
-      /hasn't published a page yet, so the switch starts off/,
-    );
-    // As the board's card, it ends with that note: Cloud features is About's, with this machine's other facts.
-    assert.equal(await hostedCard.locator('[data-slot="cloud"]').count(), 0);
-    // Cloud: off by default; the switch turns it on and off, and settings.json follows.
-    const cloudSwitch = part(page, "about").locator('[data-slot="cloud"]').getByRole("switch");
-    assert.equal(await cloudSwitch.isChecked(), false, "cloud features are off by default");
-    assert.match(await part(page, "about").innerText(), /Off: only local features work/);
-    await cloudSwitch.check();
-    await page.locator("[data-sonner-toast]", { hasText: "Cloud features are on" }).waitFor();
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(STATE, "settings.json"), "utf8")), {
-      cloud: true,
-    });
-    // The toast comes as the save lands, a moment before the switch takes clicks again (it ignores them while busy).
-    await page.waitForFunction(() => !document.querySelector("#set-cloud-on[aria-busy]"));
-    await part(page, "about").locator('[data-slot="cloud"]').getByRole("switch").uncheck();
-    await page.locator("[data-sonner-toast]", { hasText: "Cloud features are off" }).waitFor();
-    assert.equal((await call<{ on: boolean }>("GET", "/api/settings/cloud")).data.on, false);
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -409,31 +383,33 @@ test("settings: a read from before a switch's save does not put the switch back"
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();
   try {
-    const cloud = page.getByRole("switch", { name: "Cloud features" });
-    const state = page.locator("#set-cloud-state");
-    await cloud.waitFor();
+    const every = everyPage(page);
+    const state = part(page, "people").locator(".switches .meta").first();
+    await state.filter({ hasText: /: on$/ }).waitFor();
     // The read that follows the first save is answered by the server at once, and reaches the page when the test says.
     const read = Promise.withResolvers<void>();
-    await page.route("**/hub/api/settings", async (route) => {
+    await page.route("**/hub/api/people/requests", async (route) => {
       const response = await route.fetch();
       await read.promise;
       await route.fulfill({ response });
     });
-    await cloud.check();
-    await page.waitForFunction(() => !document.querySelector("#set-cloud-on[aria-busy]"));
-    // Off again before that read is here; this save waits too, so the read (cloud on) lands while it runs.
+    await every.uncheck();
+    await page.waitForFunction(
+      () => !document.querySelector("#set-people [role=switch][aria-busy]"),
+    );
+    // On again before that read is here; this save waits too, so the read (off) lands while it runs.
     const save = Promise.withResolvers<void>();
-    await page.route("**/hub/api/settings/cloud", async (route) => {
+    await page.route("**/hub/api/people/requests/switch", async (route) => {
       await save.promise;
       await route.continue();
     });
-    await cloud.uncheck();
+    await every.check();
     read.resolve();
-    await state.filter({ hasText: "On: talks to" }).waitFor();
-    assert.equal(await cloud.isChecked(), false, "the switch keeps what the owner chose last");
+    await state.filter({ hasText: /: off$/ }).waitFor();
+    assert.equal(await every.isChecked(), true, "the switch keeps what the owner chose last");
     save.resolve();
-    await state.filter({ hasText: "Off: only local features" }).waitFor();
-    assert.equal(await cloud.isChecked(), false, "and the server has it");
+    await state.filter({ hasText: /: on$/ }).waitFor();
+    assert.equal(await every.isChecked(), true, "and the server has it");
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -518,7 +494,6 @@ test("settings: revoke a device, rename a project; a reviewer gets 403; another 
     assert.equal((await call("GET", route, undefined, reviewer)).status, 403, route);
   for (const route of [
     "/hub/api/settings/review",
-    "/hub/api/settings/cloud",
     "/hub/api/people/share",
     "/hub/api/projects/archive-missing",
   ])
@@ -531,7 +506,6 @@ test("settings: revoke a device, rename a project; a reviewer gets 403; another 
   const foreign = { cookie: ownerHeaders(STATE).cookie, origin: "https://evil.example" };
   for (const route of [
     "/hub/api/settings/review",
-    "/hub/api/settings/cloud",
     "/hub/api/people/share",
     "/hub/api/projects/archive-missing",
   ])
@@ -613,23 +587,29 @@ test("settings: a switch the server refused goes back, with an error toast; unto
   assert.equal((await call("POST", "/api/share/default", { auto: false })).status, 200);
   const { page, context, problems } = await ownerTab();
   try {
-    const cloud = part(page, "about").locator('[data-slot="cloud"]').getByRole("switch");
-    assert.equal(await cloud.isChecked(), false);
-    await page.route("**/hub/api/settings/cloud", (route) => route.abort(), { times: 1 });
-    await cloud.click();
+    const every = everyPage(page);
+    assert.equal(await every.isChecked(), true);
+    await page.route("**/hub/api/people/requests/switch", (route) => route.abort(), { times: 1 });
+    await every.click();
     await page.locator("[data-sonner-toast]", { hasText: "Could not reach austere-axi" }).waitFor();
     await page.waitForFunction(
       () =>
         document
-          .querySelector('[data-slot="cloud"] [role=switch]')
-          ?.getAttribute("aria-checked") === "false",
+          .querySelector("#set-people .switches [role=switch]")
+          ?.getAttribute("aria-checked") === "true",
     );
-    assert.equal((await call<{ on: boolean }>("GET", "/api/settings/cloud")).data.on, false);
+    const asks = await call<{ switch: { all: boolean } }>(
+      "GET",
+      "/hub/api/people/requests",
+      undefined,
+      { cookie: ownerHeaders(STATE).cookie, origin: `http://127.0.0.1:${port}` },
+    );
+    assert.equal(asks.data.switch.all, true);
     // It can be tried again.
-    assert.ok(await cloud.isEnabled());
+    assert.ok(await every.isEnabled());
     // Focus stays on the switch during the POST and after it, and Space works again.
     await page.route(
-      "**/hub/api/settings/cloud",
+      "**/hub/api/people/requests/switch",
       async (route) => {
         await new Promise((r) => setTimeout(r, 500));
         await route.continue();
@@ -638,22 +618,23 @@ test("settings: a switch the server refused goes back, with an error toast; unto
     );
     const focused = () =>
       page.evaluate(() => document.activeElement?.getAttribute("role") === "switch");
-    await cloud.focus();
+    await every.focus();
     await page.keyboard.press("Space");
     await page.waitForFunction(
       () =>
-        document.querySelector('[data-slot="cloud"] [role=switch]')?.getAttribute("aria-busy") ===
+        document.querySelector("#set-people .switches [role=switch]")?.getAttribute("aria-busy") ===
         "true",
     );
     assert.ok(await focused(), "focus stays on the switch during the POST");
-    await page.locator("[data-sonner-toast]", { hasText: "Cloud features are on" }).waitFor();
+    await page.locator("[data-sonner-toast]", { hasText: "Requests off for every page" }).waitFor();
     await page.waitForFunction(
-      () => !document.querySelector('[data-slot="cloud"] [role=switch]')?.hasAttribute("aria-busy"),
+      () =>
+        !document.querySelector("#set-people .switches [role=switch]")?.hasAttribute("aria-busy"),
     );
     assert.ok(await focused(), "focus stays on the switch after it");
     await page.keyboard.press("Space");
-    await page.locator("[data-sonner-toast]", { hasText: "Cloud features are off" }).waitFor();
-    assert.equal(await cloud.isChecked(), false, "a second Space toggles again");
+    await page.locator("[data-sonner-toast]", { hasText: "Requests on for every page" }).waitFor();
+    assert.equal(await every.isChecked(), true, "a second Space toggles again");
     // The browser logs the request it was told to fail: expected.
     problems.splice(0, problems.length, ...problems.filter((p) => !p.includes("Failed to load")));
 

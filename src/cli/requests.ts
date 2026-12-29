@@ -227,28 +227,6 @@ export class RequestStore {
   }
 
   /**
-   * Settings › Hosted pages › Publish from the browser: whether the hub's Publish button may publish, or null while nothing was stored
-   * (the server then stores the first value). Kept in access_settings as the row (scope 'hosted_pages', scope_id ''):
-   * no schema change. The CLI's `publish` does not read it.
-   */
-  hostedPages(): boolean | null {
-    const row = this.db
-      .prepare(
-        "SELECT requests FROM access_settings WHERE scope = 'hosted_pages' AND scope_id = ''",
-      )
-      .get() as { requests: number } | undefined;
-    return row ? row.requests === 1 : null;
-  }
-
-  setHostedPages(on: boolean): void {
-    this.db
-      .prepare(
-        "INSERT INTO access_settings (scope, scope_id, requests) VALUES ('hosted_pages', '', ?) ON CONFLICT (scope, scope_id) DO UPDATE SET requests = excluded.requests",
-      )
-      .run(on ? 1 : 0);
-  }
-
-  /**
    * Settings → Appearance: the owner's theme for the hub and their review pages, "system" (follow the OS, the default)
    * while nothing was stored. Kept in access_settings as the row (scope 'theme', scope_id "dark" or "light"):
    * no schema change.

@@ -1,6 +1,6 @@
 # Team review
 
-Teammates on your tailnet or local network review your pages and leave notes under their own name. The server stays on your machine. Local review needs no account or hosted service; hosted review (`publish`) needs cloud features on and you signed in, see [Hosted pages](hosted-pages.md#accounts).
+Teammates on your tailnet or local network review your pages and leave notes under their own name. The server stays on your machine. No account is needed. For someone outside your network, send the page as one file: **Download** in the review page's Share section, or `austere-axi export plan.html`.
 
 Access belongs to a **device you know by name**. A link is only the way in: the first browser that opens it becomes that person's device, and the link is used up.
 
@@ -13,7 +13,7 @@ austere-axi share list [--links]                           # unopened links and 
 austere-axi share revoke Ana                               # a name or an id; immediate
 ```
 
-- In the review page, **New link** in the panel's Share section (**⋯ → Share…** goes there) does the same: name, reach, hold or auto, then the link with **Copy link**. The section also lists the unopened links that reach the page (**Copy**, **Revoke**), the Tailscale and local-network addresses (**Copy**) and the hosted link with **Publish** ([Hosted pages](hosted-pages.md)). Settings › People and access has **New link** too.
+- In the review page, **New link** in the panel's Share section (**⋯ → Share…** goes there) does the same: name, reach, hold or auto, then the link with **Copy link**. The section also lists the unopened links that reach the page (**Copy**, **Revoke**), the Tailscale and local-network addresses (**Copy**) and the page as one file (**Download**). Settings › People and access has **New link** too.
 - Send the link to that one person.
 - Needs Tailscale, the local network switched on, `AUSTERE_AXI_HOST`, `AUSTERE_AXI_LINK_HOST` or `AUSTERE_AXI_LINK_URL`; otherwise `share` fails.
 - A name is 1–40 characters on one line, not `owner`, `you`, `agent`, `me` or `render check`, and does not start with `Agent (` (an agent session's signature).
@@ -26,7 +26,7 @@ austere-axi share revoke Ana                               # a name or an id; im
 - **Hold (default):** a teammate's note (or text edit) waits in your side panel: **Release** sends it to the agent, **Discard** drops it; with several, **Release all** and **Discard all**. `poll` and `feedback` skip held notes. Max 200 held notes per device; more are refused.
 - **Auto:** notes go to the agent without approval.
 - **Author:** `poll` and `feedback` show `from: <name>` on a teammate's note; yours have no `from` (a note another agent session sent with `note` shows `from: Agent (<harness> <short id>)`). Each note records its device; the hub Notes view filters by name, `/notes?device=<id>` by device.
-- **Reviewers can** read the page and conversation, add notes and edit text in place (Edit mode). They cannot archive, export, share, publish, or release held notes. The hub is never theirs. Their review page, and the link and access-request pages before it, follow their browser's light or dark setting.
+- **Reviewers can** read the page and conversation, add notes and edit text in place (Edit mode). They cannot archive, export, share, or release held notes. The hub is never theirs. Their review page, and the link and access-request pages before it, follow their browser's light or dark setting.
 - **Revoke** (`share revoke <name|id>`): immediate. Open pages close their stream and say why; the cookie stops working. Revoking an unopened link kills it. A name revokes every live link and device with that name.
 
 `share list` shows, per link: what it reaches, mode, kind, created, expiry (`--links` adds the link). Per device: what it reaches, mode, joined, last seen and from which address.
@@ -95,7 +95,6 @@ austere-axi share revoke ana@example.com                       # by name (defaul
 | Tailscale | You (phone link), devices you let in, logins you let in (`share tailscale`). Others: 403, or the request form where requests are on. |
 | Local network | Nobody until switched on; then devices you let in, over plain HTTP. Never you. |
 | HTTPS (`AUSTERE_AXI_LINK_URL` behind your reverse proxy) | As Tailscale, but nobody is named by Tailscale. |
-| Hosted page (`publish`) | People with their own invite link, accounts you grant the page to (they sign in), anyone with the link of an `--unlisted` page, and anyone at all for a `--public` one (to read; they sign in to write notes); see [Hosted pages](hosted-pages.md). |
 
 ## Trust model
 

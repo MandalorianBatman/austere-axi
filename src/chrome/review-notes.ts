@@ -1,6 +1,6 @@
 // The notes waiting to be sent ("Ready to send"), and what a note says about the part it points at.
 import { S, set, setQueue } from "./review-store.ts";
-import { HOSTED, str } from "./review-env.ts";
+import { str } from "./review-env.ts";
 import type { QueueItem } from "./review-types.ts";
 
 /**
@@ -38,13 +38,6 @@ export function addToQueue(raw: unknown, formName = ""): void {
   setQueue(waiting ? queue.map((q) => (q === waiting ? item : q)) : [...queue, item]);
 }
 
-/** The note box's text joins the queue, which this browser keeps: the page is about to be left. */
-export function queueDraft(): void {
-  const text = S().draft.trim();
-  if (text) addToQueue({ kind: "message", text });
-  set({ draft: "" });
-}
-
 export function removeFromQueue(qid: string | undefined): void {
   setQueue(S().queue.filter((q) => q.qid !== qid));
 }
@@ -65,21 +58,13 @@ export function saveEdit(qid: string | undefined, value: string): void {
 
 /**
  * An edit from the frame (untrusted) joins the queue: text and names only, stamped with the revision the page is on
- * (the frame does not know it). Hosted pages only once the service knows edits; the caller sends the frame its notes again, so it shows what the queue holds.
+ * (the frame does not know it); the caller sends the frame its notes again, so it shows what the queue holds.
  */
 export function addEditToQueue(raw: unknown): void {
   const f: Record<string, unknown> = raw && typeof raw === "object" ? { ...raw } : {};
   const target = str(f.target);
   const [old, text] = [str(f.old), str(f.new)];
-  if (
-    (HOSTED && !S().hostedEdit) ||
-    S().archived ||
-    !target ||
-    !old ||
-    !text.trim() ||
-    old === text
-  )
-    return;
+  if (S().archived || !target || !old || !text.trim() || old === text) return;
   if (old.length > 20_000 || text.length > 20_000) return;
   const d: Record<string, unknown> =
     f.detail && typeof f.detail === "object" ? { ...f.detail } : {};

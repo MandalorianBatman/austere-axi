@@ -893,3 +893,17 @@ test("a page shared with --auto wakes no session: a teammate's unreleased note, 
   await req("/api/share/revoke", { key: "Cy" });
   assert.equal((await wakePoll("auto-s", "client-auto", 5_000)).status, "wake");
 });
+
+test("an unreleased note a hosted page of 0.45.0 let through wakes no session, until an agent reads it", async () => {
+  const file = page("hosted-auto.html");
+  const id = await openAs(file, "hosted-s");
+  assert.notEqual((await wakePoll("hosted-s", "client-hosted")).status, "wake");
+  await send(id, "HOSTED-ANA");
+  const db = new DatabaseSync(path.join(STATE, "hub.db"));
+  db.prepare("UPDATE notes SET remote_id = 'p/1', author = 'Ana' WHERE artifact_id = ?").run(id);
+  db.close();
+  assert.notEqual((await wakePoll("hosted-s", "client-hosted", 500)).status, "wake");
+  assert.match(JSON.stringify(await req("/api/feedback", { file })), /HOSTED-ANA/);
+  await send(id, "AFTER-IT");
+  assert.equal((await wakePoll("hosted-s", "client-hosted", 5_000)).status, "wake");
+});

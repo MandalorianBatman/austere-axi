@@ -10,7 +10,7 @@ The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus o
 
 - **API:** `/api/*` answers only loopback callers sending the owner key, and refuses browser requests. `/api/health` needs no key; it proves the server holds the key with an HMAC of its port and the CLI's nonce, so the CLI never talks to, or hands the key to, another program on its port.
 - **Browser sign-in:** the CLI gets a single-use login code from the server and opens the page with it; the server swaps it for the owner cookie and strips it from the address bar. A code works once, for 60 seconds. Another local user reading it from the process list in that window can use it first; your browser then shows "used already" and `austere-axi login` issues a new one. The cookie lasts 30 days from the last page you opened, and its name is derived from the owner key, so another austere-axi server on the same host (a second state dir, a checkout's dev server) keeps its own sign-in instead of replacing this one. Signing in on `127.0.0.1` does not sign in `localhost` or the Tailscale address: each host is its own browser cookie.
-- **Opening a link:** the CLI starts a browser only for `http(s)` links, and hands the link to the system as one argument, never through a shell (macOS `open`, Linux `xdg-open`, Windows `rundll32 url.dll,FileProtocolHandler`). Nothing in a link runs as a command; that covers the sign-in link `cloud login` gets from the service.
+- **Opening a link:** the CLI starts a browser only for `http(s)` links, and hands the link to the system as one argument, never through a shell (macOS `open`, Linux `xdg-open`, Windows `rundll32 url.dll,FileProtocolHandler`). Nothing in a link runs as a command.
 - **Starting programs on Windows:** Windows looks for a program named without a path in the working directory before `PATH`, and the CLI runs in project folders (the server it starts keeps that folder). So the CLI and the server name every program they start by its full path: Windows' own (`taskkill`, `schtasks`, `powershell.exe`, `rundll32`) from `%SystemRoot%\System32`, and `tailscale` from the folders `PATH` names by a full path (`C:\...`, `\\host\share\...`); a relative `PATH` entry (`.`, `node_modules\.bin`) is skipped. A program of one of those names in a project's folder is not started. macOS and Linux look a name up in `PATH` only, as written.
 - **The key** never appears on a command line. The only output carrying it is the phone link `open` prints when Tailscale is up (see [How it works](how-it-works.md)); keep it private.
 - **Other browsers:** a printed `url` works in a browser that already has the cookie. Otherwise (SSH with a forwarded port, `--no-open`, a second browser) run `austere-axi login [file]` and open its link.
@@ -19,7 +19,7 @@ The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus o
 ## Files
 
 - macOS and Linux: the state dir is set to mode 0700 on every run; new files in it (`owner.key`, `server.log`, `hub.db` with every note) are 0600. Files created by older versions keep their mode, behind the 0700 dir.
-- Windows: file modes do not apply; only your user profile's permissions protect the state dir, the hosted-service tokens in `cloud.json` included.
+- Windows: file modes do not apply; only your user profile's permissions protect the state dir. If you published pages with 0.45.0 or older, `cloud.json` there still holds that account's token; austere-axi no longer reads it.
 
 ## Requests
 
@@ -29,8 +29,6 @@ The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus o
 - **Share links** are random, claimed by one browser, and expire unopened. Claiming swaps the link for a fresh device secret in an `HttpOnly` cookie; `hub.db` keeps only its hash. Tokens and secrets stay out of the log. A device reaches only its page, project or all pages, and can only read and add notes (text edits included, held for you like notes unless that device's notes go straight to the agent). See [Team review](team-review.md).
 - **Access requests** are off until the owner turns them on (per project or every page). An unknown browser sees a name form, never the page's title or content. Approval binds the asking browser (a pending secret in an `HttpOnly` cookie, hashed in `hub.db`), not its address or name. Limits: 5 requests per address per hour, 50 waiting.
 - **Who a reviewer is.** Addresses and hostnames are shown as evidence only, never let anyone in. On the Tailscale listener only, the server asks `tailscale whois` about the connection's remote address (never a `Tailscale-User-*` or `X-Forwarded-For` header) and gets a login backed by the device key. Tagged devices, or a missing/failing `tailscale`, are unknown. A login you let in (`share tailscale`) works over Tailscale only; a device cookie seen over Tailscale belongs to that login from then on. See [Team review](team-review.md#who-is-this-reviewer).
-- **Publishing from the browser** (Publish on the review page) is the owner's only, from the same site, and refused while Settings › Hosted pages is off. It needs cloud features on and a signed-in account, as `publish` does; with cloud features off nothing reaches the hosted service.
-- **Your account's pages in the hub** (`/hub/api/cloud/pages`, [Pages on austere cloud](hub.md#pages-on-austere-cloud)) are the owner's only, from the same site. The local server asks the hosted service with the account's token; the answer holds titles, expiry dates and links the server builds from the service's address, never the token or a link the service sent. With cloud features off or no account, nothing is asked.
 - **The local-network listener serves reviewers only**, over plain HTTP others on the network can read. Owner sign-in, the owner key link, the owner cookie (also cleared), the hub and `/api/*` answer 403 there; no owner-key link points at it.
 - Files are served only from the page's own directory, never dotfiles.
 
@@ -42,12 +40,6 @@ The server binds to loopback, plus the Tailscale IP when Tailscale is up, plus o
 | Tailscale | You, devices and logins you let in. Others: 403, or (requests on) a request form with no page content. |
 | Local network | Nobody until switched on; then devices you let in, over unencrypted HTTP. Never you. |
 | HTTPS behind your proxy (`AUSTERE_AXI_LINK_URL`) | You and devices you let in; Tailscale names nobody. |
-
-## Hosted notes
-
-- **The hosted-service account is trusted to send you notes.** Anyone signed in as it (or anyone who controls the service) can send or release notes as you on your hosted pages. A hosted note is a note like any other: a session that polls the page, or is woken for it, reads it with that session's own permissions. Have only sessions you would trust with a reviewer's words listen on hosted pages.
-- **What leaves the machine:** the device channel (one connection from this machine to your account, open while cloud features are on and you are signed in) tells the service a random id for this machine, its name (the computer's host name by default, which often holds your own name; shown only to you on your hosted pages; `name` in `device.json` in the state dir changes it: the CLI writes that file, with a random `id`, the first time the channel opens, and reads the name each time the channel opens, so edit it there and turn cloud features off and on again), the CLI's version, and whether it is online. Session ids and local notes do not.
-- **To stop it on this machine:** `austere-axi cloud off` (or Settings › About). No new hosted note then comes in.
 
 ## Page sandbox
 

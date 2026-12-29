@@ -53,9 +53,9 @@ Ask an AI coding agent (Claude Code, Codex, Cursor and the like) for a plan, a c
 
 ## What else it does
 
-- **Bring in a teammate.** Turn cloud features on and sign in once (`austere-axi cloud on`, then `austere-axi cloud login`), then press **Publish** in the review page's Share section (or ask your agent to publish the page) and invite someone by name. Each person gets their own link; their notes appear under their name. You see their notes first and choose which go to the agent. [Hosted pages](docs/hosted-pages.md). On your own network, **New link** in the Share section, or the hub's **Settings**, makes a named link; Settings also lets people ask for access and shows who has it ([Team review](docs/team-review.md), [Settings](docs/hub.md#settings)).
-- **Review from your phone.** The review page has a phone layout. Needs [Tailscale](https://tailscale.com) on computer and phone, or a published page, opened on the phone signed in to your account. [How it works](docs/how-it-works.md#the-review-loop).
-- **Send someone a copy.** "Download standalone HTML" in the page's ⋯ menu saves one file that opens in any browser, offline.
+- **Bring in a teammate.** On your own network, **New link** in the review page's Share section makes a link for one person. Their notes appear under their name; you see them first and choose which go to the agent. The hub's **Settings** also lets people ask for access and shows who has it ([Team review](docs/team-review.md), [Settings](docs/hub.md#settings)).
+- **Send a page to anyone.** **Download** in the review page's Share section saves it as one file that opens in any browser, offline, with nothing to install.
+- **Review from your phone.** The review page has a phone layout. Needs [Tailscale](https://tailscale.com) on computer and phone. [How it works](docs/how-it-works.md#the-review-loop).
 - **Nothing gets lost.** Every note is saved when you send it. If the agent is busy or your computer restarts, notes wait for the agent.
 - **Agents can pass work along.** An agent can leave a note on a page another agent wrote; it reaches that agent as your note would ([Notes between agent sessions](docs/cli.md#notes-between-agent-sessions)).
 - **Find old pages.** Ask your agent to open the austere home page ([Hub](docs/hub.md)):
@@ -116,10 +116,9 @@ What austere-axi adds: the local review server, the page you click to leave note
 
 ## Private by default
 
-- Runs on your own computer. Local review needs no account.
-- Pages and notes stay on your computer unless you publish a page. Cloud features are off by default; until you turn them on (`austere-axi cloud on`, or **Cloud features** in the hub's **Settings › About**), nothing is sent to the hosted service.
-- A published page is invite-only unless you ask for an open link or make it public, so anyone can find it in search and read it. It expires 30 days after you last published it; a public page stays up until you take it down.
-- Publishing needs a sign-in: `austere-axi cloud login` makes you owner of all your hosted pages. Reviewers open their own invite link, or sign in with the email you granted the page to.
+- Runs on your own computer.
+- Pages and notes stay on your computer. Someone else sees a page only through a link you make for them on your own network, or a file you send them.
+- There is no account and no hosted service.
 - Free and open source (MIT).
 
 Details: [security guide](docs/security.md).
@@ -144,13 +143,11 @@ Full index: [`docs/`](docs/README.md).
 | [Report pages](docs/report-pages.md) | Reports built from data and re-run from a form, such as a backtest |
 | [Writing a pack](docs/writing-a-pack.md) | Build and publish your own components |
 | [Team review](docs/team-review.md) | Invite teammates over your own private network |
-| [Hosted pages](docs/hosted-pages.md) | Publish a page and invite reviewers by link |
 | [Hub](docs/hub.md) | Home page with every review and note; running it all the time |
 | [Docker](docs/docker.md) | The review server in a container |
 | [GitHub Action](docs/github-action.md) | A review page on every pull request |
 | [Security](docs/security.md) | Who can reach your pages, and how they are protected |
 | [Benchmark](docs/benchmark.md) | Speed and cost comparison, with caveats |
-| [Sync protocol](docs/sync-protocol.md) | Wire protocol of hosted pages: sync, presence and the device channel |
 
 ## Contributing
 

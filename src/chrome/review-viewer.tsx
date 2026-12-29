@@ -1,29 +1,27 @@
 // What frames the artifact: the title, the page tools (Annotate and Edit in the top bar; on a phone, the mode switch in the sheet), the ⋯ menu,
-// the notice about third-party packs, the iframe itself, and a hosted page's footer with its report box.
+// the notice about third-party packs, and the iframe itself.
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { Hand, MousePointer2, Pencil } from "lucide-react";
 import { ShapeIcon } from "./icon.tsx";
 import type { Shape } from "./icons.ts";
-import { BOOT, HOSTED, NAV, OWNER, shortcut, tabAsServed } from "./review-env.ts";
+import { BOOT, OWNER, shortcut } from "./review-env.ts";
 import { PageMenuList } from "./page-menu.tsx";
 import type { PageMenuItems } from "./page-menu.tsx";
 import { moveItem, pinItem } from "./page-actions.ts";
-import { REVIEW_IO } from "./review-sidebar.tsx";
+import { REVIEW_IO } from "./review-io.ts";
 import { useSide } from "./review-side.ts";
 import { archivePage, unarchivePage } from "./review-page.ts";
-import { HOSTED_OFF_HINT, useHostedPages } from "./hosted-state.ts";
-import { openPublish, shareFocusing, showShare } from "./review-share.ts";
+import { shareFocusing, showShare } from "./review-share.ts";
 import { copyAgentPrompt, copyText, loadAgentPrompt } from "./review-clipboard.ts";
 import { post } from "./review-bridge.ts";
 import { loadFrame } from "./review-frame.ts";
 import { mountFrame } from "./review-frame-ahead.ts";
-import { downloadStandalone, getInvite } from "./review-hosted.ts";
 import { openHistory } from "./review-history.ts";
 import { Crumbs } from "./review-nav.tsx";
 import { useHere } from "./review-panel.tsx";
 import { nextUnanswered, openSwitcher, openUrl, useNav } from "./review-nav.ts";
-import { S, readOnly, set, setMode, useReview } from "./review-store.ts";
+import { S, set, setMode, useReview } from "./review-store.ts";
 import type { Mode } from "./review-types.ts";
 import { nameTab } from "./tab-title.ts";
 import { Button } from "@/chrome/ui/button";
@@ -36,32 +34,24 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/chrome/ui/dropdown-menu";
-import { Label } from "@/chrome/ui/label";
-import { Textarea } from "@/chrome/ui/textarea";
 
 const DOTS: Shape[] = [5, 12, 19].map((cx): Shape => [
   "circle",
   { cx, cy: 12, r: 1.6, fill: "currentColor", stroke: "none" },
 ]);
 
-/** The page's title, after the owner's breadcrumb. Who a reviewer is shows as their face in the presence (and here,
+/** The page's title, after the owner's breadcrumb. Who a reviewer is shows as their face in the bar (and here,
  * for a screen reader). */
 export function TitleBlock(): ReactElement {
   const title = useReview((s) => s.title);
   const name = useReview((s) => s.viewerName);
   useEffect(() => {
-    // A public page arrives with its real title in the tab; the boot's may be the placeholder of other hosted pages.
-    // Opened inside the app (not the page this document was served for), the tab has another page's title.
-    if (HOSTED?.public && title === BOOT.title && tabAsServed()) return;
     nameTab(`${title} · austere`);
   }, [title]);
   return (
     <div className="bar-title">
-      {NAV ? <Crumbs /> : null}
+      {OWNER ? <Crumbs /> : null}
       <h1 className="title">{title}</h1>
-      {HOSTED?.byline ? (
-        <span className="byline" title={HOSTED.byline}>{`by ${HOSTED.byline}`}</span>
-      ) : null}
       {OWNER || !name ? null : <span className="sr-only">{`reviewing as ${name}`}</span>}
     </div>
   );
@@ -73,11 +63,10 @@ export function TitleBlock(): ReactElement {
  * in the sheet's header.
  */
 export function useModeEffects(): void {
-  const shown = useReview((s): Mode | "read" => (readOnly(s) ? "read" : s.mode));
-  const canWrite = useReview((s) => s.canWrite);
+  const shown = useReview((s): Mode | "read" => (s.archived ? "read" : s.mode));
   useEffect(() => {
-    post({ type: "mode", mode: shown, readOnly: !canWrite });
-  }, [shown, canWrite]);
+    post({ type: "mode", mode: shown });
+  }, [shown]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       // Esc leaves Annotate from the chrome too, unless a dialog, menu or field has it.
@@ -110,15 +99,13 @@ export function useModeEffects(): void {
   }, []);
 }
 
-/** The modes this page offers, the one in force, and what each does. An archived page takes no notes, so it is in Pointer. */
-function useModes(): { shown: Mode; archived: boolean; modes: Mode[] } {
+const MODES: Mode[] = ["pointer", "annotate", "edit"];
+
+/** The mode in force. An archived page takes no notes, so it is in Pointer. */
+function useMode(): { shown: Mode; archived: boolean } {
   const mode = useReview((s) => s.mode);
-  const hostedEdit = useReview((s) => s.hostedEdit);
   const archived = useReview((s) => s.archived);
-  // Edit: local pages, or hosted ones on a service that knows edits.
-  const modes: Mode[] =
-    HOSTED && !hostedEdit ? ["pointer", "annotate"] : ["pointer", "annotate", "edit"];
-  return { shown: archived ? "pointer" : mode, archived, modes };
+  return { shown: archived ? "pointer" : mode, archived };
 }
 
 const MODE_NAME: Record<Mode, string> = { pointer: "Pointer", annotate: "Annotate", edit: "Edit" };
@@ -144,7 +131,7 @@ const MODE_ICON: Record<Mode, ReactElement> = {
  * (drawn by review.css from data-tip: a Radix tooltip would put its own data-state on the item).
  */
 export function ModeBar(): ReactElement {
-  const { shown, archived, modes } = useModes();
+  const { shown, archived } = useMode();
   // A pressed button's tooltip stays down until the pointer comes back to it.
   const [pressed, setPressed] = useState<Mode | null>(null);
   const item = (m: Mode): ReactElement => {
@@ -176,14 +163,14 @@ export function ModeBar(): ReactElement {
       onValueChange={(next) => setMode(next || "pointer")}
       className="modebar"
     >
-      {modes.filter((m) => m !== "pointer").map(item)}
+      {MODES.filter((m) => m !== "pointer").map(item)}
     </ToggleGroup>
   );
 }
 
 /** The mode switch on a phone: Pointer, Annotate and Edit, named, across the top of the notes sheet. */
 export function ModeSwitch(): ReactElement {
-  const { shown, archived, modes } = useModes();
+  const { shown, archived } = useMode();
   return (
     <ToggleGroup
       type="single"
@@ -192,7 +179,7 @@ export function ModeSwitch(): ReactElement {
       onValueChange={(next) => next && setMode(next as Mode)}
       className="seg"
     >
-      {modes.map((m) => (
+      {MODES.map((m) => (
         <ToggleGroupItem
           key={m}
           value={m}
@@ -228,18 +215,15 @@ export function Frame(): ReactElement {
 
 const ITEM = "max-xs:min-h-[var(--touch)]";
 
-/** The ⋯ menu. Choosing an item closes it; the share note and a download in progress keep it open. */
+/** The ⋯ menu. Choosing an item closes it. */
 export function MoreMenu(): ReactElement {
   const open = useReview((s) => s.menuOpen);
-  const unlisted = useReview((s) => s.unlisted);
   const archived = useReview((s) => s.archived);
-  const exporting = useReview((s) => s.exporting);
   const trigger = useRef<HTMLButtonElement>(null);
   const page = useNav((s) => s.page);
   const pins = useSide((s) => s.pins);
   const projects = useSide((s) => s.projects);
   const here = useHere();
-  const hostedOff = useHostedPages((s) => s.on === false);
   const copies = OWNER && page ? page.copies.filter((c) => c.id !== page.id && !c.missing) : [];
   // The page's own items, in the order every ⋯ menu of a page has (page-menu.tsx); the rest are this page's commands.
   const items: PageMenuItems = {
@@ -252,34 +236,18 @@ export function MoreMenu(): ReactElement {
           },
         }
       : {}),
-    ...((OWNER || HOSTED) && !(HOSTED && !unlisted)
-      ? {
-          "copy-link": {
-            label: HOSTED ? "Copy page link" : "Copy review link",
-            // Hosted, the URL without its fragment: the invite token is already out of the address bar.
-            onSelect: () =>
-              void copyText(
-                HOSTED ? location.origin + location.pathname : S().links?.remote || location.href,
-                HOSTED ? "Page link" : "Review link",
-              ),
-          },
-        }
-      : {}),
     ...(OWNER
       ? {
+          "copy-link": {
+            label: "Copy review link",
+            onSelect: () => void copyText(S().links?.remote || location.href, "Review link"),
+          },
           share: {
             label: "Share…",
             title: "Every link to this page, and a named link for one teammate's device",
             onSelect: showShare,
           },
-          publish: hostedOff
-            ? { label: "Publish", locked: true, title: HOSTED_OFF_HINT }
-            : {
-                label: "Publish",
-                title: "Publish a hosted link to this page",
-                onSelect: openPublish,
-              },
-          // The owner's menu only: OWNER is never a reviewer or a hosted viewer. An archived page may be moved too.
+          // The owner's menu only: OWNER is never a reviewer. An archived page may be moved too.
           ...(here ? { move: moveItem(here, REVIEW_IO, projects) } : {}),
           // An archived page is not pinned (the server refuses it).
           ...(here && !archived
@@ -331,7 +299,7 @@ export function MoreMenu(): ReactElement {
       >
         <PageMenuList items={items} className={ITEM} />
         {Object.keys(items).length ? <DropdownMenuSeparator /> : null}
-        {NAV ? (
+        {OWNER ? (
           <DropdownMenuItem
             data-cmd="goto"
             className={ITEM}
@@ -365,18 +333,6 @@ export function MoreMenu(): ReactElement {
             Copy agent prompt
           </DropdownMenuItem>
         ) : null}
-        {HOSTED && unlisted === false ? (
-          <div
-            data-share-note
-            className="max-w-75 cursor-text px-2.5 py-2 text-[length:var(--fs-sm)] leading-[1.45] text-muted-foreground"
-          >
-            Only the owner can share this page. To invite someone, they run
-            <code className="my-1 block text-2xs whitespace-nowrap text-foreground select-all">
-              austere-axi publish &lt;file&gt; --invite "Name"
-            </code>
-            which prints a link for that person.
-          </div>
-        ) : null}
         {OWNER ? (
           <DropdownMenuItem
             data-cmd="history"
@@ -390,148 +346,14 @@ export function MoreMenu(): ReactElement {
         <DropdownMenuItem data-cmd="reload" className={ITEM} onSelect={() => loadFrame()}>
           Reload page
         </DropdownMenuItem>
-        {HOSTED ? (
-          <DropdownMenuItem
-            data-cmd="export"
-            className={ITEM}
-            disabled={exporting}
-            // The menu stays open on "Preparing download…" until the file is saved or the banner says why not.
-            onSelect={(e) => {
-              e.preventDefault();
-              void downloadStandalone().then(() => set({ menuOpen: false }));
-            }}
-          >
-            {exporting ? "Preparing download…" : "Download standalone HTML"}
-          </DropdownMenuItem>
-        ) : OWNER ? (
+        {OWNER ? (
           <DropdownMenuItem asChild className={ITEM}>
-            <a data-cmd="export" href={`${BOOT.hosted?.base ?? `/s/${BOOT.id}`}/export`}>
+            <a data-cmd="export" href={`/s/${BOOT.id}/export`}>
               Download standalone HTML
             </a>
           </DropdownMenuItem>
         ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-}
-
-/** Hosted: a report box that sends to the service, and the footer that opens it. */
-export function HostedFoot(): ReactElement | null {
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState("");
-  const [status, setStatus] = useState("");
-  const [done, setDone] = useState(false);
-  const [sending, setSending] = useState(false);
-  const openButton = useRef<HTMLButtonElement>(null);
-  const doneText = useRef<HTMLSpanElement>(null);
-  const wasOpen = useRef(false);
-  // Opening the box puts the cursor in it; closing it (Cancel) gives the keyboard back to Report.
-  useEffect(() => {
-    if (open) document.getElementById("austere-report")?.focus();
-    else if (wasOpen.current) openButton.current?.focus();
-    wasOpen.current = open;
-  }, [open]);
-  // A sent report replaces the Report button: the keyboard goes to the thanks, which is announced.
-  useEffect(() => {
-    if (done) doneText.current?.focus();
-  }, [done]);
-  if (!HOSTED) return null;
-  const report = HOSTED.report;
-  const send = async (): Promise<void> => {
-    const text = reason.trim();
-    if (!text || !report || sending) return;
-    setSending(true);
-    setStatus("Sending…");
-    try {
-      const invite = getInvite();
-      const r = await fetch(report, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          ...(invite ? { "X-Austere-Invite": invite } : {}),
-        },
-        body: JSON.stringify({ reason: text }),
-      });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      setReason("");
-      setStatus("");
-      setOpen(false);
-      setDone(true);
-    } catch (err) {
-      setStatus(
-        err instanceof Error && err.message.startsWith("HTTP ")
-          ? `The service answered ${err.message.slice(5)}. Your report is still here: try again.`
-          : "Couldn't reach the service. Your report is still here: try again.",
-      );
-    } finally {
-      setSending(false);
-    }
-  };
-  return (
-    <>
-      {report ? (
-        <form
-          className="report-box"
-          hidden={!open}
-          onSubmit={(e) => {
-            e.preventDefault();
-            void send();
-          }}
-        >
-          <Label htmlFor="austere-report">What is wrong with this page?</Label>
-          <Textarea
-            id="austere-report"
-            rows={3}
-            maxLength={1000}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-          />
-          <div className="report-row">
-            <span className="report-status" role="status">
-              {status}
-            </span>
-            <Button type="button" size="xs" variant="outline" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" size="xs" disabled={!reason.trim() || sending}>
-              Send report
-            </Button>
-          </div>
-        </form>
-      ) : null}
-      <footer className="hosted-foot">
-        <a
-          href="https://github.com/MandalorianBatman/austere-axi"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Made with austere-axi
-        </a>
-        {report ? (
-          <>
-            <span aria-hidden="true">·</span>
-            {done ? (
-              <span className="report-done" role="status" tabIndex={-1} ref={doneText}>
-                Reported. Thank you.
-              </span>
-            ) : (
-              <Button
-                type="button"
-                variant="link"
-                size="xs"
-                ref={openButton}
-                className="report-open h-auto p-0 font-[inherit] text-muted-foreground no-underline hover:text-foreground hover:underline"
-                onClick={() => {
-                  setOpen(true);
-                  setStatus("");
-                }}
-              >
-                Report
-              </Button>
-            )}
-          </>
-        ) : null}
-      </footer>
-    </>
   );
 }

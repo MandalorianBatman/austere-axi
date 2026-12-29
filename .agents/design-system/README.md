@@ -21,7 +21,6 @@ Sidebar rows use one shape:
 - Title: one line, `--fs`, `--foreground`. A long title is cut short with an ellipsis. It never wraps.
 - Time at the right: `--fs-xs`, `--muted-foreground`.
 - Rows sit 29px apart: 29px from the top of one row to the top of the next.
-- A page that is only on austere cloud (the local hub's On austere cloud section and group) has a 16px cloud in `--muted-foreground` where the status icon goes, since the service tells no state, and a 12px `--faint-foreground` out-link mark: it opens in a new tab. It has no time and no ⋯; in Pages its last cell is the expiry (amber from 3 days out), which stays on hover, under an "Expires" label in the group's header. On a phone, where no header shows, the cell says it: "Expires in 6 days".
 
 Inbox rows (the hub's Inbox and Search) have two lines: the same icon, a `--fs-title` 500 title with the project and the time, then one `--fs` line in `--muted-foreground` on why the page is there. Pages rows are one 36px line under a column header.
 
@@ -42,7 +41,7 @@ On hover a Pages or sidebar row swaps its time for ⋯. An Inbox row keeps its t
 ### Tips and toasts
 
 - A tooltip is a raised `--muted` chip with a 1px `--border-strong` edge: `--fs-sm` on a 16px line in `--foreground`, 6px 9px padding, `--radius-md`, `--shadow-pop`, at most 260px wide, no arrow. It sits 6px from its trigger and 8px clear of the window's edge.
-- A toast is centred on the view card, not the window, and never wider than the card. It names a page in curly quotes: Moved “Plan” to austere-cloud.
+- A toast is centred on the view card, not the window, and never wider than the card. It names a page in curly quotes: Moved “Plan” to shop.
 
 ### Dragging
 
@@ -54,7 +53,6 @@ On hover a Pages or sidebar row swaps its time for ⋯. An Inbox row keeps its t
 
 - The sidebar shows up to 10 inbox rows.
 - Each project in the sidebar shows up to 5 pages.
-- The sidebar's On austere cloud section shows up to 5 pages, then the rest on request.
 
 ## The theme
 
@@ -170,7 +168,6 @@ Each colour is also a Tailwind colour of the same name (`@theme inline` in `src/
 | `--control-h-lg` | | | 36px: default buttons |
 | `--touch` | | | 44px: minimum touch target on phones |
 | `--dialog-w` | | | 480px: Share, Archive, hub confirm/prompt |
-| `--dialog-w-people` | | | 520px: the cloud hub's People: a public page's `/read` link on one line beside Copy |
 | `--fs-xs` | | | 11px: kbd, counts, badges, mono chips (`text-2xs`) |
 | `--fs-sm` | | | 12px: meta, hints, timestamps, help (`text-xs`) |
 | `--fs` | | | 13px: body, nav, buttons, inputs, dialog body (`text-sm`, `text-base`) |
@@ -212,7 +209,7 @@ Notes:
 
 ## Themes
 
-The theme choice is System (follow the OS, the default), Dark or Light: the owner's in Settings → Appearance or with the sidebar's quick switch (top row, beside the fold button: a sun on dark, a moon on light; one click goes to the other and is saved), a hosted visitor's from austere-cloud's boot object (`docs/sync-protocol.md`, "Chrome boot object").
+The theme choice is System (follow the OS, the default), Dark or Light: the owner's in Settings → Appearance or with the sidebar's quick switch (top row, beside the fold button: a sun on dark, a moon on light; one click goes to the other and is saved). A reviewer's browser follows its own system setting.
 
 - The server writes the choice on `<html data-theme="system|dark|light">`. The theme's CSS (`chromeCss`) puts dark on `:root`, light on `:root[data-theme="light"]` and the same light values under `@media (prefers-color-scheme: light)` for `data-theme="system"`, so the first paint is right with no script.
 - `src/chrome/theme.ts` then sets the resolved `dark` or `light` on `<html data-theme>` and follows the OS live while the choice is System. Style for a theme with `:root[data-theme="light"]` (in `review.css`, `hub.css` and `settings.css` a top-level rule of that exact selector also gets the System copy, `chromeThemePlugin`) or Tailwind's `dark:`.

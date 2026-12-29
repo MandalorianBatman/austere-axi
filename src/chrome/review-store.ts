@@ -1,20 +1,17 @@
 // The review page's state in one store (zustand), as the hub's is in hub-store.ts. The panels read the slices they
-// draw; the server events, the frame and the hosted socket write them through `set`. Anything that needs a
+// draw; the server events and the frame write them through `set`. Anything that needs a
 // cleanup (timers, requests that may arrive late) is an effect in the component that owns it.
-import { noteItemsLimit } from "../shared/sync.ts";
-import type { PageAgent } from "../shared/sync.ts";
 import { create } from "zustand";
 import type {
   Ask,
   Entry,
   HistoryData,
   Mode,
-  OutboxEntry,
   QueueItem,
   RenderIssue,
   WakeInfo,
 } from "./review-types.ts";
-import { BOOT, HOSTED, LS, SID, SS, VIEWER, onPageEnter } from "./review-env.ts";
+import { BOOT, LS, SID, SS, VIEWER, onPageEnter } from "./review-env.ts";
 
 /** The top part of the panel is never shorter than SPLIT_MIN (a row and a half) nor taller than SPLIT_MAX. */
 export const SPLIT_MIN = 88;
@@ -25,20 +22,10 @@ const storedSplit = LS.get<unknown>("austere:panel-split", null);
 export type Fold = "props" | "share";
 
 export interface ReviewState {
-  /** The page's title: the shell's, then the frame's or (hosted) the asset-token answer's. */
+  /** The page's title: the shell's, then the frame's. */
   title: string;
   /** The third-party packs the page runs: their code could forge notes and errors, so the reviewer is told. */
   packs: string[];
-  /** Hosted: whether the page is unlisted (anyone with the plain link may open it); null until the service says. */
-  unlisted: boolean | null;
-  /** Hosted: anyone can find and read the page. The boot object's word until the page's row comes. */
-  isPublic: boolean;
-  /** Hosted: the service let this browser in as the page's owner (`publish login`); its notes go straight to the agent. */
-  hostedOwner: boolean;
-  /** Hosted, the owner only: the machines that take this page's notes unattended; null until the service says (or never, for an older one). */
-  hostedAgents: PageAgent[] | null;
-  /** Hosted: "Download standalone HTML" is being built. */
-  exporting: boolean;
   /** The ⋯ menu is open. */
   menuOpen: boolean;
   mode: Mode;
@@ -48,18 +35,10 @@ export interface ReviewState {
   /** The qid of the queued note being edited. */
   editing: string | null;
   sending: boolean;
-  /** The composer's error line: a refused send, the outbox's rate limit and unsaved-copy notices. */
+  /** The composer's error line: a refused send. */
   composerError: string;
   /** The error is a refused send: the composer offers Try again. */
   composerRetry: boolean;
-  /** Hosted: the send was refused because the reader is signed out: the composer offers Sign in. */
-  composerSignIn: boolean;
-  /** Hosted: the notes still waiting for their ack, for the reviewer this page is now. */
-  pending: OutboxEntry[];
-  /** Hosted: when a note refused with `rate_limited` is sent again, epoch ms. */
-  rateLimit: number | null;
-  /** Hosted: the outbox could not be saved, so a reload would lose its notes. */
-  outboxUnsaved: boolean;
   /** False until the server's first answer: the Conversation shows a skeleton, not "Nothing sent yet". */
   loaded: boolean;
   transcript: Entry[];
@@ -69,8 +48,6 @@ export interface ReviewState {
   /** An agent session a note would wake; null when none would. */
   wake: WakeInfo | null;
   archived: boolean;
-  /** Hosted: false for a reader of a public page who is not signed in (and, on a public page, until the service says). */
-  canWrite: boolean;
   unread: number;
   more: boolean;
   program: string | null;
@@ -116,29 +93,14 @@ export interface ReviewState {
   dockPulse: number;
   /** The dialog the owner is answering, if any. */
   ask: Ask | null;
-  /** Hosted: why nothing more can be sent (the page is gone, or the invite no longer works). */
-  lockout: string | null;
-  /** A hosted page: the service speaks a sync version that carries edits (set by its first `changes` frame). */
-  hostedEdit: boolean;
-  /** Hosted: the most `addNote` items the service takes (`noteItemsLimit` of its frames' sync version). */
-  noteItemsBytes: number;
-  /** Hosted: the invite's name, or on a public page the account's; null for a reader with neither; undefined until the service answers. */
-  inviteName: string | null | undefined;
-  /** Who the notes are from: the invite's or the account's name, a name typed once, or (local) the viewer's. */
+  /** Who the notes are from. */
   viewerName: string;
-  /** Hosted: the reviewer is asked for a name before the first send. */
-  askName: boolean;
 }
 
 /** A page as it opens: nothing from the server yet, and what this browser kept for it (its unsent notes, the sheet). */
 const initial = (): ReviewState => ({
   title: BOOT.title,
   packs: [],
-  unlisted: null,
-  isPublic: !!HOSTED?.public,
-  hostedOwner: false,
-  hostedAgents: null,
-  exporting: false,
   menuOpen: false,
   // Every page opens in Pointer: Annotate and Edit are tools turned on for a while, not a standing mode.
   mode: "pointer",
@@ -148,17 +110,12 @@ const initial = (): ReviewState => ({
   sending: false,
   composerError: "",
   composerRetry: false,
-  composerSignIn: false,
-  pending: [],
-  rateLimit: null,
-  outboxUnsaved: false,
   loaded: false,
   transcript: [],
   presence: "idle",
   since: null,
   wake: null,
   archived: false,
-  canWrite: !HOSTED?.public,
   unread: 0,
   more: false,
   program: null,
@@ -189,24 +146,15 @@ const initial = (): ReviewState => ({
   seenAt: SS.get<number>(`austere:seen:${SID}`) || 0,
   dockPulse: 0,
   ask: null,
-  lockout: null,
-  hostedEdit: false,
-  // Until the service's first frame says its version, the limit every version takes.
-  noteItemsBytes: noteItemsLimit(0),
-  inviteName: undefined,
-  viewerName: HOSTED ? "" : VIEWER.name,
-  askName: false,
+  viewerName: VIEWER.name,
 });
 
 export const useReview = create<ReviewState>()(initial);
-/** The current state, for code outside React (the frame bridge, the server events, the outbox). */
+/** The current state, for code outside React (the frame bridge, the server events). */
 export const S = useReview.getState;
 export const set = useReview.setState;
 // Another page opened in the owner's app starts from nothing too.
 onPageEnter(() => useReview.setState(initial(), true));
-
-/** The page takes no notes from this viewer: its frame stays in Pointer. */
-export const readOnly = (s: ReviewState): boolean => s.archived || !s.canWrite;
 
 export const isNarrow = (): boolean => window.matchMedia("(width <= 860px)").matches;
 
@@ -242,9 +190,7 @@ export function setQueue(queue: QueueItem[]): void {
   LS.set(`austere:queue:${SID}`, queue);
 }
 
-/** Annotate (click a part to comment on it), Edit (change its text; hosted pages when the service knows edits) or Pointer (use the page normally). */
+/** Annotate (click a part to comment on it), Edit (change its text) or Pointer (use the page normally). */
 export function setMode(mode: string | undefined): void {
-  if (!S().canWrite) return;
-  const canEdit = !HOSTED || S().hostedEdit;
-  set({ mode: mode === "annotate" || (mode === "edit" && canEdit) ? mode : "pointer" });
+  set({ mode: mode === "annotate" || mode === "edit" ? mode : "pointer" });
 }

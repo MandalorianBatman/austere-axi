@@ -1,5 +1,4 @@
-// The standalone page format, shared by `export` (CLI, from the files on disk) and the hosted
-// chrome's download (browser, from the published page): the scripts a page runs are inlined
+// The standalone page format that `export` writes: the scripts a page runs are inlined
 // gzipped and base64-encoded in non-executing <script type="application/x-austere-gzip"> blocks,
 // and a small loader unpacks them with DecompressionStream and runs them in page order.
 

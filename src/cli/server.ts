@@ -20,22 +20,6 @@ import {
 } from "./artifact.ts";
 import { doorPage, paragraphs } from "./door-page.ts";
 import { agentPrompt } from "./agent-prompt.ts";
-import {
-  CLOUD_OFF,
-  CloudError,
-  LOGIN_REQUIRED,
-  UNREACHABLE,
-  cloudEnabled,
-  cloudUrl,
-  listInvites,
-  readCloud,
-  revokeInvite,
-  setCloudEnabled,
-  signedIn,
-} from "./cloud.ts";
-import { cloudPagesReader } from "./cloud-pages.ts";
-import { DeviceChannel } from "./device.ts";
-import { publishFile } from "./publish.ts";
 import { exportHtml } from "./export.ts";
 import {
   addressSettings,
@@ -68,7 +52,7 @@ import {
 } from "./agent-sessions.ts";
 import type { CallerReport, SessionAction } from "./agent-sessions.ts";
 import { Wake, autoConflict, parseClientId } from "./wake.ts";
-import type { LiveAuto, WakeAckResponse, WakeStatus } from "./wake.ts";
+import type { WakeAckResponse, WakeStatus } from "./wake.ts";
 import { parseSessionOverride } from "./caller.ts";
 import type { Caller } from "./caller.ts";
 import { detectUnit } from "./service.ts";
@@ -136,8 +120,6 @@ import type {
   PinResult,
   MoveResult,
   PageMove,
-  CloudPagesResponse,
-  CloudSettings,
   CopySummary,
   InboxResponse,
   SidebarProjectMoreResponse,
@@ -153,14 +135,8 @@ import type {
   SearchResponse,
   SettingsResponse,
   ThemeChoice,
-  HostedResponse,
-  PublishResult,
-  RevokeInviteResult,
 } from "../shared/hub-api.ts";
 import { splitSpec } from "../shared/packs-meta.ts";
-import { Peer } from "./peer.ts";
-import { parseClientFrame } from "../shared/sync.ts";
-import type { ServerPresence } from "../shared/sync.ts";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 
@@ -434,7 +410,7 @@ interface Poll {
   after?: number | null;
   /** The agent session polling (`sessionKey`), when the CLI named one: its own notes (`note`) are not for it. */
   session?: string;
-  /** A shared poll's refresh of its pages' hosted connections (membership can change under it: `project merge`). */
+  /** A shared poll's next look at which pages it covers (membership can change under it: `project merge`). */
   refresh?: ReturnType<typeof setInterval>;
 }
 
@@ -516,7 +492,7 @@ const SSE_HARD_MAX = 32 << 20;
 const SSE_MAX_PER_REVIEWER = 4;
 const MAX_HELD_PER_REVIEWER = 200;
 const SSE_MAX_PER_SESSION = 16;
-// How often a waiting project poll re-reads which pages it covers, to keep their hosted connections right.
+// How often a waiting project poll re-reads which pages it covers.
 const PROJECT_REFRESH_MS = 30_000;
 // How long a page poll's unacknowledged batch keeps its page out of the project poll. An agent that never acknowledges loses the page after this.
 const PAGE_HOLD_MS = 10 * 60_000;
@@ -591,8 +567,6 @@ export async function runServer({
   const changes = new ChangeCounter();
   const pulseRun = crypto.randomBytes(4).toString("hex");
   const pulseMs = msEnv("AUSTERE_AXI_PULSE_MS", 5000);
-  // The account's pages on austere cloud, for the hub's list: asked with the account's token, which stays here.
-  const cloudPages = cloudPagesReader(log);
   const devices = new DeviceStore(store.db);
   const requests = new RequestStore(store.db);
   const ownerToken = ownerKey(stateDir());
@@ -608,45 +582,13 @@ export async function runServer({
   const projectPolls = new Map<string, Poll>(); // project id -> its poll over every root
   const watchers = new Map<string, Watcher>(); // id -> { html, program, shell }
   const listeners = new Map<string, http.Server>(); // host -> http.Server
-  // Hosted pages in cloud.json: their notes come in, the owner's Send/Discard and the agent's replies go out.
-  const peer = new Peer({
-    store,
-    log,
-    listening: (s) => Boolean(listener(s)),
-    changed: (s, entries) => {
-      broadcastTranscript(s, entries);
-      // A hosted note that arrived released (or was released on another machine) is the owner's.
-      offerNotes(
-        s,
-        entries.some(
-          (e) => e.role === "user" && e.seq != null && !e.held && !e.discarded && !e.doneAt,
-        ),
-      );
-      broadcastPresence(s);
-    },
-    viewing: (s) => Array.from(clients.get(s.id) || []).some((c) => c.viewer.role === "owner"),
-    agentWaiting: (s) => wakes.status(s) !== null,
-    relay: (s, frame) => {
-      for (const c of Array.from(clients.get(s.id) || []))
-        if (c.viewer.role === "owner")
-          sseWrite(clients.get(s.id) as Set<SseClient>, c, viewerEvent(frame));
-    },
-  });
-  // The device channel: the hosted service rings when notes change on one of the owner's pages.
-  const device = new DeviceChannel({
-    log,
-    attachedPages: () => [],
-    ring: (page, seq) => peer.ring(page, seq),
-    changed: () => {},
-  });
-  const liveAuto: LiveAuto = (pageId, fallback) => peer.liveAuto(pageId, fallback);
   // Push delivery: a live, idle agent session with a role on the page is woken when no poll holds it.
   const wakes = new Wake({
     db: store.db,
     store,
     log,
     listening: (s) => Boolean(listener(s)),
-    autoConflict: (s) => autoConflict(store.db, s.file, s.id, liveAuto),
+    autoConflict: (s) => autoConflict(store.db, s.file, s.id),
     delivered: (s, entries, harness, key) => {
       store.markDelivered(s, entries, harness, key);
       s.workingSince = Date.now();
@@ -657,11 +599,7 @@ export async function runServer({
     changed: (pageIds) => {
       for (const id of pageIds) {
         const s = store.get(id);
-        if (!s) continue;
-        broadcastPresence(s);
-        // A session began or stopped waiting on the page: its hosted socket opens or may close.
-        if (wakes.status(s)) peer.watch(s);
-        else peer.unwatch(s);
+        if (s) broadcastPresence(s);
       }
     },
   });
@@ -1660,11 +1598,6 @@ export async function runServer({
     });
   }
 
-  /** A hosted viewer's presence frame for the owner's review page, unchanged. */
-  function viewerEvent(frame: ServerPresence): string {
-    return `event: viewer\ndata: ${JSON.stringify(frame)}\n\n`;
-  }
-
   function broadcastTranscript(s: Session, entries: TranscriptEntry[]): void {
     const set = clients.get(s.id);
     if (!set) return;
@@ -1866,7 +1799,7 @@ export async function runServer({
     });
   }
 
-  /** The items of these notes as a poll hands them over: a teammate's carry `author`, a hosted page's `remote`. */
+  /** The items of these notes as a poll hands them over: a teammate's carry `author`, and `remote` when 0.45.0 or older took them from a hosted page. */
   function itemsOf(entries: UserEntry[]): NoteItem[] {
     const items: NoteItem[] = [];
     for (const e of entries) {
@@ -2067,7 +2000,6 @@ export async function runServer({
     if (poll.done) return;
     poll.done = true;
     if (polls.get(s.id) === poll) polls.delete(s.id);
-    peer.unwatch(s);
     poll.res.on("finish", () => onDelivered?.());
     send(poll.res, 200, body);
     broadcastPresence(s);
@@ -2081,7 +2013,6 @@ export async function runServer({
       ? [rootPolls, poll.root]
       : [projectPolls, poll.project as string];
     if (scope.get(key) === poll) scope.delete(key);
-    refreshWatch(poll.project as string);
   }
 
   function finishProjectPoll(poll: Poll, body: PollResponse, onDelivered?: () => void): void {
@@ -2092,24 +2023,13 @@ export async function runServer({
     for (const s of store.inProject(poll.project as string)) broadcastPresence(s);
   }
 
-  /**
-   * Keep each page's hosted connection as the listeners say: open while a poll (its own or its project's) covers the page,
-   * closed once none does. Peer derives "wanted" from the same registry, so this only has to run when coverage may have changed.
-   */
-  function refreshWatch(projectId: string): void {
-    for (const s of store.inProject(projectId)) {
-      if (listener(s)) peer.watch(s);
-      else peer.unwatch(s);
-    }
-  }
-
   function clientCount(id: string): number {
     return clients.get(id)?.size || 0;
   }
 
   /**
    * Coverage of a waiting shared poll may have changed (a page registered, or `project merge` in another process):
-   * fix the hosted connections, then hand over notes a newly covered page already holds, as no insert will wake for them.
+   * hand over notes a newly covered page already holds, as no insert will wake for them.
    */
   function rescanProjectPoll(poll: Poll): void {
     if (poll.done) return;
@@ -2118,14 +2038,12 @@ export async function runServer({
       ? !hub.db.prepare("SELECT 1 FROM project_roots WHERE root = ?").get(poll.root)
       : !hub.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(poll.project as string);
     if (gone) return finishProjectPoll(poll, { status: "moved" });
-    refreshWatch(poll.project as string);
     const batches = projectBatches(poll);
     if (batches.length) deliverProject(poll, batches);
   }
 
   /**
-   * A page registered while its checkout's or its project's poll listens is covered by it from now on: a published
-   * page's hosted socket opens too, and closes with the poll. Registering it may have taken other pages in (a
+   * A page registered while its checkout's or its project's poll listens is covered by it from now on. Registering it may have taken other pages in (a
    * project add): every shared poll looks again, and one whose project or root is gone ends as moved.
    */
   function rescanSharedPolls(): void {
@@ -2170,7 +2088,6 @@ export async function runServer({
       const batches: ProjectFeedbackResponse["batches"] = [];
       const waiting: string[] = [];
       const pages = root ? store.inRoot(root) : store.inProject(project.id);
-      await Promise.all(pages.map((s) => peer.pull(s.file))); // together, so slow hosted pages wait once, not each
       for (const s of pages) {
         const { entries, fresh, ownUnread } = store.feedback(s, {
           all: !!body.all,
@@ -2233,7 +2150,6 @@ export async function runServer({
     const batches = projectBatches(poll);
     if (batches.length) return deliverProject(poll, batches);
     scope.set(key, poll);
-    refreshWatch(projectId);
     // Pages can join the project without this server hearing of it (`project merge` in another process): look again now and then.
     poll.refresh = setInterval(
       () => rescanProjectPoll(poll),
@@ -2355,9 +2271,6 @@ export async function runServer({
     // `share default [hold|auto]`: the owner's default for a new reviewer's notes, as Settings → Review defaults sets it.
     if (route === "share/default" && req.method === "GET")
       return send(res, 200, { auto: requests.defaultAuto() });
-    // `cloud status`: the Cloud features switch of Settings › About.
-    if (route === "settings/cloud" && req.method === "GET")
-      return send(res, 200, cloudView() satisfies CloudSettings);
     // `server lan`: the local-network switch of Settings → Network.
     if (route === "settings/lan" && req.method === "GET")
       return send(res, 200, settingsView().network.lan satisfies LocalNetwork);
@@ -2382,12 +2295,6 @@ export async function runServer({
       if (!done.revoked.length)
         return send(res, 404, { error: "no link or device matches that name or id" });
       return send(res, 200, done satisfies RevokeResponse);
-    }
-    if (route === "settings/cloud") {
-      if (typeof body.on !== "boolean")
-        return send(res, 400, { error: "on must be true or false" });
-      setCloud(body.on);
-      return send(res, 200, cloudView() satisfies CloudSettings);
     }
     if (route === "settings/lan") {
       const lan = body.lan;
@@ -2500,8 +2407,6 @@ export async function runServer({
       return send(res, 200, { ok: true });
     }
 
-    // A published page's notes may be waiting on the service: catch up first (for a file never opened here too).
-    if (route === "feedback") await peer.pull(file);
     const s = store.byFile(file);
     const pageRoute = route === "reply" || route === "feedback" || route === "poll" ? route : null;
     if (pageRoute) noteCaller(caller, s ? [s.id] : [], pageRoute);
@@ -2539,24 +2444,17 @@ export async function runServer({
       if (!text) return send(res, 400, { error: "reply text is empty" });
       const replier = caller ? sessionKey(caller) : null;
       const acked = acknowledge(s, body, true, ownKeys(caller), replier);
-      // The reply and its addReply for a published file's hosted page commit together; when the page cannot take it yet, the reply stands here and the agent is told.
-      let pushed: Promise<string | undefined> = Promise.resolve(undefined);
-      const { entry, closed } = store.tx(() => {
-        // A reply with a cursor says what it answered; one without leaves another session's notes.
-        const r = store.addAgentReply(
-          s,
-          text,
-          ownKeys(caller),
-          seqParam(body.cursor) == null ? replier : null,
-        );
-        pushed = peer.reply(s, text, r.closed, { wait: true });
-        return r;
-      });
+      // A reply with a cursor says what it answered; one without leaves another session's notes.
+      const { entry, closed } = store.addAgentReply(
+        s,
+        text,
+        ownKeys(caller),
+        seqParam(body.cursor) == null ? replier : null,
+      );
       s.workingSince = null;
       broadcastTranscript(s, [...acked, entry, ...closed.filter((e) => !acked.includes(e))]);
       broadcastPresence(s);
-      const warning = await pushed;
-      return send(res, 200, { ok: true, warning });
+      return send(res, 200, { ok: true });
     }
 
     if (route === "feedback") {
@@ -2584,16 +2482,12 @@ export async function runServer({
       const replier = caller ? sessionKey(caller) : null;
       const acked = acknowledge(s, body, !!body.agentReply, ownKeys(caller), replier);
       if (body.agentReply) {
-        const { entry, closed } = store.tx(() => {
-          const r = store.addAgentReply(
-            s,
-            String(body.agentReply).trim(),
-            ownKeys(caller),
-            seqParam(body.cursor) == null ? replier : null,
-          );
-          void peer.reply(s, r.entry.text, r.closed);
-          return r;
-        });
+        const { entry, closed } = store.addAgentReply(
+          s,
+          String(body.agentReply).trim(),
+          ownKeys(caller),
+          seqParam(body.cursor) == null ? replier : null,
+        );
         broadcastTranscript(s, [...acked, entry, ...closed.filter((e) => !acked.includes(e))]);
       } else if (acked.length) broadcastTranscript(s, acked);
       s.workingSince = null;
@@ -2611,12 +2505,10 @@ export async function runServer({
       // Nothing waits and the page takes no notes: say so now rather than wait for nothing.
       if (s.archivedAt) return send(res, 200, { status: "archived" } satisfies PollResponse);
       polls.set(s.id, poll);
-      peer.watch(s);
       res.on("close", () => {
         if (!poll.done) {
           poll.done = true;
           if (polls.get(s.id) === poll) polls.delete(s.id);
-          peer.unwatch(s);
           broadcastPresence(s);
         }
       });
@@ -2983,7 +2875,6 @@ ${FAVICON_LINK}
   /**
    * The hub shell's data, the owner's only: GET /hub/api/projects, /pages?project=&view=open|all|archived,
    * /inbox?project=, /sidebar, /sidebar/project/<id>?after=, /search?q=, /page/<copy id>, /notes?q=&status=&project=&author=&device=,
-   * /cloud/pages (the account's pages on austere cloud that are not pages here; cloud-pages.ts),
    * /pulse (whether anything changed: the one route here that is not counted as use);
    * POST /hub/api/page/<copy id>/archive (every open copy of the page) and /unarchive (every archived copy); with `{ids}`, exactly those copies of the page (Undo);
    * POST /hub/api/page/<copy id>/pin and /unpin, and /hub/api/pins/order {ids} (PinResult);
@@ -3011,8 +2902,6 @@ ${FAVICON_LINK}
       for (const id of ids) setArchived(id, at);
       return send(res, 200, { ok: true, ids } satisfies ArchiveResult);
     }
-    const hostedRoute = /^page\/([a-f0-9]{12})\/(hosted|publish|hosted\/revoke)$/.exec(route);
-    if (hostedRoute) return hostedApi(req, res, hostedRoute[1], hostedRoute[2]);
     const move = /^page\/([a-f0-9]{12})\/move$/.exec(route);
     if (move) {
       if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
@@ -3148,15 +3037,6 @@ ${FAVICON_LINK}
         project: projectField(project),
       } satisfies NotesResponse);
     }
-    if (route === "cloud/pages")
-      return send(
-        res,
-        200,
-        // A page published from a file the hub knows (any copy: open, archived, or only checked) is that local page.
-        (await cloudPages.read(
-          (file) => hub.artifact(sessionId(file)) !== null,
-        )) satisfies CloudPagesResponse,
-      );
     return send(res, 404, { error: "not found" });
   }
 
@@ -3171,164 +3051,6 @@ ${FAVICON_LINK}
         ? "tailscale"
         : "host";
     return { url: `http://${host}:${port}`, from };
-  }
-
-  /** Publish from the browser (Settings › Hosted pages): the stored value; the first read stores on when this machine holds a cloud account, else off. */
-  function hostedPagesOn(): boolean {
-    const stored = requests.hostedPages();
-    if (stored !== null) return stored;
-    const on = signedIn(readCloud());
-    requests.setHostedPages(on);
-    return on;
-  }
-
-  /** Settings › Hosted pages and About's Cloud features, from cloud.json and settings.json alone: nothing here asks the service. */
-  function cloudView(): CloudSettings {
-    const state = readCloud();
-    return {
-      on: cloudEnabled(),
-      service: state.url || cloudUrl(),
-      account: state.account?.user.email ?? null,
-      published: Object.keys(state.pages).length,
-      hosted_pages: hostedPagesOn(),
-    };
-  }
-
-  /** A failed cloud call as an answer: not signed in or cloud off is a conflict, the service failing is 502, a bad input 400. */
-  function cloudFailure(res: http.ServerResponse, err: unknown): void {
-    if (!(err instanceof CloudError)) throw err;
-    if (err.code === CLOUD_OFF || err.code === LOGIN_REQUIRED)
-      return send(res, 409, { error: err.message, code: err.code });
-    if (err.status !== undefined || err.code === UNREACHABLE)
-      return send(res, 502, { error: err.message, code: err.code, http: err.status });
-    return send(res, 400, { error: err.message });
-  }
-
-  /**
-   * A copy's hosted link, the owner's only (hubApi checks the cookie, the listener and the Origin):
-   * GET /hub/api/page/<id>/hosted (HostedResponse), POST .../publish (PublishRequest, PublishResult) and
-   * POST .../hosted/revoke {name} (RevokeInviteResult). Publish is the CLI's code path (publishFile) and refuses
-   * while Hosted pages is off; the answers hold links of reviewers' invites and never the owner's key.
-   */
-  async function hostedApi(
-    req: http.IncomingMessage,
-    res: http.ServerResponse,
-    id: string,
-    sub: string,
-  ): Promise<void> {
-    const file = hub.artifact(id)?.file;
-    if (!file) return send(res, 404, { error: "not in the hub" });
-    const wanted = sub === "hosted" ? "GET" : "POST";
-    if (req.method !== wanted) return send(res, 405, { error: `${wanted} expected` });
-    const state = readCloud();
-    const signed = cloudEnabled() && signedIn(state);
-    const entry = signed ? state.pages[file] : undefined;
-    try {
-      if (sub === "hosted") {
-        const hosted: HostedResponse["hosted"] = entry
-          ? await listInvites(file).then((r) => ({
-              id: r.id,
-              url: r.url,
-              public: r.public,
-              unlisted: r.unlisted,
-              auto: r.auto,
-              presence: r.presence,
-              invites: r.invites.map((i) => ({
-                name: i.name,
-                link: i.link ?? null,
-                replaced: i.replaced === true,
-                granted_at: i.grantedAt,
-                expires_at: i.expiresAt,
-                status: i.status,
-              })),
-            }))
-          : null;
-        return send(res, 200, {
-          hosted,
-          hosted_pages: hostedPagesOn(),
-          signed_in: signed,
-        } satisfies HostedResponse);
-      }
-      const body = await readBody(req, 16 * 1024);
-      if (sub === "hosted/revoke") {
-        if (typeof body.name !== "string" || !body.name.trim())
-          return send(res, 400, { error: "name must be an invite's name" });
-        if (!signed)
-          return send(res, 409, {
-            error: cloudEnabled()
-              ? "not signed in to the hosted service: run `austere-axi cloud login` first"
-              : "cloud features are off, so nothing reaches the service",
-            code: cloudEnabled() ? LOGIN_REQUIRED : CLOUD_OFF,
-          });
-        if (!entry)
-          return send(res, 404, {
-            error: "this page has not been published from this machine",
-            code: "not_published",
-          });
-        const r = await revokeInvite(file, body.name);
-        return send(res, 200, { ok: true, name: r.name } satisfies RevokeInviteResult);
-      }
-      // publish
-      if (!hostedPagesOn())
-        return send(res, 409, {
-          error:
-            "Hosted pages are off: turn on Publish from the browser in Settings › Hosted pages.",
-          code: "hosted_pages_off",
-        });
-      for (const k of ["unlisted", "public", "auto", "presence", "fresh"])
-        if (body[k] !== undefined && typeof body[k] !== "boolean")
-          return send(res, 400, { error: `${k} must be true or false` });
-      if (
-        body.invite !== undefined &&
-        !(Array.isArray(body.invite) && body.invite.every((n) => typeof n === "string"))
-      )
-        return send(res, 400, { error: "invite must be a list of names" });
-      if (body.expires !== undefined && typeof body.expires !== "string")
-        return send(res, 400, { error: "expires must be a duration like 30m, 12h, 7d or 2w" });
-      if (body.byline !== undefined && typeof body.byline !== "string")
-        return send(res, 400, { error: "byline must be a name" });
-      if (!fs.existsSync(file)) return send(res, 404, { error: `no such file: ${file}` });
-      const r = await publishFile(file, {
-        auto: body.auto === true,
-        fresh: body.fresh === true,
-        unlisted: body.unlisted === true,
-        public: body.public === true,
-        by: body.byline as string | undefined,
-        presence: body.presence !== false,
-        invite: body.invite as string[] | undefined,
-        expires: body.expires as string | undefined,
-      });
-      return send(res, 200, {
-        ok: true,
-        updated: r.updated,
-        url: r.url,
-        public: r.public,
-        public_error: r.publicError,
-        unlisted: r.unlisted,
-        auto: r.auto,
-        presence: r.presence,
-        expires_at: r.expiresAt,
-        invites: r.invites.map((i) => ({ name: i.name, link: i.link, expires_at: i.expiresAt })),
-        other_invites: r.otherInvites,
-        packs: r.packs,
-        images: r.images,
-      } satisfies PublishResult);
-    } catch (err) {
-      return cloudFailure(res, err);
-    }
-  }
-
-  /** Turn cloud features on (sync picks up every published page) or off (every socket to the service closes). */
-  function setCloud(on: boolean): void {
-    setCloudEnabled(on);
-    if (on) {
-      peer.start();
-      device.start();
-    } else {
-      peer.pause();
-      device.close();
-    }
-    log("settings-cloud", on ? "on" : "off");
   }
 
   function settingsView(): SettingsResponse {
@@ -3384,7 +3106,6 @@ ${FAVICON_LINK}
         },
       },
       review: { auto: requests.defaultAuto(), viewing },
-      cloud: cloudView(),
       appearance: { theme: requests.theme() },
       missing: hub.missingCopies().length,
       gone_folders: listProjects(hub.db).flatMap((p) =>
@@ -3425,29 +3146,6 @@ ${FAVICON_LINK}
         body.auto
           ? "New reviewers' notes go straight to the agent."
           : "New reviewers' notes wait for you.",
-      );
-    }
-    // Cloud features: `{ on }`. `cloud on|off` at a terminal does the same.
-    if (route === "settings/cloud") {
-      if (typeof body.on !== "boolean")
-        return send(res, 400, { error: "on must be true or false" });
-      setCloud(body.on);
-      return done(
-        body.on
-          ? "Cloud features are on: publish, clone and hosted-page sync work."
-          : "Cloud features are off: only local features work, and nothing reaches the service.",
-      );
-    }
-    // Hosted pages: `{ on }`. Whether the hub's Publish button may publish; the CLI's `publish` does not read it.
-    if (route === "settings/hosted-pages") {
-      if (typeof body.on !== "boolean")
-        return send(res, 400, { error: "on must be true or false" });
-      requests.setHostedPages(body.on);
-      log("settings-hosted-pages", body.on ? "on" : "off");
-      return done(
-        body.on
-          ? "Hosted pages are on: the hub may publish a page."
-          : "Hosted pages are off: the hub cannot publish a page. The CLI's publish still works.",
       );
     }
     // Appearance: `{ theme: "system" | "dark" | "light" }`, the owner's theme for the hub and their review pages.
@@ -4101,16 +3799,10 @@ ${FAVICON_LINK}
       let set = clients.get(s.id);
       if (!set) clients.set(s.id, (set = new Set()));
       set.add(client);
-      // The owner sees who is on the hosted page (Q17): the roster so far, then each change.
-      if (!reviewer) {
-        for (const hello of peer.roster(s)) res.write(viewerEvent(hello));
-        peer.watch(s);
-      }
       const hb = setInterval(() => res.write(": hb\n\n"), 20_000);
       res.on("close", () => {
         clearInterval(hb);
         clients.get(s.id)?.delete(client);
-        if (!reviewer) peer.unwatch(s);
       });
       return;
     }
@@ -4199,12 +3891,7 @@ ${FAVICON_LINK}
         : sub === "/discard" && body.all
           ? null
           : [];
-      // Notes from a hosted page: the page hears it too, so the owner's other machines follow. The change and its mutation commit together.
-      const done = store.tx(() => {
-        const d = sub === "/release" ? store.release(s, ids) : store.discard(s, ids);
-        peer.settled(d, sub === "/release" ? "releaseNote" : "discardNote", s);
-        return d;
-      });
+      const done = sub === "/release" ? store.release(s, ids) : store.discard(s, ids);
       if (done.length) broadcastTranscript(s, done);
       if (sub === "/release") offerNotes(s, done.length > 0);
       broadcastPresence(s);
@@ -4312,25 +3999,8 @@ ${FAVICON_LINK}
         auto: requests.defaultAuto(),
       });
     }
-    if (sub === "/presence" && req.method === "POST") {
-      // The owner's own status and focus for the hosted page's viewers; nothing happens when the file is not published.
-      const parsed = parseClientFrame(await readBody(req, 4096));
-      if (!parsed.ok || parsed.value.t === "mutation" || parsed.value.t === "pull")
-        return send(res, 400, { error: "a presence frame is expected" });
-      peer.presenceFrom(s, parsed.value);
-      return send(res, 204, "");
-    }
     if (sub === "/agent-prompt" && req.method === "GET") {
-      // The owner's only (reviewers are refused above). cloud.json is read again: `publish` may have run since the page opened.
-      // With cloud features off the page counts as not published: nothing of it reaches the service.
-      const state = readCloud();
-      const entry = cloudEnabled() && signedIn(state) ? state.pages[s.file] : undefined;
-      const hosted = entry
-        ? {
-            url: `${state.url || cloudUrl()}/p/${entry.id}`,
-            auto: peer.liveAuto(entry.id, entry.auto),
-          }
-        : undefined;
+      // The owner's only (reviewers are refused above).
       const p = projectOfPage(s);
       // An agent already polls this project (a second project poll would replace it) or this page's checkout (it would keep
       // the page from a project poll): the prompt names the page poll, which takes only this page.
@@ -4339,7 +4009,7 @@ ${FAVICON_LINK}
         p && !(shared && !shared.done) && !sharedListener(s)
           ? { name: p.name, ref: p.ref }
           : undefined;
-      return send(res, 200, agentPrompt({ file: s.file, hosted, project }));
+      return send(res, 200, agentPrompt({ file: s.file, project }));
     }
     if (sub === "/export") {
       const html = readFileSafe(s.file);
@@ -4556,8 +4226,6 @@ ${FAVICON_LINK}
       finishProjectPoll(poll, { status: "interrupted", reason });
     wakes.close();
     for (const id of watchers.keys()) unwatch(id);
-    peer.close();
-    device.close();
     for (const server of listeners.values()) server.close();
     // Everything is on disk: a replacement server can take the state dir.
     releaseLock();
@@ -4585,7 +4253,5 @@ ${FAVICON_LINK}
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   log("started", `v${VERSION}`, `pid=${process.pid}`);
-  peer.start();
-  device.start();
   return { port, shutdown };
 }

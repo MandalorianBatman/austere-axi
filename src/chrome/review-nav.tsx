@@ -6,7 +6,7 @@ import { FileText, Folder } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/chrome/ui/button";
 import { SID, openHref } from "./review-env.ts";
-import { SHARED, useSide } from "./review-side.ts";
+import { useSide } from "./review-side.ts";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -43,7 +43,7 @@ const kbd = "rounded-sm border px-1.5 font-mono text-2xs leading-normal text-mut
  * title (PhoneReview): the hub is in the sidebar drawer. */
 export function Crumbs(): ReactElement {
   const local = useNav((s) => s.page?.project);
-  const listed = useSide((s) => s.pages.find((p) => p.id === SID && p.project_id !== SHARED));
+  const listed = useSide((s) => s.pages.find((p) => p.id === SID));
   const project =
     local ??
     (listed?.project_id ? { id: listed.project_id, name: listed.project ?? "" } : undefined);
@@ -56,13 +56,7 @@ export function Crumbs(): ReactElement {
             <Folder aria-hidden="true" className="size-3.5 flex-none text-muted-foreground" />
           ) : null}
           <BreadcrumbLink
-            // A hosted page's (from the account's list) names Pages: the cloud hub, given no view, opens the last
-            // one used, maybe Shared, which is not by project.
-            href={
-              project
-                ? `/?${local ? "" : "view=pages&"}project=${encodeURIComponent(project.id)}`
-                : "/"
-            }
+            href={project ? `/?project=${encodeURIComponent(project.id)}` : "/"}
             title={project ? `${name} in the hub` : undefined}
             className={`${project ? "inline-flex" : "hidden"} max-w-[180px] min-w-0 items-center rounded-sm max-[860px]:max-w-[22vw]`}
           >

@@ -1,6 +1,6 @@
 // Settings: the owner's page for this local server, a view of the hub shell (shell.tsx). People
-// (links, devices, requests: /hub/api/people), Network, Hosted pages, Review defaults, Projects
-// and About, with the cloud switch (/hub/api/settings). Notifications is this browser's own (hub-notify.ts).
+// (links, devices, requests: /hub/api/people), Network, Review defaults, Projects
+// and About (/hub/api/settings). Notifications is this browser's own (hub-notify.ts).
 // Nothing here runs a command: what names one (`server install`) stays at a
 // terminal. Every setting here has a CLI form too; the hints name it.
 // Drawn from the Hub-Settings artboard: each part is a card of rows (a title over one meta line, the control at the
@@ -8,7 +8,7 @@
 // reaches, Block sits in the request's ⋯ menu, and the local-network address is chosen as the switch goes on.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { Ellipsis, Folder, Info } from "lucide-react";
+import { Ellipsis, Folder } from "lucide-react";
 import { useForm, useWatch } from "react-hook-form";
 import type { Control, FieldValues, Path } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -31,7 +31,6 @@ import type {
   ShareResponse,
 } from "../cli/server.ts";
 import { plural, when } from "./format.ts";
-import { setHostedPages } from "./hosted-state.ts";
 import { tilde } from "./hub-env.ts";
 import { notifyState, setNotify } from "./hub-notify.ts";
 import type { NotifyState } from "./hub-notify.ts";
@@ -69,13 +68,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/chrome/ui/switch";
 
 /**
- * The parts of the page, in order: the anchors of its own small menu. The cloud card is named for what it does. The
- * labels are short (the cards keep their full titles): all eight fit the 760px column in one row, beside a waiting count.
+ * The parts of the page, in order: the anchors of its own small menu. The labels are short
+ * (the cards keep their full titles): all of them fit the 760px column in one row, beside a waiting count.
  */
 const PARTS = [
   { id: "people", label: "People" },
   { id: "network", label: "Network" },
-  { id: "cloud", label: "Hosted pages" },
   { id: "review", label: "Review" },
   { id: "projects", label: "Projects" },
   { id: "notifications", label: "Notifications" },
@@ -1662,7 +1660,6 @@ function SettingsBody({
   const ownSwitch = new Map(asks.switch.projects.map((p) => [p.id, p.on]));
   const viewing = settings.review.viewing;
   const gone = new Set(settings.gone_folders);
-  const c = settings.cloud;
   // New link is a button in the card's head, as on the artboard: it opens the form under the head, and the form
   // closes again once a link is made.
   const [linkOpen, setLinkOpen] = useState(false);
@@ -1672,26 +1669,12 @@ function SettingsBody({
     const part = document.getElementById("set-h-new-link");
     (part?.parentElement?.querySelector<HTMLInputElement>("input[name=name]") ?? part)?.focus();
   }, [linkOpen]);
-  const cloudState = [
-    c.on
-      ? `On: talks to ${c.service}.`
-      : "Off: only local features work, and nothing reaches the hosted service.",
-    c.account ? `Signed in as ${c.account}.` : null,
-    c.published
-      ? `${plural(c.published, "page")} published from this machine${c.on ? "." : ": still up on the service, not synced while cloud is off."}`
-      : null,
-    "At a terminal: `austere-axi cloud on|off`.",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
   return (
     <>
       <ViewHeader title="Settings" />
       <div className="set-page">
         <p className="summary set-intro">
-          This server only: who can review, where it is reachable, and how. Hosted pages keep their
-          own invites.
+          Who can review, where this server is reachable, and how.
         </p>
         {alert}
         <nav className="set-nav" aria-label="Settings sections">
@@ -1899,49 +1882,6 @@ function SettingsBody({
           </div>
         </section>
 
-        <section id="set-cloud" className="set" aria-labelledby="set-cloud-h">
-          <CardHead
-            id="cloud"
-            title="Hosted pages"
-            about="Publish a page from the browser to a hosted link, so people off your network can review it."
-          />
-          <div className="set-block setting" data-slot="hosted-pages">
-            <div className="switch">
-              <div className="set-switch-text">
-                <Label htmlFor="set-hosted-pages" className="set-title leading-normal">
-                  Publish from the browser
-                </Label>
-                <span className="meta" id="set-hosted-pages-state">
-                  {c.hosted_pages
-                    ? "On: Publish is available in the panel and in every page menu."
-                    : "Off: Publish is locked in the panel and in every page menu. Publishing from the CLI still works."}
-                </span>
-              </div>
-              <Toggle
-                id="set-hosted-pages"
-                on={c.hosted_pages}
-                describedBy="set-hosted-pages-state"
-                onChange={async (checked) => {
-                  const ok = await act<ProjectActionResult>(
-                    "/hub/api/settings/hosted-pages",
-                    { on: checked },
-                    (d) => d.message,
-                  );
-                  if (ok) setHostedPages(checked);
-                  return ok;
-                }}
-              />
-            </div>
-          </div>
-          {/* Why the switch starts off: it starts on only for a machine that holds a cloud account. */}
-          {!c.hosted_pages && !c.account && !c.published ? (
-            <div className="set-block set-info">
-              <Info size={14} aria-hidden="true" />
-              <span>This machine hasn't published a page yet, so the switch starts off.</span>
-            </div>
-          ) : null}
-        </section>
-
         <section id="set-review" className="set" aria-labelledby="set-review-h">
           <CardHead
             id="review"
@@ -2078,41 +2018,6 @@ function SettingsBody({
             <dt>Port</dt>
             <dd>{String(net.port)}</dd>
           </dl>
-          {/* Whether this machine talks to the hosted service at all: the board's Hosted pages card leaves it out. */}
-          <div className="set-block setting" data-slot="cloud">
-            <div className="switch">
-              <div className="set-switch-text">
-                <Label htmlFor="set-cloud-on" className="set-title leading-normal">
-                  Cloud features
-                </Label>
-                <span className="meta" id="set-cloud-state">
-                  <Words text={cloudState} />
-                </span>
-              </div>
-              <Toggle
-                id="set-cloud-on"
-                on={c.on}
-                describedBy="set-cloud-state"
-                onChange={async (checked, undo) => {
-                  if (
-                    !checked &&
-                    c.published &&
-                    !(await confirmDialog(
-                      `Pages published from this machine (${c.published}) stay up on the service, but their notes stop reaching you here until you turn cloud back on.`,
-                      true,
-                      { title: "Turn cloud features off?", action: "Turn off" },
-                    ))
-                  )
-                    return undo();
-                  return act<ProjectActionResult>(
-                    "/hub/api/settings/cloud",
-                    { on: checked },
-                    (d) => d.message,
-                  );
-                }}
-              />
-            </div>
-          </div>
           <div className="set-block">
             {settings.about.newer_cli ? (
               <p className="warn note-older">

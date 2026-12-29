@@ -1,6 +1,5 @@
-// Light or dark, for the hub and the review page. The choice is "system" (follow the OS), "dark" or "light": the local
-// server keeps the owner's (Settings → Appearance) and hands it over in the boot object; austere-cloud passes the
-// visitor's (docs/sync-protocol.md, "Chrome boot object"). The server also writes it on <html data-theme>, and
+// Light or dark, for the hub and the review page. The choice is "system" (follow the OS), "dark" or "light": the
+// server keeps the owner's (Settings → Appearance) and hands it over in the boot object. The server also writes it on <html data-theme>, and
 // the theme (src/theme/) covers "system" with a media query, so the first paint is right before this runs. From here on
 // <html data-theme> holds the resolved theme, "dark" or "light", which the stylesheets, Tailwind's `dark:` and the
 // toasts read; the artifact frame is told over the bridge (review-frame.ts).
@@ -27,8 +26,6 @@ let resolved: Theme = "dark";
 const listeners = new Set<(theme: Theme) => void>();
 const choiceListeners = new Set<() => void>();
 let watching = false;
-// The boot named the viewer's theme: the page's service keeps one, so the sidebar's switch can save to it.
-let named = false;
 
 function systemTheme(): Theme {
   try {
@@ -54,7 +51,6 @@ function apply(): void {
  */
 export function startTheme(fromBoot: unknown): void {
   const attr = document.documentElement.dataset.theme;
-  named = isThemeChoice(fromBoot);
   choice = isThemeChoice(fromBoot) ? fromBoot : themeChoice(attr);
   kept = choice;
   resolved = attr === "light" ? "light" : "dark";
@@ -70,14 +66,6 @@ export function startTheme(fromBoot: unknown): void {
     }
   }
   apply();
-}
-
-/**
- * Whether the page's service keeps the viewer's theme: its boot named one (the local server always does; austere-cloud
- * once it keeps the visitor's choice). Only then does the sidebar show the switch, which saves to that service.
- */
-export function serviceKeepsTheme(): boolean {
-  return named;
 }
 
 /** The owner picked another theme (Settings → Appearance, the sidebar's switch): it shows now, before the server answers. */

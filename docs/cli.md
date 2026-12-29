@@ -28,7 +28,7 @@ austere-axi history <file>       every version, newest first, with the notes tha
 austere-axi restore <file> --rev n [statement…]   put the page or named statements back (a patch, kept as a new revision)
 austere-axi changes [file]       what changed since a cursor: statements before/after, causes, replies   [--project p] [--since cursor] [--limit n]
 austere-axi decisions [file]     forms submitted, buttons pressed, batches sent with Send & finish   [--project p] [--since cursor] [--limit n]
-austere-axi export <file>        one self-contained HTML file, works offline, dark theme (~1.2 MB)   [--out path]
+austere-axi export <file>        the page as one HTML file to send to anyone: works offline, no server needed, dark theme (~1.2 MB)   [--out path]
 austere-axi archive <file>       remove a page from the hub's lists; it stops taking notes   [--every-copy]; unarchive <file> brings it back
 austere-axi archive --missing    archive every copy whose file is gone   [--project p]
 
@@ -53,15 +53,6 @@ austere-axi share approve|deny|block <id>   let a browser in, refuse it, or stop
 austere-axi share tailscale <login> [<file>]   let a Tailscale login in on any of its devices, no link   [--project <p> | --all] [--as "<name>"] [--auto | --hold]
 austere-axi share default [hold|auto]   where a new reviewer's notes go when unspecified (hold unless changed; also Settings › Review defaults)
 
-# Hosted pages (cloud)
-austere-axi cloud on|off|status         cloud features: publish, clone, cloud login, hosted-page sync (off by default; also hub Settings › About)
-austere-axi cloud login|logout|whoami   your hosted-service account, owner of your hosted pages; publish and clone fail with cloud_off while cloud features are off, login_required until signed in, and help hides them
-austere-axi publish <file>       hosted copy on austere.blundertech.com   [--invite <name>]... [--expires <dur>] [--unlisted | --public [--by <name>]] [--auto] [--no-presence] [--new] (no --invite with --public); also from the browser (the review page's Share section, a page's ⋯ Publish) while Settings › Hosted pages › Publish from the browser is on
-austere-axi publish invites|revoke <file> [name]   list a page's invites, cut one off
-austere-axi publish login <file>   single-use link that signs your browser in to your hosted page
-austere-axi publish list|rm <file|id>   your hosted pages; delete one now
-austere-axi clone [<id> [<file>]]   your hosted pages from any machine; one as a local, attached file
-
 # Server
 austere-axi stop                 stop the background server
 austere-axi server --persist     run in the foreground, never idle out
@@ -72,7 +63,7 @@ austere-axi mcp                  MCP server on stdio
 austere-axi help [command|all]   the workflow, one command's help, or every command
 ```
 
-See also: Trust and private registries in [Components and packs](components-and-packs.md); MCP in [Install](install.md#mcp); hub, projects and the always-on server in [Hub](hub.md); hosted pages in [Hosted pages](hosted-pages.md).
+See also: Trust and private registries in [Components and packs](components-and-packs.md); MCP in [Install](install.md#mcp); hub, projects and the always-on server in [Hub](hub.md).
 
 ## Review rules
 
@@ -96,14 +87,14 @@ See also: Trust and private registries in [Components and packs](components-and-
   - A poll whose project or root is gone (merged into another project, or the root forgotten) ends with `status: moved`; poll the project that holds the pages now.
 
 **Feedback items**
-- `poll` and `feedback` print each item by kind. An item from a reviewer, from another agent's `note` (`Agent (<harness> <short id>)`), or from the page's render check, starts with `from: <name>` (and `remote: true` from a hosted page); `feedback` adds `sent:`.
+- `poll` and `feedback` print each item by kind. An item from a reviewer, from another agent's `note` (`Agent (<harness> <short id>)`), or from the page's render check, starts with `from: <name>` (and `remote: true` on a note that came from a hosted page of 0.45.0 or older); `feedback` adds `sent:`.
   - `annotation: <statement> (<Component>)`: `line`, `source` (first line of the statement), `within` (enclosing statements), `selection` or `excerpt`, `detail` (`part`, `row`, `column`, `rowIndex`: the row's place in the `Table` as written, from 1, however the reviewer sorted it), `note`.
   - `edit: <statement> (<Component>)`: text the reviewer changed on the page. `instruction` (put the new text in the source exactly as written), `line`, `source`, `within`, `detail`, `old`, `new`, `comment` (optional), `revision` (the page revision it was made on).
   - `action: <message>`: an `@ToAssistant` button, with `form` (each field the reviewer touched or the page pre-selected, by form name) and `context`.
   - `message: <text>`: the composer.
   - `render_error: <statement>`: `line`, `source`, `error`, `note`; sent by the owner's open review page (see Render failures below).
 - Edits come from Edit, the review page's third mode beside Annotate and Pointer ([How it works](how-it-works.md#the-review-loop)): headings, paragraphs, list items, table cells, labels and button text inside a named statement. Code blocks, diffs, file trees, charts and diagrams are not editable. Refused on the page: a change that empties the block or changes nothing, over 20,000 characters, or a block whose text another block of the same statement and part also has.
-- A reviewer's edit waits for the owner like any of their notes (unless `--auto`). One with no valid target or an empty new text is dropped. A hosted page offers Edit only when the service speaks sync v3 ([Sync protocol](sync-protocol.md#versioning-and-compatibility)); there it arrives as an `annotation` with `edit`, and reaches `poll` as an `edit` item.
+- A reviewer's edit waits for the owner like any of their notes (unless `--auto`). One with no valid target or an empty new text is dropped.
 
 **Cursor and acknowledgement**
 - Every note is written to `hub.db` in the state dir (`~/.austere-axi` by default) before the page is told it was sent: it survives a crash or restart. Notes sent while no agent listens wait for the next poll.
@@ -119,9 +110,9 @@ See also: Trust and private registries in [Components and packs](components-and-
 - The page still takes notes; later ones wait for the next `poll`, across restarts. A Done is not counted as a note awaiting an answer.
 
 **Hand the page to an agent**
-- **Copy agent prompt** (owner only) in the `⋯` menu, and under the composer while no agent listens ("Saved. The agent gets them the next time it checks."), copies a prompt: the file, the published address if any, and the loop: `poll --project <name>`, `patch`, `reply`.
+- **Copy agent prompt** (owner only) in the `⋯` menu, and under the composer while no agent listens ("Saved. The agent gets them the next time it checks."), copies a prompt: the file and the loop: `poll --project <name>`, `patch`, `reply`.
 - A page with no project, or whose project or checkout an agent already polls, gets `poll <file>` instead.
-- Holds no owner key, token or invite link. Works on another machine with the file at the same path and your `cloud.json`.
+- Holds no owner key, token or invite link. Works on another machine with the file at the same path.
 
 **Archive**
 - `archive <file>` (or **Archive page** in `⋯`): leaves the hub's lists and stops taking notes (`/send` answers 409). `unarchive <file>` / **Unarchive page** restores both.
@@ -190,7 +181,7 @@ hub.db keeps every version of every page, whole, and every statement as plain te
 - **Roles:** first session to `open`/`patch` a copy is `author`; later different sessions are `editor`. `poll`, `reply`, `feedback` make a `listener` (every project page for project-wide calls). Repeats only update the time.
 - **Liveness:** registering records the pid and start time of the harness process among the command's parents (`/proc` on Linux, `ps` on macOS and the BSDs). `sessions list` shows `alive`, `exited`, or `unknown` (none found; always on Windows).
 - **`sessions list [file]`:** harness, short id, role, last seen, liveness; no file: the current folder's project or `--project`. Reads hub.db; no server needed.
-- **Privacy:** session ids stay in `hub.db`. Never in `publish`, `export`, hosted sync or printed links.
+- **Privacy:** session ids stay in `hub.db`. Never in `export` or printed links.
 
 ## Wake an idle session
 
@@ -210,7 +201,7 @@ ln -s "$(npm root -g)/austere-axi/dist/harness/opencode.js" ~/.config/opencode/p
   - On owner notes it starts a turn and answers `wake-ack`. If the session turned busy or the harness refused, notes are `released` and come again after the turn.
   - Unreachable server: retries with back-off; gives up after 6 failures until the session runs `austere-axi` again.
 - **Turn prompt:** file, waiting note count, and `feedback`, `patch`, `reply --cursor <n>`. Never note text (untrusted); the agent reads it with `feedback`.
-- **Which notes:** those the owner sent or released. Not for pages an agent polls, archived pages, or pages published or shared with `--auto`.
+- **Which notes:** those the owner sent or released. Not for pages an agent polls, archived pages, or pages shared with `--auto`.
 - **Once:** one client claims a page's notes at a time (60 s claim).
 - **Review page:** "Agent idle in omp · Send wakes it" while a client waits; "Agent busy in omp · notes wait for its turn" during a turn (while its process runs, or 15 min if unknown); "Queued · agent busy" under a waiting note; "Delivered to omp 14:02" under a delivered one. Copilot/OpenCode show `copilot`/`opencode`.
 - **Routes** (owner key required, as for all `/api/*`; a waiting client does not keep an idle server up):
@@ -228,7 +219,7 @@ austere-axi note ../api/plan.html --note-file -      the note on stdin
 ```
 
 - The note goes where the owner's would: a poll on the page, else the page's idle session (woken), else it waits for the next poll or `feedback`.
-- It is released as it is sent, like the owner's, and signed `Agent (<harness> <short id>)`. It needs the sending session (detected, or `--session <harness>:<id>`), and is refused without one. Which session sent it is kept apart in `hub.db`, never shown. Reviewers cannot take a name starting with `Agent (`, and a hosted note signed like one is shown quoted.
+- It is released as it is sent, like the owner's, and signed `Agent (<harness> <short id>)`. It needs the sending session (detected, or `--session <harness>:<id>`), and is refused without one. Which session sent it is kept apart in `hub.db`, never shown. Reviewers cannot take a name starting with `Agent (`.
 - The session that sent it is never handed it: not woken by it, not given it by its own poll (a poll of its session does not hold a page while that note is unread). Nor does its `feedback` show it, or its reply close it. So a note on its own page waits for another agent. While it is unread, that session's wakes, polls and `feedback` of the page give it the notes before it, and none of the notes after it (`feedback` then reports `status: waiting`).
 - Words and `--note-file` together are refused, as are a note over 20,000 characters and a note on an archived page.
 
@@ -253,11 +244,24 @@ austere-axi note ../api/plan.html --note-file -      the note on stdin
 | `AUSTERE_AXI_PAGE_HOLD_MS` | `600000` | how long a page poll's unacknowledged batch keeps the page out of the project `poll`; `0` disables |
 | `AUSTERE_AXI_STALE_WORKING_MS` | `600000` | quiet time before a page with taken notes reads `stale`; `0` disables |
 | `AUSTERE_AXI_NPM_REGISTRY` | `npm_config_registry`, else npmjs | registry for `components add`/`search`, except scopes mapped with `registry add` |
-| `AUSTERE_AXI_CLOUD_URL` | `https://austere.blundertech.com` | hosted service that `publish`, `clone`, `cloud login` and sync use once `cloud on` (self-hosting, tests) |
-| `AUSTERE_AXI_CLOUD_PAGES_KEEP_MS` | `30000` | how long the server keeps the service's list of your account's pages for the hub ([Pages on austere cloud](hub.md#pages-on-austere-cloud)); a failure is kept a third as long; `0` asks on every read |
-| `AUSTERE_AXI_CLOUD_PAGES_WAIT_MS` | `4000` | how long the hub waits for that list, and the service has to answer it |
-| `AUSTERE_AXI_SYNC_RETRY_MS` | `1000` | first reconnect wait to a hosted page (doubles up to 60 s) and to the device channel (up to 5 min) |
-| `CHROME_PATH` | installed Chrome, Chromium or Edge | browser for `check --render` and the preview image of `publish --public` |
+| `CHROME_PATH` | installed Chrome, Chromium or Edge | browser for `check --render` |
 
 - **Dev checkout:** running from an austere-axi checkout (`node src/cli/main.ts`, or `dist/cli.mjs` in a git checkout) with `AUSTERE_AXI_STATE_DIR` unset uses `<checkout>/.dev/state` and a port in 4400–4899 derived from the path, and says so on stderr. Setting `AUSTERE_AXI_STATE_DIR` restores the `4388` default port.
 - **Schema version:** hub.db records it. Commands that open it without the server (`hub list`, `hub notes`, `project …`, `archive`, file-less `poll`/`feedback`, and the index updates of `check`/`patch`) leave it alone while another version holds the state dir: readers open read-only or refuse if the schema is older than theirs; writers refuse. The error names the holder's version, pid and port.
+
+## Removed in 0.46.0
+
+Publishing pages to austere.blundertech.com (`publish`, `cloud`, `clone`) and agents that austere-axi started by itself (`attach`, `run`, `trigger`, `adapter`) are gone. Each command exits 2 and says so.
+
+- Pages already online stay up until they expire (a public one until it is taken down). Notes left there no longer arrive here. Those that had arrived stay on their page, and you can release and answer them as before; the answer is kept here and is not sent to the hosted page.
+- To send a page to someone outside your network, use `austere-axi export <file>` or **Download** in the review page's Share section.
+- 0.45.0 stays on npm and still does both. Run it beside this version with its own data folder and port, so the two never share a server or a database:
+
+```sh
+export AUSTERE_AXI_STATE_DIR=~/.austere-axi-0.45 AUSTERE_AXI_PORT=4390
+npx -y austere-axi@0.45.0 cloud on
+npx -y austere-axi@0.45.0 cloud login
+npx -y austere-axi@0.45.0 publish plan.html
+```
+
+- To take down or list pages you published before, sign in there with the same account: `publish list`, `publish rm <id>`.

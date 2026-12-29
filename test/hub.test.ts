@@ -10,7 +10,7 @@ import { after, before, test } from "node:test";
 import type { IncomingHttpHeaders } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { SessionStore, sessionId } from "../src/cli/sessions.ts";
-import { Hub, SCHEMA_VERSION, openDatabase, placeWithHub, unanswered } from "../src/cli/hub.ts";
+import { Hub, SCHEMA_VERSION, openDatabase, unanswered } from "../src/cli/hub.ts";
 import {
   shellInbox,
   shellPages,
@@ -1457,7 +1457,6 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       "/hub/api/search?q=hello",
       `/hub/api/page/${id}`,
       "/hub/api/notes",
-      "/hub/api/cloud/pages",
     ];
     const writes = [
       `/hub/api/page/${id}/archive`,
@@ -2361,7 +2360,7 @@ test("a schema 9 hub.db upgrades to 10: page_moves appears, data and pins stay, 
   }
 });
 
-test("a moved page: every copy goes, open and publish file it there, 'No project' is not 'no move', Undo restores exactly", async () => {
+test("a moved page: every copy goes, open files it there, 'No project' is not 'no move', Undo restores exactly", async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-moves-")));
   const { main, wt } = shopWithWorktree(dir);
   const elsewhere = path.join(dir, "other");
@@ -2389,18 +2388,12 @@ test("a moved page: every copy goes, open and publish file it there, 'No project
     const page = hub.artifact(a.id)?.page_id;
     const rows = (): number =>
       Number(hub.db.prepare("SELECT COUNT(*) AS n FROM page_moves").get()?.n);
-    // What opening a copy again does: register (the server, the CLI) and `publish`'s placement.
+    // What opening a copy again does: register (the server, the CLI).
     const reopen = (): void => {
       hub.db.prepare("UPDATE artifacts SET project_id = NULL, root = NULL").run();
       hub.register({ id: a.id, file: fa });
       hub.register({ id: b.id, file: fb });
     };
-    const name = (id: string): string | null =>
-      (
-        hub.db.prepare("SELECT name FROM projects WHERE id = ?").get(id) as
-          | { name: string }
-          | undefined
-      )?.name ?? null;
     assert.equal(hub.pin(a.id), "ok");
 
     assert.equal(hub.movePage("000000000000", { project: other }), "unknown");
@@ -2414,11 +2407,6 @@ test("a moved page: every copy goes, open and publish file it there, 'No project
     assert.deepEqual(hub.pins(), [page], "and its pin");
     reopen();
     assert.deepEqual([projectOf(a.id), projectOf(b.id)], [other, other], "open: the move wins");
-    assert.deepEqual(
-      await placeWithHub(fb),
-      { project: name(other), relPath: "docs/plan.html" },
-      "publish too",
-    );
 
     const none = hub.movePage(b.id, { project: null });
     assert.deepEqual(none, { previous: { project: other }, move: { project: null } });
@@ -2428,7 +2416,6 @@ test("a moved page: every copy goes, open and publish file it there, 'No project
       [null, null],
       "open: not taken back by the folder rules",
     );
-    assert.equal(await placeWithHub(fa), null, "publish: no project");
 
     // Undo of "No project" -> the move before; of a first move -> no move at all (the folder rules decide).
     assert.ok(typeof none === "object" && typeof first === "object");
@@ -2442,7 +2429,6 @@ test("a moved page: every copy goes, open and publish file it there, 'No project
     assert.deepEqual([projectOf(a.id), projectOf(b.id)], [shop, shop]);
     reopen();
     assert.deepEqual([projectOf(a.id), projectOf(b.id)], [shop, shop]);
-    assert.equal((await placeWithHub(fa))?.project, name(shop));
 
     // From "No project", Undo is "No project" again.
     hub.movePage(a.id, { project: null });

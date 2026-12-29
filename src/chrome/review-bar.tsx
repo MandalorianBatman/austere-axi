@@ -17,14 +17,11 @@ function usePresenceView(): PresenceView {
   const s = useReview(
     useShallow((r) => ({
       archived: r.archived,
-      lockout: r.lockout,
       connected: r.connected,
       presence: r.presence,
       since: r.since,
       wake: r.wake,
       unread: r.unread,
-      hostedOwner: r.hostedOwner,
-      isPublic: r.isPublic,
     })),
   );
   return presenceView(s, useNow());
@@ -39,18 +36,29 @@ export function PresencePill(): ReactElement {
   );
 }
 
+/** Who a reviewer posts as: the first letter of the name their link gave them. */
+export function ReviewerFace(): ReactElement | null {
+  const name = useReview((s) => s.viewerName);
+  if (OWNER || !name) return null;
+  const label = `You · ${name}`;
+  return (
+    <span className="viewer" role="img" aria-label={label} title={label}>
+      {[...name][0]?.toUpperCase()}
+    </span>
+  );
+}
+
 /** What the owner's Details summary leaves out of the agent's state: its word says Listening, Working, Idle or Nobody. */
 const OWNER_SHEET_STATES = new Set(["off", "stale", "busy"]);
 
 /**
  * The notes sheet's line for the agent's state, on a narrow screen where the bar has no room for it. A reviewer always
  * gets it: their sheet has no Details fold. The owner gets it only for what the Details summary cannot say in a word
- * (reconnecting, notes taken with no reply, an agent busy in another turn, an idle session that Send wakes, a lockout),
+ * (reconnecting, notes taken with no reply, an agent busy in another turn, an idle session that Send wakes),
  * so the board's sheet goes straight from the mode switch to the folds.
  */
 export function SheetStatus(): ReactElement | null {
   const view = usePresenceView();
-  const lockout = useReview((s) => !!s.lockout && !s.archived);
   // An idle session that Send wakes: "Idle" alone does not say that Send starts a turn.
   const wakes = useReview(
     (s) =>
@@ -59,7 +67,7 @@ export function SheetStatus(): ReactElement | null {
       s.presence !== "working" &&
       s.presence !== "stale",
   );
-  if (OWNER && !lockout && !wakes && !OWNER_SHEET_STATES.has(view.cls)) return null;
+  if (OWNER && !wakes && !OWNER_SHEET_STATES.has(view.cls)) return null;
   return (
     <div className="sheet-status">
       <PresencePill />

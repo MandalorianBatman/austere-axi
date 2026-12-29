@@ -1,6 +1,4 @@
-// The sidebar's quick theme switch, in its top row beside the fold button, wherever the page's service keeps the
-// viewer's theme (the local owner's hub and review pages; austere-cloud's hub and a signed-in viewer's hosted page):
-// one click goes light ↔ dark and saves it to /hub/api/settings/appearance, as Settings → Appearance does.
+// The sidebar's quick theme switch, in its top row beside the fold button: one click goes light ↔ dark and saves it to /hub/api/settings/appearance, as Settings → Appearance does.
 import type { ReactElement } from "react";
 import { Moon, Sun } from "lucide-react";
 import { cn } from "cn";

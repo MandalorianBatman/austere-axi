@@ -20,7 +20,6 @@ import {
   listProjects,
   pageMove,
   resolveMoved,
-  resolveProject,
   setPageMove,
 } from "./projects.ts";
 import type { PageMove, SameRepository } from "./projects.ts";
@@ -110,7 +109,7 @@ export interface HubNoteRow {
   author: string;
   /** The team-review device that wrote it; null for the owner's notes and notes from before devices. */
   device_id: string | null;
-  /** 1 when the note came from a hosted page. */
+  /** 1 when the note came from a hosted page (0.45.0 or older). */
   remote: number;
   title: string | null;
   file: string;
@@ -335,34 +334,9 @@ CREATE TABLE IF NOT EXISTS notes (
 CREATE INDEX IF NOT EXISTS notes_artifact ON notes(artifact_id, at);
 `;
 
-// Hosted pages (cloud.json, peer.ts). cloud_rows and cloud_pages are a cache of what the page
-// objects hold, dropped and pulled again from 0 when the sync version they were filled under
-// changes. cloud_meta holds that version, the outgoing queue's clientId and its next n;
-// cloud_queue the mutations not yet acknowledged. notes.remote_id ties a note to its row.
-const CLOUD = `
-CREATE TABLE IF NOT EXISTS cloud_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS cloud_pages (page_id TEXT PRIMARY KEY, cursor INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS cloud_rows (
-  page_id TEXT NOT NULL,
-  type TEXT NOT NULL,
-  id TEXT NOT NULL,
-  seq INTEGER NOT NULL,
-  body TEXT NOT NULL,
-  PRIMARY KEY (page_id, type, id)
-);
-CREATE TABLE IF NOT EXISTS cloud_queue (
-  n INTEGER PRIMARY KEY,
-  page_id TEXT NOT NULL,
-  file TEXT NOT NULL,
-  name TEXT NOT NULL,
-  args TEXT NOT NULL,
-  at INTEGER NOT NULL
-);
-`;
-
 // Projects (projects.ts): a project is a name and its root folders; a page is a path inside a
 // root, the same in every root of its project. An artifact is one copy of a page: its id stays
-// sha1(absolute path) (URLs, notes and cloud.json key on it); page_id groups the copies.
+// sha1(absolute path) (URLs and notes key on it); page_id groups the copies.
 const PROJECTS = `
 CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS project_roots (root TEXT PRIMARY KEY, project_id TEXT NOT NULL, kind TEXT NOT NULL, prefix TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
@@ -371,7 +345,7 @@ CREATE TABLE IF NOT EXISTS pages (id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
 `;
 
 // agent-sessions.ts: the harness sessions that ran a CLI command on a page.
-// A session id stays on this machine: nothing here is published, exported or synced.
+// A session id stays on this machine: nothing here is exported.
 // page_sessions keeps one row per page, session and role; `at` is the last time.
 const AGENT_SESSIONS = `
 CREATE TABLE IF NOT EXISTS agent_sessions (
@@ -463,7 +437,6 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     // Notes from before hosted pages have no remote row.
     if (!has("notes", "remote_id")) db.exec("ALTER TABLE notes ADD COLUMN remote_id TEXT");
     db.exec("CREATE UNIQUE INDEX IF NOT EXISTS notes_remote ON notes(remote_id)");
-    db.exec(CLOUD);
     db.exec(PROJECTS);
     if (!has("project_roots", "prefix"))
       db.exec("ALTER TABLE project_roots ADD COLUMN prefix TEXT NOT NULL DEFAULT ''");
@@ -1008,34 +981,6 @@ export class ChangeCounter {
       // already closed
     }
     this.db = null;
-  }
-}
-
-/**
- * Where the local hub files `file`: its project's name and its path in the project (the group and path the cloud hub
- * lists a published page under). Stores the page as `register` does. Null when hub.db cannot be written (another
- * version holds the state dir): `publish` then sends neither, and the page is listed as Ungrouped.
- */
-export async function placeWithHub(
-  file: string,
-): Promise<{ project: string; relPath: string } | null> {
-  try {
-    const hub = await openHubDirect({ write: true });
-    try {
-      return inTransaction(hub.db, () => {
-        const loc = resolveProject(hub.db, file);
-        const row = loc.projectId
-          ? (hub.db.prepare("SELECT name FROM projects WHERE id = ?").get(loc.projectId) as
-              | { name: string }
-              | undefined)
-          : undefined;
-        return row ? { project: row.name, relPath: loc.relPath } : null;
-      });
-    } finally {
-      hub.close();
-    }
-  } catch {
-    return null;
   }
 }
 

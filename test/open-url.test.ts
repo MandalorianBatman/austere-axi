@@ -1,6 +1,5 @@
-// What `openUrl` runs to open a link, read without running it. A link can come from another machine
-// (`cloud login` opens the one the sign-in service answers with), so no shell may read it and only
-// http(s) links are opened. On Windows `cmd /c start "" <link>` cut the link at `&` and ran the rest.
+// What `openUrl` runs to open a link, read without running it. A link's address can come
+// from the environment (`AUSTERE_AXI_LINK_URL`), so no shell may read it and only http(s) links are opened. On Windows `cmd /c start "" <link>` cut the link at `&` and ran the rest.
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";

@@ -4,8 +4,7 @@ import { onPageLeave, thisPage } from "./review-env.ts";
 import { flash, showBanner } from "./review-banner.ts";
 
 /**
- * The agent prompt, fetched when the menu opens (the file may have been published since the page
- * opened) so a click can copy it at once: Firefox allows a legacy copy only inside the click itself.
+ * The agent prompt, fetched when the menu opens so a click can copy it at once: Firefox allows a legacy copy only inside the click itself.
  */
 let agentPrompt: Promise<string> | null = null;
 let agentPromptText: string | null = null;

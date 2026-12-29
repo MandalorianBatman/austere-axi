@@ -1733,28 +1733,6 @@ html.austere-can-edit .austere-page :where(a, button, label, [role]) {
   background: color-mix(in srgb, var(--austere-changed) 6%, transparent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--austere-changed) 12%, transparent);
 }
-/* Another viewer's last click (presence); --austere-viewer is their colour. */
-.austere-focus {
-  position: absolute;
-  z-index: 2147482997;
-  pointer-events: none;
-  border-radius: calc(var(--austere-theme-radius) * 1.25);
-  border: 2px solid var(--austere-viewer);
-}
-.austere-focus-names {
-  position: absolute;
-  top: -11px;
-  left: 8px;
-  display: flex;
-  gap: 4px;
-}
-.austere-focus-names > span {
-  padding: 1px 6px;
-  border-radius: calc(var(--austere-theme-radius) * 0.5);
-  font: 600 11px/16px var(--austere-font-sans);
-  color: var(--austere-theme-hue-name-tag); /* on the viewer's own colour, not a theme one */
-  white-space: nowrap;
-}
 @keyframes austere-flash {
   0% {
     opacity: 0;
@@ -2361,15 +2339,13 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
 /* Only as wide as its chart, so a click on the blank beside it is not a click on the risk. */
 .austere-risk.is-large {
   width: fit-content;
-  margin-inline-start: auto;
-}
-.austere-page [style*="flex-direction: row"] > .austere-node > .austere-risk.is-large {
-  margin-inline-start: 0;
 }
 .austere-risk-chart {
   position: relative;
-  width: 128px;
-  height: 128px;
+  width: 236px;
+  height: 172px;
+  /* Room for the widest label, which sticks out a little. */
+  margin-inline-start: 6px;
 }
 .austere-risk-hit {
   position: absolute;

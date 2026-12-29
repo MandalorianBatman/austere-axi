@@ -1,28 +1,15 @@
 // The artifact frame: loading it, and what comes back over the bridge. The page inside is untrusted, so each message
 // is checked where it is read (strings only, the owner's own messages only for the owner).
 import { useLayoutEffect } from "react";
-import {
-  BASE,
-  BOOT,
-  HOSTED,
-  NAV,
-  OWNER,
-  SID,
-  SS,
-  onPageLeave,
-  str,
-  thisPage,
-} from "./review-env.ts";
+import { BASE, BOOT, OWNER, SID, SS, onPageLeave, str, thisPage } from "./review-env.ts";
 import { post, getFrame } from "./review-bridge.ts";
 import { postHighlight } from "./review-changes.ts";
 import { takeSaid } from "./review-frame-ahead.ts";
 import { openHistory, sendHistoryCounts } from "./review-history.ts";
-import { loadHostedFrame } from "./review-hosted.ts";
 import { frameReady, toggleSwitcher } from "./review-nav.ts";
 import { addEditToQueue, addToQueue } from "./review-notes.ts";
 import { onNoteAction, postNotes } from "./review-note-marks.ts";
-import { getRoster } from "./review-presence.ts";
-import { S, readOnly, set, setMode } from "./review-store.ts";
+import { S, set, setMode } from "./review-store.ts";
 import { frameTheme } from "./theme.ts";
 import type { FrameMessage } from "./review-types.ts";
 
@@ -31,12 +18,8 @@ export function loadFrame(): void {
   // Drawn ahead: it has loaded, and what it said then is read now.
   const said = takeSaid();
   if (said) return said.forEach(receive);
-  // Hosted: the frame's URL carries a short-lived asset token, traded again on every load.
-  if (HOSTED) void loadHostedFrame();
-  else {
-    const frame = getFrame();
-    if (frame) frame.src = `${BOOT.artifactUrl ?? `${BASE}/a/`}?r=${Date.now()}${frameTheme()}`;
-  }
+  const frame = getFrame();
+  if (frame) frame.src = `${BOOT.artifactUrl ?? `${BASE}/a/`}?r=${Date.now()}${frameTheme()}`;
 }
 
 // The owner's page sends render failures to the agent on its own, so the agent never has to look
@@ -98,12 +81,11 @@ function receive(d: FrameMessage): void {
     case "hello":
       post({
         type: "init",
-        mode: readOnly(s) ? "read" : s.mode,
+        mode: s.archived ? "read" : s.mode,
         state: SS.get(`austere:form:${SID}`),
         scrollY: s.scrollY,
         // The owner's quick switcher: the frame hands Ctrl/Cmd+K over instead of letting the browser take it.
-        quickSwitch: NAV,
-        readOnly: !s.canWrite,
+        quickSwitch: OWNER,
       });
       break;
     case "ready":
@@ -113,25 +95,13 @@ function receive(d: FrameMessage): void {
       if (s.highlight) postHighlight(false);
       sendHistoryCounts();
       postNotes();
-      getRoster()?.redraw();
-      // The old frame's note box is gone, whether or not its blur arrived.
-      getRoster()?.setWriting("note", false);
       // A search hit opened the page at one of its parts: outline it once the frame has rendered.
       frameReady();
       break;
     case "annotate":
-      // Also when this viewer cannot write: the note was being typed when that changed, and waits here until they sign in.
       addToQueue(d.item);
       break;
-    case "focus":
-      // The statement this viewer clicked is its focus for the others.
-      if (typeof d.id === "string") getRoster()?.setFocus(d.id);
-      break;
-    case "writing":
-      getRoster()?.setWriting("note", d.on === true);
-      break;
     case "action":
-      if (!s.canWrite) break;
       addToQueue(d.item, str(d.formName));
       set({ dockPulse: s.dockPulse + 1 });
       break;
@@ -178,11 +148,11 @@ function receive(d: FrameMessage): void {
       break;
     case "toggle-sidebar":
       // Ctrl/Cmd+B pressed inside the frame: the sidebar's own shortcut (ui/sidebar.tsx) answers it, wide or narrow.
-      if (NAV) window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true }));
+      if (OWNER) window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true }));
       break;
     case "history":
       // The popover's History (n) on a statement: the owner's only, and only a statement name is taken from the frame.
-      if (OWNER && !HOSTED && typeof d.id === "string") openHistory(d.id.slice(0, 200));
+      if (OWNER && typeof d.id === "string") openHistory(d.id.slice(0, 200));
       break;
     case "note-action":
       onNoteAction(d.action, d.id);

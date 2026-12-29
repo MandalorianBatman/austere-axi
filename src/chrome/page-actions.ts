@@ -8,7 +8,6 @@ import type {
   ShellPage,
 } from "../shared/hub-api.ts";
 import { titleOf } from "./format.ts";
-import { HOSTED_OFF_HINT } from "./hosted-state.ts";
 import { send } from "./hub-http.ts";
 import type { PageMenuItem, PageMenuItems } from "./page-menu.tsx";
 
@@ -200,31 +199,19 @@ export const moveItem = (
 });
 
 /** Share… from a row: opens the page's review page with the Share section in view. */
-export const shareItem = (href: string): PageMenuItem => ({
+const shareItem = (href: string): PageMenuItem => ({
   label: "Share…",
   title: "Every link to this page, and a named link for one teammate's device",
   href: `${href}#share`,
 });
 
-/** Publish from a row: opens the page's review page with the Publish form. Grey with a lock while Hosted pages is off. */
-export const publishItem = (href: string, locked: boolean): PageMenuItem =>
-  locked
-    ? { label: "Publish", cmd: "publish", locked: true, title: HOSTED_OFF_HINT }
-    : {
-        label: "Publish",
-        cmd: "publish",
-        title: "Publish a hosted link to this page",
-        href: `${href}#publish`,
-      };
-
-/** The items that apply to a page of the sidebar's lists, owner only. `projects`: where Move to project… offers to go (the hub's rows only). `hostedPages`: the Hosted pages setting; Share… and Publish are offered only when it is given (the local owner's menus). */
+/** The items that apply to a page of the sidebar's lists, owner only. `projects`: where Move to project… offers to go. */
 export function sidebarPageMenu(
   p: MenuPage,
   pageHref: (page: { open_id: string }) => string,
   io: PageIO,
   pinned: boolean,
-  projects?: readonly { id: string; name: string }[],
-  hostedPages?: boolean,
+  projects: readonly { id: string; name: string }[],
 ): PageMenuItems {
   const others = (p.copies ?? []).filter((c) => c.id !== p.open_id && !c.missing);
   const file = p.copies?.find((c) => c.id === p.open_id)?.file;
@@ -247,10 +234,8 @@ export function sidebarPageMenu(
       label: "Copy link",
       onSelect: () => io.copy(location.origin + pageHref(p), "Link"),
     },
-    ...(hostedPages === undefined
-      ? {}
-      : { share: shareItem(pageHref(p)), publish: publishItem(pageHref(p), !hostedPages) }),
-    ...(projects ? { move: moveItem(p, io, projects) } : {}),
+    share: shareItem(pageHref(p)),
+    move: moveItem(p, io, projects),
     pin: pinItem(p, pinned, io),
     ...(file
       ? { "copy-path": { label: "Copy file path", onSelect: () => io.copy(file, "File path") } }
