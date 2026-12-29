@@ -53,15 +53,10 @@ export type AnnotatorMessage =
   | { type: "history"; id: string }
   | { type: "note-action"; action: NoteAction; id: string }
   | { type: "edit"; item: EditItem }
-  // A part a link brought forward, at this page height: the chrome scrolls it into view when the frame is as tall as its page.
-  | { type: "show"; top: number; height: number }
   // Ctrl/Cmd+K inside the frame, for the owner's quick switcher (only after init said the chrome has one).
   | { type: "quick-switch" }
-  // Ctrl/Cmd+B inside the frame, for austere cloud's sidebar (same condition); the local hub's top bar has nothing to toggle.
-  | { type: "toggle-sidebar" }
-  // A key the hub's focused card answers (only after init asked for them): Ctrl/Cmd+1-4 (Alt/Option+1-4 come as these) and Ctrl/Cmd+Enter, and J, K,
-  // R and Esc when nothing on the page takes them.
-  | { type: "card-key"; key: string; mod: boolean };
+  // Ctrl/Cmd+B inside the frame, for the owner's projects sidebar (same condition).
+  | { type: "toggle-sidebar" };
 
 /** Where a note stands, as the chrome sends it. A `done` or `discarded` note is not drawn. */
 export type NoteStatus =
@@ -195,13 +190,11 @@ export interface AnnotatorOptions {
 export interface Annotator {
   /** `readOnly`: the viewer can no longer write, so a note being typed joins the queue instead of going away. */
   setMode(next: unknown, readOnly?: boolean): void;
-  /** Whether Ctrl/Cmd+K and Ctrl/Cmd+B in the frame go to the chrome (the owner's quick switcher, austere cloud's sidebar) instead of the browser. */
+  /** Whether Ctrl/Cmd+K and Ctrl/Cmd+B in the frame go to the chrome (the owner's quick switcher and sidebar) instead of the browser. */
   setQuickSwitch(on: boolean): void;
-  /** Whether the hub's focused card keys go to the chrome (`card-key`). */
-  setCardKeys(on: boolean): void;
   /** How many revisions changed each statement (the owner's history); a statement with earlier versions gets a History button in its popover. */
   setHistory(counts: Record<string, number>): void;
-  /** The notes the chrome's log shows: each part with a note is outlined, and hovering it opens its notes. */
+  /** The notes the chrome's log shows: while in Annotate, each part with a note is outlined, and hovering it opens its notes. */
   setNotes(notes: NoteMark[]): void;
   /**
    * Puts back the text of every edit shown in place (a new version of the page is coming). A block being typed in
@@ -215,8 +208,7 @@ export interface Annotator {
   flash(ids: string[], tone?: string, map?: StatementMap, refsTo?: RefsTo): Element[];
   /** Scrolls to the statement and, unless `flash` is false, flashes it. */
   reveal(id: string, map?: StatementMap, refsTo?: RefsTo, flash?: boolean): boolean;
-  /** `card`: a link in the hub's focused card, which also opens the folds around a part and has the chrome scroll it into view. */
-  highlight(ids: string[], scroll?: boolean, card?: boolean): number;
+  highlight(ids: string[], scroll?: boolean): number;
   focus(marks: FocusMark[]): void;
 }
 
@@ -319,9 +311,6 @@ export function outlinePads(boxes: Box[]): Pads[] {
   });
 }
 
-// Where a key is the field's own (Enter, Esc): typing in a form field or a block being edited.
-const TYPING = "input,select,textarea,[contenteditable]";
-
 const INTERACTIVE = [
   "a[href]",
   "button",
@@ -332,8 +321,7 @@ const INTERACTIVE = [
   "summary",
   "[contenteditable='']",
   "[contenteditable='true']",
-  // A card's openable picture (pictures.ts) is a button, and still a part to note.
-  "[role=button]:not([data-austere-picture])",
+  "[role=button]",
   "[role=checkbox]",
   "[role=radio]",
   "[role=tab]",
@@ -600,14 +588,12 @@ function textIn(el: Element, rect: Box): boolean {
 /** lookup() returns [statementMap, referencesTo] for the program on screen; marks resolve ids through it. */
 export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   let mode: "pointer" | "annotate" | "edit" = "pointer";
-  // "read" from the chrome: Pointer for a viewer who cannot write, so selected text offers no note either.
-  let noNotes = false;
   const root = document.createElement("div");
   root.setAttribute(UI_ATTR, "");
   root.className = "austere-ui";
   root.innerHTML = `
     <div class="austere-hover" hidden><span class="austere-hover-label"></span></div>
-    <button type="button" class="austere-selbtn" hidden title="Annotate the selected text (Enter)">Annotate</button>
+    <button type="button" class="austere-selbtn" hidden>Annotate selection</button>
     <div class="austere-pop" hidden role="dialog" aria-label="Annotate">
       <div class="austere-pop-path"></div>
       <blockquote class="austere-pop-quote"></blockquote>
@@ -636,7 +622,6 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   const callout = root.querySelector(".austere-callout") as HTMLDivElement;
   let historyCounts: Record<string, number> = {};
   let quickSwitch = false;
-  let cardKeys = false;
   /** History (n) for the statement the note is on: only where it has an earlier version to show. */
   function renderHistory() {
     const n = (draft && historyCounts[draft.targetId]) || 0;
@@ -796,9 +781,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     open({ target, el, point: { x: e.clientX, y: e.clientY } });
   }
 
-  // Selected text offers Annotate in Pointer as in Annotate: the reviewer reads and selects, no mode needed.
   function onSelectionSettled() {
-    if (mode === "edit" || noNotes || !pop.hidden) return;
+    if (mode !== "annotate" || !pop.hidden) return;
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) {
       selBtn.hidden = true;
@@ -1193,33 +1177,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     if ("ontouchstart" in window) scheduleSelection();
   });
   document.addEventListener("keydown", (e) => {
-    const typing = e.target instanceof Element && !!e.target.closest(TYPING);
     if ((e.metaKey || e.ctrlKey) && (e.key === "i" || e.key === "I")) {
       e.preventDefault();
-      post({ type: "toggle-mode" });
-    } else if (
-      e.key === "Enter" &&
-      !selBtn.hidden &&
-      pendingSelection &&
-      !typing &&
-      !isOurs(e.target)
-    ) {
-      // The keyboard's way to the offer under selected text (Shift+arrows select).
-      e.preventDefault();
-      open(pendingSelection);
-    } else if (e.key === "Escape" && !selBtn.hidden) {
-      selBtn.hidden = true;
-      pendingSelection = null;
-    } else if (
-      e.key === "Escape" &&
-      mode === "annotate" &&
-      pop.hidden &&
-      !typing &&
-      !e.defaultPrevented &&
-      !document.querySelector("dialog[open]")
-    ) {
-      // Esc leaves Annotate (the chrome's mode follows the frame's ask), once nothing open on the page takes it.
-      hover.hidden = true;
       post({ type: "toggle-mode" });
     } else if (
       quickSwitch &&
@@ -1237,34 +1196,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     ) {
       e.preventDefault();
       post({ type: "toggle-sidebar" });
-    } else if (cardKeys && !e.altKey && !e.shiftKey && cardKey(e)) {
-      e.preventDefault();
-      post({ type: "card-key", key: e.key, mod: e.metaKey || e.ctrlKey });
-    } else if (
-      cardKeys &&
-      e.altKey &&
-      !e.metaKey &&
-      !e.ctrlKey &&
-      !e.shiftKey &&
-      /^Digit[1-4]$/.test(e.code)
-    ) {
-      // Alt/Option+1-4 press a button like Ctrl/Cmd+1-4 (by `code`: Option+1 types "¡" on a Mac).
-      e.preventDefault();
-      post({ type: "card-key", key: e.code.slice(5), mod: true });
     }
   });
-  // A tick box or a choice keeps no letters: only a field that takes text counts as typing here.
-  const WRITING =
-    "textarea,select,[contenteditable],input:not([type=radio],[type=checkbox],[type=button])";
-  const cardKey = (e: KeyboardEvent): boolean =>
-    e.metaKey || e.ctrlKey
-      ? /^([1-4]|Enter)$/.test(e.key)
-      : !(e.target instanceof Element && e.target.closest(WRITING)) &&
-        (/^[jkr]$/i.test(e.key) ||
-          (e.key === "Escape" &&
-            mode !== "annotate" &&
-            pop.hidden &&
-            !document.querySelector("dialog[open]")));
   window.addEventListener(
     "scroll",
     () => {
@@ -1350,7 +1283,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     return { left, top, right, bottom };
   }
 
-  /** el, or what holds it (a folded card, a closed fold) when it sits in a body hidden="until-found". */
+  /** el, or the card that holds it when it sits in a folded card (hidden="until-found"). */
   function shown(el: Element): Element {
     for (
       let fold = el.closest("[hidden='until-found']");
@@ -1403,22 +1336,18 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     return list;
   }
 
-  /** Unfold what hides an element, as find-in-page does: drop hidden, then fire beforematch. */
-  function unfold(el: Element): void {
+  function reveal(id: string, map?: StatementMap, refsTo?: RefsTo, flashIt = true): boolean {
+    const els = elementsFor(id, map, refsTo);
+    if (!els.length) return false;
+    // Unfold what hides it, as find-in-page does: drop hidden, then fire beforematch.
     for (
-      let fold = el.closest("[hidden='until-found']");
+      let fold = els[0].closest("[hidden='until-found']");
       fold;
-      fold = el.closest("[hidden='until-found']")
+      fold = els[0].closest("[hidden='until-found']")
     ) {
       fold.removeAttribute("hidden");
       fold.dispatchEvent(new Event("beforematch"));
     }
-  }
-
-  function reveal(id: string, map?: StatementMap, refsTo?: RefsTo, flashIt = true): boolean {
-    const els = elementsFor(id, map, refsTo);
-    if (!els.length) return false;
-    unfold(els[0]);
     const rect = boxOf(els[0]);
     const y = rect.top + window.scrollY - Math.max(24, (window.innerHeight - rect.height) / 3);
     window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
@@ -1435,7 +1364,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   let marked: string[] | null = null; // statement ids
   let layoutRaf = 0;
 
-  // Notes from the chrome's log. Each part with a note is outlined (one outline per part) and
+  // Notes from the chrome's log. In Annotate, each part with a note is outlined (one outline per part) and
   // hovering it opens a callout with its notes; the outlines are laid out with the other marks.
   const noteLayer = document.createElement("div");
   noteLayer.setAttribute(UI_ATTR, "");
@@ -1447,7 +1376,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   let calloutKey = "";
   let notesRaf = 0;
   const hasActiveNotes = () =>
-    !noNotes && notes.some((n) => n.status !== "done" && n.status !== "discarded");
+    mode !== "pointer" && notes.some((n) => n.status !== "done" && n.status !== "discarded");
 
   function scheduleNotes() {
     if (notesRaf || !hasActiveNotes()) return;
@@ -1555,14 +1484,14 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     { capture: true, passive: true },
   );
 
-  /** Where the outlines are drawn: in every mode of a viewer who can write, and not while a note is being written. */
+  /** Where the outlines are drawn: only in Annotate, and not while a note is being written. */
   function drawNotes() {
     cancelAnimationFrame(notesRaf);
     notesRaf = 0;
     const groups = new Map<Element, NoteMark[]>();
     // One lookup per target in this pass, not one per note.
     const byTarget = new Map<string, NodeListOf<Element>>();
-    if (!noNotes)
+    if (mode !== "pointer")
       for (const n of notes) {
         if (n.status === "done" || n.status === "discarded") continue;
         if (n.edit) {
@@ -1580,14 +1509,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
           if (el) groups.set(el, [...(groups.get(el) ?? []), n]);
         }
       }
-    // A part inside a closed fold is noted on the fold, which the pointer can reach.
-    const reachable = new Map<Element, NoteMark[]>();
-    for (const [part, list] of groups) {
-      const el = shown(part);
-      reachable.set(el, [...(reachable.get(el) ?? []), ...list]);
-    }
     noted = [];
-    for (const [el, list] of reachable) {
+    for (const [el, list] of groups) {
       const box = visibleBox(el);
       if (box) noted.push({ el, box, notes: list });
     }
@@ -1695,7 +1618,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   }
 
   function onNoteMove(e: MouseEvent) {
-    if (session || !noted.length || !(e.target instanceof Element)) return;
+    if (mode === "pointer" || session || !noted.length || !(e.target instanceof Element)) return;
     if (callout.contains(e.target)) {
       // Open while the pointer is over it.
       clearTimeout(calloutTimer);
@@ -1722,13 +1645,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   });
 
   /** Mark ids until called again; an empty list clears. With scroll, bring the first mark into view if none is. */
-  function highlight(ids: string[], scroll = false, card = false): number {
+  function highlight(ids: string[], scroll = false): number {
     marked = ids.length ? ids : null;
-    // A card's link to a part reaches it inside a closed fold too; a review page's outline leaves folds as they are.
-    if (card && scroll && marked) {
-      const [map, refsTo]: [StatementMap?, RefsTo?] = lookup ? lookup() : [];
-      for (const el of outermost(marked, map, refsTo)) unfold(el);
-    }
     const list = drawMarks();
     if (scroll && list.length) {
       const boxes = list.map((el) => boxOf(shown(el)));
@@ -1736,12 +1654,6 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
         const r = boxes[0];
         const y = r.top + window.scrollY - Math.max(24, (window.innerHeight - r.height) / 3);
         window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
-      }
-      // A frame as tall as its page (a card's) has nothing to scroll itself, and a browser does not scroll the page
-      // around a sandboxed frame for it: the chrome is told where the part is, and scrolls its own scroller.
-      if (card) {
-        const r = boxOf(list[0]);
-        post({ type: "show", top: r.top + window.scrollY, height: r.height });
       }
     }
     return list.length;
@@ -1790,9 +1702,6 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     setQuickSwitch(on: boolean) {
       quickSwitch = on;
     },
-    setCardKeys(on: boolean) {
-      cardKeys = on;
-    },
     setHistory(counts: Record<string, number>) {
       historyCounts = counts;
       if (draft) renderHistory();
@@ -1801,17 +1710,15 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
       endEdit(true);
       if (readOnly && popText.value.trim()) queue();
       mode = next === "annotate" || next === "edit" ? next : "pointer";
-      noNotes = next === "read";
       const html = document.documentElement.classList;
       html.toggle("austere-annotating", mode === "annotate");
       html.toggle("austere-editing", mode === "edit");
       html.remove("austere-can-edit");
       hover.classList.toggle("edit", mode === "edit");
-      // A note opened on selected text stays open in Pointer.
-      if (mode === "edit" || noNotes) close();
       if (mode !== "annotate") {
-        if (pop.hidden) hover.hidden = true;
-        if (mode === "edit" || noNotes) selBtn.hidden = true;
+        close();
+        selBtn.hidden = true;
+        hover.hidden = true;
       }
       drawNotes();
     },

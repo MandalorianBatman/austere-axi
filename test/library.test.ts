@@ -22,12 +22,7 @@ import { compareSignatures, readSnapshot, signaturesOf } from "../scripts/lib/si
 // with `components search|show`), ~6550 → ~5765 tokens.
 // 5800 → 5950: the shadcn pack's names join the slot unions and the "Also in"
 // lines (~5765 → ~5905 tokens).
-// 5950 → 5960: Architecture's description says that a diagram wider than the
-// page scrolls sideways instead of restacking (~5949 → ~5955 tokens).
-// 5960 → 6020: the card rules for choice fields (unpicked, Recommended, "Something else",
-// rules {required: false}), Select's defaultValue and TradeoffChart's rules.
-// 6020 → 6030: PictureGroup and BeforeAfter join the "Also in" line (~6017 → ~6024 tokens).
-const PROMPT_BUDGET_TOKENS = 6030;
+const PROMPT_BUDGET_TOKENS = 5950;
 const DESCRIPTION_MAX_CHARS = 280;
 // Every agent reads `--help` once per session, before spec. 1100: one loop, owner-only rows
 // in `help all` (~1418 → ~1083 tokens). 1160: step 0, `find`, and the
@@ -180,8 +175,7 @@ test("custom components have short descriptions", () => {
   }
 });
 
-const STRESS_NOTES =
-  /^(architecture-layout|flow|drawing(-[a-z]+)?|risk|tradeoff-[a-z]+|plan-(after|kind|only-if|goal|size))$/;
+const STRESS_NOTES = /^(architecture-layout|flow|drawing(-[a-z]+)?)$/;
 
 test("the gallery of every example (and of every stress example) passes check without warnings", () => {
   // Examples share one page in the gallery and the browser suite, so their

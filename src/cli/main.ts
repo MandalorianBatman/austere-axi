@@ -1,7 +1,6 @@
 process.env.OPENUI_TELEMETRY_DISABLED = process.env.OPENUI_TELEMETRY_DISABLED || "1";
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -24,49 +23,6 @@ import {
   takeServerNote,
 } from "./client.ts";
 import { Hub, hubDbFile, openHubDirect, registerWithHub, unanswered } from "./hub.ts";
-import {
-  CARD_GROUPS,
-  MAX_CARD_BODY,
-  getCard,
-  listCards,
-  markDone,
-  markSeen,
-  postCard,
-  sourceCard,
-  writePatch,
-} from "./cards.ts";
-import type { Card, CardFilter, CardRow } from "./cards.ts";
-import { readFiles } from "./card-files.ts";
-import { permit, type PermitAsk } from "./hub-chats.ts";
-import { isChatId, noteChatCard, stopHook } from "./summary-hook.ts";
-import { MAX_PICTURES, keptPictures, matchPictures, readPictures } from "./card-pictures.ts";
-import { MAX_REPLY_TEXT, recordCrewmate } from "./card-thread.ts";
-import { REPLY_SETTINGS_HEAD, questionLines } from "../shared/card-questions.ts";
-import type { CardAction } from "../shared/hub-api.ts";
-import {
-  addSource,
-  firstmateHome,
-  ledgerOn,
-  listSources,
-  onHold,
-  removeSource,
-  postToTask,
-  syncOther,
-  syncSource,
-  taskHome,
-} from "./firstmate.ts";
-import type { SourceKind } from "./firstmate.ts";
-import { repoName, syncCardPrs } from "./github.ts";
-import { nmHome } from "./nomistakes.ts";
-import {
-  briefFile,
-  briefState,
-  mateTold,
-  removeBrief,
-  tellMate,
-  untellMate,
-  writeBrief,
-} from "./firstmate-brief.ts";
 import { flagConflict, publishFile } from "./publish.ts";
 import type { PublishFlags } from "./publish.ts";
 import type { ArchiveCopy, ArchivePlan, HubCounts, HubNoteRow, HubPage } from "./hub.ts";
@@ -88,15 +44,12 @@ import {
   findProject,
   findRoot,
   forgetRoot,
-  inTransaction,
   listProjects,
   mergeProjects,
   renameProject,
 } from "./projects.ts";
 import type { ProjectRow } from "./projects.ts";
 import { lockStateDir, processAlive } from "./lock.ts";
-import { chatHook, isChatHookEvent } from "./chat-hook.ts";
-import { chatOf, takeAnswer } from "./chats.ts";
 import {
   installService,
   installedServiceFor,
@@ -127,7 +80,7 @@ import type {
   ShareListResponse,
   ShareResponse,
 } from "./server.ts";
-import type { CloudSettings, LocalNetwork, PrFacts } from "../shared/hub-api.ts";
+import type { CloudSettings, LocalNetwork } from "../shared/hub-api.ts";
 import * as cloud from "./cloud.ts";
 import { exportHtml } from "./export.ts";
 import { renderCheck } from "./render-check.ts";
@@ -225,9 +178,6 @@ interface Flags {
   "also-listen"?: string[];
   invite?: string[];
   from?: string[];
-  action?: string[];
-  picture?: string[];
-  file?: string[];
 }
 
 /** A command's entry in COMMANDS. */
@@ -352,7 +302,7 @@ NOTES
 
 ENV
   AUSTERE_AXI_PORT (the running server's, else the service's, else 4388)  AUSTERE_AXI_STATE_DIR (~/.austere-axi)  AUSTERE_AXI_NO_OPEN=1
-  AUSTERE_AXI_HOST  AUSTERE_AXI_NO_TAILSCALE=1  AUSTERE_AXI_NO_PR_STATUS=1 (no gh reads for cards)
+  AUSTERE_AXI_HOST  AUSTERE_AXI_NO_TAILSCALE=1
   AUSTERE_AXI_IDLE_TIMEOUT_MS (1800000)  AUSTERE_AXI_PERSIST=1  AUSTERE_AXI_ALLOWED_HOSTS  AUSTERE_AXI_LINK_URL
   AUSTERE_AXI_NPM_REGISTRY  CHROME_PATH (check --render)  AUSTERE_AXI_CLOUD_URL (https://austere.blundertech.com; used only with \`${BIN} cloud on\`)
   A scope's token variable (registry add --token-env), sent only to that scope's registry
@@ -678,41 +628,6 @@ const COMMANDS: Record<string, CommandSpec> = {
     },
     example: "project add ~/work/site --name site",
   },
-  card: {
-    usage:
-      "card post --title <t> [--kind plan|merge] [--project p] [--task k [--firstmate <home>]] [--body <file>|-] [--picture <file>]... [--file <path>]... [--detail <text>] [--url u] [--action <label>]... [--no <label>] [--priority 0-3] [--draft] | card patch (<id> | --task k [--project p | --firstmate <home>]) --body <file>|- [--picture <file>]... | card list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest] | card seen <id>... [--all] | card reply --task k [--firstmate <home>] [--project p] (<words> | --body <file>|-) | card done <id> | card answer <id> [--wait <duration>] | card firstmate [<home> [--off] [--brief [--off]]] | card no-mistakes [<home>] [--off] | card github [<owner/repo>...] [--off] | card sync",
-    summary:
-      "cards: what an agent needs from the owner or wants them to know, listed by group for the owner (here and in the hub's card API). post adds one (with --task it replaces that task's last card); its kind is worked out: plan or merge as --kind says, a decision when it has actions, else a note. --body is an OpenUI Lang program (checked like a page; without one the card shows the title and --detail). The body's choice questions (RadioGroup, CheckBoxGroup, Select, OptionCards, TradeoffChart) arrive unpicked with your default tagged Recommended and a Something else row; one whose rules argument is {required: false} keeps its default, tagged Default. A card with actions waits for required answers on its first action, so put the one you recommend first. The owner answers in the hub: the button they pressed, the body's form values, a reply and notes on parts of the body; answer prints it, with one line per question under answers (- name: \"Label\" (value), changed | as proposed | skipped | written in) (--wait waits for it), and posting the card again clears it. list prints them by group (Stopped on you, Holding up work, Waiting on you, New since you looked, Sent, Quiet), most urgent first. A crewmate of a firstmate home that austere-axi reads posts with --task <its task id> (its home from --firstmate or FM_HOME; else the only home with that task in --project): the post becomes that task's card, whose body and buttons are the crewmate's while firstmate's status lines keep its kind and state. --body is at most 64 KB; warnings are printed, errors refuse it. --picture (repeatable, at most 8 files of 8 MB, PNG, JPEG or WebP) keeps a screenshot with the card, on this machine only; the body draws it by its file name, Image(\"alt\", \"before.png\"); a body naming a picture it was not given is refused, a picture it never names is a warning, and each post replaces them. --file (repeatable, at most 8 files of 8 MB, any kind) attaches a file the focused card lists with its name and size, a Save button and, for a PDF, picture, video or text log, View; the card keeps a copy on this machine, only the owner can open it, and each post replaces them. post --draft takes a body whose root names sections not written yet, as `open --draft` does a page: they are pending, not errors, and the card shows loading lines for each. patch merges statements into that body (checked, refused on errors, at most 64 KB; --picture adds pictures) and prints what is still pending. While anything is pending the card says Writing, its buttons and Send are off, no answer is taken, it does not count as waiting on the owner and keeps its group (a new card is Quiet); the patch that writes the last name lands it as a post: new, its answer cleared, in its group. A draft not patched for 30 minutes says it stopped, and Done puts it away. Use it for a card with three or more sections or pictures. reply --task <its task id> adds the crewmate's words to that card's thread (the owner's answers, whether the Mothership, firstmate's first mate, took them, and its replies); it changes nothing else and is at most 8000 characters. firstmate <home> reads that firstmate home's fleet ledger (turned on by its config/fleet-ledger file) now, and each new line within half a second while the server runs, and the owner's answers on its cards go back through firstmate's own commands: an answer on a card its crewmate raised (a question, a plan, a working note, and words alone on a merge card) goes straight to that crewmate (fm-send.sh <task> --resolve-key <key>, which also closes the decision) and the crewmate's steering inbox receives it, so the crewmate answers once with card reply in the card's thread; the Mothership is told of it in the first lines of austere's next note to it; fm-captain-hold.sh answer for a captain hold, else fm-inbox.sh note (Merge it and Hold off, stuck tasks, finished tasks, and an answer fm-send refused); --brief writes (or updates) a marked section in the home's config/brief-include.md, which firstmate adds to every crewmate brief, telling crewmates how to post their own cards, and sends the Mothership one inbox note (fm-inbox.sh note) asking it to keep, as a captain preference, that it posts a card before it holds a decision for the captain; a second run sends nothing until that wording changes, and --brief --off takes the section out and asks the Mothership to drop the preference. firstmate <home> says whether each is current, outdated or missing. austere-axi writes no other file in the home. card post on a captain hold, or by the Mothership, says to hold the task instead of writing a status line. no-mistakes reads the runs no-mistakes records (its state.sqlite, read-only; home default NM_HOME or ~/.no-mistakes) now and every minute: a failed run, or a gate nobody has answered for 10 minutes, is an attention card with its steps; a run whose PR passed its checks is a merge card. github reads the named repositories' pull requests with your own gh login (no token is kept) now and every 3 minutes: a PR asking for your review is a decision; yours or a bot's is a merge card when its checks are green and it merges cleanly (its Merge button runs gh pr merge with the repository's method, only at the commit the card showed), attention when checks fail or it conflicts; a merged PR is a note. The cards on one PR (firstmate's, no-mistakes', GitHub's) show as one. sync reads every source once now",
-    flags: {
-      title: "the card's title (post)",
-      kind: "post: plan or merge (else worked out); list: only this kind",
-      project: "the project the card is about (post); only this project (list)",
-      task: "the task the card is about; a later post for the same project and task replaces the card (post, reply); the card to patch (patch)",
-      body: "a file holding the card's OpenUI Lang program, or - for stdin (post); the statements to merge into it (patch)",
-      draft:
-        "post a card before its sections exist: root = Stack([...]) names them; the owner sees a placeholder for each and cannot answer until `card patch` has written the last one (post)",
-      picture:
-        'a PNG, JPEG or WebP file of at most 8 MB for the body to draw, named by its file name as in Image("alt", "before.png"); repeat for more, at most 8 (post; patch adds them to those the card has, replacing one of the same name)',
-      file: "a file of at most 8 MB to attach, listed on the focused card to save or view; repeat for more, at most 8 (post)",
-      detail: "plain text shown under the title when there is no --body (post)",
-      url: "a link the card points at, such as a PR (post)",
-      action:
-        "a choice to offer the owner; repeat for more; a card with actions is a decision; `card answer` gives their pick (post)",
-      no: 'the card\'s own "no" button, such as "Not now"; a waiting decision without one gets the hub\'s Decline, which answers "none of these" (post)',
-      wait: "wait up to this long for the answer, such as 30s, 10m or 2h; without it answer prints what is there now (answer)",
-      priority: "0 urgent to 3 low (post)",
-      group: "only this group (list)",
-      sort: "attention (default: most urgent first), newest or oldest (list)",
-      all: "every card (seen)",
-      off: "stop reading that firstmate home, no-mistakes home or repository; its cards stay; with --brief, take the section out (firstmate, no-mistakes, github)",
-      firstmate:
-        "the firstmate home whose --task this card is (default: FM_HOME, which firstmate gives its crewmates) (post)",
-      brief:
-        "tell the home to post cards: the section in config/brief-include.md for crewmates, and one inbox note to the Mothership (firstmate)",
-    },
-    example:
-      'card post --title "Pick a database" --project shop --action Postgres --action SQLite   |   card firstmate ~/fm   |   card github acme/shop   |   card list --group "Waiting on you"',
-  },
   archive: {
     usage: "archive <file> [--every-copy] | archive --missing [--project p]",
     summary:
@@ -806,13 +721,6 @@ const COMMANDS: Record<string, CommandSpec> = {
     },
     example: "server install --link-url https://austere.example.com",
   },
-  chat: {
-    usage: "chat hook start|prompt|stop | chat permit",
-    summary:
-      "hook: what the hooks of the Claude Code plugin, and of a chat the hub started, run, their JSON input on stdin: start and prompt keep the session as a chat in the hub and add its card answers and page notes to the owner's next message; stop holds a turn once when the chat changed, so the agent patches the chat's summary page. Silent, exit 0, when there is nothing to say. permit: a hub chat's permission ask on stdin, answered as a card in that chat (run by Claude Code through `mcp`). Not for running by hand",
-    flags: {},
-    example: "chat hook start",
-  },
   mcp: {
     usage: "mcp",
     summary:
@@ -831,18 +739,6 @@ const COMMANDS: Record<string, CommandSpec> = {
 /** Flags that take a value; every other flag is a switch. */
 const VALUE_FLAGS = new Set([
   "on",
-  "title",
-  "kind",
-  "task",
-  "body",
-  "detail",
-  "url",
-  "action",
-  "no",
-  "picture",
-  "file",
-  "priority",
-  "sort",
   "max-time",
   "agent-reply",
   "agent-reply-file",
@@ -877,8 +773,6 @@ const VALUE_FLAGS = new Set([
   "from",
   "remote",
   "note-file",
-  "wait",
-  "firstmate",
 ]);
 
 function parseArgs(argv: string[]): { flags: Flags; pos: string[]; error?: string } {
@@ -904,14 +798,7 @@ function parseArgs(argv: string[]): { flags: Flags; pos: string[]; error?: strin
         if (i + 1 >= argv.length) return { flags, pos, error: `--${key} needs a value` };
         val = argv[++i];
       }
-      if (
-        key === "also-listen" ||
-        key === "invite" ||
-        key === "from" ||
-        key === "action" ||
-        key === "picture" ||
-        key === "file"
-      )
+      if (key === "also-listen" || key === "invite" || key === "from")
         (flags[key] ||= []).push(String(val));
       else flags[key] = val;
     } else if (a === "-h") flags.help = true;
@@ -2941,780 +2828,6 @@ async function cmdHub(sub: string | undefined, args: string[], flags: Flags): Pr
 
 // ── projects ──
 
-/** A PR's status line as words. */
-function prWords(f: PrFacts): string {
-  const checks =
-    f.checks === "failed" && f.failed.length ? `failed (${f.failed.join(", ")})` : f.checks;
-  const review =
-    f.review === "needed"
-      ? "review needed"
-      : f.review === "changes"
-        ? "changes requested"
-        : f.review;
-  return [
-    f.state === "open" ? null : f.state,
-    `checks ${checks}`,
-    review,
-    `+${f.additions} -${f.deletions}`,
-  ]
-    .filter(Boolean)
-    .join("; ");
-}
-
-/** One card as `card list` prints it. */
-function cardOut(c: Card): Printed {
-  return {
-    id: c.id,
-    kind: c.kind,
-    title: c.title,
-    project: c.project ?? undefined,
-    task: c.task_key ?? undefined,
-    state: c.state,
-    writing: c.draft?.pending.join(", "),
-    detail: c.text && c.text !== c.title ? c.text : undefined,
-    url: c.url && c.url !== c.text ? c.url : undefined,
-    pr: c.pr?.facts ? prWords(c.pr.facts) : undefined,
-    actions: c.actions.length ? c.actions.map((a) => a.label).join(" | ") : undefined,
-    files: c.files?.map((f) => f.name),
-    updated: shortDate(c.updated_at),
-  };
-}
-
-/** What a card with names still to write prints, as `open --draft` does for a page. */
-function draftOut(id: string, result: CheckResult): Printed {
-  return {
-    // A card body is no file, so it has no runtime tag to miss.
-    check: draftCheck({
-      ...result,
-      warnings: result.warnings.filter((w) => w.code !== "no-runtime-tag"),
-    }),
-    pending: result.pending.join(", "),
-    next: draftNext(
-      result,
-      `: \`${BIN} card patch ${id} --body -\`. The owner can answer once nothing is pending.`,
-    ),
-  };
-}
-
-const postedNext = (id: string): string =>
-  `The owner sees it with the other cards. \`${BIN} card answer ${id} --wait 30m\` waits for their answer. Post again with the same --project and --task to update it (that clears an answer); \`${BIN} card done ${id}\` when it no longer applies.`;
-
-/** What the worker of a firstmate task does once its card is written. */
-function firstmateNext(c: Card | null, id: string, task: string): string {
-  // A captain hold's card, or one posted by someone other than the task's crewmate (firstmate gives each its
-  // FM_TASK_ID) with no worker waiting on it: the Mothership's, which holds the task.
-  const onFirstMates =
-    !!c && !c.stopped && c.kind !== "merge" && (onHold(c) || process.env.FM_TASK_ID !== task);
-  return onFirstMates
-    ? `Hold the task for the captain if it is not held yet (\`bin/fm-captain-hold.sh hold ${quote(task)} --reason "<why>"\` in the home); no status line is needed, and your reply names this card in one line. The card shows the owner your body. \`${BIN} card answer ${id} --wait 30m\` waits for their answer. Post again for the task's next question.`
-    : // The task's own crewmate does not wait: its answer arrives as a steering message, so waiting too would give it twice.
-      `Write your status line as your brief says, then end your turn: the card shows the owner your body, and their answer arrives in your steering inbox. Post again for the task's next question.`;
-}
-
-/** `card patch <id>` or `--task <key>`: statements merged into the card's body, as `patch` does a page's. */
-async function cmdCardPatch(args: string[], flags: Flags): Promise<void> {
-  const str = (k: string) => (typeof flags[k] === "string" ? (flags[k] as string) : undefined);
-  const [given] = args;
-  const task = str("task");
-  if (!given === !task) return usage("card patch needs a card id, or --task", "card");
-  if (given && (str("project") || str("firstmate")))
-    return usage("--project and --firstmate go with --task, not a card id", "card");
-  const from = str("body");
-  if (!from) return usage("card patch needs --body <file>|- with the statements", "card");
-  const added = readPictures(flags.picture ?? []);
-  if (typeof added === "string") return fail(added);
-  let incoming: string;
-  try {
-    incoming = (from === "-" ? await readStdin() : fs.readFileSync(from, "utf8")).trim();
-  } catch (err) {
-    return fail(`cannot read the statements: ${messageOf(err)}`);
-  }
-  if (!incoming) return fail("no statements to patch in");
-  const fmDir = str("firstmate") ?? (task ? process.env.FM_HOME || undefined : undefined);
-  const fmHome = fmDir && fs.existsSync(fmDir) ? fs.realpathSync(fmDir) : (fmDir ?? null);
-  return withHub(true, (hub) =>
-    // Read, merged and written in one transaction: two patches at once must not lose one.
-    inTransaction(hub.db, () => {
-      const refuse = (error: string, extra?: Printed) =>
-        fail(`${error}; the card was not changed`, extra);
-      let row: CardRow | undefined;
-      if (task) {
-        const project = str("project") ?? null;
-        const home = taskHome(hub.db, task, fmHome, project);
-        if (str("firstmate") && !home)
-          return refuse(
-            `not reading ${fmHome}: \`${BIN} card firstmate ${str("firstmate")}\` adds it`,
-          );
-        row = home
-          ? sourceCard(hub.db, "firstmate", home, task)
-          : sourceCard(hub.db, "agent", project ?? "", task);
-      } else {
-        row = hub.db
-          .prepare("SELECT * FROM cards WHERE id = ? AND source IN ('agent', 'firstmate')")
-          .get(given) as CardRow | undefined;
-      }
-      if (!row) return refuse(task ? `no card for task ${task}` : `no card ${given}`);
-      if (row.body == null)
-        return refuse("the card has no body to patch; post it with --body first");
-      const merged = mergeStatements(row.body, incoming, "root").trim();
-      if (Buffer.byteLength(merged) > MAX_CARD_BODY)
-        return refuse(`the body would be over ${MAX_CARD_BODY / 1024} KB`);
-      const result = checkHtml(`<script type="text/openui">${merged}\n</script>`, {
-        file: from === "-" ? "<stdin>" : quote(from),
-        card: true,
-        draft: true,
-      });
-      const warnings = result.warnings.filter((w) => w.code !== "no-runtime-tag");
-      if (!result.ok)
-        return refuse("the body would have errors", {
-          errors: result.errors,
-          warnings: warnings.length ? warnings : undefined,
-        });
-      const kept = keptPictures(hub.db, row.id);
-      // A picture this patch stopped naming goes; one never named yet may be for a pending section.
-      const before = matchPictures(row.body, kept).unused;
-      const after = matchPictures(merged, kept).unused;
-      const gone = after.filter((name) => !before.includes(name));
-      const pictures = [
-        ...kept.filter((k) => !gone.includes(k.name) && !added.some((a) => a.name === k.name)),
-        ...added,
-      ];
-      if (pictures.length > MAX_PICTURES)
-        return refuse(`at most ${MAX_PICTURES} pictures on a card`);
-      const { unknown, unused } = matchPictures(merged, pictures);
-      if (unknown.length)
-        return refuse(
-          `the body names ${unknown.map((n) => JSON.stringify(n)).join(", ")}, which no --picture gave (given: ${pictures.map((p) => p.name).join(", ") || "none"})`,
-        );
-      if (!result.pending.length)
-        warnings.push(
-          ...unused.map((name) => ({
-            code: "unused-picture",
-            message: `the body never names ${name}, so the card does not show it`,
-          })),
-        );
-      // mergeStatements drops statements unreachable from root; report patched ones it dropped (`x = null` deletes are intended).
-      const defined = new Set(splitStatements(merged).map((s) => s.id));
-      const dropped = splitStatements(incoming)
-        .filter((s) => !/=\s*null\s*;?$/.test(s.text) && !defined.has(s.id))
-        .map((s) => s.id);
-      writePatch(hub.db, row, {
-        body: merged,
-        pending: result.pending,
-        ...(added.length || gone.length ? { pictures } : {}),
-      });
-      noteChatCard(hub.db, row.id);
-      const c = getCard(hub.db, row.id);
-      print({
-        status: "patched",
-        ...(c ? cardOut(c) : { id: row.id }),
-        writing: undefined,
-        group: c?.group,
-        pictures: added.length ? added.map((p) => p.name) : undefined,
-        warnings: warnings.length ? warnings : undefined,
-        ...(dropped.length
-          ? {
-              dropped,
-              warning: `unreferenced statement(s) dropped: ${dropped.join(", ")} (reference them from a parent to keep them on the card)`,
-            }
-          : {}),
-        ...(result.pending.length
-          ? draftOut(row.id, result)
-          : {
-              next:
-                row.source === "firstmate"
-                  ? firstmateNext(c, row.id, row.task_key ?? "")
-                  : postedNext(row.id),
-            }),
-      });
-    }),
-  );
-}
-
-/** `card firstmate <home> --brief [--off]`: tell, or stop telling, the crewmates and the Mothership to post cards. */
-async function cardBrief(home: string, named: string, off: boolean): Promise<void> {
-  let brief: string;
-  try {
-    brief = off ? (removeBrief(home) ? "removed" : "there was none") : writeBrief(home);
-  } catch (err) {
-    return fail(messageOf(err));
-  }
-  let hub: Hub;
-  try {
-    hub = await openHubDirect({ write: true });
-  } catch (err) {
-    return fail(`${hubDbFile()} cannot be opened: ${messageOf(err)}`);
-  }
-  try {
-    let mate: string;
-    let failed = false;
-    try {
-      if (off) {
-        const asked = await untellMate(hub.db, home);
-        mate = !asked
-          ? "it was not told"
-          : `one inbox note asks it to drop the preference${asked.announced ? "" : "; saved, and the Mothership is not woken yet"}`;
-      } else {
-        const r = await tellMate(hub.db, home);
-        mate = `${r.sent ? "told: one inbox note asks it to keep the instructions in data/captain.md" : "already told: nothing sent"}${r.announced ? "" : "; saved, and the Mothership is not woken yet"}`;
-      }
-    } catch (err) {
-      failed = true;
-      const why = (err as { stderr?: unknown }).stderr;
-      mate = `not sent: ${(typeof why === "string" && why.trim()) || messageOf(err)}`.slice(0, 500);
-    }
-    const read = listSources(hub.db).some((s) => s.home === home);
-    print({
-      status: failed ? "error" : "ok",
-      brief,
-      file: briefFile(home),
-      mothership: mate,
-      next: off
-        ? `\`${BIN} card firstmate ${shellWord(named)} --brief\` tells them again`
-        : `firstmate puts the section at the end of every crewmate brief it scaffolds from now on; \`${BIN} card firstmate ${shellWord(named)} --brief --off\` takes it back.${read ? "" : ` Cards of this home are not read yet: \`${BIN} card firstmate ${shellWord(named)}\` adds it.`}`,
-    });
-    if (failed) process.exitCode = 1;
-  } finally {
-    hub.close();
-  }
-}
-
-/** The no-mistakes home `--off` stops reading when none is named. */
-function nmHomeOff(): string {
-  return process.env.NM_HOME || path.join(os.homedir(), ".no-mistakes");
-}
-
-/**
- * `chat permit`: what a hub chat's Claude Code asks through `--permission-prompt-tool` (the `chat_permission` tool of
- * `austere-axi mcp`). It posts a card in the chat, waits for the owner's answer and prints Claude Code's verdict.
- */
-async function permitCommand(): Promise<void> {
-  const chat = process.env.AUSTERE_HUB_CHAT;
-  let ask: PermitAsk;
-  try {
-    ask = JSON.parse(await readStdin()) as PermitAsk;
-  } catch {
-    return fail("chat permit reads {tool_name, input, tool_use_id} as JSON on stdin");
-  }
-  if (!chat || !isChatId(chat))
-    return fail("chat permit runs inside a hub chat (AUSTERE_HUB_CHAT)");
-  if (typeof ask?.tool_name !== "string" || !ask.input || typeof ask.input !== "object")
-    return fail("tool_name and input are expected");
-  let hub: Hub;
-  try {
-    hub = await openHubDirect({ write: true });
-  } catch (err) {
-    return fail(`${hubDbFile()} cannot be opened: ${messageOf(err)}`);
-  }
-  try {
-    const v = await permit(hub.db, chat, ask);
-    process.stdout.write(`${JSON.stringify(v)}\n`);
-  } finally {
-    hub.close();
-  }
-}
-
-async function cmdChat(sub: string | undefined, event: string | undefined): Promise<void> {
-  if (sub === "permit") return permitCommand();
-  // Inside a hub chat the hooks the chat was started with do this work; the plugin's copies stand aside.
-  if (sub === "hook" && process.env.AUSTERE_HUB_CHAT && !process.env.AUSTERE_HUB_HOOK) return;
-  if (sub === "hook" && event === "stop") return stopHook();
-  if (sub !== "hook" || !isChatHookEvent(event))
-    return usage("chat takes: hook start, hook prompt, hook stop or permit", "chat");
-  await chatHook(event, readStdin, (file, entries) => feedbackItems(file, entries, false));
-}
-
-/** The Claude Code session this command runs in; null under any other agent, or none. */
-function claudeSession(flags: Flags): string | null {
-  const caller = callerOf(flags);
-  return caller?.harness === "claude" ? caller.sessionId : null;
-}
-
-/** Its own chat has read the answer: the chat's hook does not add it to the owner's next message. */
-async function takeOwnAnswer(
-  card: string,
-  sentAt: number | undefined,
-  flags: Flags,
-): Promise<void> {
-  const session = claudeSession(flags);
-  if (!session) return;
-  try {
-    const hub = await openHubDirect({ write: true });
-    try {
-      const chat = chatOf(hub.db, session);
-      const posted = hub.db.prepare("SELECT session FROM cards WHERE id = ?").get(card) as
-        | { session: string | null }
-        | undefined;
-      if (chat && posted?.session && chatOf(hub.db, posted.session) === chat)
-        takeAnswer(hub.db, card, sentAt);
-    } finally {
-      hub.close();
-    }
-  } catch {
-    // The answer is printed either way; unmarked, the hook hands it over once more.
-  }
-}
-
-async function cmdCard(sub: string | undefined, args: string[], flags: Flags): Promise<void> {
-  const str = (k: string) => (typeof flags[k] === "string" ? (flags[k] as string) : undefined);
-  switch (sub) {
-    case "post": {
-      const title = str("title")?.trim();
-      if (!title) return usage("card post needs --title", "card");
-      const kind = str("kind");
-      if (kind && kind !== "plan" && kind !== "merge")
-        return usage("--kind is plan or merge; the other kinds are worked out", "card");
-      const priority = str("priority");
-      if (priority !== undefined && !/^[0-3]$/.test(priority))
-        return usage("--priority is 0 (urgent) to 3 (low)", "card");
-      let body: string | null = null;
-      let warnings: CheckResult["warnings"] = [];
-      const bodyFile = str("body");
-      const drafting = !!flags.draft;
-      if (drafting && !bodyFile)
-        return usage("--draft needs a --body that names its sections", "card");
-      let pending: string[] = [];
-      let checked: CheckResult | undefined;
-      const pictureFiles = flags.picture ?? [];
-      if (pictureFiles.length && !bodyFile)
-        return usage("--picture needs a --body that names it", "card");
-      const pictures = readPictures(pictureFiles);
-      if (typeof pictures === "string") return fail(pictures);
-      const files = readFiles(flags.file ?? []);
-      if (typeof files === "string") return fail(files);
-      if (bodyFile) {
-        try {
-          body = (bodyFile === "-" ? await readStdin() : fs.readFileSync(bodyFile, "utf8")).trim();
-        } catch (err) {
-          return fail(`cannot read the body: ${messageOf(err)}`);
-        }
-        if (Buffer.byteLength(body) > MAX_CARD_BODY)
-          return fail(
-            `the body is over ${MAX_CARD_BODY / 1024} KB; a card shows one thing: keep the detail in a page or the PR`,
-          );
-        const result = checkHtml(`<script type="text/openui">${body}\n</script>`, {
-          file: bodyFile === "-" ? "<stdin>" : quote(bodyFile),
-          card: true,
-          draft: drafting,
-        });
-        checked = result;
-        pending = result.pending;
-        warnings = result.warnings.filter((w) => w.code !== "no-runtime-tag");
-        if (!result.ok)
-          return fail("the body has errors; the card was not posted", {
-            errors: result.errors,
-            warnings: warnings.length ? warnings : undefined,
-          });
-        const { unknown, unused } = matchPictures(body, pictures);
-        if (unknown.length)
-          return fail("the body has errors; the card was not posted", {
-            errors: unknown.map((name) => ({
-              code: "unknown-picture",
-              message: `the body names the picture ${JSON.stringify(name)}, which no --picture gave (given: ${pictures.map((p) => p.name).join(", ") || "none"})`,
-            })),
-            warnings: warnings.length ? warnings : undefined,
-          });
-        warnings = [
-          ...warnings,
-          // A section still to be written may be the one that names it.
-          ...(pending.length ? [] : unused).map((name) => ({
-            code: "unused-picture",
-            message: `the body never names ${name}, so the card does not show it: Image("<alt>", ${JSON.stringify(name)})`,
-          })),
-        ];
-      }
-      const actions: CardAction[] = (flags.action ?? [])
-        .map((label) => ({ label: label.trim() }))
-        .filter((a) => a.label);
-      // The author's own no: the hub then adds no Decline of its own.
-      const no = str("no")?.trim();
-      if (no) actions.push({ label: no, declines: true });
-      if (actions.length > 4)
-        return usage("at most four --action and --no buttons: the focused card shows four", "card");
-      const task = str("task") ?? null;
-      // A firstmate crewmate's pane carries its home (FM_HOME); --firstmate names one by hand.
-      const fmFlag = str("firstmate");
-      const fmDir = fmFlag ?? (task ? process.env.FM_HOME || undefined : undefined);
-      const fmHome = fmDir && fs.existsSync(fmDir) ? fs.realpathSync(fmDir) : (fmDir ?? null);
-      if (fmFlag && !task) return usage("--firstmate needs the --task it belongs to", "card");
-      return withHub(true, (hub) => {
-        const home = task ? taskHome(hub.db, task, fmHome, str("project") ?? null) : null;
-        if (fmFlag && !home)
-          return fail(`not reading ${fmHome}: \`${BIN} card firstmate ${fmFlag}\` adds it`);
-        if (home && task) {
-          const ignored = [
-            ...(kind === "merge" ? ["--kind merge"] : []),
-            ...(priority !== undefined ? ["--priority"] : []),
-            ...(str("project") && fmDir ? ["--project"] : []),
-          ];
-          const id = postToTask(hub.db, home, task, {
-            title,
-            text: str("detail") ?? null,
-            url: str("url") ?? null,
-            body,
-            pictures,
-            files,
-            actions,
-            plan: kind === "plan",
-            pending,
-            session: claudeSession(flags),
-          });
-          noteChatCard(hub.db, id);
-          const c = getCard(hub.db, id);
-          return print({
-            status: "ok",
-            ...(c ? cardOut(c) : { id }),
-            group: c?.group,
-            firstmate: `${home}, task ${task}: the task's card, its body and buttons are yours; firstmate's status lines set its kind and state`,
-            pictures: pictures.length ? pictures.map((p) => p.name) : undefined,
-            ignored: ignored.length
-              ? `${ignored.join(", ")}: firstmate sets these on its task's card`
-              : undefined,
-            warnings: warnings.length ? warnings : undefined,
-            ...(pending.length && checked
-              ? draftOut(id, checked)
-              : { next: firstmateNext(c, id, task) }),
-          });
-        }
-        const r = postCard(hub.db, {
-          title,
-          kind,
-          project: str("project") ?? null,
-          task: str("task") ?? null,
-          body,
-          pictures,
-          files,
-          text: str("detail") ?? null,
-          url: str("url") ?? null,
-          actions,
-          priority: priority === undefined ? null : Number(priority),
-          pending,
-          session: claudeSession(flags),
-        });
-        noteChatCard(hub.db, r.id);
-        const c = getCard(hub.db, r.id);
-        print({
-          status: "ok",
-          ...(c ? cardOut(c) : { id: r.id }),
-          group: c?.group,
-          replaced: r.replaced || undefined,
-          pictures: pictures.length ? pictures.map((p) => p.name) : undefined,
-          warnings: warnings.length ? warnings : undefined,
-          ...(pending.length && checked ? draftOut(r.id, checked) : { next: postedNext(r.id) }),
-        });
-      });
-    }
-    case "patch":
-      return cmdCardPatch(args, flags);
-    case "reply": {
-      // The crewmate that wrote a card speaks in its thread: plain words, never a new version of the card.
-      const task = str("task");
-      if (!task) return usage("card reply needs --task <your task id>", "card");
-      let words: string;
-      try {
-        const f = str("body");
-        words = (
-          f ? (f === "-" ? await readStdin() : fs.readFileSync(f, "utf8")) : args.join(" ")
-        ).trim();
-      } catch (err) {
-        return fail(`cannot read the words: ${messageOf(err)}`);
-      }
-      if (!words)
-        return usage("card reply needs the words: --body <file>|-, or after the flags", "card");
-      if (words.length > MAX_REPLY_TEXT)
-        return fail(`the reply is over ${MAX_REPLY_TEXT} characters`);
-      const fmDir = str("firstmate") ?? (process.env.FM_HOME || undefined);
-      const fmHome = fmDir && fs.existsSync(fmDir) ? fs.realpathSync(fmDir) : (fmDir ?? null);
-      return withHub(true, (hub) => {
-        const home = taskHome(hub.db, task, fmHome, str("project") ?? null);
-        const row = home
-          ? (hub.db
-              .prepare(
-                "SELECT id FROM cards WHERE source = 'firstmate' AND source_ref = ? AND task_key = ?",
-              )
-              .get(home, task) as { id: string } | undefined)
-          : undefined;
-        const card = row ? getCard(hub.db, row.id) : null;
-        if (!card) return fail(`no card for task ${task}`);
-        recordCrewmate(hub.db, card.id, card.source_ref, words);
-        print({
-          status: "ok",
-          id: card.id,
-          next: "The owner sees it in the card's thread. End your turn: their answer arrives in your steering inbox.",
-        });
-      });
-    }
-    case undefined:
-    case "list": {
-      const group = str("group");
-      if (group && !(CARD_GROUPS as readonly string[]).includes(group))
-        return usage(`--group is one of: ${CARD_GROUPS.join(", ")}`, "card");
-      const sort = str("sort");
-      if (sort && sort !== "attention" && sort !== "newest" && sort !== "oldest")
-        return usage("--sort is attention, newest or oldest", "card");
-      return withHub(false, (hub) => {
-        const cards = listCards(hub.db, {
-          group,
-          kind: str("kind"),
-          project: str("project"),
-          sort: sort as CardFilter["sort"],
-        });
-        if (!cards.length) return print({ cards: "none" });
-        const groups: Printed = {};
-        for (const c of cards) ((groups[c.group] ??= []) as Printed[]).push(cardOut(c));
-        print(groups);
-      });
-    }
-    case "seen": {
-      if (!flags.all && !args.length) return usage("card seen needs card ids, or --all", "card");
-      return withHub(true, (hub) =>
-        print({ status: "ok", seen: markSeen(hub.db, flags.all ? null : args) }),
-      );
-    }
-    case "done": {
-      if (!args[0]) return usage("card done needs a card id", "card");
-      return withHub(true, (hub) =>
-        markDone(hub.db, args[0])
-          ? print({ status: "ok", id: args[0] })
-          : fail(`no card ${args[0]}`),
-      );
-    }
-    case "answer": {
-      if (!args[0]) return usage("card answer needs a card id", "card");
-      const wait = str("wait");
-      const waitMs = wait === undefined ? 0 : parseDuration(wait);
-      if (waitMs === null) return usage("--wait is a duration like 30s, 10m or 2h", "card");
-      const until = Date.now() + waitMs;
-      let hub: Hub;
-      try {
-        hub = await openHubDirect({ write: false });
-      } catch (err) {
-        return fail(`${hubDbFile()} cannot be opened: ${messageOf(err)}`);
-      }
-      try {
-        for (;;) {
-          const c = getCard(hub.db, args[0]);
-          if (!c) return fail(`no card ${args[0]}`);
-          if (c.answer) {
-            print({
-              id: c.id,
-              title: c.title,
-              answered: shortDate(c.answer.sent_at ?? c.updated_at),
-              action: c.answer.action ?? undefined,
-              declined: c.answer.declined ? "none of these" : undefined,
-              reply: c.answer.reply ?? undefined,
-              // One block, so each line reads as it was worded.
-              answers: c.answer.questions?.length
-                ? `${[
-                    // Picks sent with words alone inform them; they approve nothing.
-                    ...(c.answer.reply && !c.answer.action ? [REPLY_SETTINGS_HEAD] : []),
-                    ...questionLines(c.answer.questions),
-                  ].join("\n")}\n`
-                : undefined,
-              values: c.answer.values ?? undefined,
-              notes: c.answer.notes.length ? c.answer.notes : undefined,
-              next: `Post again with the same --project and --task to ask a follow-up; \`${BIN} card done ${c.id}\` when finished.`,
-            });
-            return await takeOwnAnswer(c.id, c.answer.sent_at, flags);
-          }
-          if (Date.now() >= until)
-            return print({
-              id: c.id,
-              answer: "none yet",
-              pending: c.draft?.pending.join(", "),
-              next: c.draft
-                ? `The card is still being written, so the owner cannot answer it yet: \`${BIN} card patch ${c.id} --body -\` writes \`${c.draft.pending[0]}\`.`
-                : `\`${BIN} card answer ${c.id} --wait 30m\` waits for it`,
-            });
-          await new Promise((r) => setTimeout(r, 1000));
-        }
-      } finally {
-        hub.close();
-      }
-    }
-    case "firstmate": {
-      if (!args[0])
-        return withHub(false, (hub) => {
-          const sources = listSources(hub.db);
-          print(
-            sources.length
-              ? {
-                  firstmate: sources.map((s) => ({
-                    home: s.home,
-                    ledger: ledgerOn(s.home)
-                      ? "on"
-                      : "off: create config/fleet-ledger in the home to turn it on",
-                    read: `${s.ledger_offset} bytes`,
-                    brief: briefState(s.home),
-                    mothership: mateTold(hub.db, s.home),
-                    error: s.error ?? undefined,
-                  })),
-                }
-              : {
-                  firstmate: "none",
-                  next: `\`${BIN} card firstmate <home>\` reads a firstmate home`,
-                },
-          );
-        });
-      let home: string;
-      try {
-        home = flags.off && !flags.brief ? path.resolve(args[0]) : firstmateHome(args[0]);
-      } catch (err) {
-        return fail(messageOf(err));
-      }
-      if (flags.brief) return cardBrief(home, args[0], !!flags.off);
-      if (flags.off) {
-        let gone = false;
-        await withHub(true, (hub) => {
-          gone = removeSource(hub.db, fs.existsSync(home) ? fs.realpathSync(home) : home);
-        });
-        return gone ? print({ status: "ok", stopped: home }) : fail(`not reading ${home}`);
-      }
-      let hub: Hub;
-      try {
-        hub = await openHubDirect({ write: true });
-      } catch (err) {
-        return fail(`${hubDbFile()} cannot be opened: ${messageOf(err)}`);
-      }
-      try {
-        const added = addSource(hub.db, home);
-        const r = await syncSource(hub.db, home);
-        const brief = briefState(home);
-        const told = mateTold(hub.db, home);
-        const missing = [
-          ...(brief === "current" ? [] : ["crewmates"]),
-          ...(told === "current" ? [] : ["the Mothership"]),
-        ];
-        print({
-          status: r.error ? "error" : "ok",
-          home,
-          added: added || undefined,
-          ledger: ledgerOn(home)
-            ? "on"
-            : `off: firstmate writes no ledger until \`touch ${path.join(home, "config", "fleet-ledger")}\``,
-          applied: r.applied,
-          error: r.error ?? undefined,
-          brief: brief === "current" ? brief : `${brief}: crewmates are not told to post cards`,
-          mothership:
-            told === "current" ? told : `${told}: the Mothership is not told to post cards`,
-          next: `The server reads each new ledger line within half a second while it runs (\`${BIN} server install\` keeps one running); \`${BIN} card list\` shows the cards.${missing.length ? ` \`${BIN} card firstmate ${shellWord(args[0])} --brief\` tells ${missing.join(" and ")} to post cards: a short section in the home's config/brief-include.md (firstmate puts it in every crewmate's brief) and one inbox note to the Mothership.` : ""}`,
-        });
-        if (r.error) process.exitCode = 1;
-      } finally {
-        hub.close();
-      }
-      return;
-    }
-    case "no-mistakes":
-    case "github": {
-      const kind: SourceKind = sub;
-      let homes: string[];
-      if (kind === "github") {
-        homes = args.map((a) => repoName(a) ?? "");
-        const bad = args.find((_, i) => !homes[i]);
-        if (bad !== undefined) return fail(`${bad} is not owner/repo`);
-        if (flags.off && !homes.length) return fail("name the repository to stop reading");
-      } else if (flags.off) {
-        const dir = path.resolve(args[0] ?? nmHomeOff());
-        homes = [fs.existsSync(dir) ? fs.realpathSync(dir) : dir];
-      } else {
-        try {
-          homes = [nmHome(args[0])];
-        } catch (err) {
-          return fail(messageOf(err));
-        }
-      }
-      if (!homes.length || flags.off) {
-        let gone: string[] = [];
-        let read: Printed[] = [];
-        await withHub(!!flags.off, (hub) => {
-          if (flags.off) gone = homes.filter((h) => removeSource(hub.db, h, kind));
-          else
-            read = listSources(hub.db, kind).map((s) => ({
-              [kind === "github" ? "repo" : "home"]: s.home,
-              error: s.error ?? undefined,
-            }));
-        });
-        if (flags.off)
-          return gone.length
-            ? print({ status: "ok", stopped: gone })
-            : fail(`not reading ${homes.join(", ")}`);
-        return print(
-          read.length
-            ? { [kind]: read }
-            : {
-                [kind]: "none",
-                next:
-                  kind === "github"
-                    ? `\`${BIN} card github <owner/repo>...\` reads their pull requests with your gh login`
-                    : `\`${BIN} card no-mistakes\` reads ~/.no-mistakes (or NM_HOME)`,
-              },
-        );
-      }
-      let hub: Hub;
-      try {
-        hub = await openHubDirect({ write: true });
-      } catch (err) {
-        return fail(`${hubDbFile()} cannot be opened: ${messageOf(err)}`);
-      }
-      try {
-        const out: Printed[] = [];
-        for (const home of homes) {
-          const added = addSource(hub.db, home, Date.now(), kind);
-          const error = await syncOther(hub.db, kind, home);
-          out.push({
-            [kind === "github" ? "repo" : "home"]: home,
-            added: added || undefined,
-            error: error ?? undefined,
-          });
-          if (error) process.exitCode = 1;
-        }
-        print({
-          status: process.exitCode ? "error" : "ok",
-          sources: out,
-          next: `The server reads ${kind === "github" ? "them every 3 minutes" : "it every minute"} while it runs (\`${BIN} server install\` keeps one running); \`${BIN} card list\` shows the cards; --off stops.`,
-        });
-      } finally {
-        hub.close();
-      }
-      return;
-    }
-    case "sync": {
-      let hub: Hub;
-      try {
-        hub = await openHubDirect({ write: true });
-      } catch (err) {
-        return fail(`${hubDbFile()} cannot be opened: ${messageOf(err)}`);
-      }
-      try {
-        const out: Printed[] = [];
-        for (const s of listSources(hub.db)) {
-          const r = await syncSource(hub.db, s.home);
-          out.push({ home: s.home, applied: r.applied, error: r.error ?? undefined });
-          if (r.error) process.exitCode = 1;
-        }
-        for (const kind of ["no-mistakes", "github"] as const)
-          for (const s of listSources(hub.db, kind)) {
-            const error = await syncOther(hub.db, kind, s.home);
-            out.push({ [kind === "github" ? "repo" : "home"]: s.home, error: error ?? undefined });
-            if (error) process.exitCode = 1;
-          }
-        const unread = await syncCardPrs(hub.db);
-        print({
-          status: process.exitCode ? "error" : "ok",
-          sources: out.length ? out : "none",
-          unread_prs: unread.length ? unread.join("\n") : undefined,
-        });
-      } finally {
-        hub.close();
-      }
-      return;
-    }
-    default:
-      return usage(`no card command ${sub}`, "card");
-  }
-}
-
 async function cmdProject(sub: string | undefined, args: string[], flags: Flags): Promise<void> {
   const need = (n: number, what: string): boolean => {
     if (args.length >= n) return true;
@@ -5621,8 +4734,6 @@ async function main(): Promise<unknown> {
       return usage(messageOf(err), name);
     }
   }
-  // A hook fails quietly whatever is wrong, the state dir included: before it is made here.
-  if (cmd === "chat") return cmdChat(rest[0], rest[1]);
   stateDir();
   switch (cmd) {
     case undefined:
@@ -5651,8 +4762,6 @@ async function main(): Promise<unknown> {
       return cmdHub(rest[0], rest.slice(1), flags);
     case "project":
       return cmdProject(rest[0], rest.slice(1), flags);
-    case "card":
-      return cmdCard(rest[0], rest.slice(1), flags);
     case "archive":
       return cmdArchive(rest[0], true, flags);
     case "unarchive":

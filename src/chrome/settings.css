@@ -104,7 +104,7 @@
   color: var(--foreground);
   text-decoration: none;
 }
-/* The count: the same pill as the frame's counts. */
+/* The count: the sidebar's pill. */
 .set-nav .n {
   padding: 0 calc(var(--spacing) * 1.5);
   border-radius: var(--pill);

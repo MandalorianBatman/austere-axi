@@ -7,7 +7,6 @@
 //   /__austere/installed-packs/<name@version>/pack.js  packs from `components add`
 import { spawn } from "node:child_process";
 import { resolveSibling } from "./assets.ts";
-import { chatStop, isChatId } from "./summary-hook.ts";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -136,7 +135,7 @@ import {
   mergeProjects,
   renameProject,
 } from "./projects.ts";
-import { inTransaction, type ProjectRow } from "./projects.ts";
+import type { ProjectRow } from "./projects.ts";
 import {
   COOKIE,
   LoginCodes,
@@ -183,15 +182,6 @@ import type {
   PagesResponse,
   PagesView,
   ProjectActionResult,
-  CardsResponse,
-  CardAnswersResult,
-  ActivityResponse,
-  ChatActionResponse,
-  ChatLiveResponse,
-  ChatsResponse,
-  NewChatRequest,
-  CardsResult,
-  CrewResponse,
   ProjectsResponse,
   PulseResponse,
   HubBoot,
@@ -204,48 +194,6 @@ import type {
   RevokeInviteResult,
 } from "../shared/hub-api.ts";
 import { splitSpec } from "../shared/packs-meta.ts";
-import {
-  CARD_GROUPS,
-  bodyCardId,
-  cardsNeedYou,
-  cleanAnswer,
-  filesCardId,
-  getCard,
-  inlineProgram,
-  listCards,
-  markDone,
-  markSeen,
-  saveAnswer,
-} from "./cards.ts";
-import type { Card, CardAnswer, CardFilter } from "./cards.ts";
-import { getFile, viewable } from "./card-files.ts";
-import { getPicture, hasPictures } from "./card-pictures.ts";
-import { recordSent, recordTerminal, syncInbox } from "./card-thread.ts";
-import {
-  cardSteps,
-  newestPending,
-  openTerminal,
-  succeededCommands,
-  claimFinished,
-  stepsAllRan,
-  terminalLauncher,
-  writeRun,
-  type FinishedRun,
-} from "./card-terminal.ts";
-import {
-  deliverAnswer,
-  hasSources,
-  type Delivered,
-  listSources,
-  syncOther,
-  syncSource,
-} from "./firstmate.ts";
-import { fleetStamp, ledgerStamp, readActivity, readCrew } from "./fleet-view.ts";
-import { mergePull, syncCardPrs } from "./github.ts";
-import { chatId, chatOf } from "./chats.ts";
-import { ChatError, ChatRunner, IDLE_MS } from "./hub-chat-runner.ts";
-import { getHubChat } from "./hub-chats.ts";
-import { chatPrUrls, chatStamp, listChats, readChatAgent, readChatDetail } from "./chats-read.ts";
 import { Peer } from "./peer.ts";
 import { parseClientFrame } from "../shared/sync.ts";
 import type { ServerPresence } from "../shared/sync.ts";
@@ -363,8 +311,6 @@ export interface FeedbackResponse {
   entries: FeedbackEntry[];
   /** The reader's own note on the page is unread: it, and the notes after it, are another session's. */
   ownUnread?: true;
-  /** Peeking only: the last note read; sent back as `upTo`, it acknowledges these and no later one. */
-  cursor?: number;
 }
 
 /** /api/feedback for a project: the pages that have notes. */
@@ -580,18 +526,10 @@ type ReviewerViewer = {
 type Viewer = OwnerViewer | ReviewerViewer;
 
 /** A browser's event stream. `stalledSince`: when its socket backed up. */
-interface SseStream {
+interface SseClient {
   res: http.ServerResponse;
-  stalledSince?: number;
-}
-
-interface SseClient extends SseStream {
   viewer: Viewer;
-}
-
-/** An open GET /hub/api/events, with the pulse it was sent last. */
-interface HubStream extends SseStream {
-  sent: string;
+  stalledSince?: number;
 }
 
 /** An agent's poll waiting for notes. */
@@ -687,14 +625,10 @@ const SSE_MAX_BUFFER = 1 << 20;
 const SSE_STALL_MS = 5_000;
 const SSE_HARD_MAX = 32 << 20;
 const SSE_MAX_PER_REVIEWER = 4;
-/** How often the hub's event streams are checked for a change, while one is open. */
-const HUB_CHECK_MS = 250;
 const MAX_HELD_PER_REVIEWER = 200;
 const SSE_MAX_PER_SESSION = 16;
 // How often a waiting project poll re-reads which pages it covers, to keep their hosted connections right.
 const PROJECT_REFRESH_MS = 30_000;
-/** How often each firstmate home's ledger size is looked at. */
-const LEDGER_MS = 500;
 // How long a page poll's unacknowledged batch keeps its page out of the project poll. An agent that never acknowledges loses the page after this.
 const PAGE_HOLD_MS = 10 * 60_000;
 /**
@@ -777,19 +711,6 @@ export async function runServer({
   const changes = new ChangeCounter();
   const pulseRun = crypto.randomBytes(4).toString("hex");
   const pulseMs = msEnv("AUSTERE_AXI_PULSE_MS", 5000);
-  const hubStreams = new Set<HubStream>();
-  // The chats the hub starts itself. A turn beginning or ending in one moves the pulse at once; streamed words are read from `/live`.
-  const chatRunner = new ChatRunner({
-    db: hub.db,
-    changed: () => checkHub(),
-    idleMs: msEnv("AUSTERE_AXI_CHAT_IDLE_MS", IDLE_MS),
-    port,
-  });
-  /** Runs only while a hub stream is open: hub.db and the Mothership's files have no change event to wait for. */
-  let hubCheck: NodeJS.Timeout | null = null;
-  let hubChecking = false;
-  // After the pulse state above: starting a chat reaches checkHub().
-  chatRunner.resumeCut();
   // The account's pages on austere cloud, for the hub's list: asked with the account's token, which stays here.
   const cloudPages = cloudPagesReader(log);
   const devices = new DeviceStore(store.db);
@@ -1605,22 +1526,6 @@ export async function runServer({
     return value != null && safeEqual(value, ownerCookieValue);
   }
 
-  /**
-   * The owner, in a browser on this computer: what may open a terminal here. The loopback listener decides it;
-   * the headers only narrow it, since a proxy or a tunnel on this computer also arrives on loopback.
-   */
-  function onOwnersComputer(req: http.IncomingMessage): boolean {
-    return (
-      via(req) === "loopback" &&
-      isLoopback(req.socket.remoteAddress) &&
-      ["127.0.0.1", "localhost", "[::1]"].includes(hostOnly(req.headers.host)) &&
-      !req.headers.forwarded &&
-      !req.headers["x-forwarded-for"] &&
-      !req.headers["x-forwarded-host"] &&
-      isOwner(req)
-    );
-  }
-
   /** The 403 text for a request that is not the owner. On loopback it is most likely the owner in a browser without the cookie yet. */
   function notOwner(
     req: http.IncomingMessage,
@@ -1921,7 +1826,7 @@ export async function runServer({
    * A backlog over SSE_MAX_BUFFER is forgiven for SSE_STALL_MS (one large event, and the small ones right after it,
    * must not cut off a viewer that is reading); past SSE_HARD_MAX the client is dropped at once.
    */
-  function sseWrite<C extends SseStream>(set: Set<C>, c: C, msg: string): void {
+  function sseWrite(set: Set<SseClient>, c: SseClient, msg: string): void {
     const queued = c.res.writableLength;
     if (
       queued > SSE_HARD_MAX ||
@@ -2981,22 +2886,6 @@ export async function runServer({
           : decideRequest(body.id, route.slice("share/".length), body);
       return "error" in done ? send(res, done.status, { error: done.error }) : send(res, 200, done);
     }
-    // `chat hook stop`: writes only files beside the chat's summary page.
-    if (route === "chat/stop") {
-      const { chat, git } = body;
-      if (!isChatId(chat) || !(git === undefined || git === null || typeof git === "string"))
-        return send(res, 400, { error: "chat (a session id) and git (a digest) are expected" });
-      return send(
-        res,
-        200,
-        chatStop(
-          store.db,
-          chatOf(store.db, chat) ?? chat,
-          git,
-          () => !res.destroyed && !req.socket.destroyed,
-        ),
-      );
-    }
     // `attach on|off|inherit` at a terminal while this server runs: written here, so open owner tabs hear it.
     if (route === "attach") {
       let where: AttachWhere;
@@ -3184,10 +3073,10 @@ export async function runServer({
     if (route === "feedback") {
       // A later agent session catching up: what no agent has acted on yet.
       // Unless peeking, pending entries count as received, so a poll does not repeat them.
-      const { entries, fresh, ownUnread, cursor } = store.feedback(s, {
+      const { entries, fresh, ownUnread } = store.feedback(s, {
         all: !!body.all,
         peek: !!body.peek,
-        upTo: Math.min(runCap(s, body) ?? Infinity, seqParam(body.upTo) ?? Infinity),
+        upTo: runCap(s, body) ?? Infinity,
         own: ownKeys(caller, body),
         reader: caller ? sessionKey(caller) : null,
       });
@@ -3199,7 +3088,6 @@ export async function runServer({
         session: publicSession(s),
         entries,
         ownUnread: ownUnread || undefined,
-        cursor: body.peek ? cursor : undefined,
       } satisfies FeedbackResponse);
     }
 
@@ -3458,128 +3346,6 @@ export async function runServer({
     return ok;
   }
 
-  /**
-   * A card frame is sandboxed like an artifact frame, so its pictures carry no cookie either: a card with pictures
-   * is shown at `/hub/card/<id>/a/<token>/`, and their names resolve against that. The cards are the owner's alone,
-   * so the token is one per card, the same across posts; it opens that card's page and the pictures of the body it
-   * shows (another card's, when `onePerPr` lent it one).
-   */
-  function cardToken(id: string): string {
-    return crypto
-      .createHmac("sha256", ownerToken)
-      .update(`austere-axi card asset\0${id}`)
-      .digest("base64url");
-  }
-
-  function serveCardPage(res: http.ServerResponse, card: Card) {
-    const program = inlineProgram(card.body);
-    return send(
-      res,
-      200,
-      `<!doctype html>\n<html lang="en" data-austere-card data-austere-served="${card.updated_at}">\n<head>\n<meta charset="utf-8">\n<title>${escapeHtml(card.title)}</title>\n<script src="/__austere/austere.js?v=${VERSION}"></script>\n</head>\n<body>\n<script type="text/openui">\n${program}\n</script>\n</body>\n</html>\n`,
-      {
-        "content-type": "text/html; charset=utf-8",
-        "content-security-policy": ARTIFACT_CSP,
-        // The address no longer changes with the card, and a frame loaded again must carry its newest body.
-        "cache-control": "no-store",
-      },
-    );
-  }
-
-  /** `rest` is what follows the token: nothing for the card's page, else a picture's name. */
-  function serveCardAsset(res: http.ServerResponse, id: string, rest: string) {
-    const card = getCard(hub.db, id);
-    if (!card) return send(res, 404, "no such card");
-    if (!rest) return serveCardPage(res, card);
-    let name: string;
-    try {
-      name = decodeURIComponent(rest);
-    } catch {
-      return send(res, 400, "bad path");
-    }
-    const picture = getPicture(hub.db, bodyCardId(card), name);
-    if (!picture) return send(res, 404, "not found");
-    res.writeHead(200, {
-      "content-type": picture.type,
-      "content-length": picture.data.byteLength,
-      "cache-control": "no-cache",
-      "x-content-type-options": "nosniff",
-      "content-security-policy": ARTIFACT_CSP,
-    });
-    res.end(picture.data);
-  }
-
-  /** Its own label: the card frame knows the frame token in its address, which must not open the files. */
-  function cardFileToken(id: string): string {
-    return crypto
-      .createHmac("sha256", ownerToken)
-      .update(`austere-axi card file\0${id}`)
-      .digest("base64url");
-  }
-
-  /**
-   * One attached file: shown in the browser when it can be, downloaded with `?save` or when it cannot. Byte ranges
-   * are answered because a video seeks by them, and Safari plays none without.
-   */
-  function serveCardFile(
-    req: http.IncomingMessage,
-    res: http.ServerResponse,
-    url: URL,
-    id: string,
-    encoded: string,
-  ) {
-    let name: string;
-    try {
-      name = decodeURIComponent(encoded);
-    } catch {
-      return send(res, 400, "bad path");
-    }
-    const card = getCard(hub.db, id);
-    const file = card && getFile(hub.db, filesCardId(card), name);
-    if (!file) return send(res, 404, "not found");
-    const inline = viewable(file.type) && !url.searchParams.has("save");
-    const size = file.data.byteLength;
-    // RFC 5987: encodeURIComponent leaves ' ( ) * which the syntax reserves.
-    const utf8 = encodeURIComponent(file.name).replace(
-      /['()*]/g,
-      (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-    );
-    const headers: http.OutgoingHttpHeaders = {
-      "content-type": file.type === "text/plain" ? "text/plain; charset=utf-8" : file.type,
-      "content-disposition": `${inline ? "inline" : "attachment"}; filename="${file.name.replace(/[^ !#-[\]-~]/g, "_")}"; filename*=UTF-8''${utf8}`,
-      "accept-ranges": "bytes",
-      "cache-control": "private, no-cache",
-      "x-content-type-options": "nosniff",
-      // Chrome draws no PDF in a sandboxed document; its viewer gives the PDF no access to this origin. Chrome 158
-      // loads no video into a sandboxed document of an opaque origin. Neither sandbox lets a script run.
-      ...(file.type === "application/pdf"
-        ? {}
-        : {
-            "content-security-policy": file.type.startsWith("video/")
-              ? "sandbox allow-same-origin"
-              : "sandbox",
-          }),
-    };
-    const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ""));
-    if (range && (range[1] || range[2])) {
-      // `-n` is the last n bytes.
-      const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
-      const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
-      if (start > end) {
-        res.writeHead(416, { "content-range": `bytes */${size}` });
-        return res.end();
-      }
-      res.writeHead(206, {
-        ...headers,
-        "content-length": end - start + 1,
-        "content-range": `bytes ${start}-${end}/${size}`,
-      });
-      return res.end(file.data.subarray(start, end + 1));
-    }
-    res.writeHead(200, { ...headers, "content-length": size });
-    res.end(file.data);
-  }
-
   function serveArtifact(
     req: http.IncomingMessage,
     res: http.ServerResponse,
@@ -3695,16 +3461,14 @@ ${FAVICON_LINK}
    * The owner's app: the hub and the owner's review pages, a client app over /hub/api and /s/<id> (src/chrome/shell.tsx).
    * Served at / for the hub, and at /s/<id> with that page's boot (`page`) so it opens without a round trip.
    */
-  function hubShell(req: http.IncomingMessage, page?: ReturnType<typeof pageBoot>): string {
+  function hubShell(page?: ReturnType<typeof pageBoot>): string {
     const boot = {
       version: VERSION,
       home: os.homedir(),
       sep: path.sep,
       theme: requests.theme(),
       pulse: pulseMs,
-      events: true,
       run: pulseRun,
-      ...(onOwnersComputer(req) && terminalLauncher() ? { terminal: true } : {}),
     } satisfies HubBoot;
     // The route's class is there from the first paint: shell.css keeps each route's rules to it (review.css, hub.css).
     return `<!doctype html>
@@ -3734,239 +3498,11 @@ ${FAVICON_LINK}
     return Boolean(s && listener(s));
   }
 
-  /** Hand the owner's answer to where the card came from and keep it: the card moves to Sent. */
-  async function answerCard(
-    card: Card,
-    answer: CardAnswer,
-  ): Promise<Omit<CardAnswersResult["results"][number], "id">> {
-    let via = "card answer";
-    let delivered: Delivered | null = null;
-    // A GitHub merge card's button merges; anything else on a GitHub card is kept on the card only.
-    if (
-      card.source === "github" &&
-      card.kind === "merge" &&
-      answer.action &&
-      card.actions.some((a) => a.label === answer.action)
-    ) {
-      try {
-        via = await mergePull(hub.db, card, answer.action);
-      } catch (err) {
-        const why = (err as { stderr?: unknown }).stderr;
-        return {
-          sent: false,
-          error:
-            `gh: ${(typeof why === "string" && why.trim()) || (err instanceof Error ? err.message : String(err))}`.slice(
-              0,
-              500,
-            ),
-        };
-      }
-    } else if (card.source === "firstmate") {
-      if (!listSources(hub.db).some((s) => s.home === card.source_ref)) {
-        return { sent: false, error: "that firstmate home is no longer read" };
-      }
-      try {
-        delivered = await deliverAnswer(card.source_ref, card, answer, { db: hub.db });
-        via = delivered.via;
-      } catch (err) {
-        const why = (err as { stderr?: unknown }).stderr;
-        return {
-          sent: false,
-          error:
-            `firstmate: ${(typeof why === "string" && why.trim()) || (err instanceof Error ? err.message : String(err))}`.slice(
-              0,
-              500,
-            ),
-        };
-      }
-    }
-    const sentRow = (at: number) => {
-      if (delivered)
-        recordSent(hub.db, {
-          ref: card.id,
-          home: card.source_ref,
-          text: delivered.text,
-          at,
-          note: delivered.note,
-          crewmate: delivered.crewmate ?? null,
-          fallback: delivered.fallback ?? null,
-        });
-    };
-    // A pass that wrote the card while the command ran (GitHub already says merged; fm-send's own close, or the
-    // crewmate's first status line) has the newer state: keep it, and still put what was sent in the thread.
-    const now = getCard(hub.db, card.id);
-    if (now && now.updated_at !== card.updated_at) {
-      sentRow(Date.now());
-      return { sent: true, via, version: now.updated_at };
-    }
-    const at = Math.max(Date.now(), card.updated_at + 1);
-    inTransaction(hub.db, () => {
-      saveAnswer(hub.db, card.id, { ...answer, via }, at);
-      sentRow(at);
-    });
-    return { sent: true, via, version: at };
-  }
-
-  /** Runs opened from a card's step that have ended: their output goes to the thread, and may answer Done. */
-  async function finishRuns() {
-    for (const run of claimFinished(stateDir())) {
-      try {
-        await finishRun(run);
-      } catch (err) {
-        log("terminal", run.card, err instanceof Error ? err.message : String(err));
-      }
-    }
-  }
-
-  async function finishRun(run: FinishedRun) {
-    const card = getCard(hub.db, run.card);
-    if (!card) return;
-    const home = card.source === "firstmate" ? card.source_ref : "";
-    const head = `Step ${run.step} ${run.status === 0 ? "done" : "failed"}: exit status ${run.status}`;
-    recordTerminal(hub.db, card.id, home, run.output ? `${head}\n${run.output}` : head);
-    // Done says the owner is through with the card, so only a card whose steps have all run, and that asks
-    // nothing else, is answered for them.
-    if (run.status !== 0 || card.updated_at !== run.version || card.state !== "open") return;
-    if (!card.actions.some((a) => a.label === "Done")) return;
-    if (!stepsAllRan(card.body, succeededCommands(stateDir(), card.id, run.version))) return;
-    const sent = await answerCard(card, {
-      action: "Done",
-      values: null,
-      reply: "Ran in your terminal with exit status 0.",
-      notes: [],
-      ran_on: run.version,
-    });
-    if (!sent.sent)
-      recordTerminal(hub.db, card.id, home, `Done was not sent: ${sent.error}. Press Done.`);
-  }
-
-  /** While a run waits for its result the folder is read each second, and for an hour the server does not idle out. */
-  let runWatch: ReturnType<typeof setInterval> | null = null;
-  function watchRuns() {
-    if (runWatch) return;
-    let busy = false;
-    runWatch = setInterval(() => {
-      if (busy) return;
-      busy = true;
-      void finishRuns().finally(() => {
-        busy = false;
-        const newest = newestPending(stateDir());
-        if (newest !== null && Date.now() - newest < 60 * 60 * 1000) activity();
-        else if (newest === null && runWatch) {
-          clearInterval(runWatch);
-          runWatch = null;
-        }
-      });
-    }, 1000);
-    runWatch.unref();
-  }
-
-  /** `POST /hub/api/cards/<id>/terminal`: open this computer's terminal on a command the card shows. */
-  async function runInTerminal(req: http.IncomingMessage, res: http.ServerResponse, id: string) {
-    if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
-    // A browser always names the origin of a POST; `checkOrigin` has refused a foreign one.
-    if (!req.headers.origin || !onOwnersComputer(req))
-      return send(res, 403, {
-        error: "Run in Terminal works only in a browser on the computer austere-axi runs on",
-      });
-    const { version, command } = await readBody(req, 128 * 1024);
-    const card = getCard(hub.db, id);
-    if (!card) return send(res, 404, { error: "no such card" });
-    if (version !== card.updated_at)
-      return send(res, 409, { error: "the card changed since you opened it" });
-    if (card.draft) return send(res, 409, { error: "the card is still being written" });
-    const step = cardSteps(card.body).steps.find((s) => s.command && s.command === command);
-    if (!step) return send(res, 409, { error: "that command is not on this card" });
-    const launcher = terminalLauncher();
-    if (!launcher) return send(res, 409, { error: "no terminal was found on this computer" });
-    const run = writeRun(stateDir(), {
-      card: id,
-      version: card.updated_at,
-      command: step.command,
-      step: step.step,
-    });
-    try {
-      await openTerminal(launcher, run.script);
-    } catch (err) {
-      fs.rmSync(run.dir, { recursive: true, force: true });
-      return send(res, 500, { error: err instanceof Error ? err.message : String(err) });
-    }
-    watchRuns();
-    return send(res, 200, { ok: true });
-  }
-
-  /** What GET /hub/api/pulse answers now. */
-  async function pulseNow(): Promise<PulseResponse> {
-    const tick = `${pulseRun}.${await changes.read()}`;
-    const homes = listSources(hub.db).map((s) => s.home);
-    return {
-      tick,
-      // firstmate's ledgers are files too, and so are the crewmates' own sessions: `fleet` follows their size (no screen reads it now).
-      fleet: fleetStamp(hub.db, homes),
-      // A chat is a session's own record, a file too.
-      chats: `${chatStamp(hub.db)}.${chatRunner.rev}`,
-      run: pulseRun,
-    };
-  }
-
-  /** Send the pulse to every hub stream that was not sent this one. */
-  async function pushPulse(): Promise<void> {
-    const now = JSON.stringify(await pulseNow());
-    if (stopping) return;
-    for (const c of Array.from(hubStreams)) {
-      if (c.sent === now) continue;
-      c.sent = now;
-      sseWrite(hubStreams, c, `event: pulse\ndata: ${now}\n\n`);
-    }
-  }
-
-  function checkHub(): void {
-    // A stream dropped for its backlog leaves the set without this timer hearing of it.
-    if (!hubStreams.size) return stopHubCheck();
-    if (hubChecking) return;
-    hubChecking = true;
-    void pushPulse()
-      .catch((err: unknown) => log("events", err instanceof Error ? err.message : String(err)))
-      .finally(() => {
-        hubChecking = false;
-      });
-  }
-
-  function stopHubCheck(): void {
-    if (hubCheck) clearInterval(hubCheck);
-    hubCheck = null;
-  }
-
-  /**
-   * GET /hub/api/events: the pulse as a server-sent event, once now and again when it changes. It is not counted as
-   * use and is in no set the idle check reads: an open tab never keeps an idle server up.
-   */
-  async function hubEvents(res: http.ServerResponse): Promise<void> {
-    res.writeHead(200, {
-      "content-type": "text/event-stream",
-      "cache-control": "no-store",
-      connection: "keep-alive",
-      "x-accel-buffering": "no",
-    });
-    res.write("retry: 2000\n\n");
-    const c: HubStream = { res, sent: "" };
-    hubStreams.add(c);
-    const hb = setInterval(() => sseWrite(hubStreams, c, ": hb\n\n"), 20_000);
-    res.on("close", () => {
-      clearInterval(hb);
-      hubStreams.delete(c);
-      if (!hubStreams.size) stopHubCheck();
-    });
-    await pushPulse();
-    if (hubStreams.size && !stopping) hubCheck ??= setInterval(checkHub, HUB_CHECK_MS);
-  }
-
   /**
    * The hub shell's data, the owner's only: GET /hub/api/projects, /pages?project=&view=open|all|archived,
    * /inbox?project=, /sidebar, /sidebar/project/<id>?after=, /search?q=, /page/<copy id>, /notes?q=&status=&project=&author=&device=, /runs?project=,
    * /cloud/pages (the account's pages on austere cloud that are not pages here; cloud-pages.ts),
-   * /pulse (whether anything changed) and /events (the same, pushed): the two routes here that are not counted as use;
-   * POST /hub/api/cards/<id>/terminal {version, command} (CardTerminalRequest; from this computer only);
+   * /pulse (whether anything changed: the one route here that is not counted as use);
    * POST /hub/api/page/<copy id>/archive (every open copy of the page) and /unarchive (every archived copy); with `{ids}`, exactly those copies of the page (Undo);
    * POST /hub/api/page/<copy id>/pin and /unpin, and /hub/api/pins/order {ids} (PinResult);
    * POST /hub/api/page/<copy id>/move {move} (MoveResult).
@@ -4047,141 +3583,14 @@ ${FAVICON_LINK}
     }
     if (route === "settings" || route.startsWith("settings/") || route.startsWith("projects/"))
       return hubSettings(req, res, route);
-    // Chats the hub starts and talks to (hub-chat-runner.ts).
-    const chatPost =
-      route === "chats"
-        ? [route, ""]
-        : /^chats\/([\w-]{1,128})\/(send|stop|settings|subchat)$/.exec(route);
-    if (chatPost && (req.method === "POST" || route !== "chats")) {
-      if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
-      const body = await readBody(req, 64 * 1024);
-      try {
-        const id = chatPost[1] === route ? "" : chatPost[1];
-        const verb = chatPost[2] ?? "";
-        if (!id) {
-          const row = await chatRunner.create(body as unknown as NewChatRequest);
-          return send(res, 200, { ok: true, id: row.id } satisfies ChatActionResponse);
-        }
-        if (!getHubChat(hub.db, id)) return send(res, 404, { error: "no such hub chat" });
-        if (verb === "send") await chatRunner.send(id, body.text as string);
-        else if (verb === "stop") chatRunner.stop(id);
-        else if (verb === "settings") chatRunner.setSubchats(id, body.subchats);
-        else {
-          const row = await chatRunner.subchat(id, body.task as string);
-          return send(res, 200, { ok: true, id: row.id } satisfies ChatActionResponse);
-        }
-        return send(res, 200, { ok: true, id } satisfies ChatActionResponse);
-      } catch (err) {
-        if (err instanceof ChatError) return send(res, err.status, { error: err.message });
-        throw err;
-      }
-    }
-    if (route === "cards/seen") {
-      if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
-      const { ids, all } = await readBody(req, 64 * 1024);
-      if (all !== true && !(Array.isArray(ids) && ids.every((x) => typeof x === "string")))
-        return send(res, 400, { error: "ids must be an array of card ids, or all: true" });
-      return send(res, 200, {
-        ok: true,
-        seen: markSeen(hub.db, all === true ? null : (ids as string[])),
-      } satisfies CardsResult);
-    }
-    if (route === "cards/answers") {
-      if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
-      const { answers } = await readBody(req, 512 * 1024);
-      if (!Array.isArray(answers) || !answers.length || answers.length > 100)
-        return send(res, 400, { error: "answers must be a list of 1 to 100 {id, answer}" });
-      const results: CardAnswersResult["results"] = [];
-      // One at a time: a firstmate command per answer, in the order the owner gave them.
-      for (const x of answers as { id?: unknown; version?: unknown; answer?: unknown }[]) {
-        const id = typeof x?.id === "string" ? x.id : "";
-        const card = /^[a-f0-9]{12}$/.test(id) ? getCard(hub.db, id) : null;
-        if (!card) {
-          results.push({ id, sent: false, error: "no such card" });
-          continue;
-        }
-        // An answer to an older version of the card (posted again, or already answered) would answer a question
-        // nobody is asking now.
-        if (x.version !== card.updated_at) {
-          results.push({ id, sent: false, error: "the card changed since you answered it" });
-          continue;
-        }
-        if (card.draft) {
-          results.push({ id, sent: false, error: "the card is still being written" });
-          continue;
-        }
-        const answer = cleanAnswer(x.answer);
-        if (typeof answer === "string") {
-          results.push({ id, sent: false, error: answer });
-          continue;
-        }
-        results.push({ id, ...(await answerCard(card, answer)) });
-      }
-      return send(res, 200, { ok: true, results } satisfies CardAnswersResult);
-    }
-    const cardRun = /^cards\/([a-f0-9]{12})\/terminal$/.exec(route);
-    if (cardRun) return runInTerminal(req, res, cardRun[1]);
-    const cardDone = /^cards\/([a-f0-9]{12})\/done$/.exec(route);
-    if (cardDone) {
-      if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
-      return markDone(hub.db, cardDone[1])
-        ? send(res, 200, { ok: true } satisfies CardsResult)
-        : send(res, 404, { error: "no such card" });
-    }
     if (req.method !== "GET" && req.method !== "HEAD")
       return send(res, 405, { error: "GET expected" });
-    // A tab left open asks or follows these two: `handle` does not count them as use.
-    if (route === "pulse") return send(res, 200, await pulseNow());
-    if (route === "events") {
-      if (req.method === "GET") await hubEvents(res);
-      else res.end();
-      return;
-    }
-    if (route === "activity")
-      return send(res, 200, readActivity(hub.db) satisfies ActivityResponse);
-    if (route === "crew") return send(res, 200, readCrew(hub.db) satisfies CrewResponse);
-    if (route === "chats")
-      return send(res, 200, { chats: listChats(hub.db) } satisfies ChatsResponse);
-    const liveOf = /^chats\/([\w-]{1,128})\/live$/.exec(route);
-    if (liveOf)
-      return getHubChat(hub.db, liveOf[1])
-        ? send(res, 200, chatRunner.liveOf(liveOf[1]) satisfies ChatLiveResponse)
-        : send(res, 404, { error: "no such hub chat" });
-    if (route.startsWith("chats/")) {
-      const id = chatId(route.slice("chats/".length));
-      const agent = url.searchParams.get("agent");
-      const found =
-        id &&
-        (agent === null ? await readChatDetail(hub.db, id) : readChatAgent(hub.db, id, agent));
-      return found ? send(res, 200, found) : send(res, 404, { error: "no such chat" });
-    }
-    if (route === "cards") {
-      const p = (k: string) => url.searchParams.get(k) || undefined;
-      const group = p("group");
-      if (group && !(CARD_GROUPS as readonly string[]).includes(group))
-        return send(res, 400, { error: `group is one of: ${CARD_GROUPS.join(", ")}` });
-      const sort = p("sort");
-      if (sort && sort !== "attention" && sort !== "newest" && sort !== "oldest")
-        return send(res, 400, { error: "sort is attention, newest or oldest" });
-      const cards = listCards(hub.db, {
-        group,
-        kind: p("kind"),
-        project: p("project"),
-        source: p("source"),
-        q: p("q"),
-        sort: sort as CardFilter["sort"],
-      });
-      // An answer to a home no longer read is refused (below), so the hub keeps a way to put its card away.
-      const homes = new Set(listSources(hub.db).map((s) => s.home));
-      const shown = cards.map((c) =>
-        c.source === "firstmate" && !homes.has(c.source_ref)
-          ? { ...c, unanswerable: true as const }
-          : c,
-      );
+    // Asked every few seconds by a tab left open: `handle` does not count it as use.
+    if (route === "pulse")
       return send(res, 200, {
-        groups: CARD_GROUPS.map((g) => ({ group: g, cards: shown.filter((c) => c.group === g) })),
-      } satisfies CardsResponse);
-    }
+        tick: `${pulseRun}.${await changes.read()}`,
+        run: pulseRun,
+      } satisfies PulseResponse);
     const project = projectParam(url);
     if (route === "projects")
       return send(res, 200, {
@@ -4203,13 +3612,8 @@ ${FAVICON_LINK}
         project: projectField(project),
         ...shellInbox(hub, { project: project.id }, copyListening),
       } satisfies InboxResponse);
-    if (route === "sidebar") {
-      const side = shellSidebar(hub, copyListening);
-      return send(res, 200, {
-        ...side,
-        inbox: { ...side.inbox, cards_need: cardsNeedYou(hub.db) },
-      } satisfies SidebarResponse);
-    }
+    if (route === "sidebar")
+      return send(res, 200, shellSidebar(hub, copyListening) satisfies SidebarResponse);
     const more = /^sidebar\/project\/([A-Za-z0-9_-]{1,100})$/.exec(route);
     if (more) {
       const id = more[1];
@@ -4946,26 +4350,6 @@ ${FAVICON_LINK}
         );
       return signIn(res, url, "login");
     }
-    // A card frame's subresources carry no cookie (see cardToken); the token in the path is their credential.
-    const cardAsset = /^\/hub\/card\/([a-f0-9]{12})\/a\/([A-Za-z0-9_-]{43})\/(.*)$/.exec(
-      url.pathname,
-    );
-    if (
-      cardAsset &&
-      (req.method === "GET" || req.method === "HEAD") &&
-      safeEqual(cardAsset[2], cardToken(cardAsset[1]))
-    )
-      return serveCardAsset(res, cardAsset[1], cardAsset[3]);
-    // A file's own address, as a picture's: a sandboxed document (a video being viewed) sends no cookie.
-    const cardFile = /^\/hub\/card\/([a-f0-9]{12})\/f\/([A-Za-z0-9_-]{43})\/([^/]+)$/.exec(
-      url.pathname,
-    );
-    if (
-      cardFile &&
-      (req.method === "GET" || req.method === "HEAD") &&
-      safeEqual(cardFile[2], cardFileToken(cardFile[1]))
-    )
-      return serveCardFile(req, res, url, cardFile[1], cardFile[3]);
     // The hub lists every page and every note: the owner's only.
     const ownerOnly =
       url.pathname === "/" || url.pathname === "/notes" || url.pathname.startsWith("/hub/");
@@ -4992,12 +4376,10 @@ ${FAVICON_LINK}
     )
       return send(res, 405, "method not allowed", { allow: "GET, HEAD" });
     // Owner browsing the hub keeps the server up. The app's own pulse is not browsing: a tab left open asks every few
-    // seconds or holds its stream, and must not keep an idle server up (as a health probe and a waiting session's wake
-    // poll do not).
-    if (ownerOnly && url.pathname !== "/hub/api/pulse" && url.pathname !== "/hub/api/events")
-      activity();
+    // seconds, and must not keep an idle server up (as a health probe and a waiting session's wake poll do not).
+    if (ownerOnly && url.pathname !== "/hub/api/pulse") activity();
     if (url.pathname === "/")
-      return send(res, 200, hubShell(req), { "content-type": "text/html; charset=utf-8" });
+      return send(res, 200, hubShell(), { "content-type": "text/html; charset=utf-8" });
     // The Notes view moved into the shell; its old links (People's per-device link among them) keep their filters.
     if (url.pathname === "/notes") {
       url.searchParams.set("view", "notes");
@@ -5007,27 +4389,6 @@ ${FAVICON_LINK}
     if (archiveId !== null) return hubArchive(res, archiveId);
     if (url.pathname.startsWith("/hub/open/"))
       return hubOpen(res, url.pathname.slice("/hub/open/".length), url);
-    // A card's body as a page of its own, for the card grid's frames (as an artifact: sandboxed, the runtime only).
-    const cardBody = /^\/hub\/card\/([a-f0-9]{12})$/.exec(url.pathname);
-    if (cardBody) {
-      const card = getCard(hub.db, cardBody[1]);
-      if (!card) return send(res, 404, "no such card");
-      if (!hasPictures(hub.db, bodyCardId(card))) return serveCardPage(res, card);
-      // The browser keeps the fragment (density, theme) over the redirect.
-      res.writeHead(302, {
-        location: `/hub/card/${card.id}/a/${cardToken(card.id)}/${url.search}`,
-        "cache-control": "no-store",
-      });
-      return res.end();
-    }
-    const fileLink = /^\/hub\/card\/([a-f0-9]{12})\/file\/([^/]+)$/.exec(url.pathname);
-    if (fileLink) {
-      res.writeHead(302, {
-        location: `/hub/card/${fileLink[1]}/f/${cardFileToken(fileLink[1])}/${fileLink[2]}${url.search}`,
-        "cache-control": "no-store",
-      });
-      return res.end();
-    }
     if (api) return hubApi(req, res, url);
     if (people) return hubPeople(req, res, url);
     if (url.pathname === "/favicon.ico") return send(res, 204, "");
@@ -5230,7 +4591,7 @@ ${FAVICON_LINK}
     if (sub === "" || sub === "/") {
       watch(s);
       // The owner gets the owner's app opened at this page; a reviewer, the review page alone.
-      const html = who.role === "owner" ? hubShell(req, pageBoot(s, who)) : chromePage(s, who);
+      const html = who.role === "owner" ? hubShell(pageBoot(s, who)) : chromePage(s, who);
       return send(res, 200, html, { "content-type": "text/html; charset=utf-8" });
     }
     if (sub.startsWith("/a/")) return serveArtifact(req, res, s, sub.slice(3));
@@ -5776,10 +5137,6 @@ ${FAVICON_LINK}
       }
       clients.delete(id);
     }
-    // Before hub.db closes: a check after that would read a closed database.
-    stopHubCheck();
-    for (const c of hubStreams) c.res.end();
-    hubStreams.clear();
     for (const [id, poll] of polls) {
       const s = store.get(id);
       if (s && !poll.done) finishPoll(s, poll, { status: "interrupted", reason });
@@ -5793,7 +5150,7 @@ ${FAVICON_LINK}
     for (const server of listeners.values()) server.close();
     // The runs' process trees go first (dispatcher.close waits for them): until then a harness could
     // still write the page, so the lock stays. Everything else is on disk; then a replacement server can take the state dir.
-    void Promise.all([chatRunner.close(), dispatcher.close(), triggers.close()]).finally(() => {
+    void Promise.all([dispatcher.close(), triggers.close()]).finally(() => {
       releaseLock();
       setTimeout(() => {
         changes.close();
@@ -5820,9 +5177,7 @@ ${FAVICON_LINK}
               projectPolls.size > 0 ||
               Array.from(clients.values()).some((set) => set.size > 0) ||
               working ||
-              chatRunner.busy() ||
-              triggersConfigured() ||
-              hasSources(store.db);
+              triggersConfigured();
             if (busy) activity();
             else if (Date.now() - lastActivity > idleMs) shutdown("idle");
           })
@@ -5835,80 +5190,6 @@ ${FAVICON_LINK}
   }
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
-  // Cards: each firstmate home `card firstmate` added, its ledger and inbox every 15 s and its snapshot every fourth
-  // pass. While one is added the server stays up: it is the daemon that reads them.
-  let cardPass = 0;
-  let cardBusy = false;
-  let prBusy = false;
-  const pollMs = msEnv("AUSTERE_AXI_CARD_POLL_MS", 15_000);
-  /** When a source that failed is asked again, and how long it waited last. */
-  const cardWait = new Map<string, number>();
-  const cardBackoff = new Map<string, number>();
-  setInterval(() => {
-    if (cardBusy || stopping) return;
-    cardBusy = true;
-    const snapshot = cardPass++ % 4 === 0;
-    void (async () => {
-      for (const s of listSources(store.db)) {
-        const r = await syncSource(store.db, s.home, { snapshot });
-        if (r.error && r.error !== s.error) log("cards", s.home, r.error);
-        // The thread: what the Mothership took and replied since the last pass.
-        await syncInbox(store.db, s.home);
-      }
-      // no-mistakes every minute (a local read); GitHub every 3 minutes, and after a failure (a rate limit) the
-      // repository waits twice as long each time, up to an hour.
-      for (const kind of ["no-mistakes", "github"] as const)
-        for (const s of listSources(store.db, kind)) {
-          if ((cardWait.get(s.home) ?? 0) > Date.now()) continue;
-          const every = kind === "github" ? 12 : 4;
-          if ((cardPass - 1) % every !== 0 && !cardWait.has(s.home)) continue;
-          // Its pull requests count as read for two of its intervals: a pass can come late.
-          const error = await syncOther(store.db, kind, s.home, 24 * pollMs);
-          if (!error) {
-            cardWait.delete(s.home);
-            cardBackoff.delete(s.home);
-            continue;
-          }
-          const wait = Math.min(3_600_000, (cardBackoff.get(s.home) ?? every * pollMs) * 2);
-          cardBackoff.set(s.home, wait);
-          // From when it failed: the passes before it may have taken minutes.
-          cardWait.set(s.home, Date.now() + wait);
-          if (error !== s.error) log("cards", s.home, error);
-        }
-      // The status line of every card that names a pull request; a failed read is logged once per wait. Not awaited:
-      // gh can take long for each, and the next pass's ledgers and replies must not wait for it.
-      if (prBusy) return;
-      prBusy = true;
-      void syncCardPrs(store.db, { every: 12 * pollMs, also: chatPrUrls(store.db) })
-        .then((errors) => errors.forEach((e) => log("cards", e)))
-        .catch((err: unknown) => log("cards", err instanceof Error ? err.message : String(err)))
-        .finally(() => {
-          prBusy = false;
-        });
-    })()
-      .catch((err: unknown) => log("cards", err instanceof Error ? err.message : String(err)))
-      .finally(() => {
-        cardBusy = false;
-      });
-  }, pollMs).unref();
-  // A status line changes its card at once: a home's ledger is also read as soon as its size changes. Only the
-  // ledger: the snapshot and the inbox run firstmate's scripts, and stay on the pass above. A read that fails is
-  // not tried again here; that pass reads the same lines.
-  const ledgerSizes = new Map<string, string>();
-  setInterval(() => {
-    if (stopping) return;
-    for (const s of listSources(store.db)) {
-      const size = ledgerStamp(s.home);
-      if (ledgerSizes.get(s.home) === size) continue;
-      ledgerSizes.set(s.home, size);
-      // Without a snapshot the whole read runs before this returns, so two ticks never overlap.
-      syncSource(store.db, s.home, { snapshot: false }).catch((err: unknown) =>
-        log("cards", s.home, err instanceof Error ? err.message : String(err)),
-      );
-    }
-  }, LEDGER_MS).unref();
-  // A run that ended while no server ran is read now.
-  watchRuns();
   log("started", `v${VERSION}`, `pid=${process.pid}`);
   dispatcher.start();
   // After the dispatcher, which marks the runs a restart interrupted: the scheduler gives back what they consumed.

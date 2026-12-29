@@ -56,7 +56,7 @@
       <dl class="features">
         <div>
           <dt><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/></svg>Annotate</dt>
-          <dd>Select some text and press <strong>Annotate</strong>, or turn on the Annotate tool at the top and click a section, a table cell, a diagram box or a diff line; say what should change. Parts with a note get a dotted outline; hover one to read it.</dd>
+          <dd>Click a section, a table cell, a diagram box, a diff line or selected text, and say what should change. Parts with a note get a dotted outline; hover one to read it.</dd>
         </div>
         <div>
           <dt><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>Edit</dt>
@@ -64,7 +64,7 @@
         </div>
         <div>
           <dt><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/></svg>Pointer</dt>
-          <dd>A page opens for reading: tabs, forms and links work. <span class="keys"><kbd>⌘/Ctrl</kbd> <kbd>I</kbd></span> turns Annotate on and off, and <kbd>Esc</kbd> leaves it.</dd>
+          <dd>Use the page as it is: tabs, forms and links. <span class="keys"><kbd>⌘/Ctrl</kbd> <kbd>I</kbd></span> switches between Pointer and Annotate.</dd>
         </div>
         <div>
           <dt><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M11 18H8a2 2 0 0 1-2-2V9"/></svg>Changes</dt>
@@ -76,7 +76,7 @@
         </div>
         <div>
           <dt><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>Projects</dt>
-          <dd>The top bar holds the views (Chats, Inbox) and a menu for Pages, Notes and Runs, search and settings. Pinned pages come first in Pages, which filters by project; <span class="keys"><kbd>⌘/Ctrl</kbd> <kbd>K</kbd></span> jumps to any page or part.</dd>
+          <dd>The sidebar holds your inbox, your pinned pages and every project. Drag a page onto a project to move it; <span class="keys"><kbd>⌘/Ctrl</kbd> <kbd>K</kbd></span> jumps to any page or part.</dd>
         </div>
         <div>
           <dt><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></svg>Share</dt>
@@ -135,7 +135,7 @@ strategyField = FormControl("Rollout", RadioGroup("strategy", [RadioItem("Big ba
         <div class="install">
           <div class="install-text">
             <h3>Claude Code plugin</h3>
-            <p>The plugin bundles the skills, the MCP server and a Stop hook that keeps a summary page per chat when <code>austere-axi</code> is installed and its server is running.</p>
+            <p>The plugin bundles both skills and the MCP server.</p>
           </div>
           <div class="install-cmds">
             <div class="cmd"><code>claude plugin marketplace add MandalorianBatman/austere-axi</code><button type="button" data-copy="claude plugin marketplace add MandalorianBatman/austere-axi">Copy</button></div>

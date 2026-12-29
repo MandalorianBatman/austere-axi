@@ -6,9 +6,9 @@
 
 **Review what your AI coding agent proposes on a page you can click, instead of in a wall of chat text.**
 
-![An agent writes a page; the reviewer turns on Annotate, clicks a table cell and a diagram box and sends two notes; the page updates in place with the changed parts flashing. Then the agent asks a question as a card, and the reviewer picks an option on it in the Cards view and sends the answer back](docs/demo.gif)
+![An agent writes a page, the reviewer clicks a table cell and a diagram box and sends two notes, and the page updates in place with the changed parts flashing](docs/demo.gif)
 
-<sub>A real review and a card, about a minute: [MP4](docs/demo.mp4) · [WebM](docs/demo.webm).</sub>
+<sub>A real review, about 30 seconds: [MP4](docs/demo.mp4) · [WebM](docs/demo.webm).</sub>
 
 **See it without installing anything:** [example pages](https://mandalorianbatman.github.io/austere-axi/gallery/) · [try it in your browser](https://mandalorianbatman.github.io/austere-axi/play/) · [website](https://mandalorianbatman.github.io/austere-axi/)
 
@@ -29,7 +29,7 @@ Ask an AI coding agent (Claude Code, Codex, Cursor and the like) for a plan, a c
 ## How you use it
 
 1. **Ask your agent for a page.** Say "show me this plan as a page", or type `/austere` and what you want to see. The page opens in your browser.
-2. **Annotate what you want changed and write a note.** Turn on **Annotate** at the top of the page (or press **Ctrl+I** / **⌘I**) and click a section, a table cell, a diagram box or a line of a code change — or select some text and click **Annotate**. Where the page offers choices, pick one or fill in the form. To fix wording yourself, switch to **Edit text** at the top of the page and type over the text.
+2. **Click what you want changed and write a note.** A section, a table cell, a diagram box, a line of a code change, or selected text. Where the page offers choices, pick one or fill in the form. To fix wording yourself, switch to **Edit** (the pencil at the foot of the page) and type over the text.
 3. **Press Send.** The agent gets each note tied to the part you clicked and changes only those parts. The page updates in place and highlights what changed.
 
 - Repeat until it is right, then press **Done** (or **Send & finish** with a last note) and carry on in the chat. The agent stops listening; a later note waits until an agent checks, or starts your agent if one is attached (below).
@@ -59,12 +59,11 @@ Ask an AI coding agent (Claude Code, Codex, Cursor and the like) for a plan, a c
 - **Nothing gets lost.** Every note is saved when you send it. If the agent is busy or your computer restarts, notes wait for the agent.
 - **Let the agent answer on its own.** Click **Agent** in the review page's side panel and turn it on: each note you send starts your coding agent (Claude Code, Codex, OpenCode, omp or Copilot CLI), which patches the page and replies while you watch. Stop and Retry are right there. Notes you send on a published page, from any browser or your phone, start it too; by default only Claude Code runs for those, and it may only answer on that page. [Attach](docs/attach.md).
 - **Agents can pass work along.** An agent can leave a note on a page another agent wrote; it reaches that agent as your note would ([Notes between agent sessions](docs/cli.md#notes-between-agent-sessions)).
-- **Cards for what needs you.** When an agent needs a decision, a plan approved, a pull request merged or a step only you can do, it posts a card. The Inbox groups them by what they wait for; you answer in place, and the agent that posted the card can read your answer ([Cards](docs/cards.md)).
 - **Find old pages.** Ask your agent to open the austere home page ([Hub](docs/hub.md)):
-  - The inbox lists the pages that need you next to the cards that need you: changed by the agent since you looked, a teammate's notes waiting for you, or a failed run.
-  - Leave it open: the tab's title counts those pages and the cards that need you, and it can notify you when a page starts to need you. In Chrome or Edge it installs as an app with its own window ([While you are not looking](docs/hub.md#while-you-are-not-looking)).
-  - A top bar holds the views, search (a page or any part of one) and settings, on the home page and above every review page.
-  - Your pinned pages come first in the list of pages, and you can filter it by project.
+  - The inbox lists first the pages that need you: changed by the agent since you looked, a teammate's notes waiting for you, or a failed run.
+  - Leave it open: the tab's title counts those pages, and it can notify you when one starts to need you. In Chrome or Edge it installs as an app with its own window ([While you are not looking](docs/hub.md#while-you-are-not-looking)).
+  - A sidebar lists your pinned pages and each project's open pages; search finds a page or any part of one. The same sidebar sits beside every review page.
+  - Drag a page onto a project to move it there.
   - From a review page, the project name goes back home and Ctrl+K jumps to another page.
   - To put a page away, choose Archive on its row or in its ⋯ menu.
 
@@ -141,7 +140,6 @@ Full index: [`docs/`](docs/README.md).
 | [Install and quick start](docs/install.md) | Setup skill, Claude Code plugin, MCP for Claude Desktop, Cursor, Codex |
 | [How it works](docs/how-it-works.md) | What the agent writes, the review loop, comparison with lavish-axi |
 | [CLI reference](docs/cli.md) | Every command, the review rules, agent sessions and runs, environment variables |
-| [Cards](docs/cards.md) | What agents need from you as cards, answered in the hub; firstmate as a card source |
 | [Components and packs](docs/components-and-packs.md) | What can go on a page, and how to add more |
 | [Diagrams](docs/diagrams.md) | Every diagram type and how an agent picks one |
 | [Report pages](docs/report-pages.md) | Reports built from data and re-run from a form, such as a backtest |
@@ -162,4 +160,4 @@ Bug reports, examples, docs fixes and packs are welcome. See [CONTRIBUTING.md](C
 
 ## License
 
-MIT. Builds on [OpenUI](https://github.com/thesysdev/openui) (MIT). RiskRadar's seven risk dimensions and their wording, and the design of TradeoffChart and PlanStrip, come from Kun Chen's Infinitary (MIT). The card sources read Kun Chen's [firstmate](https://github.com/kunchenguid/firstmate) and [no-mistakes](https://github.com/kunchenguid/no-mistakes) (both MIT) through their own files and commands; the no-mistakes test fixture copies its table definitions.
+MIT. Builds on [OpenUI](https://github.com/thesysdev/openui) (MIT).

@@ -1,8 +1,8 @@
-// The one ⋯ menu of a page, on a list's row and on the review page. `PAGE_MENU` is the full order; a surface hands over
+// The one ⋯ menu of a page, on a sidebar row and on the review page. `PAGE_MENU` is the full order; a surface hands over
 // only the items that apply to it now, so a later feature adds an item to its slot and nothing here changes.
 import { Fragment, useId, useState } from "react";
-import type { ComponentProps, ComponentType, MouseEvent, ReactElement, ReactNode } from "react";
-import type { RowDrag } from "./pin-reorder.ts";
+import type { ComponentType, DragEvent, MouseEvent, ReactElement, ReactNode } from "react";
+import type { PageDrag } from "./page-drag.ts";
 import {
   Archive,
   ArchiveRestore,
@@ -290,7 +290,7 @@ const DOTS = (
   </svg>
 );
 
-/** A page row's `li` with its ⋯ button (on the row's right edge) and its right-click menu: austere cloud's sidebar rows and the hub's lists. */
+/** A page row's `li` with its ⋯ button (on the row's right edge) and its right-click menu: the sidebar's rows and the hub's lists. */
 export function MenuRow({
   as: Item,
   items,
@@ -306,7 +306,9 @@ export function MenuRow({
   as: ComponentType<{
     className?: string;
     onContextMenu?: (e: MouseEvent) => void;
-    draggable?: ComponentProps<"li">["draggable"];
+    draggable?: boolean;
+    onDragStart?: (e: DragEvent) => void;
+    onDragEnd?: (e: DragEvent) => void;
     children?: ReactNode;
     "data-page"?: string;
   }>;
@@ -314,8 +316,8 @@ export function MenuRow({
   /** The page's title: names the button. */
   name: string;
   className?: string;
-  /** Makes the row draggable: a pinned page's place (pin-reorder.ts). */
-  drag?: RowDrag;
+  /** Makes the row draggable onto a project (`pageDrag`). */
+  drag?: PageDrag;
   /** Where the menu hangs from the ⋯ button (Radix `sideOffset`, `alignOffset`); 4px under it, its edge level, when absent. */
   menuOffset?: { side: number; align: number };
   /** How far the menu keeps from the window's edges (Radix `collisionPadding`); flush when absent. */

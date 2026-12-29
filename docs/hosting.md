@@ -40,7 +40,7 @@ TEXT_ROLES.Drawing; // ["markup", "text"]
 | `code` | Source code, shown as it is |
 | `language` | The language of the component's `code` argument; not text |
 | `diff` | A unified diff, shown as it is |
-| `children` | A component or a list of them, each read by its own roles, in order. A plain string in such a list (a `YourSteps` step) is a paragraph of text |
+| `children` | A component or a list of them, each read by its own roles, in order |
 | `ref` | Names something given elsewhere (a node an edge joins, a column by its name); not read again |
 | `table` | A `Table`'s columns: each `Col` heads a column with its `heading` argument and fills it, row by row, from its `cells` argument |
 | `cells` | A column's cells: a string, a number, or a component read by its roles |
@@ -52,14 +52,6 @@ TEXT_ROLES.Drawing; // ["markup", "text"]
 - An argument that is an object, or a list of objects, has a role per field instead: `EntityList`'s rows are `{ left: "label", right: "label" }`. Fields not named are not text.
 - Every core component, the extended tier and the components of the bundled packs have an entry. A third-party pack's components have none: read them as you see fit, or leave them out.
 - Roles are only added. Skip an argument whose role you do not know.
-
-## A page inside a card
-
-A host that shows a page in a small frame (a card on a dashboard) adds `austere-density=card` to the frame URL's fragment, after the theme if it names one: `#austere-theme=dark&austere-density=card`. The page then fills the frame's width with a thin margin (12 px above and below, 14 px at the sides) instead of a centred reading column with room kept for the review page's mode switch. A fragment never reaches the server. Without it the page reads as before; a page published with an older runtime ignores it.
-
-In card density a framed page also tells its parent how tall it is, each time that changes: `{austere: 1, type: "size", height}` (CSS pixels) by `postMessage`, so the host can size the frame to the page (the hub's card grid does). `austere-fit` in the fragment asks for the same at normal density (the hub's focused card: `#austere-fit&austere-theme=dark`). In a frame that sizes itself this way, a picture is at most 560 px tall instead of a share of the screen, which the frame does not have.
-
-A framed page also sends `{austere: 1, type: "folds", open}` when the reader opens or closes a fold (`Accordion(items, "closed")`). A host that reloads the frame for a new version passes the last `open` list back as `folds` in its `init` message, and those folds start open.
 
 ## Versions
 

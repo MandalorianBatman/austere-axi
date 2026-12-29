@@ -1,5 +1,5 @@
 import React from "react";
-import { createLibrary, defineComponent, useFormName } from "@openuidev/react-lang";
+import { createLibrary, defineComponent } from "@openuidev/react-lang";
 import type {
   ComponentGroup,
   ComponentRenderProps,
@@ -24,7 +24,6 @@ import {
 import { CONTENT_SLOTS } from "./define.ts";
 import { CORE_DETAILS } from "./guides/index.ts";
 import { storingShownDefault } from "./overrides/FieldDefaults.tsx";
-import { CARD, cardChoice } from "./card-questions.tsx";
 import { dataTableRenderer } from "./overrides/Table.tsx";
 import { oneLight, vscDarkPlus } from "./highlighter-styles.ts";
 import { useTheme } from "./theme.ts";
@@ -148,41 +147,14 @@ function themedCode<P>(Comp: ComponentRenderer<P>): ComponentRenderer<P> {
   return ThemedCode;
 }
 
-/** Components whose `name` is a form field: their node names the field (`data-austere-field`, form.name). */
-const FIELDS = new Set([
-  "Input",
-  "TextArea",
-  "Select",
-  "Slider",
-  "CheckBoxGroup",
-  "RadioGroup",
-  "SwitchGroup",
-  "Chips",
-  "OptionCards",
-  "PlanStrip",
-  "TradeoffChart",
-]);
-
-/** Wrap a renderer so its DOM carries the statement name it came from (and a form field's name). */
+/** Wrap a renderer so its DOM carries the statement name it came from. */
 function tagged<P>(Comp: ComponentRenderer<P>, name: string): ComponentRenderer<P> {
   function Tagged(props: ComponentRenderProps<P>) {
-    const form = useFormName();
     const inner = React.createElement(Comp, props);
     if (!props.statementId) return inner;
-    const field = (props.props as { name?: unknown } | undefined)?.name;
     return React.createElement(
       "div",
-      {
-        "data-oui-id": props.statementId,
-        "data-oui-c": name,
-        "data-austere-field":
-          FIELDS.has(name) && typeof field === "string"
-            ? form
-              ? `${form}.${field}`
-              : field
-            : undefined,
-        className: "austere-node",
-      },
+      { "data-oui-id": props.statementId, "data-oui-c": name, className: "austere-node" },
       inner,
     );
   }
@@ -364,22 +336,16 @@ export function buildLibrary(
             : c.name in CHART_STYLE
               ? styledChart(c.component, CHART_STYLE[c.name])
               : c.component);
-    // A card's choice question draws itself and stores nothing until the owner picks (required) or
-    // the author's default (optional), so it goes without the stock field's stored default.
-    const card = CARD ? cardChoice(c.name, stock) : stock;
-    const renderer = card !== stock ? card : storingShownDefault(c.name, stock);
+    const renderer = storingShownDefault(c.name, stock);
     if (untagged.has(c.name) && renderer === c.component && !(c.name in STOCK_PROPS)) return [];
     const component = untagged.has(c.name) ? renderer : tagged(renderer, c.name);
-    const own = (
-      STOCK_PROPS as unknown as Record<
-        string,
-        { props: (stock: typeof c.props) => typeof c.props; description: string }
-      >
-    )[c.name];
+    const own = (STOCK_PROPS as Record<string, { props: typeof c.props; description: string }>)[
+      c.name
+    ];
     return [
       defineComponent({
         name: c.name,
-        props: own ? own.props(c.props) : c.props,
+        props: own?.props ?? c.props,
         description: own?.description ?? c.description,
         component,
       }),

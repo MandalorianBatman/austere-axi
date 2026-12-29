@@ -3,10 +3,13 @@
 // own). Free of JSX and DOM so it can be unit-tested in Node. Never throws on
 // agent input.
 import {
+  DEFAULT_TARGET_WIDTH,
+  LEGIBLE_SCALE,
   NODE_TONES,
   SIZES,
   detailLinesFor,
   runLayout,
+  scaleAt,
   textWidth,
   wrapText,
 } from "./_architecture-model.ts";
@@ -482,14 +485,23 @@ function runFlow(model: FlowModel, rankdir: "LR" | "TB"): FlowLayout {
 }
 
 /**
- * Lay out a model. direction "down" runs it top to bottom; "right" and "auto"
- * run it across. The layout never depends on the width of the screen: the
- * frame shrinks the drawing to the legible scale and scrolls it sideways when
- * it is wider than its box, so a phone shows the diagram a desktop shows.
+ * Lay out a model. direction "down" or "right" forces it; "auto" runs across
+ * while its text stays legible at `targetWidth`, else down (a long page is
+ * cheap to scroll; shrunken text is not), and when neither is legible, down
+ * unless across shrinks clearly less.
  */
-export function layoutFlow(model: FlowModel): FlowLayout | null {
+export function layoutFlow(
+  model: FlowModel,
+  targetWidth = DEFAULT_TARGET_WIDTH,
+): FlowLayout | null {
   if (!model.nodes.length) return null;
-  return runFlow(model, model.direction === "down" ? "TB" : "LR");
+  if (model.direction === "right") return runFlow(model, "LR");
+  if (model.direction === "down") return runFlow(model, "TB");
+  const lr = runFlow(model, "LR");
+  if (scaleAt(lr, targetWidth) >= LEGIBLE_SCALE) return lr;
+  const tb = runFlow(model, "TB");
+  if (scaleAt(tb, targetWidth) >= LEGIBLE_SCALE) return tb;
+  return scaleAt(lr, targetWidth) > scaleAt(tb, targetWidth) * 1.1 ? lr : tb;
 }
 
 // ── What `check` can say without a browser ──

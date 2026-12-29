@@ -84,22 +84,12 @@ export interface RenderIssue {
 /** Messages the frame posts over the review bridge. Frame code is untrusted. */
 export type FrameMessage = { austere: 1 } & (
   | { type: "hello" }
-  | { type: "ready"; title?: string; served?: string }
+  | { type: "ready"; title?: string }
   | { type: "annotate" | "action"; item: unknown }
   | { type: "errors"; errors?: RenderIssue[] }
   | { type: "runtime-error"; error?: RenderIssue }
-  | { type: "state"; state: unknown; field?: unknown }
-  | { type: "questions"; questions?: unknown }
+  | { type: "state"; state: unknown }
   | { type: "scroll"; y?: number }
-  /** A card's frame (`#austere-density=card` or `#austere-fit`): its page's height (the hub's cards). */
-  | { type: "size"; height?: unknown }
-  | { type: "folds"; open?: unknown }
-  /** A card's frame: where a part a link brought forward sits in its page. */
-  | { type: "show"; top?: unknown; height?: unknown }
-  /** The hub's focused card: Run in Terminal pressed on a step (after init's `terminal`). */
-  | { type: "terminal"; command?: unknown }
-  /** The hub's focused card: a key pressed inside its frame (after init's `cardKeys`). */
-  | { type: "card-key"; key?: unknown; mod?: unknown }
   | { type: "changes"; ids?: unknown }
   | { type: "toggle-mode" }
   | { type: "quick-switch" }
@@ -110,30 +100,26 @@ export type FrameMessage = { austere: 1 } & (
   | { type: "history"; id?: unknown }
   | { type: "note-action"; action?: unknown; id?: unknown }
   | { type: "edit"; item?: unknown }
-  /** A hub card's frame (after init's `pictures`): a picture pressed. */
-  | { type: "picture"; index?: unknown; pictures?: unknown }
 );
 
 /** Messages the chrome posts to the frame. */
 export type ChromeMessage =
   | {
       type: "init";
-      /** "read": Pointer for a viewer who cannot write (selected text offers no note). */
-      mode: Mode | "read";
+      mode: Mode;
       state: unknown;
       scrollY: number;
       quickSwitch: boolean;
       readOnly?: boolean;
     }
   | { type: "reveal"; id: string | undefined }
-  | { type: "mode"; mode: Mode | "read"; readOnly?: boolean }
+  | { type: "mode"; mode: Mode; readOnly?: boolean }
   | { type: "theme"; theme: "dark" | "light" }
-  | { type: "highlight"; ids: string[]; scroll: boolean; card?: boolean }
+  | { type: "highlight"; ids: string[]; scroll: boolean }
   | { type: "presence"; marks: { statement: string; name: string; colour: string }[] }
   | { type: "history-counts"; counts: Record<string, number> }
   | { type: "notes"; notes: NoteMark[] }
-  | { type: "source"; program: string; state?: Record<string, unknown> | null }
-  | { type: "form"; state: Record<string, unknown> | null };
+  | { type: "source"; program: string };
 
 /** Where a note stands. `done` and `discarded` notes are not outlined on the page. */
 export type NoteStatus =

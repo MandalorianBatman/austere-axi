@@ -50,19 +50,6 @@ austere-axi trigger list|add|remove    run a command once a project is quiet (us
 austere-axi hub [list|notes|open|reindex] [words]   inbox, pages by project, notes, runs, search; reindex rebuilds the text index   [--project p] [--archived] [--all] [--unanswered] [--limit n]
 austere-axi project list|add|merge|rename|forget-root   projects: a name and its root folders (git repositories, folders added with add)   list [--roots]; add <dir> [--name n] [--yes]; forget-root <dir> [--drop]
 
-# Cards
-austere-axi card post --title <t>   a card for the owner's dashboard   [--kind plan|merge] [--project p] [--task k] [--body file|-] [--picture file]... [--file path]... [--detail text] [--url u] [--action label]... [--no label] [--priority 0-3] [--draft]
-austere-axi card patch <id>|--task k   write sections of a draft card (see cards.md, Drafts)   [--project p | --firstmate <home>] --body file|- [--picture file]...
-austere-axi card list|seen|done   cards by group, most urgent first   list [--group g] [--kind k] [--project p] [--sort attention|newest|oldest]; seen <id>... | --all; done <id>
-austere-axi card answer <id>   the owner's answer to a card: action, form values, reply, notes   [--wait 30m] waits for it
-austere-axi card reply --task k [--firstmate <home>] [--project p]   say something in a card's thread (a crewmate's words; never changes the card)   (--body file|- | words)
-austere-axi card firstmate [<home> [--off]]   read a firstmate home's fleet ledger; no home: the homes read; card sync reads them all now
-austere-axi card firstmate <home> --brief [--off]   tell its crewmates and its Mothership to post cards, or take that back
-austere-axi card no-mistakes [<home>] [--off]   read the runs no-mistakes records, now and every minute
-austere-axi card github [<owner/repo>...]   read the named repositories' pull requests with your gh login, now and every 3 minutes
-austere-axi card github <owner/repo>... --off   stop reading the named repositories
-austere-axi card sync                  read every source once now
-
 # Sharing (tailnet)
 austere-axi share <file> --as "<name>"   link for one teammate's device, claimed once   [--project <p> | --all] [--auto | --hold] [--expires <dur>]
 austere-axi share list|revoke           unopened links and devices; cut one off   list [--links]
@@ -87,8 +74,6 @@ austere-axi server [--port n] [--also-listen addr]... [--verbose]   options of a
 austere-axi server install|uninstall|status|restart   always-on per-user service (systemd, launchd, Task Scheduler)   [--port n] [--link-url u] [--adopt] [--force]
 austere-axi server lan [<address>|off]   also listen on one local-network address, for reviewers only; no address: list them (also Settings › Network)
 austere-axi mcp                  MCP server on stdio
-austere-axi chat hook start|prompt|stop   what the Claude Code plugin's hooks run (not for hand use): see Chats in Hub, and Chat summary pages
-austere-axi chat permit   a hub chat's permission ask, read from stdin and answered as a card (run by Claude Code through `mcp`, not for hand use): see Hub chats in Hub
 austere-axi help [command|all]   the workflow, one command's help, or every command
 ```
 
@@ -211,28 +196,7 @@ hub.db keeps every version of every page, whole, and every statement as plain te
 - **Roles:** first session to `open`/`patch` a copy is `author`; later different sessions are `editor`. `poll`, `reply`, `feedback` make a `listener` (every project page for project-wide calls). Repeats only update the time. A run's own commands take no role.
 - **Liveness:** registering records the pid and start time of the harness process among the command's parents (`/proc` on Linux, `ps` on macOS and the BSDs). `sessions list` shows `alive`, `exited`, or `unknown` (none found; always on Windows).
 - **`sessions list [file]`:** harness, short id, role, last seen, liveness; no file: the current folder's project or `--project`. Reads hub.db; no server needed.
-- **Privacy:** session ids stay in `hub.db`, run logs (`<state>/runs/<id>.log`, which may name full ids, e.g. in `session_unknown`) and the folder names of [chat summary pages](#chat-summary-pages) (`<state>/chats/<id>/`). Never in `publish`, `export`, hosted sync or printed links. Check run logs before sharing them.
-
-## Chat summary pages
-
-With the [Claude Code plugin](install.md#claude-code-plugin) and the `austere-axi` command installed, each [chat](hub.md#chats) has a summary page at `<state dir>/chats/<chat id>/summary.html` (a Claude Code session, and those a `/clear` continued it in; the id is the first session's): Goal, Decided, Open and Next, written by the agent, and annotatable like any page.
-
-The plugin's Stop hook (`austere-axi chat hook stop`) holds a turn once, to have the agent write or patch that page, when since the last turn:
-
-- it is the chat's first turn;
-- the chat posted or patched a card (`card post`, `card patch`), or one of its cards was answered; or
-- the repository in the chat's folder changed: HEAD, `git status`, the diff, or an untracked file.
-
-Otherwise the turn ends and costs nothing. It never holds a turn twice, and never a subagent or an [attached run](#runs). When no server is running, or it does not answer within 2 s, the turn ends and the change is picked up later. The hook starts no server. What it remembers is kept beside the page, not in the hub.
-
-The chat shows the held turn as one line, read from the calls that open or write the page until the next prompt, and what they answered:
-
-- **Updated the summary:** a call wrote the page (`austere-axi patch`, its MCP tool, or a file edit).
-- **Summary update refused:** a call to open or write the page was denied, or failed, and none wrote it.
-- **Updating the summary:** the turn is still working and may still write the page.
-- **Summary not updated:** none of those calls wrote it, such as when the agent found the page still right.
-
-The line reads those calls, not the page. A page written another way, such as a shell redirect or a relative path after `cd`, reads Summary not updated, and a `patch` followed in the same call by a command that fails reads Summary update refused.
+- **Privacy:** session ids stay in `hub.db` and run logs (`<state>/runs/<id>.log`, which may name full ids, e.g. in `session_unknown`). Never in `publish`, `export`, hosted sync or printed links. Check run logs before sharing them.
 
 ## Wake an idle session
 
@@ -392,7 +356,6 @@ austere-axi attach inherit <file>                        page reverts to project
 | `AUSTERE_AXI_PORT` | port in the state dir's `server.lock` while running, else the installed service's, else `4388` | server port |
 | `AUSTERE_AXI_STATE_DIR` | `~/.austere-axi` | pages and notes (`hub.db`), owner key, server log (mode 0700 on macOS and Linux) |
 | `AUSTERE_AXI_NO_OPEN` | | `1` = never open a browser |
-| `TERMINAL` | | Linux: the terminal [Run in Terminal](cards.md#run-in-terminal) opens, read by the server |
 | `AUSTERE_AXI_HOST` | | extra bind address, in place of the Tailscale one (`0.0.0.0`, `::` and `*` are ignored) |
 | `AUSTERE_AXI_NO_TAILSCALE` | | `1` = ignore Tailscale (no tailnet listener, no `tailscale whois`) |
 | `AUSTERE_AXI_FORMAT` | | `json` = one JSON line per command instead of YAML (same fields) |
@@ -402,11 +365,7 @@ austere-axi attach inherit <file>                        page reverts to project
 | `AUSTERE_AXI_ALLOWED_HOSTS` | | extra `Host` headers to accept (reverse proxy) |
 | `AUSTERE_AXI_IDLE_TIMEOUT_MS` | `1800000` | idle shutdown; `0` disables |
 | `AUSTERE_AXI_PERSIST` | | `1` = never idle out (as `server --persist`) |
-| `AUSTERE_AXI_PULSE_MS` | `5000` | how often the hub asks whether its lists changed while it has no event stream (a hidden tab, a review page); `0` = never, and no stream either ([Hub](hub.md#while-you-are-not-looking)) |
-| `AUSTERE_AXI_CHAT_IDLE_MS` | `600000` | how long a [hub chat](hub.md#hub-chats) may sit idle before its Claude Code process is released (the next words resume it) |
-| `AUSTERE_AXI_CARD_POLL_MS` | `15000` | how often the server reads the firstmate homes added with `card firstmate` ([Cards](cards.md#firstmate)): the inbox each time, the snapshot every fourth. A ledger that changed size is also read within half a second, whatever this says |
-| `AUSTERE_AXI_TRIGGER_POLL_MS` | `15000` | how often the server checks whether a project has gone quiet for a [trigger](#triggers) |
-| `AUSTERE_AXI_NO_PR_STATUS` | | `1` = never ask `gh` about the pull requests cards name ([Cards](cards.md#the-pull-requests-status-line)) |
+| `AUSTERE_AXI_PULSE_MS` | `5000` | how often an open hub tab asks whether its lists changed ([Hub](hub.md#while-you-are-not-looking)); `0` = never |
 | `AUSTERE_AXI_PROJECT_REFRESH_MS` | `30000` | how often a waiting project `poll` rechecks for pages joined from another process (`project merge`) |
 | `AUSTERE_AXI_PAGE_HOLD_MS` | `600000` | how long a page poll's unacknowledged batch keeps the page out of the project `poll`; `0` disables |
 | `AUSTERE_AXI_STALE_WORKING_MS` | `600000` | quiet time before a page with taken notes reads `stale`; `0` disables |

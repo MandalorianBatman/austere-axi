@@ -17,7 +17,6 @@ import { htmlPage } from "../../scripts/lib/plugins.ts";
 import { ownerHeaders } from "../owner.ts";
 import { freePort } from "../port.ts";
 import { waitForHealth } from "../health.ts";
-import { annotateMode } from "./annotate-mode.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const STATE = fs.mkdtempSync(path.join(os.tmpdir(), "austere-hover-state-"));
@@ -134,7 +133,7 @@ function geometry(frame: Frame) {
       return { left: r.left, top: r.top, width: r.width, height: r.height };
     };
     return {
-      node: rect('[data-oui-id="api"] .austere-arch-node-box'),
+      node: rect('[data-oui-id="pg"] .austere-arch-node-box'),
       hover: rect(".austere-hover.locked"),
     };
   });
@@ -179,11 +178,10 @@ test("the locked hover box follows its node through a scroll and a live update",
     const { code } = await api("/api/login", {});
     await page.goto(`http://127.0.0.1:${port}/s/${session.id}?login=${code}`);
     const frame = (await (await page.waitForSelector("iframe.frame")).contentFrame()) as Frame;
-    await frame.waitForSelector('[data-oui-id="api"] .austere-arch-node-box', { timeout: 15_000 });
+    await frame.waitForSelector('[data-oui-id="pg"] .austere-arch-node-box', { timeout: 15_000 });
     await page.waitForTimeout(400);
-    await annotateMode(page, frame);
 
-    await frame.locator('[data-oui-id="api"] .austere-arch-node-box').click();
+    await frame.locator('[data-oui-id="pg"] .austere-arch-node-box').click();
     await frame.locator(".austere-pop").waitFor({ state: "visible" });
     const start = await assertOnNode(page, frame, "on open");
 
@@ -226,11 +224,10 @@ test("in Firefox the hover box fits a node that has an icon", async (t) => {
     const { code } = await api("/api/login", {});
     await page.goto(`http://127.0.0.1:${port}/s/${session.id}?login=${code}`);
     const frame = (await (await page.waitForSelector("iframe.frame")).contentFrame()) as Frame;
-    await frame.waitForSelector('[data-oui-id="api"] .austere-arch-node-box', { timeout: 15_000 });
+    await frame.waitForSelector('[data-oui-id="pg"] .austere-arch-node-box', { timeout: 15_000 });
     await page.waitForTimeout(400);
-    await annotateMode(page, frame);
     // The node's label lies over the box's centre; a click there is still on the node.
-    await frame.locator('[data-oui-id="api"] .austere-arch-node-box').click({ force: true });
+    await frame.locator('[data-oui-id="pg"] .austere-arch-node-box').click({ force: true });
     await frame.locator(".austere-pop").waitFor({ state: "visible" });
     await assertOnNode(page, frame, "on open");
   } finally {
@@ -262,7 +259,6 @@ plan = Table([Col("Binding", ["PAGES", "DB", "PAGE"]), Col("Kind", ["R2", "D1", 
     const cell = frame.locator('[data-oui-id="plan"] tbody tr:nth-child(2) td:nth-child(2)');
     await cell.waitFor({ timeout: 15_000 });
     await page.waitForTimeout(400);
-    await annotateMode(page, frame);
     const boxes = () =>
       frame.evaluate(() => {
         const rect = (el: Element | null) => {

@@ -272,9 +272,6 @@ async function startServer(extraEnv: Record<string, string>): Promise<Server> {
   return { port, state, child, owner };
 }
 
-/** How long a wait on the server or on a command may take. Healthy ones end in well under a second. */
-const LIMIT_MS = 30_000;
-
 /** The owner's key and cookie for the server on `port`, or none. */
 const owners = new Map<number, Headers>();
 
@@ -322,9 +319,6 @@ function request<T = Api>(
       },
     );
     r.on("error", reject);
-    r.setTimeout(LIMIT_MS, () =>
-      r.destroy(new Error(`${method} ${route} was not answered in ${LIMIT_MS} ms`)),
-    );
     if (payload) r.write(payload);
     r.end();
   });
@@ -380,26 +374,10 @@ const until = async (fn: () => boolean | Promise<boolean>, ms = 3000) => {
 };
 
 async function stop(s: Server) {
-  // A server that a signal already ended has no exit code and will not emit "exit" again.
-  if (s.child.exitCode === null && s.child.signalCode === null) {
+  if (s.child.exitCode === null) {
     const exited = new Promise((r) => s.child.once("exit", r));
     s.child.kill();
-    let late = false;
-    const timer = setTimeout(() => {
-      late = true;
-      s.child.kill("SIGKILL");
-    }, LIMIT_MS);
-    try {
-      await exited;
-    } finally {
-      clearTimeout(timer);
-    }
-    if (late) {
-      fs.rmSync(s.state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-      throw new Error(
-        `the server on port ${s.port} was still running ${LIMIT_MS} ms after SIGTERM`,
-      );
-    }
+    await exited;
   }
   fs.rmSync(s.state, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 }
@@ -1408,7 +1386,7 @@ test("a reviewer's note keeps only the documented fields, with the documented ty
 });
 
 function cli(...args: string[]): Promise<{ code: number | null; out: string }> {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const child = spawn(process.execPath, ["src/cli/main.ts", ...args], {
       env: {
         ...process.env,
@@ -1422,14 +1400,7 @@ function cli(...args: string[]): Promise<{ code: number | null; out: string }> {
     let out = "";
     child.stdout.on("data", (c) => (out += c));
     child.stderr.on("data", (c) => (out += c));
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error(`austere-axi ${args.join(" ")} did not end in ${LIMIT_MS} ms: ${out}`));
-    }, LIMIT_MS);
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve({ code, out });
-    });
+    child.on("close", (code) => resolve({ code, out }));
   });
 }
 

@@ -122,10 +122,6 @@ async function openPage(file: string, height = 800): Promise<{ page: Page; frame
   const { code } = await api("/api/login", {});
   await page.goto(`http://127.0.0.1:${port}/s/${session.id}?login=${code}`);
   const frame = (await (await page.waitForSelector("iframe.frame")).contentFrame()) as Frame;
-  // The frame starts on a blank document, which the page's own (/s/<id>/a/...) replaces once the server answers. An
-  // evaluate still running in the blank one fails ("Execution context was destroyed"); on a loaded machine the answer
-  // comes after the first placeholders() call.
-  await frame.waitForURL(/\/s\/[a-f0-9]{12}\/a\//, { waitUntil: "commit" });
   return { page, frame };
 }
 
@@ -163,17 +159,12 @@ test("a skeleton page shows a placeholder per section to come, fills in patch by
         height: el.getBoundingClientRect().height,
         animation: getComputedStyle(el).animationName,
         opacity: getComputedStyle(el).opacity,
-        border: getComputedStyle(el).borderTopStyle,
-        lines: getComputedStyle(el).backgroundImage.split("linear-gradient(").length - 1,
       }));
     }, PLACEHOLDER);
     for (const l of look) {
-      // Intent (owner's review): loading lines with no box around them and no text.
-      assert.equal(l.text, "");
-      assert.equal(l.border, "none");
-      assert.equal(l.lines, 3);
-      assert.ok(l.height >= 50, `placeholder is ${l.height}px tall`);
-      // Not faded as a whole: only the lines' colour changes.
+      assert.equal(l.text, "Not written yet");
+      assert.ok(l.height >= 90, `placeholder is ${l.height}px tall`);
+      // Not faded as a whole: that took the text and border below a readable contrast.
       assert.equal(l.opacity, "1");
     }
     // Only the next one to be written pulses.
@@ -196,7 +187,7 @@ test("a skeleton page shows a placeholder per section to come, fills in patch by
     await risks.click();
     await frame.waitForTimeout(150);
     assert.equal(await frame.locator("[contenteditable]").count(), 0);
-    await page.click('.modebar [data-state="on"]');
+    await page.click('[data-mode="pointer"]');
 
     // Each patch replaces one placeholder; the rest stay.
     patch(
@@ -216,7 +207,7 @@ test("a skeleton page shows a placeholder per section to come, fills in patch by
     await page.click('[data-mode="annotate"]');
     await frame.locator('[data-oui-id="introText"] p').hover();
     await frame.locator(".austere-hover").waitFor({ state: "visible" });
-    await page.click('.modebar [data-state="on"]');
+    await page.click('[data-mode="pointer"]');
 
     patch(file, `risks = Callout("warning", "Risk", "Data loss")`);
     await frame.locator('[data-oui-id="risks"][data-oui-c="Callout"]').waitFor();
@@ -227,7 +218,7 @@ test("a skeleton page shows a placeholder per section to come, fills in patch by
     patch(file, `notes = TextContent("Done")`);
     await frame.getByText("Done", { exact: true }).waitFor();
     await waitFor(frame, []);
-    assert.equal(await frame.locator(PLACEHOLDER).filter({ hasNotText: /\S/ }).count(), 0);
+    assert.equal(await frame.getByText("Not written yet").count(), 0);
 
     // No render error reached the agent during the fill.
     const res = await api("/api/poll", { file, timeoutMs: 1500 });
@@ -291,7 +282,7 @@ test("the page follows each new section until the reviewer scrolls away; a block
       "the block being typed in is still open",
     );
     await page.keyboard.press("Escape");
-    await page.click('.modebar [data-state="on"]');
+    await page.click('[data-mode="pointer"]');
   } finally {
     await page.context().close();
   }
@@ -379,7 +370,7 @@ test("a block being typed in stays when a section lands, and ends when the data 
     assert.equal(await editing.count(), 0, "the edit ended");
     assert.equal(await frame.locator(cell).innerText(), "DATABASE");
     assert.deepEqual(problems, []);
-    await page.click('.modebar [data-state="on"]');
+    await page.click('[data-mode="pointer"]');
   } finally {
     await page.context().close();
   }
@@ -406,7 +397,7 @@ test("a pending name in a scalar or data prop gets no placeholder; one in a Stac
   try {
     await frame.getByText("Intro", { exact: true }).waitFor();
     await waitFor(frame, ["later"]);
-    assert.equal(await frame.locator(PLACEHOLDER).filter({ hasNotText: /\S/ }).count(), 1);
+    assert.equal(await frame.getByText("Not written yet").count(), 1);
     assert.equal(
       await frame
         .locator('[data-oui-id="subtitle"], [data-oui-id="tag"], [data-oui-id="cell"]')
@@ -422,37 +413,6 @@ test("a pending name in a scalar or data prop gets no placeholder; one in a Stac
   }
 });
 
-// Intent (owner's review): a pending section keeps its loading lines, wherever the root puts it.
-test("loading lines have a width in a row and in an aligned column", async (t) => {
-  if (skipReason) return t.skip(skipReason);
-  const file = path.join(WORK, "layouts.html");
-  fs.writeFileSync(
-    file,
-    htmlPage(
-      "Layouts",
-      [
-        `root = Stack([row, column])`,
-        `row = Stack([left, right], "row")`,
-        `column = Stack([centred], "column", "m", "center")`,
-      ].join("\n"),
-      CDN_RUNTIME_URL,
-    ),
-  );
-  const { page, frame } = await openPage(file);
-  try {
-    await waitFor(frame, ["left", "right", "centred"]);
-    const widths = await frame
-      .locator(PLACEHOLDER)
-      .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
-    assert.ok(
-      widths.every((w) => w >= 120),
-      `widths ${widths.join(", ")}`,
-    );
-  } finally {
-    await page.context().close();
-  }
-});
-
 test("a page on its own draws no placeholders", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const page = await browser.newPage();
@@ -462,9 +422,7 @@ test("a page on its own draws no placeholders", async (t) => {
     );
     await page.addScriptTag({ path: path.join(ROOT, "dist/austere.js") });
     await page.getByText("Written").waitFor();
-    // The placeholders' own stylesheet is on the page only while there is one to draw.
-    const styles = (await page.locator("style").allTextContents()).join("");
-    assert.ok(!styles.includes("@keyframes austere-placeholder"));
+    assert.equal(await page.getByText("Not written yet").count(), 0);
   } finally {
     await page.close();
   }

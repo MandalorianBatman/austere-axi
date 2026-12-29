@@ -499,8 +499,6 @@ test("a replaced server's link url and allowed hosts carry over to the new one, 
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "austere-replace-"));
   const key = ownerHeaders(state)["x-austere-key"];
   let port = 0;
-  // No system gives this id: a real one may be a launchd or systemd unit's, which the CLI would leave running.
-  const gone = 2 ** 30;
   // An older server that proves the key, run with a proxy's link url; the caller's environment has none.
   const fake = await fakeServer(async (url: string) => {
     const nonce = new URL(url, "http://x").searchParams.get("nonce");
@@ -508,7 +506,7 @@ test("a replaced server's link url and allowed hosts carry over to the new one, 
     return {
       name: "austere-axi",
       version: "0.0.1",
-      pid: gone,
+      pid: 777,
       port,
       stateDir: state,
       proof,
@@ -531,7 +529,7 @@ test("a replaced server's link url and allowed hosts carry over to the new one, 
     assert.match(
       r.out,
       new RegExp(
-        `replaced server 0\\.0\\.1 \\(pid ${gone}\\) with ${VERSION.replace(/\./g, "\\.")} from \\S+`,
+        `replaced server 0\\.0\\.1 \\(pid 777\\) with ${VERSION.replace(/\./g, "\\.")} from \\S+`,
       ),
       r.out,
     );

@@ -98,7 +98,7 @@ function receive(d: FrameMessage): void {
     case "hello":
       post({
         type: "init",
-        mode: readOnly(s) ? "read" : s.mode,
+        mode: readOnly(s) ? "pointer" : s.mode,
         state: SS.get(`austere:form:${SID}`),
         scrollY: s.scrollY,
         // The owner's quick switcher: the frame hands Ctrl/Cmd+K over instead of letting the browser take it.
@@ -178,9 +178,7 @@ function receive(d: FrameMessage): void {
       break;
     case "toggle-sidebar":
       // Ctrl/Cmd+B pressed inside the frame: the sidebar's own shortcut (ui/sidebar.tsx) answers it, wide or narrow.
-      // The local owner has no sidebar.
-      if (NAV && HOSTED)
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true }));
+      if (NAV) window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true }));
       break;
     case "history":
       // The popover's History (n) on a statement: the owner's only, and only a statement name is taken from the frame.

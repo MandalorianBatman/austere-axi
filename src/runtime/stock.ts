@@ -6,12 +6,6 @@ import { StaticTabsRenderer } from "./overrides/Tabs.tsx";
 import type { TabsProps } from "./overrides/Tabs.tsx";
 import { WholeImageRenderer } from "./overrides/Image.tsx";
 import type { ImageProps } from "./overrides/Image.tsx";
-import {
-  ACCORDION_DESCRIPTION,
-  AccordionRenderer,
-  accordionProps,
-} from "./overrides/Accordion.tsx";
-import type { AccordionProps } from "./overrides/Accordion.tsx";
 import { FoldableCardRenderer } from "./overrides/Card.tsx";
 import type { CardProps } from "./overrides/Card.tsx";
 import {
@@ -21,7 +15,6 @@ import {
   OverviewBlockRenderer,
 } from "./overrides/Metric.tsx";
 import type { MetricInline, OverviewBlockProps } from "./overrides/Metric.tsx";
-import { SELECT_DESCRIPTION, SelectProps } from "./overrides/Select.ts";
 import { GROUP_NAMES } from "./groups.ts";
 
 // Stock components that do not earn their prompt tokens in review artifacts
@@ -81,11 +74,8 @@ export const EXTENDED = [
 /** Stock renderers replaced with page-appropriate behavior (props unchanged). Each reads only its own props. */
 export const STOCK_RENDERERS: Record<
   string,
-  ComponentRenderer<
-    TabsProps & ImageProps & CardProps & AccordionProps & MetricInline & OverviewBlockProps
-  >
+  ComponentRenderer<TabsProps & ImageProps & CardProps & MetricInline & OverviewBlockProps>
 > = {
-  Accordion: AccordionRenderer,
   MetricIndicatorInline: MetricInlineRenderer,
   OverviewCardBlock: OverviewBlockRenderer,
   Tabs: StaticTabsRenderer,
@@ -95,12 +85,7 @@ export const STOCK_RENDERERS: Record<
 
 /** Stock components whose props gain an appended optional argument: the schema and description that replace the stock ones. */
 export const STOCK_PROPS = {
-  Accordion: { props: accordionProps, description: ACCORDION_DESCRIPTION },
-  MetricIndicatorInline: {
-    props: () => MetricInlineProps,
-    description: METRIC_INLINE_DESCRIPTION,
-  },
-  Select: { props: () => SelectProps, description: SELECT_DESCRIPTION },
+  MetricIndicatorInline: { props: MetricInlineProps, description: METRIC_INLINE_DESCRIPTION },
 } as const;
 
 // Value-only components are read by their parent (never rendered as DOM on
@@ -161,7 +146,7 @@ export const STOCK_GROUPS = [
     notes: [
       '- A page is root = Stack([...sections], "column", "l"). Each section is a Card([CardHeader(title, subtitle), ...content]).',
       '- Side by side: Stack([a, b], "row", "m", "stretch", "start", true). Cards in a row share the width.',
-      '- Tabs for alternative views, Accordion(items, "closed") for detail the reader may skip, Steps for ordered procedures. Several blocks in one Card: label each with InlineHeader.',
+      "- Tabs for alternative views, Accordion for detail the reader may skip, Steps for ordered procedures. Several blocks in one Card: label each with InlineHeader.",
       "- Card children must match its list; anything else (Accordion, Tag, a Callout row) can sit in a Stack inside the Card, or directly in root's Stack.",
     ],
   },
@@ -248,7 +233,6 @@ export const STOCK_GROUPS = [
       '- To ask the reviewer to decide: OptionCards or RadioGroup inside a Form whose button is Button("Send decision", @ToAssistant("Decision: rollout strategy"), "primary"). The values arrive with that message as form: {<formName>: {<fieldName>: value}}; no context needed. Reviewers can always annotate and message, so add a notes field only when it belongs with the decision.',
       '- OptionCards("pick", "single", [OptionCard("a", "Option A", "why", Icon("zap")), OptionCard("b", "Option B")], {required: true}, "a") — the last argument pre-selects.',
       "- rules: {required: true, minLength: 10, ...}; the renderer shows the messages.",
-      '- On cards (card post) choice fields arrive unpicked, the default tagged Recommended, plus "Something else"; as rules, {required: false} keeps it picked.',
     ],
   },
   {

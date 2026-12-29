@@ -1,11 +1,11 @@
-// What frames the artifact: the title, the page tools (Annotate and Edit in the top bar; on a phone, the mode switch in the sheet), the ⋯ menu,
+// What frames the artifact: the title, the mode switch (a toolbar over the page; on a phone, in the sheet), the ⋯ menu,
 // the notice about third-party packs, the iframe itself, and a hosted page's footer with its report box.
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { Hand, MousePointer2, Pencil } from "lucide-react";
+import { MessageCircle, MessageSquarePlus, MousePointer2, Pencil } from "lucide-react";
 import { ShapeIcon } from "./icon.tsx";
 import type { Shape } from "./icons.ts";
-import { BOOT, EMBEDDED, HOSTED, NAV, OWNER, shortcut, tabAsServed } from "./review-env.ts";
+import { BOOT, HOSTED, NAV, OWNER, shortcut, tabAsServed } from "./review-env.ts";
 import { PageMenuList } from "./page-menu.tsx";
 import type { PageMenuItems } from "./page-menu.tsx";
 import { moveItem, pinItem } from "./page-actions.ts";
@@ -67,32 +67,15 @@ export function TitleBlock(): ReactElement {
   );
 }
 
-/**
- * The mode the frame is in, and what its keys do. A page that takes no notes is in Pointer, and tells the frame so
- * ("read": selected text offers no note either). Mounted once: the tools sit in the top bar or, on a phone, the switch
- * in the sheet's header.
- */
+/** The mode the frame is in, and what its key does. A page that takes no notes is in Pointer. Mounted once: the switch floats over the page or, on a phone, sits in the sheet's header. */
 export function useModeEffects(): void {
-  const shown = useReview((s): Mode | "read" => (readOnly(s) ? "read" : s.mode));
+  const shown = useReview((s): Mode => (readOnly(s) ? "pointer" : s.mode));
   const canWrite = useReview((s) => s.canWrite);
   useEffect(() => {
     post({ type: "mode", mode: shown, readOnly: !canWrite });
   }, [shown, canWrite]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      // Esc leaves Annotate from the chrome too, unless a dialog, menu or field has it.
-      if (
-        e.key === "Escape" &&
-        !e.defaultPrevented &&
-        S().mode === "annotate" &&
-        !(
-          e.target instanceof Element &&
-          e.target.closest("input,textarea,[contenteditable],[role=dialog],[role=menu]")
-        )
-      ) {
-        setMode("pointer");
-        return;
-      }
       if ((e.metaKey || e.ctrlKey) && (e.key === "i" || e.key === "I")) {
         // Typing: Ctrl/⌘+I is the field's (italic, or nothing), not the page mode's.
         const t = e.target;
@@ -125,27 +108,25 @@ const MODE_NAME: Record<Mode, string> = { pointer: "Pointer", annotate: "Annotat
 
 const modeHint = (m: Mode, archived: boolean): string =>
   m === "pointer"
-    ? `Use the page normally: tabs, forms, links; select text to annotate it`
+    ? `Use the page normally: tabs, forms, links (${shortcut("I")})`
     : archived
       ? `The page is archived: it takes no ${m === "edit" ? "edits" : "notes"}`
       : m === "annotate"
-        ? `Click a part to comment on it; Esc stops (${shortcut("I")})`
-        : `Click text to change it; the agent gets each change with your notes; Esc undoes a change`;
+        ? `Click anything to comment on it (${shortcut("I")})`
+        : `Click text to change it; the agent gets each change with your notes (${shortcut("I")} switches to Annotate)`;
 
 const MODE_ICON: Record<Mode, ReactElement> = {
-  pointer: <Hand aria-hidden="true" />,
+  pointer: <MousePointer2 aria-hidden="true" />,
   edit: <Pencil aria-hidden="true" />,
-  annotate: <MousePointer2 aria-hidden="true" />,
+  annotate: <MessageCircle aria-hidden="true" />,
 };
 
-/**
- * The page tools on a wide screen, in the top bar: Annotate (click a part to comment on it) and Edit text. Each is a
- * toggle; with neither on, the page is used normally and selected text offers Annotate. Each is named in its tooltip
- * (drawn by review.css from data-tip: a Radix tooltip would put its own data-state on the item).
- */
+/** The mode switch on a wide screen: a toolbar of icons floating at the foot of the page, each named in its tooltip
+ * (drawn by review.css from data-tip: a Radix tooltip would put its own data-state on the item). */
 export function ModeBar(): ReactElement {
   const { shown, archived, modes } = useModes();
-  // A pressed button's tooltip stays down until the pointer comes back to it.
+  // A pressed button's tooltip stays down until the pointer comes back to it: moving from the bar straight into the
+  // page's frame does not always end the bar's :hover.
   const [pressed, setPressed] = useState<Mode | null>(null);
   const item = (m: Mode): ReactElement => {
     const name = m === "edit" ? "Edit text" : MODE_NAME[m];
@@ -154,10 +135,10 @@ export function ModeBar(): ReactElement {
         key={m}
         value={m}
         data-mode={m}
-        disabled={archived}
+        disabled={archived && m !== "pointer"}
         aria-label={name}
         aria-description={modeHint(m, archived)}
-        data-tip={m === "annotate" ? `${name}: click a part (${shortcut("I")}, Esc stops)` : name}
+        data-tip={m === "annotate" ? `${name} (${shortcut("I")})` : name}
         data-tip-off={pressed === m ? "" : undefined}
         onPointerDown={() => setPressed(m)}
         onPointerEnter={() => setPressed((p) => (p === m ? null : p))}
@@ -170,13 +151,15 @@ export function ModeBar(): ReactElement {
   return (
     <ToggleGroup
       type="single"
-      aria-label="Page tools"
-      value={shown === "pointer" ? "" : shown}
-      // Pressing the tool that is on turns it off: back to using the page.
-      onValueChange={(next) => setMode(next || "pointer")}
+      aria-label="Mode"
+      value={shown}
+      // Clicking the chosen item again would clear it: a mode is always on.
+      onValueChange={(next) => next && setMode(next as Mode)}
       className="modebar"
     >
-      {modes.filter((m) => m !== "pointer").map(item)}
+      {modes.filter((m) => m !== "annotate").map(item)}
+      <span className="mbsep" aria-hidden="true" />
+      {item("annotate")}
     </ToggleGroup>
   );
 }
@@ -201,7 +184,7 @@ export function ModeSwitch(): ReactElement {
           title={modeHint(m, archived)}
           className="seg-i"
         >
-          {MODE_ICON[m]}
+          {m === "annotate" ? <MessageSquarePlus aria-hidden="true" /> : MODE_ICON[m]}
           {MODE_NAME[m]}
         </ToggleGroupItem>
       ))}
@@ -323,7 +306,7 @@ export function MoreMenu(): ReactElement {
           <ShapeIcon shapes={DOTS} size={16} />
         </Button>
       </DropdownMenuTrigger>
-      {/* No exit animation: the menu is gone the moment it closes, so a click right after lands on the live page behind it, not on a fading item that would still take it. */}
+      {/* No exit animation: the menu is gone when a choice is made, so a click on ⋯ right after a choice opens it again (during an exit animation the menu still counts that click as outside). */}
       <DropdownMenuContent
         align="end"
         className="min-w-55 data-[state=closed]:animate-none!"
@@ -331,7 +314,7 @@ export function MoreMenu(): ReactElement {
       >
         <PageMenuList items={items} className={ITEM} />
         {Object.keys(items).length ? <DropdownMenuSeparator /> : null}
-        {NAV && !EMBEDDED ? (
+        {NAV ? (
           <DropdownMenuItem
             data-cmd="goto"
             className={ITEM}
@@ -343,7 +326,7 @@ export function MoreMenu(): ReactElement {
             <DropdownMenuShortcut>{shortcut("K")}</DropdownMenuShortcut>
           </DropdownMenuItem>
         ) : null}
-        {OWNER && !EMBEDDED ? (
+        {OWNER ? (
           <>
             <DropdownMenuItem
               data-cmd="next-unanswered"

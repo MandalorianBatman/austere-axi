@@ -2364,15 +2364,11 @@ test("a schema 9 hub.db upgrades to 10: page_moves appears, data and pins stay, 
       .run();
     old.exec("PRAGMA user_version = 9");
     old.close();
-    assert.ok(SCHEMA_VERSION >= 10);
+    assert.equal(SCHEMA_VERSION, 12);
     for (const pass of [1, 2]) {
       const hub = await Hub.open(file);
       try {
-        assert.equal(
-          hub.db.prepare("PRAGMA user_version").get()?.user_version,
-          SCHEMA_VERSION,
-          `pass ${pass}`,
-        );
+        assert.equal(hub.db.prepare("PRAGMA user_version").get()?.user_version, 12, `pass ${pass}`);
         assert.ok(
           hub.db
             .prepare("PRAGMA table_info(notes)")
@@ -2380,23 +2376,6 @@ test("a schema 9 hub.db upgrades to 10: page_moves appears, data and pins stay, 
             .some((c) => c.name === "sender"),
           "notes.sender",
         );
-        assert.ok(
-          hub.db
-            .prepare("PRAGMA table_info(cards)")
-            .all()
-            .some((c) => c.name === "answer"),
-          "cards.answer",
-        );
-        const cols = (t: string) =>
-          hub.db
-            .prepare(`PRAGMA table_info(${t})`)
-            .all()
-            .map((c) => c.name);
-        assert.ok(cols("card_sources").includes("reply_cursor"), "card_sources.reply_cursor");
-        assert.ok(cols("card_sources").includes("ready"), "card_sources.ready");
-        assert.ok(cols("card_messages").includes("note_id"), "card_messages");
-        assert.ok(cols("card_sources").includes("fleet_scanned"), "card_sources.fleet_scanned");
-        assert.ok(cols("fleet_tasks").includes("harness"), "fleet_tasks");
         assert.ok(
           hub.db
             .prepare("PRAGMA table_info(attach_settings)")
