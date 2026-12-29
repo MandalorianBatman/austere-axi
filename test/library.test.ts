@@ -24,7 +24,9 @@ import { compareSignatures, readSnapshot, signaturesOf } from "../scripts/lib/si
 // lines (~5765 → ~5905 tokens).
 // 5950 → 5960: Architecture's description says that a diagram wider than the
 // page scrolls sideways instead of restacking (~5949 → ~5955 tokens).
-const PROMPT_BUDGET_TOKENS = 5960;
+// 5960 → 5990: Select's defaultValue, Accordion's "closed", and eight components for
+// decisions, plans, steps and pictures join the "Also in" line (~5955 → ~5984 tokens).
+const PROMPT_BUDGET_TOKENS = 5990;
 const DESCRIPTION_MAX_CHARS = 280;
 // Every agent reads `--help` once per session, before spec. 1100: one loop, owner-only rows
 // in `help all` (~1418 → ~1083 tokens). 1160: step 0, `find`, and the
@@ -177,7 +179,8 @@ test("custom components have short descriptions", () => {
   }
 });
 
-const STRESS_NOTES = /^(architecture-layout|flow|drawing(-[a-z]+)?)$/;
+const STRESS_NOTES =
+  /^(architecture-layout|flow|drawing(-[a-z]+)?|risk|tradeoff-[a-z]+|plan-(after|kind|only-if|goal|size))$/;
 
 test("the gallery of every example (and of every stress example) passes check without warnings", () => {
   // Examples share one page in the gallery and the browser suite, so their

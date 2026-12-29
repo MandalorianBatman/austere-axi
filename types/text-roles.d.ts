@@ -17,7 +17,8 @@
  * - `code`: source code, shown as it is. The component's `language` argument names its language.
  * - `language`: the language of the component's `code` argument. Not text.
  * - `diff`: a unified diff, shown as it is.
- * - `children`: a component or a list of them, each read by its own roles, in order.
+ * - `children`: a component or a list of them, each read by its own roles, in order. A plain string
+ *   in such a list (a `YourSteps` step) is a paragraph of text.
  * - `ref`: names something given elsewhere (a component another argument lists, a column by its
  *   name). Not read again.
  * - `table`: a `Table`'s columns, `Col` components read together as one table.

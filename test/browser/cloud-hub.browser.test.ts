@@ -499,7 +499,8 @@ test("a project link narrows to its pages; search reads titles", async (t) => {
     await page.getByRole("menuitemradio", { name: "All projects" }).click();
     await page.getByText("4 pages in 2 projects").waitFor();
     await page.getByRole("searchbox").fill("pricing");
-    await page.locator("h1", { hasText: "Search" }).waitFor();
+    // While the answer loads the h1 says Search alone; the answer's query shows in it once the answer is drawn.
+    await page.locator("h1 q", { hasText: "pricing" }).waitFor();
     assert.deepEqual(await page.locator(".row-title").allInnerTexts(), ["Pricing review"]);
     assert.equal(await page.locator(".view-h .summary").innerText(), "1 page");
     // Pages is the one view by project: a result's project opens it, narrowed.

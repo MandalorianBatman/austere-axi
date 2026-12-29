@@ -1314,7 +1314,7 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     return { left, top, right, bottom };
   }
 
-  /** el, or the card that holds it when it sits in a folded card (hidden="until-found"). */
+  /** el, or what holds it (a folded card, a closed fold) when it sits in a body hidden="until-found". */
   function shown(el: Element): Element {
     for (
       let fold = el.closest("[hidden='until-found']");
@@ -1540,8 +1540,14 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
           if (el) groups.set(el, [...(groups.get(el) ?? []), n]);
         }
       }
+    // A part inside a closed fold is noted on the fold, which the pointer can reach.
+    const reachable = new Map<Element, NoteMark[]>();
+    for (const [part, list] of groups) {
+      const el = shown(part);
+      reachable.set(el, [...(reachable.get(el) ?? []), ...list]);
+    }
     noted = [];
-    for (const [el, list] of groups) {
+    for (const [el, list] of reachable) {
       const box = visibleBox(el);
       if (box) noted.push({ el, box, notes: list });
     }
