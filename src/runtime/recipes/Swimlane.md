@@ -8,7 +8,7 @@ A process that crosses teams, with the handoffs between them: a release train, a
 - An ordered method one actor runs: Steps.
 
 ## Limits
-- About 4 lanes fit a laptop; more scroll sideways, and phones stack them as bands.
+- About 4 lanes fit a laptop; more scroll sideways, on a phone too.
 - Edge labels of one or two words. Long labels widen every lane, and `check` warns when the lanes no longer fit.
 - About 12 steps. More: split it into two diagrams at a handoff.
 

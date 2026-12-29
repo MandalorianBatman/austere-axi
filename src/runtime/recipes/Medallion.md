@@ -9,7 +9,7 @@ A storage layout in tiers (bronze, silver, gold or raw, staged, curated), with w
 - Shares of a quantity that is split along a path: Sankey.
 
 ## Limits
-- 3 to 6 tiers. About 4 fit a laptop; more scroll sideways, and phones stack them as bands.
+- 3 to 6 tiers. About 4 fit a laptop; more scroll sideways, on a phone too.
 - Up to 3 nodes in a tier. More: group them in the detail line.
 - Two detail lines at most for each node.
 

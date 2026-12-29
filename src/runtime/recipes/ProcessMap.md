@@ -11,7 +11,7 @@ A step-by-step business process where the reader needs to see who does each step
 
 ## Limits
 - Up to 6 lanes and about 12 steps. Past that, split it at a handoff.
-- About 4 lanes fit a laptop; more scroll sideways, and phones stack them as bands.
+- About 4 lanes fit a laptop; more scroll sideways, on a phone too.
 - One payload word on each edge (`"CSV"`, `"report"`).
 
 ## Usual errors

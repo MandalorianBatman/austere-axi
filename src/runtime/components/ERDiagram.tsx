@@ -74,7 +74,7 @@ export const ERDiagram = austereComponent({
     direction: z.enum(FLOW_DIRECTIONS).optional(),
   }),
   description:
-    "Entities with their fields, joined by relations with cardinality, laid out automatically: write no coordinates. Each Entity, each of its field lines, and each Relation is its own click target. direction auto (default) runs across when that fits the page legibly, else down.",
+    "Entities with their fields, joined by relations with cardinality, laid out automatically: write no coordinates. Each Entity, field line and Relation is its own click target. direction auto (default) runs across, scrolling sideways when too wide; down runs top to bottom.",
   renderer: ERDiagramView,
   example: [
     `shop = ERDiagram([shCustomer, shOrder], [shPlaces])

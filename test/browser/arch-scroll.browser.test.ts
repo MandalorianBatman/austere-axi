@@ -27,12 +27,17 @@ let skipReason: string | undefined;
 
 const lanes = Array.from({ length: 5 }, (_, i) => i);
 const chain = Array.from({ length: 14 }, (_, i) => i);
+const auto = Array.from({ length: 8 }, (_, i) => i);
 const PROGRAM = [
-  `root = Stack([card, chainCard])`,
+  `root = Stack([card, chainCard, autoCard])`,
   `chainCard = Card([CardHeader("Forced chain"), chain])`,
   `chain = Architecture([${chain.map((i) => `c${i}`)}], [${chain.slice(1).map((i) => `f${i}`)}], null, "right")`,
   ...chain.map((i) => `c${i} = Node("Step ${i} of the pipeline")`),
   ...chain.slice(1).map((i) => `f${i} = Edge(c${i - 1}, c${i})`),
+  `autoCard = Card([CardHeader("Auto chain"), auto])`,
+  `auto = Architecture([${auto.map((i) => `a${i}`)}], [${auto.slice(1).map((i) => `b${i}`)}])`,
+  ...auto.map((i) => `a${i} = Node("Stage ${i} of the pipeline")`),
+  ...auto.slice(1).map((i) => `b${i} = Edge(a${i - 1}, a${i})`),
   `card = Card([CardHeader("Platform lanes"), d])`,
   `d = Architecture([${lanes.map((i) => `n${i}`)}], [${lanes.slice(1).map((i) => `e${i}`)}], [${lanes.map((i) => `g${i}`)}], "lanes")`,
   ...lanes.map((i) => `n${i} = Node("Service number ${i} with a name", "backend", "detail")`),
@@ -118,8 +123,8 @@ test("a wide architecture scrolls in a named, focusable region with a cue only w
       const frame = (await (await page.waitForSelector("iframe.frame")).contentFrame()) as Frame;
       await frame.locator(".austere-diagram-scroll").first().waitFor({ timeout: 15_000 });
       await page.waitForTimeout(400);
-      assert.equal(await frame.locator(".austere-diagram-scroll").count(), 2);
-      for (const [index, title] of ["Platform lanes", "Forced chain"].entries()) {
+      assert.equal(await frame.locator(".austere-diagram-scroll").count(), 3);
+      for (const [index, title] of ["Platform lanes", "Forced chain", "Auto chain"].entries()) {
         const scroll = frame.locator(".austere-diagram-scroll").nth(index);
         const read = () =>
           scroll.evaluate((el) => ({
@@ -139,7 +144,22 @@ test("a wide architecture scrolls in a named, focusable region with a cue only w
         }
         const before = await read();
         if (width === 360)
-          assert.equal(before.end, index === 1, `${title} at 360px: cut only for the forced chain`);
+          assert.equal(before.end, true, `${title} at 360px: a phone scrolls every wide diagram`);
+        // The shape a desktop column gives: lanes as columns, a chain across. Never restacked.
+        const shape = await scroll.evaluate((el) => {
+          const svg = el.querySelector("svg.austere-arch-svg") as SVGSVGElement;
+          const frames = [
+            ...el.querySelectorAll(".austere-arch-group.is-lane .austere-arch-group-frame"),
+          ];
+          return {
+            w: svg.viewBox.baseVal.width,
+            h: svg.viewBox.baseVal.height,
+            columns: new Set(frames.map((f) => Math.round(f.getBoundingClientRect().left))).size,
+          };
+        });
+        if (title === "Platform lanes")
+          assert.equal(shape.columns, 5, `${width}px: the lanes are not 5 columns`);
+        else assert.ok(shape.w > shape.h * 2, `${title} at ${width}px does not run across`);
         assert.equal(before.cue, before.cut, `${width}px: cue and hidden content disagree`);
         assert.equal(
           before.endClass,
@@ -226,7 +246,7 @@ test("Expand opens the natural-size diagram in a modal dialog: scroll, annotate,
     await page.waitForTimeout(400);
     await annotateMode(page, frame);
     const buttons = frame.locator(".austere-diagram-expand");
-    assert.equal(await buttons.count(), 2, "every diagram has an Expand button");
+    assert.equal(await buttons.count(), 3, "every diagram has an Expand button");
     for (const i of [0, 1]) {
       const box = (await buttons.nth(i).boundingBox()) as { width: number; height: number };
       assert.ok(
@@ -339,7 +359,7 @@ test("Expand opens the natural-size diagram in a modal dialog: scroll, annotate,
     assert.equal(after.expand, true, "focus did not return to the Expand button");
     assert.equal(after.label, "Expand Platform lanes");
     assert.equal(after.uiInBody, true);
-    assert.equal(after.scrolls, 2, "the inline diagram did not come back");
+    assert.equal(after.scrolls, 3, "the inline diagram did not come back");
 
     // The Close button closes too.
     await buttons.first().click();
@@ -349,6 +369,73 @@ test("Expand opens the natural-size diagram in a modal dialog: scroll, annotate,
     assert.equal(
       await frame.evaluate(() => document.activeElement?.getAttribute("aria-label")),
       "Expand Platform lanes",
+    );
+  } finally {
+    await context.close();
+  }
+});
+
+test("a phone scrolls a wide diagram by touch inside its block, and the page stays put", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const file = path.join(WORK, "arch-touch.html");
+  fs.writeFileSync(file, htmlPage("Arch", PROGRAM, CDN_RUNTIME_URL));
+  const { session } = await api("/api/open", { file });
+  const { code } = await api("/api/login", {});
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 780 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(`http://127.0.0.1:${port}/s/${session.id}?login=${code}`);
+    const frame = (await (await page.waitForSelector("iframe.frame")).contentFrame()) as Frame;
+    // Platform lanes: columns on a phone, so wider than its block.
+    const scroll = frame.locator(".austere-diagram-scroll").nth(0);
+    await scroll.waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(400);
+    const before = await scroll.evaluate((el) => ({
+      left: el.scrollLeft,
+      hidden: el.scrollWidth - el.clientWidth,
+    }));
+    assert.ok(
+      before.hidden > 100,
+      `the diagram fits its block at 390px (${before.hidden}px hidden)`,
+    );
+    await scroll.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(100);
+    const box = (await scroll.boundingBox()) as {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    };
+    // One finger dragged 200px to the left over the block: the drawing follows the finger.
+    const cdp = await context.newCDPSession(frame);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x: number, y: number) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1, radiusX: 8, radiusY: 8, force: 1 }],
+      });
+    const y = Math.round(box.y + box.height / 2);
+    let x = Math.round(box.x + box.width * 0.85);
+    await touch("touchStart", x, y);
+    for (let i = 0; i < 12; i++) {
+      x -= 200 / 12;
+      await touch("touchMove", Math.round(x), y);
+      await page.waitForTimeout(16);
+    }
+    await touch("touchEnd", x, y);
+    await page.waitForTimeout(600);
+    const after = await scroll.evaluate((el) => el.scrollLeft);
+    assert.ok(after > before.left + 50, `a swipe moved the block ${after - before.left}px`);
+    assert.equal(await page.evaluate(() => window.scrollX), 0, "the review page moved sideways");
+    assert.equal(
+      await frame.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      ),
+      false,
+      "the artifact page scrolls sideways",
     );
   } finally {
     await context.close();
