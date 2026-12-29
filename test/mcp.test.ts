@@ -8,8 +8,6 @@ import path from "node:path";
 import readline from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { after, before, test } from "node:test";
-import { addSource } from "../src/cli/firstmate.ts";
-import { openDatabase } from "../src/cli/hub.ts";
 import { format } from "../src/cli/output.ts";
 import { ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
@@ -167,26 +165,12 @@ test("initializes and lists the review tools", async () => {
       "run_list",
       "run_log",
       "attach_status",
-      "card_post",
-      "card_patch",
-      "card_reply",
-      "card_answer",
     ],
   );
   // Cloud features are off here (the default): the publish tools are not listed (publish.test.ts lists them).
   const tool = (name: string) => list.result.tools.find((t) => t.name === name)!;
   // Tools that change something are not read-only; components reaches the npm registry.
-  for (const name of [
-    "check",
-    "open",
-    "poll",
-    "reply",
-    "patch",
-    "restore",
-    "components",
-    "card_post",
-    "card_reply",
-  ])
+  for (const name of ["check", "open", "poll", "reply", "patch", "restore", "components"])
     assert.equal(tool(name).annotations.readOnlyHint, false, name);
   assert.deepEqual(
     list.result.tools.filter((t) => t.annotations.openWorldHint).map((t) => t.name),
@@ -271,104 +255,6 @@ test("check reports errors as a tool error and passes a valid page", async () =>
   const noFile = await call("check", {});
   assert.equal(noFile.isError, true);
   assert.match(noFile.content[0].text, /file is required/);
-});
-
-test("card_post passes pictures to card post", async () => {
-  const body = 'root = Stack([a])\na = Image("The hub icon", "hub-192.png")\n';
-  const posted = await call("card_post", {
-    title: "New icon?",
-    body,
-    pictures: [path.resolve("src/chrome/icons/hub-192.png")],
-  });
-  assert.equal(posted.isError, false, posted.content[0].text);
-  assert.match(posted.content[0].text, /pictures\[1\]: hub-192\.png|pictures: .*hub-192\.png/);
-  const refused = await call("card_post", { title: "New icon?", body });
-  assert.equal(refused.isError, true);
-  assert.match(refused.content[0].text, /unknown-picture/);
-});
-
-test("card_post passes files to card post", async () => {
-  const posted = await call("card_post", {
-    title: "Read the licence?",
-    files: [path.resolve("LICENSE")],
-  });
-  assert.equal(posted.isError, false, posted.content[0].text);
-  assert.match(posted.content[0].text, /files\[1\]: LICENSE|files: .*LICENSE/);
-});
-
-// Source: the task "Cards that fill in section by section while the agent writes": MCP card_post gains draft, and
-// card_patch maps to card patch's flags.
-test("card_post drafts a card and card_patch writes it, by task, by id and in a firstmate home", async () => {
-  const text = async (name: string, args: Record<string, unknown>) => {
-    const r = await call(name, args);
-    assert.equal(r.isError, false, r.content[0].text);
-    return r.content[0].text;
-  };
-  const body = "root = Stack([why, plan])\n";
-  const why = 'why = TextContent("The export ships behind a setting.")\n';
-  const plan = 'plan = Image("The hub icon", "hub-192.png")\n';
-  const icon = path.resolve("src/chrome/icons/hub-192.png");
-
-  const target = { task: "export-draft", project: "shop" };
-  const posted = await text("card_post", { ...target, title: "Plan", body, draft: true });
-  assert.match(posted, /pending: .*why, plan/);
-  const id = /^id: "?([a-f0-9]{12})"?$/m.exec(posted)![1];
-  assert.match(await text("card_patch", { ...target, body: why }), /pending: .*plan/);
-  const done = await text("card_patch", { id, body: plan, pictures: [icon] });
-  assert.match(done, /pictures.*hub-192\.png/);
-  assert.doesNotMatch(done, /pending:/);
-
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(WORK, "fm-")));
-  fs.cpSync(path.resolve("test/fixtures/firstmate/home"), home, { recursive: true });
-  const db = await openDatabase(path.join(STATE, "hub.db"));
-  addSource(db, home);
-  db.close();
-  const fm = { task: "mcp-draft", firstmate: home };
-  await text("card_post", { ...fm, title: "Plan", body, draft: true });
-  assert.match(await text("card_patch", { ...fm, body: why }), /pending: .*plan/);
-
-  const both = await call("card_patch", { id, ...fm, body: why });
-  assert.match(both.content[0].text, /pass one of id or task/);
-});
-
-test("card_post checks the body like card post; card_answer reads the answer", async () => {
-  const bad = await call("card_post", { title: "x", body: 'root = Stack([a])\na = Nope("x")\n' });
-  assert.equal(bad.isError, true);
-  assert.match(bad.content[0].text, /the body has errors; the card was not posted/);
-  assert.match(bad.content[0].text, /unknown-component/);
-  const warned = await call("card_post", {
-    title: "Ship the export?",
-    body: 'root = Stack([a])\na = TextContent("Ready")\nb = TextContent("unused")\n',
-    actions: ["Ship", "--not-a-flag"],
-    project: "shop",
-    task: "export",
-    priority: 1,
-  });
-  assert.equal(warned.isError, false, warned.content[0].text);
-  const text = warned.content[0].text;
-  assert.match(text, /kind: decision/);
-  assert.match(text, /actions: "Ship \| --not-a-flag"/, "an action is a value, never a flag");
-  assert.match(text, /code: orphaned/, "warnings come back; the card is posted");
-  const id = /^id: "?([a-f0-9]{12})"?$/m.exec(text)![1];
-  const none = await call("card_answer", { id });
-  assert.equal(none.isError, false);
-  assert.match(none.content[0].text, /answer: none yet/);
-  assert.match((await call("card_answer", { id, wait_seconds: 51 })).content[0].text, /at most 50/);
-  assert.match(
-    (await call("card_post", { title: "x", priority: 4 })).content[0].text,
-    /0 \(urgent\) to 3/,
-  );
-  assert.match(
-    (await call("card_post", { title: "x", firstmate: "/fm" })).content[0].text,
-    /needs the task/,
-  );
-  assert.match((await call("card_post", { body: "x" })).content[0].text, /title is required/);
-  // card_reply speaks for a firstmate task: without one it is refused (card-thread.test.ts covers a reply that lands).
-  const noTask = await call("card_reply", { text: "Going with Ship." });
-  assert.equal(noTask.isError, true);
-  const lost = await call("card_reply", { task: "NOPE-1", text: "Going with Ship." });
-  assert.equal(lost.isError, true);
-  assert.match(lost.content[0].text, /no card for task NOPE-1/);
 });
 
 test("open, poll for feedback, reply through the poll", async () => {

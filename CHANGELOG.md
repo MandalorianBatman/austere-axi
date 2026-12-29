@@ -2,11 +2,39 @@
 
 Versions before 0.11.0 are listed only in the [GitHub releases](https://github.com/MandalorianBatman/austere-axi/releases).
 
-## Unreleased
+## 0.45.0 (2026-12-29)
+
+Back to review pages. This release is 0.39.0 with a few additions: the card dashboard, chats and the top bar of 0.40.0 to 0.44.0 are gone, and the hub has its sidebar again.
+
+### Removed
+
+- **Cards**: the dashboard, `austere-axi card` and its MCP tools, the firstmate, no-mistakes and GitHub sources, and the `austere-cards` skill.
+- **Chats**: the Chats view, hub chats, the summary pages, `austere-axi chat`, the `chat_permission` MCP tool and the Claude Code plugin's hooks.
+- **The top bar** of the hub and your own review pages, with instant updates: an open hub asks for changes every 5 seconds, as in 0.39.0. The `austere-axi/hub-api` types are 0.39.0's.
+- **For a service that hosts pages:** the card density of a page (`#austere-fit` and the messages with it).
+
+If you used cards or chats:
+
+- Pages, notes, history and settings carry over. Your cards and chats stay in `hub.db` and in the state folder, untouched, but the hub no longer shows them. A chat's summary page that was opened for review stays among your pages, as an ordinary page you can archive.
+- [0.44.0](https://www.npmjs.com/package/austere-axi/v/0.44.0) stays on npm for anyone who needs them: `npm install -g austere-axi@0.44.0` still shows the cards ([its guides](https://github.com/MandalorianBatman/austere-axi/tree/v0.44.0/docs)).
+- The plugin's old hooks do nothing with this version; updating the plugin removes them. If you installed the `austere-cards` skill, delete it. If you ran `card firstmate <home> --brief`, take its marked section out of that home's `config/brief-include.md`.
+
+### Added
+
+- **Select text to annotate.** Select words on a page and press the **Annotate** button that shows under them, or **Enter**. A page now opens for reading, and **Annotate** and **Edit text** are tools at the top of it ([The review page](docs/how-it-works.md)).
+- **The card visuals stay, as page components:** `CheckedFacts`, `PictureGroup`, `BeforeAfter`, `PlanStrip`, `RiskRadar`, `TradeoffChart`, `WordingChange` and `YourSteps`, and `Accordion(items, "closed")` for detail that starts folded. A page written for 0.44.0 draws the same ([Components and packs](docs/components-and-packs.md)).
+
+### Changed
+
+- A diagram too wide for its column shrinks to a legible size and scrolls sideways inside its own block, on a phone too, instead of being restacked.
+- `Select` takes a default value, and a form's preselected answers in `Select`, `OptionCards` and `Chips` are still sent after the page restores saved answers.
+- A section not written yet shows as plain loading lines on draft pages.
+- `hub.db` is schema 28.
 
 ### Fixed
 
-- A chat's summary-hook line says **Updated the summary** only when a call wrote the summary page. When a call to open or write it was denied or failed and none wrote it, it says **Summary update refused**; while the turn works, **Updating the summary**; otherwise **Summary not updated** ([Chat summary pages](docs/cli.md#chat-summary-pages)).
+- Pressing a form's button again before **Send** replaces the answer already waiting, so the agent gets one decision, not one per press ([#254](https://github.com/MandalorianBatman/austere-axi/issues/254)).
+- A menu opens with one press right after it closed, for example Pages' project filter after a pick.
 
 ## 0.44.0 (2026-12-22)
 

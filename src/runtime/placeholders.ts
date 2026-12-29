@@ -1,6 +1,6 @@
-// Placeholders for a page or card shown before its sections exist (`open --draft`, `card post
-// --draft`): each name the program references but does not define yet is drawn as bare loading lines
-// until a patch defines it. Only the render input changes: the program on screen, the file and the statement map
+// Placeholders for a page opened before its sections exist (`open --draft`): each name the program
+// references but does not define yet is drawn as bare loading lines until a patch defines it.
+// Only the render input changes: the program on screen, the file and the statement map
 // the annotator reads stay as they are.
 import { createParser } from "@openuidev/react-lang";
 import type { Library } from "@openuidev/react-lang";

@@ -277,6 +277,26 @@ describe("playground", () => {
     }
   });
 
+  test("a form's button pressed again replaces its answer in what the agent receives", async (t) => {
+    const s = await open(t);
+    if (!s) return;
+    try {
+      await type(
+        s.page,
+        'root = Stack([ask])\nask = Form("answers", buttons, [plan])\nplan = FormControl("Plan?", OptionCards("plan", "single", [OptionCard("a", "Plan A"), OptionCard("b", "Plan B")]))\nbuttons = Buttons([Button("Send answers", @ToAssistant("Answers"), "primary")])',
+      );
+      await s.page.locator("#mode-pointer").click();
+      for (const plan of ["Plan A", "Plan B"]) {
+        await s.frame.getByText(plan, { exact: true }).click();
+        await s.frame.getByText("Send answers", { exact: true }).click();
+      }
+      await s.page.locator("#fb-text", { hasText: '"plan":"b"' }).waitFor();
+      assert.equal(await s.page.locator("#fb-count").textContent(), "(1)");
+    } finally {
+      await s.ctx.close();
+    }
+  });
+
   test("a note that comes before the edit is checked has its line", async (t) => {
     const s = await open(t);
     if (!s) return;

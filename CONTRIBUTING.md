@@ -71,8 +71,8 @@ With a coding agent, `.agents/skills/review-change/SKILL.md` runs these checks a
 | `src/cli/` | CLI, server, hub, sessions, `check`, `export`, packs; attach and its runs (`dispatch.ts`, one harness adapter each in `adapters/`); hosted pages and the device channel (`cloud.ts`, `peer.ts`, `device.ts`); `server install` (`service.ts`) |
 | `src/harness/` | Extensions that wake an idle omp, Copilot CLI or OpenCode session, built to `dist/harness/` ([Wake an idle session](docs/cli.md#wake-an-idle-session)) |
 | `action/` | The [GitHub Action](docs/github-action.md) (not published to npm) |
-| `skills/` | Published skills: `austere`, `austere-setup`, `austere-cards` |
-| `.claude-plugin/`, `hooks/` | Claude Code marketplace, plugin manifest and hooks (in git, not in the npm package) |
+| `skills/` | Published skills: `austere`, `austere-setup` |
+| `.claude-plugin/` | Claude Code marketplace and plugin manifest (in git, not in the npm package) |
 
 - **Maintainer guides** (not published): [`AGENTS.md`](AGENTS.md); [`.agents/skills/add-component`](.agents/skills/add-component/SKILL.md) to add a component; [`.agents/skills/review-change`](.agents/skills/review-change/SKILL.md) before committing.
 - **Tests enforce component rules:** every component has a group, `spec` stays in its token budget, released prop orders are append-only (`npm run signatures`), every example passes `check`, every component (core or in a bundled pack) has text roles in `src/shared/text-roles.ts`.

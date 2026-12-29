@@ -1809,6 +1809,8 @@ test("hosted chrome: invite-only without an invite, then unlisted with the name 
     await page.fill(".name-ask input", "  Cy  ");
     await page.press(".name-ask input", "Enter");
     await page.waitForSelector(".msg.user >> text=tighten the intro");
+    // The page shows the note before the service has it.
+    await mutationsReceived(1);
     assert.deepEqual(
       svc.mutations.map((x) => x.args),
       [{ items: [{ kind: "message", text: "tighten the intro" }], name: "Cy" }],

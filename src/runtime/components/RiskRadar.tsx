@@ -92,7 +92,7 @@ const TARGET = 9;
 /** The narrowest page with room for the large radar and a note beside it. */
 const WIDE = "(min-width: 520px)";
 
-/** Room for the large radar: a wide page that is not drawn inside a small card (card density). */
+/** Room for the large radar: a wide page. */
 function useRoom(): boolean {
   return useSyncExternalStore(
     (changed) => {
@@ -100,8 +100,7 @@ function useRoom(): boolean {
       q.addEventListener("change", changed);
       return () => q.removeEventListener("change", changed);
     },
-    () =>
-      window.matchMedia(WIDE).matches && document.documentElement.dataset.austereDensity !== "card",
+    () => window.matchMedia(WIDE).matches,
   );
 }
 
@@ -123,29 +122,17 @@ const LEGEND = 380;
 const DROP = 4;
 const EDGE = 12;
 
-/**
- * Each open legend's radar and, on a page sized to its frame (a card), that page and the height the legend needs it
- * to be. Two can be open at once, one by hover and one by focus: the page holds the taller, and closing one keeps
- * the other's.
- */
-const open = new Map<HTMLElement, { main: HTMLElement | null; height: number }>();
-
-/** A card's page as tall as its tallest open legend needs, or its own height when none is open. */
-function fit(main: HTMLElement): void {
-  let most = 0;
-  for (const o of open.values()) if (o.main === main) most = Math.max(most, o.height);
-  main.style.minHeight = most ? `${most}px` : "";
-}
+/** The radars whose legend is open: one by hover and one by focus can be at once. */
+const open = new Set<HTMLElement>();
 
 /** The page narrowed or widened (a phone turned, a window resized) while a legend is open. */
 function placeOpen(): void {
-  for (const risk of [...open.keys()]) placeLegend(risk);
+  for (const risk of open) placeLegend(risk);
 }
 
 /**
  * Open the legend on screen. It ends under the radar's right edge where there is room; a radar first in a row is
- * only as wide as its mark, at the page's left, so its legend moves right until it fits. A page sized to its frame
- * (a card) grows to hold the legend while it is open, or the frame would cut it off.
+ * only as wide as its mark, at the page's left, so its legend moves right until it fits.
  */
 function placeLegend(risk: HTMLElement): void {
   const legend = risk.querySelector<HTMLElement>(".austere-risk-legend");
@@ -157,26 +144,12 @@ function placeLegend(risk: HTMLElement): void {
   risk.style.setProperty("--legend-width", `${width}px`);
   risk.style.setProperty("--legend-right", `${r.right - end}px`);
   if (!open.size) window.addEventListener("resize", placeOpen);
-  const main = risk.closest<HTMLElement>(".austere-page");
-  if (!main || !("austereFitted" in document.documentElement.dataset)) {
-    open.set(risk, { main: null, height: 0 });
-    return;
-  }
-  // Shown for the reading: the hover rule may not apply until after this event.
-  legend.style.display = "block";
-  const bottom = r.bottom + DROP + legend.offsetHeight + EDGE;
-  legend.style.display = "";
-  open.set(risk, { main, height: Math.ceil(bottom - main.getBoundingClientRect().top) });
-  fit(main);
+  open.add(risk);
 }
 
-/** The legend has closed, or its radar has gone (a redrawn card, a page now wide enough for the large radar). */
+/** The legend has closed, or its radar has gone (a page now wide enough for the large radar). */
 function releaseLegend(risk: HTMLElement): void {
-  const was = open.get(risk);
-  if (!was) return;
-  open.delete(risk);
-  if (!open.size) window.removeEventListener("resize", placeOpen);
-  if (was.main) fit(was.main);
+  if (open.delete(risk) && !open.size) window.removeEventListener("resize", placeOpen);
 }
 
 /** The large radar: each dot is its own target, with its note beside the chart on hover or focus. */
@@ -213,7 +186,7 @@ function Chart({ ratings, summary }: { ratings: RiskRating[]; summary: string })
               aria-describedby={`${id}-${x.axis.key}`}
               data-austere-part={x.axis.label}
               onKeyDown={(e) => {
-                // Esc lets the note go and nothing under it, such as the focused card around the frame.
+                // Esc lets the note go and nothing under it.
                 if (e.key !== "Escape") return;
                 e.preventDefault();
                 e.stopPropagation();

@@ -10,11 +10,6 @@ import { stateDirHolder } from "./lock.ts";
 import { VERSION, stateDir } from "./paths.ts";
 import { DEVICES_SCHEMA, importInvites } from "./devices.ts";
 import { REQUESTS_SCHEMA } from "./requests.ts";
-import { CARDS_SCHEMA } from "./cards.ts";
-import { CARD_THREAD_SCHEMA } from "./card-thread.ts";
-import { FLEET_SCHEMA } from "./fleet.ts";
-import { CHAT_SCHEMA } from "./chat.ts";
-import { CHATS_SCHEMA } from "./chats.ts";
 import {
   backfillProjects,
   rekeyPin,
@@ -162,7 +157,7 @@ export function hubDbFile(): string {
 }
 
 let DatabaseSync: typeof sqlite.DatabaseSync | null = null;
-export async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
+async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
   if (DatabaseSync) return DatabaseSync;
   // node:sqlite prints an ExperimentalWarning on load; the hub is not the place to show it.
   const emit = process.emitWarning as (
@@ -200,28 +195,14 @@ export async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * triggers: `trigger_state` and `runs.trigger_id`. 7 adds push delivery:
  * `notes.seen_by`, the harness a wake handed a note to. 8 ends guessed folder projects: their roots, and the projects
  * left with none, are dropped (`dropFolderProjects`); a page outside git and `project add` has no project. 9 adds pins:
- * `pins`, the pages the owner keeps at the top of the lists, in order. 10 adds moves: `page_moves`, the project the owner
+ * `pins`, the pages the owner keeps at the top of the sidebar, in order. 10 adds moves: `page_moves`, the project the owner
  * moved a page to (null: "No project"), which wins over the folder rules. 11 adds
  * `attach_settings.remote`, the permissions of a run that hosted notes started (`page` or `full`). 12 adds
- * `notes.sender`, the agent session that sent a note with `note` (kept off entries). 13 adds cards (cards.ts):
- * `cards`, `card_events` (each task's last applied ledger record) and `card_sources` (the firstmate homes read). 14 adds
- * `cards.answer`, the owner's answer to a card as JSON (`CardAnswer`). 15 adds `chat_sent` (chat.ts), the owner's
- * messages to the Mothership sent from the hub. 16 adds card threads (card-thread.ts): `card_messages`, and
- * `card_sources.reply_cursor` and `ready`, what firstmate's inbox said last. 18 adds `card_pictures`
- * (card-pictures.ts), the pictures a card's body names. 19 adds the crew (fleet.ts): `fleet_tasks`,
- * one row per task of a firstmate home, and `card_sources.fleet_scanned`, set once the home's older ledger lines are in it. 20 adds `card_prs` (card-prs.ts), what the hub's status line shows for each pull request a card names.
- * 21 adds `card_files` and `card_file_data` (card-files.ts), the files attached to a card. 22 adds `card_revisions`
- * (card-revisions.ts), every version of a card that was posted again. 23 adds `cards.decision_key`, the
- * ledger's key of a decision (what `fm-send --resolve-key` closes), `card_messages.recipient`, `record` and `fallback`
- * (an answer sent straight to a crewmate: its inbox record, or why it went to the Mothership instead), and
- * `card_sources.activity_cursor` (how much of those answers the Mothership has been told). 24 adds
- * `cards.draft`, what a card being written (`card post --draft`) still lacks. 25 adds
- * `chat_sessions` (chats.ts), the Claude Code sessions kept as chats, and `cards.session`, `session_at` and
- * `answer_taken`: the session that posted a card, and whether its chat has been given the answer. 26 adds `hub_chats`
- * and `hub_chat_allow` (chats.ts): the chats the hub starts itself, and what the owner allowed in each. 27 adds
- * `hub_chat_words` (chats.ts): words sent to a hub chat whose turn is not finished.
+ * `notes.sender`, the agent session that sent a note with `note` (kept off entries). 13 to 27 were the tables of cards
+ * and chats (0.40.0 to 0.44.0), which 0.45.0 dropped: they are no longer made or read, and where they exist they stay
+ * as they are. 28 adds nothing; it is above every version those builds wrote.
  */
-export const SCHEMA_VERSION = 27;
+export const SCHEMA_VERSION = 28;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {
@@ -247,11 +228,7 @@ function schemaVersion(db: sqlite.DatabaseSync): number {
  */
 export async function openDatabase(
   file = hubDbFile(),
-  {
-    readOnly = false,
-    fts = true,
-    busyTimeout = BUSY_TIMEOUT,
-  }: { readOnly?: boolean; fts?: boolean; busyTimeout?: number } = {},
+  { readOnly = false, fts = true }: { readOnly?: boolean; fts?: boolean } = {},
 ): Promise<sqlite.DatabaseSync> {
   const Database = await loadSqlite();
   if (readOnly) {
@@ -268,7 +245,7 @@ export async function openDatabase(
   // Every note is in here: create it as the owner's only (SQLite gives its WAL the same mode).
   if (file !== ":memory:") fs.closeSync(fs.openSync(file, "a", 0o600));
   const db = new Database(file);
-  migrate(db, fts, busyTimeout);
+  migrate(db, fts);
   // Invites from before devices (invites.json beside hub.db) become old-style links, once.
   if (file !== ":memory:") importInvites(db, path.dirname(file));
   return db;
@@ -280,15 +257,9 @@ export async function openDatabase(
  * it then. A reader opens it read-only (refused when its schema is older); a writer is refused.
  * The error says why (callers name the file).
  */
-export async function openHubDirect({
-  write,
-  busyTimeout,
-}: {
-  write: boolean;
-  busyTimeout?: number;
-}): Promise<Hub> {
+export async function openHubDirect({ write }: { write: boolean }): Promise<Hub> {
   const holder = await stateDirHolder(stateDir());
-  if (!holder || holder.version === VERSION) return Hub.open(hubDbFile(), busyTimeout);
+  if (!holder || holder.version === VERSION) return Hub.open();
   const who = `austere-axi ${holder.version ? `v${holder.version}` : "of an older version"} (pid ${holder.pid}${holder.port ? `, port ${holder.port}` : ""})`;
   const leave = `this is v${VERSION}, so it leaves the file as it is`;
   const fix = "Stop that one first, or run this command with that version";
@@ -303,10 +274,9 @@ export async function openHubDirect({
 }
 
 // journal_mode cannot change inside a transaction: set before migrate() opens one.
-const BUSY_TIMEOUT = 3000;
-const pragmas = (busyTimeout: number) => `
+const PRAGMAS = `
 PRAGMA journal_mode = WAL;
-PRAGMA busy_timeout = ${busyTimeout};
+PRAGMA busy_timeout = 3000;
 `;
 
 const SCHEMA = `
@@ -510,8 +480,8 @@ CREATE TABLE IF NOT EXISTS statement_origins (
 `;
 
 /** Bring hub.db to the current schema in one transaction; a second run changes nothing. */
-function migrate(db: sqlite.DatabaseSync, fts = true, busyTimeout = BUSY_TIMEOUT): void {
-  db.exec(pragmas(busyTimeout));
+function migrate(db: sqlite.DatabaseSync, fts = true): void {
+  db.exec(PRAGMAS);
   inTransaction(db, () => {
     const was = schemaVersion(db);
     db.exec(SCHEMA);
@@ -601,33 +571,6 @@ function migrate(db: sqlite.DatabaseSync, fts = true, busyTimeout = BUSY_TIMEOUT
     db.exec(
       "CREATE TABLE IF NOT EXISTS pins (page_id TEXT PRIMARY KEY, position INTEGER NOT NULL, pinned_at INTEGER NOT NULL)",
     );
-    // Cards: what agents need from the owner, and the sources they come from.
-    db.exec(CARDS_SCHEMA);
-    if (!has("cards", "answer")) db.exec("ALTER TABLE cards ADD COLUMN answer TEXT");
-    // A card being written (`card post --draft`).
-    if (!has("cards", "draft")) db.exec("ALTER TABLE cards ADD COLUMN draft TEXT");
-    db.exec(CHAT_SCHEMA);
-    // Chats: the sessions the plugin's hooks reported, which session posted a card, and whether it has the answer.
-    db.exec(CHATS_SCHEMA);
-    if (!has("cards", "session")) db.exec("ALTER TABLE cards ADD COLUMN session TEXT");
-    if (!has("cards", "session_at")) db.exec("ALTER TABLE cards ADD COLUMN session_at INTEGER");
-    if (!has("cards", "answer_taken")) db.exec("ALTER TABLE cards ADD COLUMN answer_taken INTEGER");
-    db.exec(CARD_THREAD_SCHEMA);
-    if (!has("cards", "decision_key")) db.exec("ALTER TABLE cards ADD COLUMN decision_key TEXT");
-    if (!has("card_messages", "recipient"))
-      db.exec("ALTER TABLE card_messages ADD COLUMN recipient TEXT");
-    if (!has("card_messages", "record"))
-      db.exec("ALTER TABLE card_messages ADD COLUMN record TEXT");
-    if (!has("card_messages", "fallback"))
-      db.exec("ALTER TABLE card_messages ADD COLUMN fallback TEXT");
-    if (!has("card_sources", "activity_cursor"))
-      db.exec("ALTER TABLE card_sources ADD COLUMN activity_cursor INTEGER NOT NULL DEFAULT 0");
-    if (!has("card_sources", "reply_cursor"))
-      db.exec("ALTER TABLE card_sources ADD COLUMN reply_cursor TEXT");
-    if (!has("card_sources", "ready")) db.exec("ALTER TABLE card_sources ADD COLUMN ready TEXT");
-    db.exec(FLEET_SCHEMA);
-    if (!has("card_sources", "fleet_scanned"))
-      db.exec("ALTER TABLE card_sources ADD COLUMN fleet_scanned INTEGER NOT NULL DEFAULT 0");
     // Moves: the page's id as the folder rules give it; project_id NULL is "No project", a missing row is no move.
     db.exec(
       "CREATE TABLE IF NOT EXISTS page_moves (page_id TEXT PRIMARY KEY, project_id TEXT, moved_at INTEGER NOT NULL)",
@@ -668,8 +611,8 @@ export class Hub {
   db: sqlite.DatabaseSync;
   q: { upsertArtifact: sqlite.StatementSync; artifact: sqlite.StatementSync };
 
-  static async open(file = hubDbFile(), busyTimeout?: number): Promise<Hub> {
-    return new Hub(await openDatabase(file, { busyTimeout }));
+  static async open(file = hubDbFile()): Promise<Hub> {
+    return new Hub(await openDatabase(file));
   }
 
   /** @param db an open hub.db (openDatabase) */
@@ -744,7 +687,7 @@ export class Hub {
     });
   }
 
-  /** The pinned pages' ids, in the owner's order: only pages with a copy open for review, as `/hub/api/sidebar` lists them. Pin results, reorder and that route all read this list. */
+  /** The pinned pages' ids, in the owner's order: only pages with a copy open for review, as the sidebar lists them. Pin results, reorder and the sidebar all read this list. */
   pins(): string[] {
     return (
       this.db
@@ -757,7 +700,7 @@ export class Hub {
 
   /**
    * Pin the page that holds copy `id`, last. Pinned already: nothing changes (it keeps its place). `unknown`: the hub does not
-   * know the copy; `closed`: the page has no copy open for review (archived, or only checked), so the owner's lists leave it out.
+   * know the copy; `closed`: the page has no copy open for review (archived, or only checked), as the sidebar does not list it.
    */
   pin(id: string, at = Date.now()): "ok" | "unknown" | "closed" {
     return inTransaction(this.db, () => {

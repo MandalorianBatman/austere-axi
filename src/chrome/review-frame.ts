@@ -132,7 +132,7 @@ function receive(d: FrameMessage): void {
       break;
     case "action":
       if (!s.canWrite) break;
-      addToQueue(d.item);
+      addToQueue(d.item, str(d.formName));
       set({ dockPulse: s.dockPulse + 1 });
       break;
     case "errors":
@@ -178,9 +178,7 @@ function receive(d: FrameMessage): void {
       break;
     case "toggle-sidebar":
       // Ctrl/Cmd+B pressed inside the frame: the sidebar's own shortcut (ui/sidebar.tsx) answers it, wide or narrow.
-      // The local owner has no sidebar.
-      if (NAV && HOSTED)
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true }));
+      if (NAV) window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true }));
       break;
     case "history":
       // The popover's History (n) on a statement: the owner's only, and only a statement name is taken from the frame.

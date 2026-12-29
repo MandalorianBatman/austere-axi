@@ -1,17 +1,15 @@
 // Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH). Folded detail that starts closed
-// (Accordion(items, "closed")), asked for so cards read like Infinitary's: titles shown and bodies shut on arrival,
-// several open at once, what is open kept across a live update and across a card's new version, the body in the page
-// as hidden="until-found" so a reveal reaches it. An Accordion without "closed" stays the stock one.
-// Set CARDS_SHOTS to a folder to keep screenshots.
+// (Accordion(items, "closed")): titles shown and bodies shut on arrival, several open at once, what is open kept across
+// a live update, the body in the page as hidden="until-found" so a reveal reaches it. An Accordion without "closed" stays the stock one.
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { after, before, test } from "node:test";
-import type { Browser, Frame, FrameLocator, Page } from "playwright-core";
+import type { Browser, Frame } from "playwright-core";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { htmlPage } from "../../scripts/lib/plugins.ts";
 import { CDN_RUNTIME_URL } from "../../src/cli/artifact.ts";
@@ -27,7 +25,6 @@ let port: number;
 let server: ChildProcess;
 let browser: Browser;
 let skipReason: string | undefined;
-let env: NodeJS.ProcessEnv;
 
 const program = (verdict: string) => `root = Stack([answer, more, plain, twins], "column", "l")
 twins = Stack([Accordion([AccordionItem("same", "Evidence A", [TextContent("Body A.")])], "closed"), Accordion([AccordionItem("same", "Evidence B", [TextContent("Body B.")])], "closed")])
@@ -64,27 +61,6 @@ function api<T>(route: string, body: unknown): Promise<T> {
   return promise;
 }
 
-function postCard(body: string): void {
-  const r = spawnSync(
-    process.execPath,
-    [
-      path.join(ROOT, "src/cli/main.ts"),
-      "card",
-      "post",
-      "--project",
-      "ledger",
-      "--task",
-      "folds",
-      "--title",
-      "Which database",
-      "--body",
-      "-",
-    ],
-    { env, input: body, encoding: "utf8" },
-  );
-  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
-}
-
 before(async () => {
   for (const f of ["austere.js", "chrome/shell.js"])
     if (!fs.existsSync(path.join(ROOT, "dist", f))) {
@@ -98,7 +74,7 @@ before(async () => {
   }
   browser = launched.browser;
   port = await freePort();
-  env = {
+  const env = {
     ...process.env,
     AUSTERE_AXI_STATE_DIR: STATE,
     AUSTERE_AXI_PORT: String(port),
@@ -128,16 +104,9 @@ after(async () => {
   fs.rmSync(WORK, { recursive: true, force: true });
 });
 
-async function shot(page: Page, name: string): Promise<void> {
-  const dir = process.env.CARDS_SHOTS;
-  if (!dir) return;
-  await page.mouse.move(0, 0);
-  await page.screenshot({ path: path.join(dir, `${name}.png`), animations: "disabled" });
-}
-
-const trigger = (frame: Frame | FrameLocator, title: string) =>
+const trigger = (frame: Frame, title: string) =>
   frame.getByRole("button", { name: title, exact: true });
-const expanded = (frame: Frame | FrameLocator, title: string) =>
+const expanded = (frame: Frame, title: string) =>
   trigger(frame, title).getAttribute("aria-expanded");
 
 test("folds on a review page start closed, open side by side, survive a live update and open for a reveal", async (t) => {
@@ -162,7 +131,6 @@ test("folds on a review page start closed, open side by side, survive a live upd
     // Without "closed" the stock Accordion still opens its last item.
     assert.equal(await expanded(frame, "Last plain"), "true");
     assert.equal(await expanded(frame, "First plain"), "false");
-    await shot(page, "folds-page-closed");
 
     // Two unnamed folds that share an item value stay two folds.
     await trigger(frame, "Evidence A").click();
@@ -212,7 +180,6 @@ test("folds on a review page start closed, open side by side, survive a live upd
     );
     await frame.locator('[data-oui-id="list"]').waitFor({ state: "visible", timeout: 5_000 });
     assert.equal(await expanded(frame, "Files it changes"), "true");
-    await shot(page, "folds-page-open");
 
     // A closed fold is noted by its title (Alt+click, so the title does not toggle), and a mark
     // on a statement inside it is drawn on the fold.
@@ -261,50 +228,5 @@ test("the browser's own text search opens the fold that holds the words", async 
     );
   } finally {
     await page.close();
-  }
-});
-
-test("a focused card's folds start closed, fit the frame as they open and stay open when the card is posted again", async (t) => {
-  if (skipReason) return t.skip(skipReason);
-  postCard(program("Use Postgres."));
-  for (const [width, height] of [
-    [1440, 900],
-    [390, 844],
-  ]) {
-    const context = await browser.newContext({ viewport: { width, height } });
-    try {
-      const page = await context.newPage();
-      const problems: string[] = [];
-      page.on("pageerror", (e) => problems.push(e.message));
-      const { code } = await api<{ code: string }>("/api/login", {});
-      await page.goto(`http://127.0.0.1:${port}/?view=inbox&login=${code}`);
-      await page.locator(".cc .cc-open").click();
-      const frame = page.getByRole("dialog").frameLocator(".cf-body iframe");
-      await trigger(frame, "Why this one").waitFor({ timeout: 15_000 });
-      assert.equal(await expanded(frame, "Why this one"), "false");
-      const iframe = page.locator(".cf-body iframe");
-      await page.locator('.cf-body iframe:not([style*="height: 160px"])').waitFor();
-      const closed = (await iframe.boundingBox())?.height ?? 0;
-      await shot(page, `folds-card-closed-${width}`);
-
-      await trigger(frame, "Why this one").click();
-      await page.waitForFunction(
-        (h) => (document.querySelector(".cf-body iframe")?.getBoundingClientRect().height ?? 0) > h,
-        closed,
-      );
-      await shot(page, `folds-card-open-${width}`);
-
-      // A new version of the card is drawn in place: the frame's address stays and its folds were never closed.
-      const version = await iframe.getAttribute("src");
-      postCard(program(`Use Postgres, seen at ${width} wide.`));
-      await frame.getByText(`Use Postgres, seen at ${width} wide.`).waitFor({ timeout: 15_000 });
-      assert.equal(await iframe.getAttribute("src"), version);
-      await frame.locator('[data-oui-id="reason"]').waitFor({ state: "visible" });
-      assert.equal(await expanded(frame, "Why this one"), "true");
-      assert.equal(await expanded(frame, "Files it changes"), "false");
-      assert.deepEqual(problems, []);
-    } finally {
-      await context.close();
-    }
   }
 });

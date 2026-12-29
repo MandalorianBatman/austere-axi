@@ -40,15 +40,6 @@ html.austere body > noscript {
   }
 }
 
-/* Card density (a host showing the page inside a small card): the page fills the card, with a thin margin. */
-html[data-austere-density="card"] .austere-page,
-html[data-austere-density="card"] .austere-page:has(.austere-diagram-box.is-wide) {
-  max-width: none;
-  padding: 12px 14px;
-  --austere-card-pad: 10px;
-  --austere-card-pad-y: 8px;
-}
-
 /* A page with a lanes diagram too wide for the column gets room for it on a
    big screen. */
 .austere-page:has(.austere-diagram-box.is-wide) {
@@ -273,11 +264,6 @@ html[data-austere-density="card"] .austere-page:has(.austere-diagram-box.is-wide
   margin-inline: auto;
   align-self: flex-start;
 }
-/* A frame sized to its page (a card) has no screen of its own: 80vh there is a share of the height
-   the picture itself makes, which keeps it small. A fixed height caps a tall one instead. */
-[data-austere-fitted] .austere-page .austere-image {
-  width: min(100%, 560px * var(--austere-image-ratio, 100));
-}
 /* An OptionCard thumbnail stays the stock square tile, filled. */
 .austere-page .openui-option-card__top--image .austere-image {
   width: 100%;
@@ -311,61 +297,6 @@ html[data-austere-density="card"] .austere-page:has(.austere-diagram-box.is-wide
   max-height: 560px;
   height: auto;
 }
-.austere-pictures-more {
-  display: none;
-}
-/* A lead over a row of thumbnails; a card too narrow for them at full size keeps three to a row, smaller. */
-.austere-page .austere-pictures-set[data-austere-thumbs] {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(88px, 30%), 1fr));
-  justify-items: start;
-}
-.austere-page .austere-pictures-set[data-austere-thumbs] > img:first-child {
-  grid-column: 1 / -1;
-  width: 100%;
-  max-height: 360px;
-  object-fit: scale-down;
-  border-radius: 6px;
-  background: var(--austere-theme-muted);
-}
-.austere-page .austere-pictures-set[data-austere-thumbs] > img:nth-child(n + 2) {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 88px;
-  height: auto;
-  aspect-ratio: 88 / 60;
-  object-fit: cover;
-  object-position: left top;
-  border: 1px solid var(--austere-theme-border);
-  border-radius: 6px;
-}
-/* Past the thumbnails: not drawn, still read by a screen reader and paged by the viewer. */
-.austere-page .austere-pictures-set[data-austere-thumbs] > img[data-austere-rest] {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  border: 0;
-  clip-path: inset(50%);
-}
-.austere-pictures-set[data-austere-thumbs] > .austere-pictures-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  max-width: 88px;
-  aspect-ratio: 88 / 60;
-  padding: 0;
-  border: 1px solid var(--austere-theme-border);
-  border-radius: 6px;
-  background: var(--austere-theme-muted);
-  color: var(--austere-text);
-  font-family: var(--austere-font-mono);
-  font-size: 13px;
-  cursor: zoom-in;
-}
-.austere-pictures-more::after {
-  content: attr(data-count);
-}
 .austere-compare-set {
   display: flex;
   flex-wrap: wrap;
@@ -394,15 +325,6 @@ html[data-austere-density="card"] .austere-page:has(.austere-diagram-box.is-wide
   border: 1px solid var(--austere-theme-border);
   border-radius: 6px;
 }
-img[data-austere-picture] {
-  cursor: zoom-in;
-}
-img[data-austere-picture]:focus-visible,
-.austere-pictures-more:focus-visible {
-  outline: 2px solid var(--austere-theme-ring);
-  outline-offset: 2px;
-}
-
 /* ── Diff ── */
 .austere-diff {
   width: 100%;
@@ -2351,7 +2273,7 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
 }
 
 /* ── Card components (RiskRadar, TradeoffChart, PlanStrip, YourSteps, WordingChange, CheckedFacts) ── */
-/* Small labels in the cards' mono caps, as the card dashboard draws them. */
+/* Small labels in mono caps. */
 .austere-risk-head,
 .austere-tradeoff-y,
 .austere-tradeoff-x,
@@ -3011,12 +2933,6 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* Together, so a narrow card moves both under the command or neither. */
-.austere-yoursteps-buttons {
-  display: flex;
-  flex: none;
-  gap: 6px;
-}
 .austere-yoursteps-command button {
   flex: none;
   min-width: 68px;
@@ -3122,7 +3038,7 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
 .austere-tradeoff-levels > span {
   display: block;
 }
-/* Too narrow for three columns of words (a card in the grid): the options as a list, each with its two levels. */
+/* Too narrow for three columns of words: the options as a list, each with its two levels. */
 @container (max-width: 300px) {
   .austere-tradeoff-y,
   .austere-tradeoff-x {
@@ -3147,31 +3063,6 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
     display: none;
   }
 }
-/* A card's "Recommended" tag does not fit a phone's column of the grid: list the options there too. */
-@container (max-width: 420px) {
-  .austere-q-tradeoff .austere-tradeoff-y,
-  .austere-q-tradeoff .austere-tradeoff-x {
-    display: none;
-  }
-  .austere-q-tradeoff .austere-tradeoff-grid {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    border: 0;
-    background-image: none;
-  }
-  .austere-q-tradeoff .austere-tradeoff-cell {
-    padding: 0;
-  }
-  .austere-q-tradeoff .austere-tradeoff-levels {
-    display: block;
-    font-size: 12px;
-    color: var(--austere-muted);
-  }
-  .austere-q-tradeoff .austere-tradeoff-words {
-    display: none;
-  }
-}
 @media (max-width: 640px) {
   .austere-plan-head,
   .austere-plan-row {
@@ -3181,87 +3072,4 @@ html:not(.austere-annotating, .austere-can-edit) .austere-table-sortable {
     padding: 5px 6px;
     font-size: 12.5px;
   }
-}
-
-/* A card body's choice questions: rows the owner picks, the author's default tagged. */
-.austere-q {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.austere-q-options {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.austere-q-cards .austere-q-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
-}
-.austere-q-row {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  min-width: 0;
-  padding: 7px 10px;
-  border: 1px solid var(--austere-line-2);
-  border-radius: var(--austere-theme-radius-md);
-  color: var(--austere-text);
-  font-size: 14px;
-  line-height: 1.4;
-  cursor: pointer;
-}
-.austere-q-row.is-on {
-  border-color: var(--austere-accent);
-  box-shadow: inset 0 0 0 1px var(--austere-accent);
-}
-.austere-q-row input {
-  flex: none;
-  margin: 3px 0 0;
-  accent-color: var(--austere-accent);
-}
-.austere-q-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  overflow-wrap: break-word;
-}
-.austere-q-detail {
-  color: var(--austere-muted);
-  font-size: 13px;
-}
-.austere-q select,
-.austere-q-text {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 34px;
-  padding: 6px 10px;
-  border: 1px solid var(--austere-line-3);
-  border-radius: var(--austere-theme-radius-md);
-  background: var(--austere-pop);
-  color: var(--austere-text);
-  font: 400 14px/1.4 var(--austere-font-sans);
-}
-/* The browser's own arrow sits on the border: draw one with the field's padding. */
-.austere-q select {
-  appearance: none;
-  padding-right: 30px;
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--austere-muted) 50%),
-    linear-gradient(135deg, var(--austere-muted) 50%, transparent 50%);
-  background-position:
-    calc(100% - 15px) 50%,
-    calc(100% - 10px) 50%;
-  background-size: 5px 5px;
-  background-repeat: no-repeat;
-}
-.austere-q select:focus-visible,
-.austere-q-text:focus-visible {
-  outline: 2px solid var(--austere-accent-line);
-  outline-offset: 1px;
-}
-.austere-tradeoff-else .austere-q-text {
-  margin-bottom: 6px;
 }

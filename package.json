@@ -1,6 +1,6 @@
 {
   "name": "austere-axi",
-  "version": "0.44.0",
+  "version": "0.45.0",
   "description": "Agent-authored review artifacts in OpenUI Lang: a few hundred tokens instead of a whole HTML page, with statement-level annotations fed back to the agent.",
   "keywords": [
     "agent",
@@ -64,7 +64,6 @@
     "site": "node scripts/site.ts",
     "shot": "node scripts/shot.ts",
     "demo": "node scripts/demo.ts",
-    "movie": "node scripts/movie.ts",
     "social": "node scripts/social.ts",
     "icons": "node scripts/icons.ts",
     "prepublishOnly": "npm run build && npm test",

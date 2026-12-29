@@ -22,17 +22,10 @@ import austereCss from "./austere.css";
 import fontCss from "austere:frame-fonts.css";
 import { austereLibrary, buildLibrary } from "./library.tsx";
 import { boxOf, createAnnotator } from "./annotate.ts";
-import { setupPictures } from "./pictures.ts";
-import type { PictureMessage } from "./pictures.ts";
 import { placeholderCss, withPlaceholders } from "./placeholders.ts";
 import type { Annotator, AnnotatorMessage, FocusMark, NoteMark, RefsTo } from "./annotate.ts";
 import { onRuntimeError, reportRuntimeError } from "./env.ts";
-import { onFolds, openFolds, restoreFolds } from "./folds.ts";
-import { offerTerminal } from "./terminal.ts";
 import type { RuntimeErrorEntry } from "./env.ts";
-import { CARD, focusQuestion, onQuestions, questionList } from "./card-questions.tsx";
-import { isMetaKey } from "../shared/card-questions.ts";
-import type { CardQuestion } from "../shared/card-questions.ts";
 import { registeredPacks } from "./pack-api.ts";
 import {
   bundledFirst,
@@ -73,11 +66,9 @@ export interface ReportedError {
  * are `unknown`: the data crosses a postMessage boundary.
  */
 export type ChromeToFrame =
-  | { type: "source"; program: unknown; state?: unknown }
-  /** A card's frame: the body starts again from this form state (the owner's sent answer), on the same program. */
-  | { type: "form"; state: unknown }
+  | { type: "source"; program: unknown }
   | { type: "reveal"; id: string }
-  | { type: "highlight"; ids: unknown; scroll: unknown; card?: unknown }
+  | { type: "highlight"; ids: unknown; scroll: unknown }
   | { type: "presence"; marks: unknown }
   | { type: "history-counts"; counts: unknown }
   | { type: "notes"; notes: unknown }
@@ -87,44 +78,23 @@ export type ChromeToFrame =
       state?: Record<string, unknown> | null;
       scrollY: number;
       quickSwitch?: unknown;
-      /** The hub's focused card: forward its keys (`card-key`). */
-      cardKeys?: unknown;
       readOnly?: unknown;
-      /** The folds that were open in this card's frame before its reload (`folds`). */
-      folds?: unknown;
-      /** The host can open a terminal on this computer for a step's command (`terminal`). */
-      terminal?: unknown;
-      /** The hub's card frames. `true`: its pictures open in the hub's viewer; `"layout"`: drawn the same, opening nothing. */
-      pictures?: unknown;
     }
-  | { type: "focus-picture"; index: unknown }
   | { type: "mode"; mode: unknown; readOnly?: unknown }
-  | { type: "theme"; theme: unknown }
-  /** The hub's focused card: put the keyboard on this question. */
-  | { type: "focus-question"; key: unknown };
+  | { type: "theme"; theme: unknown };
 
 /** What the frame posts to the chrome, sent as { austere: 1, ...message }. */
 export type FrameToChrome =
   | AnnotatorMessage
-  | PictureMessage
   | { type: "open-url"; url: string }
   | { type: "changes"; ids: string[] }
-  | { type: "action"; item: ActionItem }
+  | { type: "action"; item: ActionItem; formName?: string }
   | { type: "errors"; errors: ReportedError[] }
-  /** The form values; `field` is the one the reader last used (form.name), when one was. */
-  | { type: "state"; state: Record<string, unknown>; field?: string }
-  /** A card body's choice questions, in page order, each time one of them changes. */
-  | { type: "questions"; questions: CardQuestion[] }
+  | { type: "state"; state: Record<string, unknown> }
   | { type: "runtime-error"; error: RuntimeErrorEntry }
   | { type: "hello"; title: string; version: string }
-  | { type: "ready"; title: string; version: string; served?: string }
-  | { type: "scroll"; y: number }
-  /** The folds now open, for a host that reloads the frame and hands them back in `init`. */
-  | { type: "folds"; open: string[] }
-  /** Run in Terminal was pressed on a step; only after `init` offered it. */
-  | { type: "terminal"; command: string }
-  /** In card density or with `#austere-fit` only: the page's height, so the host can size its frame to it. */
-  | { type: "size"; height: number };
+  | { type: "ready"; title: string; version: string }
+  | { type: "scroll"; y: number };
 
 type ChromeMessageOf<T extends ChromeToFrame["type"]> = Extract<ChromeToFrame, { type: T }>;
 
@@ -166,23 +136,7 @@ function injectStyles() {
   }
   document.documentElement.classList.add("austere");
   setTheme(initialTheme());
-  // A host that shows the page inside a small card asks for less room around it (`#austere-density=card`).
-  if (/(?:^#|&)austere-density=card(?:&|$)/.test(location.hash))
-    document.documentElement.dataset.austereDensity = "card";
 }
-
-/** The form field the reader last pressed or typed in (its node's `data-austere-field`): which one a state change is. */
-let lastField: string | undefined;
-for (const type of ["pointerdown", "keydown", "input"])
-  document.addEventListener(
-    type,
-    (e) => {
-      const at =
-        e.target instanceof Element ? e.target.closest<HTMLElement>("[data-austere-field]") : null;
-      if (at) lastField = at.dataset.austereField;
-    },
-    true,
-  );
 
 /** Form payloads arrive as { form: { field: { value, componentType } } }; keep just the values. */
 function plainForm(state: unknown): Record<string, unknown> | undefined {
@@ -190,7 +144,7 @@ function plainForm(state: unknown): Record<string, unknown> | undefined {
   const out: Record<string, unknown> = {};
   const entries: [string, unknown][] = Object.entries(state);
   for (const [k, v] of entries) {
-    if (k.startsWith("$") || isMetaKey(k)) continue;
+    if (k.startsWith("$")) continue;
     if (v && typeof v === "object" && !Array.isArray(v)) {
       if ("value" in v && Object.keys(v).length <= 3) out[k] = v.value;
       else {
@@ -363,13 +317,7 @@ interface AppProps {
 }
 
 function App({ programRef, initialLibrary, bridge, annotator, initialState }: AppProps) {
-  // `restart` remounts the whole body (see the "source" handler); `state` is what a mount starts from.
-  const [view, setView] = useState({
-    program: programRef.current,
-    library: initialLibrary,
-    restart: 0,
-    state: initialState,
-  });
+  const [view, setView] = useState({ program: programRef.current, library: initialLibrary });
   const theme = useTheme();
   const program = view.program;
   const pendingFlash = useRef<string[] | null>(null);
@@ -386,7 +334,7 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
 
   useEffect(
     () =>
-      bridge.on("source", async ({ program: next, ...rest }) => {
+      bridge.on("source", async ({ program: next }) => {
         if (typeof next !== "string" || next === programRef.current) return;
         const changed = changedStatementIds(programRef.current, next);
         const keepTyping = onlyAdds(programRef.current, next, changed, lastPlaceholders.current);
@@ -400,36 +348,7 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
         const library = await prepare(next);
         if (programRef.current !== next) return;
         pendingFlash.current = changed;
-        // A card's frame sends the owner's touched answers along with a new body (`state`, null for none). The
-        // form keeps the values it stored for the old body, untouched defaults included, so a changed default
-        // would stay hidden (a card's questions need no Form: PlanStrip, TradeoffChart): the body starts again from those
-        // answers, as a reload would have.
-        const restart = "state" in rest;
-        // The restarted body has had no owner action; a field used in the old one is not a pick in it.
-        if (restart) lastField = undefined;
-        const state =
-          rest.state && typeof rest.state === "object"
-            ? (rest.state as Record<string, unknown>)
-            : undefined;
-        setView((v) =>
-          restart
-            ? { program: next, library, restart: v.restart + 1, state }
-            : { ...v, program: next, library },
-        );
-      }),
-    [bridge],
-  );
-
-  useEffect(
-    () =>
-      bridge.on("form", ({ state }) => {
-        // As for a new body: a field used before the restart is not a pick in it.
-        lastField = undefined;
-        const start =
-          state && typeof state === "object" && !Array.isArray(state)
-            ? (state as Record<string, unknown>)
-            : undefined;
-        setView((v) => ({ ...v, restart: v.restart + 1, state: start }));
+        setView({ program: next, library });
       }),
     [bridge],
   );
@@ -552,7 +471,7 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
       if (event.params?.context !== undefined) item.context = event.params.context;
       if (bridge.readOnly) toast("Nothing was sent: this page is read-only for you");
       else if (bridge.connected) {
-        bridge.send({ type: "action", item });
+        bridge.send({ type: "action", item, formName: event.formName });
         toast("Queued for the agent — press Send when ready");
       } else {
         const text = actionText(item);
@@ -582,17 +501,9 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
   );
 
   const onStateUpdate = useCallback(
-    (state: Record<string, unknown>) =>
-      bridge.send({ type: "state", state, ...(lastField ? { field: lastField } : {}) }),
+    (state: Record<string, unknown>) => bridge.send({ type: "state", state }),
     [bridge],
   );
-
-  // Said again after a restart: the hub starts the new body's draft without questions and waits for them, and a body
-  // that asks none would otherwise never say so.
-  useEffect(() => {
-    if (CARD)
-      return onQuestions(() => bridge.send({ type: "questions", questions: questionList() }));
-  }, [bridge, view.restart]);
 
   // OpenUI in the page theme: one object for the mode now on <html> (its chart palette is that mode's).
   const ui = openuiTheme(theme);
@@ -603,13 +514,12 @@ function App({ programRef, initialLibrary, bridge, annotator, initialState }: Ap
       <main className="austere-page">
         <Renderer
           response={drawn.response}
-          key={view.restart}
           library={view.library}
           isStreaming={false}
           onAction={onAction}
           onError={onError}
           onStateUpdate={onStateUpdate}
-          initialState={view.state}
+          initialState={initialState}
         />
       </main>
     </ThemeProvider>
@@ -654,19 +564,6 @@ function boot() {
     return;
   }
 
-  // A host showing the page in a card sizes its frame to the page (card density, or `#austere-fit` at normal density).
-  if (
-    document.documentElement.dataset.austereDensity === "card" ||
-    /(?:^#|&)austere-fit(?:&|$)/.test(location.hash)
-  ) {
-    document.documentElement.dataset.austereFitted = "";
-    new ResizeObserver(() =>
-      bridge.send({ type: "size", height: Math.ceil(mount.getBoundingClientRect().height) }),
-    ).observe(mount);
-  }
-
-  onFolds(() => bridge.send({ type: "folds", open: openFolds() }));
-
   // The chrome's theme changed (Settings, or the OS while the choice is "system").
   bridge.on("theme", ({ theme }) => {
     if (theme === "dark" || theme === "light") setTheme(theme);
@@ -682,11 +579,10 @@ function boot() {
   const ann = createAnnotator({ post: (msg) => bridge.send(msg), lookup });
   annotator = ann;
   // Registered here, not in App: the chrome may send it as soon as the frame is ready.
-  bridge.on("highlight", ({ ids, scroll, card }) => {
+  bridge.on("highlight", ({ ids, scroll }) => {
     ann.highlight(
       Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [],
       !!scroll,
-      card === true,
     );
   });
   // The owner's history: how many revisions changed each statement.
@@ -791,11 +687,6 @@ function boot() {
     bridge.readOnly = d.readOnly === true;
     ann.setMode(d.mode);
     ann.setQuickSwitch(d.quickSwitch === true);
-    ann.setCardKeys(d.cardKeys === true);
-    restoreFolds(d.folds);
-    if (d.terminal === true) offerTerminal((command) => bridge.send({ type: "terminal", command }));
-    if (d.pictures === true || d.pictures === "layout")
-      pictures ||= setupPictures(bridge.send, d.pictures === true);
     // "ready" only once rendering has started: the chrome sends live updates after it.
     await render(d.state || undefined);
     if (d.scrollY > 0) {
@@ -807,19 +698,7 @@ function boot() {
       };
       setTimeout(restore, 30);
     }
-    bridge.send({
-      type: "ready",
-      title: document.title,
-      version: VERSION,
-      served: document.documentElement.dataset.austereServed,
-    });
-  });
-  bridge.on("focus-question", (d) => {
-    if (typeof d.key === "string") focusQuestion(d.key);
-  });
-  let pictures: ReturnType<typeof setupPictures> | null = null;
-  bridge.on("focus-picture", ({ index }) => {
-    if (typeof index === "number") pictures?.focus(index);
+    bridge.send({ type: "ready", title: document.title, version: VERSION });
   });
   bridge.on("mode", (d) => {
     bridge.readOnly = d.readOnly === true;

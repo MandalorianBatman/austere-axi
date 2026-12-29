@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { z } from "zod";
 import {
   useFormName,
@@ -7,14 +7,12 @@ import {
   useSetFieldValue,
 } from "@openuidev/react-lang";
 import type { RendererArgs } from "../../../types/pack.d.ts";
-import { onQuestions, optionWords } from "../card-questions.tsx";
 import { CONTENT_SLOTS, austereComponent } from "../define.ts";
 import yourSteps from "./YourSteps.tsx";
 import {
   afterOf,
   kindOf,
   onlyIfOf,
-  onlyIfRow,
   onlyIfState,
   planAnswer,
   planLine,
@@ -84,9 +82,6 @@ function PlanStripView({ props }: RendererArgs<z.infer<typeof planProps>>) {
   const setFieldValue = useSetFieldValue();
   const streaming = useIsStreaming();
   const field = props.name || "careful";
-  // The question the only-if names reports its option words once it is drawn: draw them again then.
-  const [, setAsked] = useState(0);
-  useEffect(() => onQuestions(() => setAsked((n) => n + 1)), []);
   const parts = (props.parts ?? []) as PartNode[];
   const steps = ((props.steps ?? []) as (StepNode | string)[]).flatMap((s) => {
     const text = planLine(typeof s === "string" ? s : s?.props?.step);
@@ -117,7 +112,6 @@ function PlanStripView({ props }: RendererArgs<z.infer<typeof planProps>>) {
       needs: afterOf(p, i),
       waitsFor: planLine(p?.props?.waitsFor),
       onlyIf: cond ? `${cond.name} is ${cond.value}` : "",
-      onlyIfRow: cond ? onlyIfRow(cond, optionWords(cond.name, cond.value)) : "",
       outcome: cond ? onlyIfState(cond, getFieldValue(formName, cond.name)) : null,
       careful: careful1(p) && careful.includes(String(i + 1)),
     };
@@ -180,7 +174,7 @@ function PlanStripView({ props }: RendererArgs<z.infer<typeof planProps>>) {
                 ) : null}
                 {f.onlyIf ? (
                   <div className="austere-plan-starts">
-                    {f.onlyIfRow}
+                    Only if: {f.onlyIf}
                     {f.outcome === "waiting for the answer" ? " (not answered yet)" : ""}
                   </div>
                 ) : null}
@@ -275,7 +269,7 @@ const PlanStrip = austereComponent({
   example: `budgetPlan = PlanStrip([planTable, planCheck, planInvite, planSplit], "careful", [planKey])
 planTable = PlanPart("The budgets table", [], false, null, 1, "change", null, null, "Budgets saved by month.")
 planCheck = PlanPart("Find out how bills are shared today", [], null, null, 1, "answer", null, null, "A list of who pays what.")
-planInvite = PlanPart("Invite Sam with their own sign-in", [1], true, "It touches sign-in, so a second crewmate checks it.", 1.2, "change", null, "Sam's provider release")
+planInvite = PlanPart("Invite Sam with their own sign-in", [1], true, "It touches sign-in, so a second reviewer checks it.", 1.2, "change", null, "Sam's provider release")
 planSplit = PlanPart("Split a bill between you", [1, 2], null, "Only if you keep Bills and utilities in question 2.", 1, "change", "categories=bills")
 planKey = YourStep("Add Sam's sign-in key in settings", null, null, null, null, [3])`,
   stress: `stressPlanStrip = PlanStrip([psp1, psp2, psp3, psp4, psp5, psp6], "careful_review_parts_with_a_long_field_name", ["A step with a very_long_unbroken_word_that_must_wrap_inside_the_row_on_a_phone_screen_somehow", psp7])

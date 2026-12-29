@@ -50,7 +50,8 @@ interface Problem extends CheckEntry {
 type FrameMessage = { austere: 1 } & (
   | { type: "hello" }
   | { type: "ready" }
-  | { type: "annotate" | "action"; item: FeedbackItem }
+  | { type: "annotate"; item: FeedbackItem }
+  | { type: "action"; item: FeedbackItem; formName?: string }
   | { type: "runtime-error"; error?: { statementId?: string; message: string } }
   | { type: "toggle-mode" }
   // Presence (hosted review): the playground has no other viewers, so it ignores these.
@@ -64,10 +65,6 @@ type FrameMessage = { austere: 1 } & (
   | { type: "edit"; item: FeedbackItem }
   // The owner's quick switcher (Ctrl/Cmd+K): the playground's init never asks for it, so the frame never sends it.
   | { type: "quick-switch" }
-  // A page's height, in card density or with #austere-fit only: the playground's frame never asks for it.
-  | { type: "size"; height: number }
-  // The hub's focused card keys: the playground's init never asks for them, so the frame never sends one.
-  | { type: "card-key"; key: string; mod: boolean }
 );
 
 /** Messages the page posts to the frame. The review chrome's "theme" is not one: the playground's frame stays dark. */
@@ -274,8 +271,10 @@ window.addEventListener("message", (event) => {
       setTimeout(pushSource, 80);
       break;
     case "annotate":
-    case "action":
       queueItem(d.item);
+      break;
+    case "action":
+      queueItem(d.item, d.formName);
       break;
     case "runtime-error":
       const error = d.error;
@@ -321,8 +320,15 @@ $("#mode-pointer").addEventListener("click", () => setMode("pointer"));
 
 // ── what the agent receives ────────────────────────────────────────────────
 
-function queueItem(item: FeedbackItem) {
-  state.feedback.push(item);
+/** The last answer of each form: pressing its button again replaces it, as on a review page. */
+const formAnswers = new Map<string, FeedbackItem>();
+
+function queueItem(item: FeedbackItem, formName?: string) {
+  const before = formName ? formAnswers.get(formName) : undefined;
+  if (formName) formAnswers.set(formName, item);
+  const at = before ? state.feedback.indexOf(before) : -1;
+  if (at < 0) state.feedback.push(item);
+  else state.feedback[at] = item;
   renderFeedback();
   $<HTMLDetailsElement>("#feedback").open = true;
 }

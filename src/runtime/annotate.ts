@@ -53,15 +53,10 @@ export type AnnotatorMessage =
   | { type: "history"; id: string }
   | { type: "note-action"; action: NoteAction; id: string }
   | { type: "edit"; item: EditItem }
-  // A part a link brought forward, at this page height: the chrome scrolls it into view when the frame is as tall as its page.
-  | { type: "show"; top: number; height: number }
   // Ctrl/Cmd+K inside the frame, for the owner's quick switcher (only after init said the chrome has one).
   | { type: "quick-switch" }
-  // Ctrl/Cmd+B inside the frame, for austere cloud's sidebar (same condition); the local hub's top bar has nothing to toggle.
-  | { type: "toggle-sidebar" }
-  // A key the hub's focused card answers (only after init asked for them): Ctrl/Cmd+1-4 (Alt/Option+1-4 come as these) and Ctrl/Cmd+Enter, and J, K,
-  // R and Esc when nothing on the page takes them.
-  | { type: "card-key"; key: string; mod: boolean };
+  // Ctrl/Cmd+B inside the frame, for the owner's projects sidebar (same condition).
+  | { type: "toggle-sidebar" };
 
 /** Where a note stands, as the chrome sends it. A `done` or `discarded` note is not drawn. */
 export type NoteStatus =
@@ -195,10 +190,8 @@ export interface AnnotatorOptions {
 export interface Annotator {
   /** `readOnly`: the viewer can no longer write, so a note being typed joins the queue instead of going away. */
   setMode(next: unknown, readOnly?: boolean): void;
-  /** Whether Ctrl/Cmd+K and Ctrl/Cmd+B in the frame go to the chrome (the owner's quick switcher, austere cloud's sidebar) instead of the browser. */
+  /** Whether Ctrl/Cmd+K and Ctrl/Cmd+B in the frame go to the chrome (the owner's quick switcher and sidebar) instead of the browser. */
   setQuickSwitch(on: boolean): void;
-  /** Whether the hub's focused card keys go to the chrome (`card-key`). */
-  setCardKeys(on: boolean): void;
   /** How many revisions changed each statement (the owner's history); a statement with earlier versions gets a History button in its popover. */
   setHistory(counts: Record<string, number>): void;
   /** The notes the chrome's log shows: each part with a note is outlined, and hovering it opens its notes. */
@@ -215,8 +208,7 @@ export interface Annotator {
   flash(ids: string[], tone?: string, map?: StatementMap, refsTo?: RefsTo): Element[];
   /** Scrolls to the statement and, unless `flash` is false, flashes it. */
   reveal(id: string, map?: StatementMap, refsTo?: RefsTo, flash?: boolean): boolean;
-  /** `card`: a link in the hub's focused card, which also opens the folds around a part and has the chrome scroll it into view. */
-  highlight(ids: string[], scroll?: boolean, card?: boolean): number;
+  highlight(ids: string[], scroll?: boolean): number;
   focus(marks: FocusMark[]): void;
 }
 
@@ -332,8 +324,7 @@ const INTERACTIVE = [
   "summary",
   "[contenteditable='']",
   "[contenteditable='true']",
-  // A card's openable picture (pictures.ts) is a button, and still a part to note.
-  "[role=button]:not([data-austere-picture])",
+  "[role=button]",
   "[role=checkbox]",
   "[role=radio]",
   "[role=tab]",
@@ -636,7 +627,6 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   const callout = root.querySelector(".austere-callout") as HTMLDivElement;
   let historyCounts: Record<string, number> = {};
   let quickSwitch = false;
-  let cardKeys = false;
   /** History (n) for the statement the note is on: only where it has an earlier version to show. */
   function renderHistory() {
     const n = (draft && historyCounts[draft.targetId]) || 0;
@@ -1237,34 +1227,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     ) {
       e.preventDefault();
       post({ type: "toggle-sidebar" });
-    } else if (cardKeys && !e.altKey && !e.shiftKey && cardKey(e)) {
-      e.preventDefault();
-      post({ type: "card-key", key: e.key, mod: e.metaKey || e.ctrlKey });
-    } else if (
-      cardKeys &&
-      e.altKey &&
-      !e.metaKey &&
-      !e.ctrlKey &&
-      !e.shiftKey &&
-      /^Digit[1-4]$/.test(e.code)
-    ) {
-      // Alt/Option+1-4 press a button like Ctrl/Cmd+1-4 (by `code`: Option+1 types "¡" on a Mac).
-      e.preventDefault();
-      post({ type: "card-key", key: e.code.slice(5), mod: true });
     }
   });
-  // A tick box or a choice keeps no letters: only a field that takes text counts as typing here.
-  const WRITING =
-    "textarea,select,[contenteditable],input:not([type=radio],[type=checkbox],[type=button])";
-  const cardKey = (e: KeyboardEvent): boolean =>
-    e.metaKey || e.ctrlKey
-      ? /^([1-4]|Enter)$/.test(e.key)
-      : !(e.target instanceof Element && e.target.closest(WRITING)) &&
-        (/^[jkr]$/i.test(e.key) ||
-          (e.key === "Escape" &&
-            mode !== "annotate" &&
-            pop.hidden &&
-            !document.querySelector("dialog[open]")));
   window.addEventListener(
     "scroll",
     () => {
@@ -1403,22 +1367,18 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     return list;
   }
 
-  /** Unfold what hides an element, as find-in-page does: drop hidden, then fire beforematch. */
-  function unfold(el: Element): void {
+  function reveal(id: string, map?: StatementMap, refsTo?: RefsTo, flashIt = true): boolean {
+    const els = elementsFor(id, map, refsTo);
+    if (!els.length) return false;
+    // Unfold what hides it, as find-in-page does: drop hidden, then fire beforematch.
     for (
-      let fold = el.closest("[hidden='until-found']");
+      let fold = els[0].closest("[hidden='until-found']");
       fold;
-      fold = el.closest("[hidden='until-found']")
+      fold = els[0].closest("[hidden='until-found']")
     ) {
       fold.removeAttribute("hidden");
       fold.dispatchEvent(new Event("beforematch"));
     }
-  }
-
-  function reveal(id: string, map?: StatementMap, refsTo?: RefsTo, flashIt = true): boolean {
-    const els = elementsFor(id, map, refsTo);
-    if (!els.length) return false;
-    unfold(els[0]);
     const rect = boxOf(els[0]);
     const y = rect.top + window.scrollY - Math.max(24, (window.innerHeight - rect.height) / 3);
     window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
@@ -1722,13 +1682,8 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   });
 
   /** Mark ids until called again; an empty list clears. With scroll, bring the first mark into view if none is. */
-  function highlight(ids: string[], scroll = false, card = false): number {
+  function highlight(ids: string[], scroll = false): number {
     marked = ids.length ? ids : null;
-    // A card's link to a part reaches it inside a closed fold too; a review page's outline leaves folds as they are.
-    if (card && scroll && marked) {
-      const [map, refsTo]: [StatementMap?, RefsTo?] = lookup ? lookup() : [];
-      for (const el of outermost(marked, map, refsTo)) unfold(el);
-    }
     const list = drawMarks();
     if (scroll && list.length) {
       const boxes = list.map((el) => boxOf(shown(el)));
@@ -1736,12 +1691,6 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
         const r = boxes[0];
         const y = r.top + window.scrollY - Math.max(24, (window.innerHeight - r.height) / 3);
         window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
-      }
-      // A frame as tall as its page (a card's) has nothing to scroll itself, and a browser does not scroll the page
-      // around a sandboxed frame for it: the chrome is told where the part is, and scrolls its own scroller.
-      if (card) {
-        const r = boxOf(list[0]);
-        post({ type: "show", top: r.top + window.scrollY, height: r.height });
       }
     }
     return list.length;
@@ -1789,9 +1738,6 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
   return {
     setQuickSwitch(on: boolean) {
       quickSwitch = on;
-    },
-    setCardKeys(on: boolean) {
-      cardKeys = on;
     },
     setHistory(counts: Record<string, number>) {
       historyCounts = counts;

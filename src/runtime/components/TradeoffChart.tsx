@@ -8,9 +8,6 @@ import {
 } from "@openuidev/react-lang";
 import type { RendererArgs } from "../../../types/pack.d.ts";
 import { CONTENT_SLOTS, austereComponent } from "../define.ts";
-import { CARD, Chip, OtherText, useCardQuestion } from "../card-questions.tsx";
-import type { Question } from "../card-questions.tsx";
-import { OTHER } from "../../shared/card-questions.ts";
 import { LEVEL_WORD, levelsOf, qualityNames, wordsOf } from "./_card-parse.ts";
 
 const position = z.union([z.number(), z.string()]);
@@ -57,17 +54,6 @@ interface OptionNode {
 }
 
 type Props = RendererArgs<z.infer<typeof tradeoffProps>>["props"];
-
-/** The pick as the chart draws it, whichever way the page keeps it. */
-interface Picking {
-  picked: string | undefined;
-  disabled: boolean;
-  pick(label: string): void;
-  /** The tag on the author's default. */
-  chip: React.ReactNode;
-  /** A card's question: its "Something else" opens a field, and an optional pick clears. */
-  card?: Question;
-}
 
 function optionsOf(props: Props) {
   const count = qualityNames(props).length;
@@ -143,8 +129,8 @@ function Radar({ levels }: { levels: number[] }) {
   );
 }
 
-/** On a review page: the default is picked on arrival, and "Something else" is a plain option. */
-function PageTradeoff({ props }: { props: Props }) {
+/** The default is picked on arrival, and "Something else" is a plain option. */
+function TradeoffChartView({ props }: { props: Props }) {
   const formName = useFormName();
   const getFieldValue = useGetFieldValue();
   const setFieldValue = useSetFieldValue();
@@ -158,61 +144,18 @@ function PageTradeoff({ props }: { props: Props }) {
     if (!streaming && field && def && getFieldValue(formName, field) === undefined)
       setFieldValue(formName, "TradeoffChart", field, def, false);
   });
-  return (
-    <Chart
-      props={props}
-      picked={typeof stored === "string" ? stored : def}
-      disabled={streaming}
-      pick={(label) => {
-        if (!streaming) setFieldValue(formName, "TradeoffChart", field, label, true);
-      }}
-      chip={<span className="austere-chip-default">Default</span>}
-    />
-  );
-}
-
-/** In a card body: a card question (card-questions.tsx). */
-function CardTradeoff({ props }: { props: Props }) {
-  const box = React.useRef<HTMLDivElement>(null);
-  const def = defaultOf(props);
-  const q = useCardQuestion(
-    {
-      name: props.name,
-      shape: "single",
-      rules: props.rules,
-      proposal: def ? [def] : [],
-      options: optionsOf(props).map((o) => ({ value: o.label, label: o.label })),
-    },
-    () => box.current,
-  );
-  return (
-    <div ref={box} className="austere-q-tradeoff" data-austere-field={q.key}>
-      <Chart
-        props={props}
-        picked={q.other ? OTHER : q.picks[0]}
-        disabled={false}
-        pick={(label) => (label === OTHER ? q.setOther(true) : q.toggle(label))}
-        chip={<Chip required={q.required} />}
-        card={q}
-      />
-    </div>
-  );
-}
-
-function TradeoffChartView({ props }: { props: Props }) {
-  return CARD ? <CardTradeoff props={props} /> : <PageTradeoff props={props} />;
-}
-
-function Chart({ props, picked, disabled, pick, chip, card }: Picking & { props: Props }) {
+  const picked = typeof stored === "string" ? stored : def;
+  const pick = (label: string) => {
+    if (!streaming) setFieldValue(formName, "TradeoffChart", field, label, true);
+  };
+  const chip = <span className="austere-chip-default">Default</span>;
   const group = useId();
   const [table, setTable] = useState(false);
-  const field = props.name;
   const options = optionsOf(props);
   const names = qualityNames(props);
   const radar = names.length >= 3;
   const cells = new Map<string, typeof options>();
   for (const o of options) cells.set(`${o.x},${o.y}`, [...(cells.get(`${o.x},${o.y}`) ?? []), o]);
-  const def = defaultOf(props);
   const asBuilt = <span className="austere-chip-current">As built</span>;
   const radio = (label: string, extra?: React.ReactNode) => (
     <label className="austere-tradeoff-pick">
@@ -220,12 +163,8 @@ function Chart({ props, picked, disabled, pick, chip, card }: Picking & { props:
         type="radio"
         name={`${group}-${field}`}
         checked={picked === label}
-        disabled={disabled}
+        disabled={streaming}
         onChange={() => pick(label)}
-        // A radio fires no change when the picked one is pressed again: an optional one clears.
-        onClick={() => {
-          if (card && !card.required && picked === label && label !== OTHER) card.clear();
-        }}
       />
       <span>
         {label}
@@ -246,11 +185,8 @@ function Chart({ props, picked, disabled, pick, chip, card }: Picking & { props:
           type="radio"
           name={`${group}-${field}`}
           checked={picked === o.label}
-          disabled={disabled}
+          disabled={streaming}
           onChange={() => pick(o.label)}
-          onClick={() => {
-            if (card && !card.required && picked === o.label) card.clear();
-          }}
         />
         <span className="austere-tradeoff-tilebody">
           <Radar levels={o.levels} />
@@ -341,10 +277,7 @@ function Chart({ props, picked, disabled, pick, chip, card }: Picking & { props:
           </div>
         </>
       )}
-      <div className="austere-tradeoff-else">
-        {radio(OTHER)}
-        {card ? <OtherText q={card} /> : null}
-      </div>
+      <div className="austere-tradeoff-else">{radio("Something else")}</div>
       <div className="austere-tradeoff-table">
         <button type="button" aria-expanded={table} onClick={() => setTable(!table)}>
           The tradeoff as a table

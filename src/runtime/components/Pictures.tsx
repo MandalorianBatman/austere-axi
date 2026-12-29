@@ -4,9 +4,6 @@ import { openuiLibrary } from "@openuidev/react-ui/genui-lib";
 import type { RendererArgs } from "../../../types/pack.d.ts";
 import { austereComponent } from "../define.ts";
 
-/** How many thumbnails a group shows under its first picture; the rest are counted by a "+N" tile. */
-const THUMBS = 5;
-
 const Picture = openuiLibrary.components.Image.ref;
 
 const groupProps = z.object({
@@ -32,36 +29,18 @@ function shot(node: unknown): Shot | null {
   return { src: p.src, alt: typeof p.alt === "string" ? p.alt : "" };
 }
 
-// The layout is the stylesheet's (austere.css): a lead and thumbnails only where the host can open every one large
-// (pictures.ts). Anywhere else every picture shows whole, so none is out of reach.
+// Every picture shows whole: nothing on a page opens one larger.
 function PictureGroupView({ props }: RendererArgs<z.infer<typeof groupProps>>) {
   const shots = (Array.isArray(props.pictures) ? props.pictures : [])
     .map(shot)
     .filter((s) => s !== null);
   if (!shots.length) return null;
-  const more = shots.length - 1 - THUMBS;
   return (
     <figure className="austere-pictures">
       <div className="austere-pictures-set">
         {shots.map((s, i) => (
-          <img
-            key={i}
-            src={s.src}
-            alt={s.alt}
-            data-austere-part={`picture ${i + 1}`}
-            data-austere-rest={i > THUMBS ? "" : undefined}
-          />
+          <img key={i} src={s.src} alt={s.alt} data-austere-part={`picture ${i + 1}`} />
         ))}
-        {more > 0 ? (
-          // Its words are CSS (attr), so they stay out of notes and quotes.
-          <button
-            type="button"
-            className="austere-pictures-more"
-            data-austere-more={THUMBS + 1}
-            data-count={`+${more}`}
-            aria-label={`${more} more ${more === 1 ? "picture" : "pictures"}`}
-          />
-        ) : null}
       </div>
       {props.caption ? <figcaption>{props.caption}</figcaption> : null}
     </figure>
@@ -70,7 +49,7 @@ function PictureGroupView({ props }: RendererArgs<z.infer<typeof groupProps>>) {
 
 function Side({ label, part, picture }: { label: string; part: string; picture: Shot }) {
   return (
-    <div className="austere-compare-side" data-austere-picture-where={label}>
+    <div className="austere-compare-side">
       <span className="austere-compare-label">{label}</span>
       <img src={picture.src} alt={picture.alt} data-austere-part={part} />
     </div>
@@ -107,7 +86,7 @@ export default [
     tier: "extended",
     props: groupProps,
     description:
-      'Several Images as one group under one caption. On a hub card (card post) the first is large, the rest thumbnails ("+N" past five), and each opens in a viewer; on a page they show whole. A note on one reaches the agent as "picture N".',
+      'Several Images as one group under one caption, each shown whole. A note on one reaches the agent as "picture N".',
     renderer: PictureGroupView,
     keywords: ["pictures", "screenshots", "gallery", "images", "thumbnails"],
     example: `shots = PictureGroup([Image("The export button", "button.png"), Image("The saved file", "file.png")], "The export, step by step")`,
@@ -119,7 +98,7 @@ export default [
     tier: "extended",
     props: compareProps,
     description:
-      'One view before and after a change: two Images side by side, labelled Before and After. Give null for before when the view is new; it is marked New. On a hub card each opens in a viewer. A note on one reaches the agent as "before picture", "after picture" or "new picture".',
+      'One view before and after a change: two Images side by side, labelled Before and After. Give null for before when the view is new; it is marked New. A note on one reaches the agent as "before picture", "after picture" or "new picture".',
     renderer: BeforeAfterView,
     keywords: ["before after", "screenshot", "compare", "visual change", "new", "merge"],
     example: [

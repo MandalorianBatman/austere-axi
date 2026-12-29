@@ -288,14 +288,6 @@ export function onlyIfOf(raw: unknown): { name: string; value: string } | null {
   return m && m[2].trim() ? { name: m[1], value: m[2].trim() } : null;
 }
 
-/** The only-if row: the option's own words when the card shows them, else the question's name and value. */
-export function onlyIfRow(
-  cond: { name: string; value: string },
-  label: string | undefined,
-): string {
-  return label ? `Only if you choose "${label}"` : `Only if: ${cond.name} is ${cond.value}`;
-}
-
 export type OnlyIfState = "filed" | "not filed" | "waiting for the answer";
 
 /** Whether a part with an only-if is filed, from what the owner has picked (a value or a list of values). */
@@ -361,8 +353,6 @@ export interface PlanPartFacts {
   needs: number[];
   waitsFor: string;
   onlyIf: string;
-  /** The row as drawn: what the owner reads. */
-  onlyIfRow?: string;
   /** Null when the part has no only-if. */
   outcome: OnlyIfState | null;
   careful: boolean;
@@ -370,7 +360,7 @@ export interface PlanPartFacts {
 
 const oneLine = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
 
-/** What the owner's approval tells the Mothership: one line per part, worded so each can be filed as a task. */
+/** What the owner's approval tells the agent: one line per part, worded so each can be filed as a task. */
 export function planAnswer(parts: PlanPartFacts[]): string {
   const lines = parts.map((p, i) => {
     const bits = [
@@ -420,7 +410,7 @@ export function planNotes(props: Record<string, unknown>): { code: string; messa
     if (typeof goal === "string" && goal.length > 200)
       out.push({
         code: "plan-goal",
-        message: `Part ${i + 1}'s goal is ${goal.length} characters: keep it to one line (200), because the approval carries every goal and is refused past 8,000 characters.`,
+        message: `Part ${i + 1}'s goal is ${goal.length} characters: keep it to one line (200), because the approval carries every goal.`,
       });
     const raw = p?.props?.after;
     const list = Array.isArray(raw) ? raw : raw === undefined || raw === null ? [] : [raw];
@@ -451,7 +441,7 @@ export function planNotes(props: Record<string, unknown>): { code: string; messa
   if (JSON.stringify(sent).length > 6000)
     out.push({
       code: "plan-size",
-      message: `The plan's worded parts run ${sent.length} characters; the owner's approval is refused past 8,000 with the other answers. Shorten the titles, goals and events.`,
+      message: `The plan's worded parts run ${sent.length} characters, and the owner's approval carries them all. Shorten the titles, goals and events.`,
     });
   return out;
 }

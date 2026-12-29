@@ -7,7 +7,6 @@ import {
   commandText,
   kindOf,
   onlyIfOf,
-  onlyIfRow,
   onlyIfState,
   planAnswer,
   ownerSteps,
@@ -130,8 +129,7 @@ test("PlanStrip starts a part where the parts it waits on end, and says so", () 
   );
 });
 
-// Source: the plan card's part 3 (kind, only-if, waits-for, goal; the approval answer lists the parts).
-test("PlanStrip words each part for the Mothership: kind, goal, needs, only-if outcome and careful tick", () => {
+test("PlanStrip words each part for the agent: kind, goal, needs, only-if outcome and careful tick", () => {
   assert.equal(kindOf("answer"), "answer");
   assert.equal(kindOf(" Answer "), "answer");
   assert.equal(kindOf("fix"), "change");
@@ -142,9 +140,6 @@ test("PlanStrip words each part for the Mothership: kind, goal, needs, only-if o
   assert.equal(onlyIfOf("run"), null);
   assert.equal(onlyIfOf("terminal="), null);
   const cond = { name: "terminal", value: "run" };
-  // Source: the captain chose the option's own words for the only-if row; review pages, with no question drawn, keep name and value.
-  assert.equal(onlyIfRow(cond, "Run in Terminal"), 'Only if you choose "Run in Terminal"');
-  assert.equal(onlyIfRow(cond, undefined), "Only if: terminal is run");
   assert.equal(onlyIfState(cond, "run"), "filed");
   assert.equal(onlyIfState(cond, ["copy", "run"]), "filed");
   assert.equal(onlyIfState(cond, "copy"), "not filed");
@@ -235,7 +230,7 @@ test("TradeoffChart warns about two options in a cell, places off the grid and a
   );
 });
 
-// Intent: a card's tradeoff compares options on three or more named qualities.
+// Intent: a tradeoff compares options on three or more named qualities.
 test("TradeoffChart with three or more qualities reads levels and words in the order of the qualities", () => {
   assert.deepEqual(qualityNames({ x: "Easy to run", y: "Reports", more: ["Cost", " ", 7] }), [
     "Easy to run",

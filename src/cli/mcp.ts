@@ -18,7 +18,7 @@ interface Run {
 
 /** A tool argument's JSON schema. */
 interface ArgSchema {
-  type: "string" | "boolean" | "integer" | "array" | "object";
+  type: "string" | "boolean" | "integer" | "array";
   description: string;
   enum?: string[];
   items?: { type: "string" };
@@ -66,22 +66,6 @@ type ToolArgs = {
   auto?: boolean;
   no_presence?: boolean;
   new?: boolean;
-  title: string;
-  body?: string;
-  kind?: string;
-  pictures?: string[];
-  files?: string[];
-  actions?: string[];
-  no?: string;
-  task?: string;
-  firstmate?: string;
-  detail?: string;
-  url?: string;
-  priority?: number;
-  wait_seconds?: number;
-  tool_name: string;
-  input?: Record<string, unknown>;
-  tool_use_id?: string;
 };
 
 interface Tool {
@@ -90,8 +74,6 @@ interface Tool {
   readOnly?: boolean;
   /** Reaches the npm registry or the hosted service. */
   openWorld?: boolean;
-  /** Listed and callable only inside a chat the hub started (AUSTERE_HUB_CHAT is set for the server). */
-  hubChat?: boolean;
   /** Needs the hosted service's account: listed only once this machine can share, as help lists publish. */
   account?: boolean;
   properties: Record<string, ArgSchema>;
@@ -118,7 +100,7 @@ const PROTOCOLS = ["2025-11-25", "2025-06-18", "2024-11-05"];
 /** Many MCP clients give up on a tool call after about a minute, so poll returns `timeout` before that. */
 const POLL_TIMEOUT_MS = 50_000;
 
-const INSTRUCTIONS = `austere-axi turns plans, comparisons, decisions, code reviews and reports into review pages the user annotates in the browser. Call \`spec\` once per session for the workflow, the file skeleton and the component reference. Results are the CLI's output: where a \`next:\` hint names an \`austere-axi <command>\`, call the tool of that name instead (\`card answer\` is card_answer). A command with no tool here (feedback, archive, unarchive) is not yours to run: poll returns unanswered feedback, and archive or unarchive only when the user asks, at a terminal. A run austere-axi started for a page's notes (its prompt says so) does not poll: it runs the commands its prompt names. Pass absolute file paths. The reviewer judges how a page looks: do not open, screenshot or inspect it yourself unless the user asks. Revise a page only with the \`patch\` tool: send the changed statements (every statement that shows a changed value), never the whole file. \`publish\` puts a page on the hosted service: call it only when the user asks to share a page, and make a page public only when the user asks for that. The publish tools are listed only while cloud features are on and this machine is signed in: if the user asks to share a page and they are missing, or a result says to run \`cloud on\` or \`cloud login\`, ask the user to run \`austere-axi cloud on\` and \`austere-axi cloud login\` at a terminal, then reconnect this server.`;
+const INSTRUCTIONS = `austere-axi turns plans, comparisons, decisions, code reviews and reports into review pages the user annotates in the browser. Call \`spec\` once per session for the workflow, the file skeleton and the component reference. Results are the CLI's output: where a \`next:\` hint names an \`austere-axi <command>\`, call the tool of that name instead. A command with no tool here (feedback, archive, unarchive) is not yours to run: poll returns unanswered feedback, and archive or unarchive only when the user asks, at a terminal. A run austere-axi started for a page's notes (its prompt says so) does not poll: it runs the commands its prompt names. Pass absolute file paths. The reviewer judges how a page looks: do not open, screenshot or inspect it yourself unless the user asks. Revise a page only with the \`patch\` tool: send the changed statements (every statement that shows a changed value), never the whole file. \`publish\` puts a page on the hosted service: call it only when the user asks to share a page, and make a page public only when the user asks for that. The publish tools are listed only while cloud features are on and this machine is signed in: if the user asks to share a page and they are missing, or a result says to run \`cloud on\` or \`cloud login\`, ask the user to run \`austere-axi cloud on\` and \`austere-axi cloud login\` at a terminal, then reconnect this server.`;
 
 const file: ArgSchema = {
   type: "string",
@@ -685,210 +667,6 @@ const TOOLS: Record<string, Tool> = {
     reject: notBoth,
     run: (a) => [{ args: ["attach", "status", ...fileOrProjectArgs(a)] }],
   },
-  card_post: {
-    title: "Post a card for the owner",
-    description:
-      "Post a card on the owner's card dashboard: a decision, a plan to approve, a PR ready to merge, or a report. The body is an OpenUI Lang program checked like a page: errors refuse it (and are returned), warnings are returned with the card. A firstmate crewmate passes its task id as task: the post becomes its task's card. Returns the card's id; card_answer reads the owner's answer.",
-    properties: {
-      title: { type: "string", description: "One line: what the card asks or says." },
-      body: {
-        type: "string",
-        description:
-          "The card's OpenUI Lang program, at most 64 KB (without one the card shows the title and detail).",
-      },
-      kind: {
-        type: "string",
-        enum: ["plan", "merge"],
-        description:
-          "A plan to approve or a PR to merge; otherwise worked out (a decision when it has actions, else a note).",
-      },
-      actions: {
-        type: "array",
-        items: { type: "string" },
-        description:
-          "Buttons for the owner, at most four; the one they press comes back in card_answer. Put the one you recommend first: it waits for the body's required answers.",
-      },
-      no: {
-        type: "string",
-        description:
-          'The card\'s own "no" button, such as "Not now"; it counts in the four. A waiting decision without one gets the hub\'s Decline.',
-      },
-      project: { type: "string", description: "The project the card is about." },
-      task: {
-        type: "string",
-        description:
-          "The task the card is about; a later post for the same project and task replaces it. A firstmate crewmate: its task id (FM_TASK_ID).",
-      },
-      firstmate: {
-        type: "string",
-        description:
-          "The firstmate home the task belongs to (default: FM_HOME from this server's environment).",
-      },
-      pictures: {
-        type: "array",
-        items: { type: "string" },
-        description:
-          'Screenshot files for the body to draw, PNG, JPEG or WebP, at most 8 of 8 MB each. Use absolute paths. The body names each by its file name: Image("alt", "before.png"). Each post replaces them.',
-      },
-      files: {
-        type: "array",
-        items: { type: "string" },
-        description:
-          "Files to attach, any kind, at most 8 of 8 MB each. Use absolute paths. The owner saves them from the card, or views a PDF, picture, video or text log. Each post replaces them.",
-      },
-      detail: { type: "string", description: "Plain text under the title when there is no body." },
-      url: { type: "string", description: "A link the card points at, such as a PR." },
-      priority: { type: "integer", minimum: 0, description: "0 urgent to 3 low." },
-      draft: {
-        type: "boolean",
-        description:
-          "Post before the sections exist, for a card with three or more sections or pictures: body's root names them and card_patch writes each. The owner watches them fill in and can answer once none is pending.",
-      },
-    },
-    required: ["title"],
-    reject: (a) =>
-      a.priority !== undefined && a.priority > 3
-        ? "priority is 0 (urgent) to 3 (low)"
-        : a.firstmate !== undefined && a.task === undefined
-          ? "firstmate needs the task it belongs to"
-          : a.draft && a.body === undefined
-            ? "draft needs a body that names its sections"
-            : null,
-    run: (a) => [
-      {
-        args: [
-          "card",
-          "post",
-          ...(a.draft ? ["--draft"] : []),
-          "--title",
-          a.title,
-          ...(a.kind ? ["--kind", a.kind] : []),
-          ...(a.project ? ["--project", a.project] : []),
-          ...(a.task ? ["--task", a.task] : []),
-          ...(a.firstmate ? ["--firstmate", a.firstmate] : []),
-          ...(a.detail ? ["--detail", a.detail] : []),
-          ...(a.url ? ["--url", a.url] : []),
-          ...(a.priority !== undefined ? ["--priority", String(a.priority)] : []),
-          ...(a.actions ?? []).flatMap((label) => ["--action", label]),
-          ...(a.no ? ["--no", a.no] : []),
-          ...(a.pictures ?? []).flatMap((file) => ["--picture", file]),
-          ...(a.files ?? []).flatMap((file) => ["--file", file]),
-          ...(a.body !== undefined ? ["--body", "-"] : []),
-        ],
-        stdin: a.body,
-      },
-    ],
-  },
-  card_patch: {
-    title: "Write part of a draft card",
-    description:
-      "Merge OpenUI Lang statements into a card's body, as `patch` does a page's: after card_post with draft, one section with every statement it uses per call, until nothing is pending. Name the card by id, or by task (with project or firstmate, as posted). Errors refuse the patch and leave the card as it was. The patch that writes the last pending name lands the card as a new post.",
-    properties: {
-      id: { type: "string", description: "The card's id, as card_post returned it." },
-      task: { type: "string", description: "Instead of id: the task the card is about." },
-      project: { type: "string", description: "With task: the project the card was posted with." },
-      firstmate: {
-        type: "string",
-        description:
-          "With task: the firstmate home it belongs to (default: FM_HOME from this server's environment).",
-      },
-      body: {
-        type: "string",
-        description: "The statements to merge in (`name = null` deletes one).",
-      },
-      pictures: {
-        type: "array",
-        items: { type: "string" },
-        description:
-          "Screenshot files these statements draw, as for card_post; they are added to the card's, replacing one of the same name. Use absolute paths.",
-      },
-    },
-    required: ["body"],
-    reject: (a) =>
-      (a.id === undefined) === (a.task === undefined)
-        ? "pass one of id or task"
-        : a.id !== undefined && (a.project !== undefined || a.firstmate !== undefined)
-          ? "project and firstmate go with task"
-          : null,
-    run: (a) => [
-      {
-        args: [
-          "card",
-          "patch",
-          ...(a.task ? ["--task", a.task] : []),
-          ...(a.project ? ["--project", a.project] : []),
-          ...(a.firstmate ? ["--firstmate", a.firstmate] : []),
-          ...(a.pictures ?? []).flatMap((file) => ["--picture", file]),
-          "--body",
-          "-",
-          ...(a.id ? ["--", a.id] : []),
-        ],
-        stdin: a.body,
-      },
-    ],
-  },
-  card_reply: {
-    title: "Reply in a card's thread",
-    description:
-      "Say something in the thread of a card you wrote: plain words the owner reads beside their answers and the replies of the Mothership (firstmate's first mate), such as what you did with their answer. Never changes the card or moves it. A firstmate crewmate passes its task id (FM_TASK_ID) as task.",
-    properties: {
-      text: { type: "string", description: "Your words, at most 8000 characters." },
-      task: {
-        type: "string",
-        description: "Your task id (FM_TASK_ID): the card of the firstmate task you work on.",
-      },
-      firstmate: {
-        type: "string",
-        description:
-          "The firstmate home the task belongs to (default: FM_HOME from this server's environment).",
-      },
-    },
-    required: ["text", "task"],
-    reject: (a) => (a.text.length > 8000 ? "text is at most 8000 characters" : null),
-    run: (a) => [
-      {
-        args: [
-          "card",
-          "reply",
-          ...(a.task ? ["--task", a.task] : []),
-          ...(a.firstmate ? ["--firstmate", a.firstmate] : []),
-          "--body",
-          "-",
-        ],
-        stdin: a.text,
-      },
-    ],
-  },
-  card_answer: {
-    title: "Read the owner's answer to a card",
-    description:
-      "The owner's answer to a card you posted: the button they pressed (or declined), one line per choice question under answers (changed, as proposed, skipped or written in), the body's form values, their reply and notes on parts of the body; `answer: none yet` until they send it. wait_seconds waits for it (call again to keep waiting).",
-    readOnly: true,
-    properties: {
-      id: { type: "string", description: "The card's id, as card_post returned it." },
-      wait_seconds: {
-        type: "integer",
-        minimum: 0,
-        description: `Wait up to this long for the answer, at most ${POLL_TIMEOUT_MS / 1000} (default 0: what is there now).`,
-      },
-    },
-    required: ["id"],
-    reject: (a) =>
-      (a.wait_seconds ?? 0) > POLL_TIMEOUT_MS / 1000
-        ? `wait_seconds is at most ${POLL_TIMEOUT_MS / 1000}: call again to keep waiting`
-        : null,
-    run: (a) => [
-      {
-        args: [
-          "card",
-          "answer",
-          ...(a.wait_seconds ? ["--wait", `${a.wait_seconds}s`] : []),
-          "--",
-          a.id,
-        ],
-      },
-    ],
-  },
   publish: {
     title: "Publish a page to a hosted share link",
     description: `Upload the page, its installed packs and the images beside it to the hosted service (austere.blundertech.com) and return its share links; again on the same file updates the same link. Invite-only by default: each invite returns that reviewer's own link. Afterwards the local server syncs the page: reviewers' notes reach poll marked remote: true, held for the owner unless auto. ${SHARE_RULE}`,
@@ -1003,29 +781,6 @@ const TOOLS: Record<string, Tool> = {
     properties: {},
     run: () => [{ args: ["publish", "list"] }],
   },
-  chat_permission: {
-    title: "Ask the owner whether a tool call may run",
-    description:
-      "Claude Code's permission prompt tool for a chat started in the austere-axi hub: it posts a card in the chat, waits for the owner to answer it (Allow once, Allow in this chat or Deny), and returns the verdict as JSON. Claude Code calls it itself; never call it.",
-    hubChat: true,
-    properties: {
-      tool_name: { type: "string", description: "The tool Claude Code wants to run." },
-      input: { type: "object", description: "The arguments of that call." },
-      tool_use_id: { type: "string", description: "Claude Code's id for the call." },
-    },
-    required: ["tool_name"],
-    reject: (a) => (a.input === undefined ? "input is required" : null),
-    run: (a) => [
-      {
-        args: ["chat", "permit"],
-        stdin: JSON.stringify({
-          tool_name: a.tool_name,
-          input: a.input ?? {},
-          tool_use_id: a.tool_use_id,
-        }),
-      },
-    ],
-  },
   publish_rm: {
     title: "Delete a hosted page",
     description:
@@ -1111,13 +866,6 @@ async function callTool(
   signal: AbortSignal,
 ): Promise<{ content: { type: "text"; text: string }[]; isError: boolean }> {
   const tool = TOOLS[name];
-  if (tool.hubChat && !inHubChat())
-    return {
-      content: [
-        { type: "text", text: "status: error\nerror: this tool is for chats the hub started" },
-      ],
-      isError: true,
-    };
   const bad = validate(tool, a);
   if (bad)
     return { content: [{ type: "text", text: `status: error\nerror: ${bad}` }], isError: true };
@@ -1137,14 +885,11 @@ async function callTool(
   return { content: [{ type: "text", text: text.trimEnd() }], isError };
 }
 
-/** The server runs for a chat the hub started: it gets the permission tool and no other server does. */
-const inHubChat = () => !!process.env.AUSTERE_HUB_CHAT;
-
 /** The tools, without the publish tools until this machine can share. A client reads the list when it connects. */
 function listTools() {
   const share = canShare();
   return Object.entries(TOOLS)
-    .filter(([, t]) => (share || !t.account) && (!t.hubChat || inHubChat()))
+    .filter(([, t]) => share || !t.account)
     .map(([name, t]) => ({
       name,
       title: t.title,

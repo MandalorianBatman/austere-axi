@@ -64,6 +64,29 @@ test("removed session verbs and flags exit 2 with their replacement and run noth
   }
 });
 
+test("0.44.0's leftover plugin hooks run nothing, even where the folder has a file named chat", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "austere-chat-hook-"));
+  try {
+    fs.writeFileSync(path.join(dir, "chat"), "a file of the user's");
+    for (const event of ["start", "prompt", "stop"]) {
+      const r = spawnSync(
+        process.execPath,
+        [path.resolve("src/cli/main.ts"), "chat", "hook", event],
+        {
+          cwd: dir,
+          encoding: "utf8",
+          env: { ...process.env, AUSTERE_AXI_STATE_DIR: path.join(dir, "state") },
+        },
+      );
+      assert.equal(r.status, 2, event);
+      assert.match(r.stdout, /code: REMOVED/);
+    }
+    assert.equal(fs.existsSync(path.join(dir, "state")), false, "no server, no state");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("usage errors exit 2; failures while running exit 1", () => {
   assert.equal(cli("nosuchcmd").code, 2);
   assert.equal(cli("check").code, 2);

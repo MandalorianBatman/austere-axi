@@ -1,4 +1,4 @@
-// The hub's view state in one store (zustand): which view and filters the URL names, the frame's lists, the
+// The hub's view state in one store (zustand): which view and filters the URL names, the sidebar's data, the
 // status line. URL sync is here too: `go` pushes the URL, `popstate` reads it back. Views load their own data
 // in effects (hub-load.ts) and read again when `version` moves, or `pulses` for a view that follows the pulse.
 import { create } from "zustand";
@@ -12,25 +12,24 @@ import type {
   SharedResponse,
   ShellPage,
   SidebarInbox,
+  SidebarProjects,
   SidebarResponse,
   SidebarRow,
 } from "../shared/hub-api.ts";
-import { CLOUD_VIEWS, LEGACY_VIEWS, isView } from "./views.ts";
+import { CLOUD_VIEWS, isView } from "./views.ts";
 import type { SideStatus, View } from "./views.ts";
 import { CLOUD } from "./hub-env.ts";
 import { loadHostedPages } from "./hosted-state.ts";
 import { get } from "./hub-http.ts";
 import { sharedPage } from "./review-side.ts";
 import { pinMark, pinsAfterRead } from "./page-actions.ts";
-import { CLOSED_PROJECTS, flip, store, stored } from "./side-state.ts";
+import { CLOSED_PROJECTS, CLOSED_SECTIONS, flip, store, stored } from "./side-state.ts";
+import { keepMore, sameRun, withMore } from "./side-more.ts";
 
 /** The view the hub opened on last. */
 const LAST_VIEW = "austere:hub:view";
 
-/**
- * The view the hub opens on with no other say: the Inbox (everything agents need from the owner, cards and review
- * pages), and on austere-cloud (no cards) the pages.
- */
+/** The view the hub opens on with no other say: the inbox, and on austere-cloud (no inbox) the pages. */
 const HOME: View = CLOUD ? "pages" : "inbox";
 const views = CLOUD ? CLOUD_VIEWS : undefined;
 
@@ -44,14 +43,6 @@ export interface State {
   status: string;
   author: string;
   device: string;
-  /** `?chat=`: the chat the Inbox is filtered to, or the Chats view has open; "" for none. */
-  chat: string;
-  /** `?card=`: the card the Chats view opens its chat at; "" for none. */
-  card: string;
-  /** `?agent=`: the subagent of that chat whose conversation is shown, read only. */
-  agent: string;
-  /** `?pane=ticket`: on a phone, the ticket instead of the chat (no chat: the list). */
-  pane: string;
 }
 
 function fromUrl(): State {
@@ -60,18 +51,12 @@ function fromUrl(): State {
   const pagesView: PagesView = p.has("all") ? "all" : p.has("archived") ? "archived" : "open";
   let view: View;
   if (asked === "search" || isView(asked, views)) view = asked;
-  // Links from before the Chats and Inbox tabs: the Cards view is the Inbox now, the Mothership's view a chat.
-  else if (!CLOUD && asked && Object.hasOwn(LEGACY_VIEWS, asked)) view = LEGACY_VIEWS[asked];
   // Links from before the shell: `/?q=…` searched, `/?all=1` and `/?archived=1` were the page lists.
   else if (p.get("q")) view = "search";
   else if (pagesView !== "open") view = "pages";
   else {
     const last = stored<string>(LAST_VIEW, HOME);
-    view = isView(last, views)
-      ? last
-      : !CLOUD && Object.hasOwn(LEGACY_VIEWS, last)
-        ? LEGACY_VIEWS[last]
-        : HOME;
+    view = isView(last, views) ? last : HOME;
   }
   return {
     view,
@@ -81,10 +66,6 @@ function fromUrl(): State {
     status: p.get("status") || "",
     author: p.get("author") || "",
     device: p.get("device") || "",
-    chat: p.get("chat") || "",
-    card: p.get("card") || "",
-    agent: p.get("agent") || "",
-    pane: p.get("pane") || "",
   };
 }
 
@@ -92,18 +73,12 @@ export function toUrl(s: State): string {
   const p = new URLSearchParams();
   p.set("view", s.view);
   if (s.project) p.set("project", s.project);
-  if ((s.view === "chats" || s.view === "inbox") && s.chat) p.set("chat", s.chat);
-  if (s.view === "chats" && s.chat && s.card) p.set("card", s.card);
   if (s.view === "pages" && s.pagesView !== "open") p.set(s.pagesView, "1");
   if ((s.view === "search" || s.view === "notes") && s.q) p.set("q", s.q);
   if (s.view === "notes") {
     if (s.status) p.set("status", s.status);
     if (s.author) p.set("author", s.author);
     if (s.device) p.set("device", s.device);
-  }
-  if (s.view === "chats" && s.chat) {
-    if (s.agent) p.set("agent", s.agent);
-    if (s.pane === "ticket") p.set("pane", "ticket");
   }
   return `/?${p}`;
 }
@@ -120,18 +95,18 @@ interface Hub {
   previous: View;
   projects: ProjectSummary[];
   sidePages: ShellPage[];
-  /** austere cloud: the pages other accounts shared with this one, its sidebar's "Shared with you" group (empty locally). */
+  /** austere cloud: the pages other accounts shared with this one, the sidebar's "Shared with you" group (empty locally). */
   sharedPages: ShellPage[];
-  /** The server's Inbox summary, whose count the Inbox tab shows; null on austere cloud, which has no such route. */
+  /** The sidebar's Inbox section; null on austere cloud, which has no such route. */
   sideInbox: SidebarInbox | null;
-  /** The pinned pages in the owner's order, Pages' Pinned group; empty hides it (and on austere cloud). */
+  /** The sidebar's Pinned section, in the owner's order; empty hides it (and on austere cloud). */
   sidePins: SidebarRow[];
   /**
-   * The local hub: the account's pages on austere cloud that are not pages here, for the "On austere cloud" group of
-   * Pages. Null until the server has answered (and on austere cloud itself, whose own lists these are).
+   * The local hub: the account's pages on austere cloud that are not pages here, for the "On austere cloud" group of the
+   * sidebar and of Pages. Null until the server has answered (and on austere cloud itself, whose own lists these are).
    */
   cloudPages: CloudPagesResponse | null;
-  /** Whether the lists behind the top bar or the sidebar have been read, are on their way, or could not be. */
+  /** Whether the sidebar's lists have been read, are on their way, or could not be. */
   sideStatus: SideStatus;
   /** Whose read the lists on screen came from. */
   sideCause: ReadCause;
@@ -139,12 +114,14 @@ interface Hub {
   waitingPeople: number;
   /** Projects the owner folded: they show their pages until then. */
   closedProjects: string[];
+  /** The sidebar's Projects section; null on austere cloud. */
+  sideProjects: SidebarProjects | null;
+  /** Sections the owner folded ("inbox", "projects"). */
+  closedSections: string[];
   /** Moves when every view should read again. */
   version: number;
   /** Moves when the pulse found a change: the views that follow it read again (hub-load.ts), Settings does not. */
   pulses: number;
-  /** The pulse's `chats`: moves as a chat's session record grows or its process ends; the Chats view follows it. */
-  chatsTick: string;
 }
 
 const initial = fromUrl();
@@ -156,15 +133,16 @@ export const useHub = create<Hub>(() => ({
   sidePages: [],
   sharedPages: [],
   sideInbox: null,
+  sideProjects: null,
   sidePins: [],
   cloudPages: null,
   sideStatus: "loading",
   sideCause: "owner",
   waitingPeople: 0,
   closedProjects: stored<string[]>(CLOSED_PROJECTS, []),
+  closedSections: stored<string[]>(CLOSED_SECTIONS, []),
   version: 0,
   pulses: 0,
-  chatsTick: "",
 }));
 
 const set = useHub.setState;
@@ -193,17 +171,6 @@ export function go(e: ClickLike | null, next: Partial<State>, push = true): void
   let state = { ...now.state, ...next };
   if (next.view && next.view !== "notes" && next.view !== "search")
     state = { ...state, q: "", status: "", author: "", device: "" };
-  // A chat, a card, a subagent and the phone's ticket belong to the view that named them; a move to a view alone, or to
-  // another chat (the Inbox's click on a card names both), leaves them unless the move names them again.
-  if (next.view && next.chat === undefined)
-    state = { ...state, chat: "", card: "", agent: "", pane: "" };
-  else if (next.chat !== undefined)
-    state = {
-      ...state,
-      card: next.card ?? "",
-      agent: next.agent ?? "",
-      pane: next.pane ?? "",
-    };
   if (state.view !== "search") store(LAST_VIEW, state.view);
   navigate(toUrl(state), !push);
   set({
@@ -216,16 +183,38 @@ export function toggleProject(id: string): void {
   set({ closedProjects: flip(CLOSED_PROJECTS, read().closedProjects, id) });
 }
 
+export function toggleSection(id: string): void {
+  set({ closedSections: flip(CLOSED_SECTIONS, read().closedSections, id) });
+}
+
 /** The pinned rows in `ids` order, before the server has said so. */
 export function setPinOrder(ids: string[]): void {
   const byId = new Map(read().sidePins.map((r) => [r.id, r]));
   set({ sidePins: ids.flatMap((id) => byId.get(id) ?? []) });
 }
 
+/** A project's next 5 open pages, added to the sidebar. Rejects when they could not be read. */
+export async function loadMoreProject(id: string): Promise<void> {
+  const project = read().sideProjects?.items.find((p) => p.id === id);
+  if (!project) return;
+  const more = await withMore(project);
+  set((s) =>
+    s.sideProjects
+      ? {
+          sideProjects: {
+            ...s.sideProjects,
+            // A refresh that landed meanwhile and changed this project makes the answer stale: drop it.
+            items: s.sideProjects.items.map((p) => (p.id === id && sameRun(p, project) ? more : p)),
+          },
+        }
+      : {},
+  );
+}
+
 let cloudLoad: AbortController | null = null;
 
 /**
- * The account's pages on austere cloud. Read apart from the other lists: the server waits a few seconds on the
+ * The account's pages on austere cloud. Read apart from the sidebar's lists: the server waits a few seconds on the
  * service, and nothing else waits with it. A read that fails (the local server is gone, or is an older one with no
  * such route) keeps what is shown.
  */
@@ -245,7 +234,7 @@ let sideLoad: AbortController | null = null;
 /** A read for the owner has not landed yet: the next one that lands is theirs, whoever asked for it. */
 let ownerWaits = false;
 
-/** The lists behind the top bar or the sidebar. A newer read drops an older one that is still on its way. */
+/** The sidebar's data. A newer read drops an older one that is still on its way. */
 export async function loadSide(cause: ReadCause = "owner"): Promise<void> {
   sideLoad?.abort();
   const mine = (sideLoad = new AbortController());
@@ -258,7 +247,7 @@ export async function loadSide(cause: ReadCause = "owner"): Promise<void> {
   try {
     const [p, pages, asks, side, , shared] = await Promise.all([
       get<ProjectsResponse>("/hub/api/projects", mine.signal),
-      // The counts and pins come from /hub/api/sidebar; the pages are read for the cloud's tree and a row's ⋯ menu (its copies).
+      // The sidebar's rows come from /hub/api/sidebar; the pages are read for the cloud's tree and for a row's ⋯ menu (its copies).
       get<PagesResponse>("/hub/api/pages", mine.signal),
       // Access requests are the local server's: the cloud has none.
       CLOUD
@@ -277,6 +266,7 @@ export async function loadSide(cause: ReadCause = "owner"): Promise<void> {
       sidePages: pages.pages,
       sharedPages: shared ? shared.pages.map(sharedPage) : read().sharedPages,
       sideInbox: side?.inbox ?? null,
+      sideProjects: keepMore(read().sideProjects, side?.projects ?? null),
       // A save of the pin order on its way, or landed since this read began: the owner's order stands.
       sidePins: pinsAfterRead(mark, read().sidePins, side?.pins),
       sideStatus: "ready",
@@ -293,14 +283,13 @@ export async function loadSide(cause: ReadCause = "owner"): Promise<void> {
 }
 
 /**
- * What needs the owner, the Inbox's number: the cards waiting on them plus the pages that need them (the Inbox count
- * over every open page; a server from before it sent one: the projects' sum, which leaves out a page with no project).
+ * How many pages need the owner: the sidebar's count over every open page. A server from before it sent one: the
+ * projects' sum, which leaves out a page with no project.
  */
 export const needsYou = (s: Hub): number =>
-  (s.sideInbox?.cards_need ?? 0) +
-  (s.sideInbox?.needs_you ?? s.projects.reduce((n, p) => n + p.needs_you, 0));
+  s.sideInbox?.needs_you ?? s.projects.reduce((n, p) => n + p.needs_you, 0);
 
-/** Read the open view and the frame's lists again (a change was made; the owner came back to the tab). */
+/** Read the open view and the sidebar again (a change was made; the owner came back to the tab). */
 export function reload(): void {
   set((s) => ({ version: s.version + 1 }));
   void loadSide();
