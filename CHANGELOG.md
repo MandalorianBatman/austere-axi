@@ -17,7 +17,7 @@ If you used cards or chats:
 
 - Pages, notes, history and settings carry over. Your cards and chats stay in `hub.db` and in the state folder, untouched, but nothing shows them.
 - [0.44.0](https://www.npmjs.com/package/austere-axi/v/0.44.0) stays on npm for anyone who needs them: `npm install -g austere-axi@0.44.0` still shows the cards ([its guides](https://github.com/MandalorianBatman/austere-axi/tree/v0.44.0/docs)).
-- The plugin's old hooks do nothing with this version; updating the plugin removes them. If you installed the `austere-cards` skill, delete it.
+- The plugin's old hooks do nothing with this version; updating the plugin removes them. If you installed the `austere-cards` skill, delete it. If you ran `card firstmate <home> --brief`, take its marked section out of that home's `config/brief-include.md`.
 
 ### Added
 
