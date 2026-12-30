@@ -49,6 +49,8 @@ export interface ShellPage {
   listening: boolean;
   /** The chat that last wrote the copy a click opens; null when none is known. */
   chat: ChatSummary | null;
+  /** The chat that made it, when that was another. */
+  made_by: ChatSummary | null;
 }
 
 /** GET /hub/api/pages?view=open|archived : every page of the view, the last changed first. */
@@ -136,6 +138,8 @@ export interface MoveResult {
   move: PageMove | null;
   /** The move in force before this one; null when there was none. */
   previous: PageMove | null;
+  /** The name of `previous`'s project: a project with no folder is gone with its last page, and Undo makes it again by this. */
+  previous_name?: string;
   /** The page's project after the move (the copy's `project_id`): the move's project, or what the folder rules give, or null. */
   project: string | null;
 }

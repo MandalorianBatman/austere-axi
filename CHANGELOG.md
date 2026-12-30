@@ -9,7 +9,7 @@ The home page is now one list that says which agent chat made each page and how 
 ### Added
 
 - **Which chat made a page.** The home page and the review page name the agent chat that last wrote each page, with its title and folder. A chat without a title shows a short first message, or when it started. **Copy command** copies the command that opens that chat again, in the folder it started in (Claude Code, omp, Codex). Pages you already have show it too, wherever the chat's file is still there. Only you see it: a teammate's browser never receives any of it.
-- **Chats in search and as a filter.** Search finds a page by the name of its chat, and a press on the chat's name shows every page it wrote.
+- **Chats in search and as a filter.** Search finds a page by the name of its chat, and a press on the chat's name shows every page it made or last wrote.
 - **A page that asks you something says so.** A page with a form, or a button that answers the agent, stays at the top until you answer it.
 - **New project…** in a page's **Move to project…** menu makes a project by name, in the browser.
 - Codex names its own chat (`CODEX_THREAD_ID`), so `--session codex:<id>` is no longer needed.

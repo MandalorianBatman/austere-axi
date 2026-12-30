@@ -98,17 +98,14 @@ export async function movePage(p: ShellPage, to: MoveTarget, io: PageIO): Promis
     return false;
   }
   // The state before, "no move" included: sending it back restores exactly that.
-  const { previous } = res.data;
+  const { previous, previous_name } = res.data;
   const mine: number[] = [];
   const undoAction: Undo = {
     label: "Undo",
     onClick: async (): Promise<void> => {
       const back = await send<MoveResult>(`/hub/api/page/${p.open_id}/move`, {
         // A project with no folder is gone with its last page: its name makes it again, the same one.
-        move:
-          previous && p.project && previous.project === p.project_id
-            ? { ...previous, name: p.project }
-            : previous,
+        move: previous && previous_name ? { ...previous, name: previous_name } : previous,
       });
       if (!back.ok) {
         mine.push(io.fail(`Could not undo. ${back.error}`, undoAction));

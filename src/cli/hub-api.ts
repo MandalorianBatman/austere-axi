@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type * as sqlite from "node:sqlite";
 import type { AgentSessionRow } from "./agent-sessions.ts";
-import { LAST_CHAT, describeChat } from "./chats.ts";
+import { FIRST_CHAT, LAST_CHAT, describeChat } from "./chats.ts";
 import { findStatements, headRev, wordsOf } from "./history.ts";
 import type { FindHit } from "./history.ts";
 import { unanswered } from "./hub.ts";
@@ -36,13 +36,15 @@ interface CopyFacts {
   moved_to: string | null;
   /** `agent_sessions.id` of the chat that last wrote it. */
   chat: string | null;
+  /** The one that made it. */
+  made_by: string | null;
   /** 1 when the owner submitted a form, pressed a button or finished the review since its newest version. */
   answered: number;
 }
 
 const FACTS = `
   SELECT a.id, COALESCE(h.rev, 0) AS rev, a.settled_rev, a.chat_project_id, m.page_id IS NOT NULL AS moved, m.project_id AS moved_to,
-    ${LAST_CHAT} AS chat,
+    ${LAST_CHAT} AS chat, ${FIRST_CHAT} AS made_by,
     EXISTS (SELECT 1 FROM notes n WHERE n.artifact_id = a.id AND n.author = '' AND n.state <> 'discarded' AND n.at >= h.at
       AND (n.ends = 1 OR EXISTS (SELECT 1 FROM items i WHERE i.entry_id = n.id AND i.kind = 'action'))) AS answered
   FROM artifacts a
@@ -148,6 +150,7 @@ export function shellPages(hub: Hub, view: PagesView, listening: Listening): She
         unopened: copies.every((c) => !c.viewed_rev),
         listening: copies.some((c) => listening(c.id)),
         chat: chatOf(open.f.chat),
+        made_by: open.f.made_by === open.f.chat ? null : chatOf(open.f.made_by),
       };
     })
     .sort((a, b) => b.changed_at - a.changed_at || (a.id < b.id ? -1 : 1));

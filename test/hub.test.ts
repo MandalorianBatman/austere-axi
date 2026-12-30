@@ -1108,6 +1108,7 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
       ok: true,
       move: { project: null },
       previous: { project: other },
+      previous_name: path.basename(work),
       project: null,
     });
     assert.equal((await plan())?.project_id, null);
@@ -1118,6 +1119,7 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
     assert.equal((await plan())?.project_id, other);
     const undoMove = JSON.parse((await move(idb, { move: moved.previous })).data);
     assert.deepEqual([undoMove.move, undoMove.previous], [null, { project: other }]);
+    assert.ok(undoMove.previous_name, "Undo of a move out of a project knows its name");
     assert.equal(undoMove.project, shop, "no move: the folder rules decide");
     assert.equal((await plan())?.project_id, shop);
     assert.equal((await cliWith(env, b)).code, 0);

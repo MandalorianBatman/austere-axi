@@ -193,7 +193,10 @@ function ChatRow({ label, chat }: { label: string; chat: ChatSummary | null }): 
   const { resume } = chat;
   return (
     <Row label={label}>
-      <span className="prop-chat" title={`${name}\n${where}\nShow the pages this chat wrote`}>
+      <span
+        className="prop-chat"
+        title={`${name}\n${where}\nShow the pages this chat made or last wrote`}
+      >
         <a className="prop-text" href={`/?chat=${encodeURIComponent(chat.id)}`}>
           <span>{name}</span>
         </a>

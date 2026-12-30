@@ -2724,6 +2724,11 @@ ${FAVICON_LINK}
           error: "move must be null, {project: a project id or null} or {name: a project's name}",
         });
       const named = typeof name === "string" ? { name } : {};
+      const had = hub.db
+        .prepare(
+          "SELECT p.id, p.name FROM projects p JOIN artifacts a ON a.project_id = p.id WHERE a.id = ?",
+        )
+        .get(move[1]);
       let r: ReturnType<typeof hub.movePage>;
       try {
         r = hub.movePage(move[1], to === null ? null : { project, ...named });
@@ -2737,6 +2742,7 @@ ${FAVICON_LINK}
       return send(res, 200, {
         ok: true,
         ...r,
+        ...(had && r.previous?.project === had.id ? { previous_name: String(had.name) } : {}),
         project: hub.artifact(move[1])?.project_id ?? null,
       } satisfies MoveResult);
     }

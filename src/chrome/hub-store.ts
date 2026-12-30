@@ -11,7 +11,7 @@ export interface State {
   view: "list" | "settings";
   /** A project's id, "none" for the pages without one, "" for every page. */
   project: string;
-  /** A chat's id: the pages it wrote last. */
+  /** A chat's id: the pages it made or wrote last. */
   chat: string;
   archived: boolean;
 }

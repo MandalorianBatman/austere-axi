@@ -30,7 +30,7 @@ function Chat({ p, state }: { p: ShellPage; state: State }): ReactElement {
       <a
         className="row-chat"
         href={listUrl({ ...state, chat: chat.id })}
-        title={`${name}\nShow the pages this chat wrote`}
+        title={`${name}\nShow the pages this chat made or last wrote`}
       >
         {name}
       </a>
@@ -187,7 +187,7 @@ export function PageList(): ReactElement {
   const pages = (all ?? []).filter(
     (p) =>
       (!state.project || (p.project_id ?? "none") === state.project) &&
-      (!state.chat || p.chat?.id === state.chat),
+      (!state.chat || p.chat?.id === state.chat || p.made_by?.id === state.chat),
   );
 
   // A row archived or moved out of the list takes the focus it had with it: the list takes it.
@@ -198,7 +198,7 @@ export function PageList(): ReactElement {
   }, [all]);
 
   const loading = all === null || (status === "loading" && !all.length);
-  const of = state.chat && all?.find((p) => p.chat?.id === state.chat)?.chat;
+  const of = pages.flatMap((p) => [p.chat, p.made_by]).find((c) => c && c.id === state.chat);
   const chat = of ? chatName(of) : "one chat";
   return (
     <div className="list" onFocusCapture={(e) => (focused.current = e.target)}>

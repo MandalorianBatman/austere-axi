@@ -251,6 +251,11 @@ test("a page's project: where the owner moved it, else its own repository, else 
     assert.equal(row(a)?.access_project_id, null, "which lets no teammate in");
     chat(a, "two", repo("blog"));
     assert.equal(row(a)?.project, "shop", "decided once");
+    assert.deepEqual(
+      [row(a)?.made_by?.folder, row(a)?.chat?.folder],
+      ["src", "blog"],
+      "the chat that made it, and the one that wrote it last",
+    );
     const b = page("b");
     chat(b, "three", fs.mkdtempSync(path.join(PAGES, "tmp-")));
     assert.equal(row(b)?.project, null, "a temporary folder is no project");

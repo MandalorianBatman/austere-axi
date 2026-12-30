@@ -286,6 +286,10 @@ export const LAST_CHAT = `COALESCE(
    WHERE r.artifact_id = a.id ORDER BY r.rev DESC LIMIT 1),
   (SELECT agent_session_id FROM page_sessions WHERE artifact_id = a.id AND role <> 'listener' ORDER BY at DESC LIMIT 1))`;
 
+/** SQL: the `agent_sessions.id` of the chat that made artifact `a`. */
+export const FIRST_CHAT =
+  "(SELECT agent_session_id FROM page_sessions WHERE artifact_id = a.id AND role = 'author' ORDER BY at LIMIT 1)";
+
 /** The chat that last wrote a page, and the one that made it when that was another. */
 export function pageChats(
   db: sqlite.DatabaseSync,
@@ -296,9 +300,7 @@ export function pageChats(
       .prepare(`SELECT s.* FROM artifacts a JOIN agent_sessions s ON s.id = ${id} WHERE a.id = ?`)
       .get(artifactId) as unknown as AgentSessionRow | undefined;
   const last = get(LAST_CHAT);
-  const first = get(
-    "(SELECT agent_session_id FROM page_sessions WHERE artifact_id = a.id AND role = 'author' ORDER BY at LIMIT 1)",
-  );
+  const first = get(FIRST_CHAT);
   return {
     chat: last ? describeChat(last) : null,
     madeBy: first && first.id !== last?.id ? describeChat(first) : undefined,
