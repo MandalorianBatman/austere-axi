@@ -36,6 +36,14 @@ export type Ask =
 
 export const useAsk = create<{ ask: Ask | null }>(() => ({ ask: null }));
 
+/** What has focus; for an item of a menu, which is gone when the dialog closes, the button that opened the menu. */
+function asker(): Element | null {
+  let el = document.activeElement;
+  for (let menu; (menu = el?.closest('[role="menu"]'));)
+    el = document.getElementById(menu.getAttribute("aria-labelledby") ?? "");
+  return el;
+}
+
 /** What the ask's own heading looks like, when the opener has gone and focus needs a landmark. */
 function headingOf(opener: Element | null): Element | null {
   const section = opener?.closest("section[aria-labelledby]");
@@ -49,7 +57,7 @@ export function confirmDialog(
   danger = false,
   { title = "Are you sure?", action = "Continue" }: { title?: string; action?: string } = {},
 ): Promise<boolean> {
-  const opener = document.activeElement;
+  const opener = asker();
   return new Promise((resolve) =>
     useAsk.setState({
       ask: {
@@ -76,7 +84,7 @@ export function promptDialog(
     action = "Save",
   }: { maxLength?: number; title?: string; action?: string } = {},
 ): Promise<string | null> {
-  const opener = document.activeElement;
+  const opener = asker();
   return new Promise((resolve) =>
     useAsk.setState({
       ask: {
@@ -96,7 +104,7 @@ export function promptDialog(
 
 /** Shows `value`, already selected, for the owner to copy: the browser refused to. */
 export function textDialog(title: string, text: string, value: string): void {
-  const opener = document.activeElement;
+  const opener = asker();
   useAsk.setState({
     ask: { kind: "text", title, text, value, opener, heading: headingOf(opener) },
   });

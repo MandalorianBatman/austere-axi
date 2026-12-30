@@ -574,9 +574,15 @@ test("Copy command on a plain http address that is not localhost: it copies, and
     await page.goto(`${base}/s/${ids.changed}`);
     await page.locator(".panel-toggle").click();
     await page.getByRole("button", { name: /^Details/ }).click();
+    // What tells untitled chats apart is at the end of the name: it is not cut off.
+    const cut = await page.locator(".prop-chat a").evaluate((name) => {
+      name.textContent = "Untitled chat, 26 Dec 2025 02:30";
+      return name.scrollHeight > name.clientHeight + 1 || name.scrollWidth > name.clientWidth;
+    });
+    assert.equal(cut, false);
     await works(
       page.getByRole("button", { name }),
-      page.getByText("Copied. Paste it in a terminal."),
+      page.getByRole("status").getByText("Copied. Paste it in a terminal."),
     );
     assert.deepEqual(problems, []);
   } finally {
@@ -630,6 +636,11 @@ test("move a page to another project, and one in no repository into a project: M
     await ask.getByRole("textbox").fill("Trips");
     await page.keyboard.press("Enter");
     await project("Loose scratch", "Trips").waitFor();
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.getAttribute("aria-label")),
+      "More actions for Loose scratch",
+      "focus is back on the menu's button",
+    );
     // The last page out takes the project along; Undo brings both back.
     await page.getByRole("button", { name: "More actions for Loose scratch" }).click();
     await moveTo("dock");

@@ -2677,8 +2677,8 @@ ${FAVICON_LINK}
    * The home page's data, the owner's only: GET /hub/api/pages?view=open|archived, /search?q=, /page/<copy id>,
    * /pulse (whether anything changed: the one route here that is not counted as use);
    * POST /hub/api/page/<copy id>/archive (every open copy of the page) and /unarchive (every archived copy); with `{ids}`, exactly those copies of the page (Undo);
-   * POST /hub/api/page/<copy id>/move {move} (MoveResult): {project: an id or null}, {name} for the project called that, made
-   * when there is none (both, for Undo: the last page out of such a project took it along), or null for no move.
+   * POST /hub/api/page/<copy id>/move {move} (MoveResult): {project: an id or null}, {name} for a new project (both, for
+   * Undo: the last page out of such a project took it along), or null for no move.
    */
   async function hubApi(
     req: http.IncomingMessage,
@@ -2713,11 +2713,11 @@ ${FAVICON_LINK}
           (typeof (to as { project?: unknown }).project === "string" ||
             (to as { project?: unknown }).project === null ||
             typeof (to as { name?: unknown }).name === "string"));
-      if (!valid)
+      const { name, project } = (to ?? {}) as { name?: unknown; project?: string | null };
+      if (!valid || (name !== undefined && project != null && !/^[0-9a-f]{12}$/.test(project)))
         return send(res, 400, {
           error: "move must be null, {project: a project id or null} or {name: a project's name}",
         });
-      const { name, project } = (to ?? {}) as { name?: unknown; project?: string | null };
       const named = typeof name === "string" ? { name } : {};
       let r: ReturnType<typeof hub.movePage>;
       try {

@@ -1130,7 +1130,7 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
     assert.equal((await plan())?.project_id, null);
     await move(idb, { move: null });
 
-    // To a project by name: made when there is none, offered while a page is in it, the same one the next time.
+    // To a new project, offered while a page is in it.
     const named = async (): Promise<string[]> =>
       (await json<PagesResponse>("/hub/api/pages")).projects.map((p) => p.name);
     const made = JSON.parse((await move(idb, { move: { name: " Trips " } })).data);
@@ -1140,16 +1140,15 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
     assert.equal((await cliWith(env, "project", "list")).code, 0, "a project with no folder lists");
     await move(idb, { move: made.previous });
     assert.ok(!(await named()).includes("Trips"), "Undo leaves no empty project behind");
-    const twice = JSON.parse((await move(idb, { move: { name: "trips" } })).data);
-    assert.equal((await plan())?.project, "trips");
-    assert.equal(
-      JSON.parse((await move(idb, { move: { name: "SHOP" } })).data).move.project,
-      shop,
-      "one that is there is used, not doubled",
-    );
-    assert.equal((await move(idb, { move: twice.move })).status, 404, "gone with its last page");
-    await move(idb, { move: { ...twice.move, name: "trips" } });
-    assert.equal((await plan())?.project, "trips", "Undo brings it back by its name");
+    assert.equal((await move(idb, { move: made.move })).status, 404, "gone with its last page");
+    const again = JSON.parse((await move(idb, { move: { ...made.move, name: "Trips" } })).data);
+    assert.deepEqual(again.move, made.move, "Undo brings back the same one, and who may open it");
+    // One that is there is never joined by its name: the people let into it would see the page.
+    const taken = await move(idb, { move: { name: "SHOP" } });
+    assert.equal(taken.status, 400);
+    assert.match(taken.data, /There is a project named SHOP already/);
+    assert.equal((await plan())?.project, "Trips");
+    assert.equal((await move(idb, { move: { project: "../x", name: "New" } })).status, 400);
     for (const name of [" ", "x".repeat(81), "0123456789ab"])
       assert.equal((await move(idb, { move: { name } })).status, 400, name);
     await move(idb, { move: null });

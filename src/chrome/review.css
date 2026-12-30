@@ -720,6 +720,13 @@ html.panel-closed:where(:not(.route-hub)) .panel {
   padding: 4px 0;
   line-height: 1.35;
 }
+/* The name takes a second line: what tells two chats apart can be at its end. */
+.prop-chat a {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
 .prop-move {
   margin-left: auto;
   color: var(--muted-foreground);

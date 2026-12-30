@@ -34,7 +34,7 @@ export async function copyCommand(command: string, say: (text: string) => unknow
   );
 }
 
-/** A place a page can go: a project, "No project" (`id` null), or the project called `name`, made when there is none (no `id`). */
+/** A place a page can go: a project, "No project" (`id` null), or a new one called `name` (no `id`). */
 export interface MoveTarget {
   id?: string | null;
   name: string;
@@ -104,7 +104,7 @@ export async function movePage(p: ShellPage, to: MoveTarget, io: PageIO): Promis
     label: "Undo",
     onClick: async (): Promise<void> => {
       const back = await send<MoveResult>(`/hub/api/page/${p.open_id}/move`, {
-        // A project with no folder is gone with its last page: its name makes it again.
+        // A project with no folder is gone with its last page: its name makes it again, the same one.
         move:
           previous && p.project && previous.project === p.project_id
             ? { ...previous, name: p.project }

@@ -81,7 +81,9 @@ function oneLine(v: unknown): string | undefined {
 
 /** A first message as the chat's name: only when all of it is one short line. A longer one is mostly a program's, the same for every chat. */
 function asName(message: string | undefined): string | undefined {
-  return message && message.length <= 80 && !/[\r\n]/.test(message) ? oneLine(message) : undefined;
+  return message && message.length <= 80 && !/[\r\n]|^<command-/.test(message)
+    ? oneLine(message)
+    : undefined;
 }
 
 type Entry = Record<string, unknown>;
@@ -109,10 +111,14 @@ function typed(e: Entry): string | undefined {
   );
 }
 
-/** A message's texts together, without those that start with a tag: the harness added them (a reminder, a slash command). */
+/** What a harness puts before the user's own words. A slash command is the user's, but /clear only starts the chat. */
+const HARNESS =
+  /^<(?:system-reminder|local-command-[a-z]+|bash-[a-z]+|environment_context|user_instructions|ide_[a-z_]+|task-notification)\b|<command-name>\/clear</;
+
+/** A message's texts together, without the harness's. */
 function whole(texts: unknown[]): string | undefined {
   const own = texts.flatMap((t) => (typeof t === "string" ? [t.trim()] : []));
-  return own.filter((t) => t && !t.startsWith("<")).join("\n") || undefined;
+  return own.filter((t) => t && !HARNESS.test(t)).join("\n") || undefined;
 }
 
 const cache = new Map<string, { stamp: string; chat: ChatFile }>();

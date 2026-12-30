@@ -41,19 +41,22 @@ import { TooltipProvider } from "@/chrome/ui/tooltip";
 function Banner(): ReactElement {
   const { text, actions } = useBanner();
   return (
-    <div className="banner" hidden={!text}>
-      <span>{text}</span>
-      {actions.map((a) =>
-        a.href ? (
-          <Button asChild size="xs" variant="outline" key={a.label}>
-            <a href={a.href}>{a.label}</a>
-          </Button>
-        ) : (
-          <Button type="button" size="xs" variant="outline" key={a.label} onClick={a.onClick}>
-            {a.label}
-          </Button>
-        ),
-      )}
+    // Always there, so that a screen reader says what appears in it; aria-live keeps it heard beside an open sheet.
+    <div role="status" aria-live="polite">
+      <div className="banner" hidden={!text}>
+        <span>{text}</span>
+        {actions.map((a) =>
+          a.href ? (
+            <Button asChild size="xs" variant="outline" key={a.label}>
+              <a href={a.href}>{a.label}</a>
+            </Button>
+          ) : (
+            <Button type="button" size="xs" variant="outline" key={a.label} onClick={a.onClick}>
+              {a.label}
+            </Button>
+          ),
+        )}
+      </div>
     </div>
   );
 }

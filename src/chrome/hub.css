@@ -184,7 +184,7 @@ html:where(:not(.route-page)),
 }
 .page-row {
   display: grid;
-  grid-template-columns: 132px minmax(0, 1.2fr) minmax(0, 1fr) 124px 38px 108px 28px;
+  grid-template-columns: 132px minmax(0, 1.2fr) minmax(0, 1fr) 124px 38px 120px 28px;
   align-items: center;
   gap: 0 calc(var(--spacing) * 3);
   min-height: 46px;

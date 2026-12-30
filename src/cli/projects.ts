@@ -249,8 +249,11 @@ function allRoots(db: sqlite.DatabaseSync): RootRow[] {
   return db.prepare("SELECT * FROM project_roots").all() as unknown as RootRow[];
 }
 
-function createProject(db: sqlite.DatabaseSync, name: string): string {
-  const id = crypto.randomBytes(6).toString("hex");
+function createProject(
+  db: sqlite.DatabaseSync,
+  name: string,
+  id = crypto.randomBytes(6).toString("hex"),
+): string {
   db.prepare("INSERT INTO projects (id, name, created_at) VALUES (?, ?, ?)").run(
     id,
     name,
@@ -1130,14 +1133,19 @@ export function mergeProjects(db: sqlite.DatabaseSync, a: string, b: string): Pr
   });
 }
 
-/** The project called `name` (in any case), made when there is none: one with no folder, which holds the pages moved to it. */
-export function projectNamed(db: sqlite.DatabaseSync, name: string): string {
+/**
+ * Make a project with no folder, which holds the pages moved to it. A name another one has, in any case, is refused: pages
+ * filed there would open to the people let into it. `id`: that of a project that went with its last page, for Undo, so
+ * those let into it are let in again.
+ */
+export function newProject(db: sqlite.DatabaseSync, name: string, id?: string): string {
   const wanted = checkName(name);
   if (wanted.length > 80) throw new Error("a project name has at most 80 characters");
-  const known = db
-    .prepare("SELECT id FROM projects WHERE name = ? COLLATE NOCASE ORDER BY name <> ?, created_at")
-    .get(wanted, wanted);
-  return known ? String(known.id) : createProject(db, wanted);
+  if (db.prepare("SELECT 1 FROM projects WHERE name = ? COLLATE NOCASE").get(wanted))
+    throw new Error(
+      `There is a project named ${wanted} already. Choose it in the menu, or use another name.`,
+    );
+  return createProject(db, wanted, id);
 }
 
 /** `project rename <p> <name>`: refused when another project has that name, as names must stay unambiguous to find a project by, and for an empty name or one shaped like an id. */

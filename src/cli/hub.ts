@@ -16,8 +16,8 @@ import {
   dropFolderProjects,
   inTransaction,
   listProjects,
+  newProject,
   pageMove,
-  projectNamed,
   resolveMoved,
   setPageMove,
 } from "./projects.ts";
@@ -620,7 +620,7 @@ export class Hub {
   /**
    * Move the page that holds copy `id`, every copy of it, to `to.project` (null: "No project"), or with `to` null back to the
    * folder rules. `previous` is the move it had (null: none), so restoring it is Undo. `unknown`: the hub does not know the
-   * copy; `no project`: `to.project` is not a project. With a `name`, when `project` is not one: the project called that, made when there is none.
+   * copy; `no project`: `to.project` is not a project. With a `name`, a new project; with both, `project` made again when it is gone.
    */
   movePage(
     id: string,
@@ -632,7 +632,8 @@ export class Hub {
       let to: PageMove | null = where && { project: where.project ?? null };
       const there =
         to?.project && this.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(to.project);
-      if (where?.name !== undefined && !there) to = { project: projectNamed(this.db, where.name) };
+      if (where?.name !== undefined && !there)
+        to = { project: newProject(this.db, where.name, where.project ?? undefined) };
       else if (to?.project != null && !there) return "no project";
       const page = a.page_id || a.id;
       const previous = pageMove(this.db, page);
