@@ -112,12 +112,16 @@ function typed(e: Entry): string | undefined {
 }
 
 /** What a harness puts before the user's own words. A slash command is the user's, but /clear only starts the chat. */
-const HARNESS =
-  /^<(?:system-reminder|local-command-[a-z]+|bash-[a-z]+|environment_context|user_instructions|ide_[a-z_]+|task-notification)\b|<command-name>\/clear</;
+const TAG =
+  "(?:system-reminder|local-command-[a-z]+|bash-[a-z]+|environment_context|user_instructions|ide_[a-z_]+|task-notification)";
+const WRAPPED = new RegExp(`^(?:<(${TAG})\\b[^>]*>[^]*?</\\1>\\s*)+`);
+const HARNESS = new RegExp(
+  `^<${TAG}\\b|^(?:<command-message>[^<]*</command-message>\\s*)?<command-name>/clear<`,
+);
 
 /** A message's texts together, without the harness's. */
 function whole(texts: unknown[]): string | undefined {
-  const own = texts.flatMap((t) => (typeof t === "string" ? [t.trim()] : []));
+  const own = texts.flatMap((t) => (typeof t === "string" ? [t.trim().replace(WRAPPED, "")] : []));
   return own.filter((t) => t && !HARNESS.test(t)).join("\n") || undefined;
 }
 

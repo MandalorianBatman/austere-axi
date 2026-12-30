@@ -237,6 +237,14 @@ test("a chat without a title: its first message when all of it is one short line
       named("tagged", "<system-reminder>be nice</system-reminder>", "water them")[1],
       "water them",
     );
+    assert.equal(
+      named("joined", "<system-reminder>be nice</system-reminder>\nwater them")[1],
+      "water them",
+    );
+    assert.equal(
+      named("quoted", "why <command-name>/clear</command-name>?")[1],
+      "why <command-name>/clear</command-name>?",
+    );
     assert.equal(named("angle", "<b> is broken")[1], "<b> is broken");
     assert.deepEqual(named("task", `<task>${long}</task>`), untitled);
     assert.deepEqual(named("command", "<command-name>/water</command-name>"), untitled);

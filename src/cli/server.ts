@@ -2714,7 +2714,12 @@ ${FAVICON_LINK}
             (to as { project?: unknown }).project === null ||
             typeof (to as { name?: unknown }).name === "string"));
       const { name, project } = (to ?? {}) as { name?: unknown; project?: string | null };
-      if (!valid || (name !== undefined && project != null && !/^[0-9a-f]{12}$/.test(project)))
+      if (
+        !valid ||
+        (name !== undefined &&
+          project != null &&
+          !(typeof project === "string" && /^[0-9a-f]{12}$/.test(project)))
+      )
         return send(res, 400, {
           error: "move must be null, {project: a project id or null} or {name: a project's name}",
         });

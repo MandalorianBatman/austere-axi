@@ -1149,6 +1149,7 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
     assert.match(taken.data, /There is a project named SHOP already/);
     assert.equal((await plan())?.project, "Trips");
     assert.equal((await move(idb, { move: { project: "../x", name: "New" } })).status, 400);
+    assert.equal((await move(idb, { move: { project: 123456789012, name: "New" } })).status, 400);
     for (const name of [" ", "x".repeat(81), "0123456789ab"])
       assert.equal((await move(idb, { move: { name } })).status, 400, name);
     await move(idb, { move: null });

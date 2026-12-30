@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import type { DatabaseSync } from "node:sqlite";
 import { registerSession } from "../src/cli/agent-sessions.ts";
-import { fileByChat, mergeProjects } from "../src/cli/projects.ts";
+import { fileByChat, mergeProjects, newProject } from "../src/cli/projects.ts";
 import { Hub, SCHEMA_VERSION, openDatabase } from "../src/cli/hub.ts";
 import { recordRevision } from "../src/cli/history.ts";
 import { shellPages, shellSearch } from "../src/cli/hub-api.ts";
@@ -329,4 +329,15 @@ test("search matches an untitled chat by the name its reader sees", () =>
     assert.equal(found("chat, 26 Dec 2025 23:30", "UTC"), 1);
     assert.equal(found("chat, 27 dec 2025 05:00", "Asia/Kolkata"), 1);
     assert.equal(found("26 Dec", "Asia/Kolkata"), 0);
+  }));
+
+test("a new project's name is its own; one that comes back takes the name it had", () =>
+  withStore(({ store: { db } }) => {
+    newProject(db, "docs");
+    assert.throws(() => newProject(db, "Docs"), /already/);
+    assert.throws(() => newProject(db, "x".repeat(81)), /80/);
+    const id = "0123456789ab";
+    assert.equal(newProject(db, "Docs", id), id);
+    assert.throws(() => newProject(db, "docs", "ba9876543210"), /already/);
+    assert.equal(newProject(db, "x".repeat(90), "ba9876543210"), "ba9876543210");
   }));

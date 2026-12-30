@@ -1136,12 +1136,13 @@ export function mergeProjects(db: sqlite.DatabaseSync, a: string, b: string): Pr
 /**
  * Make a project with no folder, which holds the pages moved to it. A name another one has, in any case, is refused: pages
  * filed there would open to the people let into it. `id`: that of a project that went with its last page, for Undo, so
- * those let into it are let in again.
+ * those let into it are let in again; it takes the name it had, which only the very same name stops.
  */
 export function newProject(db: sqlite.DatabaseSync, name: string, id?: string): string {
   const wanted = checkName(name);
-  if (wanted.length > 80) throw new Error("a project name has at most 80 characters");
-  if (db.prepare("SELECT 1 FROM projects WHERE name = ? COLLATE NOCASE").get(wanted))
+  if (!id && wanted.length > 80) throw new Error("a project name has at most 80 characters");
+  const same = id ? "name = ?" : "name = ? COLLATE NOCASE";
+  if (db.prepare(`SELECT 1 FROM projects WHERE ${same}`).get(wanted))
     throw new Error(
       `There is a project named ${wanted} already. Choose it in the menu, or use another name.`,
     );
