@@ -5,13 +5,14 @@ import { Fragment, useEffect, useRef } from "react";
 import type { ReactElement } from "react";
 import { Copy, X } from "lucide-react";
 import type { ActionResult, ShellPage } from "../shared/hub-api.ts";
+import { chatName } from "../shared/chat-name.ts";
 import { day, plural, since, statusText, titleOf, when } from "./format.ts";
 import { HUB_IO, ViewSkeleton, focusView } from "./hub-parts.tsx";
 import { openLink, send } from "./hub-http.ts";
 import { listUrl, loadPages, needsYou, reload, useHub } from "./hub-store.ts";
 import type { State } from "./hub-store.ts";
 import { fail, say } from "./hub-toast.ts";
-import { rowMenu } from "./page-actions.ts";
+import { copyCommand, rowMenu } from "./page-actions.ts";
 import { RowMenu } from "./page-menu.tsx";
 import { openHref } from "./review-env.ts";
 import { Alert, AlertDescription } from "@/chrome/ui/alert";
@@ -22,7 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 function Chat({ p, state }: { p: ShellPage; state: State }): ReactElement {
   const { chat } = p;
   if (!chat) return <span>Unknown chat</span>;
-  const name = chat.title ?? "Untitled chat";
+  const name = chatName(chat);
   return (
     <>
       <a
@@ -41,7 +42,7 @@ function Row({ p, state }: { p: ShellPage; state: State }): ReactElement {
   const projects = useHub((s) => s.projects);
   const status = statusText(p);
   const title = titleOf(p);
-  const resume = p.chat?.resume;
+  const { chat } = p;
   return (
     <li className="page-row" data-page={p.id} data-status={p.status}>
       <span className="row-status" data-tone={status.tone}>
@@ -54,7 +55,7 @@ function Row({ p, state }: { p: ShellPage; state: State }): ReactElement {
         <Chat p={p} state={state} />
       </span>
       <span className="row-project" data-none={p.project ? undefined : ""}>
-        {p.project ?? "No project"}
+        {p.project}
       </span>
       <time
         className="row-when"
@@ -64,17 +65,17 @@ function Row({ p, state }: { p: ShellPage; state: State }): ReactElement {
         {since(p.changed_at)}
       </time>
       <span className="row-reopen">
-        {resume ? (
+        {chat?.resume ? (
           <Button
             type="button"
             size="xs"
             variant="outline"
-            aria-label={`Reopen chat: copy the command that reopens ${p.chat?.title ?? "the chat"}`}
+            aria-label={`Copy command that reopens the chat ${chatName(chat)}`}
             title="Copy the command that reopens this chat. Paste it in a terminal."
-            onClick={() => HUB_IO.copy(resume, "The command that reopens the chat")}
+            onClick={() => void copyCommand(chat.resume!, say)}
           >
             <Copy aria-hidden="true" />
-            Reopen chat
+            Copy command
           </Button>
         ) : null}
       </span>
@@ -192,9 +193,8 @@ export function PageList(): ReactElement {
   }, [all]);
 
   const loading = all === null || (status === "loading" && !all.length);
-  const chat = state.chat
-    ? ((all ?? []).find((p) => p.chat?.id === state.chat)?.chat?.title ?? "one chat")
-    : "";
+  const of = state.chat && all?.find((p) => p.chat?.id === state.chat)?.chat;
+  const chat = of ? chatName(of) : "one chat";
   return (
     <div className="list" onFocusCapture={(e) => (focused.current = e.target)}>
       <div className="list-head">

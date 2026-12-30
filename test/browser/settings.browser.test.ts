@@ -344,6 +344,29 @@ test("settings: every section loads; a request is approved; the default for note
   }
 });
 
+test("settings: On pages now names who has which page open", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const ana = await browser.newContext();
+  const [name, value] = ids.anaCookie.split("=");
+  await ana.addCookies([{ name, value, url: `http://127.0.0.1:${port}` }]);
+  const theirs = await ana.newPage();
+  await theirs.goto(`http://127.0.0.1:${port}/s/${ids.plan}`);
+  await theirs.locator("iframe.frame").waitFor();
+  const { page, context, problems } = await ownerTab();
+  try {
+    const now = part(page, "people").getByRole("region", { name: /On pages now/ });
+    await now
+      .getByRole("listitem")
+      .filter({ hasText: "Checkout plan" })
+      .filter({ hasText: "Ana" })
+      .waitFor();
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+    await ana.close();
+  }
+});
+
 test("settings: a read from before a switch's save does not put the switch back", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();

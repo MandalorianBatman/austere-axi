@@ -4,10 +4,13 @@
 import { chromium, firefox } from "playwright-core";
 import type { Browser } from "playwright-core";
 
-export async function launchBrowser(): Promise<{ browser: Browser | null; reason?: string }> {
+/** `args`: more of Chrome's own switches. */
+export async function launchBrowser(
+  args: string[] = [],
+): Promise<{ browser: Browser | null; reason?: string }> {
   const opts = process.env.CHROME_PATH
-    ? { executablePath: process.env.CHROME_PATH, args: ["--no-sandbox"] }
-    : { channel: "chrome" };
+    ? { executablePath: process.env.CHROME_PATH, args: ["--no-sandbox", ...args] }
+    : { channel: "chrome", args };
   try {
     return { browser: await chromium.launch({ headless: true, ...opts }) };
   } catch (err) {

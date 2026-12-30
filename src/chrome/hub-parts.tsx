@@ -1,6 +1,6 @@
 // What the list and Settings share: how the home page speaks and copies, where focus goes, and the first read's outline.
 import type { ReactElement } from "react";
-import { copyLegacy } from "../shared/copy-legacy.ts";
+import { copyToClipboard } from "../shared/copy-legacy.ts";
 import { reload } from "./hub-store.ts";
 import { clearSay, fail, say } from "./hub-toast.ts";
 import type { PageIO } from "./page-actions.ts";
@@ -17,15 +17,10 @@ export const HUB_IO: PageIO = {
   fail: (text, undo) => fail(text, undo && { action: undo }),
   clear: clearSay,
   reload,
-  copy: (text, what) => {
-    // No Clipboard API over plain HTTP on a network address (a phone over Tailscale); and when nothing copies, show the text.
-    const legacy = (): void =>
-      void (copyLegacy(text)
-        ? say(`${what} is copied.`)
-        : say(`Copy it by hand: ${text}`, { duration: 30_000 }));
-    if (!navigator.clipboard) return legacy();
-    void navigator.clipboard.writeText(text).then(() => say(`${what} is copied.`), legacy);
-  },
+  copy: (text, what) =>
+    void copyToClipboard(text).then((ok) =>
+      ok ? say(`${what} is copied.`) : say(`Copy it by hand: ${text}`, { duration: 30_000 }),
+    ),
 };
 
 /** What a view shows while its first read is on its way. */

@@ -54,8 +54,10 @@ export function findChatFile(
 /** What a transcript says of its chat. */
 interface ChatFile {
   title?: string;
-  /** The first line of the first message: a name for a chat without a title. */
+  /** The first message, when it can name a chat without a title: see `asName`. */
   prompt?: string;
+  /** When the chat started. */
+  started?: number;
   /** The folder the chat started in. */
   cwd?: string;
 }
@@ -77,6 +79,11 @@ function oneLine(v: unknown): string | undefined {
   return line.length > 100 ? `${line.slice(0, 99).trimEnd()}…` : line || undefined;
 }
 
+/** A first message as the chat's name: only when all of it is one short line. A longer one is mostly a program's, the same for every chat. */
+function asName(message: string | undefined): string | undefined {
+  return message && message.length <= 80 && !/[\r\n]/.test(message) ? oneLine(message) : undefined;
+}
+
 type Entry = Record<string, unknown>;
 const obj = (v: unknown): Entry => (v && typeof v === "object" ? (v as Entry) : {});
 
@@ -91,17 +98,21 @@ function entries(text: string): Entry[] {
   });
 }
 
-/** What the user typed in a message entry of any of the three formats; undefined for anything else. */
+/** What the user typed in a message entry of any of the three formats, whole; undefined for anything else. */
 function typed(e: Entry): string | undefined {
   const message = obj(e.message);
   if (e.type === "event_msg" && obj(e.payload).type === "user_message")
-    return oneLine(obj(e.payload).message);
+    return whole([obj(e.payload).message]);
   if (e.isMeta || message.role !== "user") return undefined;
-  const texts = Array.isArray(message.content)
-    ? message.content.map((c) => obj(c).text)
-    : [message.content];
-  // A leading tag is what the harness added: a reminder, a slash command.
-  return texts.map(oneLine).find((t) => t && !t.startsWith("<"));
+  return whole(
+    Array.isArray(message.content) ? message.content.map((c) => obj(c).text) : [message.content],
+  );
+}
+
+/** A message's texts together, without those that start with a tag: the harness added them (a reminder, a slash command). */
+function whole(texts: unknown[]): string | undefined {
+  const own = texts.flatMap((t) => (typeof t === "string" ? [t.trim()] : []));
+  return own.filter((t) => t && !t.startsWith("<")).join("\n") || undefined;
 }
 
 const cache = new Map<string, { stamp: string; chat: ChatFile }>();
@@ -127,7 +138,10 @@ function readChatFile(harness: CallerHarness, sessionId: string, file: string): 
       fs.closeSync(fd);
     }
     const chat: ChatFile = {
-      prompt: head.map(typed).find(Boolean),
+      prompt: asName(head.map(typed).find(Boolean)),
+      started: head
+        .map((e) => Date.parse(String(e.timestamp ?? obj(e.payload).timestamp)))
+        .find(Number.isFinite),
       cwd: head
         .map((e) => e.cwd ?? obj(e.payload).cwd)
         .find((v): v is string => typeof v === "string" && path.isAbsolute(v)),
@@ -163,8 +177,15 @@ export function saveChat(db: sqlite.DatabaseSync, row: AgentSessionRow): void {
   if (!chat) return;
   db.prepare(
     `UPDATE agent_sessions SET session_file = ?, start_cwd = COALESCE(?, start_cwd),
-       title = COALESCE(?, title, ?) WHERE id = ?`,
-  ).run(file, chat.cwd ?? null, chat.title ?? null, chat.prompt ?? null, row.id);
+       started_at = COALESCE(?, started_at), title = COALESCE(?, title, ?) WHERE id = ?`,
+  ).run(
+    file,
+    chat.cwd ?? null,
+    chat.started ?? null,
+    chat.title ?? null,
+    chat.prompt ?? null,
+    row.id,
+  );
 }
 
 /** Save every chat that wrote a page: those from before titles were saved, and titles changed since. Then the projects of pages from before that was noted. */
@@ -230,6 +251,8 @@ export function describeChat(row: AgentSessionRow): ChatSummary {
     id: row.id,
     agent: AGENTS[row.harness] ?? row.harness,
     title: live?.title ?? row.title ?? live?.prompt ?? null,
+    // Without its file: when it first worked on a page.
+    started_at: live?.started ?? row.started_at ?? row.first_seen,
     folder: folder ? path.basename(folder) || folder : null,
     resume:
       live && row.session_file

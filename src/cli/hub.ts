@@ -17,6 +17,7 @@ import {
   inTransaction,
   listProjects,
   pageMove,
+  projectNamed,
   resolveMoved,
   setPageMove,
 } from "./projects.ts";
@@ -190,9 +191,10 @@ async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * same way: `attach_settings`, `runs` and `trigger_state` are no longer made or read, and stay where they exist. 0.47.0 dropped
  * waking, `note`, copied parts and pins: `notes.seen_by`, `notes.sender`, `statement_origins` and `pins` likewise.
  * 29 adds `agent_sessions.title` and `start_cwd`: what a page's chat is called and where it started (chats.ts). 30 adds
- * `artifacts.settled_rev` and `chat_project_id` for the home page's list (hub-api.ts).
+ * `artifacts.settled_rev` and `chat_project_id` for the home page's list (hub-api.ts). 31 adds `agent_sessions.started_at`,
+ * the name of a chat without a title.
  */
-export const SCHEMA_VERSION = 30;
+export const SCHEMA_VERSION = 31;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {
@@ -441,6 +443,11 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
       db.exec("ALTER TABLE agent_sessions ADD COLUMN title TEXT");
     if (!has("agent_sessions", "start_cwd"))
       db.exec("ALTER TABLE agent_sessions ADD COLUMN start_cwd TEXT");
+    // Builds between 0.46.0 and 0.47.0 saved the start of any first message as a title: they are read again (saveChats).
+    if (!has("agent_sessions", "started_at"))
+      db.exec(
+        "ALTER TABLE agent_sessions ADD COLUMN started_at INTEGER; UPDATE agent_sessions SET title = NULL",
+      );
     // Team review devices: who may review, and which device wrote each note.
     db.exec(DEVICES_SCHEMA);
     if (!has("notes", "device_id")) db.exec("ALTER TABLE notes ADD COLUMN device_id TEXT");
@@ -613,21 +620,20 @@ export class Hub {
   /**
    * Move the page that holds copy `id`, every copy of it, to `to.project` (null: "No project"), or with `to` null back to the
    * folder rules. `previous` is the move it had (null: none), so restoring it is Undo. `unknown`: the hub does not know the
-   * copy; `no project`: `to.project` is not a project.
+   * copy; `no project`: `to.project` is not a project. With a `name`, when `project` is not one: the project called that, made when there is none.
    */
   movePage(
     id: string,
-    to: PageMove | null,
+    where: { project?: string | null; name?: string } | null,
   ): { previous: PageMove | null; move: PageMove | null } | "unknown" | "no project" {
     return inTransaction(this.db, () => {
       const a = this.artifact(id);
       if (!a) return "unknown";
-      if (
-        to &&
-        to.project !== null &&
-        !this.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(to.project)
-      )
-        return "no project";
+      let to: PageMove | null = where && { project: where.project ?? null };
+      const there =
+        to?.project && this.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(to.project);
+      if (where?.name !== undefined && !there) to = { project: projectNamed(this.db, where.name) };
+      else if (to?.project != null && !there) return "no project";
       const page = a.page_id || a.id;
       const previous = pageMove(this.db, page);
       setPageMove(this.db, page, to);

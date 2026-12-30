@@ -12,6 +12,7 @@ import {
   FileText,
   Folder,
   FolderInput,
+  FolderPlus,
   Link,
   Share2,
 } from "lucide-react";
@@ -165,7 +166,13 @@ function PageMenuItemView({
                 aria-current={c.current ? "true" : undefined}
                 onSelect={c.onSelect}
               >
-                {c.project === "" ? <Ban aria-hidden="true" /> : <Folder aria-hidden="true" />}
+                {c.project === "" ? (
+                  <Ban aria-hidden="true" />
+                ) : c.project === "new" ? (
+                  <FolderPlus aria-hidden="true" />
+                ) : (
+                  <Folder aria-hidden="true" />
+                )}
                 {c.label}
                 {c.current ? (
                   <>

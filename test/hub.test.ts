@@ -1130,6 +1130,30 @@ test("/hub/api: the owner's only (403 without the cookie, also from loopback, an
     assert.equal((await plan())?.project_id, null);
     await move(idb, { move: null });
 
+    // To a project by name: made when there is none, offered while a page is in it, the same one the next time.
+    const named = async (): Promise<string[]> =>
+      (await json<PagesResponse>("/hub/api/pages")).projects.map((p) => p.name);
+    const made = JSON.parse((await move(idb, { move: { name: " Trips " } })).data);
+    assert.match(made.move.project, /^[0-9a-f]{12}$/);
+    assert.equal((await plan())?.project, "Trips");
+    assert.ok((await named()).includes("Trips"));
+    assert.equal((await cliWith(env, "project", "list")).code, 0, "a project with no folder lists");
+    await move(idb, { move: made.previous });
+    assert.ok(!(await named()).includes("Trips"), "Undo leaves no empty project behind");
+    const twice = JSON.parse((await move(idb, { move: { name: "trips" } })).data);
+    assert.equal((await plan())?.project, "trips");
+    assert.equal(
+      JSON.parse((await move(idb, { move: { name: "SHOP" } })).data).move.project,
+      shop,
+      "one that is there is used, not doubled",
+    );
+    assert.equal((await move(idb, { move: twice.move })).status, 404, "gone with its last page");
+    await move(idb, { move: { ...twice.move, name: "trips" } });
+    assert.equal((await plan())?.project, "trips", "Undo brings it back by its name");
+    for (const name of [" ", "x".repeat(81), "0123456789ab"])
+      assert.equal((await move(idb, { move: { name } })).status, 400, name);
+    await move(idb, { move: null });
+
     // Refusals: an unknown project and an unknown copy are 404, a body that is not a move is 400, and nothing changes.
     assert.equal((await move(idb, { move: { project: "nope" } })).status, 404);
     assert.equal((await move("000000000000", { move: { project: other } })).status, 404);
@@ -1372,6 +1396,7 @@ test("a 0.10.4 hub.db opens: a repo and its worktree become one project with two
         "last_seen",
         "title",
         "start_cwd",
+        "started_at",
       ]);
       assert.deepEqual(columns("page_sessions"), ["artifact_id", "agent_session_id", "role", "at"]);
       // Access requests and where they are on (off everywhere: no rows).

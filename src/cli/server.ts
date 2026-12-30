@@ -2657,6 +2657,16 @@ ${FAVICON_LINK}
 </html>`;
   }
 
+  /** The reader's time zone as their browser names it; undefined for a name this Node does not know. */
+  function timeZoneOf(name: string | null): string | undefined {
+    try {
+      return new Intl.DateTimeFormat("en", { timeZone: name || undefined }).resolvedOptions()
+        .timeZone;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Whether an agent polls for a copy's notes, for the shell's attention fields. */
   function copyListening(id: string): boolean {
     const s = store.get(id);
@@ -2667,7 +2677,8 @@ ${FAVICON_LINK}
    * The home page's data, the owner's only: GET /hub/api/pages?view=open|archived, /search?q=, /page/<copy id>,
    * /pulse (whether anything changed: the one route here that is not counted as use);
    * POST /hub/api/page/<copy id>/archive (every open copy of the page) and /unarchive (every archived copy); with `{ids}`, exactly those copies of the page (Undo);
-   * POST /hub/api/page/<copy id>/move {move} (MoveResult).
+   * POST /hub/api/page/<copy id>/move {move} (MoveResult): {project: an id or null}, {name} for the project called that, made
+   * when there is none (both, for Undo: the last page out of such a project took it along), or null for no move.
    */
   async function hubApi(
     req: http.IncomingMessage,
@@ -2700,10 +2711,21 @@ ${FAVICON_LINK}
         (typeof to === "object" &&
           !Array.isArray(to) &&
           (typeof (to as { project?: unknown }).project === "string" ||
-            (to as { project?: unknown }).project === null));
+            (to as { project?: unknown }).project === null ||
+            typeof (to as { name?: unknown }).name === "string"));
       if (!valid)
-        return send(res, 400, { error: "move must be null or {project: a project id or null}" });
-      const r = hub.movePage(move[1], to === null ? null : { project: (to as PageMove).project });
+        return send(res, 400, {
+          error: "move must be null, {project: a project id or null} or {name: a project's name}",
+        });
+      const { name, project } = (to ?? {}) as { name?: unknown; project?: string | null };
+      const named = typeof name === "string" ? { name } : {};
+      let r: ReturnType<typeof hub.movePage>;
+      try {
+        r = hub.movePage(move[1], to === null ? null : { project, ...named });
+      } catch (e) {
+        if (name === undefined) throw e;
+        return send(res, 400, { error: (e as Error).message });
+      }
       if (r === "unknown") return send(res, 404, { error: "not in the hub" });
       if (r === "no project") return send(res, 404, { error: "no such project" });
       recheckScopes();
@@ -2740,6 +2762,7 @@ ${FAVICON_LINK}
           hub,
           (url.searchParams.get("q") || "").slice(0, 200),
           copyListening,
+          timeZoneOf(url.searchParams.get("tz")),
         ) satisfies SearchResponse,
       );
     const page = /^page\/([a-f0-9]{12})$/.exec(route);
@@ -2779,6 +2802,24 @@ ${FAVICON_LINK}
       url: hostUrl(host),
     }));
     const lanChosen = requests.lanAddress();
+    // Who has which page open now: one entry per person per page, the owner's tabs as one.
+    const viewing: SettingsResponse["review"]["viewing"] = [];
+    for (const [id, set] of clients) {
+      const seen = new Map<string, { name: string; role: "owner" | "reviewer" }>();
+      for (const c of set)
+        seen.set(c.viewer.role === "owner" ? "owner" : `r:${c.viewer.deviceId}`, {
+          name: c.viewer.name,
+          role: c.viewer.role,
+        });
+      const a = seen.size ? hub.artifact(id) : null;
+      if (a)
+        viewing.push({
+          id,
+          title: a.title || path.basename(a.file),
+          file: a.file,
+          viewers: [...seen.values()],
+        });
+    }
     return {
       network: {
         port,
@@ -2799,7 +2840,7 @@ ${FAVICON_LINK}
           idle_minutes: idleMs ? Math.max(1, Math.round(idleMs / 60_000)) : null,
         },
       },
-      review: { auto: requests.defaultAuto() },
+      review: { auto: requests.defaultAuto(), viewing },
       appearance: { theme: requests.theme() },
       about: { version: VERSION, state_dir: stateDir(), newer_cli: newestCli },
     };

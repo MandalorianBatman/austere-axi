@@ -5,8 +5,9 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { Archive, ChevronRight, Copy, Folder, PanelRight } from "lucide-react";
 import type { ChatSummary, ShellPage } from "../shared/hub-api.ts";
-import { copyText } from "./review-clipboard.ts";
-import { moveItem } from "./page-actions.ts";
+import { chatName } from "../shared/chat-name.ts";
+import { flash } from "./review-banner.ts";
+import { copyCommand, moveItem } from "./page-actions.ts";
 import { OWNER, SID } from "./review-env.ts";
 import { ago } from "./review-format.ts";
 import { openHistory } from "./review-history.ts";
@@ -187,7 +188,7 @@ function ChatRow({ label, chat }: { label: string; chat: ChatSummary | null }): 
         <span className="prop-text prop-muted">Unknown chat</span>
       </Row>
     );
-  const name = chat.title ?? "Untitled chat";
+  const name = chatName(chat);
   const where = [chat.agent, chat.folder].filter(Boolean).join(" · ");
   const { resume } = chat;
   return (
@@ -204,12 +205,12 @@ function ChatRow({ label, chat }: { label: string; chat: ChatSummary | null }): 
           size="xs"
           variant="ghost"
           className="prop-move"
-          aria-label={`Copy the command that reopens the chat ${name}`}
+          aria-label={`Copy command that reopens the chat ${name}`}
           title="Copy the command that reopens this chat. Paste it in a terminal."
-          onClick={() => void copyText(resume, "Reopen command")}
+          onClick={() => void copyCommand(resume, flash)}
         >
           <Copy />
-          Reopen
+          Copy command
         </Button>
       ) : null}
     </Row>

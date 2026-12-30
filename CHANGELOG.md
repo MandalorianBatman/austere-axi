@@ -8,9 +8,10 @@ The home page is now one list that says which agent chat made each page and how 
 
 ### Added
 
-- **Which chat made a page.** The home page and the review page name the agent chat that last wrote each page, with its title and folder. **Reopen chat** copies the command that opens that chat again, in the folder it started in (Claude Code, omp, Codex). Pages you already have show it too, wherever the chat's file is still there. Only you see it: a teammate's browser never receives any of it.
+- **Which chat made a page.** The home page and the review page name the agent chat that last wrote each page, with its title and folder. A chat without a title shows a short first message, or when it started. **Copy command** copies the command that opens that chat again, in the folder it started in (Claude Code, omp, Codex). Pages you already have show it too, wherever the chat's file is still there. Only you see it: a teammate's browser never receives any of it.
 - **Chats in search and as a filter.** Search finds a page by the name of its chat, and a press on the chat's name shows every page it wrote.
 - **A page that asks you something says so.** A page with a form, or a button that answers the agent, stays at the top until you answer it.
+- **New project…** in a page's **Move to project…** menu makes a project by name, in the browser.
 - Codex names its own chat (`CODEX_THREAD_ID`), so `--session codex:<id>` is no longer needed.
 
 ### Changed
@@ -19,7 +20,7 @@ The home page is now one list that says which agent chat made each page and how 
 - **One search**, Ctrl+K or ⌘K, the same on the list and on every review page.
 - **The date on a page is its last real change:** a new version, a note or a reply. A `check` that finds nothing new, or opening the page, no longer moves it.
 - A page in no repository is listed under the repository its chat started in. That is only for you to find it by: it gives no teammate access.
-- **Settings** is one short page: people, network, notifications and theme.
+- **Settings** is one short page: people, network, notifications and theme. **On pages now** stays, under people.
 
 ### Fixed
 
@@ -30,7 +31,7 @@ The home page is now one list that says which agent chat made each page and how 
 ### Removed
 
 - **Pins, dragging a page onto a project, and the project screen in Settings.** Move a page with **Move to project…** in its ⋯ menu; rename, merge and forget projects with `austere-axi project`.
-- **From Settings:** **New link** (make it on the page, in its Share section) and **On pages now**. The quick theme switch is gone with the sidebar.
+- **From Settings:** **New link** (make it on the page, in its Share section). The quick theme switch is gone with the sidebar.
 - **Copying parts between pages:** `patch --from` and `--rev`. Read a part with `austere-axi show <file> <statement> --deps`, rename any statement the other page already has, and send it to `patch`.
 - **Notes between agents:** `note`. Notes already sent stay on their page.
 - **Waking an idle session.** A note waits until an agent runs `poll` or `feedback`. An omp, Copilot CLI or OpenCode extension linked from an earlier version keeps loading. Only the OpenCode one still does something: it tells austere-axi which session is calling.

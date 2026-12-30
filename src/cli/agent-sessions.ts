@@ -29,6 +29,8 @@ export interface AgentSessionRow {
   cwd: string | null;
   /** The folder it started in, from its transcript: where the chat can be opened again. */
   start_cwd: string | null;
+  /** When it started, from its transcript. */
+  started_at: number | null;
   title: string | null;
   model: string | null;
   parent_id: string | null;

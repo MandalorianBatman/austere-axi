@@ -1,7 +1,9 @@
 // What a page's ⋯ menu does, for the list and the review page alike. Each surface says how it speaks
 // (the hub a toast, the review page its banner), how it copies and how it reads its lists again.
 import type { ArchiveResult, MoveResult, ShellPage } from "../shared/hub-api.ts";
+import { copyToClipboard } from "../shared/copy-legacy.ts";
 import { titleOf } from "./format.ts";
+import { promptDialog, textDialog } from "./hub-ask.ts";
 import { openLink, send } from "./hub-http.ts";
 import type { PageMenuItem, PageMenuItems } from "./page-menu.tsx";
 
@@ -22,9 +24,19 @@ export interface PageIO {
   copy(text: string, what: string): void;
 }
 
-/** A place a page can go: a project, or "No project" (`id` null). */
+/** Copy the command that reopens a chat, and say what to do with it; when the browser refuses, show it to copy by hand. */
+export async function copyCommand(command: string, say: (text: string) => unknown): Promise<void> {
+  if (await copyToClipboard(command)) return void say("Copied. Paste it in a terminal.");
+  textDialog(
+    "Copy the command",
+    "Your browser refused to copy it. Copy it from here and paste it in a terminal.",
+    command,
+  );
+}
+
+/** A place a page can go: a project, "No project" (`id` null), or the project called `name`, made when there is none (no `id`). */
 export interface MoveTarget {
-  id: string | null;
+  id?: string | null;
   name: string;
 }
 
@@ -66,11 +78,20 @@ export async function flipPage(
   return true;
 }
 
+/** Ask for a new project's name and move the page there. */
+async function moveToNew(p: ShellPage, io: PageIO): Promise<void> {
+  const name = await promptDialog(`The project “${titleOf(p)}” moves to`, "", {
+    title: "New project",
+    action: "Move",
+  });
+  if (name) await movePage(p, { name: name.trim() }, io);
+}
+
 /** Move a page to a project (or "No project") and offer the way back; false when the server did not take it. */
 export async function movePage(p: ShellPage, to: MoveTarget, io: PageIO): Promise<boolean> {
   const name = titleOf(p);
   const res = await send<MoveResult>(`/hub/api/page/${p.open_id}/move`, {
-    move: { project: to.id },
+    move: to.id === undefined ? { name: to.name } : { project: to.id },
   });
   if (!res.ok) {
     io.fail(`Could not move ${name}. ${res.error}`);
@@ -82,7 +103,13 @@ export async function movePage(p: ShellPage, to: MoveTarget, io: PageIO): Promis
   const undoAction: Undo = {
     label: "Undo",
     onClick: async (): Promise<void> => {
-      const back = await send<MoveResult>(`/hub/api/page/${p.open_id}/move`, { move: previous });
+      const back = await send<MoveResult>(`/hub/api/page/${p.open_id}/move`, {
+        // A project with no folder is gone with its last page: its name makes it again.
+        move:
+          previous && p.project && previous.project === p.project_id
+            ? { ...previous, name: p.project }
+            : previous,
+      });
       if (!back.ok) {
         mine.push(io.fail(`Could not undo. ${back.error}`, undoAction));
         return;
@@ -97,7 +124,7 @@ export async function movePage(p: ShellPage, to: MoveTarget, io: PageIO): Promis
 }
 
 /**
- * The one Move to project… item: every project plus "No project"; the page's own project is marked and not offered. One
+ * The one Move to project… item: every project, a new one, and "No project"; the page's own project is marked and not offered. One
  * that is only shown (its chat's) or only gives access (a repository in a temporary folder) is offered: moving settles both.
  */
 export const moveItem = (
@@ -107,12 +134,15 @@ export const moveItem = (
 ): PageMenuItem => ({
   label: "Move to project…",
   title: "File this page in another project",
-  choices: [...projects, { id: null, name: "No project" }].map((t) => ({
-    label: t.name,
-    project: t.id ?? "",
-    current: p.project_id === t.id && p.access_project_id === t.id,
-    onSelect: () => void movePage(p, t, io),
-  })),
+  choices: [
+    ...[...projects, { id: null, name: "No project" }].map((t) => ({
+      label: t.name,
+      project: t.id ?? "",
+      current: p.project_id === t.id && p.access_project_id === t.id,
+      onSelect: () => void movePage(p, t, io),
+    })),
+    { label: "New project…", project: "new", onSelect: () => void moveToNew(p, io) },
+  ],
 });
 
 /** The ⋯ menu of a row of the list. `projects`: where Move to project… offers to go. */

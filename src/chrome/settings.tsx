@@ -27,12 +27,12 @@ import { plural, when } from "./format.ts";
 import { tilde } from "./hub-env.ts";
 import { notifyState, setNotify } from "./hub-notify.ts";
 import type { NotifyState } from "./hub-notify.ts";
-import { get, send } from "./hub-http.ts";
+import { get, openLink, send } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
 import { HUB_IO, ViewSkeleton } from "./hub-parts.tsx";
 import { reload, useHub } from "./hub-store.ts";
 import { fail, say } from "./hub-toast.ts";
-import { confirmDialog, promptDialog } from "./hub-dialog.tsx";
+import { confirmDialog, promptDialog } from "./hub-ask.ts";
 import { saveThemeChoice, setThemeChoice, themeChoice, useThemeChoice } from "./theme.ts";
 import { Icon } from "./icon.tsx";
 import { Alert, AlertDescription } from "@/chrome/ui/alert";
@@ -1385,6 +1385,22 @@ function SettingsBody({ settings, access, asks }: Loaded): ReactElement {
                 ))}
               </ul>
             </div>
+          </Part>
+        ) : null}
+        {settings.review.viewing.length ? (
+          <Part id="viewing" title="On pages now" count={settings.review.viewing.length}>
+            <ul className="set-viewing">
+              {settings.review.viewing.map((v) => (
+                <li key={v.id}>
+                  <a className="row-title" href={openLink(v.id)} title={v.file}>
+                    {v.title}
+                  </a>
+                  <span className="meta">
+                    {v.viewers.map((x) => (x.role === "owner" ? "you" : x.name)).join(", ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </Part>
         ) : null}
         {asks.blocked.length ? (

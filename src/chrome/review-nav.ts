@@ -2,6 +2,7 @@
 // header's crumb and copy switcher, and "Next page with unanswered notes". Its routes (/hub/api/*) answer the owner only.
 import { create } from "zustand";
 import type { CopySummary, PagesResponse, SearchResponse } from "../shared/hub-api.ts";
+import { chatName } from "../shared/chat-name.ts";
 import { statusText } from "./format.ts";
 import { openLink } from "./hub-http.ts";
 import { flash } from "./review-banner.ts";
@@ -177,7 +178,10 @@ export function recentItems(): Item[] {
 export async function search(q: string, signal: AbortSignal): Promise<Item[] | null> {
   let data: SearchResponse;
   try {
-    const r = await fetch(`/hub/api/search?q=${encodeURIComponent(q)}`, { signal });
+    const r = await fetch(
+      `/hub/api/search?${new URLSearchParams({ q, tz: Intl.DateTimeFormat().resolvedOptions().timeZone })}`,
+      { signal },
+    );
     if (!r.ok) throw new Error(String(r.status));
     data = (await r.json()) as SearchResponse;
   } catch {
@@ -195,10 +199,7 @@ export async function search(q: string, signal: AbortSignal): Promise<Item[] | n
       return {
         href: openLink(p.open_id),
         title: p.title || p.rel_path,
-        sub: [
-          p.chat ? (p.chat.title ?? "Untitled chat") : "Unknown chat",
-          p.project ?? p.rel_path,
-        ].join(" · "),
+        sub: [p.chat ? chatName(p.chat) : "Unknown chat", p.project ?? p.rel_path].join(" · "),
         kind: "page",
         status: tone && { text, loud: tone !== "agent" },
       };

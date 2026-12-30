@@ -172,6 +172,14 @@ export interface AlwaysOn {
   idle_minutes: number | null;
 }
 
+/** A page someone has open now, and who: the owner's tabs and reviewers' devices, by name. */
+export interface PageViewers {
+  id: string;
+  title: string;
+  file: string;
+  viewers: { name: string; role: "owner" | "reviewer" }[];
+}
+
 /** GET /hub/api/settings */
 export interface SettingsResponse {
   network: {
@@ -189,6 +197,7 @@ export interface SettingsResponse {
   review: {
     /** A new reviewer's notes go straight to the agent (true) or wait for the owner (false, the default). */
     auto: boolean;
+    viewing: PageViewers[];
   };
   /** Settings → Theme: the owner's, for the list and their review pages. */
   appearance: { theme: ThemeChoice };
@@ -238,8 +247,9 @@ export interface ChatSummary {
   /** Its row in hub.db, not the agent's own id. */
   id: string;
   agent: string;
-  /** Its title, else how its first message starts; null when neither is known. */
+  /** Its title, else its first message when that is one short line; null when neither: see `chatName`. */
   title: string | null;
+  started_at: number;
   /** The name of the folder it started in. */
   folder: string | null;
   /** The shell command that opens it again; missing when its file or folder is gone, or the agent has none we know. */

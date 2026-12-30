@@ -61,7 +61,7 @@ Ask an AI coding agent (Claude Code, Codex, Cursor and the like) for a plan, a c
 - **Nothing gets lost.** Every note is saved when you send it. If the agent is busy or your computer restarts, notes wait for the agent.
 - **Find a page, and the chat that made it.** Ask your agent to open the austere home page ([Home page](docs/hub.md)). It is one list:
   - First the pages that need you: they ask you something, changed since you looked, are new, or hold a teammate's notes for you. Then the ones waiting for an agent, then the rest by day.
-  - Each page names the agent chat that wrote it. **Reopen chat** copies the command that opens that chat again, so you can carry on where the page came from.
+  - Each page names the agent chat that wrote it. **Copy command** copies the command that opens that chat again, so you can carry on where the page came from.
   - **Ctrl+K** (**⌘K**) finds a page by its title, its text or its chat, from the list and from any review page.
   - Leave it open: the tab's title counts the pages that need you, and it can notify you when one starts to. In Chrome or Edge it installs as an app with its own window ([While you are not looking](docs/hub.md#while-you-are-not-looking)).
 

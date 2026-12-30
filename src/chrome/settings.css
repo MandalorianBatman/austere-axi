@@ -281,6 +281,7 @@ section.set {
 ul.set-asks,
 ul.set-lines,
 ul.set-dev-list,
+ul.set-viewing,
 ul.plain {
   display: grid;
   /* A long line is cut short or wraps; it never widens the page. */
@@ -576,6 +577,16 @@ fieldset.modes legend {
 }
 .set-opt .meta {
   grid-column: 2;
+}
+ul.set-viewing {
+  gap: calc(var(--spacing) * 2);
+}
+ul.set-viewing li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 calc(var(--spacing) * 2);
+  min-width: 0;
 }
 /* The switches of single projects, folded. */
 .set-more > summary {

@@ -10,6 +10,7 @@ import type { FindHit } from "./history.ts";
 import { unanswered } from "./hub.ts";
 import type { Hub, HubCopy, HubPage } from "./hub.ts";
 import { copyLabel, findProject, ownProjects } from "./projects.ts";
+import { chatName } from "../shared/chat-name.ts";
 import { asksReader } from "../shared/statements.ts";
 import type {
   ChatSummary,
@@ -152,14 +153,23 @@ export function shellPages(hub: Hub, view: PagesView, listening: Listening): She
     .sort((a, b) => b.changed_at - a.changed_at || (a.id < b.id ? -1 : 1));
 }
 
-/** Pages whose title, path, project or chat name matches, and statements whose text does (the content index, `find`). */
-export function shellSearch(hub: Hub, q: string, listening: Listening): SearchResponse {
+/** Pages whose title, path, project or chat name (as someone in `timeZone` reads it) matches, and statements whose text does (the content index, `find`). */
+export function shellSearch(
+  hub: Hub,
+  q: string,
+  listening: Listening,
+  timeZone?: string,
+): SearchResponse {
   const query = q.trim();
   if (!query) return { q: query, pages: [], parts: [] };
   const has = (s: string | null | undefined): boolean =>
     Boolean(s?.toLowerCase().includes(query.toLowerCase()));
   const found = shellPages(hub, "open", listening).filter(
-    (p) => has(p.title) || has(p.rel_path) || has(p.project) || has(p.chat?.title),
+    (p) =>
+      has(p.title) ||
+      has(p.rel_path) ||
+      has(p.project) ||
+      has(p.chat && chatName(p.chat, timeZone)),
   );
   // A page's own name first.
   const pages = [...found.filter((p) => has(p.title)), ...found.filter((p) => !has(p.title))].slice(

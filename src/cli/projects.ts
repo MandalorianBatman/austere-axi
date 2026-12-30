@@ -311,13 +311,17 @@ const ownRoot = (r: Pick<RootRow, "root" | "kind">): boolean =>
   r.kind === "assigned" ||
   (!temporary(r.root) && ((r.kind as string) !== "folder" || dotGit(r.root) !== null));
 
-/** The projects the owner's list shows and filters by, by name. */
+/** The projects the owner's list shows and filters by, by name: those of their own folders, and those they moved a page to. */
 export function ownProjects(db: sqlite.DatabaseSync): { id: string; name: string }[] {
   const own = new Set(
     allRoots(db)
       .filter(ownRoot)
       .map((r) => r.project_id),
   );
+  for (const m of db
+    .prepare("SELECT project_id FROM page_moves WHERE project_id IS NOT NULL")
+    .all())
+    own.add(String(m.project_id));
   return (
     db
       .prepare("SELECT id, name FROM projects ORDER BY name COLLATE NOCASE, created_at")
@@ -1124,6 +1128,16 @@ export function mergeProjects(db: sqlite.DatabaseSync, a: string, b: string): Pr
     prune(db);
     return into;
   });
+}
+
+/** The project called `name` (in any case), made when there is none: one with no folder, which holds the pages moved to it. */
+export function projectNamed(db: sqlite.DatabaseSync, name: string): string {
+  const wanted = checkName(name);
+  if (wanted.length > 80) throw new Error("a project name has at most 80 characters");
+  const known = db
+    .prepare("SELECT id FROM projects WHERE name = ? COLLATE NOCASE ORDER BY name <> ?, created_at")
+    .get(wanted, wanted);
+  return known ? String(known.id) : createProject(db, wanted);
 }
 
 /** `project rename <p> <name>`: refused when another project has that name, as names must stay unambiguous to find a project by, and for an empty name or one shaped like an id. */

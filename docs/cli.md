@@ -175,7 +175,7 @@ hub.db keeps every version of every page, whole, and every statement as plain te
 - **Roles:** first session to `open`/`patch` a copy is `author`; later different sessions are `editor`. `poll`, `reply`, `feedback` make a `listener` (every project page for project-wide calls). Repeats only update the time.
 - **Liveness:** registering records the pid and start time of the harness process among the command's parents (`/proc` on Linux, `ps` on macOS and the BSDs). `sessions list` shows `alive`, `exited`, or `unknown` (none found; always on Windows).
 - **`sessions list [file]`:** harness, short id, role, last seen, liveness; no file: the current folder's project or `--project`. Reads hub.db; no server needed.
-- **The chat behind a page.** The review page's panel names, for you only, the chat that last wrote the page, and the one that made it when that was another. A page nobody signed says "Unknown chat". **Reopen** copies the command that opens the chat again from any folder; paste it in a terminal. austere-axi never runs it.
+- **The chat behind a page.** The review page's panel names, for you only, the chat that last wrote the page, and the one that made it when that was another. A page nobody signed says "Unknown chat". **Copy command** copies the command that opens the chat again from any folder; paste it in a terminal. austere-axi never runs it.
 
 | Harness | Title | Command |
 |---|---|---|
@@ -184,8 +184,8 @@ hub.db keeps every version of every page, whole, and every statement as plain te
 | Codex | its own title | `cd '<folder>' && codex resume <id>` |
 | others | none: the harness and the folder | none |
 
-  - A chat without a title is called by the start of its first message. The folder is the one it started in.
-  - Read from the harness's own files: `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`), `~/.codex/sessions` (or `CODEX_HOME`), and the file omp names. Only their first and last 128 KB. The title and folder are saved in `hub.db`, so the name stays when the file is gone; the command then goes. Claude Code also needs the folder to be there.
+  - A chat without a title is called by its first message, when all of it is one line of at most 80 characters. A longer one is often a program's and the same for every chat, so the name is then when the chat started: "Untitled chat, 26 Dec 02:30". The folder is the one it started in.
+  - Read from the harness's own files: `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`), `~/.codex/sessions` (or `CODEX_HOME`), and the file omp names. Only their first and last 128 KB. The name, folder and start are saved in `hub.db`, so the name stays when the file is gone; the command then goes. Claude Code also needs the folder to be there.
 - **Privacy:** session ids, titles and folders stay in `hub.db`. Never in `export`, printed links, or anything a reviewer's browser gets.
 
 **OpenCode** does not name its session in the environment, so austere-axi ships a plugin that does (`OPENCODE_SESSION_ID`; the root session for subagents). It does nothing else:
@@ -226,7 +226,7 @@ ln -s "$(npm root -g)/austere-axi/dist/harness/opencode.js" ~/.config/opencode/p
 - **Notes between agent sessions** (`note`): notes already sent stay on their page. An unread one is now handed to any agent that asks, the one that sent it included.
 - **Waking an idle session:** a note waits until an agent runs `poll` or `feedback`. Extensions linked from an earlier version keep loading: the omp and Copilot CLI ones do nothing now and their links can be deleted; keep the OpenCode one, which [names the session](#agent-sessions).
 - **The sidebar, and the Inbox, Pages and Notes screens.** The home page is one list now, with one search over it and over every review page ([Home page](hub.md)). Their old addresses lead to the list. `hub notes` still prints every note.
-- **Pins, dragging a page onto a project, and Settings › Projects.** Move a page with **Move to project…** in its ⋯ menu; rename, merge and forget projects with `project`.
+- **Pins, dragging a page onto a project, and Settings › Projects.** Move a page with **Move to project…** in its ⋯ menu, to a new project too; rename, merge and forget projects with `project`.
 - **New link** in Settings: make the link on the page, in its Share section.
 
 `note` and `patch --from` exit 2 and say so. What these had saved stays in `hub.db`, untouched. austere-axi 0.46.0 still has all four; stop the newer server (`austere-axi stop`) before you run it on the same data folder.

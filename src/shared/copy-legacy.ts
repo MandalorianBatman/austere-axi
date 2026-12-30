@@ -23,3 +23,16 @@ export function copyLegacy(text: string): boolean {
   before?.focus({ preventScroll: true });
   return ok;
 }
+
+/** Copies `text` the way this address allows; false when the browser refuses. */
+export async function copyToClipboard(text: string): Promise<boolean> {
+  // Nothing is awaited without the API: the legacy copy has to run inside the click.
+  if (navigator.clipboard) {
+    const ok = await navigator.clipboard.writeText(text).then(
+      () => true,
+      () => false,
+    );
+    if (ok) return true;
+  }
+  return copyLegacy(text);
+}

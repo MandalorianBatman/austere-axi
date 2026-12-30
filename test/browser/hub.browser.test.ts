@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
-import type { Browser, BrowserContext, Page } from "playwright-core";
+import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { ownerKey } from "../../src/cli/invites.ts";
 import { claimLink, ownerHeaders } from "../owner.ts";
@@ -27,6 +27,8 @@ const CLI = path.resolve("src/cli/main.ts");
 const KEY = ownerKey(STATE);
 const MAIN = path.join(WORK, "shop");
 const FEAT = path.join(WORK, "shop-feat");
+/** Another name for this computer: over plain http the browser trusts it as little as a Tailscale address. */
+const PLAIN_HOST = "austere.test";
 let port: number;
 let server: ChildProcess;
 let browser: Browser;
@@ -172,7 +174,7 @@ before(async () => {
       return;
     }
   }
-  const launched = await launchBrowser();
+  const launched = await launchBrowser([`--host-resolver-rules=MAP ${PLAIN_HOST} 127.0.0.1`]);
   if (!launched.browser) {
     skipReason = launched.reason;
     return;
@@ -187,6 +189,7 @@ before(async () => {
     AUSTERE_AXI_NO_TAILSCALE: "1",
     AUSTERE_AXI_LINK_HOST: "127.0.0.1",
     AUSTERE_AXI_NO_OPEN: "1",
+    AUSTERE_AXI_ALLOWED_HOSTS: PLAIN_HOST,
     OPENUI_TELEMETRY_DISABLED: "1",
   };
   const chat = path.join(CLAUDE, "projects", "-shop", `${CHAT}.jsonl`);
@@ -269,7 +272,7 @@ after(async () => {
   fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
-test("the list: what needs the owner, what waits for an agent, the rest by day; a chat's name shows its pages, a project its own; Reopen chat copies the command", async (t) => {
+test("the list: what needs the owner, what waits for an agent, the rest by day; a chat's name shows its pages, a project its own; Copy command copies the one that reopens the chat", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -296,35 +299,21 @@ test("the list: what needs the owner, what waits for an agent, the rest by day; 
     assert.match(await row(page, "Quiet page").innerText(), /Unknown chat/);
     assert.equal(
       await row(page, "Quiet page")
-        .getByRole("button", { name: /Reopen/ })
+        .getByRole("button", { name: /Copy command/ })
         .count(),
       0,
     );
     await shot(page, "list-1280");
 
-    // Reopen chat, by keyboard: the command is on the clipboard, and nothing was sent anywhere.
-    const reopen = changed.getByRole("button", { name: /Reopen chat.*Tidy the checkout/ });
+    // Copy command, by keyboard: the command is on the clipboard, and nothing was sent anywhere.
+    const reopen = changed.getByRole("button", { name: /^Copy command.*Tidy the checkout/ });
     await reopen.focus();
     await page.keyboard.press("Enter");
-    await page.locator("[data-sonner-toast]", { hasText: "copied" }).waitFor();
+    await page
+      .locator("[data-sonner-toast]", { hasText: "Copied. Paste it in a terminal." })
+      .waitFor();
     const command = await page.evaluate(() => navigator.clipboard.readText());
     assert.ok(command.includes(MAIN) && command.endsWith(`claude --resume ${CHAT}`), command);
-    // Over plain http from another device the browser has no Clipboard API: the older way copies it.
-    await page.evaluate(() => {
-      Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
-      const w = window as Window & { __copied?: string };
-      document.addEventListener("copy", () => {
-        const from = document.activeElement;
-        w.__copied =
-          from instanceof HTMLTextAreaElement ? from.value : String(document.getSelection());
-      });
-    });
-    await reopen.click();
-    await page.waitForFunction(() => !!(window as Window & { __copied?: string }).__copied);
-    assert.equal(
-      await page.evaluate(() => (window as Window & { __copied?: string }).__copied),
-      command,
-    );
     assert.ok(await reopen.evaluate((b) => document.activeElement === b), "focus stays on it");
 
     // The chat's name shows only its pages; the chip brings every chat back.
@@ -533,6 +522,68 @@ test("a phone: nothing scrolls sideways, every text field is 16 px so iOS does n
   }
 });
 
+test("Copy command on a plain http address that is not localhost: it copies, and when the browser refuses it shows the command, selected", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context, problems } = await ownerTab(390);
+  const { data } = await call<{ code: string }>("POST", "/api/login", {});
+  const base = `http://${PLAIN_HOST}:${port}`;
+  /** What was copied: the browser gives no clipboard to read here. */
+  const copied = (): Promise<string | undefined> =>
+    page.evaluate(() => (window as Window & { __copied?: string }).__copied);
+  await context.addInitScript(() => {
+    document.addEventListener("copy", () => {
+      const from = document.activeElement;
+      (window as Window & { __copied?: string }).__copied =
+        from instanceof HTMLTextAreaElement ? from.value : String(document.getSelection());
+    });
+  });
+  const works = async (button: Locator, said: Locator): Promise<void> => {
+    assert.deepEqual(await page.evaluate(() => [isSecureContext, typeof navigator.clipboard]), [
+      false,
+      "undefined",
+    ]);
+    await button.click();
+    await said.waitFor();
+    const command = await copied();
+    assert.ok(command && command.endsWith(`claude --resume ${CHAT}`), command ?? "nothing copied");
+    await page.evaluate(() => (document.execCommand = () => false));
+    await button.click();
+    const dialog = page.getByRole("dialog", { name: "Copy the command" });
+    const field = dialog.getByRole("textbox");
+    assert.equal(await field.inputValue(), command);
+    assert.deepEqual(
+      await field.evaluate((f) => {
+        const { selectionStart, selectionEnd } = f as HTMLTextAreaElement;
+        return [selectionStart, selectionEnd];
+      }),
+      [0, command.length],
+      "selected",
+    );
+    const box = await dialog.boundingBox();
+    assert.ok(box && box.x >= 0 && box.x + box.width <= 390, "it fits a phone");
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await dialog.waitFor({ state: "detached" });
+  };
+  try {
+    await page.goto(`${base}/?login=${data.code}`);
+    const name = /^Copy command.*Tidy the checkout/;
+    await works(
+      row(page, "Changed page").getByRole("button", { name }),
+      page.locator("[data-sonner-toast]", { hasText: "Copied. Paste it in a terminal." }),
+    );
+    await page.goto(`${base}/s/${ids.changed}`);
+    await page.locator(".panel-toggle").click();
+    await page.getByRole("button", { name: /^Details/ }).click();
+    await works(
+      page.getByRole("button", { name }),
+      page.getByText("Copied. Paste it in a terminal."),
+    );
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test("move a page to another project, and one in no repository into a project: Move to project… on the row and on the review page, with Undo", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const DOCK = path.join(WORK, "dock");
@@ -551,7 +602,7 @@ test("move a page to another project, and one in no repository into a project: M
     await page.getByRole("menuitem", { name, exact: true }).click();
   };
   try {
-    await project("Loose scratch", "No project").waitFor();
+    assert.equal(await row(page, "Loose scratch").locator(".row-project").innerText(), "");
     assert.equal(await projectOf(id), null);
     await page.getByRole("button", { name: "More actions for Loose scratch" }).click();
     await moveTo("dock");
@@ -568,6 +619,29 @@ test("move a page to another project, and one in no repository into a project: M
       "Loose scratch",
     ]);
     await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
+    await row(page, "Loose scratch").waitFor({ state: "detached" });
+    assert.equal(await projectOf(id), null);
+
+    // A project that is not there yet, by its name; Undo takes it away again.
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await page.getByRole("button", { name: "More actions for Loose scratch" }).click();
+    await moveTo("New project…");
+    const ask = page.getByRole("dialog", { name: "New project" });
+    await ask.getByRole("textbox").fill("Trips");
+    await page.keyboard.press("Enter");
+    await project("Loose scratch", "Trips").waitFor();
+    // The last page out takes the project along; Undo brings both back.
+    await page.getByRole("button", { name: "More actions for Loose scratch" }).click();
+    await moveTo("dock");
+    await project("Loose scratch", "dock").waitFor();
+    await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
+    await project("Loose scratch", "Trips").waitFor();
+    await page.getByRole("combobox", { name: "Project" }).click();
+    await page.getByRole("option", { name: "Trips" }).click();
+    await page.waitForURL(/\?project=/);
+    assert.deepEqual(await page.locator(".row-title").allInnerTexts(), ["Loose scratch"]);
+    await page.getByRole("button", { name: "More actions for Loose scratch" }).click();
+    await moveTo("No project");
     await row(page, "Loose scratch").waitFor({ state: "detached" });
     assert.equal(await projectOf(id), null);
 

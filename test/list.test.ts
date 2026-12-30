@@ -307,9 +307,26 @@ test("Move to project… offers the project a page is only shown in, and the one
   const at = (project_id: string | null, access_project_id: string | null): unknown[] =>
     moveItem({ project_id, access_project_id } as ShellPage, {} as PageIO, [
       { id: "shop", name: "shop" },
-    ]).choices!.map((c) => c.current);
+    ])
+      .choices!.filter((c) => c.project !== "new")
+      .map((c) => c.current);
   assert.deepEqual(at("shop", "shop"), [true, false]);
   assert.deepEqual(at(null, null), [false, true]);
   assert.deepEqual(at("shop", null), [false, false], "its chat's project: no teammate gets in yet");
   assert.deepEqual(at(null, "tmp"), [false, false], "a temporary repository still lets them in");
 });
+
+test("search matches an untitled chat by the name its reader sees", () =>
+  withStore(({ store, hub, page }) => {
+    const s = page("plain");
+    registerSession(
+      store.db,
+      { harness: "copilot", sessionId: "c" },
+      { artifactIds: [s.id], action: "open", at: Date.UTC(2025, 11, 26, 23, 30) },
+    );
+    const found = (q: string, zone: string): number =>
+      shellSearch(hub, q, () => false, zone).pages.length;
+    assert.equal(found("chat, 26 Dec 2025 23:30", "UTC"), 1);
+    assert.equal(found("chat, 27 dec 2025 05:00", "Asia/Kolkata"), 1);
+    assert.equal(found("26 Dec", "Asia/Kolkata"), 0);
+  }));

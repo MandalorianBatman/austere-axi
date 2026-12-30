@@ -17,8 +17,9 @@ Values, rules and guidance only. No third-party UI code, no CSS, no icons, no lo
 
 A page of the list (`list.tsx`, `hub.css`) is one row:
 
-- Above 900px, one line in columns that line up down the list: status, title, chat, project, last change, Reopen chat, ⋯. The title and the chat take the free room; the chat cell has two lines, its title over the agent and folder.
+- Above 900px, one line in columns that line up down the list: status, title, chat, project, last change, Copy command, ⋯. The title and the chat take the free room; the chat cell has two lines, its title over the agent and folder.
 - At 900px and under the row stacks: status and time, the title, the chat, then its buttons. Nothing hides behind a hover.
+- A page with no project leaves its project cell empty.
 - The status is text in a state color (`--warning` when the page asks, `--primary` for the owner's to do, `--muted-foreground` for the rest), never a color alone.
 - A long title or chat is cut short with an ellipsis on a wide screen and wraps on a phone.
 - On a phone or a touch screen everything pressed is at least `--touch` (44px) tall.
