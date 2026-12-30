@@ -367,6 +367,7 @@ test("archive and Undo by keyboard; the Archived list brings a page back; the â‹
     await row(page, "Quiet page").waitFor({ state: "detached" });
     await page.getByRole("link", { name: "Archived", exact: true }).click();
     await page.locator("h1", { hasText: "Archived pages" }).waitFor();
+    await row(page, "Quiet page").waitFor();
     assert.deepEqual(await page.locator(".row-title").allInnerTexts(), ["Quiet page"]);
     await rowCmd(page, "Quiet page", "unarchive");
     await page.getByText("Nothing is archived.").waitFor();
@@ -525,6 +526,8 @@ test("a phone: nothing scrolls sideways, every text field is 16 px so iOS does n
 test("Copy command on a plain http address that is not localhost: it copies, and when the browser refuses it shows the command, selected", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab(390);
+  // The tests after this one need the changed page unseen.
+  await context.route("**/viewed", (route) => route.fulfill({ json: {} }));
   const { data } = await call<{ code: string }>("POST", "/api/login", {});
   const base = `http://${PLAIN_HOST}:${port}`;
   /** What was copied: the browser gives no clipboard to read here. */
