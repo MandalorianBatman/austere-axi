@@ -281,6 +281,7 @@ test("a page's project: where the owner moved it, else its own repository, else 
     const two = repo("two");
     const kept = page("kept");
     chat(kept, "six", two);
+    chat(kept, "seven", repo("news"));
     const id = (name: string): string =>
       String(db.prepare("SELECT id FROM projects WHERE name = ?").get(name)?.id);
     mergeProjects(db, id("tools"), id("two"));

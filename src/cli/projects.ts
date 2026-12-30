@@ -1045,15 +1045,15 @@ export function addRoot(
         db.prepare("UPDATE artifacts SET chat_project_id = NULL WHERE chat_project_id = ?").run(
           existing.project_id,
         );
-        // One whose chat folder is gone finds nothing: it stays, unless the old project has no folder left.
+        // One whose chat folder is gone finds nothing, or another chat's project: it stays, unless the old project has no folder left.
         const stays = allRoots(db).some((r) => r.project_id === existing.project_id)
           ? existing.project_id
           : projectId;
         for (const { id } of filed) {
           fileByChat(db, String(id));
           db.prepare(
-            "UPDATE artifacts SET chat_project_id = ? WHERE id = ? AND chat_project_id IS NULL",
-          ).run(stays, id);
+            "UPDATE artifacts SET chat_project_id = ? WHERE id = ? AND COALESCE(chat_project_id, '') NOT IN (?, ?)",
+          ).run(stays, id, existing.project_id, projectId);
         }
       }
       prune(db);
