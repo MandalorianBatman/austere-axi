@@ -258,7 +258,10 @@ export function RowMenu({ items, name }: { items: PageMenuItems; name: string })
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className={cn(MENU, "w-59")}>
-        <PageMenuList items={items} className="max-xs:h-[var(--touch)]" />
+        <PageMenuList
+          items={items}
+          className="max-xs:h-[var(--touch)] pointer-coarse:h-[var(--touch)]"
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -278,8 +278,16 @@ test("a page's project: where the owner moved it, else its own repository, else 
     const c = page("c");
     chat(c, "five", tools);
     assert.equal(row(c)?.project, "tools");
+    const two = repo("two");
+    const kept = page("kept");
+    chat(kept, "six", two);
+    const id = (name: string): string =>
+      String(db.prepare("SELECT id FROM projects WHERE name = ?").get(name)?.id);
+    mergeProjects(db, id("tools"), id("two"));
+    fs.rmSync(two, { recursive: true });
     addRoot(db, tools, "kit", { yes: true });
     assert.equal(row(c)?.project, "kit", "its chat's folder went to another project");
+    assert.equal(row(kept)?.project, "tools", "a chat whose folder is gone stays");
   }));
 
 test("search finds a page by its chat's name, after the pages whose title matches", () =>

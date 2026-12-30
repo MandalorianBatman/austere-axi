@@ -586,7 +586,7 @@ test("Copy command on a plain http address that is not localhost: it copies, and
     await page.locator(".panel-toggle").click();
     await page.getByRole("button", { name: /^Details/ }).click();
     // What tells untitled chats apart is at the end of the name: it is not cut off.
-    const cut = await page.locator(".prop-chat a").evaluate((name) => {
+    const cut = await page.locator(".prop-chat a > span").evaluate((name) => {
       name.textContent = "Untitled chat, 26 Dec 2025 02:30";
       return name.scrollHeight > name.clientHeight + 1 || name.scrollWidth > name.clientWidth;
     });

@@ -194,7 +194,7 @@ function Switcher(): ReactElement {
           <a
             href="/"
             onClick={closeSwitcher}
-            className="ml-auto inline-flex items-center rounded-sm text-secondary-foreground hover:text-foreground hover:underline max-xs:min-h-[var(--touch)]"
+            className="ml-auto inline-flex items-center rounded-sm text-secondary-foreground hover:text-foreground hover:underline max-xs:min-h-[var(--touch)] pointer-coarse:min-h-[var(--touch)]"
           >
             All pages
           </a>

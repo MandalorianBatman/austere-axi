@@ -721,17 +721,12 @@ html.panel-closed:where(:not(.route-hub)) .panel {
   line-height: 1.35;
 }
 /* The name takes a second line: what tells two chats apart can be at its end. */
-.prop-chat a {
+.prop-chat a > span {
   display: -webkit-box;
+  overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   white-space: normal;
-}
-@media (width <= 700px), (pointer: coarse) {
-  .prop-chat a {
-    -webkit-box-pack: center;
-    min-height: var(--touch);
-  }
 }
 .prop-move {
   margin-left: auto;
@@ -751,6 +746,17 @@ html.panel-closed:where(:not(.route-hub)) .panel {
   color: var(--secondary-foreground);
   font-size: var(--fs);
   font-weight: 400;
+}
+@media (width <= 700px), (pointer: coarse) {
+  .prop-chat a {
+    display: flex;
+    align-items: center;
+    min-height: var(--touch);
+  }
+  .prop-move,
+  .prop-versions {
+    height: var(--touch);
+  }
 }
 /* The agent's dot: green while one listens or works. */
 .agent-dot {

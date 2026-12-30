@@ -195,7 +195,7 @@ function ChatRow({ label, chat }: { label: string; chat: ChatSummary | null }): 
     <Row label={label}>
       <span className="prop-chat" title={`${name}\n${where}\nShow the pages this chat wrote`}>
         <a className="prop-text" href={`/?chat=${encodeURIComponent(chat.id)}`}>
-          {name}
+          <span>{name}</span>
         </a>
         <span className="prop-text prop-muted">{where}</span>
       </span>
