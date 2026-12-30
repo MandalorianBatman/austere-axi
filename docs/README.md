@@ -23,7 +23,7 @@ What austere-axi is and how to start: the [project README](../README.md).
 
 | Document | What is in it |
 |---|---|
-| [Benchmark](benchmark.md) | austere-axi vs lavish-axi: output tokens, time, cost, caveats |
+| [Benchmark](https://github.com/MandalorianBatman/austere-bench) | austere-axi vs lavish-axi: output tokens, time, cost, caveats |
 
 ## Contributing
 

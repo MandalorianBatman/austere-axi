@@ -73,11 +73,9 @@ Same loop as [lavish-axi](https://github.com/kunchenguid/lavish-axi). The differ
 | Validation | Layout audit in the browser | `austere-axi check`, in Node, no browser |
 | Look | Different for each agent | One design, dark or light |
 
-Fewer output tokens: faster pages, lower cost. From the [benchmark](benchmark.md):
+Fewer output tokens: faster pages, lower cost. From the [benchmark](https://github.com/MandalorianBatman/austere-bench):
 
-<!-- bench:start -->
 Across 36 paired runs (6 review pages, 2 models), lavish-axi spent a median **3.2×** the output tokens of austere-axi to produce the same page, took **2.4×** as long and cost **2.5×** as much. Answering one reviewer note took **2.7×** the output tokens.
-<!-- bench:end -->
 
 lavish-axi does better in some cases. Read the benchmark caveats before you quote the numbers.
 

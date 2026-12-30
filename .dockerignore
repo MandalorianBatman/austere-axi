@@ -4,7 +4,5 @@ dist
 _site
 scratch
 .dev
-bench/node_modules
-bench/results
 *.export.html
 .DS_Store

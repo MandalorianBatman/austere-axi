@@ -95,7 +95,7 @@ test("every test and script that runs the CLI or the server sets AUSTERE_AXI_STA
       else if (e.isFile() && /\.(ts|mjs|js)$/.test(e.name)) files.push(path.join(dir, e.name));
     }
   };
-  for (const dir of ["test", "scripts", "bench"]) walk(dir);
+  for (const dir of ["test", "scripts"]) walk(dir);
   const missing = files.filter((f) => {
     const text = fs.readFileSync(path.join(ROOT, f), "utf8");
     // The CLI by any spelling of its path ("src/cli/main.ts", path.join(ROOT, "dist", "cli.mjs")) or entry point.
