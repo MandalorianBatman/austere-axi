@@ -8,13 +8,22 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { registerSession } from "../src/cli/agent-sessions.ts";
+import type { AgentSessionRow } from "../src/cli/agent-sessions.ts";
 import { detectCaller } from "../src/cli/caller.ts";
-import { findChatFile, pageChats, resumeCommand, saveChats } from "../src/cli/chats.ts";
+import {
+  describeChat,
+  findChatFile,
+  pageChats,
+  resumeCommand,
+  saveChats,
+} from "../src/cli/chats.ts";
 import { openDatabase } from "../src/cli/hub.ts";
 import { recordRevision } from "../src/cli/history.ts";
+import { chatName } from "../src/shared/chat-name.ts";
 import type { ChatSummary } from "../src/shared/hub-api.ts";
 import { claimLink, ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
+import { noChat } from "./work.ts";
 
 const MAIN = path.resolve("src/cli/main.ts");
 const WORK = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-chats-")));
@@ -27,7 +36,7 @@ const START = path.join(
 );
 const PORT = await freePort();
 const ENV: NodeJS.ProcessEnv = {
-  ...process.env,
+  ...noChat(),
   AUSTERE_AXI_STATE_DIR: STATE,
   AUSTERE_AXI_PORT: String(PORT),
   AUSTERE_AXI_NO_TAILSCALE: "1",
@@ -37,16 +46,6 @@ const ENV: NodeJS.ProcessEnv = {
   OPENUI_TELEMETRY_DISABLED: "1",
   CLAUDE_CONFIG_DIR: CLAUDE,
 };
-for (const v of [
-  "PI_SESSION_ID",
-  "PI_SESSION_FILE",
-  "COPILOT_AGENT_SESSION_ID",
-  "OPENCODE_SESSION_ID",
-  "DSH_SESSION_ID",
-  "CLAUDE_CODE_SESSION_ID",
-  "CODEX_THREAD_ID",
-])
-  delete ENV[v];
 
 const jsonl = (...lines: unknown[]): string => lines.map((l) => `${JSON.stringify(l)}\n`).join("");
 const write = (file: string, text: string): string => {
@@ -203,6 +202,93 @@ test("omp and Codex: their titles, and the first message for a chat without one"
     assert.equal(pageChats(db, "p").chat?.title, "Fix the build");
     assert.match(String(pageChats(db, "p").chat?.resume), /codex resume c1$/);
   });
+});
+
+test("a chat without a title: its first message when all of it is one short line, else when it started", async () => {
+  const at = "2026-12-26T02:30:25.953Z";
+  const chat = (id: string, ...content: string[]): string =>
+    write(
+      path.join(WORK, "omp sessions", `${id}.jsonl`),
+      jsonl(
+        { type: "title", title: id === "titled" ? "Pick a queue" : "" },
+        { type: "session", id, cwd: START, timestamp: at },
+        { type: "message", message: { role: "user", content: content.map((text) => ({ text })) } },
+        // A later message never names the chat.
+        { type: "message", message: { role: "user", content: [{ text: "and now this" }] } },
+      ),
+    );
+  const long =
+    "You are a made-up helper that waters the plants of a made-up office every morning, ok";
+  await withPage((db, wrote) => {
+    const named = (id: string, ...content: string[]): (string | null | undefined)[] => {
+      wrote("omp", id, chat(id, ...content), 1);
+      const row = db
+        .prepare("SELECT * FROM agent_sessions WHERE session_id = ?")
+        .get(id) as unknown as AgentSessionRow;
+      const seen = describeChat(row);
+      assert.equal(row.title, seen.title, "saved as shown");
+      return [seen.title, chatName(seen, "UTC", Date.parse("2026-12-30"))];
+    };
+    const untitled = [null, "Untitled chat, 26 Dec 02:30"];
+    assert.equal(long.length > 80, true);
+    assert.equal(named("titled", long)[1], "Pick a queue");
+    assert.equal(named("short", "give me an overview")[1], "give me an overview");
+    assert.equal(
+      named("tagged", "<system-reminder>be nice</system-reminder>", "water them")[1],
+      "water them",
+    );
+    assert.equal(
+      named("joined", "<system-reminder>be nice</system-reminder>\nwater them")[1],
+      "water them",
+    );
+    assert.equal(
+      named("quoted", "why <command-name>/clear</command-name>?")[1],
+      "why <command-name>/clear</command-name>?",
+    );
+    assert.equal(named("angle", "<b> is broken")[1], "<b> is broken");
+    assert.deepEqual(named("task", `<task>${long}</task>`), untitled);
+    assert.deepEqual(named("command", "<command-name>/water</command-name>"), untitled);
+    assert.equal(named("just", long.slice(0, 80))[1], long.slice(0, 80));
+    assert.deepEqual(named("long", long), untitled);
+    assert.deepEqual(named("lines", "Water the plants\nof the office"), untitled);
+    assert.deepEqual(named("parts", "Water the plants", "of the office"), untitled);
+  });
+  const start = { title: null, started_at: Date.parse(at) };
+  assert.equal(
+    chatName(start, "Asia/Kolkata", Date.parse("2027-01-02")),
+    "Untitled chat, 26 Dec 2026 08:00",
+    "the reader's clock, and the year when it is another",
+  );
+});
+
+test("names saved by the builds before 0.47.0 are read again", async () => {
+  const file = path.join(fs.mkdtempSync(path.join(WORK, "db-")), "hub.db");
+  let db = await openDatabase(file);
+  registerSession(
+    db,
+    {
+      harness: "omp",
+      sessionId: "old",
+      sessionFile: write(
+        path.join(WORK, "omp sessions", "old.jsonl"),
+        jsonl(
+          { type: "session", id: "old", timestamp: "2026-12-26T02:30:25.953Z" },
+          { type: "message", message: { role: "user", content: "Water the plants\nevery day" } },
+        ),
+      ),
+    },
+    { artifactIds: [], action: "patch", at: 1 },
+  );
+  db.exec(
+    "ALTER TABLE agent_sessions DROP COLUMN started_at; UPDATE agent_sessions SET title = 'Water the plants every day'; PRAGMA user_version = 30",
+  );
+  db.close();
+  db = await openDatabase(file);
+  try {
+    assert.equal(db.prepare("SELECT title FROM agent_sessions").get()?.title, null);
+  } finally {
+    db.close();
+  }
 });
 
 test("the chat of a page is who wrote it last, never one that only listened or looked", async () => {
@@ -408,9 +494,10 @@ test("the owner's review page gets the chat; a teammate gets nothing of it in an
   }
   for (const route of [
     "/",
+    "/pages",
     "/hub/api/pages",
-    "/hub/api/inbox",
-    "/hub/api/sidebar",
+    "/hub/api/pages?view=archived",
+    "/hub/api/settings",
     "/hub/api/search?q=plan",
     `/hub/api/page/${sid}`,
   ]) {

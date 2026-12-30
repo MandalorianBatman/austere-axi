@@ -28,7 +28,7 @@ austere-axi restore <file> --rev n [statement…]   put the page or named statem
 austere-axi changes [file]       what changed since a cursor: statements before/after, causes, replies   [--project p] [--since cursor] [--limit n]
 austere-axi decisions [file]     forms submitted, buttons pressed, batches sent with Send & finish   [--project p] [--since cursor] [--limit n]
 austere-axi export <file>        the page as one HTML file to send to anyone: works offline, no server needed, dark theme (~1.2 MB)   [--out path]
-austere-axi archive <file>       remove a page from the hub's lists; it stops taking notes   [--every-copy]; unarchive <file> brings it back
+austere-axi archive <file>       remove a page from the home page's list; it stops taking notes   [--every-copy]; unarchive <file> brings it back
 austere-axi archive --missing    archive every copy whose file is gone   [--project p]
 
 # Components
@@ -41,7 +41,7 @@ austere-axi registry list|add|remove   private npm registries for scopes
 austere-axi sessions list [file]   sessions that opened, patched or listened to a page; no file: the project   [--project p]   (open, patch, restore, poll, reply, feedback take --session <harness>:<id>)
 
 # Hub and projects
-austere-axi hub [list|notes|open|reindex] [words]   inbox, pages by project, notes, search; reindex rebuilds the text index   [--project p] [--archived] [--all] [--unanswered] [--limit n]
+austere-axi hub [list|notes|open|reindex] [words]   the home page: every page, what needs you first; list and notes print the pages and the notes; reindex rebuilds the text index   [--project p] [--archived] [--all] [--unanswered] [--limit n]
 austere-axi project list|add|merge|rename|forget-root   projects: a name and its root folders (git repositories, folders added with add)   list [--roots]; add <dir> [--name n] [--yes]; forget-root <dir> [--drop]
 
 # Sharing (tailnet)
@@ -50,7 +50,7 @@ austere-axi share list|revoke           unopened links and devices; cut one off 
 austere-axi share requests [on|off]     access requests from a page's address (off by default)   [--project <p>]
 austere-axi share approve|deny|block <id>   let a browser in, refuse it, or stop it asking   approve: [--project <p> | --all] [--auto | --hold] [--as "<name>"]
 austere-axi share tailscale <login> [<file>]   let a Tailscale login in on any of its devices, no link   [--project <p> | --all] [--as "<name>"] [--auto | --hold]
-austere-axi share default [hold|auto]   where a new reviewer's notes go when unspecified (hold unless changed; also Settings › Review defaults)
+austere-axi share default [hold|auto]   where a new reviewer's notes go when unspecified (hold unless changed; also Settings › People and access)
 
 # Server
 austere-axi stop                 stop the background server
@@ -82,7 +82,7 @@ See also: Trust and private registries in [Components and packs](components-and-
 - **Coverage:** `poll`/`feedback` with no file print `scope:` and `pages: n` (open pages; archived excluded; copies counted once).
   - None: `poll` returns at once with `no page of this checkout is open` (`… of this project …` with `--project`); so does `feedback` when no page there was ever opened.
   - Opening a page prints its `project:` and a `next:` poll: bare `poll` if the current folder is in the page's checkout, else `poll --project <name>`; a page with no project gets `poll <file>`.
-  - Without `.git` and outside a root assigned with `project add`, a page has no project: it is listed in the hub's inbox and Pages, not under Projects (see [Hub](hub.md)). The current folder and the page's own folder are never a project. Outside every project, a file-less `poll` or `feedback` fails (`no project holds this folder`); poll the page by file.
+  - Without `.git` and outside a root assigned with `project add`, a page has no project: the home page files it under the repository its chat started in, else under "No project" ([Projects and copies](hub.md#projects-and-copies)). The current folder and the page's own folder are never a project. Outside every project, a file-less `poll` or `feedback` fails (`no project holds this folder`); poll the page by file.
   - A poll whose project or root is gone (merged into another project, or the root forgotten) ends with `status: moved`; poll the project that holds the pages now.
 
 **Feedback items**
@@ -114,7 +114,7 @@ See also: Trust and private registries in [Components and packs](components-and-
 - Holds no owner key, token or invite link. Works on another machine with the file at the same path.
 
 **Archive**
-- `archive <file>` (or **Archive page** in `⋯`): leaves the hub's lists and stops taking notes (`/send` answers 409). `unarchive <file>` / **Unarchive page** restores both.
+- `archive <file>` (or **Archive page** in `⋯`): leaves the home page's list and stops taking notes (`/send` answers 409). `unarchive <file>` / **Unarchive page** restores both.
 - Applied by the running server, so open pages update at once. `open` leaves an archived page archived and prints `status: archived`. While archived, the frame stays in Pointer; Annotate and Edit are off.
 - One copy per worktree; `archive <file>` archives that copy only. Prints `copy:`, `unanswered:` (kept, excluded from hub counts) and `still_open:` (each with unanswered notes). The hub row stays and opens a remaining copy.
 - `--every-copy` archives every copy. On the page, **Archive page** asks first; with other copies open it offers **Archive this copy** or **Archive every copy** and lists the copies that stay open. Failures show on the page.
@@ -175,7 +175,7 @@ hub.db keeps every version of every page, whole, and every statement as plain te
 - **Roles:** first session to `open`/`patch` a copy is `author`; later different sessions are `editor`. `poll`, `reply`, `feedback` make a `listener` (every project page for project-wide calls). Repeats only update the time.
 - **Liveness:** registering records the pid and start time of the harness process among the command's parents (`/proc` on Linux, `ps` on macOS and the BSDs). `sessions list` shows `alive`, `exited`, or `unknown` (none found; always on Windows).
 - **`sessions list [file]`:** harness, short id, role, last seen, liveness; no file: the current folder's project or `--project`. Reads hub.db; no server needed.
-- **The chat behind a page.** The review page's panel names, for you only, the chat that last wrote the page, and the one that made it when that was another. A page nobody signed says "Unknown chat". **Reopen** copies the command that opens the chat again from any folder; paste it in a terminal. austere-axi never runs it.
+- **The chat behind a page.** The review page's panel names, for you only, the chat that last wrote the page, and the one that made it when that was another. A page nobody signed says "Unknown chat". **Copy command** copies the command that opens the chat again from any folder; paste it in a terminal. austere-axi never runs it.
 
 | Harness | Title | Command |
 |---|---|---|
@@ -184,8 +184,8 @@ hub.db keeps every version of every page, whole, and every statement as plain te
 | Codex | its own title | `cd '<folder>' && codex resume <id>` |
 | others | none: the harness and the folder | none |
 
-  - A chat without a title is called by the start of its first message. The folder is the one it started in.
-  - Read from the harness's own files: `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`), `~/.codex/sessions` (or `CODEX_HOME`), and the file omp names. Only their first and last 128 KB. The title and folder are saved in `hub.db`, so the name stays when the file is gone; the command then goes. Claude Code also needs the folder to be there.
+  - A chat without a title is called by its first message, when all of it is one line of at most 80 characters. A longer one is often a program's and the same for every chat, so the name is then when the chat started: "Untitled chat, 26 Dec 02:30". The folder is the one it started in.
+  - Read from the harness's own files: `~/.claude/projects` (or `CLAUDE_CONFIG_DIR`), `~/.codex/sessions` (or `CODEX_HOME`), and the file omp names. Only their first and last 128 KB. The name, folder and start are saved in `hub.db`, so the name stays when the file is gone; the command then goes. Claude Code also needs the folder to be there.
 - **Privacy:** session ids, titles and folders stay in `hub.db`. Never in `export`, printed links, or anything a reviewer's browser gets.
 
 **OpenCode** does not name its session in the environment, so austere-axi ships a plugin that does (`OPENCODE_SESSION_ID`; the root session for subagents). It does nothing else:
@@ -210,7 +210,7 @@ ln -s "$(npm root -g)/austere-axi/dist/harness/opencode.js" ~/.config/opencode/p
 | `AUSTERE_AXI_ALLOWED_HOSTS` | | extra `Host` headers to accept (reverse proxy) |
 | `AUSTERE_AXI_IDLE_TIMEOUT_MS` | `1800000` | idle shutdown; `0` disables |
 | `AUSTERE_AXI_PERSIST` | | `1` = never idle out (as `server --persist`) |
-| `AUSTERE_AXI_PULSE_MS` | `5000` | how often an open hub tab asks whether its lists changed ([Hub](hub.md#while-you-are-not-looking)); `0` = never |
+| `AUSTERE_AXI_PULSE_MS` | `5000` | how often an open tab of the home page asks whether its list changed ([Home page](hub.md#while-you-are-not-looking)); `0` = never |
 | `AUSTERE_AXI_PROJECT_REFRESH_MS` | `30000` | how often a waiting project `poll` rechecks for pages joined from another process (`project merge`) |
 | `AUSTERE_AXI_PAGE_HOLD_MS` | `600000` | how long a page poll's unacknowledged batch keeps the page out of the project `poll`; `0` disables |
 | `AUSTERE_AXI_STALE_WORKING_MS` | `600000` | quiet time before a page with taken notes reads `stale`; `0` disables |
@@ -225,7 +225,9 @@ ln -s "$(npm root -g)/austere-axi/dist/harness/opencode.js" ~/.config/opencode/p
 - **Copying parts between pages** (`patch --from`): read the part with `show <file> <statement> --deps`, rename any statement the other page already has, and send it to `patch`.
 - **Notes between agent sessions** (`note`): notes already sent stay on their page. An unread one is now handed to any agent that asks, the one that sent it included.
 - **Waking an idle session:** a note waits until an agent runs `poll` or `feedback`. Extensions linked from an earlier version keep loading: the omp and Copilot CLI ones do nothing now and their links can be deleted; keep the OpenCode one, which [names the session](#agent-sessions).
-- **Pinned pages** in the hub.
+- **The sidebar, and the Inbox, Pages and Notes screens.** The home page is one list now, with one search over it and over every review page ([Home page](hub.md)). Their old addresses lead to the list. `hub notes` still prints every note.
+- **Pins, dragging a page onto a project, and Settings › Projects.** Move a page with **Move to project…** in its ⋯ menu, to a new project too; rename, merge and forget projects with `project`.
+- **New link** in Settings: make the link on the page, in its Share section.
 
 `note` and `patch --from` exit 2 and say so. What these had saved stays in `hub.db`, untouched. austere-axi 0.46.0 still has all four; stop the newer server (`austere-axi stop`) before you run it on the same data folder.
 

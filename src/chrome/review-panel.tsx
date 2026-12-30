@@ -5,8 +5,9 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { Archive, ChevronRight, Copy, Folder, PanelRight } from "lucide-react";
 import type { ChatSummary, ShellPage } from "../shared/hub-api.ts";
-import { copyText } from "./review-clipboard.ts";
-import { moveItem } from "./page-actions.ts";
+import { chatName } from "../shared/chat-name.ts";
+import { flash } from "./review-banner.ts";
+import { copyCommand, moveItem } from "./page-actions.ts";
 import { OWNER, SID } from "./review-env.ts";
 import { ago } from "./review-format.ts";
 import { openHistory } from "./review-history.ts";
@@ -32,7 +33,7 @@ import {
   DropdownMenuTrigger,
 } from "@/chrome/ui/dropdown-menu";
 
-/** The sidebar's row for this page (the owner's): found by any of its copies. */
+/** The list's row for this page (the owner's): found by any of its copies. */
 export function useHere(): ShellPage | undefined {
   const pages = useSide((s) => s.pages);
   return OWNER
@@ -187,13 +188,18 @@ function ChatRow({ label, chat }: { label: string; chat: ChatSummary | null }): 
         <span className="prop-text prop-muted">Unknown chat</span>
       </Row>
     );
-  const name = chat.title ?? "Untitled chat";
+  const name = chatName(chat);
   const where = [chat.agent, chat.folder].filter(Boolean).join(" · ");
   const { resume } = chat;
   return (
     <Row label={label}>
-      <span className="prop-chat" title={`${name}\n${where}`}>
-        <span className="prop-text">{name}</span>
+      <span
+        className="prop-chat"
+        title={`${name}\n${where}\nShow the pages this chat made or last wrote`}
+      >
+        <a className="prop-text" href={`/?chat=${encodeURIComponent(chat.id)}`}>
+          <span>{name}</span>
+        </a>
         <span className="prop-text prop-muted">{where}</span>
       </span>
       {resume ? (
@@ -202,12 +208,12 @@ function ChatRow({ label, chat }: { label: string; chat: ChatSummary | null }): 
           size="xs"
           variant="ghost"
           className="prop-move"
-          aria-label={`Copy the command that reopens the chat ${name}`}
+          aria-label={`Copy command that reopens the chat ${name}`}
           title="Copy the command that reopens this chat. Paste it in a terminal."
-          onClick={() => void copyText(resume, "Reopen command")}
+          onClick={() => void copyCommand(resume, flash)}
         >
           <Copy />
-          Reopen
+          Copy command
         </Button>
       ) : null}
     </Row>
@@ -260,10 +266,10 @@ function Props({ here }: { here: ShellPage | undefined }): ReactElement {
       <Row label="Updated">
         {here ? (
           <time
-            dateTime={new Date(here.updated_at).toISOString()}
-            title={new Date(here.updated_at).toLocaleString()}
+            dateTime={new Date(here.changed_at).toISOString()}
+            title={new Date(here.changed_at).toLocaleString()}
           >
-            {ago(here.updated_at)}
+            {ago(here.changed_at)}
           </time>
         ) : (
           "…"

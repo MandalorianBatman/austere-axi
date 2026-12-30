@@ -1,5 +1,5 @@
 // Copying text, and the agent prompt the owner can hand to an agent.
-import { copyLegacy } from "../shared/copy-legacy.ts";
+import { copyToClipboard } from "../shared/copy-legacy.ts";
 import { onPageLeave, thisPage } from "./review-env.ts";
 import { flash, showBanner } from "./review-banner.ts";
 
@@ -39,15 +39,7 @@ export function loadAgentPrompt(): Promise<string> {
  * the legacy copy covers that. When nothing can copy, the text is shown to copy by hand.
  */
 export async function copyText(text: string, what: string): Promise<void> {
-  let ok = false;
-  if (navigator.clipboard?.writeText) {
-    ok = await navigator.clipboard.writeText(text).then(
-      () => true,
-      () => false,
-    );
-  }
-  if (!ok) ok = copyLegacy(text);
-  if (ok) return flash(`${what} copied.`);
+  if (await copyToClipboard(text)) return flash(`${what} copied.`);
   window.prompt(`Your browser blocked copying. Copy ${what.toLowerCase()} from here:`, text);
 }
 

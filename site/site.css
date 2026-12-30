@@ -182,7 +182,7 @@ pre code {
   stroke-linejoin: round;
 }
 
-/* The mark: the hub sidebar's tile, the crowned a (markTile in src/shared/brand.ts). */
+/* The mark: the home page header's tile, the crowned a (markTile in src/shared/brand.ts). */
 .logo {
   display: block;
   flex: none;
@@ -411,7 +411,7 @@ pre code {
   max-width: 420px;
 }
 
-/* The recorded demo, in a frame like the hub's view: a line, the large radius, lifted off the ground. */
+/* The recorded demo, in a frame: a line, the large radius, lifted off the ground. */
 .shot {
   margin: 56px 0 0;
 }

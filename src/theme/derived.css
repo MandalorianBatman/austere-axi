@@ -55,7 +55,6 @@
   --radius-sm: calc(var(--radius) * 0.75); /* 6px: chips, kbd, inline code */
   --radius-md: var(--radius); /* 8px: every control */
   --radius-lg: calc(var(--radius) * 1.5); /* 12px: cards, dialogs, popovers, sheets */
-  --radius-xl: calc(var(--radius) * 1.5); /* 12px: ui/sidebar's inset variant */
   --pill: 999px; /* status and count badges only; a button is never a pill */
   --shadow-pop:
     var(--shadow-x) var(--shadow-y) var(--shadow-blur) var(--shadow-spread)

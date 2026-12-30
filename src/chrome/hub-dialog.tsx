@@ -1,8 +1,8 @@
-// confirm() and prompt() as shadcn dialogs: `confirmDialog(text)` and `promptDialog(text, value)` return a promise
-// that settles when the owner answers; <HubDialogs /> (mounted once) draws them. Escape and the close button answer "no".
+// Draws what hub-ask.ts asks, as shadcn dialogs; mounted once. Escape and the close button answer "no".
 import { useState } from "react";
 import type { ReactElement } from "react";
-import { create } from "zustand";
+import { useAsk } from "./hub-ask.ts";
+import type { Ask } from "./hub-ask.ts";
 import { Button } from "@/chrome/ui/button";
 import {
   Dialog,
@@ -13,82 +13,7 @@ import {
   DialogTitle,
 } from "@/chrome/ui/dialog";
 import { Input } from "@/chrome/ui/input";
-
-/** `opener`: what had focus when the question was asked; it gets focus back when the dialog closes. */
-type Ask =
-  | {
-      kind: "confirm";
-      text: string;
-      danger: boolean;
-      title: string;
-      action: string;
-      opener: Element | null;
-      heading: Element | null;
-      done: (ok: boolean) => void;
-    }
-  | {
-      kind: "prompt";
-      text: string;
-      value: string;
-      maxLength: number;
-      opener: Element | null;
-      heading: Element | null;
-      done: (value: string | null) => void;
-    };
-
-const useAsk = create<{ ask: Ask | null }>(() => ({ ask: null }));
-
-/** What the ask's own heading looks like, when the opener has gone and focus needs a landmark. */
-function headingOf(opener: Element | null): Element | null {
-  const section = opener?.closest("section[aria-labelledby]");
-  const id = section?.getAttribute("aria-labelledby");
-  return id ? document.getElementById(id) : null;
-}
-
-/** `title` and `action` name the question and its yes button; the default is a plain "Are you sure?" / "Continue". */
-export function confirmDialog(
-  text: string,
-  danger = false,
-  { title = "Are you sure?", action = "Continue" }: { title?: string; action?: string } = {},
-): Promise<boolean> {
-  const opener = document.activeElement;
-  return new Promise((resolve) =>
-    useAsk.setState({
-      ask: {
-        kind: "confirm",
-        text,
-        danger,
-        title,
-        action,
-        opener,
-        heading: headingOf(opener),
-        done: resolve,
-      },
-    }),
-  );
-}
-
-/** A name to type; an empty one is refused in the dialog, and `maxLength` caps what can be typed. */
-export function promptDialog(
-  text: string,
-  value: string,
-  { maxLength = 80 }: { maxLength?: number } = {},
-): Promise<string | null> {
-  const opener = document.activeElement;
-  return new Promise((resolve) =>
-    useAsk.setState({
-      ask: {
-        kind: "prompt",
-        text,
-        value,
-        maxLength,
-        opener,
-        heading: headingOf(opener),
-        done: resolve,
-      },
-    }),
-  );
-}
+import { Textarea } from "@/chrome/ui/textarea";
 
 export function HubDialogs(): ReactElement | null {
   const ask = useAsk((s) => s.ask);
@@ -103,15 +28,18 @@ export function HubDialogs(): ReactElement | null {
   if (!ask) return null;
   const close = (): void => {
     if (ask.kind === "confirm") ask.done(false);
-    else ask.done(null);
+    else if (ask.kind === "prompt") ask.done(null);
     useAsk.setState({ ask: null });
   };
   const accept = (): void => {
     if (ask.kind === "confirm") ask.done(true);
-    else if (!text.trim()) {
-      setError("Enter a name.");
-      return;
-    } else ask.done(text);
+    else if (ask.kind === "prompt") {
+      if (!text.trim()) {
+        setError("Enter a name.");
+        return;
+      }
+      ask.done(text);
+    }
     useAsk.setState({ ask: null });
   };
   return (
@@ -138,7 +66,7 @@ export function HubDialogs(): ReactElement | null {
           }}
         >
           <DialogHeader>
-            <DialogTitle>{ask.kind === "confirm" ? ask.title : "Rename"}</DialogTitle>
+            <DialogTitle>{ask.title}</DialogTitle>
             <DialogDescription>{ask.text}</DialogDescription>
           </DialogHeader>
           {ask.kind === "prompt" ? (
@@ -162,15 +90,28 @@ export function HubDialogs(): ReactElement | null {
               ) : null}
             </div>
           ) : null}
+          {ask.kind === "text" ? (
+            <Textarea
+              readOnly
+              autoFocus
+              rows={4}
+              aria-label={ask.title}
+              className="font-mono text-sm break-all"
+              value={ask.value}
+              onFocus={(e) => e.target.select()}
+            />
+          ) : null}
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={close}>
-              Cancel
-            </Button>
+            {ask.kind === "text" ? null : (
+              <Button type="button" variant="ghost" onClick={close}>
+                Cancel
+              </Button>
+            )}
             <Button
               type="submit"
               variant={ask.kind === "confirm" && ask.danger ? "destructive" : "default"}
             >
-              {ask.kind === "confirm" ? ask.action : "Save"}
+              {ask.kind === "text" ? "Done" : ask.action}
             </Button>
           </DialogFooter>
         </form>

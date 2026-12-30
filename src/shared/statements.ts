@@ -122,8 +122,23 @@ export function referencesTo(map: StatementMap, id: string): string[] {
   return refs;
 }
 
+/** `text` with every string empty and no comments. */
 function stripStrings(text: string): string {
-  return text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/gs, '""');
+  return text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:#|\/\/)[^\n]*/gs, (m) =>
+    m[0] === "#" || m[0] === "/" ? "" : '""',
+  );
+}
+
+/**
+ * Whether a program asks its reader something: it holds a form or a button that answers the agent (one with no action sends its
+ * label).
+ */
+export function asksReader(source: string): boolean {
+  return splitStatements(source).some((s) =>
+    /@ToAssistant\b|\bForm\s*\(|\bButton\s*\((?:[^(),]|\([^()]*\))+(?:\)|,\s*null\b)/.test(
+      stripStrings(s.text),
+    ),
+  );
 }
 
 function normalize(text: string): string {

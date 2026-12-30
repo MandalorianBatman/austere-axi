@@ -73,7 +73,7 @@ Need no tag; load only when used.
   ```
 - `diagrams` (read-only): the diagram types that need no graph layout, each with its parts (see [Diagrams](diagrams.md)): `Sequence`, `Nested`, `LayerStack`, `Kanban`, `StoryMap`, `UserJourney`, `ServiceBlueprint`, `EventModel`, `Heatmap`, `PermissionMatrix`, `UnitGrid`, `Traceability`, `Gantt`, `GitGraph`, `ScheduleNetwork`, `Quadrant`, `Venn`, `Pyramid`, `Loop`, `Fishbone`, `WardleyMap`, `Radar`, `PolarChart`, `Waterfall`, `Treemap`, `Sankey`.
 - Types that need graph layout (`Architecture`, `Flowchart`, `StateMachine`, `Tree`, `OrgChart`, `ERDiagram`, `ClassDiagram`) are in core. Recipes draw the rest with `Architecture`, `ERDiagram` and the stock charts.
-- Both bundled packs draw in the light theme too ([Settings › Appearance](hub.md#settings)). A third-party pack does only if its styles use the page's colours ([Writing a pack](writing-a-pack.md#3-render)).
+- Both bundled packs draw in the light theme too ([Settings › Theme](hub.md#settings)). A third-party pack does only if its styles use the page's colours ([Writing a pack](writing-a-pack.md#3-render)).
 
 ## Trust
 

@@ -1,5 +1,5 @@
 // The tab's title: what is on screen (a view, a page) and, before it, how many pages need the owner, so a tab in the
-// background says when to come back: "(2) Inbox · austere-axi hub". Only the owner's app counts
+// background says when to come back: "(2) Pages · austere-axi". Only the owner's app counts
 // (hub-watch.ts); a reviewer's page never sets a count.
 let name = document.title;
 let count = 0;

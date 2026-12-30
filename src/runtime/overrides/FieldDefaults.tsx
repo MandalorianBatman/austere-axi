@@ -14,6 +14,7 @@ interface FieldProps {
   items?: unknown;
   type?: unknown;
   value?: unknown;
+  rules?: unknown;
 }
 
 /** A CheckBoxItem or SwitchItem as the parser hands it over. */
@@ -90,7 +91,26 @@ export function storingShownDefault<P>(
       // false: not a reviewer edit, so nothing is saved for a reload (the page shows the default again).
       setFieldValue(formName, name, field, value, false);
     });
-    return React.createElement(Stock, render);
+    const stock = React.createElement(Stock, render);
+    const { required } = (props.rules ?? {}) as { required?: unknown };
+    if (name !== "RadioGroup" || !field || props.value != null || required === true) return stock;
+    // Pressing the chosen radio again clears it (Space too: the browser makes a click of it). "" stays stored, so the
+    // default does not come back. Heard on the way down and stopped there: React renders before the press reaches the
+    // radio, which would then see itself unchosen and choose itself again.
+    return (
+      <div
+        style={{ display: "contents" }}
+        onClickCapture={(e) => {
+          const chosen =
+            e.target instanceof Element && e.target.closest('[role="radio"][aria-checked="true"]');
+          if (!chosen || isStreaming) return;
+          e.stopPropagation();
+          setFieldValue(formName, name, field, "", true);
+        }}
+      >
+        {stock}
+      </div>
+    );
   }
   StoresDefault.displayName = `StoresDefault(${name})`;
   return StoresDefault;

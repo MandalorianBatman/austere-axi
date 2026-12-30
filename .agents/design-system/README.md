@@ -2,7 +2,7 @@
 
 Maintainer-only. Not shipped (`.agents/` is not in `package.json` `files`).
 
-The chrome is the review page and the hub shell (`src/chrome/`). This folder states how the hub redesign looks, with numbers and with the theme's variable names (`src/theme/`). Read it before you build or change chrome.
+The chrome is the home page and the review page (`src/chrome/`). This folder states how they look, with numbers and with the theme's variable names (`src/theme/`). Read it before you build or change chrome.
 
 ## What this folder holds
 
@@ -15,21 +15,19 @@ Values, rules and guidance only. No third-party UI code, no CSS, no icons, no lo
 
 ### Rows
 
-Sidebar rows use one shape:
+A page of the list (`list.tsx`, `hub.css`) is one row:
 
-- Status icon at the left, 16px square, in a state color (`--primary`, `--success`, `--warning`, `--destructive`).
-- Title: one line, `--fs`, `--foreground`. A long title is cut short with an ellipsis. It never wraps.
-- Time at the right: `--fs-xs`, `--muted-foreground`.
-- Rows sit 29px apart: 29px from the top of one row to the top of the next.
-
-Inbox rows (the hub's Inbox and Search) have two lines: the same icon, a `--fs-title` 500 title with the project and the time, then one `--fs` line in `--muted-foreground` on why the page is there. Pages rows are one 36px line under a column header.
-
-On hover a Pages or sidebar row swaps its time for ⋯. An Inbox row keeps its time and shows the next step and Archive beside it, with no ⋯: its menu opens on a right-click, and Tab or a phone shows the ⋯.
+- Above 900px, one line in columns that line up down the list: status, title, chat, project, last change, Copy command, ⋯. The title and the chat take the free room; the chat cell has two lines, its title over the agent and folder.
+- At 900px and under the row stacks: the title and ⋯, then status, time and project, then the chat, with Copy command at the right. Nothing hides behind a hover.
+- A page with no project leaves its project cell empty.
+- The status is text in a state color (`--warning` when the page asks, `--primary-hover` for the owner's to do, `--secondary-foreground` while an agent has notes to answer, `--muted-foreground` for the rest), never a color alone.
+- A long title or chat is cut short with an ellipsis; on a phone the title wraps.
+- On a phone or a touch screen everything pressed is at least `--touch` (44px) tall.
 
 ### Lines
 
 - A line is 1px of `--border-subtle`.
-- Lines separate regions (sidebar, list, side panel). A line boxes only the view (a `--radius-lg` card 8px in from the window, beside the sidebar) and Settings' cards; other cards have no border.
+- Lines separate regions (header, rows, side panel). A line boxes only Settings' cards; other cards have no border.
 - Between stacked cards, one line runs only as wide as the text: it starts at the left edge of the text and stops at its right edge, not at the card edge.
 
 ### Panels
@@ -41,17 +39,7 @@ On hover a Pages or sidebar row swaps its time for ⋯. An Inbox row keeps its t
 ### Tips and toasts
 
 - A tooltip is a raised `--muted` chip with a 1px `--border-strong` edge: `--fs-sm` on a 16px line in `--foreground`, 6px 9px padding, `--radius-md`, `--shadow-pop`, at most 260px wide, no arrow. It sits 6px from its trigger and 8px clear of the window's edge.
-- A toast is centred on the view card, not the window, and never wider than the card. It names a page in curly quotes: Moved “Plan” to shop.
-
-### Dragging
-
-- The row being dragged stays where it is, lifted: 40% opacity, on `--secondary` with a dashed 1px `--border-strong` outline.
-- A project the page can move to lights up while the page is over it: `--primary-wash` with a 1px inset `--primary-line` edge. The page's own project does not light up, since dropping there is no move.
-
-### Density
-
-- The sidebar shows up to 10 inbox rows.
-- Each project in the sidebar shows up to 5 pages.
+- A toast is centred at the foot of the window. It names a page in curly quotes: Moved “Plan” to shop.
 
 ## The theme
 
@@ -68,7 +56,7 @@ Rules:
 - `--muted` and `--accent` are shadcn's: surfaces, not text and not the blue. Supporting text is `--muted-foreground`; the blue is `--primary`.
 - Grounds go darkest first in dark and lightest first in light: `--background`, `--card`, `--popover`, `--secondary`, `--muted`.
 - Text goes brightest first in dark and darkest first in light. In both, every text colour passes 4.5:1 on `--background`, `--page`, `--card`, `--sunken`, `--popover` and `--secondary`, `--input` 3:1 there, and `--primary-foreground`, `--destructive-foreground` and `--success-foreground` 4.5:1 on their fill (`test/page-tokens.test.ts` checks the resolved colours).
-- Type has 5 steps: `--fs-xs` 11, `--fs-sm` 12, `--fs` 13, `--fs-title` 14, `--fs-md` 15. Weights: 400 body; 500 controls, nav, the view title, card titles and row titles; 600 the brand, document headings and the active item. No 700. Mono only for paths, commands, ids and branches.
+- Type has 5 steps: `--fs-xs` 11, `--fs-sm` 12, `--fs` 13, `--fs-title` 14, `--fs-md` 15. Weights: 400 body; 500 controls, nav, the brand, card titles and row titles; 600 the view title, document headings and the active item. No 700. Mono only for paths, commands, ids and branches.
 - Exception: text fields are 16px at `max-xs` (iOS zooms a focused field under 16px).
 - Dark sets `color-scheme: dark`, light `color-scheme: light`.
 
@@ -82,7 +70,7 @@ Each colour is also a Tailwind colour of the same name (`@theme inline` in `src/
 | --- | --- | --- |
 | `--background` | `--bg` | the window's ground |
 | `--foreground` | `--text` | body text, titles |
-| `--card` | `--bg-2` | sidebar, side panel, list cards |
+| `--card` | `--bg-2` | side panel, cards |
 | `--card-foreground` | | text on `--card` |
 | `--popover` | `--surface` | note previews, popovers, raised rows |
 | `--popover-foreground` | | text on `--popover` |
@@ -104,14 +92,14 @@ Each colour is also a Tailwind colour of the same name (`@theme inline` in `src/
 | `--chart-3` | | chart series 3, and `--warning` (amber) |
 | `--chart-4` | | chart series 4 (orange) |
 | `--chart-5` | | chart series 5 (violet) |
-| `--sidebar` | | `ui/sidebar`'s ground |
-| `--sidebar-foreground` | `--text-3` | inactive nav and tabs |
-| `--sidebar-primary` | | `ui/sidebar`'s accent |
-| `--sidebar-primary-foreground` | | text on `--sidebar-primary` |
-| `--sidebar-accent` | | `ui/sidebar`'s hover and active item |
-| `--sidebar-accent-foreground` | | text on `--sidebar-accent` |
-| `--sidebar-border` | | `ui/sidebar`'s lines |
-| `--sidebar-ring` | | `ui/sidebar`'s focus ring |
+| `--sidebar` | | unused; tweakcn writes it |
+| `--sidebar-foreground` | `--text-3` | quiet text: labels, counts, hints |
+| `--sidebar-primary` | | unused; tweakcn writes it |
+| `--sidebar-primary-foreground` | | unused; tweakcn writes it |
+| `--sidebar-accent` | | unused; tweakcn writes it |
+| `--sidebar-accent-foreground` | | unused; tweakcn writes it |
+| `--sidebar-border` | | unused; tweakcn writes it |
+| `--sidebar-ring` | | unused; tweakcn writes it |
 | `--font-sans` | | every UI font; the build inlines its first family (Inter) |
 | `--font-serif` | | unused; tweakcn writes it |
 | `--font-mono` | | paths, commands, ids, code; the build inlines its first family (JetBrains Mono) |
@@ -153,7 +141,6 @@ Each colour is also a Tailwind colour of the same name (`@theme inline` in `src/
 | `--radius-sm` | | | 6px: chips, kbd, inline code |
 | `--radius-md` | | | 8px: every control: button, input, select, tab, menu item |
 | `--radius-lg` | | | 12px: cards, dialogs, popovers, sheets |
-| `--radius-xl` | | | 12px: `ui/sidebar`'s inset variant |
 | `--pill` | | | status and count badges only; a button is never a pill |
 | `--shadow-pop` | | each | popovers, menus, tooltips, dialogs |
 | `--elevation-2xs` | | | Tailwind's `shadow-2xs`; OpenUI's `shadowS` |
@@ -208,7 +195,7 @@ Notes:
 
 ## Themes
 
-The theme choice is System (follow the OS, the default), Dark or Light: the owner's in Settings → Appearance or with the sidebar's quick switch (top row, beside the fold button: a sun on dark, a moon on light; one click goes to the other and is saved). A reviewer's browser follows its own system setting.
+The theme choice is System (follow the OS, the default), Dark or Light: the owner's in Settings → Theme. A reviewer's browser follows its own system setting.
 
 - The server writes the choice on `<html data-theme="system|dark|light">`. The theme's CSS (`chromeCss`) puts dark on `:root`, light on `:root[data-theme="light"]` and the same light values under `@media (prefers-color-scheme: light)` for `data-theme="system"`, so the first paint is right with no script.
 - `src/chrome/theme.ts` then sets the resolved `dark` or `light` on `<html data-theme>` and follows the OS live while the choice is System. Style for a theme with `:root[data-theme="light"]` (in `review.css`, `hub.css` and `settings.css` a top-level rule of that exact selector also gets the System copy, `chromeThemePlugin`) or Tailwind's `dark:`.

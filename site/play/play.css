@@ -72,7 +72,7 @@
   font-size: var(--fs-sm);
 }
 
-/* Tabs, as the hub's view tabs: the chosen one on the raised fill. One panel at a time on a phone;
+/* Tabs, the chosen one on the raised fill. One panel at a time on a phone;
    on a desktop Source and Components share the left side and the preview is always on the right. */
 .tabs {
   display: flex;

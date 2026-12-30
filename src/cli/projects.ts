@@ -249,8 +249,11 @@ function allRoots(db: sqlite.DatabaseSync): RootRow[] {
   return db.prepare("SELECT * FROM project_roots").all() as unknown as RootRow[];
 }
 
-function createProject(db: sqlite.DatabaseSync, name: string): string {
-  const id = crypto.randomBytes(6).toString("hex");
+function createProject(
+  db: sqlite.DatabaseSync,
+  name: string,
+  id = crypto.randomBytes(6).toString("hex"),
+): string {
   db.prepare("INSERT INTO projects (id, name, created_at) VALUES (?, ?, ?)").run(
     id,
     name,
@@ -297,6 +300,61 @@ function broad(dir: string): boolean {
     key === pathKey(canonicalFile(os.homedir())) ||
     key === pathKey(canonicalFile(os.tmpdir()))
   );
+}
+
+/** Whether `dir` is a temporary folder or inside one. */
+function temporary(dir: string): boolean {
+  return [os.tmpdir(), "/tmp", "/private/tmp", "/var/tmp", "/dev/shm"].some((t) =>
+    within(canonicalFile(t), dir),
+  );
+}
+
+/** Whether a root makes its project one the owner knows: assigned, or a repository that is not in a temporary folder. (A `folder` root is a guess of 0.10 to 0.24.) */
+const ownRoot = (r: Pick<RootRow, "root" | "kind">): boolean =>
+  r.kind === "assigned" ||
+  (!temporary(r.root) && ((r.kind as string) !== "folder" || dotGit(r.root) !== null));
+
+/** The projects the owner's list shows and filters by, by name: those of their own folders, and those they moved a page to. */
+export function ownProjects(db: sqlite.DatabaseSync): { id: string; name: string }[] {
+  const own = new Set(
+    allRoots(db)
+      .filter(ownRoot)
+      .map((r) => r.project_id),
+  );
+  for (const m of db
+    .prepare("SELECT project_id FROM page_moves WHERE project_id IS NOT NULL")
+    .all())
+    own.add(String(m.project_id));
+  return (
+    db
+      .prepare("SELECT id, name FROM projects ORDER BY name COLLATE NOCASE, created_at")
+      .all() as unknown as { id: string; name: string }[]
+  ).filter((p) => own.has(p.id));
+}
+
+/**
+ * Note which project the chat behind an artifact works in: its starting folder's repository, else its last folder's. The page's
+ * first author decides, and it stays decided. It is only what the owner's list shows: who may see or poll the page goes by the page's own folder.
+ */
+export function fileByChat(db: sqlite.DatabaseSync, artifactId: string): void {
+  const chats = db
+    .prepare(
+      `SELECT s.start_cwd, s.cwd FROM page_sessions w JOIN agent_sessions s ON s.id = w.agent_session_id JOIN artifacts a ON a.id = w.artifact_id
+       WHERE a.id = ? AND a.chat_project_id IS NULL AND w.role <> 'listener' ORDER BY w.role = 'author' DESC, w.at`,
+    )
+    .all(artifactId) as unknown as { start_cwd: string | null; cwd: string | null }[];
+  for (const folder of chats.flatMap((c) => [c.start_cwd, c.cwd])) {
+    if (!folder || !fs.existsSync(folder)) continue;
+    const dir = canonicalFile(folder);
+    const found = lookup(allRoots(db), dir);
+    const root = found && ("row" in found ? found.row : { root: found.at, kind: "git" as const });
+    if (!root || broad(root.root) || !ownRoot(root)) continue;
+    db.prepare("UPDATE artifacts SET chat_project_id = ? WHERE id = ?").run(
+      resolveDir(db, dir)?.projectId ?? null,
+      artifactId,
+    );
+    return;
+  }
 }
 
 /** What holds a folder, walking up from it: the first stored root, else the first folder with a `.git`, else nothing. */
@@ -979,6 +1037,25 @@ export function addRoot(
       ).run(existing ? existing.root : root, projectId, Date.now());
       settlePrefixes(db, projectId);
       rekey(db, root, projectId);
+      // The folder changed projects: the pages listed under the old one by their chat are looked up again.
+      if (existing && existing.project_id !== projectId) {
+        const filed = db
+          .prepare("SELECT id FROM artifacts WHERE chat_project_id = ?")
+          .all(existing.project_id);
+        db.prepare("UPDATE artifacts SET chat_project_id = NULL WHERE chat_project_id = ?").run(
+          existing.project_id,
+        );
+        // One whose chat folder is gone finds nothing, or another chat's project: it stays, unless the old project has no folder left.
+        const stays = allRoots(db).some((r) => r.project_id === existing.project_id)
+          ? existing.project_id
+          : projectId;
+        for (const { id } of filed) {
+          fileByChat(db, String(id));
+          db.prepare(
+            "UPDATE artifacts SET chat_project_id = ? WHERE id = ? AND COALESCE(chat_project_id, '') NOT IN (?, ?)",
+          ).run(stays, id, existing.project_id, projectId);
+        }
+      }
       prune(db);
       const result: Added = {
         added: true,
@@ -1045,6 +1122,10 @@ export function mergeProjects(db: sqlite.DatabaseSync, a: string, b: string): Pr
     );
     // Pages moved into the merged project are now in the one that stays.
     db.prepare("UPDATE page_moves SET project_id = ? WHERE project_id = ?").run(into.id, from.id);
+    db.prepare("UPDATE artifacts SET chat_project_id = ? WHERE chat_project_id = ?").run(
+      into.id,
+      from.id,
+    );
     settlePrefixes(db, into.id);
     rekey(db, null, into.id);
     for (const r of db
@@ -1069,6 +1150,22 @@ export function mergeProjects(db: sqlite.DatabaseSync, a: string, b: string): Pr
     prune(db);
     return into;
   });
+}
+
+/**
+ * Make a project with no folder, which holds the pages moved to it. A name another one has, in any case, is refused: pages
+ * filed there would open to the people let into it. `id`: that of a project that went with its last page, for Undo, so
+ * those let into it are let in again; it takes the name it had, which only the very same name stops.
+ */
+export function newProject(db: sqlite.DatabaseSync, name: string, id?: string): string {
+  const wanted = checkName(name);
+  if (!id && wanted.length > 80) throw new Error("a project name has at most 80 characters");
+  const same = id ? "name = ?" : "name = ? COLLATE NOCASE";
+  if (db.prepare(`SELECT 1 FROM projects WHERE ${same}`).get(wanted))
+    throw new Error(
+      `There is a project named ${wanted} already. Choose it in the menu, or use another name.`,
+    );
+  return createProject(db, wanted, id);
 }
 
 /** `project rename <p> <name>`: refused when another project has that name, as names must stay unambiguous to find a project by, and for an empty name or one shaped like an id. */

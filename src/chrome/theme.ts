@@ -1,5 +1,5 @@
 // Light or dark, for the hub and the review page. The choice is "system" (follow the OS), "dark" or "light": the
-// server keeps the owner's (Settings → Appearance) and hands it over in the boot object. The server also writes it on <html data-theme>, and
+// server keeps the owner's (Settings → Theme) and hands it over in the boot object. The server also writes it on <html data-theme>, and
 // the theme (src/theme/) covers "system" with a media query, so the first paint is right before this runs. From here on
 // <html data-theme> holds the resolved theme, "dark" or "light", which the stylesheets, Tailwind's `dark:` and the
 // toasts read; the artifact frame is told over the bridge (review-frame.ts).
@@ -68,7 +68,7 @@ export function startTheme(fromBoot: unknown): void {
   apply();
 }
 
-/** The owner picked another theme (Settings → Appearance, the sidebar's switch): it shows now, before the server answers. */
+/** The owner picked another theme (Settings → Theme): it shows now, before the server answers. */
 export function setThemeChoice(next: ThemeChoice): void {
   choice = next;
   apply();
@@ -80,7 +80,7 @@ export function getThemeChoice(): ThemeChoice {
 }
 
 /**
- * Saves the choice on screen once the saves before it are done, whether Settings or the sidebar's switch picked it, so
+ * Saves the choice on screen once the saves before it are done, so
  * the choice picked last is the last the server takes. `post` sends it: null when the server took it, else its error. A
  * choice the server holds already is not sent. Resolves to the error when the server refused the choice still on
  * screen, and the kept one is back on screen.
@@ -109,7 +109,7 @@ function onChoice(fn: () => void): () => void {
   };
 }
 
-/** The owner's choice ("system", "dark" or "light"), for Settings → Appearance. */
+/** The owner's choice ("system", "dark" or "light"), for Settings → Theme. */
 export function useThemeChoice(): ThemeChoice {
   return useSyncExternalStore(onChoice, getThemeChoice, getThemeChoice);
 }

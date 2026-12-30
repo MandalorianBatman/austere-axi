@@ -20,9 +20,10 @@ import { mountFrame } from "./review-frame-ahead.ts";
 import { openHistory } from "./review-history.ts";
 import { Crumbs } from "./review-nav.tsx";
 import { useHere } from "./review-panel.tsx";
-import { nextUnanswered, openSwitcher, openUrl, useNav } from "./review-nav.ts";
+import { nextUnanswered, openSwitcher, useNav } from "./review-nav.ts";
 import { S, set, setMode, useReview } from "./review-store.ts";
 import type { Mode } from "./review-types.ts";
+import { openLink } from "./hub-http.ts";
 import { nameTab } from "./tab-title.ts";
 import { Button } from "@/chrome/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/chrome/ui/toggle-group";
@@ -231,7 +232,7 @@ export function MoreMenu(): ReactElement {
           "open-copy": {
             label: "Open a copy",
             title: "The same page in another worktree",
-            copies: copies.map((c) => ({ label: c.label, href: openUrl(c.id) })),
+            copies: copies.map((c) => ({ label: c.label, href: openLink(c.id) })),
           },
         }
       : {}),
@@ -305,7 +306,7 @@ export function MoreMenu(): ReactElement {
             <DropdownMenuItem
               data-cmd="next-unanswered"
               className={ITEM}
-              title="The next page in the hub's inbox with notes no agent answered"
+              title="The next page of the list with notes no agent answered"
               onSelect={() => void nextUnanswered()}
             >
               Next page with unanswered notes

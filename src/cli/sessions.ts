@@ -226,7 +226,7 @@ export class SessionStore {
       session: db.prepare(`SELECT * FROM artifacts WHERE id = ?`),
       sessions: db.prepare(`SELECT * FROM artifacts WHERE reviewed = 1`),
       save: db.prepare(
-        `UPDATE artifacts SET title = ?, updated_at = ?, acked_seq = ? WHERE id = ?`,
+        `UPDATE artifacts SET title = ?, updated_at = MAX(updated_at, ?), acked_seq = ? WHERE id = ?`,
       ),
       notes: db.prepare(`SELECT * FROM notes ORDER BY at, rowid`),
       note: db.prepare(`SELECT 1 FROM notes WHERE id = ?`),
@@ -344,11 +344,6 @@ export class SessionStore {
   /** Write the session row (title, cursor) after changing it in memory. */
   saveSession(s: Session): void {
     this.q.save.run(s.title, s.updatedAt, s.ackedSeq, s.id);
-  }
-
-  touch(s: Session): void {
-    s.updatedAt = Date.now();
-    this.saveSession(s);
   }
 
   saveNote(s: Session, e: UserEntry): void {

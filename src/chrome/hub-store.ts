@@ -1,78 +1,38 @@
-// The hub's view state in one store (zustand): which view and filters the URL names, the sidebar's data, the
-// status line. URL sync is here too: `go` pushes the URL, `popstate` reads it back. Views load their own data
-// in effects (hub-load.ts) and read again when `version` moves, or `pulses` for a view that follows the pulse.
+// The home page's state in one store (zustand): what the URL asks for, the pages and how reading them went. The router
+// (shell.tsx) owns the address: a link moves it, `followUrl` reads it back. Settings loads its own data (hub-load.ts)
+// and reads again when `version` moves.
 import { create } from "zustand";
 import type { AccessRequestsResponse } from "../cli/server.ts";
-import type {
-  PagesResponse,
-  PagesView,
-  ProjectSummary,
-  ProjectsResponse,
-  ShellPage,
-  SidebarInbox,
-  SidebarProjects,
-  SidebarResponse,
-} from "../shared/hub-api.ts";
-import { isView } from "./views.ts";
-import type { SideStatus, View } from "./views.ts";
+import type { PagesResponse, PageStatus, ShellPage } from "../shared/hub-api.ts";
 import { get } from "./hub-http.ts";
-import { CLOSED_PROJECTS, CLOSED_SECTIONS, flip, store, stored } from "./side-state.ts";
-import { keepMore, sameRun, withMore } from "./side-more.ts";
 
-/** The view the hub opened on last. */
-const LAST_VIEW = "austere:hub:view";
-
-/** The view the hub opens on with no other say. */
-const HOME: View = "inbox";
-
+/** What the address asks for. Any other `?view=` (the hub's screens before the one list) is the list. */
 export interface State {
-  view: View;
-  /** `?project=`: a project's name, id or folder; "" for every project. */
+  view: "list" | "settings";
+  /** A project's id, "none" for the pages without one, "" for every page. */
   project: string;
-  pagesView: PagesView;
-  /** The search (view search) or the notes filter (view notes). */
-  q: string;
-  status: string;
-  author: string;
-  device: string;
+  /** A chat's id: the pages it made or wrote last. */
+  chat: string;
+  archived: boolean;
 }
 
 function fromUrl(): State {
   const p = new URLSearchParams(location.search);
-  const asked = p.get("view");
-  const pagesView: PagesView = p.has("all") ? "all" : p.has("archived") ? "archived" : "open";
-  let view: View;
-  if (asked === "search" || isView(asked)) view = asked;
-  // Links from before the shell: `/?q=…` searched, `/?all=1` and `/?archived=1` were the page lists.
-  else if (p.get("q")) view = "search";
-  else if (pagesView !== "open") view = "pages";
-  else {
-    const last = stored<string>(LAST_VIEW, HOME);
-    view = isView(last) ? last : HOME;
-  }
   return {
-    view,
+    view: p.get("view") === "settings" ? "settings" : "list",
     project: p.get("project") || "",
-    pagesView,
-    q: p.get("q") || "",
-    status: p.get("status") || "",
-    author: p.get("author") || "",
-    device: p.get("device") || "",
+    chat: p.get("chat") || "",
+    archived: p.has("archived"),
   };
 }
 
-export function toUrl(s: State): string {
+/** The address of the list with some filters. */
+export function listUrl(s: Partial<State>): string {
   const p = new URLSearchParams();
-  p.set("view", s.view);
+  if (s.archived) p.set("archived", "1");
   if (s.project) p.set("project", s.project);
-  if (s.view === "pages" && s.pagesView !== "open") p.set(s.pagesView, "1");
-  if ((s.view === "search" || s.view === "notes") && s.q) p.set("q", s.q);
-  if (s.view === "notes") {
-    if (s.status) p.set("status", s.status);
-    if (s.author) p.set("author", s.author);
-    if (s.device) p.set("device", s.device);
-  }
-  return `/?${p}`;
+  if (s.chat) p.set("chat", s.chat);
+  return p.size ? `/?${p}` : "/";
 }
 
 /**
@@ -83,189 +43,112 @@ export type ReadCause = "owner" | "pulse";
 
 interface Hub {
   state: State;
-  /** The view search returns to when its box is emptied. */
-  previous: View;
-  projects: ProjectSummary[];
-  sidePages: ShellPage[];
-  /** The sidebar's Inbox section; null until it is read. */
-  sideInbox: SidebarInbox | null;
-  /** Whether the sidebar's lists have been read, are on their way, or could not be. */
-  sideStatus: SideStatus;
-  /** Whose read the lists on screen came from. */
-  sideCause: ReadCause;
+  /** Every page open for review. */
+  pages: ShellPage[];
+  /** The archived ones; null until the owner asks for them. */
+  archived: ShellPage[] | null;
+  /** Every project a page can be moved to. */
+  projects: PagesResponse["projects"];
+  /** Copies open for review whose file is gone. */
+  missing: number;
   /** Access requests waiting for the owner: a count on Settings. */
   waitingPeople: number;
-  /** Projects the owner folded: they show their pages until then. */
-  closedProjects: string[];
-  /** The sidebar's Projects section; null until it is read. */
-  sideProjects: SidebarProjects | null;
-  /** Sections the owner folded ("inbox", "projects"). */
-  closedSections: string[];
-  /** Moves when every view should read again. */
+  /** Whether the lists have been read, are on their way, or could not be. */
+  status: "loading" | "ready" | "error";
+  /** The lists were read at least once: a later read that fails leaves them as they were. */
+  listed: boolean;
+  /** Whose read the lists on screen came from. */
+  cause: ReadCause;
+  /** Moves when Settings should read again. */
   version: number;
-  /** Moves when the pulse found a change: the views that follow it read again (hub-load.ts), Settings does not. */
-  pulses: number;
 }
 
-const initial = fromUrl();
-
 export const useHub = create<Hub>(() => ({
-  state: initial,
-  previous: initial.view === "search" ? HOME : initial.view,
+  state: fromUrl(),
+  pages: [],
+  archived: null,
   projects: [],
-  sidePages: [],
-  sideInbox: null,
-  sideProjects: null,
-  sideStatus: "loading",
-  sideCause: "owner",
+  missing: 0,
   waitingPeople: 0,
-  closedProjects: stored<string[]>(CLOSED_PROJECTS, []),
-  closedSections: stored<string[]>(CLOSED_SECTIONS, []),
+  status: "loading",
+  listed: false,
+  cause: "owner",
   version: 0,
-  pulses: 0,
 }));
 
 const set = useHub.setState;
 const read = useHub.getState;
 
-type ClickLike = {
-  metaKey: boolean;
-  ctrlKey: boolean;
-  shiftKey: boolean;
-  button: number;
-  preventDefault(): void;
-};
-
-/** How the hub moves the address: the owner's app (shell.tsx) hands its router here, so every move is one it sees. */
-let navigate = (href: string, replace: boolean): void =>
-  replace ? history.replaceState(null, "", href) : history.pushState(null, "", href);
-export function setNavigate(fn: (href: string, replace: boolean) => void): void {
-  navigate = fn;
-}
-
-/** Move to another view or filter; `e`: the click that asked, whose default this replaces. */
-export function go(e: ClickLike | null, next: Partial<State>, push = true): void {
-  if (e && (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) return;
-  e?.preventDefault();
-  const now = read();
-  let state = { ...now.state, ...next };
-  if (next.view && next.view !== "notes" && next.view !== "search")
-    state = { ...state, q: "", status: "", author: "", device: "" };
-  if (state.view !== "search") store(LAST_VIEW, state.view);
-  navigate(toUrl(state), !push);
-  set({
-    state,
-    previous: now.state.view === "search" ? now.previous : now.state.view,
-  });
-}
-
-export function toggleProject(id: string): void {
-  set({ closedProjects: flip(CLOSED_PROJECTS, read().closedProjects, id) });
-}
-
-export function toggleSection(id: string): void {
-  set({ closedSections: flip(CLOSED_SECTIONS, read().closedSections, id) });
-}
-
-/** A project's next 5 open pages, added to the sidebar. Rejects when they could not be read. */
-export async function loadMoreProject(id: string): Promise<void> {
-  const project = read().sideProjects?.items.find((p) => p.id === id);
-  if (!project) return;
-  const more = await withMore(project);
-  set((s) =>
-    s.sideProjects
-      ? {
-          sideProjects: {
-            ...s.sideProjects,
-            // A refresh that landed meanwhile and changed this project makes the answer stale: drop it.
-            items: s.sideProjects.items.map((p) => (p.id === id && sameRun(p, project) ? more : p)),
-          },
-        }
-      : {},
-  );
-}
-
-let sideLoad: AbortController | null = null;
+let loading: AbortController | null = null;
 /** A read for the owner has not landed yet: the next one that lands is theirs, whoever asked for it. */
 let ownerWaits = false;
 
-/** The sidebar's data. A newer read drops an older one that is still on its way. */
-export async function loadSide(cause: ReadCause = "owner"): Promise<void> {
-  sideLoad?.abort();
-  const mine = (sideLoad = new AbortController());
+/** Read the lists. A newer read drops an older one that is still on its way. */
+export async function loadPages(cause: ReadCause = "owner"): Promise<void> {
+  loading?.abort();
+  const mine = (loading = new AbortController());
   if (cause === "owner") ownerWaits = true;
   try {
-    const [p, pages, asks, side] = await Promise.all([
-      get<ProjectsResponse>("/hub/api/projects", mine.signal),
-      // The sidebar's rows come from /hub/api/sidebar; the pages are read for a row's ⋯ menu (its copies).
+    const [open, archived, asks] = await Promise.all([
       get<PagesResponse>("/hub/api/pages", mine.signal),
+      read().state.archived
+        ? get<PagesResponse>("/hub/api/pages?view=archived", mine.signal)
+        : null,
       get<AccessRequestsResponse>("/hub/api/people/requests", mine.signal),
-      get<SidebarResponse>("/hub/api/sidebar", mine.signal),
     ]);
     if (mine.signal.aborted) return;
     set({
-      projects: p.projects,
-      sidePages: pages.pages,
-      sideInbox: side.inbox,
-      sideProjects: keepMore(read().sideProjects, side.projects),
-      sideStatus: "ready",
-      sideCause: ownerWaits ? "owner" : "pulse",
+      pages: open.pages,
+      archived: archived?.pages ?? null,
+      projects: open.projects,
+      missing: open.missing,
+      status: "ready",
+      listed: true,
+      cause: ownerWaits ? "owner" : "pulse",
       waitingPeople: asks.waiting.length,
     });
     ownerWaits = false;
   } catch {
     if (mine.signal.aborted) return;
-    set({ sideStatus: "error" });
+    set({ status: "error" });
     // The owner's read ended, in an error they can see: what a later read finds is not theirs.
     ownerWaits = false;
   }
 }
 
-/**
- * How many pages need the owner: the sidebar's count over every open page. A server from before it sent one: the
- * projects' sum, which leaves out a page with no project.
- */
-export const needsYou = (s: Hub): number =>
-  s.sideInbox?.needs_you ?? s.projects.reduce((n, p) => n + p.needs_you, 0);
+const NEEDS_YOU = new Set<PageStatus>(["asks", "held", "new", "changed"]);
+/** The page is in the list's first group. */
+export const needsYou = (p: ShellPage): boolean => NEEDS_YOU.has(p.status);
 
-/** Read the open view and the sidebar again (a change was made; the owner came back to the tab). */
+/** Read the lists and Settings again (a change was made; the owner came back to the tab). */
 export function reload(): void {
   set((s) => ({ version: s.version + 1 }));
-  void loadSide();
+  void loadPages();
 }
 
 /**
  * The same read, asked for by the pulse (hub-watch.ts): something changed while nobody asked. After the server
- * restarted, `version` moves too, so a view that does not follow the pulse (Settings) reads again: the server it
- * describes is another one. One `set`, so a view that follows both reads once.
+ * restarted, Settings reads again too: the server it describes is another one.
  */
 export function reloadForPulse(restarted = false): void {
-  set((s) =>
-    restarted ? { pulses: s.pulses + 1, version: s.version + 1 } : { pulses: s.pulses + 1 },
-  );
-  void loadSide("pulse");
+  if (restarted) set((s) => ({ version: s.version + 1 }));
+  void loadPages("pulse");
 }
 
-/** The router moved the address (Back, a link): on the hub's own address, the view follows it. */
+/** The router moved the address (a link, Back): on the home page's own address, the view follows it. */
 export function followUrl(): void {
   if (location.pathname !== "/") return;
-  const next = fromUrl();
-  if (toUrl(next) !== toUrl(read().state)) set({ state: next });
+  const state = fromUrl();
+  const archived = state.archived && !read().state.archived;
+  set({ state });
+  if (archived) void loadPages();
 }
 
-/** Start syncing with the URL and the tab. Returns what undoes it. */
-export function start(): () => void {
-  // The hub's own address names its view in full; a review page's address is left as it is.
-  if (location.pathname === "/") navigate(toUrl(read().state), true);
-  if (read().state.view !== "search") store(LAST_VIEW, read().state.view);
-  const onVisible = (): void => {
+/** Read the lists, and again each time the owner comes back to the tab. */
+export function start(): void {
+  document.addEventListener("visibilitychange", () => {
     // Pages change while the tab sits in the background.
     if (document.visibilityState === "visible") reload();
-  };
-  document.addEventListener("visibilitychange", onVisible);
-  void loadSide();
-  return () => {
-    document.removeEventListener("visibilitychange", onVisible);
-    sideLoad?.abort();
-  };
+  });
+  void loadPages();
 }

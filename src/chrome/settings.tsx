@@ -1,48 +1,40 @@
-// Settings: the owner's page for this local server, a view of the hub shell (shell.tsx). People
-// (links, devices, requests: /hub/api/people), Network, Review defaults, Projects
-// and About (/hub/api/settings). Notifications is this browser's own (hub-notify.ts).
-// Nothing here runs a command: what names one (`server install`) stays at a
-// terminal. Every setting here has a CLI form too; the hints name it.
-// Drawn from the Hub-Settings artboard: each part is a card of rows (a title over one meta line, the control at the
-// right). What the artboard leaves out stays one step away: New link opens its form, Approve asks what the reviewer
-// reaches, Block sits in the request's ⋯ menu, and the local-network address is chosen as the switch goes on.
+// Settings: the owner's page for this local server, a view of the home page (shell.tsx). People (links, devices,
+// requests: /hub/api/people), Network, Notifications (this browser's own: hub-notify.ts) and Theme (/hub/api/settings).
+// Nothing here runs a command: what names one (`server install`) stays at a terminal. Every setting here has a CLI
+// form too; the hints name it. Each part is a card of rows (a title over one meta line, the control at the right).
+// A new link is made where the page is: its Share section.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { Ellipsis, Folder } from "lucide-react";
-import { useForm, useWatch } from "react-hook-form";
+import { Ellipsis } from "lucide-react";
+import { useForm } from "react-hook-form";
 import type { Control, FieldValues, Path } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 // zod/mini: the same schemas at a tenth of the size of classic zod (this bundle ships to the browser).
 import * as z from "zod/mini";
 import type {
+  ActionResult,
   LocalNetwork,
   PagesResponse,
-  ProjectActionResult,
-  ProjectSummary,
-  ProjectsResponse,
   SettingsResponse,
-  ShellPage,
 } from "../shared/hub-api.ts";
 import type {
   AccessRequestSummary,
   AccessRequestsResponse,
   AccessSummary,
   ShareListResponse,
-  ShareResponse,
 } from "../cli/server.ts";
 import { plural, when } from "./format.ts";
 import { tilde } from "./hub-env.ts";
 import { notifyState, setNotify } from "./hub-notify.ts";
 import type { NotifyState } from "./hub-notify.ts";
-import { get, send } from "./hub-http.ts";
+import { get, openLink, send } from "./hub-http.ts";
 import { useLoad } from "./hub-load.ts";
-import { Empty, ViewHeader, ViewLink, ViewSkeleton } from "./hub-parts.tsx";
-import { reload } from "./hub-store.ts";
+import { HUB_IO, ViewSkeleton } from "./hub-parts.tsx";
+import { reload, useHub } from "./hub-store.ts";
 import { fail, say } from "./hub-toast.ts";
-import { confirmDialog, promptDialog } from "./hub-dialog.tsx";
+import { confirmDialog, promptDialog } from "./hub-ask.ts";
 import { saveThemeChoice, setThemeChoice, themeChoice, useThemeChoice } from "./theme.ts";
-import { Icon, ShapeIcon } from "./icon.tsx";
-import type { Shape } from "./icons.ts";
+import { Icon } from "./icon.tsx";
 import { Alert, AlertDescription } from "@/chrome/ui/alert";
 import { Button as UiButton } from "@/chrome/ui/button";
 import {
@@ -67,22 +59,8 @@ import { RadioGroup, RadioGroupItem } from "@/chrome/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/chrome/ui/select";
 import { Switch } from "@/chrome/ui/switch";
 
-/**
- * The parts of the page, in order: the anchors of its own small menu. The labels are short
- * (the cards keep their full titles): all of them fit the 760px column in one row, beside a waiting count.
- */
-const PARTS = [
-  { id: "people", label: "People" },
-  { id: "network", label: "Network" },
-  { id: "review", label: "Review" },
-  { id: "projects", label: "Projects" },
-  { id: "notifications", label: "Notifications" },
-  { id: "appearance", label: "Appearance" },
-  { id: "about", label: "About" },
-];
-
-/** The "New link" button's plus. */
-const PLUS: Shape[] = [["path", { d: "M12 5v14M5 12h14" }]];
+/** A project as a scope or a switch names it. */
+type Project = PagesResponse["projects"][number];
 
 /** How a device got in, as the Devices table's column says it. */
 const GOT_IN: Record<string, string> = {
@@ -298,18 +276,6 @@ function Avatar({ name }: { name: string }) {
   );
 }
 
-function copy(text: string, what: string): void {
-  // No Clipboard API over plain HTTP on a network address: show the text instead of doing nothing.
-  if (!navigator.clipboard) {
-    say(`Copy it by hand: ${text}`);
-    return;
-  }
-  void navigator.clipboard.writeText(text).then(
-    () => say(`${what} is copied.`),
-    () => say(`Copy it by hand: ${text}`),
-  );
-}
-
 /** A command to type at a terminal, with a Copy button. */
 function Command({ cmd }: { cmd: string }) {
   return (
@@ -320,7 +286,7 @@ function Command({ cmd }: { cmd: string }) {
         variant="outline"
         size="sm"
         aria-label={`Copy ${cmd}`}
-        onClick={() => copy(cmd, "The command")}
+        onClick={() => HUB_IO.copy(cmd, "The command")}
       >
         Copy
       </UiButton>
@@ -351,7 +317,7 @@ function useNotesMode(defaultMode: string, setMode: (mode: string) => void) {
 
 /** Who a scope reaches, as a select: this page (when there is one), a project, or every page. */
 function scopeOptions(
-  projects: ProjectSummary[],
+  projects: Project[],
   page: boolean,
   pageProject: { id: string; name: string } | null,
 ): [string, string][] {
@@ -447,14 +413,14 @@ function RequestRow({
   defaultMode,
 }: {
   q: AccessRequestSummary;
-  projects: ProjectSummary[];
+  projects: Project[];
   defaultMode: string;
 }) {
   const form = useForm({
     resolver: zodResolver(askSchema),
     defaultValues: { scope: "page", mode: defaultMode },
   });
-  const page = q.file ? tilde(q.file) : "a page no longer in the hub";
+  const page = q.file ? tilde(q.file) : "a page that is gone";
   // One line, as the artboard's: the browser, where it asks from, what it wants and when. With a mouse a long line is
   // cut short (the whole of it is the tooltip); on touch it wraps, so nothing is hidden.
   const meta = [
@@ -699,7 +665,7 @@ function LinkRow({ l }: { l: AccessSummary }) {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => copy(l.link as string, `${l.name}'s link`)}
+            onClick={() => HUB_IO.copy(l.link as string, `${l.name}'s link`)}
             aria-label={`Copy link for ${l.name}`}
           >
             Copy link
@@ -763,7 +729,7 @@ function Cell({
   );
 }
 
-function DeviceRow({ d, projects }: { d: AccessSummary; projects: ProjectSummary[] }) {
+function DeviceRow({ d, projects }: { d: AccessSummary; projects: Project[] }) {
   const rename = async (): Promise<void> => {
     const name = await promptDialog(`New name for ${d.name}`, d.name, { maxLength: 40 });
     if (name && name.trim() !== d.name)
@@ -791,11 +757,6 @@ function DeviceRow({ d, projects }: { d: AccessSummary; projects: ProjectSummary
         meta={where}
       />
       <div className="set-actions">
-        <ViewLink
-          next={{ view: "notes", device: d.id, project: "", q: "", status: "", author: "" }}
-        >
-          {`Notes by ${d.name}`}
-        </ViewLink>
         <UiButton
           type="button"
           variant="link"
@@ -856,150 +817,6 @@ function DeviceRow({ d, projects }: { d: AccessSummary; projects: ProjectSummary
   );
 }
 
-const linkSchema = z.object({
-  name: z
-    .string()
-    .check(
-      z.trim(),
-      z.minLength(1, "Enter their name."),
-      z.maxLength(40, "At most 40 characters."),
-    ),
-  page: z.string().check(z.minLength(1, "Choose a page.")),
-  scope: z.string(),
-  mode: z.string(),
-});
-
-/**
- * Settings → People → New link: a named link for a page, its project or every page, as the review page's Share makes it.
- * Open only while the owner asked for it (the head's New link); `onMade` closes it once the link exists.
- */
-function NewLinkForm({
-  pages,
-  projects,
-  defaultMode,
-  reachable,
-  onMade,
-}: {
-  pages: ShellPage[];
-  projects: ProjectSummary[];
-  defaultMode: string;
-  reachable: boolean;
-  onMade: () => void;
-}) {
-  const form = useForm({
-    resolver: zodResolver(linkSchema),
-    defaultValues: { name: "", page: pages[0]?.open_id ?? "", scope: "", mode: defaultMode },
-  });
-  const notes = useNotesMode(defaultMode, (m) => form.setValue("mode", m));
-  const busy = useRef(false);
-  const pageId = useWatch({ control: form.control, name: "page" });
-  const scope = useWatch({ control: form.control, name: "scope" });
-  const chosen = pages.find((x) => x.open_id === pageId);
-  const options = scopeOptions(
-    projects,
-    true,
-    chosen?.project_id ? { id: chosen.project_id, name: chosen.project ?? "" } : null,
-  );
-  // The scope choices follow the page: when the chosen one is gone, the first one stands.
-  const valid = options.some(([v]) => v === scope);
-  const first = options[0][0];
-  useEffect(() => {
-    if (!valid) form.setValue("scope", first);
-  }, [valid, first, form]);
-  // A read that removed the chosen page does not hand the choice to another page: the owner picks again.
-  const gone = pageId !== "" && !chosen;
-  useEffect(() => {
-    if (gone) form.setValue("page", "");
-  }, [gone, form]);
-  if (!reachable)
-    return (
-      <Empty>
-        Only this computer can reach the server, so a link would not open anywhere else. See
-        Network.
-      </Empty>
-    );
-  if (!pages.length)
-    return (
-      <Empty>No page is open for review yet. Open one, then share it here or from its menu.</Empty>
-    );
-  const { isSubmitting } = form.formState;
-  return (
-    <div className="set-form">
-      <Form {...form}>
-        <form
-          className="new-link"
-          onSubmit={form.handleSubmit((v) =>
-            once(busy, async () => {
-              const r = await send<ShareResponse>("/hub/api/people/share", {
-                page: v.page,
-                name: v.name,
-                ...scopeBody(valid ? v.scope : first),
-                auto: notes.chosen(v.mode),
-              });
-              if (!r.ok) return form.setError("root", { message: r.error });
-              const made = r.data;
-              notes.untouch();
-              form.reset({ name: "", page: v.page, scope: "", mode: defaultMode });
-              // The new link is listed under "Links nobody has opened yet" once Settings reads again; the toast keeps it at hand.
-              say(
-                `Link for ${made.name}, reaching ${made.reaches}: ${made.link} — works once, until ${new Date(made.expiresAt).toLocaleString()} if nobody opens it. Send it only to ${made.name}.`,
-                {
-                  action: { label: "Copy link", onClick: () => copy(made.link, "The link") },
-                  duration: 30_000,
-                },
-              );
-              reload();
-              onMade();
-            }),
-          )}
-        >
-          <TextField
-            control={form.control}
-            name="name"
-            label="Name"
-            mark="required"
-            maxLength={40}
-            placeholder="Their name"
-            autoComplete="off"
-          />
-          <SelectField
-            control={form.control}
-            name="page"
-            label="Page"
-            placeholder="Choose a page"
-            options={pages.map((p) => [
-              p.open_id,
-              p.project ? `${p.title || p.rel_path} · ${p.project}` : p.title || p.rel_path,
-            ])}
-          />
-          <SelectField
-            control={form.control}
-            name="scope"
-            label="They can review"
-            options={options}
-          />
-          <SelectField
-            control={form.control}
-            name="mode"
-            label="Their notes"
-            options={NOTES}
-            onUserChange={notes.touch}
-          />
-          <UiButton
-            type="submit"
-            aria-disabled={isSubmitting || undefined}
-            aria-busy={isSubmitting || undefined}
-            className={isSubmitting ? "opacity-50" : undefined}
-          >
-            {isSubmitting ? "Creating…" : "Create link"}
-          </UiButton>
-        </form>
-      </Form>
-      <FormError message={form.formState.errors.root?.message} />
-    </div>
-  );
-}
-
 // ── Network ──
 
 const KIND: Record<string, string> = {
@@ -1039,7 +856,7 @@ function TailscaleNames({
   defaultMode,
 }: {
   on: boolean;
-  projects: ProjectSummary[];
+  projects: Project[];
   defaultMode: string;
 }) {
   const reach = scopeOptions(projects, false, null);
@@ -1247,11 +1064,7 @@ function LocalNetworkBlock({ lan }: { lan: LocalNetwork }) {
               )
             : null;
           if (checked && !address) return undo();
-          return act<ProjectActionResult>(
-            "/hub/api/settings/network",
-            { lan: address },
-            (d) => d.message,
-          );
+          return act<ActionResult>("/hub/api/settings/network", { lan: address }, (d) => d.message);
         }}
       />
       {asking ? (
@@ -1302,7 +1115,7 @@ function DefaultMode({
       if (auto === null) return;
       const ok =
         auto === kept.current ||
-        (await act<ProjectActionResult>("/hub/api/settings/review", { auto }, (d) => d.message));
+        (await act<ActionResult>("/hub/api/settings/review", { auto }, (d) => d.message));
       if (ok) kept.current = auto;
       // Chosen again meanwhile, even the same: that choice has its own save.
       if (picks.current !== pick) return;
@@ -1333,8 +1146,8 @@ function DefaultMode({
 
 /** What the notifications switch says under its label, by state. */
 const NOTIFY_TEXT: Record<NotifyState, string> = {
-  on: "On: this browser tells you when an agent has changed a page since you looked, or a note is held for you.",
-  off: "Off. When on, this browser tells you when an agent has changed a page since you looked, or a note is held for you.",
+  on: "On: this browser tells you when a page joins Needs you.",
+  off: "Off. When on, this browser tells you when a page joins Needs you.",
   blocked:
     "Blocked: this browser refuses notifications from this address. Allow them in the browser's settings for this address, then switch this on.",
   unavailable:
@@ -1398,19 +1211,18 @@ function NotifyBlock() {
   );
 }
 
-/** Saves the theme on screen, in turn with the sidebar's switch (theme.ts); refused, the toast says why. */
+/** Saves the theme on screen, one save at a time (theme.ts); refused, the toast says why. */
 function saveTheme(): void {
   void saveThemeChoice((theme) =>
-    run<ProjectActionResult>("/hub/api/settings/appearance", { theme }, (d) => d.message),
+    run<ActionResult>("/hub/api/settings/appearance", { theme }, (d) => d.message),
   ).then((error) => {
     if (error !== null) fail(error);
   });
 }
 
 /**
- * Settings → Appearance: the theme shows the moment it is picked; the server's answer keeps it (the hub and the
- * owner's review pages start in it). Not taken: the saved one comes back. The sidebar's switch picks too, and this
- * shows its choice.
+ * Settings → Theme: the theme shows the moment it is picked; the server's answer keeps it (the list and the owner's
+ * review pages start in it). Not taken: the saved one comes back.
  */
 function ThemeMode() {
   const shown = useThemeChoice();
@@ -1470,181 +1282,53 @@ function ModeOption({ value, text, about }: { value: string; text: string; about
   );
 }
 
-function ProjectRow({ p, gone }: { p: ProjectSummary; gone: Set<string> }) {
-  const rename = async (): Promise<void> => {
-    const name = await promptDialog(`New name for ${p.name}`, p.name);
-    if (name && name.trim() !== p.name)
-      await act<ProjectActionResult>(
-        `/hub/api/projects/${p.id}/rename`,
-        { name: name.trim() },
-        (d) => d.message,
-      );
-  };
-  // One folder: its path is the row's meta line. Several, or one that is gone: each on its own line, with Forget.
-  const listed = p.roots.length > 1 || p.roots.some((root) => gone.has(root));
-  return (
-    <li className="set-line set-proj" data-project={p.id}>
-      <Folder size={16} className="set-proj-icon" aria-hidden="true" />
-      <div className="set-who">
-        <span className="row-title">{p.name}</span>
-        {listed ? null : (
-          <span className="meta set-mono" title={p.roots[0]}>
-            {tilde(p.roots[0] ?? "")}
-          </span>
-        )}
-        {listed ? (
-          <ul className="plain folders" aria-label={`Folders of ${p.name}`}>
-            {p.roots.map((root) => {
-              const missing = gone.has(root);
-              return (
-                <li key={root} className={missing ? "gone" : ""}>
-                  <span className="meta set-mono" title={root}>
-                    {tilde(root)}
-                  </span>
-                  {missing ? <span className="set-gone">folder is gone</span> : null}
-                  <UiButton
-                    type="button"
-                    variant={missing ? "outline" : "ghost"}
-                    size="xs"
-                    aria-label={`${missing ? "Forget the missing folder" : "Forget"} ${root}`}
-                    onClick={async (e) => {
-                      const row = e.currentTarget.closest("li");
-                      return (
-                        (!missing ||
-                          (await confirmDialog(
-                            `${root} is gone. Forgetting it archives its pages. Their notes are kept.`,
-                            true,
-                            { title: "Forget missing folder?", action: "Forget folder" },
-                          ))) &&
-                        act<ProjectActionResult>(
-                          `/hub/api/projects/${p.id}/forget-root`,
-                          { root, drop: missing },
-                          (d) => d.message,
-                          row,
-                        )
-                      );
-                    }}
-                  >
-                    {missing ? "Forget the missing folder" : "Forget"}
-                  </UiButton>
-                </li>
-              );
-            })}
-          </ul>
-        ) : null}
-        {p.same_as ? (
-          <p className="same">
-            {`Same repository as ${p.same_as.name}. `}
-            <UiButton
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={async (e) => {
-                const row = e.currentTarget.closest("li");
-                const into = p.same_as!;
-                return (
-                  (await confirmDialog(
-                    `The folders and pages of ${p.name} move into ${into.name}. ${p.name} goes away.`,
-                    true,
-                    { title: `Merge ${p.name} into ${into.name}?`, action: "Merge" },
-                  )) &&
-                  act<ProjectActionResult>(
-                    `/hub/api/projects/${into.id}/merge`,
-                    { from: p.id },
-                    (d) => d.message,
-                    row,
-                  )
-                );
-              }}
-            >
-              {`Merge into ${p.same_as.name}`}
-            </UiButton>
-          </p>
-        ) : null}
-      </div>
-      {/* Quiet until the row is hovered or focused, so the row reads as the artboard's (the count flush right); always
-          there on touch. */}
-      <UiButton
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        className="set-rename"
-        title="Rename"
-        aria-label={`Rename ${p.name}`}
-        onClick={rename}
-      >
-        <Icon name="pencil" size={14} />
-      </UiButton>
-      <span className="set-count">{`${p.pages} open`}</span>
-    </li>
-  );
-}
-
 // ── the page ──
 
 interface Loaded {
   settings: SettingsResponse;
   access: ShareListResponse;
   asks: AccessRequestsResponse;
-  projects: ProjectSummary[];
-  pages: ShellPage[];
 }
 
-async function loadSettings(_: null, signal: AbortSignal): Promise<Loaded> {
-  const [settings, access, asks, projectList, pageList] = await Promise.all([
+async function loadSettings(signal: AbortSignal): Promise<Loaded> {
+  const [settings, access, asks] = await Promise.all([
     get<SettingsResponse>("/hub/api/settings", signal),
     get<ShareListResponse>("/hub/api/people", signal),
     get<AccessRequestsResponse>("/hub/api/people/requests", signal),
-    get<ProjectsResponse>("/hub/api/projects", signal),
-    get<PagesResponse>("/hub/api/pages", signal),
   ]);
-  return { settings, access, asks, projects: projectList.projects, pages: pageList.pages };
+  return { settings, access, asks };
 }
 
 export function SettingsView(): ReactElement {
   // Not on the pulse: Settings is forms under the owner's hands, and reading it has the server ask Tailscale again.
-  // The people waiting for access are counted on the sidebar's gear, which does follow the pulse. A restart is read
+  // The people waiting for access are counted in the header, which does follow the pulse. A restart is read
   // (reloadForPulse): this server's version and the service's line describe another server then.
-  const { loaded, error } = useLoad(null, loadSettings, { pulse: false });
-  if (!loaded && !error) return <ViewSkeleton title="Settings" />;
-  return <SettingsPage data={loaded?.data ?? null} error={error} />;
+  const { data, error: refused } = useLoad(loadSettings);
+  // The projects come with the list: the forms start on the first of them, so they wait for it. Without them a form would
+  // start on "Every page".
+  const listed = useHub((s) => s.listed);
+  const unread = useHub((s) => !s.listed && s.status === "error");
+  const error = refused || (unread ? "Could not read your projects." : null);
+  return (
+    <div className="set-page">
+      <h1>Settings</h1>
+      {error ? (
+        <Alert variant="destructive">
+          <AlertDescription>
+            <p>{error}</p>
+            <UiButton type="button" variant="outline" size="sm" onClick={() => reload()}>
+              Try again
+            </UiButton>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {data && listed ? <SettingsBody {...data} /> : error ? null : <ViewSkeleton />}
+    </div>
+  );
 }
 
-function SettingsPage({
-  data,
-  error,
-}: {
-  data: Loaded | null;
-  error: string | null;
-}): ReactElement {
-  const alert = error ? (
-    <Alert variant="destructive">
-      <AlertDescription>
-        <p>{error}</p>
-        <UiButton type="button" variant="outline" size="sm" onClick={() => reload()}>
-          Try again
-        </UiButton>
-      </AlertDescription>
-    </Alert>
-  ) : null;
-  if (!data)
-    return (
-      <>
-        <ViewHeader title="Settings" />
-        <div className="set-page">{alert}</div>
-      </>
-    );
-  return <SettingsBody {...data} alert={alert} />;
-}
-
-function SettingsBody({
-  settings,
-  access,
-  asks,
-  projects,
-  pages,
-  alert,
-}: Loaded & { alert: ReactNode }): ReactElement {
+function SettingsBody({ settings, access, asks }: Loaded): ReactElement {
+  const projects = useHub((s) => s.projects);
   const defaultMode = settings.review.auto ? "auto" : "hold";
   const net = settings.network;
   const waiting = asks.waiting.length;
@@ -1658,380 +1342,243 @@ function SettingsBody({
         ? "On while this process runs: it was started to stay on, but no service starts it again after a restart of the computer."
         : `Off: it stops after ${plural(always.idle_minutes ?? 30, "minute")} without use, and the next command starts it again.`;
   const ownSwitch = new Map(asks.switch.projects.map((p) => [p.id, p.on]));
-  const viewing = settings.review.viewing;
-  const gone = new Set(settings.gone_folders);
-  // New link is a button in the card's head, as on the artboard: it opens the form under the head, and the form
-  // closes again once a link is made.
-  const [linkOpen, setLinkOpen] = useState(false);
-  const newLink = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!linkOpen) return;
-    const part = document.getElementById("set-h-new-link");
-    (part?.parentElement?.querySelector<HTMLInputElement>("input[name=name]") ?? part)?.focus();
-  }, [linkOpen]);
+  // A project with a choice of its own is listed whatever the list hides: its switch is how the owner takes it back.
+  const switches = [
+    ...projects,
+    ...asks.switch.projects.filter((p) => !projects.some((q) => q.id === p.id)),
+  ];
   return (
     <>
-      <ViewHeader title="Settings" />
-      <div className="set-page">
-        <p className="summary set-intro">
-          Who can review, where this server is reachable, and how.
-        </p>
-        {alert}
-        <nav className="set-nav" aria-label="Settings sections">
-          {/* In-page jumps without a fragment: a fragment change is a popstate, and the shell would read the view again. */}
-          {PARTS.map((p) => {
-            const n = p.id === "people" ? waiting : 0;
-            return (
-              <a
-                key={p.id}
-                href={`#set-${p.id}`}
-                className={n ? "waiting" : ""}
-                aria-label={n ? `${p.label}, ${n} waiting` : undefined}
-                onClick={(e) => {
-                  e.preventDefault();
-                  // The section takes focus too, so the next Tab goes into it, not on to the next pill.
-                  const section = document.getElementById(`set-${p.id}`);
-                  if (!section) return;
-                  section.tabIndex = -1;
-                  section.scrollIntoView({ block: "start" });
-                  section.focus({ preventScroll: true });
-                }}
-              >
-                {p.label}
-                {n ? <span className="n">{n}</span> : null}
-              </a>
-            );
-          })}
-        </nav>
-
-        <section id="set-people" className="set" aria-labelledby="set-people-h">
-          <CardHead
-            id="people"
-            title="People and access"
-            about={
-              <Words text="Who may open your pages from another device, and what they reach. A link works for one browser: the first one that opens it. At a terminal: `austere-axi share`." />
-            }
-            action={
-              <UiButton
-                ref={newLink}
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-expanded={linkOpen}
-                onClick={() => setLinkOpen((open) => !open)}
-              >
-                <ShapeIcon shapes={PLUS} size={14} width={2} />
-                New link
-              </UiButton>
-            }
-          />
-          {linkOpen ? (
-            <Part id="new-link" title="New link" count={null}>
-              <NewLinkForm
-                pages={pages}
-                projects={projects}
-                defaultMode={defaultMode}
-                reachable={net.share != null}
-                onMade={() => {
-                  // Focus goes back to the button that opened the form before the form goes.
-                  newLink.current?.focus();
-                  setLinkOpen(false);
-                }}
-              />
-            </Part>
-          ) : null}
-          {/* Requests sit straight under the head, each with its own Request pill: no heading, no empty line. */}
-          {waiting ? (
-            <ul className="set-asks" aria-label="Waiting for access">
-              {asks.waiting.map((q) => (
-                <RequestRow key={q.id} q={q} projects={projects} defaultMode={defaultMode} />
+      <section id="set-people" className="set" aria-labelledby="set-people-h">
+        <CardHead
+          id="people"
+          title="People and access"
+          about={
+            <Words text="Who may open your pages from another device, and what they reach. To invite someone, open a page and choose Share: a link works for one browser, the first one that opens it. At a terminal: `austere-axi share`." />
+          }
+        />
+        {/* Requests sit straight under the head, each with its own Request pill: no heading, no empty line. */}
+        {waiting ? (
+          <ul className="set-asks" aria-label="Waiting for access">
+            {asks.waiting.map((q) => (
+              <RequestRow key={q.id} q={q} projects={projects} defaultMode={defaultMode} />
+            ))}
+          </ul>
+        ) : null}
+        {access.links.length ? (
+          <Part id="links" title="Links nobody has opened yet" count={access.links.length}>
+            <ul className="set-lines">
+              {access.links.map((l) => (
+                <LinkRow key={l.id} l={l} />
               ))}
             </ul>
-          ) : null}
-          {access.links.length ? (
-            <Part id="links" title="Links nobody has opened yet" count={access.links.length}>
-              <ul className="set-lines">
-                {access.links.map((l) => (
-                  <LinkRow key={l.id} l={l} />
+          </Part>
+        ) : null}
+        {access.devices.length ? (
+          <Part id="devices" title="Devices with access" count={access.devices.length}>
+            <div className="set-devices">
+              <div className="set-dev-head" aria-hidden="true">
+                {["Device", "Got in by", "Reaches", "Notes go", "Last seen", ""].map((t, i) => (
+                  <span key={i}>{t}</span>
                 ))}
-              </ul>
-            </Part>
-          ) : null}
-          {access.devices.length ? (
-            <Part id="devices" title="Devices with access" count={access.devices.length}>
-              <div className="set-devices">
-                <div className="set-dev-head" aria-hidden="true">
-                  {["Device", "Got in by", "Reaches", "Notes go", "Last seen", ""].map((t, i) => (
-                    <span key={i}>{t}</span>
-                  ))}
-                </div>
-                <ul className="set-dev-list">
-                  {access.devices.map((d) => (
-                    <DeviceRow key={d.id} d={d} projects={projects} />
-                  ))}
-                </ul>
               </div>
-            </Part>
-          ) : null}
-          {asks.blocked.length ? (
-            <Part id="blocked" title="Blocked" count={asks.blocked.length}>
-              <ul className="set-lines">
-                {asks.blocked.map((q) => (
-                  <li key={q.id} className="set-line">
-                    <div className="set-who">
-                      <span className="row-title">{q.name}</span>
-                      <span className="meta">
-                        {[q.addr, q.host, q.browser, when(q.decidedAt)].filter(Boolean).join(" · ")}
-                      </span>
-                    </div>
-                  </li>
+              <ul className="set-dev-list">
+                {access.devices.map((d) => (
+                  <DeviceRow key={d.id} d={d} projects={projects} />
                 ))}
               </ul>
-            </Part>
-          ) : null}
-          {/* Where browsers without a link may ask: one switch row each, the state in its meta line. */}
-          <div className="switches">
-            <SwitchBox label="Every page" on={asks.switch.all} project={null} />
-            {projects.map((p) => (
-              <SwitchBox
-                key={p.id}
-                label={p.name}
-                on={ownSwitch.get(p.id) ?? asks.switch.all}
-                own={ownSwitch.has(p.id)}
-                project={p.id}
-              />
-            ))}
-          </div>
-        </section>
-
-        <section id="set-network" className="set" aria-labelledby="set-network-h">
-          <CardHead
-            id="network"
-            title="Network"
-            about="Where this server can be reached. It never listens on every address."
-          />
-          <div className="set-block">
-            <span className="set-title">Answers on</span>
-            <ul className="plain set-addrs">
-              {net.addresses.map((a) => (
-                <li key={a.url} data-kind={a.kind}>
-                  <code>{a.url}</code>
-                  <span className="k">{KIND[a.kind]}</span>
-                  {net.share?.url === a.url ? (
-                    <span className="set-pill">Address to share</span>
-                  ) : null}
+            </div>
+          </Part>
+        ) : null}
+        {settings.review.viewing.length ? (
+          <Part id="viewing" title="On pages now" count={settings.review.viewing.length}>
+            <ul className="set-viewing">
+              {settings.review.viewing.map((v) => (
+                <li key={v.id}>
+                  <a className="row-title" href={openLink(v.id)} title={v.file}>
+                    {v.title}
+                  </a>
+                  <span className="meta">
+                    {v.viewers.map((x) => (x.role === "owner" ? "you" : x.name)).join(", ")}
+                  </span>
                 </li>
               ))}
             </ul>
-          </div>
-          <div className="set-block">
-            <span className="set-title">Address to share</span>
-            <div className="share-addr">
-              {net.share ? (
-                <>
-                  <code>{net.share.url}</code>
-                  <UiButton
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-label="Copy share address"
-                    onClick={() => copy(net.share!.url, "The address")}
-                  >
-                    Copy
-                  </UiButton>
-                  <span className="meta">{FROM[net.share.from]}</span>
-                </>
-              ) : (
-                <span className="warn">
-                  None: only this computer can reach the server, so no link can be shared. Start
-                  Tailscale, switch on the local network below, or set AUSTERE_AXI_HOST at a
-                  terminal.
-                </span>
-              )}
-            </div>
-          </div>
-          <div className="set-block" data-slot="tailscale">
-            <div className="set-switch-text">
-              <span className="set-title">Tailscale</span>
-              <span className="meta">
-                {net.tailscale
-                  ? `On · ${net.tailscale.dns_name || net.tailscale.ip}`
-                  : "Off: not running here."}
-              </span>
-            </div>
-          </div>
-          <div className="set-block setting" data-slot="tailscale-identity">
-            <TailscaleNames
-              on={net.tailscale_names}
-              projects={projects}
-              defaultMode={defaultMode}
-            />
-          </div>
-          <div className="set-block setting" data-slot="local-network">
-            <LocalNetworkBlock lan={net.lan} />
-          </div>
-          <div className="set-block" data-always={always.mode}>
-            <span className="set-title">Always on</span>
-            <span className="meta">{alwaysText}</span>
-            {always.mode === "service" ? null : (
-              <>
-                <span className="meta">To keep it running, at a terminal:</span>
-                <Command cmd="austere-axi server install" />
-              </>
-            )}
-          </div>
-        </section>
-
-        <section id="set-review" className="set" aria-labelledby="set-review-h">
-          <CardHead
-            id="review"
-            title="Review defaults"
-            about={
-              <Words text="For reviewers you let in from now on, unless you say otherwise when you share or approve. Those already in keep their own. At a terminal: `austere-axi share default hold|auto`." />
-            }
-          />
-          <DefaultMode review={settings.review}>
-            <fieldset className="modes">
-              <legend>A new reviewer's notes</legend>
-              <ModeOption
-                value="hold"
-                text="Hold notes for me"
-                about="You read each note and decide which ones the agent gets"
-              />
-              <ModeOption
-                value="auto"
-                text="Send notes straight to the agent"
-                about="They reach it without you reading them first"
-              />
-            </fieldset>
-          </DefaultMode>
-          {viewing.length ? (
-            <Part id="viewing" title="On pages now" count={viewing.length}>
-              <ul className="set-viewing">
-                {viewing.map((v) => (
-                  <li key={v.id}>
-                    <a className="row-title" href={`/hub/open/${v.id}`} title={v.file}>
-                      {v.title}
-                    </a>
+          </Part>
+        ) : null}
+        {asks.blocked.length ? (
+          <Part id="blocked" title="Blocked" count={asks.blocked.length}>
+            <ul className="set-lines">
+              {asks.blocked.map((q) => (
+                <li key={q.id} className="set-line">
+                  <div className="set-who">
+                    <span className="row-title">{q.name}</span>
                     <span className="meta">
-                      {v.viewers.map((x) => (x.role === "owner" ? "you" : x.name)).join(", ")}
+                      {[q.addr, q.host, q.browser, when(q.decidedAt)].filter(Boolean).join(" · ")}
                     </span>
-                  </li>
-                ))}
-              </ul>
-            </Part>
-          ) : null}
-        </section>
-
-        <section id="set-projects" className="set" aria-labelledby="set-projects-h">
-          <CardHead
-            id="projects"
-            title="Projects"
-            about={
-              <Words text="A project is a name and the folders its pages live in. Worktrees of one repository share a project. At a terminal: `austere-axi project`." />
-            }
-          />
-          {projects.length ? (
-            <ul className="set-lines set-flush">
-              {projects.map((p) => (
-                <ProjectRow key={p.id} p={p} gone={gone} />
+                  </div>
+                </li>
               ))}
             </ul>
-          ) : (
-            <div className="set-block">
-              <Empty>
-                <Words text="No projects yet. Open a page with `austere-axi open <file>` and its project appears here." />
-              </Empty>
-            </div>
-          )}
-          {/* Only when there is something to put away. */}
-          {settings.missing ? (
-            <div className="missing set-foot">
-              <span>
-                {`${plural(settings.missing, "page")} opened for review ${settings.missing === 1 ? "has" : "have"} a file that is gone. Archiving keeps ${settings.missing === 1 ? "its" : "their"} notes.`}
-              </span>
-              <UiButton
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  act<ProjectActionResult>(
-                    "/hub/api/projects/archive-missing",
-                    {},
-                    (d) => d.message,
-                  )
-                }
-              >
-                Archive missing pages
-              </UiButton>
-            </div>
+          </Part>
+        ) : null}
+        {/* Where browsers without a link may ask: one switch row each, the state in its meta line. */}
+        <div className="switches">
+          <SwitchBox label="Every page" on={asks.switch.all} project={null} />
+          {switches.length ? (
+            <details className="set-more">
+              <summary>One project at a time</summary>
+              {switches.map((p) => (
+                <SwitchBox
+                  key={p.id}
+                  label={p.name}
+                  on={ownSwitch.get(p.id) ?? asks.switch.all}
+                  own={ownSwitch.has(p.id)}
+                  project={p.id}
+                />
+              ))}
+            </details>
           ) : null}
-        </section>
+        </div>
+        <DefaultMode review={settings.review}>
+          <fieldset className="modes">
+            <legend>Notes of people you let in from now on</legend>
+            <ModeOption
+              value="hold"
+              text="Hold notes for me"
+              about="You read each note and decide which ones the agent gets"
+            />
+            <ModeOption
+              value="auto"
+              text="Send notes straight to the agent"
+              about="They reach it without you reading them first"
+            />
+          </fieldset>
+        </DefaultMode>
+      </section>
 
-        <section id="set-notifications" className="set" aria-labelledby="set-notifications-h">
-          <CardHead
-            id="notifications"
-            title="Notifications"
-            about="How you learn that a page needs you while the hub is in the background. The number of such pages is always in the tab's title."
-          />
-          <div className="set-block setting" data-slot="notify">
-            <NotifyBlock />
-          </div>
-          <div className="set-block" data-slot="install">
-            <span className="set-title">A window of its own</span>
-            <span className="meta">
-              {window.matchMedia("(display-mode: standalone)").matches
-                ? "This is the installed app: its icon shows how many pages need you."
-                : window.isSecureContext
-                  ? "In Chrome or Edge, open the browser's menu and choose “Install austere-axi hub” (Chrome lists it under “Cast, save and share”, Edge under “Apps”). The hub then opens in its own window, and its icon shows how many pages need you."
-                  : "Not available at this address either: a browser installs the hub as an app under the same rule."}
-            </span>
-            {always.mode === "service" || !window.isSecureContext ? null : (
-              <span className="meta">
-                The window, the count and notifications work only while this server runs: see Always
-                on, under Network.
+      <section id="set-network" className="set" aria-labelledby="set-network-h">
+        <CardHead
+          id="network"
+          title="Network"
+          about="Where this server can be reached. It never listens on every address."
+        />
+        <div className="set-block">
+          <span className="set-title">Answers on</span>
+          <ul className="plain set-addrs">
+            {net.addresses.map((a) => (
+              <li key={a.url} data-kind={a.kind}>
+                <code>{a.url}</code>
+                <span className="k">{KIND[a.kind]}</span>
+                {net.share?.url === a.url ? (
+                  <span className="set-pill">Address to share</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="set-block">
+          <span className="set-title">Address to share</span>
+          <div className="share-addr">
+            {net.share ? (
+              <>
+                <code>{net.share.url}</code>
+                <UiButton
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label="Copy share address"
+                  onClick={() => HUB_IO.copy(net.share!.url, "The address")}
+                >
+                  Copy
+                </UiButton>
+                <span className="meta">{FROM[net.share.from]}</span>
+              </>
+            ) : (
+              <span className="warn">
+                None: only this computer can reach the server, so no link can be shared. Start
+                Tailscale, switch on the local network below, or set AUSTERE_AXI_HOST at a terminal.
               </span>
             )}
           </div>
-        </section>
-
-        <section id="set-appearance" className="set" aria-labelledby="set-appearance-h">
-          <CardHead
-            id="appearance"
-            title="Appearance"
-            about="How the hub and your review pages look on this server. Reviewers' browsers follow their own setting."
-          />
-          <ThemeMode />
-        </section>
-
-        <section id="set-about" className="set" aria-labelledby="set-about-h">
-          <div className="set-head">
-            <h2 id="set-about-h">About</h2>
+        </div>
+        <div className="set-block" data-slot="tailscale">
+          <div className="set-switch-text">
+            <span className="set-title">Tailscale</span>
+            <span className="meta">
+              {net.tailscale
+                ? `On · ${net.tailscale.dns_name || net.tailscale.ip}`
+                : "Off: not running here."}
+            </span>
           </div>
-          <dl className="facts">
-            <dt>Version</dt>
-            <dd>{settings.about.version}</dd>
-            <dt>State folder</dt>
-            <dd>
-              <code title={settings.about.state_dir}>{tilde(settings.about.state_dir)}</code>
-            </dd>
-            <dt>Port</dt>
-            <dd>{String(net.port)}</dd>
-          </dl>
-          <div className="set-block">
-            {settings.about.newer_cli ? (
-              <p className="warn note-older">
-                <Words
-                  text={`This server runs ${settings.about.version}, older than the austere-axi ${settings.about.newer_cli} you use at the terminal. Restart it to update: \`austere-axi server restart\`.`}
-                />
-              </p>
-            ) : null}
-            <p className="meta">
-              <Words text="Stays at a terminal: anything that runs a command, such as `server install`." />
-            </p>
-          </div>
-        </section>
-      </div>
+        </div>
+        <div className="set-block setting" data-slot="tailscale-identity">
+          <TailscaleNames on={net.tailscale_names} projects={projects} defaultMode={defaultMode} />
+        </div>
+        <div className="set-block setting" data-slot="local-network">
+          <LocalNetworkBlock lan={net.lan} />
+        </div>
+        <div className="set-block" data-always={always.mode}>
+          <span className="set-title">Always on</span>
+          <span className="meta">{alwaysText}</span>
+          {always.mode === "service" ? null : (
+            <>
+              <span className="meta">To keep it running, at a terminal:</span>
+              <Command cmd="austere-axi server install" />
+            </>
+          )}
+        </div>
+      </section>
+
+      <section id="set-notifications" className="set" aria-labelledby="set-notifications-h">
+        <CardHead
+          id="notifications"
+          title="Notifications"
+          about="How you learn that a page needs you while austere is in the background. The number of such pages is always in the tab's title."
+        />
+        <div className="set-block setting" data-slot="notify">
+          <NotifyBlock />
+        </div>
+        <div className="set-block" data-slot="install">
+          <span className="set-title">A window of its own</span>
+          <span className="meta">
+            {window.matchMedia("(display-mode: standalone)").matches
+              ? "This is the installed app: its icon shows how many pages need you."
+              : window.isSecureContext
+                ? "In Chrome or Edge, open the browser's menu and choose “Install austere-axi hub” (Chrome lists it under “Cast, save and share”, Edge under “Apps”). austere then opens in its own window, and its icon shows how many pages need you."
+                : "Not available at this address either: a browser installs austere as an app under the same rule."}
+          </span>
+          {always.mode === "service" || !window.isSecureContext ? null : (
+            <span className="meta">
+              The window, the count and notifications work only while this server runs: see Always
+              on, under Network.
+            </span>
+          )}
+        </div>
+      </section>
+
+      <section id="set-theme" className="set" aria-labelledby="set-theme-h">
+        <CardHead
+          id="theme"
+          title="Theme"
+          about="How the list and your review pages look. Reviewers' browsers follow their own setting."
+        />
+        <ThemeMode />
+      </section>
+
+      <footer className="set-about">
+        {settings.about.newer_cli ? (
+          <p className="warn note-older">
+            <Words
+              text={`This server runs ${settings.about.version}, older than the austere-axi ${settings.about.newer_cli} you use at the terminal. Restart it to update: \`austere-axi server restart\`.`}
+            />
+          </p>
+        ) : null}
+        <p className="meta">
+          {`austere-axi ${settings.about.version} · data in `}
+          <code title={settings.about.state_dir}>{tilde(settings.about.state_dir)}</code>
+        </p>
+      </footer>
     </>
   );
 }

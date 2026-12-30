@@ -8,6 +8,7 @@ import type { ChatSummary } from "../shared/hub-api.ts";
 import type { AgentSessionRow } from "./agent-sessions.ts";
 import { SESSION_ID } from "./caller.ts";
 import type { Caller, CallerHarness } from "./caller.ts";
+import { fileByChat } from "./projects.ts";
 
 const AGENTS: Record<CallerHarness, string> = {
   omp: "omp",
@@ -53,8 +54,10 @@ export function findChatFile(
 /** What a transcript says of its chat. */
 interface ChatFile {
   title?: string;
-  /** The first line of the first message: a name for a chat without a title. */
+  /** The first message, when it can name a chat without a title: see `asName`. */
   prompt?: string;
+  /** When the chat started. */
+  started?: number;
   /** The folder the chat started in. */
   cwd?: string;
 }
@@ -76,6 +79,13 @@ function oneLine(v: unknown): string | undefined {
   return line.length > 100 ? `${line.slice(0, 99).trimEnd()}…` : line || undefined;
 }
 
+/** A first message as the chat's name: only when all of it is one short line. A longer one is mostly a program's, the same for every chat. */
+function asName(message: string | undefined): string | undefined {
+  return message && message.length <= 80 && !/[\r\n]|^<command-/.test(message)
+    ? oneLine(message)
+    : undefined;
+}
+
 type Entry = Record<string, unknown>;
 const obj = (v: unknown): Entry => (v && typeof v === "object" ? (v as Entry) : {});
 
@@ -90,17 +100,29 @@ function entries(text: string): Entry[] {
   });
 }
 
-/** What the user typed in a message entry of any of the three formats; undefined for anything else. */
+/** What the user typed in a message entry of any of the three formats, whole; undefined for anything else. */
 function typed(e: Entry): string | undefined {
   const message = obj(e.message);
   if (e.type === "event_msg" && obj(e.payload).type === "user_message")
-    return oneLine(obj(e.payload).message);
+    return whole([obj(e.payload).message]);
   if (e.isMeta || message.role !== "user") return undefined;
-  const texts = Array.isArray(message.content)
-    ? message.content.map((c) => obj(c).text)
-    : [message.content];
-  // A leading tag is what the harness added: a reminder, a slash command.
-  return texts.map(oneLine).find((t) => t && !t.startsWith("<"));
+  return whole(
+    Array.isArray(message.content) ? message.content.map((c) => obj(c).text) : [message.content],
+  );
+}
+
+/** What a harness puts before the user's own words. A slash command is the user's, but /clear only starts the chat. */
+const TAG =
+  "(?:system-reminder|local-command-[a-z]+|bash-[a-z]+|environment_context|user_instructions|ide_[a-z_]+|task-notification)";
+const WRAPPED = new RegExp(`^(?:<(${TAG})\\b[^>]*>[^]*?</\\1>\\s*)+`);
+const HARNESS = new RegExp(
+  `^<${TAG}\\b|^(?:<command-message>[^<]*</command-message>\\s*)?<command-name>/clear<`,
+);
+
+/** A message's texts together, without the harness's. */
+function whole(texts: unknown[]): string | undefined {
+  const own = texts.flatMap((t) => (typeof t === "string" ? [t.trim().replace(WRAPPED, "")] : []));
+  return own.filter((t) => t && !HARNESS.test(t)).join("\n") || undefined;
 }
 
 const cache = new Map<string, { stamp: string; chat: ChatFile }>();
@@ -126,7 +148,10 @@ function readChatFile(harness: CallerHarness, sessionId: string, file: string): 
       fs.closeSync(fd);
     }
     const chat: ChatFile = {
-      prompt: head.map(typed).find(Boolean),
+      prompt: asName(head.map(typed).find(Boolean)),
+      started: head
+        .map((e) => Date.parse(String(e.timestamp ?? obj(e.payload).timestamp)))
+        .find(Number.isFinite),
       cwd: head
         .map((e) => e.cwd ?? obj(e.payload).cwd)
         .find((v): v is string => typeof v === "string" && path.isAbsolute(v)),
@@ -162,11 +187,18 @@ export function saveChat(db: sqlite.DatabaseSync, row: AgentSessionRow): void {
   if (!chat) return;
   db.prepare(
     `UPDATE agent_sessions SET session_file = ?, start_cwd = COALESCE(?, start_cwd),
-       title = COALESCE(?, title, ?) WHERE id = ?`,
-  ).run(file, chat.cwd ?? null, chat.title ?? null, chat.prompt ?? null, row.id);
+       started_at = COALESCE(?, started_at), title = COALESCE(?, title, ?) WHERE id = ?`,
+  ).run(
+    file,
+    chat.cwd ?? null,
+    chat.started ?? null,
+    chat.title ?? null,
+    chat.prompt ?? null,
+    row.id,
+  );
 }
 
-/** Save every chat that wrote a page: those from before titles were saved, and titles changed since. */
+/** Save every chat that wrote a page: those from before titles were saved, and titles changed since. Then the projects of pages from before that was noted. */
 export function saveChats(db: sqlite.DatabaseSync): void {
   for (const row of db
     .prepare(
@@ -174,6 +206,8 @@ export function saveChats(db: sqlite.DatabaseSync): void {
     )
     .all() as unknown as AgentSessionRow[])
     saveChat(db, row);
+  for (const a of db.prepare("SELECT id FROM artifacts WHERE chat_project_id IS NULL").all())
+    fileByChat(db, String(a.id));
 }
 
 /**
@@ -227,6 +261,8 @@ export function describeChat(row: AgentSessionRow): ChatSummary {
     id: row.id,
     agent: AGENTS[row.harness] ?? row.harness,
     title: live?.title ?? row.title ?? live?.prompt ?? null,
+    // Without its file: when it first worked on a page.
+    started_at: live?.started ?? row.started_at ?? row.first_seen,
     folder: folder ? path.basename(folder) || folder : null,
     resume:
       live && row.session_file
@@ -250,6 +286,10 @@ export const LAST_CHAT = `COALESCE(
    WHERE r.artifact_id = a.id ORDER BY r.rev DESC LIMIT 1),
   (SELECT agent_session_id FROM page_sessions WHERE artifact_id = a.id AND role <> 'listener' ORDER BY at DESC LIMIT 1))`;
 
+/** SQL: the `agent_sessions.id` of the chat that made artifact `a`. */
+export const FIRST_CHAT =
+  "(SELECT agent_session_id FROM page_sessions WHERE artifact_id = a.id AND role = 'author' ORDER BY at LIMIT 1)";
+
 /** The chat that last wrote a page, and the one that made it when that was another. */
 export function pageChats(
   db: sqlite.DatabaseSync,
@@ -260,9 +300,7 @@ export function pageChats(
       .prepare(`SELECT s.* FROM artifacts a JOIN agent_sessions s ON s.id = ${id} WHERE a.id = ?`)
       .get(artifactId) as unknown as AgentSessionRow | undefined;
   const last = get(LAST_CHAT);
-  const first = get(
-    "(SELECT agent_session_id FROM page_sessions WHERE artifact_id = a.id AND role = 'author' ORDER BY at LIMIT 1)",
-  );
+  const first = get(FIRST_CHAT);
   return {
     chat: last ? describeChat(last) : null,
     madeBy: first && first.id !== last?.id ? describeChat(first) : undefined,

@@ -145,6 +145,10 @@ export function recordRevision(
         cause?.from ?? null,
         cause?.to ?? null,
       );
+    db.prepare("UPDATE artifacts SET updated_at = MAX(updated_at, ?) WHERE id = ?").run(
+      at,
+      artifactId,
+    );
     writeIndex(
       db,
       artifactId,

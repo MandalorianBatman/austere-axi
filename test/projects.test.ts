@@ -7,7 +7,6 @@ import path from "node:path";
 import { test } from "node:test";
 import type * as sqlite from "node:sqlite";
 import { Hub, openDatabase } from "../src/cli/hub.ts";
-import { shellProjects } from "../src/cli/hub-api.ts";
 import {
   addRoot,
   copyLabel,
@@ -1047,22 +1046,6 @@ test("two clones of one repository: the newer project gets a merge hint, nothing
       undefined,
       "another repository: no hint",
     );
-    const hints = shellProjects(hub, () => false).filter((p) => p.same_as);
-    assert.deepEqual(
-      hints.map((p) => [p.id, p.same_as]),
-      [
-        [
-          newer.id,
-          {
-            id: older.id,
-            name: "austere-axi",
-            merge: `austere-axi project merge austere-axi ${newer.id}`,
-          },
-        ],
-      ],
-      "the hub shows the hint, as a command to run",
-    );
-
     // The owner follows the hint: one project, the first clone is its main root, and the hint is gone.
     mergeProjects(db, "austere-axi", newer.id);
     projects = listProjects(db).filter((p) => p.name !== "austere-cloud");

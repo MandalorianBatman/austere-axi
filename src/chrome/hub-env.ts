@@ -1,7 +1,6 @@
 // What the server wrote into the hub page (src/cli/server.ts), and the one formatter that needs it.
 import type { HubBoot } from "../shared/hub-api.ts";
 export const BOOT: HubBoot = (window as Window & { __AUSTERE_HUB__?: HubBoot }).__AUSTERE_HUB__ ?? {
-  version: "",
   home: "",
   sep: "/",
 };

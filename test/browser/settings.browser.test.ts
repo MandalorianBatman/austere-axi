@@ -1,7 +1,6 @@
-// Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH): the hub's Settings on a
-// seeded state dir. Each section loads; a request is approved, a link made and a device revoked from the page;
-// the default for new reviewers' notes is saved; a project is renamed; a reviewer gets 403 and another site's
-// POST is refused. Set HUB_SHOTS to a folder to keep screenshots at 1280 and 390 px.
+// Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH): Settings on a seeded state dir. Each section
+// loads; a request is approved and a device revoked from the page; the default for new reviewers' notes is saved; a
+// reviewer gets 403 and another site's POST is refused. Set HUB_SHOTS to a folder to keep screenshots at 1280 and 390 px.
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -16,13 +15,12 @@ import { ownerKey } from "../../src/cli/invites.ts";
 import { claimLink, ownerHeaders } from "../owner.ts";
 import { freePort } from "../port.ts";
 import { waitForHealth } from "../health.ts";
+import { noChat, workDir } from "../work.ts";
 
 const STATE = fs.realpathSync(
   fs.mkdtempSync(path.join(os.tmpdir(), "austere-settings-browser-state-")),
 );
-const WORK = fs.realpathSync(
-  fs.mkdtempSync(path.join(os.tmpdir(), "austere-settings-browser-work-")),
-);
+const WORK = workDir("settings-browser-");
 const CLI = path.resolve("src/cli/main.ts");
 const KEY = ownerKey(STATE);
 const SHOP = path.join(WORK, "shop");
@@ -84,7 +82,7 @@ async function shot(page: Page, name: string) {
     });
 }
 
-/** A signed-in owner tab on Settings at `width`, collecting page errors; . */
+/** A signed-in owner tab on Settings at `width`, collecting page errors. */
 async function ownerTab(
   width = 1280,
 ): Promise<{ page: Page; context: BrowserContext; problems: string[] }> {
@@ -109,6 +107,9 @@ const device = (page: Page, name: string) =>
   page.locator("[data-device]").filter({
     has: page.locator(".row-title", { hasText: new RegExp(`^${name}$`) }),
   });
+
+/** Settings → Network: the form that lets a Tailscale login in. */
+const loginForm = (page: Page) => page.locator('[data-form="tailscale-login"]');
 
 /** Choose an option of a shadcn select by the label of its trigger. */
 async function choose(scope: Locator | Page, trigger: string, option: string | RegExp) {
@@ -139,7 +140,7 @@ before(async () => {
   browser = launched.browser;
   port = await freePort();
   const env: NodeJS.ProcessEnv = {
-    ...process.env,
+    ...noChat(),
     AUSTERE_AXI_STATE_DIR: STATE,
     AUSTERE_AXI_PORT: String(port),
     AUSTERE_AXI_NO_TAILSCALE: "1",
@@ -147,14 +148,6 @@ before(async () => {
     AUSTERE_AXI_NO_OPEN: "1",
     OPENUI_TELEMETRY_DISABLED: "1",
   };
-  for (const name of [
-    "PI_SESSION_ID",
-    "PI_SESSION_FILE",
-    "COPILOT_AGENT_SESSION_ID",
-    "CLAUDE_CODE_SESSION_ID",
-    "DSH_SESSION_ID",
-  ])
-    delete env[name];
   server = spawn(process.execPath, [CLI, "server", "--port", String(port)], {
     env,
     stdio: ["ignore", "ignore", "pipe"],
@@ -215,22 +208,16 @@ after(async () => {
 /** Settings → People: the switch that lets browsers without a link ask for any page (on by default). */
 const everyPage = (page: Page) => part(page, "people").getByRole("switch", { name: "Every page" });
 
-test("settings: every section loads; a request is approved; a link is made; the default for notes is saved", async (t) => {
+test("settings: every section loads; a request is approved; the default for notes is saved", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();
   try {
     // The sections draw once the settings are read: wait for them, not only for the heading.
-    for (const id of ["people", "network", "review", "projects", "about"]) {
+    for (const id of ["people", "network", "notifications", "theme"]) {
       await part(page, id).waitFor();
       assert.ok(await part(page, id).isVisible(), id);
     }
-    assert.equal(
-      (
-        await page.locator(".settings-foot").locator('.count [aria-hidden="true"]').innerText()
-      ).trim(),
-      "1",
-      "one person waits",
-    );
+    assert.equal((await page.locator(".top-link .n").innerText()).trim(), "1", "one person waits");
     // Network: this computer, the address to share, always on, Tailscale names and the local-network switch.
     const net = part(page, "network");
     assert.match(
@@ -295,11 +282,11 @@ test("settings: every section loads; a request is approved; a link is made; the 
     const home = os.homedir();
     const shown = STATE.startsWith(home + path.sep) ? `~${STATE.slice(home.length)}` : STATE;
     assert.match(
-      await part(page, "about").innerText(),
-      new RegExp(`State folder\\s+${shown.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+      await page.locator(".set-about").innerText(),
+      new RegExp(`data in ${shown.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
     );
     assert.equal(
-      await part(page, "about").locator("dl.facts code").getAttribute("title"),
+      await page.locator(".set-about code").getAttribute("title"),
       STATE,
       "the state folder",
     );
@@ -313,7 +300,6 @@ test("settings: every section loads; a request is approved; a link is made; the 
       "only the lists that have rows are headed",
     );
     assert.doesNotMatch(await people.innerText(), /Nobody is asking|None yet|· 0/);
-    assert.equal(await people.locator(".new-link").count(), 0, "the New link form starts closed");
     const bo = page.locator("[data-request]", { hasText: "Bo" });
     assert.match(await bo.innerText(), /Bo asks for access\s*Request/);
     // Deny, then Approve at the right; Block is in the row's ⋯ menu.
@@ -336,31 +322,10 @@ test("settings: every section loads; a request is approved; a link is made; the 
     await letIn.getByRole("button", { name: "Approve" }).click();
     await page.locator("[data-sonner-toast]", { hasText: "Bo is in: project shop" }).waitFor();
     await device(page, "Bo").waitFor();
-    assert.equal(
-      await page.locator(".settings-foot").locator(".count").count(),
-      0,
-      "nobody waits now",
-    );
-
-    // A new link from Settings: New link opens the form (focus in its Name), and once the link is made the form
-    // closes and the link is listed under the links nobody has opened.
-    const newLink = people.getByRole("button", { name: "New link" });
-    assert.equal(await newLink.getAttribute("aria-expanded"), "false");
-    await newLink.click();
-    assert.equal(await newLink.getAttribute("aria-expanded"), "true");
-    await page.waitForFunction(
-      () => document.activeElement?.matches(".new-link input[name=name]") ?? false,
-    );
-    await page.locator(".new-link input[name=name]").fill("Cy");
-    await choose(page.locator(".new-link"), "Page", /Checkout plan/);
-    await page.locator(".new-link").getByRole("button", { name: "Create link" }).click();
-    await page.locator("[data-sonner-toast]", { hasText: "Link for Cy" }).waitFor();
-    await page.locator("[data-link]", { hasText: "Cy" }).waitFor();
-    await page.locator(".new-link").waitFor({ state: "detached" });
-    assert.equal(await newLink.getAttribute("aria-expanded"), "false");
+    assert.equal(await page.locator(".top-link .n").count(), 0, "nobody waits now");
 
     // Review defaults: straight to the agent, then a share that does not say takes it.
-    await part(page, "review").getByLabel("Send notes straight to the agent").check();
+    await part(page, "people").getByLabel("Send notes straight to the agent").check();
     await page.locator("[data-sonner-toast]", { hasText: "go straight to the agent" }).waitFor();
     const made = await call<{ auto: boolean }>("POST", "/api/share", {
       file: path.join(SHOP, "docs", "plan.html"),
@@ -376,6 +341,29 @@ test("settings: every section loads; a request is approved; a link is made; the 
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
+  }
+});
+
+test("settings: On pages now names who has which page open", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const ana = await browser.newContext();
+  const [name, value] = ids.anaCookie.split("=");
+  await ana.addCookies([{ name, value, url: `http://127.0.0.1:${port}` }]);
+  const theirs = await ana.newPage();
+  await theirs.goto(`http://127.0.0.1:${port}/s/${ids.plan}`);
+  await theirs.locator("iframe.frame").waitFor();
+  const { page, context, problems } = await ownerTab();
+  try {
+    const now = part(page, "people").getByRole("region", { name: /On pages now/ });
+    await now
+      .getByRole("listitem")
+      .filter({ hasText: "Checkout plan" })
+      .filter({ hasText: "Ana" })
+      .waitFor();
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+    await ana.close();
   }
 });
 
@@ -416,7 +404,7 @@ test("settings: a read from before a switch's save does not put the switch back"
   }
 });
 
-test("settings: revoke a device, rename a project; a reviewer gets 403; another site's POST is refused", async (t) => {
+test("settings: revoke a device; a reviewer gets 403; another site's POST is refused", async (t) => {
   if (skipReason) return t.skip(skipReason);
   // One more device (Kim) and one unopened link (Jo) of this test's own, so the focus checks below hold whatever the
   // first test left.
@@ -465,14 +453,6 @@ test("settings: revoke a device, rename a project; a reviewer gets 403; another 
     await page.waitForFunction(() => document.activeElement?.id === "set-people-h");
     assert.deepEqual(await people.locator("h3").allInnerTexts(), [], "no empty Parts are left");
 
-    // A project row: its name over its folder, "N open" at the right; no footer while no page is missing.
-    const shop = part(page, "projects").locator("[data-project]", { hasText: "shop" });
-    assert.match(await shop.innerText(), /^shop\s+.*shop\s+2 open$/);
-    assert.equal(await part(page, "projects").locator(".set-foot").count(), 0);
-    await part(page, "projects").getByRole("button", { name: "Rename shop" }).click();
-    await answer(page, "storefront");
-    await page.locator("[data-sonner-toast]", { hasText: "Renamed shop to storefront." }).waitFor();
-    await page.locator(".proj-link", { hasText: "storefront" }).waitFor();
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -495,7 +475,7 @@ test("settings: revoke a device, rename a project; a reviewer gets 403; another 
   for (const route of [
     "/hub/api/settings/review",
     "/hub/api/people/share",
-    "/hub/api/projects/archive-missing",
+    "/hub/api/archive-missing",
   ])
     assert.equal(
       (await call("POST", route, { auto: true, on: true }, reviewer)).status,
@@ -507,17 +487,36 @@ test("settings: revoke a device, rename a project; a reviewer gets 403; another 
   for (const route of [
     "/hub/api/settings/review",
     "/hub/api/people/share",
-    "/hub/api/projects/archive-missing",
+    "/hub/api/archive-missing",
   ])
     assert.equal((await call("POST", route, { auto: true, on: true }, foreign)).status, 403, route);
   assert.equal((await call("GET", "/hub/api/settings", undefined, foreign)).status, 403);
+});
+
+test("settings: no form starts on Every page because the projects could not be read; Try again brings them", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context } = await ownerTab();
+  try {
+    await context.route("**/hub/api/pages*", (route) =>
+      route.fulfill({ status: 500, json: { error: "no" } }),
+    );
+    await page.reload();
+    await page.getByText("Could not read your projects.").waitFor();
+    assert.equal(await page.locator('[data-form="tailscale-login"]').count(), 0);
+    await context.unroute("**/hub/api/pages*");
+    await page.getByRole("button", { name: "Try again" }).click();
+    await page.locator('[data-form="tailscale-login"]').waitFor({ state: "attached" });
+    assert.equal(await page.getByText("Could not read your projects.").count(), 0);
+  } finally {
+    await context.close();
+  }
 });
 
 test("settings at phone width: one column, no sideways scroll", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab(390);
   try {
-    await part(page, "about").waitFor();
+    await part(page, "theme").waitFor();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
@@ -532,14 +531,6 @@ test("settings at phone width: one column, no sideways scroll", async (t) => {
     });
     assert.ok(overflow <= 0, `no sideways scroll (${overflow}px): ${wide}`);
     await shot(page, "settings-390");
-    await page.locator(".set-nav a", { hasText: "Network" }).click();
-    // The card lands just under the top bar, which stays at the top.
-    await page.waitForFunction(() => {
-      const top = document.getElementById("set-network")!.getBoundingClientRect().top;
-      const bar = document.querySelector(".view-h")!.getBoundingClientRect().bottom;
-      return top >= bar && top - bar < 40;
-    });
-    assert.match(page.url(), /view=settings$/, "the jump leaves the address as it is");
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -550,32 +541,29 @@ test("settings forms: a bad entry says why beside the field, Enter submits, the 
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab();
   try {
-    const newLink = part(page, "people").getByRole("button", { name: "New link" });
-    await newLink.click();
-    const form = page.locator(".new-link");
-    // Empty name: no request, a message under the field.
+    const form = loginForm(page);
+    const login = form.getByLabel("Tailscale login");
+    // Empty login: no request, a message under the field.
     let asked = 0;
-    await page.route("**/hub/api/people/share", async (route) => {
+    await page.route("**/hub/api/people/tailscale", async (route) => {
       asked++;
       await new Promise((r) => setTimeout(r, 400));
       await route.continue();
     });
-    await form.getByRole("button", { name: "Create link" }).click();
-    await form.getByText("Enter their name.").waitFor();
+    await form.getByRole("button", { name: "Let in" }).click();
+    await form.getByText("Enter a Tailscale login.").waitFor();
     assert.equal(asked, 0, "nothing sent while the form is invalid");
-    // Keyboard: type a name, Enter. The button is off and says so until the server answers.
-    await form.getByLabel("Name").fill("Gus");
-    await form.getByLabel("Name").press("Enter");
-    await form.getByRole("button", { name: "Creating…" }).waitFor();
-    assert.ok(await form.getByRole("button", { name: "Creating…" }).isDisabled());
-    await page.locator("[data-sonner-toast]", { hasText: "Link for Gus" }).waitFor();
-    await page.locator("[data-link]", { hasText: "Gus" }).waitFor();
+    // Keyboard: type a login, Enter. The button says it is busy until the server answers, and a second Enter is ignored.
+    await login.fill("gus@example.com");
+    await login.press("Enter");
+    const busy = form.getByRole("button", { name: "Letting in…" });
+    await busy.waitFor();
+    assert.equal(await busy.getAttribute("aria-disabled"), "true");
+    await login.press("Enter");
+    await page.locator("[data-sonner-toast]", { hasText: "gus@example.com is in" }).waitFor();
+    await page.locator("[data-device]", { hasText: "gus@example.com" }).waitFor();
     assert.equal(asked, 1);
-    // The form closes and focus goes back to New link; opened again, it starts over.
-    await form.waitFor({ state: "detached" });
-    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "New link");
-    await newLink.click();
-    assert.equal(await form.getByLabel("Name").inputValue(), "", "the form starts over");
+    assert.equal(await login.inputValue(), "", "the form starts over");
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -638,18 +626,12 @@ test("settings: a switch the server refused goes back, with an error toast; unto
     // The browser logs the request it was told to fail: expected.
     problems.splice(0, problems.length, ...problems.filter((p) => !p.includes("Failed to load")));
 
-    // The saved default moves to auto: the new-link form, not touched, shows it too.
-    await part(page, "people").getByRole("button", { name: "New link" }).click();
-    const notes = page.locator(".new-link").getByRole("combobox", { name: "Their notes" });
+    // The saved default moves to auto: a form not touched shows it too.
+    const notes = loginForm(page).getByRole("combobox", { name: "Their notes" });
     assert.match(await notes.innerText(), /Hold notes/);
-    await part(page, "review").getByLabel("Send notes straight to the agent").check();
+    await part(page, "people").getByLabel("Send notes straight to the agent").check();
     await page.locator("[data-sonner-toast]", { hasText: "go straight to the agent" }).waitFor();
-    await page.waitForFunction(() =>
-      /Send notes straight/.test(
-        document.querySelector('.new-link [role=combobox][aria-label="Their notes"]')
-          ?.textContent ?? "",
-      ),
-    );
+    await notes.filter({ hasText: "Send notes straight" }).waitFor();
     assert.deepEqual(problems, []);
   } finally {
     await context.close();
@@ -664,9 +646,8 @@ async function notesDefault() {
   assert.equal((await call("POST", "/api/share/default", { auto: false })).status, 200);
   const tab = await ownerTab();
   const { page } = tab;
-  // The new-link form, not touched, follows the settings last read: it says when a read has landed.
-  await part(page, "people").getByRole("button", { name: "New link" }).click();
-  const form = page.locator(".new-link").getByRole("combobox", { name: "Their notes" });
+  // The form for a Tailscale login, not touched, follows the settings last read: it says when a read has landed.
+  const form = loginForm(page).getByRole("combobox", { name: "Their notes" });
   await form.filter({ hasText: "Hold notes" }).waitFor();
   let gate = Promise.withResolvers<void>();
   let open = false;
@@ -680,8 +661,8 @@ async function notesDefault() {
   const pause = () => page.clock.runFor(400);
   return {
     ...tab,
-    hold: part(page, "review").getByLabel("Hold notes for me"),
-    auto: part(page, "review").getByLabel("Send notes straight to the agent"),
+    hold: part(page, "people").getByLabel("Hold notes for me"),
+    auto: part(page, "people").getByLabel("Send notes straight to the agent"),
     stored: async () =>
       (await call<{ auto: boolean }>("GET", "/api/share/default")).data.auto ? "auto" : "hold",
     pause,
@@ -692,7 +673,7 @@ async function notesDefault() {
       await read;
     },
     /**
-     * Let the reads through until the page shows the one that says `says`. A save starts the sidebar's read at once
+     * Let the reads through until the page shows the one that says `says`. A save starts the list's read at once
      * and the view's after a render, so that one can come to the route later, under load after this is called.
      */
     land: async (says: string) => {
@@ -801,7 +782,7 @@ test("settings: the notes default chosen while a save runs, or just before leavi
 
     const left = answered("auto");
     await auto.check();
-    await page.locator("[data-slot=sidebar] a[data-view=pages]").click();
+    await page.locator(".brand").click();
     await left;
     assert.equal(await stored(), "auto", "leaving inside the pause saves the choice");
     assert.deepEqual(problems, []);

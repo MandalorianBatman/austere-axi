@@ -1,8 +1,10 @@
-// What a page's ⋯ menu does on a sidebar row, for the hub and the review page alike. Each surface says how it speaks
+// What a page's ⋯ menu does, for the list and the review page alike. Each surface says how it speaks
 // (the hub a toast, the review page its banner), how it copies and how it reads its lists again.
-import type { ArchiveResult, MoveResult, ShellCopy, ShellPage } from "../shared/hub-api.ts";
+import type { ArchiveResult, MoveResult, ShellPage } from "../shared/hub-api.ts";
+import { copyToClipboard } from "../shared/copy-legacy.ts";
 import { titleOf } from "./format.ts";
-import { send } from "./hub-http.ts";
+import { promptDialog, textDialog } from "./hub-ask.ts";
+import { openLink, send } from "./hub-http.ts";
 import type { PageMenuItem, PageMenuItems } from "./page-menu.tsx";
 
 export interface Undo {
@@ -22,22 +24,25 @@ export interface PageIO {
   copy(text: string, what: string): void;
 }
 
-/** What a menu needs of a page: a sidebar row has the first four, a page of the lists has copies too. */
-export type MenuPage = Pick<ShellPage, "id" | "open_id" | "title" | "rel_path"> & {
-  copies?: ShellCopy[];
-  /** The project the page is in now; absent on a row that does not know it. */
-  project_id?: string | null;
-};
+/** Copy the command that reopens a chat, and say what to do with it; when the browser refuses, show it to copy by hand. */
+export async function copyCommand(command: string, say: (text: string) => unknown): Promise<void> {
+  if (await copyToClipboard(command)) return void say("Copied. Paste it in a terminal.");
+  textDialog(
+    "Copy the command",
+    "Your browser refused to copy it. Copy it from here and paste it in a terminal.",
+    command,
+  );
+}
 
-/** A place a page can go: a project, or "No project" (`id` null). */
+/** A place a page can go: a project, "No project" (`id` null), or a new one called `name` (no `id`). */
 export interface MoveTarget {
-  id: string | null;
+  id?: string | null;
   name: string;
 }
 
 /** Archive or unarchive a page's copies and offer the way back; false when the server did not take it. */
 export async function flipPage(
-  p: MenuPage,
+  p: ShellPage,
   action: "archive" | "unarchive",
   io: PageIO,
 ): Promise<boolean> {
@@ -73,23 +78,35 @@ export async function flipPage(
   return true;
 }
 
+/** Ask for a new project's name and move the page there. */
+async function moveToNew(p: ShellPage, io: PageIO): Promise<void> {
+  const name = await promptDialog(`The project “${titleOf(p)}” moves to`, "", {
+    title: "New project",
+    action: "Move",
+  });
+  if (name) await movePage(p, { name: name.trim() }, io);
+}
+
 /** Move a page to a project (or "No project") and offer the way back; false when the server did not take it. */
-export async function movePage(p: MenuPage, to: MoveTarget, io: PageIO): Promise<boolean> {
+export async function movePage(p: ShellPage, to: MoveTarget, io: PageIO): Promise<boolean> {
   const name = titleOf(p);
   const res = await send<MoveResult>(`/hub/api/page/${p.open_id}/move`, {
-    move: { project: to.id },
+    move: to.id === undefined ? { name: to.name } : { project: to.id },
   });
   if (!res.ok) {
     io.fail(`Could not move ${name}. ${res.error}`);
     return false;
   }
   // The state before, "no move" included: sending it back restores exactly that.
-  const { previous } = res.data;
+  const { previous, previous_name } = res.data;
   const mine: number[] = [];
   const undoAction: Undo = {
     label: "Undo",
     onClick: async (): Promise<void> => {
-      const back = await send<MoveResult>(`/hub/api/page/${p.open_id}/move`, { move: previous });
+      const back = await send<MoveResult>(`/hub/api/page/${p.open_id}/move`, {
+        // A project with no folder is gone with its last page: its name makes it again, the same one.
+        move: previous && previous_name ? { ...previous, name: previous_name } : previous,
+      });
       if (!back.ok) {
         mine.push(io.fail(`Could not undo. ${back.error}`, undoAction));
         return;
@@ -103,66 +120,71 @@ export async function movePage(p: MenuPage, to: MoveTarget, io: PageIO): Promise
   return true;
 }
 
-/** The one Move to project… item: every project plus "No project"; the page's own project is marked and not offered. */
+/**
+ * The one Move to project… item: every project, a new one, and "No project"; the page's own project is marked and not offered. One
+ * that is only shown (its chat's) or only gives access (a repository in a temporary folder) is offered: moving settles both.
+ */
 export const moveItem = (
-  p: MenuPage,
+  p: ShellPage,
   io: PageIO,
   projects: readonly { id: string; name: string }[],
 ): PageMenuItem => ({
   label: "Move to project…",
   title: "File this page in another project",
-  choices: [...projects, { id: null, name: "No project" }].map((t) => ({
-    label: t.name,
-    project: t.id ?? "",
-    current: (p.project_id ?? null) === t.id,
-    onSelect: () => void movePage(p, t, io),
-  })),
+  choices: [
+    ...[...projects, { id: null, name: "No project" }].map((t) => ({
+      label: t.name,
+      project: t.id ?? "",
+      current: p.project_id === t.id && p.access_project_id === t.id,
+      onSelect: () => void movePage(p, t, io),
+    })),
+    { label: "New project…", project: "new", onSelect: () => void moveToNew(p, io) },
+  ],
 });
 
-/** Share… from a row: opens the page's review page with the Share section in view. */
-const shareItem = (href: string): PageMenuItem => ({
-  label: "Share…",
-  title: "Every link to this page, and a named link for one teammate's device",
-  href: `${href}#share`,
-});
-
-/** The items that apply to a page of the sidebar's lists, owner only. `projects`: where Move to project… offers to go. */
-export function sidebarPageMenu(
-  p: MenuPage,
-  pageHref: (page: { open_id: string }) => string,
+/** The ⋯ menu of a row of the list. `projects`: where Move to project… offers to go. */
+export function rowMenu(
+  p: ShellPage,
   io: PageIO,
   projects: readonly { id: string; name: string }[],
 ): PageMenuItems {
-  const others = (p.copies ?? []).filter((c) => c.id !== p.open_id && !c.missing);
-  const file = p.copies?.find((c) => c.id === p.open_id)?.file;
+  const href = openLink(p.open_id);
+  const others = p.copies.filter((c) => c.id !== p.open_id && !c.missing);
+  const archived = p.copies.every((c) => c.archived);
   return {
-    open: { label: "Open", href: pageHref(p) },
+    open: { label: "Open", href },
     ...(others.length
       ? {
           "open-copy": {
             label: "Open a copy",
             title: "The same page in another worktree",
-            copies: others.map((c) => ({
-              label: c.label,
-              href: pageHref({ open_id: c.id }),
-              title: c.file,
-            })),
+            copies: others.map((c) => ({ label: c.label, href: openLink(c.id) })),
           },
         }
       : {}),
-    "copy-link": {
-      label: "Copy link",
-      onSelect: () => io.copy(location.origin + pageHref(p), "Link"),
-    },
-    share: shareItem(pageHref(p)),
+    "copy-link": { label: "Copy link", onSelect: () => io.copy(location.origin + href, "Link") },
+    ...(archived
+      ? {}
+      : {
+          // Opens the page with its Share section in view.
+          share: {
+            label: "Share…",
+            title: "Every link to this page, and a named link for one teammate's device",
+            href: `${href}#share`,
+          },
+        }),
     move: moveItem(p, io, projects),
-    ...(file
-      ? { "copy-path": { label: "Copy file path", onSelect: () => io.copy(file, "File path") } }
-      : {}),
-    archive: {
-      label: "Archive",
-      title: "Put this page away; its notes are kept",
-      onSelect: () => void flipPage(p, "archive", io),
-    },
+    archive: archived
+      ? {
+          cmd: "unarchive",
+          label: "Unarchive",
+          title: "Bring this page back to the list",
+          onSelect: () => void flipPage(p, "unarchive", io),
+        }
+      : {
+          label: "Archive",
+          title: "Put this page away; its notes are kept",
+          onSelect: () => void flipPage(p, "archive", io),
+        },
   };
 }

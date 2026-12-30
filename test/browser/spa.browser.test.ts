@@ -1,7 +1,7 @@
 // Opt-in browser test (npm run test:browser; needs Chrome or CHROME_PATH): the owner's app is one document. Moving
-// between review pages and the hub swaps only the page: the document is never reloaded, the sidebar stays the same
-// element, Back and Forward work, a note goes to the page it was written on, a hub link to a part opens the page at
-// it, and each route's stylesheet rules stay off the other route's markup.
+// between the list and review pages swaps only the page: the document is never reloaded, Back and Forward work, a note
+// goes to the page it was written on, a link to a part opens the page at it, and each route's stylesheet rules stay off
+// the other route's markup.
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
@@ -14,6 +14,7 @@ import { launchBrowser } from "../../scripts/lib/browser.ts";
 import { ownerKey } from "../../src/cli/invites.ts";
 import { freePort } from "../port.ts";
 import { waitForHealth } from "../health.ts";
+import { noChat } from "../work.ts";
 
 const STATE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-spa-browser-state-")));
 const WORK = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-spa-browser-work-")));
@@ -78,7 +79,7 @@ before(async () => {
   browser = launched.browser;
   port = await freePort();
   const env: NodeJS.ProcessEnv = {
-    ...process.env,
+    ...noChat(),
     AUSTERE_AXI_STATE_DIR: STATE,
     AUSTERE_AXI_PORT: String(port),
     AUSTERE_AXI_NO_TAILSCALE: "1",
@@ -86,15 +87,6 @@ before(async () => {
     AUSTERE_AXI_NO_OPEN: "1",
     OPENUI_TELEMETRY_DISABLED: "1",
   };
-  // The test may itself run inside a harness: its session must not become a page's author.
-  for (const name of [
-    "PI_SESSION_ID",
-    "PI_SESSION_FILE",
-    "COPILOT_AGENT_SESSION_ID",
-    "CLAUDE_CODE_SESSION_ID",
-    "DSH_SESSION_ID",
-  ])
-    delete env[name];
   server = spawn(process.execPath, [CLI, "server", "--port", String(port)], {
     env,
     stdio: ["ignore", "ignore", "pipe"],
@@ -127,9 +119,7 @@ async function openApp(name: string, colorScheme: "dark" | "light" = "dark"): Pr
   await page.goto(`http://127.0.0.1:${port}/s/${ids[name]}?login=${code}`);
   await shows(page, name);
   await page.evaluate(() => {
-    const w = window as Window & { __sameDocument?: boolean; __side?: Element | null };
-    w.__sameDocument = true;
-    w.__side = document.querySelector("#side");
+    (window as Window & { __sameDocument?: boolean }).__sameDocument = true;
   });
   return page;
 }
@@ -138,34 +128,49 @@ async function openApp(name: string, colorScheme: "dark" | "light" = "dark"): Pr
 const shows = (page: Page, name: string) =>
   page.frameLocator(".frame").getByText(`This is page ${name}`).waitFor({ timeout: 15_000 });
 
-/** Still the document first opened, with the same sidebar element. */
+/** Still the document first opened. */
 async function sameDocument(page: Page): Promise<void> {
-  const kept = await page.evaluate(() => {
-    const w = window as Window & { __sameDocument?: boolean; __side?: Element | null };
-    return {
-      doc: w.__sameDocument === true,
-      side: !!w.__side && w.__side === document.querySelector("#side"),
-    };
-  });
-  assert.deepEqual(kept, { doc: true, side: true });
+  assert.equal(
+    await page.evaluate(
+      () => (window as Window & { __sameDocument?: boolean }).__sameDocument === true,
+    ),
+    true,
+  );
 }
 
-test("review pages switch in one document: the sidebar stays, the frame shows the new page, Back and Forward return", async (t) => {
+/** Back to the list, and the link of page `name` on it. */
+async function listed(page: Page, name: string) {
+  if (new URL(page.url()).pathname !== "/")
+    await page.getByRole("link", { name: "All pages" }).click();
+  const link = page.locator(`.page-row a[href$="/${ids[name]}"]`);
+  await link.waitFor();
+  return link;
+}
+
+/** From one page to another as the owner goes: by the list. */
+async function go(page: Page, name: string): Promise<void> {
+  await (await listed(page, name)).click();
+  await shows(page, name);
+}
+
+test("pages switch in one document: the frame shows the new page, Back and Forward return", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const page = await openApp("A");
   try {
-    await page.locator(`#side a[href$="/${ids.B}"]`).first().click();
-    await shows(page, "B");
+    await go(page, "B");
     assert.equal(new URL(page.url()).pathname, `/s/${ids.B}`);
-    assert.equal(await page.title(), "Page B · austere");
+    assert.match(await page.title(), /^(\(\d+\) )?Page B · austere$/);
     assert.equal(
       await page.evaluate(() => document.documentElement.className.includes("route-page")),
       true,
     );
     await sameDocument(page);
     await page.goBack();
+    await page.locator(".list").waitFor();
+    await page.goBack();
     await shows(page, "A");
     assert.equal(new URL(page.url()).pathname, `/s/${ids.A}`);
+    await page.goForward();
     await page.goForward();
     await shows(page, "B");
     await sameDocument(page);
@@ -183,7 +188,6 @@ test("review pages switch in one document: the sidebar stays, the frame shows th
 test("a page whose link the pointer rests on is drawn ahead, and the click shows that same frame, its form as it was left", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const page = await openApp("B");
-  const link = (name: string) => page.locator(`#side a[href$="/${ids[name]}"]`).first();
   const ahead = page.frameLocator("iframe:not(.frame)");
   let loads = 0;
   page.on("request", (r) => {
@@ -195,12 +199,11 @@ test("a page whose link the pointer rests on is drawn ahead, and the click shows
       (key) => sessionStorage.getItem(key)?.includes("42"),
       `austere:form:${ids.B}`,
     );
-    await link("A").click();
-    await shows(page, "A");
-    await link("B").hover();
+    const link = await listed(page, "B");
+    await link.hover();
     await ahead.getByText("This is page B").waitFor({ state: "attached", timeout: 15_000 });
-    assert.equal(new URL(page.url()).pathname, `/s/${ids.A}`, "a hover opens nothing");
-    await link("B").click();
+    assert.equal(new URL(page.url()).pathname, "/", "a hover opens nothing");
+    await link.click();
     await shows(page, "B");
     assert.equal(loads, 1, "the frame drawn ahead is the one shown: nothing loads again");
     assert.equal(await page.frameLocator(".frame").getByPlaceholder("7").inputValue(), "42");
@@ -220,7 +223,7 @@ test("a page that changes after it was drawn ahead opens as it is now", async (t
   const file = path.join(WORK, "C.html");
   const was = fs.readFileSync(file, "utf8");
   try {
-    const link = page.locator(`#side a[href$="/${ids.C}"]`).first();
+    const link = await listed(page, "C");
     await link.hover();
     await page
       .frameLocator("iframe:not(.frame)")
@@ -244,14 +247,15 @@ test("a page with code of its own is not drawn ahead: a hover runs none of it", 
     fs.readFileSync(file, "utf8").replace("</head>", "<script>window.own = 1</script></head>"),
   );
   const { session } = await api<{ session: { id: string } }>("/api/open", { file });
+  ids.Own = session.id;
   const page = await openApp("A");
   try {
-    const link = page.locator(`#side a[href$="/${session.id}"]`).first();
+    const link = await listed(page, "Own");
     const read = page.waitForResponse((r) => r.url().includes(`/s/${session.id}/boot?preload=1`));
     await link.hover();
     await read;
     await page.waitForTimeout(300);
-    assert.equal(await page.locator("iframe").count(), 1);
+    assert.equal(await page.locator("iframe").count(), 0);
     await link.click();
     await shows(page, "Own");
   } finally {
@@ -263,22 +267,19 @@ test("a note goes to the page it was written on, and the next page does not show
   if (skipReason) return t.skip(skipReason);
   const page = await openApp("A");
   try {
-    await page.locator(`#side a[href$="/${ids.C}"]`).first().click();
-    await shows(page, "C");
+    await go(page, "C");
     const note = "Only for page C";
     await page.locator(".composer-input").fill(note);
     await page.locator(".composer-input").press("Enter");
     await page.locator(".panel").getByText(note).first().waitFor({ timeout: 10_000 });
-    await page.locator(`#side a[href$="/${ids.A}"]`).first().click();
-    await shows(page, "A");
+    await go(page, "A");
     await page.locator(".agent-dot").waitFor();
     assert.equal(
       await page.locator(".panel").getByText(note).count(),
       0,
       "page A shows no note of C",
     );
-    await page.locator(`#side a[href$="/${ids.C}"]`).first().click();
-    await shows(page, "C");
+    await go(page, "C");
     await page.locator(".panel").getByText(note).first().waitFor({ timeout: 10_000 });
     await sameDocument(page);
   } finally {
@@ -286,13 +287,11 @@ test("a note goes to the page it was written on, and the next page does not show
   }
 });
 
-test("the hub and a page are one document; a hub link to a part opens the page with no reload", async (t) => {
+test("the list and a page are one document; a link to a part opens the page with no reload", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const page = await openApp("A");
   try {
-    await page.locator("#side .brand a").click();
-    await page.waitForURL(/\/\?view=inbox/);
-    await page.locator(".hub").waitFor();
+    await listed(page, "B");
     assert.equal(
       await page.evaluate(() => document.documentElement.className.includes("route-hub")),
       true,
@@ -305,14 +304,14 @@ test("the hub and a page are one document; a hub link to a part opens the page w
       a.href = `/hub/open/${id}?part=more`;
       a.textContent = "hit";
       document.querySelector("#content")?.append(a);
-      // Focused, as a keyboard or a pointer leaves it: the link goes with the hub's view.
+      // Focused, as a keyboard or a pointer leaves it: the link goes with the list.
       a.focus();
       a.click();
     }, ids.B);
     await shows(page, "B");
     assert.equal(new URL(page.url()).pathname, `/s/${ids.B}`);
     await sameDocument(page);
-    // What had focus went with the hub's view: the page takes it, and a screen reader hears the page's name.
+    // What had focus went with the list: the page takes it, and a screen reader hears the page's name.
     await page.waitForFunction(() => document.activeElement?.id === "content");
     await page.waitForFunction(
       () => document.querySelector('[role="status"][aria-live="polite"]')?.textContent === "Page B",
@@ -322,26 +321,19 @@ test("the hub and a page are one document; a hub link to a part opens the page w
   }
 });
 
-test("a fragment command for the page already open still acts; a hub search keeps the text as typed", async (t) => {
+test("a fragment command for the page already open still acts", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const page = await openApp("A");
   try {
-    // Share… from the open page's own row (its menu links /hub/open/<id>#share): the Share section comes into view.
+    // Share… as a row of the list links it (/hub/open/<id>#share): the Share section comes into view.
     await page.evaluate((id) => {
       const a = document.createElement("a");
       a.href = `/hub/open/${id}#share`;
-      document.querySelector("#side")?.append(a);
+      document.body.append(a);
       a.click();
     }, ids.A);
     await page.waitForFunction(() => document.activeElement?.id === "panel-share");
     assert.equal(new URL(page.url()).pathname, `/s/${ids.A}`);
-    await sameDocument(page);
-    // The hub's query is its own format: a search for 0.30 stays "0.30" (not the number 0.3).
-    await page.locator("#side .search input").fill("0.30");
-    await page.waitForURL(/view=search/);
-    assert.equal(new URL(page.url()).searchParams.get("q"), "0.30");
-    await page.waitForTimeout(300);
-    assert.equal(await page.locator("#side .search input").inputValue(), "0.30");
     await sameDocument(page);
   } finally {
     await page.context().close();
@@ -363,13 +355,9 @@ test("each route's rules stay on its own markup; a frame that names no colour sc
       main: getComputedStyle(document.querySelector(".app .main") as Element).display,
     }));
     assert.deepEqual(review, { overflow: "hidden", main: "grid" });
-    await page.locator("#side .brand a").click();
-    await page.locator(".hub").waitFor();
-    // The hub's .main is its sidebar inset, never the review page's grid.
-    const main = await page.evaluate(
-      () => getComputedStyle(document.querySelector(".hub .main") as Element).display,
-    );
-    assert.notEqual(main, "grid");
+    await listed(page, "A");
+    // The list scrolls with the window.
+    assert.notEqual(await page.evaluate(() => getComputedStyle(document.body).overflow), "hidden");
   } finally {
     await page.context().close();
   }
