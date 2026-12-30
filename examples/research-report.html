@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="description" content="Research report on this repo's benchmark: 36 paired runs of austere-axi against lavish-axi on six review pages. Output tokens, time and cost by task and model, and where austere-axi lost.">
+<meta name="description" content="Research report on austere-axi's own benchmark: 36 paired runs of austere-axi against lavish-axi on six review pages. Output tokens, time and cost by task and model, and where austere-axi lost.">
 <title>Research report: austere-axi vs lavish-axi</title>
 <script src="../dist/austere.js"></script>
 </head>
@@ -30,8 +30,8 @@ pageTable = Table([Col("Model and tool", ["claude-sonnet, austere-axi", "claude-
 validityCard = Card([CardHeader("Where austere-axi lost: first-try validity", "Pages that passed the tool's own check on the model's first answer, of 18"), validityChart, validityText])
 validityChart = BarChart(["claude-sonnet", "minimax-m3"], [Series("austere-axi", [18, 7]), Series("lavish-axi", [17, 16])], "grouped", null, "Valid first try", 220)
 validityText = MarkDownRenderer("First try: claude-sonnet passed 18 of 18 with austere-axi and 17 of 18 with lavish-axi; minimax-m3 passed 7 of 18 with austere-axi and 16 of 18 with lavish-axi.\n\nminimax-m3 put props in the wrong position or type: 46 of its 71 check errors were type mismatches. One fix turn of about 180 tokens repaired 9 of the 11 pages; the 2 left invalid were both the Vector DBs page, stuck on its CheckBoxGroup. Fix turn included, lavish-axi still used 4.9x the output tokens on minimax-m3 (median of the 18 paired ratios; the medians in the table above give 4.4x).")
-caveats = Callout("warning", "Read with care", "Six tasks, two models, three repetitions; no tools and one call per turn. The two first-try gates differ: austere-axi check type-checks every prop, lavish-axi's audit looks only at layout. austere-axi's maintainers wrote the benchmark; every prompt, result and page is committed under bench/results.")
-nextSteps = Buttons([Button("Rerun with 5 repetitions", @ToAssistant("Rerun the benchmark with --reps 5 and update this report"), "primary"), Button("Open the raw pages", @OpenUrl("https://github.com/MandalorianBatman/austere-axi/tree/main/bench/results/pages"), "secondary")])
+caveats = Callout("warning", "Read with care", "Six tasks, two models, three repetitions; no tools and one call per turn. The two first-try gates differ: austere-axi check type-checks every prop, lavish-axi's audit looks only at layout. austere-axi's maintainers wrote the benchmark; every prompt, result and page is committed in the austere-bench repository.")
+nextSteps = Buttons([Button("Rerun with 5 repetitions", @ToAssistant("Rerun the benchmark with --reps 5 and update this report"), "primary"), Button("Open the raw pages", @OpenUrl("https://github.com/MandalorianBatman/austere-bench/tree/main/results/pages"), "secondary")])
 </script>
 </body>
 </html>

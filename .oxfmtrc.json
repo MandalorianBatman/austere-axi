@@ -7,7 +7,6 @@
     "test/fixtures",
     "examples",
     "docs",
-    "bench/results",
     "src/chrome/ui",
     "src/chrome/hooks"
   ]

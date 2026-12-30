@@ -43,7 +43,7 @@ Ask an AI coding agent (Claude Code, Codex, Cursor and the like) for a plan, a c
 |---|---|
 | An architecture review | [Multi-region event mesh](https://mandalorianbatman.github.io/austere-axi/gallery/architecture-review.html): the topology with an EU residency zone, three options compared on real numbers, where the latency budget goes, and a verdict form |
 | An interactive learning guide | [How Raft works](https://mandalorianbatman.github.io/austere-axi/gallery/learning-guide.html): server roles as a state machine, one election and one replicated write step by step, and a short quiz |
-| A research benchmark report | [austere-axi vs lavish-axi](https://mandalorianbatman.github.io/austere-axi/gallery/research-report.html): this repo's own benchmark, with tokens, time and cost by task and model, and where austere-axi lost |
+| A research benchmark report | [austere-axi vs lavish-axi](https://mandalorianbatman.github.io/austere-axi/gallery/research-report.html): our own benchmark, with tokens, time and cost by task and model, and where austere-axi lost |
 | A plan, before any work starts | [Moving sessions from Redis to Postgres](https://mandalorianbatman.github.io/austere-axi/gallery/session-migration.html): the numbers behind it, the new request path, two rollout options, the core code change and a decision form |
 | A design, with alternatives to choose from | [Bulk invoice export API](https://mandalorianbatman.github.io/austere-axi/gallery/api-design-review.html): how the export job runs, the endpoints with examples, the alternatives turned down, and two decisions before launch |
 | A summary of what the agent changed | [Rate limiter pull request](https://mandalorianbatman.github.io/austere-axi/gallery/pr-summary.html): where it sits, a burst test against the old limiter, the core code change with a review note, tests and files touched |
@@ -98,7 +98,7 @@ Claude Desktop, Cursor, Codex and manual setup: [install guide](docs/install.md)
 
 Other tools have the agent hand-write a whole web page: slow, costly, and different every time. With austere-axi the agent writes a short outline naming what goes on the page, and austere-axi draws it.
 
-- **Faster and cheaper.** In our [benchmark](docs/benchmark.md), hand-writing the same pages as full web pages took more than twice as long and cost more than twice as much. The benchmark also lists where the other approach did better.
+- **Faster and cheaper.** In our [benchmark](https://github.com/MandalorianBatman/austere-bench), hand-writing the same pages as full web pages took more than twice as long and cost more than twice as much. The benchmark also lists where the other approach did better.
 - **Every page looks the same.** One clean design, dark or light; learn where things are once.
 - **Small changes.** The agent edits the one part you pointed at, not the whole page.
 
@@ -146,7 +146,7 @@ Full index: [`docs/`](docs/README.md).
 | [Docker](docs/docker.md) | The review server in a container |
 | [GitHub Action](docs/github-action.md) | A review page on every pull request |
 | [Security](docs/security.md) | Who can reach your pages, and how they are protected |
-| [Benchmark](docs/benchmark.md) | Speed and cost comparison, with caveats |
+| [Benchmark](https://github.com/MandalorianBatman/austere-bench) | Speed and cost comparison, with caveats |
 
 ## Contributing
 

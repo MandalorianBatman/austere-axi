@@ -52,8 +52,6 @@
     "icons": "node scripts/icons.ts",
     "prepublishOnly": "npm run build && npm test",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "bench": "node scripts/build.ts && npm --prefix bench ci --no-audit --no-fund && node bench/run.ts",
-    "bench:report": "node bench/report.ts",
     "lint": "oxlint",
     "format": "oxfmt --write",
     "format:check": "oxfmt --check"

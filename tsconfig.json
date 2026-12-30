@@ -20,15 +20,5 @@
       "@/*": ["./src/*", "./src/*.tsx", "./src/*.ts"]
     }
   },
-  "include": [
-    "src",
-    "packs/*/src",
-    "scripts",
-    "action",
-    "bench/*.ts",
-    "bench/lib",
-    "site",
-    "test",
-    "types"
-  ]
+  "include": ["src", "packs/*/src", "scripts", "action", "site", "test", "types"]
 }

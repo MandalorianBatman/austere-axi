@@ -59,7 +59,7 @@ With a coding agent, `.agents/skills/review-change/SKILL.md` runs these checks a
 | `src/runtime/components/` | Core custom components (`Architecture` and the other graph-layout diagrams, `Diff`, `FileTree`), one file each; a diagram type's usage guide beside it (`.md`); files starting with `_` are helpers |
 | `src/runtime/recipes/`, `src/runtime/guides/` | Recipes (diagram types drawn with existing components), and usage guides for stock components and `Architecture` |
 | `src/runtime/stock.ts` | Which stock components ship, which stay out of `spec`, their groups |
-| `docs/` | User guides ([index](docs/README.md)), [Writing a pack](docs/writing-a-pack.md), benchmark |
+| `docs/` | User guides ([index](docs/README.md)), [Writing a pack](docs/writing-a-pack.md) |
 | `packs/` | Packs bundled with austere-axi (`shadcn`, `diagrams`) |
 | `src/runtime/pack-api.ts`, `src/pack-kit/` | `austere-axi/pack` and the `components build` pipeline |
 | `src/shared/catalog.ts` | Component catalog and prompt tiers |
@@ -98,9 +98,8 @@ With a coding agent, `.agents/skills/review-change/SKILL.md` runs these checks a
 - `test/browser/play.browser.test.ts` drives it in headless Chrome as part of `npm run test:browser`.
 - Only bundled packs are available.
 
-### Benchmark, CI, release
+### CI, release
 
-- **Benchmark** vs lavish-axi: `npm run bench` (needs model keys; see [docs/benchmark.md](docs/benchmark.md)). `npm run bench:report` rebuilds its tables from committed results.
 - **CI** builds and tests every push to `main` and every PR: Node 22, 24, 26 on Linux; Node 24 on Windows and macOS; browser suite; the Docker image answering on the host's loopback. On a Mac, some tests need loopback aliases and a `TMPDIR` without links: the macOS step in `ci.yml`. `action.yml` runs the GitHub Action on fixture pages (`test/fixtures/action/`).
 - **Release:** bump `version` in `package.json`, date its entry in [`CHANGELOG.md`](CHANGELOG.md), push, and publish a GitHub Release whose notes are that entry. `publish.yml` tests again and publishes to npm with trusted publishing; `pages.yml` then redeploys the site.
 
