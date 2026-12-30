@@ -122,8 +122,11 @@ export function referencesTo(map: StatementMap, id: string): string[] {
   return refs;
 }
 
+/** `text` with every string empty and no comments. */
 function stripStrings(text: string): string {
-  return text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/gs, '""');
+  return text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:#|\/\/)[^\n]*/gs, (m) =>
+    m[0] === "#" || m[0] === "/" ? "" : '""',
+  );
 }
 
 /**

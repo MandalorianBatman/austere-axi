@@ -528,7 +528,12 @@ const LAST_CHANGE = `
 function lastChange(
   r: ArtifactRow & { rev_at: number | null; rev_source: string | null; talked_at: number },
 ): { changed_at: number; missing: boolean } {
-  const file = fs.statSync(r.file, { throwIfNoEntry: false });
+  let file: fs.Stats | undefined;
+  try {
+    file = fs.statSync(r.file, { throwIfNoEntry: false });
+  } catch {
+    // A folder that cannot be read: the copy counts as missing, and the rest of the list still loads.
+  }
   const wrote =
     r.rev_source === "open" && file
       ? Math.min(r.rev_at ?? 0, Math.round(file.mtimeMs))

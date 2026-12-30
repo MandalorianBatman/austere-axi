@@ -1303,9 +1303,12 @@ export function SettingsView(): ReactElement {
   // Not on the pulse: Settings is forms under the owner's hands, and reading it has the server ask Tailscale again.
   // The people waiting for access are counted in the header, which does follow the pulse. A restart is read
   // (reloadForPulse): this server's version and the service's line describe another server then.
-  const { data, error } = useLoad(loadSettings);
-  // The projects come with the list: the forms start on the first of them, so they wait for it.
-  const listed = useHub((s) => s.status !== "loading");
+  const { data, error: refused } = useLoad(loadSettings);
+  // The projects come with the list: the forms start on the first of them, so they wait for it. Without them a form would
+  // start on "Every page".
+  const listed = useHub((s) => s.listed);
+  const unread = useHub((s) => !s.listed && s.status === "error");
+  const error = refused || (unread ? "Could not read your projects." : null);
   return (
     <div className="set-page">
       <h1>Settings</h1>

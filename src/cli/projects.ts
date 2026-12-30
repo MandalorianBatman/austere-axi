@@ -1037,6 +1037,16 @@ export function addRoot(
       ).run(existing ? existing.root : root, projectId, Date.now());
       settlePrefixes(db, projectId);
       rekey(db, root, projectId);
+      // The folder changed projects: the pages listed under the old one by their chat are looked up again.
+      if (existing && existing.project_id !== projectId) {
+        const filed = db
+          .prepare("SELECT id FROM artifacts WHERE chat_project_id = ?")
+          .all(existing.project_id);
+        db.prepare("UPDATE artifacts SET chat_project_id = NULL WHERE chat_project_id = ?").run(
+          existing.project_id,
+        );
+        for (const a of filed) fileByChat(db, String(a.id));
+      }
       prune(db);
       const result: Added = {
         added: true,

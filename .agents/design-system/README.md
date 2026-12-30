@@ -18,10 +18,10 @@ Values, rules and guidance only. No third-party UI code, no CSS, no icons, no lo
 A page of the list (`list.tsx`, `hub.css`) is one row:
 
 - Above 900px, one line in columns that line up down the list: status, title, chat, project, last change, Copy command, ⋯. The title and the chat take the free room; the chat cell has two lines, its title over the agent and folder.
-- At 900px and under the row stacks: status and time, the title, the chat, then its buttons. Nothing hides behind a hover.
+- At 900px and under the row stacks: the title and ⋯, then status, time and project, then the chat, with Copy command at the right. Nothing hides behind a hover.
 - A page with no project leaves its project cell empty.
-- The status is text in a state color (`--warning` when the page asks, `--primary` for the owner's to do, `--muted-foreground` for the rest), never a color alone.
-- A long title or chat is cut short with an ellipsis on a wide screen and wraps on a phone.
+- The status is text in a state color (`--warning` when the page asks, `--primary-hover` for the owner's to do, `--secondary-foreground` while an agent has notes to answer, `--muted-foreground` for the rest), never a color alone.
+- A long title or chat is cut short with an ellipsis; on a phone the title wraps.
 - On a phone or a touch screen everything pressed is at least `--touch` (44px) tall.
 
 ### Lines
@@ -56,7 +56,7 @@ Rules:
 - `--muted` and `--accent` are shadcn's: surfaces, not text and not the blue. Supporting text is `--muted-foreground`; the blue is `--primary`.
 - Grounds go darkest first in dark and lightest first in light: `--background`, `--card`, `--popover`, `--secondary`, `--muted`.
 - Text goes brightest first in dark and darkest first in light. In both, every text colour passes 4.5:1 on `--background`, `--page`, `--card`, `--sunken`, `--popover` and `--secondary`, `--input` 3:1 there, and `--primary-foreground`, `--destructive-foreground` and `--success-foreground` 4.5:1 on their fill (`test/page-tokens.test.ts` checks the resolved colours).
-- Type has 5 steps: `--fs-xs` 11, `--fs-sm` 12, `--fs` 13, `--fs-title` 14, `--fs-md` 15. Weights: 400 body; 500 controls, nav, the view title, card titles and row titles; 600 the brand, document headings and the active item. No 700. Mono only for paths, commands, ids and branches.
+- Type has 5 steps: `--fs-xs` 11, `--fs-sm` 12, `--fs` 13, `--fs-title` 14, `--fs-md` 15. Weights: 400 body; 500 controls, nav, the brand, card titles and row titles; 600 the view title, document headings and the active item. No 700. Mono only for paths, commands, ids and branches.
 - Exception: text fields are 16px at `max-xs` (iOS zooms a focused field under 16px).
 - Dark sets `color-scheme: dark`, light `color-scheme: light`.
 

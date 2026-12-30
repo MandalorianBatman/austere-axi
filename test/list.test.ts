@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import type { DatabaseSync } from "node:sqlite";
 import { registerSession } from "../src/cli/agent-sessions.ts";
-import { fileByChat, mergeProjects, newProject } from "../src/cli/projects.ts";
+import { addRoot, fileByChat, mergeProjects, newProject } from "../src/cli/projects.ts";
 import { Hub, SCHEMA_VERSION, openDatabase } from "../src/cli/hub.ts";
 import { recordRevision } from "../src/cli/history.ts";
 import { shellPages, shellSearch } from "../src/cli/hub-api.ts";
@@ -83,6 +83,8 @@ test("a page asks its reader something: a form, or a button that answers the age
     false,
   );
   assert.equal(asksReader(`root = TextContent("a Form(1) and a Button(2) in words")`), false);
+  assert.equal(asksReader(`root = TextContent("hi") // don't use Form("x", b, [])`), false);
+  assert.equal(asksReader(`root = Stack([ # Form(1)\n  Button("https://a.b #1")])`), true);
 });
 
 test("statuses: asks until answered, held, new, changed, notes, quiet; a new version asks again", () =>
@@ -205,6 +207,25 @@ test("last change: a version, a note or a reply; not opening or checking; a vers
     assert.equal(row(f)?.changed_at, 5_000_000);
   }));
 
+test("a folder that cannot be read: its page is missing, the rest of the list still loads", (t) =>
+  withStore(({ store, hub, dir, page }) => {
+    const locked = path.join(dir, "locked");
+    fs.mkdirSync(locked);
+    const file = path.join(locked, "p.html");
+    fs.writeFileSync(file, html(PLAIN));
+    const s = store.ensure(file);
+    page("open");
+    fs.chmodSync(locked, 0);
+    try {
+      if (fs.existsSync(file)) return t.skip("this user or system ignores folder permissions");
+      const copies = hub.list().flatMap((p) => p.copies);
+      assert.equal(copies.find((c) => c.id === s.id)?.missing, true);
+      assert.equal(copies.length, 2);
+    } finally {
+      fs.chmodSync(locked, 0o700);
+    }
+  }));
+
 test("a page's project: where the owner moved it, else its own repository, else its chat's, else none; no temporary folder", () =>
   withStore(({ store, hub, dir, page, row }) => {
     const { db } = store;
@@ -252,6 +273,13 @@ test("a page's project: where the owner moved it, else its own repository, else 
     assert.equal(row(a)?.project, "shop");
     mergeProjects(db, names.get("own")!, names.get("shop")!);
     assert.equal(row(a)?.project, "own", "a merged project's pages go along");
+
+    const tools = repo("tools");
+    const c = page("c");
+    chat(c, "five", tools);
+    assert.equal(row(c)?.project, "tools");
+    addRoot(db, tools, "kit", { yes: true });
+    assert.equal(row(c)?.project, "kit", "its chat's folder went to another project");
   }));
 
 test("search finds a page by its chat's name, after the pages whose title matches", () =>

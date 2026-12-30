@@ -404,6 +404,14 @@ test("search from the list: a page by its title, by its chat's name, and text in
     await dialog.waitFor({ state: "detached" });
     await page.waitForFunction(() => !!document.activeElement?.matches(".search-btn"));
 
+    // From Settings, "All pages" is the same document: the search must not stay over the list.
+    await page.getByRole("link", { name: /^Settings/ }).click();
+    await page.locator("h1", { hasText: "Settings" }).waitFor();
+    await button.click();
+    await dialog.getByRole("link", { name: "All pages" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await group(page, "Needs you").waitFor();
+
     await page.keyboard.press("Control+k");
     await field.fill("steady");
     await dialog.getByRole("option", { name: /steady as she goes/ }).waitFor();

@@ -727,6 +727,12 @@ html.panel-closed:where(:not(.route-hub)) .panel {
   -webkit-line-clamp: 2;
   white-space: normal;
 }
+@media (width <= 700px), (pointer: coarse) {
+  .prop-chat a {
+    -webkit-box-pack: center;
+    min-height: var(--touch);
+  }
+}
 .prop-move {
   margin-left: auto;
   color: var(--muted-foreground);

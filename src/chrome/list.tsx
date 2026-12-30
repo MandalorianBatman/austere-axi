@@ -15,6 +15,7 @@ import { fail, say } from "./hub-toast.ts";
 import { copyCommand, rowMenu } from "./page-actions.ts";
 import { RowMenu } from "./page-menu.tsx";
 import { openHref } from "./review-env.ts";
+import { useNow } from "./review-hooks.ts";
 import { Alert, AlertDescription } from "@/chrome/ui/alert";
 import { Button } from "@/chrome/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/chrome/ui/select";
@@ -114,7 +115,9 @@ function byDay(pages: ShellPage[]): [string, ShellPage[]][] {
   const days = new Map<string, ShellPage[]>();
   for (const p of pages) {
     const key = day(p.changed_at);
-    days.set(key, [...(days.get(key) ?? []), p]);
+    const of = days.get(key);
+    if (of) of.push(p);
+    else days.set(key, [p]);
   }
   return [...days];
 }
@@ -178,6 +181,8 @@ export function PageList(): ReactElement {
   const archived = useHub((s) => s.archived);
   const status = useHub((s) => s.status);
   const missing = useHub((s) => s.missing);
+  // "Today" is yesterday after midnight, though nothing else changed.
+  useNow(60_000);
   const all = state.archived ? archived : open;
   const pages = (all ?? []).filter(
     (p) =>

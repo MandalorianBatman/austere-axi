@@ -312,6 +312,10 @@ html:where(:not(.route-page)),
   .row-chat {
     line-height: var(--touch);
   }
+  .page-row > .row-title {
+    align-content: center;
+    min-height: var(--touch);
+  }
   .search-btn,
   .chip,
   .list [data-slot="button"],

@@ -493,6 +493,25 @@ test("settings: revoke a device; a reviewer gets 403; another site's POST is ref
   assert.equal((await call("GET", "/hub/api/settings", undefined, foreign)).status, 403);
 });
 
+test("settings: no form starts on Every page because the projects could not be read; Try again brings them", async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const { page, context } = await ownerTab();
+  try {
+    await context.route("**/hub/api/pages*", (route) =>
+      route.fulfill({ status: 500, json: { error: "no" } }),
+    );
+    await page.reload();
+    await page.getByText("Could not read your projects.").waitFor();
+    assert.equal(await page.locator('[data-form="tailscale-login"]').count(), 0);
+    await context.unroute("**/hub/api/pages*");
+    await page.getByRole("button", { name: "Try again" }).click();
+    await page.locator('[data-form="tailscale-login"]').waitFor({ state: "attached" });
+    assert.equal(await page.getByText("Could not read your projects.").count(), 0);
+  } finally {
+    await context.close();
+  }
+});
+
 test("settings at phone width: one column, no sideways scroll", async (t) => {
   if (skipReason) return t.skip(skipReason);
   const { page, context, problems } = await ownerTab(390);

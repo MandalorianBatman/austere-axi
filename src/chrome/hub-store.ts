@@ -55,6 +55,8 @@ interface Hub {
   waitingPeople: number;
   /** Whether the lists have been read, are on their way, or could not be. */
   status: "loading" | "ready" | "error";
+  /** The lists were read at least once: a later read that fails leaves them as they were. */
+  listed: boolean;
   /** Whose read the lists on screen came from. */
   cause: ReadCause;
   /** Moves when Settings should read again. */
@@ -69,6 +71,7 @@ export const useHub = create<Hub>(() => ({
   missing: 0,
   waitingPeople: 0,
   status: "loading",
+  listed: false,
   cause: "owner",
   version: 0,
 }));
@@ -100,6 +103,7 @@ export async function loadPages(cause: ReadCause = "owner"): Promise<void> {
       projects: open.projects,
       missing: open.missing,
       status: "ready",
+      listed: true,
       cause: ownerWaits ? "owner" : "pulse",
       waitingPeople: asks.waiting.length,
     });
