@@ -198,7 +198,7 @@ export function PageList(): ReactElement {
   }, [all]);
 
   const loading = all === null || (status === "loading" && !all.length);
-  const of = pages.flatMap((p) => [p.chat, p.made_by]).find((c) => c && c.id === state.chat);
+  const of = (all ?? []).flatMap((p) => [p.chat, p.made_by]).find((c) => c && c.id === state.chat);
   const chat = of ? chatName(of) : "one chat";
   return (
     <div className="list" onFocusCapture={(e) => (focused.current = e.target)}>
